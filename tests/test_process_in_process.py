@@ -405,7 +405,7 @@ def test_the_proxy_identity_binds_the_sentinels_and_never_resolves_them(
     from podcast_mcp.engines.source_proxy_audio import SourceProxyInputs
     from test_source_proxy_audio import _project
 
-    project, _track, clip, _plan = _project(tmp_path, monkeypatch)
+    project, _track, clip = _project(tmp_path)
     captured = SourceProxyInputs.capture_occurrence(
         project, clip.id, FFmpegEngine(), defaults=load_defaults()
     )
@@ -427,7 +427,7 @@ def test_the_proxy_identity_of_a_desktop_pair_is_content_hashed(
         tools.append(str(tool))
     engine = FFmpegEngine()
     engine.ffmpeg, engine.ffprobe = tools
-    project, _track, clip, _plan = _project(tmp_path, monkeypatch)
+    project, _track, clip = _project(tmp_path)
     captured = SourceProxyInputs.capture_occurrence(
         project, clip.id, engine, defaults=load_defaults()
     )

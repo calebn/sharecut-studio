@@ -519,7 +519,7 @@ def test_render_status_still_works_with_an_unrelated_bad_heuristic_value(
 ) -> None:
     ws = build_workspace(tmp_path)
     _with_analysis(
-        ws, monkeypatch, {"heuristics": {"bleed_handling": "Mute"}, "reconcile_on_render": False}
+        ws, monkeypatch, {"heuristics": {"bleed_dominance_db": "bad"}, "reconcile_on_render": False}
     )
 
     reconciliation = EditService(ws).render_status()["reconciliation"]

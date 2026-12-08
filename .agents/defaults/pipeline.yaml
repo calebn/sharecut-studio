@@ -40,6 +40,18 @@ room_tone:
   # See docs/pipeline.md § Room-tone extraction.
   extract_bed: true
 
+debleed:
+  enabled: true
+  # Pre-compression two-stage acoustic de-bleed (#5631): coherent 7-tap complex STFT
+  # Wiener/NLMS (linear during simultaneous overlap) + phase-invariant power-domain STFT
+  # Wiener fallback for codec bleed, followed by spectral-similarity-protected expansion.
+  block_sec: 24.0
+  max_attenuation_db: 42.0
+  power_max_attenuation_db: 32.0
+  peer_hold_ms: 150.0
+  own_protect_margin_db: 6.5
+  preserve_room_floor: true
+
 gate_fill:
   # fill_gate_holes: room tone under each dialogue track's source-gate holes, the
   # digital silence a recorder's noise gate leaves between words (Zoom records each
@@ -433,18 +445,6 @@ analysis:
     # A word is inaudible under its own track's voice floor (edits/audio_cache.py), and a
     # mic is a bleed source only while it sounds above its own: no fixed dBFS level (#1324).
     bleed_dominance_db: 6.0
-    # Transcript gate (`podcast edit apply-bleed-mute`, #945): what happens to another
-    # speaker's copy on a lane wherever that speaker's own track is talking and the
-    # lane's own speaker is not. `auto` decides per lane from its bed (median level
-    # away from its own speech and the copies, in dB relative to the lane's own voice
-    # level): `attenuate` by bleed_attenuation_db when the bed would still be above the
-    # gate's level floor (75 dB under the voice level) once turned down, which keeps a
-    # room mic's bed steady; else `mute`, as on a call app's gated track
-    # whose bed is digital silence. Explicit `mute` or `attenuate` overrides it. The
-    # lane's own speech is never touched, and the copy never stands in for the peer's
-    # own track, even where that track's gate opened late.
-    bleed_handling: auto
-    bleed_attenuation_db: 20.0
     # Word-span plausibility caps (#979). Whisper and the forced aligner stretch a
     # word across digital silence on a gated track (lab: a 5.84 s "-huh.", a 5.98 s
     # "Uh"). At the end of transcribe_tracks a word longer than its cap whose voiced

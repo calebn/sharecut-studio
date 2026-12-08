@@ -345,7 +345,6 @@ def test_ordinary_range_mute_preserves_playable_source_pieces(
         for region in updated.mute_regions
     ] == expected
     assert updated.timing == clip.timing
-    assert updated.off_speaker_mute_regions == []
 
     inverse = project.editorial.edit_log[-1].inverse
     assert isinstance(inverse, UnmuteSource)

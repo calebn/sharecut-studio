@@ -493,9 +493,6 @@ def extract_clips_in_timeline_range(
                 gain_db=clip.gain_db,
                 join_in_mode=ClipJoinMode.FADE if cut_in else clip.join_in_mode,
                 mute_regions=mute_regions_overlapping(clip.mute_regions, src_start, src_end),
-                off_speaker_mute_regions=[
-                    r.model_copy(deep=True) for r in clip.off_speaker_mute_regions
-                ],
                 bleed_restore=clip.bleed_restore.model_copy(deep=True)
                 if clip.bleed_restore
                 else None,
@@ -735,7 +732,7 @@ class MuteIndex:
         self._ignored = IgnoredWordRegions(project)
         self._spans: dict[tuple[str, str | None], list[tuple[float, float, str | None]]] = {}
         for clip in project.clips:
-            for r in (*clip.mute_regions, *clip.off_speaker_mute_regions):
+            for r in clip.mute_regions:
                 self._spans.setdefault((clip.track_id, clip.source_id), []).append(
                     (r.start_s, r.end_s, clip.id)
                 )

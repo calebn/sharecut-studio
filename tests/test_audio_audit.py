@@ -2167,7 +2167,6 @@ def test_reconciliation_evidence_leaves_the_effects_chain_out(tmp_path: Path, ga
                 label="Host",
                 role=TrackRole.DIALOGUE,
                 speaker="Host",
-                transcript_gate=True,
                 media=MediaAsset(path="raw/host.wav"),
             )
         ]

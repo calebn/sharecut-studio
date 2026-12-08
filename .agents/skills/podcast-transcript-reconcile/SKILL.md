@@ -29,10 +29,10 @@ The transcript is a **derived view** of audio. Reconciliation measures word-leve
 | `bleed_words_tool` | Bleed-tagged words only (acoustic dominance) |
 | `apply_bleed_suppression_tool` | Suppress bleed on wrong track; optional time range and exclude word keys |
 | `overlap_duplicates_tool` | Read-only overlapping word pairs with text-match hints |
-| `apply_transcript_gate_tool` | Attenuate measured directed bleed while preserving owner speech and uncertain or untranscribed audio (see podcast-mute-bleed) |
+| `debleed_tracks_tool` / `set_track_debleed_tool` | Pre-compression multitrack acoustic de-bleed and per-track bypass (waveform-based, decoupled from transcripts; see `podcast-mute-bleed`) |
 | `analyze_cleanup_tool` | Includes flagged/bleed counts and staleness in full cleanup report |
 
-**CLI:** `podcast edit audibility-map`, `flagged-words`, `bleed-words`, `suppress-bleed`, `overlap-duplicates`, `reconciliation-status`, `reconcile-transcript` (applies by default; `--dry-run` to preview), `apply-bleed-mute`
+**CLI:** `podcast edit audibility-map`, `flagged-words`, `bleed-words`, `suppress-bleed`, `overlap-duplicates`, `reconciliation-status`, `reconcile-transcript` (applies by default; `--dry-run` to preview), `debleed`, `set-debleed`
 
 Progress is automatic on MCP/CLI (relay tool headlines; do not invent status). Spec: [docs/progress.md](../../docs/progress.md); CLI `--json-progress`: [docs/cli-progress.md](../../docs/cli-progress.md).
 
@@ -105,6 +105,6 @@ Full tuning guide: [docs/transcript-reconcile.md](../../docs/transcript-reconcil
 
 ## Transcript first, audio second
 
-Reconcile fixes **transcript metadata** (`suppressed`, combined rebuild). Wrong-mic bleed may still be audible on stems until you run **[podcast-mute-bleed](../podcast-mute-bleed/SKILL.md)** (`apply_transcript_gate_tool` / `apply-bleed-mute`) after `text_match_count == 0`.
+Reconcile fixes **transcript metadata** (`suppressed`, combined rebuild) and never modifies waveforms. Acoustic bleed reduction runs pre-compression via **[podcast-mute-bleed](../podcast-mute-bleed/SKILL.md)** (`debleed_tracks` pipeline step, `debleed_tracks_tool`, or `podcast edit debleed`) directly on aligned dialogue tracks, with per-track bypass (`set_track_debleed_tool`) and per-clip raw-audio recovery (`restore_clip_bleed_tool`).
 
 See [docs/transcript-reconcile.md](../../docs/transcript-reconcile.md) and [docs/architecture.md](../../docs/architecture.md).

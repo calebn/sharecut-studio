@@ -32,7 +32,6 @@ from podcast_mcp.engines.asr_options import AsrOptions
 from podcast_mcp.engines.asr_silence import SpeechLevels, refresh_silence_flags
 from podcast_mcp.engines.audio_audit import compute_word_audibility_map, list_low_audibility_words
 from podcast_mcp.engines.bleed_echo import EchoPairProfile
-from podcast_mcp.engines.bleed_gate import build_bleed_gate_plan
 from podcast_mcp.engines.pcm_cache import TrackRmsCache
 from podcast_mcp.engines.speaker_split import attribute_speakers
 from podcast_mcp.engines.transcript_reconcile import reconcile_transcript
@@ -47,7 +46,6 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.services.pipeline.config import suggest_pipeline_tuning
 from podcast_mcp.util.wav import open_wav
-from test_bleed_gate_generality import _episode as _bleed_episode
 from test_speaker_split import SpectralBackend, _mix
 
 RATE = 16_000
@@ -192,15 +190,22 @@ def _open_mic_scene(tmp_path: Path) -> EpisodeProject:
 
 
 def _bleed_scene(tmp_path: Path) -> EpisodeProject:
-    """The host's mic carries the guest's coloured copy 16 dB down, and the guest's own track
-    runs 140 ms late (#945). A low-scoring word sits on the host's silence before the talk.
-    Recorded 12 dB under the generality scene, as a quiet call is."""
-    project = _scaled(_bleed_episode(tmp_path), {"host": -12.0, "guest": -12.0})
+    """Two-speaker bleed scene with low-scoring bleed words and a ghost word on silence."""
+    project = _same_room_scene(tmp_path)
     host = project.transcript_for_track("host")
-    assert host is not None
+    guest = project.transcript_for_track("guest")
+    assert host is not None and guest is not None
+    guest_intervals = [(w.start, w.end) for w in guest.words]
+    bleed_idx = 0
     for word in host.words:
-        word.alignment_score = 0.001 if word.text.startswith("w") else 0.9
-    host.words.append(TranscriptWord(text="ghost", start=0.75, end=0.95, alignment_score=0.001))
+        on_guest = any(a <= word.start and word.end <= b for a, b in guest_intervals)
+        if on_guest:
+            word.text = f"bleed{bleed_idx}"
+            word.alignment_score = 0.001
+            bleed_idx += 1
+        else:
+            word.alignment_score = 0.9
+    host.words.append(TranscriptWord(text="ghost", start=0.05, end=0.25, alignment_score=0.001))
     host.words.sort(key=lambda word: word.start)
     return project
 
@@ -363,11 +368,6 @@ def _reconcile(project: EpisodeProject) -> dict:
     """How many words of each track get each verdict."""
     rows = compute_word_audibility_map(project, policy=AnalysisPolicy(), defaults=load_defaults())
     return dict(Counter((r["track_id"], r["audibility_status"]) for r in rows))
-
-
-def _gate(project: EpisodeProject) -> tuple:
-    plan = build_bleed_gate_plan(project, "host", defaults=load_defaults())
-    return plan.attenuation_spans, plan.reduction, plan.reasons
 
 
 def _analyze(project: EpisodeProject) -> list:
@@ -680,7 +680,6 @@ DETECTORS = {
         {("host", "bleed"): 208, ("host", "audible"): 278, ("guest", "audible"): 208},
         loudest_db=6.0,
     ),
-    "bleed-gate": Detector(_bleed_scene, _gate, _same_spans, (((1.03, 30.79),), "mute", ())),
     "analyze": Detector(
         _same_room_scene,
         _analyze,
@@ -689,7 +688,11 @@ DETECTORS = {
         loudest_db=6.0,
     ),
     "asr-silence-filter": Detector(
-        _bleed_scene, _silence_filter, _equal, ["ghost", *(f"w{n}" for n in range(74))]
+        _bleed_scene,
+        _silence_filter,
+        _equal,
+        ["ghost", *(f"bleed{n}" for n in range(208))],
+        loudest_db=6.0,
     ),
     "audibility-verdicts": Detector(
         _two_mics_scene,

@@ -10,7 +10,6 @@ from podcast_mcp.models.clip_timing import ClipTiming, QuietSpan, TimingStep
 from podcast_mcp.models.episode import (
     ClipBleedRestore,
     ClipMuteRegion,
-    ClipOffSpeakerMuteRegion,
     RoomToneFill,
     SegmentRef,
     SourceSpan,
@@ -43,9 +42,6 @@ def full_clip() -> Clip:
                 start_s=2.0, end_s=2.5, fill=RoomToneFill(start_s=0.5, end_s=0.9, source_id="rt")
             ),
             ClipMuteRegion(start_s=4.0, end_s=4.2, gain_db=-12.0, fade_in_ms=3, fade_out_ms=4),
-        ],
-        "off_speaker_mute_regions": [
-            ClipOffSpeakerMuteRegion(start_s=5.0, end_s=5.3, fade_in_ms=2, fade_out_ms=2)
         ],
         "bleed_restore": ClipBleedRestore(
             source_sha256="a" * 64,

@@ -1,5 +1,5 @@
 {
-  "version": "2.12",
+  "version": "2.13",
   "meta": {
     "name": "synthetic bleed 60s",
     "workspace_dir": ".",
@@ -26,7 +26,6 @@
         "gain_db": 0.0,
         "fader_db": 0.0,
         "muted": false,
-        "transcript_gate": false,
         "proxy": null
       },
       {
@@ -44,7 +43,6 @@
         "gain_db": 0.0,
         "fader_db": 0.0,
         "muted": false,
-        "transcript_gate": false,
         "proxy": null
       }
     ],

@@ -1,5 +1,5 @@
 {
-  "version": "2.12",
+  "version": "2.13",
   "meta": {
     "name": "ShareCut Studio automatic-reduction demo",
     "workspace_dir": ".",
@@ -65,10 +65,22 @@
         "balance_basis": null,
         "fader_db": 0.0,
         "muted": false,
-        "transcript_gate": false,
-        "transcript_gate_scope": null,
         "proxy": null,
-        "timeline_empty": false
+        "timeline_empty": false,
+        "debleed": {
+          "path": "raw/reference.wav",
+          "source_sha256": "8d64d7055635aeaa4e868a146cf7677bd6173aa3e36eb254cd5b77deeb2bd0ec",
+          "config_hash": "demo-bleed-band",
+          "regime": "spectral_plus_residual_expander",
+          "reduction_db": 18.0,
+          "spans": [
+            {
+              "start_s": 8.0,
+              "end_s": 11.0,
+              "depth_db": 18.0
+            }
+          ]
+        }
       },
       {
         "id": "guest",
@@ -88,8 +100,6 @@
         "balance_basis": null,
         "fader_db": 0.0,
         "muted": false,
-        "transcript_gate": false,
-        "transcript_gate_scope": null,
         "proxy": null,
         "timeline_empty": false
       }
@@ -105,15 +115,7 @@
         "fade_in_ms": 0,
         "fade_out_ms": 0,
         "join_in_mode": "fade",
-        "mute_regions": [],
-        "off_speaker_mute_regions": [
-          {
-            "start_s": 8.0,
-            "end_s": 11.0,
-            "fade_out_ms": 5,
-            "fade_in_ms": 5
-          }
-        ]
+        "mute_regions": []
       },
       {
         "id": "clip_f71a0cd5",
@@ -133,7 +135,6 @@
     "edit_decisions": [],
     "edit_log": [],
     "chapters": [],
-    "retained_bleed_alignments": [],
     "sound_actions": [],
     "speaker_splits": [],
     "record_sessions": [],

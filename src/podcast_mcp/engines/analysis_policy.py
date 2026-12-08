@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal, get_args
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines.asr_timing import (
@@ -12,22 +11,7 @@ from podcast_mcp.engines.asr_timing import (
 )
 from podcast_mcp.util.coded_error import CodedValueError
 
-BleedReduction = Literal["mute", "attenuate"]
-"""What the transcript gate does to another speaker's copy on a lane (#945)."""
-BleedHandling = Literal["auto", "mute", "attenuate"]
-"""The configured reduction; ``auto`` picks one per lane from the lane's floor."""
-
 DEFAULT_BLEED_TEXT_MATCH_MIN_DOMINANCE_DB = 3.0
-
-
-def parse_bleed_handling(value: object) -> BleedHandling:
-    for handling in get_args(BleedHandling):
-        if value == handling:
-            return handling
-    raise CodedValueError(
-        f"analysis.heuristics.bleed_handling must be one of {get_args(BleedHandling)}, not {value!r}",
-        code="pipeline_config_value_invalid",
-    )
 
 
 def reconcile_runs_on_render(defaults: EffectiveConfig) -> bool:
@@ -48,10 +32,6 @@ def reconcile_runs_on_render(defaults: EffectiveConfig) -> bool:
 @dataclass(frozen=True)
 class AnalysisPolicy:
     bleed_dominance_db: float = 6.0
-    # How the transcript gate reduces another speaker's voice on a lane (#945), and
-    # how far ``attenuate`` turns it down.
-    bleed_handling: BleedHandling = "auto"
-    bleed_attenuation_db: float = 20.0
     gate_onset_drop_db: float = 15.0
     boundary_jump_db: float = 12.0
     min_fade_ms: int = 10
@@ -112,8 +92,6 @@ class AnalysisPolicy:
         )
         return cls(
             bleed_dominance_db=float(heur.get("bleed_dominance_db", 6.0)),
-            bleed_handling=parse_bleed_handling(heur.get("bleed_handling", "auto")),
-            bleed_attenuation_db=float(heur.get("bleed_attenuation_db", 20.0)),
             gate_onset_drop_db=float(heur.get("gate_onset_drop_db", 15.0)),
             boundary_jump_db=float(heur.get("boundary_jump_db", 12.0)),
             min_fade_ms=int(heur.get("min_fade_ms", 10)),

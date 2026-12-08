@@ -748,17 +748,10 @@ def test_a_track_at_a_rate_the_resampler_is_not_calibrated_for_keeps_the_render(
 
 
 def test_bleed_restore_keeps_the_render(tmp_path: Path) -> None:
-    from podcast_mcp.models import ClipBleedRestore
-    from podcast_mcp.models.episode import SourceSpan
-    from test_track_evidence import _with_off_speaker
+    from test_track_evidence import _with_bleed_restore
 
     project = _project(tmp_path, "mixed joins and pads")
-    _with_off_speaker(project, tmp_path / "project")
-    for clip in [c for c in project.clips if c.track_id == "caleb"]:
-        clip.bleed_restore = ClipBleedRestore(
-            source_sha256="0" * 64,
-            regions=[SourceSpan(start_s=clip.source_start + 0.2, end_s=clip.source_start + 0.3)],
-        )
+    _with_bleed_restore(project, tmp_path / "project")
     assert _window_of(project) is None
 
 

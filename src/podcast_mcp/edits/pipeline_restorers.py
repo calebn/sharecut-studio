@@ -12,13 +12,16 @@ from podcast_mcp.models import (
     AppliedEditRecord,
     BalanceBasis,
     ClearExtractedBed,
+    DebleedBefore,
     EpisodeProject,
     ExtractedBedEntry,
     GateFill,
     GateFillBefore,
+    RestoreDebleed,
     RestoreGateFill,
     RestoreTrackLevels,
     Track,
+    TrackDebleed,
     TrackLevelBefore,
 )
 
@@ -269,4 +272,67 @@ def apply_and_archive_gate_fill(
         reason=f"mode {mode}",
         params={"mode": mode},
         inverse=RestoreGateFill(tracks=entries),
+    )
+
+
+def plan_restore_debleed(
+    project: EpisodeProject, inverse: RestoreDebleed
+) -> TrackStateConflict | None:
+    """Verify every track's ``debleed`` metadata still matches the recorded apply state."""
+    for entry in inverse.tracks:
+        track = project.track_by_id(entry.track_id)
+        if track is None:
+            return TrackStateConflict(
+                code="track_missing",
+                track_id=entry.track_id,
+                message=f"Track {entry.track_id} is no longer in the project.",
+            )
+        if track.debleed != entry.applied_debleed:
+            return TrackStateConflict(
+                code="debleed_changed",
+                track_id=entry.track_id,
+                message=f"Track {entry.track_id} de-bleed state changed after this run.",
+            )
+    return None
+
+
+def apply_restore_debleed(project: EpisodeProject, inverse: RestoreDebleed) -> None:
+    """Restore each track's prior ``debleed`` metadata."""
+    for entry in inverse.tracks:
+        track = project.track_by_id(entry.track_id)
+        if track is None:
+            continue
+        track.debleed = (
+            entry.prev_debleed.model_copy(deep=True) if entry.prev_debleed is not None else None
+        )
+
+
+def apply_and_archive_debleed(
+    project: EpisodeProject,
+    updates: Sequence[tuple[Track, TrackDebleed | None, TrackDebleed | None]],
+) -> AppliedEditRecord | None:
+    """Record a ``RestoreDebleed`` inverse for tracks whose ``debleed`` state changed."""
+    entries: list[DebleedBefore] = []
+    for track, prev_debleed, next_debleed in updates:
+        if prev_debleed == next_debleed:
+            continue
+        entries.append(
+            DebleedBefore(
+                track_id=track.id,
+                prev_debleed=prev_debleed.model_copy(deep=True)
+                if prev_debleed is not None
+                else None,
+                applied_debleed=next_debleed.model_copy(deep=True)
+                if next_debleed is not None
+                else None,
+            )
+        )
+    if not entries:
+        return None
+    return archive_timeline_op(
+        project,
+        operation="debleed_tracks",
+        track_ids=[e.track_id for e in entries],
+        reason="pre-compression acoustic de-bleed",
+        inverse=RestoreDebleed(tracks=entries),
     )

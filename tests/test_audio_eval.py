@@ -35,7 +35,6 @@ from podcast_mcp.models import (
     Clip,
     ClipJoinMode,
     ClipMuteRegion,
-    ClipOffSpeakerMuteRegion,
     EpisodeProject,
     GateFill,
     GateFillSource,
@@ -204,37 +203,6 @@ def test_mute_regions_match_the_ffmpeg_render(tmp_path: Path) -> None:
             gain_db=-12.0,
         )
     ]
-    track = project.track_by_id("caleb")
-    defaults = load_defaults()
-    rendered_path = tmp_path / "render.wav"
-    render_track_from_timeline(project, track, rendered_path, defaults)
-    rendered = load_mono_full(rendered_path)
-
-    audio, curve = unfiltered_track_audio(project, track, defaults)
-    evaluated = evaluate_audio(audio, crossfade_curve=curve, load_source=load_mono_full)
-
-    assert evaluated is not None
-    common = min(evaluated.size, rendered.size)
-    assert abs(evaluated.size - rendered.size) <= 3
-    reference, candidate = _frame_db(rendered[:common]), _frame_db(evaluated[:common])
-    live = reference > LIVE_FLOOR_DB
-    assert np.abs(reference - candidate)[live].max() < FRAME_DB_TOLERANCE
-    assert np.abs(evaluated[:common] - rendered[:common]).max() < 4e-3
-
-
-def test_off_speaker_mutes_match_the_ffmpeg_render(tmp_path: Path) -> None:
-    _ffmpeg_or_skip()
-    project = _project(tmp_path, "mixed joins and pads")
-    clips = [c for c in project.clips if c.track_id == "caleb"]
-    for clip in clips[:3]:
-        clip.off_speaker_mute_regions = [
-            ClipOffSpeakerMuteRegion(
-                start_s=clip.source_start + 0.4, end_s=clip.source_start + 1.1, fade_out_ms=30
-            ),
-            ClipOffSpeakerMuteRegion(
-                start_s=clip.source_start + 1.6, end_s=clip.source_start + 1.65
-            ),
-        ]
     track = project.track_by_id("caleb")
     defaults = load_defaults()
     rendered_path = tmp_path / "render.wav"

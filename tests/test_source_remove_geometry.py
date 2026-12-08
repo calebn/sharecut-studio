@@ -428,7 +428,6 @@ def test_remove_inside_an_accepted_mute_uses_the_heard_audio(tmp_path, monkeypat
         cache = heard_evidence(live, track_id, heard_defaults)
         snapshot = live.model_copy(deep=True)
         track = snapshot.track_by_id(track_id)
-        track.transcript_gate = False
         snapshot.processing_chains = []
         with tempfile.TemporaryDirectory(prefix="heard-reference-") as folder:
             reference = Path(folder) / "reference.wav"

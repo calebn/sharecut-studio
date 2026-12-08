@@ -20,7 +20,6 @@ from podcast_mcp.models import (
     Clip,
     ClipBleedRestore,
     ClipMuteRegion,
-    ClipOffSpeakerMuteRegion,
     EpisodeProject,
     MediaAsset,
     SourceRecording,
@@ -774,7 +773,7 @@ def test_same_source_overlaps_count_a_lowered_span_as_audible_but_not_a_mute(tmp
 @pytest.mark.parametrize("selected_id", ["c1", "c2"])
 @pytest.mark.parametrize(
     ("regular_mask", "expected_overlap"),
-    [(None, 50.0), ((50.0, 60.0), 40.0), ((20.0, 110.0), 0.0)],
+    [(None, 90.0), ((50.0, 60.0), 80.0), ((20.0, 110.0), 0.0)],
     ids=["lowered", "partial-mute", "full-mute"],
 )
 def test_same_source_overlaps_combine_lower_restore_and_regular_masks(
@@ -788,9 +787,6 @@ def test_same_source_overlaps_combine_lower_restore_and_regular_masks(
     source_origin = selected.source_start - selected.timeline_start
     selected.mute_regions = [
         ClipMuteRegion(start_s=30 + source_origin, end_s=80 + source_origin, gain_db=-12)
-    ]
-    selected.off_speaker_mute_regions = [
-        ClipOffSpeakerMuteRegion(start_s=20 + source_origin, end_s=90 + source_origin)
     ]
     selected.bleed_restore = ClipBleedRestore(
         source_sha256="a" * 64,

@@ -90,9 +90,6 @@ ISOLATED: dict[str, str] = {
         "same path inside one clock tick would read the earlier digest, so each test starts empty "
         "(#4578)."
     ),
-    "podcast_mcp.engines.bleed_gate:_WARNED": (
-        "Keyed by track id and reasons; a test that asserts the warning must see the first one."
-    ),
     "podcast_mcp.project.store:_SNAPSHOT_NORM_CACHE": (
         "Keyed by resolved snapshot path and file_stamp; tests rewrite snapshot files at the same "
         "path inside one clock tick, so each test starts empty."
@@ -115,7 +112,6 @@ SHARED: dict[str, str] = {
     "podcast_relay.offline:_static_text": "Keyed by file name; static package asset.",
     "podcast_mcp.util.model_manifest:_sha256_for": "Keyed by path, size and mtime.",
     "podcast_mcp.util.timeline_zoom:load_timeline_zoom": "Static contract file in the repo.",
-    "podcast_mcp.engines.bleed_gate:_cached_bleed_gate_plan": "Keyed by every plan input.",
     "podcast_mcp.engines.bleed_echo:_cached_profiles": "Keyed by every profile input.",
     "podcast_mcp.engines.asr_silence:_cached_silent_fraction": "Keyed by every input.",
     "podcast_mcp.engines.session_timeline:_build_index": "Keyed by the full clip tuple.",
@@ -148,9 +144,6 @@ SHARED: dict[str, str] = {
     ),
     "podcast_mcp.engines.room_tone_synth:_analyse": (
         "Keyed by path, file revision and the basis; reads only the decoded audio."
-    ),
-    "podcast_mcp.engines.bleed_fill:_loop": (
-        "Keyed by the fill's spectrum, the sample rate and the seed key; a pure function of all three."
     ),
     "podcast_mcp.services.remote_mcp.tools:_arguments_model": (
         "Keyed by the handler function itself; a patched handler is a new key."

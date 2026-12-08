@@ -44,13 +44,7 @@ from podcast_mcp.edits.range_target import range_geometry, range_media_seal
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, plan_trim
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.edits.transcript_cuts import add_remove_decision
-from podcast_mcp.engines import audio_audit, render_invalidations, timeline_render
-from podcast_mcp.engines.audio_audit import (
-    _without_transcript_gate,
-    analyze_gate_overreach,
-    build_track_rms_caches,
-)
-from podcast_mcp.engines.pcm_cache import TrackRmsCache
+from podcast_mcp.engines import render_invalidations
 from podcast_mcp.models import (
     AppliedEditRecord,
     ArchivedTranscriptWord,
@@ -62,8 +56,6 @@ from podcast_mcp.models import (
     EditMode,
     EpisodeProject,
     MediaAsset,
-    ProcessingChain,
-    ProcessingEffect,
     TimelineComment,
     Track,
     TrackRole,
@@ -74,7 +66,6 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.episode import (
     ClipBleedRestore,
-    ClipOffSpeakerMuteRegion,
     CutIntent,
     ExactRangeTarget,
     RangeInterval,
@@ -162,7 +153,6 @@ def build(tmp_path: Path, *, implicit_guest: bool = False) -> ProjectWorkspace:
     project.timeline.duration_sec = DURATION
     for clip in project.clips:
         if clip.id.endswith("1"):
-            clip.off_speaker_mute_regions = [ClipOffSpeakerMuteRegion(start_s=40.0, end_s=40.2)]
             clip.bleed_restore = ClipBleedRestore(
                 source_sha256="c" * 64, regions=[SourceSpan(start_s=45.0, end_s=45.5)]
             )
@@ -274,7 +264,6 @@ def test_the_candidate_owns_the_sections_a_cut_writes_and_shares_the_rest(tmp_pa
     for name in ("mix", "render", "social", "history", "document_sync"):
         assert getattr(candidate, name) is getattr(project, name), name
     for name in (
-        "retained_bleed_alignments",
         "sound_actions",
         "speaker_splits",
         "record_sessions",
@@ -1132,129 +1121,3 @@ def test_add_remove_decision_preserves_input_on_abort_and_matches_deep_copy(
 
     assert survivor_cut.model_dump() == survivor_deep.model_dump()
     assert proj_cut.model_dump() == proj_deep.model_dump()
-
-
-def test_audio_audit_gate_helpers_preserve_input_and_match_deep_copy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    ws = build(tmp_path)
-    project = ws.project
-    project.timeline.tracks[0].transcript_gate = True
-    project.processing_chains = [
-        ProcessingChain(
-            track_id="host",
-            effects=[ProcessingEffect(effect="agate", params={})],
-        )
-    ]
-    defaults = ws.effective_config()
-    before = digest(project)
-    state = _word_state(project)
-
-    noise_copy = _without_transcript_gate(project, "host")
-    assert digest(project) == before
-    assert project.track_by_id("host").transcript_gate is True
-    assert noise_copy.track_by_id("host").transcript_gate is False
-    assert noise_copy.track_by_id("guest") is project.track_by_id("guest")
-    assert noise_copy.transcript_data is project.transcript_data
-    assert noise_copy.timeline.clips is project.timeline.clips
-
-    deep_noise = project.model_copy(deep=True)
-    deep_track = deep_noise.track_by_id("host")
-    assert deep_track is not None
-    deep_track.transcript_gate = False
-    assert noise_copy.model_dump() == deep_noise.model_dump()
-    assert noise_copy.model_dump(exclude_unset=True) == deep_noise.model_dump(exclude_unset=True)
-
-    full_bleed_copy = _without_transcript_gate(project, "host", clear_off_speaker_mutes=True)
-    assert digest(project) == before
-    assert project.track_by_id("host").transcript_gate is True
-    assert any(c.off_speaker_mute_regions for c in project.clips if c.track_id == "host")
-    assert full_bleed_copy.track_by_id("host").transcript_gate is False
-    assert all(
-        not c.off_speaker_mute_regions for c in full_bleed_copy.clips if c.track_id == "host"
-    )
-    assert full_bleed_copy.track_by_id("guest") is project.track_by_id("guest")
-    assert full_bleed_copy.clips[0] is project.clips[0]
-    assert [c for c in full_bleed_copy.clips if c.track_id == "guest"] == [
-        c for c in project.clips if c.track_id == "guest"
-    ]
-    deep_bleed = deep_noise.model_copy(deep=True)
-    for clip in deep_bleed.clips:
-        if clip.track_id == "host" and clip.off_speaker_mute_regions:
-            clip.off_speaker_mute_regions = []
-    assert full_bleed_copy.model_dump() == deep_bleed.model_dump()
-    assert full_bleed_copy.model_dump(exclude_unset=True) == deep_bleed.model_dump(
-        exclude_unset=True
-    )
-
-    # Parity and immutability on build_track_rms_caches(..., before_transcript_gate=True, private_copy=True).
-    ungated_src = tmp_path / "raw" / "host.wav"
-
-    def fake_render(snap: EpisodeProject, track: Track, out: Path, _cfg: Any) -> Path:
-        assert snap.track_by_id(track.id) is track
-        assert track.transcript_gate is False
-        out.write_bytes(ungated_src.read_bytes())
-        return out
-
-    with monkeypatch.context() as mp:
-        mp.setattr(timeline_render, "render_track_from_timeline", fake_render)
-        with _no_word_writes(mp, project):
-            caches_light = build_track_rms_caches(
-                project,
-                before_transcript_gate=True,
-                track_ids=["host"],
-                private_copy=True,
-                unprocessed=False,
-                defaults=defaults,
-            )
-        assert digest(project) == before
-        assert _unchanged_words(state)
-
-        def deep_without_gate(proj: EpisodeProject, tid: str) -> EpisodeProject:
-            cpy = proj.model_copy(deep=True)
-            t = cpy.track_by_id(tid)
-            assert t is not None
-            t.transcript_gate = False
-            return cpy
-
-        mp.setattr(audio_audit, "_without_transcript_gate", deep_without_gate)
-        caches_deep = build_track_rms_caches(
-            project,
-            before_transcript_gate=True,
-            track_ids=["host"],
-            private_copy=True,
-            unprocessed=False,
-            defaults=defaults,
-        )
-    assert caches_light.get("host") is not None
-    assert caches_deep.get("host") is not None
-    assert (caches_light.get("host").samples == caches_deep.get("host").samples).all()
-
-    # Parity and immutability on analyze_gate_overreach (noise-gate branch).
-    monkeypatch.setattr(
-        audio_audit,
-        "_pre_transcript_gate_cache",
-        lambda *_a, **_k: TrackRmsCache.from_recording(ungated_src),
-    )
-    stem = project.artifacts_dir() / "tracks" / "host.wav"
-    stem.parent.mkdir(parents=True, exist_ok=True)
-    stem.write_bytes(ungated_src.read_bytes())
-
-    with _no_word_writes(monkeypatch, project):
-        report_light = analyze_gate_overreach(project, "host", defaults=defaults)
-    assert digest(project) == before
-    assert _unchanged_words(state)
-
-    monkeypatch.setattr(audio_audit, "_without_transcript_gate", deep_without_gate)
-    report_deep = analyze_gate_overreach(project, "host", defaults=defaults)
-    assert report_light == report_deep
-
-    # Abort path when _pre_transcript_gate_cache raises still leaves input untouched.
-    monkeypatch.setattr(
-        audio_audit,
-        "_pre_transcript_gate_cache",
-        lambda *_a, **_k: (_ for _ in ()).throw(OSError("evidence missing")),
-    )
-    report_err = analyze_gate_overreach(project, "host", defaults=defaults)
-    assert report_err["risk"] == "unknown"
-    assert digest(project) == before

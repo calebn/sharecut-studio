@@ -11,10 +11,10 @@ from podcast_mcp.engines.bleed_restore import RESTORE_RENDER_REV
 from podcast_mcp.engines.clips_ops import MuteIndex, clips_for_track, crossfade_borrow_sec
 from podcast_mcp.engines.ffmpeg import MASTER_SEMANTICS_REV, MIX_SEMANTICS_REV
 from podcast_mcp.engines.mastering import MasterTarget
-from podcast_mcp.engines.media_probe import probe_media
-from podcast_mcp.engines.mute_regions import IgnoredWordRegions, mute_regions_payload
-from podcast_mcp.engines.off_speaker_regions import (
-    nonempty_off_speaker_regions_payload,
+from podcast_mcp.engines.media_probe import has_several_audio_streams, probe_media
+from podcast_mcp.engines.mute_regions import (
+    IgnoredWordRegions,
+    mute_regions_payload,
     nonlinear_fade_curves_payload,
     nonzero_gain_payload,
 )
@@ -102,7 +102,6 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
             "fade_out_ms": c.fade_out_ms,
             "join_in_mode": c.join_in_mode.value,
             "mute_regions": mute_regions_payload(c.mute_regions),
-            **nonempty_off_speaker_regions_payload(c),
             **nonzero_gain_payload(c),
             **nonlinear_fade_curves_payload(c),
         }
@@ -135,7 +134,6 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
         # Stems never bake the mix mute (the mix step skips muted tracks). The
         # key stays, always false, so stem hashes written before it stay valid.
         "muted": False,
-        "transcript_gate": bool(track.transcript_gate) if track else False,
         "edits": edits,
         "clips": clips,
         "media": _selected_media_identity(project, track) if not clips else None,
@@ -164,10 +162,10 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
 
         # Only while set, so stems hashed before gate fill existed stay valid.
         payload["gate_fill"] = gate_fill_payload(project, track)
-    if track is not None and track.transcript_gate:
-        from podcast_mcp.engines.bleed_gate import bleed_gate_payload
+    if track is not None and (track.debleed is not None or track.debleed_disabled):
+        from podcast_mcp.engines.debleed_pipeline import debleed_payload
 
-        payload["bleed_gate"] = bleed_gate_payload(project, track_id, defaults=defaults)
+        payload["debleed"] = debleed_payload(project, track)
     if any(clip.bleed_restore is not None for clip in clips_for_track(project, track_id)):
         payload["bleed_restore_policy"] = {
             "revision": RESTORE_RENDER_REV,
@@ -233,9 +231,10 @@ def _media_revision(path: Path) -> FileRevision | None:
 def _restore_media_paths(
     project: EpisodeProject, track_id: str, *, defaults: EffectiveConfig
 ) -> list[Path]:
-    from podcast_mcp.engines.bleed_gate import bleed_gate_payload
+    from podcast_mcp.engines.debleed_pipeline import current_debleed_path
     from podcast_mcp.engines.gate_fill import current_gate_fill_path
 
+    _ = defaults
     paths = set()
     for clip in clips_for_track(project, track_id):
         paths.add(
@@ -253,9 +252,9 @@ def _restore_media_paths(
         fill = current_gate_fill_path(project, track)
         if fill is not None:
             paths.add(fill.resolve())
-        if track.transcript_gate:
-            for lane in bleed_gate_payload(project, track_id, defaults=defaults)["inputs"]:
-                paths.update(Path(media["path"]).resolve() for media in lane["media"])
+        debleed = current_debleed_path(project, track)
+        if debleed is not None:
+            paths.add(debleed.resolve())
     return sorted(paths)
 
 
@@ -312,11 +311,8 @@ def _selected_media_identity(
             if clip is not None
             else track_audio_path(project, track.id)
         )
-        try:
-            revision = file_revision(path)
-        except OSError:
-            revision = None
-        return {"path": str(path), "revision": revision}
+        extra = {"audio_stream": 0} if has_several_audio_streams(path) else {}
+        return {"path": str(path), "revision": _media_revision(path), **extra}
     except (ValueError, OSError) as exc:
         return {"unresolved": type(exc).__name__, "source_id": getattr(clip, "source_id", None)}
 
@@ -338,7 +334,7 @@ def proxy_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effec
     """16-hex fingerprint of FX source-clock render inputs.
 
     Includes: source media identity (path name, size, mtime_ns),
-    processing chain, transcript_gate, and the suppressed words of a gated track.
+    processing chain, and active pre-compression de-bleed artifact.
     Excludes: clips, edit decisions, envelope, gain_db, muted.
     """
     from podcast_mcp.util.tracks import track_audio_path
@@ -350,39 +346,28 @@ def proxy_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effec
         src = track_audio_path(project, track_id)
         if src.is_file():
             stamp = file_stamp(src)
+            extra = {"audio_stream": 0} if has_several_audio_streams(src) else {}
             media_identity = {
                 "name": src.name,
                 "size": stamp.size,
                 "mtime_ns": stamp.mtime_ns,
+                **extra,
             }
         else:
             media_identity = {"name": src.name, "size": None, "mtime_ns": None}
     except ValueError:
         media_identity = None
-    gated = track is not None and bool(track.transcript_gate)
-    tr = project.transcript_for_track(track_id)
-    # Only the transcript gate reads suppressed words, so an ungated track's are not inputs.
-    suppressed = (
-        [
-            {"i": i, "s": round(w.start, 4), "e": round(w.end, 4)}
-            for i, w in enumerate(tr.words)
-            if w.suppressed
-        ]
-        if tr and gated
-        else []
-    )
     payload: dict[str, Any] = {
         "track_id": track_id,
         "media": media_identity,
-        "transcript_gate": gated,
         "chain": chain.model_dump() if chain else None,
-        "suppressed": suppressed,
         "stream": "0:a:0",
     }
-    if gated:
-        from podcast_mcp.engines.bleed_gate import bleed_gate_payload
+    if track is not None and (track.debleed is not None or track.debleed_disabled):
+        from podcast_mcp.engines.debleed_pipeline import debleed_payload
 
-        payload["bleed_gate"] = bleed_gate_payload(project, track_id, defaults=defaults)
+        payload["debleed"] = debleed_payload(project, track)
+    _ = defaults
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
     return short_digest(raw)
 
@@ -457,10 +442,9 @@ def publish_stem(
     dependencies = (
         RenderDependencies.capture(project, track_id, defaults=defaults)
         if track is not None
-        and any(
-            c.bleed_restore and (track.transcript_gate or c.off_speaker_mute_regions)
-            for c in clips_for_track(project, track_id)
-        )
+        and track.debleed is not None
+        and not track.debleed_disabled
+        and any(c.bleed_restore for c in clips_for_track(project, track_id))
         else None
     )
 

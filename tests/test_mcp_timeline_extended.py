@@ -385,7 +385,6 @@ def test_mcp_timeline_reconcile_and_bleed_tools_mocked(tmp_path, sample_wav):
         svc.overlap_duplicates.return_value = OverlapDuplicateReport(
             pair_count=0, text_match_count=0, pairs=[]
         )
-        svc.preview_bleed_mute.return_value = {"dry_run": True, "candidate_count": 0}
         svc.low_audibility_words.return_value = []
         svc.gate_overreach.return_value = {"clips": []}
         svc.audibility_map.return_value = []
@@ -405,10 +404,6 @@ def test_mcp_timeline_reconcile_and_bleed_tools_mocked(tmp_path, sample_wav):
             )
         )
         overlap = json.loads(mcp_transcript.overlap_duplicates_tool(path, start_sec=0.0))
-        gate_preview = json.loads(
-            mcp_transcript.apply_transcript_gate_tool(path, speaker="Host", dry_run=True)
-        )
-        svc.preview_bleed_mute.assert_called_once()
         low_aud = json.loads(mcp_transcript.low_audibility_words_tool(path, track_id="host"))
         suppressed_low = json.loads(
             mcp_transcript.apply_low_audibility_suppression_tool(path, track_id="host")
@@ -422,7 +417,6 @@ def test_mcp_timeline_reconcile_and_bleed_tools_mocked(tmp_path, sample_wav):
     assert bleed[0]["text"] == "bleed"
     assert suppressed["would_suppress"] == 1
     assert overlap == {"pair_count": 0, "text_match_count": 0, "pairs": []}
-    assert gate_preview["dry_run"] is True
     assert low_aud == []
     assert suppressed_low["suppressed_count"] == 0
     assert gate["clips"] == []

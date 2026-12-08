@@ -3,7 +3,6 @@ from __future__ import annotations
 import contextlib
 import logging
 import math
-import tempfile
 from collections import Counter
 from collections.abc import Callable, Collection, Hashable
 from pathlib import Path
@@ -37,7 +36,6 @@ from podcast_mcp.engines.sparse_voice_offsets import (
 from podcast_mcp.engines.timemap import timeline_to_source
 from podcast_mcp.engines.ungated_audio import load_mono_full, raw_samples_on_timeline
 from podcast_mcp.models import EpisodeProject, TrackRole
-from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dsp import (
     DIGITAL_SILENCE_DB,
     SPEECH_BAND,
@@ -64,12 +62,6 @@ if TYPE_CHECKING:
     from podcast_mcp.engines.track_evidence import WindowPlan
     from podcast_mcp.engines.windowed_rms import TimelineWindow, WindowedTrackRmsCache
 
-# The transcript gate's overreach check judges a word only where its ungated audio is
-# within this of the track's voice level, and calls the word lost where the gated stem
-# sits this far under it (-60 and -80 dBFS on the lab tape, whose median voice level is
-# -15.3 dBFS).
-_GATE_JUDGED_UNDER_VOICE_DB = 45.0
-_GATE_LOST_UNDER_VOICE_DB = 65.0
 # Acoustic statuses that call for transcript suppression (used both for the flagged/
 # bleed report and, via `word_targets`, for suggest-mode's suppression_recommendations).
 _FLAGGED_STATUSES = ("inaudible", "bleed")
@@ -140,11 +132,6 @@ def audio_identity(
     from podcast_mcp.util.project_state import file_revision
 
     track_ids = sorted(dialogue_track_ids(project))
-    if any(
-        (track := project.track_by_id(tid)) is not None and track.transcript_gate
-        for tid in track_ids
-    ):
-        return None
     stems = []
     for tid in track_ids:
         stem = _fresh_stem_path(project, tid, defaults=defaults)
@@ -158,16 +145,12 @@ def build_reconciliation_caches(
 ) -> TrackRmsCacheSet:
     """The decodes reconcile and tighten read to tell whose voice a stretch of audio is.
 
-    A gated track is read before its transcript gate, so tighten measures the copy lags of
-    the stems reconcile made its audibility verdicts on.
-
     ``private_copy`` says ``project`` is a copy only the caller holds (``snapshot_project``),
     so the build takes no project lock: a pool worker inside a mutation, whose thread
-    does not own the lock, can run it, for a gated track (#1471) and a chained one (#2214).
+    does not own the lock, can run it, for a chained track (#2214).
     """
     return build_track_rms_caches(
         project,
-        before_transcript_gate=any(track.transcript_gate for track in project.tracks),
         private_copy=private_copy,
         unprocessed=True,
         defaults=defaults,
@@ -177,8 +160,6 @@ def build_reconciliation_caches(
 def build_track_rms_caches(
     project: EpisodeProject,
     *,
-    before_transcript_gate: bool = False,
-    before_bleed_gates: bool | None = None,
     track_ids: Collection[str] | None = None,
     private_copy: bool = False,
     unprocessed: bool = False,
@@ -241,12 +222,6 @@ def build_track_rms_caches(
                 _LOG.warning(
                     "reconcile evidence for track %s keeps its effects chain: %s", tid, exc
                 )
-        if (before_transcript_gate or before_bleed_gates) and track is not None:
-            clear_off = bool(before_bleed_gates)
-            caches[tid] = _pre_gate_track_cache(
-                project, tid, clear_off=clear_off, private_copy=private_copy, defaults=defaults
-            )
-            continue
         proc = _fresh_stem_path(project, tid, defaults=defaults)
         if proc is not None:
             caches[tid] = TrackRmsCache.from_timeline_stem(
@@ -345,12 +320,6 @@ def _windowed_caches(
     return found
 
 
-def _snapshot(project: EpisodeProject) -> EpisodeProject:
-    from podcast_mcp.util.project_state import snapshot_project
-
-    return snapshot_project(project)
-
-
 def has_active_chain(project: EpisodeProject, track_id: str) -> bool:
     """Whether the track has a processing chain with an effect that is not bypassed."""
     return any(
@@ -359,80 +328,6 @@ def has_active_chain(project: EpisodeProject, track_id: str) -> bool:
         if chain.track_id == track_id
         for fx in chain.effects
     )
-
-
-def _without_transcript_gate(
-    project: EpisodeProject, track_id: str, *, clear_off_speaker_mutes: bool = False
-) -> EpisodeProject:
-    """Copy the project/timeline shell with ``transcript_gate=False`` (and optional off-speaker mute strip)."""
-    tracks = [
-        track.model_copy(deep=True, update={"transcript_gate": False})
-        if track.id == track_id
-        else track
-        for track in project.timeline.tracks
-    ]
-    timeline = project.timeline.model_copy()
-    timeline.__dict__["tracks"] = tracks
-    if clear_off_speaker_mutes:
-        timeline.__dict__["clips"] = [
-            clip.model_copy(deep=True, update={"off_speaker_mute_regions": []})
-            if clip.track_id == track_id and clip.off_speaker_mute_regions
-            else clip
-            for clip in project.timeline.clips
-        ]
-    copied = project.model_copy()
-    copied.__dict__["timeline"] = timeline
-    return copied
-
-
-def _pre_gate_track_cache(
-    project: EpisodeProject,
-    track_id: str,
-    *,
-    clear_off: bool,
-    private_copy: bool,
-    defaults: EffectiveConfig,
-) -> TrackRmsCache:
-    track = project.track_by_id(track_id)
-    proc = _fresh_stem_path(project, track_id, defaults=defaults)
-    has_off = clear_off and any(
-        c.track_id == track_id and c.off_speaker_mute_regions for c in project.clips
-    )
-    if track is not None and not track.transcript_gate and not has_off and proc is not None:
-        return TrackRmsCache.from_timeline_stem(proc)
-    if not private_copy and not clear_off:
-        return _pre_transcript_gate_cache(project, track_id, defaults=defaults)
-    base = project if private_copy else _snapshot(project)
-    if clear_off:
-        stripped = _without_transcript_gate(base, track_id, clear_off_speaker_mutes=True)
-    else:
-        stripped = _without_transcript_gate(base, track_id)
-    return _ungated_cache(stripped, track_id, defaults=defaults)
-
-
-def _pre_transcript_gate_cache(
-    project: EpisodeProject, track_id: str, *, defaults: EffectiveConfig
-) -> TrackRmsCache:
-    return _ungated_cache(_snapshot(project), track_id, defaults=defaults)
-
-
-def _ungated_cache(
-    snapshot: EpisodeProject, track_id: str, *, defaults: EffectiveConfig
-) -> TrackRmsCache:
-    """Render ``track_id`` with its transcript gate off, from a private copy that this function may change."""
-    from podcast_mcp.engines.timeline_render import render_track_from_timeline
-
-    track = snapshot.track_by_id(track_id)
-    if track is None:
-        raise CodedValueError(
-            f"track {track_id!r} is unavailable. Add media to that track first.",
-            code="track_has_no_media",
-        )
-    track.transcript_gate = False
-    with tempfile.TemporaryDirectory(prefix="podcast-ungated-evidence-") as directory:
-        path = Path(directory) / "evidence.wav"
-        render_track_from_timeline(snapshot, track, path, defaults)
-        return TrackRmsCache.from_timeline_stem(path)
 
 
 def _file_window_rms_db(
@@ -1125,9 +1020,6 @@ def list_flagged_words(
 
 
 def _track_has_gate(project: EpisodeProject, track_id: str) -> bool:
-    track = project.track_by_id(track_id)
-    if track is not None and track.transcript_gate:
-        return True
     chain = next((c for c in project.processing_chains if c.track_id == track_id), None)
     if not chain:
         return False
@@ -1250,58 +1142,11 @@ def analyze_gate_overreach(
     caches: TrackRmsCacheSet | None = None,
     defaults: EffectiveConfig,
 ) -> dict[str, Any]:
-    """Attribute transcript and noise-gate loss to separate audio comparisons."""
+    """Detect likely noise-gate clipping on syllable onsets/offsets."""
     pol = policy or AnalysisPolicy.from_defaults(defaults=defaults)
-    track = project.track_by_id(track_id)
-    if track is None or not track.transcript_gate:
-        return _noise_gate_overreach(
-            project, track_id, policy=pol, progress=progress, caches=caches, defaults=defaults
-        )
-    noise_project = _without_transcript_gate(project, track_id)
-    if not _track_has_gate(noise_project, track_id):
-        return _transcript_gate_overreach(
-            project, track_id, pol, progress=progress, defaults=defaults
-        )
-    try:
-        before = _pre_transcript_gate_cache(project, track_id, defaults=defaults)
-    except (OSError, CalledProcessError, NoAudioDecodedError, ValueError):
-        return {
-            "track_id": track_id,
-            "gate_present": True,
-            "gate_type": "combined",
-            "risk": "unknown",
-            "issue_count": 0,
-            "issues": [],
-            "components": [],
-            "advice": "Evidence before transcript gating is unavailable; neither gate is verified safe.",
-        }
-    transcript = _transcript_gate_overreach(
-        project, track_id, pol, progress=progress, before=before, defaults=defaults
+    return _noise_gate_overreach(
+        project, track_id, policy=pol, progress=progress, caches=caches, defaults=defaults
     )
-    noise = _noise_gate_overreach(
-        noise_project,
-        track_id,
-        policy=pol,
-        progress=progress,
-        caches=TrackRmsCacheSet(caches={track_id: before}),
-        defaults=defaults,
-    )
-    noise["gate_type"] = "noise"
-    components = [noise, transcript]
-    issues = [
-        dict(issue, gate_type=part["gate_type"]) for part in components for issue in part["issues"]
-    ]
-    rank = {"none": 0, "unknown": 1, "moderate": 2, "high": 3}
-    return {
-        "track_id": track_id,
-        "gate_present": True,
-        "gate_type": "combined",
-        "risk": max((part["risk"] for part in components), key=lambda risk: rank[risk]),
-        "issue_count": len(issues),
-        "issues": issues[:30],
-        "components": components,
-        "advice": "Review each gate separately; noise-gate tuning only uses the noise component.",
-    }
 
 
 def _noise_gate_overreach(
@@ -1447,119 +1292,6 @@ def _noise_gate_overreach(
         "issues": issues[:30],
         "advice": advice,
     }
-
-
-def _transcript_gate_overreach(
-    project: EpisodeProject,
-    track_id: str,
-    policy: AnalysisPolicy,
-    *,
-    progress: ProgressReporter | None,
-    before: TrackRmsCache | None = None,
-    defaults: EffectiveConfig,
-) -> dict[str, Any]:
-    transcript = project.transcript_for_track(track_id)
-    processed = _processed_track_path(project, track_id)
-    result: dict[str, Any] = {
-        "track_id": track_id,
-        "gate_present": True,
-        "gate_type": "transcript",
-        "risk": "unknown",
-        "issue_count": 0,
-        "issues": [],
-        "analyzed_words": 0,
-        "advice": "Ungated and processed audio evidence is required to assess this transcript gate.",
-    }
-    if transcript is None or not transcript.words or processed is None:
-        return result
-    try:
-        raw = (
-            before
-            if before is not None
-            else _pre_transcript_gate_cache(project, track_id, defaults=defaults)
-        )
-        final = TrackRmsCache.from_timeline_stem(processed)
-    except (OSError, CalledProcessError, NoAudioDecodedError, ValueError):
-        return result
-    timeline = SessionTimeline(project)
-    issues: list[dict[str, Any]] = []
-    words = [(index, word) for index, word in enumerate(transcript.words) if not word.suppressed]
-    judged_db = raw.profile.voice_db - _GATE_JUDGED_UNDER_VOICE_DB
-    lost_db = raw.profile.voice_db - _GATE_LOST_UNDER_VOICE_DB
-    with resolve_progress_task(
-        "gate-overreach",
-        f"Comparing transcript gate on {track_id}",
-        total=len(words) or None,
-        prefer_parent=False,
-        progress=progress,
-    ) as task:
-        for index, (word_index, word) in enumerate(words):
-            span = _word_timeline_span(timeline, track_id, word.start, word.end)
-            if span is None:
-                continue
-            start, end = span
-            width = end - start
-            body_start, body_end = (
-                (start, end) if width < 0.08 else (start + width * 0.35, start + width * 0.65)
-            )
-            raw_body = raw.rms_db(body_start, body_end)
-            final_body = final.rms_db(body_start, body_end)
-            if raw_body is None or final_body is None or raw_body < judged_db:
-                continue
-            result["analyzed_words"] += 1
-            if final_body <= lost_db and raw_body - final_body >= policy.gate_onset_drop_db:
-                issues.append(
-                    {
-                        "word_index": word_index,
-                        "text": word.text,
-                        "start": word.start,
-                        "end": word.end,
-                        "kind": "processed_word_loss",
-                        "raw_body_rms_db": round(raw_body, 2),
-                        "processed_body_rms_db": round(final_body, 2),
-                    }
-                )
-            body_gain = final_body - raw_body
-            for kind, lo, hi in (
-                ("processed_onset_chop", max(0, start - 0.04), min(end, start + 0.03)),
-                ("processed_offset_chop", max(start, end - 0.03), end + 0.04),
-            ):
-                raw_edge = raw.rms_db(lo, hi)
-                final_edge = final.rms_db(lo, hi)
-                if raw_edge is None or final_edge is None or raw_edge < judged_db:
-                    continue
-                loss = body_gain - (final_edge - raw_edge)
-                if loss >= policy.gate_onset_drop_db:
-                    issues.append(
-                        {
-                            "word_index": word_index,
-                            "text": word.text,
-                            "start": word.start,
-                            "end": word.end,
-                            "kind": kind,
-                            "added_loss_db": round(loss, 2),
-                            "raw_edge_rms_db": round(raw_edge, 2),
-                            "processed_edge_rms_db": round(final_edge, 2),
-                        }
-                    )
-            task.advance_to(index + 1, total=len(words))
-    result.update(
-        issue_count=len(issues),
-        issues=issues[:30],
-        risk="high"
-        if len(issues) >= 5
-        else "moderate"
-        if issues
-        else "none"
-        if result["analyzed_words"]
-        else "unknown",
-        advice="Review added onset/tail loss against ungated audio; preserve speech before accepting this gate."
-        if issues
-        else "No added onset/tail loss found in the compared words."
-        if result["analyzed_words"]
-        else result["advice"],
-    )
-    return result
 
 
 def fade_ms_for_level_jump(jump_db: float, policy: AnalysisPolicy | None = None) -> int:

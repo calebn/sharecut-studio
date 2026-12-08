@@ -25,18 +25,20 @@ def test_bleed_band_fixture_files_exist(rel: str) -> None:
 def test_the_fixture_has_exactly_one_automatic_band_on_a_short_clip() -> None:
     project = ProjectStore(PROJECT).load()
     bands = [
-        (clip, region)
-        for clip in project.timeline.clips
-        for region in clip.off_speaker_mute_regions
+        (track, span)
+        for track in project.timeline.tracks
+        if track.debleed is not None
+        for span in track.debleed.spans
     ]
     assert len(bands) == 1
-    clip, region = bands[0]
-    assert clip.track_id == "reference"
+    track, span = bands[0]
+    assert track.id == "reference"
+    clip = next(c for c in project.timeline.clips if c.track_id == track.id)
     assert clip.source_end - clip.source_start == pytest.approx(20.0)
-    assert clip.source_start <= region.start_s < region.end_s <= clip.source_end
-    others = [c for c in project.timeline.clips if c.id != clip.id]
+    assert clip.source_start <= span.start_s < span.end_s <= clip.source_end
+    others = [t for t in project.timeline.tracks if t.id != track.id]
     assert others
-    assert all(not c.off_speaker_mute_regions for c in others)
+    assert all(t.debleed is None for t in others)
 
 
 def test_the_committed_fixture_matches_what_the_builder_writes(tmp_path: Path) -> None:

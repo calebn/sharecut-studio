@@ -110,7 +110,7 @@ def speaker_gate_track_tool(
     track_id: str | None = None,
     dry_run: bool = True,
 ) -> str:
-    """Suppress transcript words from other speakers on home tracks; use apply_transcript_gate_tool to mute audio."""
+    """Suppress transcript words from other speakers on home tracks; use debleed_tracks_tool to attenuate bleed audio."""
     ws = ProjectWorkspace.open(project_path)
     return to_json(
         SpeakerService(ws).gate_track(

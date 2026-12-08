@@ -28,13 +28,13 @@ from podcast_mcp.edits.transcript_timing import WordTimingTarget
 from podcast_mcp.engines import source_proxy_audio
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.gui.assembler import dump_project_projection
-from podcast_mcp.mcp.tools import transcript
 from podcast_mcp.models import (
     Clip,
-    ClipOffSpeakerMuteRegion,
+    DebleedSpan,
     EditMode,
     MediaAsset,
     Track,
+    TrackDebleed,
     Transcript,
     TranscriptWord,
     save_project,
@@ -72,7 +72,6 @@ from podcast_mcp.services.media import (
 from podcast_mcp.util.batch_scope import batch_scope, frozen_state, unscoped
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.project_state import file_revision
-from test_bleed_alignment_surfaces import _workspace as _bleed_surfaces_workspace
 from test_combined_commit_contract import _ContractBackend, _speaker_seams
 from test_room_tone_extract import (
     FLOOR_DB,
@@ -299,13 +298,23 @@ def _template(root: Path, *, gated: bool = True) -> Path:
     _write_wav(root / "raw" / "replacement.wav", _noise(FLOOR_DB, seed=2711))
     host = project.tracks[0]
     host.speaker = "Host"
-    host.transcript_gate = gated
+    guest_debleed = root / "artifacts" / "debleed" / "guest.wav"
+    guest_debleed.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(root / "raw" / "guest.wav", guest_debleed)
     project.tracks.append(
         Track(
             id="guest",
             label="Guest",
             speaker="Guest",
             media=MediaAsset(path="raw/guest.wav", duration_sec=10.0),
+            debleed=TrackDebleed(
+                path="artifacts/debleed/guest.wav",
+                source_sha256=sha256_file(root / "raw" / "guest.wav"),
+                config_hash="0" * 16,
+                regime="same_room",
+                spans=[DebleedSpan(start_s=1.0, end_s=2.0, depth_db=14.0)],
+                reduction_db=14.0,
+            ),
         )
     )
     project.clips = [
@@ -317,7 +326,6 @@ def _template(root: Path, *, gated: bool = True) -> Path:
             source_start=0.0,
             source_end=10.0,
             timeline_start=0.0,
-            off_speaker_mute_regions=[ClipOffSpeakerMuteRegion(start_s=1.0, end_s=2.0)],
         ),
     ]
     if not gated:
@@ -619,24 +627,6 @@ def _session(rig: Rig, t: Target) -> None:
         rig.ws.mutate("before stage", "after stage", stage)
 
 
-def _bleed_workspace(root: Path) -> ProjectWorkspace:
-    root.mkdir()
-    with write_grant(WriteGrantKind.DISPATCHER):
-        return _bleed_surfaces_workspace(root)
-
-
-def _applied_alignment(rig: Rig, t: Target) -> None:
-    window = {"track_id": "uncertain", "start_sec": 0.8, "end_sec": 3.5}
-    with write_grant(WriteGrantKind.DISPATCHER):
-        applied = json.loads(transcript.align_retained_bleed_tool(str(rig.ws.path), **window))
-    assert applied["applied_count"] == 1
-    rig.ws.reload()
-
-
-def _alignment_decision(rig: Rig) -> str:
-    return rig.ws.project.editorial.retained_bleed_alignments[0].id
-
-
 def _first_comment(rig: Rig) -> str:
     return rig.ws.project.comments[0].id
 
@@ -844,17 +834,6 @@ CASES: dict[str, Case] = {
             "by": "a",
         },
         _add_action_item,
-    ),
-    "SetBleedAlignmentMode": _once(
-        lambda r, t: {
-            "decision_id": _alignment_decision(r),
-            "mode": "declined",
-            "track_id": "uncertain",
-            "start_sec": 0.8,
-            "end_sec": 3.5,
-        },
-        _applied_alignment,
-        build=_bleed_workspace,
     ),
     "SetClipFade": Case(
         lambda r, t: {
@@ -1078,13 +1057,32 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     ),
     **dict.fromkeys(
         [
+            "ApplyAutoEdits",
             "ApplyFadeRecommendationList",
             "ApplyFadeRecommendations",
+            "ApplySuggestedActions",
+            "ApplyTranscriptCleanup",
+            "ApproveEdits",
+            "ClearExtractedRoomToneBed",
+            "CorrectTranscriptPhrase",
             "CrossfadeJoins",
             "CutRange",
             "DeleteClip",
+            "DuplicateSegment",
+            "EditSelectedRange",
+            "ExtractRoomToneBed",
             "FadeJoins",
+            "InsertGap",
+            "LabelSpeakerWindow",
+            "MoveByText",
             "MoveClips",
+            "MoveSegment",
+            "PasteSegment",
+            "PrecorrectTranscript",
+            "ReconcileTranscript",
+            "ReplaceTranscriptMatches",
+            "RestoreAppliedEdit",
+            "RippleDeleteText",
             "RollClipJoin",
             "SetClipFade",
             "SetClipGain",
@@ -1092,19 +1090,25 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
             "SetClipsFade",
             "SetClipsGain",
             "SetJoinMode",
+            "SetTranscriptWordAutomatic",
+            "SetTranscriptWordSuppressed",
+            "SetTranscriptWordTiming",
+            "SetTranscriptWordsIgnored",
+            "ShortenWordGaps",
             "SplitAtTime",
+            "SuppressBleed",
+            "SuppressLowAudibility",
             "TrimClipEdge",
         ],
-        Cannot(PLACEMENT, NON_DIALOGUE),
+        Cannot(PLACEMENT),
     ),
+    "FillRoomTone": Cannot(PLACEMENT, DIALOGUE),
+    "StripSilence": Cannot(PLACEMENT, DIALOGUE),
     "ApplyDucking": Cannot("the player applies volume envelopes over the artifacts", NON_DIALOGUE),
     "AddTrack": Cannot("a new track has no media and no clips, so no artifact reads it"),
     "CorrectTranscriptWord": Cannot(WORD_TEXT),
     "RecordHistory": Cannot("records a history checkpoint only; no audio input"),
     "ReorderTrack": Cannot("track order is no artifact's input"),
-    "SetBleedAlignmentMode": Cannot(
-        "records a choice the next bleed alignment pass reads; no render reads the record"
-    ),
     "SetEnvelope": Cannot("the player applies volume envelopes over the artifacts"),
     "SetJoinFadeLimit": Cannot("caps only fades the automatic join writers pick later"),
     "SetTrackFader": Cannot("the player applies the mix fader"),

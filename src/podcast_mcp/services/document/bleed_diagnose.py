@@ -14,7 +14,6 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines.align import load_mono_window
-from podcast_mcp.engines.analysis_policy import AnalysisPolicy
 from podcast_mcp.engines.bleed_diagnose import (
     DIAGNOSE_SAMPLE_RATE,
     BleedAttributionContext,
@@ -23,7 +22,6 @@ from podcast_mcp.engines.bleed_diagnose import (
     ResidualBleedWindow,
     diagnose_bleed_pair,
 )
-from podcast_mcp.engines.bleed_gate import bleed_gate_geometry
 from podcast_mcp.engines.level_profile import LevelProfile, file_level_profile, track_profile
 from podcast_mcp.engines.play_audit import stem_is_fresh
 from podcast_mcp.engines.session_timeline import SessionTimeline, source_span_on_timeline
@@ -43,6 +41,7 @@ from podcast_mcp.services.document.audio_clip import (
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import CalledProcessError
+from podcast_mcp.util.timebase import TimelineSec
 from podcast_mcp.util.tracks import (
     dialogue_track_ids,
     existing_stem_path,
@@ -282,40 +281,42 @@ def _build_attribution_context(
     peer_id: str,
     defaults: EffectiveConfig,
 ) -> BleedAttributionContext:
+    _ = defaults
     victim = project.track_by_id(victim_id)
-    policy = AnalysisPolicy.from_defaults(defaults)
-    geometry = bleed_gate_geometry(project, victim_id)
     victim_transcripts = project.selected_source_transcripts(victim_id)
     peer_transcripts = project.selected_source_transcripts(peer_id)
     victim_has_transcript = any(bool(tr.words) for _, tr in victim_transcripts)
     peer_has_transcript = any(bool(tr.words) for _, tr in peer_transcripts)
+    st = SessionTimeline(project)
     unsuppressed = tuple(
         (float(a), float(b))
-        for mapped in geometry.words
-        if not mapped.word.suppressed and not mapped.word.ignored
-        for a, b in mapped.spans
+        for a, b in st.word_intervals_timeline(
+            victim_id, TimelineSec(0.0), TimelineSec(timeline_duration_sec(project))
+        )
     )
-    off_speaker_spans: list[tuple[float, float]] = []
     restore_spans: list[tuple[float, float]] = []
     for clip in project.clips:
         if clip.track_id != victim_id:
             continue
-        for region in clip.off_speaker_mute_regions:
-            off_speaker_spans.extend(source_span_on_timeline(clip, region.start_s, region.end_s))
         if clip.bleed_restore is not None:
             for restore_region in clip.bleed_restore.regions:
                 restore_spans.extend(
                     source_span_on_timeline(clip, restore_region.start_s, restore_region.end_s)
                 )
+    debleed_active = (
+        victim is not None and victim.debleed is not None and not victim.debleed_disabled
+    )
     return BleedAttributionContext(
-        transcript_gate_enabled=bool(victim.transcript_gate) if victim is not None else False,
-        bleed_handling=policy.bleed_handling,
-        bleed_attenuation_db=policy.bleed_attenuation_db,
+        transcript_gate_enabled=debleed_active,
+        bleed_handling="attenuate" if debleed_active else "auto",
+        bleed_attenuation_db=victim.debleed.reduction_db
+        if debleed_active and victim is not None and victim.debleed is not None
+        else 20.0,
         victim_has_transcript=victim_has_transcript,
         peer_has_transcript=peer_has_transcript,
         victim_unsuppressed_word_spans=unsuppressed,
-        victim_untranscribed_spans=geometry.untranscribed_spans,
-        off_speaker_mute_spans=tuple(off_speaker_spans),
+        victim_untranscribed_spans=(),
+        off_speaker_mute_spans=(),
         bleed_restore_spans=tuple(restore_spans),
     )
 

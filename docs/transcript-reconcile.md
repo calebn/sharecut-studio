@@ -179,40 +179,14 @@ Reconcile updates **transcript metadata only** by default. For acoustic follow-u
 
 ---
 
-## Acoustic follow-up: preserve speech while reducing verified bleed
+## Acoustic follow-up: pre-compression hybrid de-bleed
 
-After `text_match_count == 0` and combined transcript is clean:
+Acoustic bleed reduction runs independently of transcript reconciliation in the `debleed_tracks` pipeline step immediately after `require_align_accept` and before `extract_room_tone_beds` / `clean_audio` / `compress_tracks` ([audio-engineering.md § Pre-compression hybrid acoustic de-bleed](audio-engineering.md#decision-pre-compression-hybrid-acoustic-de-bleed-5631)):
 
-1. Ensure stems are **fresh and not longer than the session timeline** (`assemble_timeline` / `render_dialogue_stems`). `stem_is_fresh` rejects source-length stems (wrong clock).
-2. `podcast edit apply-bleed-mute --dry-run` — inspect `attenuation_count`, `bleed_reduction`, `bleed_bed_db` and `gate_reasons` per stem (skips stale/overlong stems). The compatibility field `interval_count` counts retained transcript spans, not justified attenuation.
-3. `podcast edit apply-bleed-mute` — mute or turn down acoustically verified foreign copies in `artifacts/tracks/*.wav` per `analysis.heuristics.bleed_handling` (below). A suppressed word alone does not authorize a reduction; a verified copy path does.
-4. Audition with `play --compare`; re-run mix/premix after gating.
-
-MCP: `apply_transcript_gate_tool`. Transcript word flags are unchanged; this sets
-`timeline.tracks[].transcript_gate` and `transcript_gate_scope` (both history-snapshotted).
-Scoped selections store source identity and source ranges, so they follow selected audio
-after timeline edits and survive reopening. A null scope means the whole lane; an empty
-scope selects nothing. Apply rebuilds from ungated selected media before atomically
-publishing a stem, so repeated applies do not multiply fade envelopes. Undo restores
-both fields; processed playback and rerendering derive the same absolute envelope.
-
-The gate defaults to unity gain. Where it acts it reduces the copy by
-`analysis.heuristics.bleed_handling` (#945; parsed by `parse_bleed_handling` in `engines/analysis_policy.py`):
-
-| `bleed_handling` | Inside a reduced span |
-|---|---|
-| `auto` (default) | `attenuate` on a lane whose bed stays above the gate's level floor once turned down, else `mute` |
-| `mute` | the lane's own room tone, else silence ([Bleed mute fill](audio-engineering.md#bleed-mute-fill)) |
-| `attenuate` | turned down by `bleed_attenuation_db` (default 20 dB) |
-
-`auto` reads the lane's bed: the median of its level where it has media, away from
-its own speech and hold and from the peers' copies. A room mic's bed that a mute
-would make vanish and return at every span edge is kept steady by attenuating
-instead, but only if it is still there once turned down: the bed less
-`bleed_attenuation_db` must stay above the gate's level floor, 75 dB under the
-lane's own voice level (`LEVEL_FLOOR_DB`; −90 dBFS on the lab tape, whose median
-voice level is −15.3 dBFS). Below it, attenuating leaves next to nothing where the
-bed was, so the lane is muted. Every gate level, `bleed_bed_db` included, is dB
+1. `podcast edit debleed <project>` (or MCP `debleed_tracks_tool`) runs the phase-invariant two-stage hybrid engine on aligned raw dialogue tracks and writes `artifacts/debleed/<track_id>.wav`.
+2. `podcast edit set-debleed <project> <track_id> --disabled|--enabled` (or MCP `set_track_debleed_tool`) bypasses or re-enables de-bleed for a specific track non-destructively (history-snapshotted).
+3. `inspect_clip_bleed_tool` / `restore_clip_bleed_tool` restores raw source audio over any specific attenuated passage on a clip without disabling de-bleed for the rest of the track.
+4. Audition with `play --compare`; `reconcile_transcript` then audits the resulting stems to keep transcript suppression metadata in sync.
 relative to the lane's voice level, not dBFS, so the same recording at any gain
 gets the same plan ([audio-engineering.md § Detection levels](audio-engineering.md#detection-levels)). A call app that gates each track to digital silence reads at that floor
 most of the time, so its median is the floor. It is a median because copy tails and
@@ -636,16 +610,6 @@ See [e2e-fixture-manual.md](e2e-fixture-manual.md#bleed-debugging).
 
 ## Reviewed bleed ranges
 
-A dry run of `apply_transcript_gate_tool` or `podcast edit apply-bleed-mute --dry-run` also returns `review_candidates`, including when automatic attenuation refuses stereo evidence or a missing stem. These are listening hypotheses from suppressed foreign-labelled words, not acoustic verification or authorization. Each row names the receiving and foreign tracks, source and timeline bounds, the automatic refusal, and an existing serialized `ExactRangeTarget`.
-
-Discovery subtracts retained, locked (including suppressed), ignored and uncertain word footprints, contradictory foreign-peer footprints, unknown transcript coverage and overlapping receiving placements. It does not bridge transcript gaps or combine repeated occurrences. A word footprint can still contain owner speech, breath or a thump; listen to the receiving raw audio, named peer and mix before proposing it.
-
-Each resulting interval requires complete, unambiguous receiving and named-peer placement coverage and source bounds within the declared first-audio-stream duration. Unknown, nonfinite or estimated audio extents refuse targets. The current probe also marks all multiple-audio-stream files as estimated, so they refuse even early intervals. Container duration never substitutes for selected audio coverage. A declared duration does not certify continuous or decodable PCM throughout the interval. Missing review media, peer gaps, overlapping peer placements and crossfade layouts refuse targets.
-
-Each receiving-lane discovery call memoizes unavailable extents per resolved path. Successful probe metadata shares a process-local cache of up to 1024 resolved-path/file revisions with rendered-media duration checks. Failed probes are not stored in that shared cache and can retry on the next discovery call. Discovery does not probe media when metadata leaves no eligible intervals.
-
-On a timed receiving clip, each target covers one playable source piece. The peer needs playable coverage across the full target. An inserted timing gap makes that window unavailable. Targets are at most four seconds each, with at most 16 rows per request. `review_truncated` means additional targets were omitted. `review_exclusions` is shared, clipped to the requested window and capped at 128 diagnostics; `review_exclusions_truncated` reports omitted diagnostics. Protection still uses the complete exclusion union. Use a narrower timeline window to inspect omitted results.
-
-After listening, pass one unchanged row's `target` object to `propose_range_mute_tool(project_path, target, command_id)`. Use a unique command ID for each proposal; retry the same command with the same ID and payload. This registered MCP adapter creates a pending exact MUTE through the existing document command path. It cannot approve or apply. The interactive host reviews the pending audio and approves it in the GUI; agent `approve_edits_tool` refuses exact proposals. An approved mute preserves timeline duration, source media and transcript words, and supports History undo.
+When a listener wants to review and manually mute a residual bleed passage beyond automatic pre-compression de-bleed, `propose_range_mute_tool(project_path, target, command_id)` stages a pending exact MUTE through the existing document command path. It cannot approve or apply. The interactive host reviews the pending audio and approves it in the GUI; agent `approve_edits_tool` refuses exact proposals. An approved mute preserves timeline duration, source media and transcript words, and supports History undo.
 
 Current seals check selected clip geometry and media file identity, size and modification time. They do not hash file content or seal transcript metadata. A transcript change after discovery requires renewed review; it is not automatically detected as stale. Changed geometry or media revisions reject approval atomically. Approved timeline renders preserve the original mute envelope when a segment begins inside its fade or muted body, on every channel. Fractional source seek and trim timestamps retain FFmpeg microsecond quantization; different render paths can differ by one endpoint sample even with matching envelopes. Stateful FX can change later output, and premix peak normalization can change overall mix gain. Compare the selected stem and listen to the actual mix. Guest source-proxy timeline playback currently omits clip-local mute envelopes; use the rendered pending preview or host processed playback to review these edits.

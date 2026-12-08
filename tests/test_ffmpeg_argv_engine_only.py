@@ -24,7 +24,6 @@ FFMPEG_ARGV: dict[str, int] = {
     "engines/align.py": 1,
     "engines/decoded_source.py": 1,
     "engines/render_clock.py": 2,
-    "engines/source_proxy_audio.py": 1,
     "engines/timeline_render.py": 1,
     "services/media/proxy_media.py": 1,
 }

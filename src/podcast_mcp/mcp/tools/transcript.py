@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-from typing import Any
 
 from mcp.server import MCPServer
 
@@ -17,14 +16,12 @@ from podcast_mcp.services.document_sync import (
     submit_host_document_command,
     validate_payload,
 )
-from podcast_mcp.services.jobs import run_audio_edit
 from podcast_mcp.services.media import (
     TranscriptPrecorrectService,
     TranscriptRefineService,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import resolve_progress
-from podcast_mcp.util.project_state import REQUEST_RENDER_LOCK_TIMEOUT_SEC
 
 
 def transcribe_track(project_path: str, track_id: str | None = None) -> str:
@@ -613,98 +610,6 @@ def overlap_duplicates_tool(
     )
 
 
-def apply_transcript_gate_tool(
-    project_path: str,
-    track_id: str | None = None,
-    speaker: str | None = None,
-    start_sec: float | None = None,
-    end_sec: float | None = None,
-    apply: bool = True,
-    dry_run: bool = False,
-    align_retained_bleed: bool = True,
-    override_placement_lock: bool = False,
-) -> str:
-    """Apply an acoustic bleed plan to fresh dialogue stems and persist its source scope.
-
-    Retained speech and unresolved audio stay open. Later renders reuse the plan's
-    policy and scope. Supported local retained-bleed alignment runs by default and
-    respects saved timing choices. Alignment can trigger normal transcript reconciliation.
-    """
-    ws = ProjectWorkspace.open(project_path)
-    params: dict[str, Any] = {
-        "track_id": track_id,
-        "speaker": speaker,
-        "start_sec": start_sec,
-        "end_sec": end_sec,
-        "align_retained_bleed": align_retained_bleed,
-        "override_placement_lock": override_placement_lock,
-    }
-    if not apply or dry_run:
-        return to_json(AnalysisService(ws).preview_bleed_mute(**params))
-    return to_json(
-        run_audio_edit(ws, "apply_bleed_mute", params, lock_timeout=REQUEST_RENDER_LOCK_TIMEOUT_SEC)
-    )
-
-
-def mute_off_speaker_tool(
-    project_path: str,
-    track_id: str | None = None,
-    speaker: str | None = None,
-    apply: bool = True,
-    dry_run: bool = False,
-) -> str:
-    """Mute a track wherever another speaker is talking and its own speaker is not.
-
-    Use after transcript reconcile on a call recording whose track still carries another
-    person's voice. A stretch is muted when another dialogue track has words there, this
-    track has none, and this track holds nothing louder than a copy of that speaker.
-    Each stretch is a visible muted region in Studio (Restore brings it back); History
-    undoes the whole command. Preview with ``dry_run=true``.
-    """
-    ws = ProjectWorkspace.open(project_path)
-    if not apply or dry_run:
-        return to_json(
-            AnalysisService(ws).preview_off_speaker_mute(track_id=track_id, speaker=speaker)
-        )
-    return to_json(
-        run_audio_edit(
-            ws,
-            "mute_off_speaker",
-            {"track_id": track_id, "speaker": speaker},
-            lock_timeout=REQUEST_RENDER_LOCK_TIMEOUT_SEC,
-        )
-    )
-
-
-def align_retained_bleed_tool(
-    project_path: str,
-    track_id: str | None = None,
-    start_sec: float | None = None,
-    end_sec: float | None = None,
-    apply: bool = True,
-    override_placement_lock: bool = False,
-) -> str:
-    """Align supported complete direct phrases locally while keeping uncertain audio intact.
-
-    Preview with apply=False. Saved manual/declined decisions take priority.
-    Legacy placement overrides require an explicit timeline window.
-    """
-    ws = ProjectWorkspace.open(project_path)
-    params: dict[str, Any] = {
-        "track_id": track_id,
-        "start_sec": start_sec,
-        "end_sec": end_sec,
-        "override_placement_lock": override_placement_lock,
-    }
-    if not apply:
-        return to_json(AnalysisService(ws).preview_retained_bleed_alignment(**params).model_dump())
-    return to_json(
-        run_audio_edit(
-            ws, "align_retained_bleed", params, lock_timeout=REQUEST_RENDER_LOCK_TIMEOUT_SEC
-        )
-    )
-
-
 def register(mcp: MCPServer) -> None:
     """Register transcript tools on the MCP server."""
     for fn in (
@@ -740,8 +645,5 @@ def register(mcp: MCPServer) -> None:
         bleed_words_tool,
         apply_bleed_suppression_tool,
         overlap_duplicates_tool,
-        apply_transcript_gate_tool,
-        mute_off_speaker_tool,
-        align_retained_bleed_tool,
     ):
         mcp.tool()(fn)

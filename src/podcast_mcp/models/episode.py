@@ -29,8 +29,10 @@ from podcast_mcp.models.edit_inverses import (
     ClearExtractedBed,
     GateFill,
     RejoinSplit,
+    RestoreDebleed,
     RestoreGateFill,
     RestoreTrackLevels,
+    TrackDebleed,
 )
 from podcast_mcp.models.feed import FeedSection
 from podcast_mcp.models.history import ProjectHistory
@@ -181,15 +183,6 @@ class ClipMuteRegion(SourceSpan):
         return self
 
 
-class ClipOffSpeakerMuteRegion(SourceSpan):
-    """An automatic SOURCE envelope, independent of ordinary mute and fill ownership."""
-
-    model_config = {"extra": "forbid"}
-    start_s: float = Field(ge=0, allow_inf_nan=False)
-    fade_out_ms: int = Field(default=MUTE_FADE_MS, ge=0)
-    fade_in_ms: int = Field(default=MUTE_FADE_MS, ge=0)
-
-
 class MediaAsset(BaseModel):
     path: str
     duration_sec: float | None = None
@@ -254,14 +247,6 @@ class ProxyManifestGeneration(BaseModel):
     occurrences: dict[str, ProxyOccurrenceBinding]
 
 
-class TranscriptGateScope(SourceSpan):
-    """Selected source audio for a transcript gate, retained across timeline edits."""
-
-    start_s: float = Field(ge=0, allow_inf_nan=False)
-    end_s: float = Field(gt=0, allow_inf_nan=False)
-    source_id: str | None = None
-
-
 class RoomToneOrigin(BaseModel):
     """Where a track's room-tone bed was cut from, when the pipeline extracted it.
 
@@ -319,9 +304,9 @@ class Track(BaseModel):
     # Saved mix mute: the mix, play and bounce leave the track out. Edits,
     # stems and analysis still cover it, so it stays in sync for an unmute.
     muted: bool = False
-    # Attenuate verified foreign speech while preserving owner and uncertain audio.
-    transcript_gate: bool = False
-    transcript_gate_scope: list[TranscriptGateScope] | None = None
+    # Written by the pipeline's pre-compression debleed_tracks step (#5631).
+    debleed: TrackDebleed | None = None
+    debleed_disabled: bool = False
     proxy: TrackProxy | None = None
     timeline_empty: bool = False
 
@@ -381,8 +366,6 @@ _FADE_CURVE_LINEAR = FadeCurve.LINEAR
 def _serialize_clip_presence(clip: Clip, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
     data: dict[str, Any] = handler(clip)
     fields_set = clip.__pydantic_fields_set__
-    if not clip.off_speaker_mute_regions and "off_speaker_mute_regions" not in fields_set:
-        data.pop("off_speaker_mute_regions", None)
     if clip.bleed_restore is None and "bleed_restore" not in fields_set:
         data.pop("bleed_restore", None)
     if clip.gain_db == 0.0:
@@ -415,7 +398,6 @@ class Clip(BaseModel):
     join_in_mode: ClipJoinMode = ClipJoinMode.FADE
     # Source-media mute holes honoured at render (tighten.edit_mode=mute).
     mute_regions: list[ClipMuteRegion] = Field(default_factory=list)
-    off_speaker_mute_regions: list[ClipOffSpeakerMuteRegion] = Field(default_factory=list)
     bleed_restore: ClipBleedRestore | None = None
     # Piecewise-constant shift over source time; None = one linear shift (the default).
     # Validated against source_start/source_end when the Clip is built only: code that assigns
@@ -423,14 +405,6 @@ class Clip(BaseModel):
     timing: ClipTiming | None = None
     # Set on clips an Insert made from a saved segment; None for every other clip.
     segment_ref: SegmentRef | None = None
-
-    @field_validator("off_speaker_mute_regions")
-    @classmethod
-    def _canonical_automatic_masks(
-        cls, regions: list[ClipOffSpeakerMuteRegion]
-    ) -> list[ClipOffSpeakerMuteRegion]:
-        keyed = {(r.start_s, r.end_s, r.fade_out_ms, r.fade_in_ms): r for r in regions}
-        return [keyed[key] for key in sorted(keyed)]
 
     # Keep the serializer callable free of a return annotation so Pydantic preserves Clip's schema.
     _serialize_automatic_presence = model_serializer(mode="wrap")(
@@ -991,6 +965,7 @@ AppliedEditInverse = Annotated[
     | RestoreTrackLevels
     | ClearExtractedBed
     | RestoreGateFill
+    | RestoreDebleed
     | RejoinSplit,
     Field(discriminator="kind"),
 ]
@@ -1156,24 +1131,6 @@ class TimelineSection(BaseModel):
     _serialize_join_fade_limit = model_serializer(mode="wrap")(
         lambda self, handler: serialize_timeline_join_fade(self, handler)
     )
-
-
-class RetainedBleedAlignmentDecision(SourceSpan):
-    """Source-scoped timing choice, preserved with editable project history."""
-
-    id: str
-    direct_track_id: str
-    bleed_track_id: str
-    source_id: str | None = None
-    media_key: str | None = Field(default=None, pattern=r"^sha256:[0-9a-f]{64}$")
-    start_s: float = Field(ge=0, allow_inf_nan=False)
-    end_s: float = Field(gt=0, allow_inf_nan=False)
-    mode: Literal["auto", "manual", "declined"] = "auto"
-    offset_sec: float = Field(default=0.0, allow_inf_nan=False)
-    previous_timeline_start: float = Field(ge=0, allow_inf_nan=False)
-    timeline_start: float = Field(ge=0, allow_inf_nan=False)
-    provenance: Literal["automatic", "requested_scoped_override"] = "automatic"
-    evidence_revision: int = 1
 
 
 class SoundActionRecord(SourceSpan):
@@ -1348,7 +1305,6 @@ class EditorialSection(BaseModel):
     edit_decisions: list[EditDecision] = Field(default_factory=list)
     edit_log: list[AppliedEditRecord] = Field(default_factory=list)
     chapters: list[ChapterMarker] = Field(default_factory=list)
-    retained_bleed_alignments: list[RetainedBleedAlignmentDecision] = Field(default_factory=list)
     sound_actions: list[SoundActionRecord] = Field(default_factory=list)
     speaker_splits: list[SpeakerSplit] = Field(default_factory=list)
     record_sessions: list[RecordSessionRecord] = Field(default_factory=list)

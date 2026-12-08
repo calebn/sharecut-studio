@@ -246,6 +246,6 @@ def test_cli_fails_when_pytest_reports_deselected_cases(runner, tmp_path, monkey
     assert report["ok"] is False
 
 
-def test_acceptance_includes_lossy_multichannel_bleed_behavior():
+def test_acceptance_includes_debleed_pipeline_behavior():
     verifier = load_script("verify_ffmpeg_baseline")
-    assert "tests/test_bleed_gate_channels.py" in verifier.ACCEPTANCE_TESTS
+    assert "tests/test_debleed_pipeline.py" in verifier.ACCEPTANCE_TESTS

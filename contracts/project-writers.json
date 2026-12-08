@@ -9,7 +9,7 @@
     {
       "module": "services/document/analysis.py",
       "primitive": "ws.mutate",
-      "count": 9,
+      "count": 7,
       "reason": "Service handler body that runs inside the dispatcher and through legacy callers"
     },
     {

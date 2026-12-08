@@ -250,18 +250,6 @@ def test_strict_asr_admission_rejects_shapes_without_changing_ordinary_resolutio
         AsrOptions.from_defaults(config, strict_inputs=True)
 
 
-@pytest.mark.parametrize(
-    "mode,expected",
-    [(None, True), (False, True), (0, True), ("off", False), ("auto", True), ("other", True)],
-)
-def test_strict_gate_fill_admission_keeps_scalar_semantics(mode, expected):
-    from podcast_mcp.engines.bleed_gate import bleed_fill_enabled
-
-    config = {"gate_fill": {"mode": mode}}
-    assert bleed_fill_enabled(config, strict_inputs=True) is expected
-    assert bleed_fill_enabled(config) is expected
-
-
 def test_strict_analysis_admission_preserves_scalar_conversions():
     from podcast_mcp.engines.analysis_policy import AnalysisPolicy
 

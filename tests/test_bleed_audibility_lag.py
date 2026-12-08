@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import wave
 from pathlib import Path
 from unittest.mock import patch
 
+import numpy as np
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
@@ -14,8 +16,87 @@ from podcast_mcp.engines.audio_audit import build_track_rms_caches, compute_word
 from podcast_mcp.engines.bleed_audibility_lag import copy_lag_at_timeline, effective_copy_lag_sec
 from podcast_mcp.engines.bleed_lag_segments import LagSegment, LagSteps
 from podcast_mcp.engines.pcm_cache import CopyPath
-from podcast_mcp.models import Clip
-from test_bleed_attenuation import _episode
+from podcast_mcp.models import (
+    Clip,
+    EpisodeProject,
+    MediaAsset,
+    Track,
+    TrackRole,
+    Transcript,
+    TranscriptWord,
+)
+
+_RATE = 48_000
+_DURATION = 4.0
+_FOREIGN = (1.0, 3.0)
+
+
+def _write_pcm(path: Path, samples: np.ndarray) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(path), "wb") as output:
+        output.setparams((1, 2, _RATE, 0, "NONE", "not compressed"))
+        output.writeframes(np.round(samples * 32767).astype("<i2").tobytes())
+
+
+def _speech(start: float, end: float, seed: int) -> np.ndarray:
+    clock = np.arange(int(_DURATION * _RATE)) / _RATE
+    inside = (clock >= start) & (clock < end)
+    envelope = 0.5 * (1 - np.cos(2 * np.pi * 4 * (clock - start)))
+    noise = np.random.default_rng(seed).normal(0, 0.25, clock.size)
+    return np.where(inside, noise * envelope, 0.0)
+
+
+def _episode(tmp_path: Path, *, direct_lag_sec: float = 0.0) -> EpisodeProject:
+    project = EpisodeProject.create("bleed audibility lag", str(tmp_path))
+    project.ensure_dirs()
+    clock = np.arange(int(_DURATION * _RATE)) / _RATE
+    voice = _speech(*_FOREIGN, seed=7)
+    direct = np.roll(voice, round(direct_lag_sec * _RATE))
+    host = 0.12 * voice
+    owner = (clock >= 0.2) & (clock < 0.7)
+    host[owner] += 0.2 * np.sin(2 * np.pi * 173 * clock[owner])
+    for track_id, samples in (("host", host), ("guest", direct)):
+        _write_pcm(tmp_path / "raw" / f"{track_id}.wav", samples)
+        project.timeline.tracks.append(
+            Track(
+                id=track_id,
+                label=track_id,
+                media=MediaAsset(path=f"raw/{track_id}.wav", duration_sec=_DURATION),
+                role=TrackRole.DIALOGUE,
+            )
+        )
+        project.timeline.clips.append(
+            Clip(
+                id=f"clip-{track_id}",
+                track_id=track_id,
+                source_start=0.0,
+                source_end=_DURATION,
+                timeline_start=0.0,
+            )
+        )
+    bleed = {
+        "suppressed": True,
+        "audibility_status": "bleed",
+        "dominant_track": "guest",
+    }
+    project.transcripts = [
+        Transcript(
+            track_id="host",
+            words=[
+                TranscriptWord(text="mine", start=0.25, end=0.65),
+                TranscriptWord(text="and", start=1.0, end=2.0, **bleed),
+                TranscriptWord(text="then", start=2.0, end=3.0, **bleed),
+            ],
+        ),
+        Transcript(
+            track_id="guest",
+            words=[
+                TranscriptWord(text="and", start=1.0 + direct_lag_sec, end=2.0 + direct_lag_sec),
+                TranscriptWord(text="then", start=2.0 + direct_lag_sec, end=3.0 + direct_lag_sec),
+            ],
+        ),
+    ]
+    return project
 
 
 @pytest.mark.usefixtures("one_phrase_copy_evidence")

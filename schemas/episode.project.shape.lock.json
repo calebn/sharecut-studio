@@ -1,5 +1,5 @@
 {
-  "project_version": "2.12",
+  "project_version": "2.13",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -170,6 +170,7 @@
                       "clear_extracted_bed": "#/$defs/ClearExtractedBed",
                       "reinsert_clips": "#/$defs/ReinsertClips",
                       "rejoin_split": "#/$defs/RejoinSplit",
+                      "restore_debleed": "#/$defs/RestoreDebleed",
                       "restore_gate_fill": "#/$defs/RestoreGateFill",
                       "restore_track_levels": "#/$defs/RestoreTrackLevels",
                       "unmute": "#/$defs/UnmuteSource"
@@ -191,6 +192,9 @@
                     },
                     {
                       "$ref": "#/$defs/RestoreGateFill"
+                    },
+                    {
+                      "$ref": "#/$defs/RestoreDebleed"
                     },
                     {
                       "$ref": "#/$defs/RejoinSplit"
@@ -658,12 +662,6 @@
               },
               "type": "array"
             },
-            "off_speaker_mute_regions": {
-              "items": {
-                "$ref": "#/$defs/ClipOffSpeakerMuteRegion"
-              },
-              "type": "array"
-            },
             "segment_ref": {
               "anyOf": [
                 {
@@ -785,33 +783,6 @@
               "default": null
             },
             "start_s": {
-              "type": "number"
-            }
-          },
-          "required": [
-            "start_s",
-            "end_s"
-          ],
-          "type": "object"
-        },
-        "ClipOffSpeakerMuteRegion": {
-          "additionalProperties": false,
-          "properties": {
-            "end_s": {
-              "type": "number"
-            },
-            "fade_in_ms": {
-              "default": 5,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "fade_out_ms": {
-              "default": 5,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "start_s": {
-              "minimum": 0,
               "type": "number"
             }
           },
@@ -1096,6 +1067,61 @@
             "text",
             "timeline_start",
             "timeline_end"
+          ],
+          "type": "object"
+        },
+        "DebleedBefore": {
+          "properties": {
+            "applied_debleed": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TrackDebleed"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "prev_debleed": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TrackDebleed"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "track_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "track_id"
+          ],
+          "type": "object"
+        },
+        "DebleedSpan": {
+          "properties": {
+            "depth_db": {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "end_s": {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            "start_s": {
+              "minimum": 0.0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "start_s",
+            "end_s",
+            "depth_db"
           ],
           "type": "object"
         },
@@ -1629,12 +1655,6 @@
               },
               "type": "array"
             },
-            "retained_bleed_alignments": {
-              "items": {
-                "$ref": "#/$defs/RetainedBleedAlignmentDecision"
-              },
-              "type": "array"
-            },
             "session_suggestions": {
               "items": {
                 "$ref": "#/$defs/SessionSuggestion"
@@ -1765,7 +1785,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.12",
+              "default": "2.13",
               "type": "string"
             }
           },
@@ -2967,6 +2987,26 @@
           },
           "type": "object"
         },
+        "RestoreDebleed": {
+          "properties": {
+            "kind": {
+              "const": "restore_debleed",
+              "default": "restore_debleed",
+              "type": "string"
+            },
+            "tracks": {
+              "items": {
+                "$ref": "#/$defs/DebleedBefore"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "tracks"
+          ],
+          "type": "object"
+        },
         "RestoreGateFill": {
           "properties": {
             "kind": {
@@ -3004,93 +3044,6 @@
           },
           "required": [
             "tracks"
-          ],
-          "type": "object"
-        },
-        "RetainedBleedAlignmentDecision": {
-          "properties": {
-            "bleed_track_id": {
-              "type": "string"
-            },
-            "direct_track_id": {
-              "type": "string"
-            },
-            "end_s": {
-              "exclusiveMinimum": 0,
-              "type": "number"
-            },
-            "evidence_revision": {
-              "default": 1,
-              "type": "integer"
-            },
-            "id": {
-              "type": "string"
-            },
-            "media_key": {
-              "anyOf": [
-                {
-                  "pattern": "^sha256:[0-9a-f]{64}$",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null
-            },
-            "mode": {
-              "default": "auto",
-              "enum": [
-                "auto",
-                "manual",
-                "declined"
-              ],
-              "type": "string"
-            },
-            "offset_sec": {
-              "default": 0.0,
-              "type": "number"
-            },
-            "previous_timeline_start": {
-              "minimum": 0,
-              "type": "number"
-            },
-            "provenance": {
-              "default": "automatic",
-              "enum": [
-                "automatic",
-                "requested_scoped_override"
-              ],
-              "type": "string"
-            },
-            "source_id": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null
-            },
-            "start_s": {
-              "minimum": 0,
-              "type": "number"
-            },
-            "timeline_start": {
-              "minimum": 0,
-              "type": "number"
-            }
-          },
-          "required": [
-            "start_s",
-            "end_s",
-            "id",
-            "direct_track_id",
-            "bleed_track_id",
-            "previous_timeline_start",
-            "timeline_start"
           ],
           "type": "object"
         },
@@ -4315,6 +4268,21 @@
               ],
               "default": null
             },
+            "debleed": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TrackDebleed"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "debleed_disabled": {
+              "default": false,
+              "type": "boolean"
+            },
             "fader_db": {
               "default": 0.0,
               "maximum": 12.0,
@@ -4412,29 +4380,45 @@
             "timeline_empty": {
               "default": false,
               "type": "boolean"
-            },
-            "transcript_gate": {
-              "default": false,
-              "type": "boolean"
-            },
-            "transcript_gate_scope": {
-              "anyOf": [
-                {
-                  "items": {
-                    "$ref": "#/$defs/TranscriptGateScope"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null
             }
           },
           "required": [
             "id",
             "label"
+          ],
+          "type": "object"
+        },
+        "TrackDebleed": {
+          "properties": {
+            "config_hash": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "reduction_db": {
+              "default": 0.0,
+              "type": "number"
+            },
+            "regime": {
+              "type": "string"
+            },
+            "source_sha256": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "spans": {
+              "items": {
+                "$ref": "#/$defs/DebleedSpan"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "path",
+            "source_sha256",
+            "config_hash",
+            "regime"
           ],
           "type": "object"
         },
@@ -4712,34 +4696,6 @@
           },
           "required": [
             "track_id"
-          ],
-          "type": "object"
-        },
-        "TranscriptGateScope": {
-          "properties": {
-            "end_s": {
-              "exclusiveMinimum": 0,
-              "type": "number"
-            },
-            "source_id": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null
-            },
-            "start_s": {
-              "minimum": 0,
-              "type": "number"
-            }
-          },
-          "required": [
-            "start_s",
-            "end_s"
           ],
           "type": "object"
         },
@@ -5183,6 +5139,7 @@
                       "clear_extracted_bed": "#/$defs/ClearExtractedBed",
                       "reinsert_clips": "#/$defs/ReinsertClips",
                       "rejoin_split": "#/$defs/RejoinSplit",
+                      "restore_debleed": "#/$defs/RestoreDebleed",
                       "restore_gate_fill": "#/$defs/RestoreGateFill",
                       "restore_track_levels": "#/$defs/RestoreTrackLevels",
                       "unmute": "#/$defs/UnmuteSource"
@@ -5204,6 +5161,9 @@
                     },
                     {
                       "$ref": "#/$defs/RestoreGateFill"
+                    },
+                    {
+                      "$ref": "#/$defs/RestoreDebleed"
                     },
                     {
                       "$ref": "#/$defs/RejoinSplit"
@@ -5671,12 +5631,6 @@
               },
               "type": "array"
             },
-            "off_speaker_mute_regions": {
-              "items": {
-                "$ref": "#/$defs/ClipOffSpeakerMuteRegion"
-              },
-              "type": "array"
-            },
             "segment_ref": {
               "anyOf": [
                 {
@@ -5798,33 +5752,6 @@
               "default": null
             },
             "start_s": {
-              "type": "number"
-            }
-          },
-          "required": [
-            "start_s",
-            "end_s"
-          ],
-          "type": "object"
-        },
-        "ClipOffSpeakerMuteRegion": {
-          "additionalProperties": false,
-          "properties": {
-            "end_s": {
-              "type": "number"
-            },
-            "fade_in_ms": {
-              "default": 5,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "fade_out_ms": {
-              "default": 5,
-              "minimum": 0,
-              "type": "integer"
-            },
-            "start_s": {
-              "minimum": 0,
               "type": "number"
             }
           },
@@ -6109,6 +6036,61 @@
             "text",
             "timeline_start",
             "timeline_end"
+          ],
+          "type": "object"
+        },
+        "DebleedBefore": {
+          "properties": {
+            "applied_debleed": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TrackDebleed"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "prev_debleed": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TrackDebleed"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "track_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "track_id"
+          ],
+          "type": "object"
+        },
+        "DebleedSpan": {
+          "properties": {
+            "depth_db": {
+              "minimum": 0.0,
+              "type": "number"
+            },
+            "end_s": {
+              "exclusiveMinimum": 0.0,
+              "type": "number"
+            },
+            "start_s": {
+              "minimum": 0.0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "start_s",
+            "end_s",
+            "depth_db"
           ],
           "type": "object"
         },
@@ -6642,12 +6624,6 @@
               },
               "type": "array"
             },
-            "retained_bleed_alignments": {
-              "items": {
-                "$ref": "#/$defs/RetainedBleedAlignmentDecision"
-              },
-              "type": "array"
-            },
             "session_suggestions": {
               "items": {
                 "$ref": "#/$defs/SessionSuggestion"
@@ -6778,7 +6754,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.12",
+              "default": "2.13",
               "type": "string"
             }
           },
@@ -7980,6 +7956,26 @@
           },
           "type": "object"
         },
+        "RestoreDebleed": {
+          "properties": {
+            "kind": {
+              "const": "restore_debleed",
+              "default": "restore_debleed",
+              "type": "string"
+            },
+            "tracks": {
+              "items": {
+                "$ref": "#/$defs/DebleedBefore"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          "required": [
+            "tracks"
+          ],
+          "type": "object"
+        },
         "RestoreGateFill": {
           "properties": {
             "kind": {
@@ -8017,93 +8013,6 @@
           },
           "required": [
             "tracks"
-          ],
-          "type": "object"
-        },
-        "RetainedBleedAlignmentDecision": {
-          "properties": {
-            "bleed_track_id": {
-              "type": "string"
-            },
-            "direct_track_id": {
-              "type": "string"
-            },
-            "end_s": {
-              "exclusiveMinimum": 0,
-              "type": "number"
-            },
-            "evidence_revision": {
-              "default": 1,
-              "type": "integer"
-            },
-            "id": {
-              "type": "string"
-            },
-            "media_key": {
-              "anyOf": [
-                {
-                  "pattern": "^sha256:[0-9a-f]{64}$",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null
-            },
-            "mode": {
-              "default": "auto",
-              "enum": [
-                "auto",
-                "manual",
-                "declined"
-              ],
-              "type": "string"
-            },
-            "offset_sec": {
-              "default": 0.0,
-              "type": "number"
-            },
-            "previous_timeline_start": {
-              "minimum": 0,
-              "type": "number"
-            },
-            "provenance": {
-              "default": "automatic",
-              "enum": [
-                "automatic",
-                "requested_scoped_override"
-              ],
-              "type": "string"
-            },
-            "source_id": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null
-            },
-            "start_s": {
-              "minimum": 0,
-              "type": "number"
-            },
-            "timeline_start": {
-              "minimum": 0,
-              "type": "number"
-            }
-          },
-          "required": [
-            "start_s",
-            "end_s",
-            "id",
-            "direct_track_id",
-            "bleed_track_id",
-            "previous_timeline_start",
-            "timeline_start"
           ],
           "type": "object"
         },
@@ -9328,6 +9237,21 @@
               ],
               "default": null
             },
+            "debleed": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TrackDebleed"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "debleed_disabled": {
+              "default": false,
+              "type": "boolean"
+            },
             "fader_db": {
               "default": 0.0,
               "maximum": 12.0,
@@ -9425,29 +9349,45 @@
             "timeline_empty": {
               "default": false,
               "type": "boolean"
-            },
-            "transcript_gate": {
-              "default": false,
-              "type": "boolean"
-            },
-            "transcript_gate_scope": {
-              "anyOf": [
-                {
-                  "items": {
-                    "$ref": "#/$defs/TranscriptGateScope"
-                  },
-                  "type": "array"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null
             }
           },
           "required": [
             "id",
             "label"
+          ],
+          "type": "object"
+        },
+        "TrackDebleed": {
+          "properties": {
+            "config_hash": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "reduction_db": {
+              "default": 0.0,
+              "type": "number"
+            },
+            "regime": {
+              "type": "string"
+            },
+            "source_sha256": {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "spans": {
+              "items": {
+                "$ref": "#/$defs/DebleedSpan"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "path",
+            "source_sha256",
+            "config_hash",
+            "regime"
           ],
           "type": "object"
         },
@@ -9725,34 +9665,6 @@
           },
           "required": [
             "track_id"
-          ],
-          "type": "object"
-        },
-        "TranscriptGateScope": {
-          "properties": {
-            "end_s": {
-              "exclusiveMinimum": 0,
-              "type": "number"
-            },
-            "source_id": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null
-            },
-            "start_s": {
-              "minimum": 0,
-              "type": "number"
-            }
-          },
-          "required": [
-            "start_s",
-            "end_s"
           ],
           "type": "object"
         },
@@ -10043,7 +9955,6 @@
     "Clip": "ignore",
     "ClipBleedRestore": "ignore",
     "ClipMuteRegion": "ignore",
-    "ClipOffSpeakerMuteRegion": "forbid",
     "ClipTiming": "ignore",
     "CombinedTranscript": "ignore",
     "CombinedUtterance": "ignore",
@@ -10053,6 +9964,8 @@
     "CutSpeech": "ignore",
     "CutSpeechTrack": "ignore",
     "CutSpeechWord": "ignore",
+    "DebleedBefore": "ignore",
+    "DebleedSpan": "ignore",
     "DocumentSyncSection": "ignore",
     "DuckingProposal": "forbid",
     "EdgeFade": "ignore",
@@ -10092,9 +10005,9 @@
     "RenderArtifacts": "ignore",
     "RenderInvalidation": "ignore",
     "RenderSection": "ignore",
+    "RestoreDebleed": "ignore",
     "RestoreGateFill": "ignore",
     "RestoreTrackLevels": "ignore",
-    "RetainedBleedAlignmentDecision": "ignore",
     "ReviewMixVersion": "ignore",
     "ReviewSection": "ignore",
     "RoomToneFill": "ignore",
@@ -10121,11 +10034,11 @@
     "TimelineSection": "ignore",
     "TimingStep": "ignore",
     "Track": "ignore",
+    "TrackDebleed": "ignore",
     "TrackLevelBefore": "ignore",
     "TrackProxy": "ignore",
     "TrackSeam": "ignore",
     "Transcript": "ignore",
-    "TranscriptGateScope": "ignore",
     "TranscriptWord": "ignore",
     "TranscriptsSection": "ignore",
     "UnmuteSource": "ignore",

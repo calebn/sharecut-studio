@@ -357,14 +357,6 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             mcp=named("apply_low_audibility_suppression_tool"),
             cli=named("podcast edit suppress-low-audibility"),
         ),
-        "SetBleedAlignmentMode": CommandSpec(
-            payload=p.SetBleedAlignmentModePayload,
-            handler=edits.set_bleed_alignment_mode,
-            guest=ReviewRole.EDITOR,
-            gui=NO_GUI_SENDER,
-            mcp=named("set_retained_bleed_alignment_mode_tool"),
-            cli=named("podcast edit bleed-alignment-choice"),
-        ),
         "RemoveEffect": CommandSpec(
             payload=p.RemoveEffectPayload,
             handler=edits.remove_effect,

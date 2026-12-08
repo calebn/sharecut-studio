@@ -589,6 +589,44 @@ def apply_sound_actions(project: EpisodeProject, defaults: dict[str, Any]) -> St
     return result.summary()
 
 
+def debleed_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSummary:
+    """Run pre-compression multitrack acoustic de-bleed across aligned dialogue tracks (#5631)."""
+    from podcast_mcp.edits.pipeline_restorers import apply_and_archive_debleed
+    from podcast_mcp.engines.debleed_pipeline import run_project_debleed
+
+    dialogue = [t for t in project.tracks if t.role == TrackRole.DIALOGUE]
+    prev_map = {
+        t.id: t.debleed.model_copy(deep=True) if t.debleed is not None else None for t in dialogue
+    }
+    with resolve_progress_task(
+        "debleed_tracks",
+        "De-bleeding dialogue tracks",
+        total=max(1, len(dialogue)),
+        prefer_parent=True,
+    ) as prog:
+        raise_if_cancel_requested(current_cancel_check())
+        prog.set_phase("debleed", f"De-bleeding {len(dialogue)} dialogue track(s)…")
+        outcomes = run_project_debleed(project, defaults)
+        prog.advance(max(1, len(dialogue)), message="De-bleed complete")
+
+    updates = [
+        (track, prev_map.get(track.id), track.debleed)
+        for track in dialogue
+        if prev_map.get(track.id) != track.debleed
+    ]
+    if updates:
+        apply_and_archive_debleed(project, updates)
+
+    applied = [o.track_id for o in outcomes if o.status == "applied"]
+    cached = [o.track_id for o in outcomes if o.status == "cached"]
+    unchanged = [o.track_id for o in outcomes if o.status == "unchanged"]
+    skipped = [o.track_id for o in outcomes if o.status == "skipped"]
+    return (
+        f"{len(applied)} de-bled ({', '.join(applied) or 'none'}); "
+        f"{len(cached)} cached; {len(unchanged)} clean; {len(skipped)} skipped"
+    )
+
+
 def extract_room_tone_beds(project: EpisodeProject, defaults: dict[str, Any]) -> StepSummary:
     """Cut a room-tone bed for each bedless dialogue track (``room_tone.extract_bed``)."""
     from podcast_mcp.edits.extracted_bed import bedless_reason, register_extracted_bed

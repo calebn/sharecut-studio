@@ -227,7 +227,7 @@ def test_overlapping_clips_on_one_track_get_separate_lanes(
 @pytest.mark.parametrize(
     "update",
     [
-        {"off_speaker_mute_regions": [{"start_s": 0.1, "end_s": 0.2}]},
+        {"bleed_restore": {"source_sha256": "a" * 64, "regions": [{"start_s": 0.1, "end_s": 0.2}]}},
         {"mute_regions": [{"start_s": 0.1, "end_s": 0.2, "fill": {"start_s": 5.0, "end_s": 6.0}}]},
     ],
 )
@@ -265,7 +265,6 @@ def test_ignored_words_are_muted_in_the_captured_audio(
 @pytest.mark.parametrize(
     "update",
     [
-        {"off_speaker_mute_regions": [{"start_s": 0.8, "end_s": 0.9}]},
         {"bleed_restore": {"source_sha256": "a" * 64, "regions": [{"start_s": 0.8, "end_s": 0.9}]}},
     ],
 )

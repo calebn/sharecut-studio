@@ -51,12 +51,11 @@ SHARED_FIELDS: dict[str, str] = {
     "ChapterProposal": ("end time title url"),
     "Clip": (
         "bleed_restore fade_in_curve fade_in_ms fade_out_curve fade_out_ms gain_db id join_in_mode mute_regions "
-        "off_speaker_mute_regions segment_ref source_end source_id source_start timeline_start timing track_id"
+        "segment_ref source_end source_id source_start timeline_start timing track_id"
     ),
     "ClipBleedRestore": ("regions source_sha256"),
     "ClipMuteRegion": ("end_s fade_in_ms fade_out_ms fill gain_db start_s"),
     "ClipTiming": ("evidence kind method steps"),
-    "ClipOffSpeakerMuteRegion": ("end_s fade_in_ms fade_out_ms start_s"),
     "CombinedTranscript": ("utterances"),
     "CombinedUtterance": ("end source_id speaker start text track_id"),
     "CommentActionItem": ("completed_at completed_by done id text"),
@@ -64,6 +63,8 @@ SHARED_FIELDS: dict[str, str] = {
     "CutSpeech": ("spans tracks"),
     "CutSpeechTrack": ("sound_spans speaker track_id words"),
     "CutSpeechWord": ("text timeline_end timeline_start"),
+    "DebleedBefore": ("applied_debleed prev_debleed track_id"),
+    "DebleedSpan": ("depth_db end_s start_s"),
     "DocumentSyncSection": "last_command guest_post_receipts",  # Source cuts write neither.
     "DuckingProposal": (
         "attack_sec depth_db dialogue_track_ids expected_plan_token expected_points "
@@ -102,10 +103,7 @@ SHARED_FIELDS: dict[str, str] = {
         "artifacts invalidations last_completed_step last_reconciliation_hash pipeline_runs "
         "proxy_manifests reconciliation_stale"
     ),
-    "RetainedBleedAlignmentDecision": (
-        "bleed_track_id direct_track_id end_s evidence_revision id media_key mode offset_sec "
-        "previous_timeline_start provenance source_id start_s timeline_start"
-    ),
+    "RestoreDebleed": ("kind tracks"),
     "ReviewMixVersion": (
         "audio_relpath created_at duration_sec id label mp3_relpath object_store_key "
         "object_store_uploaded_at sha256 source"
@@ -145,6 +143,7 @@ SHARED_FIELDS: dict[str, str] = {
         "resolved_by review_version_id timeline_end timeline_spans timeline_start track_ids "
         "updated_at"
     ),
+    "TrackDebleed": ("config_hash path reduction_db regime source_sha256 spans"),
     "Transcript": (
         "alignment_score_method archived_words asr_language audio_mtime_ns audio_sha256 audio_size "
         "language silence_filter_fingerprint source_id track_id user_edited "

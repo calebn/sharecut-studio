@@ -508,15 +508,6 @@ class SuppressLowAudibilityPayload(BaseModel):
     )
 
 
-class SetBleedAlignmentModePayload(BaseModel):
-    decision_id: str
-    mode: Literal["auto", "manual", "declined"]
-    track_id: str | None = None
-    start_sec: float | None = None
-    end_sec: float | None = None
-    override_placement_lock: bool = False
-
-
 _EXPECTED_TEXT_DESCRIPTION = (
     "Optional stale-index guard: the word (or space-joined phrase) text the "
     "client saw at these indices. When it no longer matches (whitespace-collapsed, "
@@ -1373,11 +1364,6 @@ class SuppressLowAudibilityCommand(DocumentCommandEnvelope):
     payload: SuppressLowAudibilityPayload
 
 
-class SetBleedAlignmentModeCommand(DocumentCommandEnvelope):
-    type: Literal["SetBleedAlignmentMode"] = "SetBleedAlignmentMode"
-    payload: SetBleedAlignmentModePayload
-
-
 class ReplaceTranscriptMatchesCommand(DocumentCommandEnvelope):
     type: Literal["ReplaceTranscriptMatches"] = "ReplaceTranscriptMatches"
     payload: ReplaceTranscriptMatchesPayload
@@ -1742,7 +1728,6 @@ DocumentCommandBody = Annotated[
     | ReconcileTranscriptCommand
     | SuppressBleedCommand
     | SuppressLowAudibilityCommand
-    | SetBleedAlignmentModeCommand
     | RemoveEffectCommand
     | ReplaceTranscriptMatchesCommand
     | CorrectTranscriptWordCommand

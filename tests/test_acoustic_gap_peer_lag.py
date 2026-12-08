@@ -324,29 +324,26 @@ def test_the_lag_is_the_one_reconcile_measures_and_is_zero_off_a_measured_path(
         assert lags.sec("audra", "lana", defaults=load_defaults()) == 0.0
 
 
-def test_a_gated_track_is_measured_before_its_transcript_gate(tmp_path: Path) -> None:
+def test_a_track_is_measured_unprocessed_for_reconciliation(tmp_path: Path) -> None:
     project = _project(tmp_path, Scene(), owner="audra")
-    project.tracks[0].transcript_gate = True
 
     with patch("podcast_mcp.engines.audio_audit.build_track_rms_caches") as build:
         build_reconciliation_caches(project, defaults=load_defaults())
 
     build.assert_called_once_with(
         project,
-        before_transcript_gate=True,
         private_copy=False,
         unprocessed=True,
         defaults=ANY,
     )
 
 
-def test_a_worker_inside_a_mutation_measures_a_gated_track_without_the_project_lock(
+def test_a_worker_inside_a_mutation_measures_a_track_without_the_project_lock(
     tmp_path: Path,
 ) -> None:
     """Tighten gathers candidates on pool threads while the mutating thread holds the project
-    lock; a gated track's pre-gate render must not wait for that lock (#1471)."""
+    lock; a track's render must not wait for that lock (#1471)."""
     project = _project(tmp_path, Scene(), owner="audra")
-    project.tracks[0].transcript_gate = True
 
     def render_raw(snapshot, track, path, _defaults):
         shutil.copy(tmp_path / "raw" / f"{track.id}.wav", path)

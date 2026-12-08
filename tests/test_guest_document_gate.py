@@ -1022,7 +1022,6 @@ EDITOR_PARITY_COMMANDS = [
     "ReplaceTranscriptMatches",
     "RestoreClipBleed",
     "RippleDeleteText",
-    "SetBleedAlignmentMode",
     "SetTranscriptWordAutomatic",
     "SetTranscriptWordSuppressed",
     "SetTranscriptWordTiming",

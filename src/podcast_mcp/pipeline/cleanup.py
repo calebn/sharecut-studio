@@ -105,7 +105,7 @@ def _calibrate_existing_cleanup_effects(
 def _needs_cleanup(project: EpisodeProject, track: Track, defaults: dict[str, Any]) -> bool:
     if any(c.track_id == track.id and c.effects for c in project.processing_chains):
         return True
-    if track.media is None or track.transcript_gate:
+    if track.media is None:
         return True
     fill = track.gate_fill
     if (

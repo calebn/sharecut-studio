@@ -1219,10 +1219,16 @@ def test_edit_ripple_delete_and_move_bad_params(minimal_project):
             {"suppressed_count": 0},
         ),
         (
-            "apply-bleed-mute",
-            ["--dry-run"],
-            "apply_bleed_mute",
-            {"candidate_count": 0},
+            "debleed",
+            [],
+            "debleed_tracks",
+            {
+                "applied_count": 0,
+                "cached_count": 0,
+                "unchanged_count": 0,
+                "skipped_count": 0,
+                "tracks": [],
+            },
         ),
     ],
 )

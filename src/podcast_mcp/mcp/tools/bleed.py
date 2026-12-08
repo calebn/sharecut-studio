@@ -1,4 +1,4 @@
-"""Host-only MCP tools for acoustic before-vs-after bleed diagnostics (#5630)."""
+"""Host-only MCP tools for pre-compression acoustic de-bleed and bleed diagnostics (#5630, #5631)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,12 @@ from mcp.types import AudioContent, TextContent
 
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import BleedDiagnoseService, to_mcp_audio_content
+from podcast_mcp.services.document import (
+    BleedDiagnoseService,
+    to_mcp_audio_content,
+)
+from podcast_mcp.services.jobs import run_audio_edit
+from podcast_mcp.util.project_state import REQUEST_RENDER_LOCK_TIMEOUT_SEC
 
 
 def diagnose_bleed_tool(
@@ -46,5 +51,45 @@ def diagnose_bleed_tool(
     ]
 
 
+def debleed_tracks_tool(
+    project_path: str,
+    force: bool = False,
+) -> str:
+    """Run pre-compression multitrack acoustic de-bleed across aligned dialogue tracks.
+
+    Produces per-track de-bled source WAVs under ``artifacts/debleed/`` using lag-compensated
+    expander + spectral postfilter de-bleed before compression and mastering. Tracks with
+    ``debleed_disabled=true`` are bypassed. One History Undo reverses the change.
+    """
+    ws = ProjectWorkspace.open(project_path)
+    return to_json(
+        run_audio_edit(
+            ws,
+            "debleed_tracks",
+            {"force": force},
+            lock_timeout=REQUEST_RENDER_LOCK_TIMEOUT_SEC,
+        )
+    )
+
+
+def set_track_debleed_tool(
+    project_path: str,
+    enabled: bool,
+    track_id: str | None = None,
+    speaker: str | None = None,
+) -> str:
+    """Enable or bypass pre-compression acoustic de-bleed on one dialogue track."""
+    ws = ProjectWorkspace.open(project_path)
+    return to_json(
+        run_audio_edit(
+            ws,
+            "set_track_debleed",
+            {"track_id": track_id, "speaker": speaker, "enabled": enabled},
+            lock_timeout=REQUEST_RENDER_LOCK_TIMEOUT_SEC,
+        )
+    )
+
+
 def register(mcp: MCPServer) -> None:
-    mcp.tool()(diagnose_bleed_tool)
+    for fn in (diagnose_bleed_tool, debleed_tracks_tool, set_track_debleed_tool):
+        mcp.tool()(fn)

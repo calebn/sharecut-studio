@@ -24,7 +24,6 @@ from podcast_mcp.models import (
     ClipBleedRestore,
     ClipJoinMode,
     ClipMuteRegion,
-    ClipOffSpeakerMuteRegion,
     EditMode,
     FadeCurve,
     MediaAsset,
@@ -101,7 +100,6 @@ RICH_KEYS = [
     "fade_out_curve",
     "join_in_mode",
     "mute_regions",
-    "off_speaker_mute_regions",
     "bleed_restore",
 ]
 
@@ -124,9 +122,6 @@ RICH = {
     "mute_regions": [
         {"start_s": 21.0, "end_s": 22.0, "fade_out_ms": 5, "fade_in_ms": 6},
         {"start_s": 23.0, "end_s": 23.5, "fade_out_ms": 5, "fade_in_ms": 5, "gain_db": -6.0},
-    ],
-    "off_speaker_mute_regions": [
-        {"start_s": 24.0, "end_s": 24.5, "fade_out_ms": 5, "fade_in_ms": 5}
     ],
     "bleed_restore": {"source_sha256": SHA, "regions": [{"start_s": 25.0, "end_s": 25.5}]},
 }
@@ -185,7 +180,6 @@ def _build(path: Path, *, with_extra: bool) -> Path:
                     ClipMuteRegion(start_s=21.0, end_s=22.0, fade_out_ms=5, fade_in_ms=6),
                     ClipMuteRegion(start_s=23.0, end_s=23.5, gain_db=-6.0),
                 ],
-                off_speaker_mute_regions=[ClipOffSpeakerMuteRegion(start_s=24.0, end_s=24.5)],
                 bleed_restore=ClipBleedRestore(
                     source_sha256=SHA, regions=[SourceSpan(start_s=25.0, end_s=25.5)]
                 ),
@@ -286,12 +280,6 @@ def test_rich_clip_optional_keys_and_positions(rich):
         ["start_s", "end_s", "fade_out_ms", "fade_in_ms"],
         ["start_s", "end_s", "fade_out_ms", "fade_in_ms", "gain_db"],
     ]
-    assert list(extract["off_speaker_mute_regions"][0]) == [
-        "start_s",
-        "end_s",
-        "fade_out_ms",
-        "fade_in_ms",
-    ]
     assert list(extract["bleed_restore"]) == ["source_sha256", "regions"]
     assert list(extract["bleed_restore"]["regions"][0]) == ["start_s", "end_s"]
 
@@ -301,7 +289,6 @@ def test_plain_clips_omit_every_optional_key(built):
         for key in (
             "gain_db",
             "fade_in_curve",
-            "off_speaker_mute_regions",
             "bleed_restore",
         ):
             assert key not in extract
@@ -331,17 +318,13 @@ def test_in_curve_alone_sits_between_fades_and_join_mode(built):
     assert extract["fade_in_curve"] == "equal_power"
 
 
-def test_join_in_mode_cut_and_off_speaker_alone(built):
+def test_join_in_mode_cut_alone(built):
     extract = _single_optional(
         built,
         join_in_mode=ClipJoinMode.CUT,
-        off_speaker_mute_regions=[ClipOffSpeakerMuteRegion(start_s=1.0, end_s=2.0)],
     )
-    assert list(extract) == [*EXTRACT_KEYS, "off_speaker_mute_regions"]
+    assert list(extract) == EXTRACT_KEYS
     assert extract["join_in_mode"] == "cut"
-    assert extract["off_speaker_mute_regions"] == [
-        {"start_s": 1.0, "end_s": 2.0, "fade_out_ms": 5, "fade_in_ms": 5}
-    ]
 
 
 def test_bleed_restore_alone_is_last(built):
@@ -376,7 +359,6 @@ def test_range_inside_rich_clip_slices_source_but_keeps_everything(rich):
     assert extract["fade_out_ms"] == 200
     assert extract["fade_out_curve"] == "s"
     assert extract["mute_regions"] == RICH["mute_regions"][:1]
-    assert extract["off_speaker_mute_regions"] == RICH["off_speaker_mute_regions"]
     assert extract["bleed_restore"] == RICH["bleed_restore"]
 
 
@@ -602,7 +584,6 @@ def test_round_trip_rich_clip_survives_paste(rich):
     assert clip.join_in_mode is ClipJoinMode.CROSSFADE
     assert (clip.fade_in_curve, clip.fade_out_curve) == (FadeCurve.EQUAL_POWER, FadeCurve.S)
     assert len(clip.mute_regions) == 2
-    assert len(clip.off_speaker_mute_regions) == 1
     assert clip.bleed_restore is not None
 
 

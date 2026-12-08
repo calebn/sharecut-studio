@@ -13,7 +13,6 @@ from typer.testing import CliRunner
 
 from podcast_mcp.cli.edit import edit_app
 from podcast_mcp.edits.edit_log import archive_timeline_op
-from podcast_mcp.edits.off_speaker_mute import OffSpeakerPlan
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.engines.mute_regions import add_source_mute
 from podcast_mcp.gui.server import create_app
@@ -33,7 +32,6 @@ from podcast_mcp.project.store import history_index_path, history_snapshot_ids
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document import EditService, HistoryService, TimelineService
-from podcast_mcp.services.document.analysis import AnalysisService
 from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
 from podcast_mcp.services.remote_mcp.allowlist import tools_for_capabilities
 from source_review_helpers import _cut, _project
@@ -582,28 +580,12 @@ def _mute(ws, start, end, *, action_id, tracks=("host",)):
     )
 
 
-def _off_speaker(ws, monkeypatch, *regions):
-    plan = OffSpeakerPlan(
-        track_id="host",
-        regions=[
-            {"start": a, "end": b, "duration": b - a, "audible_sec": b - a} for a, b in regions
-        ],
-    )
-    monkeypatch.setattr(
-        "podcast_mcp.edits.off_speaker_mute.plan_off_speaker_mutes", lambda *_a, **_k: plan
-    )
-    return AnalysisService(ws).mute_off_speaker(track_id="host")
-
-
 def _digest(ws):
     return json.dumps(
         [
             {
                 "id": c.id,
                 "mute_regions": [r.model_dump(mode="json") for r in c.mute_regions],
-                "off_speaker_mute_regions": [
-                    r.model_dump(mode="json") for r in c.off_speaker_mute_regions
-                ],
                 "fade_in_ms": c.fade_in_ms,
                 "fade_out_ms": c.fade_out_ms,
             }
@@ -639,29 +621,6 @@ def test_ordinary_range_mute_restores_alone(tmp_path):
     assert ws.project.editorial.edit_log == []
 
 
-def test_off_speaker_mute_restores_alone(tmp_path, monkeypatch):
-    ws = _workspace(tmp_path)
-    before = _digest(ws)
-    assert _off_speaker(ws, monkeypatch, (1, 2))["applied_count"] == 1
-    assert ws.project.clips[0].off_speaker_mute_regions
-    assert _states(ws) == ["ready"]
-    assert EditService(ws).revert_applied(_ids(ws))["status"] == "restored"
-    assert _digest(ws) == before
-
-
-def test_batch_of_off_speaker_edits_restores_each_and_all(tmp_path, monkeypatch):
-    ws = _workspace(tmp_path)
-    before = _digest(ws)
-    assert _off_speaker(ws, monkeypatch, (0.5, 1), (2, 3), (4, 5))["applied_count"] == 3
-    ids = _ids(ws)
-    assert _states(ws) == ["ready"] * 3
-    assert EditService(ws).revert_applied(ids[1:2])["status"] == "restored"
-    spans = [(r.start_s, r.end_s) for r in load_project(ws.path).clips[0].off_speaker_mute_regions]
-    assert spans == [(0.5, 1), (4, 5)]
-    assert EditService(ws).revert_applied(_ids(ws))["status"] == "restored"
-    assert _digest(ws) == before
-
-
 def test_later_overlapping_mute_with_an_inverse_blocks_the_earlier(tmp_path):
     ws = _workspace(tmp_path)
     earlier_before = _digest(ws)
@@ -684,33 +643,6 @@ def test_later_overlapping_mute_with_an_inverse_blocks_the_earlier(tmp_path):
     assert _digest(ws) == earlier_before
 
 
-def test_ordinary_and_off_speaker_over_the_same_span_restore_independently(tmp_path, monkeypatch):
-    ws = _workspace(tmp_path)
-    _mute(ws, 1, 2, action_id="ordinary")
-    _off_speaker(ws, monkeypatch, (1, 2))
-    ordinary, automatic = _ids(ws)
-    assert _states(ws) == ["ready", "ready"]
-    assert EditService(ws).revert_applied([ordinary])["status"] == "restored"
-    clip = load_project(ws.path).clips[0]
-    assert clip.mute_regions == []
-    assert [(r.start_s, r.end_s) for r in clip.off_speaker_mute_regions] == [(1, 2)]
-    assert EditService(ws).revert_applied([automatic])["status"] == "restored"
-    assert load_project(ws.path).clips[0].off_speaker_mute_regions == []
-
-
-def test_ordinary_restore_leaves_an_off_speaker_mute_it_did_not_write(tmp_path, monkeypatch):
-    ws = _workspace(tmp_path)
-    _off_speaker(ws, monkeypatch, (1, 2))
-    _mute(ws, 1, 2, action_id="ordinary")
-    automatic, ordinary = _ids(ws)
-    assert EditService(ws).revert_applied([automatic])["status"] == "restored"
-    clip = load_project(ws.path).clips[0]
-    assert [(r.start_s, r.end_s) for r in clip.mute_regions] == [(1, 2)]
-    assert clip.off_speaker_mute_regions == []
-    assert _states(ws) == ["ready"]
-    assert _ids(ws) == [ordinary]
-
-
 @pytest.mark.parametrize("existing", [(0.5, 1.5), (1.5, 2.5), (0.5, 1), (2, 3), (0.2, 3.5)])
 def test_a_mute_over_or_abutting_an_existing_region_is_history_only(tmp_path, existing):
     ws = _workspace(tmp_path)
@@ -719,13 +651,6 @@ def test_a_mute_over_or_abutting_an_existing_region_is_history_only(tmp_path, ex
     record = EditService(ws).list_applied_edits()["records"][-1]
     assert record["restore"]["state"] == "history_only"
     assert record["restore"]["code"] == "local_restore_requires_history"
-
-
-def test_an_off_speaker_mute_over_an_existing_region_is_history_only(tmp_path, monkeypatch):
-    ws = _workspace(tmp_path)
-    _off_speaker(ws, monkeypatch, (1, 2))
-    _off_speaker(ws, monkeypatch, (1.5, 2.5))
-    assert _states(ws) == ["blocked", "history_only"]
 
 
 def test_a_range_over_two_tracks_restores_every_track_with_one_record(tmp_path):
@@ -753,7 +678,6 @@ def test_split_after_the_mute_restores_both_halves(tmp_path):
     assert _states(ws)[0] == "ready"
     assert EditService(ws).revert_applied(_ids(ws)[:1])["status"] == "restored"
     assert not any(c.mute_regions for c in load_project(ws.path).clips)
-    assert not any(c.off_speaker_mute_regions for c in load_project(ws.path).clips)
 
 
 def test_a_clip_of_another_source_with_the_same_numbers_is_untouched(tmp_path):
@@ -800,39 +724,8 @@ def test_a_record_without_ownership_loads_and_restores_as_an_ordinary_mute(tmp_p
     assert load_project(ws.path).clips[0].mute_regions == []
 
 
-def test_only_an_off_speaker_record_carries_the_ownership_param(tmp_path, monkeypatch):
+def test_a_mute_that_wrote_nothing_new_has_no_inverse(tmp_path):
     ws = _workspace(tmp_path)
-    _mute(ws, 1, 2, action_id="ordinary")
-    _off_speaker(ws, monkeypatch, (3, 4))
-    ordinary, automatic = ws.project.editorial.edit_log
-    assert "mute_ownership" not in ordinary.params
-    assert automatic.params["mute_ownership"] == "off_speaker"
-
-
-def test_exact_off_speaker_restore_does_not_carve_an_overlapping_neighbour(tmp_path, monkeypatch):
-    ws = _workspace(tmp_path)
-    _off_speaker(ws, monkeypatch, (1, 2))
-    first = _ids(ws)[0]
-    # An off-speaker region no record owns, overlapping the recorded one.
-
-    def neighbour(p):
-        from podcast_mcp.engines.off_speaker_regions import add_off_speaker_mute
-        from podcast_mcp.models import ClipOffSpeakerMuteRegion
-
-        add_off_speaker_mute(p.clips[0], ClipOffSpeakerMuteRegion(start_s=1.5, end_s=2.5))
-
-    ws.mutate("before", "after", neighbour)
-    assert EditService(ws).revert_applied([first])["status"] == "restored"
-    spans = [(r.start_s, r.end_s) for r in load_project(ws.path).clips[0].off_speaker_mute_regions]
-    assert spans == [(1.5, 2.5)]
-
-
-def test_a_mute_that_wrote_nothing_new_has_no_inverse(tmp_path, monkeypatch):
-    ws = _workspace(tmp_path)
-    _off_speaker(ws, monkeypatch, (1, 2))
-    # The same stretch again writes nothing, so nothing new is archived or restorable.
-    assert _off_speaker(ws, monkeypatch, (1, 2))["applied_count"] == 0
-    assert _states(ws) == ["ready"]
     _hard_mute(ws, 3, 4)
     _mute(ws, 3, 4, action_id="again")
     last = EditService(ws).list_applied_edits()["records"][-1]
@@ -885,14 +778,6 @@ def test_a_later_mute_with_no_determinable_span_blocks_the_earlier_restore(tmp_p
     ws.mutate("before", "after", write)
     state = _only_the_first_record(ws)
     assert (state["state"], state["code"]) == ("blocked", "overlapped_by_unrestorable_mute")
-
-
-def test_a_later_history_only_mute_of_the_other_ownership_does_not_block(tmp_path, monkeypatch):
-    ws = _workspace(tmp_path)
-    _off_speaker(ws, monkeypatch, (1, 2))
-    _hard_mute(ws, 1.5, 2.5)
-    _mute(ws, 1, 2.2, action_id="ordinary")
-    assert _only_the_first_record(ws)["state"] == "ready"
 
 
 def test_a_later_cut_does_not_block_an_earlier_mute_restore(tmp_path):
@@ -1005,18 +890,6 @@ def _duplicated_source_workspace(root, *, second_regions=()):
     return _workspace(root, clips=clips, sources=sources)
 
 
-def test_off_speaker_mute_abutting_a_prior_mute_on_another_clip_is_history_only(
-    tmp_path, monkeypatch
-):
-    ws = _duplicated_source_workspace(tmp_path)
-    assert _off_speaker(ws, monkeypatch, (5, 5.5))["applied_count"] == 1
-    assert _off_speaker(ws, monkeypatch, (1, 2))["applied_count"] == 1
-
-    assert _states(ws)[-1] == "history_only"
-    by_id = {c.id: c for c in load_project(ws.path).clips}
-    assert [(r.start_s, r.end_s) for r in by_id["two"].off_speaker_mute_regions] == [(2, 2.5)]
-
-
 def test_batch_exactness_does_not_depend_on_clip_order(tmp_path):
     ws = _duplicated_source_workspace(tmp_path)
     svc = EditService(ws)
@@ -1108,34 +981,26 @@ def _two_source_workspace(root):
     return _workspace(root, clips=clips, sources=sources)
 
 
-def _two_source_mutes(ws, monkeypatch, off_speaker, spans):
+def _two_source_mutes(ws, spans):
     for n, (start, end) in enumerate(spans):
-        if off_speaker:
-            _off_speaker(ws, monkeypatch, (start, end))
-        else:
-            _mute(ws, start, end, action_id=f"r{n}")
+        _mute(ws, start, end, action_id=f"r{n}")
 
 
-@pytest.mark.parametrize("off_speaker", [False, True])
-def test_a_kept_mute_of_another_source_does_not_claim_the_restored_span(
-    tmp_path, monkeypatch, off_speaker
-):
+def test_a_kept_mute_of_another_source_does_not_claim_the_restored_span(tmp_path):
     ws = _two_source_workspace(tmp_path)
-    _two_source_mutes(ws, monkeypatch, off_speaker, [(4, 5), (1, 2)])
+    _two_source_mutes(ws, [(4, 5), (1, 2)])
     first, second = _ids(ws)
     assert _states(ws) == ["ready", "ready"]
     assert EditService(ws).revert_applied([second])["status"] == "restored"
     one, two = (c for c in sorted(load_project(ws.path).clips, key=lambda c: c.id))
-    regions = (lambda c: c.off_speaker_mute_regions) if off_speaker else (lambda c: c.mute_regions)
-    assert regions(one) == []
-    assert len(regions(two)) == 1
+    assert one.mute_regions == []
+    assert len(two.mute_regions) == 1
     assert _ids(ws) == [first]
 
 
-@pytest.mark.parametrize("off_speaker", [False, True])
-def test_mutes_of_different_sources_do_not_block_each_other(tmp_path, monkeypatch, off_speaker):
+def test_mutes_of_different_sources_do_not_block_each_other(tmp_path):
     ws = _two_source_workspace(tmp_path)
-    _two_source_mutes(ws, monkeypatch, off_speaker, [(1, 2), (4, 5)])
+    _two_source_mutes(ws, [(1, 2), (4, 5)])
     assert _states(ws) == ["ready", "ready"]
     assert EditService(ws).revert_applied(_ids(ws)[:1])["status"] == "restored"
 
@@ -1733,7 +1598,7 @@ def test_later_ripple_cut_blocks_split_and_batch_restore_rejoins_both(tmp_path):
 
 
 def test_split_rejoin_preserves_and_deduplicates_mutes_outer_fades_and_trims(tmp_path):
-    from podcast_mcp.models import ClipJoinMode, ClipOffSpeakerMuteRegion
+    from podcast_mcp.models import ClipJoinMode
 
     clip = Clip(
         id="orig_host",
@@ -1745,7 +1610,6 @@ def test_split_rejoin_preserves_and_deduplicates_mutes_outer_fades_and_trims(tmp
         fade_out_ms=35,
         join_in_mode=ClipJoinMode.CROSSFADE,
         mute_regions=[ClipMuteRegion(start_s=1.5, end_s=2.5)],
-        off_speaker_mute_regions=[ClipOffSpeakerMuteRegion(start_s=1.2, end_s=2.8)],
     )
     ws = _split_workspace(tmp_path, "mutes_trims", clips=[clip])
     TimelineService(ws).split_clip(2.0, track_id="host")
@@ -1754,7 +1618,6 @@ def test_split_rejoin_preserves_and_deduplicates_mutes_outer_fades_and_trims(tmp
     def post_split_edits(p):
         left, right = sorted(p.clips, key=lambda c: c.timeline_start)
         left.mute_regions.append(ClipMuteRegion(start_s=0.6, end_s=0.9))
-        right.off_speaker_mute_regions.append(ClipOffSpeakerMuteRegion(start_s=3.5, end_s=4.0))
         right.fade_out_ms = 50
         # Outer-edge trim on left half should stay allowed and preserve trimmed start.
         left.source_start = 0.4
@@ -1771,10 +1634,6 @@ def test_split_rejoin_preserves_and_deduplicates_mutes_outer_fades_and_trims(tmp
     assert (merged.fade_in_ms, merged.fade_out_ms) == (25, 50)
     assert merged.join_in_mode == ClipJoinMode.CROSSFADE
     assert [(r.start_s, r.end_s) for r in merged.mute_regions] == [(0.6, 0.9), (1.5, 2.5)]
-    assert [(r.start_s, r.end_s) for r in merged.off_speaker_mute_regions] == [
-        (1.2, 2.8),
-        (3.5, 4.0),
-    ]
 
 
 def test_timed_clip_split_including_hole_and_outer_trim_restores_timing(tmp_path):

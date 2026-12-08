@@ -13,6 +13,7 @@ Usage:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -23,7 +24,7 @@ SRC = ROOT / "tests" / "fixtures" / "aligned_dialogue"
 DEST = ROOT / "tests" / "fixtures" / "bleed_band_demo"
 
 CLIP_END_S = 20.0
-BAND = {"start_s": 8.0, "end_s": 11.0, "fade_out_ms": 5, "fade_in_ms": 5}
+BAND = {"start_s": 8.0, "end_s": 11.0, "depth_db": 18.0}
 
 
 def build(dest: Path) -> Path | None:
@@ -53,7 +54,16 @@ def build(dest: Path) -> Path | None:
     clips = data["timeline"]["clips"]
     reference = next(clip for clip in clips if clip["track_id"] == "reference")
     reference["source_end"] = CLIP_END_S
-    reference["off_speaker_mute_regions"] = [dict(BAND)]
+    ref_sha = hashlib.sha256((SRC / "raw" / "reference.wav").read_bytes()).hexdigest()
+    ref_track = next(track for track in data["timeline"]["tracks"] if track["id"] == "reference")
+    ref_track["debleed"] = {
+        "path": "raw/reference.wav",
+        "source_sha256": ref_sha,
+        "config_hash": "demo-bleed-band",
+        "regime": "spectral_plus_residual_expander",
+        "reduction_db": 18.0,
+        "spans": [dict(BAND)],
+    }
     data["timeline"]["duration_sec"] = max(
         clip["timeline_start"] + clip["source_end"] - clip["source_start"] for clip in clips
     )
@@ -105,9 +115,10 @@ def main() -> int:
 
     project = ProjectStore(out).load()
     bands = [
-        (clip.id, region)
-        for clip in project.timeline.clips
-        for region in clip.off_speaker_mute_regions
+        (track.id, span)
+        for track in project.timeline.tracks
+        if track.debleed is not None
+        for span in track.debleed.spans
     ]
     assert len(bands) == 1, bands
     print(f"wrote {out} (1 band on {bands[0][0]})")

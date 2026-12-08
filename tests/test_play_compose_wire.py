@@ -2654,7 +2654,7 @@ _EXPECTED = {
                 "next": {
                     "fix": {"autonomy": "needs_approval", "skill": "podcast-mute-bleed"},
                     "listen": "sl-1",
-                    "tools": ["apply_transcript_gate_tool"],
+                    "tools": ["debleed_tracks_tool", "diagnose_bleed_tool"],
                 },
                 "severity": "info",
                 "tracks": ["host"],
@@ -2719,7 +2719,7 @@ _EXPECTED = {
                 "next": {
                     "fix": {"autonomy": "needs_approval", "skill": "podcast-mute-bleed"},
                     "listen": "sl-1",
-                    "tools": ["apply_transcript_gate_tool"],
+                    "tools": ["debleed_tracks_tool", "diagnose_bleed_tool"],
                 },
                 "severity": "info",
                 "tracks": ["host"],

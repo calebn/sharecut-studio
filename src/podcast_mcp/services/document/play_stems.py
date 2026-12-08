@@ -704,25 +704,4 @@ class _PlayStems(_PlayCache):
         track = self.project.track_by_id(track_id)
         if track is None:
             raise unknown_track(track_id)
-        if track.transcript_gate:
-            return self._processed_audio(track_id, start, end, rerender=rerender)
-        render_project = snapshot_project(self.project)
-        render_track = render_project.track_by_id(track_id)
-        assert render_track is not None
-        render_track.transcript_gate = True
-        render_track.transcript_gate_scope = None
-        fingerprint = track_render_hash(render_project, track_id, defaults=self._defaults)
-        cache = self._segment_cache_path(track_id, start, end, fingerprint, rerender=rerender)
-        if rerender or not _window_file_ok(cache, start, end):
-            render_atomic(
-                cache,
-                lambda temporary: render_track_segment(
-                    render_project,
-                    track_id,
-                    start,
-                    end,
-                    temporary,
-                    self._defaults,
-                ),
-            )
-        return cache, "segment_render", start, end
+        return self._processed_audio(track_id, start, end, rerender=rerender)

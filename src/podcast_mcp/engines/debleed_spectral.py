@@ -1,0 +1,597 @@
+"""Candidate C: Adaptive frequency-domain multi-tap Wiener / NLMS spectral de-bleed (#5631).
+
+Estimates the complex acoustic transfer path from lag-aligned peer tracks into each
+victim track strictly on double-talk-free (peer-only) frames, then coherently subtracts
+bleed across peer-only and simultaneous-overlap frames while smoothly protecting
+victim-only speech on two-way room recordings.
+
+During simultaneous speech overlap, processing uses pure linear complex multi-tap
+subtraction (zero bin-by-bin nonlinear gating) to eliminate STFT musical noise / static.
+On confirmed peer-only frames, an optional Ephraim-Malah decision-directed 2D
+time-frequency smoothed post-filter gently cleans diffuse reverb tails down to the
+victim's natural room-floor spectrum.
+
+Every double-talk threshold and regularization term scales with each track's
+``LevelProfile`` or local signal power, keeping processing gain-invariant under J1
+(-12/-24 dB) recording level shifts.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+import numpy as np
+
+from podcast_mcp.engines.debleed_envelope import (
+    DEBLEED_MAX_LAG_SEC,
+    PairBleedCoupling,
+    apply_windowed_blocks,
+    envelope_to_db,
+    resolve_pair_couplings,
+    resolve_profiles,
+    shift_samples,
+    smooth_attack_release,
+)
+from podcast_mcp.engines.debleed_similarity import (
+    PairDirectionAssessment,
+    apply_power_domain_stft_debleed,
+    compute_pair_similarity,
+    resample_frame_curve,
+    resolve_pair_directions,
+)
+from podcast_mcp.engines.level_profile import VOICE_FLOOR_UNDER_SPEECH_DB, LevelProfile
+from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, db_to_amplitude
+
+_NUM_GUARD = 1e-12
+_STFT_FLOOR_RATIO = 1e-8
+_FREQ_SMOOTH_KERNEL = np.array([0.2, 0.6, 0.2], dtype=np.float64)
+
+
+@dataclass(frozen=True)
+class SpectralDebleedConfig:
+    """Configuration for adaptive frequency-domain multi-tap spectral de-bleed."""
+
+    num_taps: int = 7
+    pre_taps: int = 1
+    ridge_ratio: float = 0.012
+    nlms_step_size: float = 0.08
+    block_sec: float = 24.0
+    double_talk_margin_db: float = 2.5
+    min_adapt_frames: int = 10
+    min_verified_reduction_db: float = 1.0
+    max_subtraction_ratio: float = 1.25
+    use_postfilter: bool = True
+    postfilter_peer_only: bool = True
+    postfilter_beta: float = 0.85
+    postfilter_dd_alpha: float = 0.86
+    postfilter_freq_smooth: bool = True
+    postfilter_max_attenuation_db: float = 14.0
+    preserve_room_floor: bool = True
+    max_lag_sec: float = DEBLEED_MAX_LAG_SEC
+    require_waveform_coherence: bool = True
+    use_similarity_mask: bool = True
+    enable_power_fallback: bool = True
+    power_max_attenuation_db: float = 28.0
+    power_over_subtraction: float = 1.15
+
+
+@dataclass(frozen=True)
+class SpectralPairReport:
+    """Measured adaptation statistics for one ``(victim, peer)`` spectral cancellation pass."""
+
+    victim_id: str
+    peer_id: str
+    lag_ms: float | None
+    adapt_frames: int
+    estimated_reduction_db: float
+    applied: bool
+
+
+@dataclass(frozen=True)
+class SpectralDebleedResult:
+    """Output tracks, discovered couplings, and per-pair spectral cancellation reports."""
+
+    tracks: dict[str, np.ndarray]
+    couplings: dict[tuple[str, str], PairBleedCoupling]
+    pair_reports: tuple[SpectralPairReport, ...]
+
+
+def _stft_params(sample_rate: int) -> tuple[int, int]:
+    """Select power-of-two STFT size (~21-32 ms) and 75%-overlap hop for COLA synthesis."""
+    if sample_rate >= 32000:
+        n_fft = 1024
+    elif sample_rate >= 12000:
+        n_fft = 512
+    else:
+        n_fft = 256
+    return n_fft, n_fft // 4
+
+
+def _stft(samples: np.ndarray, n_fft: int, hop: int) -> tuple[np.ndarray, int]:
+    """Periodic-Hann STFT returning complex matrix ``(n_frames, n_bins)`` and padded length."""
+    arr = np.asarray(samples, dtype=np.float64).reshape(-1)
+    pad_edge = n_fft // 2
+    padded = np.pad(
+        arr, (pad_edge, pad_edge), mode="reflect" if arr.size > pad_edge else "constant"
+    )
+    n_frames = 1 + max(0, math.ceil((padded.size - n_fft) / hop))
+    total_padded = (n_frames - 1) * hop + n_fft
+    if total_padded > padded.size:
+        padded = np.pad(padded, (0, total_padded - padded.size), mode="constant")
+    window = np.hanning(n_fft + 1)[:-1]
+    frames = np.lib.stride_tricks.sliding_window_view(padded, n_fft)[::hop][:n_frames]
+    spec = np.fft.rfft(frames * window[None, :], axis=1)
+    return spec, total_padded
+
+
+def _istft(spec: np.ndarray, n_fft: int, hop: int, total_padded: int, out_len: int) -> np.ndarray:
+    """Exact COLA inverse STFT matching :func:`_stft`."""
+    window = np.hanning(n_fft + 1)[:-1]
+    time_frames = np.fft.irfft(spec, n=n_fft, axis=1) * window[None, :]
+    win_sq = window * window
+    out = np.zeros(total_padded, dtype=np.float64)
+    norm = np.zeros(total_padded, dtype=np.float64)
+    for idx in range(time_frames.shape[0]):
+        start = idx * hop
+        out[start : start + n_fft] += time_frames[idx]
+        norm[start : start + n_fft] += win_sq
+    pad_edge = n_fft // 2
+    valid = norm > _NUM_GUARD
+    out[valid] /= norm[valid]
+    return out[pad_edge : pad_edge + out_len]
+
+
+def _build_tap_tensor(spec_x: np.ndarray, num_taps: int, pre_taps: int) -> np.ndarray:
+    """Build multi-tap STFT regressor tensor of shape ``(n_frames, n_bins, num_taps)``."""
+    n_frames, n_bins = spec_x.shape
+    taps = np.zeros((n_frames, n_bins, num_taps), dtype=np.complex128)
+    for k in range(num_taps):
+        shift = k - pre_taps
+        if shift == 0:
+            taps[:, :, k] = spec_x
+        elif shift > 0 and shift < n_frames:
+            taps[shift:, :, k] = spec_x[:-shift]
+        elif shift < 0 and -shift < n_frames:
+            taps[:shift, :, k] = spec_x[-shift:]
+    return taps
+
+
+def _frame_activity_masks(
+    spec_y: np.ndarray,
+    spec_x: np.ndarray,
+    n_fft: int,
+    hop_sec: float,
+    victim_profile: LevelProfile,
+    peer_profile: LevelProfile,
+    *,
+    double_talk_margin_db: float,
+    sim_bleed_prob: np.ndarray | None = None,
+    allow_high_level_copy: bool = False,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return ``(adapt_mask, apply_weight, peer_only_weight, peer_active)`` J1-invariant."""
+    # Parseval RMS per STFT frame (windowed Hann power correction = sqrt(8/3)) normalized by each
+    # track's global live_reference_db so sparse blocks share the exact episode speech reference.
+    norm_scale = math.sqrt(max(n_fft, 1) * 0.375)
+    y_rms = np.sqrt(np.mean(np.abs(spec_y) ** 2, axis=1)) / norm_scale
+    x_rms = np.sqrt(np.mean(np.abs(spec_x) ** 2, axis=1)) / norm_scale
+    y_norm = y_rms * db_to_amplitude(-victim_profile.live_reference_db)
+    x_norm = x_rms * db_to_amplitude(-peer_profile.live_reference_db)
+    y_rel = envelope_to_db(y_norm)
+    x_rel = envelope_to_db(x_norm)
+
+    if not np.any(x_rel > float(DIGITAL_SILENCE_DB) + 1.0) or not np.any(
+        y_rel > float(DIGITAL_SILENCE_DB) + 1.0
+    ):
+        n_f = spec_y.shape[0]
+        zeros = np.zeros(n_f, dtype=np.float64)
+        return np.zeros(n_f, dtype=bool), zeros, zeros.copy(), np.zeros(n_f, dtype=bool)
+    peer_floor_offset_db = (
+        peer_profile.voice_floor_db - peer_profile.live_reference_db
+        if math.isfinite(peer_profile.voice_floor_db)
+        else -VOICE_FLOOR_UNDER_SPEECH_DB
+    )
+    peer_active = x_rel >= peer_floor_offset_db
+    strict_peer_only = peer_active & (x_rel >= y_rel + double_talk_margin_db)
+    if sim_bleed_prob is not None and (
+        allow_high_level_copy or int(np.count_nonzero(strict_peer_only)) < 10
+    ):
+        sim_peer_only = peer_active & (sim_bleed_prob >= 0.72)
+        if allow_high_level_copy:
+            strict_peer_only = strict_peer_only | sim_peer_only
+        else:
+            strict_peer_only = strict_peer_only | (sim_peer_only & (y_rel <= x_rel + 6.0))
+    victim_dominant = (y_rel >= peer_floor_offset_db) & (y_rel >= x_rel + double_talk_margin_db)
+    if int(np.count_nonzero(strict_peer_only)) < 10 and int(np.count_nonzero(victim_dominant)) < 5:
+        adapt_mask = peer_active
+    else:
+        adapt_mask = strict_peer_only
+
+    # Smooth two-way shield: 0.0 when victim clearly dominates peer, 1.0 on peer-only + overlap.
+    victim_lead_db = y_rel - x_rel
+    z_shield = np.clip((victim_lead_db - double_talk_margin_db) / 2.0, -20.0, 20.0)
+    not_victim_only = 1.0 / (1.0 + np.exp(2.0 * z_shield))
+    if sim_bleed_prob is not None and allow_high_level_copy:
+        not_victim_only = np.maximum(not_victim_only, sim_bleed_prob)
+    z_peer = np.clip((x_rel - peer_floor_offset_db) / 3.0, -20.0, 20.0)
+    peer_soft = 1.0 / (1.0 + np.exp(-2.0 * z_peer))
+    apply_weight = smooth_attack_release(
+        not_victim_only * peer_soft, hop_sec, attack_ms=12.0, release_ms=15.0
+    )
+    peer_only_weight = smooth_attack_release(
+        adapt_mask.astype(np.float64), hop_sec, attack_ms=18.0, release_ms=45.0
+    )
+    return (
+        adapt_mask,
+        np.clip(apply_weight, 0.0, 1.0),
+        np.clip(peer_only_weight, 0.0, 1.0),
+        peer_active,
+    )
+
+
+def _solve_multitap_wiener(
+    taps: np.ndarray,
+    spec_y: np.ndarray,
+    adapt_mask: np.ndarray,
+    *,
+    ridge_ratio: float,
+) -> np.ndarray:
+    """Solve regularized per-bin complex Wiener filter ``H`` of shape ``(n_bins, num_taps)``."""
+    x_p = taps[adapt_mask]
+    y_p = spec_y[adapt_mask]
+    _, _, n_taps = x_p.shape
+    cov = np.einsum("tfi,tfj->fij", np.conj(x_p), x_p)
+    rhs = np.einsum("tfi,tf->fi", np.conj(x_p), y_p)
+    mean_diag = np.real(np.trace(cov, axis1=1, axis2=2)) / max(n_taps, 1)
+    floor_guard = _STFT_FLOOR_RATIO * max(float(np.max(mean_diag)), _NUM_GUARD)
+    reg = np.maximum(ridge_ratio * mean_diag, floor_guard)
+    eye = np.eye(n_taps, dtype=np.complex128)[None, :, :]
+    cov_reg = cov + reg[:, None, None] * eye
+    return np.linalg.solve(cov_reg, rhs[:, :, None])[:, :, 0]
+
+
+def _predict_with_nlms_tracking(
+    taps: np.ndarray,
+    spec_y: np.ndarray,
+    h_init: np.ndarray,
+    adapt_mask: np.ndarray,
+    *,
+    step_size: float,
+    ridge_ratio: float,
+) -> np.ndarray:
+    """Predict bleed spectrogram using ``h_init`` with optional double-talk-gated NLMS tracking."""
+    if step_size <= 0.0:
+        return np.einsum("fi,tfi->tf", h_init, taps)
+    n_frames, n_bins, _ = taps.shape
+    h = h_init.copy()
+    pred = np.empty((n_frames, n_bins), dtype=np.complex128)
+    bin_power = np.mean(np.sum(np.abs(taps) ** 2, axis=2), axis=0)
+    eps = np.maximum(ridge_ratio * bin_power, _NUM_GUARD)
+    for t in range(n_frames):
+        x_t = taps[t]
+        b_t = np.sum(h * x_t, axis=1)
+        pred[t] = b_t
+        if adapt_mask[t]:
+            err = spec_y[t] - b_t
+            denom = np.sum(np.abs(x_t) ** 2, axis=1) + eps
+            h += (step_size * err / denom)[:, None] * np.conj(x_t)
+    return pred
+
+
+def _smoothed_postfilter_gain(
+    spec_y: np.ndarray,
+    residual: np.ndarray,
+    pred_capped: np.ndarray,
+    apply_weight: np.ndarray,
+    peer_only_weight: np.ndarray,
+    cfg: SpectralDebleedConfig,
+) -> np.ndarray:
+    """Ephraim-Malah decision-directed 2D-smoothed Wiener gain, bypassed on overlap by default."""
+    n_frames, n_bins = residual.shape
+    res_pow = np.abs(residual) ** 2
+    bleed_pow = np.abs(pred_capped) ** 2
+    min_gain = db_to_amplitude(-abs(cfg.postfilter_max_attenuation_db))
+    alpha = float(np.clip(cfg.postfilter_dd_alpha, 0.0, 0.98))
+    beta = max(cfg.postfilter_beta, 0.0)
+
+    # Decision-directed temporal recursion eliminates frame-to-frame musical noise.
+    gain_tf = np.ones((n_frames, n_bins), dtype=np.float64)
+    prev_clean_pow = res_pow[0].copy()
+    for t in range(n_frames):
+        noise_p = np.maximum(beta * bleed_pow[t], _NUM_GUARD)
+        inst_snr = np.maximum(res_pow[t] / noise_p, 0.0)
+        xi = alpha * (prev_clean_pow / noise_p) + (1.0 - alpha) * inst_snr
+        g_t = np.clip(xi / (1.0 + xi), min_gain, 1.0)
+        if cfg.postfilter_freq_smooth and n_bins >= 3:
+            padded = np.pad(g_t, (1, 1), mode="edge")
+            g_t = (
+                _FREQ_SMOOTH_KERNEL[0] * padded[:-2]
+                + _FREQ_SMOOTH_KERNEL[1] * padded[1:-1]
+                + _FREQ_SMOOTH_KERNEL[2] * padded[2:]
+            )
+        gain_tf[t] = g_t
+        prev_clean_pow = (g_t * g_t) * res_pow[t]
+
+    if cfg.preserve_room_floor:
+        floor_pow = np.percentile(np.abs(spec_y) ** 2, 10.0, axis=0)[None, :]
+        floor_gain = np.clip(np.sqrt(floor_pow / np.maximum(res_pow, _NUM_GUARD)), 0.0, 1.0)
+        gain_tf = np.maximum(gain_tf, floor_gain)
+
+    # Bypass nonlinear post-filter during simultaneous overlap (pure linear subtraction only!)
+    # so double-talk never exhibits STFT static/musical noise.
+    gate_w = peer_only_weight if cfg.postfilter_peer_only else apply_weight
+    return 1.0 - gate_w[:, None] * (1.0 - gain_tf)
+
+
+def _cancel_single_peer(
+    spec_y: np.ndarray,
+    spec_x: np.ndarray,
+    n_fft: int,
+    hop_sec: float,
+    victim_profile: LevelProfile,
+    peer_profile: LevelProfile,
+    cfg: SpectralDebleedConfig,
+    *,
+    sim_bleed_prob: np.ndarray | None = None,
+    allow_high_level_copy: bool = False,
+    waveform_coherent: bool = True,
+) -> tuple[np.ndarray, int, float, bool]:
+    """Run complex multi-tap Wiener/NLMS with phase-invariant power-domain fallback."""
+    adapt_mask, apply_weight, peer_only_weight, peer_active = _frame_activity_masks(
+        spec_y,
+        spec_x,
+        n_fft,
+        hop_sec,
+        victim_profile,
+        peer_profile,
+        double_talk_margin_db=cfg.double_talk_margin_db,
+        sim_bleed_prob=sim_bleed_prob,
+        allow_high_level_copy=allow_high_level_copy,
+    )
+    n_adapt = int(np.count_nonzero(adapt_mask))
+    if waveform_coherent and n_adapt >= cfg.min_adapt_frames:
+        taps = _build_tap_tensor(spec_x, cfg.num_taps, cfg.pre_taps)
+        h_wiener = _solve_multitap_wiener(taps, spec_y, adapt_mask, ridge_ratio=cfg.ridge_ratio)
+        pred = _predict_with_nlms_tracking(
+            taps,
+            spec_y,
+            h_wiener,
+            adapt_mask,
+            step_size=cfg.nlms_step_size,
+            ridge_ratio=cfg.ridge_ratio,
+        )
+        pred_weighted = pred * apply_weight[:, None]
+        y_mag = np.abs(spec_y)
+        b_mag = np.abs(pred_weighted)
+        cap_scale = np.minimum(
+            1.0, (cfg.max_subtraction_ratio * y_mag) / np.maximum(b_mag, _NUM_GUARD)
+        )
+        pred_capped = pred_weighted * cap_scale
+        residual = spec_y - pred_capped
+
+        before_p = float(np.mean(np.abs(spec_y[adapt_mask]) ** 2))
+        after_p = float(np.mean(np.abs(residual[adapt_mask]) ** 2))
+        reduction_db = (
+            10.0 * math.log10(max(before_p, _NUM_GUARD) / max(after_p, _NUM_GUARD))
+            if before_p > _NUM_GUARD
+            else 0.0
+        )
+        if reduction_db >= cfg.min_verified_reduction_db:
+            if cfg.use_postfilter:
+                eff_gain = _smoothed_postfilter_gain(
+                    spec_y, residual, pred_capped, apply_weight, peer_only_weight, cfg
+                )
+                residual = residual * eff_gain
+                after_post = float(np.mean(np.abs(residual[adapt_mask]) ** 2))
+                reduction_db = 10.0 * math.log10(
+                    max(before_p, _NUM_GUARD) / max(after_post, _NUM_GUARD)
+                )
+            return residual, n_adapt, reduction_db, True
+
+    if cfg.enable_power_fallback and sim_bleed_prob is not None:
+        return apply_power_domain_stft_debleed(
+            spec_y,
+            spec_x,
+            sim_bleed_prob,
+            peer_active,
+            max_attenuation_db=cfg.power_max_attenuation_db,
+            dd_alpha=cfg.postfilter_dd_alpha,
+            over_subtraction=cfg.power_over_subtraction,
+            preserve_room_floor=cfg.preserve_room_floor,
+        )
+    return spec_y, n_adapt, 0.0, False
+
+
+def _apply_spectral_block(
+    tracks: Mapping[str, np.ndarray],
+    sample_rate: int,
+    prof_map: Mapping[str, LevelProfile],
+    cfg: SpectralDebleedConfig,
+    *,
+    pair_lags_ms: Mapping[tuple[str, str], float] | None = None,
+    couplings: Mapping[tuple[str, str], PairBleedCoupling] | None = None,
+    pair_directions: Mapping[tuple[str, str], PairDirectionAssessment] | None = None,
+) -> SpectralDebleedResult:
+    """Run one single-pass spectral de-bleed block using pre-resolved global ``LevelProfile``s."""
+    track_ids = list(tracks.keys())
+    total_samples = min(np.asarray(tracks[tid]).size for tid in track_ids)
+    resolved_couplings = resolve_pair_couplings(
+        tracks,
+        sample_rate,
+        prof_map,
+        total_samples,
+        pair_lags_ms=pair_lags_ms,
+        couplings=couplings,
+        max_lag_sec=cfg.max_lag_sec,
+    )
+    n_fft, hop = _stft_params(sample_rate)
+    hop_sec = hop / sample_rate
+    raw_specs: dict[str, tuple[np.ndarray, int]] = {
+        tid: _stft(tracks[tid][:total_samples], n_fft, hop) for tid in track_ids
+    }
+    out_tracks: dict[str, np.ndarray] = {}
+    reports: list[SpectralPairReport] = []
+    for victim_id in track_ids:
+        arr = np.asarray(tracks[victim_id][:total_samples], dtype=np.float32)
+        if not prof_map[victim_id].live:
+            out_tracks[victim_id] = arr.copy()
+            continue
+        cur_spec, total_padded = raw_specs[victim_id]
+        cur_spec = cur_spec.copy()
+        any_applied = False
+        peers = sorted(
+            (pid for pid in track_ids if pid != victim_id and prof_map[pid].live),
+            key=lambda pid: resolved_couplings[(victim_id, pid)].peak_ncc,
+            reverse=True,
+        )
+        for peer_id in peers:
+            coupling = resolved_couplings[(victim_id, peer_id)]
+            can_run_power = cfg.enable_power_fallback and coupling.coherent
+            if (
+                cfg.require_waveform_coherence
+                and not coupling.waveform_coherent
+                and not can_run_power
+            ):
+                reports.append(
+                    SpectralPairReport(victim_id, peer_id, coupling.lag_ms, 0, 0.0, False)
+                )
+                continue
+            lag_ms = coupling.lag_ms if coupling.lag_ms is not None else 0.0
+            sim_prob_stft: np.ndarray | None = None
+            allow_high_level = False
+            if cfg.use_similarity_mask or cfg.enable_power_fallback:
+                sim = compute_pair_similarity(
+                    tracks[victim_id][:total_samples],
+                    tracks[peer_id][:total_samples],
+                    sample_rate,
+                    prof_map[victim_id],
+                    prof_map[peer_id],
+                    lag_ms=lag_ms,
+                )
+                direction = (
+                    pair_directions[(victim_id, peer_id)]
+                    if pair_directions is not None and (victim_id, peer_id) in pair_directions
+                    else sim.direction
+                )
+                if not direction.allow_bleed:
+                    reports.append(SpectralPairReport(victim_id, peer_id, lag_ms, 0, 0.0, False))
+                    continue
+                allow_high_level = direction.allow_high_level_copy
+                sim_prob_stft = sim.sim_bleed_prob
+            lag_samples = round((lag_ms / 1000.0) * sample_rate)
+            if lag_samples == 0:
+                peer_spec = raw_specs[peer_id][0]
+            else:
+                shifted_peer = shift_samples(
+                    np.asarray(tracks[peer_id][:total_samples], dtype=np.float64), lag_samples
+                )
+                peer_spec, _ = _stft(shifted_peer, n_fft, hop)
+            n_frames = min(cur_spec.shape[0], peer_spec.shape[0])
+            sim_stft = (
+                resample_frame_curve(sim_prob_stft, n_frames) if sim_prob_stft is not None else None
+            )
+            updated_spec, n_adapt, red_db, applied = _cancel_single_peer(
+                cur_spec[:n_frames],
+                peer_spec[:n_frames],
+                n_fft,
+                hop_sec,
+                prof_map[victim_id],
+                prof_map[peer_id],
+                cfg,
+                sim_bleed_prob=sim_stft,
+                allow_high_level_copy=allow_high_level,
+                waveform_coherent=(not cfg.require_waveform_coherence)
+                or coupling.waveform_coherent,
+            )
+            if applied:
+                cur_spec[:n_frames] = updated_spec
+                any_applied = True
+            reports.append(SpectralPairReport(victim_id, peer_id, lag_ms, n_adapt, red_db, applied))
+        if any_applied:
+            reconstructed = _istft(cur_spec, n_fft, hop, total_padded, total_samples)
+            out_tracks[victim_id] = reconstructed.astype(np.float32)
+        else:
+            out_tracks[victim_id] = arr.copy()
+    return SpectralDebleedResult(
+        tracks=out_tracks, couplings=resolved_couplings, pair_reports=tuple(reports)
+    )
+
+
+def apply_spectral_debleed(
+    tracks: Mapping[str, np.ndarray],
+    sample_rate: int,
+    *,
+    profiles: Mapping[str, LevelProfile] | None = None,
+    pair_lags_ms: Mapping[tuple[str, str], float] | None = None,
+    couplings: Mapping[tuple[str, str], PairBleedCoupling] | None = None,
+    pair_directions: Mapping[tuple[str, str], PairDirectionAssessment] | None = None,
+    config: SpectralDebleedConfig | None = None,
+) -> SpectralDebleedResult:
+    """Apply adaptive frequency-domain multi-tap spectral de-bleed across ``tracks``."""
+    cfg = config or SpectralDebleedConfig()
+    track_ids = list(tracks.keys())
+    if len(track_ids) < 2 or sample_rate <= 0:
+        return SpectralDebleedResult(
+            tracks={tid: np.asarray(arr, dtype=np.float32).copy() for tid, arr in tracks.items()},
+            couplings={},
+            pair_reports=(),
+        )
+    total_samples = min(np.asarray(tracks[tid]).size for tid in track_ids)
+    if total_samples <= 0:
+        return SpectralDebleedResult(
+            tracks={tid: np.zeros(0, dtype=np.float32) for tid in track_ids},
+            couplings={},
+            pair_reports=(),
+        )
+
+    prof_map = resolve_profiles(tracks, sample_rate, profiles)
+    block_len = round(cfg.block_sec * sample_rate)
+    if cfg.block_sec <= 0.0 or total_samples <= round(block_len * 1.25) or couplings is not None:
+        return _apply_spectral_block(
+            tracks,
+            sample_rate,
+            prof_map,
+            cfg,
+            pair_lags_ms=pair_lags_ms,
+            couplings=couplings,
+            pair_directions=pair_directions,
+        )
+
+    global_dirs = pair_directions
+    if global_dirs is None and (cfg.use_similarity_mask or cfg.enable_power_fallback):
+        global_cpls = resolve_pair_couplings(
+            tracks,
+            sample_rate,
+            prof_map,
+            total_samples,
+            pair_lags_ms=pair_lags_ms,
+            max_lag_sec=cfg.max_lag_sec,
+        )
+        global_dirs = resolve_pair_directions(tracks, sample_rate, prof_map, global_cpls)
+
+    best_couplings: dict[tuple[str, str], PairBleedCoupling] = {}
+    all_reports: list[SpectralPairReport] = []
+
+    def _run_block(sub: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+        res = _apply_spectral_block(
+            sub,
+            sample_rate,
+            prof_map,
+            cfg,
+            pair_lags_ms=pair_lags_ms,
+            pair_directions=global_dirs,
+        )
+        for pair, cpl in res.couplings.items():
+            prev = best_couplings.get(pair)
+            if prev is None or cpl.peak_ncc > prev.peak_ncc:
+                best_couplings[pair] = cpl
+        all_reports.extend(res.pair_reports)
+        return res.tracks
+
+    blended = apply_windowed_blocks(tracks, sample_rate, _run_block, block_sec=cfg.block_sec)
+    return SpectralDebleedResult(
+        tracks=blended,
+        couplings=best_couplings,
+        pair_reports=tuple(all_reports),
+    )

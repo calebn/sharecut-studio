@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import wave
-from dataclasses import asdict
 from pathlib import Path
 
 import pytest
@@ -14,17 +13,11 @@ from podcast_mcp.edits.insert_anchor import (
     capture_range_anchors,
     resolve_insert_anchor,
 )
-from podcast_mcp.edits.retained_bleed_alignment import (
-    PhraseAlignmentProposal,
-    _safe_batch_proposals,
-    plan_retained_bleed_alignment,
-)
 from podcast_mcp.edits.ripple import RippleRemoval
 from podcast_mcp.edits.session_air import GeometricPause, PauseActivity
 from podcast_mcp.edits.speech_energy_guard import speech_words_in
 from podcast_mcp.edits.timeline_ops import LaneUnavailable, _edge_on_timeline, bind_pause_effects
 from podcast_mcp.edits.verdict_cache import _heard
-from podcast_mcp.engines.bleed_gate import BleedGatePlan
 from podcast_mcp.engines.lane_words import lane_transcripts
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
@@ -33,10 +26,11 @@ from podcast_mcp.engines.session_timeline import (
 )
 from podcast_mcp.models import (
     Clip,
-    ClipOffSpeakerMuteRegion,
+    DebleedSpan,
     EpisodeProject,
     MediaAsset,
     Track,
+    TrackDebleed,
     TrackRole,
     Transcript,
     TranscriptWord,
@@ -46,6 +40,7 @@ from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.document.bleed_inspection import inspect_clip_bleed
 from podcast_mcp.services.document.segment_capture import capture_segment
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.hashing import sha256_file
 
 _STEPS = [
     {"at": 20, "delta_sec": 2},
@@ -98,7 +93,21 @@ def test_a_timed_clip_inspection_places_each_region_at_its_own_shift(
         audio.writeframes(b"\x01\x00" * 80000)
     project = EpisodeProject.create("inspection", str(tmp_path))
     project.ensure_dirs()
-    project.tracks.append(Track(id="host", label="Host", media=MediaAsset(path="host.wav")))
+    project.tracks.append(
+        Track(
+            id="host",
+            label="Host",
+            media=MediaAsset(path="host.wav"),
+            debleed=TrackDebleed(
+                path="host.wav",
+                source_sha256=sha256_file(tmp_path / "host.wav"),
+                config_hash="0" * 16,
+                regime="same_room",
+                spans=[DebleedSpan(start_s=lo, end_s=hi, depth_db=14.0) for lo, hi in regions],
+                reduction_db=14.0,
+            ),
+        )
+    )
     project.clips = [
         Clip(
             id="timed",
@@ -107,20 +116,10 @@ def test_a_timed_clip_inspection_places_each_region_at_its_own_shift(
             source_end=8,
             timeline_start=10,
             timing={"steps": [{"at": 5, "delta_sec": 2}]},
-            off_speaker_mute_regions=[
-                ClipOffSpeakerMuteRegion(start_s=lo, end_s=hi) for lo, hi in regions
-            ],
         )
     ]
     workspace = ProjectWorkspace.open(save_project(project))
-    import podcast_mcp.services.document.bleed_inspection as module
-
-    original = module.build_bleed_gate_plan
-    module.build_bleed_gate_plan = lambda *_a, **_k: BleedGatePlan()
-    try:
-        inspection = inspect_clip_bleed(workspace, "timed", track_id="host")
-    finally:
-        module.build_bleed_gate_plan = original
+    inspection = inspect_clip_bleed(workspace, "timed", track_id="host")
     assert [(r.timeline.start, r.timeline.end) for r in inspection.regions] == expected
 
 
@@ -255,64 +254,8 @@ def test_the_verdict_key_moves_with_the_timing_map_and_not_for_an_untimed_clip()
     other = _clip(timing={"steps": [{"at": 20, "delta_sec": 3}]})
     assert _heard(timed, 0, 500) != _heard(other, 0, 500)
     assert _heard(timed, 0, 500) != _heard(untimed, 0, 500)
-    assert len(_heard(untimed, 0, 500)) == 13
-    assert len(_heard(timed, 0, 500)) == 14
-
-
-def _proposal(start: float, source_len: float) -> PhraseAlignmentProposal:
-    return PhraseAlignmentProposal(
-        decision_id=f"d{start}",
-        direct_track_id="host",
-        bleed_track_id="guest",
-        clip_id="a",
-        source_id=None,
-        source_start=10,
-        source_end=10 + source_len,
-        phrase_source_start=10,
-        phrase_source_end=11,
-        previous_timeline_start=start,
-        timeline_start=start,
-        offset_sec=0.0,
-        provenance="automatic",
-        validation_windows=1,
-        max_residual_ms=0.0,
-    )
-
-
-def test_a_proposal_footprint_is_its_timeline_window_when_the_plan_records_one() -> None:
-    first, second, wide = _proposal(100.0, 10.0), _proposal(109.0, 10.0), _proposal(105.0, 10.0)
-    windows = {first.decision_id: 8.0, second.decision_id: 8.0, wide.decision_id: 8.0}
-    kept, reasons = _safe_batch_proposals((first, second), windows)
-    assert len(kept) == 2 and reasons == ()
-    kept, reasons = _safe_batch_proposals((first, wide), windows)
-    assert kept == () and reasons
-    kept, reasons = _safe_batch_proposals((first, second))
-    assert kept == () and reasons
-
-
-def test_a_proposal_carries_no_extra_field_so_its_preview_keys_are_unchanged() -> None:
-    assert "timeline_length" not in asdict(_proposal(1.0, 1.0))
-
-
-def test_planning_on_a_timed_clip_records_the_window_and_an_untimed_plan_records_none(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from test_retained_bleed_alignment import _episode, gate_abstains
-
-    gate_abstains(monkeypatch)
-    plan = plan_retained_bleed_alignment(
-        _episode(tmp_path / "untimed"), start_sec=0.8, end_sec=3.5, defaults=load_defaults()
-    )
-    assert len(plan.proposals) == 1 and plan.windows == {}
-    timed = _episode(tmp_path / "timed")
-    timed.clips[0] = Clip.model_validate(
-        {**timed.clips[0].model_dump(), "timing": {"steps": [{"at": 3.21, "delta_sec": 0.1}]}}
-    )
-    plan = plan_retained_bleed_alignment(
-        timed, start_sec=0.8, end_sec=3.5, defaults=load_defaults()
-    )
-    (proposal,) = plan.proposals
-    assert plan.windows == {proposal.decision_id: pytest.approx(2.04)}
+    assert len(_heard(untimed, 0, 500)) == 12
+    assert len(_heard(timed, 0, 500)) == 13
 
 
 def test_a_timed_clip_segment_capture_is_refused_with_its_code(tmp_path: Path) -> None:

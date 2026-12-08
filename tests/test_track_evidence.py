@@ -32,13 +32,14 @@ from podcast_mcp.engines.ungated_audio import load_mono_full
 from podcast_mcp.models import (
     ClipBleedRestore,
     ClipMuteRegion,
-    ClipOffSpeakerMuteRegion,
     EpisodeProject,
+    TrackDebleed,
 )
 from podcast_mcp.models.episode import SourceSpan
 from podcast_mcp.util import batch_scope as scope_module
 from podcast_mcp.util import process
 from podcast_mcp.util.batch_scope import batch_scope
+from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.process import CalledProcessError
 from test_audio_eval import (
     CLIP_LAYOUTS,
@@ -56,10 +57,9 @@ JUMP, WAVEFORM = 8000, 16000
 
 
 def _render_reference(project: EpisodeProject, tmp_path: Path) -> dict[int, np.ndarray]:
-    """What the render of the track, gate off and chain left out, decodes to at each rate."""
+    """What the render of the track, chain left out, decodes to at each rate."""
     snapshot = project.model_copy(deep=True)
     track = snapshot.track_by_id("caleb")
-    track.transcript_gate = False
     snapshot.processing_chains = []
     path = tmp_path / "reference.wav"
     timeline_render.render_track_from_timeline(snapshot, track, path, load_defaults())
@@ -129,29 +129,11 @@ def _with_mutes(project: EpisodeProject, workspace: Path) -> None:
     ]
 
 
-def _with_off_speaker(project: EpisodeProject, workspace: Path) -> None:
-    for clip in [c for c in project.clips if c.track_id == "caleb"][:3]:
-        clip.off_speaker_mute_regions = [
-            ClipOffSpeakerMuteRegion(
-                start_s=clip.source_start + 0.4, end_s=clip.source_start + 1.1, fade_out_ms=30
-            ),
-            ClipOffSpeakerMuteRegion(
-                start_s=clip.source_start + 1.6, end_s=clip.source_start + 1.65
-            ),
-        ]
-
-
-def _with_gate_on(project: EpisodeProject, workspace: Path) -> None:
-    project.track_by_id("caleb").transcript_gate = True
-
-
 SETUPS = {
     "mutes": _with_mutes,
-    "off-speaker": _with_off_speaker,
     "gate fill": _with_gate_fill,
     "second source": lambda project, workspace: _with_second_source(project, workspace),
     "chain kept in the project": lambda project, workspace: _chained(project),
-    "gate on in the project": _with_gate_on,
 }
 
 
@@ -281,7 +263,13 @@ def _declines(project: EpisodeProject) -> Declined | tuple:
 
 
 def _with_bleed_restore(project: EpisodeProject, workspace: Path) -> None:
-    _with_off_speaker(project, workspace)
+    track = project.track_by_id("caleb")
+    track.debleed = TrackDebleed(
+        path="raw/caleb.flac",
+        source_sha256=sha256_file(workspace / "raw" / "caleb.flac"),
+        config_hash="0" * 16,
+        regime="same_room",
+    )
     for clip in [c for c in project.clips if c.track_id == "caleb"]:
         clip.bleed_restore = ClipBleedRestore(
             source_sha256="0" * 64,
@@ -531,7 +519,6 @@ def test_the_key_moves_with_every_input_of_the_tree(tmp_path: Path) -> None:
         "offset": lambda: setattr(clips[1], "timeline_start", clips[1].timeline_start + 0.5),
         "source range": lambda: setattr(clips[2], "source_end", clips[2].source_end - 0.25),
         "mute": lambda: _with_mutes(project, workspace),
-        "off-speaker": lambda: _with_off_speaker(project, workspace),
         "fill": lambda: _with_gate_fill(project, workspace),
     }.items():
         change()

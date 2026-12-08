@@ -19,7 +19,6 @@ from podcast_mcp.engines.clips_ops import (
 )
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, TrackRole
-from podcast_mcp.models.episode import ClipOffSpeakerMuteRegion
 
 HELPER = "a Clip field was added or changed: make full_clip() set it and check shell_copy_clip"
 
@@ -32,31 +31,15 @@ def _variants() -> dict[str, Clip]:
     return {
         "full": full_clip(),
         "bare": _bare(),
-        "off_speaker_set_empty": Clip(
-            id="c",
-            track_id="t",
-            source_start=0,
-            source_end=4,
-            timeline_start=1,
-            off_speaker_mute_regions=[],
-        ),
         "bleed_restore_set_none": Clip(
             id="c", track_id="t", source_start=0, source_end=4, timeline_start=1, bleed_restore=None
-        ),
-        "off_speaker_only": Clip(
-            id="c",
-            track_id="t",
-            source_start=0,
-            source_end=4,
-            timeline_start=1,
-            off_speaker_mute_regions=[ClipOffSpeakerMuteRegion(start_s=1, end_s=2)],
         ),
     }
 
 
 def _sets(clip: Clip) -> list[set[str]]:
     sets = [clip.model_fields_set]
-    for region in [*clip.mute_regions, *clip.off_speaker_mute_regions]:
+    for region in clip.mute_regions:
         sets.append(region.model_fields_set)
         if getattr(region, "fill", None) is not None:
             sets.append(region.fill.model_fields_set)
@@ -81,7 +64,7 @@ def test_full_clip_sets_every_field_to_a_non_default_value():
     for name, field in Clip.model_fields.items():
         default = field.get_default(call_default_factory=True)
         assert getattr(clip, name) != default, f"{name}: {HELPER}"
-    assert all(getattr(clip, name) for name in ("mute_regions", "off_speaker_mute_regions"))
+    assert clip.mute_regions
     assert clip.bleed_restore is not None and clip.bleed_restore.regions
     assert any(region.fill is not None for region in clip.mute_regions)
 
@@ -118,8 +101,6 @@ def test_mutating_every_nested_part_of_the_copy_leaves_the_original_alone():
     made.mute_regions.append(made.mute_regions[0].model_copy())
     made.mute_regions[0].start_s = 0.1
     made.mute_regions[0].fill.start_s = 0.2
-    made.off_speaker_mute_regions[0].end_s = 9.9
-    made.off_speaker_mute_regions.clear()
     made.bleed_restore.regions[0].start_s = 0.3
     made.bleed_restore.regions.append(made.bleed_restore.regions[0])
     made.bleed_restore.source_sha256 = "b" * 64

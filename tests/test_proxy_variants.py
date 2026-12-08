@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 import wave
-from collections import Counter
 from contextlib import contextmanager
 from unittest.mock import MagicMock
 
@@ -11,10 +10,9 @@ import pytest
 
 from gated_track import transcribed_gate_project
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.engines import bleed_gate, source_proxy_audio, timeline_render
+from podcast_mcp.engines import source_proxy_audio
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.engines.play_audit import proxy_render_hash, track_render_hash
-from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.play_audit import proxy_render_hash
 from podcast_mcp.engines.source_proxy_audio import SourceProxyInputs, render_source_proxy_inputs
 from podcast_mcp.models import (
     Clip,
@@ -932,7 +930,7 @@ def _proxy_pcm(ws, tmp_path, name):
         return wav.readframes(wav.getnframes())
 
 
-def test_suppressing_a_word_on_an_ungated_track_changes_no_proxy_sample(workspace, tmp_path):
+def test_suppressing_a_word_changes_no_proxy_sample(workspace, tmp_path):
     ws = workspace
     transcribed_gate_project(ws, gate=False)
     defaults = load_defaults()
@@ -944,104 +942,11 @@ def test_suppressing_a_word_on_an_ungated_track_changes_no_proxy_sample(workspac
     assert after.render_hashes == before.render_hashes
 
 
-def test_suppressing_a_word_on_a_gated_track_moves_both_render_hashes(workspace):
-    ws = workspace
-    transcribed_gate_project(ws, gate=True)
-    defaults = load_defaults()
-    track_before = track_render_hash(ws.project, "host", defaults=defaults)
-    proxy_before = proxy_render_hash(ws.project, "host", defaults=defaults)
-    ws.project.transcripts[0].words[0].suppressed = True
-    assert track_render_hash(ws.project, "host", defaults=defaults) != track_before
-    assert proxy_render_hash(ws.project, "host", defaults=defaults) != proxy_before
-
-
-def test_a_basis_read_builds_each_gated_lane_projection_once(workspace, monkeypatch):
-    ws = workspace
-    transcribed_gate_project(ws, gate=True)
-    ws.project.tracks.append(
-        Track(
-            id="peer",
-            label="Peer",
-            media=MediaAsset(path="raw/host.wav"),
-            transcript_gate=True,
-        )
-    )
-    ws.project.clips = [
-        Clip(id=tid, track_id=tid, source_start=0.0, source_end=1.0, timeline_start=0.0)
-        for tid in ("host", "peer")
-    ]
-    defaults = ws.effective_config()
-    expected = pv.project_basis(ws.project, defaults)
-    lane_spans = SessionTimeline.lane_clip_spans
-    observations: Counter[str] = Counter()
-
-    def observe(timeline, lane):
-        observations[lane] += 1
-        return lane_spans(timeline, lane)
-
-    monkeypatch.setattr(SessionTimeline, "lane_clip_spans", observe)
-    with frozen_state():
-        basis = pv.project_basis(ws.project, defaults)
-    assert basis == expected
-    assert observations == {"host": 1, "peer": 1}
-
-    observations.clear()
-    ws.project.transcripts[0].words[0].suppressed = True
-    with frozen_state():
-        changed = pv.project_basis(ws.project, defaults)
-    assert changed.render_hashes != basis.render_hashes
-    assert observations == {"host": 1, "peer": 1}
-
-
-def test_gate_resolves_each_selected_recording_once_per_lane_read(workspace, monkeypatch):
-    ws = workspace
-    ws.project.clips = [
-        Clip(
-            id=f"clip-{i}",
-            track_id="host",
-            source_start=i / 2,
-            source_end=(i + 1) / 2,
-            timeline_start=i / 2,
-        )
-        for i in range(2)
-    ]
-    take = ws.project.raw_dir() / "take.wav"
-    take.write_bytes((ws.project.raw_dir() / "host.wav").read_bytes())
-    ws.project.sources = [SourceRecording(id="take", path="raw/take.wav")]
-    ws.project.clips.append(
-        Clip(
-            id="take",
-            track_id="host",
-            source_id="take",
-            source_start=0.0,
-            source_end=0.5,
-            timeline_start=1.0,
-        )
-    )
-    resolve = timeline_render.resolve_clip_audio_path
-    seen: Counter[str | None] = Counter()
-
-    def observe(project, track, clip):
-        seen[clip.source_id] += 1
-        return resolve(project, track, clip)
-
-    monkeypatch.setattr(timeline_render, "resolve_clip_audio_path", observe)
-    defaults = ws.effective_config()
-    with frozen_state():
-        rows = bleed_gate.bleed_gate_payload(ws.project, "host", defaults=defaults)["inputs"]
-        assert len(rows[0]["clips"]) == 3
-        assert len(rows[0]["media"]) == 2
-        assert seen == {None: 1, "take": 1}
-        take.unlink()
-        unavailable = bleed_gate.bleed_gate_payload(ws.project, "host", defaults=defaults)["inputs"]
-        assert unavailable[0]["media"] == []
-
-
 def test_final_basis_reads_retargeted_media_inside_an_outer_scope(
     workspace, monkeypatch, fast_encode
 ):
     ws = workspace
-    transcribed_gate_project(ws, gate=True)
+    transcribed_gate_project(ws, gate=False)
     raw = ws.project.raw_dir()
     source = raw / "take.wav"
     original = raw / "original.wav"

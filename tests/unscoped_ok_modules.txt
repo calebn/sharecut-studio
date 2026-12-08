@@ -21,16 +21,11 @@ test_approve_guard_blocked_ripple.py
 test_approve_read_ledger.py
 test_audio_audit.py
 test_audio_check_override.py
-test_bleed_alignment_cli.py
-test_bleed_alignment_surfaces.py
 test_bleed_commands_coded_errors_pin.py
-test_bleed_gate_regressions.py
 test_bleed_lag_segments.py
 test_bleed_latency.py
 test_bleed_restore_commands.py
 test_bleed_restore_inspection.py
-test_bleed_review.py
-test_bleed_tools_pin.py
 test_boundary_audio.py
 test_boundary_precision.py
 test_bounded_restore_contract.py
@@ -131,14 +126,11 @@ test_mcp_timeline_extended.py
 test_mcp_tool_errors.py
 test_mcp_tools.py
 test_media_store.py
-test_merge_bleed_lag_pieces.py
 test_model_needed_jobs.py
 test_model_needed_rnnoise.py
 test_move_clips.py
 test_mute_in_place.py
 test_object_store_cors.py
-test_off_speaker_mute.py
-test_off_speaker_restore.py
 test_pause_current_operation_contract.py
 test_pause_evidence_identity_contract.py
 test_pause_hardlink_identity_contract.py
@@ -203,7 +195,6 @@ test_registry_privacy_guest.py
 test_remote_mcp.py
 test_rename_project.py
 test_render_precision.py
-test_retained_bleed_alignment.py
 test_review_gate_text_limit.py
 test_review_media_object_store.py
 test_review_share.py
@@ -251,7 +242,6 @@ test_track_media.py
 test_track_mix.py
 test_transcribe_cache.py
 test_transcript_archive.py
-test_transcript_bleed_mute.py
 test_transcript_cleanup_history.py
 test_transcript_export.py
 test_transcript_reconcile.py

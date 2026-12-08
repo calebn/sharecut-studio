@@ -127,7 +127,6 @@ NESTED: dict[str, dict[str, str]] = {
         "edit_decisions": "items",
         "edit_log": "list",
         "chapters": "list",
-        "retained_bleed_alignments": "shared",
         "sound_actions": "shared",
         "speaker_splits": "shared",
         "record_sessions": "shared",

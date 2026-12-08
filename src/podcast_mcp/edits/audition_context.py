@@ -169,7 +169,7 @@ HYPOTHESIS_CATALOG: dict[str, dict[str, Any]] = {
         "confidence": "measured",
         "autonomy": "needs_approval",
         "skill": "podcast-mute-bleed",
-        "tools": ["apply_transcript_gate_tool"],
+        "tools": ["debleed_tracks_tool", "diagnose_bleed_tool"],
         "meaning": "This track's words in the window are all suppressed (bleed smell).",
     },
     "clip_skew": {
@@ -240,16 +240,16 @@ HYPOTHESIS_CATALOG: dict[str, dict[str, Any]] = {
     "retained_bleed_misalignment": {
         "severity": "warn",
         "confidence": "measured",
-        "autonomy": "auto_ok",
+        "autonomy": "needs_approval",
         "skill": "podcast-mute-bleed",
         "tools": [
             "play_compose_tool",
-            "align_retained_bleed_tool",
-            "set_retained_bleed_alignment_mode_tool",
+            "diagnose_bleed_tool",
+            "debleed_tracks_tool",
         ],
         "meaning": (
-            "A local delayed copy remains audible. Timing evidence does not establish owner absence. "
-            "Preserve overlapping speech; preview safe local alignment and respect saved timing choices."
+            "A local delayed copy remains audible. Diagnose before-vs-after bleed and "
+            "run pre-compression de-bleed on the aligned dialogue tracks."
         ),
     },
     "echo_risk": {
@@ -257,7 +257,7 @@ HYPOTHESIS_CATALOG: dict[str, dict[str, Any]] = {
         "confidence": "measured",
         "autonomy": "needs_approval",
         "skill": "podcast-mute-bleed",
-        "tools": ["play_compose_tool", "apply_transcript_gate_tool"],
+        "tools": ["play_compose_tool", "debleed_tracks_tool", "diagnose_bleed_tool"],
         "meaning": (
             "One dialogue mic carries a delayed, attenuated copy of another speaker "
             "(same-room bleed): the mix doubles that voice."

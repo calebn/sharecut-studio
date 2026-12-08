@@ -301,7 +301,11 @@ def test_audition_context_reports_echo_risk_with_a_listen_at_the_strongest_examp
     # Measured over the stems' analysis span, not the 3.0-6.0 s window a render covers.
     assert (hyp["evidence"]["span_start"], hyp["evidence"]["span_end"]) == (0.0, 20.0)
     assert hyp["next"]["fix"] == {"skill": "podcast-mute-bleed", "autonomy": "needs_approval"}
-    assert hyp["next"]["tools"] == ["play_compose_tool", "apply_transcript_gate_tool"]
+    assert hyp["next"]["tools"] == [
+        "play_compose_tool",
+        "debleed_tracks_tool",
+        "diagnose_bleed_tool",
+    ]
     warning = next(w for w in ctx["warnings"] if w.startswith("echo_risk:"))
     assert "guest carries host's voice" in warning
     assert "podcast-mute-bleed" in warning
@@ -513,7 +517,7 @@ def test_audition_context_exposes_long_delay_without_claiming_owner_absence(tmp_
     assert hypothesis["evidence"]["long_delay_summary"]["owner_absence_proven"] is False
     assert hypothesis["evidence"]["long_delay_summary"]["lag_ms"] == pytest.approx(150, abs=1)
     assert hypothesis["next"]["fix"]["skill"] == "podcast-mute-bleed"
-    assert "align_retained_bleed_tool" in hypothesis["next"]["tools"]
+    assert "debleed_tracks_tool" in hypothesis["next"]["tools"]
 
 
 def _pinned_tracks() -> dict[str, np.ndarray]:

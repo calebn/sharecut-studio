@@ -1276,8 +1276,6 @@ def test_a_gated_lane_stamp_may_probe_but_a_second_stamp_finds_the_probe_cached(
 ) -> None:
 
     project = _project(tmp_path)
-    for track in project.tracks:
-        track.transcript_gate = True
     spawned: list[object] = []
     real_run, real_popen = subprocess.run, subprocess.Popen
 

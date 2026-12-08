@@ -404,8 +404,15 @@ def test_window_policy(minimal_project, spec, duration, window):
 
 
 def test_transcript_gate_true(minimal_project):
+    from podcast_mcp.models import TrackDebleed
+
     ws = workspace(minimal_project)
-    ws.project.tracks[0].transcript_gate = True
+    ws.project.tracks[0].debleed = TrackDebleed(
+        path="raw/host.wav",
+        source_sha256="0" * 64,
+        config_hash="0" * 16,
+        regime="same_room",
+    )
     ws.save()
     ctx = TranscriptService(ws).word_timing_context(EXTRA).model_dump()
     assert ctx["transcript_gate"] is True

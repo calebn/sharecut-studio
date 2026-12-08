@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.12" },
+    "version": { "const": "2.13" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -467,14 +467,15 @@
           "type": "boolean",
           "description": "Saved mix mute: the mix, play and bounce leave the track out. Edits, stems and analysis still cover it."
         },
-        "transcript_gate": {
-          "type": "boolean",
-          "description": "When true, attenuate acoustically verified foreign speech while protecting owner phrases and uncertain audio."
-        },
-        "transcript_gate_scope": {
-          "anyOf": [{ "type": "array", "items": { "$ref": "#/$defs/TranscriptGateScope" } }, { "type": "null" }],
+        "debleed": {
+          "anyOf": [{ "$ref": "#/$defs/TrackDebleed" }, { "type": "null" }],
           "default": null,
-          "description": "Selected source-media ranges for the gate; null means the whole track, including legacy enabled flags."
+          "description": "Pre-compression multitrack acoustic de-bleed WAV artifact and attenuated source-clock spans."
+        },
+        "debleed_disabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Per-track manual bypass for pre-compression acoustic de-bleed."
         },
         "proxy": { "anyOf": [{ "$ref": "#/$defs/TrackProxy" }, { "type": "null" }] }
       }
@@ -515,14 +516,31 @@
         "channels": { "type": ["integer", "null"] }
       }
     },
-    "TranscriptGateScope": {
+    "DebleedSpan": {
       "type": "object",
       "required": ["start_s", "end_s"],
-      "description": "Gate scope in source-media seconds, retained through timeline edits; end_s must exceed start_s.",
+      "description": "Source-media span attenuated by pre-compression acoustic de-bleed; end_s must exceed start_s.",
       "properties": {
         "start_s": { "type": "number", "minimum": 0 },
         "end_s": { "type": "number", "exclusiveMinimum": 0 },
-        "source_id": { "type": ["string", "null"] }
+        "depth_db": { "type": "number", "minimum": 0, "default": 0 }
+      }
+    },
+    "TrackDebleed": {
+      "type": "object",
+      "required": ["path", "source_sha256", "config_hash", "regime"],
+      "description": "Pre-compression multitrack acoustic de-bleed artifact on the track's source clock.",
+      "properties": {
+        "path": { "type": "string" },
+        "source_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "config_hash": { "type": "string" },
+        "regime": { "type": "string" },
+        "reduction_db": { "type": "number", "default": 0 },
+        "spans": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/DebleedSpan" },
+          "default": []
+        }
       }
     },
     "RoomToneFill": {
@@ -546,18 +564,6 @@
           "oneOf": [{ "$ref": "#/$defs/RoomToneFill" }, { "type": "null" }],
           "default": null
         },
-        "fade_out_ms": { "type": "integer", "minimum": 0, "default": 5 },
-        "fade_in_ms": { "type": "integer", "minimum": 0, "default": 5 }
-      }
-    },
-    "ClipOffSpeakerMuteRegion": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["start_s", "end_s"],
-      "description": "Occurrence-owned automatic SOURCE envelope. Original bounds and fades survive crops and splits. Ordinary mute, Lower, and fill ownership remain separate.",
-      "properties": {
-        "start_s": { "type": "number", "minimum": 0 },
-        "end_s": { "type": "number" },
         "fade_out_ms": { "type": "integer", "minimum": 0, "default": 5 },
         "fade_in_ms": { "type": "integer", "minimum": 0, "default": 5 }
       }
@@ -609,11 +615,6 @@
           "enum": ["fade", "crossfade", "cut"],
           "default": "fade"
         },
-        "off_speaker_mute_regions": {
-          "type": "array",
-          "items": { "$ref": "#/$defs/ClipOffSpeakerMuteRegion" },
-          "default": []
-        },
         "bleed_restore": {
           "oneOf": [{ "$ref": "#/$defs/ClipBleedRestore" }, { "type": "null" }],
           "default": null
@@ -640,7 +641,6 @@
         "edit_decisions": { "type": "array", "items": { "$ref": "#/$defs/EditDecision" } },
         "edit_log": { "type": "array", "items": { "$ref": "#/$defs/AppliedEditRecord" } },
         "chapters": { "type": "array", "items": { "$ref": "#/$defs/ChapterMarker" } },
-        "retained_bleed_alignments": { "type": "array", "default": [], "items": { "$ref": "#/$defs/RetainedBleedAlignmentDecision" } },
         "sound_actions": { "type": "array", "default": [], "items": { "$ref": "#/$defs/SoundActionRecord" } },
         "speaker_splits": { "type": "array", "default": [], "items": { "$ref": "#/$defs/SpeakerSplit" } },
         "record_sessions": { "type": "array", "default": [], "items": { "$ref": "#/$defs/RecordSessionRecord" } },
@@ -760,26 +760,6 @@
         "confidence": { "type": "number", "minimum": 0, "maximum": 1 }
       }
     },
-    "RetainedBleedAlignmentDecision": {
-      "type": "object",
-      "description": "Source-scoped complete direct-phrase timing choice; end_s must exceed start_s. Saved manual and declined modes block automatic corrections.",
-      "required": ["id", "direct_track_id", "bleed_track_id", "start_s", "end_s", "previous_timeline_start", "timeline_start"],
-      "properties": {
-        "id": { "type": "string" },
-        "direct_track_id": { "type": "string" },
-        "bleed_track_id": { "type": "string" },
-        "source_id": { "type": ["string", "null"], "default": null },
-        "media_key": { "type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$", "default": null },
-        "start_s": { "type": "number", "minimum": 0 },
-        "end_s": { "type": "number", "exclusiveMinimum": 0 },
-        "mode": { "type": "string", "enum": ["auto", "manual", "declined"], "default": "auto" },
-        "offset_sec": { "type": "number", "default": 0 },
-        "previous_timeline_start": { "type": "number", "minimum": 0 },
-        "timeline_start": { "type": "number", "minimum": 0 },
-        "provenance": { "type": "string", "enum": ["automatic", "requested_scoped_override"], "default": "automatic" },
-        "evidence_revision": { "type": "integer", "default": 1 }
-      }
-    },
     "SoundActionRecord": {
       "type": "object",
       "description": "A non-speech sound Apply suggested actions lowered or left, in source seconds on track_id; the pipeline skips a sound recorded here even after its lower is removed by hand. end_s must exceed start_s.",
@@ -817,6 +797,7 @@
             { "$ref": "#/$defs/RestoreTrackLevels" },
             { "$ref": "#/$defs/ClearExtractedBed" },
             { "$ref": "#/$defs/RestoreGateFill" },
+            { "$ref": "#/$defs/RestoreDebleed" },
             { "$ref": "#/$defs/RejoinSplit" },
             { "type": "null" }
           ],
@@ -992,6 +973,29 @@
       "properties": {
         "kind": { "const": "restore_gate_fill", "default": "restore_gate_fill" },
         "tracks": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/GateFillBefore" } }
+      }
+    },
+    "DebleedBefore": {
+      "type": "object",
+      "required": ["track_id"],
+      "properties": {
+        "track_id": { "type": "string" },
+        "prev_debleed": {
+          "oneOf": [{ "$ref": "#/$defs/TrackDebleed" }, { "type": "null" }],
+          "default": null
+        },
+        "applied_debleed": {
+          "oneOf": [{ "$ref": "#/$defs/TrackDebleed" }, { "type": "null" }],
+          "default": null
+        }
+      }
+    },
+    "RestoreDebleed": {
+      "type": "object",
+      "required": ["tracks"],
+      "properties": {
+        "kind": { "const": "restore_debleed", "default": "restore_debleed" },
+        "tracks": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/DebleedBefore" } }
       }
     },
     "QuietSpan": {

@@ -24,7 +24,6 @@ OPTIONAL_KEYS = [
     "gain_db",
     "fade_in_curve",
     "fade_out_curve",
-    "off_speaker_mute_regions",
     "bleed_restore",
 ]
 FULL_KEYS = [
@@ -40,7 +39,6 @@ FULL_KEYS = [
     "fade_out_curve",
     "join_in_mode",
     "mute_regions",
-    "off_speaker_mute_regions",
     "bleed_restore",
 ]
 
@@ -65,7 +63,6 @@ def _rich():
         gain_db=-3.0,
         fade_in_curve="s",
         fade_out_curve="equal_power",
-        off_speaker_mute_regions=[{"start_s": 0.1, "end_s": 0.2}],
         bleed_restore={"source_sha256": "ab", "regions": [{"start_s": 0.0, "end_s": 1.0}]},
     )
 

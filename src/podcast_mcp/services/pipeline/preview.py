@@ -41,9 +41,7 @@ def rerender_preview(
     should_reconcile = reconcile
     if should_reconcile is None:
         should_reconcile = policy.reconciles_on_render
-    reconcile_before_gate = should_reconcile and any(
-        track.transcript_gate for track in project.tracks
-    )
+    reconcile_before_gate = False
     reconcile_fingerprint_at_start = (
         audio_state_fingerprint(project, defaults=defaults) if should_reconcile else None
     )

@@ -11,8 +11,18 @@ from typer.testing import CliRunner
 from podcast_mcp.cli.main import app
 from podcast_mcp.engines.lane_words import requested_word_keys
 from podcast_mcp.gui.server import create_app
-from podcast_mcp.mcp.tools import timeline
 from podcast_mcp.mcp.tools import transcript as mcp_transcript
+from podcast_mcp.models import (
+    Clip,
+    EpisodeProject,
+    MediaAsset,
+    Track,
+    TrackRole,
+    Transcript,
+    TranscriptWord,
+    save_project,
+)
+from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import AnalysisService
 from podcast_mcp.services.document_sync import (
     DocumentSyncService,
@@ -29,13 +39,48 @@ from podcast_mcp.services.document_sync.payloads import (
 from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
 from podcast_mcp.services.remote_mcp.tools import tool_input_schema
 from podcast_mcp.util.coded_error import CodedValueError
-from test_bleed_alignment_surfaces import _workspace
+from podcast_mcp.util.wav import pcm_wav_header
 from test_document_command_boundary import _edit_share, _seed_premix
 from test_multi_take_reconcile import _two_take_project
 
 BAD_WORD = [{"nope": 1}]
 GOOD_WORD = [{"track_id": "uncertain", "word_index": 0}]
-WINDOW = {"track_id": "uncertain", "start_sec": 0.8, "end_sec": 3.5}
+
+
+def _workspace(tmp_path: Path) -> ProjectWorkspace:
+    ws_dir = tmp_path / "ep"
+    raw = ws_dir / "raw"
+    raw.mkdir(parents=True)
+    pcm = b"\x00\x00" * 16000
+    (raw / "uncertain.wav").write_bytes(pcm_wav_header(len(pcm), sample_rate=16000) + pcm)
+    project = EpisodeProject.create("ep", str(ws_dir))
+    project.timeline.tracks = [
+        Track(
+            id="uncertain",
+            label="Uncertain",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(path="raw/uncertain.wav", duration_sec=1.0, sample_rate=16000),
+        )
+    ]
+    project.timeline.clips = [
+        Clip(id="c1", track_id="uncertain", source_start=0.0, source_end=1.0, timeline_start=0.0)
+    ]
+    project.transcripts = [
+        Transcript(
+            track_id="uncertain",
+            words=[
+                TranscriptWord(
+                    text="hi",
+                    start=0.1,
+                    end=0.4,
+                    audibility_status="bleed",
+                )
+            ],
+        )
+    ]
+    path = ws_dir / "episode.sharecut"
+    save_project(project, path)
+    return ProjectWorkspace.open(path)
 
 
 def _journal_types(path: Path) -> list[str]:
@@ -160,56 +205,6 @@ def test_cli_malformed_words_json_is_a_coded_error(tmp_path, extra):
     assert _journal_types(ws.path) == []
 
 
-@pytest.mark.parametrize(
-    "call",
-    [
-        lambda path: timeline.set_retained_bleed_alignment_mode_tool(str(path), "d", "x"),  # type: ignore[arg-type]
-        lambda path: submit_host_document_command(
-            path, "SetBleedAlignmentMode", {"decision_id": "d", "mode": "x"}
-        ),
-    ],
-    ids=["mcp", "host"],
-)
-def test_invalid_mode_is_coded_invalid_mode_on_the_host_path(tmp_path, call):
-    ws = _workspace(tmp_path)
-    with pytest.raises(
-        CodedValueError, match="alignment mode must be auto, manual, or declined"
-    ) as e:
-        call(ws.path)
-    assert e.value.code == "invalid_mode"
-    assert _journal_types(ws.path) == []
-
-
-def test_invalid_payload_outside_the_mode_is_invalid_payload(tmp_path):
-    ws = _workspace(tmp_path)
-    with pytest.raises(CodedValueError) as excinfo:
-        submit_host_document_command(ws.path, "SetBleedAlignmentMode", {"mode": "auto"})
-    assert excinfo.value.code == "invalid_payload"
-    assert str(excinfo.value) == "SetBleedAlignmentMode: decision_id: Field required"
-
-
-def test_cli_invalid_mode_is_rejected_by_the_option_check(tmp_path):
-    ws = _workspace(tmp_path)
-    before = ws.path.read_bytes()
-    result = CliRunner().invoke(
-        app,
-        [
-            "edit",
-            "bleed-alignment-choice",
-            "--project",
-            str(ws.path),
-            "--decision",
-            "d",
-            "--mode",
-            "x",
-        ],
-    )
-    assert result.exit_code == 2
-    assert "mode must be auto, manual, or declined" in result.output
-    assert ws.path.read_bytes() == before
-    assert _journal_types(ws.path) == []
-
-
 def _invoke(*args: str):
     return CliRunner().invoke(app, ["edit", *args])
 
@@ -253,24 +248,6 @@ def test_cli_suppress_bleed_with_a_real_word_key_journals_the_validated_words(tm
     assert _last_payload(ws.path)["words"] == GOOD_WORD
 
 
-@pytest.mark.parametrize("lock", [False, True], ids=["default", "override-placement-lock"])
-def test_cli_bleed_alignment_choice_journals_one_row_with_the_lock_flag(tmp_path, lock):
-    ws = _workspace(tmp_path)
-    common = ["--project", str(ws.path), "--track", "uncertain", "--start", "0.8", "--end", "3.5"]
-    preview = _invoke("align-retained-bleed", *common, "--dry-run")
-    assert preview.exit_code == 0, preview.output
-    assert _journal_types(ws.path) == []
-    decision = json.loads(preview.output)["proposals"][0]["decision_id"]
-    flag = ["--override-placement-lock"] if lock else []
-    choice = _invoke(
-        "bleed-alignment-choice", *common, "--decision", decision, "--mode", "declined", *flag
-    )
-    assert choice.exit_code == 0, choice.output
-    assert json.loads(choice.output)["mode"] == "declined"
-    assert _journal_types(ws.path) == ["SetBleedAlignmentMode"]
-    assert _last_payload(ws.path)["override_placement_lock"] is lock
-
-
 def test_gap_fill_suppress_low_audibility_with_real_word_key_journals_one_row(tmp_path):
     ws = _workspace(tmp_path)
     reply = json.loads(
@@ -286,22 +263,6 @@ def test_gap_fill_suppress_bleed_journals_one_row_through_the_plane(tmp_path):
     assert reply["applied"] is True
     assert reply["dry_run"] is False
     assert _journal_types(ws.path) == ["SuppressBleed"]
-
-
-def test_gap_fill_set_bleed_alignment_mode_journals_one_row_through_the_plane(tmp_path):
-    ws = _workspace(tmp_path)
-    preview = json.loads(
-        mcp_transcript.align_retained_bleed_tool(str(ws.path), **WINDOW, apply=False)
-    )
-    assert _journal_types(ws.path) == []
-    decision_id = preview["proposals"][0]["decision_id"]
-    reply = json.loads(
-        timeline.set_retained_bleed_alignment_mode_tool(
-            str(ws.path), decision_id, "declined", **WINDOW
-        )
-    )
-    assert reply["mode"] == "declined"
-    assert _journal_types(ws.path) == ["SetBleedAlignmentMode"]
 
 
 def test_cli_suppress_bleed_dry_run_with_a_real_word_key_previews_without_journaling(tmp_path):
@@ -385,15 +346,6 @@ def test_host_http_malformed_word_item_is_a_422_and_mode_x_stays_a_422(tmp_path)
     assert bad_word.status_code == 422
     assert "track_id" in bad_word.text
     assert "invalid_request" in bad_word.text
-    bad_mode = client.post(
-        url,
-        json={
-            "type": "SetBleedAlignmentMode",
-            "payload": {"decision_id": "d", "mode": "x"},
-            **base,
-        },
-    )
-    assert bad_mode.status_code == 422
     assert _journal_types(ws.path) == []
 
 
@@ -422,12 +374,3 @@ def test_guest_mcp_malformed_word_item_is_invalid_arguments(
     assert out["error"]["code"] == -32602
     assert out["error"]["data"]["error_code"] == "invalid_arguments"
     assert "words.0.track_id" in out["error"]["message"]
-
-
-def test_bad_mode_does_not_mask_another_field_error(tmp_path):
-    secret = "s3cret-mode"
-    with pytest.raises(CodedValueError) as excinfo:
-        validate_payload("SetBleedAlignmentMode", {"mode": secret})
-    assert excinfo.value.code == "invalid_payload"
-    assert "decision_id: Field required" in str(excinfo.value)
-    assert secret not in str(excinfo.value)

@@ -14,7 +14,7 @@ from typer.testing import CliRunner
 
 from podcast_mcp.edits.bleed_restore_targets import BleedRestoreChangedError
 from podcast_mcp.gui.server import create_app
-from podcast_mcp.models import Clip, ClipOffSpeakerMuteRegion, MediaAsset, Track
+from podcast_mcp.models import Clip, DebleedSpan, MediaAsset, Track, TrackDebleed
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document.bleed_inspection import inspect_clip_bleed
@@ -26,18 +26,30 @@ from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.services.document_sync.projection_types import ViewProjection
 from podcast_mcp.services.document_sync.projections import projection_for_command
 from podcast_mcp.services.document_sync.service import STALE_TARGET_ERRORS
+from podcast_mcp.util.hashing import sha256_file
 from sqlite_helpers import FailingConnection
 
 
 @pytest.fixture
 def restore_project(minimal_project: Path) -> Path:
     ws = ProjectWorkspace.open(minimal_project)
+    raw_host = ws.project.workspace_path() / "raw" / "host.wav"
+    debleed_path = ws.project.artifacts_dir() / "debleed" / "host.wav"
+    debleed_path.parent.mkdir(parents=True, exist_ok=True)
+    debleed_path.write_bytes(raw_host.read_bytes())
     ws.project.tracks = [
         Track(
             id="host",
             label="Host",
-            transcript_gate=False,
             media=MediaAsset(path="raw/host.wav", duration_sec=5),
+            debleed=TrackDebleed(
+                path="artifacts/debleed/host.wav",
+                source_sha256=sha256_file(raw_host),
+                config_hash="0" * 16,
+                regime="same_room",
+                spans=[DebleedSpan(start_s=1.0, end_s=2.0, depth_db=14.0)],
+                reduction_db=14.0,
+            ),
         )
     ]
     ws.project.clips = [
@@ -47,7 +59,6 @@ def restore_project(minimal_project: Path) -> Path:
             source_start=0,
             source_end=5,
             timeline_start=0,
-            off_speaker_mute_regions=[ClipOffSpeakerMuteRegion(start_s=1, end_s=2)],
         )
     ]
     ws.save()
@@ -109,8 +120,8 @@ def test_host_inspection_endpoint_is_read_only(restore_project):
     )
     assert response.status_code == 200, response.text
     inspection = response.json()
-    assert inspection["plan_state"] == "disabled"
-    assert inspection["regions"][0]["kind"] == "bleed_mute:off_speaker"
+    assert inspection["plan_state"] == "ready"
+    assert inspection["regions"][0]["kind"] == "late_gate"
     assert inspection["regions"][0]["target"]["expected_head_id"] == "root"
     assert restore_project.read_bytes() == before
 

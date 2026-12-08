@@ -124,6 +124,7 @@ def _run_step_published(
 AUDIO_AFFECTING_STEPS = frozenset(
     {
         "align_tracks",
+        "debleed_tracks",
         "extract_room_tone_beds",
         "fill_gate_holes",
         "clean_audio",
@@ -142,6 +143,7 @@ _STEP_MAP: dict[str, StepFn] = {
     "transcribe_tracks": pipeline_steps.transcribe_tracks,
     "align_tracks": pipeline_steps.align_tracks,
     "require_align_accept": pipeline_steps.require_align_accept,
+    "debleed_tracks": pipeline_steps.debleed_tracks,
     "extract_room_tone_beds": pipeline_steps.extract_room_tone_beds,
     "fill_gate_holes": pipeline_steps.fill_gate_holes,
     "merge_transcript": pipeline_steps.merge_transcript,
@@ -169,6 +171,7 @@ ORDERED_STEP_NAMES: list[str] = [
     "transcribe_tracks",
     "align_tracks",
     "require_align_accept",
+    "debleed_tracks",
     "extract_room_tone_beds",
     "fill_gate_holes",
     "merge_transcript",

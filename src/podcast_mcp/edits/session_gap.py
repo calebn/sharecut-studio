@@ -86,19 +86,6 @@ def shift_keyed_state_for_insert(
         )
         for record in editorial.edit_log
     ]
-    editorial.retained_bleed_alignments = [
-        row.model_copy(
-            update={
-                "timeline_start": max(_moved(row.timeline_start, at_sec, span_s), 0.0),
-                "previous_timeline_start": max(
-                    _moved(row.previous_timeline_start, at_sec, span_s), 0.0
-                ),
-            }
-        )
-        if row.direct_track_id in tracks or row.bleed_track_id in tracks
-        else row
-        for row in editorial.retained_bleed_alignments
-    ]
     editorial.session_suggestions = [
         _shift_suggestion(row, at_sec, span_s)
         if row.status == "pending" and row.id != except_suggestion_id

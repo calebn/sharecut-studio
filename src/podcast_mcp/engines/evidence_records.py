@@ -34,7 +34,7 @@ log = logging.getLogger(__name__)
 RECORD_DIR = "track_evidence"
 SUFFIX = ".evd"
 # Bump when ``audio_eval`` or the resampling changes the samples a key evaluates to.
-RECORD_REV = 2
+RECORD_REV = 3
 RECORDS_KEPT = 24
 RECORDS_KEPT_BYTES = 1 << 30
 _MAGIC = b"SCEVD1 "

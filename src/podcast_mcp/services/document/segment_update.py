@@ -82,10 +82,6 @@ def _has_dependencies(project: EpisodeProject, clip: Clip) -> bool:
             )
             for row in editorial.edit_log
         )
-        or any(
-            track_id in (row.direct_track_id, row.bleed_track_id)
-            for row in editorial.retained_bleed_alignments
-        )
         or any(row.track_id == track_id for row in editorial.sound_actions)
         or any(
             track_id in row.lanes or track_id == row.crosstalk_lane
@@ -150,9 +146,9 @@ def _check_clip(
         or track.media is not None
         or track.room_tone is not None
         or track.gate_fill is not None
+        or track.debleed is not None
+        or track.debleed_disabled
         or track.proxy is not None
-        or track.transcript_gate
-        or track.transcript_gate_scope is not None
         or track.fader_db != old.fader_db
         or track.gain_db != 0
         or track.muted
@@ -168,7 +164,6 @@ def _check_clip(
         or clip.gain_db != 0
         or clip.timing is not None
         or clip.mute_regions
-        or clip.off_speaker_mute_regions
         or clip.bleed_restore is not None
         or source is None
         or source.duration_sec != saved.duration_sec

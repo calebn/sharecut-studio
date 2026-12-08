@@ -102,8 +102,6 @@ def test_clean_source_does_not_override_explicit_or_ambiguous_setup(
         ]
     elif explicit == "compression":
         defaults["compression"]["ratio"] = 2
-    elif explicit == "gated":
-        proj.tracks[0].transcript_gate = True
     else:
         proj.clips = [
             Clip(
