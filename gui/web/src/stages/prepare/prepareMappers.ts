@@ -11,12 +11,13 @@ import type { TrackView } from "../../types/project";
 import { getByPath, setByPath } from "../../utils/configPath";
 import { plainError } from "../../utils/plainError";
 import {
+  ALIGN_PLAN_OPERATIONS,
   ownerRow,
   ROW_ACTIVITY,
   ROW_ORDER,
   ROW_STEPS,
-  RUN_WINDOW_ROW,
   reuseFromSteps,
+  windowRow,
 } from "../../utils/prepareRows";
 import { formatTimeShort } from "../../utils/time";
 import { timeLeftText } from "../../utils/timeLeft";
@@ -32,19 +33,6 @@ const MASTER_LUFS_PATH = "master.integrated_lufs";
 
 function reportsInRow(row: ReadyRowId, step: string): boolean {
   return ROW_STEPS[row].includes(step) && step !== "extract_room_tone_beds";
-}
-
-function windowRow(
-  job: PipelineJobSnapshot,
-  step: string,
-): ReadyRowId | undefined {
-  const window = RUN_WINDOW_ROW[step];
-  const windowSkipped =
-    window !== undefined &&
-    ownOperations(window).every((operation) =>
-      job.skip_steps?.includes(operation.step),
-    );
-  return window !== undefined && !windowSkipped ? window : ownerRow(step);
 }
 
 type PlanOperation = {
@@ -65,18 +53,7 @@ const PLAN_OPERATIONS: Readonly<Record<ReadyRowId, readonly PlanOperation[]>> =
   {
     add: [],
     transcribe: [{ step: "transcribe_tracks", label: "Transcribe" }],
-    align: [
-      {
-        step: "align_tracks",
-        label: "Line up tracks",
-        plain: "lined up tracks",
-      },
-      {
-        step: "require_align_accept",
-        label: "Check alignment",
-        plain: "checked the lineup",
-      },
-    ],
+    align: ALIGN_PLAN_OPERATIONS,
     clean: [
       {
         step: "extract_room_tone_beds",
@@ -742,7 +719,7 @@ export function rowProgress(
   const figure = job?.step_progress;
   if (!job || !figure || !isLive(job) || figure.total <= 1) return undefined;
   if (rowOutcome(job, row)?.state !== "running") return undefined;
-  if (windowRow(job, figure.step) !== row) return undefined;
+  if (windowRow(figure.step, job.skip_steps) !== row) return undefined;
   const reporting = job.steps.find((step) => step.name === figure.step);
   if (reporting?.status !== "running") return undefined;
   return {
@@ -773,7 +750,9 @@ export function rowOutcome(
   row: ReadyRowId,
 ): Outcome | null {
   if (!job) return null;
-  const mine = job.steps.filter((step) => windowRow(job, step.name) === row);
+  const mine = job.steps.filter(
+    (step) => windowRow(step.name, job.skip_steps) === row,
+  );
   const failed = job.steps.find(
     (step) => step.status === "error" && ownerRow(step.name) === row,
   );
@@ -804,7 +783,7 @@ export function rowOutcome(
   }
   const later = ROW_ORDER.slice(ROW_ORDER.indexOf(row) + 1);
   const movedOn = job.steps.some((step) =>
-    later.some((id) => windowRow(job, step.name) === id),
+    later.some((id) => windowRow(step.name, job.skip_steps) === id),
   );
   if (job.status === "ok" || movedOn) return { state: "done" };
   if (job.status === "error" || job.status === "cancelled") {

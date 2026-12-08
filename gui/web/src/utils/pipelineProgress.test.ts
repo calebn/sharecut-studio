@@ -278,6 +278,35 @@ describe("jobHeadline", () => {
     ).toBe("Lining up tracks");
   });
 
+  it.each(["extract_room_tone_beds", "fill_gate_holes"])(
+    "matches the Prepare row's activity for %s when alignment is skipped",
+    (step) => {
+      const message = `Running ${step}`;
+      const skip_steps = ["align_tracks", "require_align_accept"];
+      const running = { kind: "pipeline", status: "running", message } as const;
+      expect(jobHeadline({ ...running, skip_steps })).toBe("Cleaning");
+      expect(jobHeadline({ ...running, skip_steps: ["align_tracks"] })).toBe(
+        "Lining up tracks",
+      );
+      expect(
+        pipelineChromeLabel(job({ status: "running", message, skip_steps })),
+      ).toBe("Pipeline is running · Cleaning");
+      expect(jobHeadline({ ...running, kind: "bounce", skip_steps })).toBe(
+        message,
+      );
+      expect(jobHeadline({ ...running, status: "error", skip_steps })).toBe(
+        message,
+      );
+      expect(
+        jobHeadline({
+          ...running,
+          message: "Running export_deliverables",
+          skip_steps,
+        }),
+      ).toBeUndefined();
+    },
+  );
+
   it("leaves other messages, other kinds and failures unchanged", () => {
     expect(headline(pipeline("running"), "Writing deliverables")).toBe(
       "Writing deliverables",

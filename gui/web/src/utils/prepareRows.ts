@@ -33,13 +33,39 @@ export const ROW_STEPS: Readonly<Record<ReadyRowId, readonly string[]>> = {
   suggest: ["analyze_fillers_pauses", "apply_sound_actions"],
 };
 
-export const RUN_WINDOW_ROW: Readonly<Record<string, ReadyRowId>> = {
+export const ALIGN_PLAN_OPERATIONS = [
+  {
+    step: "align_tracks",
+    label: "Line up tracks",
+    plain: "lined up tracks",
+  },
+  {
+    step: "require_align_accept",
+    label: "Check alignment",
+    plain: "checked the lineup",
+  },
+] as const;
+
+const RUN_WINDOW_ROW: Readonly<Partial<Record<string, "align">>> = {
   extract_room_tone_beds: "align",
   fill_gate_holes: "align",
 };
 
 export function ownerRow(step: string): ReadyRowId | undefined {
   return ROW_ORDER.find((id) => ROW_STEPS[id].includes(step));
+}
+
+export function windowRow(
+  step: string,
+  skipSteps?: readonly string[],
+): ReadyRowId | undefined {
+  const window = RUN_WINDOW_ROW[step];
+  return window !== undefined &&
+    !ALIGN_PLAN_OPERATIONS.every((operation) =>
+      skipSteps?.includes(operation.step),
+    )
+    ? window
+    : ownerRow(step);
 }
 
 export const ROW_ACTIVITY: Readonly<Record<ReadyRowId, string>> = {
@@ -51,8 +77,11 @@ export const ROW_ACTIVITY: Readonly<Record<ReadyRowId, string>> = {
 };
 
 /** What the row a step runs in is doing, for lines that must not name the step. */
-export function stepActivity(step: string): string | undefined {
-  const row = RUN_WINDOW_ROW[step] ?? ownerRow(step);
+export function stepActivity(
+  step: string,
+  skipSteps?: readonly string[],
+): string | undefined {
+  const row = windowRow(step, skipSteps);
   return row === undefined || row === "add" ? undefined : ROW_ACTIVITY[row];
 }
 
