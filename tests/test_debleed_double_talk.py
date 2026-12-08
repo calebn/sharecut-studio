@@ -1,0 +1,139 @@
+"""Stage 2 de-bleed keeps the guest's own words when both people talk at once (#5695)."""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+from tests.test_debleed_candidates import (
+    ALIGNED_DIR,
+    SR,
+    _delayed,
+    _phase_scramble_codec_copy,
+    _room_noise,
+)
+
+from podcast_mcp.engines.align import load_mono_window
+from podcast_mcp.engines.debleed_doubletalk import (
+    DoubleTalkConfig,
+    double_talk_runs,
+    protection_floor_gain,
+    retention_evidence,
+)
+from podcast_mcp.engines.debleed_hybrid import apply_hybrid_debleed
+
+HOP = 0.005
+
+
+def _rms(a: np.ndarray) -> float:
+    return math.sqrt(float(np.mean(np.asarray(a, dtype=np.float64) ** 2)))
+
+
+def _crosstalk_scene(bleed_db: float, *, codec: bool) -> tuple[dict[str, np.ndarray], np.ndarray]:
+    """Host talks 0.5-12.5 s; the guest talks over the host from 9 s on, then alone."""
+    ref = load_mono_window(
+        ALIGNED_DIR / "raw" / "reference.wav", start_sec=0.0, duration_sec=14.0, sample_rate=SR
+    )
+    gst = load_mono_window(
+        ALIGNED_DIR / "raw" / "guest.wav", start_sec=0.0, duration_sec=14.0, sample_rate=SR
+    )
+    n = round(18.0 * SR)
+    peer = np.zeros(n, dtype=np.float32)
+    guest = np.zeros(n, dtype=np.float32)
+    host_utt = ref[round(2.0 * SR) : round(8.0 * SR)]
+    guest_utt = gst[round(8.0 * SR) : round(14.0 * SR)]
+    peer[round(0.5 * SR) : round(0.5 * SR) + host_utt.size] += host_utt
+    peer[round(6.5 * SR) : round(6.5 * SR) + host_utt.size] += host_utt
+    guest[round(9.0 * SR) : round(9.0 * SR) + guest_utt.size] += guest_utt
+    source = _phase_scramble_codec_copy(peer, SR, rolloff_hz=4500.0, seed=101) if codec else peer
+    bleed = _delayed(source, 4.0, bleed_db, SR)
+    clean_guest = guest + _room_noise(n, rms=0.0012, seed=103)
+    tracks = {
+        "peer": (peer + _room_noise(n, rms=0.0012, seed=102)).astype(np.float32),
+        "victim": (clean_guest + bleed).astype(np.float32),
+    }
+    return tracks, clean_guest
+
+
+def _overlap_changes_db(out: np.ndarray, clean_guest: np.ndarray) -> list[float]:
+    """Output vs the guest's clean voice, per 100 ms, while both talk (9-12.5 s)."""
+    changes = []
+    step = round(0.1 * SR)
+    for start in range(round(9.0 * SR), round(12.5 * SR), step):
+        sl = slice(start, start + step)
+        if _rms(clean_guest[sl]) > 0.01:
+            changes.append(20.0 * math.log10(max(_rms(out[sl]), 1e-12) / _rms(clean_guest[sl])))
+    return changes
+
+
+def _host_turn_drop_db(tracks: dict[str, np.ndarray], out: np.ndarray) -> float:
+    sl = slice(round(1.0 * SR), round(8.5 * SR))
+    return 20.0 * math.log10(_rms(tracks["victim"][sl]) / max(_rms(out[sl]), 1e-12))
+
+
+def test_codec_crosstalk_keeps_the_guests_words() -> None:
+    """Zoom-style bleed 10 dB down: the guest talking over the host is not pulled down with it."""
+    tracks, clean_guest = _crosstalk_scene(-10.0, codec=True)
+    out = apply_hybrid_debleed(tracks, SR).tracks["victim"]
+
+    changes = _overlap_changes_db(out, clean_guest)
+    assert len(changes) >= 25
+    # Before the guard the guest averaged about 9 dB down here, with words 27 dB down.
+    assert float(np.mean(changes)) >= -3.5, changes
+    assert sum(c < -6.0 for c in changes) <= 2, changes
+    # The host's turn alone is still cleaned as before.
+    assert _host_turn_drop_db(tracks, out) >= 18.0
+
+
+def test_linear_crosstalk_keeps_the_guests_words_and_host_cleanup() -> None:
+    tracks, clean_guest = _crosstalk_scene(-8.0, codec=False)
+    out = apply_hybrid_debleed(tracks, SR).tracks["victim"]
+
+    changes = _overlap_changes_db(out, clean_guest)
+    assert float(np.mean(changes)) >= -1.5, changes
+    assert min(changes) >= -6.0, changes
+    assert _host_turn_drop_db(tracks, out) >= 25.0
+
+
+def test_short_evidence_blips_do_not_open_the_guard() -> None:
+    cfg = DoubleTalkConfig()
+    evidence = np.zeros(400)
+    evidence[100:110] = 1.0  # 50 ms: a codec flutter, not a word
+    assert not double_talk_runs(evidence, HOP, cfg).any()
+
+
+def test_a_word_opens_the_guard_early_and_holds_through_its_tail() -> None:
+    cfg = DoubleTalkConfig()
+    evidence = np.zeros(600)
+    evidence[200:260] = 1.0  # 300 ms of the guest talking
+    runs = double_talk_runs(evidence, HOP, cfg)
+    on = np.flatnonzero(runs)
+    lead = round(cfg.lead_ms / 1000.0 / HOP)
+    hold = round(cfg.hold_ms / 1000.0 / HOP)
+    assert on[0] <= 200 - lead + 10
+    assert on[-1] >= 260 + hold - 10
+    assert not runs[:150].any()
+
+
+def test_guard_floor_caps_stage_two_at_a_light_duck() -> None:
+    cfg = DoubleTalkConfig()
+    mask = np.zeros(300, dtype=bool)
+    mask[100:200] = True
+    floor = protection_floor_gain(mask, HOP, cfg)
+    cap = 10.0 ** (-cfg.max_attenuation_db / 20.0)
+    assert np.allclose(floor[100:200], cap)
+    assert floor[:100].max() == 0.0
+    # Eases off after the run instead of snapping shut on the next syllable.
+    assert 0.0 < floor[210] < cap
+    assert floor[-1] < 0.05
+
+
+def test_retention_votes_only_while_the_peer_talks() -> None:
+    cfg = DoubleTalkConfig()
+    det = np.zeros(4)
+    applied = np.array([-0.5, -9.0, -0.5, -9.0])
+    peer_on = np.array([True, True, False, False])
+    votes = retention_evidence(det, applied, peer_on, cfg)
+    assert votes[0] > 0.9  # Stage 1 left the frame alone: the victim's own voice
+    assert votes[1] < 0.05  # Stage 1 took most of it: bleed
+    assert votes[2] == 0.0 and votes[3] == 0.0

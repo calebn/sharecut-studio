@@ -51,6 +51,13 @@ _ASYM_ALLOW_HIGH_LEVEL = 0.40
 _ASYM_BLOCK_REVERSE = -0.60
 _HF_TERM_CLIP = 2.0
 _SIGMOID_CLIP = 20.0
+_OWN_ALPHA_MIN = 0.25
+_OWN_ALPHA_MAX = 4.0
+_OWN_AGC_WINDOW_SEC = 0.6
+_OWN_FLOOR_MULT = 2.0
+_OWN_SMOOTH_SEC = 0.05
+_OWN_RATIO_MID = 0.45
+_OWN_RATIO_SPAN = 0.08
 _FREQ_SMOOTH_KERNEL = np.array([0.2, 0.6, 0.2], dtype=np.float64)
 
 
@@ -74,6 +81,7 @@ class PairSimilarityProfile:
     band_corr: np.ndarray
     uncorr_ratio: np.ndarray
     sim_bleed_prob: np.ndarray
+    own_speech_prob: np.ndarray
     hop_sec: float
 
 
@@ -185,6 +193,66 @@ def _agc_uncorrelated_ratio(
     live = v_pow > _NUM_GUARD
     ratio[live] = np.clip(excess_pow[live] / v_pow[live], 0.0, 1.0)
     return ratio
+
+
+def _moving_mean(values: np.ndarray, frames: int) -> np.ndarray:
+    """Centered moving mean over ``frames`` (edges average what they have)."""
+    if frames <= 1 or values.size == 0:
+        return values.astype(np.float64, copy=True)
+    csum = np.cumsum(np.r_[0.0, values.astype(np.float64)])
+    idx = np.arange(values.size)
+    lo = np.maximum(idx - frames // 2, 0)
+    hi = np.minimum(idx + frames - frames // 2, values.size)
+    return (csum[hi] - csum[lo]) / np.maximum(hi - lo, 1)
+
+
+def _own_speech_prob(
+    v_band: np.ndarray,
+    p_band: np.ndarray,
+    band_corr: np.ndarray,
+    peer_active: np.ndarray,
+    hop_sec: float,
+) -> np.ndarray:
+    """Probability that the victim speaks over the peer's bleed (double-talk), per frame.
+
+    Predicts the bleed spectrum from the peer's bands through a static per-band transfer
+    and a slow (~0.6 s) broadband AGC gain, then measures how much victim energy sits
+    above that prediction and the victim's own band floor. Unlike ``uncorr_ratio`` it
+    does not refit the gain every frame, which absorbed the victim's own words during
+    crosstalk (#5695). Smoothed over ~50 ms because words last longer than codec noise.
+    """
+    n_frames = v_band.shape[0]
+    if n_frames == 0:
+        return np.zeros(0, dtype=np.float64)
+    fit_mask = peer_active & (band_corr >= 0.65)
+    if int(np.count_nonzero(fit_mask)) < 6:
+        fit_mask = peer_active & (band_corr >= 0.45)
+    if int(np.count_nonzero(fit_mask)) < 4:
+        return np.zeros(n_frames, dtype=np.float64)
+    vp_dot = np.sum(v_band[fit_mask] * p_band[fit_mask], axis=0)
+    pp_dot = np.sum(p_band[fit_mask] * p_band[fit_mask], axis=0) + _NUM_GUARD
+    pred = p_band * np.maximum(vp_dot / pp_dot, 0.0)[None, :]
+    frame_alpha = np.sum(v_band * pred, axis=1) / np.maximum(
+        np.sum(pred * pred, axis=1), _NUM_GUARD
+    )
+    log_alpha = np.where(
+        fit_mask, np.log(np.clip(frame_alpha, _OWN_ALPHA_MIN, _OWN_ALPHA_MAX)), 0.0
+    )
+    slow_frames = max(1, round(_OWN_AGC_WINDOW_SEC / max(hop_sec, _NUM_GUARD)))
+    weight = _moving_mean(fit_mask.astype(np.float64), slow_frames)
+    slow_log = np.where(
+        weight > 0.0, _moving_mean(log_alpha, slow_frames) / np.maximum(weight, _NUM_GUARD), 0.0
+    )
+    floor = np.percentile(v_band, 10.0, axis=0) * _OWN_FLOOR_MULT
+    expected = np.maximum(pred * np.exp(slow_log)[:, None], floor[None, :])
+    excess = np.maximum(v_band - expected, 0.0)
+    v_pow = np.sum(v_band * v_band, axis=1)
+    ratio = np.where(
+        v_pow > _NUM_GUARD, np.sum(excess * excess, axis=1) / np.maximum(v_pow, _NUM_GUARD), 0.0
+    )
+    smooth = _moving_mean(ratio, max(1, round(_OWN_SMOOTH_SEC / max(hop_sec, _NUM_GUARD))))
+    z = np.clip((smooth - _OWN_RATIO_MID) / _OWN_RATIO_SPAN, -_SIGMOID_CLIP, _SIGMOID_CLIP)
+    return np.where(peer_active, 1.0 / (1.0 + np.exp(-2.0 * z)), 0.0)
 
 
 def _fine_envelope_lag_ms(
@@ -416,6 +484,7 @@ def compute_pair_similarity(
         band_corr=band_corr,
         uncorr_ratio=uncorr_ratio,
         sim_bleed_prob=np.clip(sim_bleed_prob, 0.0, 1.0),
+        own_speech_prob=_own_speech_prob(v_band, p_band, band_corr, peer_active, hop_sec),
         hop_sec=hop_sec,
     )
 
