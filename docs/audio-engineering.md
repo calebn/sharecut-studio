@@ -1323,7 +1323,14 @@ Three checks make the context an agent's ears at edit boundaries (#775):
   on the voice-normalized levels, only that quieter-bleed subset scores; otherwise every
   co-open frame scores. Observation and each null shift use that same frame population.
   The copies' lags are clustered in half-millisecond bins and the
-  copies within ±1.5 ms of the most common lag are the *consistent* ones. Chance
+  copies within ±1.5 ms of the most common lag are the *consistent* ones. Two recorders'
+  clocks run apart by 50 to 100 ppm, which spreads one path's lag over 30 to 60 ms in
+  600 s, so the lags are also taken back by every drift line up to `max_drift_ppm` (150)
+  and clustered the same way; the line that holds the most copies (its slope refitted
+  through them) replaces the steady lag when its count is less probable under a null
+  searched the same way than the steady count is under the steady null. The profile then
+  reports `drift_ppm` and `lag_ms` at the copies' middle, and reads the level along the
+  line (#5589). Chance
   peaks between independent voices also cluster near 0 ms (full overlap gives the
   normalised correlation its largest variance at small lags), which is where a
   same-room path sits, so every pair is scored against its own **null**: the same

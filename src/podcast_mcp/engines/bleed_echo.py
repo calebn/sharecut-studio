@@ -66,6 +66,11 @@ class EchoConfig:
     # Per-frame peak NCC at which the other mic holds a copy of the source.
     copy_ncc: float = 0.25
     lag_tolerance_ms: float = 1.5
+    # Two recorders' clocks run apart by 50 to 100 ppm (30 to 60 ms over 600 s), so the
+    # copies' lag may also follow a line up to this steep. The best line is scored against
+    # a null searched the same way and replaces the steady lag only when it is the less
+    # probable under its null (#5589).
+    max_drift_ppm: float = 150.0
     min_copy_frames: int = 20
     min_consistent_frames: int = 12
     # The null: the same pair with the bleed mic shifted by these many seconds (wrapped
@@ -104,6 +109,10 @@ class EchoPairProfile:
     null_copy_rate: float | None
     null_consistent_rate: float | None
     long_delay_regions: tuple[LongDelayEvidence, ...] = ()
+    # The copies' lag trend in parts per million of the span (positive: the copy falls
+    # further behind); ``lag_ms`` is the lag at the middle of the copies. 0 when the lag
+    # holds steady or nothing was measured.
+    drift_ppm: float = 0.0
 
     @property
     def copy_rate(self) -> float:
@@ -148,6 +157,7 @@ class EchoPairProfile:
         d["consistent_rate"] = round(self.consistent_rate, 3)
         d["null_ratio"] = None if self.null_ratio is None else round(self.null_ratio, 2)
         d["p_value"] = None if self.p_value is None else float(f"{self.p_value:.3g}")
+        d["drift_ppm"] = round(self.drift_ppm, 1)
         for key in ("lag_ms", "level_db", "null_copy_rate", "null_consistent_rate"):
             if d[key] is not None:
                 d[key] = round(d[key], 3 if key.startswith("null") else 2)
@@ -190,6 +200,24 @@ def binomial_tail(k: int, n: int, p: float) -> float:
         )
         total += math.exp(log_term)
     return min(1.0, total)
+
+
+def log_binomial_tail(k: int, n: int, p: float) -> float:
+    """``log(binomial_tail(k, n, p))`` without underflow, to rank tails far below 1e-300."""
+    if k <= 0 or p >= 1.0:
+        return 0.0
+    if k > n or p <= 0.0:
+        return -math.inf
+    log_p, log_q = math.log(p), math.log1p(-p)
+    j = np.arange(k, n + 1, dtype=np.float64)
+    terms = (
+        math.lgamma(n + 1)
+        - np.array([math.lgamma(x + 1) + math.lgamma(n - x + 1) for x in j.tolist()])
+        + j * log_p
+        + (n - j) * log_q
+    )
+    top = float(terms.max())
+    return min(0.0, top + math.log(float(np.exp(terms - top).sum())))
 
 
 def _open_and_dominated(
@@ -299,15 +327,65 @@ def _copy_rows(
     return dominated, rows
 
 
+@dataclass(frozen=True)
+class _LagFit:
+    """The consistent copies, the lag at ``mid_sec`` and its slope in ms per second."""
+
+    rows: list[tuple[int, float, float]]
+    mid_sec: float
+    slope_ms_per_sec: float
+
+    def trend_ms(self, t_sec: float) -> float:
+        """How far the lag at ``t_sec`` sits from the lag at ``mid_sec``."""
+        return self.slope_ms_per_sec * (t_sec - self.mid_sec)
+
+
+def _steady_count(
+    times: np.ndarray, lags: np.ndarray, slope: float, mid: float, tolerance_ms: float
+) -> tuple[int, float]:
+    """Copies within ``tolerance_ms`` of the most common half-millisecond bin of the lags
+    taken back by ``slope``, and that bin."""
+    level = lags - slope * (times - mid)
+    mode = Counter((np.round(level * 2.0) / 2.0).tolist()).most_common(1)[0][0]
+    return int(np.count_nonzero(np.abs(level - mode) <= tolerance_ms)), mode
+
+
 def _consistent(
-    copies: list[tuple[int, float, float]], cfg: EchoConfig
-) -> list[tuple[int, float, float]]:
-    """Copies within ``lag_tolerance_ms`` of the most common half-millisecond lag bin."""
+    copies: list[tuple[int, float, float]],
+    cfg: EchoConfig,
+    *,
+    frame_sec: float,
+    drift: bool = False,
+) -> _LagFit:
+    """Copies within ``lag_tolerance_ms`` of the most common half-millisecond lag bin.
+
+    With ``drift``, the lags are first taken back by the slope, up to ``max_drift_ppm``,
+    that keeps the most copies (the steady lag on a tie); slopes are tried in steps that
+    move the line at most ``lag_tolerance_ms`` / 2 across the copies' span."""
     if not copies:
-        return []
-    bins = Counter(round(lag * 2.0) / 2.0 for _, lag, _ in copies)
-    mode = bins.most_common(1)[0][0]
-    return [c for c in copies if abs(c[1] - mode) <= cfg.lag_tolerance_ms]
+        return _LagFit([], 0.0, 0.0)
+    times = np.array([c[0] for c in copies], dtype=np.float64) * frame_sec
+    lags = np.array([c[1] for c in copies], dtype=np.float64)
+    mid = float(times.min() + times.max()) / 2.0
+    half = float(times.max()) - mid
+    slope = 0.0
+    best, mode = _steady_count(times, lags, 0.0, mid, cfg.lag_tolerance_ms)
+    max_slope = cfg.max_drift_ppm * 1e-3  # 1 ppm is 1 µs per second, 1e-3 ms per second
+    if drift and half > 0.0 and max_slope > 0.0:
+        step = cfg.lag_tolerance_ms / (2.0 * half)
+        for i in range(1, math.floor(max_slope / step) + 1):
+            for candidate in (i * step, -i * step):
+                count, candidate_mode = _steady_count(
+                    times, lags, candidate, mid, cfg.lag_tolerance_ms
+                )
+                if count > best:
+                    slope, best, mode = candidate, count, candidate_mode
+    keep = np.abs(lags - slope * (times - mid) - mode) <= cfg.lag_tolerance_ms
+    if slope:
+        # The grid places the line to half the tolerance; a straight-line fit through the
+        # copies it kept reads the drift itself.
+        slope = float(np.polyfit(times[keep] - mid, lags[keep], 1)[0])
+    return _LagFit([c for c, k in zip(copies, keep, strict=True) if k], mid, slope)
 
 
 def _null_rates(
@@ -320,8 +398,9 @@ def _null_rates(
     frame: int,
     cfg: EchoConfig,
     use_open: bool,
-) -> tuple[int, float | None, float | None]:
-    """``(runs, pooled copy rate, pooled consistent rate)`` over the time-shifted null pairs.
+) -> tuple[int, float | None, float | None, float | None]:
+    """``(runs, pooled copy rate, pooled consistent rate, pooled drift-line consistent rate)``
+    over the time-shifted null pairs.
 
     Rates are per measured dominated frame, pooled over every null run so the estimate
     rests on a few thousand frames and compares with the observed pair's rate over all
@@ -333,6 +412,7 @@ def _null_rates(
     measured_total = 0
     copies_total = 0
     consistent_total = 0
+    drift_total = 0
     min_null_shift = math.ceil(2.0 * cfg.max_lag_sec / cfg.frame_sec)
     for shift_sec in cfg.null_shifts_sec:
         shift = round(shift_sec / cfg.frame_sec) % n if n else 0
@@ -355,10 +435,18 @@ def _null_rates(
         runs += 1
         measured_total += min(dominated, cfg.null_max_frames)
         copies_total += len(rows)
-        consistent_total += max(len(_consistent(rows, cfg)), 1)
+        consistent_total += max(len(_consistent(rows, cfg, frame_sec=frame / sample_rate).rows), 1)
+        drift_total += max(
+            len(_consistent(rows, cfg, frame_sec=frame / sample_rate, drift=True).rows), 1
+        )
     if not runs:
-        return 0, None, None
-    return runs, copies_total / measured_total, consistent_total / measured_total
+        return 0, None, None, None
+    return (
+        runs,
+        copies_total / measured_total,
+        consistent_total / measured_total,
+        drift_total / measured_total,
+    )
 
 
 def echo_pair_profile(
@@ -418,7 +506,7 @@ def _profile_from_levels(
         limit=None,
         use_open=use_open,
     )
-    null_runs, null_copy, null_consistent = _null_rates(
+    null_runs, null_copy, null_consistent, null_drift = _null_rates(
         source,
         bleed,
         src_db,
@@ -459,14 +547,26 @@ def _profile_from_levels(
             null_consistent,
             long_regions,
         )
-    # The most common lag is the candidate acoustic path.
-    consistent = _consistent(copies, cfg)
-    lag_ms = float(np.median([c[1] for c in consistent]))
-    lag_samples = round(lag_ms * sample_rate / 1000.0)
+    # The most common lag, on its drift line when the clocks run apart, is the candidate
+    # acoustic path.
+    frame_sec = frame / sample_rate
+    fit = _consistent(copies, cfg, frame_sec=frame_sec)
+    drift_fit = _consistent(copies, cfg, frame_sec=frame_sec, drift=True)
+    if (
+        drift_fit.slope_ms_per_sec
+        and null_consistent is not None
+        and null_drift is not None
+        and log_binomial_tail(len(drift_fit.rows), dominated, null_drift)
+        < log_binomial_tail(len(fit.rows), dominated, null_consistent)
+    ):
+        # Clock drift spreads the steady lag; the drift line is judged against its own null.
+        fit, null_consistent = drift_fit, null_drift
+    consistent = fit.rows
+    lag_ms = float(np.median([lag - fit.trend_ms(idx * frame_sec) for idx, lag, _ in consistent]))
     ratios: list[float] = []
     for idx, _, _ in consistent:
         s0 = idx * frame
-        b0 = s0 + lag_samples
+        b0 = s0 + round((lag_ms + fit.trend_ms(idx * frame_sec)) * sample_rate / 1000.0)
         if b0 >= 0 and b0 + frame <= bleed.size and s0 + frame <= source.size:
             sa = source[s0 : s0 + frame].astype(np.float64)
             sb = bleed[b0 : b0 + frame].astype(np.float64)
@@ -496,6 +596,7 @@ def _profile_from_levels(
         null_copy,
         null_consistent,
         long_regions,
+        fit.slope_ms_per_sec * 1000.0,
     )
 
 
