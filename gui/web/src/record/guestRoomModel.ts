@@ -3,6 +3,9 @@ import type { JoinMic } from "../system/joinSheetModel";
 import type { RoomAlertInput } from "../system/roomAlertModel";
 import { clockText, type RoomPhase } from "../system/roomPhase";
 import type { RoomPerson, RoomRole } from "../system/roomViewModel";
+
+export { lostTakeDockLine } from "../system/roomViewModel";
+
 import type { TakeInput } from "../system/takesTrayModel";
 import { dbToFraction } from "../ui/metering";
 import { NETWORK_COVER_COPY } from "./bootCopy";

@@ -7,6 +7,7 @@ import {
   LOOKING_IN_MAX,
   lookingInCount,
   lookingInLine,
+  lostTakeDockLine,
   notePeek,
   roomViewerWidth,
   roomViewModel,
@@ -942,7 +943,6 @@ describe("roomViewModel dock", () => {
     ).dock;
     expect(dock).toEqual({
       kind: "done",
-      problem: true,
       text: "Take 2 wasn't recorded on this device. Let Maya Okafor know.",
     });
   });
@@ -964,7 +964,6 @@ describe("roomViewModel dock", () => {
       ).dock,
     ).toEqual({
       kind: "done",
-      problem: true,
       text: "Part of take 1 is missing. 12:40 of 15:02 is saved to the project. Let Maya Okafor know.",
     });
   });
@@ -979,9 +978,15 @@ describe("roomViewModel dock", () => {
       ).dock,
     ).toEqual({
       kind: "done",
-      problem: true,
       text: "Take 1 wasn't recorded on this device. Let the host know.",
     });
+  });
+
+  it("names the host as the host in the spoken lost-take line when no name is known", () => {
+    expect(lostTakeDockLine({ kind: "not-recorded", take: 3 }, "")).toBe(
+      "Take 3 wasn't recorded on this device. Let the host know.",
+    );
+    expect(lostTakeDockLine({ kind: "saved" }, "Hana")).toBeNull();
   });
 
   it("never gives Done or a held Leave to a host or a producer", () => {

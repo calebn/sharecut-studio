@@ -633,9 +633,11 @@ test.describe("a guest whose mic ended is never told a lost take was saved", () 
         await ensureHostRecordCommand(host, projectPath, "Stop", "stopped");
 
         await expect(
-          guest.getByText(
-            `Take 2 wasn't recorded on this device. Let ${name} know.`,
-          ),
+          guest
+            .locator(".sys-dock-status")
+            .getByText(
+              `Take 2 wasn't recorded on this device. Let ${name} know.`,
+            ),
         ).toBeVisible({ timeout: 60_000 });
         await expectNeverSaved(guest);
       },
@@ -678,11 +680,13 @@ test.describe("a guest whose mic ended is never told a lost take was saved", () 
         });
 
         await expect(
-          guest.getByText(
-            new RegExp(
-              `^Part of take 1 is missing\\. .+ is saved to the project\\. Let ${name} know\\.$`,
+          guest
+            .locator(".sys-dock-status")
+            .getByText(
+              new RegExp(
+                `^Part of take 1 is missing\\. .+ is saved to the project\\. Let ${name} know\\.$`,
+              ),
             ),
-          ),
         ).toBeVisible({ timeout: 60_000 });
         await expectNeverSaved(guest);
       },

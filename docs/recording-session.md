@@ -1876,7 +1876,7 @@ enforced-by:
 - gui/web/src/record/guestTakeOutcome.test.ts::keeps a take partly saved when the guest consented before it and the first audio is 20 s late
 - gui/web/src/record/takeCoverage.test.ts::adds the lead-in, seams and tail past 3 s as partial even when each is under 1.5 s
 - gui/web/src/record/GuestCovers.test.tsx::names the lost take on the session-ended cover and offers no Join again
-- gui/web/src/system/RecordDock.test.tsx::speaks a lost take as a status, and leaves a plain save to the save announcer
+- gui/web/src/system/RecordDock.test.tsx::shows a lost take without a live region that mounts with its text
 - gui/web/src/record/UploadStatus.test.tsx::shows an upload error rather than hiding it behind a not-recorded take
 - gui/web/src/record/keeper/graph.test.ts::keeps feeding the later subscriber when an earlier one throws
 - gui/web/src/record/guestTakeOutcome.test.ts::keeps a take partly saved when the guest tapped Join again after losing the mic in the same take
@@ -1906,7 +1906,8 @@ when the device holds audio for it, the host acknowledged all of it, and every e
 take the device holds is covered too. When the take has stopped, capture has settled
 and a device read that began after that finds no audio for the take, the guest reads
 **Not recorded**: the dock says "Take {n} wasn't recorded on this device. Let {host}
-know." with **Done**, the own tile reads "Not recorded", the tab reads "Take not
+know." with **Done** (spoken from the guest room's polite live region, which is mounted
+before the line arrives, as is the partly saved line below), the own tile reads "Not recorded", the tab reads "Take not
 recorded", the left cover and the session-ended cover say nothing from the take
 reached the host's project (the session-ended cover offers no Join again, since access
 ended), and the Takes tray lists the take as "Not recorded". None of these says Saved or "You can

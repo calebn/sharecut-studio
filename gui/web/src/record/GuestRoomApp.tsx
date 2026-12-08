@@ -36,6 +36,7 @@ import {
   hostGoneMidTake,
   joinHere,
   joinMic,
+  lostTakeDockLine,
   tookPart,
 } from "./guestRoomModel";
 import { guestTabTitle } from "./guestTabTitle";
@@ -71,6 +72,7 @@ import {
   scanAllOriginKeepers,
   type UnsentOriginKeeperFile,
 } from "./upload/recovery";
+import { IDLE_KEEPER_ACTIONS } from "./upload/useKeeperRecoveryActions";
 import {
   type KeeperIdentity,
   useGuestRoom,
@@ -180,13 +182,6 @@ function GuestLoadingView({
   );
 }
 
-const EMPTY_KEEPER_ACTIONS = {
-  busy: false,
-  error: null,
-  notice: null,
-  downloaded: false,
-};
-
 function GuestBootFailureCover({
   failure,
   onRetry,
@@ -238,7 +233,7 @@ function GuestBootFailureCover({
     inviteClosed: false,
     left: false,
     stake: "none",
-    keeperActions: EMPTY_KEEPER_ACTIONS,
+    keeperActions: IDLE_KEEPER_ACTIONS,
     onRetry,
   });
 
@@ -581,6 +576,7 @@ function GuestRoomSession({
     tookPart: producer ? undefined : inTake,
     connected,
   });
+  const lostTake = producer ? null : lostTakeDockLine(phase, host);
   const alerts = guestRoomAlerts(
     {
       state,
@@ -891,6 +887,7 @@ function GuestRoomSession({
         ) : null}
         {monitor.hearing && connected ? <p>{HEARING_COPY}</p> : null}
         {keeperActions.notice ? <p>{keeperActions.notice}</p> : null}
+        {lostTake ? <p>{lostTake}</p> : null}
         {announcement.text ? (
           <p key={`roster-${announcement.seq}`}>{announcement.text}</p>
         ) : null}
