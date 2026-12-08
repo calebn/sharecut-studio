@@ -40,6 +40,9 @@ type Scenario = {
   palette?: true;
 };
 
+// The e2e config pauses the automatic mix rebuild (AUTO_MIX_PREF_KEY), so a mix
+// that is behind shows Refresh in the Player's right group until fit level 6
+// hides it. The fit levels below include that link.
 const phone = (
   width: number,
   height: number,
@@ -85,7 +88,7 @@ const SCENARIOS: Scenario[] = [
     narrow: false,
     badge: "controls",
     chip: "two-line",
-    fit: 1,
+    fit: 3,
   },
   {
     name: "820x1180 tablet at 200% text",
@@ -121,7 +124,7 @@ const SCENARIOS: Scenario[] = [
   phone(360, 800, 16, 8),
   phone(360, 800, 32, 10),
   phone(390, 844, 16, 8),
-  phone(390, 844, 32, 0),
+  phone(390, 844, 32, 10),
   {
     name: "914x331 landscape phone at 100% text",
     viewport: { width: 914, height: 331 },
@@ -187,8 +190,14 @@ for (const scenario of SCENARIOS) {
       page,
     }) => {
       await openEdit(page, scenario);
-      if (scenario.palette) await soloFirstTrackFromKeyboard(page);
-      else await soloFirstTrack(page);
+      if (scenario.palette) {
+        await soloFirstTrackFromKeyboard(page);
+        // The keyboard leaves the track selected, and its floating Action bar
+        // sits over the Player in a short frame (over Play too). Drop the
+        // selection so the hit test sees the Player bar itself.
+        await page.keyboard.press("Escape");
+        await expect(page.locator(".sys-actions-row")).toHaveCount(0);
+      } else await soloFirstTrack(page);
       expect(await expectAvatarBadge(page, "solo")).toBe(scenario.badge);
       await expectSoloVisibleAndClear(page);
       const host = page.locator(".sys-player-host").first();
