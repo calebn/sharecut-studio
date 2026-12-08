@@ -50,11 +50,11 @@ export function useDeliverOutputs({
   });
   useEffect(() => {
     if (!enabled || open === null || open === view.open) return;
-    setDeliverView({ open, openedBy: open === stored ? "person" : "default" });
-  }, [enabled, open, view.open, stored, setDeliverView]);
+    setDeliverView({ open });
+  }, [enabled, open, view.open, setDeliverView]);
   const openOutput = useCallback(
     (id: OutputId, focusBench = false) => {
-      setDeliverView({ open: id, openedBy: "person" });
+      setDeliverView({ open: id });
       if (projectPath) writeDeliverOutput(projectPath, id);
       if (focusBench) requestBenchFocus();
     },

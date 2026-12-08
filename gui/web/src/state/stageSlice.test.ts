@@ -444,7 +444,6 @@ describe("stageSlice", () => {
   it("keeps Deliver's view across stage switches and resets it on a project switch", () => {
     st().setDeliverView({
       open: "chapters",
-      openedBy: "person",
       expanded: { transcript: true, daw: false },
       readinessOpen: false,
     });
@@ -452,7 +451,6 @@ describe("stageSlice", () => {
     st().requestBenchFocus();
     const kept = {
       open: "chapters",
-      openedBy: "person",
       expanded: { transcript: true, daw: false },
       readinessOpen: false,
       benchFocus: 2,
@@ -467,7 +465,6 @@ describe("stageSlice", () => {
     st().hydrate("/tmp/other.json", minimalProject());
     expect(st().deliverView).toEqual({
       open: null,
-      openedBy: null,
       expanded: { transcript: false, daw: false },
       readinessOpen: null,
       benchFocus: 0,

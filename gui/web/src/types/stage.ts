@@ -48,7 +48,6 @@ export type OutputId = (typeof OUTPUT_IDS)[number];
 
 export type DeliverView = {
   open: OutputId | null;
-  openedBy: "person" | "default" | null;
   expanded: { transcript: boolean; daw: boolean };
   readinessOpen: boolean | null;
   benchFocus: number;

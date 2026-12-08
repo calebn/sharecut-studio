@@ -48,7 +48,7 @@ type StoryArgs = DeliverStageProps & {
 function Live({ link, onRefreshMix, open = "episode", ...props }: StoryArgs) {
   useState(() =>
     useDawStore.setState({
-      deliverView: { ...FRESH_VIEW, open, openedBy: "person" },
+      deliverView: { ...FRESH_VIEW, open },
     }),
   );
   const [exportState, setExportState] = useState(props.exportState);

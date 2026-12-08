@@ -35,7 +35,7 @@ function textName(button: HTMLElement): string {
 }
 
 function namesOn(open: OutputId, exportState: ExportState): string[] {
-  resetDeliverView({ open, openedBy: "person" });
+  resetDeliverView({ open });
   render(
     <DeliverStage
       {...wideProps({

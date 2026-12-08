@@ -128,7 +128,6 @@ export interface StageSliceState {
 
 const DELIVER_VIEW_INITIAL: DeliverView = {
   open: null,
-  openedBy: null,
   expanded: { transcript: false, daw: false },
   readinessOpen: null,
   benchFocus: 0,

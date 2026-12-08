@@ -22,7 +22,7 @@ export const OUTPUT_TITLE: Readonly<Record<OutputId, string>> = {
   clips: "Clips",
 };
 
-export type Attention = "act" | "wait" | "none";
+type Attention = "act" | "wait" | "none";
 
 export type OutputVerbId =
   | "add-chapter"
