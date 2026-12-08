@@ -3,6 +3,7 @@ import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
 import { StatusList } from "./StatusList";
+import { StatusPill } from "./StatusPill";
 import { StatusRow } from "./StatusRow";
 
 const meta: Meta<typeof StatusList> = {
@@ -128,4 +129,86 @@ export const Expandable: Story = {
 export const Phone: Story = {
   ...Mixed,
   globals: { viewport: { value: "mobile360", isRotated: false } },
+};
+
+const RAIL_ROWS = [
+  ["episode", "Episode file", "done", "Exported 2 h ago", null],
+  ["chapters", "Chapters", "done", "5 chapters", "Add chapter"],
+  [
+    "listen",
+    "Listen link",
+    "queued",
+    "Optional · a link people can play",
+    "Copy link",
+  ],
+  ["clips", "Clips", "queued", "1 idea to decide", null],
+] as const;
+
+function RailDemo() {
+  const [open, setOpen] = useState<string>("episode");
+  return (
+    <>
+      <span id="rail-next" hidden>
+        , suggested next
+      </span>
+      <StatusList label="Deliver outputs" as="nav" roving={{ openKey: open }}>
+        {RAIL_ROWS.map(([id, title, state, detail, verb]) => (
+          <StatusRow
+            key={id}
+            state={state}
+            title={title}
+            detail={detail}
+            current={open === id}
+            onOpen={() => setOpen(id)}
+            {...(id === "listen"
+              ? {
+                  pill: <StatusPill state="needs-you" text="Next" compact />,
+                  describedBy: "rail-next",
+                }
+              : {})}
+            action={
+              verb
+                ? {
+                    label: verb,
+                    onAction: fn(),
+                    tabIndex: open === id ? 0 : -1,
+                  }
+                : undefined
+            }
+          />
+        ))}
+      </StatusList>
+    </>
+  );
+}
+
+export const Rail: Story = {
+  render: () => <RailDemo />,
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "Rows that open what they name, as the Deliver rail uses them: the list sits in a `nav` that takes the label, each row's text is a row control (`aria-current` when open) beside its verb, and ↑ ↓ Home End rove between row controls only. The Next pill is hidden from the name and said through the row's description.",
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const nav = canvas.getByRole("navigation", { name: "Deliver outputs" });
+    const episode = within(nav).getByRole("button", {
+      name: "Episode file, Exported 2 h ago",
+    });
+    await expect(episode).toHaveAttribute("aria-current", "true");
+    episode.focus();
+    await userEvent.keyboard("{End}");
+    const clips = within(nav).getByRole("button", { name: /^Clips/ });
+    await expect(clips).toHaveFocus();
+    await userEvent.keyboard("{ArrowUp}");
+    const listen = within(nav).getByRole("button", { name: /^Listen link/ });
+    await expect(listen).toHaveFocus();
+    await expect(listen).toHaveAccessibleDescription(", suggested next");
+    await userEvent.keyboard("{Enter}");
+    await expect(listen).toHaveAttribute("aria-current", "true");
+    await expect(episode).not.toHaveAttribute("aria-current");
+  },
 };

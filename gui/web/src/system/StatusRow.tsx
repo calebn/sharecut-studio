@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
 import { Button } from "../ui";
 import { useDisabledReasonNote } from "../ui/disabledReason";
 import type { SystemIconName } from "./icons";
@@ -9,7 +9,7 @@ import { STATUS_ROW_GLYPH, type StatusRowState } from "./statusText";
 
 export type { StatusRowState };
 
-export type StatusRowProps = {
+type StatusRowBase = {
   state: StatusRowState;
   title: string;
   /** Numbers and plain detail: "3 of 5 sources". */
@@ -31,6 +31,7 @@ export type StatusRowProps = {
     disabledReason?: string;
     /** Draw the action filled, for the one step to take. */
     primary?: boolean;
+    tabIndex?: number;
     focusKey?: string;
     focusThen?: string;
   };
@@ -57,14 +58,43 @@ export type StatusRowProps = {
   details?: string;
   /** `list` 48, `alert` 44, `inline` 32. */
   density?: "list" | "alert" | "inline";
+};
+
+export type StatusRowProps = StatusRowBase & {
   /** Child rows make the row expandable. */
   children?: ReactNode;
   expanded?: boolean;
   onToggle?: () => void;
+  onOpen?: never;
+  current?: never;
+  pill?: never;
+  describedBy?: never;
 };
+
+export type OpenedBy = "keyboard" | "pointer";
+
+/** A row whose text is a button that opens what the row names; its action stays a sibling. */
+export type StatusRowControlProps = StatusRowBase & {
+  onOpen: (by: OpenedBy) => void;
+  /** The row whose output is open: `aria-current` and the one tab stop. */
+  current?: boolean;
+  /** Shown beside the text and hidden from the name; say it through `describedBy`. */
+  pill?: ReactNode;
+  describedBy?: string;
+  children?: never;
+  expanded?: never;
+  onToggle?: never;
+};
+
+const isRtl = (el: Element) =>
+  el.closest("[dir]")?.getAttribute("dir") === "rtl";
 
 /** One line about a state someone may need to act on, or a task that runs. */
 export function StatusRow({
+  onOpen,
+  current = false,
+  pill,
+  describedBy,
   state,
   title,
   detail,
@@ -81,7 +111,7 @@ export function StatusRow({
   children,
   expanded = false,
   onToggle,
-}: StatusRowProps) {
+}: StatusRowProps | StatusRowControlProps) {
   const childrenId = useId();
   const detailsId = useId();
   const reason = useDisabledReasonNote(
@@ -108,7 +138,36 @@ export function StatusRow({
           progress={progress}
           colon
         />
-        {expandable ? (
+        {onOpen ? (
+          <button
+            type="button"
+            className="sys-status-text sys-status-toggle"
+            data-row-control
+            tabIndex={current ? 0 : -1}
+            aria-current={current ? "true" : undefined}
+            aria-describedby={describedBy}
+            onClick={(event) =>
+              onOpen(event.detail > 0 ? "pointer" : "keyboard")
+            }
+            onKeyDown={(event: KeyboardEvent<HTMLButtonElement>) => {
+              const forward = isRtl(event.currentTarget)
+                ? "ArrowLeft"
+                : "ArrowRight";
+              if (event.key !== forward || event.altKey || event.metaKey)
+                return;
+              event.preventDefault();
+              onOpen("keyboard");
+            }}
+          >
+            <span className="sys-status-title">{title}</span>
+            {detail ? (
+              <>
+                <span className="sr-only">,</span>{" "}
+                <span className="sys-status-detail">{detail}</span>
+              </>
+            ) : null}
+          </button>
+        ) : expandable ? (
           <button
             type="button"
             className="sys-status-text sys-status-toggle"
@@ -121,6 +180,11 @@ export function StatusRow({
         ) : (
           <span className="sys-status-text">{text}</span>
         )}
+        {pill ? (
+          <span className="sys-status-pill" aria-hidden="true">
+            {pill}
+          </span>
+        ) : null}
         {action ||
         linkAction ||
         secondaryAction ||
@@ -155,6 +219,7 @@ export function StatusRow({
                 disabledReason={action.disabledReason}
                 data-focus-key={action.focusKey}
                 data-focus-then={action.focusThen}
+                tabIndex={action.tabIndex}
                 {...reason.describedBy}
                 onClick={action.onAction}
               >

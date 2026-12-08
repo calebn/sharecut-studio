@@ -2,9 +2,9 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../storybook/storyLayout";
-import { StatusRow } from "./StatusRow";
+import { StatusRow, type StatusRowProps } from "./StatusRow";
 
-const meta: Meta<typeof StatusRow> = {
+const meta: Meta<StatusRowProps> = {
   title: "System/StatusRow",
   component: StatusRow,
   tags: ["autodocs"],
@@ -29,7 +29,7 @@ const meta: Meta<typeof StatusRow> = {
 };
 
 export default meta;
-type Story = StoryObj<typeof StatusRow>;
+type Story = StoryObj<StatusRowProps>;
 
 const named = (state: string): Story["play"] =>
   async function play({ canvasElement }) {
@@ -126,7 +126,7 @@ export const NeedsModel: Story = {
   },
 };
 
-function ExpandableDemo(args: React.ComponentProps<typeof StatusRow>) {
+function ExpandableDemo(args: StatusRowProps) {
   const [expanded, setExpanded] = useState(false);
   return (
     <StatusRow

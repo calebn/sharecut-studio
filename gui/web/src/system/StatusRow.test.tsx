@@ -339,3 +339,107 @@ describe("StatusRow unavailable", () => {
     await expectNoA11yViolations(container);
   });
 });
+
+describe("StatusRow row control", () => {
+  it("names the control by its title and state line, with the verb a sibling", async () => {
+    const onOpen = vi.fn();
+    const onAction = vi.fn();
+    const { container } = render(
+      <ul>
+        <li>
+          <StatusRow
+            state="done"
+            title="Chapters"
+            detail="5 chapters"
+            onOpen={onOpen}
+            current
+            action={{ label: "Add chapter", onAction, tabIndex: 0 }}
+          />
+        </li>
+      </ul>,
+    );
+    const control = screen.getByRole("button", {
+      name: "Chapters, 5 chapters",
+    });
+    expect(control).toHaveAttribute("aria-current", "true");
+    expect(control).toHaveAttribute("data-row-control");
+    expect(control).not.toHaveAttribute("aria-label");
+    const verb = screen.getByRole("button", { name: "Add chapter" });
+    expect(control.contains(verb)).toBe(false);
+    expect(verb).toHaveAttribute("tabindex", "0");
+    await userEvent.click(verb);
+    expect(onAction).toHaveBeenCalledOnce();
+    expect(onOpen).not.toHaveBeenCalled();
+    await expectNoA11yViolations(container);
+  });
+
+  it("tells a pointer open from a keyboard open", async () => {
+    const onOpen = vi.fn();
+    render(
+      <StatusRow
+        state="queued"
+        title="Clips"
+        detail="Optional"
+        onOpen={onOpen}
+      />,
+    );
+    const control = screen.getByRole("button", { name: "Clips, Optional" });
+    expect(control).not.toHaveAttribute("aria-current");
+    expect(control).toHaveAttribute("tabindex", "-1");
+    await userEvent.click(control);
+    expect(onOpen).toHaveBeenLastCalledWith("pointer");
+    control.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(onOpen).toHaveBeenLastCalledWith("keyboard");
+    await userEvent.keyboard(" ");
+    expect(onOpen).toHaveBeenCalledTimes(3);
+    expect(onOpen).toHaveBeenLastCalledWith("keyboard");
+    await userEvent.keyboard("{ArrowRight}");
+    expect(onOpen).toHaveBeenCalledTimes(4);
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(onOpen).toHaveBeenCalledTimes(4);
+  });
+
+  it("opens with the left arrow in right-to-left text", async () => {
+    const onOpen = vi.fn();
+    render(
+      <div dir="rtl">
+        <StatusRow state="queued" title="Clips" onOpen={onOpen} />
+      </div>,
+    );
+    screen.getByRole("button", { name: "Clips" }).focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(onOpen).not.toHaveBeenCalled();
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(onOpen).toHaveBeenCalledWith("keyboard");
+  });
+
+  it("keeps the pill out of the name and says it through the description", () => {
+    render(
+      <>
+        <StatusRow
+          state="queued"
+          title="Listen link"
+          detail="Optional · a link people can play"
+          onOpen={() => {}}
+          pill={<span>Next</span>}
+          describedBy="next-hint"
+        />
+        <span id="next-hint" hidden>
+          , suggested next
+        </span>
+      </>,
+    );
+    const control = screen.getByRole("button", {
+      name: "Listen link, Optional · a link people can play",
+    });
+    expect(control).toHaveAccessibleDescription(", suggested next");
+    expect(screen.getByText("Next").closest("[aria-hidden]")).not.toBeNull();
+  });
+
+  it("never nests the row control in a disclosure", () => {
+    // @ts-expect-error a row control row takes no children
+    const bad = <StatusRow state="done" title="x" onOpen={() => {}} expanded />;
+    expect(bad).toBeTruthy();
+  });
+});

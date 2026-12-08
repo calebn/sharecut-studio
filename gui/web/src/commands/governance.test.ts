@@ -143,6 +143,10 @@ const ON_KEY_DOWN_ALLOWLIST = new Set([
   "system/TakeSwitcher.tsx",
   // The Appearance radiogroup: the arrows pick the previous or next theme, wrapping at the ends.
   "system/AppearanceControl.tsx",
+  // A status row's row control opens its row on → (← in right-to-left text), as Enter and Space do.
+  "system/StatusRow.tsx",
+  // A roving status list: Up, Down, Home and End move among its row controls, past each row's verb.
+  "system/StatusList.tsx",
   // The script pane's words, cut pills and suggested runs are one tab stop: Left and Right, Home and End move among them, Up and Down move by line, Shift extends the selection, Alt+Shift+Left and Right move its start, Enter selects a word or, on a selected word, starts Fix text, F2 starts Fix text, and Esc clears the selection. The margin controls (speaker name, time) take Enter like buttons; Space is Play/Pause through the keymap (data-space-plays).
   "system/ScriptPane.tsx",
   "system/ScriptSpeakerLabel.tsx",
