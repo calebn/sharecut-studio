@@ -1,58 +1,24 @@
 import type { Fix } from "../../types/feedView";
-import { type DeliverFiles, filesOfKinds } from "./deliverFiles";
-import { FeedSection } from "./FeedSection";
-import { EMPTY_VIEW, type FeedAccess, type SourceOwner } from "./feedLogic";
+import { FeedBench, type FeedBenchProps } from "./FeedBench";
 import { useFeed } from "./useFeed";
 
-type Props = {
+type Props = Omit<FeedBenchProps, "data"> & {
   /** The host's project path, or a share key. */
   projectPath: string;
-  access: FeedAccess;
   /** Reload when this changes, such as the project's history head or the finish of an export. */
   refreshKey?: string;
   /** A command only the host's app can run, such as exporting. */
   onCommand?: (fix: Fix) => void;
-  onOpenSource: (owner: SourceOwner) => void;
-  /** The files the export folder holds; the feed file shows in the listing. */
-  files?: DeliverFiles;
-  filesRunning?: boolean;
-  exportBlockedReason?: string;
 };
 
 /** The Podcast listing on the real service: loads it, sends each edit and the write, and shows what the service answers. */
-function FeedBody({
-  projectPath,
-  access,
-  refreshKey,
-  onCommand,
-  onOpenSource,
-  files,
-  filesRunning = false,
-  exportBlockedReason,
-}: Props) {
-  const feed = useFeed(projectPath, {
-    access,
+function FeedBody({ projectPath, refreshKey, onCommand, ...bench }: Props) {
+  const data = useFeed(projectPath, {
+    access: bench.access,
     refreshKey,
     onCommand,
   });
-  return (
-    <FeedSection
-      view={feed.served?.view ?? EMPTY_VIEW}
-      itemXml={feed.served?.itemXml ?? ""}
-      state={
-        feed.served ? "ready" : feed.load === "error" ? "error" : "loading"
-      }
-      access={access}
-      request={feed.request}
-      problem={feed.problem}
-      onAction={feed.act}
-      exportBlockedReason={exportBlockedReason}
-      onRetry={feed.refresh}
-      onDismissProblem={feed.dismissProblem}
-      onOpenSource={onOpenSource}
-      files={files && filesOfKinds(files, ["feed"], filesRunning)}
-    />
-  );
+  return <FeedBench data={data} {...bench} />;
 }
 
 export function FeedPanel(props: Props) {

@@ -16,7 +16,6 @@ import { useViewportClass } from "../../hooks/useViewportClass";
 import { useOfflineAttention } from "../../services/offlineQueue/offlineAttention";
 import { canApplyPass12 } from "../../shareMode";
 import { DawSession } from "../../stages/deliver/DawSession";
-import { DeliverStage as DeliverStageBody } from "../../stages/deliver/DeliverStage";
 import type { NamedExportFiles } from "../../stages/deliver/deliverFiles";
 import {
   type Chapter,
@@ -25,7 +24,6 @@ import {
   exportBlocker,
   exportRequest,
 } from "../../stages/deliver/deliverLogic";
-import { FeedPanel } from "../../stages/deliver/FeedPanel";
 import { useDawStore } from "../../state/dawStore";
 import { StatusRow } from "../../system/StatusRow";
 import { lowConfidenceStops } from "../../transcript/lowConfidence";
@@ -39,6 +37,7 @@ import { mediaSignature } from "../../waveform/mediaRef";
 import { ListenLinkRow } from "../frame/invite/ListenLinkRow";
 import { useStageScroll } from "../useStageScroll";
 import { useBounceRun } from "./bounceRunnerContext";
+import { DeliverFeedScope } from "./DeliverFeedScope";
 import {
   type DeliverPage,
   patchDeliverDraft,
@@ -518,8 +517,21 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
             />
           </div>
         ) : null}
-        <DeliverStageBody
-          key={`${projectPath}|${page.key}`}
+        <DeliverFeedScope
+          key={projectPath ?? ""}
+          projectPath={projectPath}
+          bodyKey={`${projectPath}|${page.key}`}
+          feed={{
+            refreshKey: `${project.history.head_id}|${exportDoneAt}`,
+            files,
+            filesRunning: exportRunning,
+            exportBlockedReason: feedExportBlockedReason,
+            onCommand: (fix) => {
+              if (fix.kind === "command" && fix.command === "export_episode")
+                guardedStart(chosenFormats, currentRequest(null));
+            },
+            onOpenSource: openFeedSource,
+          }}
           facts={facts}
           total={project.timeline_duration_sec}
           initialSettings={episodeSettings}
@@ -560,27 +572,6 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
                       ? "Saving your changes first."
                       : undefined
                 }
-              />
-            ) : undefined
-          }
-          feed={
-            projectPath ? (
-              <FeedPanel
-                projectPath={projectPath}
-                access="host"
-                refreshKey={`${project.history.head_id}|${exportDoneAt}`}
-                files={files}
-                filesRunning={exportRunning}
-                exportBlockedReason={feedExportBlockedReason}
-                onCommand={(fix) => {
-                  if (
-                    fix.kind === "command" &&
-                    fix.command === "export_episode"
-                  ) {
-                    guardedStart(chosenFormats, currentRequest(null));
-                  }
-                }}
-                onOpenSource={openFeedSource}
               />
             ) : undefined
           }

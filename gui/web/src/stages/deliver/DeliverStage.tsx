@@ -33,6 +33,7 @@ import {
 } from "./deliverLogic";
 import { EpisodeFile } from "./EpisodeFile";
 import { ExportButton } from "./ExportButton";
+import { FeedBench, type FeedBenchProps } from "./FeedBench";
 import { LastExportRow } from "./LastExportRow";
 import type { ExportScope } from "./outputFacts";
 import { Readiness } from "./Readiness";
@@ -89,8 +90,8 @@ export type DeliverStageProps = {
     phone: boolean;
     returnFocus: () => HTMLHeadingElement | null;
   }) => ReactNode;
-  /** The Podcast listing section, mounted after the Listen link. Without it the section is not shown. */
-  feed?: ReactNode;
+  /** The Podcast listing, loaded above this body, shown after the Listen link. Without it the section is not shown. */
+  feed?: FeedBenchProps;
   dawSession?: ReactNode;
   /** Called when Undo brings a removed clip back, so a host can take the removal back too. */
   onClipRestore?: (clip: Clip) => void;
@@ -415,7 +416,7 @@ export function DeliverStage({
                 nowMs={lastExportNowMs}
               />
             ) : null}
-            {feed}
+            {feed ? <FeedBench {...feed} /> : null}
           </div>
         </div>
         {phone ? (
