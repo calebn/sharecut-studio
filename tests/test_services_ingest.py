@@ -401,13 +401,16 @@ def test_apply_consolidated_extra_clips_sequential(minimal_project: Path, sample
     assert all(":" in k for k in proj.meta.ingest_alignment)
 
 
+@pytest.mark.parametrize("cut", [0, 20, -1])
 @pytest.mark.parametrize("empty", ["guest.wav", "ref.wav"])
 def test_suggest_alignment_refuses_a_speaker_with_no_audio(
-    tmp_path: Path, sample_wav: Path, empty: str
+    tmp_path: Path, sample_wav: Path, empty: str, cut: int
 ) -> None:
-    """An empty or cut-off file has nothing to align: suggest names it rather than make up 0.0."""
+    """An empty, cut-off or 0-frame file has nothing to align: suggest names it rather than make
+    up a 0.0 start. -1 keeps the whole header and no frames."""
     audio_dir, manifest = _ingest_manifest(tmp_path, sample_wav)
-    (audio_dir / empty).write_bytes(sample_wav.read_bytes()[:20])
+    data = sample_wav.read_bytes()
+    (audio_dir / empty).write_bytes(data[: data.index(b"data") + 8 if cut < 0 else cut])
     with (
         patch(
             "podcast_mcp.services.media.ingest.sweep_session_starts",
