@@ -27,6 +27,7 @@ _CODEC_NCC_MIN = 0.14
 _CODEC_Z_SCORE_MIN = 8.0
 _STRONG_NCC_MIN = 0.70
 _STRONG_EXCESS_MIN = 0.25
+_ENV_LAG_TIE_TOL = 0.01
 _ENV_COUPLE_HOP_SEC = 0.010
 _ENV_COUPLE_NCC_MIN = 0.45
 _ENV_COUPLE_Z_MIN = 4.0
@@ -247,6 +248,37 @@ def _is_waveform_coherent(peak_ncc: float, z_score: float, background_mean: floa
     )
 
 
+def _peer_window_mask(
+    v_db: np.ndarray,
+    p_db: np.ndarray,
+    peer_floor_offset_db: float,
+    pad_frames: int,
+    *,
+    min_frames: int,
+) -> np.ndarray | None:
+    """Frames where the peer speaks within the lag window and the victim is not louder.
+
+    Coupling is only observable while the peer speaks. Frames where the peer is silent
+    carry the victim's own speech, whose envelope swamps a quiet bleed copy, so they are
+    left out. Falls back to every peer-active frame when too few are peer-dominant.
+    """
+    padded = np.pad(p_db, (pad_frames, pad_frames), constant_values=float(DIGITAL_SILENCE_DB))
+    p_near_max = np.lib.stride_tricks.sliding_window_view(padded, 2 * pad_frames + 1).max(axis=1)
+    peer_active = p_near_max >= peer_floor_offset_db
+    mask = peer_active & (p_near_max >= v_db + _CANDIDATE_DOMINANCE_MARGIN_DB)
+    if int(np.count_nonzero(mask)) < min_frames:
+        mask = peer_active
+    if int(np.count_nonzero(mask)) < min_frames:
+        return None
+    return mask
+
+
+def _peer_floor_offset_db(peer_profile: LevelProfile) -> float:
+    if math.isfinite(peer_profile.voice_floor_db):
+        return peer_profile.voice_floor_db - peer_profile.live_reference_db
+    return float(DIGITAL_SILENCE_DB)
+
+
 def _estimate_envelope_coupling(
     v_ds: np.ndarray,
     p_ds: np.ndarray,
@@ -256,7 +288,12 @@ def _estimate_envelope_coupling(
     *,
     max_lag_sec: float,
 ) -> tuple[float | None, float, float]:
-    """Gain-invariant 10 ms RMS envelope NCC fallback for codec-distorted calls (Zoom/Opus)."""
+    """Gain-invariant 10 ms RMS envelope NCC fallback for codec-distorted calls (Zoom/Opus).
+
+    Measured only over frames where the peer speaks (#5695): a codec copy 10 to 24 dB under
+    the peer keeps the peer's envelope shape, but the victim's own turns dominate a
+    whole-track envelope and hid it, so ordinary remote bleed went undetected.
+    """
     v_env, _ = normalized_frame_envelope(
         v_ds, ds_sr, victim_profile, hop_sec=_ENV_COUPLE_HOP_SEC, win_sec=0.02
     )
@@ -267,16 +304,38 @@ def _estimate_envelope_coupling(
     max_lag_f = min(max(1, round(max_lag_sec / _ENV_COUPLE_HOP_SEC)), n_f // 3)
     if n_f < 20 or max_lag_f < 1:
         return None, 0.0, 0.0
-    v_c = v_env[:n_f] - float(np.mean(v_env[:n_f]))
-    p_c = p_env[:n_f] - float(np.mean(p_env[:n_f]))
-    # Zero-mean envelope NCC via overlap_normalized_ncc across [-max_lag_f, +max_lag_f].
+    v_env, p_env = v_env[:n_f], p_env[:n_f]
+    mask = _peer_window_mask(
+        envelope_to_db(v_env),
+        envelope_to_db(p_env),
+        _peer_floor_offset_db(peer_profile),
+        max_lag_f,
+        min_frames=20,
+    )
+    if mask is None:
+        return None, 0.0, 0.0
     from podcast_mcp.engines.bleed_echo import overlap_normalized_ncc
 
-    lags, ncc = overlap_normalized_ncc(v_c, p_c, max_lag_f)
+    # Frame-rate NCC across [-max_lag_f, +max_lag_f] frames, restricted to peer frames.
+    frame_rate = round(1.0 / _ENV_COUPLE_HOP_SEC)
+    lags, ncc = overlap_normalized_ncc(
+        v_env,
+        p_env,
+        frame_rate,
+        max_lag_sec=max_lag_f / frame_rate,
+        mask=mask.astype(np.float64),
+    )
     if ncc.size == 0:
         return None, 0.0, 0.0
     best_i = int(np.argmax(ncc))
     peak = float(ncc[best_i])
+    # A codec copy smears its envelope across neighbouring frames, so the peak is often a
+    # near-tie between two lags. Take the one nearest zero: one frame (10 ms) too late
+    # cost the expander about 6 dB of cleanup on Zoom-style bleed (#5695).
+    near_peak = np.flatnonzero(
+        (ncc >= peak - _ENV_LAG_TIE_TOL * abs(peak)) & (np.abs(lags - lags[best_i]) <= 1)
+    )
+    best_i = int(near_peak[np.argmin(np.abs(lags[near_peak]))])
     lag_ms = float(lags[best_i]) * _ENV_COUPLE_HOP_SEC * 1000.0
     excl = abs(lags - lags[best_i]) > 3
     bg = ncc[excl] if np.any(excl) else ncc
@@ -310,19 +369,11 @@ def estimate_pair_coupling(
     p_env, _ = normalized_frame_envelope(p_ds, ds_sr, peer_profile, hop_sec=0.02, win_sec=0.02)
     v_db = envelope_to_db(v_env)
     p_db = envelope_to_db(p_env)
-    peer_floor_offset_db = (
-        peer_profile.voice_floor_db - peer_profile.live_reference_db
-        if math.isfinite(peer_profile.voice_floor_db)
-        else float(DIGITAL_SILENCE_DB)
-    )
     pad_frames = max(1, round(max_lag_sec / 0.02))
-    padded_p = np.pad(p_db, (pad_frames, pad_frames), constant_values=float(DIGITAL_SILENCE_DB))
-    p_near_max = np.lib.stride_tricks.sliding_window_view(padded_p, 2 * pad_frames + 1).max(axis=1)
-    cand_frames = (p_near_max >= peer_floor_offset_db) & (
-        p_near_max >= v_db + _CANDIDATE_DOMINANCE_MARGIN_DB
+    cand = _peer_window_mask(
+        v_db, p_db, _peer_floor_offset_db(peer_profile), pad_frames, min_frames=1
     )
-    if not np.any(cand_frames):
-        cand_frames = p_near_max >= peer_floor_offset_db
+    cand_frames = cand if cand is not None else np.zeros(v_db.size, dtype=bool)
     mask = np.repeat(cand_frames.astype(np.float64), hop)[:n]
     if mask.size < n:
         mask = np.pad(mask, (0, n - mask.size), constant_values=0.0)
