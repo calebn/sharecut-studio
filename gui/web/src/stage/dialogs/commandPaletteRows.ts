@@ -13,6 +13,7 @@ import {
   evaluateWhen,
   gateNeverRuns,
 } from "../../commands/context";
+import { historyPreviewBlocks } from "../../commands/execute";
 import {
   armRangeReason,
   RANGE_ACTIONS,
@@ -24,9 +25,10 @@ import {
   KEYMAP_CATEGORY_ORDER,
   keymapCommandById,
 } from "../../keymap/registry";
+import { HISTORY_PREVIEW_REASON } from "../../state/historyPreviewSlice";
 import type { SystemIconName } from "../../system/icons";
 import { STAGES, VERBS, type VerbDef } from "../../system/verbs";
-import type { ChapterMarker } from "../../types/project";
+import type { ChapterMarker, SavedSnapshotView } from "../../types/project";
 import { formatTimeShort } from "../../utils/time";
 import type {
   PaletteCommand,
@@ -105,7 +107,11 @@ export function paletteCommands(
         shortcut: displayShortcutFor(def.id) ?? null,
         ...(keyed ? { defaultKey: keyed.keys[0] } : {}),
         ...(keyed?.collision ? { note: keyed.collision } : {}),
-        disabledReason: gate.ok ? rangeRowReason(def.id) : gate.reason,
+        disabledReason: historyPreviewBlocks(def)
+          ? HISTORY_PREVIEW_REASON
+          : gate.ok
+            ? rangeRowReason(def.id)
+            : gate.reason,
         ...(group ? { group } : {}),
         ...(icon ? { icon } : {}),
       };
@@ -136,6 +142,7 @@ function personContext(person: PalettePerson): string {
 
 export type PaletteEntrySources = {
   chapters: readonly ChapterMarker[];
+  snapshots?: readonly SavedSnapshotView[];
   /** The host's recent projects (`/api/projects/recent`); empty for guests. */
   projects: readonly RecentProject[];
   /** Live remote clients in the session. */
@@ -222,6 +229,18 @@ export function paletteEntries(
           args: { sec: c.time },
         });
       });
+  }
+  if (allowed("history.preview")) {
+    for (const snapshot of src.snapshots ?? []) {
+      out.push({
+        id: `snapshot:${snapshot.id}`,
+        group: "snapshots",
+        label: snapshot.name,
+        verb: "Go back to snapshot",
+        commandId: "history.preview",
+        args: { snapshotId: snapshot.id },
+      });
+    }
   }
   return out;
 }

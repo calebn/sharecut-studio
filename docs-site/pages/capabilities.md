@@ -19,7 +19,7 @@ documentation annotation, not the runtime share gate.
 
 > **Auto-generated** from [`contracts/capabilities.manifest.json`](https://github.com/calebn/sharecut-studio/blob/main/contracts/capabilities.manifest.json). Do not edit by hand — run `make schema-export`.
 
-**165** capabilities · **130** ShareCut Studio commands · **68** keyed · **227** MCP tools · **18** skills on rows (+ **19** hub skills).
+**169** capabilities · **134** ShareCut Studio commands · **69** keyed · **230** MCP tools · **18** skills on rows (+ **19** hub skills).
 
 Keyboard chords: [UX shortcuts](https://ux.sharecut.studio/#/shortcuts). Document plane: [Document commands](#/document-commands). Guest MCP allowlist: [Remote MCP](#/remote-mcp).
 
@@ -92,6 +92,10 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Decrease track height | view | `view.trackHeightDecrease` | `Alt+-` | — | — | — | — | — | — | none · none |
 | Undo | project | `history.undo` | `Mod+Z` | `two-finger-tap` | `historyPanel`, `phoneEditorPlayer.undo`, `transcript.findReplace`, `transcript.wordbar` | `history_undo` | `podcast undo` | `podcast-history` | — | none · none |
 | Redo | project | `history.redo` | `Mod+Shift+Z` | — | `historyPanel`, `phoneEditorPlayer.redo` | `history_redo` | `podcast redo` | `podcast-history` | — | none · none |
+| View this point | view | `history.preview` | — (Reached by pressing a row in History or a snapshot in Commands and shortcuts) | — | `historyPanel.rows`, `commandPalette.snapshots` | `history_diff_tool` | — | `podcast-history` | — | none · none |
+| Go back to this | project | `history.goBack` | — (A deliberate commit from the banner; Commands and shortcuts runs it too) | — | `historyPreviewBanner` | `history_restore_tool` | `podcast history restore` | `podcast-history` | — | none · none |
+| Return to now | view | `history.returnToNow` | `Escape` | — | `historyPreviewBanner` | — | — | — | — | none · none |
+| Save a snapshot… | project | `history.saveSnapshot` | — (Reached from History and Commands and shortcuts) | — | `historyPanel.saveSnapshot` | `history_snapshot_save_tool`, `history_snapshot_rename_tool`, `history_snapshot_delete_tool`, `history_snapshot_undelete_tool` | `podcast history snapshot save` | `podcast-history` | — | none · none |
 | Commands and shortcuts | view | `ui.toggleCommandPalette` | `/` | — | `home.help` | — | — | — | — | none · none |
 | Refresh mix | project | `render.refreshMix` | — (Mod+B belongs to the browser (bookmarks, bold); Refresh mix is in Commands and shortcuts and the mix ring) | — | `deliverShare` | `render_preview` | `podcast render-preview` | `podcast-play-audition` | — | none · none |
 | Export full mix | project | `export.bounce` | — (Commands and shortcuts only: exports the whole episode's audible tracks in place (export/bounces/); the action bar's Export button does the same for the whole episode with nothing selected, and for the selected tracks or a range) | — | `actionBar` | `bounce_audio_tool` | `podcast pipeline bounce` | `podcast-bounce-export` | yes | none · none |
@@ -186,7 +190,7 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Timeline comments | project | `add_comment_tool`, `list_comments_tool`, `get_comment_tool`, `update_comment_tool`, `resolve_comment_tool`, `add_comment_action_tool`, +3 | `podcast comment` | `podcast-timeline-comments` | — |
 | Review versions / share | project | `publish_review_version_tool`, `list_review_versions_tool`, `set_active_review_version_tool`, `create_review_share_tool`, `revoke_record_room_tool` | `podcast review` | `podcast-timeline-comments` | yes |
 | Pipeline / master / bounce | project | `pipeline_run`, `pipeline_get_config_tool`, `pipeline_set_config_tool`, `pipeline_analyze_tool`, `set_envelope`, `render_final` | `podcast pipeline` | `podcast-pipeline-run` | yes |
-| History | project | `history_list`, `history_status_tool`, `history_goto_tool`, `history_diff_tool`, `history_record` | `podcast history` | `podcast-history` | yes |
+| History | project | `history_list`, `history_status_tool`, `history_diff_tool`, `history_restore_tool`, `history_snapshot_save_tool`, `history_snapshot_rename_tool`, +2 | `podcast history` | `podcast-history` | yes |
 | Play / audition | session | `play_transcript_query_tool`, `audition_context_tool`, `play_compose_tool`, `play_ab_tool`, `play_ab_wavs_tool`, `play_pending_preview_tool` | `podcast play` | `podcast-play-audition` | yes |
 | DAW session sync | session | `get_session_state_tool`, `set_session_selection_tool`, `set_session_mode_tool`, `set_session_region_tool` | `podcast session` | `podcast-open-gui` | yes |
 | Ingest alignment | project | `ingest_import_folder_tool`, `ingest_suggest_alignment_tool`, `ingest_verify_alignment_tool`, `play_compare_tool` | `podcast ingest` | `podcast-align-audio` | yes |

@@ -1562,6 +1562,118 @@
       }
     },
     {
+      "id": "daw.history.preview",
+      "label": "View this point",
+      "effect": "view",
+      "service": "ShareCut Studio command bus \u2192 services/document",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "command": "history.preview",
+        "gui": [
+          "historyPanel.rows",
+          "commandPalette.snapshots"
+        ],
+        "mcp": [
+          "history_diff_tool"
+        ],
+        "skill": "podcast-history"
+      },
+      "omit": {
+        "keyboard_reason": "Reached by pressing a row in History or a snapshot in Commands and shortcuts"
+      },
+      "tooltip": "View an earlier point without changing the project",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.history.goBack",
+      "label": "Go back to this",
+      "effect": "project",
+      "service": "ShareCut Studio command bus \u2192 services/document",
+      "industry_standard_key": false,
+      "gates": [
+        "historyPreviewing"
+      ],
+      "surfaces": {
+        "command": "history.goBack",
+        "gui": [
+          "historyPreviewBanner"
+        ],
+        "mcp": [
+          "history_restore_tool"
+        ],
+        "cli": "podcast history restore",
+        "skill": "podcast-history"
+      },
+      "omit": {
+        "keyboard_reason": "A deliberate commit from the banner; Commands and shortcuts runs it too"
+      },
+      "tooltip": "Go back to the point you are viewing; one Undo returns",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.history.returnToNow",
+      "label": "Return to now",
+      "effect": "view",
+      "service": "ShareCut Studio command bus \u2192 services/document",
+      "industry_standard_key": false,
+      "gates": [
+        "historyPreviewing"
+      ],
+      "surfaces": {
+        "command": "history.returnToNow",
+        "gui": [
+          "historyPreviewBanner"
+        ],
+        "keyboard": "Escape"
+      },
+      "tooltip": "Stop viewing the earlier point",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.history.saveSnapshot",
+      "label": "Save a snapshot\u2026",
+      "effect": "project",
+      "service": "ShareCut Studio command bus \u2192 services/document",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "command": "history.saveSnapshot",
+        "gui": [
+          "historyPanel.saveSnapshot"
+        ],
+        "mcp": [
+          "history_snapshot_save_tool",
+          "history_snapshot_rename_tool",
+          "history_snapshot_delete_tool",
+          "history_snapshot_undelete_tool"
+        ],
+        "cli": "podcast history snapshot save",
+        "skill": "podcast-history"
+      },
+      "omit": {
+        "keyboard_reason": "Reached from History and Commands and shortcuts"
+      },
+      "tooltip": "Name this point so you can go back to it later",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.ui.toggleCommandPalette",
       "label": "Commands and shortcuts",
       "effect": "view",
@@ -3014,9 +3126,12 @@
         "mcp": [
           "history_list",
           "history_status_tool",
-          "history_goto_tool",
           "history_diff_tool",
-          "history_record"
+          "history_restore_tool",
+          "history_snapshot_save_tool",
+          "history_snapshot_rename_tool",
+          "history_snapshot_delete_tool",
+          "history_snapshot_undelete_tool"
         ],
         "cli": "podcast history",
         "skill": "podcast-history"

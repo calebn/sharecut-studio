@@ -116,10 +116,13 @@ from podcast_mcp.mcp.tools.episode import (  # noqa: E402, F401
 from podcast_mcp.mcp.tools.gui import open_gui_tool  # noqa: E402, F401
 from podcast_mcp.mcp.tools.history import (  # noqa: E402, F401
     history_diff_tool,
-    history_goto_tool,
     history_list,
-    history_record,
     history_redo,
+    history_restore_tool,
+    history_snapshot_delete_tool,
+    history_snapshot_rename_tool,
+    history_snapshot_save_tool,
+    history_snapshot_undelete_tool,
     history_status_tool,
     history_undo,
 )

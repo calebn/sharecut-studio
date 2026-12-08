@@ -26,6 +26,7 @@ from podcast_mcp.engines.transcript_sync import (
 from podcast_mcp.models import EpisodeProject, ProjectStateSnapshot, RenderSection
 from podcast_mcp.project.history.author import SYSTEM_AUTHOR, history_author
 from podcast_mcp.project.history.manager import (
+    RESTORE_OPERATION,
     HistoryManager,
     apply_snapshot_to_project,
     snapshot_from_project,
@@ -136,14 +137,15 @@ def _run_mutation_locked(
         if override is not None:
             for record in project.editorial.edit_log[log_len_before:]:
                 record.params[OVERRIDE_PARAM] = override.record()
-        _record_audio_changes(
-            project,
-            fingerprint_before=fingerprint_before,
-            track_hashes_before=track_hashes_before,
-            log_len_before=log_len_before,
-            operation=operation,
-            defaults=defaults,
-        )
+        if operation != RESTORE_OPERATION:
+            _record_audio_changes(
+                project,
+                fingerprint_before=fingerprint_before,
+                track_hashes_before=track_hashes_before,
+                log_len_before=log_len_before,
+                operation=operation,
+                defaults=defaults,
+            )
         rebuild_combined_if_inputs_moved(project, inputs_before, defaults=defaults)
         # record() and commit() each take the re-entrant lock; this outer hold makes
         # record(after) + commit one cross-process step so no other commit lands between them.

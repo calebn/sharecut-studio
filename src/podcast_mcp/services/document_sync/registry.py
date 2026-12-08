@@ -82,12 +82,12 @@ from podcast_mcp.services.document_sync.handlers import (
     edits,
     episode,
     feed,
-    history,
     markers,
     session_suggestion,
     speaker,
     transcript,
 )
+from podcast_mcp.services.document_sync.registry_history import HISTORY_COMMAND_SPECS
 from podcast_mcp.util.coded_error import CodedValueError
 
 COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
@@ -148,38 +148,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             mcp=named("add_comment_action_tool", GENERIC_MCP),
             cli=named("podcast comment add-action"),
         ),
-        "UndoHistory": CommandSpec(
-            payload=p.UndoHistoryPayload,
-            handler=history.undo_history,
-            guest=ReviewRole.EDITOR,
-            gui=GUI_SENT,
-            mcp=named("history_undo"),
-            cli=named("podcast undo"),
-        ),
-        "RedoHistory": CommandSpec(
-            payload=p.RedoHistoryPayload,
-            handler=history.redo_history,
-            guest=ReviewRole.EDITOR,
-            gui=GUI_SENT,
-            mcp=named("history_redo"),
-            cli=named("podcast redo"),
-        ),
-        "GotoHistory": CommandSpec(
-            payload=p.GotoHistoryPayload,
-            handler=history.goto_history,
-            host_only_reason="jumping to an arbitrary history index rewinds other people's steps; share guests undo and redo only their own edits",
-            gui=NO_GUI_SENDER,
-            mcp=named("history_goto_tool", GENERIC_MCP),
-            cli=named("podcast history goto", GENERIC_CLI),
-        ),
-        "RecordHistory": CommandSpec(
-            payload=p.RecordHistoryPayload,
-            handler=history.record_history,
-            host_only_reason="manual history checkpoints belong to the host's history log, which share guests never read",
-            gui=NO_GUI_SENDER,
-            mcp=named("history_record", GENERIC_MCP),
-            cli=named("podcast history record", GENERIC_CLI),
-        ),
+        **HISTORY_COMMAND_SPECS,
         "ApproveEdits": CommandSpec(
             payload=p.ApproveEditsPayload,
             handler=edits.approve_edits,

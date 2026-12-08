@@ -113,7 +113,9 @@ export function usePlayerProps(
     loadFailed,
     soloTracks,
     soloPreview,
+    historyPreview,
   } = useDaw((s) => ({
+    historyPreview: s.historyPreview,
     project: s.project,
     projectPath: s.projectPath,
     shareCapabilities: s.shareCapabilities,
@@ -287,6 +289,7 @@ export function usePlayerProps(
     isPlaying: playing,
     playStartSec,
     stage,
+    historyPreview,
   }).togglePlay;
   const mixStatus =
     audioError === NO_PREVIEW_ERROR

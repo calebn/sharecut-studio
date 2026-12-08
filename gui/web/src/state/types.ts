@@ -30,6 +30,7 @@ import type { RippleTrim } from "../utils/ripplePreview";
 import type { WaveformScaleMode } from "../waveform/types";
 import type { AfterCutSliceState } from "./afterCutSlice";
 import type { ComposerSession } from "./composerSession";
+import type { HistoryPreviewSliceState } from "./historyPreviewSlice";
 import type { StageSliceState } from "./stageSlice";
 
 export type LinkedRevealRequest = Readonly<{
@@ -313,7 +314,7 @@ export interface AnnounceOptions {
 type ChapterSelection = Extract<Selection, { kind: "chapter" }>;
 
 /** Public DAW API — same shape as the former Context value. */
-export interface DawState {
+export interface DawState extends HistoryPreviewSliceState {
   sourcePreview: SourcePreviewRequest | null;
   sourcePreviewGeneration: number;
   sourcePreviewPositionSec: number | null;

@@ -4457,6 +4457,122 @@
         "title": "DeleteCommentPayload",
         "type": "object"
       },
+      "DeleteSnapshotCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/DeleteSnapshotPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "DeleteSnapshot",
+            "default": "DeleteSnapshot",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "DeleteSnapshotCommand",
+        "type": "object"
+      },
+      "DeleteSnapshotPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "snapshot_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Snapshot Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "snapshot_id"
+        ],
+        "title": "DeleteSnapshotPayload",
+        "type": "object"
+      },
       "DeleteSocialClipCommand": {
         "properties": {
           "causation_id": {
@@ -6375,126 +6491,6 @@
           }
         },
         "title": "GeneratingWaveformEntry",
-        "type": "object"
-      },
-      "GotoHistoryCommand": {
-        "properties": {
-          "causation_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Causation Id"
-          },
-          "client_id": {
-            "title": "Client Id",
-            "type": "string"
-          },
-          "client_seq": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Client Seq"
-          },
-          "command_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Command Id"
-          },
-          "expected_file": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/FileStampBody"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "payload": {
-            "$ref": "#/components/schemas/GotoHistoryPayload"
-          },
-          "role": {
-            "default": "viewer",
-            "enum": [
-              "agent",
-              "viewer",
-              "cli",
-              "guest"
-            ],
-            "title": "Role",
-            "type": "string"
-          },
-          "structural_mode": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Structural Mode"
-          },
-          "token": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Token"
-          },
-          "type": {
-            "const": "GotoHistory",
-            "default": "GotoHistory",
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "client_id",
-          "payload"
-        ],
-        "title": "GotoHistoryCommand",
-        "type": "object"
-      },
-      "GotoHistoryPayload": {
-        "properties": {
-          "index": {
-            "description": "0-based history snapshot index to jump to (from history_list or podcast history list).",
-            "minimum": 0.0,
-            "title": "Index",
-            "type": "integer"
-          },
-          "rerender": {
-            "default": false,
-            "title": "Rerender",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "index"
-        ],
-        "title": "GotoHistoryPayload",
         "type": "object"
       },
       "GuestAuditionClipSkewResponse": {
@@ -8919,6 +8915,23 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HistoryEntryTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "entry_id": {
+            "description": "History entry id to go back to: a step's after_id, a single entry's id (history_list groups), or the first entry for the episode's start.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Entry Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_id"
+        ],
+        "title": "HistoryEntryTarget",
         "type": "object"
       },
       "IceServerResponse": {
@@ -12314,119 +12327,6 @@
         "title": "RecordBootstrapRoomCapsResponse",
         "type": "object"
       },
-      "RecordHistoryCommand": {
-        "properties": {
-          "causation_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Causation Id"
-          },
-          "client_id": {
-            "title": "Client Id",
-            "type": "string"
-          },
-          "client_seq": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Client Seq"
-          },
-          "command_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Command Id"
-          },
-          "expected_file": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/FileStampBody"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "payload": {
-            "$ref": "#/components/schemas/RecordHistoryPayload"
-          },
-          "role": {
-            "default": "viewer",
-            "enum": [
-              "agent",
-              "viewer",
-              "cli",
-              "guest"
-            ],
-            "title": "Role",
-            "type": "string"
-          },
-          "structural_mode": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Structural Mode"
-          },
-          "token": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Token"
-          },
-          "type": {
-            "const": "RecordHistory",
-            "default": "RecordHistory",
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "client_id"
-        ],
-        "title": "RecordHistoryCommand",
-        "type": "object"
-      },
-      "RecordHistoryPayload": {
-        "properties": {
-          "label": {
-            "default": "manual",
-            "description": "Label for the recorded history checkpoint.",
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Label",
-            "type": "string"
-          }
-        },
-        "title": "RecordHistoryPayload",
-        "type": "object"
-      },
       "RecordIceServersResponse": {
         "description": "Wire payload for ``GET /api/record/ice-servers`` and ``GET /api/rec/{token}/ice-servers``.",
         "properties": {
@@ -13852,6 +13752,130 @@
         "title": "RenameProjectPayload",
         "type": "object"
       },
+      "RenameSnapshotCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/RenameSnapshotPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "RenameSnapshot",
+            "default": "RenameSnapshot",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "RenameSnapshotCommand",
+        "type": "object"
+      },
+      "RenameSnapshotPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Snapshot name, unique among the project's snapshots ignoring case.",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "snapshot_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Snapshot Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "snapshot_id"
+        ],
+        "title": "RenameSnapshotPayload",
+        "type": "object"
+      },
       "ReorderTrackCommand": {
         "properties": {
           "causation_id": {
@@ -14474,6 +14498,136 @@
         "title": "RestoreClipBleedPayload",
         "type": "object"
       },
+      "RestoreHistoryCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/RestoreHistoryPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "RestoreHistory",
+            "default": "RestoreHistory",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "RestoreHistoryCommand",
+        "type": "object"
+      },
+      "RestoreHistoryPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_head_id": {
+            "description": "The history head the client saw (history.head_id; \"root\" for a history with no entry yet). Required: the server refuses with 409 history_stale unless it is still the head, so a GUI or guest move never reverts an edit the client had not seen.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Expected Head Id",
+            "type": "string"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HistoryEntryTarget"
+              },
+              {
+                "$ref": "#/components/schemas/SavedSnapshotTarget"
+              }
+            ],
+            "description": "The point to go back to: {entry_id} or {snapshot_id}. Going back adds one new step, so one Undo returns to the moment before.",
+            "title": "Target"
+          }
+        },
+        "required": [
+          "target",
+          "expected_head_id"
+        ],
+        "title": "RestoreHistoryPayload",
+        "type": "object"
+      },
       "ReviewPeaksResponse": {
         "description": "Wire payload for ``GET /api/review/{token}/peaks`` (512 loudness values 0..1, or ``[]``).",
         "items": {
@@ -14886,6 +15040,154 @@
           "end_s"
         ],
         "title": "RoomToneFill",
+        "type": "object"
+      },
+      "SaveSnapshotCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/SaveSnapshotPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "SaveSnapshot",
+            "default": "SaveSnapshot",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "SaveSnapshotCommand",
+        "type": "object"
+      },
+      "SaveSnapshotPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "entry_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Save the state at this history entry instead of the current state.",
+            "title": "Entry Id"
+          },
+          "name": {
+            "description": "Snapshot name, unique among the project's snapshots ignoring case.",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "SaveSnapshotPayload",
+        "type": "object"
+      },
+      "SavedSnapshotTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "snapshot_id": {
+            "description": "Saved snapshot id (history_list snapshots).",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Snapshot Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "snapshot_id"
+        ],
+        "title": "SavedSnapshotTarget",
         "type": "object"
       },
       "Sections": {
@@ -20575,6 +20877,122 @@
         "title": "UnavailableWaveformEntry",
         "type": "object"
       },
+      "UndeleteSnapshotCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/UndeleteSnapshotPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "UndeleteSnapshot",
+            "default": "UndeleteSnapshot",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "UndeleteSnapshotCommand",
+        "type": "object"
+      },
+      "UndeleteSnapshotPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "snapshot_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Snapshot Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "snapshot_id"
+        ],
+        "title": "UndeleteSnapshotPayload",
+        "type": "object"
+      },
       "UndoHistoryCommand": {
         "properties": {
           "causation_id": {
@@ -23348,13 +23766,13 @@
                     "DeleteChapter": "#/components/schemas/DeleteChapterCommand",
                     "DeleteClip": "#/components/schemas/DeleteClipCommand",
                     "DeleteComment": "#/components/schemas/DeleteCommentCommand",
+                    "DeleteSnapshot": "#/components/schemas/DeleteSnapshotCommand",
                     "DeleteSocialClip": "#/components/schemas/DeleteSocialClipCommand",
                     "DuplicateSegment": "#/components/schemas/DuplicateSegmentCommand",
                     "EditSelectedRange": "#/components/schemas/EditSelectedRangeCommand",
                     "ExtractRoomToneBed": "#/components/schemas/ExtractRoomToneBedCommand",
                     "FadeJoins": "#/components/schemas/FadeJoinsCommand",
                     "FillRoomTone": "#/components/schemas/FillRoomToneCommand",
-                    "GotoHistory": "#/components/schemas/GotoHistoryCommand",
                     "ImportMediaBatch": "#/components/schemas/ImportMediaBatchCommand",
                     "InsertGap": "#/components/schemas/InsertGapCommand",
                     "InsertSegment": "#/components/schemas/InsertSegmentCommand",
@@ -23370,20 +23788,22 @@
                     "ProposeSocialClips": "#/components/schemas/ProposeSocialClipsCommand",
                     "ProposeTighten": "#/components/schemas/ProposeTightenCommand",
                     "ReconcileTranscript": "#/components/schemas/ReconcileTranscriptCommand",
-                    "RecordHistory": "#/components/schemas/RecordHistoryCommand",
                     "RedoHistory": "#/components/schemas/RedoHistoryCommand",
                     "RejectEdits": "#/components/schemas/RejectEditsCommand",
                     "RejectSocialClips": "#/components/schemas/RejectSocialClipsCommand",
                     "RemoveEffect": "#/components/schemas/RemoveEffectCommand",
                     "RemoveTrack": "#/components/schemas/RemoveTrackCommand",
                     "RenameProject": "#/components/schemas/RenameProjectCommand",
+                    "RenameSnapshot": "#/components/schemas/RenameSnapshotCommand",
                     "ReorderTrack": "#/components/schemas/ReorderTrackCommand",
                     "ReplaceTranscriptMatches": "#/components/schemas/ReplaceTranscriptMatchesCommand",
                     "ResolveComment": "#/components/schemas/ResolveCommentCommand",
                     "RestoreAppliedEdit": "#/components/schemas/RestoreAppliedEditCommand",
                     "RestoreClipBleed": "#/components/schemas/RestoreClipBleedCommand",
+                    "RestoreHistory": "#/components/schemas/RestoreHistoryCommand",
                     "RippleDeleteText": "#/components/schemas/RippleDeleteTextCommand",
                     "RollClipJoin": "#/components/schemas/RollClipJoinCommand",
+                    "SaveSnapshot": "#/components/schemas/SaveSnapshotCommand",
                     "SelectSessionTake": "#/components/schemas/SelectSessionTakeCommand",
                     "SetActionDone": "#/components/schemas/SetActionDoneCommand",
                     "SetClipFade": "#/components/schemas/SetClipFadeCommand",
@@ -23418,6 +23838,7 @@
                     "SuppressBleed": "#/components/schemas/SuppressBleedCommand",
                     "SuppressLowAudibility": "#/components/schemas/SuppressLowAudibilityCommand",
                     "TrimClipEdge": "#/components/schemas/TrimClipEdgeCommand",
+                    "UndeleteSnapshot": "#/components/schemas/UndeleteSnapshotCommand",
                     "UndoHistory": "#/components/schemas/UndoHistoryCommand",
                     "UpdateChapter": "#/components/schemas/UpdateChapterCommand",
                     "UpdateComment": "#/components/schemas/UpdateCommentCommand",
@@ -23458,10 +23879,19 @@
                     "$ref": "#/components/schemas/RedoHistoryCommand"
                   },
                   {
-                    "$ref": "#/components/schemas/GotoHistoryCommand"
+                    "$ref": "#/components/schemas/RestoreHistoryCommand"
                   },
                   {
-                    "$ref": "#/components/schemas/RecordHistoryCommand"
+                    "$ref": "#/components/schemas/SaveSnapshotCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RenameSnapshotCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/DeleteSnapshotCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UndeleteSnapshotCommand"
                   },
                   {
                     "$ref": "#/components/schemas/ApproveEditsCommand"

@@ -57,13 +57,13 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `DeleteChapter` | `time` (number), `title` (string) | — |
 | `DeleteClip` | `mode` (ripple \| gap) | `clip_id` (string \| null), `clip_ids` (array \| null), `override_audio_checks` (boolean), `reason` (string \| null) |
 | `DeleteComment` | `comment_id` (string) | — |
+| `DeleteSnapshot` | `snapshot_id` (string) | — |
 | `DeleteSocialClip` | `id` (string) | — |
 | `DuplicateSegment` | `insert_at` (number), `source_end` (number), `source_start` (number) | — |
 | `EditSelectedRange` | `action` (cut \| mute), `targets` (array[object]) | `override_audio_checks` (boolean) |
 | `ExtractRoomToneBed` | `track_id` (string) | — |
 | `FadeJoins` | — | `dry_run` (boolean \| null), `fade_ms` (integer \| null), `speaker` (string \| null), `track_id` (string \| null) |
 | `FillRoomTone` | — | `end_sec` (number \| null), `speaker` (string \| null), `start_sec` (number \| null), `track_id` (string \| null) |
-| `GotoHistory` | `index` (integer) | `rerender` (boolean) |
 | `ImportMediaBatch` | `batch_id` (string), `items` (array[object]) | — |
 | `InsertGap` | `at_time` (number) | `duration_sec` (number) |
 | `InsertSegment` | `at` (number \| start \| end), `segment_id` (string) | `expected_revision` (string \| null), `placement` (ripple \| own_lane), `version` (integer \| null) |
@@ -79,20 +79,22 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `ProposeSocialClips` | — | `max_clips` (integer \| null), `platform` (string \| null) |
 | `ProposeTighten` | — | `edit_mode` (string \| null), `intensity` (string \| null) |
 | `ReconcileTranscript` | — | `dry_run` (boolean \| null), `end_sec` (number \| null), `speaker` (string \| null), `start_sec` (number \| null), `track_id` (string \| null) |
-| `RecordHistory` | — | `label` (string) |
 | `RedoHistory` | `expected_head_id` (string) | `rerender` (boolean) |
 | `RejectEdits` | `ids` (array[string]) | — |
 | `RejectSocialClips` | `ids` (array[string]) | — |
 | `RemoveEffect` | `track_id` (string) | `effect` (string \| null) |
 | `RemoveTrack` | `track_id` (string) | — |
 | `RenameProject` | `name` (string) | — |
+| `RenameSnapshot` | `name` (string), `snapshot_id` (string) | — |
 | `ReorderTrack` | `index` (integer), `track_id` (string) | — |
 | `ReplaceTranscriptMatches` | `preview_token` (string), `replacement` (string), `search` (string) | `match_case` (boolean), `only` (integer \| null) |
 | `ResolveComment` | `by` (string), `comment_id` (string) | `resolved` (boolean) |
 | `RestoreAppliedEdit` | `ids` (array[string]) | `dry_run` (boolean) |
 | `RestoreClipBleed` | `target` (object) | — |
+| `RestoreHistory` | `expected_head_id` (string), `target` (object) | — |
 | `RippleDeleteText` | `query` (string) | `override_audio_checks` (boolean), `use_inaudible_opt` (boolean \| null) |
 | `RollClipJoin` | `delta_sec` (number), `expected_token` (string), `left_clip_id` (string), `right_clip_id` (string) | — |
+| `SaveSnapshot` | `name` (string) | `entry_id` (string \| null) |
 | `SelectSessionTake` | `suggestion_id` (string), `take_index` (integer) | — |
 | `SetActionDone` | `action_id` (string), `by` (string), `comment_id` (string) | `done` (boolean) |
 | `SetClipFade` | `clip_id` (string), `expected` (object), `fade_in_ms` (integer), `fade_out_ms` (integer) | `fade_in_curve` (linear \| equal_power \| s \| null), `fade_out_curve` (linear \| equal_power \| s \| null) |
@@ -127,6 +129,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SuppressBleed` | — | `end_sec` (number \| null), `exclude_words` (array \| null), `speaker` (string \| null), `start_sec` (number \| null), `track_id` (string \| null), `words` (array \| null) |
 | `SuppressLowAudibility` | — | `speaker` (string \| null), `track_id` (string \| null), `words` (array \| null) |
 | `TrimClipEdge` | `clip_id` (string), `edge` (in \| out), `expected_token` (string), `mode` (ripple \| gap), `source_sec` (number) | `override_audio_checks` (boolean) |
+| `UndeleteSnapshot` | `snapshot_id` (string) | — |
 | `UndoHistory` | `expected_head_id` (string) | `rerender` (boolean) |
 | `UpdateChapter` | `old_time` (number), `old_title` (string), `time` (number), `title` (string) | — |
 | `UpdateComment` | `comment_id` (string) | `body` (string \| null), `timeline_end` (number \| null), `timeline_start` (number \| null), `track_ids` (array \| null) |
@@ -136,7 +139,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `UpdateSocialClipDetails` | `id` (string) | `approved` (boolean \| null), `title` (string \| null) |
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 
-_Generated 104 command types._
+_Generated 107 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`

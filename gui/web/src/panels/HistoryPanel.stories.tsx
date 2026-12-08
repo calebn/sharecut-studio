@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, userEvent, within } from "storybook/test";
+import { expect, userEvent, waitFor, within } from "storybook/test";
 import { emptyEpisode, episode } from "../test/episodeFixture";
 import { panelFrame } from "../test/panelFrame";
 import { episodeBeforeEach, withEpisode } from "../test/withEpisode";
@@ -83,6 +83,84 @@ export const DiffError: Story = {
       await canvas.findByRole("button", { name: /Cut "the false start"/ }),
     );
     await expect(await canvas.findByRole("alert")).toBeVisible();
+  },
+};
+
+const PREVIEW_RESPONSE = {
+  entry_id: "h1",
+  snapshot_id: null,
+  label: "after Cut 20.4 to 21.2 s on Mira",
+  operation: "edit_selected_range",
+  params: {},
+  created_at: "2026-01-01T09:00:00Z",
+  summary: ["Removes chapter The harbor depot", "Undoes 1 word fix"],
+  cleared_undone: 0,
+  comments_removed: 0,
+  already_here: false,
+  view: episode(),
+};
+
+export const Previewing: Story = {
+  parameters: {
+    episode: {
+      responses: {
+        "/api/history/preview": PREVIEW_RESPONSE,
+        "/api/history/diff": {
+          from_label: "before cut",
+          to_label: "after Cut 20.4 to 21.2 s on Mira",
+          summary: ["Removed 0.8 s from Mira"],
+          diff: {},
+        },
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const row = await canvas.findByRole("button", {
+      name: /Cut "the false start"/,
+    });
+    await userEvent.click(row);
+    await expect(row).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() =>
+      expect(canvas.getByRole("button", { name: "Undo" })).toBeDisabled(),
+    );
+  },
+};
+
+export const Snapshots: Story = {
+  parameters: {
+    episode: {
+      project: episode({
+        history: {
+          cursor: 3,
+          head_id: "h3" as never,
+          can_undo: true,
+          can_redo: false,
+          groups: episode().history!.groups,
+          snapshots: [
+            {
+              id: "snap-rough",
+              name: "Rough cut",
+              created_at: "2026-01-01T09:06:00Z",
+              author: "host",
+              entry_id: "h2" as never,
+            },
+            {
+              id: "snap-first",
+              name: "Before the cuts",
+              created_at: "2026-01-01T08:59:00Z",
+              author: "host",
+              entry_id: "h0" as never,
+            },
+          ],
+        },
+      }),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByText("Rough cut")).toBeVisible();
+    await expect(canvas.getByText("Before the cuts")).toBeVisible();
   },
 };
 

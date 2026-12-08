@@ -21,6 +21,9 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.project.merge import ConflictAdvice, ProjectMergeConflict
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document import TimelineService
 from podcast_mcp.services.document.history import HistoryRerenderError
 from podcast_mcp.services.pipeline import AudioExportResult
 
@@ -33,31 +36,66 @@ def _init_project(tmp_path):
     return ws / "episode.sharecut"
 
 
-def test_history_list_and_record(tmp_path):
+def _edit(project, title):
+    with write_grant(WriteGrantKind.DISPATCHER):
+        TimelineService(ProjectWorkspace.open(project)).add_chapter(
+            float(len(load_project(project).chapters) + 1), title
+        )
+
+
+def test_history_snapshot_save_shows_in_list(tmp_path):
     project = _init_project(tmp_path)
-    record = runner.invoke(
+    saved = runner.invoke(
         history_app,
-        ["record", "--project", str(project), "--label", "snap-a"],
+        ["snapshot", "save", "--project", str(project), "--name", "Before the cuts"],
     )
-    assert record.exit_code == 0
+    assert saved.exit_code == 0, saved.output
     listing = runner.invoke(history_app, ["list", "--project", str(project)])
     assert listing.exit_code == 0
-    assert "snap-a" in listing.stdout
+    assert "Before the cuts" in listing.stdout
+    clash = runner.invoke(
+        history_app,
+        ["snapshot", "save", "--project", str(project), "--name", "before THE cuts"],
+    )
+    assert clash.exit_code == 1
 
 
-def test_history_goto_invalid_index(tmp_path):
+def test_history_restore_unknown_step(tmp_path):
     project = _init_project(tmp_path)
     result = runner.invoke(
         history_app,
-        ["goto", "--project", str(project), "--index", "99"],
+        ["restore", "--project", str(project), "--step", "missing"],
     )
     assert result.exit_code == 1
 
 
+def test_history_restore_goes_back_and_undo_returns(tmp_path):
+    project = _init_project(tmp_path)
+    first = load_project(project).history.entries[0].id
+    _edit(project, "one")
+    went_back = runner.invoke(history_app, ["restore", "--project", str(project), "--step", first])
+    assert went_back.exit_code == 0, went_back.output
+    assert went_back.stdout.startswith("Went back to ")
+    assert load_project(project).chapters == []
+    undo = runner.invoke(app, ["undo", "--project", str(project)])
+    assert undo.exit_code == 0, undo.output
+    assert [c.title for c in load_project(project).chapters] == ["one"]
+    again = runner.invoke(history_app, ["restore", "--project", str(project), "--step", first])
+    assert again.exit_code == 0
+    same = runner.invoke(history_app, ["restore", "--project", str(project), "--step", first])
+    assert same.exit_code == 1
+    assert "history_already_here" in same.stderr
+
+
+def test_history_restore_needs_one_target(tmp_path):
+    project = _init_project(tmp_path)
+    result = runner.invoke(history_app, ["restore", "--project", str(project)])
+    assert result.exit_code == 2
+
+
 def test_history_diff_cli(tmp_path):
     project = _init_project(tmp_path)
-    runner.invoke(history_app, ["record", "--project", str(project), "--label", "a"])
-    runner.invoke(history_app, ["record", "--project", str(project), "--label", "b"])
+    _edit(project, "a")
     result = runner.invoke(history_app, ["diff", "--project", str(project)])
     assert result.exit_code == 0
     data = json.loads(result.stdout)
@@ -69,7 +107,6 @@ def test_history_diff_cli(tmp_path):
     [
         (app, ["undo"], "undo"),
         (app, ["redo"], "redo"),
-        (history_app, ["goto", "--index", "0"], "goto"),
     ],
 )
 @pytest.mark.parametrize(
@@ -94,7 +131,7 @@ def test_history_move_rerender_failure_prints_the_advice(tmp_path, cli, argv, me
 
 def test_history_undo_redo_status(tmp_path):
     project = _init_project(tmp_path)
-    runner.invoke(history_app, ["record", "--project", str(project), "--label", "one"])
+    _edit(project, "one")
     undo = runner.invoke(app, ["undo", "--project", str(project)])
     assert undo.exit_code == 0
     redo = runner.invoke(app, ["redo", "--project", str(project)])

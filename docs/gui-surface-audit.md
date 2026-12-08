@@ -158,6 +158,11 @@ old build before the layout fix. Eight beta-story coverage-policy tests pass.
 ## Stage spec deviations
 
 - spec-record.md still names a Re-record verb; code follows design-system.md:478 (Record over, with a Replace target).
+- [#5061](https://github.com/calebn/sharecut-studio/issues/5061) History go back: spec-edit.md:943 says a click restores a step. Code follows design-system.md L35 (PNL-HISTORY): pressing a row previews it, and **Go back to this** commits it as one undoable step; **Return to now** leaves the preview.
+- [#5061](https://github.com/calebn/sharecut-studio/issues/5061) The PNL-HISTORY preview shows the earlier point read-only in the Timeline and Script, with editing, drags, faders and typing off. The Player does not play it: Play is disabled with "You're viewing an earlier point. Return to now to play." because the proxy transport the verdict named is the guest's and checks its manifest against the server's current state. The banner's "Effects at that point play after you go back" line is therefore not shown.
+- [#5061](https://github.com/calebn/sharecut-studio/issues/5061) The Snapshots section (save, rename, delete, undo delete) is an addition beyond PNL-HISTORY.
+- [#5061](https://github.com/calebn/sharecut-studio/issues/5061) History rows still have no author avatars or verb icons.
+
 
 - [#3524](https://github.com/calebn/sharecut-studio/issues/3524) tracks Help
   report delivery. [#5248](https://github.com/calebn/sharecut-studio/issues/5248)

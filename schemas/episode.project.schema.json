@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.13" },
+    "version": { "const": "2.14" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -1611,7 +1611,22 @@
       "type": "object",
       "properties": {
         "cursor": { "type": "integer" },
-        "entries": { "type": "array" }
+        "entries": { "type": "array" },
+        "snapshots": { "type": "array", "items": { "$ref": "#/$defs/SavedSnapshot" } }
+      }
+    },
+    "SavedSnapshot": {
+      "type": "object",
+      "required": ["id", "name", "entry_id", "snapshot_file"],
+      "description": "A named bookmark of the editable state, kept under history/saved/ outside the step list.",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "created_at": { "type": "string" },
+        "author": { "type": ["string", "null"] },
+        "entry_id": { "type": "string" },
+        "snapshot_file": { "type": "string" },
+        "deleted_at": { "type": ["string", "null"] }
       }
     },
     "DocumentSyncSection": {

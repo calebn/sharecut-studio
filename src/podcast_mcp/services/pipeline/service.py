@@ -70,6 +70,7 @@ from podcast_mcp.util.coded_error import (
     CodedPermissionError,
     CodedValueError,
 )
+from podcast_mcp.util.export_marker import merge_base_marker
 from podcast_mcp.util.model_missing import ModelMissing
 from podcast_mcp.util.owned_stage import owned_stage_supported
 from podcast_mcp.util.progress import (
@@ -257,17 +258,18 @@ class PipelineService:
         defaults = (
             dict(merge_pipeline_config(config)) if config is not None else self._run_defaults()
         )
-        return self._run_effective(
-            defaults=copy.deepcopy(defaults),
-            from_step=from_step,
-            only_step=only_step,
-            skip_steps=skip_steps,
-            progress=progress,
-            unattended=unattended,
-            cancel_check=cancel_check,
-            on_model_wait=on_model_wait,
-            on_step_reuse=on_step_reuse,
-        )
+        with merge_base_marker(self.ws.project):
+            return self._run_effective(
+                defaults=copy.deepcopy(defaults),
+                from_step=from_step,
+                only_step=only_step,
+                skip_steps=skip_steps,
+                progress=progress,
+                unattended=unattended,
+                cancel_check=cancel_check,
+                on_model_wait=on_model_wait,
+                on_step_reuse=on_step_reuse,
+            )
 
     def retry(
         self,
@@ -278,18 +280,19 @@ class PipelineService:
         on_model_wait: Callable[[PipelineRunIntent | PipelineRetryUnavailable], None] | None = None,
         on_step_reuse: StepReuseReporter | None = None,
     ) -> PipelineRunResult:
-        return self._run_effective(
-            defaults=copy.deepcopy(intent.config),
-            from_step=intent.from_step,
-            only_step=intent.only_step,
-            skip_steps=list(intent.skip_steps) or None,
-            progress=progress,
-            unattended=intent.unattended,
-            cancel_check=cancel_check,
-            on_model_wait=on_model_wait,
-            on_step_reuse=on_step_reuse,
-            intent=intent,
-        )
+        with merge_base_marker(self.ws.project):
+            return self._run_effective(
+                defaults=copy.deepcopy(intent.config),
+                from_step=intent.from_step,
+                only_step=intent.only_step,
+                skip_steps=list(intent.skip_steps) or None,
+                progress=progress,
+                unattended=intent.unattended,
+                cancel_check=cancel_check,
+                on_model_wait=on_model_wait,
+                on_step_reuse=on_step_reuse,
+                intent=intent,
+            )
 
     def _run_effective(
         self,
@@ -585,7 +588,7 @@ class PipelineService:
         # Lock, then checkpoint: the wait can last minutes and the render must see the
         # project as saved when it ends (#482). The steps' own render_lock re-enters this hold.
         persist = self._save_merged_callback("render final")
-        with render_lock(self.ws.project):
+        with merge_base_marker(self.ws.project), render_lock(self.ws.project):
             self.ws.checkpoint()
             PipelineRunner(defaults=self._run_defaults()).run(
                 self.ws.project, from_step="master_loudness", persist=persist
@@ -608,12 +611,15 @@ class PipelineService:
         from podcast_mcp.export.episode import export_episode_deliverables
         from podcast_mcp.util.progress import raise_if_cancel_requested, resolve_progress_task
 
-        with resolve_progress_task(
-            "export",
-            "Exporting deliverables",
-            total=2,
-            prefer_parent=True,
-        ) as prog:
+        with (
+            resolve_progress_task(
+                "export",
+                "Exporting deliverables",
+                total=2,
+                prefer_parent=True,
+            ) as prog,
+            merge_base_marker(self.ws.project),
+        ):
             with render_lock(self.ws.project, cancel_check=cancel_check):
                 # Checkpoint after the wait: a render that held the lock may have committed
                 # edits and published hashes for them meanwhile (#482).
@@ -743,6 +749,7 @@ class PipelineService:
                 total=1,
                 prefer_parent=True,
             ) as _progress,
+            merge_base_marker(self.ws.project),
             render_lock(self.ws.project, cancel_check=cancel_check),
         ):
             self.ws.checkpoint()

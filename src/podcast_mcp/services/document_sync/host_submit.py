@@ -22,6 +22,7 @@ from podcast_mcp.services.document_sync.commands import (
     actor_for_host_role,
 )
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
+from podcast_mcp.services.document_sync.handlers.history import UNGUARDED_HISTORY_MOVES
 from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.services.document_sync.service import DocumentSyncService
 from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
@@ -51,7 +52,7 @@ def submit_host_document_command(
     """Apply via DocumentSyncService so the GUI sees the same command log."""
     if (
         trusted_context.allow_unguarded_history_move
-        and command_type in {"UndoHistory", "RedoHistory"}
+        and command_type in UNGUARDED_HISTORY_MOVES
         and (payload is None or payload.get("expected_head_id") is None)
     ):
         validated_map = validate_payload(

@@ -160,7 +160,7 @@ def rewrite_workspace_dir(
             meta["name"] = name
         if reset_excluded_history and not (path.parent / "history").exists():
             history = ProjectHistory.model_validate(data.get("history") or {})
-            if not history.is_empty():
+            if not history.is_empty() or history.snapshots:
                 data["history"] = ProjectHistory().model_dump(mode="json")
         write_json_atomic(path, data)
         return path

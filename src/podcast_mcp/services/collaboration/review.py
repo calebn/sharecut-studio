@@ -167,7 +167,13 @@ class ReviewService:
 
         # No history is read: publishing must work with an unreadable history index.
         no_history = HistoryListResult(
-            cursor=0, head_id="", can_undo=False, can_redo=False, entries=[], groups=[]
+            cursor=0,
+            head_id="",
+            can_undo=False,
+            can_redo=False,
+            entries=[],
+            groups=[],
+            snapshots=[],
         )
         dumped = dump_projection_in_place(
             self.ws, projection="full", audience="guest", history=no_history

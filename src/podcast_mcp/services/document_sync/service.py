@@ -257,6 +257,7 @@ def _history_wire(hist: HistoryListResult, edit_head_id: str) -> sr.DocumentHist
         "can_undo": hist.can_undo,
         "can_redo": hist.can_redo,
         "groups": [group.model_dump() for group in hist.groups],
+        "snapshots": [saved.model_dump() for saved in hist.snapshots],
     }
 
 
@@ -410,8 +411,8 @@ def log_if_saved_command_dropped(project: EpisodeProject, command_id: str) -> No
     """Log when a handler's commit did not keep ``command_id`` as ``document_sync.last_command``.
 
     Invariant (#575): every handler commits the same in-memory ``ws.project`` the record
-    was set on (ws.mutate / ProjectStore.commit, ws.save,
-    ws.record_snapshot, ProjectWorkspace.undo/redo/goto, save_merged). A handler that commits a
+    was set on (ws.mutate / ProjectStore.commit, ws.save, ws.record_snapshot,
+    ProjectWorkspace.undo/redo/goto, save_merged). A handler that commits a
     copy or replaces ``ws.project`` drops the record without an error. This logs rather
     than raises: raising would fail an edit that is already saved and skip its journal row.
     """
@@ -912,8 +913,7 @@ class DocumentSyncService:
             return build_dry_run_reply(command, planned, server_seq=seq, audience=audience)
         rerender_lock = (
             render_lock(self.ws.project, timeout=REQUEST_RENDER_LOCK_TIMEOUT_SEC)
-            if command.type in {"UndoHistory", "RedoHistory", "GotoHistory"}
-            and bool(command.payload.get("rerender"))
+            if command.type in {"UndoHistory", "RedoHistory"} and command.payload.get("rerender")
             else nullcontext()
         )
         need_snapshot = include_snapshot or get_hub().listener_count(self._project_key) > 0
@@ -944,7 +944,7 @@ class DocumentSyncService:
                 return guest_repeat_reply(command, guest_repeat, _journal_server_seq(store))
             check_expected_file(command.expected_file, file_before, project_path=self.ws.path)
             before: sr.DocumentSnapshot | None = None
-            if need_snapshot and command.type not in {"UndoHistory", "RedoHistory", "GotoHistory"}:
+            if need_snapshot and command.type not in {"UndoHistory", "RedoHistory"}:
                 try:
                     before = self._before_snapshot(snap_proj)
                 except Exception:

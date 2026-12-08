@@ -13,9 +13,9 @@ from podcast_mcp.cli.history import history_app
 from podcast_mcp.cli.main import app
 from podcast_mcp.mcp.tools.history import (
     history_diff_tool,
-    history_goto_tool,
     history_list,
     history_redo,
+    history_restore_tool,
     history_status_tool,
     history_undo,
 )
@@ -62,6 +62,7 @@ def test_history_read_results_keep_distinct_wire_shapes(minimal_project):
         "can_redo": False,
         "entries": [],
         "groups": [],
+        "snapshots": [],
     }
 
     service.ws.record_snapshot("plain", force=True)
@@ -123,7 +124,9 @@ def test_history_read_results_keep_distinct_wire_shapes(minimal_project):
         "can_undo",
         "can_redo",
         "groups",
+        "snapshots",
     }
+    assert document_history["snapshots"] == [s.model_dump() for s in listing.snapshots]
     assert document_history["edit_head_id"] == listing.head_id
     assert document_history["groups"] == [group.model_dump() for group in listing.groups]
 
@@ -437,10 +440,8 @@ def _status_text(cursor, total, can_undo, can_redo, label, head, preview=None):
 
 UNDO = _status_text(1, 3, "true", "true", "two", "000000000002")
 REDO = _status_text(2, 3, "true", "false", "three", "000000000003")
-GOTO0 = _status_text(0, 3, "false", "true", "one", "000000000001")
 UNDO_RR = _status_text(1, 3, "true", "true", "two", "000000000002", preview=True)
 REDO_RR = _status_text(2, 3, "true", "false", "three", "000000000003", preview=True)
-GOTO0_RR = _status_text(0, 3, "false", "true", "one", "000000000001", preview=True)
 
 
 def _dict(text: str) -> dict:
@@ -448,14 +449,12 @@ def _dict(text: str) -> dict:
 
 
 @pytest.mark.parametrize("rerender", [False, True])
-def test_mcp_undo_redo_goto_wire_json(history_project, stub_render, rerender):
+def test_mcp_undo_redo_wire_json(history_project, stub_render, rerender):
     path = str(history_project)
-    undo, redo, goto = (UNDO, REDO, GOTO0) if not rerender else (UNDO_RR, REDO_RR, GOTO0_RR)
+    undo, redo = (UNDO, REDO) if not rerender else (UNDO_RR, REDO_RR)
 
     assert history_undo(path, rerender=rerender) == undo
     assert history_redo(path, rerender=rerender) == redo
-    assert history_goto_tool(path, 0, rerender=rerender) == goto
-    assert history_goto_tool(path, 2, rerender=rerender) == (REDO_RR if rerender else REDO)
 
     expected_keys = STATUS_KEYS + (["preview"] if rerender else [])
     assert list(_dict(undo)) == expected_keys
@@ -522,13 +521,19 @@ def test_document_plane_handlers_wire_json(history_project, stub_render, rerende
     )
 
 
-@pytest.mark.parametrize("rerender", [False, True])
-def test_cli_goto_output(history_project, stub_render, rerender):
-    args = ["goto", "--project", str(history_project), "--index", "0"]
-    result = CliRunner().invoke(history_app, args + (["--rerender"] if rerender else []))
-    assert result.exit_code == 0, result.output
-    assert result.stdout == "Goto → [0] one (3 snapshots)\n"
-    assert result.stderr == ""
+def test_mcp_restore_wire_json_adds_the_target_and_cleared_steps(minimal_project):
+    ws = ProjectWorkspace.open(minimal_project)
+    with ws.transaction():
+        ws.record_snapshot("one", force=True)
+    first = ws.project.history.entries[0].id
+    with ws.transaction() as project:
+        project.timeline.tracks.append(Track(id="extra", label="Extra"))
+        ws.record_snapshot("added a track", force=True)
+    out = _dict(history_restore_tool(str(minimal_project), entry_id=first))
+    assert list(out) == [*STATUS_KEYS, "to_label", "cleared_undone"]
+    assert out["cleared_undone"] == 0
+    assert out["can_undo"] is True
+    assert out["to_label"]
 
 
 UNICODE_LABELS = ("caf\u00e9", "dash \u2014 \u65e5\u672c", "mic \U0001f399")
@@ -538,7 +543,6 @@ UNICODE_PREVIEW_JSON = (
 )
 UNICODE_TWO = "dash \\u2014 \\u65e5\\u672c"
 UNICODE_THREE = "mic \\ud83c\\udf99"
-UNICODE_ONE = "caf\\u00e9"
 
 
 def _unicode_status(cursor, can_undo, can_redo, label, head, rerender):
@@ -585,9 +589,6 @@ def test_mcp_move_wire_json_escapes_non_ascii(unicode_project, rerender):
     )
     assert history_redo(path, rerender=rerender) == _unicode_status(
         2, "true", "false", UNICODE_THREE, "000000000003", rerender
-    )
-    assert history_goto_tool(path, 0, rerender=rerender) == _unicode_status(
-        0, "false", "true", UNICODE_ONE, "000000000001", rerender
     )
 
 

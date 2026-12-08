@@ -45,7 +45,7 @@
     "services/document/edit.py": 841,
     "services/document/timeline.py": 836,
     "services/document_sync/payloads.py": 1896,
-    "services/document_sync/registry.py": 1000,
+    "services/document_sync/registry.py": 969,
     "services/document_sync/service.py": 1364,
     "services/jobs/manager.py": 956,
     "services/media/ingest.py": 943,

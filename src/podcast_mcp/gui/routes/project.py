@@ -32,7 +32,11 @@ from podcast_mcp.gui.response_schemas_host import (
 )
 from podcast_mcp.gui.response_schemas_media import WaveformSnapWindow
 from podcast_mcp.gui.response_schemas_ops import HealthResponse
-from podcast_mcp.gui.response_schemas_review import ProjectProjectionPatchResponse, ProjectView
+from podcast_mcp.gui.response_schemas_review import (
+    HistoryPreviewViewResponse,
+    ProjectProjectionPatchResponse,
+    ProjectView,
+)
 from podcast_mcp.gui.routes.deps import (
     NO_STORE,
     PROJECT_NOT_FOUND_CODE,
@@ -65,7 +69,11 @@ from podcast_mcp.services.app import (
     record_recent,
     resolve_workspace_dir,
 )
-from podcast_mcp.services.document import HistoryDiffResult, HistoryService, PlayService
+from podcast_mcp.services.document import (
+    HistoryDiffResult,
+    HistoryService,
+    PlayService,
+)
 from podcast_mcp.services.document_sync import (
     VIEW_PROJECTION_QUERY_DESCRIPTION,
     parse_view_projection,
@@ -614,3 +622,27 @@ def history_diff(
         return result.model_dump()
     except ValueError as exc:
         raise bad_request_error(exc) from exc
+
+
+@router.get(
+    "/api/history/preview", dependencies=_HOST_GATE, response_model=HistoryPreviewViewResponse
+)
+def history_preview(
+    request: Request,
+    path: str = Query(...),
+    entry_id: str | None = Query(None, min_length=1, max_length=64),
+    snapshot_id: str | None = Query(None, min_length=1, max_length=64),
+) -> dict[str, Any]:
+    if (entry_id is None) == (snapshot_id is None):
+        raise coded_http_error(
+            400, "Pass entry_id or snapshot_id.", code="history_preview_target_required"
+        )
+    ws = ProjectWorkspace.open(resolve_project(path, request))
+    service = HistoryService(ws)
+    try:
+        preview = service.preview(entry_id=entry_id, snapshot_id=snapshot_id)
+        shown = service.preview_project(entry_id=entry_id, snapshot_id=snapshot_id)
+    except ValueError as exc:
+        raise bad_request_error(exc) from exc
+    view = dump_project_projection(ProjectWorkspace(ws.path, shown), projection="full")
+    return {**preview.model_dump(), "view": view}

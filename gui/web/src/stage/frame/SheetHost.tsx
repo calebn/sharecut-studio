@@ -7,6 +7,7 @@ import { Sheet } from "../../system/Sheet";
 import type { StageSheet } from "../../types/stage";
 import type { DrawerDetent } from "../../ui/BottomSheet";
 import { useModalOpen } from "../../ui/useModalOpen";
+import { HistoryPreviewBanner } from "./HistoryPreviewBanner";
 import { InviteSheet } from "./InviteSheet";
 import { PlayerChaptersList } from "./PlayerChaptersList";
 
@@ -87,7 +88,13 @@ export function SheetHost({
     );
   }
   const body =
-    content?.[openSheet] ?? (openSheet === "history" ? <HistoryPanel /> : null);
+    content?.[openSheet] ??
+    (openSheet === "history" ? (
+      <>
+        <HistoryPreviewBanner />
+        <HistoryPanel />
+      </>
+    ) : null);
   if (!body) return null;
   return (
     <Sheet

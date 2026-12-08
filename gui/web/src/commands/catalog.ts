@@ -1,3 +1,4 @@
+import { HISTORY_COMMANDS } from "./catalogHistory";
 import { SEGMENT_COMMAND_DETAILS } from "./segmentCatalog";
 import type { CommandDef } from "./types";
 
@@ -201,16 +202,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     when: "timelineSurface",
     notes: "Shift+T: collapses the timeline to its strip so Script fills Edit",
   },
-  "edit.history": {
-    id: "edit.history",
-    category: "history",
-    label: "Open history",
-    keywords: ["undo", "redo", "steps", "restore", "past"],
-    when: "canEditMix",
-    notes:
-      "Opens the History sheet, which stays reachable when Undo and Redo are both empty. Host or Editor.",
-    breaksFollow: true,
-  },
+  ...HISTORY_COMMANDS,
   "project.home": {
     id: "project.home",
     category: "ui",
@@ -644,23 +636,6 @@ export const COMMANDS: Record<string, CommandDef> = {
     shortLabel: "Track height −",
     when: "timelineFocused",
     notes: "Alt+-: timeline focused",
-  },
-  "history.undo": {
-    id: "history.undo",
-    category: "history",
-    label: "Undo",
-    variants: ["Undo replacements", "Undo timing"],
-    keywords: ["revert", "go back"],
-    when: "canUndo",
-    announcesGate: true,
-  },
-  "history.redo": {
-    id: "history.redo",
-    category: "history",
-    label: "Redo",
-    keywords: ["repeat"],
-    when: "canRedo",
-    announcesGate: true,
   },
   "ui.toggleCommandPalette": {
     id: "ui.toggleCommandPalette",

@@ -9,7 +9,7 @@ import { documentScope } from "../document/authorityState";
 import { submitLiveHistoryCommand } from "../services/commandQueue";
 import { useDawStore } from "../state/dawStore";
 import type { HistoryEntryId } from "../types/project";
-import { redoHistory, undoHistory } from "./documentEdits";
+import { redoHistory, undoHistory } from "./history";
 
 const HEAD = "head" as HistoryEntryId;
 

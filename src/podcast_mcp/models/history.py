@@ -26,6 +26,16 @@ class HistoryEntry(BaseModel):
     undone_by: str | None = None
 
 
+class SavedSnapshot(BaseModel):
+    id: str
+    name: str
+    created_at: str = Field(default_factory=lambda: datetime.now(UTC).isoformat())
+    author: str | None = None
+    entry_id: str
+    snapshot_file: str
+    deleted_at: str | None = None
+
+
 class StepOwners(NamedTuple):
     """Who may take back (``undo``) and bring back (``redo``) the next step, as stored."""
 
@@ -44,6 +54,7 @@ class ProjectHistory(BaseModel):
 
     cursor: int = -1
     entries: list[HistoryEntry] = Field(default_factory=list)
+    snapshots: list[SavedSnapshot] = Field(default_factory=list)
 
     def is_empty(self) -> bool:
         """True before any snapshot has been recorded (no entries, no cursor)."""

@@ -282,6 +282,8 @@ const SRC_ARROW_ALLOWLIST: Record<string, string> = {
     "a rail row's control opens its output with the inline-forward arrow, the tree pattern's expand; it edits nothing",
   "stages/deliver/DeliverWide.tsx":
     "the bench title goes back to its rail row with Escape or the inline-back arrow, the tree pattern's collapse; it edits nothing",
+  "keymap/sharedKeyOrder.ts":
+    "the order the keymap tries the commands that share an arrow key",
   "system/SuggestionWaveform.tsx":
     "a focused suggestion handle moves its edge with the arrows, 0.05 s and 0.5 s with Shift, like a slider",
   "stages/deliver/ClipTrimWave.tsx":

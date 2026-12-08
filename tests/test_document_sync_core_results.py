@@ -35,7 +35,6 @@ from podcast_mcp.services.document_sync import (
     ListDelta,
     ProposePendingOpResult,
     ProposeSocialClipsResult,
-    RecordHistoryResult,
     RejectSocialClipsResult,
     SetEnvelopeResult,
     SpliceOp,
@@ -101,7 +100,6 @@ def test_public_result_types_exported_from_document_sync_facade() -> None:
         ("ListDelta", ListDelta),
         ("ProposePendingOpResult", ProposePendingOpResult),
         ("ProposeSocialClipsResult", ProposeSocialClipsResult),
-        ("RecordHistoryResult", RecordHistoryResult),
         ("RejectSocialClipsResult", RejectSocialClipsResult),
         ("SetEnvelopeResult", SetEnvelopeResult),
         ("SpliceOp", SpliceOp),
@@ -150,7 +148,6 @@ def test_typeddict_required_and_optional_keys() -> None:
     assert ListDelta.__required_keys__ == frozenset({"before_count", "splices", "updates"})
     assert ListDelta.__optional_keys__ == frozenset({"row_encoding"})
 
-    assert RecordHistoryResult.__required_keys__ == frozenset({"id_label"})
     assert ProposeSocialClipsResult.__required_keys__ == frozenset({"proposed", "ids"})
     assert ApproveSocialClipsResult.__required_keys__ == frozenset({"approved", "ids"})
     assert RejectSocialClipsResult.__required_keys__ == frozenset({"rejected", "ids"})
@@ -236,7 +233,11 @@ def test_runtime_type_hints_for_core_and_small_handlers() -> None:
         feed_mod.set_feed_show,
         history_mod.undo_history,
         history_mod.redo_history,
-        history_mod.goto_history,
+        history_mod.restore_history,
+        history_mod.save_snapshot,
+        history_mod.rename_snapshot,
+        history_mod.delete_snapshot,
+        history_mod.undelete_snapshot,
         markers_mod.add_chapter,
         markers_mod.update_chapter,
         markers_mod.delete_chapter,
@@ -252,7 +253,6 @@ def test_runtime_type_hints_for_core_and_small_handlers() -> None:
     ):
         assert typing.get_type_hints(fn)["return"] == Mapping[str, Any], fn.__name__
 
-    assert typing.get_type_hints(history_mod.record_history)["return"] is RecordHistoryResult
     assert (
         typing.get_type_hints(markers_mod.propose_social_clips)["return"]
         is ProposeSocialClipsResult
@@ -366,11 +366,9 @@ def test_core_wire_parity_with_strict_type_adapters() -> None:
 def test_handler_results_wire_parity_with_strict_type_adapters(minimal_project: Path) -> None:
     submit_host_command_result(minimal_project, "AddTrack", {"track_id": "host"})
 
-    rec = _strict_validate(
-        RecordHistoryResult,
-        submit_host_command_result(minimal_project, "RecordHistory", {"label": "snap"}),
-    )
-    assert isinstance(rec["id_label"], str)
+    saved = submit_host_command_result(minimal_project, "SaveSnapshot", {"name": "Snap"})
+    assert set(saved) == {"id", "name", "created_at", "author", "entry_id"}
+    assert saved["name"] == "Snap"
 
     candidate = SocialClipCandidate(id="clip-1", track_id="host", start=0.0, end=1.0, score=0.9)
     with patch.object(markers_mod.ClipService, "propose", return_value=[candidate]):

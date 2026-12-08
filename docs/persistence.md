@@ -193,6 +193,13 @@ snapshots. Loading a pre-`2.13` project strips retired `transcript_gate`,
 `transcript_gate_scope`, `off_speaker_mute_regions`, and `retained_bleed_alignments`
 fields on upgrade.
 
+Format `2.14` adds `history.snapshots`: named points (`id`, `name`, `entry_id`,
+`created_at`, `author`, `snapshot_file`, `deleted_at`) in the project's history.
+Each one points at its own copy of the project state (`snapshot_file`), so it
+survives the redo tail being cut and the history cap. A deleted snapshot keeps
+`deleted_at` so Undo can bring it back for 10 minutes; after that it can no longer be brought back, and the first snapshot save after the window removes its row and file. Going back (`RestoreHistory`) appends an ordinary
+history entry, so it never rewrites earlier entries.
+
 `timeline.clips[].bleed_restore` stores a nullable content-bound object with a
 `source_sha256` and canonical source `regions`. Editable history snapshots retain
 it with clip geometry. It introduces no sidecar. Recording SHA-256 validation uses

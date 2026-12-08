@@ -1,5 +1,5 @@
 {
-  "project_version": "2.13",
+  "project_version": "2.14",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -1785,7 +1785,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.13",
+              "default": "2.14",
               "type": "string"
             }
           },
@@ -2375,6 +2375,12 @@
             "entries": {
               "items": {
                 "$ref": "#/$defs/HistoryEntry"
+              },
+              "type": "array"
+            },
+            "snapshots": {
+              "items": {
+                "$ref": "#/$defs/SavedSnapshot"
               },
               "type": "array"
             }
@@ -3328,6 +3334,54 @@
             "role",
             "type",
             "base_server_seq"
+          ],
+          "type": "object"
+        },
+        "SavedSnapshot": {
+          "properties": {
+            "author": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "created_at": {
+              "type": "string"
+            },
+            "deleted_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "entry_id": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "snapshot_file": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "entry_id",
+            "snapshot_file"
           ],
           "type": "object"
         },
@@ -6754,7 +6808,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.13",
+              "default": "2.14",
               "type": "string"
             }
           },
@@ -7344,6 +7398,12 @@
             "entries": {
               "items": {
                 "$ref": "#/$defs/HistoryEntry"
+              },
+              "type": "array"
+            },
+            "snapshots": {
+              "items": {
+                "$ref": "#/$defs/SavedSnapshot"
               },
               "type": "array"
             }
@@ -8297,6 +8357,54 @@
             "role",
             "type",
             "base_server_seq"
+          ],
+          "type": "object"
+        },
+        "SavedSnapshot": {
+          "properties": {
+            "author": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "created_at": {
+              "type": "string"
+            },
+            "deleted_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "entry_id": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "snapshot_file": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "entry_id",
+            "snapshot_file"
           ],
           "type": "object"
         },
@@ -10013,6 +10121,7 @@
     "RoomToneFill": "ignore",
     "RoomToneOrigin": "ignore",
     "SavedDocumentCommand": "ignore",
+    "SavedSnapshot": "ignore",
     "SegmentRef": "forbid",
     "SessionSuggestion": "ignore",
     "SnapshotMeta": "ignore",

@@ -224,6 +224,7 @@ def _assemble_project_view_fields(
             "can_redo": hist_status.can_redo,
             "entries": [],
             "groups": [],
+            "snapshots": [],
         }
 
     meta: dict[str, Any] = {

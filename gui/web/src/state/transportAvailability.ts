@@ -1,3 +1,4 @@
+import { HISTORY_PREVIEW_PLAY_REASON } from "./historyPreviewSlice";
 import { episodeTransportBlocked } from "./transportSlice";
 import type { DawState, DawStore } from "./types";
 
@@ -12,9 +13,14 @@ export type TransportAvailability = Readonly<{
 export function transportAvailability(
   state: Readonly<
     Pick<DawState, "project" | "isPlaying" | "playStartSec"> &
-      Pick<DawStore, "stage">
+      Pick<DawStore, "stage"> &
+      Partial<Pick<DawState, "historyPreview">>
   >,
 ): TransportAvailability {
+  if (state.historyPreview != null && !state.isPlaying) {
+    const reason = HISTORY_PREVIEW_PLAY_REASON;
+    return { togglePlay: reason, stop: reason };
+  }
   if (episodeTransportBlocked(state)) {
     const reason = RECORD_NO_PLAYER_REASON;
     return { togglePlay: reason, stop: reason };

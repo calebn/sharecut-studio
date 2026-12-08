@@ -109,6 +109,7 @@ from podcast_mcp.models.history import (
     HistoryEntry,
     ProjectHistory,
     ProjectStateSnapshot,
+    SavedSnapshot,
 )
 from podcast_mcp.models.pending_ops import (
     ChapterProposal,
@@ -195,6 +196,7 @@ __all__ = [
     "RoomToneFill",
     "RoomToneOrigin",
     "SavedDocumentCommand",
+    "SavedSnapshot",
     "SessionSuggestion",
     "SocialClipCandidate",
     "SocialSection",

@@ -218,24 +218,31 @@ def test_a_merge_entry_is_system_even_when_a_guest_workspace_saved(minimal_proje
     assert labels == [("after guest run", author), (MERGED_HISTORY_LABEL, "system")]
 
 
-def test_an_mcp_tool_call_is_written_by_the_agent(minimal_project):
+def test_an_mcp_go_back_is_written_by_the_agent(minimal_project):
+    TimelineService(ProjectWorkspace.open(minimal_project)).add_chapter(5.0, "Other")
+    first = entries(minimal_project)[0].id
     asyncio.run(
         mcp_server.mcp.call_tool(
-            "history_record", {"project_path": str(minimal_project), "label": "agent snapshot"}
+            "history_restore_tool", {"project_path": str(minimal_project), "entry_id": first}
         )
     )
-    assert (last(minimal_project).label, last(minimal_project).author) == (
-        "agent snapshot",
+    assert (last(minimal_project).operation, last(minimal_project).author) == (
+        "restore_history",
         "agent",
     )
 
 
 def test_the_cli_is_written_by_the_host(minimal_project):
+    TimelineService(ProjectWorkspace.open(minimal_project)).add_chapter(5.0, "Other")
+    first = entries(minimal_project)[0].id
     result = CliRunner().invoke(
-        cli_app, ["history", "record", "--project", str(minimal_project), "--label", "from cli"]
+        cli_app, ["history", "restore", "--project", str(minimal_project), "--step", first]
     )
     assert result.exit_code == 0, result.output
-    assert (last(minimal_project).label, last(minimal_project).author) == ("from cli", "host")
+    assert (last(minimal_project).operation, last(minimal_project).author) == (
+        "restore_history",
+        "host",
+    )
 
 
 def test_a_call_that_changes_nothing_writes_no_entry(minimal_project):

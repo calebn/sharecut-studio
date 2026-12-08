@@ -21,9 +21,27 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
+CATALOG_SOURCES = ("catalog.ts", "catalogHistory.ts")
+KEYMAP_SOURCES = (
+    ("registry.ts", "export const KEYMAP_COMMANDS", "] as const"),
+    ("registryHistory.ts", "export const HISTORY_KEYMAP_COMMANDS", "\n];"),
+)
+
+
 def _command_ids() -> set[str]:
-    text = (ROOT / "gui/web/src/commands/catalog.ts").read_text(encoding="utf-8")
+    text = "".join(
+        (GUI_SRC / "commands" / name).read_text(encoding="utf-8") for name in CATALOG_SOURCES
+    )
     return set(re.findall(r'^\s+id:\s*"([^"]+)"', text, re.M))
+
+
+def _keymap_block() -> str:
+    blocks: list[str] = []
+    for name, opener, closer in KEYMAP_SOURCES:
+        text = (GUI_SRC / "keymap" / name).read_text(encoding="utf-8")
+        start = text.index(opener)
+        blocks.append(text[start : text.index(closer, start)])
+    return "\n".join(blocks)
 
 
 def _unescape_ts_string(captured: str) -> str:
@@ -41,11 +59,8 @@ def _unescape_ts_string(captured: str) -> str:
 
 
 def _keyless_keymap_ids() -> set[str]:
-    text = (ROOT / "gui/web/src/keymap/registry.ts").read_text(encoding="utf-8")
-    start = text.index("export const KEYMAP_COMMANDS")
-    end = text.index("] as const", start)
     out: set[str] = set()
-    for chunk in re.split(r"\n  \{\n", text[start:end])[1:]:
+    for chunk in re.split(r"\n  \{\n", _keymap_block())[1:]:
         id_m = re.search(r'id:\s*"([^"]+)"', chunk)
         if id_m and re.search(r"keys:\s*\[\s*\]", chunk):
             out.add(id_m.group(1))
@@ -53,10 +68,7 @@ def _keyless_keymap_ids() -> set[str]:
 
 
 def _keymap_chords() -> dict[str, str]:
-    text = (ROOT / "gui/web/src/keymap/registry.ts").read_text(encoding="utf-8")
-    start = text.index("export const KEYMAP_COMMANDS")
-    end = text.index("] as const", start)
-    block = text[start:end]
+    block = _keymap_block()
     out: dict[str, str] = {}
     for chunk in re.split(r"\n  \{\n", block)[1:]:
         id_m = re.search(r'id:\s*"([^"]+)"', chunk)

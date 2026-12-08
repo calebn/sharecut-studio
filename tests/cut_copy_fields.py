@@ -83,7 +83,7 @@ SHARED_FIELDS: dict[str, str] = {
     "PipelineStepLog": ("finished_at message started_at status step"),
     "ProcessingChain": ("effects track_id"),
     "ProcessingEffect": ("bypass effect params"),
-    "ProjectHistory": ("cursor entries"),
+    "ProjectHistory": ("cursor entries snapshots"),
     "ProxyClipBasis": (
         "origin_track_id source_end source_id source_start timeline_end timeline_start track_id"
     ),
@@ -113,6 +113,7 @@ SHARED_FIELDS: dict[str, str] = {
         "base_server_seq causation_id client_id client_seq command_id payload role type"
     ),
     "TimingStep": ("at delta_sec quiet"),
+    "SavedSnapshot": ("author created_at deleted_at entry_id id name snapshot_file"),
     "SegmentRef": ("content_sha256 segment_id version"),
     "SessionSuggestion": (
         "anchor at_sec end_anchor from_sec id kind room_tone selected_take session_id session_number "

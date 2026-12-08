@@ -3,14 +3,24 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable
-from typing import Literal
+from dataclasses import dataclass
+from typing import Any, Literal, NotRequired, TypeVar
+
+from typing_extensions import TypedDict
 
 from podcast_mcp.engines.history_stale import AudioStateBefore, mark_history_move_stale
-from podcast_mcp.models import EpisodeProject, HistoryEntry
+from podcast_mcp.models import EpisodeProject, HistoryEntry, SavedSnapshot
 from podcast_mcp.project.history.author import is_guest_author
 from podcast_mcp.project.history.diff import diff_snapshots
+from podcast_mcp.project.history.manager import (
+    START_TITLE,
+    HistoryTarget,
+    apply_snapshot_to_project,
+    require_edit_head,
+)
 from podcast_mcp.project.history.summary import format_history_group_title, summarize_diff
 from podcast_mcp.project.merge import ConflictAdvice, ProjectMergeConflict
+from podcast_mcp.project.store import snapshot_from_project, snapshots_equal
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.history_results import (
     EmptyHistoryDiffResult,
@@ -20,15 +30,57 @@ from podcast_mcp.services.document.history_results import (
     HistoryListResult,
     HistoryMoveRerenderedResult,
     HistoryMoveResult,
+    HistoryPreviewResult,
+    HistoryRestoreResult,
     HistoryStatusResult,
     MutationHistoryGroup,
     PopulatedHistoryDiffResult,
+    SavedSnapshotResult,
     SnapshotHistoryGroup,
 )
 from podcast_mcp.services.pipeline import render_preview_result, rerender_preview
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
+from podcast_mcp.util.export_marker import merge_base_in_progress, merge_base_marker
 
 log = logging.getLogger(__name__)
+
+T = TypeVar("T")
+
+
+class RestoreParams(TypedDict):
+    to_label: str
+    to_operation: str | None
+    to_params: dict[str, Any]
+    to_title: str
+    to_created_at: str
+    cleared_undone: int
+    snapshot_id: NotRequired[str]
+    to_entry_id: NotRequired[str | None]
+
+
+@dataclass(frozen=True)
+class RestorePlan:
+    label: str
+    params: RestoreParams
+    apply: Callable[[EpisodeProject], None]
+
+
+def _comment_ids(review: dict[str, Any]) -> set[str]:
+    return {
+        str(comment.get("id"))
+        for comment in review.get("comments") or []
+        if isinstance(comment, dict) and comment.get("id") is not None
+    }
+
+
+def _snapshot_result(saved: SavedSnapshot) -> SavedSnapshotResult:
+    return SavedSnapshotResult(
+        id=saved.id,
+        name=saved.name,
+        created_at=saved.created_at,
+        author=saved.author,
+        entry_id=saved.entry_id,
+    )
 
 
 def _group_history_entries(entries: list[HistoryEntry]) -> list[HistoryGroup]:
@@ -159,17 +211,25 @@ class HistoryService:
         Returns ``status()`` read after the save. When a concurrent edit was merged in,
         its cursor is the ``after merging concurrent edits`` entry, not the move's target.
         """
-        with self.ws.transaction() as project:
+
+        def moved(project: EpisodeProject) -> bool:
             before = AudioStateBefore.capture(project, defaults=self.ws.effective_config())
-            moved = self._mgr.entry_moved(project, action)
-            guest_step = moved is not None and is_guest_author(moved.author)
+            entry = self._mgr.entry_moved(project, action)
             move(project)
             mark_history_move_stale(project, before, defaults=self.ws.effective_config())
-            self.ws.save()
+            return entry is not None and is_guest_author(entry.author)
+
+        guest_step = self._saved(moved)
         if not rerender:
             return HistoryMoveResult(**self.status().model_dump(), guest_step=guest_step)
         # save() recorded the revision it wrote, so checkpoint() keeps this copy (equal to the
         # saved file) and uses that file, stale marks included, as the merge base.
+        with merge_base_marker(self.ws.project):
+            return self._rerendered(action, guest_step)
+
+    def _rerendered(
+        self, action: Literal["undo", "redo", "goto"], guest_step: bool
+    ) -> HistoryMoveRerenderedResult:
         project = self.ws.checkpoint()
         try:
             rerender_preview(project, defaults=self.ws.effective_config())
@@ -198,6 +258,130 @@ class HistoryService:
         return HistoryMoveRerenderedResult(
             **self.status().model_dump(), preview=preview, guest_step=guest_step
         )
+
+    def _saved(self, change: Callable[[EpisodeProject], T]) -> T:
+        with self.ws.transaction() as project:
+            result = change(project)
+            self.ws.save()
+            return result
+
+    def plan_restore(
+        self,
+        project: EpisodeProject,
+        *,
+        entry_id: str | None,
+        snapshot_id: str | None,
+        expected_head_id: str,
+    ) -> RestorePlan:
+        require_edit_head(project.history, "go back", expected_head_id)
+        if merge_base_in_progress(project.workspace_path()):
+            raise CodedValueError(
+                "Wait for the pipeline run or export to finish, then go back.",
+                code="history_job_running",
+            )
+        target = self._mgr.target(project, entry_id=entry_id, snapshot_id=snapshot_id)
+        if snapshots_equal(target.snapshot, snapshot_from_project(project)):
+            raise CodedValueError(
+                "The project already matches this point.", code="history_already_here"
+            )
+        defaults = self.ws.effective_config()
+
+        def apply(current: EpisodeProject) -> None:
+            before = AudioStateBefore.capture(current, defaults=defaults)
+            apply_snapshot_to_project(current, target.snapshot, keep_review_versions=True)
+            mark_history_move_stale(current, before, defaults=defaults)
+
+        return RestorePlan(
+            label="go back",
+            params=self._restore_params(project, target),
+            apply=apply,
+        )
+
+    def _restore_params(self, project: EpisodeProject, target: HistoryTarget) -> RestoreParams:
+        params: RestoreParams = {
+            "to_label": target.label,
+            "to_operation": target.operation,
+            "to_params": target.params,
+            "to_title": f'snapshot "{target.saved.name}"'
+            if target.saved is not None
+            else target.label
+            if target.label == START_TITLE
+            else format_history_group_title(
+                kind="mutation",
+                label=target.label,
+                operation=target.operation,
+                params=target.params,
+            ),
+            "to_created_at": target.created_at,
+            "cleared_undone": self._mgr.undone_steps(project),
+        }
+        if target.saved is not None:
+            params["snapshot_id"] = target.saved.id
+        else:
+            params["to_entry_id"] = target.entry_id
+        return params
+
+    def restored(self, plan: RestorePlan) -> HistoryRestoreResult:
+        return HistoryRestoreResult(
+            **self.status().model_dump(),
+            to_label=plan.params["to_title"],
+            cleared_undone=plan.params["cleared_undone"],
+        )
+
+    def preview(self, *, entry_id: str | None, snapshot_id: str | None) -> HistoryPreviewResult:
+        project = self.ws.project
+        target = self._mgr.target(project, entry_id=entry_id, snapshot_id=snapshot_id)
+        now = snapshot_from_project(project)
+        return HistoryPreviewResult(
+            entry_id=target.entry_id,
+            snapshot_id=target.saved.id if target.saved else None,
+            label=target.label,
+            operation=target.operation,
+            params=target.params,
+            created_at=target.created_at,
+            summary=summarize_diff(diff_snapshots(target.snapshot, now)),
+            cleared_undone=self._mgr.undone_steps(project),
+            comments_removed=len(_comment_ids(now.review) - _comment_ids(target.snapshot.review)),
+            already_here=snapshots_equal(target.snapshot, now),
+        )
+
+    def preview_project(self, *, entry_id: str | None, snapshot_id: str | None) -> EpisodeProject:
+        project = self.ws.project
+        target = self._mgr.target(project, entry_id=entry_id, snapshot_id=snapshot_id)
+        shown = project.model_copy(deep=True)
+        apply_snapshot_to_project(shown, target.snapshot, keep_review_versions=True)
+        return shown
+
+    def save_snapshot(self, name: str, *, entry_id: str | None = None) -> SavedSnapshotResult:
+        def save(project: EpisodeProject) -> tuple[EpisodeProject, SavedSnapshot, list[str]]:
+            snapshot = (
+                self._mgr.target(project, entry_id=entry_id, snapshot_id=None).snapshot
+                if entry_id is not None
+                else snapshot_from_project(project)
+            )
+            return (project, *self._mgr.save_snapshot(project, name, snapshot, entry_id))
+
+        project, saved, expired = self._saved(save)
+        self._mgr.remove_saved_files(project, expired)
+        return _snapshot_result(saved)
+
+    def rename_snapshot(self, snapshot_id: str, name: str) -> SavedSnapshotResult:
+        return self._saved(
+            lambda project: _snapshot_result(self._mgr.rename_snapshot(project, snapshot_id, name))
+        )
+
+    def delete_snapshot(self, snapshot_id: str) -> SavedSnapshotResult:
+        return self._saved(
+            lambda project: _snapshot_result(self._mgr.delete_snapshot(project, snapshot_id))
+        )
+
+    def undelete_snapshot(self, snapshot_id: str) -> SavedSnapshotResult:
+        return self._saved(
+            lambda project: _snapshot_result(self._mgr.undelete_snapshot(project, snapshot_id))
+        )
+
+    def snapshot_id_named(self, name: str) -> str:
+        return self._mgr.snapshot_named(self.ws.project, name).id
 
     def status(self) -> HistoryStatusResult:
         status = self._mgr.status(self.ws.project)
@@ -232,6 +416,9 @@ class HistoryService:
             can_redo=status.can_redo,
             entries=flat,
             groups=_group_history_entries(entries),
+            snapshots=[
+                _snapshot_result(saved) for saved in self._mgr.list_snapshots(self.ws.project)
+            ],
         )
 
     def diff(
@@ -273,6 +460,3 @@ class HistoryService:
                 label=after_entry.label,
             ),
         )
-
-    def record(self, label: str = "manual") -> str:
-        return self.ws.record_snapshot(label, force=True)

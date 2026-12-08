@@ -27,13 +27,13 @@ export type DocumentCommandType =
   | "DeleteChapter"
   | "DeleteClip"
   | "DeleteComment"
+  | "DeleteSnapshot"
   | "DeleteSocialClip"
   | "DuplicateSegment"
   | "EditSelectedRange"
   | "ExtractRoomToneBed"
   | "FadeJoins"
   | "FillRoomTone"
-  | "GotoHistory"
   | "ImportMediaBatch"
   | "InsertGap"
   | "InsertSegment"
@@ -49,20 +49,22 @@ export type DocumentCommandType =
   | "ProposeSocialClips"
   | "ProposeTighten"
   | "ReconcileTranscript"
-  | "RecordHistory"
   | "RedoHistory"
   | "RejectEdits"
   | "RejectSocialClips"
   | "RemoveEffect"
   | "RemoveTrack"
   | "RenameProject"
+  | "RenameSnapshot"
   | "ReorderTrack"
   | "ReplaceTranscriptMatches"
   | "ResolveComment"
   | "RestoreAppliedEdit"
   | "RestoreClipBleed"
+  | "RestoreHistory"
   | "RippleDeleteText"
   | "RollClipJoin"
+  | "SaveSnapshot"
   | "SelectSessionTake"
   | "SetActionDone"
   | "SetClipFade"
@@ -97,6 +99,7 @@ export type DocumentCommandType =
   | "SuppressBleed"
   | "SuppressLowAudibility"
   | "TrimClipEdge"
+  | "UndeleteSnapshot"
   | "UndoHistory"
   | "UpdateChapter"
   | "UpdateComment"
@@ -134,13 +137,13 @@ export const DocumentCommand = {
   DeleteChapter: "DeleteChapter",
   DeleteClip: "DeleteClip",
   DeleteComment: "DeleteComment",
+  DeleteSnapshot: "DeleteSnapshot",
   DeleteSocialClip: "DeleteSocialClip",
   DuplicateSegment: "DuplicateSegment",
   EditSelectedRange: "EditSelectedRange",
   ExtractRoomToneBed: "ExtractRoomToneBed",
   FadeJoins: "FadeJoins",
   FillRoomTone: "FillRoomTone",
-  GotoHistory: "GotoHistory",
   ImportMediaBatch: "ImportMediaBatch",
   InsertGap: "InsertGap",
   InsertSegment: "InsertSegment",
@@ -156,20 +159,22 @@ export const DocumentCommand = {
   ProposeSocialClips: "ProposeSocialClips",
   ProposeTighten: "ProposeTighten",
   ReconcileTranscript: "ReconcileTranscript",
-  RecordHistory: "RecordHistory",
   RedoHistory: "RedoHistory",
   RejectEdits: "RejectEdits",
   RejectSocialClips: "RejectSocialClips",
   RemoveEffect: "RemoveEffect",
   RemoveTrack: "RemoveTrack",
   RenameProject: "RenameProject",
+  RenameSnapshot: "RenameSnapshot",
   ReorderTrack: "ReorderTrack",
   ReplaceTranscriptMatches: "ReplaceTranscriptMatches",
   ResolveComment: "ResolveComment",
   RestoreAppliedEdit: "RestoreAppliedEdit",
   RestoreClipBleed: "RestoreClipBleed",
+  RestoreHistory: "RestoreHistory",
   RippleDeleteText: "RippleDeleteText",
   RollClipJoin: "RollClipJoin",
+  SaveSnapshot: "SaveSnapshot",
   SelectSessionTake: "SelectSessionTake",
   SetActionDone: "SetActionDone",
   SetClipFade: "SetClipFade",
@@ -204,6 +209,7 @@ export const DocumentCommand = {
   SuppressBleed: "SuppressBleed",
   SuppressLowAudibility: "SuppressLowAudibility",
   TrimClipEdge: "TrimClipEdge",
+  UndeleteSnapshot: "UndeleteSnapshot",
   UndoHistory: "UndoHistory",
   UpdateChapter: "UpdateChapter",
   UpdateComment: "UpdateComment",

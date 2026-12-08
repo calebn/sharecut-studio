@@ -399,6 +399,7 @@ def test_host_detail_rebuilds_take_rows_from_stale_combined_transcript(
         can_redo=False,
         entries=[],
         groups=[],
+        snapshots=[],
     )
 
     _resolve_within_calls: list[str] = []

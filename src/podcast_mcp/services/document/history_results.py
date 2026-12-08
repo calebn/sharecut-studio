@@ -77,6 +77,14 @@ HistoryGroup = Annotated[
 ]
 
 
+class SavedSnapshotResult(_HistoryResult):
+    id: str
+    name: str
+    created_at: str
+    author: str | None
+    entry_id: str
+
+
 class HistoryListResult(_HistoryResult):
     cursor: int
     head_id: str
@@ -84,6 +92,25 @@ class HistoryListResult(_HistoryResult):
     can_redo: bool
     entries: list[HistoryEntryResult]
     groups: list[HistoryGroup]
+    snapshots: list[SavedSnapshotResult]
+
+
+class HistoryRestoreResult(HistoryStatusResult):
+    to_label: str
+    cleared_undone: int
+
+
+class HistoryPreviewResult(_HistoryResult):
+    entry_id: str | None
+    snapshot_id: str | None
+    label: str
+    operation: str | None
+    params: dict[str, Any]
+    created_at: str
+    summary: list[str]
+    cleared_undone: int
+    comments_removed: int
+    already_here: bool
 
 
 class EmptyHistoryDiffResult(_HistoryResult):

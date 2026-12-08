@@ -11,6 +11,7 @@ import {
   isShareProjectKey,
   SHARE_PREFIX,
 } from "./utils/can";
+import { historyPreviewGateHolds } from "./utils/historyPreviewGate";
 
 /** Server ``guest_mode``: Editor ``edit``, Commenter ``comment``, Viewer ``view``. */
 export type GuestMode = "edit" | "comment" | "view" | "none";
@@ -67,11 +68,20 @@ export function hasShareCapability(
   return holds(capabilities, cap);
 }
 
+const PREVIEW_HELD: ReadonlySet<Capability> = new Set<Capability>([
+  "edit",
+  "suggest",
+  "comment",
+  "reply",
+  "action",
+]);
+
 function shareGranted(
   projectPath: string,
   capabilities: string[] | null | undefined,
   cap: Capability,
 ): boolean {
+  if (PREVIEW_HELD.has(cap) && historyPreviewGateHolds()) return false;
   return can(cap, { projectPath, capabilities });
 }
 
@@ -180,7 +190,7 @@ export function canRetimePendingEdit(
 
 /** Host-only mutations (markers, transcript, FX). */
 export function canHostMutate(projectPath: string): boolean {
-  return isHost({ projectPath });
+  return isHost({ projectPath }) && !historyPreviewGateHolds();
 }
 
 /**

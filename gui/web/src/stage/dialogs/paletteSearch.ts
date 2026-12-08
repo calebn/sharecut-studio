@@ -119,12 +119,17 @@ export function searchPaletteCommands(
     .map((r) => r.command);
 }
 
-export type PaletteEntryGroup = "projects" | "people" | "chapters";
+export type PaletteEntryGroup =
+  | "projects"
+  | "people"
+  | "chapters"
+  | "snapshots";
 
 export const PALETTE_ENTRY_GROUP_ORDER: readonly PaletteEntryGroup[] = [
   "projects",
   "people",
   "chapters",
+  "snapshots",
 ];
 
 export const PALETTE_ENTRY_GROUP_LABELS: Readonly<
@@ -133,6 +138,7 @@ export const PALETTE_ENTRY_GROUP_LABELS: Readonly<
   projects: "Projects",
   people: "People",
   chapters: "Chapters",
+  snapshots: "Snapshots",
 };
 
 /**

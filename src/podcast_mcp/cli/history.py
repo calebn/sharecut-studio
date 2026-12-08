@@ -7,10 +7,12 @@ import typer
 
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import HISTORY_RERENDER_ERRORS, HistoryService
-from podcast_mcp.services.document_sync import submit_host_history_command
+from podcast_mcp.services.document_sync import DocumentCommandType, submit_host_history_command
 from podcast_mcp.util.coded_error import describe_error
 
 history_app = typer.Typer(help="Undo/redo snapshot history (non-destructive edits).")
+snapshot_app = typer.Typer(help="Named snapshots: bookmarks you can go back to.")
+history_app.add_typer(snapshot_app, name="snapshot")
 
 # Bad index/empty history, or a --rerender failure after the move is saved: print the advice.
 _MOVE_ERRORS: tuple[type[Exception], ...] = (ValueError, *HISTORY_RERENDER_ERRORS)
@@ -32,33 +34,9 @@ def history_list(
     status = mgr.status(ws.project)
     for i, entry in enumerate(mgr.list_entries(ws.project)):
         marker = ">" if i == status.cursor else " "
-        typer.echo(f"{marker} [{i}] {entry.label} ({entry.created_at})")
-
-
-@history_app.command("goto")
-def history_goto(
-    project: Path = typer.Option(..., "--project"),
-    index: int = typer.Option(..., "--index", help="Snapshot index from history list"),
-    rerender: bool = typer.Option(
-        False,
-        "--rerender",
-        help="Rebuild stems/premix after goto (slow; omit for segment-play A/B)",
-    ),
-) -> None:
-    try:
-        status = submit_host_history_command(
-            project,
-            "GotoHistory",
-            {"index": index, "rerender": rerender},
-            client_id="cli",
-            role="cli",
-        )
-    except _MOVE_ERRORS as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(1) from exc
-    typer.echo(
-        f"Goto → [{status['cursor']}] {status['current_label']} ({status['total']} snapshots)"
-    )
+        typer.echo(f"{marker} [{i}] {entry.id} {entry.label} ({entry.created_at})")
+    for saved in mgr.list_snapshots(ws.project):
+        typer.echo(f"  snapshot {saved.id} {saved.name!r} ({saved.created_at})")
 
 
 @history_app.command("diff")
@@ -78,21 +56,6 @@ def history_diff(
     except ValueError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
-
-
-@history_app.command("record")
-def history_record(
-    project: Path = typer.Option(..., "--project"),
-    label: str = typer.Option("manual", "--label", help="Snapshot label"),
-) -> None:
-    result = submit_host_history_command(
-        project,
-        "RecordHistory",
-        {"label": label},
-        client_id="cli",
-        role="cli",
-    )
-    typer.echo(result["id_label"])
 
 
 _EXPECTED_HEAD_HELP = (
@@ -152,3 +115,101 @@ def history_status_cmd(
 ) -> None:
     ws = ProjectWorkspace.open(project)
     typer.echo(json.dumps(HistoryService(ws).status().model_dump(), indent=2))
+
+
+@history_app.command("restore")
+def history_restore(
+    project: Path = typer.Option(..., "--project"),
+    step: str | None = typer.Option(None, "--step", help="History entry id (history list)"),
+    snapshot: str | None = typer.Option(None, "--snapshot", help="Snapshot name"),
+    expected_head: str | None = typer.Option(None, "--expected-head", help=_EXPECTED_HEAD_HELP),
+) -> None:
+    if (step is None) == (snapshot is None):
+        typer.echo("Pass exactly one of --step or --snapshot.", err=True)
+        raise typer.Exit(2)
+    try:
+        target = (
+            {"entry_id": step}
+            if step is not None
+            else {
+                "snapshot_id": HistoryService(ProjectWorkspace.open(project)).snapshot_id_named(
+                    str(snapshot)
+                )
+            }
+        )
+        payload: dict[str, object] = {"target": target}
+        if expected_head is not None:
+            payload["expected_head_id"] = expected_head
+        result = submit_host_history_command(
+            project,
+            "RestoreHistory",
+            payload,
+            unguarded=expected_head is None,
+            client_id="cli",
+            role="cli",
+        )
+    except _MOVE_ERRORS as exc:
+        typer.echo(describe_error(exc), err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(
+        f"Went back to {result['to_label']} → [{result['cursor']}] "
+        f"(one undo returns; render the preview to hear it)"
+    )
+
+
+def _snapshot_command(
+    project: Path, command: DocumentCommandType, payload: dict[str, object]
+) -> None:
+    try:
+        result = submit_host_history_command(project, command, payload, client_id="cli", role="cli")
+    except ValueError as exc:
+        typer.echo(describe_error(exc), err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"{result['id']} {result['name']!r}")
+
+
+def _snapshot_id(project: Path, name: str) -> str:
+    try:
+        return HistoryService(ProjectWorkspace.open(project)).snapshot_id_named(name)
+    except ValueError as exc:
+        typer.echo(describe_error(exc), err=True)
+        raise typer.Exit(1) from exc
+
+
+@snapshot_app.command("save")
+def snapshot_save(
+    project: Path = typer.Option(..., "--project"),
+    name: str = typer.Option(..., "--name", help="Snapshot name (unique, 1-80 characters)"),
+    step: str | None = typer.Option(None, "--step", help="Save this history entry instead"),
+) -> None:
+    payload: dict[str, object] = {"name": name}
+    if step is not None:
+        payload["entry_id"] = step
+    _snapshot_command(project, "SaveSnapshot", payload)
+
+
+@snapshot_app.command("rename")
+def snapshot_rename(
+    project: Path = typer.Option(..., "--project"),
+    snapshot: str = typer.Option(..., "--snapshot", help="Current snapshot name"),
+    name: str = typer.Option(..., "--name", help="New name"),
+) -> None:
+    _snapshot_command(
+        project, "RenameSnapshot", {"snapshot_id": _snapshot_id(project, snapshot), "name": name}
+    )
+
+
+@snapshot_app.command("delete")
+def snapshot_delete(
+    project: Path = typer.Option(..., "--project"),
+    snapshot: str = typer.Option(..., "--snapshot", help="Snapshot name"),
+) -> None:
+    _snapshot_command(project, "DeleteSnapshot", {"snapshot_id": _snapshot_id(project, snapshot)})
+
+
+@snapshot_app.command("undelete")
+def snapshot_undelete(
+    project: Path = typer.Option(..., "--project"),
+    snapshot_id: str = typer.Option(..., "--id", help="Id printed by snapshot delete"),
+) -> None:
+    _snapshot_command(project, "UndeleteSnapshot", {"snapshot_id": snapshot_id})

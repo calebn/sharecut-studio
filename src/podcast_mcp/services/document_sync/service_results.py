@@ -25,6 +25,7 @@ class DocumentHistoryWire(TypedDict):
     can_undo: bool
     can_redo: bool
     groups: list[dict[str, Any]]
+    snapshots: list[dict[str, Any]]
 
 
 class DocumentJournalSnapshot(TypedDict):

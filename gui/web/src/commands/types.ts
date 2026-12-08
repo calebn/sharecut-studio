@@ -54,6 +54,7 @@ export type ContextPredicateId =
   | "following"
   | "playbackSpeedAvailable"
   | "toastShown"
+  | "historyPreviewing"
   | "recordStageActive"
   | "recordRoomOpen"
   | "roomTakeIdle"

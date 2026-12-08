@@ -69,6 +69,17 @@ describe("historyStep", () => {
     ],
     [
       {
+        operation: "restore_history",
+        params: { to_title: 'snapshot "Before the cuts"' },
+      },
+      'Went back to snapshot "Before the cuts"',
+    ],
+    [
+      { operation: "restore_history", params: {} },
+      "Went back to an earlier point",
+    ],
+    [
+      {
         operation: "edit_selected_range",
         params: { action: "cut", excerpt: "uncle said" },
       },

@@ -57,19 +57,7 @@ from podcast_mcp.services.document_sync.errors import (
 )
 from podcast_mcp.services.document_sync.expected_file import expected_file_wire
 from podcast_mcp.services.document_sync.payloads_history import (
-    GotoHistoryPayload as GotoHistoryPayload,
-)
-from podcast_mcp.services.document_sync.payloads_history import (
-    RecordHistoryPayload as RecordHistoryPayload,
-)
-from podcast_mcp.services.document_sync.payloads_history import (
-    RedoHistoryPayload as RedoHistoryPayload,
-)
-from podcast_mcp.services.document_sync.payloads_history import (
-    UndoHistoryPayload as UndoHistoryPayload,
-)
-from podcast_mcp.services.document_sync.payloads_history import (
-    _HistoryMovePayload as _HistoryMovePayload,
+    HistoryCommandBody as HistoryCommandBody,
 )
 from podcast_mcp.services.document_sync.payloads_media import (
     ImportMediaBatchCommand as ImportMediaBatchCommand,
@@ -1227,26 +1215,6 @@ class AddActionCommand(DocumentCommandEnvelope):
     payload: AddActionPayload
 
 
-class UndoHistoryCommand(DocumentCommandEnvelope):
-    type: Literal["UndoHistory"] = "UndoHistory"
-    payload: UndoHistoryPayload
-
-
-class RedoHistoryCommand(DocumentCommandEnvelope):
-    type: Literal["RedoHistory"] = "RedoHistory"
-    payload: RedoHistoryPayload
-
-
-class GotoHistoryCommand(DocumentCommandEnvelope):
-    type: Literal["GotoHistory"] = "GotoHistory"
-    payload: GotoHistoryPayload
-
-
-class RecordHistoryCommand(DocumentCommandEnvelope):
-    type: Literal["RecordHistory"] = "RecordHistory"
-    payload: RecordHistoryPayload = Field(default_factory=RecordHistoryPayload)
-
-
 class ApproveEditsCommand(DocumentCommandEnvelope):
     type: Literal["ApproveEdits"] = "ApproveEdits"
     payload: ApproveEditsPayload
@@ -1702,10 +1670,7 @@ DocumentCommandBody = Annotated[
     | AddReplyCommand
     | SetActionDoneCommand
     | AddActionCommand
-    | UndoHistoryCommand
-    | RedoHistoryCommand
-    | GotoHistoryCommand
-    | RecordHistoryCommand
+    | HistoryCommandBody
     | ApproveEditsCommand
     | RejectEditsCommand
     | ApplySuggestedActionsCommand

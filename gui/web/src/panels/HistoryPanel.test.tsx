@@ -327,6 +327,7 @@ describe("HistoryPanel list", () => {
       );
       const { container } = renderList();
       fireEvent.click(rowAt(container, 2)!);
+      act(() => useDawStore.getState().setHistoryPreview(null));
       fireEvent.click(screen.getByRole("button", { name: "Undo" }));
       await waitFor(() => expect(failures.size).toBe(2));
       const second = first === "diff" ? "undo" : "diff";

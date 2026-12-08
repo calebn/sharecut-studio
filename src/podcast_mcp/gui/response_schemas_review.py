@@ -30,6 +30,7 @@ from podcast_mcp.services.document import (
     CommentActionItemResult,
     CommentReplyResult,
     ExportedFileKind,
+    HistoryPreviewResult,
     TranscriptReplacementPreview,
     WaveformSnapWindow,
     WordTimingContext,
@@ -536,3 +537,7 @@ __all__ = [
     "WaveformStatusResult",
     "WordTimingContext",
 ]
+
+
+class HistoryPreviewViewResponse(HistoryPreviewResult):
+    view: ProjectView

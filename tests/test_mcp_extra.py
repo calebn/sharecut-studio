@@ -16,8 +16,8 @@ from podcast_mcp.models import CombinedTranscript, CombinedUtterance, load_proje
 
 def test_mcp_history_tools(tmp_path):
     path = mcp_server.episode_create(str(tmp_path / "ws"))
-    recorded = json.loads(mcp_history.history_record(path, "checkpoint"))
-    assert "checkpoint" in recorded["id_label"]
+    saved = json.loads(mcp_history.history_snapshot_save_tool(path, "Checkpoint"))
+    assert saved["name"] == "Checkpoint"
     listing = json.loads(mcp_history.history_list(path))
     assert "entries" in listing
     assert "groups" in listing

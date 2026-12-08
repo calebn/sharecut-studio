@@ -1,6 +1,7 @@
 import {
   type ReactNode,
   useCallback,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -8,14 +9,30 @@ import {
 } from "react";
 import { loadHistoryDiff } from "../api";
 import { historyAvailability } from "../commands/historyAvailability";
+import {
+  openHistoryPreview,
+  removeSnapshot,
+  renameSnapshotNamed,
+  returnToNow,
+  saveSnapshotNamed,
+  saveSnapshotRefusal,
+} from "../commands/historyRestore";
 import { executePointerCommand } from "../commands/pointer";
 import { useIntervalTick } from "../hooks/useIntervalTick";
 import { useLatestRequest } from "../hooks/useLatestRequest";
 import { useProjectMutation } from "../hooks/useProjectMutation";
 import { useVirtualRows } from "../hooks/useVirtualRows";
 import { canApplyPass12 } from "../shareMode";
+import { useDawStore } from "../state/dawStore";
+import { HISTORY_PREVIEW_REASON } from "../state/historyPreviewSlice";
 import { useDaw } from "../state/useDaw";
-import type { HistoryDiff, HistoryGroup } from "../types/project";
+import {
+  HISTORY_ROOT_ID,
+  type HistoryDiff,
+  type HistoryEntryId,
+  type HistoryGroup,
+  type SavedSnapshotView,
+} from "../types/project";
 import { Button, InlineError } from "../ui";
 import { BUSY_REASON } from "../ui/disabledReason";
 import { errorMessage } from "../utils/apiError";
@@ -29,25 +46,16 @@ import {
   isRootStep,
   ROOT_LABEL,
 } from "../utils/historyStepLabel";
-import { relativeTime } from "../utils/relativeTime";
+import { toastCopy } from "../utils/toastCatalog";
 import { CorrectionReport } from "./CorrectionReport";
+import { HistoryRow, type HistoryRowModel } from "./history/HistoryRow";
+import { SaveSnapshotForm } from "./history/SaveSnapshotForm";
+import { SnapshotList } from "./history/SnapshotList";
+import { defaultSnapshotName } from "./history/snapshotNames";
 
-const TIME_TITLE = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "full",
-  timeStyle: "medium",
-});
 const TIME_REFRESH_MS = 60_000;
 
-type HistoryRow = {
-  group: HistoryGroup;
-  index: number;
-  key: string;
-  label: string;
-  root: boolean;
-  undone: boolean;
-};
-
-const START_ROW: HistoryRow = {
+const START_ROW: HistoryRowModel = {
   group: { kind: "snapshot", label: "initial" },
   index: -1,
   key: "s-start",
@@ -59,6 +67,25 @@ const START_ROW: HistoryRow = {
 /** Initial history row height (rem) before measurement. */
 export const HISTORY_ROW_ESTIMATE_REM = 2.25;
 const EMPTY_GROUPS: HistoryGroup[] = [];
+const EMPTY_SNAPSHOTS: SavedSnapshotView[] = [];
+
+const HISTORY_ENTRY_LIMIT = 400;
+
+function rowEntryId(
+  row: HistoryRowModel,
+  groups: readonly HistoryGroup[],
+): HistoryEntryId | null {
+  const first = groups[0];
+  const id =
+    row.index < 0
+      ? first?.kind === "mutation"
+        ? first.before_id
+        : first?.id
+      : row.group.kind === "mutation"
+        ? row.group.after_id
+        : row.group.id;
+  return typeof id === "string" && id !== "" ? (id as HistoryEntryId) : null;
+}
 
 type DiffView = {
   selected: { key: string; request: number } | null;
@@ -70,14 +97,21 @@ type DiffView = {
 const NEEDS_EDITOR_REASON = "Undo and redo need Editor access.";
 
 export function HistoryPanel() {
-  const { project, projectPath, guestMode, shareCapabilities } = useDaw(
-    (s) => ({
-      project: s.project,
-      projectPath: s.projectPath,
-      guestMode: s.guestMode,
-      shareCapabilities: s.shareCapabilities,
-    }),
-  );
+  const {
+    project,
+    projectPath,
+    guestMode,
+    shareCapabilities,
+    preview,
+    snapshotFormRequest,
+  } = useDaw((s) => ({
+    project: s.project,
+    projectPath: s.projectPath,
+    guestMode: s.guestMode,
+    shareCapabilities: s.shareCapabilities,
+    preview: s.historyPreview,
+    snapshotFormRequest: s.snapshotFormRequest,
+  }));
   const canEdit = canApplyPass12(projectPath, guestMode, shareCapabilities);
   const guest = guestMode != null;
   const available = historyAvailability({
@@ -85,6 +119,7 @@ export function HistoryPanel() {
     projectPath,
     guestMode,
     shareCapabilities,
+    historyPreview: preview,
   });
   const [view, setView] = useState<DiffView>({
     selected: null,
@@ -111,10 +146,51 @@ export function HistoryPanel() {
   }, [view.selected, diffRequest]);
 
   const listRef = useRef<HTMLOListElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const formRequestSeen = useRef(snapshotFormRequest);
+  useEffect(() => {
+    if (formRequestSeen.current === snapshotFormRequest) return;
+    formRequestSeen.current = snapshotFormRequest;
+    setFormOpen(true);
+  }, [snapshotFormRequest]);
+  const saveButton = useRef<HTMLDivElement>(null);
+  const closeForm = () => {
+    setFormOpen(false);
+    requestAnimationFrame(() =>
+      saveButton.current
+        ?.querySelector<HTMLButtonElement>("[data-snapshot-save]")
+        ?.focus(),
+    );
+  };
+  const lastPreview = useRef(preview);
+  const headAtPreview = useRef<string | null>(null);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const history = project?.history;
   const groups = history?.groups ?? EMPTY_GROUPS;
-  const rows = useMemo<HistoryRow[]>(() => {
+  const snapshots = history?.snapshots ?? EMPTY_SNAPSHOTS;
+  const headId = history?.head_id ?? null;
+  useLayoutEffect(() => {
+    const before = lastPreview.current;
+    lastPreview.current = preview;
+    if (preview !== null) {
+      headAtPreview.current = headId;
+      return;
+    }
+    if (before === null) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const moved = headAtPreview.current !== headId;
+    const target = moved
+      ? panel.querySelector<HTMLElement>('[aria-current="step"]')
+      : panel.querySelector<HTMLElement>(
+          before.target.snapshotId !== undefined
+            ? `[data-snapshot-id="${CSS.escape(before.target.snapshotId)}"]`
+            : `[data-history-key="${CSS.escape(before.rowKey)}"]`,
+        );
+    target?.focus();
+  }, [preview, headId]);
+  const rows = useMemo<HistoryRowModel[]>(() => {
     const ctx = historyStepContext(project);
     const listed = groups.flatMap((group, index) => {
       const step = historyStep(group, ctx);
@@ -136,7 +212,13 @@ export function HistoryPanel() {
     if (listed.length === 0 || listed.some((row) => row.root)) {
       return listed;
     }
-    return [START_ROW, ...listed];
+    const pruned = (history?.entries?.length ?? 0) >= HISTORY_ENTRY_LIMIT;
+    return [
+      pruned && listed[0]
+        ? { ...START_ROW, label: `Before ${listed[0].label}` }
+        : START_ROW,
+      ...listed,
+    ];
   }, [groups, history, project]);
   const hereKey = useMemo(() => {
     if (!history) return null;
@@ -158,6 +240,16 @@ export function HistoryPanel() {
       ? selectedGroup.params.command_id
       : null;
   const focusedIndex = focusedKey === null ? -1 : keys.indexOf(focusedKey);
+  const previewLeft =
+    preview !== null &&
+    preview.target.snapshotId === undefined &&
+    !keys.includes(preview.rowKey);
+  useLayoutEffect(() => {
+    if (!previewLeft) return;
+    const daw = useDawStore.getState();
+    daw.setHistoryPreview(null);
+    daw.announceStatus(toastCopy("history.previewLeft"), { toast: false });
+  }, [previewLeft]);
   /** The selected step left `groups` (redo tail dropped, history reloaded). */
   const selectionStale = selectedKey !== null && selectedIndex === -1;
   const shownDiff = selectionStale ? null : diff;
@@ -195,6 +287,26 @@ export function HistoryPanel() {
   }
 
   const historyHydrated = project.meta.hydration?.history_groups !== false;
+
+  const moveReason = (action: "undo" | "redo"): string | undefined =>
+    preview !== null
+      ? HISTORY_PREVIEW_REASON
+      : !canEdit
+        ? NEEDS_EDITOR_REASON
+        : busy
+          ? BUSY_REASON
+          : !available[action].ok
+            ? guest
+              ? available[action].reason
+              : action === "undo"
+                ? "Make an edit to undo it."
+                : "Undo an edit first to redo it."
+            : undefined;
+  const saveReason = busy
+    ? BUSY_REASON
+    : !available.saveSnapshot.ok
+      ? available.saveSnapshot.reason
+      : (saveSnapshotRefusal() ?? undefined);
 
   const runHistoryAction = async (action: "undo" | "redo") => {
     await run(async () => {
@@ -242,100 +354,105 @@ export function HistoryPanel() {
     }
   };
 
-  const renderRow = (row: HistoryRow): ReactNode => {
-    const { group: g, key, index: i } = row;
-    const clickable =
-      g.kind === "mutation" && g.before_index != null && g.after_index != null;
-    const selected = selectedKey === key;
-    const here = hereKey === key;
-    const rowClass = `history-row${clickable ? " clickable" : ""}${selected ? " selected" : ""}${row.undone ? " history-row--undone" : ""}`;
-    const at = g.created_at ? new Date(g.created_at) : null;
-    const age = at ? relativeTime(g.created_at ?? null, new Date()) : "";
-    const rowBody = (
-      <>
-        <span className="history-kind" aria-hidden="true">
-          {g.kind === "mutation" ? "⟳" : "•"}
-        </span>
-        <span className="history-title">
-          <span className="history-label">{row.label}</span>
-          {row.undone ? <span className="history-tag">Undone</span> : null}
-          {here ? (
-            <span className="history-tag history-here">You are here</span>
-          ) : null}
-        </span>
-        {age && at ? (
-          <time
-            className="history-when"
-            dateTime={at.toISOString()}
-            title={TIME_TITLE.format(at)}
-          >
-            {age}
-          </time>
-        ) : null}
-      </>
-    );
-    if (clickable) {
-      return (
-        <button
-          data-history-index={i}
-          onFocus={() => setFocusedKey(key)}
-          onBlur={() => setFocusedKey(null)}
-          type="button"
-          className={rowClass}
-          aria-current={here ? "step" : undefined}
-          onClick={() => void openDiff(key, g.before_index!, g.after_index!)}
-        >
-          {rowBody}
-        </button>
-      );
+  const markedEntries = new Set(snapshots.map((saved) => saved.entry_id));
+  const pressRow = (row: HistoryRowModel) => {
+    const g = row.group;
+    if (
+      g.kind === "mutation" &&
+      g.before_index != null &&
+      g.after_index != null
+    ) {
+      void openDiff(row.key, g.before_index, g.after_index);
     }
+    if (guest) return;
+    if (hereKey === row.key) {
+      if (preview !== null) returnToNow();
+      return;
+    }
+    const entryId = rowEntryId(row, groups);
+    if (entryId === null) return;
+    void openHistoryPreview(projectPath, {
+      target: { entryId },
+      rowKey: row.key,
+      label: row.label,
+      at: g.created_at ?? null,
+    });
+  };
+
+  const renderRow = (row: HistoryRowModel): ReactNode => {
+    const entryId = rowEntryId(row, groups);
     return (
-      <div
-        className={rowClass}
-        data-history-index={i >= 0 ? i : undefined}
-        aria-current={here ? "step" : undefined}
-      >
-        {rowBody}
-      </div>
+      <HistoryRow
+        row={row}
+        selected={
+          preview !== null
+            ? preview.rowKey === row.key
+            : selectedKey === row.key
+        }
+        here={hereKey === row.key}
+        marked={
+          (entryId !== null && markedEntries.has(entryId)) ||
+          (row.root && markedEntries.has(HISTORY_ROOT_ID))
+        }
+        onFocus={() => setFocusedKey(row.key)}
+        onBlur={() => setFocusedKey(null)}
+        onPress={() => pressRow(row)}
+      />
     );
   };
 
+  const snapshotNames = snapshots.map((saved) => saved.name);
+  const previewSnapshot = (saved: SavedSnapshotView) =>
+    openHistoryPreview(projectPath, {
+      target: { snapshotId: saved.id },
+      rowKey: `snapshot:${saved.id}`,
+      label: saved.name,
+      at: saved.created_at,
+    });
+  const snapshotActions = {
+    onPreview: (saved: SavedSnapshotView) => void previewSnapshot(saved),
+    onGoBack: (saved: SavedSnapshotView) => void previewSnapshot(saved),
+    onRename: async (saved: SavedSnapshotView, name: string) => {
+      let renamed = false;
+      await run(async () => {
+        renamed =
+          (await renameSnapshotNamed(projectPath, saved.id, name)).status ===
+          "ok";
+      });
+      return renamed;
+    },
+    onDelete: (saved: SavedSnapshotView) =>
+      void run(() => removeSnapshot(projectPath, saved.id, saved.name)),
+  };
+
   return (
-    <div className="history-panel">
+    <div className="history-panel" ref={panelRef}>
       <div className="history-toolbar">
-        <div className="history-toolbar-actions">
+        <div className="history-toolbar-actions" ref={saveButton}>
           <Button
-            disabledReason={
-              !canEdit
-                ? NEEDS_EDITOR_REASON
-                : busy
-                  ? BUSY_REASON
-                  : !available.undo.ok
-                    ? guest
-                      ? available.undo.reason
-                      : "Make an edit to undo it."
-                    : undefined
-            }
+            disabledReason={moveReason("undo")}
             onClick={() => void runHistoryAction("undo")}
           >
             Undo
           </Button>
           <Button
-            disabledReason={
-              !canEdit
-                ? NEEDS_EDITOR_REASON
-                : busy
-                  ? BUSY_REASON
-                  : !available.redo.ok
-                    ? guest
-                      ? available.redo.reason
-                      : "Undo an edit first to redo it."
-                    : undefined
-            }
+            disabledReason={moveReason("redo")}
             onClick={() => void runHistoryAction("redo")}
           >
             Redo
           </Button>
+          {!guest ? (
+            <Button
+              data-snapshot-save=""
+              disabledReason={saveReason}
+              aria-expanded={formOpen}
+              onClick={() => setFormOpen(true)}
+            >
+              {preview !== null
+                ? "Save this point as a snapshot"
+                : "Save a snapshot…"}
+            </Button>
+          ) : null}
           {historyHydrated ? (
             <span className="transcript-meta">
               {stepCount === 0
@@ -345,7 +462,29 @@ export function HistoryPanel() {
           ) : null}
         </div>
         <InlineError message={error} />
+        {formOpen && !guest ? (
+          <SaveSnapshotForm
+            initialName={defaultSnapshotName(snapshotNames)}
+            taken={snapshotNames}
+            label="Snapshot name"
+            submitLabel="Save"
+            onSubmit={(name) =>
+              run(async () => {
+                const saved = await saveSnapshotNamed(projectPath, name);
+                if (saved.status === "ok") closeForm();
+              })
+            }
+            onCancel={closeForm}
+          />
+        ) : null}
       </div>
+      {!guest ? (
+        <SnapshotList
+          snapshots={snapshots}
+          selectedId={preview?.target.snapshotId ?? null}
+          actions={snapshotActions}
+        />
+      ) : null}
       {!historyHydrated ? (
         <p className="transcript-meta">Loading history…</p>
       ) : null}

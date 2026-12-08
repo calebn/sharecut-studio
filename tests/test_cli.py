@@ -487,7 +487,7 @@ def test_info_command_json_flag_dumps_full_project(tmp_path):
     )
     assert result.exit_code == 0
     payload = json.loads(result.stdout)
-    assert payload["version"] == "2.13"
+    assert payload["version"] == "2.14"
     assert "timeline" in payload
     assert "document_sync" not in payload
 
@@ -536,15 +536,15 @@ def test_undo_reports_busy_lock_via_root_group(minimal_project, monkeypatch, exc
     assert "/artifacts" not in result.stderr
 
 
-def test_history_goto_reports_busy_lock_via_root_group(minimal_project, monkeypatch) -> None:
+def test_history_restore_reports_busy_lock_via_root_group(minimal_project, monkeypatch) -> None:
     """A lock timeout from a nested sub-Typer command still reaches the root ``BusyErrorGroup`` (#488)."""
 
     def _raise(self, *args, **kwargs):
         raise ProjectBusyError("/artifacts/episode.sharecut.lock")
 
-    monkeypatch.setattr(HistoryService, "goto", _raise)
+    monkeypatch.setattr(HistoryService, "plan_restore", _raise)
     result = runner.invoke(
-        app, ["history", "goto", "--project", str(minimal_project), "--index", "0"]
+        app, ["history", "restore", "--project", str(minimal_project), "--step", "h0"]
     )
     assert result.exit_code == 1
     assert result.stderr.startswith("Error: ")
