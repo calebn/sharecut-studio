@@ -303,23 +303,30 @@ export const UPLOAD_LAND_FAILED_COPY =
   "Saved to project, but not on the timeline yet. This device keeps its copy; ask the host to retry landing.";
 export const UPLOAD_SINK_ERROR_COPY =
   "This device can't store your full-quality recording. Check that this browser or app allows local storage, then retry.";
-export const OPFS_UNAVAILABLE_COPY =
-  "This browser can't save your full-quality recording. Update it (on an iPhone or iPad, update iOS), or open this page in a current Chrome, Edge, Firefox or Safari.";
+export const OPFS_UNAVAILABLE_STEP =
+  "Update it (on an iPhone or iPad, update iOS), or open this page in a current Chrome, Edge, Firefox or Safari.";
+export const OPFS_UNAVAILABLE_COPY = `This browser can't save your full-quality recording. ${OPFS_UNAVAILABLE_STEP}`;
 export function storageRetryCanHelp(error: string | null): boolean {
   return error !== OPFS_UNAVAILABLE_COPY;
 }
 export function guestStorageBlocker(
   error: string | null,
   ready: boolean,
+  seenBy?: string,
 ):
-  | { text: string; action?: { label: string }; unavailable?: true }
+  | {
+      text: string;
+      action?: { label: string };
+      unavailable?: true;
+      seenBy?: string;
+    }
   | undefined {
   if (error === null) {
     return ready ? undefined : { text: LOCAL_KEEPER_PENDING_COPY };
   }
   return storageRetryCanHelp(error)
     ? { text: error, action: { label: "Retry storage check" } }
-    : { text: error, unavailable: true };
+    : { text: OPFS_UNAVAILABLE_STEP, unavailable: true, seenBy };
 }
 export const LOCAL_KEEPER_PENDING_COPY =
   "Preparing device storage for your full-quality recording…";

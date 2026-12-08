@@ -1705,12 +1705,26 @@ and the probe's own file handle offers that method, so Safari and iOS 15.2+ pass
 `createWritable` (Safari ships that only from 26). The action remains disabled
 while the preflight is pending or if the browser/app environment cannot provide writable OPFS; the sheet's
 Storage row says why and offers **Retry storage check**
-(low free space adds "Low space on this device. Close other tabs."). A browser with neither
-writer API shows the unsupported-storage copy, "This browser can't save your full-quality
-recording. Update it (on an iPhone or iPad, update iOS), or open this page in a current Chrome,
-Edge, Firefox or Safari.", as a quiet *unavailable* row with no Retry (a retry cannot change the
-browser), and the Join button reads "This browser can't record"; the storage-failed alert drops
-its **Retry recording** for the same reason, on the host page too. A guest whose preflight fails for any reason
+(low free space adds "Low space on this device. Close other tabs."). The Storage row's sentence
+is set in the body sans, wrapped on its own line under the title, not in the monospace detail
+face used for device names. A browser with neither
+writer API shows a quiet *unavailable* row titled "This browser can't record." whose line is the
+step, "Update it (on an iPhone or iPad, update iOS), or open this page in a current Chrome,
+Edge, Firefox or Safari.", with no Retry (a retry cannot change the
+browser), and the Join button reads "This browser can't record". In place of the consent line
+("You'll be recorded…") and its Details, that guest's sheet says "Guests join by recording on
+their own device, so you can't join from this browser and the room won't hear you." (a guest
+link has no way to join the call without recording; the room hears a guest only once they
+join). Once the room shows this page's `StorageBlocked` and the host is connected, a second line
+adds "{host's first name} can see that this browser can't record." ("The host" when unnamed).
+**Not now** on that sheet never raises the red storage-failed alert ("This device couldn't
+save the recording." is untrue: nothing was recorded or lost) and never offers **Join
+recording**, whose sheet could not join: the declined bar becomes a *Can't record on this
+device* region with the ban glyph, "This browser can't record, so you can't join the take."
+("This take is running without you. This browser can't record." while a take is live or
+paused), the same step, the host line when it applies, and no button. A recorded guest whose
+storage later reports the unsupported-storage copy still gets the storage-failed alert, without
+**Retry recording**, which it drops for that error on the host page too. A guest whose preflight fails for any reason
 (no writer API, Private Browsing, Lockdown Mode, a storage policy) no longer holds the
 host's Start: the guest reports `StorageBlocked` until a Retry succeeds and the room stops
 waiting for them to accept (`start_blockers`), so the take runs without that device; the
@@ -1719,7 +1733,9 @@ host's room shows that guest's tile as 'Can't record on this device' and a neutr
 won't hear them.' (a blank name reads "A guest"). The guest sends no live audio until they
 join, so the alert says the host won't hear them either. The alert stays for as long as the
 tile does, before, during and after a take, so a guest who arrives mid-take is announced too,
-and it goes when they join, leave or are removed.
+and it goes when they join, leave or are removed. A blocked guest who chooses **Not now**
+keeps the tile and the alert while they are connected, since they never could have joined; a
+declined guest who has left reads Declined as before.
 The host Start transport checks the same verified sink even when invoked outside
 the Record stage, and host capture uses that sink. A guest who leaves and rejoins
 in the lobby or between takes must complete a fresh preflight and join again
@@ -2225,7 +2241,7 @@ stateDiagram-v2
 | Room tone saved on this device (not yet acknowledged by the host) | "Room tone saved on this device" |
 | Room tone acknowledged by the host (it joins the project when the session lands) | "Room tone sent to the host" |
 | Room tone the host received but could not save | "Your room tone could not be saved. Record it again." (no "sent" line; shown in the session where the save failed. **Record room tone** in the late-guest alert row, or **Record 1 minute of room tone** in the Devices sheet, records a replacement. A late guest who reloads gets the usual prompt again while the host still reports the failed save) |
-| Consent | Join sheet: "You'll be recorded in full quality on this device. It saves to {host}'s project when the take ends." **Join and record** / **Not now**; Details: "Recording starts when {host} starts a take and stops when the take ends. Your audio is saved on this device first, then sent to {host}'s project. Joining means you agree to be recorded." |
+| Consent | Join sheet: "You'll be recorded in full quality on this device. It saves to {host}'s project when the take ends." **Join and record** / **Not now**; Details: "Recording starts when {host} starts a take and stops when the take ends. Your audio is saved on this device first, then sent to {host}'s project. Joining means you agree to be recorded." A guest whose browser can't record sees "Guests join by recording on their own device, so you can't join from this browser and the room won't hear you." instead, with no Details |
 | Recording on device | "Recording in full quality on this device." |
 | Live | Status pill `m:ss · Take N` + start notification |
 | No audio | Alert "No sound is reaching the recorder." + **Check mic** |
@@ -2242,7 +2258,7 @@ stateDiagram-v2
 | Storage unavailable | "This device can't store your full-quality recording. Check that this browser or app allows local storage, then retry." with **Retry storage check** |
 | Host status (per participant and segment) | "Ava: Saving to project… 1 of 3 chunks", "Ava: Saved to project"; with several segments "Ava, take 1 segment 2: Saved to project"; a failed land adds "Landing failed. Use Retry on the take." |
 | Full room | Cover "The room is full" / "Ask {host} to make space or send you a new link." with **Try again** |
-| Declined | Guest: scrim "You're not being recorded." with **Join recording** ("You can join after this take." while a take is not waiting), also before the room connects and across a lobby reconnect. Producer: scrim "You're not in the room yet. You won't be recorded." with **Join to listen**, never held by a take; Not now has ended the look, so no room, pill or looking-in line sits behind the scrim |
+| Declined | Guest: scrim "You're not being recorded." with **Join recording** ("You can join after this take." while a take is not waiting), also before the room connects and across a lobby reconnect; a guest whose browser can't record reads "This browser can't record, so you can't join the take." (or "This take is running without you. This browser can't record.") with the update-or-switch step and no button. Producer: scrim "You're not in the room yet. You won't be recorded." with **Join to listen**, never held by a take; Not now has ended the look, so no room, pill or looking-in line sits behind the scrim |
 
 ### Host Record stage
 

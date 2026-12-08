@@ -14,6 +14,7 @@ import type { DrawerDetent } from "../ui/BottomSheet";
 import { isUnavailable } from "../ui/disabledReason";
 import { Tab, TabList } from "../ui/Tabs";
 import { DeclinedScrim } from "./DeclinedScrim";
+import type { JoinBlocker } from "./joinSheetModel";
 import { NotesRail } from "./NotesRail";
 import type { NoteDraft, NoteItem } from "./notesRailModel";
 import { RecordDock } from "./RecordDock";
@@ -115,7 +116,7 @@ export type RoomViewProps = {
    * recording (a producer's reads Join to listen), and the rest of the room
    * goes inert.
    */
-  declined?: { onJoin: () => void };
+  declined?: { onJoin: () => void; blocker?: JoinBlocker };
   embedded?: boolean;
   /** Embedded host header only: End room, placed after the status pill and away from Record. */
   endRoom?: RoomEndRoom;
@@ -677,6 +678,7 @@ export function RoomView({
           phase={phase}
           seat={seat === "producer" ? "producer" : "guest"}
           onJoin={declined.onJoin}
+          blocker={declined.blocker}
           lookingIn={lookingInText}
         />
       ) : null}

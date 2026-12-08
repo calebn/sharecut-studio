@@ -53,6 +53,18 @@ export function guestHostName(snapshot: RecordSnapshot | null): string {
   );
 }
 
+export function storageSeenBy(
+  snapshot: RecordSnapshot | null,
+  me: RecordParticipant | null | undefined,
+): string | undefined {
+  const host = snapshot?.participants.find(
+    (participant) => participant.role === "host" && !participant.removed,
+  );
+  return me?.storage_blocked === true && host?.connected
+    ? host.display_name
+    : undefined;
+}
+
 function hasOwnUpload(upload: RecordUploadProgress | null | undefined) {
   return Boolean(
     upload &&

@@ -5,6 +5,9 @@ import {
   DECLINED_TEXT,
   type DeclinedSeat,
   declinedPeek,
+  type JoinBlocker,
+  STORAGE_BLOCKED_TEXT,
+  storageSeenLine,
 } from "./joinSheetModel";
 import type { RoomPhase } from "./roomPhase";
 import { SystemIcon } from "./SystemIcon";
@@ -16,7 +19,14 @@ export type DeclinedScrimProps = {
   onJoin: () => void;
   /** The looking-in line, shown directly on top of the bar. */
   lookingIn?: string | null;
+  blocker?: JoinBlocker;
 };
+
+function blockedLine(phase: RoomPhase): string {
+  return phase.kind === "live" || phase.kind === "paused"
+    ? STORAGE_BLOCKED_TEXT.live
+    : STORAGE_BLOCKED_TEXT.declined;
+}
 
 /**
  * The Declined phase over the room: a dim layer and a bottom peek bar. The
@@ -31,10 +41,13 @@ export function DeclinedScrim({
   seat,
   onJoin,
   lookingIn,
+  blocker,
 }: DeclinedScrimProps) {
+  const blocked = blocker?.unavailable ? blocker : undefined;
   const text = DECLINED_TEXT[seat];
   const { disabledReason } = declinedPeek(phase, seat);
-  const reason = unavailableReason(disabledReason);
+  const reason = blocked ? blocked.text : unavailableReason(disabledReason);
+  const seen = blocked ? storageSeenLine(blocked.seenBy) : null;
   const lineId = useId();
   const reasonId = useId();
   const panelRef = useRef<HTMLElement>(null);
@@ -53,7 +66,7 @@ export function DeclinedScrim({
         ref={panelRef}
         tabIndex={reason !== undefined ? 0 : -1}
         className="sys-declined-panel"
-        aria-label={text.label}
+        aria-label={blocked ? STORAGE_BLOCKED_TEXT.label : text.label}
       >
         {lookingIn ? (
           <p className="sys-declined-looking-in">
@@ -62,27 +75,30 @@ export function DeclinedScrim({
           </p>
         ) : null}
         <div className="sys-declined-bar">
-          <SystemIcon name={text.glyph} size={20} />
+          <SystemIcon name={blocked ? "ban" : text.glyph} size={20} />
           <div className="sys-declined-text">
             <p id={lineId} className="sys-declined-line">
-              {text.line}
+              {blocked ? blockedLine(phase) : text.line}
             </p>
             {reason !== undefined ? (
               <p id={reasonId} className="sys-declined-reason">
                 {reason}
               </p>
             ) : null}
+            {seen ? <p className="sys-declined-reason">{seen}</p> : null}
           </div>
-          <Button
-            variant="primary"
-            disabledReason={reason}
-            aria-describedby={
-              reason !== undefined ? `${lineId} ${reasonId}` : lineId
-            }
-            onClick={onJoin}
-          >
-            {text.join}
-          </Button>
+          {blocked ? null : (
+            <Button
+              variant="primary"
+              disabledReason={reason}
+              aria-describedby={
+                reason !== undefined ? `${lineId} ${reasonId}` : lineId
+              }
+              onClick={onJoin}
+            >
+              {text.join}
+            </Button>
+          )}
         </div>
       </section>
     </div>

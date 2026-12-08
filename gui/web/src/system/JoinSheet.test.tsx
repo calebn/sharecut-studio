@@ -672,6 +672,39 @@ describe("JoinSheet input and storage", () => {
     expect(onBlockerAction).toHaveBeenCalledOnce();
   });
 
+  it("never promises a recording when the browser can't record", () => {
+    const { rerender } = render(
+      <Harness
+        {...READY}
+        blocker={{ text: "Use another browser.", unavailable: true }}
+      />,
+    );
+    expect(primary("Join and record")).toBeDisabled();
+    expect(screen.queryByText(/recorded in full quality/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Details" })).toBeNull();
+    expect(
+      screen.getByText(/so you can't join from this browser/),
+    ).toBeVisible();
+    expect(screen.queryByText(/can see that/)).toBeNull();
+    rerender(
+      <Harness
+        {...READY}
+        blocker={{
+          text: "Use another browser.",
+          unavailable: true,
+          seenBy: "Maya Okafor",
+        }}
+      />,
+    );
+    expect(
+      screen.getByText("Maya can see that this browser can't record."),
+    ).toBeVisible();
+    const detail = document.querySelector(
+      '[data-step="storage"] .sys-status-detail',
+    );
+    expect(detail).toHaveTextContent("Use another browser.");
+  });
+
   it("waits on a storage check that has no action yet", () => {
     render(<Harness {...READY} blocker={{ text: "Checking this device…" }} />);
     expect(screen.getByText("Wait for the storage check first")).toBeVisible();

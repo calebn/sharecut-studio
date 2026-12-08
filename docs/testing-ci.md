@@ -407,7 +407,7 @@ with axe before the collected results are asserted.
 | record: keeper capture, upload and landing | `gui/web/e2e-compat/core-flow.spec.ts` | getUserMedia | Pass | Pass | Not run |
 | records, pauses, resumes and stops through the sync writer | `gui/web/e2e-compat/record-safari-storage.spec.ts` | getUserMedia | Pass | Pass | Not run |
 | a tab killed mid-take recovers through Finish saving | `gui/web/e2e-compat/record-safari-storage.spec.ts` | getUserMedia | Pass | Pass | Not run |
-| a browser with neither writer API shows the unsupported-storage copy and blocks Join | `gui/web/e2e-compat/record-safari-storage.spec.ts` | Core flow | Pass | Pass | Not run |
+| a browser with neither writer API shows the unsupported-storage copy, blocks Join, and stays calm after Not now | `gui/web/e2e-compat/record-safari-storage.spec.ts` | Core flow | Pass | Pass | Not run |
 | control: an unmodified browser joins with no storage failure | `gui/web/e2e-compat/record-safari-storage.spec.ts` | Core flow | Pass | Pass | Not run |
 | transcribe: the episode transcript hydrates | `gui/web/e2e-compat/core-flow.spec.ts` | Core flow | Pass | Pass | Not run |
 | review: the queue opens with no suggestions to decide | `gui/web/e2e-compat/core-flow.spec.ts` | Core flow | Pass | Pass | Not run |

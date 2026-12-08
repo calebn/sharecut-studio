@@ -28,7 +28,8 @@ import { withBrowserPages } from "../e2e/twoBrowserPages";
 import { KEEPER_OPFS_ROOT } from "../src/record/keeper/opfsPath";
 
 const OPFS_UNAVAILABLE_TEXT =
-  "This browser can't save your full-quality recording. Update it (on an iPhone or iPad, update iOS), or open this page in a current Chrome, Edge, Firefox or Safari.";
+  "Update it (on an iPhone or iPad, update iOS), or open this page in a current Chrome, Edge, Firefox or Safari.";
+const CANT_RECORD_REGION = "Can't record on this device";
 const CANT_RECORD_ALERT =
   "Ava can't record on this device, so they can't join the take and you won't hear them.";
 const STORAGE_FAILED_TEXT =
@@ -346,7 +347,7 @@ test.describe("recording without createWritable", () => {
     });
   });
 
-  test("a browser with neither writer API shows the unsupported-storage copy and blocks Join", async ({
+  test("a browser with neither writer API shows the unsupported-storage copy, blocks Join, and stays calm after Not now", async ({
     browser,
   }) => {
     await withShareableProject(async (projectPath) => {
@@ -374,17 +375,50 @@ test.describe("recording without createWritable", () => {
           const join = guest.getByRole("button", { name: "Join and record" });
           await expect(join).toBeDisabled();
           await expect(
-            guest.getByText("This browser can't record"),
+            guest.getByText("This browser can't record", { exact: true }),
           ).toBeVisible();
           await expect(
             guest.getByRole("button", { name: "Retry storage check" }),
           ).toHaveCount(0);
+          await expect(guest.getByText(/recorded in full quality/)).toHaveCount(
+            0,
+          );
+          await expect(
+            guest.getByText(/so you can't join from this browser/),
+          ).toBeVisible();
+          const detailFont = await guest
+            .locator('[data-step="storage"] .sys-status-detail')
+            .evaluate((node) => getComputedStyle(node).fontFamily);
+          const titleFont = await guest
+            .locator('[data-step="storage"] .sys-status-title')
+            .evaluate((node) => getComputedStyle(node).fontFamily);
+          expect(detailFont).toBe(titleFont);
 
           await expect(roomTile(host, "Ava")).toHaveAccessibleName(
             "Ava, Can't record on this device",
           );
           await expect(roomTile(host, "Ava")).toContainText(
             "Can't record on this device",
+          );
+          await expectRoomAlert(host, CANT_RECORD_ALERT);
+
+          await guest.getByRole("button", { name: "Not now" }).click();
+          const bar = guest.getByRole("region", { name: CANT_RECORD_REGION });
+          await expect(bar).toContainText(
+            "This browser can't record, so you can't join the take.",
+          );
+          await expect(bar.getByText(OPFS_UNAVAILABLE_TEXT)).toBeVisible();
+          await expect(
+            bar.getByText(/can see that this browser can't record\./),
+          ).toBeVisible();
+          await expect(bar.getByRole("button")).toHaveCount(0);
+          await expect(
+            guest.getByRole("button", { name: "Join recording" }),
+          ).toHaveCount(0);
+          await expect(guest.getByText(/couldn't save/)).toHaveCount(0);
+          await expect(guest.locator('[data-state="failed"]')).toHaveCount(0);
+          await expect(roomTile(host, "Ava")).toHaveAccessibleName(
+            "Ava, Can't record on this device",
           );
           await expectRoomAlert(host, CANT_RECORD_ALERT);
           await clickHostTransport(
@@ -398,6 +432,12 @@ test.describe("recording without createWritable", () => {
           await expect(roomTile(host, "Ava")).toHaveAccessibleName(
             "Ava, Can't record on this device",
           );
+          await expect(bar).toContainText(
+            "This take is running without you. This browser can't record.",
+          );
+          await expect(bar.getByRole("button")).toHaveCount(0);
+          await expect(guest.getByText(/couldn't save/)).toHaveCount(0);
+          await expect(guest.locator('[data-state="failed"]')).toHaveCount(0);
         },
       );
     });
