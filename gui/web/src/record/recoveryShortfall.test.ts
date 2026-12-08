@@ -54,10 +54,34 @@ describe("takeShortfalls", () => {
     ).toEqual([{ kind: "not-recorded", take: 1 }]);
   });
 
-  it("does not count time before the first saved audio, since the page has no consent time", () => {
+  it("does not count time before the first saved audio when the consent time is unknown", () => {
     expect(
       takeShortfalls(
         oneTake,
+        [row({ join_offset_ms: 20_000, durationMs: 45_000 })],
+        "p_guest",
+      ),
+    ).toEqual([]);
+  });
+
+  it("counts a mic that started late once the consent time is known", () => {
+    const takes = [{ take_index: 0, recording_ms: 65_000, consent_lead_ms: 0 }];
+    expect(
+      takeShortfalls(
+        takes,
+        [row({ join_offset_ms: 20_000, durationMs: 45_000 })],
+        "p_guest",
+      ),
+    ).toEqual([{ kind: "partly-saved", take: 1, keptSec: 45, takeSec: 65 }]);
+  });
+
+  it("does not count time before the guest consented", () => {
+    const takes = [
+      { take_index: 0, recording_ms: 65_000, consent_lead_ms: 20_000 },
+    ];
+    expect(
+      takeShortfalls(
+        takes,
         [row({ join_offset_ms: 20_000, durationMs: 45_000 })],
         "p_guest",
       ),

@@ -26,6 +26,8 @@ export type RecordRecoveryTake = {
   recording_ms: number;
   stopped_wall_ms: number | null;
   owed_segments?: number;
+  /** Active take time before this person consented; null when it can't be told. */
+  consent_lead_ms?: number | null;
 };
 
 export type RecordRecoveryBootstrap = {

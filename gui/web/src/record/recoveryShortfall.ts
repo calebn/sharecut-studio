@@ -10,14 +10,17 @@ export type TakeShortfall =
 /**
  * What the host's saved files leave out of each take, for the recovery page.
  * A take whose files hold only a header recorded nothing. A take whose files
- * leave a hole reads kept against take length, as the room does. The page has
- * no consent time, so time before the guest's first saved audio is not
- * counted (a guest who joined mid-take is not called short for it); later
- * holes are. A row with no size says nothing, so a take with one is never
- * called short.
+ * leave a hole reads kept against take length, as the room does, counted
+ * from the take's `consent_lead_ms`. Where that can't be told, time before
+ * the guest's first saved audio is not counted; later holes are. A row with
+ * no size says nothing, so a take with one is never called short.
  */
 export function takeShortfalls(
-  takes: readonly { take_index: number; recording_ms: number }[],
+  takes: readonly {
+    take_index: number;
+    recording_ms: number;
+    consent_lead_ms?: number | null;
+  }[],
   rows: readonly SegmentAckRow[],
   participantId: string,
 ): TakeShortfall[] {
@@ -39,7 +42,7 @@ export function takeShortfalls(
       const coverage = takeCoverage(
         spansFromRows(own),
         Math.max(0, take.recording_ms),
-        Number.POSITIVE_INFINITY,
+        take.consent_lead_ms ?? Number.POSITIVE_INFINITY,
       );
       if (coverage.kind !== "partial") {
         return [];

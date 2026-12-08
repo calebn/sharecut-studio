@@ -44,6 +44,7 @@ def lookup_record_share(token: str) -> Mapping[str, Any]:
 def _recovery_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapRecoveryPayload:
     from podcast_mcp.services.record import (
         RecordUploadService,
+        consent_lead_ms,
         owed_segments,
         recording_ms_at,
         validate_recovery_eligibility,
@@ -81,6 +82,7 @@ def _recovery_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapRecoveryPayloa
             ),
             "stopped_wall_ms": take.stopped_wall_ms,
             "owed_segments": owed_segments(take, person, have_max_by_take.get(take.take_index, -1)),
+            "consent_lead_ms": consent_lead_ms(take, person.consented_wall_ms),
         }
         for take in consented_takes
     ]

@@ -419,6 +419,7 @@ class RecordRecoveryBootstrapTakeResponse(BaseModel):
     recording_ms: int
     stopped_wall_ms: int | None
     owed_segments: int
+    consent_lead_ms: int | None
 
 
 class IceServerResponse(BaseModel):
