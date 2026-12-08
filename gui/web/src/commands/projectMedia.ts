@@ -396,7 +396,7 @@ export function registerProjectMediaCommands(): void {
             kind: "delete",
           });
         const next = useDawStore.getState();
-        next.setSelection(null);
+        next.setSelection(null, null);
         return { status: "ok" };
       } catch (e) {
         const msg = errorMessage(e);

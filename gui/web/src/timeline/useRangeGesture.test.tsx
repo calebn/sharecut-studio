@@ -6,6 +6,7 @@ import "../stage/edit/script/registerTranscriptSelectionFollower";
 import { useDawStore } from "../state/dawStore";
 import { clipRow, minimalProject, sampleTrack } from "../test/fixtures";
 import { named, snapshot } from "../test/transcriptSelectionFixtures";
+import type { Selection } from "../types/project";
 import { captureTimelineSelectionRestore } from "./captureTimelineSelectionRestore";
 import { useRangeGesture } from "./useRangeGesture";
 
@@ -181,6 +182,64 @@ describe("lane range gestures", () => {
     fireEvent.pointerCancel(view.getByTestId("lanes"));
     expect(useDawStore.getState().selection).toEqual(previous);
   });
+  it("tags only the end write of a drag for the Script and leaves the move writes silent", () => {
+    const real = useDawStore.getState().setSelection;
+    const writes: Array<[Selection, unknown]> = [];
+    useDawStore.setState({
+      setSelection: (selection: Selection, reveal: unknown) => {
+        writes.push([selection, reveal]);
+        (real as (s: Selection, r: unknown) => void)(selection, reveal);
+      },
+    });
+    const view = setup();
+    const lanes = view.getByTestId("lanes");
+    fireEvent.pointerDown(view.getByTestId("blank"), {
+      clientX: 180,
+      clientY: 75,
+    });
+    for (const clientX of [170, 150, 130]) {
+      fireEvent.pointerMove(lanes, { clientX, clientY: 20 });
+    }
+    expect(writes.length).toBeGreaterThanOrEqual(3);
+    expect(writes.map(([, reveal]) => reveal)).toEqual(writes.map(() => null));
+    const moves = writes.length;
+    fireEvent.pointerUp(lanes, { clientX: 120, clientY: 20 });
+    expect(writes.length).toBe(moves + 1);
+    expect(writes.at(-1)?.[1]).toEqual({ shownOn: ["timeline"] });
+    useDawStore.setState({ setSelection: real });
+  });
+  it("restores a cancelled drag silently", () => {
+    const previous = {
+      kind: "clip" as const,
+      id: "kept",
+      trackId: "destination",
+    };
+    useDawStore.setState({ rangeArmed: true, selection: previous });
+    const real = useDawStore.getState().setSelection;
+    const reveals: unknown[] = [];
+    useDawStore.setState({
+      setSelection: (selection: Selection, reveal: unknown) => {
+        reveals.push(reveal);
+        (real as (s: Selection, r: unknown) => void)(selection, reveal);
+      },
+    });
+    const view = setup();
+    fireEvent.pointerDown(view.getByTestId("clip"), {
+      clientX: 120,
+      clientY: 20,
+      pointerType: "touch",
+    });
+    fireEvent.pointerMove(view.getByTestId("lanes"), {
+      clientX: 180,
+      clientY: 75,
+      pointerType: "touch",
+    });
+    fireEvent.pointerCancel(view.getByTestId("lanes"));
+    expect(useDawStore.getState().selection).toEqual(previous);
+    expect(reveals.length).toBeGreaterThanOrEqual(2);
+    expect(reveals.every((reveal) => reveal === null)).toBe(true);
+    useDawStore.setState({ setSelection: real });
+  });
   it("restores the armed draft when a drag is cancelled", () => {
     const seeded = { start: 1, end: 2, trackIds: ["destination"] };
     useDawStore.setState({ rangeArmed: true, rangeDraft: seeded });
@@ -293,12 +352,15 @@ describe("a range draft interrupted by the window", () => {
         "/tmp/range-gesture.sharecut",
         snapshot({ track: "destination" }),
       );
-      store.setSelection({
-        kind: "transcriptRange",
-        trackId: "destination",
-        startWordIndex: 6,
-        endWordIndex: 8,
-      });
+      store.setSelection(
+        {
+          kind: "transcriptRange",
+          trackId: "destination",
+          startWordIndex: 6,
+          endWordIndex: 8,
+        },
+        null,
+      );
       const view = setup();
       draw(view);
       const next = snapshot({ track: "destination", ...edit });
@@ -506,7 +568,7 @@ describe("an exact range saved before a Timeline gesture", () => {
     store.hydrate(project.project_path, project);
     const target = makeRangeTarget(project, [{ start: 2, end: 5 }], ["host"]);
     if (!target) throw new Error("Expected a sealed host range");
-    store.setSelection({ kind: "range", target });
+    store.setSelection({ kind: "range", target }, null);
     return captureTimelineSelectionRestore(useDawStore.getState());
   }
 
@@ -522,7 +584,7 @@ describe("an exact range saved before a Timeline gesture", () => {
           ["host"],
         );
         if (!target) throw new Error("Expected a temporary host range");
-        store.setSelection({ kind: "range", target });
+        store.setSelection({ kind: "range", target }, null);
       }
       store.setProject({
         ...project,
@@ -542,7 +604,7 @@ describe("an exact range saved before a Timeline gesture", () => {
     const restore = capture();
     const store = useDawStore.getState();
     const selection = store.selection;
-    store.setSelection(null);
+    store.setSelection(null, null);
     store.setProject({
       ...project,
       clips: {

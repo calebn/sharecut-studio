@@ -79,11 +79,14 @@ describe("ScriptHost seams", () => {
     render(<ScriptHost />);
     expect(seam()).toHaveAttribute("aria-pressed", "false");
     act(() => {
-      useDawStore.getState().setSelection({
-        kind: "seam",
-        id: "eb:c1:c2",
-        trackId: "host",
-      });
+      useDawStore.getState().setSelection(
+        {
+          kind: "seam",
+          id: "eb:c1:c2",
+          trackId: "host",
+        },
+        null,
+      );
     });
     expect(seam()).toHaveAttribute("aria-pressed", "true");
   });
@@ -91,11 +94,14 @@ describe("ScriptHost seams", () => {
   it("does not press the pill for another seam", () => {
     render(<ScriptHost />);
     act(() => {
-      useDawStore.getState().setSelection({
-        kind: "seam",
-        id: "eb:c2:c3",
-        trackId: "host",
-      });
+      useDawStore.getState().setSelection(
+        {
+          kind: "seam",
+          id: "eb:c2:c3",
+          trackId: "host",
+        },
+        null,
+      );
     });
     expect(seam()).toHaveAttribute("aria-pressed", "false");
   });
@@ -125,12 +131,15 @@ describe("ScriptHost seams", () => {
 
   it("replaces a words selection with the seam", async () => {
     render(<ScriptHost />);
-    useDawStore.getState().setSelection({
-      kind: "transcriptRange",
-      trackId: "host",
-      startWordIndex: 0,
-      endWordIndex: 0,
-    });
+    useDawStore.getState().setSelection(
+      {
+        kind: "transcriptRange",
+        trackId: "host",
+        startWordIndex: 0,
+        endWordIndex: 0,
+      },
+      null,
+    );
     await userEvent.click(seam() as HTMLElement);
     expect(useDawStore.getState().selection).toMatchObject({ kind: "seam" });
   });
@@ -173,7 +182,7 @@ describe("ScriptHost suggestions", () => {
     act(() =>
       useDawStore
         .getState()
-        .setSelection({ kind: "pending", id: "p1", trackId: "host" }),
+        .setSelection({ kind: "pending", id: "p1", trackId: "host" }, null),
     );
     expect(run()).toHaveAttribute("aria-pressed", "true");
   });

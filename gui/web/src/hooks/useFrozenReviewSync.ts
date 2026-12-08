@@ -20,7 +20,7 @@ export function useFrozenReviewSync(projectPath: string): void {
       if (store.frozenReview !== frozenReview)
         useDawStore.setState({ frozenReview });
       if (flipped && frozenReview && isRangeSelection(store.selection))
-        store.setSelection(null);
+        store.setSelection(null, null);
     };
     if (!isShareProjectKey(projectPath)) {
       apply(false);

@@ -408,7 +408,7 @@ describe("the Inspector card on the desktop and the tablet", () => {
 
   it("returns phone focus to the clicked header when focus was on body", () => {
     stubViewportShell("phone");
-    useDawStore.getState().setSelection(null);
+    useDawStore.getState().setSelection(null, null);
     render(
       <>
         <PressedControls />
@@ -425,7 +425,7 @@ describe("the Inspector card on the desktop and the tablet", () => {
     expect(sheet).toContainElement(document.activeElement as HTMLElement);
     act(() => {
       const state = useDawStore.getState();
-      state.setSelection(null);
+      state.setSelection(null, null);
       state.setInspectorOpen(false);
     });
 
@@ -434,7 +434,7 @@ describe("the Inspector card on the desktop and the tablet", () => {
 
   it("returns phone focus to the header after the stage takes focus", () => {
     stubViewportShell("phone");
-    useDawStore.getState().setSelection(null);
+    useDawStore.getState().setSelection(null, null);
     render(
       <main className="stage-frame-body" aria-label="Edit" tabIndex={-1}>
         <PressedControls />
@@ -450,7 +450,7 @@ describe("the Inspector card on the desktop and the tablet", () => {
     stage.focus();
     act(() => {
       const state = useDawStore.getState();
-      state.setSelection(null);
+      state.setSelection(null, null);
       state.setInspectorOpen(false);
     });
     expect(header).toHaveFocus();
@@ -458,7 +458,7 @@ describe("the Inspector card on the desktop and the tablet", () => {
 
   it("returns phone focus to the header after focus leaves and re-enters", () => {
     stubViewportShell("phone");
-    useDawStore.getState().setSelection(null);
+    useDawStore.getState().setSelection(null, null);
     render(
       <>
         <PressedControls />
@@ -480,7 +480,7 @@ describe("the Inspector card on the desktop and the tablet", () => {
 
     act(() => {
       const state = useDawStore.getState();
-      state.setSelection(null);
+      state.setSelection(null, null);
       state.setInspectorOpen(false);
     });
 
@@ -501,7 +501,7 @@ describe("the Inspector card on the desktop and the tablet", () => {
     act(() =>
       useDawStore
         .getState()
-        .setSelection({ kind: "clip", id: "c1", trackId: "host" }),
+        .setSelection({ kind: "clip", id: "c1", trackId: "host" }, null),
     );
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(from).toHaveFocus();
@@ -552,7 +552,7 @@ describe("the Inspector card on the desktop and the tablet", () => {
 
   it("keeps the stage focused when it owns focus at Close", () => {
     stubViewportShell("phone");
-    useDawStore.getState().setSelection(null);
+    useDawStore.getState().setSelection(null, null);
     render(
       <main className="stage-frame-body" aria-label="Edit" tabIndex={-1}>
         <PressedControls />
@@ -780,7 +780,7 @@ describe("the Inspector card on the desktop and the tablet", () => {
     act(() =>
       useDawStore
         .getState()
-        .setSelection({ kind: "clip", id: "c1", trackId: "host" }),
+        .setSelection({ kind: "clip", id: "c1", trackId: "host" }, null),
     );
 
     expect(screen.queryByRole("dialog", { name: "Inspector" })).toBeNull();
@@ -1515,7 +1515,9 @@ describe("the Inspector sheet on the phone", () => {
     await inspect();
     expect(screen.getByRole("dialog")).toBeVisible();
     act(() =>
-      useDawStore.getState().setSelection({ kind: "track", trackId: "other" }),
+      useDawStore
+        .getState()
+        .setSelection({ kind: "track", trackId: "other" }, null),
     );
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(from).toHaveFocus();

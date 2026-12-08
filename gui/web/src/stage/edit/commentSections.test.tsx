@@ -36,7 +36,9 @@ function open(
   useDawStore
     .getState()
     .hydrate(path, minimalProject({ comments: [comment] }), mode, caps);
-  useDawStore.getState().setSelection({ kind: "comment", id: comment.id });
+  useDawStore
+    .getState()
+    .setSelection({ kind: "comment", id: comment.id }, null);
   return render(<SectionsBody withRange={false} />);
 }
 
@@ -51,7 +53,7 @@ describe("comment sheet sections", () => {
 
   afterEach(() => {
     clearRegisteredCommands();
-    useDawStore.getState().setSelection(null);
+    useDawStore.getState().setSelection(null, null);
   });
 
   it("reopens through the shared command and offers no Resolve beside the bar's", async () => {
@@ -121,7 +123,7 @@ describe("comment sheet sections", () => {
     const comment = sampleComment();
     open(["/tmp/p.json"], comment);
     await user.click(screen.getByRole("button", { name: /\d/ }));
-    expect(seekTransport).toHaveBeenCalledWith(comment.timeline_start);
+    expect(seekTransport).toHaveBeenCalledWith(comment.timeline_start, null);
   });
 
   it("names its reply input and posts the typed reply", async () => {
@@ -206,7 +208,9 @@ describe("comment sheet sections", () => {
   it("says so when the comment is gone", () => {
     open();
     act(() =>
-      useDawStore.getState().setSelection({ kind: "comment", id: "missing" }),
+      useDawStore
+        .getState()
+        .setSelection({ kind: "comment", id: "missing" }, null),
     );
     expect(screen.getByText("Comment not found")).toBeVisible();
   });

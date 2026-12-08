@@ -27,7 +27,7 @@ export function usePlayerChapters() {
     current,
     seekTo: (index: number) => {
       const target = sorted[index];
-      if (target) void seekTransport(target.time);
+      if (target) void seekTransport(target.time, null);
     },
   };
 }

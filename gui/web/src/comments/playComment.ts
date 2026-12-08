@@ -6,7 +6,7 @@ const PAD_SEC = 2;
 
 export function playComment(c: TimelineComment): void {
   const s = useDawStore.getState();
-  s.setSelection({ kind: "comment", id: c.id });
+  s.setSelection({ kind: "comment", id: c.id }, null);
   const r = playSpan(
     c.timeline_start,
     c.timeline_end ?? c.timeline_start,

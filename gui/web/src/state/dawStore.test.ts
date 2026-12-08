@@ -417,7 +417,7 @@ describe("dawStore listen-first transport", () => {
       project: { ...minimalProject(), timeline_duration_sec: 60 },
     });
     useDawStore.getState().beginAudition({ playheadSec: 10, untilSec: 14 });
-    await seekTransport(30);
+    await seekTransport(30, null);
     const s = useDawStore.getState();
     expect(s.playheadSec).toBe(30);
     expect(s.isPlaying).toBe(true);
@@ -550,8 +550,8 @@ describe("dawStore clip multi-select", () => {
 
   it("replaces the set on a plain click", () => {
     const s = useDawStore.getState();
-    s.selectClip("c1", "host");
-    s.selectClip("g1", "guest");
+    s.selectClip("c1", "host", undefined, null);
+    s.selectClip("g1", "guest", undefined, null);
     expect(selectedClipIdsOf(useDawStore.getState().selection)).toEqual(["g1"]);
     expect(useDawStore.getState().selection).toEqual({
       kind: "clip",
@@ -562,8 +562,8 @@ describe("dawStore clip multi-select", () => {
 
   it("Shift-click adds without dropping the previous clip", () => {
     const s = useDawStore.getState();
-    s.selectClip("c1", "host");
-    s.selectClip("g1", "guest", { shift: true });
+    s.selectClip("c1", "host", undefined, null);
+    s.selectClip("g1", "guest", { shift: true }, null);
     expect(selectedClipIdsOf(useDawStore.getState().selection)).toEqual([
       "c1",
       "g1",
@@ -574,35 +574,134 @@ describe("dawStore clip multi-select", () => {
 
   it("Mod-click toggles membership", () => {
     const s = useDawStore.getState();
-    s.selectClip("c1", "host");
-    s.selectClip("g1", "guest", { shift: true });
-    s.selectClip("c1", "host", { mod: true });
+    s.selectClip("c1", "host", undefined, null);
+    s.selectClip("g1", "guest", { shift: true }, null);
+    s.selectClip("c1", "host", { mod: true }, null);
     expect(selectedClipIdsOf(useDawStore.getState().selection)).toEqual(["g1"]);
     expect(useDawStore.getState().selection).toMatchObject({ id: "g1" });
   });
 
   it("clears the multi-set when selection leaves clips", () => {
-    useDawStore.getState().selectClip("c1", "host");
-    useDawStore.getState().setSelection({ kind: "track", trackId: "host" });
+    useDawStore.getState().selectClip("c1", "host", undefined, null);
+    useDawStore
+      .getState()
+      .setSelection({ kind: "track", trackId: "host" }, null);
     expect(selectedClipIdsOf(useDawStore.getState().selection)).toEqual([]);
   });
 
   it("keeps the multi-set when the primary clip is already selected", () => {
-    useDawStore.getState().selectClip("c1", "host");
-    useDawStore.getState().selectClip("g1", "guest", { shift: true });
-    useDawStore.getState().setSelection({
-      kind: "clip",
-      id: "c1",
-      trackId: "host",
-    });
+    useDawStore.getState().selectClip("c1", "host", undefined, null);
+    useDawStore.getState().selectClip("g1", "guest", { shift: true }, null);
+    useDawStore.getState().setSelection(
+      {
+        kind: "clip",
+        id: "c1",
+        trackId: "host",
+      },
+      null,
+    );
     expect(selectedClipIdsOf(useDawStore.getState().selection)).toEqual([
       "c1",
       "g1",
     ]);
   });
 
+  it("asks both surfaces to reveal an adopted agent selection", () => {
+    useDawStore.setState({ stage: "edit", linkedReveal: null });
+    const before = useDawStore.getState().linkedReveal?.revision ?? 0;
+    useDawStore.getState().applyAgentSession(
+      agentSession({
+        selection: { kind: "clip", id: "g1", track_id: "guest" },
+        agent_selection_seq: 1,
+      }),
+    );
+    const { linkedReveal, selection } = useDawStore.getState();
+    expect(linkedReveal).toMatchObject({
+      revision: before + 1,
+      subject: "selection",
+      shownOn: [],
+      stage: "edit",
+    });
+    expect(linkedReveal?.selection).toBe(selection);
+  });
+
+  it("makes no reveal request when a selection is adopted from the person being followed", () => {
+    useDawStore.setState({ linkedReveal: null });
+    useDawStore
+      .getState()
+      .adoptRemoteSelection({ kind: "clip", id: "g1", trackId: "guest" });
+    expect(useDawStore.getState().linkedReveal).toBeNull();
+  });
+
+  describe("a selection that arrives before its target", () => {
+    const late = {
+      kind: "pending",
+      id: "late",
+      track_id: "mira-voice",
+    } as const;
+    const withLate = () =>
+      minimalProject({
+        pending_edits: [pendingEditView({ id: "late" })],
+      });
+
+    beforeEach(() => {
+      useDawStore.getState().hydrate("/tmp/ep.project.json", minimalProject());
+      useDawStore.setState({ stage: "edit", linkedReveal: null });
+    });
+
+    it("keeps the agent's reveal with the pending selection and uses it on adoption", () => {
+      useDawStore
+        .getState()
+        .applyAgentSession(
+          agentSession({ selection: late, agent_selection_seq: 1 }),
+        );
+      expect(useDawStore.getState().pendingWireSelection).toEqual(late);
+      expect(useDawStore.getState().pendingWireReveal).toEqual({ shownOn: [] });
+      expect(useDawStore.getState().linkedReveal).toBeNull();
+      useDawStore.getState().setProject(withLate());
+      const {
+        linkedReveal,
+        selection,
+        pendingWireSelection,
+        pendingWireReveal,
+      } = useDawStore.getState();
+      expect(selection).toMatchObject({ kind: "pending", id: "late" });
+      expect(linkedReveal).toMatchObject({
+        subject: "selection",
+        shownOn: [],
+        stage: "edit",
+      });
+      expect(linkedReveal?.selection).toBe(selection);
+      expect(pendingWireSelection).toBeNull();
+      expect(pendingWireReveal).toBeNull();
+    });
+
+    it("makes no request when a followed person's selection is adopted late", () => {
+      useDawStore.getState().adoptRemoteSelection(null, late);
+      expect(useDawStore.getState().pendingWireSelection).toEqual(late);
+      expect(useDawStore.getState().pendingWireReveal).toBeNull();
+      useDawStore.getState().setProject(withLate());
+      expect(useDawStore.getState().selection).toMatchObject({
+        kind: "pending",
+        id: "late",
+      });
+      expect(useDawStore.getState().linkedReveal).toBeNull();
+    });
+
+    it("drops the held reveal when the person selects something themselves first", () => {
+      useDawStore
+        .getState()
+        .applyAgentSession(
+          agentSession({ selection: late, agent_selection_seq: 1 }),
+        );
+      useDawStore.getState().setSelection(null, null);
+      expect(useDawStore.getState().pendingWireSelection).toBeNull();
+      expect(useDawStore.getState().pendingWireReveal).toBeNull();
+    });
+  });
+
   it("replaces the old clip highlight when an agent selection is adopted", () => {
-    useDawStore.getState().selectClip("c1", "host");
+    useDawStore.getState().selectClip("c1", "host", undefined, null);
     useDawStore.getState().applyAgentSession(
       agentSession({
         selection: { kind: "clip", id: "g1", track_id: "guest" },
@@ -794,7 +893,7 @@ describe("dawStore follow presence", () => {
         .hydrate("/tmp/ep.project.json", twoTrackProject(), guestMode);
       useDawStore
         .getState()
-        .setSelection({ kind: "envelope", trackId: "host" });
+        .setSelection({ kind: "envelope", trackId: "host" }, null);
       useDawStore.getState().applyAgentSession(
         agentSession({
           origin: "viewer",
@@ -824,7 +923,9 @@ describe("dawStore follow presence", () => {
 
   it("a host tab keeps its own selection when another host tab selects", () => {
     useDawStore.getState().hydrate("/tmp/ep.project.json", twoTrackProject());
-    useDawStore.getState().setSelection({ kind: "envelope", trackId: "host" });
+    useDawStore
+      .getState()
+      .setSelection({ kind: "envelope", trackId: "host" }, null);
     const revision = useDawStore.getState().remoteSelectionRevision;
     useDawStore.getState().applyAgentSession(
       agentSession({
@@ -842,7 +943,7 @@ describe("dawStore follow presence", () => {
 
   it("a host tab with nothing selected stays empty when another host tab selects", () => {
     useDawStore.getState().hydrate("/tmp/ep.project.json", twoTrackProject());
-    useDawStore.getState().setSelection(null);
+    useDawStore.getState().setSelection(null, null);
     useDawStore.getState().applyAgentSession(
       agentSession({
         origin: "viewer",
@@ -987,7 +1088,7 @@ const twoTrackProject = () =>
 it("keeps the local envelope workspace when a viewer echoes its track projection, and an agent selection still moves it", () => {
   useDawStore.getState().hydrate("/tmp/ep.project.json", twoTrackProject());
   const store = useDawStore.getState();
-  store.setSelection({ kind: "envelope", trackId: "host" });
+  store.setSelection({ kind: "envelope", trackId: "host" }, null);
   store.applyAgentSession(
     agentSession({
       origin: "viewer",
@@ -1015,7 +1116,7 @@ it("keeps the local envelope workspace when a viewer echoes its track projection
 
 it("clears a stored selection whose edit is gone instead of adopting it", () => {
   useDawStore.getState().hydrate("/tmp/ep.project.json", twoTrackProject());
-  useDawStore.getState().setSelection({ kind: "track", trackId: "host" });
+  useDawStore.getState().setSelection({ kind: "track", trackId: "host" }, null);
   useDawStore.getState().applyAgentSession(
     agentSession({
       origin: "agent",
@@ -1060,9 +1161,11 @@ describe("remote selection revision", () => {
 
   it("moves with a selection a peer or the agent sends, never with the person's own", () => {
     const before = revision();
-    useDawStore.getState().setSelection({ kind: "track", trackId: "host" });
+    useDawStore
+      .getState()
+      .setSelection({ kind: "track", trackId: "host" }, null);
     expect(revision()).toBe(before);
-    useDawStore.getState().setSelection(null);
+    useDawStore.getState().setSelection(null, null);
     peerSelects();
     expect(useDawStore.getState().selection).toEqual({
       kind: "track",
@@ -1116,7 +1219,7 @@ describe("an agent selection applies once", () => {
     const store = useDawStore.getState();
     store.applyAgentSession(selecting("host", 1));
     expect(useDawStore.getState().selection).toMatchObject({ trackId: "host" });
-    store.setSelection({ kind: "track", trackId: "guest" });
+    store.setSelection({ kind: "track", trackId: "guest" }, null);
     const revision = useDawStore.getState().remoteSelectionRevision;
     store.applyAgentSession(
       unrelated(2, { kind: "track", track_id: "host" }, 1),
@@ -1131,7 +1234,7 @@ describe("an agent selection applies once", () => {
   it("a new agent SetSelection still applies", () => {
     const store = useDawStore.getState();
     store.applyAgentSession(selecting("host", 1));
-    store.setSelection({ kind: "track", trackId: "guest" });
+    store.setSelection({ kind: "track", trackId: "guest" }, null);
     store.applyAgentSession(selecting("host", 3));
     expect(useDawStore.getState().selection).toEqual({
       kind: "track",
@@ -1166,7 +1269,9 @@ describe("an agent selection applies once", () => {
     useDawStore.getState().applyAgentSession(selecting("host", 2));
     useDawStore.getState().hydrate("/tmp/ep.project.json", twoTrackProject());
     expect(useDawStore.getState().selection).toMatchObject({ trackId: "host" });
-    useDawStore.getState().setSelection({ kind: "track", trackId: "guest" });
+    useDawStore
+      .getState()
+      .setSelection({ kind: "track", trackId: "guest" }, null);
     useDawStore
       .getState()
       .applyAgentSession(unrelated(3, { kind: "track", track_id: "host" }, 2));
@@ -1248,7 +1353,9 @@ describe("remote selection before its target is here", () => {
     });
     useDawStore.getState().hydrate("/tmp/ep.project.json", early);
     reload({ selection: wire });
-    useDawStore.getState().setSelection({ kind: "track", trackId: "guest" });
+    useDawStore
+      .getState()
+      .setSelection({ kind: "track", trackId: "guest" }, null);
     useDawStore.getState().setProject(twoTrackProject());
     expect(useDawStore.getState().selection).toEqual({
       kind: "track",

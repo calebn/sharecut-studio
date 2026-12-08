@@ -54,6 +54,7 @@ function Probe() {
     playing: [],
     playheadWord: live,
     following,
+    revealOwed: () => false,
   });
   drawn.turns = win.turns.map((t) => t.words[0]?.text ?? "");
   return (

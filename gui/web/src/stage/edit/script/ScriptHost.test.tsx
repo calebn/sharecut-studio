@@ -301,13 +301,16 @@ describe("ScriptHost selection", () => {
   });
 
   it("shows a stored word selection and clears it with Escape", async () => {
-    useDawStore.getState().setSelection({
-      kind: "transcriptRange",
-      trackId: "guest",
-      sourceId: null,
-      startWordIndex: 0,
-      endWordIndex: 1,
-    });
+    useDawStore.getState().setSelection(
+      {
+        kind: "transcriptRange",
+        trackId: "guest",
+        sourceId: null,
+        startWordIndex: 0,
+        endWordIndex: 1,
+      },
+      null,
+    );
     render(<ScriptHost />);
     expect(word("Thanks (selected)")).toBeInTheDocument();
     expect(word("so (selected)")).toBeInTheDocument();
@@ -319,7 +322,7 @@ describe("ScriptHost selection", () => {
   it("seeks on a click to the word's timeline start", async () => {
     render(<ScriptHost />);
     await userEvent.click(word("Thanks"));
-    expect(seekTransport).toHaveBeenCalledWith(14);
+    expect(seekTransport).toHaveBeenCalledWith(14, { shownOn: ["script"] });
   });
 
   it("does not seek a cut word", async () => {
@@ -439,7 +442,7 @@ describe("ScriptHost handles tip", () => {
     await userEvent.click(word("Welcome"));
     await screen.findByRole("note");
     expect(coachTipOwner()).not.toBeNull();
-    act(() => useDawStore.getState().setSelection(null));
+    act(() => useDawStore.getState().setSelection(null, null));
     expect(screen.queryByRole("note")).toBeNull();
     expect(coachTipOwner()).toBeNull();
     expect(

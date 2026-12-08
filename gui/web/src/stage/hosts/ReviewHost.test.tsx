@@ -65,6 +65,7 @@ import { FeedbackToast } from "../../feedback/FeedbackToast";
 import { REFINE_GATE_GUI_MESSAGE } from "../../inspector/TranscriptRefineRecovery";
 import { useDawKeymapListener } from "../../keymap/listener";
 import { useDawStore } from "../../state/dawStore";
+import { linkedRevealRegistry } from "../../state/linkedRevealRegistry";
 import { commandLocks } from "../../test/commandLocks";
 import {
   minimalProject,
@@ -1093,6 +1094,32 @@ describe("Review host hearing and editing", () => {
   });
 });
 
+describe("Review host Open in Edit reveal", () => {
+  it("makes a request stamped for Edit, owed to both surfaces, for a suggestion", async () => {
+    mount();
+    useDawStore.setState({ linkedReveal: null, followingClientId: null });
+    await userEvent.click(screen.getByRole("button", { name: /Open in Edit/ }));
+    await waitFor(() =>
+      expect(useDawStore.getState().linkedReveal).not.toBeNull(),
+    );
+    const { linkedReveal, selection, stage } = useDawStore.getState();
+    expect(stage).toBe("edit");
+    expect(linkedReveal).toMatchObject({
+      subject: "selection",
+      shownOn: [],
+      stage: "edit",
+    });
+    expect(linkedReveal?.selection).toBe(selection);
+    const now = performance.now();
+    expect(
+      linkedRevealRegistry.owed("timeline", useDawStore.getState(), now),
+    ).toBe(true);
+    expect(
+      linkedRevealRegistry.owed("script", useDawStore.getState(), now),
+    ).toBe(true);
+  });
+});
+
 describe("Review host unsure words", () => {
   const word = (index: number, text: string) => ({
     track_id: "host",
@@ -1743,6 +1770,16 @@ describe("Review host unsure words", () => {
       endWordIndex: 1,
     });
     expect(useDawStore.getState().stage).toBe("edit");
+    await waitFor(() =>
+      expect(useDawStore.getState().linkedReveal).toMatchObject({
+        subject: "selection",
+        shownOn: ["script"],
+        stage: "edit",
+      }),
+    );
+    expect(useDawStore.getState().linkedReveal?.selection).toBe(
+      useDawStore.getState().selection,
+    );
   });
 
   it("clamps the playhead to the timeline when Open in Edit jumps to a word", async () => {

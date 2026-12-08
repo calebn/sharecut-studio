@@ -8,7 +8,15 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest";
 import { moveSpeakerLaneSpan } from "../../api/speakerMoveLaneSpan";
 import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
@@ -1069,7 +1077,9 @@ describe("EditActionBar pinned to the viewport", () => {
   it("announces the way back once on the move away, not on every scroll tick", () => {
     host(EDIT_SELECTIONS.suggestion);
     const announceStatus = vi.fn();
+    const real = useDawStore.getState().announceStatus;
     useDawStore.setState({ announceStatus });
+    onTestFinished(() => useDawStore.setState({ announceStatus: real }));
     render(<Scrolled />);
     expect(announceStatus).not.toHaveBeenCalled();
     moveAnchor(AWAY);
@@ -1079,6 +1089,26 @@ describe("EditActionBar pinned to the viewport", () => {
     expect(announceStatus).toHaveBeenCalledWith("Show edit to return to it");
     moveAnchor(IN_VIEW);
     expect(announceStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes the way-back hint down once the selection is in view again", () => {
+    host(EDIT_SELECTIONS.suggestion);
+    render(<Scrolled />);
+    moveAnchor(AWAY);
+    expect(useDawStore.getState().feedbackToast?.message).toBe(
+      "Show edit to return to it",
+    );
+    moveAnchor(IN_VIEW);
+    expect(useDawStore.getState().feedbackToast).toBeNull();
+  });
+
+  it("leaves another toast alone when the selection returns to view", () => {
+    host(EDIT_SELECTIONS.suggestion);
+    render(<Scrolled />);
+    moveAnchor(AWAY);
+    useDawStore.getState().announceStatus("Saved");
+    moveAnchor(IN_VIEW);
+    expect(useDawStore.getState().feedbackToast?.message).toBe("Saved");
   });
 
   it("moves focus to Clear, not the page, when Show unmounts under it", async () => {

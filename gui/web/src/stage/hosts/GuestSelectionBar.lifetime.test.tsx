@@ -62,13 +62,16 @@ describe.each([
       });
       render(createElement(StoredGuestScriptHost));
       act(() =>
-        useDawStore.getState().setSelection({
-          kind: "transcriptRange",
-          trackId: "host",
-          sourceId: null,
-          startWordIndex: 0,
-          endWordIndex: 1,
-        }),
+        useDawStore.getState().setSelection(
+          {
+            kind: "transcriptRange",
+            trackId: "host",
+            sourceId: null,
+            startWordIndex: 0,
+            endWordIndex: 1,
+          },
+          null,
+        ),
       );
       fireEvent.click(screen.getByRole("button", { name: label }));
       expect(submit).toHaveBeenCalledExactlyOnceWith(

@@ -10,9 +10,9 @@
 
 import type { KeyboardEvent, PointerEvent } from "react";
 import { useCallback, useMemo, useRef } from "react";
+import { USER_SCROLL_INTENT_MS } from "../utils/userScrollIntent";
 
-/** How long one input keeps subsequent scroll events attributed to the user. */
-export const USER_SCROLL_INTENT_MS = 600;
+export { USER_SCROLL_INTENT_MS };
 
 /** Keys that scroll a container from anywhere inside it. */
 const SCROLL_KEYS = new Set(["PageUp", "PageDown", "Home", "End"]);

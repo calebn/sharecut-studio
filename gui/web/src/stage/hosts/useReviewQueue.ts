@@ -19,11 +19,7 @@ import {
   warmSessionPreview,
 } from "../../audio/pendingPreview";
 import { playSpan } from "../../commands/playSpan";
-import {
-  executePointerCommand,
-  runPointerCommand,
-} from "../../commands/pointer";
-import { seekTransport } from "../../commands/seek";
+import { executePointerCommand } from "../../commands/pointer";
 import { refreshDocumentProject } from "../../document/applyDocumentUpdate";
 import { currentDocumentSeq } from "../../document/cursor";
 import { useTranscriptDetail } from "../../document/useTranscriptDetail";
@@ -88,6 +84,11 @@ import { toastCopy } from "../../utils/toastCatalog";
 import { useStableCallback } from "../../utils/useStableCallback";
 import { chooseAuditionSide } from "../frame/auditionSide";
 import { auditionSideOf } from "../frame/playerModel";
+import {
+  openEditAt,
+  openEditOnPending,
+  selectReviewWord,
+} from "./handoffSelection";
 import { useReviewAttention } from "./useReviewAttention";
 import { useReviewComments } from "./useReviewComments";
 
@@ -980,14 +981,7 @@ export function useReviewQueue(guestShare = false) {
         return;
       }
       const state = useDawStore.getState();
-      state.setSelection({
-        kind: "transcriptRange",
-        trackId: word.trackId,
-        sourceId: word.sourceId,
-        startWordIndex: word.wordIndex,
-        endWordIndex: word.wordIndex,
-      });
-      if (word.at !== null) await seekTransport(word.at);
+      await selectReviewWord(word);
       const request = state.requestEditWordReveal({
         trackId: word.trackId,
         sourceId: word.sourceId,
@@ -997,6 +991,10 @@ export function useReviewQueue(guestShare = false) {
         (result) => {
           if (result.status !== "ok")
             useDawStore.getState().consumeEditWordReveal(request);
+          else
+            useDawStore
+              .getState()
+              .requestSelectionReveal({ shownOn: ["script"] });
           return result;
         },
         (error: unknown) => {
@@ -1009,16 +1007,12 @@ export function useReviewQueue(guestShare = false) {
     if (suggestionId) {
       const row = sessions?.find((s) => s.id === suggestionId);
       const at = row ? sessionStartSec(row) : null;
-      if (at !== null) await seekTransport(at);
-      return runPointerCommand("stage.edit");
+      return openEditAt(at);
     }
     const editId = editIdOf(id);
     const edit = pending?.find((e) => e.id === editId);
     if (!editId || !edit) return;
-    useDawStore
-      .getState()
-      .setSelection({ kind: "pending", id: editId, trackId: edit.track_id });
-    runPointerCommand("stage.edit");
+    return openEditOnPending(editId, edit.track_id);
   });
 
   return {

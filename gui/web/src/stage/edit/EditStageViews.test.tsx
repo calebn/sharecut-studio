@@ -121,7 +121,9 @@ describe("Edit view across stage switches", () => {
       </StageFrame>,
     );
     act(() => {
-      useDawStore.getState().setSelection({ kind: "track", trackId: "host" });
+      useDawStore
+        .getState()
+        .setSelection({ kind: "track", trackId: "host" }, null);
       useDawStore.getState().setPlayheadSec(7);
       useDawStore.setState({
         zoomPxPerSec: 120,

@@ -6,9 +6,11 @@ import {
   waitFor,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { StrictMode } from "react";
+import { Profiler, StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../../../state/dawStore";
+import { handScrollRegistry } from "../../../state/handScrollRegistry";
+import { linkedRevealRegistry } from "../../../state/linkedRevealRegistry";
 import { playheadScrollRegistry } from "../../../state/playheadScrollRegistry";
 import {
   scriptUtterance,
@@ -26,7 +28,11 @@ const lastProps = vi.hoisted(() => ({
   current: null as null | import("../../../system/ScriptPane").ScriptPaneProps,
 }));
 /** When on, the pane says it could not find a word to scroll to, and the calls are counted. */
-const scrolling = vi.hoisted(() => ({ miss: false, calls: [] as number[] }));
+const scrolling = vi.hoisted(() => ({
+  miss: false,
+  calls: [] as number[],
+  reveals: [] as Array<[number, number]>,
+}));
 vi.mock("../../../system/ScriptPane", async (original) => {
   const actual = await original<typeof import("../../../system/ScriptPane")>();
   const { forwardRef, useImperativeHandle, useLayoutEffect, useRef } =
@@ -52,6 +58,11 @@ vi.mock("../../../system/ScriptPane", async (original) => {
             scrolling.calls.push(index);
             if (scrolling.miss) return false;
             return inner.current?.scrollToWord(index, block) ?? false;
+          },
+          revealWords: (first, last) => {
+            scrolling.reveals.push([first, last]);
+            if (scrolling.miss) return false;
+            return inner.current?.revealWords(first, last) ?? false;
           },
         }),
         [],
@@ -99,8 +110,11 @@ const hasWord = (text: string) =>
   );
 
 beforeEach(() => {
+  handScrollRegistry.clear();
+  linkedRevealRegistry.reset();
   scrolling.miss = false;
   scrolling.calls = [];
+  scrolling.reveals = [];
   seekTransport.mockReset();
   seedScript({ utterances: longTranscript() });
 });
@@ -162,7 +176,7 @@ describe("ScriptHost unsure words", () => {
       startWordIndex: 2,
       endWordIndex: 2,
     });
-    expect(seekTransport).toHaveBeenLastCalledWith(11);
+    expect(seekTransport).toHaveBeenLastCalledWith(11, { shownOn: ["script"] });
     expect(screen.getAllByRole("status").map((r) => r.textContent)).toContain(
       "Unsure word 1 of 2: to",
     );
@@ -218,6 +232,104 @@ describe("ScriptHost window", () => {
       trackId: "host",
       startWordIndex: 350,
     });
+  });
+
+  it("replaces the window for a far range selected on the timeline and retries the reveal once", async () => {
+    useDawStore.setState({ stage: "edit" });
+    render(<ScriptHost />);
+    act(() =>
+      useDawStore.getState().setSelection(
+        {
+          kind: "transcriptRange",
+          trackId: "host",
+          startWordIndex: 350,
+          endWordIndex: 351,
+        },
+        { shownOn: ["timeline"] },
+      ),
+    );
+    await waitFor(() => expect(hasWord("a350")).toBe(true));
+    expect(drawnTurns()).toBeLessThanOrEqual(WINDOW_LIMIT);
+    expect(scrolling.reveals.at(-1)).toEqual([700, 701]);
+    expect(scrolling.reveals.length).toBeLessThanOrEqual(2);
+  });
+
+  it.each([
+    [2, "near", 10, "a10"],
+    [3, "far", 350, "a350"],
+  ])(
+    "commits at most %i times for a %s request",
+    async (budget, _name, word, text) => {
+      useDawStore.setState({ stage: "edit" });
+      const commits = vi.fn();
+      render(
+        <Profiler id="script" onRender={commits}>
+          <ScriptHost />
+        </Profiler>,
+      );
+      commits.mockClear();
+      act(() =>
+        useDawStore.getState().setSelection(
+          {
+            kind: "transcriptRange",
+            trackId: "host",
+            startWordIndex: word,
+            endWordIndex: word + 1,
+          },
+          { shownOn: ["timeline"] },
+        ),
+      );
+      await waitFor(() => expect(hasWord(text)).toBe(true));
+      expect(commits.mock.calls.length).toBeLessThanOrEqual(budget);
+    },
+  );
+
+  it("follows the playhead through a request that has no place in the Script", () => {
+    seedScript({
+      utterances: longTranscript(),
+      playheadSec: 0,
+      transcriptFollowPlayhead: true,
+    });
+    useDawStore.setState({ stage: "edit", linkedReveal: null });
+    render(<ScriptHost />);
+    scrolling.calls.length = 0;
+    act(() => {
+      useDawStore
+        .getState()
+        .setSelection(
+          { kind: "chapter", id: "Ch", time: 600.2 },
+          { shownOn: ["timeline"] },
+        );
+      useDawStore.setState({ playheadSec: 600.2 });
+    });
+    expect(scrolling.reveals).toEqual([]);
+    expect([...new Set(scrolling.calls)]).toEqual([600]);
+  });
+
+  it("yields to a request that has a place in the Script and reveals it instead", async () => {
+    seedScript({
+      utterances: longTranscript(),
+      playheadSec: 0,
+      transcriptFollowPlayhead: true,
+    });
+    useDawStore.setState({ stage: "edit", linkedReveal: null });
+    render(<ScriptHost />);
+    await waitFor(() => expect(hasWord("a0")).toBe(true));
+    scrolling.calls.length = 0;
+    act(() => {
+      useDawStore.getState().setSelection(
+        {
+          kind: "transcriptRange",
+          trackId: "host",
+          startWordIndex: 350,
+          endWordIndex: 351,
+        },
+        { shownOn: ["timeline"] },
+      );
+      useDawStore.getState().setPlayheadSec(350.2, "seek", { mergeSeek: true });
+    });
+    await waitFor(() => expect(scrolling.reveals.at(-1)).toEqual([700, 701]));
+    expect(scrolling.calls).not.toContain(700);
   });
 
   it("keeps the window on the last word spoken when the playhead is in a pause", () => {

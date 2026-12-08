@@ -1,4 +1,5 @@
 import { useDawStore } from "../state/dawStore";
+import type { LinkedReveal } from "../types/project";
 import {
   isRangeStep,
   selectedWordsMessage,
@@ -16,6 +17,7 @@ import type { ExecuteResult } from "./types";
 export function registerTranscriptRangeCommands(): void {
   registerCommand("transcript.extendRange", (args): ExecuteResult => {
     const s = useDawStore.getState();
+    const reveal = (args.reveal as LinkedReveal | null | undefined) ?? null;
     const selection = s.selection;
     if (!s.project || selection?.kind !== "transcriptRange") {
       return { status: "disabled", reason: "Select transcript words first" };
@@ -38,12 +40,15 @@ export function registerTranscriptRangeCommands(): void {
     if (!result.ok) {
       return { status: "disabled", reason: result.reason };
     }
-    s.setSelection({
-      kind: "transcriptRange",
-      trackId: selection.trackId,
-      ...(selection.sourceId != null ? { sourceId: selection.sourceId } : {}),
-      ...result.span,
-    });
+    s.setSelection(
+      {
+        kind: "transcriptRange",
+        trackId: selection.trackId,
+        ...(selection.sourceId != null ? { sourceId: selection.sourceId } : {}),
+        ...result.span,
+      },
+      reveal,
+    );
     s.announceStatus(selectedWordsMessage(result.span), { toast: false });
     return { status: "ok" };
   });

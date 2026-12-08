@@ -215,6 +215,37 @@ export function selectionSpan(
   }
 }
 
+export function selectionStartSec(
+  selection: Selection,
+  project: ProjectView,
+): number | null {
+  if (selection?.kind === "pending") {
+    const edit = project.pending_edits.find((e) => e.id === selection.id);
+    return edit?.timeline_start ?? null;
+  }
+  return selectionSpan(selection, project)?.start ?? null;
+}
+
+export function selectionRevealSpan(
+  selection: Selection,
+  project: ProjectView,
+): { start: number; end: number } | null {
+  const span = selectionSpan(selection, project);
+  if (span) return span;
+  const start = selectionStartSec(selection, project);
+  return start === null ? null : { start, end: start };
+}
+
+export function selectionLaneId(
+  selection: Selection,
+  project: ProjectView,
+): string | null {
+  if (selection === null) return null;
+  if (selection.kind === "range") return selection.target.track_ids[0] ?? null;
+  if ("trackId" in selection) return selection.trackId;
+  return selectionSpan(selection, project)?.trackIds[0] ?? null;
+}
+
 function overlapsAppliedCut(span: EditSpan, project: ProjectView): boolean {
   return project.applied_edits.records.some(
     (record) =>

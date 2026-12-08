@@ -29,6 +29,11 @@ const AXIS_LOOPS: Record<string, { loops: number; reason: string }> = {
     reason:
       "the Model need row acceptance asks for contrast-enabled axe on the row at three viewports in both themes (#2046)",
   },
+  "linked-reveal.spec.ts": {
+    loops: 1,
+    reason:
+      "the reduced-motion case asks whether a reveal lands without animation, so both motion preferences are the subject (#5061)",
+  },
   "home-states.spec.ts": {
     loops: 3,
     reason:

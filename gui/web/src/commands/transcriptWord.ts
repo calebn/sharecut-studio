@@ -34,7 +34,7 @@ export function registerTranscriptWordCommands(): void {
     )
       return { status: "disabled", reason: "Select a source transcript word" };
     // The word Inspector carries the timing fields and the waveform handles.
-    s.setSelection(wordSelection({ trackId, sourceId, wordIndex }));
+    s.setSelection(wordSelection({ trackId, sourceId, wordIndex }), null);
     s.setInspectorOpen(true);
     return { status: "ok" };
   });

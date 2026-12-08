@@ -177,7 +177,7 @@ export function useSplitAtPointer(
       if (sec == null) return false;
       e.preventDefault();
       e.stopPropagation();
-      void seekTransport(sec);
+      void seekTransport(sec, { shownOn: ["timeline"] });
       void executePointerCommand("edit.bladeCut", { atTime: sec }).then(
         announceRefusal,
         (error: unknown) =>

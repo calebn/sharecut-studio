@@ -277,7 +277,7 @@ function mount(shell: ShellBreakpoint) {
     editSurface: "lanes",
     openSheet: null,
   });
-  useDawStore.getState().setSelection(null);
+  useDawStore.getState().setSelection(null, null);
   useDawStore.getState().setRangeArmed(false);
   return render(
     <DawProvider projectPath="/tmp/p.json" initialProject={project()}>
@@ -295,7 +295,7 @@ function mount(shell: ShellBreakpoint) {
 function select(selection: NonNullable<Selection>) {
   const mode = screen.queryByRole("button", { name: /^Select:/ });
   if (mode && selection.kind.startsWith("transcript")) fireEvent.click(mode);
-  act(() => useDawStore.getState().setSelection(selection));
+  act(() => useDawStore.getState().setSelection(selection, null));
 }
 
 function inspect() {
@@ -580,7 +580,10 @@ describe("automatic reduction occurrence lookup", () => {
     useDawStore.getState().hydrate("/tmp/p.json", project(), null);
     useDawStore
       .getState()
-      .setSelection({ kind: "bleedAttenuation", id, trackId, regionKey: null });
+      .setSelection(
+        { kind: "bleedAttenuation", id, trackId, regionKey: null },
+        null,
+      );
     render(<SectionsBody withRange={false} />);
     expect(screen.getByText("Clip not found")).toBeVisible();
     expect(

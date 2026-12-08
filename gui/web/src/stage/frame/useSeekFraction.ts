@@ -12,7 +12,7 @@ export function useSeekFraction(durationSec: number) {
   const onSeek = useCallback(
     (fraction: number) => {
       if (durationSec <= 0) return;
-      void seekTransport(clamp(fraction, 0, 1) * durationSec);
+      void seekTransport(clamp(fraction, 0, 1) * durationSec, null);
     },
     [durationSec],
   );

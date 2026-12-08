@@ -29,6 +29,7 @@ import {
   isScriptReadOnlyGuest,
   type ScriptGuest,
 } from "../stage/edit/script/scriptGuest";
+import { handScrollRegistry } from "../state/handScrollRegistry";
 import {
   TRANSCRIPT_AUDIBILITY_LOCKED_TIP,
   TRANSCRIPT_SUSPECT_HALLUCINATION_TIP,
@@ -79,7 +80,10 @@ import {
 } from "./scriptPieces";
 import {
   elementClipped,
+  type ReadingSample,
   readingObservationTargets,
+  revealWithin,
+  sampleReadingViewport,
   scrollWithin,
 } from "./scriptReading";
 import {
@@ -105,19 +109,6 @@ import {
 import { type GestureControl, useScriptGestures } from "./useScriptGestures";
 
 type ReadingDirection = "up" | "down";
-type ReadingReference = Readonly<{
-  element: HTMLElement;
-  top: number;
-  height: number;
-}>;
-type ReadingSample = Readonly<{
-  top: number;
-  maximum: number;
-  width: number;
-  height: number;
-  observedAt: number;
-  reference: ReadingReference | null;
-}>;
 type ReadingEvidence = Readonly<{
   sourceAt: number;
   observedAt: number;
@@ -159,30 +150,6 @@ const EMPTY_READING_OWNERSHIP: ReadingScrollOwnership = {
   touch: null,
   scrollbar: { pointerId: null, evidence: NO_READING_EVIDENCE },
 };
-
-function sampleReadingViewport(
-  body: HTMLElement,
-  anchor: HTMLElement | undefined,
-): ReadingSample {
-  const bounds = body.getBoundingClientRect();
-  const word = anchor && body.contains(anchor) ? anchor : null;
-  const rect = word?.getBoundingClientRect();
-  return {
-    top: body.scrollTop,
-    maximum: Math.max(0, body.scrollHeight - body.clientHeight),
-    width: bounds.width,
-    height: bounds.height,
-    observedAt: performance.now(),
-    reference:
-      word && rect
-        ? {
-            element: word,
-            top: rect.top - bounds.top + body.scrollTop,
-            height: rect.height,
-          }
-        : null,
-  };
-}
 
 function acceptReadingPosition(
   state: ReadingScrollOwnership,
@@ -430,6 +397,7 @@ export type ScriptPaneHandle = {
   clearScrollIntent: () => void;
   /** Scroll the word into view. False when the pane does not show it, so the host should widen its window of turns. */
   scrollToWord: (index: number, block?: ScrollLogicalPosition) => boolean;
+  revealWords: (first: number, last: number) => boolean;
   /** Put focus on the header's Find button, where the Find bar's focus goes when it closes or finishes a bulk verb. False when the pane draws no such button. */
   focusFind: () => boolean;
   /** Put focus on the word's stop, where Fix text hands it back when it closes. False when the pane does not show the word. */
@@ -1521,6 +1489,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
         },
         scrolled: () => {
           captureReadingPosition();
+          handScrollRegistry.mark("script");
           live.current.props.onUserScroll?.();
         },
       }),
@@ -1737,6 +1706,23 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
           }
           return el !== undefined;
         },
+        revealWords: (first, last) => {
+          const { stops } = live.current;
+          const from = stopContaining(stops, first);
+          const to = stopContaining(stops, last);
+          const startEl = from ? registry.current.get(from.start) : undefined;
+          const endEl = to ? registry.current.get(to.start) : undefined;
+          const body = bodyRef.current;
+          if (!startEl || !body) return false;
+          const before = body.scrollTop;
+          revealWithin(body, startEl, endEl);
+          if (readingPositionRef.current && body.scrollTop !== before)
+            readingOwnership.current = acceptReadingPosition(
+              readingOwnership.current,
+              sampleReading(body),
+            );
+          return true;
+        },
         focusFind: () => {
           findButton.current?.focus();
           return findButton.current !== null;
@@ -1830,8 +1816,10 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
           return;
         }
         if (!binding) {
-          if (boundary.kind === "scroll" && isUserScroll())
+          if (boundary.kind === "scroll" && isUserScroll()) {
+            handScrollRegistry.mark("script");
             live.current.props.onUserScroll?.();
+          }
           return;
         }
         const sample = sampleReading(body);
@@ -1853,6 +1841,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
         }
         if (result.effect === "capture") {
           serializeReadingPosition();
+          handScrollRegistry.mark("script");
           live.current.props.onUserScroll?.();
         } else if (result.effect === "restore") restoreReadingPosition();
         else if (!binding.restore && boundary.kind === "scroll")

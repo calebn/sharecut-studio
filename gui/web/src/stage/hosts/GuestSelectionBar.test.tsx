@@ -53,13 +53,16 @@ const as = (
 
 const select = () =>
   act(() =>
-    useDawStore.getState().setSelection({
-      kind: "transcriptRange",
-      trackId: "host",
-      sourceId: null,
-      startWordIndex: 0,
-      endWordIndex: 1,
-    }),
+    useDawStore.getState().setSelection(
+      {
+        kind: "transcriptRange",
+        trackId: "host",
+        sourceId: null,
+        startWordIndex: 0,
+        endWordIndex: 1,
+      },
+      null,
+    ),
   );
 
 const bar = () => screen.queryByRole("group", { name: "Selection actions" });
@@ -67,11 +70,11 @@ const bar = () => screen.queryByRole("group", { name: "Selection actions" });
 beforeEach(() => {
   vi.mocked(submitDocumentCommand).mockReset();
   stubViewportShell("desktop");
-  act(() => useDawStore.getState().setSelection(null));
+  act(() => useDawStore.getState().setSelection(null, null));
 });
 
 afterEach(() => {
-  act(() => useDawStore.getState().setSelection(null));
+  act(() => useDawStore.getState().setSelection(null, null));
 });
 
 describe("the guest selection bar", () => {

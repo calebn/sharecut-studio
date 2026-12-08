@@ -85,7 +85,7 @@ export function restoreConsumedRange(
       : resolveSelectionRange(s.project, memory.range).targets.length !== 1
   )
     return;
-  s.setSelection(memory.range);
+  s.setSelection(memory.range, { shownOn: [] });
 }
 
 export function _resetConsumedRangeForTests(): void {

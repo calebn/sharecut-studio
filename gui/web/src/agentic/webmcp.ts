@@ -53,7 +53,7 @@ export function registerDawWebMcpTools(): () => void {
         if (!Number.isFinite(seconds)) {
           throw new Error("seconds must be a number");
         }
-        await seekTransport(seconds);
+        await seekTransport(seconds, null);
         return { ok: true, seconds };
       },
     },

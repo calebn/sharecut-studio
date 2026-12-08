@@ -121,7 +121,10 @@ function replaceStoredEdit(edit: PendingEditView) {
     .hydrate("/tmp/p.json", minimalProject({ pending_edits: [edit] }));
   useDawStore
     .getState()
-    .setSelection({ kind: "pending", id: edit.id, trackId: edit.track_id });
+    .setSelection(
+      { kind: "pending", id: edit.id, trackId: edit.track_id },
+      null,
+    );
 }
 
 function expectedBaseline(edit = sessionCut) {
@@ -178,7 +181,7 @@ describe("PendingEditBody", () => {
     });
     useDawStore
       .getState()
-      .setSelection({ kind: "pending", id: "ed1", trackId: "host" });
+      .setSelection({ kind: "pending", id: "ed1", trackId: "host" }, null);
   });
 
   it.each([
@@ -486,7 +489,10 @@ describe("PendingEditBody", () => {
         .hydrate("/tmp/p.json", minimalProject({ pending_edits: [edit] }));
       useDawStore
         .getState()
-        .setSelection({ kind: "pending", id: edit.id, trackId: edit.track_id });
+        .setSelection(
+          { kind: "pending", id: edit.id, trackId: edit.track_id },
+          null,
+        );
       render(<PendingEditBody edit={edit} />);
       await waitFor(() =>
         expect(screen.queryByText("Checking queued timing…")).toBeNull(),
@@ -611,7 +617,7 @@ describe("PendingEditBody", () => {
     );
     const pending = executePointerCommand("edit.delete");
     await waitFor(() => expect(approveEdits).toHaveBeenCalledTimes(1));
-    act(() => useDawStore.getState().setSelection(null));
+    act(() => useDawStore.getState().setSelection(null, null));
     finish({ queued: false, count: 1, historyHead: "h1" });
     await act(async () => {
       await pending;
@@ -1234,10 +1240,10 @@ describe("PendingEditBody", () => {
   it("drops the recovery once another suggestion was selected, even when this one is selected again", () => {
     const pending = (id: string) =>
       ({ kind: "pending", id, trackId: "host" }) as const;
-    useDawStore.getState().setSelection(pending("ed1"));
+    useDawStore.getState().setSelection(pending("ed1"), null);
     useDawStore.getState().setPendingRefineGate("ed1");
-    useDawStore.getState().setSelection(pending("other"));
-    useDawStore.getState().setSelection(pending("ed1"));
+    useDawStore.getState().setSelection(pending("other"), null);
+    useDawStore.getState().setSelection(pending("ed1"), null);
     render(<PendingEditBody edit={sessionCut} />);
     expect(screen.queryByRole("button", { name: "Cut anyway" })).toBeNull();
   });

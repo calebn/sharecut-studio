@@ -105,13 +105,16 @@ export function useScriptSpeaker(
     });
     const first = refs[0];
     if (!first) return "Nothing to move.";
-    useDawStore.getState().setSelection({
-      kind: "transcriptRange",
-      trackId: first.trackId,
-      sourceId: first.sourceId,
-      startWordIndex: Math.min(...refs.map((ref) => ref.wordIndex)),
-      endWordIndex: Math.max(...refs.map((ref) => ref.wordIndex)),
-    });
+    useDawStore.getState().setSelection(
+      {
+        kind: "transcriptRange",
+        trackId: first.trackId,
+        sourceId: first.sourceId,
+        startWordIndex: Math.min(...refs.map((ref) => ref.wordIndex)),
+        endWordIndex: Math.max(...refs.map((ref) => ref.wordIndex)),
+      },
+      { shownOn: ["script"] },
+    );
     const result = await runMoveSpeakerLaneSpan(id);
     return result.status === "disabled" ? result.reason : undefined;
   });

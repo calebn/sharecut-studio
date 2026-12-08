@@ -67,11 +67,14 @@ describe("Inspector clip lookup", () => {
   });
 
   it("finds a clip by id after it moved to another lane", () => {
-    useDawStore.getState().setSelection({
-      kind: "clip",
-      id: "c1",
-      trackId: "host",
-    });
+    useDawStore.getState().setSelection(
+      {
+        kind: "clip",
+        id: "c1",
+        trackId: "host",
+      },
+      null,
+    );
     render(<Inspector />);
     expect(screen.queryByText("Clip not found")).toBeNull();
     expect(
@@ -109,7 +112,7 @@ describe("Inspector clip lookup", () => {
   ])(
     "gives a selected %s its actions as the body",
     (_kind, selection, text) => {
-      useDawStore.getState().setSelection(selection);
+      useDawStore.getState().setSelection(selection, null);
       render(<Inspector placement="sheet" />);
       expect(
         screen.getByRole("region", { name: "Range fields" }),
@@ -119,7 +122,7 @@ describe("Inspector clip lookup", () => {
   );
 
   it("draws nothing without a selection: Inspect opens it for one", () => {
-    useDawStore.getState().setSelection(null);
+    useDawStore.getState().setSelection(null, null);
     const { container } = render(<Inspector />);
     expect(container).toBeEmptyDOMElement();
   });
@@ -141,11 +144,14 @@ describe("Inspector clip lookup", () => {
         ],
       }),
     );
-    useDawStore.getState().setSelection({
-      kind: "envelopePoint",
-      trackId: "host",
-      pointId: "late",
-    });
+    useDawStore.getState().setSelection(
+      {
+        kind: "envelopePoint",
+        trackId: "host",
+        pointId: "late",
+      },
+      null,
+    );
     render(<Inspector />);
     expect(screen.getByRole("spinbutton", { name: "Time" })).toHaveAttribute(
       "aria-valuenow",

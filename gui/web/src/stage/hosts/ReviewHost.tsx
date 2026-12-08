@@ -124,7 +124,8 @@ function ReviewHostAdapter({
         return;
       const mine = selectionScope.memory.get();
       selectionScope.memory.set(null);
-      if (mine && state.selection === mine.stored) state.setSelection(null);
+      if (mine && state.selection === mine.stored)
+        state.setSelection(null, null);
     },
     [selectionScope],
   );

@@ -81,6 +81,7 @@ import { takeAutoRoom } from "../../utils/openIntent";
 import { toastCopy } from "../../utils/toastCatalog";
 import { copyWhenReady } from "./copyWhenReady";
 import type { EndedSessionCardProps } from "./EndedSessionCard";
+import { selectHandoffClips } from "./handoffSelection";
 import { hostStateOf, type LoadFailure } from "./hostModels";
 import { RecordMoreSheet } from "./RecordMoreSheet";
 import {
@@ -351,12 +352,7 @@ function RecordStageBody({
       return;
     }
     await executePointerCommand("transport.seek", { sec: handoff.startSec });
-    useDawStore.getState().setSelection({
-      kind: "clip",
-      id: handoff.primary.id,
-      trackId: handoff.primary.trackId,
-      ids: handoff.clipIds,
-    });
+    selectHandoffClips(handoff);
   };
   const copyRecoveryLink = async (
     targetSession: RecordSessionSummary,

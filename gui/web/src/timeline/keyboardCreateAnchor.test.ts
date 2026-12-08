@@ -46,7 +46,7 @@ describe("keyboardCreateAnchor", () => {
   it("anchors at the playhead on the first selected track", () => {
     laneFor("host", 0);
     const guest = laneFor("guest", 100);
-    useDawStore.getState().selectTracks(["guest"]);
+    useDawStore.getState().selectTracks(["guest"], null);
 
     expect(keyboardCreateAnchor(root)).toEqual({
       origin: { x: 250, y: 150 },
@@ -57,7 +57,7 @@ describe("keyboardCreateAnchor", () => {
   it("falls back to the first dialogue track, skipping music", () => {
     laneFor("music", 0);
     const host = laneFor("host", 100);
-    useDawStore.getState().setSelection(null);
+    useDawStore.getState().setSelection(null, null);
 
     expect(keyboardCreateAnchor(root)?.surface).toBe(host);
   });

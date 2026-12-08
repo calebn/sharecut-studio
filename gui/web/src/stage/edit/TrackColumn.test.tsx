@@ -71,7 +71,7 @@ describe("TrackColumn deselect well and corner", () => {
   it("deselects all tracks when the leftover header well is clicked", async () => {
     const user = userEvent.setup();
     const { container } = mount();
-    useDawStore.getState().selectTracks(["host", "guest"]);
+    useDawStore.getState().selectTracks(["host", "guest"], null);
     const wells = screen.getAllByRole("button", {
       name: "Deselect all tracks",
     });

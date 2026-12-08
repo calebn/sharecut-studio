@@ -1,4 +1,8 @@
 import { useMemo } from "react";
+import {
+  commitRangeField,
+  selectRangeOccurrence,
+} from "../commands/rangeFields";
 import { timelineEndSec } from "../edit/pickupTarget";
 import {
   clampSpan,
@@ -44,8 +48,6 @@ export function RangeFields({
     sessionRegion: s.sessionRegion,
     rangeDraft: s.rangeDraft,
     announceStatus: s.announceStatus,
-    setSelection: s.setSelection,
-    commitRange: s.commitRange,
     setRangeDraft: s.setRangeDraft,
     agentRangeScope: s.agentRangeScope,
     setAgentRangeScope: s.setAgentRangeScope,
@@ -115,7 +117,7 @@ export function RangeFields({
       });
       return;
     }
-    state.commitRange(next);
+    commitRangeField(next);
     if (!target)
       state.announceStatus(toastCopy("timeline.rangeSelected", start, end));
   };
@@ -127,7 +129,7 @@ export function RangeFields({
     }
     const next = makeRangeTarget(project, spans, ids);
     if (next) {
-      state.commitRange(next);
+      commitRangeField(next);
       return;
     }
     if (draftSpan) state.setRangeDraft({ ...draftSpan, trackIds: ids });
@@ -169,9 +171,7 @@ export function RangeFields({
               type="button"
               className="ui-control--compact"
               key={`${choice.intervals[0]!.start}:${index}`}
-              onClick={() =>
-                state.setSelection({ kind: "range", target: choice })
-              }
+              onClick={() => selectRangeOccurrence(choice)}
             >
               Occurrence {index + 1} ·{" "}
               {choice.intervals
@@ -226,7 +226,7 @@ export function RangeFields({
                   ],
                   scope.length ? scope : defaultScope(project, selection),
                 );
-                if (next) state.commitRange(next);
+                if (next) commitRangeField(next);
                 else
                   state.announceStatus(toastCopy("timeline.chooseTrack"), {
                     tone: "error",

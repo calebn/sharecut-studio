@@ -328,7 +328,7 @@ async function seekPending(facts: EditFacts): Promise<ExecuteResult> {
   const at = edit ? (edit.timeline_start ?? edit.source_start) : null;
   if (at == null)
     return disabled("This suggestion has no place on the timeline");
-  return seekTransport(at);
+  return seekTransport(at, null);
 }
 
 async function decidePending(
@@ -524,7 +524,7 @@ function selectWordUnderPlayhead(): ExecuteResult {
   if (!word) return disabled("No word under the playhead");
   s.stopFollow("local");
   s.setIsPlaying(false);
-  s.setSelection(wordSelection(word));
+  s.setSelection(wordSelection(word), null);
   s.announceStatus(toastCopy("edit.selectedWord", word.text));
   return OK;
 }
@@ -560,7 +560,7 @@ async function removeRecord(
   try {
     const undo = await remove(s.projectPath, id);
     const store = useDawStore.getState();
-    store.setSelection(null);
+    store.setSelection(null, null);
     store.announceStatus(toastCopy("edit.recordRemoved", noun), {
       undo,
       kind: "delete",
@@ -654,7 +654,7 @@ async function removeMarker(
         return disabled("Only the host can remove a chapter");
       await deleteChapter(s.projectPath, selection.time, selection.id);
       const store = useDawStore.getState();
-      store.setSelection(null);
+      store.setSelection(null, null);
       store.announceStatus(toastCopy("edit.recordRemoved", "Chapter"));
       return OK;
     }

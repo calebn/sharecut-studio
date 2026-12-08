@@ -35,7 +35,7 @@ describe("pending review selection ownership", () => {
       .getState()
       .hydrate(path, minimalProject({ pending_edits: [edit] }));
     activateDocumentScope(path);
-    useDawStore.getState().setSelection(selection);
+    useDawStore.getState().setSelection(selection, null);
     useDawStore.setState({ feedbackToast: null, statusAnnouncement: "" });
   });
 
@@ -78,7 +78,7 @@ describe("pending review selection ownership", () => {
     (change) => {
       const capture = capturePendingReview("approve", path, edit);
       const state = useDawStore.getState();
-      if (change === "selection") state.setSelection({ ...selection });
+      if (change === "selection") state.setSelection({ ...selection }, null);
       if (change === "path")
         useDawStore.setState({ projectPath: "/tmp/other.json" });
       if (change === "epoch")

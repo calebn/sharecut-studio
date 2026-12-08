@@ -51,7 +51,7 @@ function toggleRangeScope(narrow: { current: readonly string[] | null }) {
   const target = makeRangeTarget(s.project, selection.target.intervals, [
     ...next,
   ]);
-  if (target) s.setSelection({ kind: "range", target });
+  if (target) s.setSelection({ kind: "range", target }, null);
   else
     s.announceStatus(toastCopy("range.noAudioOnTracks"), {
       tone: "error",
@@ -286,12 +286,15 @@ function EditActionBarImpl({
   useEffect(() => {
     // The effect runs when `pinned` changes: this is the attached to pinned
     // crossing, and returning to view says nothing.
-    if (floating && pinned)
-      useDawStore
-        .getState()
-        .announceStatus(
-          toastCopy("edit.returnToPinned", announceLabel.current),
-        );
+    if (!floating) return;
+    const state = useDawStore.getState();
+    const message = toastCopy("edit.returnToPinned", announceLabel.current);
+    if (pinned) {
+      state.announceStatus(message);
+      return;
+    }
+    const shown = state.feedbackToast;
+    if (shown?.message === message) state.dismissFeedbackToast(shown.id);
   }, [pinned, floating]);
   const narrow = useRef<readonly string[] | null>(null);
   const factsRef = useRef(facts);

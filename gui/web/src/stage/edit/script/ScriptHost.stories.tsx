@@ -99,7 +99,7 @@ export const AfterCutNextOccurrence: Story = {
       throw new Error(`Unexpected word key: ${cut}`);
     }
     const store = useDawStore.getState();
-    store.setSelection(null);
+    store.setSelection(null, null);
     store.setAfterCut({
       words: "Let's",
       cutKeys: [cut],

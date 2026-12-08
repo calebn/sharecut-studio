@@ -42,7 +42,7 @@ export function CommentThread({ commentId }: { commentId: string }) {
           comment.resolved,
           project.timeline_duration_sec,
         )}
-        onSelect={() => void seekTransport(comment.timeline_start)}
+        onSelect={() => void seekTransport(comment.timeline_start, null)}
         onResolve={
           !isGuestAudience(role) && comment.resolved
             ? () => void resolve(comment, false)

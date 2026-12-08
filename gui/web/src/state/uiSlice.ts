@@ -640,7 +640,7 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
     setScrollLeft: (scrollLeft) => set({ scrollLeft }),
     selectFromInspector: (selection) => {
       set({ inspectorSelection: selection });
-      get().setSelection(selection);
+      get().setSelection(selection, { shownOn: [] });
     },
     setTranscriptFollowPlayhead: (transcriptFollowPlayhead) =>
       set({ transcriptFollowPlayhead }),

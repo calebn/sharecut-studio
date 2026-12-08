@@ -1,3 +1,64 @@
+import { revealOffset, scriptRevealMargin } from "../utils/linkedReveal";
+
+type ReadingReference = Readonly<{
+  element: HTMLElement;
+  top: number;
+  height: number;
+}>;
+export type ReadingSample = Readonly<{
+  top: number;
+  maximum: number;
+  width: number;
+  height: number;
+  observedAt: number;
+  reference: ReadingReference | null;
+}>;
+
+export function sampleReadingViewport(
+  body: HTMLElement,
+  anchor: HTMLElement | undefined,
+): ReadingSample {
+  const bounds = body.getBoundingClientRect();
+  const word = anchor && body.contains(anchor) ? anchor : null;
+  const rect = word?.getBoundingClientRect();
+  return {
+    top: body.scrollTop,
+    maximum: Math.max(0, body.scrollHeight - body.clientHeight),
+    width: bounds.width,
+    height: bounds.height,
+    observedAt: performance.now(),
+    reference:
+      word && rect
+        ? {
+            element: word,
+            top: rect.top - bounds.top + body.scrollTop,
+            height: rect.height,
+          }
+        : null,
+  };
+}
+
+export function revealWithin(
+  body: HTMLElement,
+  startEl: HTMLElement,
+  endEl: HTMLElement | undefined,
+) {
+  const box = body.getBoundingClientRect();
+  const offset = body.scrollTop - box.top;
+  const view = body.clientHeight;
+  const target = revealOffset({
+    viewStart: body.scrollTop,
+    viewSize: view,
+    contentSize: body.scrollHeight,
+    spanStart: startEl.getBoundingClientRect().top + offset,
+    spanEnd: endEl
+      ? endEl.getBoundingClientRect().bottom + offset
+      : Number.POSITIVE_INFINITY,
+    inset: scriptRevealMargin(view),
+  });
+  if (target !== null) body.scrollTop = target;
+}
+
 /**
  * Scroll `el` into view inside `body` along the vertical axis.
  */

@@ -126,12 +126,28 @@ describe("session bands on the Edit ruler", () => {
         .filter((c) => c.source_id?.startsWith("rec-s2-"))
         .map((c) => c.timeline_start),
     );
-    expect(seekTransport).toHaveBeenCalledExactlyOnceWith(s2Start);
+    expect(seekTransport).toHaveBeenCalledExactlyOnceWith(s2Start, {
+      shownOn: ["timeline"],
+    });
     expect(onSeek).not.toHaveBeenCalled();
     expect(s2).toHaveAttribute("data-selected");
     expect(screen.getByRole("button", { name: /^S1,/ })).not.toHaveAttribute(
       "data-selected",
     );
+  });
+
+  it("selects the session's clips before it seeks, so the selection request is the one the seek merges with or follows", async () => {
+    const seen: Array<unknown> = [];
+    vi.mocked(seekTransport).mockImplementation(async () => {
+      seen.push(useDawStore.getState().selection?.kind);
+      return { status: "ok" };
+    });
+    hydrate();
+    render(<Ruler />);
+    const s2 = await pill(/^S2,/);
+    fireEvent.pointerDown(s2);
+    fireEvent.click(s2);
+    expect(seen).toEqual(["clip"]);
   });
 
   it("draws no pills for a guest and does not fetch", async () => {

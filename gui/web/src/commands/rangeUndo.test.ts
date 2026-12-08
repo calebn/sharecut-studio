@@ -177,6 +177,34 @@ describe("Undo brings back the range a Cut or Split consumed (#3505)", () => {
     expect(selection()).toEqual(range);
   });
 
+  it("reveals the restored range on both surfaces", async () => {
+    vi.mocked(submitDocumentCommand).mockImplementation(async () => {
+      useDawStore.setState({ project: afterCut });
+      return { type: "Applied", history_head_id: "h-cut" };
+    });
+    await execute("range.cut", {}, { skipWhen: true });
+    useDawStore.setState({ linkedReveal: null });
+
+    serverUndoes();
+    await execute("history.undo", { expectedHeadId: "h-cut" });
+
+    const request = useDawStore.getState().linkedReveal;
+    expect(request).toMatchObject({
+      subject: "selection",
+      shownOn: [],
+      stage: "edit",
+    });
+    expect(request?.force ?? false).toBe(false);
+    expect(request?.selection).toBe(selection());
+  });
+
+  it("makes no reveal request when Undo restores nothing", async () => {
+    useDawStore.setState({ selection: null, linkedReveal: null });
+    vi.mocked(undoHistory).mockImplementation(async () => head("h-before"));
+    await execute("history.undo", { expectedHeadId: "h-cut" });
+    expect(useDawStore.getState().linkedReveal).toBeNull();
+  });
+
   it("leaves Select a range refusing over the range Undo brought back", async () => {
     vi.mocked(submitDocumentCommand).mockImplementation(async () => {
       useDawStore.setState({ project: afterCut });

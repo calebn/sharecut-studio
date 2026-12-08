@@ -365,11 +365,14 @@ export function LiveMarkerLane(props: LiveProps) {
           : undefined;
       if (blocked) {
         store.announceStatus(blocked.message);
-        setSelection({
-          kind: "chapter",
-          id: chapter.title,
-          time: chapter.time,
-        });
+        setSelection(
+          {
+            kind: "chapter",
+            id: chapter.title,
+            time: chapter.time,
+          },
+          { shownOn: ["timeline"] },
+        );
         return;
       }
       try {
@@ -388,7 +391,10 @@ export function LiveMarkerLane(props: LiveProps) {
         return;
       }
       if (useDawStore.getState().projectEpoch === projectEpoch) {
-        setSelection({ kind: "chapter", id: chapter.title, time: nextTime });
+        setSelection(
+          { kind: "chapter", id: chapter.title, time: nextTime },
+          { shownOn: ["timeline"] },
+        );
       }
     },
     [projectPath, projectEpoch, setSelection],
@@ -397,7 +403,7 @@ export function LiveMarkerLane(props: LiveProps) {
     async (id: string, start: number, end: number) => {
       await updateSocialClip(projectPath, id, start, end);
       if (useDawStore.getState().projectEpoch === projectEpoch)
-        setSelection({ kind: "social", id });
+        setSelection({ kind: "social", id }, { shownOn: ["timeline"] });
     },
     [projectPath, projectEpoch, setSelection],
   );

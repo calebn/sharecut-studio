@@ -14,7 +14,6 @@ import {
 } from "react";
 import { shallow } from "zustand/shallow";
 import { runPointerCommand } from "../commands/pointer";
-import { seekTransport } from "../commands/seek";
 import { clipBleedSession } from "../edit/clipBleedSession";
 import {
   allClipsFromTracks,
@@ -86,6 +85,14 @@ import { Playhead } from "./Playhead";
 import { ProsodyStatusAnnouncer } from "./ProsodyStatusAnnouncer";
 import { PrecisionLayer } from "./precision/PrecisionLayer";
 import { RecordingOverlay, RecordingScrollExtent } from "./RecordingOverlay";
+import {
+  seekOnTimeline,
+  selectChapterOnTimeline,
+  selectClippingOnTimeline,
+  selectCommentOnTimeline,
+  selectOnTimeline,
+  selectSocialOnTimeline,
+} from "./selectOnTimeline";
 import { snapActive } from "./snapOverlay";
 import {
   FollowPlayheadChip,
@@ -132,7 +139,6 @@ const selectTimelineViewFields = pickDaw(
   "setScrollLeft",
   "selection",
   "rangeArmed",
-  "setSelection",
   "userZoomed",
   "setTimelineFocused",
   "layers",
@@ -179,7 +185,6 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
     setScrollLeft,
     selection,
     rangeArmed,
-    setSelection,
     userZoomed,
     setTimelineFocused,
     layers,
@@ -676,8 +681,8 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
 
   const sessionSec = project?.timeline_duration_sec ?? 0;
   const seekFromRuler = useStableCallback((sec: number) => {
-    void seekTransport(sec);
-    setSelection(null);
+    seekOnTimeline(sec);
+    selectOnTimeline(null);
   });
   // fitToWindow sets the scroll; the sync effect writes it.
   const fitFromRuler = useStableCallback(() => runPointerCommand("view.fit"));
@@ -715,16 +720,16 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
       zoomPxPerSec,
       canvasSec,
     );
-    void seekTransport(sec);
-    setSelection(null);
+    seekOnTimeline(sec);
+    selectOnTimeline(null);
   });
   const onSelectClip = useStableCallback(
     (trackId: string, clipId: string, mods?: ClipSelectMods) => {
       if (mods) {
-        selectClip(clipId, trackId, mods);
+        selectClip(clipId, trackId, mods, { shownOn: ["timeline"] });
         return;
       }
-      setSelection({ kind: "clip", id: clipId, trackId });
+      selectOnTimeline({ kind: "clip", id: clipId, trackId });
     },
   );
   const onSelectBleed = useCallback(
@@ -738,23 +743,23 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
         return;
       cancelClipPlacement();
       if (!clipBleedSession.select(key)) return;
-      setSelection({
+      selectOnTimeline({
         kind: "bleedAttenuation",
         id: clipId,
         trackId,
         regionKey: key,
       });
     },
-    [setSelection],
+    [],
   );
   const onSelectPending = useStableCallback((trackId: string, id: string) =>
-    setSelection({ kind: "pending", id, trackId }),
+    selectOnTimeline({ kind: "pending", id, trackId }),
   );
   const onSelectSeam = useStableCallback((trackId: string, id: string) =>
-    setSelection({ kind: "seam", id, trackId }),
+    selectOnTimeline({ kind: "seam", id, trackId }),
   );
   const onSelectAppliedMute = useStableCallback((trackId: string, id: string) =>
-    setSelection({ kind: "appliedMute", id, trackId }),
+    selectOnTimeline({ kind: "appliedMute", id, trackId }),
   );
   const onClipMovePreview = useStableCallback(
     (clipId: string, info: ClipMovePointerInfo) => {
@@ -947,30 +952,11 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
                       zoomPxPerSec={zoomPxPerSec}
                       width={width}
                       duration={sessionSec}
-                      onSelectChapter={(ch) => {
-                        setSelection({
-                          kind: "chapter",
-                          id: ch.title,
-                          time: ch.time,
-                        });
-                        void seekTransport(ch.time);
-                      }}
-                      onSelectSocial={(clip) => {
-                        setSelection({ kind: "social", id: clip.id });
-                        void seekTransport(clip.start);
-                      }}
-                      onSelectComment={(c) => {
-                        setSelection({ kind: "comment", id: c.id });
-                        void seekTransport(c.timeline_start);
-                        runPointerCommand("stage.review", {
-                          section: "queue",
-                        });
-                      }}
+                      onSelectChapter={selectChapterOnTimeline}
+                      onSelectSocial={selectSocialOnTimeline}
+                      onSelectComment={selectCommentOnTimeline}
                       clippingFlags={clipFlags}
-                      onSelectClipping={(flag) => {
-                        setSelection({ kind: "track", trackId: flag.trackId });
-                        void seekTransport(flag.start);
-                      }}
+                      onSelectClipping={selectClippingOnTimeline}
                     />
                     <div
                       ref={lanesRef}
@@ -1033,13 +1019,7 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
                         zoomPxPerSec={zoomPxPerSec}
                         selectedCommentId={selectedCommentId}
                         visible={isPlaying}
-                        onSelect={(c) => {
-                          setSelection({ kind: "comment", id: c.id });
-                          void seekTransport(c.timeline_start);
-                          runPointerCommand("stage.review", {
-                            section: "queue",
-                          });
-                        }}
+                        onSelect={selectCommentOnTimeline}
                       />
                       <SplitGuide
                         tracks={project.tracks}

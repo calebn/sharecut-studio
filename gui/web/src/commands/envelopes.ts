@@ -154,7 +154,10 @@ export async function addEnvelopePointAt(
   }
   const live = useDawStore.getState();
   if (live.projectEpoch !== projectEpoch) return { status: "ok" };
-  live.setSelection({ kind: "envelopePoint", trackId, pointId: point.id });
+  live.setSelection(
+    { kind: "envelopePoint", trackId, pointId: point.id },
+    null,
+  );
   live.announceStatus(toastCopy("envelope.pointAdded", formatTime(at)), {
     undo,
   });
@@ -304,7 +307,7 @@ export function removeEnvelopePoint(
     "Could not remove the point",
     (undo) => {
       const live = useDawStore.getState();
-      live.setSelection({ kind: "envelope", trackId });
+      live.setSelection({ kind: "envelope", trackId }, null);
       live.announceStatus(toastCopy("envelope.pointRemoved"), { undo });
     },
   );

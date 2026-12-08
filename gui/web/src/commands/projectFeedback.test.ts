@@ -226,7 +226,7 @@ function seedOrigin(operation: Operation) {
   const path = "/projects/origin.sharecut";
   const project = projectFor(operation);
   useDawStore.getState().hydrate(path, project);
-  useDawStore.getState().setSelection(selectionFor(operation));
+  useDawStore.getState().setSelection(selectionFor(operation), null);
   if (operation.name.includes("envelope point"))
     useDawStore.getState().setLayerVisible("showLevels", true);
   return path;
@@ -234,7 +234,7 @@ function seedOrigin(operation: Operation) {
 
 function seedReceivingProject(path: string, operation: Operation) {
   useDawStore.getState().hydrate(path, projectFor(operation));
-  useDawStore.getState().setSelection(selectionFor(operation));
+  useDawStore.getState().setSelection(selectionFor(operation), null);
   useDawStore.getState().announceStatus("Project B saved later", {
     undo: "undo-project-b" as HistoryEntryId,
   });
@@ -441,7 +441,7 @@ describe.each(operationRows)(
         expect(getClipboard()).toMatchObject(expectedCutClipboard);
       useDawStore.getState().hydrate(path, projectFor(operation));
       expect(useDawStore.getState().projectEpoch).toBe(epoch);
-      useDawStore.getState().setSelection(selectionFor(operation));
+      useDawStore.getState().setSelection(selectionFor(operation), null);
       request.resolve("undo-origin");
       expect(await pending).toMatchObject({ status: "ok" });
       expect(useDawStore.getState().statusAnnouncement).toBe(
@@ -501,7 +501,9 @@ describe("registered envelope.addPoint lifetime control", () => {
           "/projects/envelope-receiving.sharecut",
           minimalProject({ tracks: [sampleTrack({ id: "host" })] }),
         );
-      useDawStore.getState().setSelection({ kind: "track", trackId: "host" });
+      useDawStore
+        .getState()
+        .setSelection({ kind: "track", trackId: "host" }, null);
       useDawStore.getState().announceStatus("Receiving project status", {
         undo: "receiving-undo" as HistoryEntryId,
       });
@@ -543,7 +545,7 @@ describe("Actionbar selected-range Cut diagnostic", () => {
   beforeEach(() => {
     const project = editFixtureProject();
     useDawStore.getState().hydrate("/projects/range-origin.sharecut", project);
-    useDawStore.getState().setSelection(EDIT_SELECTIONS.rangeOnAllTracks);
+    useDawStore.getState().setSelection(EDIT_SELECTIONS.rangeOnAllTracks, null);
   });
 
   it("keeps the receiving project announcement when the range request rejects late", async () => {
@@ -565,10 +567,13 @@ describe("Actionbar selected-range Cut diagnostic", () => {
         "/projects/range-receiving.sharecut",
         minimalProject({ tracks: [sampleTrack({ id: MIRA })] }),
       );
-    useDawStore.getState().setSelection({
-      kind: "track",
-      trackId: MIRA,
-    });
+    useDawStore.getState().setSelection(
+      {
+        kind: "track",
+        trackId: MIRA,
+      },
+      null,
+    );
     useDawStore.getState().announceStatus("Receiving project status", {
       undo: "receiving-undo" as HistoryEntryId,
     });

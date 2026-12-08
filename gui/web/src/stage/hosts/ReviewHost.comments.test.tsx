@@ -514,7 +514,7 @@ describe("Review host comments", () => {
     });
     expect(heading()).toBe("Comment from Rosa");
     act(() => {
-      useDawStore.getState().setSelection({ kind: "comment", id: "c2" });
+      useDawStore.getState().setSelection({ kind: "comment", id: "c2" }, null);
     });
     expect(heading()).toBe("Comment from Sam");
   });
@@ -528,7 +528,7 @@ describe("Review host comments", () => {
     mount([OPEN, LATER, DONE]);
     fireEvent.click(screen.getByRole("button", { name: filter }));
     act(() => {
-      useDawStore.getState().setSelection({ kind: "comment", id });
+      useDawStore.getState().setSelection({ kind: "comment", id }, null);
     });
   };
 

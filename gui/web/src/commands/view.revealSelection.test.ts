@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../state/dawStore";
+import { linkedRevealRegistry } from "../state/linkedRevealRegistry";
 import { minimalProject } from "../test/fixtures";
 import { COMMANDS } from "./catalog";
 import { clearRegisteredCommands, execute } from "./execute";
@@ -86,6 +87,103 @@ describe("view.revealSelection", () => {
 
     node.remove();
     expect(useDawStore.getState().timelineFollowPlayhead).toBe(false);
+  });
+
+  it("unpins both surfaces while playing, so both take the forced request", async () => {
+    const node = document.createElement("div");
+    document.body.append(node);
+    reveal.selectionAnchor.set({ current: node });
+    vi.spyOn(reveal, "revealAnchor").mockImplementation(() => {});
+    linkedRevealRegistry.reset();
+    useDawStore.setState({
+      isPlaying: true,
+      timelineFollowPlayhead: true,
+      transcriptFollowPlayhead: true,
+      followingClientId: null,
+    });
+
+    await execute("view.revealSelection");
+
+    node.remove();
+    const s = useDawStore.getState();
+    expect(s.timelineFollowPlayhead).toBe(false);
+    expect(s.transcriptFollowPlayhead).toBe(false);
+    expect(s.linkedReveal).toMatchObject({ shownOn: [], force: true });
+    const now = performance.now();
+    expect(linkedRevealRegistry.owed("script", s, now)).toBe(true);
+    expect(linkedRevealRegistry.owed("timeline", s, now)).toBe(true);
+  });
+
+  it("leaves both pins alone while paused", async () => {
+    const node = document.createElement("div");
+    document.body.append(node);
+    reveal.selectionAnchor.set({ current: node });
+    vi.spyOn(reveal, "revealAnchor").mockImplementation(() => {});
+    useDawStore.setState({
+      isPlaying: false,
+      timelineFollowPlayhead: true,
+      transcriptFollowPlayhead: true,
+    });
+
+    await execute("view.revealSelection");
+
+    node.remove();
+    expect(useDawStore.getState().timelineFollowPlayhead).toBe(true);
+    expect(useDawStore.getState().transcriptFollowPlayhead).toBe(true);
+  });
+
+  it("asks both surfaces to reveal the selection and ignores a recent hand scroll", async () => {
+    const node = document.createElement("div");
+    document.body.append(node);
+    reveal.selectionAnchor.set({ current: node });
+    vi.spyOn(reveal, "revealAnchor").mockImplementation(() => {});
+    const before = useDawStore.getState().linkedReveal?.revision ?? 0;
+
+    await execute("view.revealSelection");
+
+    node.remove();
+    const { linkedReveal, selection } = useDawStore.getState();
+    expect(linkedReveal).toMatchObject({
+      revision: before + 1,
+      subject: "selection",
+      shownOn: [],
+      force: true,
+    });
+    expect(linkedReveal?.selection).toBe(selection);
+  });
+
+  it("keeps the phone seek and also asks both surfaces to reveal", async () => {
+    const project = useDawStore.getState().project;
+    useDawStore.setState({
+      shellBreakpoint: "phone",
+      project: {
+        ...project,
+        pending_edits: [{ id: "p1", timeline_start: 12, source_start: 5 }],
+      } as never,
+      selection: { kind: "pending", id: "p1", trackId: "t" },
+    });
+    const node = document.createElement("div");
+    document.body.append(node);
+    reveal.selectionAnchor.set({ current: node });
+    vi.spyOn(reveal, "revealAnchor").mockImplementation(() => {});
+
+    await execute("view.revealSelection");
+
+    node.remove();
+    expect(useDawStore.getState().playheadSec).toBe(12);
+    expect(useDawStore.getState().linkedReveal).toMatchObject({
+      subject: "selection",
+      shownOn: [],
+      force: true,
+      seekSec: 12,
+    });
+    expect(
+      linkedRevealRegistry.owed(
+        "script",
+        useDawStore.getState(),
+        performance.now(),
+      ),
+    ).toBe(true);
   });
 
   it("is disabled with no anchor on screen", async () => {

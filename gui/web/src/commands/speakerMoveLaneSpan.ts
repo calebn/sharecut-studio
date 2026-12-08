@@ -69,7 +69,7 @@ export async function runMoveSpeakerLaneSpan(
     await refreshDocumentProject(state.projectPath);
     const after = useDawStore.getState();
     if (after.projectEpoch !== epoch) return { status: "ok" };
-    if (after.selection === selection) after.setSelection(null);
+    if (after.selection === selection) after.setSelection(null, null);
     const label = sibling.label || sibling.id;
     after.announceStatus(toastCopy("speaker.movedRange", label), {
       undo: replyHistoryHead({ history_head_id: result.history_head_id }),

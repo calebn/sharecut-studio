@@ -826,13 +826,16 @@ describe("a Commenter's selection while its words are refreshing", () => {
     loadDetail.mockReturnValueOnce(landed.promise);
     render(<ReviewHost guestShare />);
     act(() =>
-      useDawStore.getState().setSelection({
-        kind: "transcriptRange",
-        trackId: "t1",
-        sourceId: "s1",
-        startWordIndex: 10,
-        endWordIndex: 11,
-      }),
+      useDawStore.getState().setSelection(
+        {
+          kind: "transcriptRange",
+          trackId: "t1",
+          sourceId: "s1",
+          startWordIndex: 10,
+          endWordIndex: 11,
+        },
+        null,
+      ),
     );
 
     expect(screen.getByText("Pinned")).toBeInTheDocument();

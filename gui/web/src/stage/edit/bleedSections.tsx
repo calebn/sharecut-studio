@@ -155,7 +155,9 @@ export function useBleedSections(
         onClick={() => {
           const now = useDawStore.getState().selection;
           if (isThisClip(now))
-            useDawStore.getState().setSelection({ ...now, regionKey: null });
+            useDawStore
+              .getState()
+              .setSelection({ ...now, regionKey: null }, null);
           if (active) void clipBleedSession.refresh();
           else void clipBleedSession.open({ trackId, clipId, clipLabel });
         }}
@@ -200,7 +202,7 @@ export function useBleedSections(
                     if (isThisClip(now) && clipBleedSession.select(key))
                       useDawStore
                         .getState()
-                        .setSelection({ ...now, regionKey: key });
+                        .setSelection({ ...now, regionKey: key }, null);
                   }}
                 >
                   {BLEED_ATTENUATION_LABELS[region.kind]}{" "}

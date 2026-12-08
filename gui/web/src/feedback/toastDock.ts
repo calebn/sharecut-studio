@@ -22,7 +22,7 @@ const FLOOR_SELECTORS = [
   ".sys-inspector--phone .sys-inspector-grip",
 ] as const;
 
-const PROTECT_SELECTORS = [".sys-composer"] as const;
+const PROTECT_SELECTORS = [".sys-composer", ".sys-actions--pinned"] as const;
 
 /** Phone chrome docked to the top edge; the toast stays below it. */
 const CEILING_SELECTORS = [".stage-frame--phone .stage-frame-header"] as const;

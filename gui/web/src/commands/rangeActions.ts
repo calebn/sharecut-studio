@@ -305,7 +305,7 @@ export async function runRangeAction(
             suggestion,
             keys: picked.keys,
           });
-          if (live.selection === selection) live.setSelection(null);
+          if (live.selection === selection) live.setSelection(null, null);
         }
         const shareToken = shareTokenFromKey(state.projectPath);
         const cause = shareToken
@@ -323,7 +323,7 @@ export async function runRangeAction(
           { tone: "error" },
         );
       } else {
-        if (live.selection === selection) live.setSelection(null);
+        if (live.selection === selection) live.setSelection(null, null);
         if (
           action === "cut" &&
           applies &&
@@ -494,7 +494,7 @@ async function fillRoomToneInRange(
     live.announceStatus(reason, { tone: "error" });
     return { status: "disabled", reason, told: true };
   }
-  if (live.selection === selection) live.setSelection(null);
+  if (live.selection === selection) live.setSelection(null, null);
   live.announceStatus(
     toastCopy("range.roomToneFilled", filled, {
       stopped,

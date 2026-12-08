@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { handScrollRegistry } from "../state/handScrollRegistry";
 import { dragInterrupts, resetViewport } from "../test/pageInterrupts";
 import { ScriptPane, type ScriptPaneProps } from "./ScriptPane";
 import {
@@ -991,11 +992,16 @@ describe("ScriptPane edge scrolling", () => {
         top = Math.min(value, 60);
       },
     });
+    handScrollRegistry.clear();
     drag(stop(12), 12, 14);
     const inBand = { ...MOUSE, clientX: 10, clientY: 190 };
     fireEvent.pointerMove(body, inBand);
     advance(16);
     expect(top).toBeGreaterThan(0);
+    expect(handScrollRegistry.recent("script", performance.now())).toBe(true);
+    expect(handScrollRegistry.recent("timeline", performance.now())).toBe(
+      false,
+    );
     advance(16 * 40);
     expect(top).toBe(60);
     expect(onUserScroll).toHaveBeenCalledTimes(1);

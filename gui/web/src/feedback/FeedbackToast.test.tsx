@@ -601,8 +601,8 @@ describe("FeedbackToast", () => {
         if (navigation === "selection") {
           useDawStore
             .getState()
-            .setSelection({ kind: "envelope", trackId: "new-track" });
-          useDawStore.getState().setSelection(null);
+            .setSelection({ kind: "envelope", trackId: "new-track" }, null);
+          useDawStore.getState().setSelection(null, null);
         }
         if (navigation === "project")
           useDawStore.setState({

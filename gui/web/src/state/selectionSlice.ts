@@ -1,5 +1,5 @@
 import type { StateCreator } from "zustand";
-import type { ProjectView, Selection } from "../types/project";
+import type { LinkedReveal, ProjectView, Selection } from "../types/project";
 import { canEditStage, isHostRole } from "../utils/can";
 import {
   chapterSelectionAfter,
@@ -13,7 +13,66 @@ import {
 } from "./selection";
 import { stageRoleOf } from "./stageRoutes";
 import { judgeTranscriptSelection } from "./transcriptSelectionJudge";
-import type { DawStore } from "./types";
+import type { DawStore, LinkedRevealRequest, SeekMerge } from "./types";
+
+type RevealBase = Pick<DawStore, "linkedReveal" | "stage" | "playheadSec">;
+
+function selectionRequest(
+  base: RevealBase,
+  selection: Selection,
+  reveal: LinkedReveal,
+): LinkedRevealRequest {
+  return {
+    revision: (base.linkedReveal?.revision ?? 0) + 1,
+    subject: "selection",
+    shownOn: reveal.shownOn,
+    force: reveal.force === true,
+    selection,
+    stage: base.stage,
+    seekSec: null,
+    playheadSec: base.playheadSec,
+  };
+}
+
+function revealPatch(
+  base: RevealBase,
+  selection: Selection,
+  reveal: LinkedReveal | null,
+): Pick<Partial<DawStore>, "linkedReveal"> {
+  return reveal !== null && selection !== null
+    ? { linkedReveal: selectionRequest(base, selection, reveal) }
+    : {};
+}
+
+export function playheadRevealPatch(
+  state: Pick<DawStore, "linkedReveal" | "stage" | "selection">,
+  reveal: LinkedReveal | SeekMerge | null | undefined,
+  sec: number,
+): Pick<Partial<DawStore>, "linkedReveal"> {
+  if (!reveal) return {};
+  if ("mergeSeek" in reveal)
+    return state.linkedReveal
+      ? {
+          linkedReveal: {
+            ...state.linkedReveal,
+            seekSec: sec,
+            playheadSec: sec,
+          },
+        }
+      : {};
+  return {
+    linkedReveal: {
+      revision: (state.linkedReveal?.revision ?? 0) + 1,
+      subject: "playhead",
+      shownOn: reveal.shownOn,
+      force: reveal.force === true,
+      selection: state.selection,
+      stage: state.stage,
+      seekSec: null,
+      playheadSec: sec,
+    },
+  };
+}
 
 const localWrites = new WeakMap<() => DawStore, AbortController>();
 
@@ -37,7 +96,9 @@ function invalidateLocalSelection(getState: () => DawStore): void {
 type SelectionSlice = Pick<
   DawStore,
   | "selection"
+  | "linkedReveal"
   | "setSelection"
+  | "requestSelectionReveal"
   | "followChapter"
   | "selectClip"
   | "toggleTrackSelected"
@@ -50,17 +111,46 @@ type SelectionSlice = Pick<
  * module is the only one that writes `selection`; every other module spreads
  * this patch (`state/selectionGovernance.test.ts` fails a second writer).
  */
+type SelectionPatch = Pick<
+  DawStore,
+  "selection" | "pendingWireSelection" | "pendingWireReveal" | "inspectorKey"
+> &
+  Partial<
+    Pick<
+      DawStore,
+      "rangeArmed" | "rangeDraft" | "pendingRefineGate" | "linkedReveal"
+    >
+  >;
+
 export function selectionPatch(
   current: Selection,
   next: Selection,
   inspectorKey: string | null,
   refineGate: string | null,
-): Pick<DawStore, "selection" | "pendingWireSelection" | "inspectorKey"> &
-  Partial<Pick<DawStore, "rangeArmed" | "rangeDraft" | "pendingRefineGate">> {
+  reveal: null,
+): SelectionPatch;
+export function selectionPatch(
+  current: Selection,
+  next: Selection,
+  inspectorKey: string | null,
+  refineGate: string | null,
+  reveal: LinkedReveal | null,
+  base: RevealBase,
+): SelectionPatch;
+export function selectionPatch(
+  current: Selection,
+  next: Selection,
+  inspectorKey: string | null,
+  refineGate: string | null,
+  reveal: LinkedReveal | null,
+  base?: RevealBase,
+): SelectionPatch {
   const settled = settleSelection(current, next);
   return {
     selection: settled,
+    ...(base ? revealPatch(base, settled, reveal) : {}),
     pendingWireSelection: null,
+    pendingWireReveal: null,
     inspectorKey: inspectorKeyAfter(settled, inspectorKey),
     ...refineGateAfter(settled, refineGate),
     ...(isRangeSelection(settled)
@@ -111,6 +201,7 @@ export function chapterFollowPatch(
     after,
     followed,
     state.pendingRefineGate,
+    null,
   );
 }
 
@@ -127,6 +218,7 @@ export function appliedMuteFollowPatch(
     pruned,
     state.inspectorKey,
     state.pendingRefineGate,
+    null,
   );
 }
 
@@ -231,7 +323,13 @@ export function transcriptSelectionFollowPatch(
     return {};
   }
   const clear = () =>
-    selectionPatch(sel, null, state.inspectorKey, state.pendingRefineGate);
+    selectionPatch(
+      sel,
+      null,
+      state.inspectorKey,
+      state.pendingRefineGate,
+      null,
+    );
   const judged = judgeTranscriptSelection(from, sel, next);
   if (judged.kind === "wait") {
     namedIn.set(sel, from);
@@ -254,33 +352,44 @@ export function transcriptSelectionFollowPatch(
     },
     state.inspectorKey,
     state.pendingRefineGate,
+    null,
   );
 }
 
 /** A new project starts with nothing selected; a wire selection waiting for its target stays. */
-export const NO_SELECTION: Pick<DawStore, "selection" | "inspectorKey"> = {
+export const NO_SELECTION: Pick<
+  DawStore,
+  "selection" | "inspectorKey" | "linkedReveal"
+> = {
   selection: null,
   inspectorKey: null,
+  linkedReveal: null,
 };
 
 export function clearScriptSelection({
   setSelection,
   setAfterCut,
 }: Pick<DawStore, "setSelection" | "setAfterCut">): void {
-  setSelection(null);
+  setSelection(null, null);
   setAfterCut(null);
 }
 
 /** `next` exactly as given: a click or a set of tracks already worked out the whole selection. */
 function exactSelection(
+  state: DawStore,
   next: Selection,
-  inspectorKey: string | null,
-  refineGate: string | null,
-): Pick<DawStore, "selection" | "pendingWireSelection" | "inspectorKey"> &
-  Pick<Partial<DawStore>, "pendingRefineGate"> {
+  reveal: LinkedReveal | null,
+): Pick<
+  DawStore,
+  "selection" | "pendingWireSelection" | "pendingWireReveal" | "inspectorKey"
+> &
+  Pick<Partial<DawStore>, "pendingRefineGate" | "linkedReveal"> {
+  const { inspectorKey, pendingRefineGate: refineGate } = state;
   return {
     selection: next,
+    ...revealPatch(state, next, reveal),
     pendingWireSelection: null,
+    pendingWireReveal: null,
     inspectorKey: inspectorKeyAfter(next, inspectorKey),
     ...refineGateAfter(next, refineGate),
   };
@@ -293,7 +402,8 @@ export const createSelectionSlice: StateCreator<
   SelectionSlice
 > = (set, get) => ({
   selection: null as Selection,
-  setSelection: (selection) => {
+  linkedReveal: null as DawStore["linkedReveal"],
+  setSelection: (selection, reveal) => {
     invalidateLocalSelection(get);
     set((s) =>
       selectionPatch(
@@ -301,9 +411,13 @@ export const createSelectionSlice: StateCreator<
         selection,
         s.inspectorKey,
         s.pendingRefineGate,
+        reveal,
+        s,
       ),
     );
   },
+  requestSelectionReveal: (reveal) =>
+    set((s) => revealPatch(s, s.selection, reveal)),
   followChapter: (from, to) => {
     const current = get().selection;
     if (
@@ -321,30 +435,31 @@ export const createSelectionSlice: StateCreator<
           ? inspectKeyOf(to)
           : s.inspectorKey,
         s.pendingRefineGate,
+        null,
       ),
     );
   },
-  selectClip: (clipId, trackId, mods) => {
+  selectClip: (clipId, trackId, mods, reveal) => {
     invalidateLocalSelection(get);
     set((s) =>
       exactSelection(
+        s,
         clipClickSelection(s.selection, s.project, clipId, trackId, mods),
-        s.inspectorKey,
-        s.pendingRefineGate,
+        reveal,
       ),
     );
   },
-  toggleTrackSelected: (trackId, additive) => {
+  toggleTrackSelected: (trackId, additive, reveal) => {
     invalidateLocalSelection(get);
     set((s) =>
       exactSelection(
+        s,
         trackClickSelection(s.selection, trackId, additive),
-        s.inspectorKey,
-        s.pendingRefineGate,
+        reveal,
       ),
     );
   },
-  commitRange: (target) => {
+  commitRange: (target, reveal) => {
     invalidateLocalSelection(get);
     set((s) => ({
       ...selectionPatch(
@@ -352,6 +467,8 @@ export const createSelectionSlice: StateCreator<
         { kind: "range", target },
         s.inspectorKey,
         s.pendingRefineGate,
+        reveal,
+        s,
       ),
       inspectorKey: "range",
       rangeArmed: false,
@@ -359,14 +476,8 @@ export const createSelectionSlice: StateCreator<
       agentRangeScope: null,
     }));
   },
-  selectTracks: (trackIds) => {
+  selectTracks: (trackIds, reveal) => {
     invalidateLocalSelection(get);
-    set((s) =>
-      exactSelection(
-        tracksSelection(trackIds),
-        s.inspectorKey,
-        s.pendingRefineGate,
-      ),
-    );
+    set((s) => exactSelection(s, tracksSelection(trackIds), reveal));
   },
 });

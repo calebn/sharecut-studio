@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createStore } from "zustand/vanilla";
+import { makeRangeTarget } from "../edit/rangeSelection";
+import { clipRow, minimalProject, sampleTrack } from "../test/fixtures";
+import type { LinkedReveal } from "../types/project";
 import { batchDawWrites, useDawStore } from "./dawStore";
 import {
   createSelectionSlice,
@@ -8,13 +11,13 @@ import {
 } from "./selectionSlice";
 import type { DawStore } from "./types";
 
-beforeEach(() => useDawStore.getState().setSelection(null));
+beforeEach(() => useDawStore.getState().setSelection(null, null));
 
 describe("local selection write ownership", () => {
   it("retains one write signal until an explicit empty clear", () => {
     const signal = localSelectionWriteSignal(useDawStore.getState);
     expect(localSelectionWriteSignal(useDawStore.getState)).toBe(signal);
-    useDawStore.getState().setSelection(null);
+    useDawStore.getState().setSelection(null, null);
     expect(signal.aborted).toBe(true);
     const next = localSelectionWriteSignal(useDawStore.getState);
     expect(next).not.toBe(signal);
@@ -26,7 +29,7 @@ describe("local selection write ownership", () => {
     const changed = vi.fn();
     const unsubscribe = useDawStore.subscribe(changed);
     try {
-      batchDawWrites(() => useDawStore.getState().setSelection(null));
+      batchDawWrites(() => useDawStore.getState().setSelection(null, null));
       expect(changed).not.toHaveBeenCalled();
       expect(signal.aborted).toBe(true);
     } finally {
@@ -36,7 +39,7 @@ describe("local selection write ownership", () => {
 
   it("does not invalidate local intent when a wire selection patch is only computed", () => {
     const signal = localSelectionWriteSignal(useDawStore.getState);
-    expect(selectionPatch(null, null, null, null).selection).toBeNull();
+    expect(selectionPatch(null, null, null, null, null).selection).toBeNull();
     expect(signal.aborted).toBe(false);
   });
 
@@ -47,7 +50,7 @@ describe("local selection write ownership", () => {
     }));
     const local = localSelectionWriteSignal(useDawStore.getState);
     const remoteStore = localSelectionWriteSignal(other.getState);
-    other.getState().setSelection(null);
+    other.getState().setSelection(null, null);
     expect(remoteStore.aborted).toBe(true);
     expect(local.aborted).toBe(false);
   });
@@ -126,6 +129,18 @@ describe("a chapter selection follows the project", () => {
     });
   });
 
+  it("makes no reveal request when it follows", () => {
+    select("Opening", 10, "chapter:Opening");
+    useDawStore.setState({ linkedReveal: null });
+    useDawStore
+      .getState()
+      .setProject(withChapters(chapter("Cold open", 10), chapter("Outro", 90)));
+    expect(useDawStore.getState().selection).toMatchObject({
+      id: "Cold open",
+    });
+    expect(useDawStore.getState().linkedReveal).toBeNull();
+  });
+
   it("keeps a closed Inspector closed while following", () => {
     select("Opening", 10, null);
     useDawStore
@@ -182,22 +197,149 @@ describe("the refine gate follows the suggestion that hit it", () => {
 
   it("survives selecting the suggestion it names and drops on any other selection", () => {
     const { setSelection, setPendingRefineGate } = useDawStore.getState();
-    setSelection(pending("a"));
+    setSelection(pending("a"), null);
     setPendingRefineGate("a");
-    setSelection(pending("a"));
+    setSelection(pending("a"), null);
     expect(useDawStore.getState().pendingRefineGate).toBe("a");
-    setSelection(pending("b"));
+    setSelection(pending("b"), null);
     expect(useDawStore.getState().pendingRefineGate).toBeNull();
-    setSelection(pending("a"));
+    setSelection(pending("a"), null);
     expect(useDawStore.getState().pendingRefineGate).toBeNull();
   });
 
   it.each([
-    ["a clip", () => useDawStore.getState().selectClip("c1", "host")],
-    ["a clear", () => useDawStore.getState().setSelection(null)],
+    [
+      "a clip",
+      () => useDawStore.getState().selectClip("c1", "host", undefined, null),
+    ],
+    ["a clear", () => useDawStore.getState().setSelection(null, null)],
   ])("drops on %s", (_name, select) => {
     useDawStore.getState().setPendingRefineGate("a");
     select();
     expect(useDawStore.getState().pendingRefineGate).toBeNull();
+  });
+});
+
+describe("linked reveal requests", () => {
+  const word = {
+    kind: "transcriptRange",
+    trackId: "host",
+    startWordIndex: 1,
+    endWordIndex: 2,
+  } as const;
+  const tag: LinkedReveal = { shownOn: ["script"] };
+  const revision = () => useDawStore.getState().linkedReveal?.revision ?? 0;
+
+  beforeEach(() => {
+    const whole = clipRow({
+      id: "c1",
+      track_id: "host",
+      source_id: null,
+      source_start: 0,
+      source_end: 20,
+      timeline_start: 0,
+      timeline_end: 20,
+    });
+    const project = minimalProject({
+      tracks: [sampleTrack({ id: "host" }), sampleTrack({ id: "guest" })],
+      clips: { tracks: { host: [whole] }, clip_count: 1 },
+    });
+    useDawStore.getState().hydrate("/tmp/linked.json", project);
+    useDawStore.setState({ stage: "edit", linkedReveal: null });
+    useDawStore.getState().setSelection(null, null);
+  });
+
+  it("stores one request with the next revision, the tag, the settled selection and the stage", () => {
+    const before = revision();
+    useDawStore.getState().setSelection(word, tag);
+    const { linkedReveal, selection } = useDawStore.getState();
+    expect(linkedReveal).toMatchObject({
+      revision: before + 1,
+      subject: "selection",
+      shownOn: ["script"],
+      force: false,
+      stage: "edit",
+    });
+    expect(linkedReveal?.selection).toBe(selection);
+  });
+
+  it("carries the force flag", () => {
+    useDawStore.getState().setSelection(word, { shownOn: [], force: true });
+    expect(useDawStore.getState().linkedReveal).toMatchObject({
+      shownOn: [],
+      force: true,
+    });
+  });
+
+  it("makes no request for a null tag and keeps the earlier one stale", () => {
+    useDawStore.getState().setSelection(word, tag);
+    const first = useDawStore.getState().linkedReveal;
+    useDawStore.getState().setSelection({ ...word, endWordIndex: 3 }, null);
+    const { linkedReveal, selection } = useDawStore.getState();
+    expect(linkedReveal).toBe(first);
+    expect(linkedReveal?.selection).not.toBe(selection);
+  });
+
+  it("makes no request when the selection is cleared", () => {
+    useDawStore.getState().setSelection(word, tag);
+    const first = useDawStore.getState().linkedReveal;
+    useDawStore.getState().setSelection(null, tag);
+    expect(useDawStore.getState().linkedReveal).toBe(first);
+  });
+
+  it("makes no request for the follow patches", () => {
+    const chapter = { kind: "chapter", id: "Opening", time: 10 } as const;
+    const renamed = { kind: "chapter", id: "Interview", time: 10 } as const;
+    useDawStore.getState().setSelection(chapter, null);
+    useDawStore.getState().followChapter(chapter, renamed);
+    expect(useDawStore.getState().linkedReveal).toBeNull();
+  });
+
+  it("builds the request from selectionPatch", () => {
+    const patch = selectionPatch(null, word, null, null, tag, {
+      linkedReveal: null,
+      stage: "edit",
+      playheadSec: 0,
+    });
+    expect(patch.linkedReveal).toMatchObject({ shownOn: ["script"] });
+    expect(patch.linkedReveal?.selection).toBe(patch.selection);
+    expect(selectionPatch(null, word, null, null, null).linkedReveal).toBe(
+      undefined,
+    );
+  });
+
+  it("carries the tag through commitRange, selectClip, toggleTrackSelected and selectTracks", () => {
+    const target = makeRangeTarget(
+      useDawStore.getState().project!,
+      [{ start: 5, end: 6 }],
+      ["host"],
+    )!;
+    const timeline: LinkedReveal = { shownOn: ["timeline"] };
+    const writes: Array<() => void> = [
+      () => useDawStore.getState().commitRange(target, timeline),
+      () => useDawStore.getState().selectClip("c1", "host", {}, timeline),
+      () =>
+        useDawStore.getState().toggleTrackSelected("guest", false, timeline),
+      () => useDawStore.getState().selectTracks(["host", "guest"], timeline),
+    ];
+    for (const write of writes) {
+      const before = revision();
+      write();
+      expect(useDawStore.getState().linkedReveal).toMatchObject({
+        revision: before + 1,
+        shownOn: ["timeline"],
+      });
+      expect(useDawStore.getState().linkedReveal?.selection).toBe(
+        useDawStore.getState().selection,
+      );
+    }
+  });
+
+  it("makes no request from those writes with a null tag", () => {
+    const before = useDawStore.getState().linkedReveal;
+    useDawStore.getState().selectClip("c1", "host", {}, null);
+    useDawStore.getState().toggleTrackSelected("guest", false, null);
+    useDawStore.getState().selectTracks(["host"], null);
+    expect(useDawStore.getState().linkedReveal).toBe(before);
   });
 });

@@ -590,7 +590,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     keywords: ["scroll", "reveal", "locate", "bring back"],
     when: "hasInspectorSelection",
     notes:
-      "Scroll the timeline back to the selection's anchor when the Action bar is pinned away from it; a view move on desktop and tablet, a seek of the playhead to the selection's start on the phone (fixed playhead), no key",
+      "Scroll the timeline and the Script back to the selection when the Action bar is pinned away from it, even just after a scroll of your own, and unpin both while playing; a view move on desktop and tablet, a seek of the playhead to the selection's start on the phone (fixed playhead), no key",
     breaksFollow: true,
   },
   "view.waveformZoomIn": {
@@ -1053,7 +1053,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     when: "hasProject",
     paletteRunnable: false,
     notes:
-      "Args: { edge: 'start' | 'end', by: 1 | -1 }: moves one edge of the selected word range by one word; a selection change only (#1029)",
+      "Args: { edge: 'start' | 'end', by: 1 | -1, reveal?: { shownOn: ['script' | 'timeline'] } }: moves one edge of the selected word range by one word; a selection change only (#1029), and the surface not named in reveal.shownOn follows the moved range",
   },
   "transcript.ignoreWords": {
     id: "transcript.ignoreWords",

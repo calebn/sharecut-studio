@@ -19,7 +19,7 @@ const PATH = "/tmp/test/episode.sharecut";
 function start(project: ProjectView) {
   const store = useDawStore.getState();
   store.hydrate(PATH, project);
-  store.setSelection(PICK);
+  store.setSelection(PICK, null);
   return useDawStore.getState().selection;
 }
 
@@ -120,7 +120,7 @@ describe("a words selection when one of its own words changes", () => {
       endWordIndex: 7,
     };
     useDawStore.getState().hydrate(PATH, snapshot());
-    useDawStore.getState().setSelection(single);
+    useDawStore.getState().setSelection(single, null);
     const stored = now();
     useDawStore.getState().setProject(snapshot({ retime: { 7: -0.1 } }));
     expect(now()).toBe(stored);
@@ -191,7 +191,7 @@ describe("a words selection when one of its own words changes", () => {
     "clears when the %s end was already cut and is retimed",
     (_end, cut, moved) => {
       useDawStore.getState().hydrate(PATH, snapshot({ cutAway: [cut] }));
-      useDawStore.getState().setSelection(PICK);
+      useDawStore.getState().setSelection(PICK, null);
       useDawStore
         .getState()
         .setProject(snapshot({ cutAway: [cut], retime: { [moved]: 0.1 } }));
@@ -247,7 +247,7 @@ describe("a words selection when one of its own words changes", () => {
   it("keeps a single selected word whose text is corrected", () => {
     const single = { ...PICK, startWordIndex: 7, endWordIndex: 7 } as Selection;
     useDawStore.getState().hydrate(PATH, snapshot());
-    useDawStore.getState().setSelection(single);
+    useDawStore.getState().setSelection(single, null);
     const stored = now();
     useDawStore.getState().setProject(snapshot({ retext: { 7: "friend" } }));
     expect(now()).toBe(stored);
@@ -402,7 +402,7 @@ describe("while an own range action is in flight", () => {
 describe("a selection made while the words are not there yet", () => {
   it("is cleared when the words arrive, not left on numbers nothing proves", () => {
     useDawStore.getState().hydrate(PATH, snapshot({ withWords: false }));
-    useDawStore.getState().setSelection(PICK as Selection);
+    useDawStore.getState().setSelection(PICK as Selection, null);
     useDawStore.getState().setProject(snapshot());
     expect(now()).toBeNull();
   });
@@ -434,7 +434,7 @@ describe("a replacement that cannot be judged yet", () => {
     const { useDawStore: store } = await import("./dawStore");
     const b = snapshot({ removed: [1, 2] });
     store.getState().hydrate(PATH, snapshot());
-    store.getState().setSelection(PICK);
+    store.getState().setSelection(PICK, null);
     store.getState().setProject(b);
     store.getState().setProject({ ...b });
     expect(named(b, store.getState().selection)).toEqual(["w6", "w7", "w8"]);
@@ -484,7 +484,7 @@ describe("a replacement that changes only the edit boundaries", () => {
     useDawStore.getState().hydrate(PATH, bare);
     useDawStore
       .getState()
-      .setSelection({ ...PICK, startWordIndex: 7 } as Selection);
+      .setSelection({ ...PICK, startWordIndex: 7 } as Selection, null);
     useDawStore.getState().setProject({ ...bare, edit_boundaries });
     expect(now()).toBeNull();
   });
@@ -493,7 +493,7 @@ describe("a replacement that changes only the edit boundaries", () => {
 describe("a selection named while the words were missing", () => {
   it("is not judged against the words-less project when an own action ends", () => {
     useDawStore.getState().hydrate(PATH, snapshot({ withWords: false }));
-    useDawStore.getState().setSelection(PICK as Selection);
+    useDawStore.getState().setSelection(PICK as Selection, null);
     useDawStore.getState().setRangeBusy(true);
     useDawStore.getState().setProject(snapshot());
     useDawStore.getState().setRangeBusy(false);
@@ -614,7 +614,7 @@ describe("a selection that is not a run of words", () => {
 
   function pick(selection: Selection) {
     useDawStore.getState().hydrate(PATH, snapshot());
-    useDawStore.getState().setSelection(selection);
+    useDawStore.getState().setSelection(selection, null);
     const stored = now();
     expect(stored).toEqual(selection);
     return stored;
@@ -723,7 +723,7 @@ describe("a words selection in a recording, track or line other than the first",
 
   function pick(project: ProjectView, selection: Selection) {
     useDawStore.getState().hydrate(PATH, project);
-    useDawStore.getState().setSelection(selection);
+    useDawStore.getState().setSelection(selection, null);
     return now();
   }
 

@@ -62,13 +62,16 @@ export function useScriptSelection(
     if (next.anchor !== next.head) setCaret(undefined);
     const { setSelection, project } = useDawStore.getState();
     if (target.kind === "track") {
-      setSelection({
-        kind: "transcriptRange",
-        trackId: target.trackId,
-        sourceId: target.sourceId,
-        startWordIndex: target.startWordIndex,
-        endWordIndex: target.endWordIndex,
-      });
+      setSelection(
+        {
+          kind: "transcriptRange",
+          trackId: target.trackId,
+          sourceId: target.sourceId,
+          startWordIndex: target.startWordIndex,
+          endWordIndex: target.endWordIndex,
+        },
+        { shownOn: ["script"] },
+      );
       return;
     }
     const range = project
@@ -78,7 +81,8 @@ export function useScriptSelection(
           target.trackIds,
         )
       : null;
-    if (range) setSelection({ kind: "range", target: range });
+    if (range)
+      setSelection({ kind: "range", target: range }, { shownOn: ["script"] });
   });
   const onCaret = useStableCallback((before: number) => {
     reached(before);
@@ -91,13 +95,19 @@ export function useScriptSelection(
     const { project, setSelection } = useDawStore.getState();
     const boundary = project?.edit_boundaries?.find((b) => b.id === id);
     if (!boundary) return;
-    setSelection({ kind: "seam", id, trackId: boundary.track_id });
+    setSelection(
+      { kind: "seam", id, trackId: boundary.track_id },
+      { shownOn: ["script"] },
+    );
   });
   const onSuggestionSelect = useStableCallback((id: string) => {
     const { project, setSelection } = useDawStore.getState();
     const edit = project?.pending_edits.find((e) => e.id === id);
     if (!edit) return;
-    setSelection({ kind: "pending", id, trackId: edit.track_id });
+    setSelection(
+      { kind: "pending", id, trackId: edit.track_id },
+      { shownOn: ["script"] },
+    );
   });
 
   return {

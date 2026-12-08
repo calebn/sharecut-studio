@@ -601,6 +601,10 @@ export function historyEditChanged(
   );
 }
 
+export type Surface = "script" | "timeline";
+
+export type LinkedReveal = { shownOn: readonly Surface[]; force?: boolean };
+
 export type Selection =
   | { kind: "range"; target: ExactRangeTarget }
   /** `ids` holds every selected clip, `id` included, when more than one is selected. */

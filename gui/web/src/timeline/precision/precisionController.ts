@@ -398,17 +398,23 @@ function arm(element: Element, down: PointerEvent): boolean {
   s.dispose = watch(s);
   const { field } = target;
   if (field.kind === "pending") {
-    store.setSelection({
-      kind: "pending",
-      id: field.editId,
-      trackId: field.trackId,
-    });
+    store.setSelection(
+      {
+        kind: "pending",
+        id: field.editId,
+        trackId: field.trackId,
+      },
+      { shownOn: ["timeline"] },
+    );
   } else if (field.kind === "envelope-time") {
-    store.setSelection({
-      kind: "envelopePoint",
-      trackId: field.trackId,
-      pointId: field.pointId,
-    });
+    store.setSelection(
+      {
+        kind: "envelopePoint",
+        trackId: field.trackId,
+        pointId: field.pointId,
+      },
+      { shownOn: ["timeline"] },
+    );
   }
   element.setAttribute(ARMED_ATTR, "");
   store.setTimelineDragging(true);

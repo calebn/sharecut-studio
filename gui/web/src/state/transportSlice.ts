@@ -15,6 +15,7 @@ import {
 import { clampToSession } from "../utils/time";
 import { afterStop, afterTransport } from "./composerSession";
 import { effectiveChosen, playbackSpeedRefusal } from "./playbackSpeed";
+import { playheadRevealPatch } from "./selectionSlice";
 import type { DawStore } from "./types";
 
 type TransportSlice = Pick<
@@ -221,8 +222,9 @@ export const createTransportSlice: StateCreator<
   playheadSeekRevision: 0,
   auditionMode: "mix" as AuditionMode,
   editedAudition: "mix" as EditedAudition,
-  setPlayheadSec: (playheadSec, origin = "seek") =>
+  setPlayheadSec: (playheadSec, origin = "seek", reveal = null) =>
     set((s) => ({
+      ...(origin === "seek" ? playheadRevealPatch(s, reveal, playheadSec) : {}),
       sourcePreview: null,
       sourcePreviewGeneration: s.sourcePreviewGeneration + 1,
       playheadSec,

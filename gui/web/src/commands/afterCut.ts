@@ -23,7 +23,7 @@ function jump(shift: boolean): ExecuteResult {
       ? afterCutPick(project, afterCut, direction)
       : null;
   if (!afterCut || !pick) return NONE;
-  state.setSelection(pick.selection);
+  state.setSelection(pick.selection, null);
   const live = useDawStore.getState();
   live.setAfterCut({
     ...afterCut,

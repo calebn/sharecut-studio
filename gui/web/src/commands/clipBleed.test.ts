@@ -110,12 +110,15 @@ function setHead(next = head) {
 async function selectRegion() {
   await clipBleedSession.open(occurrence);
   expect(clipBleedSession.select(key)).toBe(true);
-  useDawStore.getState().setSelection({
-    kind: "bleedAttenuation",
-    id: occurrence.clipId,
-    trackId: occurrence.trackId,
-    regionKey: key,
-  });
+  useDawStore.getState().setSelection(
+    {
+      kind: "bleedAttenuation",
+      id: occurrence.clipId,
+      trackId: occurrence.trackId,
+      regionKey: key,
+    },
+    null,
+  );
 }
 function holdQueue() {
   const gate = deferred<void>();
@@ -237,14 +240,18 @@ describe("edit.restoreClipBleed", () => {
       const pending = executePointerCommand("edit.restoreClipBleed");
       if (change === "region") {
         clipBleedSession.select(otherKey);
-        useDawStore.getState().setSelection({
-          kind: "bleedAttenuation",
-          id: clip.id,
-          trackId: clip.track_id,
-          regionKey: otherKey,
-        });
+        useDawStore.getState().setSelection(
+          {
+            kind: "bleedAttenuation",
+            id: clip.id,
+            trackId: clip.track_id,
+            regionKey: otherKey,
+          },
+          null,
+        );
       }
-      if (change === "selection") useDawStore.getState().setSelection(null);
+      if (change === "selection")
+        useDawStore.getState().setSelection(null, null);
       if (change === "opening") resetDocumentAuthority(path);
       if (change === "epoch") useDawStore.setState({ projectEpoch: 8 });
       if (change === "guest") useDawStore.setState({ guestMode: "edit" });

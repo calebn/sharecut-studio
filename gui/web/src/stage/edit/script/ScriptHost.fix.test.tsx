@@ -41,6 +41,7 @@ function ScriptFixPaneBoundary({ wordVisible }: { wordVisible: boolean }) {
   const pane = useRef<ScriptPaneHandle | null>({
     clearScrollIntent: () => undefined,
     scrollToWord: () => false,
+    revealWords: () => false,
     focusFind: () => false,
     focusWord: (index) => {
       if (index !== 5 || target.current === null) return false;

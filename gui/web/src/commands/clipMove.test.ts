@@ -116,11 +116,14 @@ describe("edit.moveClips", () => {
   });
 
   it("patches then submits MoveClips", async () => {
-    useDawStore.getState().setSelection({
-      kind: "clip",
-      id: "c1",
-      trackId: "host",
-    });
+    useDawStore.getState().setSelection(
+      {
+        kind: "clip",
+        id: "c1",
+        trackId: "host",
+      },
+      null,
+    );
     const r = await execute(
       "edit.moveClips",
       {

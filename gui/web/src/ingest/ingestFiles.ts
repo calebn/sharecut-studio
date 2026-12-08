@@ -172,7 +172,7 @@ export async function ingestIntoNewProject(
 
 function focusImportedTrack(trackId: string): void {
   const s = useDawStore.getState();
-  s.setSelection({ kind: "track", trackId });
+  s.setSelection({ kind: "track", trackId }, null);
 }
 
 function announceImportResult(

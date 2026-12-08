@@ -171,5 +171,5 @@ export function finishPendingReview(
         (edit) => edit.id === selected.edit.id,
       ))
   )
-    after.setSelection(null);
+    after.setSelection(null, null);
 }

@@ -36,7 +36,7 @@ const storeCommands: OsTransportCommands = {
   togglePlay,
   skip: (deltaSec) =>
     skipListen(deltaSec, episodeDurationSec(useDawStore.getState().project)),
-  seek: (sec) => void seekTransport(sec),
+  seek: (sec) => void seekTransport(sec, null),
 };
 
 /**

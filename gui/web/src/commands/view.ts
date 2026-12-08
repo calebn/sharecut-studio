@@ -1,9 +1,8 @@
-import { selectionSpan } from "../edit/editSelection";
+import { selectionSpan, selectionStartSec } from "../edit/editSelection";
 import { canApplyPass12, canIngestMedia } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { playheadScrollRegistry } from "../state/playheadScrollRegistry";
 import { stageRoleOf, stagesForRole } from "../state/stageRoutes";
-import type { ProjectView, Selection } from "../types/project";
 import {
   type EditSurface,
   REVIEW_SECTIONS,
@@ -26,18 +25,6 @@ import { revealAnchor, selectionAnchor } from "./timelineReveal";
 const ZOOM_TO_SELECTION_FILL = 0.9;
 const NO_PROJECT = { status: "disabled", reason: "No project" } as const;
 
-function selectionStartSec(
-  selection: Selection,
-  project: ProjectView,
-): number | null {
-  if (selection?.kind === "pending") {
-    const edit = project.pending_edits.find((e) => e.id === selection.id);
-    // `source_start` is on the source clock, so a null timeline time has no place to seek to.
-    return edit?.timeline_start ?? null;
-  }
-  return selectionSpan(selection, project)?.start ?? null;
-}
-
 const NOT_EDIT = { status: "disabled", reason: "Open Edit" } as const;
 
 const isReviewSection = (v: unknown): v is ReviewSection =>
@@ -59,6 +46,11 @@ export function announceWaveformAmp(): void {
 export function suspendTimelineFollow(): void {
   const s = useDawStore.getState();
   if (s.isPlaying) s.setTimelineFollowPlayhead(false);
+}
+
+function suspendScriptFollow(): void {
+  const s = useDawStore.getState();
+  if (s.isPlaying) s.setTranscriptFollowPlayhead(false);
 }
 
 export function registerViewCommands(): void {
@@ -137,7 +129,10 @@ export function registerViewCommands(): void {
       };
     // Playback follow would page the view straight back off the anchor.
     suspendTimelineFollow();
-    if (at !== null) return seekTransport(at);
+    suspendScriptFollow();
+    const tag = { shownOn: [], force: true } as const;
+    s.requestSelectionReveal(tag);
+    if (at !== null) return seekTransport(at, tag);
     revealAnchor(anchor);
     return { status: "ok" };
   });

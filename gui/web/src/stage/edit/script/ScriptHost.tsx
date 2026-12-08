@@ -23,6 +23,7 @@ import { useCoachTip } from "../../../system/useCoachTip";
 import { useStableCallback } from "../../../utils/useStableCallback";
 import { clearSelectionAction } from "../../hosts/clearSelectionAction";
 import { scriptGuestOf } from "./scriptGuest";
+import { scriptRevealOwed, useLinkedReveal } from "./useLinkedReveal";
 import { useScriptCarets } from "./useScriptCarets";
 import { useScriptFind } from "./useScriptFind";
 import { useScriptFixText } from "./useScriptFixText";
@@ -107,7 +108,15 @@ export function ScriptHost({
   const say = (message: string) => setSaid(message);
 
   const playback = useScriptPlayback(model, silent);
-  const win = useScriptWindow(model, pane, hostEl, playback);
+  const owed = useRef<() => boolean>(() => false);
+  const revealOwed = useCallback(() => owed.current(), []);
+  const win = useScriptWindow(model, pane, hostEl, {
+    playKey: playback.playKey,
+    playing: playback.playing,
+    playheadWord: playback.playheadWord,
+    following: playback.following,
+    revealOwed,
+  });
   const { scrollTo } = win;
   useEffect(() => {
     const request = pendingEditWordReveal;
@@ -146,6 +155,23 @@ export function ScriptHost({
     scrollTo,
   ]);
   const selection = useScriptSelection(model, mode !== "none", win.reached);
+  useLayoutEffect(() => {
+    owed.current = () =>
+      scriptRevealOwed(
+        model,
+        selection.selection,
+        playback.playheadWord,
+        playback.wordAt,
+      );
+  });
+  useLinkedReveal(
+    model,
+    selection.selection,
+    playback.playheadWord,
+    playback.wordAt,
+    ready && loading !== true,
+    win.reveal,
+  );
   const handleTip = useCoachTip("selectionHandles");
   const onSelect = useStableCallback((next: WordsSelection) => {
     selection.onSelect?.(next);
