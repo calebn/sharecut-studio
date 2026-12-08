@@ -601,7 +601,13 @@ export function useKeeperCapture({
           track?.readyState === "live" &&
           track.enabled !== false &&
           track.muted !== true;
-        if (!healthy) {
+        if (state === "closed") {
+          // The browser closed the context, which never runs again: reopen
+          // the tap. The watchdog re-arms on the new tap and alarms again if
+          // it stays silent.
+          setMicCheckFailed(true);
+          setTapAttempt((n) => n + 1);
+        } else if (!healthy) {
           setMicCheckFailed(true);
         } else if (watchdogRef.current.isArmed) {
           watchdogRef.current.recheck(performance.now());

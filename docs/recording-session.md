@@ -909,7 +909,9 @@ browser `ended` event freezes the current keeper segment and clears the live
 stream. `useMicStream` first tries one silent re-acquire 500 ms after `ended` with the same
 constraints; a second `ended` inside 30 s, any refusal, or a new track that is muted or
 already ended raises the alert, and a user retry refills the single try. Keeper and room tone
-share one audio context per stream (`subscribeMicPcm`), and `window.__SHARECUT_MIC_LOG`
+share one audio context per stream (`subscribeMicPcm`); a context the browser closes is
+dropped from the share, so the next subscriber opens a fresh one, and **Check mic** on
+a closed context reopens the keeper's tap. `window.__SHARECUT_MIC_LOG`
 holds the last 100 mic events for Safari Web Inspector. The host and guest show the
 persistent room alert "Your mic stopped." with a
 **Reconnect mic** action; a failed retry keeps the alert. The room clock keeps

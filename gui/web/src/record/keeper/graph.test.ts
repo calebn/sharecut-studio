@@ -5,6 +5,12 @@ import { subscribeMicPcm } from "./graph";
 type FakeWorklet = { port: { onmessage: unknown } };
 const nodes: FakeWorklet[] = [];
 let contexts = 0;
+type FakeCtx = {
+  state: string;
+  onstatechange: (() => void) | null;
+  resume: () => Promise<void>;
+};
+const opened: FakeCtx[] = [];
 const closeSpy = vi.fn(async (): Promise<void> => undefined);
 
 function install(rejects: number) {
@@ -12,8 +18,10 @@ function install(rejects: number) {
   class Ctx {
     constructor() {
       contexts += 1;
+      opened.push(this);
     }
     state = "suspended";
+    onstatechange: (() => void) | null = null;
     sampleRate = 48000;
     destination = {};
     audioWorklet = { addModule: vi.fn(async () => undefined) };
@@ -55,6 +63,7 @@ function install(rejects: number) {
 afterEach(() => {
   vi.unstubAllGlobals();
   nodes.length = 0;
+  opened.length = 0;
   contexts = 0;
   closeSpy.mockReset();
   closeSpy.mockImplementation(async () => undefined);
@@ -180,6 +189,58 @@ describe("subscribeMicPcm", () => {
       b.stop();
       expect(closeSpy).toHaveBeenCalledTimes(1);
     });
+  });
+  it("opens a fresh context for a new subscriber after the browser closed the shared one", async () => {
+    install(0);
+    const keeper = vi.fn();
+    await subscribeMicPcm(stream, keeper, "keeper");
+    const first = opened[0];
+    if (!first) throw new Error("No context");
+    first.state = "closed";
+    first.onstatechange?.();
+    const tone = vi.fn();
+    const later = await subscribeMicPcm(stream, tone, "room-tone");
+    expect(contexts).toBe(2);
+    expect(await later.resume()).toBe("running");
+    const data = new Float32Array(2);
+    emit(nodes[1], data);
+    expect(tone).toHaveBeenCalledWith(data, 48000);
+    expect(keeper).not.toHaveBeenCalled();
+  });
+  it("drops a context that resume() finds closed even without a statechange", async () => {
+    install(0);
+    const tap = await subscribeMicPcm(stream, () => undefined, "keeper");
+    const first = opened[0];
+    if (!first) throw new Error("No context");
+    first.state = "closed";
+    first.resume = async () => {
+      throw new DOMException("closed", "InvalidStateError");
+    };
+    expect(await tap.resume()).toBe("closed");
+    await subscribeMicPcm(stream, () => undefined, "room-tone");
+    expect(contexts).toBe(2);
+  });
+  it("keeps sharing a context that was only suspended", async () => {
+    install(0);
+    await subscribeMicPcm(stream, () => undefined, "keeper");
+    const first = opened[0];
+    if (!first) throw new Error("No context");
+    first.state = "suspended";
+    first.onstatechange?.();
+    await subscribeMicPcm(stream, () => undefined, "room-tone");
+    expect(contexts).toBe(1);
+  });
+  it("leaves the fresh context open when the last subscriber of the closed one stops", async () => {
+    install(0);
+    const old = await subscribeMicPcm(stream, () => undefined, "keeper");
+    const first = opened[0];
+    if (!first) throw new Error("No context");
+    first.state = "closed";
+    first.onstatechange?.();
+    await subscribeMicPcm(stream, () => undefined, "room-tone");
+    old.stop();
+    await subscribeMicPcm(stream, () => undefined, "keeper");
+    expect(contexts).toBe(2);
   });
   it("retries with a fresh context after a failed open", async () => {
     install(0);

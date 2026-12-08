@@ -1093,6 +1093,24 @@ describe("useKeeperCapture silent PCM watchdog", () => {
     expect(result.current.noAudio).toBe(false);
   });
 
+  it("Check mic reopens the tap when the browser closed its context", async () => {
+    const { result } = await setup();
+    await advance(6000, zeros);
+    expect(result.current.noAudio).toBe(true);
+    const opens = graphOpen.mock.calls.length;
+    tapResume.mockResolvedValueOnce("closed");
+    await act(async () => {
+      result.current.checkMic();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(graphOpen.mock.calls.length).toBe(opens + 1);
+    // The new tap re-arms the watchdog: silence on it alarms again.
+    await advance(6000, zeros);
+    expect(result.current.noAudio).toBe(true);
+    act(() => graphEmit.fn(quiet));
+    expect(result.current.noAudio).toBe(false);
+  });
+
   it("Check mic failure keeps the alarm until signal returns", async () => {
     const { result } = await setup();
     await advance(6000, zeros);

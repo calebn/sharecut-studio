@@ -28,7 +28,11 @@ function micTrack(stream: MediaStream): MediaStreamTrack | undefined {
   return stream.getAudioTracks?.()[0];
 }
 
-function openShared(stream: MediaStream, listeners: Set<PcmListener>) {
+function openShared(
+  stream: MediaStream,
+  listeners: Set<PcmListener>,
+  onBrowserClose: () => void,
+) {
   return async (): Promise<OpenedGraph> => {
     let ctx: AudioContext | null = null;
     try {
@@ -40,6 +44,13 @@ function openShared(stream: MediaStream, listeners: Set<PcmListener>) {
           track: micTrack(stream),
           ctx: opened.state,
         });
+        // A close seen here is the browser's (device loss, a system
+        // interruption) unless our open failed; our own stop clears this
+        // handler first. A closed context never runs again, so the next
+        // subscriber must not join it.
+        if (opened.state === "closed") {
+          onBrowserClose();
+        }
       };
       try {
         await ctx.resume();
@@ -97,7 +108,9 @@ function openShared(stream: MediaStream, listeners: Set<PcmListener>) {
 
 /**
  * Every subscriber of one stream shares a single 48 kHz context and worklet;
- * the context closes only when the last subscriber stops.
+ * the context closes only when the last subscriber stops. A context the
+ * browser closed is dropped from the share, so the next subscriber opens a
+ * fresh one instead of joining a context that yields nothing.
  */
 export async function subscribeMicPcm(
   stream: MediaStream,
@@ -107,15 +120,16 @@ export async function subscribeMicPcm(
   let shared = sharedTaps.get(stream);
   if (!shared) {
     const listeners = new Set<PcmListener>();
-    const created: SharedTap = {
-      listeners,
-      opened: openShared(stream, listeners)(),
-    };
-    created.opened.catch(() => {
+    const forget = () => {
       if (sharedTaps.get(stream) === created) {
         sharedTaps.delete(stream);
       }
-    });
+    };
+    const created: SharedTap = {
+      listeners,
+      opened: openShared(stream, listeners, forget)(),
+    };
+    created.opened.catch(forget);
     sharedTaps.set(stream, created);
     shared = created;
   }
@@ -163,6 +177,11 @@ export async function subscribeMicPcm(
         await graph.ctx.resume();
       } catch {
         // The returned state reports a context that stayed suspended.
+      }
+      if (graph.ctx.state === "closed" && sharedTaps.get(stream) === tap) {
+        // A browser that closed the context without a statechange still must
+        // not hand it to the next subscriber.
+        sharedTaps.delete(stream);
       }
       return graph.ctx.state;
     },
