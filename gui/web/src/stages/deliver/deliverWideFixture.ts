@@ -31,7 +31,7 @@ export function seedDeliverView(
   open: OutputId = "episode",
   patch: Partial<typeof INITIAL_VIEW> = {},
 ): void {
-  resetDeliverView({ open, openedBy: "person", ...patch });
+  resetDeliverView({ open, ...patch });
 }
 
 export const TRANSCRIPT_OPEN = {
@@ -40,9 +40,7 @@ export const TRANSCRIPT_OPEN = {
 
 export function showOutput(id: OutputId): void {
   if (useDawStore.getState().deliverView.open === id) return;
-  act(() =>
-    useDawStore.getState().setDeliverView({ open: id, openedBy: "person" }),
-  );
+  act(() => useDawStore.getState().setDeliverView({ open: id }));
 }
 
 export const bench = () =>

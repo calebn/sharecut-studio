@@ -91,7 +91,7 @@ export type ReadinessFacts = {
   hasRestorableEdits?: boolean;
 };
 
-export type ReadinessFix = {
+type ReadinessFix = {
   label: string;
   name?: string;
   stage: StageId;

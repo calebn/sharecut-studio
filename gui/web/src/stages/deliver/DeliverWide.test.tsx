@@ -61,7 +61,6 @@ describe("Deliver wide layout", () => {
     expect(benchTitle()).toHaveTextContent("Episode file");
     expect(useDawStore.getState().deliverView).toMatchObject({
       open: "episode",
-      openedBy: "default",
     });
     expect(readDeliverOutput(WIDE_PATH)).toBeNull();
     update({ exportState: DONE });
@@ -131,7 +130,7 @@ describe("Deliver wide layout", () => {
   });
 
   it("tabs from Readiness to the open row, its verb, the foot, then the bench", async () => {
-    resetDeliverView({ open: "chapters", openedBy: "person" });
+    resetDeliverView({ open: "chapters" });
     renderWide({ facts: OPEN_FACTS });
     const order: string[] = [];
     document.body.focus();
@@ -182,7 +181,7 @@ describe("Deliver wide layout", () => {
   });
 
   it("keeps the feed row's summary while another bench is open", () => {
-    resetDeliverView({ open: "episode", openedBy: "person" });
+    resetDeliverView({ open: "episode" });
     renderWide({
       feed: { data: feedDataOf(null), access: "host", onOpenSource: vi.fn() },
     });
@@ -198,7 +197,7 @@ describe("Deliver wide layout", () => {
 
   it("adds a chapter from the verb, opens Chapters and focuses the new title", async () => {
     const onChapters = vi.fn();
-    resetDeliverView({ open: "chapters", openedBy: "person" });
+    resetDeliverView({ open: "chapters" });
     renderWide({ onChapters });
     await userEvent.click(
       within(rail()).getByRole("button", { name: "Add chapter" }),
@@ -235,7 +234,7 @@ describe("Deliver wide layout", () => {
       configurable: true,
       value: { writeText },
     });
-    resetDeliverView({ open: "feed", openedBy: "person" });
+    resetDeliverView({ open: "feed" });
     renderWide();
     const copy = within(rail()).getByRole("button", { name: "Copy notes" });
     await user.click(copy);
@@ -245,7 +244,7 @@ describe("Deliver wide layout", () => {
   });
 
   it("hands the Listen link's verb to the host and opens nothing", async () => {
-    resetDeliverView({ open: "episode", openedBy: "person" });
+    resetDeliverView({ open: "episode" });
     const { props } = renderWide({ exportState: DONE });
     await userEvent.click(
       within(rail()).getByRole("button", { name: "Copy link to the episode" }),

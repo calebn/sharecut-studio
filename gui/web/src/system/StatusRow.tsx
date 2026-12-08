@@ -73,7 +73,7 @@ export type StatusRowProps = StatusRowBase & {
 
 export type OpenedBy = "keyboard" | "pointer";
 
-export type StatusRowControlProps = StatusRowBase & {
+type StatusRowControlProps = StatusRowBase & {
   onOpen: (by: OpenedBy) => void;
   current?: boolean;
   pill?: ReactNode;
