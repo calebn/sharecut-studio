@@ -164,6 +164,65 @@ def test_binomial_tail_matches_known_values() -> None:
     assert binomial_tail(37, 621, 0.0247) == pytest.approx(1.3e-6, rel=0.1)
 
 
+def test_log_binomial_tail_ranks_tails_that_underflow() -> None:
+    from podcast_mcp.engines.bleed_echo import binomial_tail, log_binomial_tail
+
+    assert log_binomial_tail(0, 10, 0.3) == 0.0
+    assert log_binomial_tail(11, 10, 0.3) == -np.inf
+    assert log_binomial_tail(37, 621, 0.0247) == pytest.approx(
+        np.log(binomial_tail(37, 621, 0.0247))
+    )
+    assert binomial_tail(2561, 3586, 0.0216) == 0.0
+    deep = log_binomial_tail(2561, 3586, 0.0216)
+    assert np.isfinite(deep)
+    assert deep < log_binomial_tail(631, 3586, 0.0116) < 0.0
+
+
+def _drifting_copy(source: np.ndarray, *, lag_ms: float, ppm: float, gain_db: float) -> np.ndarray:
+    """``source`` heard ``lag_ms`` late on a recorder whose clock runs ``ppm`` slow."""
+    t = np.arange(source.size) / RATE
+    late = t - (lag_ms / 1000.0 + ppm * 1e-6 * t)
+    return (np.interp(late, t, source, left=0.0, right=0.0) * 10 ** (gain_db / 20.0)).astype(
+        np.float32
+    )
+
+
+@pytest.mark.parametrize("ppm", [80.0, -50.0])
+def test_bleed_under_clock_drift_is_found_on_its_drift_line(ppm: float) -> None:
+    """Ten minutes at 80 ppm spread the lag over 48 ms, 32 times the steady tolerance."""
+    host = _speech_like(600.0, seed=1)
+    guest = _speech_like(600.0, seed=2) + _drifting_copy(host, lag_ms=60.0, ppm=ppm, gain_db=-22.0)
+    cfg = EchoConfig()
+    profile = _pair(host, guest, t0=0.0, source_track_id="host", bleed_track_id="guest", config=cfg)
+    assert profile.echo_risk(cfg) is True
+    assert profile.drift_ppm == pytest.approx(ppm, abs=5.0)
+    assert profile.consistent_frames >= 0.6 * profile.copy_frames
+    # lag_ms is the lag at the copies' middle; each 60 s block reads within 2 ms of the line.
+    assert profile.lag_ms == pytest.approx(60.0 + ppm * 1e-3 * 300.0, abs=2.0)
+    steady = _pair(
+        host,
+        guest,
+        t0=0.0,
+        source_track_id="host",
+        bleed_track_id="guest",
+        config=EchoConfig(max_drift_ppm=0.0),
+    )
+    assert steady.drift_ppm == 0.0
+    assert steady.consistent_frames < 0.2 * steady.copy_frames
+    assert profile.to_dict(cfg)["drift_ppm"] == pytest.approx(ppm, abs=5.0)
+
+
+def test_drift_search_does_not_flag_unrelated_speech() -> None:
+    """A 300 s unrelated pair where the best of the drift lines holds 35 frames to the
+    steady lag's 21: scored against a null searched the same way, it stays chance."""
+    host = _speech_like(300.0, seed=1)
+    guest = _speech_like(300.0, seed=2)
+    cfg = EchoConfig()
+    profile = _pair(host, guest, t0=0.0, source_track_id="host", bleed_track_id="guest", config=cfg)
+    assert profile.echo_risk(cfg) is False
+    assert profile.null_ratio is not None and profile.null_ratio < cfg.null_margin
+
+
 def test_unrelated_quiet_speech_is_not_an_echo_risk() -> None:
     source = _speech_like(20.0, seed=1)
     other = _speech_like(20.0, seed=2) * 0.2
@@ -664,7 +723,8 @@ def test_profiles_pinned() -> None:
         "null_runs=6, "
         "null_copy_rate=0.41884328358208955, "
         "null_consistent_rate=0.012126865671641791, "
-        "long_delay_regions=())]"
+        "long_delay_regions=(), "
+        "drift_ppm=0.0)]"
     )
 
 
