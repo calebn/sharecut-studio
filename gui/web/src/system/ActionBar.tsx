@@ -33,6 +33,7 @@ import type { SystemIconName } from "./icons";
 import { Sheet } from "./Sheet";
 import { SplitPopover } from "./SplitPopover";
 import { SystemIcon } from "./SystemIcon";
+import { useBarFocusRescue } from "./useBarFocusRescue";
 
 export type { BarItem };
 
@@ -87,7 +88,7 @@ const AB_LETTER: Partial<Record<BarId, string>> = {
 
 const labelOf = (item: BarItem) => item.label ?? barDisplay(item.id).label;
 const titleOf = (item: BarItem) =>
-  `${labelOf(item)}${barDisplay(item.id).hint}`;
+  `${item.hint ?? labelOf(item)}${barDisplay(item.id).hint}`;
 
 type LookButtonProps = Omit<
   ButtonHTMLAttributes<HTMLButtonElement>,
@@ -311,6 +312,7 @@ function MoreMenu({
             <MenuItem
               key={row.arg ? `${row.id}:${row.arg}` : row.id}
               disabledReason={row.disabledReason}
+              title={row.hint ? titleOf(row) : undefined}
               onSelect={() => {
                 setOpen(false);
                 if (isOptionsRow(row)) setSheetId(row.id);
@@ -423,8 +425,11 @@ function Inline({
   onVerb,
   moreRequest,
 }: FormProps) {
+  const root = useRef<HTMLDivElement>(null);
+  useBarFocusRescue(root);
   return (
     <div
+      ref={root}
       className="sys-actions sys-actions--inline"
       role="group"
       aria-label={ariaLabel}
@@ -521,6 +526,8 @@ function Dock({
   moreRequest,
 }: FormProps) {
   const grip = items.some((item) => item.id === "inspect");
+  const root = useRef<HTMLDivElement>(null);
+  useBarFocusRescue(root);
   const startRef = useRef<HTMLDivElement>(null);
   const [measure, setMeasure] = useState<DockMeasure>(UNMEASURED);
   const [extra, setExtra] = useState({ key: "", buttons: 0 });
@@ -609,7 +616,12 @@ function Dock({
   return (
     <>
       {note}
-      <div className={classes.join(" ")} role="group" aria-label={ariaLabel}>
+      <div
+        ref={root}
+        className={classes.join(" ")}
+        role="group"
+        aria-label={ariaLabel}
+      >
         {grip ? (
           <button
             type="button"
@@ -669,6 +681,7 @@ function Floating({
   placement: Extract<ActionBarPlacement, { form: "floating" }>;
 }) {
   const barRef = useRef<HTMLDivElement>(null);
+  useBarFocusRescue(barRef);
   const gated = items.find((item) => isUnavailable(item.disabledReason));
   const { note, describedBy } = useDisabledReasonNote(
     gated?.disabledReason,

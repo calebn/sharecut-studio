@@ -716,6 +716,27 @@ describe("ActionBar inline", () => {
     expect(onVerb).toHaveBeenCalledWith("cut");
   });
 
+  it("titles a verb with its hint and keeps the label as the name", () => {
+    render(
+      <ActionBar
+        placement={{ form: "inline" }}
+        items={[
+          {
+            id: "record",
+            label: "Record over",
+            hint: "Opens Record to replace these words",
+          },
+        ]}
+        onVerb={vi.fn()}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Record over" });
+    expect(button).toHaveAttribute(
+      "title",
+      "Opens Record to replace these words (R)",
+    );
+  });
+
   it("disables the primary only for a real gate, with the reason", () => {
     render(
       <ActionBar
@@ -1188,5 +1209,51 @@ describe("ActionBar item glyph", () => {
         .getByRole("menuitem", { name: "Export options" })
         .querySelector("svg.lucide-sliders-horizontal"),
     ).not.toBeNull();
+  });
+});
+
+describe("ActionBar focus when the focused verb goes away", () => {
+  const form = {
+    dock: { form: "dock" } as const,
+    inline: { form: "inline" } as const,
+  };
+
+  it.each(Object.keys(form) as (keyof typeof form)[])(
+    "keeps focus inside the %s bar when Keep unmounts under it",
+    async (name) => {
+      const bar = (verbs: Parameters<typeof itemsOf>[0]) => (
+        <ActionBar
+          placement={form[name]}
+          items={itemsOf(verbs)}
+          onVerb={vi.fn()}
+        />
+      );
+      const { rerender } = render(bar(["hear", "keep", "comment"]));
+      const keep = screen.getByRole("button", { name: "Keep" });
+      keep.focus();
+      expect(document.activeElement).toBe(keep);
+      rerender(bar(["hear", "comment"]));
+      const group = screen.getByRole("group", { name: "Actions" });
+      expect(group.contains(document.activeElement)).toBe(true);
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Comment" }),
+      );
+    },
+  );
+
+  it("falls back to the first item when nothing follows", () => {
+    const bar = (verbs: Parameters<typeof itemsOf>[0]) => (
+      <ActionBar
+        placement={{ form: "inline" }}
+        items={itemsOf(verbs)}
+        onVerb={vi.fn()}
+      />
+    );
+    const { rerender } = render(bar(["hear", "keep"]));
+    screen.getByRole("button", { name: "Keep" }).focus();
+    rerender(bar(["hear"]));
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Hear" }),
+    );
   });
 });
