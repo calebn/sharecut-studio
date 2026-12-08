@@ -9,6 +9,7 @@ import { FEATURE_SHARE_UI_MENU } from "../../extensions/features";
 import { HostRoomProvider } from "../../record/hostRoomContext";
 import { useRecordHostStore } from "../../record/hostStore";
 import { useHostRoom } from "../../record/useHostRoom";
+import { showOutput } from "../../stages/deliver/deliverWideFixture";
 import { useDawStore } from "../../state/dawStore";
 import { fakeExportServer } from "../../test/fakeExportServer";
 import {
@@ -484,6 +485,7 @@ describe("Deliver host", () => {
     await waitFor(() => expect(exportButton).toBeEnabled());
     await userEvent.click(exportButton);
     await waitFor(() => expect(server.exportRequests).toHaveLength(1));
+    showOutput("listen");
     expect(screen.getByRole("heading", { name: "Listen link" })).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Copy listen link" }),

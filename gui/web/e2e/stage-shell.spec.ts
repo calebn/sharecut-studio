@@ -43,8 +43,11 @@ import {
   altClickSplit,
   closeViewPopover,
   deliverPage,
+  deliverRow,
   expandPlayer,
   goToStage,
+  isPhoneShell,
+  openDeliverOutput,
   openProjectDialog,
   openProjectMenu,
   openProject as openStageProject,
@@ -53,6 +56,7 @@ import {
   reloadProject,
   type Stage,
   setAudition,
+  showReadiness,
   stageTab,
   waitForLanding,
 } from "./stageNav";
@@ -379,6 +383,7 @@ test.describe("Stage shell on desktop", () => {
     const before = await chapterCount();
     await openStageProject(page, isolatedProject);
     await goToStage(page, "deliver");
+    await openDeliverOutput(page, "Chapters");
     await page.getByRole("button", { name: "Add at playhead" }).click();
     await expect.poll(chapterCount).toBe(before + 1);
     await page.getByRole("button", { name: /^Remove Chapter/ }).click();
@@ -402,6 +407,7 @@ test.describe("Stage shell on desktop", () => {
       };
 
       await openStageProject(page, projectPath, { stage: "deliver" });
+      await showReadiness(page);
       await expect(
         editsSaved.getByText("No cuts yet", { exact: true }),
       ).toBeVisible();
@@ -2301,7 +2307,8 @@ test.describe("Podcast listing correction from XML", () => {
         return route.continue();
       });
       await openStageProject(page, isolatedProject, { stage: "deliver" });
-      const section = page.getByRole("region", { name: "Podcast listing" });
+      await openDeliverOutput(page, "Show notes and feed");
+      const section = page.getByRole("region", { name: "Show notes and feed" });
       await section.getByRole("button", { name: "XML", exact: true }).click();
       await expect(
         section.getByRole("region", { name: "Item XML" }),
@@ -2346,7 +2353,8 @@ test.describe("Podcast listing correction from XML", () => {
       return route.continue();
     });
     await openStageProject(page, isolatedProject, { stage: "deliver" });
-    const section = page.getByRole("region", { name: "Podcast listing" });
+    await openDeliverOutput(page, "Show notes and feed");
+    const section = page.getByRole("region", { name: "Show notes and feed" });
     const write = section.getByRole("button", { name: "Write feed file" });
     await expect(write).toBeDisabled();
     const needs = section.getByRole("list", {
@@ -2452,6 +2460,7 @@ async function chapterGuardScenario(
     { times: 1 },
   );
   await openStageProject(page, projectPath, { stage: "deliver" });
+  await openDeliverOutput(page, "Chapters");
   const region = chaptersRegion(page);
   const addButton = region.getByRole("button", { name: "Add at playhead" });
 
@@ -2461,9 +2470,14 @@ async function chapterGuardScenario(
   });
   await expect(firstTitle).toBeFocused();
   releaseFeed();
-  await expect(
-    page.getByRole("region", { name: "Podcast listing" }),
-  ).toBeVisible();
+  if (await isPhoneShell(page))
+    await expect(
+      page.getByRole("region", { name: "Podcast listing" }),
+    ).toBeVisible();
+  else
+    await expect(
+      deliverRow(page, "Show notes and feed"),
+    ).not.toHaveAccessibleName(/Loading the listing/);
   await expect(page.locator(".fd-loading")).toHaveCount(0);
   expect(await inputSelection(firstTitle)).toEqual([0, 9]);
   await expect.poll(() => insideViewport(page, firstTitle)).toBe(true);
@@ -2494,7 +2508,7 @@ async function chapterGuardScenario(
       : { width: size.height, height: size.width };
   const stage = page.locator(".dv-stage");
   const layoutOf = (box: { width: number }) =>
-    box.width > 767 ? "desktop" : "phone";
+    box.width > 767 ? "wide" : "phone";
   const playFromIntro = region.getByRole("button", {
     name: "Play from Intro",
   });
@@ -2503,6 +2517,7 @@ async function chapterGuardScenario(
     await expect(playFromIntro).toBeFocused();
     await page.setViewportSize(box);
     await expect(stage).toHaveAttribute("data-layout", layoutOf(box));
+    if (layoutOf(box) === "wide") await openDeliverOutput(page, "Chapters");
     await expect(playFromIntro).toBeVisible();
     await expect(introTitle).not.toBeFocused();
     expect(await heldLabel(page)).not.toBe("Title of Intro");
@@ -2565,7 +2580,7 @@ async function chapterGuardScenario(
     .toEqual([[0, "Intro"]]);
   await expect(introTime).toBeFocused();
 
-  await expectPageAxeClean(page, '[aria-label="Deliver"]');
+  await expectPageAxeClean(page, ".dv-stage");
 }
 
 test.describe("Deliver chapter guards on desktop", () => {

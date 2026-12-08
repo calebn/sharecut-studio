@@ -1,4 +1,9 @@
-import type { ShareOptions } from "../../stages/deliver/shareLogic";
+import type { OutputVerbId } from "../../stages/deliver/outputLogic";
+import {
+  LISTEN_CHOICES,
+  type ShareOptions,
+  shareRowsOf,
+} from "../../stages/deliver/shareLogic";
 import type { ShareFlow } from "./shareFlowContext";
 
 export function shareOptionsOf(
@@ -36,5 +41,22 @@ export function shareOptionsOf(
     onReplaceInvite: flow.replaceInvite,
     onEndRoom: flow.endRoom,
     onOpenRecord: host.onOpenRecord,
+  };
+}
+
+/** The Deliver rail's Listen link verbs, as the Listen link row does them. */
+export function listenVerbOf(options: ShareOptions, reload: () => void) {
+  return (id: OutputVerbId) => {
+    switch (id) {
+      case "retry-links":
+        return reload();
+      case "refresh-mix":
+        return options.onRefreshMix();
+      case "copy-listen-link": {
+        const { listen } = shareRowsOf(options.rows);
+        if (listen) options.onCopy("link", listen.token, "Link", listen.url);
+        else options.onCreate(LISTEN_CHOICES);
+      }
+    }
   };
 }

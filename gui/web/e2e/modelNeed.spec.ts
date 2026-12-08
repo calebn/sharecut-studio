@@ -16,7 +16,7 @@ import {
 } from "./modelsMock";
 import { openHostProject } from "./overlayReachability";
 import {
-  deliverPage,
+  deliverBench,
   openPanel,
   phone,
   runPaletteCommand,
@@ -438,7 +438,7 @@ for (const viewport of VIEWPORTS) {
         });
         await openHostProject(page);
         await startExport(page);
-        const dialog = deliverPage(page);
+        const dialog = deliverBench(page);
 
         await expect(
           dialog.getByText("Needs noise reduction", { exact: true }),
@@ -451,7 +451,7 @@ for (const viewport of VIEWPORTS) {
         expect(exports.posts()).toBe(1);
         await expectNoHorizontalScroll(page);
         await expectTouchTargets(get);
-        await expectSurfaceAxeClean(page, '[aria-label="Deliver"]');
+        await expectSurfaceAxeClean(page, ".dv-stage");
         await shot(page, viewport.name, theme, "export-idle");
 
         await get.click();
@@ -464,13 +464,13 @@ for (const viewport of VIEWPORTS) {
         await expect(
           dialog.getByRole("progressbar", { name: "Getting noise reduction" }),
         ).toHaveAttribute("aria-valuetext", "420 MB of 1.6 GB");
-        await expectSurfaceAxeClean(page, '[aria-label="Deliver"]');
+        await expectSurfaceAxeClean(page, ".dv-stage");
         await shot(page, viewport.name, theme, "export-downloading");
         progress.finish();
 
         await expect(dialog).toContainText(/Exported \d+ files? to export\//);
         expect(exports.posts()).toBe(2);
-        await expectSurfaceAxeClean(page, '[aria-label="Deliver"]');
+        await expectSurfaceAxeClean(page, ".dv-stage");
       });
 
       test("a failed Refresh mix shows the Model need row in the banner, then refreshes by itself", async ({

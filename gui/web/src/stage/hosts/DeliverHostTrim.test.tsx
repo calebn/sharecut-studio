@@ -49,6 +49,7 @@ vi.mock("../../commands/seek", () => ({ seekTransport: wire.seek }));
 
 import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
+import { seedDeliverView } from "../../stages/deliver/deliverWideFixture";
 import { useDawStore } from "../../state/dawStore";
 import { commandLocks } from "../../test/commandLocks";
 import { fakeExportServer } from "../../test/fakeExportServer";
@@ -214,6 +215,7 @@ beforeEach(() => {
   registerDawCommands();
   useDawStore.getState().hydrate(PATH, projectAt("h1"));
   useDawStore.setState({ stage: "deliver", guestMode: null, playheadSec: 300 });
+  seedDeliverView();
 });
 
 const trimOpen = async () => {
@@ -248,6 +250,7 @@ const dragTo = (name: string, seconds: number) => {
 
 describe("Deliver host word-snapped trims", () => {
   it("snaps the handles to the transcript's word edges", async () => {
+    seedDeliverView("clips");
     TRANSCRIPT.current = {
       utterances: [
         {
@@ -272,6 +275,7 @@ describe("Deliver host word-snapped trims", () => {
   });
 
   it("moves the handles freely when the project has no words", async () => {
+    seedDeliverView("clips");
     TRANSCRIPT.current = null;
     useDawStore.getState().hydrate(PATH, projectAt("h1"));
     await trimOpen();
@@ -283,6 +287,7 @@ describe("Deliver host word-snapped trims", () => {
   });
 
   it("snaps once the transcript arrives after the page is open", async () => {
+    seedDeliverView("clips");
     TRANSCRIPT.current = null;
     useDawStore.getState().hydrate(PATH, projectAt("h1"));
     await trimOpen();

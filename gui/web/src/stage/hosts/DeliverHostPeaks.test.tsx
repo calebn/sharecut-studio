@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
+import { seedDeliverView } from "../../stages/deliver/deliverWideFixture";
 import { useDawStore } from "../../state/dawStore";
 import { commandLocks } from "../../test/commandLocks";
 import { fakeExportServer } from "../../test/fakeExportServer";
@@ -77,6 +78,7 @@ describe("Deliver host clip trim peaks", () => {
       }),
     );
     useDawStore.setState({ stage: "deliver", guestMode: null });
+    seedDeliverView();
   });
 
   afterEach(() => vi.unstubAllGlobals());
@@ -99,6 +101,7 @@ describe("Deliver host clip trim peaks", () => {
   };
 
   it("draws the episode waveform in the trim strip", async () => {
+    seedDeliverView("clips");
     serveStem();
     await peakCount();
     await waitFor(() =>
@@ -109,6 +112,7 @@ describe("Deliver host clip trim peaks", () => {
   });
 
   it("draws a flat line when no stem is built", async () => {
+    seedDeliverView("clips");
     expect(await peakCount()).toBe(1);
   });
 });

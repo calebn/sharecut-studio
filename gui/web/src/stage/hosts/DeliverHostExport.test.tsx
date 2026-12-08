@@ -18,6 +18,13 @@ vi.mock("../../services/offlineQueue/offlineStore", async (importOriginal) => ({
 
 import { clearRegisteredCommands, execute } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
+import {
+  bench,
+  foot,
+  outputRow,
+  seedDeliverView,
+  showOutput,
+} from "../../stages/deliver/deliverWideFixture";
 import { PENDING } from "../../stages/deliver/feedFixture";
 import { useDawStore } from "../../state/dawStore";
 import { deferred } from "../../test/deferred";
@@ -104,6 +111,7 @@ beforeEach(() => {
   registerDawCommands();
   useDawStore.setState({ activityJob: null, jobFeedback: new Map() });
   asHost();
+  seedDeliverView();
 });
 
 afterEach(() => {
@@ -214,22 +222,31 @@ describe("Export on the Deliver stage", () => {
     render(<Host />);
     await ready();
     const user = userEvent.setup();
-    const formats = within(screen.getByRole("group", { name: "Formats" }));
-    const mp3 = formats.getByRole("button", { name: /^MP3 · 128 kbps/ });
-    expect(mp3).toHaveAttribute("aria-pressed", "true");
-    await user.click(mp3);
-    expect(mp3).toHaveAttribute("aria-pressed", "false");
+    const mp3 = () => {
+      showOutput("episode");
+      return within(screen.getByRole("group", { name: "Formats" })).getByRole(
+        "button",
+        { name: /^MP3 · 128 kbps/ },
+      );
+    };
+    const feedControls = async () => {
+      showOutput("feed");
+      const readiness = await screen.findByRole("button", {
+        name: "Export episode",
+      });
+      await user.click(screen.getByText("Checks"));
+      const check = screen.getByRole("button", {
+        name: "Export episode: Export the episode to supply the audio.",
+      });
+      return [readiness, check] as const;
+    };
+    expect(mp3()).toHaveAttribute("aria-pressed", "true");
+    await user.click(mp3());
+    expect(mp3()).toHaveAttribute("aria-pressed", "false");
     expect(exportButton()).toBeDisabled();
     expect(exportButton()).toHaveAttribute("title", "Choose a format first.");
 
-    const readiness = await screen.findByRole("button", {
-      name: "Export episode",
-    });
-    await user.click(screen.getByText("Checks"));
-    const check = screen.getByRole("button", {
-      name: "Export episode: Export the episode to supply the audio.",
-    });
-    for (const control of [readiness, check]) {
+    for (const control of await feedControls()) {
       expect.soft(control).toBeDisabled();
       expect
         .soft(control)
@@ -238,8 +255,9 @@ describe("Export on the Deliver stage", () => {
     }
     expect(server.exportRequests).toEqual([]);
 
-    await user.click(mp3);
-    expect(mp3).toHaveAttribute("aria-pressed", "true");
+    await user.click(mp3());
+    expect(mp3()).toHaveAttribute("aria-pressed", "true");
+    const [readiness, check] = await feedControls();
     expect(readiness).toBeEnabled();
     expect(check).toBeEnabled();
     await user.click(check);
@@ -276,10 +294,16 @@ describe("Export on the Deliver stage", () => {
       });
       const readAtLufs = (lufs: number) => async () =>
         Response.json({ status: "available", settings: appliedAtLufs(lufs) });
-      const action = () =>
-        name === "Export"
-          ? waitFor(exportButton)
-          : screen.findByRole("button", { name });
+      const page = () => {
+        if (shell === "phone") return screen;
+        showOutput("episode");
+        return bench();
+      };
+      const action = () => {
+        if (name === "Export") return waitFor(exportButton);
+        showOutput("feed");
+        return screen.findByRole("button", { name });
+      };
       const chooseStage = (stage: "edit" | "deliver") =>
         act(() => useDawStore.setState({ stage }));
 
@@ -291,10 +315,10 @@ describe("Export on the Deliver stage", () => {
       );
       await ready();
       expect(
-        await screen.findByText(/Project target preview is −16\.0 LUFS/),
+        await page().findByText(/Project target preview is −16\.0 LUFS/),
       ).toBeVisible();
       expect(
-        screen.getByRole("button", { name: /MP3 · 128 kbps/ }),
+        page().getByRole("button", { name: /MP3 · 128 kbps/ }),
       ).toHaveAttribute("aria-pressed", "true");
       expect(await action()).toBeEnabled();
       const previousLoads = server.configRequests.length;
@@ -311,10 +335,10 @@ describe("Export on the Deliver stage", () => {
         await waitFor(() =>
           expect(server.configRequests).toHaveLength(previousLoads + 1),
         );
-        const pendingAction = await action();
         expect(
-          screen.getByText(/Project target preview is −16\.0 LUFS/),
+          page().getByText(/Project target preview is −16\.0 LUFS/),
         ).toBeVisible();
+        const pendingAction = await action();
         expect.soft(pendingAction).toBeDisabled();
         expect
           .soft(pendingAction)
@@ -324,7 +348,7 @@ describe("Export on the Deliver stage", () => {
         expect.soft(server.exportRequests).toEqual([]);
         const reason = [
           pendingAction.getAttribute("title"),
-          ...screen
+          ...page()
             .queryAllByText(/Loading export settings/)
             .map((node) => node.textContent),
         ].join(" ");
@@ -335,9 +359,9 @@ describe("Export on the Deliver stage", () => {
       }
 
       expect(
-        await screen.findByText(/Project target preview is −23\.0 LUFS/),
+        await page().findByText(/Project target preview is −23\.0 LUFS/),
       ).toBeVisible();
-      expect(screen.getByRole("button", { name: /^FLAC/ })).toHaveAttribute(
+      expect(page().getByRole("button", { name: /^FLAC/ })).toHaveAttribute(
         "aria-pressed",
         "true",
       );
@@ -372,27 +396,27 @@ describe("Export on the Deliver stage", () => {
           },
         }),
       );
-      expect(await screen.findByText("Exported")).toBeVisible();
+      expect(await page().findByText("Exported")).toBeVisible();
 
       server.config = configAtLufs(-16);
       server.readSettings = readAtLufs(-16);
       chooseStage("edit");
       chooseStage("deliver");
       expect(
-        await screen.findByText(/Project target preview is −16\.0 LUFS/),
+        await page().findByText(/Project target preview is −16\.0 LUFS/),
       ).toBeVisible();
-      expect(await screen.findByText("Export is out of date")).toBeVisible();
-      expect(screen.queryByText("Edited since export")).toBeNull();
+      expect(await page().findByText("Export is out of date")).toBeVisible();
+      expect(page().queryByText("Edited since export")).toBeNull();
 
       server.config = configAtLufs(-23);
       server.readSettings = readAtLufs(-23);
       chooseStage("edit");
       chooseStage("deliver");
       expect(
-        await screen.findByText(/Project target preview is −23\.0 LUFS/),
+        await page().findByText(/Project target preview is −23\.0 LUFS/),
       ).toBeVisible();
-      expect(screen.getByText("Exported")).toBeVisible();
-      expect(screen.queryByText("Export is out of date")).toBeNull();
+      expect(page().getByText("Exported")).toBeVisible();
+      expect(page().queryByText("Export is out of date")).toBeNull();
       expect(server.exportRequests).toHaveLength(previousPosts + 1);
     },
   );
@@ -415,7 +439,7 @@ describe("Export on the Deliver stage", () => {
         },
       }),
     );
-    expect(await screen.findByText("Edited since export")).toBeInTheDocument();
+    expect(await bench().findByText("Edited since export")).toBeInTheDocument();
     expect(screen.queryByText("Exported")).toBeNull();
   });
 
@@ -451,7 +475,7 @@ describe("Export on the Deliver stage", () => {
       }),
     );
     expect(await screen.findByText("Exported")).toBeInTheDocument();
-    expect(screen.queryByText("Edited since export")).toBeNull();
+    expect(bench().queryByText("Edited since export")).toBeNull();
   });
 
   it("says Exporting with the job's progress while it runs", async () => {
@@ -465,8 +489,8 @@ describe("Export on the Deliver stage", () => {
         activityJob: { ...EXPORT_STARTED, current: 1, total: 4 },
       }),
     );
-    expect(await screen.findByText("Exporting")).toBeInTheDocument();
-    expect(screen.getByRole("progressbar")).toHaveAttribute(
+    expect(await foot().findByText("Exporting")).toBeInTheDocument();
+    expect(foot().getByRole("progressbar")).toHaveAttribute(
       "aria-valuenow",
       "25",
     );
@@ -517,7 +541,7 @@ describe("Export on the Deliver stage", () => {
         activityJob: { ...EXPORT_STARTED, last_progress_at: nowS() },
       }),
     );
-    const cancel = await screen.findByRole("button", { name: "Cancel" });
+    const cancel = await screen.findByRole("button", { name: "Cancel export" });
     await waitFor(() => expect(cancel).toBeEnabled());
     await userEvent.click(cancel);
     await waitFor(() => expect(server.cancelRequests).toHaveLength(1));
@@ -658,7 +682,7 @@ describe("Export on the Deliver stage", () => {
     target(-16);
     revisit();
     expect(
-      await screen.findByText("Export is out of date"),
+      await bench().findByText("Export is out of date"),
     ).toBeInTheDocument();
   });
 
@@ -703,7 +727,7 @@ describe("Export on the Deliver stage", () => {
     act(() => useDawStore.setState({ stage: "edit" }));
     act(() => useDawStore.setState({ stage: "deliver" }));
     expect(
-      await screen.findByText("Export is out of date"),
+      await bench().findByText("Export is out of date"),
     ).toBeInTheDocument();
     expect(screen.queryByText("Exported")).toBeNull();
   });
@@ -758,7 +782,7 @@ describe("Export on the Deliver stage", () => {
       }),
     );
     expect(await screen.findByText("Exported")).toBeInTheDocument();
-    expect(screen.queryByText("Edited since export")).toBeNull();
+    expect(bench().queryByText("Edited since export")).toBeNull();
     const expectLateReceipt = async () => {
       expect
         .soft(
@@ -790,7 +814,7 @@ describe("Export on the Deliver stage", () => {
     await expectLateReceipt();
 
     setHead("e2");
-    expect(await screen.findByText("Edited since export")).toBeInTheDocument();
+    expect(await bench().findByText("Edited since export")).toBeInTheDocument();
     expect(screen.queryByText("Exported")).toBeNull();
     await expectLateReceipt();
 
@@ -798,7 +822,7 @@ describe("Export on the Deliver stage", () => {
     expect(await screen.findByText("Exported")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /^FLAC/ }));
     expect(
-      await screen.findByText("Export is out of date"),
+      await bench().findByText("Export is out of date"),
     ).toBeInTheDocument();
     await expectLateReceipt();
   });
@@ -816,7 +840,7 @@ describe("Export on the Deliver stage", () => {
   it("posts the job id when Cancel is pressed", async () => {
     render(<Host />);
     await pressExport();
-    const cancel = await screen.findByRole("button", { name: "Cancel" });
+    const cancel = await screen.findByRole("button", { name: "Cancel export" });
     await waitFor(() => expect(cancel).toBeEnabled());
     await userEvent.click(cancel);
     await waitFor(() =>
@@ -841,14 +865,14 @@ describe("Export on the Deliver stage", () => {
     expect(screen.queryByText("Export failed")).toBeNull();
     await waitFor(() => expect(server.exportRequests).toHaveLength(2));
     expect(server.exportRequests[1]).toEqual(server.exportRequests[0]);
-    expect(await screen.findByText("Exporting")).toBeInTheDocument();
+    expect(await foot().findByText("Exporting")).toBeInTheDocument();
   });
 
   it("shows the Model need row in the page for a missing model", async () => {
     renderWithModels(<Host />, { status: modelStatus(registryRows()) });
     await pressExport();
     await act(async () => server.settle(EXPORT_MODEL_NEEDED));
-    expect(await screen.findByText("Needs noise reduction")).toBeVisible();
+    expect(await bench().findByText("Needs noise reduction")).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Get noise reduction" }),
     ).toBeVisible();
@@ -890,6 +914,26 @@ describe("the export command", () => {
     await act(async () => server.settle(EXPORT_FINISHED));
     expect(await screen.findByText("Exported")).toBeInTheDocument();
     expect(server.exportRequests).toHaveLength(1);
+  });
+
+  it("opens Episode file and focuses its row when Mod+E comes from another stage", async () => {
+    seedDeliverView("chapters");
+    useDawStore.setState({ stage: "edit" });
+    expect(await execute("export.deliverables", {})).toEqual({ status: "ok" });
+    render(<Host />);
+    await waitFor(() => expect(server.exportRequests).toHaveLength(1));
+    expect(useDawStore.getState().deliverView.open).toBe("episode");
+    await waitFor(() => expect(outputRow("episode")).toHaveFocus());
+  });
+
+  it("leaves focus where it is when Mod+E runs inside Deliver", async () => {
+    render(<Host />);
+    await ready();
+    const flac = screen.getByRole("button", { name: /^FLAC/ });
+    flac.focus();
+    expect(await execute("export.deliverables", {})).toEqual({ status: "ok" });
+    await waitFor(() => expect(server.exportRequests).toHaveLength(1));
+    expect(flac).toHaveFocus();
   });
 
   it("exports the formats toggled on the page when the command runs", async () => {
@@ -987,7 +1031,7 @@ describe("the export command", () => {
     await waitFor(() => expect(server.exportRequests).toHaveLength(1));
   });
 
-  it("shows the persisted Last export section in the right column when reopened in desktop or browser mode", async () => {
+  it("shows the persisted Last export section on the Episode file bench when reopened in desktop or browser mode", async () => {
     desktop.tauri = true;
     server.lastExportedAt = new Date(
       Date.now() - 2 * 3600 * 1000,
@@ -1006,8 +1050,9 @@ describe("the export command", () => {
     const desktopSection = await screen.findByRole("region", {
       name: "Last export",
     });
-    const cols = desktopView.container.querySelectorAll(".dv-col");
-    expect(cols[1]?.contains(desktopSection)).toBe(true);
+    expect(bench().getByRole("region", { name: "Last export" })).toBe(
+      desktopSection,
+    );
     expect(
       within(desktopSection).getByText("Last export 2 h ago"),
     ).toBeInTheDocument();

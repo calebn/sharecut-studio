@@ -133,6 +133,7 @@ const DELIVER_VIEW_INITIAL: DeliverView = {
   expanded: { transcript: false, daw: false },
   readinessOpen: null,
   benchFocus: 0,
+  rowFocus: 0,
 };
 
 /** Stage state tied to one project; `hydrate` clears it when the project path changes. */

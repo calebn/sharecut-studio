@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { expectFitsViewport } from "./overlayReachability";
 import { silenceWav, withShareableProject } from "./shareableProject";
-import { deliverPage, openProject } from "./stageNav";
+import { deliverPage, openDeliverOutput, openProject } from "./stageNav";
 
 test("desktop Deliver shows recovery when a listed file disappears before Reveal", async ({
   page,
@@ -18,6 +18,7 @@ test("desktop Deliver shows recovery when a listed file disappears before Reveal
     await mkdir(exportDir, { recursive: true });
     await writeFile(exportPath, silenceWav());
     await openProject(page, projectPath, { stage: "deliver" });
+    await openDeliverOutput(page, "Episode file");
 
     const reveal = deliverPage(page).getByRole("button", {
       name: `Reveal ${filename}`,
@@ -75,6 +76,7 @@ for (const viewport of VIEWPORTS) {
         silenceWav(),
       );
       await openProject(page, projectPath, { stage: "deliver" });
+      await openDeliverOutput(page, "Episode file");
 
       const deliver = deliverPage(page);
       await expect(
@@ -110,6 +112,7 @@ for (const viewport of VIEWPORTS) {
         silenceWav(),
       );
       await openProject(page, projectPath, { stage: "deliver" });
+      await openDeliverOutput(page, "Episode file");
 
       const deliver = deliverPage(page);
       await expect(

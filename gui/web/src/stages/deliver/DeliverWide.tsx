@@ -30,6 +30,13 @@ const POPOVER = '[popover], [role="dialog"], [role="menu"], [role="listbox"]';
 const FIELD =
   'textarea, select, [contenteditable="true"], [role="spinbutton"], input:not([type="button"], [type="checkbox"], [type="radio"])';
 
+const rowOf = (el: Element | null | undefined, open: OutputId | null) =>
+  el
+    ?.closest(".dv-wide")
+    ?.querySelector<HTMLElement>(
+      `[data-output-row="${open}"] [data-row-control]`,
+    );
+
 const isRtl = (el: Element) =>
   el.closest("[dir]")?.getAttribute("dir") === "rtl";
 
@@ -51,8 +58,17 @@ export function DeliverWide({
   const titleId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const benchFocus = useDawStore((s) => s.deliverView.benchFocus);
+  const rowFocus = useDawStore((s) => s.deliverView.rowFocus);
   const seen = useRef(benchFocus);
+  const seenRow = useRef(rowFocus);
   useLayoutEffect(() => {
+    if (seenRow.current !== rowFocus) {
+      const row = rowOf(heading.current, open);
+      if (row) {
+        seenRow.current = rowFocus;
+        row.focus();
+      }
+    }
     if (seen.current === benchFocus || !heading.current) return;
     seen.current = benchFocus;
     heading.current.focus();
@@ -77,11 +93,7 @@ export function DeliverWide({
     const back = isRtl(target) ? "ArrowRight" : "ArrowLeft";
     if (target === title) {
       if (event.key !== "Escape" && event.key !== back) return;
-      const row = target
-        .closest(".dv-wide")
-        ?.querySelector<HTMLElement>(
-          `[data-output-row="${open}"] [data-row-control]`,
-        );
+      const row = rowOf(target, open);
       if (!row) return;
       event.preventDefault();
       row.focus();

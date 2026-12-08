@@ -25,6 +25,7 @@ import {
   goToStage,
   openPanel,
   runPaletteCommand,
+  showReadiness,
   waitForLanding,
 } from "../e2e/stageNav";
 import { ownsStudioAxe } from "../e2e/studioAxeOwnership";
@@ -192,6 +193,7 @@ test.describe("core flow", () => {
             await runPaletteCommand(host, "Refresh mix");
             // The mix state is a row of the Deliver stage's readiness list.
             await goToStage(host, "deliver");
+            await showReadiness(host);
             await expect(
               host.getByText("Mix up to date", { exact: true }),
             ).toBeVisible({ timeout: 60_000 });

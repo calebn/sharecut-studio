@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { usePipelineJob } from "../../hooks/usePipelineJob";
+import { seedDeliverView } from "../../stages/deliver/deliverWideFixture";
 import { useDawStore } from "../../state/dawStore";
 import { deferred } from "../../test/deferred";
 import {
@@ -73,6 +74,7 @@ describe("Deliver host result announcements with status discovery", () => {
       statusAnnouncement: "",
       statusAnnouncementSeq: 0,
     });
+    seedDeliverView();
   });
 
   afterEach(() => {

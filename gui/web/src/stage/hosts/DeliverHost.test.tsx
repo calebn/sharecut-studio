@@ -61,6 +61,10 @@ vi.mock("../../commands/seek", () => ({ seekTransport: wire.seek }));
 import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { requestHostDrain } from "../../services/offlineQueue/drainOfflineQueue";
+import {
+  seedDeliverView,
+  showOutput,
+} from "../../stages/deliver/deliverWideFixture";
 import { READY } from "../../stages/deliver/feedFixture";
 import { KEY } from "../../stages/deliver/feedLogic";
 import { useDawStore } from "../../state/dawStore";
@@ -248,6 +252,7 @@ beforeEach(() => {
   registerDawCommands();
   useDawStore.getState().hydrate(PATH, projectAt("h1"));
   useDawStore.setState({ stage: "deliver", guestMode: null, playheadSec: 300 });
+  seedDeliverView();
 });
 
 describe("Deliver host Resolve fix", () => {
@@ -275,6 +280,7 @@ describe("Deliver host Resolve fix", () => {
 
 describe("Deliver host mix row while only the transcript is out of date", () => {
   it("keeps Mix up to date and says the transcript is out of date", () => {
+    seedDeliverView("episode", { readinessOpen: true });
     setProject(
       minimalProject({
         tracks: [sampleTrack({ stem_is_fresh: true })],
@@ -296,6 +302,7 @@ describe("Deliver host mix row while only the transcript is out of date", () => 
 
 describe("Deliver host mix row when policy turns the reconcile off", () => {
   it("says Current, not Transcript out of date", () => {
+    seedDeliverView("episode", { readinessOpen: true });
     setProject(
       minimalProject({
         tracks: [sampleTrack({ stem_is_fresh: true })],
@@ -315,7 +322,9 @@ describe("Deliver host mix row when policy turns the reconcile off", () => {
 });
 
 describe("Deliver host mix row while a background reconcile runs", () => {
+  seedDeliverView("episode", { readinessOpen: true });
   it("says Current, not Transcript out of date", () => {
+    seedDeliverView("episode", { readinessOpen: true });
     setProject(
       minimalProject({
         tracks: [sampleTrack({ stem_is_fresh: true })],
@@ -344,6 +353,7 @@ describe("Deliver host write-back through the command queue", () => {
   });
 
   it("deletes a removed chapter by its time and title", async () => {
+    seedDeliverView("chapters");
     render(<DeliverStage />);
     await removeMiddle();
     await waitFor(() =>
@@ -354,6 +364,7 @@ describe("Deliver host write-back through the command queue", () => {
   });
 
   it("adds a chapter at the playhead", async () => {
+    seedDeliverView("chapters");
     render(<DeliverStage />);
     await userEvent.click(
       screen.getByRole("button", { name: /Add at playhead/ }),
@@ -389,6 +400,7 @@ describe("Deliver host write-back through the command queue", () => {
   ])(
     "says a chapter refusal (%s) and shows the saved chapters again",
     async (message, code) => {
+      seedDeliverView("chapters");
       refuseChapters("AddChapter", new ApiError(message, code, 400));
       const { said, stop } = listen();
       try {
@@ -413,6 +425,7 @@ describe("Deliver host write-back through the command queue", () => {
   );
 
   it("shows the server's chapters after a refused chapter edit, so the next edit sends from them", async () => {
+    seedDeliverView("chapters");
     refuseChapters(
       "UpdateChapter",
       new ApiError("Intro already starts at 0:00", "chapter_time_taken", 400),
@@ -441,6 +454,7 @@ describe("Deliver host write-back through the command queue", () => {
   });
 
   it("leaves a conflict to the unsaved banner and does not say its text", async () => {
+    seedDeliverView("chapters");
     refuseChapters("AddChapter", new ApiError("boom", null, 409));
     const { said, stop } = listen();
     try {
@@ -458,6 +472,7 @@ describe("Deliver host write-back through the command queue", () => {
   });
 
   it("retitles a chapter in one command, not one per key", async () => {
+    seedDeliverView("chapters");
     render(<DeliverStage />);
     const title = screen.getByRole("textbox", { name: "Title of Middle" });
     await userEvent.clear(title);
@@ -473,6 +488,7 @@ describe("Deliver host write-back through the command queue", () => {
   });
 
   it("retimes a chapter", async () => {
+    seedDeliverView("chapters");
     render(<DeliverStage />);
     const time = screen.getByRole("spinbutton", { name: "Time of Middle" });
     await userEvent.click(time);
@@ -488,6 +504,7 @@ describe("Deliver host write-back through the command queue", () => {
   });
 
   it("trims a clip", async () => {
+    seedDeliverView("clips");
     render(<DeliverStage />);
     await userEvent.click(
       screen.getByRole("button", { name: "More for A line" }),
@@ -507,6 +524,7 @@ describe("Deliver host write-back through the command queue", () => {
   });
 
   it("deletes a removed clip", async () => {
+    seedDeliverView("clips");
     render(<DeliverStage />);
     await userEvent.click(
       screen.getByRole("button", { name: "More for A line" }),
@@ -520,6 +538,7 @@ describe("Deliver host write-back through the command queue", () => {
   });
 
   it("goes from loading to the stage when the project arrives", async () => {
+    seedDeliverView("chapters");
     useDawStore.setState({ project: null });
     const { container } = render(<DeliverStage />);
     expect(container.querySelector("[aria-busy='true']")).not.toBeNull();
@@ -533,6 +552,7 @@ describe("Deliver host write-back through the command queue", () => {
 
 describe("Deliver host when a save does not land at once", () => {
   it("keeps the edit and says it is waiting when the server is busy", async () => {
+    seedDeliverView("chapters");
     network.mode = "down";
     render(<DeliverStage />);
     await removeMiddle();
@@ -545,6 +565,7 @@ describe("Deliver host when a save does not land at once", () => {
   });
 
   it("keeps the edit through a revision that arrives while it waits", async () => {
+    seedDeliverView("chapters");
     network.mode = "down";
     render(<DeliverStage />);
     await removeMiddle();
@@ -555,6 +576,7 @@ describe("Deliver host when a save does not land at once", () => {
   });
 
   it("settles when the queue drains and the document catches up", async () => {
+    seedDeliverView("chapters");
     network.mode = "down";
     render(<DeliverStage />);
     await removeMiddle();
@@ -568,6 +590,7 @@ describe("Deliver host when a save does not land at once", () => {
   });
 
   it("keeps the page's edit and says so when the save is refused", async () => {
+    seedDeliverView("chapters");
     network.mode = "refusing";
     render(<DeliverStage />);
     await removeMiddle();
@@ -585,6 +608,7 @@ describe("Deliver host when a save does not land at once", () => {
   });
 
   it("shows the other project's chapters and writes only to it", async () => {
+    seedDeliverView("chapters");
     network.mode = "refusing";
     render(<DeliverStage />);
     await removeMiddle();
@@ -595,6 +619,7 @@ describe("Deliver host when a save does not land at once", () => {
         .getState()
         .hydrate(OTHER, projectAt("o1", { chapters: [OUTRO] })),
     );
+    showOutput("chapters");
     const outro = await screen.findByRole("button", { name: "Remove Outro" });
     expect(screen.queryByRole("button", { name: "Remove Intro" })).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
@@ -605,6 +630,7 @@ describe("Deliver host when a save does not land at once", () => {
   });
 
   it("keeps the refusal for the first project while another is open", async () => {
+    seedDeliverView("chapters");
     network.mode = "refusing";
     render(<DeliverStage />);
     await removeMiddle();
@@ -614,13 +640,16 @@ describe("Deliver host when a save does not land at once", () => {
         .getState()
         .hydrate(OTHER, projectAt("o1", { chapters: [OUTRO] })),
     );
+    showOutput("chapters");
     await screen.findByRole("button", { name: "Remove Outro" });
     act(() => useDawStore.getState().hydrate(PATH, projectAt("h1")));
+    showOutput("chapters");
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove Middle" })).toBeNull();
   });
 
   it("does not let a save for the first project hold back the next one", async () => {
+    seedDeliverView("chapters");
     let finish: () => void = () => {};
     wire.post.mockImplementationOnce(
       (_path: string, body) =>
@@ -634,6 +663,7 @@ describe("Deliver host when a save does not land at once", () => {
         .getState()
         .hydrate(OTHER, projectAt("o1", { chapters: [INTRO] })),
     );
+    showOutput("chapters");
     expect(
       await screen.findByRole("button", { name: "Remove Intro" }),
     ).toBeInTheDocument();
@@ -646,6 +676,7 @@ describe("Deliver host when a save does not land at once", () => {
 
 describe("Deliver host when a refusal needs the page back", () => {
   it("shows the saved version at once, even while another save is in flight", async () => {
+    seedDeliverView("chapters");
     network.mode = "refusing";
     render(<DeliverStage />);
     const title = screen.getByRole("textbox", { name: "Title of Middle" });
@@ -671,6 +702,7 @@ describe("Deliver host when a refusal needs the page back", () => {
   });
 
   it("says so when a waiting edit is refused as the queue drains", async () => {
+    seedDeliverView("chapters");
     network.mode = "down";
     render(<DeliverStage />);
     const title = screen.getByRole("textbox", { name: "Title of Middle" });
@@ -714,6 +746,7 @@ describe("Deliver host when a refusal needs the page back", () => {
   ])(
     "brings a clip back with the project's own title and approval when $name",
     async ({ restore, mode }) => {
+      seedDeliverView("clips");
       network.mode = mode;
       server.held.social_clips = [APPROVED];
       useDawStore
@@ -749,6 +782,7 @@ describe("Deliver host edits still being made when the page goes away", () => {
   };
 
   it("sends the trim when the stage is left", async () => {
+    seedDeliverView("clips");
     const view = render(<DeliverStage />);
     await nudge();
     view.unmount();
@@ -757,6 +791,7 @@ describe("Deliver host edits still being made when the page goes away", () => {
   });
 
   it("sends the trim once when the document changes under it", async () => {
+    seedDeliverView("clips");
     render(<DeliverStage />);
     await nudge();
     setProject(projectAt("h2", { chapters: [INTRO] }));
@@ -765,6 +800,7 @@ describe("Deliver host edits still being made when the page goes away", () => {
   });
 
   it("sends a chapter title typed but not yet committed when the stage is left", async () => {
+    seedDeliverView("chapters");
     const view = render(<DeliverStage />);
     const title = screen.getByRole("textbox", { name: "Title of Middle" });
     await userEvent.type(title, " two");
@@ -782,6 +818,7 @@ describe("Deliver host time text typed but not yet entered", () => {
   const renamed = { chapters: [{ time: 0, title: "Opening" }, MIDDLE] };
 
   it("sends a chapter time once when the document changes under it", async () => {
+    seedDeliverView("chapters");
     render(<DeliverStage />);
     await userEvent.click(
       screen.getByRole("spinbutton", { name: "Time of Middle" }),
@@ -802,6 +839,7 @@ describe("Deliver host time text typed but not yet entered", () => {
   ])(
     "sends a clip $edge once when the document changes under it",
     async ({ edge, start, end }) => {
+      seedDeliverView("clips");
       render(<DeliverStage />);
       await userEvent.click(
         screen.getByRole("button", { name: "More for A line" }),
@@ -827,6 +865,7 @@ describe("Deliver host time text typed but not yet entered", () => {
 
 describe("Deliver host clip trims", () => {
   it("sends one command for a burst of arrow presses", async () => {
+    seedDeliverView("clips");
     render(<DeliverStage />);
     await userEvent.click(
       screen.getByRole("button", { name: "More for A line" }),
@@ -845,6 +884,7 @@ describe("Deliver host clip trims", () => {
   });
 
   it("sends one command for a drag", async () => {
+    seedDeliverView("clips");
     render(<DeliverStage />);
     await userEvent.click(
       screen.getByRole("button", { name: "More for A line" }),
@@ -866,11 +906,13 @@ describe("Deliver host when the document changes elsewhere", () => {
   it.each([
     {
       name: "chapters",
+      open: "chapters",
       remove: removeMiddle,
       restored: () => screen.findByRole("button", { name: "Remove Middle" }),
     },
     {
       name: "clips",
+      open: "clips",
       remove: async () => {
         await userEvent.click(
           screen.getByRole("button", { name: "More for A line" }),
@@ -881,18 +923,23 @@ describe("Deliver host when the document changes elsewhere", () => {
       },
       restored: () => screen.findByDisplayValue("A line"),
     },
-  ])("shows the $name Undo brings back", async ({ remove, restored }) => {
-    render(<DeliverStage />);
-    await remove();
-    await waitFor(() =>
-      expect(useDawStore.getState().project?.history.head_id).toBe("s1"),
-    );
-    setProject(projectAt("h3"));
-    expect(await restored()).toBeInTheDocument();
-    expect(sent()).toHaveLength(1);
-  });
+  ] as const)(
+    "shows the $name Undo brings back",
+    async ({ open, remove, restored }) => {
+      seedDeliverView(open);
+      render(<DeliverStage />);
+      await remove();
+      await waitFor(() =>
+        expect(useDawStore.getState().project?.history.head_id).toBe("s1"),
+      );
+      setProject(projectAt("h3"));
+      expect(await restored()).toBeInTheDocument();
+      expect(sent()).toHaveLength(1);
+    },
+  );
 
   it("keeps an unsaved edit when a revision arrives during the save", async () => {
+    seedDeliverView("chapters");
     let finish: () => void = () => {};
     wire.post.mockImplementationOnce(
       (_path: string, body) =>
@@ -914,6 +961,7 @@ describe("Deliver host when the document changes elsewhere", () => {
 
 describe("Deliver host when the stage is left and opened again", () => {
   it("shows the edit that is still waiting to send", async () => {
+    seedDeliverView("chapters");
     network.mode = "down";
     const first = render(<DeliverStage />);
     await removeMiddle();
@@ -925,6 +973,7 @@ describe("Deliver host when the stage is left and opened again", () => {
   });
 
   it("shows the refused save and keeps the edit on the page", async () => {
+    seedDeliverView("chapters");
     network.mode = "refusing";
     const first = render(<DeliverStage />);
     await removeMiddle();
@@ -938,6 +987,7 @@ describe("Deliver host when the stage is left and opened again", () => {
   });
 
   it("keeps a refusal that arrives after the stage was left", async () => {
+    seedDeliverView("chapters");
     network.mode = "refusing";
     let finish: () => void = () => {};
     wire.post.mockImplementationOnce(
@@ -953,24 +1003,25 @@ describe("Deliver host when the stage is left and opened again", () => {
     expect(await screen.findByRole("alert")).toBeInTheDocument();
   });
 
-  it("keeps how far the page was scrolled", () => {
+  it("keeps how far the open output's bench was scrolled", () => {
     const first = render(<DeliverStage />);
-    const page = first.container.querySelector<HTMLElement>(".dv-page");
-    if (!page) throw new Error("no page");
+    const page = first.container.querySelector<HTMLElement>(".dv-bench");
+    if (!page) throw new Error("no bench");
     Object.defineProperty(page, "scrollTop", {
       configurable: true,
       value: 240,
     });
     fireEvent.scroll(page);
     first.unmount();
-    expect(useDawStore.getState().stageViews.deliver?.panelScroll.body).toBe(
-      240,
-    );
+    expect(
+      useDawStore.getState().stageViews.deliver?.panelScroll["bench:episode"],
+    ).toBe(240);
   });
 });
 
 describe("Deliver host export while a save is in flight", () => {
   it("holds Export with the reason until the save lands", async () => {
+    seedDeliverView("chapters");
     let finish: () => void = () => {};
     wire.post.mockImplementationOnce(
       (_path: string, body) =>
@@ -999,6 +1050,7 @@ describe("Deliver host export while an edit is not saved", () => {
     ).length;
 
   it("holds Export while an edit waits in the offline queue", async () => {
+    seedDeliverView("chapters");
     network.mode = "down";
     render(<DeliverStage />);
     await removeMiddle();
@@ -1011,6 +1063,7 @@ describe("Deliver host export while an edit is not saved", () => {
   });
 
   it("drops a queued Export request while a change is refused", async () => {
+    seedDeliverView("chapters");
     network.mode = "refusing";
     render(<DeliverStage />);
     await removeMiddle();
@@ -1024,6 +1077,7 @@ describe("Deliver host export while an edit is not saved", () => {
   });
 
   it("drops a queued Export request while an edit waits in the offline queue", async () => {
+    seedDeliverView("chapters");
     network.mode = "down";
     render(<DeliverStage />);
     await removeMiddle();
@@ -1037,6 +1091,7 @@ describe("Deliver host export while an edit is not saved", () => {
   });
 
   it("starts no export from the feed's Export episode while an edit waits in the offline queue", async () => {
+    seedDeliverView("feed");
     const standard = globalThis.fetch;
     const unexported = {
       ...READY,
@@ -1065,10 +1120,14 @@ describe("Deliver host export while an edit is not saved", () => {
     vi.stubGlobal("fetch", fetched);
     network.mode = "down";
     render(<DeliverStage />);
-    const fix = await screen.findByRole("button", { name: "Export episode" });
+    await screen.findByRole("button", { name: "Export episode" });
+    showOutput("chapters");
     await removeMiddle();
     await screen.findByRole("status");
-    await userEvent.click(fix);
+    showOutput("feed");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Export episode" }),
+    );
     expect(exportStarts(fetched)).toBe(0);
     network.mode = "up";
     await act(async () => requestHostDrain(PATH));
@@ -1080,6 +1139,7 @@ describe("Deliver host export while an edit is not saved", () => {
   });
 
   it("holds Export after a refused save until the saved version is shown", async () => {
+    seedDeliverView("chapters");
     network.mode = "refusing";
     render(<DeliverStage />);
     await removeMiddle();
@@ -1107,6 +1167,7 @@ describe("Deliver host clip removal", () => {
   };
 
   it("takes the removal back through history when Undo is pressed", async () => {
+    seedDeliverView("clips");
     render(<DeliverStage />);
     await removeClip();
     expect(screen.queryByDisplayValue("A line")).toBeNull();
@@ -1121,6 +1182,7 @@ describe("Deliver host clip removal", () => {
   });
 
   it("refuses the history undo when the role lost Editor access", async () => {
+    seedDeliverView("clips");
     render(<DeliverStage />);
     await removeClip();
     await waitFor(() => expect(wire.post).toHaveBeenCalledOnce());
@@ -1134,6 +1196,7 @@ describe("Deliver host clip removal", () => {
   });
 
   it("sends the removal alone when Undo is not pressed", async () => {
+    seedDeliverView("clips");
     render(<DeliverStage />);
     await removeClip();
     await waitFor(() => expect(wire.post).toHaveBeenCalledOnce());
@@ -1143,10 +1206,11 @@ describe("Deliver host clip removal", () => {
 
 describe("Deliver host values that follow the edits", () => {
   it("counts the chapters the page holds in Readiness", async () => {
+    seedDeliverView("chapters", { readinessOpen: true });
     network.mode = "down";
-    render(<DeliverStage />);
+    const { container } = render(<DeliverStage />);
     const chapters = () =>
-      screen
+      within(container.querySelector<HTMLElement>(".dv-readiness") ?? container)
         .getByText("Chapters", { selector: ".sys-status-title" })
         .closest("li");
     expect(chapters()).toHaveTextContent("2");
@@ -1159,6 +1223,7 @@ describe("Deliver host values that follow the edits", () => {
   });
 
   it("plays a trimmed clip from its new start", async () => {
+    seedDeliverView("clips");
     network.mode = "down";
     render(<DeliverStage />);
     await userEvent.click(
@@ -1227,6 +1292,7 @@ describe("Deliver host refused-save banner", () => {
       conflict: () => refusedAt(later(), { type: "SetTrackMeta" }),
     },
   ])("stays quiet for a refused save that is $name", async ({ conflict }) => {
+    seedDeliverView("chapters");
     seed(conflict());
     render(<DeliverStage />);
     await screen.findByRole("textbox", { name: "Title of Middle" });
@@ -1243,6 +1309,7 @@ describe("Deliver host refused-save banner", () => {
   });
 
   it("stays quiet for a refused save the person already acknowledged", async () => {
+    seedDeliverView("chapters");
     const at = later();
     seed(refusedAt(at));
     patchDeliverDraft(PATH, () => ({ ackedAt: at }));
@@ -1336,6 +1403,7 @@ describe("Deliver host clip titles and approvals", () => {
     screen.getByRole("textbox", { name: "Title of A line" });
 
   it("saves a retitle once, when Enter ends it, and the project shows it", async () => {
+    seedDeliverView("clips");
     render(<DeliverStage />);
     const title = titleField();
     await userEvent.clear(title);
@@ -1357,6 +1425,7 @@ describe("Deliver host clip titles and approvals", () => {
   });
 
   it("saves a retitle when the field is left, and sends a cleared one as empty", async () => {
+    seedDeliverView("clips");
     render(<DeliverStage />);
     await userEvent.clear(titleField());
     await userEvent.tab();
@@ -1367,6 +1436,7 @@ describe("Deliver host clip titles and approvals", () => {
   });
 
   it("clears a title to the project's Untitled clip, with no second save", async () => {
+    seedDeliverView("clips");
     render(<DeliverStage />);
     await userEvent.clear(titleField());
     await userEvent.keyboard("{Enter}");
@@ -1384,6 +1454,7 @@ describe("Deliver host clip titles and approvals", () => {
   });
 
   it("discards a title typed and sent away with Escape, and sends nothing", async () => {
+    seedDeliverView("clips");
     const view = render(<DeliverStage />);
     await userEvent.type(titleField(), "zzz{Escape}");
     expect(screen.getByDisplayValue("A line")).toBeInTheDocument();
@@ -1393,12 +1464,14 @@ describe("Deliver host clip titles and approvals", () => {
   });
 
   it("sends nothing for a title put back to what it was", async () => {
+    seedDeliverView("clips");
     render(<DeliverStage />);
     await userEvent.type(titleField(), "x{Backspace}{Enter}");
     expect(wire.post).not.toHaveBeenCalled();
   });
 
   it("approves a clip with one command and shows it Approved", async () => {
+    seedDeliverView("clips");
     render(<DeliverStage />);
     await userEvent.click(
       screen.getByRole("button", { name: "Approve A line" }),
@@ -1417,6 +1490,7 @@ describe("Deliver host clip titles and approvals", () => {
   });
 
   it("unapproves an approved clip with one command", async () => {
+    seedDeliverView("clips");
     server.held.social_clips = [APPROVED];
     useDawStore
       .getState()
@@ -1441,6 +1515,7 @@ describe("Deliver host clip titles and approvals", () => {
   });
 
   it("queues an unapprove while the server is busy, and sends once it can", async () => {
+    seedDeliverView("clips");
     network.mode = "down";
     server.held.social_clips = [APPROVED];
     useDawStore
@@ -1464,6 +1539,7 @@ describe("Deliver host clip titles and approvals", () => {
   });
 
   it("says it is waiting when the server is busy, and sends once it can", async () => {
+    seedDeliverView("clips");
     network.mode = "down";
     render(<DeliverStage />);
     await userEvent.click(
@@ -1483,6 +1559,7 @@ describe("Deliver host clip titles and approvals", () => {
   });
 
   it("keeps the page's retitle and says so when the project refuses it", async () => {
+    seedDeliverView("clips");
     network.mode = "refusing";
     render(<DeliverStage />);
     const title = titleField();
@@ -1502,6 +1579,7 @@ describe("Deliver host clip titles and approvals", () => {
   });
 
   it("sends a title typed but not yet finished when the stage is left", async () => {
+    seedDeliverView("clips");
     const view = render(<DeliverStage />);
     await userEvent.type(titleField(), " two");
     expect(wire.post).not.toHaveBeenCalled();
@@ -1515,6 +1593,7 @@ describe("Deliver host clip titles and approvals", () => {
 
 describe("Deliver host Find clips", () => {
   it("proposes through the document command and shows the clips it returns, sending no deletes", async () => {
+    seedDeliverView("clips");
     render(<DeliverStage />);
     await userEvent.click(
       screen.getByRole("button", { name: "Find clips in this episode" }),
@@ -1527,6 +1606,7 @@ describe("Deliver host Find clips", () => {
   });
 
   it("reads unavailable with the reason while it runs, then recovers", async () => {
+    seedDeliverView("clips");
     let release: () => void = () => {};
     wire.post.mockImplementation(
       (_path: string, body: Parameters<typeof answer>[0]) =>
@@ -1555,6 +1635,7 @@ describe("Deliver host Find clips", () => {
   });
 
   it("keeps the existing clips when the proposal is refused", async () => {
+    seedDeliverView("clips");
     network.mode = "refusing";
     render(<DeliverStage />);
     await userEvent.click(
