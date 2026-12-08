@@ -231,12 +231,12 @@ describe("PendingEditBody", () => {
       ).toBeNull();
       if (canReview)
         await waitFor(() => {
-          expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
-          expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
+          expect(screen.getByRole("button", { name: "Cut" })).toBeEnabled();
+          expect(screen.getByRole("button", { name: "Keep" })).toBeEnabled();
         });
       else {
-        expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
-        expect(screen.getByRole("button", { name: "Reject" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
+        expect(screen.getByRole("button", { name: "Keep" })).toBeDisabled();
         expect(
           screen.getByText(
             "Only the host or an Editor can review exact range proposals.",
@@ -1242,7 +1242,7 @@ describe("PendingEditBody", () => {
     expect(screen.queryByRole("button", { name: "Cut anyway" })).toBeNull();
   });
 
-  it("holds the Action bar's Cut and Keep while the sheet's own Approve is in flight", async () => {
+  it("holds the Action bar's Cut and Keep while the sheet's own Cut is in flight", async () => {
     registerDawCommands();
     let finish: (value: unknown) => void = () => {};
     approveEdits.mockReturnValueOnce(
@@ -1254,7 +1254,7 @@ describe("PendingEditBody", () => {
     await waitFor(() =>
       expect(screen.queryByText("Checking queued timing…")).toBeNull(),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cut" }));
     await waitFor(() => expect(approveEdits).toHaveBeenCalledTimes(1));
     expect(useDawStore.getState().pendingDecisionInFlight).toBe("ed1");
     const cut = await executePointerCommand("edit.delete");
@@ -1269,7 +1269,7 @@ describe("PendingEditBody", () => {
     );
   });
 
-  it("refuses the sheet's Approve while the Action bar's Cut is in flight", async () => {
+  it("refuses the sheet's Cut while the Action bar's Cut is in flight", async () => {
     registerDawCommands();
     // The bar's Cut runs through the open sheet with the flag already set, so it must not refuse
     // itself, and the sheet's own button is disabled by the sheet's busy state meanwhile.
@@ -1285,7 +1285,7 @@ describe("PendingEditBody", () => {
     );
     const cut = executePointerCommand("edit.delete");
     await waitFor(() => expect(approveEdits).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cut" }));
     expect(approveEdits).toHaveBeenCalledTimes(1);
     await act(async () =>
       finish({ queued: false, count: 1, historyHead: "h" }),
@@ -1779,10 +1779,10 @@ describe("PendingEditBody", () => {
       expect((updatePendingEdit.mock.calls[0] as unknown[])[4]).toBe(true);
     });
 
-    it("sends snap off for a commit made with Alt held, with Approve unchanged", async () => {
+    it("sends snap off for a commit made with Alt held, with Cut unchanged", async () => {
       const user = userEvent.setup();
       render(<PendingEditBody edit={guestCut} />);
-      expect(screen.getByRole("button", { name: "Approve" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Cut" })).toBeVisible();
       await commitField(user, "Source end", "2.5", { alt: true });
       expect(updatePendingEdit).toHaveBeenCalledWith(
         "/tmp/p.json",

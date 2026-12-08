@@ -43,10 +43,10 @@ test("the host approves a Commenter's range proposal on the Action bar", async (
       const bar = selectionBar(host!);
       await expect(bar).toHaveCount(1);
       await expect(
-        bar.getByRole("button", { name: "Reject", exact: true }),
+        bar.getByRole("button", { name: "Keep", exact: true }),
       ).toBeEnabled();
       const approved = host!.waitForResponse(isCommand("ApproveEdits"));
-      await bar.getByRole("button", { name: "Approve", exact: true }).click();
+      await bar.getByRole("button", { name: "Cut", exact: true }).click();
       expect((await approved).status()).toBe(200);
       await expect.poll(() => pendingCount(host!, projectPath)).toBe(0);
     },

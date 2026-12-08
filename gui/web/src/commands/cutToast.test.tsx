@@ -167,7 +167,7 @@ describe("cut toast after a words cut", () => {
     seed();
     select("host", 0, 1);
     await runRangeAction("cut");
-    expect(toast()?.message).toBe('Cut "you know" · 0.9 s · 2 more');
+    expect(toast()?.message).toBe('Cut "you know" · 0.9 s · 2 more like it');
     expect(toast()?.action?.label).toBe("Cut all");
     expect(toast()?.undo).toBe("h1");
   });
@@ -176,10 +176,10 @@ describe("cut toast after a words cut", () => {
     seed();
     select("guest", 0, 1);
     await runRangeAction("cut");
-    expect(toast()?.message).toContain("2 more");
+    expect(toast()?.message).toContain("2 more like it");
     select("host", 3, 4);
     await runRangeAction("cut");
-    expect(toast()?.message).toContain("1 more");
+    expect(toast()?.message).toContain("1 more like it");
   });
 
   it("counts only the occurrences Tab can step to", async () => {
@@ -205,7 +205,7 @@ describe("cut toast after a words cut", () => {
     expect(useDawStore.getState().afterCut?.cutKeys).toEqual(
       expect.arrayContaining(["host::0", "host::1", "host::3", "host::4"]),
     );
-    expect(toast()?.message).toContain("1 more");
+    expect(toast()?.message).toContain("1 more like it");
   });
 
   it.each([
@@ -297,7 +297,7 @@ describe("cut toast after a words cut", () => {
     seed(earlier);
     select("host", 3, 4);
     await runRangeAction("cut");
-    expect(toast()?.message).toContain("1 more");
+    expect(toast()?.message).toContain("1 more like it");
   });
 
   it("shortens long words to 24 characters", async () => {

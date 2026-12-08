@@ -15,7 +15,7 @@ describe("Suggestion", () => {
     );
     const struck = screen.getByText("um").closest("del");
     expect(struck).toHaveClass("sys-sugg-struck");
-    expect(struck).toHaveTextContent("Removed: um");
+    expect(struck).toHaveTextContent("Suggested cut: um");
   });
 
   it("underlines an unsure word", () => {
@@ -44,7 +44,7 @@ describe("Suggestion", () => {
       />,
     );
     expect(container.querySelector(".sys-sugg-change")).toHaveTextContent(
-      "Removed: um",
+      "Suggested cut: um",
     );
     expect(container.querySelector(".sys-sugg-lead")).toHaveTextContent(
       "so the mill is",

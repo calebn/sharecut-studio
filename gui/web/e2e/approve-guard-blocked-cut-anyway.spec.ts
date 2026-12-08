@@ -33,7 +33,7 @@ test("explicit interactive approval sends one command without an override flag",
     });
   });
 
-  await decideOnBar(page, "Approve");
+  await decideOnBar(page, "Cut");
 
   await expect.poll(() => approvals.length).toBe(1);
   expect(approvals[0]).not.toHaveProperty("confirm_cut_speech");

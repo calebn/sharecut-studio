@@ -23,7 +23,7 @@ Two layers: **Partner terms** (plain language) and **Schema map** (for people wh
 | **Checking recordings for edits** | Optional background checks shown in Prepare. Pause stops further checks and may finish the current check, Resume waits for idle, and Retry repeats only checks that could not finish. These checks never block the next stage |
 | **Pending cut** | A suggested remove not yet approved |
 | **Pending proposal** | A suggested chapter marker, music ducking, or volume envelope change waiting in Review (`Proposals`) for **Approve** / **Reject** |
-| **Approve / Reject** | Commit or discard a pending cut or proposal |
+| **Approve / Reject** | Commit or discard a pending split, mute or proposal (a pending cut says Cut / Keep) |
 | **Ripple / Leave a gap** | The two edit modes for trim, delete, cut and paste. Ripple closes or opens the time on every speaker's track, so everyone stays in sync; Leave a gap leaves silence (or pastes over) and moves nothing else |
 | **Comment** | A note at a time on the mix |
 | **Room tone** | A track's own quiet background sound, laid into the gap a cut leaves so the track does not drop to dead silence. A track with none to lay gets a silent pad, and the cut still applies. An extracted sample retains its original recording and range. The pipeline cuts one for each dialogue track that has none (on by default, `room_tone.extract_bed`); recorded or manually assigned beds are preserved. In Record, a host can start a one-minute room-tone round on ready, consenting devices it names, including the host with the mic on and no saved bed in this room |

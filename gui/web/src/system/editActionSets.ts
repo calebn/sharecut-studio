@@ -212,7 +212,7 @@ const GUARDS: Readonly<Record<Guard, (facts: EditFacts) => boolean>> = {
   clipboardHasAudio: (facts) => facts.clipboardHasAudio,
 };
 
-/** The verb a cut, shorten or lower suggestion's table default names; every other suggestion is Approve. */
+/** The verb a cut, shorten or lower suggestion's table default names; a suggestion that removes audio is Cut; every other suggestion is Approve. */
 const SUGGESTION_PRIMARY: Readonly<
   Record<Exclude<NonNullable<PendingSuggestedAction>, "leave">, VerbId>
 > = {
@@ -236,11 +236,11 @@ function primaryOf(facts: EditFacts): VerbId | null {
     case "range":
       return "cut";
     case "suggestion":
-      return facts.pendingOffersCut && facts.suggestedAction
-        ? SUGGESTION_PRIMARY[
-            facts.suggestedAction as keyof typeof SUGGESTION_PRIMARY
-          ]
-        : "approve";
+      if (facts.pendingOffersCut && facts.suggestedAction)
+        return SUGGESTION_PRIMARY[
+          facts.suggestedAction as keyof typeof SUGGESTION_PRIMARY
+        ];
+      return facts.pendingCutsAudio ? "cut" : "approve";
     case "social":
       return facts.socialApproved ? null : "approve";
     case "comment":
@@ -259,7 +259,7 @@ export function resolveBar(facts: EditFacts): ResolvedBar {
       leading: null,
       bar: READ_ONLY_EXACT_RANGE_BAR,
       more: [],
-      primary: "approve",
+      primary: facts.pendingCutsAudio ? "cut" : "approve",
     };
   if (facts.role === "readOnly")
     return facts.kind === "words"

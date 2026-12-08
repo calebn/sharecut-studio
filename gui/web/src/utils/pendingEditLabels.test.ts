@@ -7,6 +7,7 @@ import {
   pendingReasonLabel,
   pendingRetimeRefusal,
   pendingTypeLabel,
+  plainReason,
 } from "./pendingEditLabels";
 
 describe("pendingTypeLabel", () => {
@@ -60,26 +61,97 @@ describe("pendingReasonLabel", () => {
     expect(pendingReasonLabel(code, kind as PendingKind)).toBe(label);
   });
 
-  it("labels by the server kind, not by the reason prefix", () => {
-    expect(pendingReasonLabel("filler:um", "other")).toBe("filler:um");
+  it("labels by the server kind before the reason prefix", () => {
     expect(pendingReasonLabel("filler:um", "pause")).toBe("Long pause (um)");
   });
 
-  it("falls back to the raw reason for a missing or unknown kind", () => {
-    expect(pendingReasonLabel("filler:um", undefined as never)).toBe(
-      "filler:um",
+  it("reads the reason prefix for a missing or unknown kind", () => {
+    for (const kind of [undefined, "other", "mystery", "toString"]) {
+      expect(pendingReasonLabel("filler:um", kind as never)).toBe(
+        'Filler word "um"',
+      );
+    }
+  });
+
+  it("never shows a source code as a label", () => {
+    expect(pendingReasonLabel("host:range", "other")).toBe("Your edit");
+    expect(pendingReasonLabel("agent:range", "other")).toBe("Agent edit");
+    expect(pendingReasonLabel("pipeline:x", "other")).toBe("Pipeline edit");
+  });
+
+  it("keeps a coded reason with a colon readable", () => {
+    expect(pendingReasonLabel("focus:long_drift 45s", "other")).toBe(
+      "Focus edit",
     );
-    expect(pendingReasonLabel("filler:um", "mystery" as never)).toBe(
-      "filler:um",
+    expect(pendingReasonLabel("focus:long_drift 45s", "other")).not.toBe(
+      "Other",
     );
-    expect(pendingReasonLabel("filler:um", "toString" as never)).toBe(
-      "filler:um",
+    expect(pendingReasonLabel("agent:range", "pause")).toBe("Agent edit");
+    expect(pendingReasonLabel("tangent: off topic", "other")).toBe(
+      "tangent: off topic",
+    );
+    expect(pendingReasonLabel("filler:", "filler")).toBe("Filler word");
+    expect(pendingReasonLabel("Edited by host", "filler")).toBe(
+      "Edited by host",
     );
   });
 
   it("handles a missing reason", () => {
     expect(pendingReasonLabel(null, "other")).toBe("No reason given");
     expect(pendingReasonLabel(undefined, "other")).toBe("No reason given");
+  });
+});
+
+describe("plainReason", () => {
+  it.each(["host:range", "agent:range", "focus:spine", "pipeline:x"])(
+    "has no name for the source code %s",
+    (code) => {
+      expect(plainReason(code, undefined, { author: true })).not.toMatch(/:/);
+      expect(plainReason(code, undefined, { author: false })).toBeNull();
+    },
+  );
+
+  it("names tighten codes by kind or by prefix", () => {
+    expect(plainReason("filler:um", undefined, { author: false })).toBe(
+      'Filler word "um"',
+    );
+    expect(
+      plainReason("repetition:word:the", undefined, { author: false }),
+    ).toBe("Repeated word");
+    expect(plainReason("restart:we", undefined, { author: false })).toBe(
+      "False start",
+    );
+    expect(plainReason("pause:1.2s", undefined, { author: false })).toBe(
+      "Long pause (1.2s)",
+    );
+    expect(
+      plainReason("filler:acoustic:likely_laugh", undefined, { author: false }),
+    ).toBe("Likely laugh");
+    expect(plainReason("pause:1.2s", "pause", { author: true })).toBe(
+      "Long pause (1.2s)",
+    );
+  });
+
+  it("keeps who suggested an edit only when asked", () => {
+    for (const code of [
+      "guest:suggest",
+      "nl:manual",
+      "nl:match:the end",
+      "nl:utterance:u7",
+      "Edited by host",
+    ]) {
+      expect(plainReason(code, "other", { author: false })).toBeNull();
+      expect(plainReason(code, "other", { author: true })).not.toBeNull();
+    }
+    expect(plainReason("guest:suggest", "other", { author: true })).toBe(
+      "Suggested by guest",
+    );
+  });
+
+  it("passes a plain human reason through and drops an empty one", () => {
+    expect(plainReason("filler", undefined, { author: false })).toBe("filler");
+    expect(plainReason("  ", undefined, { author: false })).toBeNull();
+    expect(plainReason(null, undefined, { author: false })).toBeNull();
   });
 });
 

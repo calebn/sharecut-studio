@@ -79,7 +79,7 @@ export interface StageSliceState {
   /** The landing stage has been chosen for this project, by rule or by the person. */
   landingSettled: boolean;
   /**
-   * Where Edit asked the next Record session to land (Re-record, Record here).
+   * Where Edit asked the next Record session to land (Record over a selection, Record here).
    * The Record host stage sends it once, when its room is open and unlocked,
    * then clears it. Memory only: a reload drops it. Leaving Record and a
    * project switch drop it too, so it never reaches a later session.

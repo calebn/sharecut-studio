@@ -52,7 +52,7 @@ async function clickApproveUntilError(
 ): Promise<void> {
   const error = errorRoot.locator(".modifier-error");
   await expect(async () => {
-    if (!(await error.isVisible())) await decideOnBar(page, "Approve");
+    if (!(await error.isVisible())) await decideOnBar(page, "Cut");
     await expect(error).toBeVisible();
   }).toPass();
 }
@@ -99,7 +99,7 @@ test.describe("Pending inspector layout", () => {
           await phone.showTimeline(page);
           await expect(page.locator(".sys-inspector--phone")).toBeVisible();
         }
-        await decideOnBar(page, action);
+        await decideOnBar(page, action === "Approve" ? "Cut" : "Keep");
         const feedback = page.getByRole("region", { name: "Status messages" });
         await expect(feedback).toContainText(
           action === "Approve"
@@ -137,7 +137,7 @@ test.describe("Pending inspector layout", () => {
     const inspector = page
       .locator(".modifier-inspector")
       .filter({ has: page.getByRole("heading", { name: "Pending edit" }) });
-    await decideOnBar(page, "Approve");
+    await decideOnBar(page, "Cut");
     const error = inspector.locator(".modifier-error");
     const askHelp = inspector.getByText(
       /Ask a question here before you approve/,
@@ -207,7 +207,7 @@ test.describe("Pending inspector layout", () => {
     await openSuggestedPendingEdit(page, isolatedProject);
     await expect(selectionBar(page)).toHaveCount(1);
     await expect(selectionBar(page)).toBeVisible();
-    await decideOnBar(page, "Approve");
+    await decideOnBar(page, "Cut");
     const inspector = page
       .locator(".modifier-inspector")
       .filter({ has: page.getByRole("heading", { name: "Pending edit" }) });

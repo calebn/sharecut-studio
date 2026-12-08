@@ -74,7 +74,7 @@ describe("compactTarget", () => {
         { kind: "pending", id: "p1", trackId: "host" },
         null,
       ),
-    ).toEqual({ title: "Pending remove", locate: '[data-pending-id="p1"]' });
+    ).toEqual({ title: "Suggested cut", locate: '[data-pending-id="p1"]' });
     expect(
       compactTarget(
         project,

@@ -137,7 +137,7 @@ export const Cut: Story = {
       state: {
         feedbackToast: toast({
           undo: head,
-          message: 'Cut "you know" · 0.8 s · 2 more',
+          message: 'Cut "you know" · 0.8 s · 2 more like it',
           action: { label: "Cut all", run: () => undefined },
         }),
       },
@@ -146,7 +146,7 @@ export const Cut: Story = {
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body);
     await expect(
-      await body.findByText('Cut "you know" · 0.8 s · 2 more'),
+      await body.findByText('Cut "you know" · 0.8 s · 2 more like it'),
     ).toBeVisible();
     await expect(
       await body.findByRole("button", { name: "Cut all" }),

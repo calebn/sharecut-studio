@@ -25,6 +25,7 @@
 
 ### Fixes
 
+* Suggestions that cut audio say Cut and Keep on the Edit bar and Inspector (a guest's or agent's suggestion and exact ranges included); Re-record reads Record; lane and seam names drop internal codes and authors ("Cut at 0:08.0, 0.3 s cut · Fade join"); the Script's hidden prefix is "Suggested cut:"; the cut toast says "1 more like it" (#5061).
 * A cut's first preview now plays the same room tone as its approval. Before the episode's room tone was measured, a preview filled with a live pick that later previews and Approve no longer used. Preview and Approve now wait for the measurement, showing "Measuring room tone…" if it is still running (#4874).
 * Ending a record room now tells the host which links Undo cannot bring back: a link the share registry held with no row in `shares.json` stays ended even after Undo, and the End room toast says "Room ended. 1 link can't be restored by Undo." and the Undo toast "Room restored. 1 link stays ended; send a new invite.". The restorable End response carries `not_restorable` (a count); a final revoke has no Undo, so the CLI and MCP results omit it and the HTTP response reports `not_restorable: 0` (#2329).
 * Changing the crossfade curve (`render.crossfade_curve`) now re-renders the tracks that have a blending crossfade join. A Refresh used to keep the old stems and premix, which still played the previous curve (#4922).

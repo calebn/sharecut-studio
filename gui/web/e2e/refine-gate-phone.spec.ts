@@ -34,7 +34,7 @@ for (const [width, height] of [
       const sheet = page.locator(".sys-inspector--phone");
       await expect(sheet).toBeVisible();
       await sheet
-        .getByRole("button", { name: "Approve", exact: true })
+        .getByRole("button", { name: "Cut", exact: true })
         .first()
         .click();
       const waive = sheet.getByRole("button", { name: "Cut anyway" });

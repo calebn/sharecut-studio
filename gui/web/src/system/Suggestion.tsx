@@ -108,7 +108,7 @@ function words(segments: readonly SuggestionSegment[], start: number) {
     );
     return segment.struck ? (
       <del key={key} className="sys-sugg-struck">
-        <span className="sr-only">Removed: </span>
+        <span className="sr-only">Suggested cut: </span>
         {inner}
       </del>
     ) : (

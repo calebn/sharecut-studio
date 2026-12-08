@@ -45,7 +45,7 @@ export const Text: Story = {
     const struck = within(canvasElement).getByText("um, you know,");
     await expect(struck.closest("del")).not.toBeNull();
     await expect(
-      within(canvasElement).getByText("Removed:", { exact: false }),
+      within(canvasElement).getByText("Suggested cut:", { exact: false }),
     ).toBeInTheDocument();
   },
 };

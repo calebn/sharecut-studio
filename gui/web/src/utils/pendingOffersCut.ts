@@ -16,3 +16,15 @@ export function pendingOffersCut(
     edit.suggested_action !== "leave"
   );
 }
+
+export function pendingCutsAudio(
+  edit: Pick<
+    PendingEditView,
+    "type" | "exact_range" | "suggested_action" | "timebase"
+  >,
+): boolean {
+  if (edit.type !== "remove") return false;
+  const action = edit.suggested_action;
+  if (action == null || action === "cut") return true;
+  return action !== "leave" && !pendingOffersCut(edit);
+}

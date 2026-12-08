@@ -132,14 +132,14 @@ describe("pendingBarWords", () => {
     ["shorten", cutWords("Shorten")],
     ["lower", cutWords("Lower")],
     ["leave", leaveWords],
-    [null, approveWords],
+    [null, cutWords("Cut")],
   ] as const)("words a %s suggestion", (suggested_action, words) => {
     expect(pendingBarWords({ type: "remove", suggested_action })).toEqual(
       words,
     );
   });
 
-  it("says Approve and Reject for a split, pending proposals, and an exact range whatever they suggest", () => {
+  it("says Approve and Reject for a split, a mute and pending proposals whatever they suggest", () => {
     expect(pendingBarWords({ type: "split", suggested_action: "cut" })).toEqual(
       approveWords,
     );
@@ -156,13 +156,34 @@ describe("pendingBarWords", () => {
         }),
       ).toEqual(approveWords);
     }
+    expect(pendingBarWords({ type: "mute", suggested_action: null })).toEqual(
+      approveWords,
+    );
+  });
+
+  it("says Cut and Keep for a remove that offers no suggested action, an exact range or a timeline-clock edit", () => {
+    const cuts = cutWords("Cut");
     expect(
       pendingBarWords({
         type: "remove",
         suggested_action: "shorten",
         exact_range: { intervals: [] } as never,
       }),
-    ).toEqual(approveWords);
+    ).toEqual(cuts);
+    expect(
+      pendingBarWords({
+        type: "remove",
+        suggested_action: null,
+        exact_range: { intervals: [] } as never,
+      }),
+    ).toEqual(cuts);
+    expect(
+      pendingBarWords({
+        type: "remove",
+        suggested_action: null,
+        timebase: "timeline",
+      }),
+    ).toEqual(cuts);
   });
 
   it("says Leave for a split and an exact range that suggest leaving", () => {

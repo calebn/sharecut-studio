@@ -178,7 +178,7 @@ test("an Editor's Cut lands on the host's episode and Undo on the toast takes it
       await expect(guest!.locator(".lane-row .range-overlay")).toHaveCount(1);
       await pressCut(guest!, "EditSelectedRange");
 
-      await expectFeedback(guest!, 'Cut "uncle" · 0.3 s · 1 more', {
+      await expectFeedback(guest!, 'Cut "uncle" · 0.3 s · 1 more like it', {
         superseded: true,
       });
       await expect(cutMark(guest!, "0.3 s")).toHaveCount(1);
@@ -218,7 +218,7 @@ test("an Editor's Cut on a phone lands on the host's episode and Undo on the toa
       await bar(guest!).getByRole("button", { name: "Cut", exact: true }).tap();
       expect((await sent).status()).toBe(200);
 
-      await expectFeedback(guest!, 'Cut "uncle" · 0.3 s · 1 more', {
+      await expectFeedback(guest!, 'Cut "uncle" · 0.3 s · 1 more like it', {
         superseded: true,
       });
       await expect(attention(guest!)).toHaveCount(0);

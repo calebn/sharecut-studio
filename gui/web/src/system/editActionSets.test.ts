@@ -19,6 +19,7 @@ const facts = (over: Partial<EditFacts>): EditFacts => ({
   hasGap: false,
   suggestedAction: null,
   pendingOffersCut: false,
+  pendingCutsAudio: false,
   exactRange: false,
   pendingSplit: false,
   commentResolved: false,
@@ -197,6 +198,45 @@ const matrix: [string, Partial<EditFacts>, ResolvedBar][] = [
       bar: ["hearBefore", "hearAfter", "keep", "comment", "more", "inspect"],
       more: ["adjustBounds", "seek"],
       primary: "shorten",
+    },
+  ],
+  [
+    "remove suggestion with no default",
+    { kind: "suggestion", pendingCutsAudio: true },
+    {
+      leading: null,
+      bar: ["hearBefore", "hearAfter", "keep", "comment", "more", "inspect"],
+      more: ["adjustBounds", "seek"],
+      primary: "cut",
+    },
+  ],
+  [
+    "exact range remove suggestion",
+    {
+      kind: "suggestion",
+      exactRange: true,
+      pendingCutsAudio: true,
+    },
+    {
+      leading: null,
+      bar: ["hearBefore", "hearAfter", "keep", "comment", "more", "inspect"],
+      more: ["seek"],
+      primary: "cut",
+    },
+  ],
+  [
+    "exact range remove suggestion, read-only guest",
+    {
+      kind: "suggestion",
+      exactRange: true,
+      pendingCutsAudio: true,
+      role: "readOnly",
+    },
+    {
+      leading: null,
+      bar: ["hear", "comment", "keep"],
+      more: [],
+      primary: "cut",
     },
   ],
   [

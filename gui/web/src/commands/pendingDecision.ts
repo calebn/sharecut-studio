@@ -3,7 +3,7 @@ import { useDawStore } from "../state/dawStore";
 import type { PendingEditView } from "../types/project";
 import { isPendingProposalOp } from "../utils/edits";
 import { pendingEditTimingFieldId } from "../utils/pendingEditTimingField";
-import { pendingOffersCut } from "../utils/pendingOffersCut";
+import { pendingCutsAudio, pendingOffersCut } from "../utils/pendingOffersCut";
 import { toastCopy } from "../utils/toastCatalog";
 import type { ExecuteResult } from "./types";
 
@@ -144,11 +144,10 @@ export function pendingBarWords(
       reject: "Keep",
     };
   }
-  const leaves = pendingAcceptRoute(edit) === "own";
-  return {
-    accept: leaves ? "Leave" : "Approve",
-    reject: "Reject",
-  };
+  if (pendingAcceptRoute(edit) === "own")
+    return { accept: "Leave", reject: "Reject" };
+  if (pendingCutsAudio(edit)) return { accept: "Cut", reject: "Keep" };
+  return { accept: "Approve", reject: "Reject" };
 }
 
 type PendingDecider = (action: "approve" | "reject") => Promise<string | null>;

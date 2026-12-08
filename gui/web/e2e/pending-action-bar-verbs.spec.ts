@@ -95,6 +95,45 @@ for (const shell of [
   });
 }
 
+test.describe("desktop: a guest-suggested remove says Cut and Keep", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test("Cut on the bar approves it and its name carries no code or author", async ({
+    page,
+    isolatedProject,
+  }) => {
+    const commands: string[] = [];
+    page.on("request", (request) => {
+      if (!request.url().includes("/api/document/command")) return;
+      const type = (request.postDataJSON() as { type?: string } | null)?.type;
+      if (type) commands.push(type);
+    });
+    const editId = await openSuggestedPendingEdit(page, isolatedProject, {
+      reason: "guest:suggest",
+      inspect: false,
+    });
+    const bar = editActions(page);
+    await expect(
+      bar.getByRole("button", { name: "Keep", exact: true }),
+    ).toBeVisible();
+    await expect(
+      bar.getByRole("button", { name: /^(Approve|Reject)$/ }),
+    ).toHaveCount(0);
+    const hit = page.locator(`[data-pending-id="${editId}"] .pending-hit`);
+    await expect(hit).toHaveAttribute("aria-label", /^Suggested cut /);
+    await expect(hit).not.toHaveAttribute("aria-label", /remove|guest|pending/);
+    await bar.getByRole("button", { name: "Cut", exact: true }).click();
+    await expect
+      .poll(async () =>
+        (await projectJson(page, isolatedProject)).pending_edits.map(
+          ({ id }) => id,
+        ),
+      )
+      .not.toContain(editId);
+    expect(commands).toContain("ApproveEdits");
+  });
+});
+
 const REFINE_REFUSAL = {
   status: 409,
   contentType: "application/json",

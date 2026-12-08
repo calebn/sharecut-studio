@@ -193,7 +193,7 @@ describe("PendingEditOverlay handles", () => {
       expect(container.querySelector(".pending-handle")).toBeNull();
       expect(
         screen.getAllByRole("button", {
-          name: /0:11.000 – 0:12.000 · 0:13.000 – 0:14.000 · host, guest/,
+          name: "Suggested cut 0:11.0 – 0:12.0 · 0:13.0 – 0:14.0",
         }).length,
       ).toBeGreaterThan(0);
       expect(updatePendingEdit).not.toHaveBeenCalled();
@@ -689,7 +689,7 @@ describe("PendingEditOverlayView", () => {
     expect(container.querySelector(".pending-overlay.selected")).not.toBeNull();
     expect(container.querySelector(".pending-overlay.remove")).not.toBeNull();
     const button = container.querySelector(
-      'button[aria-label="Pending remove edit, Cut 2.0s · suggested"]',
+      'button[aria-label="Suggested cut 2.0 s, 0:00"]',
     ) as HTMLElement;
     expect(button.getAttribute("aria-pressed")).toBe("true");
     await expectNoA11yViolations(container);
@@ -1572,12 +1572,12 @@ describe("PendingEditOverlayView for timeline-clock pending proposals", () => {
     expect(container.querySelectorAll(".pending-handle")).toHaveLength(0);
     expect(
       screen.getByRole("button", {
-        name: "Pending apply_ducking edit, Music ducking 4.0s · pending",
+        name: "Suggested music ducking 4.0 s, 0:01",
       }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", {
-        name: "Pending set_envelope edit, Volume envelope 4.0s · pending",
+        name: "Suggested volume envelope 4.0 s, 0:01",
       }),
     ).toBeInTheDocument();
     expect(container.textContent).not.toContain("source bounds unavailable");

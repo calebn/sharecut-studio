@@ -134,7 +134,7 @@ test("idle desktop reaches an edit in removed audio through the Review queue", a
       await inspectSelectionByKey(page);
       await expect(page.locator(".sys-inspector")).toHaveCount(1);
       await expect(
-        page.getByRole("button", { name: "Reject", exact: true }),
+        page.getByRole("button", { name: "Keep", exact: true }),
       ).toBeVisible();
     },
     undefined,

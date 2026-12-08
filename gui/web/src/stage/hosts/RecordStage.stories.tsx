@@ -207,7 +207,7 @@ export const Lobby: Story = {
   },
 };
 
-/** Edit's Re-record parked a Replace target; the room takes it on opening. */
+/** Edit's Record over a selection parked a Replace target; the room takes it on opening. */
 export const HostPickupFromSelection: Story = {
   parameters: {
     episode: {

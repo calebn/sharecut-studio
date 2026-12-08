@@ -183,6 +183,7 @@ describe("editFacts", () => {
     hasGap: false,
     suggestedAction: null,
     pendingOffersCut: false,
+    pendingCutsAudio: false,
     exactRange: false,
     pendingSplit: false,
     commentResolved: false,

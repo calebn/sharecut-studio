@@ -464,7 +464,17 @@ describe("appliedEditTitle", () => {
       appliedEditTitle(
         appliedEditRecord({ operation: "approve_edits", reason: "filler:um" }),
       ),
-    ).toBe("Cut: filler:um");
+    ).toBe('Cut: Filler word "um"');
+  });
+
+  it("drops a host or agent source code from the title", () => {
+    for (const reason of ["host:range", "agent:range", "pipeline:x"]) {
+      expect(
+        appliedEditTitle(
+          appliedEditRecord({ operation: "approve_edits", reason }),
+        ),
+      ).toBe("Cut");
+    }
   });
 
   it("labels a mute record regardless of operation", () => {

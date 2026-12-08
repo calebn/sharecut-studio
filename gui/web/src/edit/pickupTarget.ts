@@ -29,7 +29,7 @@ export function timelineEndSec(project: ProjectView): number {
 /**
  * The selection as a span a Record take can replace: it covers time on at
  * least one track and ends inside the timeline. Null otherwise, which is when
- * Re-record and the target chip's Replace selection are absent.
+ * Record over a selection and the target chip's Replace selection are absent.
  */
 export function replaceableSpan(
   span: EditSpan | null,
@@ -44,7 +44,7 @@ export function replaceableSpan(
     : null;
 }
 
-/** Replace the selected span: the target Re-record asks Record to open with. */
+/** Replace the selected span: the target Record over a selection asks Record to open with. */
 export function replaceTargetOf(
   span: EditSpan,
   script?: string,

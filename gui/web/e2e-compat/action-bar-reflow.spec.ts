@@ -72,7 +72,7 @@ async function boxOf(locator: Locator): Promise<Box> {
 
 const actionBar = (page: Page): Locator =>
   page.locator(".sys-actions--floating");
-const verb = (page: Page, name: "Approve" | "Reject"): Locator =>
+const verb = (page: Page, name: "Cut" | "Keep"): Locator =>
   actionBar(page).getByRole("button", { name, exact: true });
 
 async function cardTop(page: Page): Promise<number> {
@@ -336,7 +336,7 @@ test("Action bar: a marker added while it floats leaves the one-row lane where i
     .toEqual({ belowChrome: true, clearOfRegion: true });
 });
 
-test("Action bar: Approve and Reject stay reachable after 720 to 360 to 260", async ({
+test("Action bar: Cut and Keep stay reachable after 720 to 360 to 260", async ({
   page,
 }) => {
   test.setTimeout(60_000);
@@ -360,15 +360,15 @@ test("Action bar: Approve and Reject stay reachable after 720 to 360 to 260", as
   });
   await page.setViewportSize({ width: 1280, height: 720 });
   await openWithSuggestion(page);
-  await verb(page, "Approve").click();
+  await verb(page, "Cut").click();
   const refusal = page.getByRole("region", { name: "Status messages" });
   await expect(refusal).toContainText(/transcript isn.t checked yet/i);
 
   await page.setViewportSize({ width: 1280, height: 360 });
   await settle(page);
   await expect(actionBar(page)).toBeVisible();
-  await expectHitTestable(verb(page, "Approve"));
-  await expectHitTestable(verb(page, "Reject"));
+  await expectHitTestable(verb(page, "Cut"));
+  await expectHitTestable(verb(page, "Keep"));
 
   await page.setViewportSize({ width: 1280, height: 260 });
   await settle(page);
@@ -381,7 +381,7 @@ test("Action bar: Approve and Reject stay reachable after 720 to 360 to 260", as
     .locator(INSPECTOR_SCROLL)
     .filter({ has: page.locator(".modifier-inspector") });
   await expect(inspector).toBeAttached();
-  for (const name of ["Approve", "Reject"]) {
+  for (const name of ["Cut", "Keep"]) {
     const button = inspector.getByRole("button", { name, exact: true });
     let receipt: Awaited<ReturnType<typeof wheelInspectorToward>> | undefined;
     for (let step = 0; step < 20 && !(await isHitTestable(button)); step++) {
