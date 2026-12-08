@@ -299,14 +299,17 @@ describe("Record stage host phone Comments sheet (#4660)", () => {
     expect(document.documentElement).not.toHaveAttribute("data-room-sheet");
   });
 
-  it("keeps the sheet open before the take on a phone, and collapses it when the take starts", async () => {
+  it("keeps the lobby uncovered on a phone before the take, and the peek bar after it starts", async () => {
     stubViewportShell("phone");
     setRoom({ participants: [hostPerson(), avaGuest()] });
     mount();
-    await waitFor(() => expect(sheet()).toBeVisible());
+    await waitFor(() => expect(peek()).toBeInTheDocument());
+    expect(sheet()).toBeNull();
     act(() => setRoom({ ...recording(), server_time_ns: 9 }));
-    await waitFor(() => expect(sheet()).toBeNull());
-    expect(peek()).toHaveAttribute("aria-expanded", "false");
+    await waitFor(() =>
+      expect(peek()).toHaveAttribute("aria-expanded", "false"),
+    );
+    expect(sheet()).toBeNull();
   });
 
   it("labels the host's dock on a phone, and leaves the desktop dock bare", async () => {
@@ -4141,6 +4144,51 @@ describe("Record stage session target", () => {
       await screen.findByRole("button", { name: "Record without a guest" }),
     );
     await waitFor(() => expect(record()).toHaveFocus());
+  });
+
+  it("on a phone the solo room leaves the lobby uncovered and Record focused", async () => {
+    stubViewportShell("phone");
+    withClip();
+    useRecordHostStore.getState().setSnapshot(null);
+    useDawStore.getState().setPendingRecordTarget(okTarget());
+    mount();
+    exec.mockImplementationOnce(async () => {
+      useRecordHostStore.getState().setSnapshot({
+        ...lobby,
+        target: { kind: "end" },
+        participants: [hostPerson()],
+      });
+      return { status: "ok" as const };
+    });
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Record without a guest" }),
+    );
+    await waitFor(() => expect(record()).toHaveFocus());
+    expect(
+      screen.queryByRole("dialog", { name: "Comments and takes" }),
+    ).toBeNull();
+  });
+
+  it("on a phone Create record room ends with Record focused and no sheet over the lobby", async () => {
+    stubViewportShell("phone");
+    withClip();
+    useRecordHostStore.getState().setSnapshot(null);
+    mount();
+    exec.mockImplementationOnce(async () => {
+      useRecordHostStore.getState().setSnapshot({
+        ...lobby,
+        target: { kind: "end" },
+        participants: [hostPerson()],
+      });
+      return { status: "ok" as const };
+    });
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Create record room" }),
+    );
+    await waitFor(() => expect(record()).toHaveFocus());
+    expect(
+      screen.queryByRole("dialog", { name: "Comments and takes" }),
+    ).toBeNull();
   });
 
   it("holds focus on the stage body while Record is blocked, then moves it to Record", async () => {

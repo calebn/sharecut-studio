@@ -77,7 +77,9 @@ export function useSoloRoomStart({
     ) {
       useDawStore.getState().setPendingRecordTarget(null);
     }
-    room.runCommand("record.createRoom");
+    void room.runCommandAsync("record.createRoom").then((outcome) => {
+      if (outcome.status === "ok") setFocusStart(true);
+    });
   };
   const onCreateSoloRoom =
     pendingTarget && resolveParkedTarget(pendingTarget, project).kind === "ok"
