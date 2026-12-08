@@ -148,6 +148,7 @@ function StageFrameAdapter({
             }
             peopleSlot={<AvatarStack variant="header" />}
             menuPeople={<AvatarStack variant="menu" />}
+            followPillSlot={<AvatarStack variant="pill" />}
             compact={shortFrame}
             stagesInMenu={shell === "phone"}
             toolsSlot={

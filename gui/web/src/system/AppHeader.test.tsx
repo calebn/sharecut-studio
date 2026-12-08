@@ -1883,6 +1883,58 @@ describe("AppHeader on a phone host folds its right side in every save state", (
     },
   );
 
+  it("keeps the Following pill in the folded right slot while the Project menu holds the rest", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <AppHeader
+        title="Episode 14"
+        save={SAVE}
+        onInvite={vi.fn()}
+        onPalette={vi.fn()}
+        onRename={vi.fn()}
+        onMenuCommand={vi.fn()}
+        peopleSlot={<button type="button">People here</button>}
+        followPillSlot={
+          <button type="button" aria-label="Stop following Rosa">
+            Stop
+          </button>
+        }
+      />,
+    );
+    expect(container.querySelector(".sys-header-right")).toBeNull();
+    expect(screen.queryByRole("button", { name: "People here" })).toBeNull();
+    expect(container.querySelector(".sys-header-follow")).toContainElement(
+      screen.getByRole("button", { name: "Stop following Rosa" }),
+    );
+    await user.click(screen.getByRole("button", { name: /Episode 14/ }));
+    expect(screen.getByRole("menuitem", { name: "Invite" })).toBeVisible();
+  });
+
+  it("leaves the Following pill out of a guest link and off the phone", () => {
+    const pill = (
+      <button type="button" aria-label="Stop following Rosa">
+        Stop
+      </button>
+    );
+    const { unmount } = render(
+      <AppHeader
+        title="Episode 14"
+        save={SAVE}
+        guest={{ version: "v3", role: "viewer" }}
+        followPillSlot={pill}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Stop following Rosa" }),
+    ).toBeNull();
+    unmount();
+    delete document.documentElement.dataset.shell;
+    render(<AppHeader title="Episode 14" save={SAVE} followPillSlot={pill} />);
+    expect(
+      screen.queryByRole("button", { name: "Stop following Rosa" }),
+    ).toBeNull();
+  });
+
   it("keeps a guest link's search button at the same width", () => {
     render(
       <AppHeader

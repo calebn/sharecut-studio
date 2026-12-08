@@ -30,6 +30,7 @@ import {
   goToStage,
   openPanel,
   phone,
+  projectMenuButton,
   setAudition,
 } from "./stageNav";
 import { zoomTimelineIn } from "./timelineZoom";
@@ -44,6 +45,7 @@ const AUDITION_NAMES: Record<Audition, string> = {
 const DESKTOP = { width: 1440, height: 900 };
 const TABLET = { width: 820, height: 1180 };
 const PHONE = { width: 390, height: 844 };
+const WIDE_PHONE = { width: 600, height: 844 };
 /** Matches the Storybook `recordMobileViewport` width. */
 const NARROW_PHONE = { width: 360, height: 800 };
 async function playerTimecode(page: Page): Promise<string> {
@@ -489,7 +491,7 @@ test.describe("presence follow phone", () => {
     await withShareableProject(async (projectPath) => {
       await withBrowserPages(
         browser,
-        [PHONE, DESKTOP, DESKTOP].map((viewport) => ({
+        [WIDE_PHONE, DESKTOP, DESKTOP].map((viewport) => ({
           baseURL: e2eBaseURL,
           viewport,
         })),
@@ -535,6 +537,44 @@ test.describe("presence follow phone", () => {
           await stopAndExpectReturn(face);
         },
       );
+    });
+  });
+
+  test("the folded phone header keeps a Following pill that stops following", async ({
+    browser,
+  }) => {
+    await withTwoStudioPages(browser, PHONE, async (_pageA, pageB) => {
+      await expect(
+        pageB.locator(".sys-app-header[data-right-folded]"),
+      ).toBeVisible();
+      await expect(pageB.locator(".avatar-header .avatar-face")).toHaveCount(0);
+      await followUntilPillVisible(pageB);
+      const pill = followPill(pageB);
+      await expect(pill).toBeVisible();
+      const stop = pill.getByRole("button", { name: /^Stop following/ });
+      await expect(stop).toBeVisible();
+      const vw = PHONE.width;
+      const pillBox = await pill.boundingBox();
+      const stopBox = await stop.boundingBox();
+      expect(pillBox).toBeTruthy();
+      expect(stopBox).toBeTruthy();
+      expect(pillBox!.x).toBeGreaterThanOrEqual(0);
+      expect(pillBox!.x + pillBox!.width).toBeLessThanOrEqual(vw);
+      expect(stopBox!.x).toBeGreaterThanOrEqual(0);
+      expect(stopBox!.x + stopBox!.width).toBeLessThanOrEqual(vw);
+      const target = await stop.evaluate((node) => {
+        const style = getComputedStyle(node, "::after");
+        return {
+          width: Number.parseFloat(style.width),
+          height: Number.parseFloat(style.height),
+        };
+      });
+      expect(target.width).toBeGreaterThanOrEqual(44);
+      expect(target.height).toBeGreaterThanOrEqual(44);
+
+      await stop.click();
+      await expect(followPill(pageB)).toHaveCount(0);
+      await expect(projectMenuButton(pageB)).toBeFocused();
     });
   });
 

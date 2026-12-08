@@ -55,6 +55,7 @@ export type AppHeaderProps = HistoryButtonsProps & {
   peopleSlot?: ReactNode;
   /** The People rows (Follow) in the Project menu, for a window too short for the header's right side. */
   menuPeople?: ReactNode;
+  followPillSlot?: ReactNode;
   /** A short window folds the tab bar and the Edit tools into the header: the Tools button goes here. */
   toolsSlot?: ReactNode;
   /** The window is short: the Stage menu and the Tools slot show, because the tab bar and the Edit rows are folded in. */
@@ -510,6 +511,7 @@ export function AppHeader({
   stages,
   people = [],
   peopleSlot,
+  followPillSlot,
   menuPeople,
   toolsSlot,
   compact = false,
@@ -554,6 +556,8 @@ export function AppHeader({
   const editorOnPhone = guestCanEdit && guest.compact === true;
   const rightGivesWay = narrow || compact || editorOnPhone;
   const rightFolded = rightGivesWay || (phoneFold && !guest);
+  const keepsFollowPill =
+    phoneFold && !guest && !rightGivesWay && Boolean(followPillSlot);
   // What the right side holds moves into the Stage menu while it gives way, so
   // a link with no Project menu (a Viewer or Commenter) keeps Follow and search.
   const extras = rightGivesWay ? (
@@ -661,6 +665,9 @@ export function AppHeader({
           <div className="sys-header-stages">
             <StageBar {...stages} />
           </div>
+        ) : null}
+        {keepsFollowPill ? (
+          <div className="sys-header-follow">{followPillSlot}</div>
         ) : null}
         {rightFolded ? null : (
           <div className="sys-header-right">

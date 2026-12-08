@@ -211,7 +211,7 @@ function FollowersBadge({
 }
 
 type Props = {
-  variant?: "menu" | "header";
+  variant?: "menu" | "header" | "pill";
   others: readonly SessionClient[];
   self?: SessionClient;
   names: ReadonlyMap<string, string>;
@@ -264,11 +264,41 @@ export function AvatarStackView({
     );
   }
 
+  const handlers: Handlers = { onFollow, onGoTo };
+  const followed = cards.find((card) => card.following);
+  const unfollow = () => {
+    if (!followed) return;
+    const header = root.current;
+    const menu = header
+      ?.closest(".sys-app-header-host")
+      ?.querySelector<HTMLElement>(".sys-header-project");
+    (onUnfollow ?? (() => onFollow(followed.id)))();
+    requestAnimationFrame(() => {
+      if (!header) return;
+      const faces = Array.from(
+        header.querySelectorAll<HTMLButtonElement>(".avatar-face"),
+      );
+      const own = faces.find(
+        (face) => face.dataset.person === followed.id && face.offsetParent,
+      );
+      const chip = Array.from(
+        header.querySelectorAll<HTMLButtonElement>(".avatar-more"),
+      ).find((trigger) => trigger.offsetParent);
+      (own ?? chip ?? faces[0] ?? menu)?.focus();
+    });
+  };
+  if (variant === "pill") {
+    if (!followed) return null;
+    return (
+      <div className="avatar-header" ref={root}>
+        <FollowingPill card={followed} onUnfollow={unfollow} />
+      </div>
+    );
+  }
+
   if (cards.length === 0 && (self?.followers ?? 0) === 0) {
     return null;
   }
-  const handlers: Handlers = { onFollow, onGoTo };
-  const followed = cards.find((card) => card.following);
   return (
     <div className="avatar-header" ref={root}>
       {cards.length > 0 ? (
@@ -289,30 +319,7 @@ export function AvatarStackView({
         </div>
       ) : null}
       {followed ? (
-        <FollowingPill
-          card={followed}
-          onUnfollow={() => {
-            (onUnfollow ?? (() => onFollow(followed.id)))();
-            requestAnimationFrame(() => {
-              const header = root.current;
-              if (!header) return;
-              const faces = Array.from(
-                header.querySelectorAll<HTMLButtonElement>(".avatar-face"),
-              );
-              const own = faces.find(
-                (face) =>
-                  face.dataset.person === followed.id && face.offsetParent,
-              );
-              const target =
-                own ??
-                Array.from(
-                  header.querySelectorAll<HTMLButtonElement>(".avatar-more"),
-                ).find((trigger) => trigger.offsetParent) ??
-                faces[0];
-              target?.focus();
-            });
-          }}
-        />
+        <FollowingPill card={followed} onUnfollow={unfollow} />
       ) : null}
       {self && (self.followers ?? 0) > 0 ? (
         <FollowersBadge self={self} names={names} />
