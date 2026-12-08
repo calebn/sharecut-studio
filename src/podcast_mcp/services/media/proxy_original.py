@@ -25,7 +25,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.session_timeline import origin_resolver
@@ -66,6 +66,25 @@ class OriginalProxyManifest(ProxyManifest):
     mode: Literal["original"]
 
 
+class EngineIdentity(TypedDict):
+    """The encoder identity that enters every Original hash."""
+
+    binaries: list[str | None]
+    ffmpeg_policy: dict[str, Any]
+
+
+class OriginalDescriptor(TypedDict):
+    """``descriptor.json`` of one Original artifact directory."""
+
+    hash: str
+    chunk_sec: float
+    overlap_ms: int
+    chunk_count: int
+    duration_sec: float
+    chunk_sha256: list[str]
+    recording_sha256: str
+
+
 # sha256 of a recording or binary, keyed by its path and stat stamp: a chunk read must not
 # hash a long recording again just to learn whether its hash is still current. The manifest
 # build trusts it on POSIX only: Windows reports creation time as ctime, so an overwrite keeping
@@ -104,7 +123,7 @@ def _file_digest(path: Path, *, trust_stamp: bool | None = None) -> str:
     return digest
 
 
-def _engine_identity(engine: FFmpegEngine, *, trust_stamp: bool | None = None) -> dict[str, Any]:
+def _engine_identity(engine: FFmpegEngine, *, trust_stamp: bool | None = None) -> EngineIdentity:
     """The binary and policy identity, read as ``SourceProxyInputs`` reads it."""
     binaries: list[str | None] = []
     for command in (engine.ffmpeg, engine.ffprobe):
@@ -123,7 +142,7 @@ def _engine_identity(engine: FFmpegEngine, *, trust_stamp: bool | None = None) -
     return {"binaries": binaries, "ffmpeg_policy": ffmpeg_policy()}
 
 
-def original_proxy_hash(identity: dict[str, Any], recording_sha256: str) -> str:
+def original_proxy_hash(identity: EngineIdentity, recording_sha256: str) -> str:
     """The 64-hex address of one recording's raw chunks; no chain, gate or edit enters it."""
     return _digest(
         {
@@ -214,7 +233,7 @@ class OriginalArtifact:
     chunk_sha256: tuple[str, ...]
     recording_sha256: str
 
-    def payload(self) -> dict[str, Any]:
+    def payload(self) -> OriginalDescriptor:
         return {
             "hash": self.hash,
             "chunk_sec": self.chunk_sec,
@@ -390,7 +409,7 @@ def _build(
             want.recording_sha256,
         )
         # Written last: a directory without its descriptor is never served.
-        write_json_atomic(private / _DESCRIPTOR, artifact.payload(), compact=True)
+        write_json_atomic(private / _DESCRIPTOR, dict(artifact.payload()), compact=True)
         _sync_directory(private)
         try:
             os.rename(private, destination)
@@ -430,7 +449,7 @@ class _Plan:
     recordings: dict[str, _Want]
 
 
-def _plan(project: EpisodeProject, identity: dict[str, Any]) -> _Plan:
+def _plan(project: EpisodeProject, identity: EngineIdentity) -> _Plan:
     track_ids, recordings = _select(project)
 
     def want(track_id: str, source_id: str | None) -> _Want:
