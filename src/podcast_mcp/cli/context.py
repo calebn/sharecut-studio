@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from contextlib import AbstractContextManager
+from contextlib import AbstractContextManager, suppress
 from contextvars import ContextVar
 
 from podcast_mcp.util.progress import (
@@ -23,7 +23,8 @@ _bind_cm: ContextVar[AbstractContextManager[object] | None] = ContextVar(
 def _unbind_and_close() -> None:
     binding = _bind_cm.get()
     if binding is not None:
-        binding.__exit__(None, None, None)
+        with suppress(ValueError):
+            binding.__exit__(None, None, None)
         _bind_cm.set(None)
     reporter = _reporter.get()
     if reporter is not None and hasattr(reporter, "close"):
