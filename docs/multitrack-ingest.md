@@ -370,8 +370,16 @@ lag is used only when its clipped peak stands at least 10 standard deviations ab
 other lags (`CROSS_SPEAKER_MIN_PEAK_Z`) with at least 60 s of live audio, not digital
 silence, in both windows (`CROSS_SPEAKER_MIN_LIVE_SEC`, counted in 10 ms frames that are
 mostly not exact zeros, so the zero crossings and quiet floor of integer PCM count as
-live); otherwise the speaker is held
-at 0 with `align_method: audio_rejected`. The old rule took any raw peak of 0.05.
+live). When the first window cannot confirm a lag (a speaker who joins at 180 s, or a
+long pause), the windows that follow are tried in turn, up to 8 more
+(`CROSS_SPEAKER_EXTRA_WINDOWS`) or until a file ends, and a lag from them is used only
+when two of them confirm it within 20 ms (`CROSS_SPEAKER_AGREE_SEC`), since each extra
+window is another chance for unrelated tracks to clear the bar: across 120 unrelated
+900 s speech pairs (over the floor and gated, half with one side silent for its first
+180 s) none took a lag. The report row then gives `correlation_window_shift_sec`, and its
+VAD overlap is read in that window. Otherwise the speaker is held at 0 with
+`align_method: audio_rejected`. Only speakers that the manifest and transcripts leave
+unplaced are correlated. The old rule took any raw peak of 0.05.
 Measured with `uv run python scripts/benchmark_cross_speaker_offsets.py --windows W
 --trials 60 --null-trials 360` (tracks built from the lab's mic clips and LibriSpeech,
 the two sides from disjoint takes, pauses over a -60 dBFS floor; bleed 20 to 300 ms late

@@ -4,7 +4,7 @@ import logging
 import os
 import wave
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -53,6 +53,12 @@ ROBUST_CLIP_SIGMA = 2.0
 # (scripts/benchmark_cross_speaker_offsets.py, #5589).
 CROSS_SPEAKER_MIN_PEAK_Z = 10.0
 CROSS_SPEAKER_MIN_LIVE_SEC = 60.0
+# A first window that cannot confirm a lag (a speaker who joins late, a long pause) slides
+# on one window at a time, up to this many more, until the files end. Each extra window is
+# another chance for an unrelated pair to clear the bar, so a later lag is used only when
+# a second later window confirms the same lag within CROSS_SPEAKER_AGREE_SEC (#5589).
+CROSS_SPEAKER_EXTRA_WINDOWS = 8
+CROSS_SPEAKER_AGREE_SEC = 0.02
 
 
 @dataclass
@@ -66,6 +72,9 @@ class AlignmentResult:
     peak_z: float | None = None
     # Seconds of live audio (not digital silence) in the sparser of the two windows.
     live_sec: float | None = None
+    # How far past the requested analysis start both scored windows began (a later window
+    # after the first could not confirm a lag; ``cross_speaker_offsets``).
+    window_shift_sec: float = 0.0
 
 
 def lag_peak_z(corr: np.ndarray, peak_idx: int, center_idx: int, *, lobe: int, n: int) -> float:
@@ -672,26 +681,15 @@ def cross_speaker_offsets(
     for name, paths in speaker_paths[1:]:
         if not paths:
             continue
-        src_file_start = starts.get(name, 0.0) + analysis_start_sec
-        try:
-            result = estimate_offset_sec(
-                reference,
-                paths[0],
-                reference_start_sec=ref_file_start,
-                source_start_sec=src_file_start,
-                analysis_duration_sec=analysis_duration_sec,
-                max_lag_sec=max_lag_sec,
-                clip_sigma=ROBUST_CLIP_SIGMA,
-            )
-        except AudioWindowUnavailableError as exc:
-            # Analysis window past EOF (short recording): no usable correlation.
-            log.info("cross-speaker correlation skipped for %s: %s", name, exc)
-            result = AlignmentResult(
-                reference=reference,
-                source=paths[0],
-                offset_sec=0.0,
-                correlation_peak=0.0,
-            )
+        result = _cross_speaker_offset(
+            reference,
+            paths[0],
+            ref_start=ref_file_start,
+            src_start=starts.get(name, 0.0) + analysis_start_sec,
+            duration_sec=analysis_duration_sec,
+            max_lag_sec=max_lag_sec,
+            name=name,
+        )
         if cross_speaker_confirmed(result):
             out[name] = result
         else:
@@ -702,5 +700,55 @@ def cross_speaker_offsets(
                 correlation_peak=result.correlation_peak,
                 peak_z=result.peak_z,
                 live_sec=result.live_sec,
+                window_shift_sec=result.window_shift_sec,
             )
     return out
+
+
+def _cross_speaker_offset(
+    reference: Path,
+    source: Path,
+    *,
+    ref_start: float,
+    src_start: float,
+    duration_sec: float,
+    max_lag_sec: float,
+    name: str,
+) -> AlignmentResult:
+    """The first window's lag when it confirms; otherwise a lag two later windows confirm
+    alike (the stronger of the two), or the first window's scores when none do."""
+
+    def window(k: int) -> AlignmentResult | None:
+        try:
+            result = estimate_offset_sec(
+                reference,
+                source,
+                reference_start_sec=ref_start + k * duration_sec,
+                source_start_sec=src_start + k * duration_sec,
+                analysis_duration_sec=duration_sec,
+                max_lag_sec=max_lag_sec,
+                clip_sigma=ROBUST_CLIP_SIGMA,
+            )
+        except AudioWindowUnavailableError as exc:
+            # Analysis window past EOF (short recording): no usable correlation.
+            log.info("cross-speaker correlation window %d skipped for %s: %s", k, name, exc)
+            return None
+        return replace(result, window_shift_sec=k * duration_sec)
+
+    first = window(0) or AlignmentResult(
+        reference=reference, source=source, offset_sec=0.0, correlation_peak=0.0
+    )
+    if cross_speaker_confirmed(first) or duration_sec < CROSS_SPEAKER_MIN_LIVE_SEC:
+        return first  # a window shorter than the live-audio bar can never confirm
+    confirmed: list[AlignmentResult] = []
+    for k in range(1, CROSS_SPEAKER_EXTRA_WINDOWS + 1):
+        later = window(k)
+        if later is None:
+            break
+        if not cross_speaker_confirmed(later):
+            continue
+        for earlier in confirmed:
+            if abs(earlier.offset_sec - later.offset_sec) <= CROSS_SPEAKER_AGREE_SEC:
+                return max(earlier, later, key=lambda r: r.peak_z or 0.0)
+        confirmed.append(later)
+    return first

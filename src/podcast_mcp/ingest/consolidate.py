@@ -99,8 +99,10 @@ def _resolve_cross_speaker_offsets(
         )
 
     audio_results: dict[str, AlignmentResult] = {}
-    if align_mode in ("auto", "audio") and len(names) > 1:
-        cross_groups = [(name, [paths[0]]) for name, paths in ordered]
+    settled = set(manual) | set(transcript_results or ())
+    need_audio = [(name, paths) for name, paths in ordered[1:] if name not in settled]
+    if align_mode in ("auto", "audio") and need_audio:
+        cross_groups = [(name, [paths[0]]) for name, paths in [ordered[0], *need_audio]]
         audio_results = cross_speaker_offsets(
             cross_groups,
             analysis_start_sec=session_analysis_start,
@@ -311,6 +313,8 @@ def alignment_report(
                 row["peak_z"] = round(score.peak_z, 2)
             if score.live_sec is not None:
                 row["correlation_live_sec"] = round(score.live_sec, 2)
+            if score.window_shift_sec:
+                row["correlation_window_shift_sec"] = round(score.window_shift_sec, 2)
         if len(paths) > 1:
             row["ignored_sources"] = [str(p) for p in paths[1:]]
         rows.append(row)
@@ -323,19 +327,26 @@ def alignment_report(
         for name, paths in groups:
             if name == ref_name or not paths:
                 continue
+            score = audio_scores.get(name)
+            # Check overlap where the lag was measured: a later window for a late joiner.
+            shift = score.window_shift_sec if score is not None else 0.0
             src_trim = file_time_for_session(
                 session_starts.get(name, 0.0),
-                analysis_start_sec,
+                analysis_start_sec + shift,
                 session_offsets.get(name, 0.0),
             )
             src_iv = vad_speech_intervals(
                 paths[0], start_sec=src_trim, duration_sec=analysis_duration_sec
             )
-            vad_overlap = simultaneous_speech_sec(ref_iv, src_iv)
+            here_iv = ref_iv
+            if shift:
+                here_iv = vad_speech_intervals(
+                    ref_path, start_sec=ref_trim + shift, duration_sec=analysis_duration_sec
+                )
+            vad_overlap = simultaneous_speech_sec(here_iv, src_iv)
             for row in rows:
                 if row["speaker"] == name:
                     row["vad_overlap_sec"] = round(vad_overlap, 4)
-                    score = audio_scores.get(name)
                     row["confidence"] = _alignment_confidence(
                         methods.get(name, ""),
                         score.peak_z if score is not None else None,
