@@ -2142,6 +2142,7 @@ export interface RecordRecoveryBootstrapTakeResponse {
   recording_ms: number;
   stopped_wall_ms: number | null;
   owed_segments: number;
+  consent_lead_ms: number | null;
 }
 
 /** Minted or existing recovery link descriptor. */

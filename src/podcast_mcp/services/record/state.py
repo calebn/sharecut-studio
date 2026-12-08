@@ -226,6 +226,22 @@ def take_containing_wall(snap: RecordSnapshot, wall_ms: int) -> TakeState | None
     return None
 
 
+def consent_lead_ms(take: TakeState, consented_wall_ms: int | None) -> int | None:
+    """Active take time before ``consented_wall_ms``, or None when it can't be told.
+
+    Mirrors the web's ``consentLeadMs``: a consent before the take began owes the
+    whole take (0); one after the take stopped, or none, belongs to no known
+    point in it (None).
+    """
+    if consented_wall_ms is None:
+        return None
+    if consented_wall_ms < take.session_start_wall_ms:
+        return 0
+    if take.stopped_wall_ms is not None and consented_wall_ms > take.stopped_wall_ms:
+        return None
+    return recording_ms_at(take, wall_ms=consented_wall_ms)
+
+
 def recording_ms_at(take: TakeState, *, wall_ms: int) -> int:
     """Recording clock at ``wall_ms`` for this take, collapsing pause spans."""
     end = take.stopped_wall_ms if take.stopped_wall_ms is not None else wall_ms
