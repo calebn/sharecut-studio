@@ -404,6 +404,33 @@ describe("sync writer deadlines and latching", () => {
     expect(spawn).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    [true, 2],
+    [false, 3],
+  ])(
+    "by default latches after two slow starts only when createWritable is %s on the prototype",
+    async (writable, spawns) => {
+      vi.useFakeTimers();
+      vi.stubGlobal("FileSystemFileHandle", {
+        prototype: writable ? { createWritable: () => null } : {},
+      });
+      try {
+        const { spawn } = pool();
+        const client = clientWith(spawn);
+        for (const name of ["a", "b", "c"]) {
+          const assertion = expect(client.open(name)).rejects.toBeInstanceOf(
+            SyncWriterUnavailableError,
+          );
+          await vi.advanceTimersByTimeAsync(SYNC_WRITER_READY_TIMEOUT_MS);
+          await assertion;
+        }
+        expect(spawn).toHaveBeenCalledTimes(spawns);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
   it("an unsupported worker latches even without a fallback", async () => {
     vi.useFakeTimers();
     const { spawn, workers } = pool();

@@ -222,11 +222,7 @@ function hostOffline(people: RoomPerson[], phase: RoomPhase): RoomAlertInput[] {
   return dropped ? [{ kind: "host-offline", name: host.person.name }] : [];
 }
 
-function guestsCantRecord(
-  people: RoomPerson[],
-  phase: RoomPhase,
-): RoomAlertInput[] {
-  if (phase.kind !== "waiting") return [];
+function guestsCantRecord(people: RoomPerson[]): RoomAlertInput[] {
   return people
     .filter((person) => person.presence === "cantRecord")
     .map((person) => ({
@@ -449,7 +445,7 @@ export function roomViewModel(input: RoomViewInput): RoomViewModel {
     role === "guest"
       ? hostOffline(people, phase)
       : role === "host"
-        ? guestsCantRecord(people, phase)
+        ? guestsCantRecord(people)
         : [];
   return {
     tiles,

@@ -1570,9 +1570,13 @@ describe("GuestRoomApp", () => {
     render(<GuestRoomApp token="guest-tok" />);
     expect(
       await screen.findByText(
-        "This device can't store your full-quality recording because this browser or app does not support private file storage. Use a compatible browser, then retry.",
+        "This browser can't save your full-quality recording. Update it (on an iPhone or iPad, update iOS), or open this page in a current Chrome, Edge, Firefox or Safari.",
       ),
     ).toBeInTheDocument();
+    expect(screen.getByText("This browser can't record")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Retry storage check" }),
+    ).toBeNull();
   });
 
   it("missing createWritable with a working sync writer shows no storage error and enables Join", async () => {

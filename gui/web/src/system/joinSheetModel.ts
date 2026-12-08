@@ -52,6 +52,7 @@ export type JoinBlocker = {
   text: string;
   /** Absent while the check is still running. */
   action?: { label: string; name?: string };
+  unavailable?: boolean;
 };
 
 /** A row's control. `busy` holds its place, disabled, while the browser asks. */
@@ -161,6 +162,7 @@ const MIC_REASON: Record<Exclude<JoinMic["status"], "ready">, string> = {
 };
 
 const STORAGE_PENDING_REASON = "Wait for the storage check first";
+const STORAGE_UNAVAILABLE_REASON = "This browser can't record";
 
 /** "Maya Okafor" reads "Maya" in a sentence. */
 function firstName(name: string): string {
@@ -317,7 +319,7 @@ function storageRow(blocker: JoinBlocker): JoinRow {
   const { action } = blocker;
   return {
     key: "storage",
-    state: action ? "failed" : "running",
+    state: blocker.unavailable ? "unavailable" : action ? "failed" : "running",
     title: "Storage",
     detail: blocker.text,
     action: action
@@ -381,9 +383,11 @@ export function joinGuestModel(input: JoinGuestInput): JoinGuestModel {
     next === null
       ? null
       : next === "storage"
-        ? input.blocker?.action
-          ? REASON.storage
-          : STORAGE_PENDING_REASON
+        ? input.blocker?.unavailable
+          ? STORAGE_UNAVAILABLE_REASON
+          : input.blocker?.action
+            ? REASON.storage
+            : STORAGE_PENDING_REASON
         : next === "mic" && input.mic.status !== "ready"
           ? MIC_REASON[input.mic.status]
           : next === "mic" &&

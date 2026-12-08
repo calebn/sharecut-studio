@@ -1951,9 +1951,12 @@ describe("Record stage capture and storage", () => {
       await screen.findByText("This device couldn't save the recording."),
     ).toBeVisible();
     expect(document.querySelector(".sys-dock-reason")).toHaveTextContent(
-      /private file storage/,
+      /update iOS/,
     );
-    expect(record()).toHaveAccessibleDescription(/private file storage/);
+    expect(record()).toHaveAccessibleDescription(/update iOS/);
+    expect(
+      screen.queryByRole("button", { name: "Retry recording" }),
+    ).toBeNull();
   });
 
   it("warns about low storage without disabling Record", async () => {

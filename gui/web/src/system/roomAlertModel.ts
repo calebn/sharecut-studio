@@ -30,6 +30,7 @@ type RoomAlertText = {
   state: StatusRowState;
   /** `{name}` takes a person's name; generic, notice and the room-tone kinds take their own message. */
   title: string;
+  nobody?: string;
   /** The one action's label. Absent when the alert has none. */
   action?: string;
   /** A second action beside it, offered when the caller passes `onSecondaryAction`. */
@@ -74,11 +75,13 @@ export const ROOM_ALERT_TEXT: Record<RoomAlertKind, RoomAlertText> = {
   "host-offline": {
     state: "needs-you",
     title: "{name} dropped. You're still recording on this device.",
+    nobody: "The host",
   },
   "guest-cant-record": {
-    state: "needs-you",
+    state: "unavailable",
     title:
-      "{name} can't record on this device. The take will run without their track.",
+      "{name} can't record on this device, so they can't join the take and you won't hear them.",
+    nobody: "A guest",
   },
   "monitor-failed": {
     state: "failed",
@@ -123,7 +126,7 @@ export const ROOM_ALERT_TEXT: Record<RoomAlertKind, RoomAlertText> = {
 
 export type RoomAlertInput = {
   kind: RoomAlertKind;
-  /** A person's name for host-offline and guest-cant-record. Missing or blank reads "The host". */
+  /** A person's name for host-offline and guest-cant-record. Missing or blank reads "The host" or "A guest". */
   name?: string;
   /** The generic, notice or room-tone alert's own sentence. Missing or blank keeps the default. */
   message?: string;
@@ -169,7 +172,7 @@ export function roomAlertTitle({
     return message?.trim() || ROOM_ALERT_TEXT[kind].title;
   if (kind === "no-audio" && checkFailed)
     return `${ROOM_ALERT_TEXT[kind].title} ${MIC_CHECK_FAILED_COPY}`;
-  const subject = name?.trim() || "The host";
+  const subject = name?.trim() || ROOM_ALERT_TEXT[kind].nobody || "";
   // A function replacer keeps "$&" and the like in a name literal.
   return ROOM_ALERT_TEXT[kind].title.replace("{name}", () => subject);
 }

@@ -101,6 +101,9 @@ describe("RoomTile states in words", () => {
     expect(css).toMatch(
       /\.sys-room-tile\[data-presence\]:not\(\[data-presence="live"\]\)\s*\.sys-room-face\s*\{[^}]*--sys-room-ring:\s*var\(--sys-room-dim\)/,
     );
+    expect(css).toMatch(
+      /\.sys-room-main:has\(> \.sys-room-status\)\s*\{\s*gap:\s*calc\(var\(--sys-ring-base\) \+ var\(--sys-ring-grow\)\);/,
+    );
   });
 
   it("never announces speaking the tile does not show", () => {

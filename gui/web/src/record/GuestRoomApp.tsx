@@ -62,9 +62,9 @@ import { SaveAnnouncer } from "./SaveAnnouncer";
 import { ownSaveLines } from "./saveStatus";
 import { useStorageHeadroom } from "./storageQuota";
 import {
+  guestStorageBlocker,
   HEARING_COPY,
   LOCAL_KEEPER_COPY,
-  LOCAL_KEEPER_PENDING_COPY,
   resolveCaptureHealth,
 } from "./types";
 import {
@@ -758,11 +758,7 @@ function GuestRoomSession({
   ].filter((note): note is string => !!note);
   const storageBlocker = !storageRequired
     ? undefined
-    : sinkError
-      ? { text: sinkError, action: { label: "Retry storage check" } }
-      : sink === null
-        ? { text: LOCAL_KEEPER_PENDING_COPY }
-        : undefined;
+    : guestStorageBlocker(sinkError, sink !== null);
   const micAction = (action: JoinMicAction) => {
     if (action === "allow") {
       meterRef.current.resume();

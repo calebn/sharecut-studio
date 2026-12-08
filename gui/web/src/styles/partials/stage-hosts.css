@@ -237,11 +237,9 @@
   border-block-end: 1px solid var(--color-border-subtle);
 }
 
-/* Only screen-reader notes are in it: on a short landscape phone the padded, ruled
-   strip would be 30 px of blank room height (an empty status line adds its margin). */
-.stage-host-record-notices:not(:has(> :not(.sr-only, :empty))):has(
-  + .sys-room-view[data-width="phone-landscape"]
-) {
+/* Only screen-reader notes are in it: the padded, ruled strip would be 30 px of
+   blank room height at any width (an empty status line adds its margin). */
+.stage-host-record-notices:not(:has(> :not(.sr-only, :empty))) {
   block-size: 0;
   padding: 0;
   overflow: hidden;

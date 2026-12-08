@@ -666,7 +666,7 @@ describe("roomViewModel host", () => {
     expect(names(model.tiles)).toContain("Ava");
     expect(
       roomViewModel(base({ role: "host", people, phase: LIVE })).alerts,
-    ).toEqual([]);
+    ).toEqual([{ kind: "guest-cant-record", name: "Ava", subject: "p_ava" }]);
     expect(
       roomViewModel(base({ role: "guest", people, phase: WAITING })).alerts,
     ).toEqual([]);
