@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useState } from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { CLEAR_FACTS, MEASURED_FACTS, OPEN_FACTS } from "./deliverFixture";
-import { readinessRows } from "./deliverLogic";
+import { type ReadinessRow, readinessRows } from "./deliverLogic";
 import { Readiness } from "./Readiness";
 
 const meta: Meta<typeof Readiness> = {
@@ -72,4 +73,57 @@ export const Phone: Story = {
       </div>
     ),
   ],
+};
+
+function RailHeader({ rows }: { rows: readonly ReadinessRow[] }) {
+  const [open, setOpen] = useState<boolean | null>(null);
+  return (
+    <div style={{ maxInlineSize: "22.5rem" }}>
+      <Readiness
+        variant="rail"
+        rows={rows}
+        onFix={fn()}
+        open={open}
+        onToggle={setOpen}
+      />
+    </div>
+  );
+}
+
+export const RailItemsOpen: Story = {
+  render: () => <RailHeader rows={readinessRows(OPEN_FACTS)} />,
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "The Deliver rail header: the h2 holds a toggle. It opens by itself while a row needs you; once the person toggles it, their choice wins for the session. Closed, its rows and Fix buttons are not rendered.",
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    const toggle = within(view.getByRole("heading", { level: 2 })).getByRole(
+      "button",
+    );
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      view.getByRole("button", { name: "Resolve comments" }),
+    ).toBeVisible();
+    await userEvent.click(toggle);
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(
+      view.queryByRole("button", { name: "Resolve comments" }),
+    ).toBeNull();
+  },
+};
+
+export const RailAllClear: Story = {
+  render: () => <RailHeader rows={readinessRows(CLEAR_FACTS)} />,
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await expect(
+      view.getByRole("button", { name: "Ready to export" }),
+    ).toHaveAttribute("aria-expanded", "false");
+    await expect(view.queryByRole("list")).toBeNull();
+  },
 };
