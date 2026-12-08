@@ -77,7 +77,7 @@ When the header is too crowded for that, it gives things up in this order and st
 
 1. The left column takes the spare width, so the Stage bar sits right of centre and the project name keeps its room (`lean`; `--app-header-left-min` is 15.5rem).
 2. Tabs and the gap between columns get tighter (`tight`).
-3. The Save indicator shrinks to its icon (`save`), a glyph button, 24 px with a fine pointer and 44 px on a phone and on any coarse pointer. Retry and Download a copy live in its popover. On a phone up to 36 rem wide the host header folds people, Invite and search into the Project menu in every save state, so the project name keeps its 120 px floor and is never narrowed by a failed save; a guest link keeps its right side. While the host follows someone, the compact Following pill (glyph and a 44 px stop button, no text) stays in the header while the right side folds on a phone (above 20 rem and not a short frame), since a phone has no Esc key; in a narrower or short frame the pill gives way, and Stop following stays in the Stage menu; faces, the More people chip and search stay in the Project menu, and stopping returns focus to the Project menu button.
+3. The Save indicator shrinks to its icon (`save`), a glyph button, 24 px with a fine pointer and 44 px on a phone and on any coarse pointer. Retry and Download a copy live in its popover. On a phone up to 36 rem wide the host header folds people, Invite and search into the Project menu in every save state, so the project name keeps its 120 px floor and a failed save never narrows it below that floor; at large text, where the header wraps (19 rem or narrower), the brand symbol and most of the Project button's padding give way so the name keeps the floor beside the 44 px save light; between 19 and 20 rem, such as 320 px at default text, Undo and Redo share the name's row and can cut it to about 70 px; a guest link keeps its right side. While the host follows someone, the compact Following pill (glyph and a 44 px stop button, no text) stays in the header while the right side folds on a phone (above 20 rem and not a short frame), since a phone has no Esc key; in a narrower or short frame the pill gives way, and Stop following stays in the Stage menu; faces, the More people chip and search stay in the Project menu, and stopping returns focus to the Project menu button.
 4. The Record word is replaced by the take clock while a take runs (`record-icon`).
 5. Only the active stage keeps its label (`active`). The other four show their icon, with the name in the tooltip and the accessible name.
 6. People shrink to one avatar and a count (`people`), then the count goes (`more`; on a host link the Project menu still lists everyone).
@@ -502,10 +502,10 @@ The app toast (`feedback/FeedbackToast`) has one message, optional guarded Undo
 scrolling body as the fields. The pinned header stays outside that scroller.
 The compact half and full detents keep the same outer height with or without
 feedback. Dismiss removes the card without changing the detent height or lane
-room. In a compact toast (region 14 rem or
-narrower) the message and Dismiss stay inside a 25svh cap: the message keeps at
-least one line and Dismiss is at least 44 px, growing toward the touch minimum
-only as far as the cap allows.
+room. In a compact toast (region 14 rem or narrower) the message keeps at least
+one line and Dismiss is at least 44 px, growing toward the touch minimum only as
+far as the 25svh cap allows. Where the cap is shorter than one line plus 44 px,
+such as a landscape phone at very large text, the toast scrolls inside the cap.
 
 On the phone, floating feedback clears the visible Edit dock and the full
 **Inspect** target above it. When the Inspector takes over the Edit actions,
