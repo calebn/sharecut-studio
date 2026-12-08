@@ -201,13 +201,11 @@ describe("EditActionBar on the phone dock", () => {
     await expectNoA11yViolations(container);
   });
 
-  it("labels Record exactly Re-record on a replaceable range", async () => {
+  it("labels Record exactly Record on a replaceable range", async () => {
     host(EDIT_SELECTIONS.rangeOnAllTracks);
     render(<EditActionBar form="dock" root={null} />);
     await userEvent.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.getAllByRole("menuitem", { name: /Re-record/ })).toHaveLength(
-      1,
-    );
+    expect(screen.getAllByRole("menuitem", { name: "Record" })).toHaveLength(1);
     expect(screen.queryByRole("menuitem", { name: "Record here" })).toBeNull();
   });
 
@@ -409,21 +407,21 @@ describe("EditActionBar on an exact range proposal", () => {
     shareCapabilities: [...COMMENTER_CAPABILITIES],
   };
 
-  it("says in visible text why Approve and Reject are off for a viewer who cannot review it", () => {
+  it("says in visible text why Cut and Keep are off for a viewer who cannot review it", () => {
     host(EDIT_SELECTIONS.suggestion, { project: exactProject(), ...commenter });
     const { container } = render(<EditActionBar form="dock" root={null} />);
-    expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Reject" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Cut" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Keep" })).toBeDisabled();
     expect(container.querySelector(".sys-actions-reason")).toHaveTextContent(
       HINT,
     );
   });
 
-  it("shows the host Approve and Reject with no hint", () => {
+  it("shows the host Cut and Keep with no hint", () => {
     host(EDIT_SELECTIONS.suggestion, { project: exactProject() });
     const { container } = render(<EditActionBar form="dock" root={null} />);
-    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Reject" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Cut" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Keep" })).toBeEnabled();
     expect(container.querySelector(".sys-actions-reason")).toBeNull();
     expect(screen.queryByText(HINT)).toBeNull();
   });

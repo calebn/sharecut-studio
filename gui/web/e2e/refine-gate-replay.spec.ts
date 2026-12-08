@@ -43,7 +43,7 @@ for (const phone of PHONES) {
       await stagePhone.showTimeline(page);
       const sheet = page.locator(".sys-inspector--phone");
       await sheet
-        .getByRole("button", { name: "Approve", exact: true })
+        .getByRole("button", { name: "Cut", exact: true })
         .first()
         .click();
 

@@ -8,9 +8,11 @@ import type { RoutedTarget } from "../../timeline/hitRouting";
 import { HIT_KINDS, type HitKind } from "../../timeline/inputContract";
 import type { ClipRow, ProjectView, Selection } from "../../types/project";
 import { clipIdentityTrack, clipSpeakerLabel } from "../../utils/clipLabels";
+import { capitalize } from "../../utils/format";
+import { pendingSubject } from "../../utils/pendingEditLabels";
 
 export interface CompactTarget {
-  /** The target's name: "Fade in", "Pending cut", "Envelope point". */
+  /** The target's name: "Fade in", "Suggested cut", "Envelope point". */
   title: string;
   /** Selector of the timeline element the sheet must leave in view. */
   locate: string;
@@ -70,7 +72,7 @@ export function compactTarget(
         return null;
       }
       return {
-        title: `Pending ${edit.type}`,
+        title: capitalize(pendingSubject(edit)),
         locate: attr("data-pending-id", edit.id),
       };
     }

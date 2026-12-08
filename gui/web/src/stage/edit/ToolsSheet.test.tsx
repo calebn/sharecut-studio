@@ -155,7 +155,7 @@ describe("ToolsSheet", () => {
     expect(useDawStore.getState().openSheet).toBeNull();
   });
 
-  it("labels Record Re-record on a replaceable range and drops it past the timeline", async () => {
+  it("labels Record on a replaceable range and drops it past the timeline", async () => {
     const user = userEvent.setup();
     const project = editFixtureProject();
     useDawStore.setState({
@@ -167,8 +167,8 @@ describe("ToolsSheet", () => {
     });
     const { unmount } = render(<ToolsSheet />);
     await user.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.getByRole("menuitem", { name: /^Re-record/ })).toBeVisible();
-    expect(screen.queryByRole("menuitem", { name: /^Record/ })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Record" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "Record here" })).toBeNull();
     unmount();
     useDawStore.setState({
       project: {

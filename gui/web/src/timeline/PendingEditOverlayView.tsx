@@ -29,7 +29,7 @@ import {
   pendingEdgePreview,
   pendingOuterEndpoint,
 } from "./pendingEdgeDrag";
-import { pendingOverlayLabel } from "./pendingOverlayLabel";
+import { pendingOverlayLabel, pendingOverlayName } from "./pendingOverlayLabel";
 import { pendingOverlayWidthPx } from "./pendingOverlayWidth";
 import { snapActive } from "./snapOverlay";
 import "./PendingEditOverlay.css";
@@ -731,7 +731,7 @@ function PendingEditRegion({
           edge === "start" ? start : end,
           { selected, detail: edit.type },
         )}
-        aria-label={`Adjust pending ${edit.type} ${edge} edge`}
+        aria-label={pendingOverlayName(edit, edge)}
         aria-describedby={edgeHintId}
         onClick={(event) => {
           event.stopPropagation();
@@ -829,7 +829,7 @@ function PendingEditRegion({
                 detail: edit.type,
               })
             : OWN_TAP_HIT_SURFACE_PROPS)}
-          aria-label={`Pending ${edit.type} edit, ${regionLabel}`}
+          aria-label={pendingOverlayName(edit)}
           aria-pressed={selected}
           onClick={(event) => {
             event.stopPropagation();

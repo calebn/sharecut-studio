@@ -34,7 +34,7 @@ test("host can waive a blocked approval in the browser", async ({ page }) => {
       });
     });
     await openSuggestedPendingEdit(page, projectPath);
-    await decideOnBar(page, "Approve");
+    await decideOnBar(page, "Cut");
     await expect(
       page.getByRole("button", { name: "Cut anyway" }),
     ).toBeVisible();

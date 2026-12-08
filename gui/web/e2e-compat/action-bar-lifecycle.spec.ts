@@ -64,7 +64,7 @@ test("the Cut anyway waiver survives a short to tall tablet resize", async ({
     else await route.continue();
   });
   await editActions(page)
-    .getByRole("button", { name: "Approve", exact: true })
+    .getByRole("button", { name: "Cut", exact: true })
     .click();
   await page
     .getByRole("region", { name: "Status messages" })

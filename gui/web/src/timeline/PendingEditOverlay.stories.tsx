@@ -97,7 +97,7 @@ export const Selected: Story = {
   play: async ({ canvasElement, args }) => {
     const canvas = within(canvasElement);
     const button = canvas.getByRole("button", {
-      name: "Pending mute edit, Mute 1.0s · suggested",
+      name: "Suggested mute 1.0 s, 0:04",
     });
     await expect(button).toHaveAttribute("aria-pressed", "true");
     await userEvent.click(button);

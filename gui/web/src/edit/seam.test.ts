@@ -112,6 +112,18 @@ describe("seamsOnTrack", () => {
     expect(seamTitle(seam)).toBe("2.4 s cut · filler");
   });
 
+  it("names a cut without its source code or author", () => {
+    for (const [reason, title] of [
+      ["host:range", "2.4 s cut"],
+      ["guest:suggest", "2.4 s cut"],
+      ["filler:um", '2.4 s cut · Filler word "um"'],
+    ] as const) {
+      const record = { ...removal("r1", 4, 6.4), reason };
+      const seam = onlyCut(seamsOnTrack(project([A, B], [record]), TRACK));
+      expect(seamTitle(seam)).toBe(title);
+    }
+  });
+
   it("reads a cutaway whose record is gone as a cut with no records", () => {
     const seam = onlyCut(seamsOnTrack(project([A, B]), TRACK));
     expect(seam.records).toEqual([]);

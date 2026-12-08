@@ -1,6 +1,7 @@
 import type { AppliedEditRecord } from "../types/project";
 import { markerLabel } from "./editMarkerRegistry";
 import { capitalize } from "./format";
+import { plainReason } from "./pendingEditLabels";
 
 export function isMuteRecord(record: AppliedEditRecord): boolean {
   return (
@@ -60,7 +61,7 @@ const OPERATION_LABELS: Record<string, string> = {
   fill_gate_holes: "Gate fill",
 };
 
-/** Human title for a record, e.g. "Ripple delete", "Cut: filler:um", "Mute". */
+/** Human title for a record, e.g. "Ripple delete", "Cut: Filler word \"um\"", "Mute". */
 export function appliedEditTitle(record: AppliedEditRecord): string {
   let label: string;
   const mappedLabel = Object.hasOwn(OPERATION_LABELS, record.operation)
@@ -80,7 +81,7 @@ export function appliedEditTitle(record: AppliedEditRecord): string {
   } else {
     label = capitalize(record.operation.replaceAll("_", " "));
   }
-  const reason = record.reason?.trim();
+  const reason = plainReason(record.reason, undefined, { author: false });
   return reason ? `${label}: ${reason}` : label;
 }
 

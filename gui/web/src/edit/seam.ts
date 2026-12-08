@@ -11,6 +11,7 @@ import type {
   ProjectView,
 } from "../types/project";
 import { isRemovalRecord } from "../utils/appliedRecords";
+import { plainReason } from "../utils/pendingEditLabels";
 import { formatRulerTime } from "../utils/time";
 import { clipsAbut } from "./joinRender";
 
@@ -257,6 +258,8 @@ export function seamTitle(seam: Seam): string {
   }
   const length =
     seam.removedSec > 0 ? `${seam.removedSec.toFixed(1)} s cut` : "Cut";
-  const reason = seam.records[0]?.reason?.trim();
+  const reason = plainReason(seam.records[0]?.reason, undefined, {
+    author: false,
+  });
   return reason ? `${length} · ${reason}` : length;
 }

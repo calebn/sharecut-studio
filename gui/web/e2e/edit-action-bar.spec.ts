@@ -537,7 +537,7 @@ test.describe("Phone dock", () => {
     ).toHaveCount(0);
     await dock.getByRole("button", { name: /^More/ }).tap();
     await expect(
-      page.getByRole("menuitem", { name: "Re-record", exact: true }),
+      page.getByRole("menuitem", { name: "Record", exact: true }),
     ).toBeVisible();
     await page.screenshot({
       path: "playwright-report/words-actionbar/phone-live-more.png",

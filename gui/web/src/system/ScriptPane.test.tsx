@@ -604,7 +604,7 @@ describe("ScriptPane marks", () => {
       />,
     );
     const run = word("Suggested cut: you know,");
-    expect(within(run).getByText("Removed:")).toBeInTheDocument();
+    expect(within(run).getByText("Suggested cut:")).toBeInTheDocument();
     await user.click(run);
     await user.click(word("Suggested cut: um,"));
     expect(onSuggestionSelect.mock.calls).toEqual([["b"], ["a"]]);

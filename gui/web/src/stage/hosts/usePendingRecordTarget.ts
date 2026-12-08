@@ -19,7 +19,7 @@ type PendingRecordTargetRoom = {
 };
 
 /**
- * Hand the target Edit parked (Re-record, Record here) to the room once. It is
+ * Hand the target Edit parked (Record over a selection, Record here) to the room once. It is
  * sent while the room is in the lobby with no take; any other state means the
  * session is past choosing, so the target is dropped without a word. It waits
  * while the room has not loaded for this project, while the host cannot drive

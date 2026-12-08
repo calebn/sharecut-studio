@@ -13,6 +13,8 @@ import { capitalize } from "./format";
 import { isTightenClass, type TightenClass } from "./tightenHits";
 import { clockLabel } from "./time";
 
+const GUEST_HOST_EDIT_REASON = "Edited by host";
+
 // Keys mirror src/podcast_mcp/edits/edit_reasons.py; tests/test_edit_reasons.py fails when one is missing.
 const REASON_LABELS: Record<string, string> = {
   "guest:suggest": "Suggested by guest",
@@ -36,7 +38,7 @@ const ACOUSTIC_FLAG_LABELS: readonly (readonly [string, string])[] = [
 
 /** One label per tighten class; a new class in `tightenHits` fails to type-check until it has one. */
 const TIGHTEN_REASON_LABELS: Record<TightenClass, (tail: string) => string> = {
-  filler: (tail) => `Filler word "${tail}"`,
+  filler: (tail) => (tail ? `Filler word "${tail}"` : "Filler word"),
   pause: (tail) => (tail ? `Long pause (${tail})` : "Long pause"),
   repeat: () => "Repeated word",
   "false-start": () => "False start",
@@ -50,6 +52,23 @@ const TIGHTEN_REASON_LABELS: Record<TightenClass, (tail: string) => string> = {
 export function pendingTypeLabel(type: string): string {
   const kind = knownPendingKind(type);
   return kind ? markerLabel(kind) : capitalize(type);
+}
+
+export function pendingNoun(
+  edit: Pick<PendingEditView, "type" | "suggested_action">,
+): string {
+  if (edit.suggested_action === "shorten") return "shorter pause";
+  if (edit.suggested_action === "leave") return "leave";
+  if (edit.suggested_action === "lower") return "quieter sound";
+  return pendingTypeLabel(edit.type).toLowerCase();
+}
+
+export function pendingSubject(
+  edit: Pick<PendingEditView, "type" | "suggested_action">,
+): string {
+  return edit.suggested_action === "leave"
+    ? "suggestion to leave"
+    : `suggested ${pendingNoun(edit)}`;
 }
 
 export function pendingListRowLabel(
@@ -77,6 +96,60 @@ export function pendingListRowLabel(
     : `${kind} at ${at} · ${detail}`;
 }
 
+const REASON_PREFIX_CLASSES: readonly (readonly [string, TightenClass])[] = [
+  ["filler:acoustic", "sound"],
+  ["filler:", "filler"],
+  ["pause:", "pause"],
+  ["repetition:", "repeat"],
+  ["restart:", "false-start"],
+];
+
+const INTERNAL_REASON_LABELS: readonly (readonly [string, string | null])[] = [
+  ["nl:", "Agent edit"],
+  ["agent:", "Agent edit"],
+  ["focus:", "Focus edit"],
+  ["host:", "Your edit"],
+  ["pipeline:", "Pipeline edit"],
+  ["guest:", null],
+];
+
+function tightenClassOf(
+  reason: string,
+  kind: PendingKind | undefined,
+): TightenClass | null {
+  if (isTightenClass(kind)) return kind;
+  const match = REASON_PREFIX_CLASSES.find(([prefix]) =>
+    reason.startsWith(prefix),
+  );
+  return match ? match[1] : null;
+}
+
+export function plainReason(
+  reason: string | null | undefined,
+  kind: PendingKind | undefined,
+  { author }: { author: boolean },
+): string | null {
+  const text = reason?.trim();
+  if (!text) return null;
+  const authored =
+    REASON_LABELS[text] ??
+    (text.startsWith("nl:match:") ? "Agent edit (matched text)" : null) ??
+    (text.startsWith("nl:utterance:") ? "Agent edit (utterance)" : null);
+  if (authored) return author ? authored : null;
+  if (text === GUEST_HOST_EDIT_REASON) return author ? text : null;
+  const internal = INTERNAL_REASON_LABELS.find(([prefix]) =>
+    text.startsWith(prefix),
+  );
+  if (internal) return author ? internal[1] : null;
+  const tighten = tightenClassOf(text, kind);
+  if (tighten) {
+    return TIGHTEN_REASON_LABELS[tighten](
+      text.slice(text.indexOf(":") + 1).trim(),
+    );
+  }
+  return text;
+}
+
 /**
  * A plain label for a reason code. The server's `kind` picks the label; the reason only supplies
  * the detail after its first colon (the filler word, the pause length), never the grouping.
@@ -88,21 +161,7 @@ export function pendingReasonLabel(
   if (!reason) {
     return "No reason given";
   }
-  const exact = REASON_LABELS[reason];
-  if (exact) {
-    return exact;
-  }
-  if (reason.startsWith("nl:match:")) {
-    return "Agent edit (matched text)";
-  }
-  if (reason.startsWith("nl:utterance:")) {
-    return "Agent edit (utterance)";
-  }
-  // An older host or stale snapshot may send no kind or one this client does not know.
-  if (isTightenClass(kind)) {
-    return TIGHTEN_REASON_LABELS[kind](reason.slice(reason.indexOf(":") + 1));
-  }
-  return reason;
+  return plainReason(reason, kind, { author: true }) ?? "Other";
 }
 
 /** Shown when Approve/Reject was saved but is still waiting to send. */

@@ -263,7 +263,7 @@ test("phone pending controls stay clear of handles and dense labels follow layou
       name: "Edit actions",
     }),
   ).toHaveCount(1);
-  for (const name of ["Approve", "Reject"]) {
+  for (const name of ["Cut", "Keep"]) {
     const box = await actionbar.getByRole("button", { name }).boundingBox();
     expect(box?.height).toBeGreaterThanOrEqual(44);
   }
@@ -436,7 +436,7 @@ test("phone pending controls stay clear of handles and dense labels follow layou
     .getByRole("slider", { name: "Timeline position" })
     .click({ position: { x: 300, y: 12 } });
   await expect(
-    selectionBar(page).getByRole("button", { name: "Approve", exact: true }),
+    selectionBar(page).getByRole("button", { name: "Cut", exact: true }),
   ).toHaveCount(0);
   await altClickSplit(page, page.locator(".clip-block").first());
   const reselectHit = dragRegion.first().locator(".pending-hit");

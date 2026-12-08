@@ -713,7 +713,7 @@ test("dragging the grip down past the dock clears the selection: portrait-390", 
   await expect(page.locator(`${lane} .clip-block.selected`)).toHaveCount(0);
 });
 
-test("a pending edit's Approve and Reject stay reachable on the sheet at enlarged text sizes", async ({
+test("a pending edit's Cut and Keep stay reachable on the sheet at enlarged text sizes", async ({
   page,
   context,
   browserName,
@@ -767,7 +767,7 @@ test("a pending edit's Approve and Reject stay reachable on the sheet at enlarge
       const card = takeover
         ? page.locator(".sys-inspector-takeover")
         : page.locator(host);
-      await expect(card.getByRole("button", { name: "Approve" })).toBeVisible();
+      await expect(card.getByRole("button", { name: "Cut" })).toBeVisible();
       if (takeover) {
         const dialog = page.locator(".sys-inspector-takeover");
         await expect(dialog).toBeVisible();
@@ -776,7 +776,7 @@ test("a pending edit's Approve and Reject stay reachable on the sheet at enlarge
         ).toBeVisible();
       }
       await settleAnimations(card);
-      await waitForSettledLayout(card.getByRole("button", { name: "Approve" }));
+      await waitForSettledLayout(card.getByRole("button", { name: "Cut" }));
       await frame(
         page,
         info,
@@ -814,8 +814,8 @@ test("a pending edit's Approve and Reject stay reachable on the sheet at enlarge
               };
             };
             return {
-              approve: reach("Approve"),
-              reject: reach("Reject"),
+              approve: reach("Cut"),
+              reject: reach("Keep"),
             };
           },
           [takeover, host] as const,
@@ -841,7 +841,7 @@ test("a pending edit's Approve and Reject stay reachable on the sheet at enlarge
   );
   const takeover = page.locator(".sys-inspector-takeover");
   await ((await takeover.count()) > 0 ? takeover : page.locator(DOCK))
-    .getByRole("button", { name: "Reject" })
+    .getByRole("button", { name: "Keep" })
     .click();
   await expect
     .poll(

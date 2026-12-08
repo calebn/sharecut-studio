@@ -1023,7 +1023,7 @@ describe("verbs that call other commands", () => {
     expect(play).toHaveBeenCalled();
   });
 
-  it("parks a Replace target and opens Record on Re-record over a range", async () => {
+  it("parks a Replace target and opens Record on Record over a range", async () => {
     const open = vi.fn(() => ({ status: "ok" as const }));
     registerCommand("stage.record", open);
     host(EDIT_SELECTIONS.rangeOnAllTracks);
@@ -1037,7 +1037,7 @@ describe("verbs that call other commands", () => {
     expect(open).toHaveBeenCalledTimes(1);
   });
 
-  it("parks the selected words as the script of a Re-record over words", async () => {
+  it("parks the selected words as the script of a Record over words", async () => {
     registerCommand("stage.record", () => ({ status: "ok" as const }));
     host(EDIT_SELECTIONS.liveWords);
     await runEditVerb("record", factsOf()!);
@@ -1129,7 +1129,7 @@ describe("verbs that call other commands", () => {
     expect(useDawStore.getState().pendingRecordTarget).toBeNull();
   });
 
-  it("offers Re-record only on a selection a take can replace", () => {
+  it("offers Record only on a selection a take can replace", () => {
     host(EDIT_SELECTIONS.rangeOnAllTracks);
     const s = useDawStore.getState();
     const ids = (facts: EditFacts) =>
@@ -1144,12 +1144,12 @@ describe("verbs that call other commands", () => {
     ).not.toContain("record");
   });
 
-  it("labels Record as Re-record over a range and Record here on the playhead", () => {
+  it("labels Record as Record over a range and Record here on the playhead", () => {
     host(EDIT_SELECTIONS.rangeOnAllTracks);
     const over = barModelOf(factsOf()!, useDawStore.getState()).items.find(
       (item) => item.id === "record",
     );
-    expect(over?.label).toBe("Re-record");
+    expect(over?.label).toBe("Record");
     host(null, { playheadSec: 6 });
     const record = barModelOf(factsOf()!, useDawStore.getState()).items.find(
       (item) => item.id === "record",
@@ -2639,13 +2639,19 @@ describe("the Action bar's Approve and Reject on every pending edit", () => {
     ["lower", { suggested_action: "lower" }, "lower", "Keep"],
     ["split", { type: "split", suggested_action: "cut" }, "approve", "Reject"],
     ["leave", { suggested_action: "leave" }, "approve", "Reject"],
-    ["no action", { suggested_action: null }, "approve", "Reject"],
-    ["exact range", exact, "approve", "Reject"],
+    ["no action", { suggested_action: null }, "cut", "Keep"],
+    [
+      "no action mute",
+      { type: "mute", suggested_action: null },
+      "approve",
+      "Reject",
+    ],
+    ["exact range", exact, "cut", "Keep"],
     [
       "exact range that suggests shortening",
       { ...exact, suggested_action: "shorten" },
-      "approve",
-      "Reject",
+      "cut",
+      "Keep",
     ],
   ] as const)("words a %s suggestion", (_name, over, primary, reject) => {
     withEdit(over);
@@ -2674,7 +2680,7 @@ describe("the Action bar's Approve and Reject on every pending edit", () => {
     ],
   ] as const)("gates an exact range for %s", (_name, extra, reason) => {
     withEdit(exact, extra);
-    expect(model().primary?.id).toBe("approve");
+    expect(model().primary?.id).toBe("cut");
     expect(model().primary?.disabledReason).toBe(reason);
     expect(keepOf()?.disabledReason).toBe(reason);
   });
@@ -2838,7 +2844,7 @@ describe("the Action bar's Approve and Reject on every pending edit", () => {
   it("shows a viewer an exact range's disabled Approve and Reject, and an ordinary suggestion nothing", () => {
     withEdit(exact, share("view", VIEWER_CAPABILITIES));
     expect(model().items.map((i) => i.id)).toEqual(["hear", "comment", "keep"]);
-    expect(model().primary?.id).toBe("approve");
+    expect(model().primary?.id).toBe("cut");
     withEdit({}, share("view", VIEWER_CAPABILITIES));
     expect(model().items.map((i) => i.id)).toEqual(["hear", "comment"]);
     expect(model().primary).toBeNull();

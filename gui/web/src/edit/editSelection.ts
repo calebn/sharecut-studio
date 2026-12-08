@@ -6,7 +6,7 @@ import type {
   TimelineSpan,
 } from "../types/project";
 import { isRemovalRecord } from "../utils/appliedRecords";
-import { pendingOffersCut } from "../utils/pendingOffersCut";
+import { pendingCutsAudio, pendingOffersCut } from "../utils/pendingOffersCut";
 import { findTranscriptWord } from "../utils/transcript";
 import { appliedMuteTimelineSpan } from "./appliedMute";
 import { roomToneGaps } from "./roomToneGaps";
@@ -52,6 +52,7 @@ export interface EditFacts {
   /** The pending edit's table default, which names the suggestion's primary verb. */
   readonly suggestedAction: PendingSuggestedAction;
   readonly pendingOffersCut: boolean;
+  readonly pendingCutsAudio: boolean;
   readonly exactRange: boolean;
   readonly pendingSplit: boolean;
   readonly commentResolved: boolean;
@@ -293,6 +294,7 @@ export function editFacts(
     hasGap: range !== null && roomToneGaps(project, range).length > 0,
     suggestedAction: pending?.suggested_action ?? null,
     pendingOffersCut: pending !== null && pendingOffersCut(pending),
+    pendingCutsAudio: pending !== null && pendingCutsAudio(pending),
     exactRange: pending?.exact_range != null,
     pendingSplit: pending?.type === "split",
     commentResolved:

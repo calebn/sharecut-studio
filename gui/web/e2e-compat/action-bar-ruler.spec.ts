@@ -129,10 +129,10 @@ async function expectCardOutcome(
       expect(bottom).toBeLessThanOrEqual(panel.top + 0.5);
   }
   await expectHitTestable(
-    bar.getByRole("button", { name: "Approve", exact: true }),
+    bar.getByRole("button", { name: "Cut", exact: true }),
   );
   await expectHitTestable(
-    bar.getByRole("button", { name: "Reject", exact: true }),
+    bar.getByRole("button", { name: "Keep", exact: true }),
   );
 }
 
@@ -160,7 +160,7 @@ function run(name: string) {
 for (const name of Object.keys(VIEWPORTS)) {
   test.describe(`pending actions at ${name}`, () => {
     test(
-      "the Action bar keeps Approve and Reject reachable beside the selection",
+      "the Action bar keeps Cut and Keep reachable beside the selection",
       run(name),
     );
   });

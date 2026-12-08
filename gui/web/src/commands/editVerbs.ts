@@ -742,7 +742,7 @@ async function openRecordWith(
 }
 
 /**
- * The Record verb from Edit. Over words or a range it is Re-record: a pickup
+ * The Record verb from Edit. Over words or a range it is Record over a selection: a pickup
  * that replaces the selection. On the playhead it is Record here: an insert.
  */
 async function record(facts: EditFacts): Promise<ExecuteResult> {
@@ -1205,7 +1205,7 @@ export function barModelOf(
         return reason ? { id, disabledReason: reason } : item;
       }
       if (id === "record")
-        return { id, label: rangeLike ? "Re-record" : "Record here" };
+        return { id, label: rangeLike ? "Record" : "Record here" };
       if (id === "export") {
         if (exporting)
           return {

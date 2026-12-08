@@ -127,7 +127,7 @@ function buildCutToast(
   const head = `Cut "${shortWords(words)}" · ${formatSeconds(seconds)}`;
   if (more === 0) return { message: head };
   return {
-    message: `${head} · ${more} more`,
+    message: `${head} · ${more} more like it`,
     follow: { words, cutKeys: [...cutKeys] },
     action:
       more <= CUT_ALL_MAX_HITS

@@ -199,12 +199,12 @@ for (const { width, height, corner: hasCorner } of pendingLayouts) {
             "the card's Close button is the topmost thing at its center",
           ).toBe(true);
           const approve = strip.getByRole("button", {
-            name: "Approve",
+            name: "Cut",
             exact: true,
           });
           expect(
             await centerHit(approve, approve),
-            "the Action bar's Approve is the topmost thing at its center",
+            "the Action bar's Cut is the topmost thing at its center",
           ).toBe(true);
         });
       } finally {
