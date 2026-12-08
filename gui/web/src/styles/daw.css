@@ -32,6 +32,7 @@
 @import "./partials/system-script-notice.css";
 @import "./partials/system-script-waiting.css";
 @import "./partials/system-script-trackmute.css";
+@import "./partials/system-script-measure.css";
 @import "./partials/system-player-ab.css";
 @import "./partials/system-player-expanded.css";
 @import "./partials/system-review.css";

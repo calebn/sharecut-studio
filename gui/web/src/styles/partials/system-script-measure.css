@@ -1,0 +1,57 @@
+.sys-script {
+  container: sys-script / inline-size;
+}
+
+.sys-script-body {
+  --script-gutter: 5.5rem;
+  --script-measure: 68ch;
+  padding-inline-start: max(
+    var(--space-6),
+    calc((100cqi - var(--script-measure)) / 2 - var(--script-gutter))
+  );
+  padding-inline-end: max(
+    var(--space-6),
+    min(
+      calc((100cqi - var(--script-measure)) / 2),
+      calc(
+        100cqi -
+        var(--script-measure) -
+        var(--script-gutter) -
+        var(--space-6)
+      )
+    )
+  );
+}
+
+@container sys-script (width < 28.5rem) {
+  .sys-script-body {
+    padding-inline: var(--space-4);
+  }
+
+  .sys-script-turn {
+    grid-template-columns: minmax(0, 1fr);
+    max-inline-size: none;
+  }
+
+  .sys-script-margin {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-3);
+    padding-inline-end: 0;
+    padding-block-end: var(--space-1);
+  }
+
+  .sys-script-margin:empty {
+    display: none;
+  }
+
+  .sys-script-track-muted {
+    margin-inline-start: calc(var(--space-1) - var(--space-3));
+  }
+
+  @media (pointer: coarse) {
+    button.sys-script-time {
+      min-inline-size: max(var(--touch-min), 5rem);
+    }
+  }
+}
