@@ -955,6 +955,114 @@ describe("readyRows", () => {
     ).toBe("done");
   });
 
+  describe("covered zero-word transcribe completion", () => {
+    const summary = "2 processed, 0 reused, 0 words";
+    const completion = (text: string | undefined, extra = {}) =>
+      pipelineJobSnapshot({
+        status: "ok",
+        steps: [step("transcribe_tracks", "ok", { summary: text })],
+        ...extra,
+      });
+    const rowFor = (
+      job = completion(summary),
+      overrides: Partial<ReadyInput> = {},
+    ) =>
+      at(
+        readyRows({
+          ...base,
+          sourceCount: 2,
+          fileCount: 2,
+          transcribed: true,
+          jobCoversMedia: true,
+          job,
+          ...overrides,
+        }),
+        1,
+      );
+
+    it.each([summary, summary + ", 1 timing flags"])(
+      "explains a known zero-word result without changing readiness: %s",
+      (text) => {
+        expect(rowFor(completion(text))).toMatchObject({
+          state: "done",
+          detail: "No words found in this run",
+        });
+        expect(rowFor(completion(text)).action).toBeUndefined();
+      },
+    );
+
+    it.each([
+      "1 processed, 1 reused, 24 words",
+      "2 processed, 0 reused, 10 words",
+      "Checked 0 words",
+      "2 processed, 0 reused, 0 words dropped",
+      undefined,
+    ])(
+      "preserves the existing copy for nonzero or unrecognized results: %s",
+      (text) => {
+        expect(rowFor(completion(text))).toMatchObject({
+          state: "done",
+          detail: "2 speakers",
+        });
+      },
+    );
+
+    it("does not misread stale, skipped or unfinished jobs", () => {
+      expect(
+        rowFor(completion(summary), { jobCoversMedia: false }).detail,
+      ).toBe("2 speakers");
+      expect(
+        rowFor(completion(summary), {
+          jobCoversMedia: false,
+          transcribed: false,
+        }).state,
+      ).toBe("queued");
+      expect(
+        rowFor(
+          completion(summary, { steps: [], skip_steps: ["transcribe_tracks"] }),
+        ).detail,
+      ).toBe("Existing transcripts kept");
+      expect(
+        rowFor(completion(summary, { status: "running" })).detail,
+      ).not.toContain("No words found");
+      expect(
+        rowFor(
+          completion(summary, {
+            status: "ok",
+            steps: [step("transcribe_tracks", "error", { summary })],
+          }),
+        ).state,
+      ).toBe("failed");
+    });
+
+    it("keeps reuse information when the run found zero words", () => {
+      const reused = completion("0 processed, 2 reused, 0 words", {
+        steps: [
+          step("transcribe_tracks", "ok", {
+            summary: "0 processed, 2 reused, 0 words",
+            reuse: { reused: 2, recomputed: 0 },
+          }),
+        ],
+      });
+      expect(rowFor(reused)).toMatchObject({
+        state: "done",
+        detail: "No words found in this run · 0 new · 2 reused",
+      });
+    });
+
+    it("keeps the word-timing model note and Get action", () => {
+      expect(
+        rowFor(completion(summary), { approximateTiming: ALIGNER_NEED }),
+      ).toMatchObject({
+        state: "needs-you",
+        detail:
+          "No words found in this run. Word timing is approximate, so cuts may clip word edges.",
+        model: ALIGNER_NEED,
+        modelGetAction: "get-word-timing",
+      });
+    });
+  });
+
   it("does not read done when audio arrived after the finished run", () => {
     const finished = pipelineJobSnapshot({
       status: "ok",

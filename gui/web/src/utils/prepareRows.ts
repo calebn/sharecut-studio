@@ -1,3 +1,5 @@
+import type { PipelineStepTiming } from "../types/pipeline";
+
 export type ReadyRowId = "add" | "transcribe" | "align" | "clean" | "suggest";
 
 export const ROW_ORDER: readonly ReadyRowId[] = [
@@ -52,4 +54,17 @@ export const ROW_ACTIVITY: Readonly<Record<ReadyRowId, string>> = {
 export function stepActivity(step: string): string | undefined {
   const row = RUN_WINDOW_ROW[step] ?? ownerRow(step);
   return row === undefined || row === "add" ? undefined : ROW_ACTIVITY[row];
+}
+
+export function reuseFromSteps(
+  steps: readonly PipelineStepTiming[],
+): string | undefined {
+  let reused = 0;
+  let recomputed = 0;
+  for (const step of steps) {
+    if (!step.reuse) continue;
+    reused += step.reuse.reused;
+    recomputed += step.reuse.recomputed;
+  }
+  return reused > 0 ? `${recomputed} new · ${reused} reused` : undefined;
 }
