@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  consentBounds,
   consentLeadMs,
   partialCoverage,
   spansFromMetas,
@@ -243,7 +244,12 @@ describe("partialCoverage for the host rows", () => {
     stopped_wall_ms: 600_000,
     pauses: [],
   } as unknown as TakeState;
-  const snapshot = { take_index: 0, state: "stopped" } as RecordSnapshot;
+  const snapshotWith = (consented: number | null) =>
+    ({
+      take_index: 0,
+      state: "stopped",
+      participants: [{ participant_id: "g", consented_wall_ms: consented }],
+    }) as unknown as RecordSnapshot;
   const rows = [
     {
       take_index: 0,
@@ -254,12 +260,12 @@ describe("partialCoverage for the host rows", () => {
   ] as never;
 
   it("reads a late joiner's complete take as full once a later consent re-stamped them or cleared the stamp", () => {
-    expect(partialCoverage(rows, take, snapshot, 710_000)).toBeNull();
-    expect(partialCoverage(rows, take, snapshot, null)).toBeNull();
+    expect(partialCoverage(rows, take, snapshotWith(710_000), "g")).toBeNull();
+    expect(partialCoverage(rows, take, snapshotWith(null), "g")).toBeNull();
   });
 
   it("still counts the lead-in as missing when the consent predates the take", () => {
-    expect(partialCoverage(rows, take, snapshot, -5_000)).toEqual({
+    expect(partialCoverage(rows, take, snapshotWith(-5_000), "g")).toEqual({
       keptSec: 300,
       takeSec: 600,
     });
@@ -312,5 +318,122 @@ describe("takeLengthMs", () => {
     } as unknown as TakeState;
     const snapshot = { take_index: 1, state: "stopped" } as RecordSnapshot;
     expect(takeLengthMs(take, snapshot)).toBe(80_000);
+  });
+});
+
+describe("consent windows", () => {
+  const take = {
+    take_index: 0,
+    session_start_wall_ms: 1_000,
+    stopped_wall_ms: 601_000,
+    pauses: [{ seq: 0, pause_wall_ms: 101_000, resume_wall_ms: 111_000 }],
+    consent_windows: {
+      g: [
+        { start_wall_ms: 1_000, end_wall_ms: 201_000 },
+        { start_wall_ms: 301_000, end_wall_ms: null },
+      ],
+      late: [{ start_wall_ms: 61_000, end_wall_ms: null }],
+      left: [{ start_wall_ms: 1_000, end_wall_ms: 501_000 }],
+    },
+  } as unknown as TakeState;
+
+  it("excuses a decline until the next accept, on the recording clock", () => {
+    expect(consentBounds(take, "g", 999_999)).toEqual({
+      leadMs: 0,
+      declined: [{ startMs: 190_000, durationMs: 100_000 }],
+    });
+  });
+
+  it("keeps each take's own lead, whatever a later consent stamped", () => {
+    expect(consentBounds(take, "late", 999_999)).toEqual({
+      leadMs: 60_000,
+      declined: [],
+    });
+  });
+
+  it("excuses a decline that no accept followed until the stop", () => {
+    expect(consentBounds(take, "left", null).declined).toEqual([
+      { startMs: 490_000, durationMs: 100_000 },
+    ]);
+  });
+
+  it("falls back to the single consent time for a take stored without windows", () => {
+    const legacy = { ...take, consent_windows: undefined } as TakeState;
+    expect(consentBounds(legacy, "g", 31_000)).toEqual({
+      leadMs: 30_000,
+      declined: [],
+    });
+  });
+
+  it("reads a decline-then-reaccept take as full, owing only the consented time", () => {
+    const coverage = takeCoverage(
+      [
+        { startMs: 0, durationMs: 190_000 },
+        { startMs: 290_000, durationMs: 300_000 },
+      ],
+      590_000,
+      0,
+      [{ startMs: 190_000, durationMs: 100_000 }],
+    );
+    expect(coverage).toEqual({
+      kind: "full",
+      takeMs: 490_000,
+      keptMs: 490_000,
+    });
+  });
+
+  it("still counts a real hole outside the declined span", () => {
+    const coverage = takeCoverage(
+      [
+        { startMs: 0, durationMs: 190_000 },
+        { startMs: 300_000, durationMs: 290_000 },
+      ],
+      590_000,
+      0,
+      [{ startMs: 190_000, durationMs: 100_000 }],
+    );
+    expect(coverage).toMatchObject({
+      kind: "partial",
+      takeMs: 490_000,
+      keptMs: 480_000,
+      gaps: [{ startMs: 290_000, durationMs: 10_000 }],
+    });
+  });
+
+  it("never reports more kept than owed when audio ran past a decline", () => {
+    const coverage = takeCoverage(
+      [{ startMs: 0, durationMs: 590_000 }],
+      590_000,
+      0,
+      [{ startMs: 190_000, durationMs: 100_000 }],
+    );
+    expect(coverage).toEqual({
+      kind: "full",
+      takeMs: 490_000,
+      keptMs: 490_000,
+    });
+  });
+
+  it("lets the host's partial check read the windows too", () => {
+    const rows = [
+      {
+        take_index: 0,
+        segment_index: 0,
+        join_offset_ms: 0,
+        byte_length: 44 + 190_000 * 96,
+      },
+      {
+        take_index: 0,
+        segment_index: 1,
+        join_offset_ms: 290_000,
+        byte_length: 44 + 300_000 * 96,
+      },
+    ] as never;
+    const snapshot = {
+      take_index: 0,
+      state: "stopped",
+      participants: [{ participant_id: "g", consented_wall_ms: 301_000 }],
+    } as unknown as RecordSnapshot;
+    expect(partialCoverage(rows, take, snapshot, "g")).toBeNull();
   });
 });

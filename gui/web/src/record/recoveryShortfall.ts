@@ -20,6 +20,7 @@ export function takeShortfalls(
     take_index: number;
     recording_ms: number;
     consent_lead_ms?: number | null;
+    declined_spans?: { start_ms: number; duration_ms: number }[];
   }[],
   rows: readonly SegmentAckRow[],
   participantId: string,
@@ -43,6 +44,10 @@ export function takeShortfalls(
         spansFromRows(own),
         Math.max(0, take.recording_ms),
         take.consent_lead_ms ?? Number.POSITIVE_INFINITY,
+        (take.declined_spans ?? []).map((span) => ({
+          startMs: span.start_ms,
+          durationMs: span.duration_ms,
+        })),
       );
       if (coverage.kind !== "partial") {
         return [];

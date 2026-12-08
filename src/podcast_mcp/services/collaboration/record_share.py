@@ -44,9 +44,9 @@ def lookup_record_share(token: str) -> Mapping[str, Any]:
 def _recovery_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapRecoveryPayload:
     from podcast_mcp.services.record import (
         RecordUploadService,
-        consent_lead_ms,
         owed_segments,
         recording_ms_at,
+        take_consent_bounds,
         validate_recovery_eligibility,
     )
 
@@ -69,23 +69,30 @@ def _recovery_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapRecoveryPayloa
         take_idx = int(seg["take_index"])
         seg_idx = int(seg["segment_index"])
         have_max_by_take[take_idx] = max(have_max_by_take.get(take_idx, -1), seg_idx)
-    takes: list[RecordRecoveryBootstrapTake] = [
-        {
-            "take_index": take.take_index,
-            "recording_ms": recording_ms_at(
-                take,
-                wall_ms=(
-                    take.stopped_wall_ms
-                    if take.stopped_wall_ms is not None
-                    else take.session_start_wall_ms
+    takes: list[RecordRecoveryBootstrapTake] = []
+    for take in consented_takes:
+        lead_ms, declined = take_consent_bounds(take, participant_id, person.consented_wall_ms)
+        takes.append(
+            {
+                "take_index": take.take_index,
+                "recording_ms": recording_ms_at(
+                    take,
+                    wall_ms=(
+                        take.stopped_wall_ms
+                        if take.stopped_wall_ms is not None
+                        else take.session_start_wall_ms
+                    ),
                 ),
-            ),
-            "stopped_wall_ms": take.stopped_wall_ms,
-            "owed_segments": owed_segments(take, person, have_max_by_take.get(take.take_index, -1)),
-            "consent_lead_ms": consent_lead_ms(take, person.consented_wall_ms),
-        }
-        for take in consented_takes
-    ]
+                "stopped_wall_ms": take.stopped_wall_ms,
+                "owed_segments": owed_segments(
+                    take, person, have_max_by_take.get(take.take_index, -1)
+                ),
+                "consent_lead_ms": lead_ms,
+                "declined_spans": [
+                    {"start_ms": start, "duration_ms": duration} for start, duration in declined
+                ],
+            }
+        )
     payload: RecordBootstrapRecoveryPayload = {
         "mode": "record_recovery",
         "kind": SHARE_KIND_RECORD,

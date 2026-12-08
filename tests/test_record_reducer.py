@@ -746,6 +746,63 @@ def test_mid_take_accept_and_decline_update_current_take_only() -> None:
     assert before_decline.takes[0].consented_participant_ids == ["p_host", "p_b", "p_g"]
 
 
+def test_take_consent_windows_follow_start_decline_and_accept() -> None:
+    snap = empty_record_snapshot("sess")
+    snap = _join(snap, pid="p_host", role="host", name="Host", now=0)
+    snap = _join(snap, pid="p_g", role="guest", name="Ava", now=1, seq=2)
+    snap = apply_record_command(
+        snap, _cmd("Consent", pid="p_g", payload={"accepted": True}, seq=3), now_wall_ms=2
+    )
+    snap = apply_record_command(snap, _cmd("Start", role="host", pid="p_host"), now_wall_ms=10)
+
+    def windows(pid: str) -> list[tuple[int, int | None]]:
+        return [(w.start_wall_ms, w.end_wall_ms) for w in snap.takes[-1].consent_windows[pid]]
+
+    assert windows("p_host") == [(10, None)]
+    assert windows("p_g") == [(10, None)]
+    # Join again mid-take (after a lost mic, say) keeps the open window.
+    snap = apply_record_command(
+        snap, _cmd("Consent", pid="p_g", payload={"accepted": True}, seq=4), now_wall_ms=15
+    )
+    assert windows("p_g") == [(10, None)]
+    snap = apply_record_command(
+        snap, _cmd("Consent", pid="p_g", payload={"accepted": False}, seq=5), now_wall_ms=20
+    )
+    snap = apply_record_command(
+        snap, _cmd("Consent", pid="p_g", payload={"accepted": True}, seq=6), now_wall_ms=30
+    )
+    assert windows("p_g") == [(10, 20), (30, None)]
+    snap = _join(snap, pid="p_late", role="guest", name="Lee", now=31, seq=7)
+    snap = apply_record_command(
+        snap, _cmd("Consent", pid="p_late", payload={"accepted": True}, seq=8), now_wall_ms=32
+    )
+    assert windows("p_late") == [(32, None)]
+    snap = apply_record_command(
+        snap,
+        _cmd("RemoveParticipant", role="host", pid="p_host", payload={"participant_id": "p_late"}),
+        now_wall_ms=40,
+    )
+    assert windows("p_late") == [(32, 40)]
+    snap = apply_record_command(snap, _cmd("Stop", role="host", pid="p_host"), now_wall_ms=50)
+    snap = apply_record_command(snap, _cmd("Start", role="host", pid="p_host"), now_wall_ms=60)
+    assert snap.takes[0].consent_windows["p_g"][-1].end_wall_ms is None
+    assert windows("p_g") == [(60, None)]
+    assert "p_late" not in snap.takes[1].consent_windows
+
+
+def test_a_take_stored_without_consent_windows_gets_none_mid_take() -> None:
+    snap = empty_record_snapshot("sess")
+    snap = _join(snap, pid="p_host", role="host", name="Host", now=0)
+    snap = apply_record_command(snap, _cmd("Start", role="host", pid="p_host"), now_wall_ms=10)
+    snap.takes[0].consent_windows = {}
+    snap = _join(snap, pid="p_g", role="guest", name="Ava", now=11, seq=2)
+    snap = apply_record_command(
+        snap, _cmd("Consent", pid="p_g", payload={"accepted": True}, seq=3), now_wall_ms=12
+    )
+    assert snap.takes[0].consented_participant_ids == ["p_host", "p_g"]
+    assert snap.takes[0].consent_windows == {}
+
+
 def test_rejoin_between_takes_keeps_prior_take_consent() -> None:
     snap = empty_record_snapshot("sess")
     snap = _join(snap, pid="p_host", role="host", name="Host", now=0)

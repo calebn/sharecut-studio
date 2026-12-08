@@ -26,6 +26,13 @@ class RecordPauseEntryResponse(BaseModel):
     pause_reason: Literal["host_reconnect"] | None = None
 
 
+class RecordConsentWindowResponse(BaseModel):
+    """A stretch of one take during which a recorded participant had consented."""
+
+    start_wall_ms: int
+    end_wall_ms: int | None = None
+
+
 class RecordTakeStateResponse(BaseModel):
     """Take state inside a host record room snapshot."""
 
@@ -36,6 +43,7 @@ class RecordTakeStateResponse(BaseModel):
     pauses: list[RecordPauseEntryResponse] = Field(default_factory=list)
     consented_participant_ids: list[str]
     segment_reports: dict[str, int] = Field(default_factory=dict)
+    consent_windows: dict[str, list[RecordConsentWindowResponse]] = Field(default_factory=dict)
     discarded: bool = False
 
 
@@ -412,6 +420,13 @@ class RecordBootstrapBuildResponse(BaseModel):
     upload: bool
 
 
+class RecordRecoveryDeclinedSpanResponse(BaseModel):
+    """Recording-clock span of a take this recovery guest had declined."""
+
+    start_ms: int
+    duration_ms: int
+
+
 class RecordRecoveryBootstrapTakeResponse(BaseModel):
     """Take metadata exposed to recovery guests on bootstrap."""
 
@@ -420,6 +435,7 @@ class RecordRecoveryBootstrapTakeResponse(BaseModel):
     stopped_wall_ms: int | None
     owed_segments: int
     consent_lead_ms: int | None
+    declined_spans: list[RecordRecoveryDeclinedSpanResponse] = Field(default_factory=list)
 
 
 class IceServerResponse(BaseModel):

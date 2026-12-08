@@ -44,9 +44,7 @@ function takeSaveFold(
               rows.filter((row) => row.participant_id === id),
               take,
               snapshot,
-              snapshot.participants.find(
-                (person) => person.participant_id === id,
-              )?.consented_wall_ms,
+              id,
             ) !== null,
         )
       : [],

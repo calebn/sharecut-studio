@@ -1616,3 +1616,4 @@ def test_recovery_bootstrap_reports_owed_segments_for_paused_take(
     assert payload["takes"][0]["owed_segments"] == 2
     # The guest consented before Start, so the whole take is theirs to hold.
     assert payload["takes"][0]["consent_lead_ms"] == 0
+    assert payload["takes"][0]["declined_spans"] == []

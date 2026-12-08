@@ -88,6 +88,22 @@ describe("takeShortfalls", () => {
     ).toEqual([]);
   });
 
+  it("does not count the time the guest had declined", () => {
+    const takes = [
+      {
+        take_index: 0,
+        recording_ms: 65_000,
+        consent_lead_ms: 0,
+        declined_spans: [{ start_ms: 20_000, duration_ms: 20_000 }],
+      },
+    ];
+    const rows = [
+      row({ durationMs: 20_000 }),
+      row({ segment_index: 1, join_offset_ms: 40_000, durationMs: 25_000 }),
+    ];
+    expect(takeShortfalls(takes, rows, "p_guest")).toEqual([]);
+  });
+
   it("says nothing for a take with a row of unknown size", () => {
     expect(
       takeShortfalls(

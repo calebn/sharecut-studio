@@ -2047,6 +2047,12 @@ export interface RecordBootstrapRoomCapsResponse {
   producer_cap: number;
 }
 
+/** A stretch of one take during which a recorded participant had consented. */
+export interface RecordConsentWindowResponse {
+  start_wall_ms: number;
+  end_wall_ms?: number | null;
+}
+
 /** Wire payload for ``POST /api/record/discard-take``. */
 export interface RecordDiscardTakeResponse {
   session_id: string;
@@ -2143,6 +2149,13 @@ export interface RecordRecoveryBootstrapTakeResponse {
   stopped_wall_ms: number | null;
   owed_segments: number;
   consent_lead_ms: number | null;
+  declined_spans?: Array<RecordRecoveryDeclinedSpanResponse>;
+}
+
+/** Recording-clock span of a take this recovery guest had declined. */
+export interface RecordRecoveryDeclinedSpanResponse {
+  start_ms: number;
+  duration_ms: number;
 }
 
 /** Minted or existing recovery link descriptor. */
@@ -2352,6 +2365,7 @@ export interface RecordTakeStateResponse {
   pauses?: Array<RecordPauseEntryResponse>;
   consented_participant_ids: Array<string>;
   segment_reports?: Record<string, number>;
+  consent_windows?: Record<string, Array<RecordConsentWindowResponse>>;
   discarded?: boolean;
 }
 
