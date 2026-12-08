@@ -4276,7 +4276,7 @@ describe("Record stage session target", () => {
       mount();
       exec.mockImplementationOnce(async () => {
         useRecordHostStore.getState().setSnapshot(readyLobby as never);
-        return { status: "disabled" as const, reason: "No" };
+        return { status: "disabled" as const, reason: "No" } as never;
       });
       await userEvent.click(
         await screen.findByRole("button", { name: "Record without a guest" }),

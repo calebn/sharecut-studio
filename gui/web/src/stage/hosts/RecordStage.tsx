@@ -73,11 +73,7 @@ import {
   END_ROOM_SAVING_LABEL,
   type RoomViewProps,
 } from "../../system/RoomView";
-import {
-  isPhoneWidth,
-  lookingInCount,
-  roomViewerWidth,
-} from "../../system/roomViewModel";
+import { lookingInCount, roomViewerWidth } from "../../system/roomViewModel";
 import { TakesTray } from "../../system/TakesTray";
 import { UnreadStore } from "../../system/useUnreadNotes";
 import { dbToFraction } from "../../ui/metering";
@@ -716,7 +712,6 @@ function RecordStageBody({
   }
   const unreadStore = held.store;
 
-  const viewerWidth = roomViewerWidth(shell, landscape);
   const roomProps: RoomViewProps | null = snapshot
     ? {
         seat: "host",
@@ -725,9 +720,9 @@ function RecordStageBody({
         people,
         lookingIn: lookingInCount(snapshot.watchers),
         phase,
-        viewerWidth,
+        viewerWidth: roomViewerWidth(shell, landscape),
         alerts,
-        defaultNotesOpen: !isPhoneWidth(viewerWidth),
+        defaultNotesOpen: shell !== "phone",
         collapseNotesInTake: true,
         unreadStore,
         notes: noteItems(snapshot, host?.participant_id),
