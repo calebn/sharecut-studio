@@ -91,7 +91,13 @@ export type ReadinessFacts = {
   hasRestorableEdits?: boolean;
 };
 
-export type ReadinessFix = { label: string; stage: StageId; target?: string };
+export type ReadinessFix = {
+  label: string;
+  /** The accessible name, when the label alone does not name the check. */
+  name?: string;
+  stage: StageId;
+  target?: string;
+};
 
 export type ReadinessRow = {
   id: string;
@@ -102,6 +108,13 @@ export type ReadinessRow = {
 };
 
 const TRUE_PEAK_LIMIT = -1.5;
+
+const fixOf = (
+  label: string,
+  name: string,
+  stage: StageId,
+  target: string,
+): ReadinessFix => ({ label, name, stage, target });
 
 export function readinessRows(facts: ReadinessFacts): ReadinessRow[] {
   const target = LOUDNESS.find((l) => l.id === facts.loudness)?.lufs ?? -16;
@@ -118,7 +131,7 @@ export function readinessRows(facts: ReadinessFacts): ReadinessRow[] {
       fix:
         openSuggestions === 0
           ? undefined
-          : { label: "Review", stage: "review", target: "suggestions" },
+          : fixOf("Fix", "Fix suggestions", "review", "suggestions"),
     },
     {
       id: "comments",
@@ -128,7 +141,7 @@ export function readinessRows(facts: ReadinessFacts): ReadinessRow[] {
       fix:
         openComments === 0
           ? undefined
-          : { label: "Resolve", stage: "review", target: "comments" },
+          : fixOf("Resolve", "Resolve comments", "review", "comments"),
     },
     {
       id: "unsure",
@@ -143,7 +156,7 @@ export function readinessRows(facts: ReadinessFacts): ReadinessRow[] {
       fix:
         facts.unsureWordsLeft === 0
           ? undefined
-          : { label: "Check", stage: "review", target: "unsure-words" },
+          : fixOf("Fix", "Fix unsure words", "review", "unsure-words"),
     },
     {
       id: "mix",
@@ -184,7 +197,7 @@ export function readinessRows(facts: ReadinessFacts): ReadinessRow[] {
           : dbtp(facts.truePeak),
       fix:
         facts.truePeak !== undefined && facts.truePeak > TRUE_PEAK_LIMIT
-          ? { label: "Fix", stage: "edit", target: "peaks" }
+          ? fixOf("Fix", "Fix peaks", "edit", "peaks")
           : undefined,
     },
     {

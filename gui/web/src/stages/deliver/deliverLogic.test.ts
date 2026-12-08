@@ -49,7 +49,12 @@ describe("readiness", () => {
       const rows = readinessRows(facts);
       expect(rows.find((row) => row.id === "unsure")).toMatchObject({
         state: "needs-you",
-        fix: { label: "Check", stage: "review", target: "unsure-words" },
+        fix: {
+          label: "Fix",
+          name: "Fix unsure words",
+          stage: "review",
+          target: "unsure-words",
+        },
       });
       expect(rows.find((row) => row.id === "unsure")?.detail).not.toContain(
         "0 left",
@@ -95,7 +100,7 @@ describe("readiness", () => {
       fixes.map((r) => [r.fix?.label, r.fix?.stage, r.fix?.target]),
     ).toEqual([
       ["Resolve", "review", "comments"],
-      ["Check", "review", "unsure-words"],
+      ["Fix", "review", "unsure-words"],
     ]);
   });
 
@@ -545,12 +550,23 @@ describe("readiness fixes", () => {
         .filter((r) => r.fix)
         .map((r) => [r.id, r.fix?.label, r.fix?.stage, r.fix?.target]),
     ).toEqual([
-      ["suggestions", "Review", "review", "suggestions"],
+      ["suggestions", "Fix", "review", "suggestions"],
       ["comments", "Resolve", "review", "comments"],
-      ["unsure", "Check", "review", "unsure-words"],
+      ["unsure", "Fix", "review", "unsure-words"],
       ["mix", "Refresh mix", "edit", "mix"],
       ["peaks", "Fix", "edit", "peaks"],
     ]);
+    expect(
+      rows.filter((r) => r.fix).map((r) => r.fix?.name ?? r.fix?.label),
+    ).toEqual([
+      "Fix suggestions",
+      "Resolve comments",
+      "Fix unsure words",
+      "Refresh mix",
+      "Fix peaks",
+    ]);
+    for (const r of rows)
+      if (r.fix?.name) expect(r.fix.name).toContain(r.fix.label);
     expect(readinessRows(CLEAR_FACTS).filter((r) => r.fix)).toEqual([]);
   });
 });

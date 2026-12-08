@@ -184,6 +184,7 @@ export function ClipsRow({
   const find = (
     <Button
       variant="link"
+      aria-label="Find clips in this episode"
       disabledReason={finding ? "Finding clips…" : undefined}
       onClick={onFind}
     >

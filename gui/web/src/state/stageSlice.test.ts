@@ -440,4 +440,39 @@ describe("stageSlice", () => {
     st().setScriptCollapsed(false);
     expect(localStorage.getItem("sharecut.scriptCollapsed")).toBeNull();
   });
+
+  it("keeps Deliver's view across stage switches and resets it on a project switch", () => {
+    st().setDeliverView({
+      open: "chapters",
+      openedBy: "person",
+      expanded: { transcript: true, daw: false },
+      readinessOpen: false,
+    });
+    st().requestBenchFocus();
+    st().requestBenchFocus();
+    const kept = {
+      open: "chapters",
+      openedBy: "person",
+      expanded: { transcript: true, daw: false },
+      readinessOpen: false,
+      benchFocus: 2,
+    };
+    st().openStage("deliver");
+    st().openStage("edit");
+    st().openStage("deliver");
+    expect(st().deliverView).toEqual(kept);
+    st().hydrate("/tmp/stage-a.json", minimalProject());
+    expect(st().deliverView).toEqual(kept);
+    st().hydrate("/tmp/other.json", minimalProject());
+    expect(st().deliverView).toEqual({
+      open: null,
+      openedBy: null,
+      expanded: { transcript: false, daw: false },
+      readinessOpen: null,
+      benchFocus: 0,
+    });
+    expect(Object.keys(localStorage)).not.toContainEqual(
+      expect.stringContaining("deliverOutput"),
+    );
+  });
 });

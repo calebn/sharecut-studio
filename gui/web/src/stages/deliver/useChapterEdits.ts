@@ -38,7 +38,7 @@ export function useChapterEdits({
   notices: DeliverNotices;
 }) {
   const [chapters, setChapters] = useState<readonly Chapter[]>(initialChapters);
-  const liveChapters = useWriteBack(chapters, onChapters);
+  const liveChaptersRef = useWriteBack(chapters, onChapters);
   const [chapterFocus, setChapterFocus] = useState<ChapterFocus | null>(null);
   const chapterFocused = useCallback(() => setChapterFocus(null), []);
   const { announce, notify, refuse, report, carrying } = notices;
@@ -46,15 +46,15 @@ export function useChapterEdits({
   const focusChapter = (id: string, part: "title" | "time", select = false) =>
     setChapterFocus({ id, part, select });
   const setLiveChapters = (next: readonly Chapter[]) => {
-    liveChapters.current = next;
+    liveChaptersRef.current = next;
     setChapters(next);
   };
   const remove = (id: string) => {
-    const gone = liveChapters.current.find((c) => c.id === id);
+    const gone = liveChaptersRef.current.find((c) => c.id === id);
     if (!gone) return;
-    setLiveChapters(removeChapter(liveChapters.current, id));
+    setLiveChapters(removeChapter(liveChaptersRef.current, id));
     notify(`Removed ${chapterName(gone)}`, () => {
-      const holder = chapterInSecond(liveChapters.current, gone.at, gone.id);
+      const holder = chapterInSecond(liveChaptersRef.current, gone.at, gone.id);
       if (holder) {
         focusChapter(holder.id, "time");
         return toastCopy(
@@ -64,7 +64,7 @@ export function useChapterEdits({
           noteClock(holder.at),
         );
       }
-      setLiveChapters(restoreChapter(liveChapters.current, gone));
+      setLiveChapters(restoreChapter(liveChaptersRef.current, gone));
       focusChapter(gone.id, "time");
       const restored = toastCopy("chapters.restored", chapterName(gone));
       if (carrying()) return restored;
@@ -74,7 +74,7 @@ export function useChapterEdits({
   };
   const add = () => {
     const at = Math.min(finiteAt(getPlayheadSec()), total);
-    const holder = chapterInSecond(liveChapters.current, at);
+    const holder = chapterInSecond(liveChaptersRef.current, at);
     if (holder) {
       refuse(
         toastCopy(
@@ -87,7 +87,7 @@ export function useChapterEdits({
       return;
     }
     const id = `new-${nextChapter++}`;
-    const next = addChapterAt(liveChapters.current, at, id);
+    const next = addChapterAt(liveChaptersRef.current, at, id);
     setLiveChapters(next);
     const added = next.find((c) => c.id === id);
     if (added)
@@ -98,17 +98,17 @@ export function useChapterEdits({
     const clean = chapterTitle(title);
     if (!clean) {
       const kept = chapterTitle(
-        liveChapters.current.find((c) => c.id === id)?.title ?? "",
+        liveChaptersRef.current.find((c) => c.id === id)?.title ?? "",
       );
       refuse(toastCopy("chapters.needsTitle", kept));
       return false;
     }
-    setLiveChapters(retitleChapter(liveChapters.current, id, clean));
+    setLiveChapters(retitleChapter(liveChaptersRef.current, id, clean));
     return undefined;
   };
   const retime = (id: string, raw: number) => {
     const at = finiteAt(raw);
-    const taken = retimeBlocker(liveChapters.current, id, at);
+    const taken = retimeBlocker(liveChaptersRef.current, id, at);
     if (taken) {
       refuse(
         toastCopy(
@@ -119,8 +119,8 @@ export function useChapterEdits({
       );
       return;
     }
-    const before = liveChapters.current.findIndex((c) => c.id === id);
-    const next = retimeChapter(liveChapters.current, id, at);
+    const before = liveChaptersRef.current.findIndex((c) => c.id === id);
+    const next = retimeChapter(liveChaptersRef.current, id, at);
     setLiveChapters(next);
     const focused = document.activeElement;
     const row =

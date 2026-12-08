@@ -35,3 +35,25 @@ export type StageView = {
 };
 
 export type StageRole = "host" | ReviewRole;
+
+/** The Deliver outputs, in rail order. */
+export const OUTPUT_IDS = [
+  "episode",
+  "chapters",
+  "listen",
+  "feed",
+  "clips",
+] as const;
+
+export type OutputId = (typeof OUTPUT_IDS)[number];
+
+/** Deliver's view state for the open project: memory only, never synced. */
+export type DeliverView = {
+  open: OutputId | null;
+  openedBy: "person" | "default" | null;
+  expanded: { transcript: boolean; daw: boolean };
+  /** Null until the person toggles Readiness; then their choice wins. */
+  readinessOpen: boolean | null;
+  /** Bumped to ask the wide layout to focus the bench heading. */
+  benchFocus: number;
+};

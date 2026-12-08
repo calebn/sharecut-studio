@@ -401,7 +401,7 @@ export function FeedSection({
           </p>
           <div className="fd-actions">
             <Button onClick={() => void copy(view.notesHtml, "notes")}>
-              Copy notes
+              Copy show notes
             </Button>
             <Button
               disabledReason={file.blockedReason}

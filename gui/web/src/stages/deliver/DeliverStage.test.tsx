@@ -187,7 +187,9 @@ describe("Export button", () => {
   it("is one filled button and keeps working with items open", async () => {
     const { container, all } = setup({ facts: OPEN_FACTS });
     expect(container.querySelectorAll(".primary")).toHaveLength(1);
-    await userEvent.click(screen.getByRole("button", { name: "Resolve" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Resolve comments" }),
+    );
     expect(all.onFix).toHaveBeenCalledWith("review", "comments");
     await userEvent.click(screen.getByRole("button", { name: /^Export/ }));
     expect(all.onExport).toHaveBeenCalledOnce();
@@ -622,7 +624,9 @@ describe("states", () => {
     expect(container.querySelectorAll(".sys-skeleton").length).toBeGreaterThan(
       0,
     );
-    expect(screen.queryByRole("button", { name: "Resolve" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Resolve comments" }),
+    ).toBeNull();
     expect(screen.queryByText("Ready to export")).toBeNull();
   });
 
@@ -775,9 +779,9 @@ describe("what each part of the page shows", () => {
 
   it("shows one Find clips when there are no clips, and the strength and approval of each card", () => {
     const empty = setup({ initialClips: [] });
-    expect(screen.getAllByRole("button", { name: "Find clips" })).toHaveLength(
-      1,
-    );
+    expect(
+      screen.getAllByRole("button", { name: "Find clips in this episode" }),
+    ).toHaveLength(1);
     empty.unmount();
     const full = setup();
     expect(
@@ -906,7 +910,9 @@ describe("host callbacks", () => {
       screen.getByRole("button", { name: "Play The boat was still there" }),
     );
     expect(running.all.onPlayClip).toHaveBeenCalledWith("k2");
-    await userEvent.click(screen.getByRole("button", { name: "Find clips" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Find clips in this episode" }),
+    );
     expect(running.all.onFindClips).toHaveBeenCalledOnce();
     running.unmount();
     const noMix = setup({ link: { url: null, noMix: true } });
@@ -931,7 +937,9 @@ describe("empty lists", () => {
   it("offers Find clips when there are no clips", async () => {
     const { all } = setup({ initialClips: [] });
     expect(screen.getByText("No clip ideas yet.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Find clips" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Find clips in this episode" }),
+    );
     expect(all.onFindClips).toHaveBeenCalledOnce();
   });
 });
@@ -1660,7 +1668,9 @@ describe.each(["desktop", "phone"] as const)(
         screen.getByRole("button", { name: "Refresh mix" }),
       );
       expect(app.all.onRefreshMix).toHaveBeenCalledOnce();
-      await userEvent.click(screen.getByRole("button", { name: "Resolve" }));
+      await userEvent.click(
+        screen.getByRole("button", { name: "Resolve comments" }),
+      );
       expect(app.all.onFix).toHaveBeenCalledWith("review", "comments");
       await userEvent.click(
         screen.getByRole("button", { name: "Play from The old mill" }),
@@ -1670,7 +1680,9 @@ describe.each(["desktop", "phone"] as const)(
         screen.getByRole("button", { name: "Play Nobody asked the river" }),
       );
       expect(app.all.onPlayClip).toHaveBeenCalledWith("k1");
-      await userEvent.click(screen.getByRole("button", { name: "Find clips" }));
+      await userEvent.click(
+        screen.getByRole("button", { name: "Find clips in this episode" }),
+      );
       expect(app.all.onFindClips).toHaveBeenCalledOnce();
       await userEvent.click(
         screen.getByRole("button", {
@@ -1925,9 +1937,11 @@ describe("what the last audit found unguarded", () => {
         screen.getByRole("button", { name: "Refresh mix" }),
       );
       expect(all.onFix).toHaveBeenLastCalledWith("edit", "mix");
-      await userEvent.click(screen.getByRole("button", { name: "Fix" }));
+      await userEvent.click(screen.getByRole("button", { name: "Fix peaks" }));
       expect(all.onFix).toHaveBeenLastCalledWith("edit", "peaks");
-      await userEvent.click(screen.getByRole("button", { name: "Review" }));
+      await userEvent.click(
+        screen.getByRole("button", { name: "Fix suggestions" }),
+      );
       expect(all.onFix).toHaveBeenLastCalledWith("review", "suggestions");
     });
 
@@ -1948,12 +1962,14 @@ describe("what the last audit found unguarded", () => {
     });
   });
 
-  it("does not call one unsure word done, and still offers Check", async () => {
+  it("does not call one unsure word done, and still offers Fix", async () => {
     const { all } = setup({ facts: { ...CLEAR_FACTS, unsureWordsLeft: 1 } });
     expect(
       screen.getByText("1 thing left. You can still export."),
     ).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Check" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Fix unsure words" }),
+    );
     expect(all.onFix).toHaveBeenCalledWith("review", "unsure-words");
   });
 
@@ -2102,7 +2118,9 @@ describe("round three of the audit: what the page shows", () => {
     const { all } = setup({
       initialClips: [CLIPS[0] as (typeof CLIPS)[number]],
     });
-    await userEvent.click(screen.getByRole("button", { name: "Find clips" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Find clips in this episode" }),
+    );
     expect(all.onFindClips).toHaveBeenCalledOnce();
   });
 
@@ -2703,7 +2721,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Play from Listener mail",
             "Remove Listener mail",
             "Add at playhead",
-            "Find clips",
+            "Find clips in this episode",
             "Play Nobody asked the river",
             "Approve Nobody asked the river",
             "More for Nobody asked the river",
@@ -2763,7 +2781,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Play from Listener mail",
             "Remove Listener mail",
             "Add at playhead",
-            "Find clips",
+            "Find clips in this episode",
             "Play Nobody asked the river",
             "Approve Nobody asked the river",
             "More for Nobody asked the river",
@@ -2829,7 +2847,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Play from Listener mail",
             "Remove Listener mail",
             "Add at playhead",
-            "Find clips",
+            "Find clips in this episode",
             "Play Nobody asked the river",
             "Approve Nobody asked the river",
             "More for Nobody asked the river",
@@ -2892,7 +2910,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Play from Listener mail",
             "Remove Listener mail",
             "Add at playhead",
-            "Find clips",
+            "Find clips in this episode",
             "Play Nobody asked the river",
             "Approve Nobody asked the river",
             "More for Nobody asked the river",
@@ -2964,7 +2982,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Play from Listener mail",
             "Remove Listener mail",
             "Add at playhead",
-            "Find clips",
+            "Find clips in this episode",
             "Play Nobody asked the river",
             "Approve Nobody asked the river",
             "More for Nobody asked the river",
@@ -3052,7 +3070,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Play from Listener mail",
             "Remove Listener mail",
             "Add at playhead",
-            "Find clips",
+            "Find clips in this episode",
             "Play Nobody asked the river",
             "Approve Nobody asked the river",
             "More for Nobody asked the river",
@@ -3111,7 +3129,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Play from Listener mail",
             "Remove Listener mail",
             "Add at playhead",
-            "Find clips",
+            "Find clips in this episode",
             "Play Nobody asked the river",
             "Approve Nobody asked the river",
             "More for Nobody asked the river",
@@ -3172,7 +3190,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Play from Listener mail",
             "Remove Listener mail",
             "Add at playhead",
-            "Find clips",
+            "Find clips in this episode",
             "Play Nobody asked the river",
             "Approve Nobody asked the river",
             "More for Nobody asked the river",
@@ -3235,7 +3253,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Play from Listener mail",
             "Remove Listener mail",
             "Add at playhead",
-            "Find clips",
+            "Find clips in this episode",
             "Play Nobody asked the river",
             "Approve Nobody asked the river",
             "More for Nobody asked the river",
@@ -3296,7 +3314,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Play from Listener mail",
             "Remove Listener mail",
             "Add at playhead",
-            "Find clips",
+            "Find clips in this episode",
             "Play Nobody asked the river",
             "Approve Nobody asked the river",
             "More for Nobody asked the river",
@@ -3358,7 +3376,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Play from Listener mail",
             "Remove Listener mail",
             "Add at playhead",
-            "Find clips",
+            "Find clips in this episode",
             "Play Nobody asked the river",
             "Approve Nobody asked the river",
             "More for Nobody asked the river",
@@ -3419,7 +3437,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Play from Listener mail",
             "Remove Listener mail",
             "Add at playhead",
-            "Find clips",
+            "Find clips in this episode",
             "Play Nobody asked the river",
             "Approve Nobody asked the river",
             "More for Nobody asked the river",
@@ -3481,7 +3499,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Play from Listener mail",
             "Remove Listener mail",
             "Add at playhead",
-            "Find clips",
+            "Find clips in this episode",
             "Play Nobody asked the river",
             "Approve Nobody asked the river",
             "More for Nobody asked the river",
@@ -3546,7 +3564,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Play from Listener mail",
             "Remove Listener mail",
             "Add at playhead",
-            "Find clips",
+            "Find clips in this episode",
             "Play Nobody asked the river",
             "Approve Nobody asked the river",
             "More for Nobody asked the river",
@@ -3610,7 +3628,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Play from Listener mail",
             "Remove Listener mail",
             "Add at playhead",
-            "Find clips",
+            "Find clips in this episode",
             "Play Nobody asked the river",
             "Approve Nobody asked the river",
             "More for Nobody asked the river",
@@ -3680,7 +3698,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Play from Listener mail",
             "Remove Listener mail",
             "Add at playhead",
-            "Find clips",
+            "Find clips in this episode",
             "Play Nobody asked the river",
             "Approve Nobody asked the river",
             "More for Nobody asked the river",
@@ -3768,7 +3786,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Play from Listener mail",
             "Remove Listener mail",
             "Add at playhead",
-            "Find clips",
+            "Find clips in this episode",
             "Play Nobody asked the river",
             "Approve Nobody asked the river",
             "More for Nobody asked the river",
@@ -3828,7 +3846,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Play from Listener mail",
             "Remove Listener mail",
             "Add at playhead",
-            "Find clips",
+            "Find clips in this episode",
             "Play Nobody asked the river",
             "Approve Nobody asked the river",
             "More for Nobody asked the river",
@@ -3889,7 +3907,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Play from Listener mail",
             "Remove Listener mail",
             "Add at playhead",
-            "Find clips",
+            "Find clips in this episode",
             "Play Nobody asked the river",
             "Approve Nobody asked the river",
             "More for Nobody asked the river",
@@ -3952,7 +3970,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Play from Listener mail",
             "Remove Listener mail",
             "Add at playhead",
-            "Find clips",
+            "Find clips in this episode",
             "Play Nobody asked the river",
             "Approve Nobody asked the river",
             "More for Nobody asked the river",
@@ -4015,7 +4033,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Play from Listener mail",
             "Remove Listener mail",
             "Add at playhead",
-            "Find clips",
+            "Find clips in this episode",
             "Play Nobody asked the river",
             "Approve Nobody asked the river",
             "More for Nobody asked the river",
@@ -4075,7 +4093,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Play from Listener mail",
             "Remove Listener mail",
             "Add at playhead",
-            "Find clips",
+            "Find clips in this episode",
             "Play Nobody asked the river",
             "Approve Nobody asked the river",
             "More for Nobody asked the river",
@@ -4189,7 +4207,9 @@ describe("round six of the audit", () => {
     async (_where, initialClips) => {
       const onRetry = vi.fn();
       const { all } = setup({ initialClips, onRetry });
-      await userEvent.click(screen.getByRole("button", { name: "Find clips" }));
+      await userEvent.click(
+        screen.getByRole("button", { name: "Find clips in this episode" }),
+      );
       expect(all.onFindClips).toHaveBeenCalledOnce();
       expect(onRetry).not.toHaveBeenCalled();
     },

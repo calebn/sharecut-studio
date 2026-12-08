@@ -28,10 +28,10 @@ export function useClipEdits({
   const [trimming, setTrimming] = useState(false);
   const [settled, setSettled] = useState(clips);
   if (!trimming && settled !== clips) setSettled(clips);
-  const liveClips = useWriteBack(settled, onClips, clips);
+  const liveClipsRef = useWriteBack(settled, onClips, clips);
   const apply = (change: (now: readonly Clip[]) => readonly Clip[]) => {
-    liveClips.current = change(liveClips.current);
-    setClips(liveClips.current);
+    liveClipsRef.current = change(liveClipsRef.current);
+    setClips(liveClipsRef.current);
   };
   const remove = (id: string) => {
     const index = clips.findIndex((c) => c.id === id);

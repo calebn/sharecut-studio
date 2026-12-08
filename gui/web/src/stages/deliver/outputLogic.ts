@@ -1,6 +1,7 @@
 import { capabilityOf } from "../../models";
 import { LOOKING_REASON } from "../../stage/frame/invite/inviteLogic";
 import type { StatusRowState } from "../../system/statusText";
+import { OUTPUT_IDS, type OutputId } from "../../types/stage";
 import type { DeliverFiles } from "./deliverFiles";
 import {
   type ExportRequest,
@@ -13,16 +14,6 @@ import {
 import type { FeedSummary, FeedSummaryKind } from "./feedLogic";
 import { formatLastExportAge, lastExportSummaryOf } from "./lastExport";
 
-export const OUTPUT_IDS = [
-  "episode",
-  "chapters",
-  "listen",
-  "feed",
-  "clips",
-] as const;
-
-export type OutputId = (typeof OUTPUT_IDS)[number];
-
 export const OUTPUT_TITLE: Readonly<Record<OutputId, string>> = {
   episode: "Episode file",
   chapters: "Chapters",
@@ -31,11 +22,10 @@ export const OUTPUT_TITLE: Readonly<Record<OutputId, string>> = {
   clips: "Clips",
 };
 
-export type Attention = "act" | "wait" | "offer" | "none";
+/** For Next: "act" marks the row, "wait" holds Next until it settles. */
+export type Attention = "act" | "wait" | "none";
 
 export type OutputVerbId =
-  | "reveal"
-  | "download"
   | "add-chapter"
   | "copy-listen-link"
   | "retry-links"
@@ -117,13 +107,6 @@ const body = (
   verb: OutputVerb | null = null,
 ): RowBody => ({ state, status, attention, verb });
 
-function lastFilesVerb(files: DeliverFiles | undefined): OutputVerb | null {
-  if (!files) return null;
-  return files.access === "reveal"
-    ? { id: "reveal", label: "Reveal", name: "Reveal the last export" }
-    : { id: "download", label: "Download", name: "Download the last export" };
-}
-
 function changedDetail(causes: readonly string[]): string {
   const chapters = causes.includes("chapters");
   const clips = causes.includes("clips");
@@ -136,24 +119,24 @@ function persistedEpisode(facts: OutputFacts): RowBody {
   if (facts.filesLoading) return body("queued", LOADING_STATUS.episode, "wait");
   const summary = lastExportSummaryOf(facts.files, facts.nowMs);
   if (!summary || !facts.files?.lastExportedAt)
-    return body("queued", "Not exported yet", "act");
+    return body("queued", "Never exported", "act");
   if (summary.state === "needs-you")
-    return body(
-      "needs-you",
-      "Edited since export",
-      "act",
-      lastFilesVerb(facts.files),
-    );
+    return body("needs-you", "Edited since export", "act");
   const age = formatLastExportAge(facts.files.lastExportedAt, facts.nowMs);
   return body("done", `Exported ${age}`, "none");
 }
+
+const exportingLine = (progress: number | null) =>
+  progress === null
+    ? "Exporting"
+    : `Exporting · ${Math.floor(Math.min(1, Math.max(0, progress)) * 10) * 10}%`;
 
 function episodeRow(facts: OutputFacts): RowBody {
   const state = facts.exportState;
   switch (state.phase) {
     case "running":
       return {
-        ...body("running", "Exporting", "wait"),
+        ...body("running", exportingLine(state.progress), "wait"),
         ...(state.progress === null ? {} : { progress: state.progress }),
       };
     case "confirming":
@@ -175,12 +158,7 @@ function episodeRow(facts: OutputFacts): RowBody {
         title === "Edited since export"
           ? changedDetail(staleCauses(state.exported, facts.request))
           : "";
-      return body(
-        "needs-you",
-        `${title}${detail}`,
-        "act",
-        lastFilesVerb(facts.files),
-      );
+      return body("needs-you", `${title}${detail}`, "act");
     }
     case "done":
       return body("done", `Exported ${state.when}`, "none");
@@ -193,7 +171,7 @@ function episodeRow(facts: OutputFacts): RowBody {
     case "cancelled":
       return state.when
         ? body("done", `Exported ${state.when} · last run cancelled`, "none")
-        : body("needs-you", "Export cancelled", "act");
+        : persistedEpisode(facts);
     default:
       return persistedEpisode(facts);
   }
@@ -202,8 +180,8 @@ function episodeRow(facts: OutputFacts): RowBody {
 function chaptersRow(count: number): RowBody {
   const add: OutputVerb = {
     id: "add-chapter",
-    label: "Add",
-    name: "Add chapter at playhead",
+    label: "Add chapter",
+    name: "Add chapter",
   };
   return count === 0
     ? body("queued", "Optional · helps listeners skip around", "none", add)
@@ -213,10 +191,10 @@ function chaptersRow(count: number): RowBody {
 const COPY_LINK: OutputVerb = {
   id: "copy-listen-link",
   label: "Copy link",
-  name: "Copy listen link",
+  name: "Copy link to the episode",
 };
 
-function listenRow(listen: ListenFacts): RowBody {
+function listenRow(listen: ListenFacts, exported: boolean): RowBody {
   switch (listen.kind) {
     case "loading":
       return body("queued", LOADING_STATUS.listen, "wait", {
@@ -227,29 +205,26 @@ function listenRow(listen: ListenFacts): RowBody {
       return body("failed", "Could not check your links", "none", {
         id: "retry-links",
         label: "Try again",
-        name: "Check your links again",
+        name: "Try again to check your links",
       });
     case "blocked":
       return body("unavailable", dropStop(listen.reason), "none");
     case "needs-mix":
-      return body("needs-you", "Make a mix to share", "act", {
+      return body("needs-you", "Make a mix to share", "none", {
         id: "refresh-mix",
         label: "Refresh mix",
         name: "Refresh mix for the listen link",
       });
     case "none":
-      return body(
-        "queued",
-        "Optional · a link people can play",
-        "offer",
-        COPY_LINK,
-      );
+      return exported
+        ? body("queued", "Optional · a link people can play", "act", COPY_LINK)
+        : body("queued", "Optional · a link people can play", "none");
     default: {
       if (listen.networkOnly)
         return body(
           "needs-you",
           "Only people on this network can open it",
-          "act",
+          "none",
           COPY_LINK,
         );
       const made = listen.version ? `Pinned to ${listen.version}` : "Link made";
@@ -262,11 +237,11 @@ function listenRow(listen: ListenFacts): RowBody {
 const FEED_ATTENTION: Readonly<Record<FeedSummaryKind, Attention>> = {
   loading: "wait",
   error: "none",
-  writing: "wait",
+  writing: "none",
   "write-failed": "act",
-  "no-show": "offer",
-  "choose-show": "offer",
-  "not-written": "offer",
+  "no-show": "none",
+  "choose-show": "none",
+  "not-written": "none",
   stale: "act",
   check: "act",
   current: "none",
@@ -278,12 +253,12 @@ function feedVerb(feed: FeedSummary): OutputVerb | null {
     return {
       id: "retry-feed",
       label: "Try again",
-      name: "Load the listing again",
+      name: "Try again to load the listing",
     };
   return {
     id: "copy-notes",
     label: "Copy notes",
-    name: "Copy show notes",
+    name: "Copy notes",
     ...(feed.notes ? {} : { disabledReason: "Nothing to copy yet." }),
   };
 }
@@ -297,44 +272,49 @@ function feedRow(feed: FeedSummary): RowBody {
   );
 }
 
+const FIND_CLIPS: OutputVerb = {
+  id: "find-clips",
+  label: "Find clips",
+  name: "Find clips",
+};
+
 function clipsRow(clips: OutputFacts["clips"]): RowBody {
   if (clips.finding) return body("running", "Finding clips", "none");
   if (clips.total === 0)
-    return body("queued", "Optional · short clips to share", "offer", {
-      id: "find-clips",
-      label: "Find",
-      name: "Find clips",
-    });
-  if (clips.approved === 0)
     return body(
       "queued",
-      `${plural(clips.total, "clip")} found · none approved yet`,
-      "offer",
+      "Optional · short clips to share",
+      "none",
+      FIND_CLIPS,
     );
-  const open = clips.total - clips.approved;
-  return body(
-    "done",
-    open > 0
-      ? `${clips.approved} approved · ${open} to decide`
-      : `${clips.approved} approved`,
-    "none",
-  );
+  const ideas = clips.total - clips.approved;
+  const toDecide = `${plural(ideas, "idea")} to decide`;
+  if (clips.approved === 0) return body("queued", toDecide, "act");
+  const toExport = `${plural(clips.approved, "clip")} to export`;
+  return ideas > 0
+    ? body("done", `${toExport} · ${toDecide}`, "act")
+    : body("done", toExport, "none", FIND_CLIPS);
 }
 
-function bodyOf(id: OutputId, facts: OutputFacts): RowBody | null {
+function bodyOf(
+  id: OutputId,
+  facts: OutputFacts,
+  exported: boolean,
+): RowBody | null {
   if (id === "listen" && facts.listen === null) return null;
   if (id === "feed" && facts.feed === null) return null;
   if (facts.loading) return body("queued", LOADING_STATUS[id], "wait");
   if (id === "episode") return episodeRow(facts);
   if (id === "chapters") return chaptersRow(facts.chapters);
-  if (id === "listen" && facts.listen) return listenRow(facts.listen);
+  if (id === "listen" && facts.listen) return listenRow(facts.listen, exported);
   if (id === "feed" && facts.feed) return feedRow(facts.feed);
   return clipsRow(facts.clips);
 }
 
 export function outputRows(facts: OutputFacts): OutputRow[] {
+  const exported = !facts.loading && episodeRow(facts).state === "done";
   return OUTPUT_IDS.flatMap((id) => {
-    const row = bodyOf(id, facts);
+    const row = bodyOf(id, facts, exported);
     return row ? [{ id, title: OUTPUT_TITLE[id], need: NEED[id], ...row }] : [];
   });
 }
@@ -343,13 +323,13 @@ const NEXT_ORDER: readonly OutputId[] = OUTPUT_IDS.filter(
   (id) => id !== "chapters",
 );
 
+/** First match in rail order: a row that acts is Next, a row that waits holds Next back. */
 export function nextOutput(rows: readonly OutputRow[]): OutputId | null {
   const byId = new Map(rows.map((row) => [row.id, row]));
-  const present = NEXT_ORDER.flatMap((id) => byId.get(id) ?? []);
-  for (const row of present) {
-    if (row.attention === "act") return row.id;
-    if (row.attention === "wait")
-      return row.id === "episode" && row.state === "running" ? "episode" : null;
+  for (const id of NEXT_ORDER) {
+    const row = byId.get(id);
+    if (row?.attention === "act") return id;
+    if (row?.attention === "wait") return null;
   }
-  return present.find((row) => row.attention === "offer")?.id ?? null;
+  return null;
 }

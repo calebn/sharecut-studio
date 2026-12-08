@@ -34,6 +34,7 @@ import {
 import { EpisodeFile } from "./EpisodeFile";
 import { ExportButton } from "./ExportButton";
 import { LastExportRow } from "./LastExportRow";
+import type { ExportScope } from "./outputFacts";
 import { Readiness } from "./Readiness";
 import { TranscriptSection } from "./TranscriptSection";
 import type { TranscriptOptions } from "./transcriptLogic";
@@ -51,9 +52,7 @@ export type DeliverStageProps = {
   initialClips: readonly Clip[];
   saveTo?: string;
   exportState: ExportState;
-  exportScope?:
-    | { current: "whole" }
-    | { current: "part"; previousWhole: ExportState };
+  exportScope?: ExportScope;
   /** The files the export folder holds, shown as rows in the section that owns each. */
   files?: DeliverFiles;
   namedFiles?: NamedExportFiles;

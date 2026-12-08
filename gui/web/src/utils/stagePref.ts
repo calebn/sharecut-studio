@@ -1,26 +1,55 @@
 /**
- * Per-browser stage conveniences: the stage last used in each project and the
- * Script pane state. Not project state (see `docs/persistence.md`).
+ * Per-browser stage conveniences: the stage last used and the Deliver output
+ * open in each project, and the Script pane state. Not project state (see
+ * `docs/persistence.md`).
  */
 import { isShareProjectKey } from "../shareMode";
-import { STAGE_IDS, type StageId } from "../types/stage";
+import {
+  OUTPUT_IDS,
+  type OutputId,
+  STAGE_IDS,
+  type StageId,
+} from "../types/stage";
 import { readLocal, removeLocal, writeLocal } from "./storage";
 
 const LAST_STAGE_PREFIX = "sharecut.lastStage:";
+const DELIVER_OUTPUT_PREFIX = "sharecut.deliverOutput:";
 const SCRIPT_COLLAPSED_STORAGE_KEY = "sharecut.scriptCollapsed";
 const SCRIPT_FOCUS_STORAGE_KEY = "sharecut.scriptFocus";
 
-export function readLastStage(projectPath: string): StageId | null {
-  if (isShareProjectKey(projectPath)) return null;
-  const raw = readLocal(LAST_STAGE_PREFIX + projectPath);
-  return STAGE_IDS.find((id) => id === raw) ?? null;
+/** A share key embeds the bearer token, so a guest never gets a storage key. */
+function keyed(prefix: string, projectPath: string): string | null {
+  return projectPath && !isShareProjectKey(projectPath)
+    ? prefix + projectPath
+    : null;
 }
 
-/** A share key embeds the bearer token, so a guest never gets a storage key. */
-export function writeLastStage(projectPath: string, stage: StageId): void {
-  if (projectPath && !isShareProjectKey(projectPath))
-    writeLocal(LAST_STAGE_PREFIX + projectPath, stage);
+function readKeyed<T extends string>(
+  prefix: string,
+  projectPath: string,
+  ids: readonly T[],
+): T | null {
+  const key = keyed(prefix, projectPath);
+  const raw = key ? readLocal(key) : null;
+  return ids.find((id) => id === raw) ?? null;
 }
+
+function writeKeyed(prefix: string, projectPath: string, value: string) {
+  const key = keyed(prefix, projectPath);
+  if (key) writeLocal(key, value);
+}
+
+export const readLastStage = (projectPath: string): StageId | null =>
+  readKeyed(LAST_STAGE_PREFIX, projectPath, STAGE_IDS);
+
+export const writeLastStage = (projectPath: string, stage: StageId) =>
+  writeKeyed(LAST_STAGE_PREFIX, projectPath, stage);
+
+export const readDeliverOutput = (projectPath: string): OutputId | null =>
+  readKeyed(DELIVER_OUTPUT_PREFIX, projectPath, OUTPUT_IDS);
+
+export const writeDeliverOutput = (projectPath: string, id: OutputId) =>
+  writeKeyed(DELIVER_OUTPUT_PREFIX, projectPath, id);
 
 function readFlag(key: string): boolean {
   return readLocal(key) === "1";

@@ -104,7 +104,9 @@ it.each([0, 1])(
       }),
     );
     render(<App />);
-    expect(screen.getByRole("button", { name: "Check" })).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Fix unsure words" }),
+    ).toBeEnabled();
     expect(
       screen.queryByText("0 left", { exact: true }),
     ).not.toBeInTheDocument();
@@ -120,9 +122,12 @@ it.each([0, 1])(
     ).toBeInTheDocument();
     if (count === 0)
       expect(
-        screen.queryByRole("button", { name: "Check" }),
+        screen.queryByRole("button", { name: "Fix unsure words" }),
       ).not.toBeInTheDocument();
-    else expect(screen.getByRole("button", { name: "Check" })).toBeEnabled();
+    else
+      expect(
+        screen.getByRole("button", { name: "Fix unsure words" }),
+      ).toBeEnabled();
   },
 );
 
@@ -142,9 +147,13 @@ it("keeps failed Detail actionable and retries through Review without duplicate 
   render(<App />);
   await act(async () => request.reject(new Error("Detail unavailable")));
   expect(screen.getAllByText("The transcript didn't load")).toHaveLength(1);
-  expect(screen.getByRole("button", { name: "Check" })).toBeEnabled();
+  expect(
+    screen.getByRole("button", { name: "Fix unsure words" }),
+  ).toBeEnabled();
   expect(screen.queryByText("0 left", { exact: true })).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Check" }));
+  await userEvent.click(
+    screen.getByRole("button", { name: "Fix unsure words" }),
+  );
   expect(useDawStore.getState().stage).toBe("review");
   expect(screen.getAllByText("The transcript didn't load")).toHaveLength(1);
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));

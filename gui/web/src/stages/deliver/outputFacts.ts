@@ -1,0 +1,154 @@
+import { needsMixFor } from "../../stage/frame/invite/inviteLogic";
+import type { OutputId } from "../../types/stage";
+import type { DeliverFiles, NamedExportFiles } from "./deliverFiles";
+import {
+  type Chapter,
+  type Clip,
+  currentExportState,
+  type EpisodeSettings,
+  type ExportState,
+  exportRequest,
+  type LoudnessId,
+} from "./deliverLogic";
+import type { FeedSummary } from "./feedLogic";
+import type { ListenFacts, OutputFacts } from "./outputLogic";
+import { reachOf, type ShareOptions, shareRowsOf } from "./shareLogic";
+
+/** What the Listen link row reads from the share flow; null hides the row. */
+export function listenFactsOf(
+  options: ShareOptions | null,
+): ListenFacts | null {
+  if (!options) return null;
+  if (!options.loaded) return { kind: "loading" };
+  if (options.listFailed) return { kind: "failed" };
+  if (options.blockedReason)
+    return { kind: "blocked", reason: options.blockedReason };
+  if (needsMixFor(options, { listen: true })) return { kind: "needs-mix" };
+  const { listen } = shareRowsOf(options.rows);
+  if (!listen) return { kind: "none" };
+  return {
+    kind: "made",
+    version: listen.review_version_label ?? null,
+    opened: Boolean(listen.last_used_at),
+    networkOnly: reachOf(options.tunnel, listen.url) === "network",
+  };
+}
+
+export type ExportScope =
+  | { current: "whole" }
+  | { current: "part"; previousWhole: ExportState };
+
+type WholeEpisodeInput = {
+  exportState: ExportState;
+  exportScope?: ExportScope;
+  settings: EpisodeSettings;
+  clips: readonly Clip[];
+  chapters: readonly Chapter[];
+  edits?: string | null;
+  loudnessChoice?: LoudnessId | null;
+  wholeNamedFiles?: NamedExportFiles;
+};
+
+/**
+ * The whole-episode export as the Episode file row and Next see it. A Part
+ * export, running or done, and a Range set to a Part never change it.
+ */
+export function wholeEpisodeFacts({
+  exportState,
+  exportScope,
+  settings,
+  clips,
+  chapters,
+  edits,
+  loudnessChoice,
+  wholeNamedFiles,
+}: WholeEpisodeInput): Pick<
+  OutputFacts,
+  "exportState" | "request" | "staleContext"
+> {
+  const state =
+    exportScope?.current === "part" ? exportScope.previousWhole : exportState;
+  const request = exportRequest(
+    { ...settings, part: { mode: "whole" } },
+    clips,
+    chapters,
+    undefined,
+    edits,
+    loudnessChoice,
+  );
+  return {
+    exportState: currentExportState(state, request),
+    request,
+    staleContext: {
+      namedFiles: Boolean(wholeNamedFiles),
+      ...(loudnessChoice === undefined ? {} : { loudnessChoice }),
+    },
+  };
+}
+
+export function outputFactsOf({
+  loading,
+  whole,
+  exportBlocker,
+  files,
+  filesLoading,
+  nowMs,
+  chapters,
+  clips,
+  findingClips,
+  listen,
+  feed,
+}: {
+  loading: boolean;
+  whole: Pick<OutputFacts, "exportState" | "request" | "staleContext">;
+  exportBlocker?: string;
+  files?: DeliverFiles;
+  filesLoading: boolean;
+  nowMs: number;
+  chapters: number;
+  clips: readonly Clip[];
+  findingClips: boolean;
+  listen: ListenFacts | null;
+  feed: FeedSummary | null;
+}): OutputFacts {
+  return {
+    loading,
+    ...whole,
+    ...(exportBlocker === undefined ? {} : { exportBlocker }),
+    ...(files === undefined ? {} : { files }),
+    filesLoading,
+    nowMs,
+    chapters,
+    clips: {
+      total: clips.length,
+      approved: clips.filter((c) => c.approved).length,
+      finding: findingClips,
+    },
+    listen,
+    feed,
+  };
+}
+
+/**
+ * Which output the bench opens: the one already open, else the stored pick,
+ * else (once rows settle) Next, else Episode file. Hidden outputs fall through.
+ */
+export function resolveOpen({
+  view,
+  stored,
+  visible,
+  next,
+  loading,
+}: {
+  view: OutputId | null;
+  stored: OutputId | null;
+  visible: readonly OutputId[];
+  next: OutputId | null;
+  loading: boolean;
+}): OutputId | null {
+  if (view && visible.includes(view)) return view;
+  if (stored && visible.includes(stored)) return stored;
+  if (loading) return null;
+  if (next && visible.includes(next)) return next;
+  return "episode";
+}

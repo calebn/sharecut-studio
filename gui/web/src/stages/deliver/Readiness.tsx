@@ -39,6 +39,7 @@ export function Readiness({ rows, state = "ready", onFix }: Props) {
                   fix
                     ? {
                         label: fix.label,
+                        ...(fix.name ? { name: fix.name } : {}),
                         onAction: () => onFix(fix.stage, fix.target),
                       }
                     : undefined

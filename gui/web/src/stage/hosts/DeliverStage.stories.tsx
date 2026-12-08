@@ -131,7 +131,7 @@ export const ItemsOpen: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(
-      await canvas.findByRole("button", { name: "Review" }),
+      await canvas.findByRole("button", { name: "Fix suggestions" }),
     );
     await waitFor(() => expect(useDawStore.getState().stage).toBe("review"));
   },
