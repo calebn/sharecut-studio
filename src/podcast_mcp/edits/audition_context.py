@@ -33,6 +33,7 @@ from typing_extensions import TypedDict
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.audition_acoustics import attach_audition_acoustics
 from podcast_mcp.edits.audition_cut_edges import CutEdgeEvidence, CutTarget, pending_cut_target
+from podcast_mcp.edits.audition_skew import alignment_shifts, clip_skew_warnings
 from podcast_mcp.edits.audition_speaker_roles import speaker_roles_for_window
 from podcast_mcp.edits.audition_timeline import (
     PlacedWord as _PlacedWord,
@@ -49,13 +50,14 @@ from podcast_mcp.edits.trim_suggestion import check_suggested_trim
 from podcast_mcp.engines.audio_audit import clipping_indicated
 from podcast_mcp.engines.audition_plot import publish_audition_png
 from podcast_mcp.engines.bleed_echo import EchoConfig, EchoPairProfile, echo_profiles
+from podcast_mcp.engines.bleed_echo_window import echo_profiles_from_windows
 from podcast_mcp.engines.clips_ops import clips_for_track, is_session_join
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.render_status import render_status_report
-from podcast_mcp.engines.session_timeline import SessionTimeline, shift_at
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.stem_activity import detected_speech_islands
 from podcast_mcp.engines.window_render import RenderedLaneWindow
-from podcast_mcp.models import Clip, EditMode, EpisodeProject, TrackRole
+from podcast_mcp.models import EditMode, EpisodeProject, TrackRole
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.coded_error import CodedValueError
@@ -529,7 +531,7 @@ def build_audition_context(
         source_at_mid[tid] = float(src_mid) if src_mid is not None else None
         first = next(iter(clips_for_track(project, tid)), None)
         if first is not None:
-            alignment_shift[tid] = _alignment_shifts(first, mid, src_mid)
+            alignment_shift[tid] = alignment_shifts(first, mid, src_mid)
         if rendered_lanes is None:
             transcript = project.transcript_for_track(tid)
             word_aligner = transcript.word_aligner if transcript is not None else None
@@ -581,8 +583,14 @@ def build_audition_context(
             track_info["prosody"] = _prosody_for_track(project, st, tid, spans, prosody_params)
         tracks_out.append(track_info)
 
-    skew = _clip_skew_warnings(
-        source_at_mid, mid=mid, alignment_shift=alignment_shift, skew_warn_sec=skew_warn_sec
+    skew = clip_skew_warnings(
+        source_at_mid,
+        mid=mid,
+        alignment_shift=alignment_shift,
+        skew_warn_sec=skew_warn_sec,
+        timeline=st,
+        track_ids=track_ids,
+        window=(timeline_start, timeline_end),
     )
     render = render_status_report(project, defaults=defaults)
     activity: dict[str, SpeechActivity] = {}
@@ -611,20 +619,7 @@ def build_audition_context(
         track_ids=track_ids,
     )
     if skew["any_skewed"]:
-        hypotheses.append(
-            _hypothesis(
-                "clip_skew",
-                tracks=sorted(
-                    {t for p in skew["pairs"] if p["skewed"] for t in (p["track_a"], p["track_b"])}
-                ),
-                window=window,
-                evidence={
-                    "pairs": [p for p in skew["pairs"] if p["skewed"]],
-                    "threshold_sec": skew_warn_sec,
-                },
-                meaning="clip_skew: " + "; ".join(skew["warnings"]),
-            )
-        )
+        hypotheses.append(_clip_skew_hypothesis(skew, window, skew_warn_sec))
 
     combined_waveform = None
     with contextlib.ExitStack() as plot_scratch:
@@ -663,9 +658,14 @@ def build_audition_context(
                     project, track_ids, timeline_start, timeline_end, defaults=defaults
                 )
             )
-            # The bleed path is measured on fresh stems, so a window render does not replace it.
+            # Fresh stems stay primary; under ``fresh=True`` stale stems fall back to rendered lanes.
             echo_hyps, echo_skipped = _echo_hypotheses(
-                project, window, timeline_start, timeline_end, defaults=defaults
+                project,
+                window,
+                timeline_start,
+                timeline_end,
+                rendered_lanes=rendered_lanes,
+                defaults=defaults,
             )
             hypotheses.extend(echo_hyps)
 
@@ -729,6 +729,19 @@ def build_audition_context(
         out, project, st, dsp, activity, include_dsp=include_dsp, defaults=defaults
     )
     return out
+
+
+def _clip_skew_hypothesis(
+    skew: Mapping[str, Any], window: dict[str, Any], skew_warn_sec: float
+) -> dict[str, Any]:
+    skewed_pairs = [p for p in skew["pairs"] if p["skewed"]]
+    return _hypothesis(
+        "clip_skew",
+        tracks=sorted({t for p in skewed_pairs for t in (p["track_a"], p["track_b"])}),
+        window=window,
+        evidence={"pairs": skewed_pairs, "threshold_sec": skew_warn_sec},
+        meaning="clip_skew: " + "; ".join(skew["warnings"]),
+    )
 
 
 def _clock_window(start: float, end: float) -> dict[str, Any]:
@@ -1043,20 +1056,72 @@ def _echo_meaning(p: EchoPairProfile) -> str:
     )
 
 
+def _profiles_with_rendered_fallback(
+    project: EpisodeProject,
+    timeline_start: float,
+    timeline_end: float,
+    *,
+    config: EchoConfig,
+    rendered_lanes: Mapping[str, RenderedLaneWindow] | None,
+    defaults: EffectiveConfig,
+) -> tuple[list[EchoPairProfile], bool]:
+    """Read fresh-stem echo profiles, falling back to ``rendered_lanes`` when stems are stale."""
+    profiles, skipped = echo_profiles(
+        project,
+        start_sec=timeline_start,
+        end_sec=timeline_end,
+        config=config,
+        defaults=defaults,
+    )
+    if not skipped or not rendered_lanes:
+        return profiles, bool(skipped)
+    dialogue_ids = set(dialogue_track_ids(project))
+    windows = {
+        tid: (lane.path, lane.start, lane.end)
+        for tid, lane in rendered_lanes.items()
+        if tid in dialogue_ids and lane.path.is_file()
+    }
+    if len(windows) < 2:
+        return profiles, True
+    window_profiles = echo_profiles_from_windows(windows, config=config)
+    if not window_profiles:
+        return profiles, True
+    measured_pairs = {(p.source_track_id, p.bleed_track_id) for p in profiles}
+    merged = [
+        *profiles,
+        *(
+            p
+            for p in window_profiles
+            if (p.source_track_id, p.bleed_track_id) not in measured_pairs
+        ),
+    ]
+    covered = {p.source_track_id for p in window_profiles} | {
+        p.bleed_track_id for p in window_profiles
+    }
+    still_skipped = any(tid not in covered for tid in skipped)
+    return merged, still_skipped
+
+
 def _echo_hypotheses(
     project: EpisodeProject,
     window: dict[str, Any],
     timeline_start: float,
     timeline_end: float,
     *,
+    rendered_lanes: Mapping[str, RenderedLaneWindow] | None = None,
     defaults: EffectiveConfig,
 ) -> tuple[list[dict[str, Any]], bool]:
-    """``echo_risk`` per directed mic pair, and whether any stem was skipped as stale."""
+    """``echo_risk`` per directed mic pair, and whether any dialogue track remained unmeasured."""
     if _SKIP_ECHO.get():
         return [], False
     cfg = EchoConfig()
-    profiles, skipped = echo_profiles(
-        project, start_sec=timeline_start, end_sec=timeline_end, defaults=defaults
+    profiles, skipped = _profiles_with_rendered_fallback(
+        project,
+        timeline_start,
+        timeline_end,
+        config=cfg,
+        rendered_lanes=rendered_lanes,
+        defaults=defaults,
     )
     out = [
         _hypothesis(
@@ -1073,11 +1138,12 @@ def _echo_hypotheses(
         measure_long_delays=True,
         analysis_span_sec=min(60.0, max(30.0, timeline_end - timeline_start)),
     )
-    local_profiles, local_skipped = echo_profiles(
+    local_profiles, local_skipped = _profiles_with_rendered_fallback(
         project,
-        start_sec=timeline_start,
-        end_sec=timeline_end,
+        timeline_start,
+        timeline_end,
         config=local_config,
+        rendered_lanes=rendered_lanes,
         defaults=defaults,
     )
     for profile in local_profiles:
@@ -1689,78 +1755,6 @@ def _words_in_source_spans(
                 out.append(w)
                 break
     return out
-
-
-def _alignment_shifts(first: Clip, mid: float, src_mid: float | None) -> tuple[float, ...]:
-    """The shifts (timeline minus source) a track's first clip accepts as its alignment at ``mid``.
-
-    An untimed first clip has one. A timed one has the shift in force when the window is
-    inside it; elsewhere its base shift or the shift after its last step, so a later clip
-    that stayed put or followed a timing step is the same alignment in every window.
-    """
-    base = float(first.timeline_start) - float(first.source_start)
-    if first.timing is None:
-        return (base,)
-    if src_mid is not None and first.timeline_start <= mid < first.timeline_end:
-        return (shift_at(first, float(src_mid)),)
-    return (base, shift_at(first, float(first.source_end)))
-
-
-def _clip_skew_warnings(
-    source_at_mid: dict[str, float | None],
-    *,
-    mid: float,
-    alignment_shift: dict[str, tuple[float, ...]],
-    skew_warn_sec: float,
-) -> dict[str, Any]:
-    """Source-clock deltas at window mid, and which pairs have drifted apart.
-
-    ``source_delta_sec`` alone is not desync: tracks aligned with different offsets
-    (local recorders) differ by design. Each track's shift at mid (timeline minus
-    source) is compared with its own first clip's shift (its alignment); a session
-    ripple moves every track's shift alike and a track-local punch moves none, so a
-    pair whose shifts moved apart by more than ``skew_warn_sec`` was rippled on one
-    track only (``skewed``).
-    """
-    pairs: list[dict[str, Any]] = []
-    warnings: list[str] = []
-    present = {tid: src for tid, src in source_at_mid.items() if src is not None}
-    ids = list(present)
-    drift = {
-        tid: [(mid - present[tid]) - shift for shift in alignment_shift[tid]]
-        for tid in ids
-        if tid in alignment_shift
-    }
-    for i, left in enumerate(ids):
-        for right in ids[i + 1 :]:
-            delta = abs(present[left] - present[right])
-            skew = (
-                min(abs(a - b) for a in drift[left] for b in drift[right])
-                if left in drift and right in drift
-                else 0.0
-            )
-            skewed = skew > skew_warn_sec
-            pairs.append(
-                {
-                    "track_a": left,
-                    "track_b": right,
-                    "source_delta_sec": round(delta, 6),
-                    "skew_sec": round(skew, 6),
-                    "skewed": skewed,
-                }
-            )
-            if skewed:
-                warnings.append(
-                    f"{left} and {right} are {skew * 1000:.0f} ms out of sync at "
-                    f"{mid:.2f}s relative to their alignment (a single-track ripple moved "
-                    f"one of them); undo it, or trim the join on every track"
-                )
-    return {
-        "threshold_sec": skew_warn_sec,
-        "pairs": pairs,
-        "warnings": warnings,
-        "any_skewed": bool(warnings),
-    }
 
 
 def _summary(
