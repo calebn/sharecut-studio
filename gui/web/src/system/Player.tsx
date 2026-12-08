@@ -21,7 +21,7 @@ import { SKIP_SEC } from "../utils/time";
 import { HistoryButtons, type HistoryButtonsProps } from "./HistoryButtons";
 import { OverviewStrip, type OverviewTick } from "./OverviewStrip";
 import { PlayerChapters } from "./PlayerChapters";
-import { PlayerStatePills } from "./PlayerStatePills";
+import { type MixActionProp, PlayerStatePills } from "./PlayerStatePills";
 import { SystemIcon } from "./SystemIcon";
 import { TimeGoTo } from "./TimeGoTo";
 import { barFitKey, useBarFit } from "./useBarFit";
@@ -121,11 +121,6 @@ export type PlayerProps = {
   expandChevron?: boolean;
   onSeekTo?: (sec: number) => void;
   onCollapse?: () => void;
-  mixAction?: {
-    kind: "retry" | "refresh";
-    reason?: string;
-    onAction: () => void;
-  };
   /** Audio error: tries again. Shown in the bar and in the expanded form. */
   onRetry?: () => void;
   /** A chapter row was chosen. The host seeks (#2292). */
@@ -133,7 +128,7 @@ export type PlayerProps = {
   /** The "×" on the Following pill. */
   onUnfollow?: () => void;
   onClearSolo?: () => void;
-};
+} & MixActionProp;
 
 function Skip({
   seconds,
