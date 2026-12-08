@@ -581,6 +581,96 @@ describe("restoreCutWords", () => {
     });
   });
 
+  describe("the selection after Keep when the words shift", () => {
+    const wordsOf = (texts: string[]) => ({
+      utterances: [
+        {
+          track_id: TRACK,
+          speaker: "Mira",
+          start: 3,
+          end: 8,
+          text: texts.join(" "),
+          words: texts.map((text, word_index) => ({
+            text,
+            start: 3 + word_index,
+            end: 3.5 + word_index,
+            word_index,
+          })),
+        },
+      ],
+    });
+    const setWords = (texts: string[]) => {
+      const project = useDawStore.getState().project;
+      if (!project) throw new Error("no project");
+      useDawStore.setState({
+        project: { ...project, transcript: wordsOf(texts) },
+      });
+    };
+    const afterRestore = (texts: string[]) => {
+      vi.mocked(api.restoreAppliedEdit).mockImplementationOnce(async () => {
+        setWords(texts);
+        return "h-1" as never;
+      });
+    };
+
+    it("keeps a reversed selection reversed over the words that came back", async () => {
+      const forward = loadWords([removal("r1", 4, 6.4)]);
+      const selection = { ...forward, startWordIndex: 1, endWordIndex: 0 };
+      useDawStore.setState({ selection });
+      afterRestore(["a", "um", "so", "yeah", "b"]);
+      await restoreCutWords(selection);
+      expect(useDawStore.getState().selection).toEqual({
+        ...selection,
+        startWordIndex: 4,
+        endWordIndex: 0,
+      });
+    });
+
+    it("keeps the selection as it was when the first word no longer reads the same", async () => {
+      const selection = loadWords([removal("r1", 4, 6.4)]);
+      afterRestore(["x", "y", "b"]);
+      await restoreCutWords(selection);
+      expect(useDawStore.getState().selection).toEqual(selection);
+    });
+
+    it("keeps the selection as it was when words went away instead of coming back", async () => {
+      const selection = loadWords([removal("r1", 4, 6.4)]);
+      setWords(["a", "a"]);
+      afterRestore(["a"]);
+      await restoreCutWords(selection);
+      expect(useDawStore.getState().selection).toEqual(selection);
+    });
+
+    it("keeps the selection through the restore when nothing shifted", async () => {
+      const selection = loadWords([removal("r1", 4, 6.4)]);
+      afterRestore(["a", "b"]);
+      await restoreCutWords(selection);
+      expect(useDawStore.getState().selection).toEqual(selection);
+    });
+
+    it("counts a cut word once per source when two sources share an index", async () => {
+      const selection = loadWords([removal("r1", 4, 6.4)]);
+      const project = useDawStore.getState().project;
+      if (!project) throw new Error("no project");
+      useDawStore.setState({
+        project: {
+          ...project,
+          edit_boundaries: (project.edit_boundaries ?? []).map((row) => ({
+            ...row,
+            cutaway_word_ids: [null, "s2"].map((source_id) => ({
+              ...cutWord(1, "um"),
+              source_id,
+            })),
+          })),
+        },
+      });
+      await restoreCutWords(selection);
+      expect(useDawStore.getState().feedbackToast?.message).toBe(
+        "Kept 2 words",
+      );
+    });
+  });
+
   it("passes the head the save tracker returned to the Undo toast", async () => {
     vi.mocked(api.restoreAppliedEdit).mockResolvedValueOnce("h-api" as never);
     vi.mocked(trackEditSave).mockResolvedValueOnce("h-tracked" as never);

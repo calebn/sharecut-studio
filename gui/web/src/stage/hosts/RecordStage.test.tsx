@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import {
@@ -4224,6 +4231,115 @@ describe("Record stage session target", () => {
     );
     await waitFor(() => expect(record()).toHaveFocus());
     body.remove();
+  });
+
+  describe("the solo room's focus hand-off gives way", () => {
+    const blockedLobby = {
+      ...lobby,
+      target: { kind: "end" as const },
+      participants: [],
+      start_blockers: [{ code: "no_recorder" }],
+    };
+    const readyLobby = {
+      ...lobby,
+      target: { kind: "end" as const },
+      participants: [hostPerson()],
+      start_blockers: [],
+    };
+
+    async function startSolo(
+      snapshot: typeof blockedLobby | typeof readyLobby,
+    ) {
+      withClip();
+      const body = document.createElement("div");
+      body.id = "stage-body";
+      body.tabIndex = -1;
+      document.body.append(body);
+      onTestFinished(() => body.remove());
+      useRecordHostStore.getState().setSnapshot(null);
+      useDawStore.getState().setPendingRecordTarget(okTarget());
+      mount();
+      exec.mockImplementationOnce(async () => {
+        useRecordHostStore.getState().setSnapshot(snapshot as never);
+        return { status: "ok" as const };
+      });
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Record without a guest" }),
+      );
+      return body;
+    }
+
+    it("does not move focus when the room could not be created", async () => {
+      withClip();
+      useRecordHostStore.getState().setSnapshot(null);
+      useDawStore.getState().setPendingRecordTarget(okTarget());
+      mount();
+      exec.mockImplementationOnce(async () => {
+        useRecordHostStore.getState().setSnapshot(readyLobby as never);
+        return { status: "disabled" as const, reason: "No" };
+      });
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Record without a guest" }),
+      );
+      await screen.findByRole("button", { name: "Record" });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(record()).not.toHaveFocus();
+    });
+
+    it("moves focus only after the command resolves", async () => {
+      withClip();
+      useRecordHostStore.getState().setSnapshot(null);
+      useDawStore.getState().setPendingRecordTarget(okTarget());
+      mount();
+      let finish: () => void = () => undefined;
+      exec.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            useRecordHostStore.getState().setSnapshot(readyLobby as never);
+            finish = () => resolve({ status: "ok" as const });
+          }),
+      );
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Record without a guest" }),
+      );
+      await screen.findByRole("button", { name: "Record" });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(record()).not.toHaveFocus();
+      await act(async () => finish());
+      await waitFor(() => expect(record()).toHaveFocus());
+    });
+
+    it("stops waiting once the user clicks elsewhere", async () => {
+      const body = await startSolo(blockedLobby);
+      await waitFor(() => expect(document.activeElement).toBe(body));
+      fireEvent.pointerDown(document.body);
+      body.blur();
+      act(() => useRecordHostStore.getState().setSnapshot(readyLobby as never));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(record()).not.toHaveFocus();
+    });
+
+    it("stops waiting once the room has stopped", async () => {
+      const body = await startSolo(blockedLobby);
+      await waitFor(() => expect(document.activeElement).toBe(body));
+      act(() =>
+        useRecordHostStore
+          .getState()
+          .setSnapshot({ ...readyLobby, state: "stopped" } as never),
+      );
+      body.blur();
+      act(() => useRecordHostStore.getState().setSnapshot(readyLobby as never));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+      expect(record()).not.toHaveFocus();
+    });
   });
 
   it("puts focus on the stage body after Back to Edit", async () => {

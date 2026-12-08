@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../../state/dawStore";
+import { clipRow, minimalProject } from "../../test/fixtures";
 import { PendingTargetNote } from "./PendingTargetNote";
 
 describe("PendingTargetNote live region", () => {
@@ -33,5 +34,47 @@ describe("PendingTargetNote live region", () => {
     expect(await screen.findByRole("status")).toHaveTextContent(
       "The audio at that spot changed. Pick the spot again in Edit.",
     );
+  });
+});
+
+describe("PendingTargetNote script line", () => {
+  const replace = (source_map: never[]) => ({
+    kind: "replace" as const,
+    from_sec: 20,
+    to_sec: 30,
+    track_ids: ["t1"],
+    script: "…a line…",
+    source_map,
+  });
+
+  it("shows the line to read while the target holds", () => {
+    useDawStore.getState().setPendingRecordTarget({
+      kind: "replace",
+      from_sec: 20,
+      to_sec: 30,
+      track_ids: ["t1"],
+      script: "…a line…",
+    });
+    useDawStore.setState({
+      project: minimalProject({
+        timeline_duration_sec: 100,
+        clips: { clip_count: 1, tracks: { t1: [clipRow({ track_id: "t1" })] } },
+      }),
+    });
+    render(<PendingTargetNote />);
+    expect(screen.getByText("…a line…")).toBeVisible();
+  });
+
+  it("hides the line once the words changed", async () => {
+    useDawStore.getState().setPendingRecordTarget(replace([]));
+    useDawStore.setState({
+      project: minimalProject({
+        timeline_duration_sec: 100,
+        clips: { clip_count: 1, tracks: { t1: [clipRow({ track_id: "t1" })] } },
+      }),
+    });
+    render(<PendingTargetNote />);
+    expect(await screen.findByText(/^Those words changed/)).toBeVisible();
+    expect(screen.queryByText("…a line…")).toBeNull();
   });
 });
