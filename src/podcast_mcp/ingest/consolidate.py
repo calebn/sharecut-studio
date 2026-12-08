@@ -309,8 +309,8 @@ def alignment_report(
             row["correlation_peak"] = round(score.correlation_peak, 4)
             if score.peak_z is not None:
                 row["peak_z"] = round(score.peak_z, 2)
-            if score.window_sec is not None:
-                row["correlation_window_sec"] = round(score.window_sec, 2)
+            if score.live_sec is not None:
+                row["correlation_live_sec"] = round(score.live_sec, 2)
         if len(paths) > 1:
             row["ignored_sources"] = [str(p) for p in paths[1:]]
         rows.append(row)

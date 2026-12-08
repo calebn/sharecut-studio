@@ -6,13 +6,14 @@ Run with ``uv run python scripts/benchmark_cross_speaker_offsets.py --help``.
 speakers' recordings. The old rule took the highest correlation once it reached 0.05; the
 engine clips each window at ``ROBUST_CLIP_SIGMA`` robust standard deviations and takes the
 lag only when its peak stands ``CROSS_SPEAKER_MIN_PEAK_Z`` deviations above the other lags
-over at least ``CROSS_SPEAKER_MIN_WINDOW_SEC`` of audio.
+with at least ``CROSS_SPEAKER_MIN_LIVE_SEC`` of live audio (not digital silence) in both.
 
 Tracks are built from the checked-in real speech: Sharecut Podcast Lab microphone clips
 (``lab_tighten``, ``lab_bleed``) and LibriSpeech utterances. The two sides draw from
 disjoint takes, so a null pair shares no audio. The reference side uses one microphone per
 take and each stretch of it once, so its speech never repeats. A track places 1 to 6 s
-stretches at +-6 dB between 0.3 to 3 s pauses over a -60 dBFS floor.
+stretches at +-6 dB between 0.3 to 3 s pauses, over a -60 dBFS floor or, gated, over
+digital silence (a gated track also drops the bleed while its own speaker is silent).
 
 - Null: the two sides as they are, unrelated speech. Any lag the rule takes is wrong.
 - Bleed: the other side also carries the reference, 20 to 300 ms late, through a small room
@@ -20,8 +21,8 @@ stretches at +-6 dB between 0.3 to 3 s pauses over a -60 dBFS floor.
   ``shift`` seconds later in the session, so the shared part is the window less the shift. A
   taken lag is right within 20 ms of the true one.
 - Lab: the lab's same-take microphone pairs (25 s, Zoom-locked, so the true lag is a room
-  delay under 0.3 s). Most of these mics are gated and share nothing; 25 s is under the
-  engine's shortest window, so it takes none of them.
+  delay under 0.3 s). Most of these mics are gated and share nothing; their 25 s is under
+  the engine's live-audio floor, so it takes none of them.
 
 Not modelled: codecs, a remote call's network echo, music beds, and recordings longer than
 the pools (about a minute of speech a side), so 90 s windows run out of fresh speech.
@@ -38,8 +39,8 @@ from typing import Any
 import numpy as np
 
 from podcast_mcp.engines.align import (
+    CROSS_SPEAKER_MIN_LIVE_SEC,
     CROSS_SPEAKER_MIN_PEAK_Z,
-    CROSS_SPEAKER_MIN_WINDOW_SEC,
     ROBUST_CLIP_SIGMA,
     AlignmentResult,
     cross_speaker_confirmed,
@@ -111,11 +112,17 @@ def _stretches(rng: np.random.Generator, takes: list[np.ndarray]) -> list[np.nda
 
 
 def track(
-    rng: np.random.Generator, takes: list[np.ndarray], seconds: float, *, fresh: bool
+    rng: np.random.Generator,
+    takes: list[np.ndarray],
+    seconds: float,
+    *,
+    fresh: bool,
+    gated: bool = False,
 ) -> np.ndarray:
-    """Speech stretches between pauses; ``fresh`` uses each stretch once (then floor only)."""
+    """Speech stretches between pauses; ``fresh`` uses each stretch once (then pauses only).
+    ``gated`` leaves the pauses digital silence instead of the floor."""
     n = int(seconds * SR)
-    out = _floor(rng, n)
+    out = np.zeros(n) if gated else _floor(rng, n)
     queue = _stretches(rng, takes)
     t = 0
     while t < n and queue:
@@ -159,28 +166,37 @@ def _new_takes(r: AlignmentResult) -> bool:
 
 
 def null_cell(
-    ref: list[np.ndarray], other: list[np.ndarray], window: float, trials: int, seed: int
-) -> dict[str, float]:
+    ref: list[np.ndarray],
+    other: list[np.ndarray],
+    window: float,
+    trials: int,
+    seed: int,
+    *,
+    gated: bool,
+) -> dict[str, Any]:
     rng = np.random.default_rng(seed)
-    old_taken = new_taken = over_bar = 0
+    old_taken = new_taken = 0
     plain_z: list[float] = []
     new_z: list[float] = []
+    live: list[float] = []
     for _ in range(trials):
         old, new = _rules(
-            track(rng, ref, window, fresh=True), track(rng, other, window, fresh=False)
+            track(rng, ref, window, fresh=True, gated=gated),
+            track(rng, other, window, fresh=False, gated=gated),
         )
         old_taken += _old_takes(old)
         new_taken += _new_takes(new)
-        over_bar += (new.peak_z or 0.0) >= CROSS_SPEAKER_MIN_PEAK_Z
         plain_z.append(old.peak_z or 0.0)
         new_z.append(new.peak_z or 0.0)
+        live.append(new.live_sec or 0.0)
     return {
         "trials": trials,
         "old_takes_a_lag": old_taken / trials,
         "engine_takes_a_lag": new_taken / trials,
-        "clipped_z_over_bar": over_bar / trials,
         "unclipped_z_max": round(max(plain_z), 2),
         "clipped_z_max": round(max(new_z), 2),
+        "clipped_z_at_least": {f"{z}": sum(v >= z for v in new_z) for z in (8, 9, 10, 11, 12)},
+        "live_sec_range": [round(min(live), 1), round(max(live), 1)],
     }
 
 
@@ -192,18 +208,23 @@ def bleed_cell(
     shift: float,
     trials: int,
     seed: int,
+    *,
+    gated: bool,
 ) -> dict[str, float]:
     rng = np.random.default_rng(seed)
     tally = {"old_right": 0, "old_wrong": 0, "engine_right": 0, "engine_wrong": 0}
     n, sh = int(window * SR), int(shift * SR)
     for _ in range(trials):
         total = window + shift + 1.0
-        a = track(rng, ref, total, fresh=True)
+        a = track(rng, ref, total, fresh=True, gated=gated)
         lag = rng.uniform(0.02, 0.3)
         late = int(lag * SR)
         leak = np.zeros_like(a)
         leak[late:] = a[:-late]
-        b = track(rng, other, total, fresh=False) + _room(rng, leak) * 10 ** (level_db / 20)
+        own = track(rng, other, total, fresh=False, gated=gated)
+        b = own + _room(rng, leak) * 10 ** (level_db / 20)
+        if gated:
+            b[own == 0] = 0.0  # the gate is shut while its own speaker is silent
         old, new = _rules(a[:n], b[sh : sh + n])
         truth = lag - shift
         for name, result, takes in (("old", old, _old_takes), ("engine", new, _new_takes)):
@@ -235,7 +256,11 @@ def lab_pairs() -> list[dict[str, Any]]:
 
 
 def benchmark(
-    *, windows: Sequence[float] = (30.0, 45.0, 60.0, 90.0), trials: int = 40, seed: int = 1
+    *,
+    windows: Sequence[float] = (45.0, 60.0, 90.0),
+    trials: int = 40,
+    null_trials: int = 100,
+    seed: int = 1,
 ) -> dict[str, Any]:
     ref, other = _speech(REFERENCE_TAKES), _speech(OTHER_TAKES)
     report: dict[str, Any] = {
@@ -243,17 +268,23 @@ def benchmark(
             "old": f"unclipped peak >= {OLD_MIN_PEAK}",
             "engine": (
                 f"clip at {ROBUST_CLIP_SIGMA} sigma, z >= {CROSS_SPEAKER_MIN_PEAK_Z}"
-                f" over {CROSS_SPEAKER_MIN_WINDOW_SEC} s or more"
+                f" with {CROSS_SPEAKER_MIN_LIVE_SEC} s or more live"
             ),
         },
         "windows": {},
     }
     for window in windows:
-        cell: dict[str, Any] = {"null": null_cell(ref, other, window, trials, seed), "bleed": {}}
-        for level in LEVELS_DB:
-            for shift in (0.0, window / 3):
-                key = f"{level:.0f}dB shift {shift:.0f}s"
-                cell["bleed"][key] = bleed_cell(ref, other, window, level, shift, trials, seed)
+        cell: dict[str, Any] = {}
+        for pauses, gated in (("floor", False), ("gated", True)):
+            null = null_cell(ref, other, window, null_trials, seed, gated=gated)
+            bleed = {
+                f"{level:.0f}dB shift {shift:.0f}s": bleed_cell(
+                    ref, other, window, level, shift, trials, seed, gated=gated
+                )
+                for level in LEVELS_DB
+                for shift in (0.0, window / 3)
+            }
+            cell[pauses] = {"null": null, "bleed": bleed}
         report["windows"][f"{window:.0f}"] = cell
     report["lab"] = lab_pairs()
     return report
@@ -261,11 +292,14 @@ def benchmark(
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--windows", type=float, nargs="+", default=[30.0, 45.0, 60.0, 90.0])
-    parser.add_argument("--trials", type=int, default=40)
+    parser.add_argument("--windows", type=float, nargs="+", default=[45.0, 60.0, 90.0])
+    parser.add_argument("--trials", type=int, default=40, help="bleed trials per cell")
+    parser.add_argument("--null-trials", type=int, default=100, help="unrelated pairs per cell")
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args(argv)
-    report = benchmark(windows=args.windows, trials=args.trials, seed=args.seed)
+    report = benchmark(
+        windows=args.windows, trials=args.trials, null_trials=args.null_trials, seed=args.seed
+    )
     print(json.dumps(report, indent=2))
     return 0
 
