@@ -48,7 +48,7 @@ MIN_TRACKING_FRAC = 0.6
 # Bleed sits 10 to 30 dB under the voice; a combined recording carries the peer within a
 # few dB of it, since the call's own level control evens the two voices out. Two voices
 # read a few dB apart at the same loudness, so the boundary leaves room on both sides.
-CONTAINS_OVER_SPEECH_DB = -9.0
+CONTAINS_OVER_SPEECH_DB = -8.5
 # The peer may talk this share of its time while the track sits at its room floor and
 # the track still contains it (a codec dropout, a missed word).
 MAX_PEER_UNCARRIED_FRAC = 0.1
