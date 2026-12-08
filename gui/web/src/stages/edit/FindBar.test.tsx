@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { createRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../../test/a11y";
+import { deferred } from "../../test/deferred";
 import { BUSY_REASON } from "../../ui/disabledReason";
 import { FindBar, type FindBarHandle, type FindBarProps } from "./FindBar";
 
@@ -375,6 +376,50 @@ describe("FindBar", () => {
     expect(returnFocus).toHaveBeenCalledTimes(1);
     expect(all).not.toHaveAttribute("aria-disabled");
   });
+
+  it.each([
+    { verb: "Replace all", refused: false },
+    { verb: "Replace all", refused: true },
+    { verb: "Replace", refused: false },
+    { verb: "Replace", refused: true },
+  ])(
+    "leaves outside focus alone when $verb settles (refused=$refused)",
+    async ({ verb, refused }) => {
+      const user = userEvent.setup();
+      const request = deferred();
+      const returnFocus = vi.fn();
+      render(
+        <>
+          <FindBar
+            {...props({
+              returnFocus,
+              replace: replaceProps({
+                onReplace: () => request.promise,
+                onReplaceAll: () => request.promise.then(() => 12),
+              }),
+            })}
+          />
+          <button type="button">Elsewhere</button>
+        </>,
+      );
+      await user.click(screen.getByRole("button", { name: verb }));
+      const field = screen.getByRole("searchbox", { name: "Find" });
+      expect(field).toHaveAttribute("readonly");
+      const outside = screen.getByRole("button", { name: "Elsewhere" });
+      await user.click(outside);
+      expect(outside).toHaveFocus();
+
+      await act(async () => {
+        if (refused) request.reject(new Error("Offline."));
+        else request.resolve(undefined);
+      });
+      expect(field).not.toHaveAttribute("readonly");
+      expect(outside).toHaveFocus();
+      expect(returnFocus).not.toHaveBeenCalled();
+      if (refused)
+        expect(screen.getByRole("alert")).toHaveTextContent("Offline.");
+    },
+  );
 
   it("shows a rejected request's message and keeps the bar open", async () => {
     const user = userEvent.setup();
