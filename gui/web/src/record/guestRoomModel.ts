@@ -1,7 +1,7 @@
 import type { CoverProps } from "../system/Cover";
 import type { JoinMic } from "../system/joinSheetModel";
 import type { RoomAlertInput } from "../system/roomAlertModel";
-import { clockText, type RoomPhase, type ShortTake } from "../system/roomPhase";
+import { clockText, type RoomPhase } from "../system/roomPhase";
 import type { RoomPerson, RoomRole } from "../system/roomViewModel";
 
 export { lostTakeDockLine } from "../system/roomViewModel";
@@ -13,12 +13,13 @@ import {
   coversLocalTakes,
   type OwnTakeOutcome,
   serverTake,
+  shortTakesOf,
 } from "./guestTakeOutcome";
 import { hostRoomPhase } from "./hostRoomPhase";
 import type { TakeClipping } from "./keeper/clipRegions";
 import type { MicPermissionStatus } from "./micPermission";
 import type { BootFailure } from "./recordBootstrap";
-import { shortfallSentence, type TakeShortfall } from "./recoveryShortfall";
+import { shortfallSentence } from "./recoveryShortfall";
 import {
   type RoomAlertActions,
   type RoomAlertSource,
@@ -227,20 +228,6 @@ export function guestTakes(
     });
   }
   return takes;
-}
-
-/** Every short take's number, when the outcome carries more than one. */
-function shortTakesOf(outcome: { shortfalls?: readonly TakeShortfall[] }): {
-  shortTakes?: ShortTake[];
-} {
-  return outcome.shortfalls && outcome.shortfalls.length > 1
-    ? {
-        shortTakes: outcome.shortfalls.map((entry) => ({
-          take: entry.take,
-          notRecorded: entry.kind === "not-recorded",
-        })),
-      }
-    : {};
 }
 
 export function guestRoomPhase(
