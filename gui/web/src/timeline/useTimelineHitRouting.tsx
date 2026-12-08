@@ -91,7 +91,8 @@ export function useTimelineHitRouting() {
             const s = useDawStore.getState();
             const selection = restoreSelection(s);
             if (selection === undefined) return;
-            if (s.selection !== selection) s.setSelection(selection);
+            if (s.selection !== selection)
+              s.setSelection(selection, { shownOn: ["timeline"] });
             if (s.selectionHit !== selectionHit)
               s.setSelectionHit(selectionHit);
             const current = clipBleedSession.getSnapshot();

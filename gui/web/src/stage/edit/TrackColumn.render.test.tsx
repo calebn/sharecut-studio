@@ -50,10 +50,10 @@ describe("TrackColumn draws", () => {
   it("redraws only the header whose track is selected, then the two whose selection changed", () => {
     mount();
     const first = counts();
-    act(() => useDawStore.getState().toggleTrackSelected("b", false));
+    act(() => useDawStore.getState().toggleTrackSelected("b", false, null));
     const second = counts();
     expect(second.map((n, i) => n - at(first, i))).toEqual([0, 1, 0]);
-    act(() => useDawStore.getState().toggleTrackSelected("c", false));
+    act(() => useDawStore.getState().toggleTrackSelected("c", false, null));
     expect(counts().map((n, i) => n - at(second, i))).toEqual([0, 1, 1]);
   });
 

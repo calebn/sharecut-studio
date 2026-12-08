@@ -39,7 +39,7 @@ export function useRangeGesture(
     if (!active?.drawing || active.painted !== state.selection) return;
     const previous = active.restoreSelection(state);
     if (previous === undefined) return;
-    state.setSelection(previous);
+    state.setSelection(previous, null);
     if (active.previousDraft) state.armRange(active.previousDraft);
   }, []);
   useInterruptCancel(cancel);
@@ -119,7 +119,9 @@ export function useRangeGesture(
       if (target) {
         active.drawing = true;
         active.painted = { kind: "range", target };
-        state.setSelection(active.painted);
+        if (stage === "end")
+          state.setSelection(active.painted, { shownOn: ["timeline"] });
+        else state.setSelection(active.painted, null);
         suppressClick.current = true;
       }
       if (stage === "end") {

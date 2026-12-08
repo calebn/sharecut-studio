@@ -241,7 +241,7 @@ async function runRestoreIds(
   }
   const live = useDawStore.getState();
   if (live.projectEpoch === projectEpoch) {
-    if (clearSelection) live.setSelection(null);
+    if (clearSelection) live.setSelection(null, null);
     live.announceStatus(toast);
   }
   return { status: "ok" };

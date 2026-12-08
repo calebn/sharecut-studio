@@ -1,12 +1,19 @@
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { seekToSelectionStart } from "../commands/seek";
+import { revealLane } from "../commands/timelineReveal";
+import { selectionLaneId, selectionRevealSpan } from "../edit/editSelection";
 import { useDawStore } from "../state/dawStore";
+import { linkedRevealRegistry } from "../state/linkedRevealRegistry";
 import type { DawStore } from "../state/types";
+import { revealOffset } from "../utils/linkedReveal";
 import {
+  followMarginPx,
   followPageTarget,
   isPlayheadOffscreen,
   revealTargetPx,
 } from "../utils/timelineFollow";
 import {
+  fixedLineOffsetPx,
   SCROLL_SYNC_EPS_PX,
   timelineCanvasSize,
 } from "../utils/timelineViewport";
@@ -53,9 +60,38 @@ export function TimelineFollow({ binding, sessionSec }: Props) {
   useLayoutEffect(() => {
     latest.current = { binding, sessionSec };
   });
-  const { fixedPlayhead } = binding;
+  const { fixedPlayhead, timeViewportPx } = binding;
+  const scriptFocus = useDawStore((s) => s.scriptFocus);
+  const retry = useRef<(() => void) | null>(null);
   useEffect(() => {
+    retry.current?.();
+  }, [timeViewportPx, scriptFocus]);
+  useEffect(() => {
+    retry.current = null;
     if (fixedPlayhead) {
+      const s = useDawStore.getState();
+      const el = latest.current.binding.scrollRef.current;
+      const request = linkedRevealRegistry.take(
+        "timeline",
+        s,
+        el !== null,
+        performance.now(),
+      );
+      if (!request || request.subject !== "selection" || s.isPlaying) return;
+      const { project, playheadSec, zoomPxPerSec, scrollLeft } = s;
+      const span = project && selectionRevealSpan(request.selection, project);
+      if (!project || !span) return;
+      const viewportPx = latest.current.binding.timeViewportPx;
+      const lineX = fixedLineOffsetPx(
+        playheadSec,
+        zoomPxPerSec,
+        scrollLeft,
+        viewportPx,
+      );
+      const first = playheadSec - lineX / zoomPxPerSec;
+      const last = playheadSec + (viewportPx - lineX) / zoomPxPerSec;
+      if (span.start >= first && span.start <= last) return;
+      void seekToSelectionStart(request.selection, project);
       return;
     }
     useDawStore.getState().setTimelineFollowPlayhead(true);
@@ -91,8 +127,64 @@ export function TimelineFollow({ binding, sessionSec }: Props) {
         });
       }
     };
+    const revealLinked = (s: DawStore): boolean => {
+      const { binding: current } = latest.current;
+      const el = current.scrollRef.current;
+      const viewportPx = current.timeViewportPx;
+      const request = linkedRevealRegistry.take(
+        "timeline",
+        s,
+        el !== null && el.isConnected && el.clientWidth > 0 && viewportPx > 0,
+        performance.now(),
+      );
+      if (!request || !el) return false;
+      const { project, zoomPxPerSec } = s;
+      const span =
+        request.subject === "playhead"
+          ? { start: s.playheadSec, end: s.playheadSec }
+          : ((project && selectionRevealSpan(request.selection, project)) ??
+            (request.seekSec === null
+              ? null
+              : { start: request.seekSec, end: request.seekSec }));
+      if (span) {
+        const target = revealOffset({
+          viewStart: s.scrollLeft,
+          viewSize: viewportPx,
+          contentSize: canvasWidth(zoomPxPerSec),
+          spanStart: span.start * zoomPxPerSec,
+          spanEnd: span.end * zoomPxPerSec,
+          inset: followMarginPx(viewportPx),
+        });
+        if (target !== null) moveTo(target);
+      }
+      const lane =
+        request.subject === "selection" && project
+          ? selectionLaneId(request.selection, project)
+          : null;
+      if (lane) revealLane(lane, current.writeScrollTop);
+      return true;
+    };
+    retry.current = () => {
+      revealLinked(useDawStore.getState());
+    };
+    retry.current();
     return useDawStore.subscribe((s, prev) => {
-      if (!s.isPlaying || s.followingClientId) {
+      if (s.linkedReveal !== prev.linkedReveal) {
+        if (revealLinked(s)) return;
+      }
+      if (s.followingClientId) {
+        return;
+      }
+      if (
+        !s.isPlaying &&
+        s.timelineFollowPlayhead &&
+        s.linkedReveal === prev.linkedReveal &&
+        s.playheadSeekRevision !== prev.playheadSeekRevision
+      ) {
+        reveal(s);
+        return;
+      }
+      if (!s.isPlaying) {
         return;
       }
       if (!prev.isPlaying) {

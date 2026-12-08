@@ -192,7 +192,9 @@ describe("GuestScriptHost", () => {
     as("comment", 0);
     render(<StoredGuestScriptHost />);
     await userEvent.click(screen.getByRole("button", { name: "back" }));
-    expect(seekTransport).toHaveBeenCalledExactlyOnceWith(11);
+    expect(seekTransport).toHaveBeenCalledExactlyOnceWith(11, {
+      shownOn: ["script"],
+    });
   });
 
   describe("selection", () => {
@@ -233,7 +235,9 @@ describe("GuestScriptHost", () => {
       seed(true);
       render(<StoredGuestScriptHost />);
       await userEvent.click(screen.getByRole("button", { name: "back" }));
-      expect(seekTransport).toHaveBeenLastCalledWith(10.5);
+      expect(seekTransport).toHaveBeenLastCalledWith(10.5, {
+        shownOn: ["script"],
+      });
       expect(useDawStore.getState().selection).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "show" }), {
         shiftKey: true,
@@ -260,7 +264,9 @@ describe("GuestScriptHost", () => {
       render(<StoredGuestScriptHost />);
       screen.getByRole("button", { name: "back" }).focus();
       await userEvent.keyboard("{Enter}");
-      expect(seekTransport).toHaveBeenLastCalledWith(10.5);
+      expect(seekTransport).toHaveBeenLastCalledWith(10.5, {
+        shownOn: ["script"],
+      });
       expect(useDawStore.getState().selection).toBeNull();
     });
 
@@ -413,7 +419,9 @@ describe("GuestScriptHost", () => {
       as("comment", 0, OVERLAP);
       render(<StoredGuestScriptHost />);
       await userEvent.click(screen.getByRole("button", { name: "over" }));
-      expect(seekTransport).toHaveBeenCalledExactlyOnceWith(12);
+      expect(seekTransport).toHaveBeenCalledExactlyOnceWith(12, {
+        shownOn: ["script"],
+      });
     });
   });
 

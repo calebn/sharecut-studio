@@ -6,8 +6,10 @@ import type {
   ClipRow,
   ExactRangeTarget,
   HistoryEntryId,
+  LinkedReveal,
   ProjectView,
   Selection,
+  Surface,
   TimelineSpan,
   TranscriptWordBooleanFlag,
 } from "../types/project";
@@ -21,6 +23,7 @@ import type {
   SessionState,
   ViewerSessionSnapshot,
 } from "../types/session";
+import type { StageId } from "../types/stage";
 import type { LaneHeightMode } from "../utils/laneHeightPref";
 import type { PlaybackSpeed } from "../utils/playbackSpeedPref";
 import type { RippleTrim } from "../utils/ripplePreview";
@@ -28,6 +31,19 @@ import type { WaveformScaleMode } from "../waveform/types";
 import type { AfterCutSliceState } from "./afterCutSlice";
 import type { ComposerSession } from "./composerSession";
 import type { StageSliceState } from "./stageSlice";
+
+export type LinkedRevealRequest = Readonly<{
+  revision: number;
+  subject: "selection" | "playhead";
+  shownOn: readonly Surface[];
+  force: boolean;
+  selection: Selection;
+  stage: StageId;
+  seekSec: number | null;
+  playheadSec: number;
+}>;
+
+export type SeekMerge = Readonly<{ mergeSeek: true }>;
 
 /** A person kept in the Person picker after their last track went to someone else. */
 export type KnownPerson = {
@@ -336,6 +352,7 @@ export interface DawState {
   timelineViewportWidth: number;
   /** The one selection: every selected target, one kind. `selection.ts` derives the track and clip sets from it. */
   selection: Selection;
+  linkedReveal: LinkedRevealRequest | null;
   rangeArmed: boolean;
   rangeDraft: RangeDraft | null;
   /**
@@ -400,6 +417,7 @@ export interface DawState {
   suppressPublish: boolean;
   /** A remote selection whose target this client does not have yet; resolved when the project arrives or changes. */
   pendingWireSelection: SessionSelection | null;
+  pendingWireReveal: LinkedReveal | null;
   /** Bumped by every selection that arrived from the wire, so a listener can tell it from the person's own navigation. */
   remoteSelectionRevision: number;
   shellBreakpoint: ShellBreakpoint;
@@ -526,17 +544,23 @@ export interface DawState {
   setProject: (project: ProjectView) => void;
   setGuestMode: (mode: string | null) => void;
   setReviewPeaks: (peaks: readonly number[]) => void;
-  setPlayheadSec: (sec: number, origin?: "seek" | "playback") => void;
+  setPlayheadSec: (
+    sec: number,
+    origin?: "seek" | "playback",
+    reveal?: LinkedReveal | SeekMerge | null,
+  ) => void;
   /** Set zoom, clamped to the session-aware ceiling. */
   setZoomPxPerSec: (z: number) => void;
   setScrollLeft: (x: number) => void;
-  setSelection: (sel: Selection) => void;
+  setSelection: (sel: Selection, reveal: LinkedReveal | null) => void;
+  requestSelectionReveal: (reveal: LinkedReveal) => void;
   followChapter: (from: ChapterSelection, to: ChapterSelection) => void;
   selectFromInspector: (sel: Selection) => void;
   selectClip: (
     clipId: string,
     trackId: string,
-    mods?: { shift?: boolean; mod?: boolean },
+    mods: { shift?: boolean; mod?: boolean } | undefined,
+    reveal: LinkedReveal | null,
   ) => void;
   setTranscriptFollowPlayhead: (on: boolean) => void;
   setTimelineFollowPlayhead: (on: boolean) => void;
@@ -576,6 +600,7 @@ export interface DawState {
   adoptRemoteSelection: (
     selection: Selection,
     pendingWireSelection?: SessionSelection | null,
+    pendingWireReveal?: LinkedReveal | null,
   ) => void;
   clearSessionRegion: () => void;
   setPlayUntilSec: (sec: number | null) => void;
@@ -605,9 +630,16 @@ export interface DawState {
   resetTimelineViewportWidth: () => void;
   setLayerVisible: (key: keyof LayerVisibility, visible: boolean) => void;
   setListenLoadFailed: (failed: boolean) => void;
-  selectTracks: (trackIds: readonly string[]) => void;
-  commitRange: (target: ExactRangeTarget) => void;
-  toggleTrackSelected: (trackId: string, additive: boolean) => void;
+  selectTracks: (
+    trackIds: readonly string[],
+    reveal: LinkedReveal | null,
+  ) => void;
+  commitRange: (target: ExactRangeTarget, reveal: LinkedReveal | null) => void;
+  toggleTrackSelected: (
+    trackId: string,
+    additive: boolean,
+    reveal: LinkedReveal | null,
+  ) => void;
   fitToWindow: (viewportWidth: number) => void;
   measureTimelineViewport: () => number;
   /** Also re-stores `timelineViewportWidth` from the live timeline or the new shell's estimate. */

@@ -78,7 +78,7 @@ describe("useInspectorOpen open state", () => {
     act(() =>
       useDawStore
         .getState()
-        .setSelection({ kind: "clip", id: "c3", trackId: "host" }),
+        .setSelection({ kind: "clip", id: "c3", trackId: "host" }, null),
     );
     expect(result.current.open).toBe(false);
   });
@@ -157,7 +157,7 @@ describe("useInspectorOpen with a range draft", () => {
   it("stays visible beside a clip selected mid-draft", () => {
     useDawStore
       .getState()
-      .setSelection({ kind: "clip", id: "c2", trackId: "host" });
+      .setSelection({ kind: "clip", id: "c2", trackId: "host" }, null);
     const { result } = renderHook(() =>
       useInspectorOpen("desktop", "timeline"),
     );
@@ -176,7 +176,7 @@ describe("useInspectorOpen with a range draft", () => {
   it("closing a draft over a clip keeps the clip selected", () => {
     useDawStore
       .getState()
-      .setSelection({ kind: "clip", id: "c2", trackId: "host" });
+      .setSelection({ kind: "clip", id: "c2", trackId: "host" }, null);
     const { result } = renderHook(() =>
       useInspectorOpen("desktop", "timeline"),
     );

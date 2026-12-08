@@ -64,14 +64,18 @@ export function useScriptUnsure(
       wordIndex: stop.wordIndex,
       order: stop.order,
     };
-    useDawStore.getState().setSelection({
-      kind: "transcriptRange",
-      trackId: stop.trackId,
-      sourceId: stop.sourceId,
-      startWordIndex: stop.wordIndex,
-      endWordIndex: stop.wordIndex,
-    });
-    if (stop.seekSec !== null) void seekTransport(stop.seekSec);
+    useDawStore.getState().setSelection(
+      {
+        kind: "transcriptRange",
+        trackId: stop.trackId,
+        sourceId: stop.sourceId,
+        startWordIndex: stop.wordIndex,
+        endWordIndex: stop.wordIndex,
+      },
+      { shownOn: ["script"] },
+    );
+    if (stop.seekSec !== null)
+      void seekTransport(stop.seekSec, { shownOn: ["script"] });
     scrollTo(stop.order, "center");
     const found = `Unsure word ${at + 1} of ${stops.length}: ${stop.text}`;
     say(note ? `${note}. ${found}` : found);

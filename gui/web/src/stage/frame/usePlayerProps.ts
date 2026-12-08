@@ -413,7 +413,7 @@ export function usePlayerProps(
     onSeekTo:
       form === "dock"
         ? undefined
-        : (sec) => void seekTransport(clampToSession(sec, duration)),
+        : (sec) => void seekTransport(clampToSession(sec, duration), null),
     onCollapse: () => onFormChange("bar"),
     onRetry: retryEpisodeAudio,
     onChapter: seekTo,

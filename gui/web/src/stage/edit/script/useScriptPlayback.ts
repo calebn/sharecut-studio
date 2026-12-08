@@ -32,9 +32,7 @@ export function playIndexOf(
   return { entries, reach };
 }
 
-/** The playing words and the last started word at `sec`, as one string: equal strings mean an equal highlight. */
-export function playKeyAt(index: PlayIndex, sec: number): string {
-  const { entries, reach } = index;
+function lastStarted(entries: readonly Timed[], sec: number): number {
   let lo = 0;
   let hi = entries.length;
   while (lo < hi) {
@@ -43,7 +41,17 @@ export function playKeyAt(index: PlayIndex, sec: number): string {
     if (entry && entry.start <= sec) lo = mid + 1;
     else hi = mid;
   }
-  const last = lo - 1;
+  return lo - 1;
+}
+
+export function wordAt(index: PlayIndex, sec: number): number | undefined {
+  return index.entries[lastStarted(index.entries, sec)]?.index;
+}
+
+/** The playing words and the last started word at `sec`, as one string: equal strings mean an equal highlight. */
+export function playKeyAt(index: PlayIndex, sec: number): string {
+  const { entries, reach } = index;
+  const last = lastStarted(entries, sec);
   const playing: number[] = [];
   for (
     let at = last;
@@ -61,6 +69,7 @@ export function playKeyAt(index: PlayIndex, sec: number): string {
 export type ScriptPlaybackProps = {
   playing: readonly number[];
   playheadWord: number | undefined;
+  wordAt: (sec: number) => number | undefined;
   /** Changes only when the highlight does. */
   playKey: string;
   following: boolean;
@@ -95,6 +104,8 @@ export function useScriptPlayback(
     };
   }, [playKey]);
 
+  const wordAtSec = useCallback((sec: number) => wordAt(index, sec), [index]);
+
   const onFollowChange = useStableCallback((follow: boolean) =>
     useDawStore.getState().setTranscriptFollowPlayhead(follow),
   );
@@ -103,14 +114,14 @@ export function useScriptPlayback(
   });
   const onSeek = useStableCallback((at: number) => {
     const sec = model.seekSecOf(at);
-    if (sec !== null) void seekTransport(sec);
+    if (sec !== null) void seekTransport(sec, { shownOn: ["script"] });
   });
   const onSeekTurn = useStableCallback((turnId: string) => {
     const turn = model.turns.find((candidate) => candidate.id === turnId);
     for (const word of turn?.words ?? []) {
       const sec = model.seekSecOf(word.index);
       if (sec !== null) {
-        void seekTransport(sec);
+        void seekTransport(sec, { shownOn: ["script"] });
         return;
       }
     }
@@ -119,6 +130,7 @@ export function useScriptPlayback(
   return {
     playing,
     playheadWord,
+    wordAt: wordAtSec,
     playKey,
     following,
     onFollowChange,

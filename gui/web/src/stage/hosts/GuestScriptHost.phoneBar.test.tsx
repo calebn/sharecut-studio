@@ -49,19 +49,22 @@ function mount(shell: "tablet" | "desktop", handheld: boolean) {
   useDawStore.setState({ shellBreakpoint: shell, handheldLandscape: handheld });
   render(<StoredGuestScriptHost />);
   act(() =>
-    useDawStore.getState().setSelection({
-      kind: "transcriptRange",
-      trackId: "host",
-      sourceId: null,
-      startWordIndex: 0,
-      endWordIndex: 1,
-    }),
+    useDawStore.getState().setSelection(
+      {
+        kind: "transcriptRange",
+        trackId: "host",
+        sourceId: null,
+        startWordIndex: 0,
+        endWordIndex: 1,
+      },
+      null,
+    ),
   );
 }
 
 beforeEach(() => anchorWithin.mockReset());
 afterEach(() => {
-  act(() => useDawStore.getState().setSelection(null));
+  act(() => useDawStore.getState().setSelection(null, null));
   useDawStore.setState({ handheldLandscape: false });
   vi.unstubAllGlobals();
 });

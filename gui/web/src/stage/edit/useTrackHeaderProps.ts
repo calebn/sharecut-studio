@@ -45,7 +45,9 @@ export type TrackHeaderOwn = {
 
 /** A press on the select button: select the track, and open its details unless it was added to a selection. */
 function selectTrack(id: string, additive: boolean): void {
-  useDawStore.getState().toggleTrackSelected(id, additive);
+  useDawStore
+    .getState()
+    .toggleTrackSelected(id, additive, { shownOn: ["timeline"] });
   const held = useDawStore.getState();
   if (
     !additive &&
@@ -64,7 +66,9 @@ function selectTrackOnPhone(id: string, additive: boolean): void {
     before?.kind === "track" &&
     selectedTrackIdsOf(before).length === 1 &&
     before.trackId === id;
-  useDawStore.getState().toggleTrackSelected(id, additive);
+  useDawStore
+    .getState()
+    .toggleTrackSelected(id, additive, { shownOn: ["timeline"] });
   if (again) useDawStore.getState().setInspectorOpen(true);
 }
 
@@ -79,7 +83,9 @@ const setLevel = (id: string, db: number) =>
 
 /** Shift with Up or Down on the header: the move commands move the selected track, so select it first. */
 function moveTrack(id: string, direction: -1 | 1): void {
-  useDawStore.getState().setSelection({ kind: "track", trackId: id });
+  useDawStore
+    .getState()
+    .setSelection({ kind: "track", trackId: id }, { shownOn: ["timeline"] });
   runPointerCommand(direction < 0 ? "track.moveUp" : "track.moveDown", {
     trackId: id,
   });

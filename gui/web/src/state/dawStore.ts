@@ -42,12 +42,12 @@ export const useDawStore = create<DawStore>()(
 );
 
 useDawStore.subscribe((state, prev) => {
-  const { pendingWireSelection, project } = state;
+  const { pendingWireSelection, pendingWireReveal, project } = state;
   if (!pendingWireSelection || !project || project === prev.project) {
     return;
   }
   const selection = selectionFromWire(pendingWireSelection, project);
   if (selection) {
-    state.adoptRemoteSelection(selection);
+    state.adoptRemoteSelection(selection, null, pendingWireReveal);
   }
 });

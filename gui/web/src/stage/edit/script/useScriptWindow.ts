@@ -27,6 +27,7 @@ export type ScriptWindow = {
   turns: readonly ScriptTurn[];
   /** Scroll to a word, moving the window to it first when the pane does not draw it. */
   scrollTo: (index: number, block?: ScrollLogicalPosition) => boolean;
+  reveal: (first: number, last: number) => boolean;
   /** A caret or selection landed on this word: widen when it is near the window's edge. */
   reached: (index: number) => void;
 };
@@ -54,6 +55,7 @@ export function useScriptWindow(
     playing: readonly number[];
     playheadWord: number | undefined;
     following: boolean;
+    revealOwed: () => boolean;
   },
 ): ScriptWindow {
   const total = model.turns.length;
@@ -154,13 +156,13 @@ export function useScriptWindow(
     [windowed, total, show],
   );
 
-  const retry = useRef<{ index: number; block?: ScrollLogicalPosition } | null>(
-    null,
-  );
-  const scrollTo = useCallback(
-    (index: number, block?: ScrollLogicalPosition) => {
-      retry.current = null;
-      if (pane.current?.scrollToWord(index, block)) return true;
+  const retry = useRef<{
+    index: number;
+    block?: ScrollLogicalPosition;
+    last?: number;
+  } | null>(null);
+  const bring = useCallback(
+    (index: number): boolean => {
       if (!windowed) return false;
       const at = turnOf(index);
       const target = around(at, total);
@@ -179,11 +181,28 @@ export function useScriptWindow(
             total,
           )
         : target;
+      return show(next, false);
+    },
+    [windowed, turnOf, total, show],
+  );
+  const scrollTo = useCallback(
+    (index: number, block?: ScrollLogicalPosition) => {
+      retry.current = null;
+      if (pane.current?.scrollToWord(index, block)) return true;
       // Only a change of window gives the retry something to find.
-      if (show(next, false)) retry.current = { index, block };
+      if (bring(index)) retry.current = { index, block };
       return false;
     },
-    [pane, windowed, turnOf, total, show],
+    [pane, bring],
+  );
+  const reveal = useCallback(
+    (first: number, last: number) => {
+      retry.current = null;
+      if (pane.current?.revealWords(first, last)) return true;
+      if (bring(first)) retry.current = { index: first, last };
+      return false;
+    },
+    [pane, bring],
   );
   // Once per request: the new window is drawn, so the word can be found now.
   // A change of window the reader did not ask for keeps the turn they were on.
@@ -196,7 +215,9 @@ export function useScriptWindow(
     retry.current = null;
     if (again) {
       eye.current = null;
-      pane.current?.scrollToWord(again.index, again.block);
+      if (again.last === undefined)
+        pane.current?.scrollToWord(again.index, again.block);
+      else pane.current?.revealWords(again.index, again.last);
       return;
     }
     const mark = eye.current;
@@ -261,7 +282,7 @@ export function useScriptWindow(
   );
 
   // While the playhead is followed, the pane keeps up with it.
-  const { playKey, following, playing } = focus;
+  const { playKey, following, playing, revealOwed } = focus;
   const followed = useRef<string | null>(null);
   useEffect(() => {
     const word = playing[0];
@@ -270,11 +291,12 @@ export function useScriptWindow(
       return;
     }
     if (followed.current === playKey) return;
+    if (revealOwed()) return;
     followed.current = playKey;
     scrollTo(word, "nearest");
-  }, [playKey, following, playing, scrollTo]);
+  }, [playKey, following, playing, scrollTo, revealOwed]);
 
-  return { turns, scrollTo, reached };
+  return { turns, scrollTo, reveal, reached };
 }
 
 function clamp(range: Range, total: number): Range {

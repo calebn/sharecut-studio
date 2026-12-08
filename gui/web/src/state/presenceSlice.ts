@@ -7,6 +7,7 @@ import {
 } from "../presence/roster";
 import { selectionToWire, wireSelectionPatch } from "../session/wire";
 import { guestHearsMixOnly } from "../shareMode";
+import type { LinkedReveal } from "../types/project";
 import type { SessionState, ViewerSessionSnapshot } from "../types/session";
 import { effectiveChosen } from "./playbackSpeed";
 import { selectionPatch } from "./selectionSlice";
@@ -42,6 +43,7 @@ type PresenceSlice = Pick<
   | "lastAppliedAgentSelectionSeq"
   | "suppressPublish"
   | "pendingWireSelection"
+  | "pendingWireReveal"
   | "remoteSelectionRevision"
   | "adoptRemoteSelection"
   | "_suppressTimer"
@@ -49,8 +51,18 @@ type PresenceSlice = Pick<
   | "buildViewerSnapshot"
 >;
 
+const AGENT_REVEAL: LinkedReveal = { shownOn: [] };
+
 function remoteSelectionPatch(
-  state: Pick<DawStore, "selection" | "inspectorKey" | "pendingRefineGate">,
+  state: Pick<
+    DawStore,
+    | "selection"
+    | "inspectorKey"
+    | "pendingRefineGate"
+    | "linkedReveal"
+    | "stage"
+    | "playheadSec"
+  >,
   wire: ReturnType<typeof wireSelectionPatch>,
   revision: number,
 ) {
@@ -60,8 +72,11 @@ function remoteSelectionPatch(
       wire.selection,
       state.inspectorKey,
       state.pendingRefineGate,
+      AGENT_REVEAL,
+      state,
     ),
     pendingWireSelection: wire.pendingWireSelection,
+    pendingWireReveal: wire.pendingWireSelection ? AGENT_REVEAL : null,
     remoteSelectionRevision: revision + 1,
   };
 }
@@ -152,16 +167,24 @@ export const createPresenceSlice: StateCreator<
   // --- session publish ---
   suppressPublish: false,
   pendingWireSelection: null,
+  pendingWireReveal: null,
   remoteSelectionRevision: 0,
-  adoptRemoteSelection: (adopted, pendingWireSelection = null) =>
+  adoptRemoteSelection: (
+    adopted,
+    pendingWireSelection = null,
+    pendingWireReveal = null,
+  ) =>
     set((s) => ({
       ...selectionPatch(
         s.selection,
         adopted,
         s.inspectorKey,
         s.pendingRefineGate,
+        pendingWireReveal,
+        s,
       ),
       pendingWireSelection,
+      pendingWireReveal: pendingWireSelection ? pendingWireReveal : null,
       remoteSelectionRevision: s.remoteSelectionRevision + 1,
     })),
   _suppressTimer: null,

@@ -483,8 +483,8 @@ export function useHostRoom(
       return null;
     }
     return () => {
-      selectClip(hit.clip.id, hit.trackId);
-      void seekTransport(hit.timelineSec);
+      selectClip(hit.clip.id, hit.trackId, undefined, null);
+      void seekTransport(hit.timelineSec, null);
     };
   };
 

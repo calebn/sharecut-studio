@@ -14,6 +14,7 @@ import {
 } from "../presence/followSync";
 import { useRecordHostStore } from "../record";
 import { useDawStore } from "../state/dawStore";
+import { handScrollRegistry } from "../state/handScrollRegistry";
 import {
   timelineViewportRegistry,
   type VisualPan,
@@ -64,6 +65,7 @@ function isRecordingVisualPan(
 }
 
 type WriteScroll = (el: HTMLElement, logical: number, lead: number) => void;
+type WriteScrollTop = (el: HTMLElement, top: number) => void;
 
 export type ScrollBinding = Readonly<{
   scrollRef: RefObject<HTMLDivElement | null>;
@@ -71,6 +73,7 @@ export type ScrollBinding = Readonly<{
   timeViewportPx: number;
   leadPx: number;
   writeScroll: WriteScroll;
+  writeScrollTop: WriteScrollTop;
   /** The seek revision a person's own scroll made; it must not recenter. */
   scrubRevisionRef: RefObject<number>;
   /** The playhead time a person's own scroll set; the follow leaves it be. */
@@ -185,6 +188,10 @@ export function useFixedPlayheadScroll({
     },
     [],
   );
+  const writeScrollTop = useCallback((el: HTMLElement, top: number) => {
+    lastWrittenScrollRef.current = el.scrollLeft;
+    el.scrollTop = top;
+  }, []);
   // A fixed playhead's canvas is the session (the pads fill the viewport),
   // so the scroll range itself ends with the session end under the line.
   const canvas = fixedPlayhead
@@ -221,6 +228,7 @@ export function useFixedPlayheadScroll({
         stopFollow("local");
       }
       if (!fixedPlayhead && !isBrowserClamp(dom, el)) {
+        handScrollRegistry.mark("timeline");
         setTimelineFollowPlayhead(false);
       }
       if (fixedPlayhead) {
@@ -269,7 +277,7 @@ export function useFixedPlayheadScroll({
           canvasSec,
         );
         if (!visualOnlyScroll && sec !== playheadSec) {
-          void seekTransport(sec);
+          void seekTransport(sec, { shownOn: ["timeline"] });
           const after = useDawStore.getState();
           scrubRevisionRef.current = after.playheadSeekRevision;
           scrubSecRef.current = after.playheadSec;
@@ -295,10 +303,18 @@ export function useFixedPlayheadScroll({
       timeViewportPx,
       leadPx,
       writeScroll,
+      writeScrollTop,
       scrubRevisionRef,
       scrubSecRef,
     }),
-    [scrollRef, fixedPlayhead, timeViewportPx, leadPx, writeScroll],
+    [
+      scrollRef,
+      fixedPlayhead,
+      timeViewportPx,
+      leadPx,
+      writeScroll,
+      writeScrollTop,
+    ],
   );
   return {
     leadPx,

@@ -33,12 +33,13 @@ export async function acceptPending(
     const stillPending = live.project?.pending_edits.some(
       (item) => item.id === edit.id,
     );
-    if (!stillPending && live.selection === selection) live.setSelection(null);
+    if (!stillPending && live.selection === selection)
+      live.setSelection(null, null);
     return { queued: false };
   }
   live.announceStatus(outcome.summary ?? toastCopy("pending.appliedFallback"), {
     undo: outcome.historyHead,
   });
-  if (live.selection === selection) live.setSelection(null);
+  if (live.selection === selection) live.setSelection(null, null);
   return { queued: false };
 }

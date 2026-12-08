@@ -166,7 +166,7 @@ describe("track.remove / nav / Escape fall-through", () => {
   });
 
   it("does not remove while several tracks are selected", async () => {
-    useDawStore.getState().selectTracks(["host", "guest"]);
+    useDawStore.getState().selectTracks(["host", "guest"], null);
     const r = await execute("track.remove");
     expect(r).toEqual({
       status: "disabled",

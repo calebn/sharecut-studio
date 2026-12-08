@@ -155,7 +155,7 @@ export function hydrateEpisode(
     shellBreakpoint: "desktop",
     ...state,
   });
-  useDawStore.getState().setSelection(selection ?? selections.none);
+  useDawStore.getState().setSelection(selection ?? selections.none, null);
   if (record) {
     useRecordHostStore.getState().setSnapshot(record);
     useRecordHostStore.setState({ connected: true });

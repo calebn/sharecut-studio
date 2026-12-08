@@ -37,16 +37,22 @@ export const laneSelector = (trackId: string) =>
   `.lane-row[data-track-id=${JSON.stringify(trackId)}]`;
 
 /** Scrolls lane `trackId` whole between the pinned chrome and its scroller's end. */
-export function revealLane(trackId: string): void {
+export function revealLane(
+  trackId: string,
+  writeTop: (el: HTMLElement, top: number) => void = (el, top) => {
+    el.scrollTop = top;
+  },
+): void {
   const lane = document.querySelector(laneSelector(trackId));
   const scroller = lane?.closest<HTMLElement>(".timeline-scroll");
   if (!lane || !scroller) return;
   const chrome = pinnedChromeBottom(scroller);
   const box = lane.getBoundingClientRect();
   const below = box.bottom - scroller.getBoundingClientRect().bottom;
-  if (below > 0) scroller.scrollTop += Math.min(below, box.top - chrome);
+  if (below > 0)
+    writeTop(scroller, scroller.scrollTop + Math.min(below, box.top - chrome));
   const hidden = chrome - lane.getBoundingClientRect().top;
-  if (hidden > 0) scroller.scrollTop -= hidden;
+  if (hidden > 0) writeTop(scroller, scroller.scrollTop - hidden);
 }
 
 const SCROLLS = /^(auto|scroll|overlay)$/;

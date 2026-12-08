@@ -1374,7 +1374,7 @@ describe("TimelineView lane fit", () => {
 
     afterEach(() => {
       cancelClipPlacement();
-      useDawStore.getState().setSelection(null);
+      useDawStore.getState().setSelection(null, null);
       // Tests assign an own property; drop it to restore jsdom's.
       Reflect.deleteProperty(document, "elementFromPoint");
     });
@@ -1398,7 +1398,10 @@ describe("TimelineView lane fit", () => {
       act(() =>
         useDawStore
           .getState()
-          .setSelection({ kind: "clip", id: hostClip.id, trackId: "host" }),
+          .setSelection(
+            { kind: "clip", id: hostClip.id, trackId: "host" },
+            null,
+          ),
       );
       act(() => {
         beginClipPlacement(hostClip.id);
@@ -1425,7 +1428,7 @@ describe("TimelineView lane fit", () => {
       expect(getClipPlacement()).toEqual({ kind: "idle" });
       fireEvent.pointerCancel(hit, { pointerId: 11 });
       expect(execute).not.toHaveBeenCalled();
-      act(() => useDawStore.getState().setSelection(null));
+      act(() => useDawStore.getState().setSelection(null, null));
     });
 
     it("keeps a lane range owner when a foreign pointer presses a clip body", () => {
@@ -2053,13 +2056,13 @@ describe("TimelineView render isolation", () => {
     act(() =>
       useDawStore
         .getState()
-        .setSelection({ kind: "clip", id: "guest-1", trackId: "guest" }),
+        .setSelection({ kind: "clip", id: "guest-1", trackId: "guest" }, null),
     );
     renders.clips = [];
     act(() =>
       useDawStore
         .getState()
-        .setSelection({ kind: "clip", id: "third-3", trackId: "third" }),
+        .setSelection({ kind: "clip", id: "third-3", trackId: "third" }, null),
     );
     expect([...renders.clips].sort()).toEqual(["guest-1", "third-3"]);
   });
@@ -2209,7 +2212,7 @@ describe("TimelineView render isolation", () => {
     });
 
     it("draws the guide on target lanes at the pointer time while Alt is held", () => {
-      useDawStore.getState().selectTracks(["guest"]);
+      useDawStore.getState().selectTracks(["guest"], null);
       const { container } = mount();
       const lanes = lanesOf(container);
       fireEvent.pointerMove(lanes, { clientX: 100, altKey: true });
@@ -2263,7 +2266,7 @@ describe("TimelineView render isolation", () => {
           ),
         },
       }));
-      useDawStore.getState().selectClip("c1", "host");
+      useDawStore.getState().selectClip("c1", "host", undefined, null);
       const { container } = mount();
       fireEvent.pointerMove(lanesOf(container), { clientX: 40, altKey: true });
       expect(guides(container)).toHaveLength(2);
@@ -2676,7 +2679,7 @@ describe("TimelineView automatic reduction inspection", () => {
     });
     place(band, { left: 200, top: 100, right: 240, bottom: 110 });
     const baseline = { kind: "clip" as const, id: "c1", trackId: "host" };
-    act(() => useDawStore.getState().setSelection(baseline));
+    act(() => useDawStore.getState().setSelection(baseline, null));
     vi.useFakeTimers();
     const touch = {
       pointerId: 7,
@@ -2712,7 +2715,7 @@ describe("TimelineView automatic reduction inspection", () => {
     act(() => {
       useDawStore
         .getState()
-        .setSelection({ kind: "clip", id: "c1", trackId: "host" });
+        .setSelection({ kind: "clip", id: "c1", trackId: "host" }, null);
       beginClipPlacement("c1");
     });
     expect(getClipPlacement().kind).not.toBe("idle");
@@ -2746,7 +2749,7 @@ describe("TimelineView automatic reduction inspection", () => {
     act(() => {
       useDawStore
         .getState()
-        .setSelection({ kind: "clip", id: "other", trackId: "host" });
+        .setSelection({ kind: "clip", id: "other", trackId: "host" }, null);
       beginClipPlacement("other");
     });
     fireEvent.click(

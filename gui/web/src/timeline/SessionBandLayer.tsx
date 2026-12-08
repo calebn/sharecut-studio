@@ -32,13 +32,16 @@ export const SessionBandLayer = memo(function SessionBandLayer({
   const rootPx = useRem(host);
   const selectedIds = selectedClipIdsOf(useDawStore((s) => s.selection));
   const select = useCallback((band: SessionBand) => {
-    void seekTransport(band.start);
-    useDawStore.getState().setSelection({
-      kind: "clip",
-      id: band.primary.id,
-      trackId: band.primary.trackId,
-      ids: band.clipIds,
-    });
+    useDawStore.getState().setSelection(
+      {
+        kind: "clip",
+        id: band.primary.id,
+        trackId: band.primary.trackId,
+        ids: band.clipIds,
+      },
+      { shownOn: ["timeline"] },
+    );
+    void seekTransport(band.start, { shownOn: ["timeline"] });
   }, []);
   const placements = layoutPills(
     bands,

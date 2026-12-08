@@ -954,7 +954,9 @@ describe("Hear and Seek on a suggestion", () => {
     const model = barModelOf(factsOf()!, useDawStore.getState());
     expect(model.more.map((row) => row.id)).toContain("seek");
     await runEditVerb("seek", factsOf()!);
-    expect(seek.mock.calls.map((call) => call[0])).toEqual([{ sec: 7.5 }]);
+    expect(seek.mock.calls.map((call) => call[0])).toEqual([
+      { sec: 7.5, reveal: null },
+    ]);
   });
 
   it("seeks to the source start when the edit has no timeline start", async () => {
@@ -964,7 +966,9 @@ describe("Hear and Seek on a suggestion", () => {
     registerCommand("transport.seek", seek);
     withEdit({ timeline_start: undefined, source_start: 3 });
     await runEditVerb("seek", factsOf()!);
-    expect(seek.mock.calls.map((call) => call[0])).toEqual([{ sec: 3 }]);
+    expect(seek.mock.calls.map((call) => call[0])).toEqual([
+      { sec: 3, reveal: null },
+    ]);
   });
 
   it("offers a read-only guest Copy on a word", () => {
@@ -1549,7 +1553,7 @@ describe("barModelOf", () => {
 
   it("names Select one track to remove on the bar when two tracks are held", () => {
     host({ kind: "track", trackId: MIRA });
-    useDawStore.getState().selectTracks([MIRA, JONAS]);
+    useDawStore.getState().selectTracks([MIRA, JONAS], null);
     expect(
       barModelOf(factsOf()!, useDawStore.getState()).items.find(
         (item) => item.id === "remove",
@@ -1587,7 +1591,7 @@ describe("barModelOf", () => {
       },
     ];
     host({ kind: "track", trackId: MIRA }, { project });
-    useDawStore.getState().selectTracks([MIRA, JONAS]);
+    useDawStore.getState().selectTracks([MIRA, JONAS], null);
     useDawStore.setState({ playheadSec: 25 });
     await runEditVerb("hear", factsOf()!);
     expect(playRange).toHaveBeenLastCalledWith(
@@ -1664,7 +1668,9 @@ describe("barModelOf", () => {
   it("stops reaching for the Level field once another track is selected", async () => {
     host({ kind: "track", trackId: MIRA });
     expect(await runEditVerb("level", factsOf()!)).toEqual({ status: "ok" });
-    useDawStore.getState().setSelection({ kind: "track", trackId: JONAS });
+    useDawStore
+      .getState()
+      .setSelection({ kind: "track", trackId: JONAS }, null);
     const slot = document.createElement("div");
     slot.className = "edit-inspector-slot";
     slot.innerHTML =
@@ -1682,7 +1688,7 @@ describe("barModelOf", () => {
 
   it("refuses Level on two tracks, naming why on the row", async () => {
     host({ kind: "track", trackId: MIRA });
-    useDawStore.getState().selectTracks([MIRA, JONAS]);
+    useDawStore.getState().selectTracks([MIRA, JONAS], null);
     expect(
       barModelOf(factsOf()!, useDawStore.getState()).more.find(
         (row) => row.id === "level",
@@ -1699,7 +1705,7 @@ describe("barModelOf", () => {
 
   it("refuses Smooth all joins on two tracks and announces a host refusal in the error tone", async () => {
     host({ kind: "track", trackId: MIRA });
-    useDawStore.getState().selectTracks([MIRA, JONAS]);
+    useDawStore.getState().selectTracks([MIRA, JONAS], null);
     expect(await runEditVerb("smoothJoins", factsOf()!)).toMatchObject({
       status: "disabled",
       reason: "Select one track to smooth its joins",
@@ -1728,7 +1734,7 @@ describe("barModelOf", () => {
     });
     vi.mocked(api.removeTrackCommand).mockClear();
     host(null);
-    useDawStore.getState().selectTracks([MIRA, JONAS]);
+    useDawStore.getState().selectTracks([MIRA, JONAS], null);
     await runEditVerb("remove", factsOf()!);
     expect(api.removeTrackCommand).not.toHaveBeenCalled();
     expect(announced()).toBe("Select one track to remove");
@@ -2483,7 +2489,7 @@ describe("deciding a suggestion from the Action bar", () => {
   it("does not set the refine gate when the refused suggestion is no longer selected", async () => {
     host(EDIT_SELECTIONS.suggestion);
     vi.mocked(api.approveEdits).mockImplementationOnce(async () => {
-      useDawStore.getState().setSelection(null);
+      useDawStore.getState().setSelection(null, null);
       throw new ApiError("blocked", TRANSCRIPT_REFINE_REQUIRED_CODE, 409);
     });
     await execute("edit.delete");

@@ -50,6 +50,7 @@ Each thing is declared once. A second map from the same key is a bug.
 | Command (`id`, `label`, `shortLabel`, `variants`, `category`, `when`, `paletteRunnable`, `breaksFollow`) | `gui/web/src/commands/catalog.ts` (`COMMANDS`), types in `commands/types.ts`, predicates in `commands/context.ts`, names read through `commands/labels.ts` | `commands/governance.test.ts`, `commands/labelParity.test.ts` |
 | Shortcut | `gui/web/src/keymap/registry.ts` (`KEYMAP_COMMANDS`, and `SHARED_KEY_ORDER` for a key more than one row binds); the only window `keydown` listener is `keymap/listener.ts` | `commands/governance.test.ts` (second listener fails), `keymap/sharedKeys.test.ts`, `make cheatsheet-check` |
 | Touch target chooser lift feedback | `timeline/TimelineChooser.tsx` owns the remaining open and focus state, `stages/edit/TargetChooser.tsx` owns the caption, and `announceStatus` speaks the hint once per open | `timeline/TimelineChooser.test.tsx`, `stages/edit/TargetChooser.test.tsx`, `e2e/touch-chooser.spec.ts` |
+| Selecting on one surface reveals it on the other | `gui/web/src/utils/linkedReveal.ts` (placement), `state/linkedRevealRegistry.ts` (consumption), `state/handScrollRegistry.ts`, `state/selectionSlice.ts` (the request, written with the selection or the seek), `stage/edit/script/useLinkedReveal.ts`, `timeline/useTimelineFollow.ts` | `state/linkedRevealGovernance.test.ts`, `state/selectionGovernance.test.ts`, `state/linkedReveal.loop.test.tsx`, `e2e/linked-reveal.spec.ts` |
 | Touch hit kind and gesture | `gui/web/src/timeline/inputContract.ts` (`HIT_KINDS`, `TOUCH_GESTURES`), routing in `timeline/hitRouting*.ts`, thresholds in `hooks/gestureConstants.ts` | `timeline/gestureGovernance.test.ts`, `inputContract.conformance.test.ts`, `inputContract.manifest.test.ts` |
 | Automatic mute target (`applied-mute` hit kind, `appliedMute` selection, `AppliedMuteLayer`, `appliedMuteSections`) | `timeline/AppliedMuteLayer.tsx`, `edit/appliedMute.ts`, `stage/edit/appliedMuteSections.tsx`, `inspector/selectionSurface.tsx` | `timeline/AppliedMuteLayer.test.tsx`, `stage/edit/appliedMuteSections.test.tsx`, `e2e/applied-mute-restore.spec.ts` |
 | Edit marker kind (join, pending and applied: type, label, mode options and the join label with its length). A new type adds its `EDIT_MARKERS` row (the `satisfies Record<EditMarkerKind, ...>` makes a missing row a type error) and a `--color-mark-<type>` token in each theme block, plus the CSS rule of each surface that draws it (`.sys-seam-diamond`; `.pending-overlay.<variant>`; `.applied-tick--<variant>`). These are hand-wired, so a missed one is caught by review: a new `EditType` member; for a pending type, its `PENDING_KIND_OF_TYPE` entry (without it the type draws as a cut); for a join type, `joinKind`; for an applied tick, `appliedKind` | `gui/web/src/utils/editMarkerRegistry.ts` (`EDIT_MARKERS`) | `utils/editMarkerRegistry.test.ts`, `edit/joinRender.test.ts` |
@@ -96,7 +97,7 @@ Each thing is declared once. A second map from the same key is a bug.
    selection** (every other anchored kind) before Clear. The control runs the
    command `view.revealSelection` (Commands and shortcuts, no key; it changes no project, so MCP and CLI
    have no twin; on the phone it seeks the playhead): on desktop and tablet it scrolls both axes instantly
-   (`commands/timelineReveal.ts` `revealAnchor`) and never moves the playhead,
+   (`commands/timelineReveal.ts` `revealAnchor`), asks the Timeline and the Script to reveal the selection even within 600 ms of a scroll of your own (a forced linked reveal, which also unpins both surfaces while playing), and never moves the playhead,
    the selection or focus; on the phone, where the view scrubs the fixed
    playhead, it seeks to the selection's start like Seek to start, and still
    leaves the selection and focus alone. The
@@ -106,6 +107,20 @@ Each thing is declared once. A second map from the same key is a bug.
    pinned state announces "<label> to return to it" once, politely. The
    Inspector card still hides while its anchor is away and coexists with the
    pinned bar.
+8. **Selecting on one surface reveals it on the other.** No zoom changes.
+   A selection or a seek is written with a required tag naming the surfaces
+   that already show it (`null` means no reveal), and each other drawn surface
+   places it once with one rule (`utils/linkedReveal.ts`): stay put when
+   visible, slide in when near, centre when far, start at the edge when too
+   long. A linked reveal never changes a pin; Show selection, the explicit
+   command, unpins both surfaces while playing. The request is dropped, not
+   deferred, for a scroll of your own in the last 600 ms, for a pinned surface
+   while playing and while following a person; Show selection ignores the
+   scroll. While paused, a request the playhead has since left (playback or a
+   seek it did not make) is retired, so a surface drawn later never pulls back
+   to it. When the selection has no place on a surface, that surface shows
+   where the same click moved the playhead (a clip click makes no seek, so the
+   Script stays put). Undo and agent selections reveal both surfaces.
 
 Shipped: `state/selectionSlice.ts` is the only writer of `selection`, and
 `state/selection.ts` derives the clip and track sets from it. `selectionSurface.tsx`
@@ -672,6 +687,6 @@ consistency epic tracks them.
 | Opening after Settings Move | After a confirmed move, the old page shows the destination and Open episode instead of a busy state. It keeps edits on that page blocked until the episode opens. |
 | Result ownership and coincident feedback | Export, in Deliver and in place, retains original start blockers, bind the returned ID, and keep bound unverified outcomes through abort or follower failure until reset. One shell transaction joins fresh chip copy and ready outcomes. Receipt failure is live-only; verified fragments alone enter the toast. Unclaimed outcomes keep their observed copy. |
 | Menus: one primitive, context menus from one descriptor | `stages/edit/CreateMenu.tsx` (hosted by `timeline/TimelineCreateMenu.tsx`) and `stages/edit/TargetChooser.tsx` (hosted by `timeline/TimelineChooser.tsx`) hand-roll `role="menu"` (in the top layer). The create menu now opens on right click and on the Menu key or Shift+F10 over a focused target (`hitRouting.ts` `openCreate`, #1793); marker buttons are focusable, while a keyboard user without a focused target reaches the create actions through Commands and shortcuts and keys. The touch chooser retains its open state on a lift with no pick and gives the next-action caption through the shared feedback channel (#4947 F10); the menu primitive gap remains. |
-| A selection that scrolls away keeps its bar | A multi-selected clip answers to the first of its clips that is drawn. The floating bar's Show control has no key (the command is `view.revealSelection`, Commands and shortcuts only, by the `view.followPlayhead` precedent), and MCP and CLI have no twin because the command only moves the local view and, on the phone, seeks the local playhead. |
+| A selection that scrolls away keeps its bar | A multi-selected clip answers to the first of its clips that is drawn. The floating bar's Show control reveals the selection on the Timeline and the Script and has no key (the command is `view.revealSelection`, Commands and shortcuts only, by the `view.followPlayhead` precedent), and MCP and CLI have no twin because the command only moves the local view and, on the phone, seeks the local playhead. |
 | Confirms: one primitive | The model download is a Model need row (`stages/prepare/ReadyList.tsx`, the Deliver Episode file section, the Review Queue's job slot, `JobModelBanner`), not an `askConfirm`; hand fixes are asked on the Re-transcribe row. |
 | Confirms: model not downloaded | No modal. `ModelNeedRow` (`models/ModelNeedRow.tsx`) shows in place inside the job that needs the model: "Needs {what} · {size}" with **Get**, a progress bar with **Cancel**, a plain failure with **Try again**, and **Manage** for the Models sheet. It appears in the Review Queue's job slot (Find more), the Deliver Episode file section, and under the header for a job that failed for a model (`JobModelBanner`). `useModelResume` runs the stopped step again once, by itself, when the model lands; a model refused again after it landed fails the step instead of looping. In the Models sheet the same row is the 64 px list row. Focus moves to the row's Get when it appears on Deliver and stays on the row's control as Get gives way to Cancel. |

@@ -33,7 +33,7 @@ function names() {
 function open(first: ProjectView) {
   useDawStore.setState({ guestMode: null, rangeBusy: false });
   useDawStore.getState().hydrate(PATH, first);
-  useDawStore.getState().setSelection(PICK);
+  useDawStore.getState().setSelection(PICK, null);
   replaceWith(first);
 }
 

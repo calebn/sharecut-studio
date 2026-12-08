@@ -172,7 +172,10 @@ export function useEnvelopeEdits(
     (id: string) => {
       const live = useDawStore.getState();
       if (selectedPointId(live.selection, trackId) === id) return;
-      live.setSelection({ kind: "envelopePoint", trackId, pointId: id });
+      live.setSelection(
+        { kind: "envelopePoint", trackId, pointId: id },
+        { shownOn: ["timeline"] },
+      );
     },
     [trackId],
   );

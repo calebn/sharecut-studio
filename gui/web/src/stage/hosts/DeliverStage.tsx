@@ -134,12 +134,12 @@ function runFix(route: FixRoute) {
       const first = state.project?.comments
         ?.filter((c) => !c.resolved)
         .sort((a, b) => a.timeline_start - b.timeline_start)[0];
-      if (first) state.setSelection({ kind: "comment", id: first.id });
+      if (first) state.setSelection({ kind: "comment", id: first.id }, null);
     } else if (route.inspectRestore) {
       const state = useDawStore.getState();
       const target = primaryAutoEditSelection(state.project);
       if (target) {
-        state.setSelection(target);
+        state.setSelection(target, null);
         state.setInspectorOpen(true);
       }
     }
@@ -151,7 +151,7 @@ function runFix(route: FixRoute) {
 }
 
 function playFrom(seconds: number) {
-  void seekTransport(seconds);
+  void seekTransport(seconds, null);
 }
 
 function exportVisitPending(

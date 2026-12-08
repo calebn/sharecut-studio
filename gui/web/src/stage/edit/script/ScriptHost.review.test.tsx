@@ -310,7 +310,7 @@ describe("ScriptHost cut words", () => {
     act(() => lastProps.current?.onSeek?.(2));
     expect(seekTransport).not.toHaveBeenCalled();
     await userEvent.click(word("friends"));
-    expect(seekTransport).toHaveBeenCalledWith(12.5);
+    expect(seekTransport).toHaveBeenCalledWith(12.5, { shownOn: ["script"] });
   });
 
   it("refuses Fix text over a span that holds one", () => {

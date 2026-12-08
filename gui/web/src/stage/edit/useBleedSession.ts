@@ -112,9 +112,13 @@ export function useBleedSession(bleed: BleedTarget | null) {
         !clipBleedSession.select(current.regionKey) &&
         current.regionKey !== null
       )
-        useDawStore.getState().setSelection({ ...current, regionKey: null });
+        useDawStore
+          .getState()
+          .setSelection({ ...current, regionKey: null }, null);
     } else if (active.read.state === "error" && current.regionKey !== null) {
-      useDawStore.getState().setSelection({ ...current, regionKey: null });
+      useDawStore
+        .getState()
+        .setSelection({ ...current, regionKey: null }, null);
     }
   }, [active, current, clipId, trackId]);
 

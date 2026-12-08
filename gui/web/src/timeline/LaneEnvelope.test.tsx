@@ -143,7 +143,7 @@ beforeEach(() => {
     }),
   );
   useDawStore.getState().setLayerVisible("showLevels", true);
-  useDawStore.getState().setSelection(null);
+  useDawStore.getState().setSelection(null, null);
   useDawStore.setState({ timelineViewportWidth: 360, scrollLeft: 0 });
 });
 
@@ -220,7 +220,10 @@ describe("LaneEnvelope drawing", () => {
     act(() =>
       useDawStore
         .getState()
-        .setSelection({ kind: "envelopePoint", trackId: "host", pointId: "b" }),
+        .setSelection(
+          { kind: "envelopePoint", trackId: "host", pointId: "b" },
+          null,
+        ),
     );
     const { container } = setup();
     expect(point(2)).toHaveAttribute("aria-current", "true");
@@ -576,7 +579,10 @@ describe("LaneEnvelope keys", () => {
     act(() =>
       useDawStore
         .getState()
-        .setSelection({ kind: "envelopePoint", trackId: "host", pointId: "b" }),
+        .setSelection(
+          { kind: "envelopePoint", trackId: "host", pointId: "b" },
+          null,
+        ),
     );
     setup();
     point(2).focus();
@@ -588,7 +594,10 @@ describe("LaneEnvelope keys", () => {
     act(() =>
       useDawStore
         .getState()
-        .setSelection({ kind: "envelopePoint", trackId: "host", pointId: "a" }),
+        .setSelection(
+          { kind: "envelopePoint", trackId: "host", pointId: "a" },
+          null,
+        ),
     );
     fireEvent.keyDown(point(1), { key: "Backspace" });
     await act(async () => {});
@@ -703,7 +712,7 @@ describe("LaneEnvelope while a save settles", () => {
     "keeps a selection changed to %s while a save is pending",
     async (_name, changed) => {
       const { finish } = await savedDrag("before");
-      act(() => useDawStore.getState().setSelection(changed));
+      act(() => useDawStore.getState().setSelection(changed, null));
       await finish();
       expect(useDawStore.getState().selection).toEqual(changed);
     },
@@ -715,7 +724,10 @@ describe("LaneEnvelope while a save settles", () => {
     act(() =>
       useDawStore
         .getState()
-        .setSelection({ kind: "envelopePoint", trackId: "host", pointId: "b" }),
+        .setSelection(
+          { kind: "envelopePoint", trackId: "host", pointId: "b" },
+          null,
+        ),
     );
     point(2).focus();
     fireEvent.keyDown(point(2), { key: "Delete" });
@@ -1050,7 +1062,10 @@ describe("LaneEnvelope honesty about refusals", () => {
     act(() =>
       useDawStore
         .getState()
-        .setSelection({ kind: "envelopePoint", trackId: "host", pointId: "b" }),
+        .setSelection(
+          { kind: "envelopePoint", trackId: "host", pointId: "b" },
+          null,
+        ),
     );
     setup();
     const seq = useDawStore.getState().statusAnnouncementSeq;
@@ -1073,7 +1088,10 @@ describe("LaneEnvelope honesty about refusals", () => {
     act(() =>
       useDawStore
         .getState()
-        .setSelection({ kind: "envelopePoint", trackId: "host", pointId: "b" }),
+        .setSelection(
+          { kind: "envelopePoint", trackId: "host", pointId: "b" },
+          null,
+        ),
     );
     setup();
     const { el } = dragPoint(2, 48, 0);
@@ -1166,7 +1184,10 @@ describe("LaneEnvelope honesty about refusals", () => {
     act(() =>
       useDawStore
         .getState()
-        .setSelection({ kind: "envelopePoint", trackId: "host", pointId: "b" }),
+        .setSelection(
+          { kind: "envelopePoint", trackId: "host", pointId: "b" },
+          null,
+        ),
     );
     setup();
     point(2).focus();
@@ -1254,7 +1275,10 @@ describe("LaneEnvelope honesty about refusals", () => {
     act(() =>
       useDawStore
         .getState()
-        .setSelection({ kind: "envelopePoint", trackId: "host", pointId: "b" }),
+        .setSelection(
+          { kind: "envelopePoint", trackId: "host", pointId: "b" },
+          null,
+        ),
     );
     setup();
     point(2).focus();

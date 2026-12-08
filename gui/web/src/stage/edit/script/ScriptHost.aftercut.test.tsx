@@ -135,7 +135,7 @@ async function startCut(start = 0, end = 1) {
       .findByRole("button", { name: "you", hidden: true })
       .catch(() => first(screen.getAllByRole("button", { name: "you" }))),
   );
-  act(() => state().setSelection(range(start, end)));
+  act(() => state().setSelection(range(start, end), null));
   await user.keyboard("{Backspace}");
   await waitFor(() => {
     expect(state().rangeBusy).toBe(false);
@@ -278,7 +278,7 @@ describe("Tab after a words cut", () => {
       });
       act(() => {
         screen.getAllByRole("button", { name: "you" })[0]!.click();
-        state().setSelection(range(0, 1));
+        state().setSelection(range(0, 1), null);
       });
       act(() => {
         document.body.dispatchEvent(
@@ -312,7 +312,7 @@ describe("Tab after a words cut", () => {
       });
       act(() => {
         screen.getAllByRole("button", { name: "you" })[0]!.click();
-        state().setSelection(range(0, 1));
+        state().setSelection(range(0, 1), null);
       });
       act(() => {
         document.body.dispatchEvent(
@@ -450,7 +450,7 @@ describe("Tab after a words cut", () => {
     const user = userEvent.setup();
     render(<Harness />);
     await user.click(screen.getAllByRole("button", { name: "you" })[0]!);
-    act(() => state().setSelection(range(0, 1)));
+    act(() => state().setSelection(range(0, 1), null));
     await user.keyboard("{Backspace}");
     expect(submitDocumentCommand).toHaveBeenCalledTimes(1);
 
@@ -503,7 +503,7 @@ describe("Tab after a words cut", () => {
     const user = userEvent.setup();
     render(<Harness />);
     await user.click(first(screen.getAllByRole("button", { name: "you" })));
-    act(() => state().setSelection(range(0, 1)));
+    act(() => state().setSelection(range(0, 1), null));
     act(() => (document.activeElement as HTMLElement | null)?.blur());
     expect(document.activeElement).toBe(document.body);
     fireEvent.keyDown(document.body, { key: "Backspace" });
@@ -572,7 +572,7 @@ describe("Tab after a words cut", () => {
       ],
       [
         "a changed selection",
-        () => act(() => state().setSelection(range(2, 2))),
+        () => act(() => state().setSelection(range(2, 2), null)),
       ],
       ["a new project epoch", () => useDawStore.setState({ projectEpoch: 2 })],
       ["leaving Edit", () => useDawStore.setState({ stage: "mix" as never })],
@@ -617,7 +617,7 @@ describe("Tab after a words cut", () => {
       cutAway([0, 1], "h1");
       expect(tab().defaultPrevented).toBe(true);
       expect(selected()).toEqual([3, 4]);
-      act(() => state().setSelection(moved));
+      act(() => state().setSelection(moved, null));
       expect(tab().defaultPrevented).toBe(false);
     });
 
@@ -910,7 +910,7 @@ describe("Tab after a words cut", () => {
       const user = userEvent.setup();
       render(<Harness />);
       await user.click(screen.getAllByRole("button", { name: "you" })[0]!);
-      act(() => state().setSelection(range(0, 1)));
+      act(() => state().setSelection(range(0, 1), null));
       const reply =
         deferred<Awaited<ReturnType<typeof submitDocumentCommand>>>();
       vi.mocked(submitDocumentCommand).mockReturnValueOnce(reply.promise);
@@ -979,7 +979,7 @@ describe("Tab after a words cut", () => {
     useDawStore.setState({ shareCapabilities: COMMENTER_CAPABILITIES });
     useDawStore.setState({ projectPath: "share:tok", guestMode: "comment" });
     render(<Harness />);
-    act(() => state().setSelection(range(0, 1)));
+    act(() => state().setSelection(range(0, 1), null));
     fireEvent.keyDown(document.body, { key: "Backspace" });
     await act(async () => {});
     expect(state().afterCut).toBeNull();
@@ -988,7 +988,7 @@ describe("Tab after a words cut", () => {
   it("is never set on the phone", async () => {
     useDawStore.setState({ shellBreakpoint: "phone" });
     render(<Harness />);
-    act(() => state().setSelection(range(0, 1)));
+    act(() => state().setSelection(range(0, 1), null));
     fireEvent.keyDown(document.body, { key: "Backspace" });
     await act(async () => {});
     expect(state().afterCut).toBeNull();

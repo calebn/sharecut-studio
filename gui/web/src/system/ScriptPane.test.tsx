@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { handScrollRegistry } from "../state/handScrollRegistry";
 import { first } from "../test/at";
 import {
   ScriptPane,
@@ -639,6 +640,50 @@ describe("ScriptPane handle and scrolling", () => {
       document.querySelector('.sys-script-pill[data-stop="46"]')?.textContent,
     );
     expect(ref.current?.scrollToWord(900)).toBe(false);
+  });
+
+  it("reveals a span of words with one read and one write at the policy target", () => {
+    const { ref } = mount();
+    const reads = vi.spyOn(Element.prototype, "getBoundingClientRect");
+    reads.mockClear();
+    expect(ref.current?.revealWords(47, 47)).toBe(true);
+    expect(probe?.calls).toHaveLength(1);
+    expect(probe?.calls[0]?.[1]).toBe(CENTER);
+    expect(reads.mock.calls.length).toBeLessThanOrEqual(3);
+    reads.mockRestore();
+  });
+
+  it("says when the words of a reveal are not shown and writes nothing", () => {
+    const { ref } = mount();
+    expect(ref.current?.revealWords(900, 901)).toBe(false);
+    expect(probe?.calls).toEqual([]);
+  });
+
+  it("treats the scroll event of a reveal as programmatic", () => {
+    const onUserScroll = vi.fn();
+    const ref = createRef<ScriptPaneHandle>();
+    render(
+      <ScriptPane {...props({ turns: MARKED, onUserScroll })} ref={ref} />,
+    );
+    const body = document.querySelector(".sys-script-body") as HTMLElement;
+    probe = probeScript(body);
+    handScrollRegistry.clear();
+    expect(ref.current?.revealWords(47, 47)).toBe(true);
+    fireEvent.scroll(body);
+    expect(onUserScroll).not.toHaveBeenCalled();
+    expect(handScrollRegistry.recent("script", performance.now())).toBe(false);
+  });
+
+  it("marks the hand-scroll registry when a wheel scrolls the body", () => {
+    handScrollRegistry.clear();
+    mount();
+    const body = document.querySelector(".sys-script-body") as HTMLElement;
+    fireEvent.wheel(body);
+    fireEvent.scroll(body);
+    expect(handScrollRegistry.recent("script", performance.now())).toBe(true);
+    expect(handScrollRegistry.recent("timeline", performance.now())).toBe(
+      false,
+    );
   });
 
   it("puts focus on the stop that holds a word and says when it is not shown", () => {

@@ -194,7 +194,7 @@ describe("EditCorner", () => {
       [{ start: 1, end: 3 }],
       [sampleTrack().id],
     )!;
-    act(() => useDawStore.getState().commitRange(target));
+    act(() => useDawStore.getState().commitRange(target, null));
     await user.click(screen.getByRole("button", { name: "Select range" }));
     expect(useDawStore.getState().feedbackToast).toMatchObject({
       message: "A range is already selected",

@@ -159,7 +159,7 @@ function GuestScriptHostAdapter({
       (turnedOff &&
         (selection?.kind === "transcriptRange" || selection?.kind === "range"))
     )
-      setSelection(null);
+      setSelection(null, null);
   }, [hidden, remembered]);
   // Reconcile before React paints a range keyed to the old rows.
   useLayoutEffect(() => {
@@ -173,7 +173,7 @@ function GuestScriptHostAdapter({
     const next = followSelection(mine, script);
     if (next.kind === "clear") {
       remembered.set(null);
-      state.setSelection(null);
+      state.setSelection(null, null);
       return;
     }
     if (next.kind === "wait") return;
@@ -202,7 +202,7 @@ function GuestScriptHostAdapter({
       const state = useDawStore.getState();
       if (mine && refreshingNow.current && state.selection === mine.stored) {
         remembered.set(null);
-        state.setSelection(null);
+        state.setSelection(null, null);
       }
     },
     [remembered],
@@ -238,7 +238,9 @@ function GuestScriptHostAdapter({
           (selectionRows !== shown.rows ||
             (shown.refreshing && range.selection === null))
         }
-        onSeek={(seconds) => void seekTransport(seconds)}
+        onSeek={(seconds) =>
+          void seekTransport(seconds, { shownOn: ["script"] })
+        }
         onHeldWord={heldNotice}
         selection={mayRange ? range.selection : undefined}
         onSelect={range.onSelect ? onSelect : undefined}

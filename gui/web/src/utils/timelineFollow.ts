@@ -14,7 +14,7 @@ const MARGIN_MIN_PX = 32;
 const MARGIN_MAX_PX = 96;
 const LANDING_FRACTION = 0.15;
 
-const followMarginPx = (viewportPx: number) =>
+export const followMarginPx = (viewportPx: number) =>
   clamp(MARGIN_FRACTION * viewportPx, MARGIN_MIN_PX, MARGIN_MAX_PX);
 
 const playheadX = (

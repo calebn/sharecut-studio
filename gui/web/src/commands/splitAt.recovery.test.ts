@@ -170,7 +170,7 @@ it.each(["selection", "reopen"] as const)(
       useDawStore.getState().hydrate(path, before);
     }
     const held = tracksSelection([]);
-    useDawStore.getState().setSelection(held);
+    useDawStore.getState().setSelection(held, null);
     resolveRecovery(
       response({ server_seq: 3, state_token: "b".repeat(64), project: after }),
     );

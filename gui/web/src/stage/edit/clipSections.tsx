@@ -529,12 +529,15 @@ export function useClipSections(
               disabledReason={busy || joinBusy ? BUSY_REASON : undefined}
               onClick={() => {
                 cancelClipPlacement();
-                useDawStore.getState().setSelection({
-                  kind: "bleedAttenuation",
-                  id: clip.id,
-                  trackId: clip.track_id,
-                  regionKey: null,
-                });
+                useDawStore.getState().setSelection(
+                  {
+                    kind: "bleedAttenuation",
+                    id: clip.id,
+                    trackId: clip.track_id,
+                    regionKey: null,
+                  },
+                  null,
+                );
               }}
             >
               Inspect automatic audio reduction

@@ -131,7 +131,9 @@ describe("GuestScriptHost range selection", () => {
     as("comment", COMMENTER_CAPABILITIES);
     render(<StoredGuestScriptHost />);
     await userEvent.click(screen.getByRole("button", { name: "back" }));
-    expect(seekTransport).toHaveBeenCalledExactlyOnceWith(10.5);
+    expect(seekTransport).toHaveBeenCalledExactlyOnceWith(10.5, {
+      shownOn: ["script"],
+    });
     expect(useDawStore.getState().selection).toMatchObject({
       kind: "transcriptRange",
       trackId: "host",
@@ -209,12 +211,15 @@ describe("GuestScriptHost range selection", () => {
 
   it("a viewer shows no Clear selection and no selected words even when the store holds a selection", () => {
     as("view", VIEWER_CAPABILITIES);
-    useDawStore.getState().setSelection({
-      kind: "transcriptRange",
-      trackId: "host",
-      startWordIndex: 0,
-      endWordIndex: 3,
-    });
+    useDawStore.getState().setSelection(
+      {
+        kind: "transcriptRange",
+        trackId: "host",
+        startWordIndex: 0,
+        endWordIndex: 3,
+      },
+      null,
+    );
     render(<StoredGuestScriptHost />);
     expect(useDawStore.getState().selection).not.toBeNull();
     expect(document.querySelector("[data-selected]")).toBeNull();

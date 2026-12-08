@@ -119,7 +119,9 @@ describe("ScriptHost Escape order", () => {
     screen.getByRole("button", { name: "Timeline" }).focus();
     act(() => {
       if (range)
-        useDawStore.getState().setSelection({ kind: "range", target: range });
+        useDawStore
+          .getState()
+          .setSelection({ kind: "range", target: range }, null);
     });
     await user.click(screen.getByRole("button", { name: "Clear selection" }));
     expect(useDawStore.getState().selection).toBeNull();

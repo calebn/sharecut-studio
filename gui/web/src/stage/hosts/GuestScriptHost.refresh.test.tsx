@@ -504,7 +504,7 @@ describe("a selection across two speakers, which the store keeps as a timeline r
     );
     expect(status).toHaveTextContent(/words selected/);
 
-    act(() => useDawStore.getState().setSelection(null));
+    act(() => useDawStore.getState().setSelection(null, null));
     expect(status).toHaveTextContent("Selection cleared");
   });
 });

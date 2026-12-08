@@ -31,7 +31,7 @@ export function InspectorSeekFooter({
   return (
     <InspectorSeekFooterView
       {...view}
-      onSeek={() => void seekTransport(seekSec)}
+      onSeek={() => void seekTransport(seekSec, null)}
       onPlay={() => {
         const r = playSpan(playStart, playEnd, padSec);
         if (r.status === "disabled")

@@ -52,7 +52,7 @@ export function useInspectorOpen(
   }, []);
   const dismiss = useCallback(() => {
     const s = useDawStore.getState();
-    if (!isRangeSelection(s.selection)) s.setSelection(null);
+    if (!isRangeSelection(s.selection)) s.setSelection(null, null);
     s.setRangeArmed(false);
     s.setInspectorOpen(false);
   }, []);

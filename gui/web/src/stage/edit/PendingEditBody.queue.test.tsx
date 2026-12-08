@@ -78,7 +78,10 @@ describe("pending timing queue settlement", () => {
       .hydrate("/tmp/p.json", minimalProject({ pending_edits: [edit] }));
     useDawStore
       .getState()
-      .setSelection({ kind: "pending", id: edit.id, trackId: edit.track_id });
+      .setSelection(
+        { kind: "pending", id: edit.id, trackId: edit.track_id },
+        null,
+      );
   });
 
   async function commitField(
@@ -266,11 +269,14 @@ describe("pending timing queue settlement", () => {
     useDawStore
       .getState()
       .hydrate("/tmp/p.json", minimalProject({ pending_edits: [shorten] }));
-    useDawStore.getState().setSelection({
-      kind: "pending",
-      id: shorten.id,
-      trackId: shorten.track_id,
-    });
+    useDawStore.getState().setSelection(
+      {
+        kind: "pending",
+        id: shorten.id,
+        trackId: shorten.track_id,
+      },
+      null,
+    );
     mocks.loadHostCommandQueue.mockResolvedValue([command]);
     render(<PendingEditBody edit={shorten} />);
     await act(async () => {});

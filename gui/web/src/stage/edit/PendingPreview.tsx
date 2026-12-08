@@ -60,7 +60,7 @@ export function PendingPreview({
   };
   return (
     <InspectorSeekFooterView
-      onSeek={() => void seekTransport(seekSec)}
+      onSeek={() => void seekTransport(seekSec, null)}
       onPlay={() => void play()}
       playBusySec={
         busySec !== null && busySec >= BUSY_LABEL_AFTER_SEC ? busySec : null

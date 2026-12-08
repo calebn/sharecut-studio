@@ -45,7 +45,7 @@ describe("agentRangeScope", () => {
   it("clears when a range is committed", () => {
     const target = makeRangeTarget(rangeProject, [{ start: 0, end: 1 }], ["a"]);
     if (!target) throw new Error("fixture has no range target");
-    useDawStore.getState().commitRange(target);
+    useDawStore.getState().commitRange(target, null);
     expect(useDawStore.getState().agentRangeScope).toBeNull();
   });
 

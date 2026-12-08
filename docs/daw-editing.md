@@ -102,7 +102,7 @@ Select on timeline or list
 
 | Shape | Selection | Inspector body | Preview |
 |-------|-----------|----------------|---------|
-| **A Edit point** | Drag handles on cut overlay; click pending/applied band (scroll it away and the Action bar stays pinned at the edge with Show edit; Show selection for other kinds) | Range (source + timeline), reason, confidence; Cut / Keep on the Action bar (Approve / Reject there for a split, a mute or a proposal); source MUTE Restore or Open History; Ask thread | Hear before / Hear after on the Action bar (Current / Suggested / A/B on a sheet with no bar) rendered around the pending band |
+| **A Edit point** | Drag handles on cut overlay; click pending/applied band (scroll it away and the Action bar stays pinned at the edge with Show edit; Show selection for other kinds); Undo of a Cut or Split brings back the range it consumed and reveals it on the Timeline and the Script | Range (source + timeline), reason, confidence; Cut / Keep on the Action bar (Approve / Reject there for a split, a mute or a proposal); source MUTE Restore or Open History; Ask thread | Hear before / Hear after on the Action bar (Current / Suggested / A/B on a sheet with no bar) rendered around the pending band |
 | **B Join / fade** | Select a clip or Seam diamond | Fade in and Fade out Scrub fields, then the Start join and End join rows: join type, Length and Offset | Play across join |
 | **C FX** | Track inspector FX chain list (the header carries no FX badge) | Per-effect bypass + params; reorder later | FX vs Raw audition; bypass honored in render |
 | **D Transcript** | Enter on a selected word, F2 on a focused word, or touch double-tap → Fix text | Word text, confidence, suppressed chip | Play utterance |

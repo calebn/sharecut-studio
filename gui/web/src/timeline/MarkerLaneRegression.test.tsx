@@ -444,7 +444,9 @@ describe("marker lane regression contracts", () => {
           { atTime: 20, title: "New chapter" },
           { skipWhen: true },
         );
-        useDawStore.getState().setSelection({ kind: "track", trackId: "host" });
+        useDawStore
+          .getState()
+          .setSelection({ kind: "track", trackId: "host" }, null);
         useDawStore.getState().announceStatus("New opening");
       });
       await act(async () => {
@@ -641,7 +643,9 @@ describe("marker lane regression contracts", () => {
           .getState()
           .hydrate("/tmp/marker-away.json", minimalProject());
         useDawStore.getState().hydrate("/tmp/marker-a.json", minimalProject());
-        useDawStore.getState().setSelection({ kind: "track", trackId: "host" });
+        useDawStore
+          .getState()
+          .setSelection({ kind: "track", trackId: "host" }, null);
       });
       await act(async () => pending.resolve());
       expect(useDawStore.getState().selection).toEqual({

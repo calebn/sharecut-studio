@@ -177,13 +177,17 @@ describe("EditWorkspace regions", () => {
     const card = () => screen.queryByRole("dialog", { name: "Inspector" });
     expect(card()).toBeNull();
     act(() =>
-      useDawStore.getState().setSelection({ kind: "track", trackId: "host" }),
+      useDawStore
+        .getState()
+        .setSelection({ kind: "track", trackId: "host" }, null),
     );
     expect(card()).toBeNull();
     act(() => useDawStore.getState().setInspectorOpen(true));
     expect(card()).not.toBeNull();
     act(() =>
-      useDawStore.getState().setSelection({ kind: "track", trackId: "guest" }),
+      useDawStore
+        .getState()
+        .setSelection({ kind: "track", trackId: "guest" }, null),
     );
     expect(card()).toBeNull();
     act(() => useDawStore.getState().setInspectorOpen(true));
@@ -450,7 +454,9 @@ describe("EditWorkspace focus regions", () => {
 
   it("treats the divider and the Inspector as outside the timeline", () => {
     act(() => {
-      useDawStore.getState().setSelection({ kind: "track", trackId: "host" });
+      useDawStore
+        .getState()
+        .setSelection({ kind: "track", trackId: "host" }, null);
       useDawStore.getState().setInspectorOpen(true);
     });
     render(<EditWorkspace />);
@@ -588,7 +594,7 @@ describe("EditWorkspace Clear selection", () => {
   it("leaves a words selection to the Script header when the Script is shown", () => {
     seeded();
     render(<EditWorkspace />);
-    act(() => useDawStore.getState().setSelection(words));
+    act(() => useDawStore.getState().setSelection(words, null));
     expect(
       within(screen.getByRole("region", { name: "Script" })).getAllByRole(
         "button",
@@ -603,7 +609,7 @@ describe("EditWorkspace Clear selection", () => {
   it("keeps Clear out of the bar while Fix text hides the header's", async () => {
     seeded();
     render(<EditWorkspace />);
-    act(() => useDawStore.getState().setSelection(words));
+    act(() => useDawStore.getState().setSelection(words, null));
     const word = screen.getByRole("button", { name: /^back \(selected\)$/ });
     word.focus();
     await userEvent.keyboard("{F2}");
@@ -618,7 +624,7 @@ describe("EditWorkspace Clear selection", () => {
     stubViewportShell("phone");
     seeded();
     render(<EditWorkspace />);
-    act(() => useDawStore.getState().setSelection(words));
+    act(() => useDawStore.getState().setSelection(words, null));
     expect(screen.queryByRole("region", { name: "Script" })).toBeNull();
     expect(inBar("Edit actions")).toHaveLength(1);
     expect(clears()).toHaveLength(1);
@@ -633,10 +639,13 @@ describe("EditWorkspace Clear selection", () => {
       : null;
     expect(target).not.toBeNull();
     act(() =>
-      useDawStore.getState().setSelection({
-        kind: "range",
-        target: target as NonNullable<typeof target>,
-      }),
+      useDawStore.getState().setSelection(
+        {
+          kind: "range",
+          target: target as NonNullable<typeof target>,
+        },
+        null,
+      ),
     );
     expect(
       within(screen.getByRole("region", { name: "Script" })).getAllByRole(
@@ -656,10 +665,13 @@ describe("EditWorkspace Clear selection", () => {
       ? makeRangeTarget(project, [{ start: 10, end: 15.6 }], ["host", "guest"])
       : null;
     act(() =>
-      useDawStore.getState().setSelection({
-        kind: "range",
-        target: target as NonNullable<typeof target>,
-      }),
+      useDawStore.getState().setSelection(
+        {
+          kind: "range",
+          target: target as NonNullable<typeof target>,
+        },
+        null,
+      ),
     );
     expect(inBar("Selection actions")).toHaveLength(1);
     expect(clears()).toHaveLength(1);

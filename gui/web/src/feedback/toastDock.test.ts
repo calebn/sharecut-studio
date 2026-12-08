@@ -443,6 +443,19 @@ describe("useToastDock", () => {
     expect(readBottom()).toBe(H - (H - 84) + 8);
   });
 
+  it("moves above a pinned selection bar so its Show selection stays in reach", () => {
+    document.documentElement.dataset.shell = "desktop";
+    const H = window.innerHeight;
+    const { readBottom } = mountRegion();
+    box("stage-frame-player", H - 28, H);
+    box(
+      "sys-actions sys-actions--floating sys-actions--pinned",
+      H - 76,
+      H - 36,
+    );
+    expect(readBottom()).toBe(H - (H - 76) + 8);
+  });
+
   it("ignores a comment field scrolled out of its panel (#2199)", () => {
     document.documentElement.dataset.shell = "tablet";
     const H = window.innerHeight;

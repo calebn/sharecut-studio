@@ -1172,7 +1172,7 @@ describe("Deliver host values that follow the edits", () => {
     );
     await userEvent.keyboard("{Control>}a{/Control}0:15{Enter}");
     await userEvent.click(screen.getByRole("button", { name: "Play A line" }));
-    expect(wire.seek).toHaveBeenCalledWith(15);
+    expect(wire.seek).toHaveBeenCalledWith(15, null);
   });
 });
 

@@ -66,6 +66,8 @@ vi.mock("../../../system/ScriptPane", async (original) => {
             scrolled.to.push(index);
             return inner.current?.scrollToWord(index, block) ?? false;
           },
+          revealWords: (first, last) =>
+            inner.current?.revealWords(first, last) ?? false,
         }),
         [],
       );

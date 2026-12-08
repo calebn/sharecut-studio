@@ -46,10 +46,10 @@ const project = () =>
 const selectClip = () =>
   useDawStore
     .getState()
-    .setSelection({ kind: "clip", id: "c1", trackId: "host" });
+    .setSelection({ kind: "clip", id: "c1", trackId: "host" }, null);
 
 const selectTrack = (trackId: string) =>
-  useDawStore.getState().setSelection({ kind: "track", trackId });
+  useDawStore.getState().setSelection({ kind: "track", trackId }, null);
 
 async function rangeToast(action: "cut" | "mute") {
   const state = useDawStore.getState();

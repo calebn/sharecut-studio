@@ -165,6 +165,8 @@ Completed edits retain their existing command and Undo behavior.
 
 On a phone, the timeline scrolls the selected clip above the inspector sheet when the sheet opens or changes height, and the Script scrolls the selected words above it when the sheet opens, when it changes height, and when another word or range is picked; when the sheet reaches the top of the Script body, the Script is not scrolled further for it, and lowering the sheet reveals the word.
 
+Selecting on one surface shows it on the other. On a tablet or desktop, picking words in the Script scrolls the Timeline to them without changing the zoom, and dragging a range on the Timeline (when you let go) scrolls the Script to its words. It leaves them where they are when they already show, and it does nothing for about half a second after a scroll of your own, while the surface it would move is following playback, or while you follow someone. On a phone only one of the two is on screen: after you pick words in the Script, switching to the Timeline while paused moves the playhead to the start of your selection, unless you have played or moved the playhead since, and **Show** in the dock does the same from the Timeline.
+
 Use Close or Escape to dismiss an inspector sheet. Closing the inspector
 clears that clip selection. While the sheet is open, Escape does not also
 run the timeline's clear-selection shortcut. A compact-to-regular inspector remount keeps the Cut anyway button

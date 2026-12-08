@@ -69,11 +69,14 @@ export function registerChapterCommands(): void {
           : nextChapterTitle(chapters);
       const selectHolder = (holder: TimedChapter | null | undefined) => {
         if (holder)
-          useDawStore.getState().setSelection({
-            kind: "chapter",
-            id: holder.title,
-            time: holder.at,
-          });
+          useDawStore.getState().setSelection(
+            {
+              kind: "chapter",
+              id: holder.title,
+              time: holder.at,
+            },
+            { shownOn: [] },
+          );
       };
       const held = chapterEditRefusal(
         chapterListSettled(projectPath) ? chapters : [],
@@ -95,11 +98,14 @@ export function registerChapterCommands(): void {
         if (!sameProject()) {
           return { status: "ok" };
         }
-        useDawStore.getState().setSelection({
-          kind: "chapter",
-          id: title,
-          time: atSec,
-        });
+        useDawStore.getState().setSelection(
+          {
+            kind: "chapter",
+            id: title,
+            time: atSec,
+          },
+          { shownOn: [] },
+        );
         useDawStore
           .getState()
           .announceStatus(

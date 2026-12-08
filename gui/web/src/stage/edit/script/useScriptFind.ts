@@ -167,7 +167,7 @@ export function useScriptFind(
       ? makeRangeTarget(project, spans, [...trackIds])
       : null;
     if (!target) return;
-    setSelection({ kind: "range", target });
+    setSelection({ kind: "range", target }, { shownOn: ["script"] });
     say(
       `${matches.length} ${matches.length === 1 ? "match" : "matches"} selected`,
     );

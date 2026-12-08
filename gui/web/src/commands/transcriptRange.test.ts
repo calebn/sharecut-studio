@@ -55,6 +55,26 @@ describe("transcript.extendRange", () => {
     expect(useDawStore.getState().feedbackToast).toBeNull();
   });
 
+  it("asks the other surface to follow the moved edge when told which surface made it", async () => {
+    useDawStore.setState({ linkedReveal: null });
+    await execute("transcript.extendRange", {
+      edge: "end",
+      by: 1,
+      reveal: { shownOn: ["script"] },
+    });
+    expect(useDawStore.getState().linkedReveal).toMatchObject({
+      subject: "selection",
+      shownOn: ["script"],
+    });
+    expect(useDawStore.getState().linkedReveal?.selection).toEqual(range(2, 4));
+  });
+
+  it("makes no request without a reveal argument", async () => {
+    useDawStore.setState({ linkedReveal: null });
+    await execute("transcript.extendRange", { edge: "end", by: 1 });
+    expect(useDawStore.getState().linkedReveal).toBeNull();
+  });
+
   it("moves the start earlier and later", async () => {
     await execute("transcript.extendRange", { edge: "start", by: -1 });
     expect(useDawStore.getState().selection).toEqual(range(1, 3));

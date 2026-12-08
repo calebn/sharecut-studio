@@ -336,7 +336,7 @@ describe("Split reply handling", () => {
     expect(selected()).toEqual(["c2"]);
   });
   it("does not override an explicit clear after an intervening selection", async () => {
-    useDawStore.getState().setSelection(null);
+    useDawStore.getState().setSelection(null, null);
     let finish!: (value: Record<string, unknown>) => void;
     vi.mocked(submitQueuedDocumentCommand).mockReturnValue(
       new Promise((resolve) => {
@@ -346,8 +346,8 @@ describe("Split reply handling", () => {
     const split = splitHere();
     useDawStore
       .getState()
-      .setSelection(clipsSelection([{ id: "c1", trackId: "host" }]));
-    useDawStore.getState().setSelection(null);
+      .setSelection(clipsSelection([{ id: "c1", trackId: "host" }]), null);
+    useDawStore.getState().setSelection(null, null);
     useDawStore.setState({ project: afterHostOnly });
     finish(reply({}));
     await split;
@@ -429,7 +429,7 @@ describe("Split reply handling", () => {
   it.each(["direct", "batch"] as const)(
     "respects an explicit %s clear even when selection was already empty",
     async (mode) => {
-      useDawStore.getState().setSelection(null);
+      useDawStore.getState().setSelection(null, null);
       let finish!: (value: Record<string, unknown>) => void;
       vi.mocked(submitQueuedDocumentCommand).mockReturnValue(
         new Promise((resolve) => {
@@ -437,7 +437,7 @@ describe("Split reply handling", () => {
         }),
       );
       const split = splitHere();
-      const clear = () => useDawStore.getState().setSelection(null);
+      const clear = () => useDawStore.getState().setSelection(null, null);
       if (mode === "batch") batchDawWrites(clear);
       else clear();
       useDawStore.setState({ project: afterHostOnly });

@@ -67,7 +67,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   clearRegisteredCommands();
-  useDawStore.getState().setSelection(null);
+  useDawStore.getState().setSelection(null, null);
 });
 
 describe("the comment popover on the desktop and the tablet", () => {

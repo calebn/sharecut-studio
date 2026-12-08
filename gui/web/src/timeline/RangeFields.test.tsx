@@ -407,6 +407,24 @@ describe("range fields", () => {
         target: { intervals: [{ start: 2, end: 3 }] },
       });
     });
+    it("asks both surfaces to reveal a commit and makes no request while keys are typed", async () => {
+      const user = userEvent.setup();
+      arm();
+      useDawStore.setState({ linkedReveal: null });
+      render(<RangeFields sheet />);
+      await user.click(field("In"));
+      await user.keyboard("2");
+      expect(useDawStore.getState().linkedReveal).toBeNull();
+      await user.keyboard("{Enter}");
+      expect(useDawStore.getState().linkedReveal).toMatchObject({
+        subject: "selection",
+        shownOn: [],
+        force: false,
+      });
+      expect(useDawStore.getState().linkedReveal?.selection).toBe(
+        useDawStore.getState().selection,
+      );
+    });
     it("announces the first commit", async () => {
       const user = userEvent.setup();
       arm();

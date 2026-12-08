@@ -1356,7 +1356,7 @@ describe("Record stage", () => {
     it("does not seek or select when Edit cannot open", async () => {
       handoffProject();
       withAva();
-      useDawStore.getState().setSelection(null);
+      useDawStore.getState().setSelection(null, null);
       exec.mockResolvedValue({ status: "disabled", reason: "No" } as never);
       mount();
       await userEvent.click(
@@ -3355,7 +3355,7 @@ describe("Record stage takes", () => {
     await userEvent.click(await screen.findByRole("button", { name: /Hear/ }));
     expect(exec).toHaveBeenCalledWith(
       "transport.seek",
-      { sec: 105 },
+      { sec: 105, reveal: null },
       { skipWhen: true },
     );
     const ids = exec.mock.calls.map((call) => (call as unknown[])[0]);
@@ -3528,7 +3528,7 @@ describe("Record stage takes", () => {
       );
       expect(exec).toHaveBeenCalledWith(
         "transport.seek",
-        { sec: 203 },
+        { sec: 203, reveal: null },
         { skipWhen: true },
       );
     });

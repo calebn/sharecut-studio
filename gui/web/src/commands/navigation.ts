@@ -7,17 +7,18 @@ import { rosterEntry } from "../presence/roster";
 import { canManageProjects, guestHearsMixOnly } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { playbackSpeedRefusal } from "../state/playbackSpeed";
-import { playheadScrollRegistry } from "../state/playheadScrollRegistry";
 import {
   FOLLOW_ON_RECORD_REASON,
   transportAvailability,
 } from "../state/transportAvailability";
 import { episodeTransportBlocked } from "../state/transportSlice";
 import type { AuditionMode } from "../state/types";
+import type { LinkedReveal } from "../types/project";
 import { errorMessage } from "../utils/apiError";
 import { GUESTS_HEAR_FULL_MIX } from "../utils/auditionModes";
 import { clampToSession, playheadNudgeStepSec } from "../utils/time";
 import { registerCommand } from "./execute";
+import { seekReveal } from "./seek";
 import { shuttleBack, shuttleForward } from "./shuttle";
 import type { ExecuteResult } from "./types";
 import { cancelUserStageSwitch, markUserStageSwitch } from "./userStageSwitch";
@@ -91,7 +92,9 @@ export function registerNavigationCommands(): void {
     }
     const s = useDawStore.getState();
     const duration = seekLimitSec(s.project);
-    s.setPlayheadSec(clampToSession(sec, duration));
+    const at = clampToSession(sec, duration);
+    const tag = (args.reveal as LinkedReveal | null | undefined) ?? null;
+    s.setPlayheadSec(at, "seek", seekReveal(s, at, tag));
     s.setPlayUntilSec(null);
     return { status: "ok" };
   });
@@ -229,9 +232,6 @@ export function registerNavigationCommands(): void {
   const movePlayhead = (sec: number): ExecuteResult => {
     const s = useDawStore.getState();
     s.setPlayheadSec(sec);
-    if (!s.isPlaying && s.timelineFollowPlayhead && !s.followingClientId) {
-      playheadScrollRegistry.scrollToPlayhead("timeline", "if-offscreen");
-    }
     return { status: "ok" };
   };
 

@@ -102,12 +102,15 @@ function inspection(request = occurrence): ClipBleedInspection {
 }
 const regionKey = bleedAttenuationRegionKey(firstItem(inspection().regions));
 function select(request = occurrence, key: string | null = null) {
-  useDawStore.getState().setSelection({
-    kind: "bleedAttenuation",
-    id: request.clipId,
-    trackId: request.trackId,
-    regionKey: key,
-  });
+  useDawStore.getState().setSelection(
+    {
+      kind: "bleedAttenuation",
+      id: request.clipId,
+      trackId: request.trackId,
+      regionKey: key,
+    },
+    null,
+  );
 }
 function setHead(next = head) {
   const project = useDawStore.getState().project!;

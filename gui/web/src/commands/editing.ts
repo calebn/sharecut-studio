@@ -150,7 +150,7 @@ function selectRightPieces(
       ),
     )
   ) {
-    now.setSelection(clipsSelection(pieces));
+    now.setSelection(clipsSelection(pieces), null);
   }
 }
 
@@ -256,7 +256,7 @@ export async function runDeleteClips(
       : await deleteClips(s.projectPath, [...clipIds]);
     if (!inProject(s)) return { status: "ok" };
     const store = useDawStore.getState();
-    store.setSelection(null);
+    store.setSelection(null, null);
     store.announceStatus(
       toastCopy("edit.clipsDeleted", ripple, clipIds.length),
       { undo, kind: "delete" },
@@ -315,7 +315,7 @@ export function registerPrimaryEditingCommands(): void {
       s.setInspectorOpen(false);
       return { status: "ok" };
     }
-    s.setSelection(null);
+    s.setSelection(null, null);
     return { status: "ok" };
   });
 
@@ -328,7 +328,10 @@ export function registerPrimaryEditingCommands(): void {
     if (!s.project) {
       return { status: "disabled", reason: "No project" };
     }
-    s.selectTracks(s.project.tracks.map((t) => t.id));
+    s.selectTracks(
+      s.project.tracks.map((t) => t.id),
+      null,
+    );
     return { status: "ok" };
   });
 
@@ -338,7 +341,7 @@ export function registerPrimaryEditingCommands(): void {
       return { status: "disabled", reason: "No project" };
     }
     if (s.selection?.kind === "track") {
-      s.setSelection(null);
+      s.setSelection(null, null);
     }
     return { status: "ok" };
   });
@@ -433,7 +436,7 @@ export function registerClipboardCommands(): void {
       const undo = await rippleDeleteClips(s.projectPath, [s.selection.id]);
       if (!inProject(s)) return { status: "ok" };
       const store = useDawStore.getState();
-      store.setSelection(null);
+      store.setSelection(null, null);
       store.announceStatus(toastCopy("edit.cutToClipboard"), {
         undo,
         kind: "cut",
@@ -623,7 +626,7 @@ export function registerClipMoveCommands(): void {
       if (sel?.kind === "clip") {
         const moved = clips.find((c) => c.clip_id === sel.id);
         if (moved) {
-          s.setSelection({ ...sel, trackId: moved.track_id });
+          s.setSelection({ ...sel, trackId: moved.track_id }, null);
         }
       }
       try {

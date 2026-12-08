@@ -54,7 +54,7 @@ describe("ScriptHost guest matrix", () => {
     render(<ScriptHost />);
     expect(screen.getByText("Read only")).toBeInTheDocument();
     await userEvent.click(word("back"));
-    expect(seekTransport).toHaveBeenCalledWith(10.5);
+    expect(seekTransport).toHaveBeenCalledWith(10.5, { shownOn: ["script"] });
     expect(useDawStore.getState().selection).toBeNull();
     expect(speakers()).toHaveLength(0);
     expect(
@@ -69,12 +69,15 @@ describe("ScriptHost guest matrix", () => {
       guestMode: "view",
       shareCapabilities: ["play", "view"],
     });
-    useDawStore.getState().setSelection({
-      kind: "transcriptRange",
-      trackId: "host",
-      startWordIndex: 1,
-      endWordIndex: 2,
-    });
+    useDawStore.getState().setSelection(
+      {
+        kind: "transcriptRange",
+        trackId: "host",
+        startWordIndex: 1,
+        endWordIndex: 2,
+      },
+      null,
+    );
     render(<ScriptHost />);
     expect(
       document.querySelectorAll("[data-selected].sys-script-word"),

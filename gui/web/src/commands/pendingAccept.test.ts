@@ -58,7 +58,7 @@ describe("acceptPending", () => {
         .hydrate("/tmp/p", minimalProject({ pending_edits: [leave] }));
       useDawStore
         .getState()
-        .setSelection({ kind: "pending", id: "e1", trackId: "host" });
+        .setSelection({ kind: "pending", id: "e1", trackId: "host" }, null);
       useDawStore.setState({ statusAnnouncement: "", feedbackToast: null });
     };
     const toast = () => useDawStore.getState().feedbackToast;
@@ -155,7 +155,7 @@ describe("acceptPending", () => {
       );
       const pending = acceptPending("/tmp/p", leave);
       const other = { kind: "pending", id: "e2", trackId: "host" } as const;
-      useDawStore.getState().setSelection(other);
+      useDawStore.getState().setSelection(other, null);
       finish({
         queued: false,
         summary: "Applied 1 leave.",

@@ -366,7 +366,7 @@ export function usePrepareModel(): PrepareModel {
         const trackId = firstRestorableTrackAutoEditTrackId(project);
         if (trackId) {
           const daw = useDawStore.getState();
-          daw.setSelection({ kind: "track", trackId });
+          daw.setSelection({ kind: "track", trackId }, null);
           daw.setInspectorOpen(true);
         }
         void executePointerCommand("stage.edit");

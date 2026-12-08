@@ -42,7 +42,7 @@ function open(selection: NonNullable<Selection>, barShown = false) {
       comments: [sampleComment({ id: "c-1", edit_decision_id: "edit-1" })],
     }),
   );
-  useDawStore.getState().setSelection(selection);
+  useDawStore.getState().setSelection(selection, null);
   return barShown
     ? render(<Bar />)
     : render(<SectionsBody withRange={false} />);
@@ -55,7 +55,7 @@ describe("usePendingSections", () => {
   });
   afterEach(() => {
     clearRegisteredCommands();
-    useDawStore.getState().setSelection(null);
+    useDawStore.getState().setSelection(null, null);
   });
 
   it("renders the pending edit for a pending selection", () => {

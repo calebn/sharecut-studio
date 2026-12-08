@@ -1064,7 +1064,7 @@ describe("single pending review feedback", () => {
   function mountReview() {
     useDawStore
       .getState()
-      .setSelection({ kind: "pending", id: edit.id, trackId: "host" });
+      .setSelection({ kind: "pending", id: edit.id, trackId: "host" }, null);
     render(
       <>
         <PendingEditBody edit={edit} />

@@ -61,7 +61,7 @@ beforeEach(() => {
   });
   useDawStore
     .getState()
-    .setSelection({ kind: "clip", id: "a", trackId: "host" });
+    .setSelection({ kind: "clip", id: "a", trackId: "host" }, null);
 });
 afterEach(() => cancelClipPlacement());
 

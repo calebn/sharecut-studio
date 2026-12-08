@@ -25,13 +25,16 @@ describe("GuestSelectionBar verbs", () => {
     root.innerHTML = `<button class="sys-script-word" data-word-key="0:host::0"></button>`;
     document.body.append(root);
     act(() =>
-      useDawStore.getState().setSelection({
-        kind: "transcriptRange",
-        trackId: "host",
-        sourceId: null,
-        startWordIndex: 0,
-        endWordIndex: 0,
-      }),
+      useDawStore.getState().setSelection(
+        {
+          kind: "transcriptRange",
+          trackId: "host",
+          sourceId: null,
+          startWordIndex: 0,
+          endWordIndex: 0,
+        },
+        null,
+      ),
     );
     render(<GuestSelectionBar root={root} />);
     await userEvent.click(screen.getByRole("button", { name: "Comment" }));

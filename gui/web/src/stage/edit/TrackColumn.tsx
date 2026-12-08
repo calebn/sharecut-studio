@@ -162,7 +162,9 @@ function TrackColumnView({
     setTrackReorderData(event.dataTransfer, id);
     dragTrackIdRef.current = id;
     setDragTrackId(id);
-    useDawStore.getState().setSelection({ kind: "track", trackId: id });
+    useDawStore
+      .getState()
+      .setSelection({ kind: "track", trackId: id }, { shownOn: ["timeline"] });
   }, []);
 
   const onDragOverRow = useCallback(

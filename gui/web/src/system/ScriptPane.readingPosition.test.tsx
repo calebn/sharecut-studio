@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { GuestScript } from "../stages/guest/GuestScript";
 import { GUEST_SCRIPT } from "../stages/guest/guestFixture";
 import { useGuestReading } from "../stages/guest/useGuestReading";
+import { handScrollRegistry } from "../state/handScrollRegistry";
 import { expectNoA11yViolations } from "../test/a11y";
 import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import {
@@ -309,6 +310,60 @@ describe("ScriptPane reading position", () => {
       turns: SCRIPT_TURNS,
     });
   });
+
+  it("marks the hand-scroll registry when a live user scroll is captured", () => {
+    scriptGeometry();
+    const { body } = setup(null, false, undefined, false);
+    handScrollRegistry.clear();
+    body.scrollTop = 600;
+    fireEvent.wheel(body, { deltaY: 600 });
+    fireEvent.scroll(body);
+    expect(handScrollRegistry.recent("script", performance.now())).toBe(true);
+    expect(handScrollRegistry.recent("timeline", performance.now())).toBe(
+      false,
+    );
+  });
+
+  it.each(["scrollToWord", "revealWords"] as const)(
+    "does not read the scroll %s made as the reader's while a wheel is pending",
+    (verb) => {
+      scriptGeometry();
+      stubResizeObserver();
+      handScrollRegistry.clear();
+      const onUserScroll = vi.fn();
+      const ref = createRef<ScriptPaneHandle>();
+      let captured: ScriptPaneReadingPosition | null = null;
+      const binding: ScriptPaneReadingPositionBinding = {
+        getPosition: () => captured,
+        capture: (next) => {
+          captured = next;
+        },
+        restore: true,
+      };
+      const { container } = render(
+        <ScriptPane
+          turns={SCRIPT_TURNS}
+          readingPosition={binding}
+          onUserScroll={onUserScroll}
+          ref={ref}
+        />,
+      );
+      const body = container.querySelector(".sys-script-body") as HTMLElement;
+      fireEvent.wheel(body, { deltaY: 100 });
+      expect(
+        verb === "scrollToWord"
+          ? ref.current?.scrollToWord(30, "start")
+          : ref.current?.revealWords(30, 30),
+      ).toBe(true);
+      expect(body.scrollTop).toBeGreaterThan(0);
+      fireEvent.scroll(body);
+      expect(onUserScroll).not.toHaveBeenCalled();
+      expect(captured).toBeNull();
+      expect(handScrollRegistry.recent("script", performance.now())).toBe(
+        false,
+      );
+    },
+  );
 
   it("uses a pixel position when the saved anchor is absent", () => {
     scriptGeometry();

@@ -9,6 +9,10 @@ export function probeScript(body: HTMLElement, wordTop = 1000) {
     configurable: true,
     value: 200,
   });
+  Object.defineProperty(body, "scrollHeight", {
+    configurable: true,
+    value: 100000,
+  });
   Object.defineProperty(body, "scrollTop", {
     configurable: true,
     get: () => scrollTop,

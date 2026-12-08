@@ -41,7 +41,7 @@ describe("rangeDraft", () => {
   it("commits to a range selection with the Inspector open and no draft", () => {
     const project = useDawStore.getState().project!;
     const target = makeRangeTarget(project, [draft], [MIRA])!;
-    useDawStore.getState().commitRange(target);
+    useDawStore.getState().commitRange(target, null);
     const s = useDawStore.getState();
     expect(s.selection).toEqual({ kind: "range", target });
     expect(s.inspectorKey).toBe("range");
@@ -52,13 +52,13 @@ describe("rangeDraft", () => {
   it("drops the draft and the arm when a range selection is set", () => {
     const project = useDawStore.getState().project!;
     const target = makeRangeTarget(project, [draft], [MIRA])!;
-    useDawStore.getState().setSelection({ kind: "range", target });
+    useDawStore.getState().setSelection({ kind: "range", target }, null);
     expect(useDawStore.getState().rangeDraft).toBeNull();
     expect(useDawStore.getState().rangeArmed).toBe(false);
   });
 
   it("keeps the draft and the arm for a non-range selection", () => {
-    useDawStore.getState().setSelection(null);
+    useDawStore.getState().setSelection(null, null);
     expect(useDawStore.getState().rangeDraft).toEqual(draft);
     expect(useDawStore.getState().rangeArmed).toBe(true);
   });

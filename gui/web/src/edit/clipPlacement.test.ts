@@ -103,12 +103,15 @@ beforeEach(() => {
     timelineDragging: false,
     joinMutationInFlight: false,
   });
-  useDawStore.getState().setSelection({
-    kind: "clip",
-    id: "a",
-    trackId: "host",
-    ids: ["a", "b"],
-  });
+  useDawStore.getState().setSelection(
+    {
+      kind: "clip",
+      id: "a",
+      trackId: "host",
+      ids: ["a", "b"],
+    },
+    null,
+  );
 });
 
 describe("local clip placement owner", () => {
@@ -162,12 +165,15 @@ describe("local clip placement owner", () => {
     expect(getClipPlacement()).toEqual({ kind: "idle" });
   });
   it("uses existing independent zero and outer-lane clamps", () => {
-    useDawStore.getState().setSelection({
-      kind: "clip",
-      id: "a",
-      trackId: "host",
-      ids: ["a", "c"],
-    });
+    useDawStore.getState().setSelection(
+      {
+        kind: "clip",
+        id: "a",
+        trackId: "host",
+        ids: ["a", "c"],
+      },
+      null,
+    );
     const token = begin();
     updateClipPlacement(token, "0", "third");
     expect(getClipPlacement()).toMatchObject({
@@ -242,7 +248,7 @@ describe("local clip placement owner", () => {
         history: { ...s.project.history, head_id: "h2" as never },
       });
     if (change === "selection")
-      s.setSelection({ kind: "track", trackId: "guest" });
+      s.setSelection({ kind: "track", trackId: "guest" }, null);
     if (change === "project")
       useDawStore.setState({ projectEpoch: s.projectEpoch + 1 });
     if (change === "permission")
@@ -322,7 +328,7 @@ describe("local clip placement owner", () => {
         });
       if (change === "cancel") cancelClipPlacement(token);
       if (change === "selection")
-        s.setSelection({ kind: "track", trackId: "guest" });
+        s.setSelection({ kind: "track", trackId: "guest" }, null);
       if (change === "permission")
         useDawStore.setState({ shareCapabilities: ["view"] });
       const before = useDawStore.getState().project;
