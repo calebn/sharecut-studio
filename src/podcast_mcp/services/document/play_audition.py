@@ -162,6 +162,7 @@ def fresh_audition(
             side: AuditionComparisonSide = {
                 "window": after["window"],
                 "tracks": after["tracks"],
+                "word_timeline": after["word_timeline"],
                 "visuals": after.get("visuals", []),
             }
             if "combined_waveform" in after:

@@ -309,6 +309,45 @@ _EXPECTED = {
         "tracks": _EDIT_SHARED_3,
         "warnings": _EDIT_SHARED_9,
         "window": {"clock": "timeline", "end": 5.9, "start": 0.0, "unit": "sec"},
+        "word_timeline": {
+            "clock": "timeline",
+            "entries": [
+                {"confidence": 0.9, "end": 0.9, "start": 0.5, "text": "hello", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.1,
+                    "start": 0.6,
+                    "text": "totally",
+                    "track_id": "guest",
+                },
+                {"confidence": 0.9, "end": 1.4, "start": 1.0, "text": "there", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.9,
+                    "start": 1.3,
+                    "text": "different",
+                    "track_id": "guest",
+                },
+                {
+                    "confidence": 0.9,
+                    "end": 2.98,
+                    "gap_before_sec": 0.58,
+                    "start": 2.48,
+                    "text": "world",
+                    "track_id": "host",
+                },
+                {
+                    "confidence": 0.9,
+                    "end": 3.6,
+                    "gap_before_sec": 0.22,
+                    "start": 3.2,
+                    "text": "topic",
+                    "track_id": "guest",
+                },
+            ],
+            "truncated": False,
+            "unit": "sec",
+        },
     },
     "pending-held-and-clean-full": {
         "auxiliary_tracks": [],
@@ -360,6 +399,45 @@ _EXPECTED = {
         "tracks": _EDIT_SHARED_3,
         "warnings": _EDIT_SHARED_9,
         "window": {"clock": "timeline", "end": 5.9, "start": 0.0, "unit": "sec"},
+        "word_timeline": {
+            "clock": "timeline",
+            "entries": [
+                {"confidence": 0.9, "end": 0.9, "start": 0.5, "text": "hello", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.1,
+                    "start": 0.6,
+                    "text": "totally",
+                    "track_id": "guest",
+                },
+                {"confidence": 0.9, "end": 1.4, "start": 1.0, "text": "there", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.9,
+                    "start": 1.3,
+                    "text": "different",
+                    "track_id": "guest",
+                },
+                {
+                    "confidence": 0.9,
+                    "end": 2.98,
+                    "gap_before_sec": 0.58,
+                    "start": 2.48,
+                    "text": "world",
+                    "track_id": "host",
+                },
+                {
+                    "confidence": 0.9,
+                    "end": 3.6,
+                    "gap_before_sec": 0.22,
+                    "start": 3.2,
+                    "text": "topic",
+                    "track_id": "guest",
+                },
+            ],
+            "truncated": False,
+            "unit": "sec",
+        },
     },
     "pending-held-and-clean-wire": {
         "auxiliary_tracks": [],
@@ -422,6 +500,45 @@ _EXPECTED = {
             "dsp_unavailable: Windowed astats/hum could not run for this span; do not treat the window as clean.",
         ],
         "window": {"clock": "timeline", "end": 5.9, "start": 0.0, "unit": "sec"},
+        "word_timeline": {
+            "clock": "timeline",
+            "entries": [
+                {"confidence": 0.9, "end": 0.9, "start": 0.5, "text": "hello", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.1,
+                    "start": 0.6,
+                    "text": "totally",
+                    "track_id": "guest",
+                },
+                {"confidence": 0.9, "end": 1.4, "start": 1.0, "text": "there", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.9,
+                    "start": 1.3,
+                    "text": "different",
+                    "track_id": "guest",
+                },
+                {
+                    "confidence": 0.9,
+                    "end": 2.98,
+                    "gap_before_sec": 0.58,
+                    "start": 2.48,
+                    "text": "world",
+                    "track_id": "host",
+                },
+                {
+                    "confidence": 0.9,
+                    "end": 3.6,
+                    "gap_before_sec": 0.22,
+                    "start": 3.2,
+                    "text": "topic",
+                    "track_id": "guest",
+                },
+            ],
+            "truncated": False,
+            "unit": "sec",
+        },
     },
     "pending-held-and-clean-full-wire": {
         "auxiliary_tracks": [],
@@ -488,6 +605,45 @@ _EXPECTED = {
             "dsp_unavailable: Windowed astats/hum could not run for this span; do not treat the window as clean.",
         ],
         "window": {"clock": "timeline", "end": 5.9, "start": 0.0, "unit": "sec"},
+        "word_timeline": {
+            "clock": "timeline",
+            "entries": [
+                {"confidence": 0.9, "end": 0.9, "start": 0.5, "text": "hello", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.1,
+                    "start": 0.6,
+                    "text": "totally",
+                    "track_id": "guest",
+                },
+                {"confidence": 0.9, "end": 1.4, "start": 1.0, "text": "there", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.9,
+                    "start": 1.3,
+                    "text": "different",
+                    "track_id": "guest",
+                },
+                {
+                    "confidence": 0.9,
+                    "end": 2.98,
+                    "gap_before_sec": 0.58,
+                    "start": 2.48,
+                    "text": "world",
+                    "track_id": "host",
+                },
+                {
+                    "confidence": 0.9,
+                    "end": 3.6,
+                    "gap_before_sec": 0.22,
+                    "start": 3.2,
+                    "text": "topic",
+                    "track_id": "guest",
+                },
+            ],
+            "truncated": False,
+            "unit": "sec",
+        },
     },
     "pending-window-excludes-held": {
         "auxiliary_tracks": [],
@@ -587,6 +743,14 @@ _EXPECTED = {
         ],
         "warnings": _EDIT_SHARED_10,
         "window": {"clock": "timeline", "end": 5.0, "start": 3.5, "unit": "sec"},
+        "word_timeline": {
+            "clock": "timeline",
+            "entries": [
+                {"confidence": 0.9, "end": 3.6, "start": 3.5, "text": "topic", "track_id": "guest"}
+            ],
+            "truncated": False,
+            "unit": "sec",
+        },
     },
     "pending-neighbour-of-held": {
         "auxiliary_tracks": [],
@@ -703,6 +867,20 @@ _EXPECTED = {
         ],
         "warnings": _EDIT_SHARED_10,
         "window": {"clock": "timeline", "end": 2.1, "start": 1.7, "unit": "sec"},
+        "word_timeline": {
+            "clock": "timeline",
+            "entries": [
+                {
+                    "confidence": 0.9,
+                    "end": 1.9,
+                    "start": 1.7,
+                    "text": "different",
+                    "track_id": "guest",
+                }
+            ],
+            "truncated": False,
+            "unit": "sec",
+        },
     },
     "pending-no-review-flag": {
         "auxiliary_tracks": [],
@@ -816,6 +994,14 @@ _EXPECTED = {
         ],
         "warnings": _EDIT_SHARED_10,
         "window": {"clock": "timeline", "end": 5.0, "start": 3.0, "unit": "sec"},
+        "word_timeline": {
+            "clock": "timeline",
+            "entries": [
+                {"confidence": 0.9, "end": 3.6, "start": 3.2, "text": "topic", "track_id": "guest"}
+            ],
+            "truncated": False,
+            "unit": "sec",
+        },
     },
     "pending-outside-window": {
         "auxiliary_tracks": [],
@@ -904,6 +1090,21 @@ _EXPECTED = {
             "stale_reconciliation: Transcript reconciliation is stale versus current audio state.",
         ],
         "window": {"clock": "timeline", "end": 1.0, "start": 0.0, "unit": "sec"},
+        "word_timeline": {
+            "clock": "timeline",
+            "entries": [
+                {"confidence": 0.9, "end": 0.9, "start": 0.5, "text": "hello", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.0,
+                    "start": 0.6,
+                    "text": "totally",
+                    "track_id": "guest",
+                },
+            ],
+            "truncated": False,
+            "unit": "sec",
+        },
     },
     "pending-unreadable-check": {
         "auxiliary_tracks": [],
@@ -955,6 +1156,45 @@ _EXPECTED = {
         "tracks": _EDIT_SHARED_3,
         "warnings": _EDIT_SHARED_9,
         "window": {"clock": "timeline", "end": 5.9, "start": 0.0, "unit": "sec"},
+        "word_timeline": {
+            "clock": "timeline",
+            "entries": [
+                {"confidence": 0.9, "end": 0.9, "start": 0.5, "text": "hello", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.1,
+                    "start": 0.6,
+                    "text": "totally",
+                    "track_id": "guest",
+                },
+                {"confidence": 0.9, "end": 1.4, "start": 1.0, "text": "there", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.9,
+                    "start": 1.3,
+                    "text": "different",
+                    "track_id": "guest",
+                },
+                {
+                    "confidence": 0.9,
+                    "end": 2.98,
+                    "gap_before_sec": 0.58,
+                    "start": 2.48,
+                    "text": "world",
+                    "track_id": "host",
+                },
+                {
+                    "confidence": 0.9,
+                    "end": 3.6,
+                    "gap_before_sec": 0.22,
+                    "start": 3.2,
+                    "text": "topic",
+                    "track_id": "guest",
+                },
+            ],
+            "truncated": False,
+            "unit": "sec",
+        },
     },
     "pending-unreadable-check-wire": {
         "auxiliary_tracks": [],
@@ -1025,6 +1265,45 @@ _EXPECTED = {
             "dsp_unavailable: Windowed astats/hum could not run for this span; do not treat the window as clean.",
         ],
         "window": {"clock": "timeline", "end": 5.9, "start": 0.0, "unit": "sec"},
+        "word_timeline": {
+            "clock": "timeline",
+            "entries": [
+                {"confidence": 0.9, "end": 0.9, "start": 0.5, "text": "hello", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.1,
+                    "start": 0.6,
+                    "text": "totally",
+                    "track_id": "guest",
+                },
+                {"confidence": 0.9, "end": 1.4, "start": 1.0, "text": "there", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.9,
+                    "start": 1.3,
+                    "text": "different",
+                    "track_id": "guest",
+                },
+                {
+                    "confidence": 0.9,
+                    "end": 2.98,
+                    "gap_before_sec": 0.58,
+                    "start": 2.48,
+                    "text": "world",
+                    "track_id": "host",
+                },
+                {
+                    "confidence": 0.9,
+                    "end": 3.6,
+                    "gap_before_sec": 0.22,
+                    "start": 3.2,
+                    "text": "topic",
+                    "track_id": "guest",
+                },
+            ],
+            "truncated": False,
+            "unit": "sec",
+        },
     },
     "pending-acoustic-filler": {
         "auxiliary_tracks": [],
@@ -1162,6 +1441,7 @@ _EXPECTED = {
             "acoustic_gap_filler: A local DSP candidate found voiced audio inside an ASR gap; review before cutting.",
         ],
         "window": {"clock": "timeline", "end": 6.0, "start": 4.0, "unit": "sec"},
+        "word_timeline": {"clock": "timeline", "entries": [], "truncated": False, "unit": "sec"},
     },
     "pending-acoustic-filler-risky-full": {
         "auxiliary_tracks": [],
@@ -1305,6 +1585,7 @@ _EXPECTED = {
             "acoustic_gap_filler: A local DSP candidate found voiced audio inside an ASR gap; review before cutting.",
         ],
         "window": {"clock": "timeline", "end": 6.0, "start": 4.0, "unit": "sec"},
+        "word_timeline": {"clock": "timeline", "entries": [], "truncated": False, "unit": "sec"},
     },
     "applied-and-pending": {
         "auxiliary_tracks": [],
@@ -1350,6 +1631,45 @@ _EXPECTED = {
             "edits_in_window: 1 pending, 1 applied overlapping this span",
         ],
         "window": {"clock": "timeline", "end": 5.0, "start": 0.5, "unit": "sec"},
+        "word_timeline": {
+            "clock": "timeline",
+            "entries": [
+                {"confidence": 0.9, "end": 0.9, "start": 0.5, "text": "hello", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.1,
+                    "start": 0.6,
+                    "text": "totally",
+                    "track_id": "guest",
+                },
+                {"confidence": 0.9, "end": 1.4, "start": 1.0, "text": "there", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.9,
+                    "start": 1.3,
+                    "text": "different",
+                    "track_id": "guest",
+                },
+                {
+                    "confidence": 0.9,
+                    "end": 2.98,
+                    "gap_before_sec": 0.58,
+                    "start": 2.48,
+                    "text": "world",
+                    "track_id": "host",
+                },
+                {
+                    "confidence": 0.9,
+                    "end": 3.6,
+                    "gap_before_sec": 0.22,
+                    "start": 3.2,
+                    "text": "topic",
+                    "track_id": "guest",
+                },
+            ],
+            "truncated": False,
+            "unit": "sec",
+        },
     },
     "applied-and-pending-full": {
         "auxiliary_tracks": [],
@@ -1399,6 +1719,45 @@ _EXPECTED = {
             "edits_in_window: 1 pending, 1 applied overlapping this span",
         ],
         "window": {"clock": "timeline", "end": 5.0, "start": 0.5, "unit": "sec"},
+        "word_timeline": {
+            "clock": "timeline",
+            "entries": [
+                {"confidence": 0.9, "end": 0.9, "start": 0.5, "text": "hello", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.1,
+                    "start": 0.6,
+                    "text": "totally",
+                    "track_id": "guest",
+                },
+                {"confidence": 0.9, "end": 1.4, "start": 1.0, "text": "there", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.9,
+                    "start": 1.3,
+                    "text": "different",
+                    "track_id": "guest",
+                },
+                {
+                    "confidence": 0.9,
+                    "end": 2.98,
+                    "gap_before_sec": 0.58,
+                    "start": 2.48,
+                    "text": "world",
+                    "track_id": "host",
+                },
+                {
+                    "confidence": 0.9,
+                    "end": 3.6,
+                    "gap_before_sec": 0.22,
+                    "start": 3.2,
+                    "text": "topic",
+                    "track_id": "guest",
+                },
+            ],
+            "truncated": False,
+            "unit": "sec",
+        },
     },
     "applied-only": {
         "auxiliary_tracks": [],
@@ -1517,6 +1876,29 @@ _EXPECTED = {
             "edits_in_window: 0 pending, 1 applied overlapping this span",
         ],
         "window": {"clock": "timeline", "end": 2.0, "start": 0.5, "unit": "sec"},
+        "word_timeline": {
+            "clock": "timeline",
+            "entries": [
+                {"confidence": 0.9, "end": 0.9, "start": 0.5, "text": "hello", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.1,
+                    "start": 0.6,
+                    "text": "totally",
+                    "track_id": "guest",
+                },
+                {"confidence": 0.9, "end": 1.4, "start": 1.0, "text": "there", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.9,
+                    "start": 1.3,
+                    "text": "different",
+                    "track_id": "guest",
+                },
+            ],
+            "truncated": False,
+            "unit": "sec",
+        },
     },
     "applied-only-full": {
         "auxiliary_tracks": [],
@@ -1639,6 +2021,29 @@ _EXPECTED = {
             "edits_in_window: 0 pending, 1 applied overlapping this span",
         ],
         "window": {"clock": "timeline", "end": 2.0, "start": 0.5, "unit": "sec"},
+        "word_timeline": {
+            "clock": "timeline",
+            "entries": [
+                {"confidence": 0.9, "end": 0.9, "start": 0.5, "text": "hello", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.1,
+                    "start": 0.6,
+                    "text": "totally",
+                    "track_id": "guest",
+                },
+                {"confidence": 0.9, "end": 1.4, "start": 1.0, "text": "there", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.9,
+                    "start": 1.3,
+                    "text": "different",
+                    "track_id": "guest",
+                },
+            ],
+            "truncated": False,
+            "unit": "sec",
+        },
     },
     "applied-and-pending-wire": {
         "auxiliary_tracks": [],
@@ -1710,6 +2115,45 @@ _EXPECTED = {
             "dsp_unavailable: Windowed astats/hum could not run for this span; do not treat the window as clean.",
         ],
         "window": {"clock": "timeline", "end": 5.0, "start": 0.5, "unit": "sec"},
+        "word_timeline": {
+            "clock": "timeline",
+            "entries": [
+                {"confidence": 0.9, "end": 0.9, "start": 0.5, "text": "hello", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.1,
+                    "start": 0.6,
+                    "text": "totally",
+                    "track_id": "guest",
+                },
+                {"confidence": 0.9, "end": 1.4, "start": 1.0, "text": "there", "track_id": "host"},
+                {
+                    "confidence": 0.9,
+                    "end": 1.9,
+                    "start": 1.3,
+                    "text": "different",
+                    "track_id": "guest",
+                },
+                {
+                    "confidence": 0.9,
+                    "end": 2.98,
+                    "gap_before_sec": 0.58,
+                    "start": 2.48,
+                    "text": "world",
+                    "track_id": "host",
+                },
+                {
+                    "confidence": 0.9,
+                    "end": 3.6,
+                    "gap_before_sec": 0.22,
+                    "start": 3.2,
+                    "text": "topic",
+                    "track_id": "guest",
+                },
+            ],
+            "truncated": False,
+            "unit": "sec",
+        },
     },
     "applied-outside-window": {
         "auxiliary_tracks": [],
@@ -1798,6 +2242,14 @@ _EXPECTED = {
             "stale_reconciliation: Transcript reconciliation is stale versus current audio state.",
         ],
         "window": {"clock": "timeline", "end": 4.0, "start": 3.0, "unit": "sec"},
+        "word_timeline": {
+            "clock": "timeline",
+            "entries": [
+                {"confidence": 0.9, "end": 3.6, "start": 3.2, "text": "topic", "track_id": "guest"}
+            ],
+            "truncated": False,
+            "unit": "sec",
+        },
     },
 }
 

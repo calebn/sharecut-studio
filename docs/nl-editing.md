@@ -83,6 +83,19 @@ Podcast MCP supports agent-driven editing in any **MCP-capable client**. Editing
 | `play_pending_preview_tool` | Current / Suggested / A/B full mix around a pending remove or mute. Suggested renders the edit as approving applies it (ripple, paced pad, fades); `pad_sec` (0 to 10, default 0.5) is the audio either side, clamped to the timeline; the master loudness stage is not applied, so A and B compare to each other, not to the exported file's level; does not mutate. Host speakers. Share agents: `guest_pending_preview`. |
 | `audition_context_tool` | The blind editor's ears for a timeline window: per-track captions + stem freshness (no audio by default). Set host-only `include_audio=true` (window `<= 6.0 s`, optional peak-safe `boost_db` in `[-24, +24]` dB) to return `[TextContent, AudioContent]` with a bounded 16 kHz mono WAV clip alongside `"audio_clip"` metadata (`include_audio=false` keeps the JSON string return). Payload `schema: audition_context.v2` adds typed `hypotheses[]` (windowed hum/clip at default `summary`; `speech_crosses_cut` for every splice in the window whose clip edge sits in voiced speech, with `removed_ms`, `suggested_source_sec` and `asr_disagrees`; `echo_risk` when one dialogue mic carries another speaker at one consistent lag far more often than the same pair time-shifted, with lag, level and the null rates; `clip_skew` when a single-track ripple moved one track's later clips out of step; clipping needs a peak at or above -20 dBFS), `suggested_listen[]`, explicit clocks, and `limits` (`echo_check_needs_fresh_stems` when stems are stale; `whisper_word_times` when a dialogue track in the window still has Whisper's own word times, i.e. its `tracks[].word_aligner` is `null` because no forced aligner ran; double-check cut points then, #780). The echo check reads the fresh stems even under `fresh=true`: a window render replaces the lane's audio, not the bleed path. Run it on every applied join before export; fix a clipped onset with the `trim_clip_edge_tool` call in `evidence.fix`, confirm an `echo_risk` by listening or from its per-pair evidence before gating with `podcast-mute-bleed`. `detail=visual` adds PNGs with timeline seconds and a key that names the plotted event IDs. Each track also carries a `prosody` window (pitch, rate, energy, prominent words, phrase boundaries) read from the pipeline's cached profile (`missing`/`stale` with a hint when no fresh profile is cached; `unavailable` with a redacted `error` when the cached profile cannot be read or parsed); top-level `prosody_notes` has up to 8 one-line summaries — see [pipeline.md § Prosody profile](pipeline.md#prosody-profile). |
 
+Use `word_timeline` (present at every `detail` level, and on `comparison.suggested`
+under `compare_edit_id`) for chronologically interleaved multi-speaker word timing in one
+call without follow-up transcript or audibility lookups. `word_timeline` carries
+`clock: "timeline"`, `unit: "sec"`, `truncated` (true when more than 256 words overlap the
+window), and `entries[]`. Each entry has `track_id`, `text`, and timeline `start`/`end`
+(clamped to the window, following each clip's selected recording and excluding `ignored`
+words). Optional keys are omitted when absent or false to keep payloads compact:
+`gap_before_sec` (positive silence since the previous audible word across all tracks,
+unaffected by suppressed bleed copies), ASR uncertainty fields (`confidence`,
+`segment_avg_logprob`, `segment_no_speech_prob`, `suspect_hallucination`, `overlong`), and
+suppressed-bleed fields (`suppressed: true`, `suppressed_reason` from `audibility_status` or
+`"suppressed"`, and `dominant_track` naming the owning speaker's track).
+
 In host visual audition output, a word in `visuals[].events` starts at timeline
 second `t` and plot position `x`. When the marker has a positive played extent,
 `t_end` and `x_end` mark its end. The end stops at the same clip or timing piece
