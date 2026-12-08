@@ -307,6 +307,29 @@ describe("jobHeadline", () => {
     },
   );
 
+  it.each([
+    ["Rendering 1 stems…", "Rendering audio for 1 track"],
+    ["Rendering 2 stems…", "Rendering audio for 2 tracks"],
+  ])("uses plain track audio wording for %s", (message, expected) => {
+    expect(headline(pipeline("running"), message)).toBe(expected);
+    expect(pipelineChromeLabel(job({ status: "running", message }))).toBe(
+      `Pipeline is running · ${expected}`,
+    );
+    expect(headline({ kind: "bounce", status: "running" }, message)).toBe(
+      message,
+    );
+    expect(headline(pipeline("ok"), message)).toBe(message);
+  });
+
+  it("leaves other render progress wording unchanged", () => {
+    expect(headline(pipeline("running"), "Rendering track stems")).toBe(
+      "Rendering track stems",
+    );
+    expect(headline(pipeline("running"), "Rendering 2 stems")).toBe(
+      "Rendering 2 stems",
+    );
+  });
+
   it("leaves other messages, other kinds and failures unchanged", () => {
     expect(headline(pipeline("running"), "Writing deliverables")).toBe(
       "Writing deliverables",
