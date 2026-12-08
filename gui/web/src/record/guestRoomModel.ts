@@ -601,7 +601,10 @@ export function guestCovers(source: CoverSource): CoverProps | null {
       children:
         source.stake === "finishing"
           ? "Finishing your full-quality recording… Keep this page open."
-          : (lostTakeNote(source.outcome, host) ?? "Thanks for recording."),
+          : (lostTakeNote(source.outcome, host) ??
+            (source.outcome?.kind === "saving"
+              ? `Checking what reached ${host}'s project…`
+              : "Thanks for recording.")),
     };
   }
   if (source.left) {

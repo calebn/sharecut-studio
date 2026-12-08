@@ -1930,8 +1930,15 @@ kept and read like any others: a take the host holds in full reads from its cove
 (saved or partly saved), a take the device holds no audio for reads not recorded, and a
 take the device holds audio for that the host does not fully hold reads failed ("Your
 recording didn't all reach {host}'s project. Let {host} know." when the cover has no
-save to offer), never saving on the session-ended cover. A host who kept the default name
-"Host" reads "the host" in these notes.
+save to offer), never saving on the session-ended cover. So does a take the host holds
+only part of while the device no longer holds it, and a take on a device whose scan
+could not be read, unless the host acknowledged every segment the last upload pass saw
+and nothing more was reported (saved) or the host was told the take held nothing (not
+recorded). While the device has not been scanned yet the session-ended cover reads
+"Checking what reached {host}'s project…" instead of "Thanks for recording.", and its
+sentence is a polite live region, so the outcome a screen reader hears when it settles
+in place under the same title is the one the cover shows. A host who kept the default
+name "Host" reads "the host" in these notes.
 
 A take the host holds but whose audio does not span the take is **partly saved**, and
 never reads Saved or "You can close this page.". Coverage is the segments' spans on the

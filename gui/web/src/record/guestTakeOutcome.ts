@@ -129,7 +129,9 @@ function coverageOutcome(
  * every earlier take on this device is covered too. A take this device holds
  * no audio for, once capture has settled, recorded nothing, unless the host
  * holds rows or a report for it. Once access has ended nothing more can be
- * sent, so a take the host does not fully hold is failed, never saving.
+ * sent, so a take the host does not fully hold is failed, never saving,
+ * whether this device holds it or could not be read. A device still being
+ * scanned stays saving until the scan says what it holds.
  */
 export function ownTakeOutcome(input: {
   snapshot: RecordSnapshot | null;
@@ -189,8 +191,12 @@ export function ownTakeOutcome(input: {
     }
     if (server.kind === "arriving") {
       // Rows the host never acknowledged and a device with nothing to send:
-      // the copy the report promised cannot arrive.
-      return server.fileAcked === 0 && local.kind === "read" && local.settled
+      // the copy the report promised cannot arrive. Once access has ended the
+      // rest cannot arrive either, whatever part did, unless the device is
+      // still being scanned.
+      const readEmpty = local.kind === "read" && local.settled;
+      return (readEmpty && server.fileAcked === 0) ||
+        (accessEnded && (readEmpty || local.kind === "unreadable"))
         ? { kind: "failed" }
         : PENDING;
     }
@@ -201,10 +207,15 @@ export function ownTakeOutcome(input: {
       if (upload.takes.get(takeIndex)?.acked && allAcked) {
         return { kind: "saved" };
       }
-      return state?.segment_reports?.[me.participant_id] === 0 &&
+      if (
+        state?.segment_reports?.[me.participant_id] === 0 &&
         !upload.takes.has(takeIndex)
-        ? { kind: "not-recorded", take: takeIndex + 1 }
-        : PENDING;
+      ) {
+        return { kind: "not-recorded", take: takeIndex + 1 };
+      }
+      // Nothing more can be sent once access has ended, and a device the scan
+      // cannot read will not say otherwise, so the host's missing copy is final.
+      return accessEnded ? { kind: "failed" } : PENDING;
     }
     return local.kind === "read" && local.settled
       ? { kind: "not-recorded", take: takeIndex + 1 }

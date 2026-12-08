@@ -630,6 +630,83 @@ describe("ownTakeOutcome once access has ended", () => {
       }),
     ).toEqual({ kind: "saved" });
   });
+
+  it("reads a take the host never fully got as failed when the device scan could not be read", () => {
+    const unreadable: LocalKeeper = { kind: "unreadable" };
+    expect(
+      outcomeOf({ upload: upload(), local: unreadable, accessEnded: true }),
+    ).toEqual({ kind: "failed" });
+    expect(
+      outcomeOf({
+        upload: upload({
+          takes: new Map([[0, { segments: 1, acked: false, landed: false }]]),
+        }),
+        local: unreadable,
+        accessEnded: true,
+      }),
+    ).toEqual({ kind: "failed" });
+  });
+
+  it("keeps an unreadable device's saved and not recorded answers", () => {
+    const unreadable: LocalKeeper = { kind: "unreadable" };
+    expect(
+      outcomeOf({
+        upload: acked([[0, 1]]),
+        local: unreadable,
+        accessEnded: true,
+      }),
+    ).toEqual({ kind: "saved" });
+    expect(
+      outcomeOf({
+        snapshot: windows([[1_000, 61_000]], { 0: { p_g: 0 } }),
+        local: unreadable,
+        accessEnded: true,
+      }),
+    ).toEqual({ kind: "not-recorded", take: 1 });
+  });
+
+  it("reads a take the host holds only part of as failed, not saving, once the device is scanned", () => {
+    const reported = windows([[0, 60_000]], { 0: { p_g: 2 } });
+    for (const local of [
+      { kind: "unreadable" } as const,
+      held([]),
+    ] satisfies LocalKeeper[]) {
+      expect(
+        outcomeOf({
+          snapshot: reported,
+          upload: upload({ remote: [remoteRow(0)] }),
+          local,
+          accessEnded: true,
+        }),
+      ).toEqual({ kind: "failed" });
+    }
+    expect(
+      outcomeOf({
+        snapshot: reported,
+        upload: upload(),
+        local: { kind: "unreadable" },
+        accessEnded: true,
+      }),
+    ).toEqual({ kind: "failed" });
+    expect(
+      outcomeOf({
+        snapshot: reported,
+        upload: upload({ remote: [remoteRow(0)] }),
+        local: { kind: "unknown" },
+        accessEnded: true,
+      }),
+    ).toEqual({ kind: "saving" });
+  });
+
+  it("keeps saving while the device has not been read yet", () => {
+    expect(
+      outcomeOf({
+        upload: acked([[0, 1]]),
+        local: { kind: "unknown" },
+        accessEnded: true,
+      }),
+    ).toEqual({ kind: "saving" });
+  });
 });
 
 describe("deviceWork", () => {

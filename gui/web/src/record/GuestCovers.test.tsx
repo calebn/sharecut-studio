@@ -1315,6 +1315,45 @@ describe("after Save my recording handed the whole zip to the browser", () => {
       screen.getByRole("heading", { name: "The room didn't answer" }),
     ).toHaveFocus();
   });
+
+  it("says it is still checking after the session ends, then reads out the lost take in place", () => {
+    const ended = (outcome: OwnTakeOutcome) =>
+      guestCoverProps(
+        room({
+          accessEnded: true,
+          localRecording: false,
+          local: { kind: "unknown" },
+          snapshot: recordSnapshot({ participants: [host], take_index: 0 }),
+          keeperActions: {
+            busy: false,
+            error: null,
+            notice: null,
+            downloaded: false,
+            download: vi.fn(),
+            recover: vi.fn(),
+          },
+        }),
+        { onRetry: vi.fn(), phase: waiting, outcome },
+      );
+    const checking = ended({ kind: "saving" });
+    const lost = ended({ kind: "failed" });
+    if (!checking || !lost) {
+      throw new Error("no cover");
+    }
+    expect(checking.title).toBe("This session has ended");
+    expect(checking.children).toBe("Checking what reached Hana's project…");
+    const { rerender } = render(<GuestCovers cover={checking} />);
+    const sentence = screen.getByText("Checking what reached Hana's project…");
+    expect(sentence).toHaveAttribute("aria-live", "polite");
+    expect(sentence).toHaveAttribute("aria-atomic", "true");
+    rerender(<GuestCovers cover={lost} />);
+    expect(sentence).toHaveTextContent(
+      "Your recording didn't all reach Hana's project. Let Hana know.",
+    );
+    expect(
+      screen.getByRole("heading", { name: "This session has ended" }),
+    ).toHaveFocus();
+  });
 });
 
 describe("the left-room cover and the download confirmation", () => {
