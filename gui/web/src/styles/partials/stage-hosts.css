@@ -220,8 +220,12 @@
 }
 
 /* Only screen-reader notes are in it: the padded, ruled strip would be 30 px of
-   blank room height at any width (an empty status line adds its margin). */
-.stage-host-record-notices:not(:has(> :not(.sr-only, :empty))) {
+   blank room height (an empty status line adds its margin). An upright phone
+   keeps it, as the Comments sheet's detents there are sized with it (#4660). */
+.stage-host-record-notices:not(
+  :has(> :not(.sr-only, :empty)),
+  :has(+ .sys-room-view[data-width="phone"])
+) {
   block-size: 0;
   padding: 0;
   overflow: hidden;
