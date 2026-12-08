@@ -451,6 +451,25 @@ def test_cross_speaker_offsets_holds_an_empty_or_cut_off_file_without_ffmpeg(
     assert (guest.offset_sec, guest.correlation_peak) == (0.0, 0.0)
 
 
+def test_cross_speaker_offsets_holds_a_wav_whose_chunk_runs_past_the_riff_end(
+    tmp_path: Path,
+) -> None:
+    """``wave`` raises RuntimeError opening a WAV whose chunk before ``data`` claims more than
+    the RIFF chunk holds; ffmpeg finds no data either, so the speaker is held."""
+    sr = 8000
+    ref, other = tmp_path / "host.wav", tmp_path / "guest.wav"
+    _noise_wav(ref, np.random.default_rng(11).standard_normal(160 * sr) * 0.05)
+    _noise_wav(other, np.random.default_rng(12).standard_normal(160 * sr) * 0.05)
+    data = other.read_bytes()
+    junk = b"JUNK" + (0xFFFFFFF0).to_bytes(4, "little")
+    other.write_bytes(data[:12] + junk + data[12:])
+    with patch.object(align, "run", side_effect=AssertionError("ffmpeg ran")):
+        guest = cross_speaker_offsets(
+            [("Host", [ref]), ("Guest", [other])], analysis_start_sec=60.0
+        )["Guest"]
+    assert (guest.offset_sec, guest.correlation_peak) == (0.0, 0.0)
+
+
 def test_a_wav_with_a_complete_header_is_not_cut_off(tmp_path: Path) -> None:
     whole, float_wav = tmp_path / "whole.wav", tmp_path / "float.wav"
     _noise_wav(whole, np.zeros(10))
