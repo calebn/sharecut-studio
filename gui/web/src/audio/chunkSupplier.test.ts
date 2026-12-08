@@ -169,6 +169,19 @@ describe("ChunkSupplier supply", () => {
     expect(ch[CH - 1]).toBe(2 * CH - 1);
   });
 
+  it("loads both channels of a two-channel decode", async () => {
+    const h = harness({ channels: 2 });
+    h.need(1, 1);
+    await h.flush();
+    await h.resolve(0);
+    const load = h.loads[0];
+    expect(load?.channels).toHaveLength(2);
+    expect(load?.channels[0]).toHaveLength(CH);
+    const left = load?.channels[0] as Float32Array;
+    const right = load?.channels[1] as Float32Array;
+    expect(right[0]).toBe((left[0] as number) + 0.5);
+  });
+
   it("does not refetch when the core repeats a need while the fetch is in flight", async () => {
     const h = harness();
     h.need(1, 1);

@@ -332,17 +332,21 @@ describe("proxy layout bounds and missing chunks", () => {
     expect(out.missing).toBeNull();
   });
 
-  it("drops segments that begin at or after the end and keeps one that straddles it", () => {
+  it("keeps every segment of the episode for an audition end and bounds playback only", () => {
     const out = build({ playUntilSec: 6 });
     const segs = out.layout.tracks[0]?.segments ?? [];
     expect(segs.map((s) => [s.startFrame, s.endFrame])).toEqual([
       [0, 4 * SR],
       [4 * SR, 8 * SR],
+      [8 * SR, 12 * SR],
     ]);
     expect(out.bounds.endSec).toBe(6);
     expect(out.episodeEndSec).toBe(12);
     expect(build({ playUntilSec: 4 }).layout.tracks[0]?.segments).toHaveLength(
-      1,
+      3,
+    );
+    expect(build({ durationSec: 3 }).layout.tracks[0]?.segments).toHaveLength(
+      3,
     );
   });
 
@@ -367,8 +371,8 @@ describe("proxy layout bounds and missing chunks", () => {
     const [full, six, ten, again] = builds.map(byStart);
     const third = 8 * SR;
     expect(full?.get(third)).toBeDefined();
-    expect(six?.has(third)).toBe(false);
-    expect(builds[1]?.table.size).toBe(2);
+    expect(six?.get(third)).toBe(full?.get(third));
+    expect(builds[1]?.table.size).toBe(3);
     expect(ten?.get(third)).toBe(full?.get(third));
     expect(again?.get(third)).toBe(full?.get(third));
     for (const start of [0, 4 * SR]) {
@@ -580,16 +584,18 @@ describe("segment ids", () => {
   });
 });
 
-describe("no production importer", () => {
-  it("is imported only by tests", () => {
+describe("production importers", () => {
+  it("are the engine alone", () => {
     const importers = walkTsFiles(SRC_ROOT)
       .filter((file) => !/\.test\.tsx?$/.test(file))
       .filter((file) => !srcRelative(file).startsWith("test/"))
       .filter(
         (file) =>
-          !["audio/proxyLayout.ts", "audio/chunkSupplier.ts"].includes(
-            srcRelative(file),
-          ),
+          ![
+            "audio/proxyLayout.ts",
+            "audio/chunkSupplier.ts",
+            "audio/proxyEngine.ts",
+          ].includes(srcRelative(file)),
       )
       .filter((file) =>
         /from "[./]*(?:[\w/]*\/)?(proxyLayout|chunkSupplier)"/.test(

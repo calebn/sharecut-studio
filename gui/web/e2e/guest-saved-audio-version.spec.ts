@@ -9,6 +9,11 @@ import {
   openGuestShare,
   openHostShare,
 } from "./shareNavigation";
+import {
+  installTransportProbe,
+  reachedPlaying,
+  transportMessages,
+} from "./transportProbe";
 import { withBrowserPages } from "./twoBrowserPages";
 
 type Occurrences = Record<
@@ -76,20 +81,14 @@ for (const [role, phone] of [
             await openHostShare(host!, projectPath);
             const token = await createReviewShare(host!, projectPath, role);
             const page = guest!;
-            await page.addInitScript(() => {
-              const start = AudioBufferSourceNode.prototype.start;
-              const scope = window as Window & { audioStarts?: number };
-              scope.audioStarts = 0;
-              AudioBufferSourceNode.prototype.start = function (...args) {
-                const result = start.apply(this, args);
-                scope.audioStarts = (scope.audioStarts ?? 0) + 1;
-                return result;
-              };
-            });
-            const started = () =>
-              page.evaluate(
-                () => (window as Window & { audioStarts?: number }).audioStarts,
-              );
+            await installTransportProbe(page);
+            const started = async () => {
+              const { messages } = await transportMessages(page);
+              return messages.some((m) => m.kind === "load") &&
+                reachedPlaying(messages)
+                ? 1
+                : 0;
+            };
             const dismissHint = () =>
               page
                 .getByRole("button", { name: "Dismiss hint" })

@@ -155,16 +155,10 @@ describe("seam rounding", () => {
       new SegmentIdInterner(),
     );
     const segments = segmentsOf(layout);
-    const shift = Math.round((clip.timeline_start - clip.source_start) * SR);
-    expect(shift).toBe(1000);
-    expect(segments[0]?.startFrame).toBe(
-      Math.round(clip.source_start * SR) + shift,
-    );
-    expect(segments[0]?.startFrame).toBe(2001);
-    expect(segments.at(-1)?.endFrame).toBe(
-      Math.round(clip.source_end * SR) + shift,
-    );
-    expect(segments.at(-1)?.endFrame).toBe(10001);
+    expect(segments[0]?.startFrame).toBe(Math.round(clip.timeline_start * SR));
+    expect(segments[0]?.startFrame).toBe(2000);
+    expect(segments.at(-1)?.endFrame).toBe(Math.round(clip.timeline_end * SR));
+    expect(segments.at(-1)?.endFrame).toBe(10000);
     for (let i = 1; i < segments.length; i++)
       expect(segments[i]?.startFrame).toBe(segments[i - 1]?.endFrame);
   });
@@ -214,5 +208,68 @@ describe("seam rounding", () => {
     expect(segments).toHaveLength(1);
     expect(layout.table.size).toBe(1);
     for (const segment of segments) expect(isValidSegment(segment)).toBe(true);
+  });
+});
+
+describe("clip edges are rounded once from timeline seconds", () => {
+  it("shares one frame between abutting clips with different fractional shifts", () => {
+    const a = clipRow({
+      id: "a",
+      source_start: 0.0004,
+      source_end: 2.0004,
+      timeline_start: 0,
+      timeline_end: 2.0004,
+    });
+    const b = clipRow({
+      id: "b",
+      source_start: 7.0003,
+      source_end: 9.0003,
+      timeline_start: 2.0004,
+      timeline_end: 4.0003,
+    });
+    const segments = segmentsOf(
+      buildProxyLayout(inputOf({ host: [a, b] }), SR, new SegmentIdInterner()),
+    );
+    const ordered = [...segments].sort((x, y) => x.startFrame - y.startFrame);
+    expect(ordered[0]?.startFrame).toBe(0);
+    expect(ordered[0]?.endFrame).toBe(2000);
+    expect(ordered[1]?.startFrame).toBe(2000);
+    expect(ordered.at(-1)?.endFrame).toBe(4000);
+  });
+
+  it("keeps interior chunk seams exact and edges on rounded timeline seconds", () => {
+    let seed = 12345;
+    const next = () => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    for (let run = 0; run < 40; run++) {
+      const sourceStart = Math.round(next() * 5000) / 1000;
+      const length = 4 + Math.round(next() * 6000) / 1000;
+      const timelineStart = Math.round(next() * 20000) / 1000;
+      const clip = clipRow({
+        id: `p${run}`,
+        source_start: sourceStart,
+        source_end: sourceStart + length,
+        timeline_start: timelineStart,
+        timeline_end: timelineStart + length,
+      });
+      const segments = segmentsOf(
+        buildProxyLayout(
+          inputOf({ host: [clip] }),
+          SR,
+          new SegmentIdInterner(),
+        ),
+      );
+      expect(segments.length).toBeGreaterThan(1);
+      expect(segments[0]?.startFrame).toBe(
+        Math.round(clip.timeline_start * SR),
+      );
+      expect(segments.at(-1)?.endFrame).toBe(
+        Math.round(clip.timeline_end * SR),
+      );
+      for (let i = 1; i < segments.length; i++)
+        expect(segments[i]?.startFrame).toBe(segments[i - 1]?.endFrame);
+    }
   });
 });

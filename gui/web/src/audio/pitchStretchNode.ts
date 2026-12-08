@@ -1,24 +1,7 @@
 import pitchStretchProcessorUrl from "./pitchStretchProcessor.js?url";
+import { loadWorkletModule } from "./transport/workletModule";
 
 const PROCESSOR_NAME = "sharecut-pitch-stretch";
-
-const moduleLoads = new WeakMap<AudioContext, Promise<void>>();
-
-function loadPitchStretchModule(ctx: AudioContext): Promise<void> {
-  const existing = moduleLoads.get(ctx);
-  if (existing) return existing;
-  let load: Promise<void>;
-  try {
-    load = ctx.audioWorklet.addModule(pitchStretchProcessorUrl);
-  } catch (error) {
-    return Promise.reject(error);
-  }
-  moduleLoads.set(ctx, load);
-  void load.catch(() => {
-    if (moduleLoads.get(ctx) === load) moduleLoads.delete(ctx);
-  });
-  return load;
-}
 
 /**
  * Owns the AudioWorklet pitch-preserving time-stretch stage between ProxyEngine's
@@ -57,7 +40,7 @@ export class ProxyPitchStretch {
       this.onAvailabilityChange?.(false);
       return;
     }
-    void loadPitchStretchModule(this.ctx)
+    void loadWorkletModule(this.ctx, pitchStretchProcessorUrl)
       .then(() => {
         if (this.disposed) return;
         const node = new AudioWorkletNode(this.ctx, PROCESSOR_NAME, {

@@ -65,7 +65,6 @@
   "web_files": {
     "api/documentEdits.ts": 1297,
     "audio/hostPlaybackMeterMonitor.ts": 1461,
-    "audio/proxyEngine.ts": 839,
     "commands/catalog.ts": 1181,
     "commands/editVerbs.ts": 1332,
     "home/HelpDialogView.tsx": 896,

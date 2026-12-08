@@ -149,6 +149,10 @@ describe("SignedRateTransport", () => {
     const t = await SignedRateTransport.create(ctx);
     expect(t).toBeInstanceOf(SignedRateTransport);
     expect(addModule).toHaveBeenCalledTimes(2);
+    const first = addModule.mock.calls[0]?.[0] as string;
+    const second = addModule.mock.calls[1]?.[0] as string;
+    expect(second).not.toBe(first);
+    expect(second).toContain("retry=1");
   });
 
   it("rejects node-construct-failed with cause", async () => {
@@ -371,6 +375,34 @@ describe("SignedRateTransport", () => {
     deliver(node, tick(seekSeq, { frame: 11 * SR, ctxFrame: SR }));
     expect(t.currentTimeSec()).toBe(11);
     expect(t.state).toBe("playing");
+  });
+
+  it("seq reports the sequence number of the last posted message", async () => {
+    const { t, node } = await ready();
+    expect(t.seq).toBe(0);
+    t.setBounds(0, 100);
+    expect(t.seq).toBe(lastSeq(node));
+    t.seek(5);
+    t.play();
+    expect(t.seq).toBe(3);
+    expect(t.seq).toBe(lastSeq(node));
+  });
+
+  it("load and setGains each take the next sequence number", async () => {
+    const { t, node } = await ready();
+    t.setLayout(layout);
+    t.setGains({ host: 1, guest: 1 });
+    t.load(1, 0, [new Float32Array(4)]);
+    t.setGains({ host: 0.5, guest: 1 });
+    t.seek(1);
+    expect(sent(node).map((m) => [m.type, m.seq])).toEqual([
+      ["layout", 1],
+      ["gains", 2],
+      ["load", 3],
+      ["gains", 4],
+      ["seek", 5],
+    ]);
+    expect(t.seq).toBe(5);
   });
 
   it("currentTimeSec extrapolates at rate -2 from fake ctx.currentTime", async () => {

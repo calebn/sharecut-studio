@@ -95,6 +95,10 @@ export interface ScheduledSlice {
   readonly bufferOffsetSec: number;
   readonly durationSec: number;
   readonly whenTimelineSec: number;
+  readonly sourceStartSec: number;
+  readonly sourceEndSec: number;
+  readonly firstOfClip: boolean;
+  readonly lastOfClip: boolean;
   readonly envelope: ClipEnvelope;
 }
 
@@ -356,7 +360,7 @@ export function episodeEndSec(
 
 /**
  * Episode end for display and transport actions. With no stored duration this
- * can use a clip end while the proxy engine treats its duration as unbounded.
+ * uses the last clip end, which is also where the proxy transport bounds playback.
  */
 export function episodeDurationSec(project: ProjectView | null): number {
   return project
@@ -364,7 +368,7 @@ export function episodeDurationSec(project: ProjectView | null): number {
     : 0;
 }
 
-/** The upper bound for a seek: the episode end, or NaN (no bound) while the stored duration is unknown. */
+/** The upper bound for a seek: the episode end, or NaN (no bound) while the stored duration is unknown (the proxy transport still clamps a seek to the last clip end). */
 export function seekLimitSec(project: ProjectView | null): number {
   return project?.timeline_duration_sec == null
     ? Number.NaN
@@ -550,6 +554,10 @@ export function buildSchedule(
         ),
         durationSec: end - start,
         whenTimelineSec,
+        sourceStartSec: start,
+        sourceEndSec: end,
+        firstOfClip: index === first,
+        lastOfClip: index === last,
         envelope,
       });
     }

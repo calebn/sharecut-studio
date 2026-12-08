@@ -38,7 +38,12 @@ vi.mock("../audio/proxyEngine", () => ({
 }));
 vi.mock("../utils/audio", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../utils/audio")>()),
-  audioContextCtor: () => class {},
+  audioContextCtor: () =>
+    class {
+      state = "running";
+      resume = async () => undefined;
+      close = async () => undefined;
+    },
 }));
 vi.mock("../services/offlineQueue/offlineStore", () => ({
   loadOfflineSnapshot: vi.fn(async () => null),

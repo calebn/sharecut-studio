@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  AUDIO_ENGINE_LOAD_FAILED,
+  AUDIO_ENGINE_STOPPED,
+  AUDIO_ENGINE_UNSUPPORTED,
   audioErrorLabel,
   NO_PREVIEW_ERROR,
   noPreviewReason,
+  transportUnavailableMessage,
 } from "./audioErrorLabel";
 
 describe("audioErrorLabel", () => {
@@ -14,6 +18,25 @@ describe("audioErrorLabel", () => {
     expect(
       audioErrorLabel("Browser blocked autoplay. Click Play in the transport"),
     ).toBe("Tap Play to start");
+  });
+
+  it("labels each engine failure by what the listener can do", () => {
+    expect(audioErrorLabel(AUDIO_ENGINE_UNSUPPORTED)).toBe(
+      "Browser can't play audio",
+    );
+    expect(audioErrorLabel(AUDIO_ENGINE_LOAD_FAILED)).toBe(
+      "Audio didn't start",
+    );
+    expect(audioErrorLabel(AUDIO_ENGINE_STOPPED)).toBe("Audio stopped");
+  });
+
+  it("maps every transport unavailable reason to its copy", () => {
+    const copy = (reason: string) => transportUnavailableMessage({ reason });
+    expect(copy("unsupported")).toBe(AUDIO_ENGINE_UNSUPPORTED);
+    expect(copy("node-construct-failed")).toBe(AUDIO_ENGINE_UNSUPPORTED);
+    expect(copy("module-load-failed")).toBe(AUDIO_ENGINE_LOAD_FAILED);
+    expect(copy("processor-error")).toBe(AUDIO_ENGINE_STOPPED);
+    expect(copy("processor-fault")).toBe(AUDIO_ENGINE_STOPPED);
   });
 
   it("falls back to a readable generic label", () => {

@@ -9,6 +9,26 @@ export const NO_PREVIEW_ERROR = MIX_MISSING_LABEL;
 export const RECONNECT_FOR_SAVED_AUDIO = "Reconnect for audio";
 export const SHARED_AUDIO_UNAVAILABLE =
   "Shared audio unavailable. Ask the host to check the link.";
+export const AUDIO_ENGINE_UNSUPPORTED =
+  "This browser can't play shared audio. Update it or try another browser.";
+export const AUDIO_ENGINE_LOAD_FAILED =
+  "Couldn't start audio. Check your connection, then press Play to try again.";
+export const AUDIO_ENGINE_STOPPED =
+  "Audio stopped unexpectedly. Press Play to restart it.";
+
+export function transportUnavailableMessage(error: {
+  readonly reason: string;
+}): string {
+  switch (error.reason) {
+    case "unsupported":
+    case "node-construct-failed":
+      return AUDIO_ENGINE_UNSUPPORTED;
+    case "module-load-failed":
+      return AUDIO_ENGINE_LOAD_FAILED;
+    default:
+      return AUDIO_ENGINE_STOPPED;
+  }
+}
 
 /**
  * What the missing mix means for Full mix and who can fix it; a guest cannot
@@ -26,6 +46,9 @@ export function noPreviewReason(mayRefresh: boolean): string {
  */
 export function audioErrorLabel(message: string): string {
   if (message === RECONNECT_FOR_SAVED_AUDIO) return message;
+  if (message === AUDIO_ENGINE_UNSUPPORTED) return "Browser can't play audio";
+  if (message === AUDIO_ENGINE_LOAD_FAILED) return "Audio didn't start";
+  if (message === AUDIO_ENGINE_STOPPED) return "Audio stopped";
   if (/^Failed to load audio/i.test(message)) {
     return "Audio failed to load";
   }

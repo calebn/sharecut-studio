@@ -8,11 +8,18 @@ import {
   openGuestShare,
   openHostShare,
 } from "./shareNavigation";
+import {
+  installTransportProbe,
+  lastLayout,
+  loadedSegmentIds,
+  type ProbeSegment,
+  reachedPlaying,
+  transportMessages,
+} from "./transportProbe";
 import { withBrowserPages } from "./twoBrowserPages";
 
 const STEP_AT_SEC = 2;
 const HOLE_SEC = 1.5;
-const TOLERANCE_SEC = 0.01;
 
 function createTimedClipProject(prefix: string) {
   const created = createScriptRecordingIdentityProject(prefix);
@@ -47,12 +54,6 @@ function createTimedClipProject(prefix: string) {
   return created;
 }
 
-interface Start {
-  when: number;
-  offset: number;
-  duration: number | undefined;
-}
-
 test("a guest hears a timed clip's second piece after its hole, not at the first piece's shift", async ({
   browser,
 }) => {
@@ -62,23 +63,7 @@ test("a guest hears a timed clip's second piece after its hole, not at the first
         await openHostShare(host!, projectPath);
         const token = await createReviewShare(host!, projectPath, "editor");
         const page = guest!;
-        await page.addInitScript(() => {
-          const start = AudioBufferSourceNode.prototype.start;
-          const scope = window as Window & { audioStarts?: Start[] };
-          scope.audioStarts = [];
-          AudioBufferSourceNode.prototype.start = function (...args) {
-            scope.audioStarts?.push({
-              when: args[0] ?? 0,
-              offset: args[1] ?? 0,
-              duration: args[2],
-            });
-            return start.apply(this, args);
-          };
-        });
-        const starts = () =>
-          page.evaluate(
-            () => (window as Window & { audioStarts?: Start[] }).audioStarts,
-          ) as Promise<Start[]>;
+        await installTransportProbe(page);
 
         await openGuestShare(page, token);
         await page
@@ -87,28 +72,52 @@ test("a guest hears a timed clip's second piece after its hole, not at the first
           .catch(() => undefined);
         await playButton(page).click();
 
-        const second = async () =>
-          (await starts()).find(
-            (s) => Math.abs(s.offset - STEP_AT_SEC) < TOLERANCE_SEC,
+        const hostSegments = async () => {
+          const { messages } = await transportMessages(page);
+          return (
+            lastLayout(messages).find((track) => track.id === "host")
+              ?.segments ?? []
           );
+        };
         await expect
-          .poll(async () => (await second()) !== undefined)
-          .toBe(true);
+          .poll(async () => (await hostSegments()).length)
+          .toBeGreaterThan(0);
 
-        const all = await starts();
-        const first = all.find((s) => s.offset < STEP_AT_SEC - TOLERANCE_SEC);
-        expect(first, JSON.stringify(all)).toBeDefined();
-        const later = (await second()) as Start;
-        const shift = (s: Start) => s.when - s.offset;
-        expect(shift(later) - shift(first as Start)).toBeCloseTo(HOLE_SEC, 2);
-        const holeFrom = shift(first as Start) + STEP_AT_SEC;
+        const probe = await transportMessages(page);
+        const sr = probe.sampleRate;
+        const segments = await hostSegments();
+        expect(segments, JSON.stringify(segments)).toHaveLength(2);
+        const [first, second] = segments as [ProbeSegment, ProbeSegment];
+        expect(Math.abs(first.startFrame)).toBeLessThanOrEqual(1);
+        expect(Math.abs(first.endFrame - STEP_AT_SEC * sr)).toBeLessThanOrEqual(
+          1,
+        );
         expect(
-          all.filter(
+          Math.abs(second.startFrame - (STEP_AT_SEC + HOLE_SEC) * sr),
+        ).toBeLessThanOrEqual(1);
+        expect(
+          Math.abs(second.endFrame - (8 + HOLE_SEC) * sr),
+        ).toBeLessThanOrEqual(1);
+        expect(
+          segments.filter(
             (s) =>
-              s.when > holeFrom + TOLERANCE_SEC &&
-              s.when < holeFrom + HOLE_SEC - TOLERANCE_SEC,
+              s.startFrame > first.endFrame + 1 &&
+              s.startFrame < second.startFrame - 1,
           ),
         ).toEqual([]);
+
+        await expect
+          .poll(async () => {
+            const { messages } = await transportMessages(page);
+            const loaded = loadedSegmentIds(messages);
+            return segments.every((s) => loaded.has(s.id));
+          })
+          .toBe(true);
+        await expect
+          .poll(async () =>
+            reachedPlaying((await transportMessages(page)).messages),
+          )
+          .toBe(true);
       }),
     switchE2eProject,
     createTimedClipProject,

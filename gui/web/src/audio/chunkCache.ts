@@ -78,15 +78,47 @@ async function readHit(cache: Cache, address: string) {
   }
 }
 
+export interface ChunkFetchOptions {
+  signal?: AbortSignal;
+  onProgress?: () => void;
+}
+
+async function readBytes(
+  res: Response,
+  onProgress: (() => void) | undefined,
+): Promise<ArrayBuffer> {
+  if (!onProgress || !res.body) return res.arrayBuffer();
+  const reader = res.body.getReader();
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    total += value.byteLength;
+    onProgress();
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.byteLength;
+  }
+  return out.buffer;
+}
+
 /** `ref.url` is a server-issued chunk URL for the share `projectKey`. */
 export async function cachedFetchArrayBuffer(
   projectKey: string,
   ref: ImmutableChunkRef,
+  io: ChunkFetchOptions = {},
 ): Promise<ArrayBuffer> {
   const token = shareTokenFromKey(projectKey);
+  const init = io.signal ? { signal: io.signal } : undefined;
   // An ended link reads nothing from the device: the request layer refuses it.
   if (token === null || typeof caches === "undefined" || isLinkEnded(token)) {
-    return (await apiFetch(projectKey, { url: ref.url })).arrayBuffer();
+    const res = await apiFetch(projectKey, { url: ref.url }, init);
+    return readBytes(res, io.onProgress);
   }
   const generation = generationOf(token);
   const address = addressOrNull(ref);
@@ -94,19 +126,24 @@ export async function cachedFetchArrayBuffer(
   try {
     if (cache && address !== null) {
       const hit = await readHit(cache, address);
-      if (hit) return hit;
+      if (hit) {
+        io.onProgress?.();
+        return hit;
+      }
     }
-    const res = await apiFetch(projectKey, { url: ref.url });
-    const copy = res.clone();
+    const res = await apiFetch(projectKey, { url: ref.url }, init);
+    const copy = cache && address !== null ? res.clone() : null;
     // The bytes come first: nothing the cache does may keep them from the player.
-    const bytes = await res.arrayBuffer();
+    const bytes = await readBytes(res, io.onProgress);
     if (
       cache &&
       address !== null &&
+      copy &&
       generationOf(token) === generation &&
       !isLinkEnded(token)
     ) {
       try {
+        io.onProgress?.();
         await cache.put(address, copy);
       } catch {
         // Quota or blocked storage: the audio plays, it is just not kept.

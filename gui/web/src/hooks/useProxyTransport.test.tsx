@@ -8,6 +8,7 @@ import { playbackMeterSource } from "../audio/playbackMeterSource";
 import { leavePlaybackSession } from "../audio/playbackSession";
 import { ProxyEngine } from "../audio/proxyEngine";
 import type { ProxyManifest } from "../audio/proxyMath";
+import { TransportUnavailableError } from "../audio/transport/transportNode";
 import { applyDocumentSnapshot } from "../document/applyDocumentUpdate";
 import {
   documentAuthority,
@@ -29,7 +30,12 @@ import { first, recordAt } from "../test/at";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import { hostProxyManifest } from "../test/proxyManifest";
 import { ApiError } from "../utils/apiError";
-import { RECONNECT_FOR_SAVED_AUDIO } from "../utils/audioErrorLabel";
+import {
+  AUDIO_ENGINE_LOAD_FAILED,
+  AUDIO_ENGINE_STOPPED,
+  AUDIO_ENGINE_UNSUPPORTED,
+  RECONNECT_FOR_SAVED_AUDIO,
+} from "../utils/audioErrorLabel";
 import { useAudioTransport } from "./useAudioTransport";
 import { useProxyTransport } from "./useProxyTransport";
 
@@ -45,6 +51,21 @@ const engine = vi.hoisted(() => ({
   dispose: vi.fn(),
   readTrackFrame: vi.fn(() => new Float32Array([0.5])),
 }));
+const audioContexts = vi.hoisted(() => {
+  class MockAudioContext {
+    state: string = "running";
+    resume = vi.fn(async () => undefined);
+    suspend = vi.fn(async () => undefined);
+    close = vi.fn(async () => {
+      this.state = "closed";
+    });
+    constructor() {
+      audioContexts.instances.push(this);
+    }
+  }
+  const instances: MockAudioContext[] = [];
+  return { MockAudioContext, instances };
+});
 vi.mock("../audio/playbackSession", () => ({
   enterPlaybackSession: vi.fn(),
   leavePlaybackSession: vi.fn(),
@@ -56,7 +77,7 @@ vi.mock("../audio/proxyEngine", () => ({
 }));
 vi.mock("../utils/audio", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../utils/audio")>()),
-  audioContextCtor: () => class {},
+  audioContextCtor: () => audioContexts.MockAudioContext,
 }));
 vi.mock("../services/offlineQueue/offlineStore", () => ({
   loadOfflineSnapshot: vi.fn(async () => null),
@@ -91,6 +112,7 @@ describe("useProxyTransport", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    audioContexts.instances.length = 0;
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
     resetDocumentAuthority(shareProjectKey("tok"));
     vi.mocked(loadProxyManifest).mockImplementation(async () => manifestFor());
@@ -359,7 +381,7 @@ describe("useProxyTransport", () => {
     });
     const onEnded = vi.mocked(ProxyEngine).mock.calls.at(-1)?.[2].onEnded;
     expect(onEnded).toBeTypeOf("function");
-    act(() => onEnded?.(120));
+    act(() => onEnded?.(120, "end"));
     expect(useDawStore.getState().playheadSec).toBe(120);
     expect(useDawStore.getState().isPlaying).toBe(false);
     expect(useDawStore.getState().audioError).toBeNull();
@@ -389,7 +411,7 @@ describe("useProxyTransport", () => {
       playUntilSec: 20,
       durationSec: 120,
     });
-    act(() => onEnded()?.(20));
+    act(() => onEnded()?.(20, "end"));
     expect(useDawStore.getState().playheadSec).toBe(20);
     expect(useDawStore.getState().isPlaying).toBe(false);
     expect(engine.setSnapshot.mock.calls.at(-1)?.[0]).toMatchObject({
@@ -419,7 +441,7 @@ describe("useProxyTransport", () => {
     });
     expect(engine.pause).not.toHaveBeenCalled();
 
-    act(() => onEnded()?.(20));
+    act(() => onEnded()?.(20, "end"));
     expect(useDawStore.getState().playheadSec).toBe(20);
     expect(useDawStore.getState().isPlaying).toBe(false);
     expect(useDawStore.getState().playUntilSec).toBeNull();
@@ -457,7 +479,7 @@ describe("useProxyTransport", () => {
       });
       useDawStore.getState().beginAudition({ playheadSec: 100, untilSec: 125 });
     });
-    act(() => onEnded()?.(120));
+    act(() => onEnded()?.(120, "end"));
     const state = useDawStore.getState();
     expect(state.playheadSec).toBe(120);
     expect(state.isPlaying).toBe(false);
@@ -474,7 +496,7 @@ describe("useProxyTransport", () => {
     });
     act(() => {
       useDawStore.getState().setIsPlaying(false);
-      onEnded()?.(120);
+      onEnded()?.(120, "end");
     });
     expect(useDawStore.getState().playheadSec).toBe(25);
     expect(useDawStore.getState().isPlaying).toBe(false);
@@ -486,7 +508,7 @@ describe("useProxyTransport", () => {
       useDawStore.getState().setPlayheadSec(10);
       useDawStore.getState().setIsPlaying(true);
     });
-    act(() => onEnded()?.(120));
+    act(() => onEnded()?.(120, "end"));
     engine.play.mockClear();
     act(() => useDawStore.getState().setIsPlaying(true));
     expect(engine.play).toHaveBeenCalledExactlyOnceWith(120);
@@ -522,7 +544,7 @@ describe("useProxyTransport", () => {
       }),
     );
     await act(async () => {});
-    act(() => onEnded?.(120));
+    act(() => onEnded?.(120, "end"));
     expect(useDawStore.getState().playheadSec).toBe(10);
     expect(useDawStore.getState().isPlaying).toBe(true);
     act(() => useDawStore.getState().releaseSourcePreview("pending:edit"));
@@ -948,10 +970,13 @@ describe("useProxyTransport", () => {
       index: 2,
       url: "copied-url",
     } as const;
-    await fetch?.(chunk);
+    const progress = vi.fn();
+    const signal = new AbortController().signal;
+    await fetch?.(chunk, { signal, progress });
     expect(cachedFetchArrayBuffer).toHaveBeenCalledExactlyOnceWith(
       useDawStore.getState().projectPath,
       chunk,
+      { signal, onProgress: progress },
     );
   });
 
@@ -1332,6 +1357,158 @@ describe("useProxyTransport", () => {
     );
     expect(engine.setSnapshot).not.toHaveBeenCalled();
     expect(engine.play).not.toHaveBeenCalled();
+  });
+
+  it("pauses at zero on a start edge and returns a scan to the chosen speed", async () => {
+    const onEnded = await playingEpisode(120);
+    act(() => {
+      useDawStore.getState().setPlayheadSec(10);
+      useDawStore.getState().setIsPlaying(true);
+      useDawStore.setState({ playbackRate: -2 });
+    });
+    act(() => onEnded()?.(0, "start"));
+    expect(useDawStore.getState().playheadSec).toBe(0);
+    expect(useDawStore.getState().isPlaying).toBe(false);
+    expect(useDawStore.getState().playbackRate).toBe(1);
+  });
+
+  it("finishes an audition on a start edge", async () => {
+    const onEnded = await playingEpisode(120);
+    act(() =>
+      useDawStore.getState().beginAudition({ playheadSec: 10, untilSec: 20 }),
+    );
+    act(() => onEnded()?.(0, "start"));
+    expect(useDawStore.getState().playheadSec).toBe(0);
+    expect(useDawStore.getState().isPlaying).toBe(false);
+    expect(useDawStore.getState().playUntilSec).toBeNull();
+  });
+
+  it.each([
+    ["unsupported", AUDIO_ENGINE_UNSUPPORTED],
+    ["node-construct-failed", AUDIO_ENGINE_UNSUPPORTED],
+    ["module-load-failed", AUDIO_ENGINE_LOAD_FAILED],
+    ["processor-error", AUDIO_ENGINE_STOPPED],
+    ["processor-fault", AUDIO_ENGINE_STOPPED],
+  ] as const)(
+    "says what to do when the transport is unavailable: %s",
+    async (reason, copy) => {
+      renderHook(() => useProxyTransport());
+      await ready();
+      act(() => useDawStore.getState().setIsPlaying(true));
+      const failure = vi.mocked(ProxyEngine).mock.calls.at(-1)?.[2].onFailure;
+      act(() => failure?.(new TransportUnavailableError(reason), null));
+      expect(useDawStore.getState().isPlaying).toBe(false);
+      expect(useDawStore.getState().audioError).toBe(copy);
+    },
+  );
+
+  it.each([
+    ["module-load-failed", 1],
+    ["processor-error", 1],
+    ["processor-fault", 1],
+    ["unsupported", 0],
+    ["node-construct-failed", 0],
+  ] as const)(
+    "on Play after %s builds %i fresh engine(s)",
+    async (reason, rebuilt) => {
+      renderHook(() => useProxyTransport());
+      await ready();
+      act(() => useDawStore.getState().setIsPlaying(true));
+      const failure = vi.mocked(ProxyEngine).mock.calls.at(-1)?.[2].onFailure;
+      act(() => failure?.(new TransportUnavailableError(reason), null));
+      const built = vi.mocked(ProxyEngine).mock.calls.length;
+      engine.dispose.mockClear();
+      engine.play.mockClear();
+      act(() => useDawStore.getState().setIsPlaying(true));
+      await act(async () => {});
+      expect(vi.mocked(ProxyEngine).mock.calls.length).toBe(built + rebuilt);
+      expect(engine.dispose).toHaveBeenCalledTimes(rebuilt);
+      if (rebuilt === 1) {
+        await vi.waitFor(() => expect(engine.play).toHaveBeenCalled());
+        expect(useDawStore.getState().audioError).toBeNull();
+      }
+    },
+  );
+
+  it("rebuilds after a non-transport error was normalised to a processor fault", async () => {
+    renderHook(() => useProxyTransport());
+    await ready();
+    act(() => useDawStore.getState().setIsPlaying(true));
+    const failure = vi.mocked(ProxyEngine).mock.calls.at(-1)?.[2].onFailure;
+    act(() =>
+      failure?.(
+        new TransportUnavailableError("processor-fault", {
+          cause: new RangeError("invalid layout"),
+        }),
+        null,
+      ),
+    );
+    const built = vi.mocked(ProxyEngine).mock.calls.length;
+    act(() => useDawStore.getState().setIsPlaying(true));
+    await act(async () => {});
+    expect(vi.mocked(ProxyEngine).mock.calls.length).toBe(built + 1);
+  });
+
+  describe("the audio context", () => {
+    async function faulted() {
+      const view = renderHook(() => useProxyTransport());
+      await ready();
+      act(() => useDawStore.getState().setIsPlaying(true));
+      const failure = vi.mocked(ProxyEngine).mock.calls.at(-1)?.[2].onFailure;
+      act(() =>
+        failure?.(new TransportUnavailableError("processor-fault"), null),
+      );
+      return view;
+    }
+
+    it("is created once and handed to every rebuilt engine", async () => {
+      await faulted();
+      engine.play.mockClear();
+      act(() => useDawStore.getState().setIsPlaying(true));
+      await vi.waitFor(() => expect(engine.play).toHaveBeenCalled());
+      expect(audioContexts.instances).toHaveLength(1);
+      const calls = vi.mocked(ProxyEngine).mock.calls;
+      expect(calls).toHaveLength(2);
+      expect(calls[1]?.[0]).toBe(calls[0]?.[0]);
+      expect(audioContexts.instances[0]?.close).not.toHaveBeenCalled();
+    });
+
+    it("resumes inside the Play that follows a fault, before any await", async () => {
+      await faulted();
+      const [ctx] = audioContexts.instances;
+      ctx?.resume.mockClear();
+      act(() => useDawStore.getState().setIsPlaying(true));
+      expect(ctx?.resume).toHaveBeenCalled();
+    });
+
+    it("rebuilds from the last accepted manifest without asking the network", async () => {
+      await faulted();
+      const loads = vi.mocked(loadProxyManifest).mock.calls.length;
+      engine.play.mockClear();
+      act(() => useDawStore.getState().setIsPlaying(true));
+      await vi.waitFor(() => expect(engine.play).toHaveBeenCalled());
+      expect(vi.mocked(loadProxyManifest).mock.calls.length).toBe(loads);
+    });
+
+    it("is closed once on unmount", async () => {
+      const view = await faulted();
+      view.unmount();
+      expect(audioContexts.instances).toHaveLength(1);
+      expect(audioContexts.instances[0]?.close).toHaveBeenCalledTimes(1);
+    });
+
+    it("is replaced when the project epoch changes", async () => {
+      renderHook(() => useProxyTransport());
+      await ready();
+      act(() =>
+        useDawStore.setState({
+          projectEpoch: useDawStore.getState().projectEpoch + 1,
+        }),
+      );
+      await vi.waitFor(() => expect(audioContexts.instances).toHaveLength(2));
+      expect(audioContexts.instances[0]?.close).toHaveBeenCalledTimes(1);
+      expect(audioContexts.instances[1]?.close).not.toHaveBeenCalled();
+    });
   });
 
   it("recovers a coded unavailable reference once and never loops on ordinary failures", async () => {
