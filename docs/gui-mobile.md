@@ -505,7 +505,7 @@ feedback. Dismiss removes the card without changing the detent height or lane
 room. In a compact toast (region 14 rem or narrower) the message keeps at least
 one line and Dismiss is at least 44 px, growing toward the touch minimum only as
 far as the 25svh cap allows. Where the cap is shorter than one line plus 44 px,
-such as a landscape phone at very large text, the toast scrolls inside the cap.
+such as a landscape phone at very large text, or a portrait phone at 300% text with an Undo button, the toast scrolls inside the cap and Dismiss is reached by scrolling.
 
 On the phone, floating feedback clears the visible Edit dock and the full
 **Inspect** target above it. When the Inspector takes over the Edit actions,
