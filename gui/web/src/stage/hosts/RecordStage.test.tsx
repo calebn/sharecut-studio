@@ -22,6 +22,7 @@ import {
 import { clearRegisteredCommands } from "../../commands/execute";
 import { registerDawCommands } from "../../commands/register";
 import { refreshDocumentProject } from "../../document/applyDocumentUpdate";
+import { sourceMapOf } from "../../edit/pickupTarget";
 import { answerQuestion, useAskStore } from "../../feedback/ask";
 import { useDawKeymapListener } from "../../keymap/listener";
 import { TAKE_REASON } from "../../record/deviceSheet";
@@ -3981,6 +3982,305 @@ describe("Record stage session target", () => {
     expect(useDawStore.getState().pendingRecordTarget).toBeNull();
   });
 
+  it("shows the parked target before the empty-room card and offers a solo room first", async () => {
+    withClip();
+    useRecordHostStore.getState().setSnapshot(null);
+    useDawStore
+      .getState()
+      .setPendingRecordTarget({ ...pickup, script: "…a line…" });
+    const { baseElement } = mount();
+    const note = await screen.findByRole("region", { name: "Record target" });
+    expect(within(note).getByText("Replaces 12:04 to 16:40")).toBeVisible();
+    expect(within(note).getByText("…a line…")).toBeVisible();
+    const empty = screen.getByText("No record room yet");
+    expect(
+      note.compareDocumentPosition(empty) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const solo = screen.getByRole("button", {
+      name: "Record without a guest",
+    });
+    const create = screen.getByRole("button", { name: "Create record room" });
+    expect(solo).toHaveClass("primary");
+    expect(create).not.toHaveClass("primary");
+    await expectNoA11yViolations(baseElement);
+  });
+
+  it("keeps Create record room as the only button when nothing is parked", async () => {
+    useRecordHostStore.getState().setSnapshot(null);
+    mount();
+    await screen.findByRole("button", { name: "Create record room" });
+    expect(
+      screen.queryByRole("button", { name: "Record without a guest" }),
+    ).toBeNull();
+    expect(screen.queryByRole("region", { name: "Record target" })).toBeNull();
+  });
+
+  it("puts the target chip and its line before the room controls in the lobby", async () => {
+    withClip();
+    useDawStore.setState({
+      recordScript: {
+        fromSec: 724,
+        toSec: 1000,
+        trackIds: ["t1"],
+        text: "…a line…",
+      },
+    });
+    setRoom({ target: pickup });
+    mount();
+    const chipButton = await screen.findByRole("button", {
+      name: /Where this session goes/,
+    });
+    expect(
+      chipButton.compareDocumentPosition(record()) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(await screen.findByText("…a line…")).toBeVisible();
+  });
+
+  it("makes a room without copying a link, then sends the target once the lobby arrives", async () => {
+    withClip();
+    useRecordHostStore.getState().setSnapshot(null);
+    useDawStore.getState().setPendingRecordTarget(pickup);
+    mount();
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Record without a guest",
+      }),
+    );
+    expect(exec).toHaveBeenCalledWith(
+      "record.createRoom",
+      { copyLink: false },
+      { skipWhen: true },
+    );
+    expect(setTargetCalls()).toHaveLength(0);
+    act(() => setRoom({ target: { kind: "end" } }));
+    await waitFor(() => expect(setTargetCalls()).toHaveLength(1));
+    expect((setTargetCalls()[0] as unknown[])[1]).toEqual({ target: pickup });
+    expect(useDawStore.getState().pendingRecordTarget).toBeNull();
+  });
+
+  it("says the words changed when the parked span is gone, and clears it on Back to Edit", async () => {
+    withClip();
+    useRecordHostStore.getState().setSnapshot(null);
+    useDawStore.getState().setPendingRecordTarget({
+      ...pickup,
+      to_sec: 99_999,
+    });
+    mount();
+    const note = await screen.findByRole("region", { name: "Record target" });
+    expect(
+      within(note).getByText("Those words changed. Select them again in Edit."),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Record without a guest" }),
+    ).toBeNull();
+    await userEvent.click(
+      within(note).getByRole("button", { name: "Back to Edit" }),
+    );
+    expect(exec).toHaveBeenCalledWith("stage.edit", {}, { skipWhen: true });
+    expect(useDawStore.getState().pendingRecordTarget).toBeNull();
+  });
+
+  const goneTarget = () => ({ ...pickup, script: "…a line…", source_map: [] });
+  const okTarget = () => ({
+    ...pickup,
+    script: "…a line…",
+    source_map: sourceMapOf(useDawStore.getState().project!, 724, 1000, ["t1"]),
+  });
+
+  it("sends nothing and says so when the parked words moved and a lobby already exists", async () => {
+    withClip();
+    useDawStore.getState().setPendingRecordTarget(goneTarget());
+    setRoom({ target: { kind: "end" } });
+    mount();
+    await waitFor(() =>
+      expect(useDawStore.getState().pendingRecordTarget).toBeNull(),
+    );
+    expect(setTargetCalls()).toHaveLength(0);
+    expect(useDawStore.getState().recordScript).toBeNull();
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Not set: those words changed. Select them again in Edit.",
+    );
+  });
+
+  it("clears a moved target on Create record room, so the new room never gets it", async () => {
+    withClip();
+    useDawStore.setState({ statusAnnouncement: "" });
+    useRecordHostStore.getState().setSnapshot(null);
+    useDawStore.getState().setPendingRecordTarget(goneTarget());
+    mount();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Create record room" }),
+    );
+    expect(exec).toHaveBeenCalledWith(
+      "record.createRoom",
+      {},
+      { skipWhen: true },
+    );
+    expect(useDawStore.getState().pendingRecordTarget).toBeNull();
+    act(() => setRoom({ target: { kind: "end" } }));
+    await screen.findByRole("button", { name: "Record" });
+    expect(setTargetCalls()).toHaveLength(0);
+    expect(useDawStore.getState().statusAnnouncement).not.toMatch(/Not set/);
+  });
+
+  it("puts focus on Record once the solo room's lobby shows", async () => {
+    withClip();
+    useRecordHostStore.getState().setSnapshot(null);
+    useDawStore.getState().setPendingRecordTarget(okTarget());
+    mount();
+    exec.mockImplementationOnce(async () => {
+      useRecordHostStore.getState().setSnapshot({
+        ...lobby,
+        target: { kind: "end" },
+        participants: [hostPerson()],
+      });
+      return { status: "ok" as const };
+    });
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Record without a guest" }),
+    );
+    await waitFor(() => expect(record()).toHaveFocus());
+  });
+
+  it("holds focus on the stage body while Record is blocked, then moves it to Record", async () => {
+    withClip();
+    const body = document.createElement("div");
+    body.id = "stage-body";
+    body.tabIndex = -1;
+    document.body.append(body);
+    useRecordHostStore.getState().setSnapshot(null);
+    useDawStore.getState().setPendingRecordTarget(okTarget());
+    mount();
+    exec.mockImplementationOnce(async () => {
+      useRecordHostStore.getState().setSnapshot({
+        ...lobby,
+        target: { kind: "end" },
+        participants: [],
+        start_blockers: [{ code: "no_recorder" }],
+      });
+      return { status: "ok" as const };
+    });
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Record without a guest" }),
+    );
+    await waitFor(() => expect(document.activeElement).toBe(body));
+    expect(record()).toBeDisabled();
+    act(() =>
+      useRecordHostStore.getState().setSnapshot({
+        ...lobby,
+        target: { kind: "end" },
+        participants: [hostPerson()],
+        start_blockers: [],
+      }),
+    );
+    await waitFor(() => expect(record()).toHaveFocus());
+    body.remove();
+  });
+
+  it("puts focus on the stage body after Back to Edit", async () => {
+    withClip();
+    const body = document.createElement("div");
+    body.id = "stage-body";
+    body.tabIndex = -1;
+    document.body.append(body);
+    useRecordHostStore.getState().setSnapshot(null);
+    useDawStore.getState().setPendingRecordTarget(goneTarget());
+    mount();
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Back to Edit" }),
+    );
+    await waitFor(() => expect(document.activeElement).toBe(body));
+    body.remove();
+  });
+
+  it("announces the note as a status and shows it before an ended session's card", async () => {
+    withClip();
+    useRecordHostStore.getState().setSnapshot(null);
+    vi.mocked(loadHostRecordSessions).mockResolvedValue([
+      {
+        session_id: "old",
+        number: 1,
+        planned_number: 1,
+        name: null,
+        state: "ended" as const,
+        target_kind: null,
+        takes: [{ take_index: 0, recording_ms: 61_000 }],
+        participants: [],
+        landed: true,
+        ended_at: "2026-10-25T12:00:00Z",
+      },
+    ]);
+    useDawStore.getState().setPendingRecordTarget(okTarget());
+    mount();
+    const note = await screen.findByRole("region", { name: "Record target" });
+    const card = await screen.findByRole("region", {
+      name: "Session 1 · Sun 25 Oct",
+    });
+    expect(
+      note.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(within(note).getByRole("status")).toHaveTextContent(
+      "Replaces 12:04 to 16:40",
+    );
+  });
+
+  it("shows an insert target's spoken text and no script", async () => {
+    withClip();
+    useRecordHostStore.getState().setSnapshot(null);
+    useDawStore.getState().setPendingRecordTarget({
+      kind: "insert",
+      at_sec: 724,
+      source_map: sourceMapOf(useDawStore.getState().project!, 724, 724, [
+        "t1",
+      ]),
+    });
+    mount();
+    const note = await screen.findByRole("region", { name: "Record target" });
+    expect(within(note).getByText("Inserts at 12:04")).toBeVisible();
+    expect(note.querySelector(".sys-target-script")).toBeNull();
+  });
+
+  it("says the audio at an insert's spot changed", async () => {
+    withClip();
+    useRecordHostStore.getState().setSnapshot(null);
+    useDawStore
+      .getState()
+      .setPendingRecordTarget({ kind: "insert", at_sec: 724, source_map: [] });
+    mount();
+    const note = await screen.findByRole("region", { name: "Record target" });
+    expect(
+      within(note).getByText(
+        "The audio at that spot changed. Pick the spot again in Edit.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("flows the line from a parked target to the lobby chip", async () => {
+    withClip();
+    useDawStore.getState().setPendingRecordTarget(okTarget());
+    setRoom({ target: { kind: "end" } });
+    mount();
+    await waitFor(() => expect(setTargetCalls()).toHaveLength(1));
+    act(() => setRoom({ target: pickup }));
+    expect(await screen.findByText("…a line…")).toBeVisible();
+  });
+
+  it("explains that Create record room also copies a guest link only beside the solo button", async () => {
+    withClip();
+    useRecordHostStore.getState().setSnapshot(null);
+    useDawStore.getState().setPendingRecordTarget(okTarget());
+    mount();
+    expect(
+      await screen.findByText(
+        "Create record room also copies a guest link you can send.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByText("Creating one copies a guest link you can send."),
+    ).toBeNull();
+  });
+
   it("does not send into another project's stale room before this one is looked up", async () => {
     withClip();
     let finish: (value: unknown) => void = () => undefined;
@@ -4062,6 +4362,9 @@ describe("Record stage session target", () => {
     await screen.findByText("Set when the first take landed");
     await waitFor(() =>
       expect(useDawStore.getState().pendingRecordTarget).toBeNull(),
+    );
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Not set: this room already has a take.",
     );
     expect(exec).not.toHaveBeenCalledWith(
       "record.setTarget",

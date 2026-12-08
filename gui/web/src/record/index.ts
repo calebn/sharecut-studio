@@ -65,6 +65,7 @@ export {
   CreateHeld,
   copyText,
   createdRoomNotes,
+  createRecordRoom,
   createRecordRoomAndCopyGuestLink,
   freshHostRows,
   STALE_ROOM_LINKS_WARNING,

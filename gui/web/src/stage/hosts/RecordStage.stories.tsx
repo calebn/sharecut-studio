@@ -118,6 +118,76 @@ export const NoRoom: Story = {
   },
 };
 
+export const NoRoomWithTarget: Story = {
+  parameters: {
+    episode: {
+      ...withRoom(null).episode,
+      state: {
+        stage: "record" as const,
+        pendingRecordTarget: {
+          kind: "replace" as const,
+          from_sec: 4,
+          to_sec: 7,
+          track_ids: [MIRA],
+          script: "…the reason we didn't ship it…",
+        },
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const note = await canvas.findByRole("region", { name: "Record target" });
+    await expect(within(note).getByText("Replaces 0:04 to 0:07")).toBeVisible();
+    await expect(
+      within(note).getByText("…the reason we didn't ship it…"),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Record without a guest" }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Create record room" }),
+    ).toBeVisible();
+    if (canvasElement.getBoundingClientRect().width === 0) return;
+    const card = canvas.getByRole("region", { name: "No record room yet" });
+    const noteLeft = note.getBoundingClientRect().left;
+    await expect(noteLeft).toBeGreaterThan(0);
+    await expect(noteLeft).toBeCloseTo(card.getBoundingClientRect().left, 0);
+    await expect(note.scrollWidth).toBeLessThanOrEqual(note.clientWidth);
+  },
+};
+
+export const TargetGone: Story = {
+  parameters: {
+    episode: {
+      ...withRoom(null).episode,
+      state: {
+        stage: "record" as const,
+        pendingRecordTarget: {
+          kind: "replace" as const,
+          from_sec: 4,
+          to_sec: 99_999,
+          track_ids: [MIRA],
+          script: "…the reason we didn't ship it…",
+        },
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByText(
+        "Those words changed. Select them again in Edit.",
+      ),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("button", { name: "Back to Edit" }),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole("button", { name: "Record without a guest" }),
+    ).toBeNull();
+  },
+};
+
 export const HostEndedSessionSummary: Story = {
   parameters: {
     episode: {
@@ -207,7 +277,6 @@ export const Lobby: Story = {
   },
 };
 
-/** Edit's Record over a selection parked a Replace target; the room takes it on opening. */
 export const HostPickupFromSelection: Story = {
   parameters: {
     episode: {
@@ -215,9 +284,9 @@ export const HostPickupFromSelection: Story = {
         stage: "record" as const,
         pendingRecordTarget: {
           kind: "replace" as const,
-          from_sec: 724,
-          to_sec: 1000,
-          track_ids: ["t1"],
+          from_sec: 4,
+          to_sec: 7,
+          track_ids: [MIRA],
           script: "…the reason we didn't ship it…",
         },
       },
@@ -230,9 +299,9 @@ export const HostPickupFromSelection: Story = {
           recording_ms: 0,
           target: {
             kind: "replace",
-            from_sec: 724,
-            to_sec: 1000,
-            track_ids: ["t1"],
+            from_sec: 4,
+            to_sec: 7,
+            track_ids: [MIRA],
           },
         }),
       },
@@ -240,7 +309,7 @@ export const HostPickupFromSelection: Story = {
   },
   play: async ({ canvasElement }) => {
     await expect(
-      await within(canvasElement).findByText("Replaces 12:04-16:40"),
+      await within(canvasElement).findByText("Replaces 0:04-0:07"),
     ).toBeVisible();
     await expect(
       await within(canvasElement).findByText("…the reason we didn't ship it…"),

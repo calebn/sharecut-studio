@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { resolveParkedTarget } from "../../edit/pickupTarget";
 import type {
   RecordRoomLookup,
   RecordRoomState,
@@ -6,6 +7,7 @@ import type {
   SessionTarget,
 } from "../../record";
 import { useDawStore } from "../../state/dawStore";
+import { toastCopy } from "../../utils/toastCatalog";
 import { targetLocked } from "./recordStageModel";
 
 type PendingRecordTargetRoom = {
@@ -18,13 +20,6 @@ type PendingRecordTargetRoom = {
   busy: boolean;
 };
 
-/**
- * Hand the target Edit parked (Record over a selection, Record here) to the room once. It is
- * sent while the room is in the lobby with no take; any other state means the
- * session is past choosing, so the target is dropped without a word. It waits
- * while the room has not loaded for this project, while the host cannot drive
- * it, and while a command is in flight.
- */
 export function usePendingRecordTarget(
   room: PendingRecordTargetRoom,
   send: (target: SessionTarget) => void,
@@ -54,25 +49,47 @@ export function usePendingRecordTarget(
     }
     store.setPendingRecordTarget(null);
     if (open) {
-      if (target.kind === "replace") {
-        const { script, ...wire } = target;
+      const resolved = resolveParkedTarget(target, store.project);
+      if (resolved.kind === "gone") {
+        store.setRecordScript(null);
+        store.announceStatus(
+          toastCopy(
+            "record.pickupGone",
+            target.kind === "insert" ? "insert" : "replace",
+          ),
+        );
+        return;
+      }
+      const wire = resolved.wire;
+      if (target.kind === "replace" && wire.kind === "replace") {
         store.setRecordScript(
-          script
+          target.script
             ? {
                 fromSec: wire.from_sec,
                 toSec: wire.to_sec,
                 trackIds: [...wire.track_ids],
-                text: script,
+                text: target.script,
               }
             : null,
         );
-        sendRef.current(wire);
       } else {
         store.setRecordScript(null);
-        sendRef.current(target);
       }
+      sendRef.current(wire);
     } else {
       store.setRecordScript(null);
+      store.announceStatus(
+        toastCopy(
+          "record.pickupNotSet",
+          snapshot !== null && targetLocked(snapshot)
+            ? "take"
+            : state === "recording" || state === "paused"
+              ? "live"
+              : state === "lobby"
+                ? "take"
+                : "ended",
+        ),
+      );
     }
-  }, [pending, ready, open]);
+  }, [pending, ready, open, snapshot, state]);
 }

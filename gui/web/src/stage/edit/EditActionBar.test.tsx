@@ -209,12 +209,52 @@ describe("EditActionBar on the phone dock", () => {
     await expectNoA11yViolations(container);
   });
 
-  it("labels Record exactly Record on a replaceable range", async () => {
+  it("labels Record exactly Record over on a replaceable range, titled with what it does", async () => {
     host(EDIT_SELECTIONS.rangeOnAllTracks);
     render(<EditActionBar form="dock" root={null} />);
     await userEvent.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.getAllByRole("menuitem", { name: "Record" })).toHaveLength(1);
+    const over = screen.getAllByRole("menuitem", { name: "Record over" });
+    expect(over).toHaveLength(1);
+    expect(over[0]).toHaveAttribute(
+      "title",
+      "Opens Record to replace this part (R)",
+    );
     expect(screen.queryByRole("menuitem", { name: "Record here" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /Re-record/ })).toBeNull();
+  });
+
+  it("offers Keep across a join that holds cut words and not on live or muted words", () => {
+    host(EDIT_SELECTIONS.cutWords);
+    const { unmount } = render(<EditActionBar form="dock" root={null} />);
+    expect(names()).toContain("Keep");
+    unmount();
+    host(EDIT_SELECTIONS.liveWords);
+    const second = render(<EditActionBar form="dock" root={null} />);
+    expect(names()).not.toContain("Keep");
+    second.unmount();
+    host(EDIT_SELECTIONS.mutedWords);
+    render(<EditActionBar form="dock" root={null} />);
+    expect(names()).not.toContain("Keep");
+  });
+
+  it("shows Keep disabled, with the History reason, over words a bar Cut struck", () => {
+    const project = editFixtureProject();
+    host(EDIT_SELECTIONS.cutWords, {
+      project: {
+        ...project,
+        applied_edits: {
+          ...project.applied_edits,
+          records: project.applied_edits.records.map((record) => ({
+            ...record,
+            restore: { state: "history_only" as const },
+          })),
+        },
+      },
+    });
+    render(<EditActionBar form="dock" root={null} />);
+    const keep = screen.getByRole("button", { name: "Keep" });
+    expect(keep).toBeDisabled();
+    expect(keep).toHaveAccessibleDescription("Undo this in History");
   });
 
   it("has no Record button on a range that ends past the timeline", () => {

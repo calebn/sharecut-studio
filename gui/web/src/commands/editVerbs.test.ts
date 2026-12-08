@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
 import { playPendingPreview } from "../audio/pendingPreview";
 import type { EditFacts } from "../edit/editSelection";
+import { sourceMapOf } from "../edit/pickupTarget";
 import { markScriptRange } from "../edit/rangeSelection";
 import { useDawStore } from "../state/dawStore";
 import { inspectorOpenFor } from "../state/selection";
@@ -863,13 +864,68 @@ describe("Keep", () => {
     ]);
   });
 
-  it("opens History for a cut, because the server restores a mute but not a removal", async () => {
+  it("restores the cut words through the record ids and never opens History", async () => {
     const history = vi.fn(() => ({ status: "ok" as const }));
     registerCommand("edit.history", history);
+    vi.mocked(api.restoreAppliedEdit).mockClear();
+    vi.mocked(api.restoreAppliedEdit).mockResolvedValueOnce("h-keep" as never);
     host(EDIT_SELECTIONS.cutWords);
-    await execute("edit.keep");
-    expect(history).toHaveBeenCalled();
-    expect(announced()).toBe("A cut comes back with Undo. History is open.");
+    expect(await execute("edit.keep")).toEqual({ status: "ok" });
+    expect(api.restoreAppliedEdit).toHaveBeenCalledTimes(1);
+    expect(api.restoreAppliedEdit).toHaveBeenCalledWith("/tmp/episode", [
+      "edit-1",
+    ]);
+    expect(history).not.toHaveBeenCalled();
+    expect(useDawStore.getState().feedbackToast).toMatchObject({
+      message: "Kept 1 word",
+      undo: "h-keep",
+    });
+  });
+
+  it("says there is nothing to keep on words that are only muted", async () => {
+    host(EDIT_SELECTIONS.mutedWords);
+    expect(await execute("edit.keep")).toEqual({
+      status: "disabled",
+      reason: "Nothing was cut here",
+    });
+  });
+
+  it("refuses Keep with the History reason on words a bar Cut struck", async () => {
+    const project = editFixtureProject();
+    host(EDIT_SELECTIONS.cutWords, {
+      project: {
+        ...project,
+        applied_edits: {
+          ...project.applied_edits,
+          records: project.applied_edits.records.map((record) => ({
+            ...record,
+            restore: { state: "history_only" as const },
+          })),
+        },
+      },
+    });
+    vi.mocked(api.restoreAppliedEdit).mockClear();
+    expect(await execute("edit.keep")).toEqual({
+      status: "disabled",
+      reason: "Undo this in History",
+    });
+    expect(api.restoreAppliedEdit).not.toHaveBeenCalled();
+    const keep = barModelOf(factsOf()!, useDawStore.getState()).items.find(
+      (item) => item.id === "keep",
+    );
+    expect(keep?.disabledReason).toBe("Undo this in History");
+  });
+
+  it("offers no Keep over cut words on a link that can only suggest", () => {
+    host(EDIT_SELECTIONS.cutWords, {
+      projectPath: "share:tok",
+      guestMode: "commenter",
+      shareCapabilities: ["suggest"],
+    });
+    const ids = barModelOf(factsOf()!, useDawStore.getState()).items.map(
+      (item) => item.id,
+    );
+    expect(ids).not.toContain("keep");
   });
 
   it("says there is nothing to keep where nothing was cut", async () => {
@@ -1037,11 +1093,15 @@ describe("verbs that call other commands", () => {
       from_sec: 1,
       to_sec: 2,
       track_ids: [MIRA, JONAS],
+      source_map: sourceMapOf(useDawStore.getState().project!, 1, 2, [
+        MIRA,
+        JONAS,
+      ]),
     });
     expect(open).toHaveBeenCalledTimes(1);
   });
 
-  it("parks the selected words as the script of a Record over words", async () => {
+  it("parks the selected words as the script of a Record over on words", async () => {
     registerCommand("stage.record", () => ({ status: "ok" as const }));
     host(EDIT_SELECTIONS.liveWords);
     await runEditVerb("record", factsOf()!);
@@ -1051,6 +1111,7 @@ describe("verbs that call other commands", () => {
       to_sec: 8,
       track_ids: [MIRA],
       script: "…this…",
+      source_map: sourceMapOf(useDawStore.getState().project!, 7, 8, [MIRA]),
     });
   });
 
@@ -1062,6 +1123,12 @@ describe("verbs that call other commands", () => {
     expect(useDawStore.getState().pendingRecordTarget).toEqual({
       kind: "insert",
       at_sec: 6,
+      source_map: sourceMapOf(
+        useDawStore.getState().project!,
+        6,
+        6,
+        Object.keys(useDawStore.getState().project!.clips.tracks),
+      ),
     });
     expect(open).toHaveBeenCalledTimes(1);
   });
@@ -1074,6 +1141,12 @@ describe("verbs that call other commands", () => {
     expect(useDawStore.getState().pendingRecordTarget).toEqual({
       kind: "insert",
       at_sec: 3.5,
+      source_map: sourceMapOf(
+        useDawStore.getState().project!,
+        3.5,
+        3.5,
+        Object.keys(useDawStore.getState().project!.clips.tracks),
+      ),
     });
     expect(open).toHaveBeenCalledTimes(1);
   });
@@ -1133,7 +1206,7 @@ describe("verbs that call other commands", () => {
     expect(useDawStore.getState().pendingRecordTarget).toBeNull();
   });
 
-  it("offers Record only on a selection a take can replace", () => {
+  it("offers Record over only on a selection a take can replace", () => {
     host(EDIT_SELECTIONS.rangeOnAllTracks);
     const s = useDawStore.getState();
     const ids = (facts: EditFacts) =>
@@ -1148,17 +1221,27 @@ describe("verbs that call other commands", () => {
     ).not.toContain("record");
   });
 
-  it("labels Record as Record over a range and Record here on the playhead", () => {
+  it("labels Record as Record over on a range and Record here on the playhead", () => {
     host(EDIT_SELECTIONS.rangeOnAllTracks);
     const over = barModelOf(factsOf()!, useDawStore.getState()).items.find(
       (item) => item.id === "record",
     );
-    expect(over?.label).toBe("Record");
+    expect(over?.label).toBe("Record over");
+    expect(over?.hint).toBe("Opens Record to replace this part");
+    host(EDIT_SELECTIONS.liveWords);
+    const onWords = barModelOf(factsOf()!, useDawStore.getState()).items.find(
+      (item) => item.id === "record",
+    );
+    expect(onWords).toMatchObject({
+      label: "Record over",
+      hint: "Opens Record to replace these words",
+    });
     host(null, { playheadSec: 6 });
     const record = barModelOf(factsOf()!, useDawStore.getState()).items.find(
       (item) => item.id === "record",
     );
     expect(record?.label).toBe("Record here");
+    expect(record?.hint).toBeUndefined();
   });
 
   it("refuses to record for a guest", async () => {

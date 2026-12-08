@@ -85,7 +85,6 @@ import { selectHandoffClips } from "./handoffSelection";
 import { hostStateOf, type LoadFailure } from "./hostModels";
 import { RecordMoreSheet } from "./RecordMoreSheet";
 import {
-  type RecordLookup,
   type RecordNotice,
   RecordStageView,
   type SrNote,
@@ -107,6 +106,7 @@ import {
 } from "./recordStageModel";
 import { ANOTHER_CHANGE, Flow, type ShareFlow } from "./shareFlowContext";
 import { usePendingRecordTarget } from "./usePendingRecordTarget";
+import { useSoloRoomStart } from "./useSoloRoomStart";
 import { useTunnelStatus } from "./useTunnelStatus";
 
 export type RecordStageProps = {
@@ -121,13 +121,6 @@ function endRoomBlockedReason(flow: ShareFlow | null): string | null {
 
 const SPEAKING_FRACTION = 0.2;
 const TAKE_START = { segmentIndex: 0, segmentStartMs: 0, startMs: 0, endMs: 0 };
-
-function lookupOf(room: HostRoom): RecordLookup {
-  if (room.snapshot) {
-    return "found";
-  }
-  return room.roomLookup;
-}
 
 function RecordStageBody({
   room,
@@ -180,7 +173,7 @@ function RecordStageBody({
   const { snapshot, state, host, capture: cap } = room;
   const lookingInAnnouncement = useLookingInAnnouncer(snapshot);
   const rosterAnnouncement = useHostRosterAnnouncer(snapshot);
-  const lookup = lookupOf(room);
+  const lookup = room.snapshot ? "found" : room.roomLookup;
   const autoRoomChecked = useRef(false);
   useEffect(() => {
     if (autoRoomChecked.current || !projectPath || lookup === "checking") {
@@ -678,6 +671,12 @@ function RecordStageBody({
         mute: host ? () => room.setMuted(!host.muted) : undefined,
       }
     : null;
+  const { onCreateRoom, onCreateSoloRoom } = useSoloRoomStart({
+    room,
+    project,
+    state,
+    hasSnapshot: snapshot !== null,
+  });
   const keyStart = keyProps?.start;
   const keyStop = keyProps?.stop;
   const keyMute = keyProps?.mute;
@@ -1012,7 +1011,8 @@ function RecordStageBody({
           {devices}
         </>
       }
-      onCreateRoom={() => room.runCommand("record.createRoom")}
+      onCreateRoom={onCreateRoom}
+      onCreateSoloRoom={onCreateSoloRoom}
       onCheckAgain={room.recheck}
     />
   );

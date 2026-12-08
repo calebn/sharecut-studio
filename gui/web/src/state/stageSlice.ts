@@ -28,10 +28,23 @@ import type { DawStore } from "./types";
  * record module's `SessionTarget`; written out here so the store (which the
  * e2e type-check also loads) does not import the record module.
  */
+export type SourceSpan = {
+  track_id: string;
+  source_id: string | null;
+  src_lo_ms: number;
+  src_hi_ms: number;
+  tl_lo_ms: number;
+  tl_hi_ms: number;
+};
+
 export type PendingRecordTarget =
   | { kind: "start" }
   | { kind: "end" }
-  | { kind: "insert"; at_sec: number }
+  | {
+      kind: "insert";
+      at_sec: number;
+      source_map?: SourceSpan[];
+    }
   | {
       kind: "replace";
       from_sec: number;
@@ -39,7 +52,14 @@ export type PendingRecordTarget =
       track_ids: string[];
       /** The selected words, so the speaker can read the line; never sent. */
       script?: string;
+      source_map?: SourceSpan[];
     };
+
+export type PendingRecordWire =
+  | { kind: "start" }
+  | { kind: "end" }
+  | { kind: "insert"; at_sec: number }
+  | { kind: "replace"; from_sec: number; to_sec: number; track_ids: string[] };
 
 /** The line to read for a Replace over words: kept with the open room while its target is that Replace. */
 export type RecordScript = {
@@ -78,12 +98,6 @@ export interface StageSliceState {
   scriptHeaderClear: boolean;
   /** The landing stage has been chosen for this project, by rule or by the person. */
   landingSettled: boolean;
-  /**
-   * Where Edit asked the next Record session to land (Record over a selection, Record here).
-   * The Record host stage sends it once, when its room is open and unlocked,
-   * then clears it. Memory only: a reload drops it. Leaving Record and a
-   * project switch drop it too, so it never reaches a later session.
-   */
   pendingRecordTarget: PendingRecordTarget | null;
   /**
    * The Review item the Record card's Review pickup asked to open on. The

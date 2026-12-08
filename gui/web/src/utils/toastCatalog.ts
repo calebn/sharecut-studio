@@ -61,7 +61,6 @@ export const TOAST_COPY = {
   "edit.commentResolved": "Comment resolved",
   "edit.copiedDuration": (seconds: number) => `Copied ${seconds.toFixed(2)}s`,
   "edit.cutToClipboard": "Cut to clipboard",
-  "edit.keepCutHistory": "A cut comes back with Undo. History is open.",
   "edit.muteRestored": (durationSec: number, trackCount: number) => {
     const length =
       durationSec > 0 ? `${durationSec.toFixed(1)} s mute` : "automatic mute";
@@ -75,6 +74,21 @@ export const TOAST_COPY = {
     `Pasted at ${atFormatted ?? "playhead"} (same track)`,
   "edit.recordRemoved": (noun: string) => `${noun} removed`,
   "edit.returnToPinned": (label: string) => `${label} to return to it`,
+  "edit.wordsKept": (count: number, trackCount: number = 1) => {
+    const words = count === 1 ? "Kept 1 word" : `Kept ${count} words`;
+    return trackCount > 1 ? `${words} on ${trackCount} tracks` : words;
+  },
+  "edit.wordsKeptSome": (
+    kept: number,
+    skipped: number,
+    audience: "host" | "guest",
+  ) => {
+    const head = kept === 1 ? "Kept 1 word" : `Kept ${kept} words`;
+    const cut = skipped === 1 ? "1 cut word" : `${skipped} cut words`;
+    return audience === "guest"
+      ? `${head}. ${cut} can't be put back from here.`
+      : `${head}. ${cut} can only come back through History.`;
+  },
   "edit.seamRestored": (removedSec: number, trackCount: number) => {
     const length = removedSec > 0 ? `${removedSec.toFixed(1)} s` : "cut";
     return trackCount > 1
@@ -122,6 +136,8 @@ export const TOAST_COPY = {
   "host.nothingToMix": "Nothing to mix yet. Import audio first.",
   "host.recordRoomCreated": (copied: boolean, notes?: string) =>
     `${copied ? "Record room created and guest link copied" : "Record room created"}${notes ? `. ${notes}` : ""}`,
+  "host.recordRoomCreatedSolo": (notes?: string) =>
+    `Room ready. Start when you are.${notes ? ` ${notes}` : ""}`,
   "host.refreshFailed": (reason: string) => `Refresh failed: ${reason}`,
   "host.refreshingMix": "Refreshing mix preview…",
   "host.roomToneStarted": "Room tone started. Quiet please.",
@@ -256,6 +272,16 @@ export const TOAST_COPY = {
     `Recovery link revoked for ${name}.`,
   "record.renameSessionFailed": (reason: string) =>
     `Could not rename the session: ${reason}`,
+  "record.pickupGone": (kind: "replace" | "insert") =>
+    kind === "insert"
+      ? "Not set: the audio at that spot changed. Pick the spot again in Edit."
+      : "Not set: those words changed. Select them again in Edit.",
+  "record.pickupNotSet": (cause: "take" | "live" | "ended") =>
+    cause === "take"
+      ? "Not set: this room already has a take."
+      : cause === "live"
+        ? "Not set: a take is under way."
+        : "Not set: this room has ended.",
   "record.takeNotOnTimeline": "That take is not on the timeline yet.",
   "review.dropCutFailed": "Could not drop your cut. Try again.",
   "review.droppedCut": (at: string) => `Dropped your cut at ${at}`,
