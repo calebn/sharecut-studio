@@ -161,6 +161,125 @@ test("Quality distinguishes zero filled dots from a manually added clip", async 
   );
 });
 
+for (const { cell, theme, reducedMotion } of withAppearance([
+  { width: 320, rootFont: 32 },
+  { width: 320, rootFont: 32 },
+  { width: 320, rootFont: 16 },
+  { width: 360, rootFont: 32 },
+] as const)) {
+  test.describe(`Chapter fields at ${cell.width}px root${cell.rootFont} ${theme}`, () => {
+    test.use({
+      viewport: { width: cell.width, height: 568 },
+      reducedMotion: reducedMotion ? "reduce" : "no-preference",
+    });
+
+    test("keeps Title and Time readable and editable", async ({
+      page,
+    }, info) => {
+      await withShareableProject(
+        async (projectPath) => {
+          await rememberInspectorDetent(page, "full");
+          await openHostShare(page, projectPath);
+          await openPhoneTimeline(page);
+          await setTheme(page, theme);
+          await page.locator("html").evaluate((html, px) => {
+            html.style.fontSize = `${px}px`;
+          }, cell.rootFont);
+          await page.getByRole("button", { name: /^Chapter Opening,/ }).click();
+          await inspectSelectionByKey(page);
+          const dialog = page.locator(".sys-inspector");
+          const title = dialog.getByRole("textbox", {
+            name: "Title",
+            exact: true,
+          });
+          const time = dialog.getByRole("spinbutton", { name: "Time" });
+          await expect(title).toHaveValue("Opening");
+          await expect(time).toHaveAttribute("aria-valuetext", "0:40.0");
+          await page.evaluate(() => document.fonts.ready);
+          await title.scrollIntoViewIfNeeded();
+          await time.scrollIntoViewIfNeeded();
+          await page.screenshot({
+            path: info.outputPath("chapter-fields.png"),
+          });
+
+          for (const field of [title, time]) {
+            const layout = await field.evaluate((el) => {
+              const row = el.closest(".sys-inspector-row")!;
+              const label = row.querySelector(".sys-inspector-label")!;
+              const range = document.createRange();
+              range.selectNodeContents(label);
+              const caption = range.getBoundingClientRect();
+              const input = el.getBoundingClientRect();
+              const labelBox = label.getBoundingClientRect();
+              const rowBox = row.getBoundingClientRect();
+              const style = getComputedStyle(el);
+              const contentWidth =
+                el.clientWidth -
+                parseFloat(style.paddingLeft) -
+                parseFloat(style.paddingRight);
+              const ctx = document.createElement("canvas").getContext("2d")!;
+              ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+              const value =
+                el instanceof HTMLInputElement
+                  ? el.value
+                  : el.textContent || "";
+              return {
+                labelFits: caption.right <= labelBox.right + 1,
+                gap: Math.max(
+                  input.left - caption.right,
+                  input.top - caption.bottom,
+                ),
+                fieldFits:
+                  input.left >= rowBox.left - 1 &&
+                  input.right <= rowBox.right + 1,
+                valueFits: contentWidth >= ctx.measureText(value).width - 1,
+                height: input.height,
+              };
+            });
+            expect
+              .soft(layout.labelFits, "caption remains inside its cell")
+              .toBe(true);
+            expect
+              .soft(layout.gap, "caption clears the field")
+              .toBeGreaterThan(0);
+            expect
+              .soft(layout.fieldFits, "the field stays inside its row")
+              .toBe(true);
+            expect
+              .soft(layout.valueFits, "the ordinary short value is readable")
+              .toBe(true);
+            expect
+              .soft(layout.height, "phone field remains a full touch target")
+              .toBeGreaterThanOrEqual(44);
+          }
+          expect(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+          ).toBeLessThanOrEqual(cell.width);
+
+          await title.focus();
+          await title.fill("Intro");
+          await title.press("Enter");
+          await expect(
+            page.getByRole("button", { name: /^Chapter Intro,/ }),
+          ).toBeVisible();
+          await time.press("Enter");
+          const input = dialog.getByRole("textbox", { name: "Time" });
+          await expect(input).toBeFocused();
+          await input.fill("48");
+          await input.press("Enter");
+          await expect(
+            page.getByRole("button", { name: /^Chapter Intro, .*48/ }),
+          ).toBeVisible();
+          await expect(time).toHaveAttribute("aria-valuenow", "48");
+          await expectPageAxeClean(page, ".sys-inspector");
+        },
+        undefined,
+        markerProject,
+      );
+    });
+  });
+}
+
 for (const { shell, viewport } of SHELLS) {
   for (const { cell: rootFont, theme, reducedMotion } of withAppearance([
     16, 32,

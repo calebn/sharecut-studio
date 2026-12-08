@@ -202,6 +202,20 @@
 
 @container sys-inspector (inline-size <= 13rem) {
   .sys-inspector--takeover
+    .sys-inspector-rows:has(> [data-row="title"]):has(> [data-row="time"])
+    > :is([data-row="title"], [data-row="time"]) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+
+  .sys-inspector--takeover
+    .sys-inspector-rows:has(> [data-row="title"]):has(> [data-row="time"])
+    > :is([data-row="title"], [data-row="time"])
+    .sys-inspector-slot {
+    justify-content: flex-start;
+  }
+
+  .sys-inspector--takeover
     .sys-inspector-rows:has(> [data-row="point-wait"])
     > :is([data-row="time"], [data-row="level"]) {
     grid-template-columns: minmax(0, 1fr);
