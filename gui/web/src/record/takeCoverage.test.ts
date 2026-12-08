@@ -414,6 +414,24 @@ describe("consent windows", () => {
     });
   });
 
+  it("does not count audio inside a declined span as kept when a real hole remains", () => {
+    const coverage = takeCoverage(
+      [
+        { startMs: 0, durationMs: 45_000 },
+        { startMs: 60_000, durationMs: 20_000 },
+      ],
+      100_000,
+      0,
+      [{ startMs: 40_000, durationMs: 20_000 }],
+    );
+    expect(coverage).toMatchObject({
+      kind: "partial",
+      takeMs: 80_000,
+      keptMs: 60_000,
+      gaps: [{ startMs: 80_000, durationMs: 20_000 }],
+    });
+  });
+
   it("lets the host's partial check read the windows too", () => {
     const rows = [
       {

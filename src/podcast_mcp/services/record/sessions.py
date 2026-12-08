@@ -183,6 +183,7 @@ def _persisted_takes(snap: Mapping[str, Any]) -> list[dict[str, Any]]:
                 "consented_participants": consented,
                 "consented_participant_ids": consented,
                 "segment_reports": dict(take.segment_reports),
+                "consent_windows": take.model_dump(mode="json")["consent_windows"],
             }
         )
     return out
@@ -336,9 +337,7 @@ def _snapshot_from_summary(
             stopped_wall = start_wall + int(raw["recording_ms"]) + int(raw.get("paused_ms") or 0)
         raw_pauses = raw.get("pauses") or []
         pauses = [PauseEntry.model_validate(p) for p in raw_pauses if isinstance(p, Mapping)]
-        consented = list(
-            raw.get("consented_participant_ids") or raw.get("consented_participants") or []
-        )
+        consented = raw.get("consented_participant_ids") or raw.get("consented_participants") or []
         takes.append(
             TakeState(
                 take_index=int(raw["take_index"]),
@@ -350,6 +349,7 @@ def _snapshot_from_summary(
                 segment_reports={
                     str(k): int(v) for k, v in dict(raw.get("segment_reports") or {}).items()
                 },
+                consent_windows=raw.get("consent_windows") or {},
             )
         )
     participants: list[ParticipantState] = []

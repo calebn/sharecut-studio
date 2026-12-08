@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from podcast_mcp.services.record.sessions import _persisted_takes, _snapshot_from_summary
 from podcast_mcp.services.record.state import (
     ConsentWindow,
     PauseEntry,
@@ -81,3 +82,30 @@ def test_bounds_excuse_a_decline_to_the_stop_when_none_followed() -> None:
 def test_bounds_count_only_active_time_in_a_declined_span() -> None:
     take = _take(windows=((10_000, 30_000), (50_000, None)), pauses=((35_000, 40_000),))
     assert take_consent_bounds(take, "p_guest", 50_000) == (0, [(20_000, 15_000)])
+
+
+def test_session_summary_keeps_consent_windows_for_recovery() -> None:
+    take = TakeState(
+        take_index=1,
+        session_start_wall_ms=0,
+        session_start_iso="",
+        stopped_wall_ms=60_000,
+        consented_participant_ids=["p_g"],
+        consent_windows={
+            "p_g": [
+                ConsentWindow(start_wall_ms=0, end_wall_ms=20_000),
+                ConsentWindow(start_wall_ms=35_000),
+            ]
+        },
+    )
+    saved = {"takes": _persisted_takes({"takes": [take.model_dump()]})}
+    restored, _ = _snapshot_from_summary("sess", saved)
+
+    assert take_consent_bounds(restored.takes[0], "p_g", None) == (0, [(20_000, 15_000)])
+
+
+def test_session_summary_saved_before_windows_restores_none() -> None:
+    saved = {"takes": [{"take_index": 1, "session_start_wall_ms": 0, "stopped_wall_ms": 60_000}]}
+    restored, _ = _snapshot_from_summary("sess", saved)
+
+    assert restored.takes[0].consent_windows == {}
