@@ -80,12 +80,18 @@ class RecordBootstrapBuild(TypedDict):
     upload: bool
 
 
+class RecordRecoveryDeclinedSpan(TypedDict):
+    start_ms: int
+    duration_ms: int
+
+
 class RecordRecoveryBootstrapTake(TypedDict):
     take_index: int
     recording_ms: int
     stopped_wall_ms: int | None
     owed_segments: int
     consent_lead_ms: int | None
+    declined_spans: list[RecordRecoveryDeclinedSpan]
 
 
 class RecordRecoveryUploadStatus(TypedDict):

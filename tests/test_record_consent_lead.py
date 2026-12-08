@@ -1,8 +1,14 @@
-"""``consent_lead_ms``: active take time before a participant consented."""
+"""``consent_lead_ms`` and ``take_consent_bounds``: when a participant was in a take."""
 
 from __future__ import annotations
 
-from podcast_mcp.services.record.state import PauseEntry, TakeState, consent_lead_ms
+from podcast_mcp.services.record.state import (
+    ConsentWindow,
+    PauseEntry,
+    TakeState,
+    consent_lead_ms,
+    take_consent_bounds,
+)
 
 
 def _take(
@@ -10,6 +16,7 @@ def _take(
     start: int = 10_000,
     stopped: int | None = 70_000,
     pauses: tuple[tuple[int, int | None], ...] = (),
+    windows: tuple[tuple[int, int | None], ...] = (),
 ) -> TakeState:
     return TakeState(
         take_index=0,
@@ -20,6 +27,11 @@ def _take(
         pauses=[
             PauseEntry(seq=i, pause_wall_ms=p, resume_wall_ms=r) for i, (p, r) in enumerate(pauses)
         ],
+        consent_windows=(
+            {"p_guest": [ConsentWindow(start_wall_ms=a, end_wall_ms=b) for a, b in windows]}
+            if windows
+            else {}
+        ),
     )
 
 
@@ -44,3 +56,28 @@ def test_consent_mid_take_counts_active_time_only() -> None:
 def test_consent_during_a_pause_stops_at_the_pause() -> None:
     take = _take(pauses=((20_000, None),), stopped=None)
     assert consent_lead_ms(take, 30_000) == 10_000
+
+
+def test_bounds_without_windows_fall_back_to_the_consent_time() -> None:
+    assert take_consent_bounds(_take(), "p_guest", 40_000) == (30_000, [])
+
+
+def test_bounds_excuse_a_decline_until_the_next_accept() -> None:
+    take = _take(windows=((10_000, 30_000), (45_000, None)))
+    assert take_consent_bounds(take, "p_guest", 45_000) == (0, [(20_000, 15_000)])
+
+
+def test_bounds_keep_each_take_s_own_lead_after_a_later_consent() -> None:
+    take = _take(windows=((25_000, None),))
+    # The participant's last consent came in a later take; this take keeps its own.
+    assert take_consent_bounds(take, "p_guest", 200_000) == (15_000, [])
+
+
+def test_bounds_excuse_a_decline_to_the_stop_when_none_followed() -> None:
+    take = _take(windows=((10_000, 50_000),))
+    assert take_consent_bounds(take, "p_guest", 50_000) == (0, [(40_000, 20_000)])
+
+
+def test_bounds_count_only_active_time_in_a_declined_span() -> None:
+    take = _take(windows=((10_000, 30_000), (50_000, None)), pauses=((35_000, 40_000),))
+    assert take_consent_bounds(take, "p_guest", 50_000) == (0, [(20_000, 15_000)])

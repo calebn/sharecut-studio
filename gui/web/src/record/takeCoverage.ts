@@ -42,6 +42,59 @@ export function takeLengthMs(
   return Math.max(0, end - take.session_start_wall_ms - paused);
 }
 
+/** The take's recording clock at `wallMs`: active time since Start, pauses excluded. */
+function activeMsAt(take: TakeState, wallMs: number): number {
+  const end = take.stopped_wall_ms ?? wallMs;
+  const clamped = Math.min(Math.max(wallMs, take.session_start_wall_ms), end);
+  const paused = take.pauses.reduce((sum, pause) => {
+    const resumed = pause.resume_wall_ms ?? clamped;
+    return sum + Math.max(0, Math.min(resumed, clamped) - pause.pause_wall_ms);
+  }, 0);
+  return Math.max(0, clamped - take.session_start_wall_ms - paused);
+}
+
+/** When a person was in a take: the active time before they were, and the spans they had declined. */
+export type ConsentBounds = { leadMs: number; declined: readonly Span[] };
+
+/**
+ * Reads the take's own consent windows for `participantId`: the lead runs to the
+ * first window, and each Decline is excused until the next Accept (or the stop).
+ * A take with no windows (stored before the server kept them) falls back to the
+ * participant's single consent time, with nothing declined. Mirrors the server's
+ * `take_consent_bounds`.
+ */
+export function consentBounds(
+  take: TakeState,
+  participantId: string,
+  consentedWallMs: number | null | undefined,
+): ConsentBounds {
+  const windows = take.consent_windows?.[participantId] ?? [];
+  const first = windows[0];
+  if (!first) {
+    return { leadMs: consentLeadMs(take, consentedWallMs), declined: [] };
+  }
+  const declined: Span[] = [];
+  windows.forEach((window, index) => {
+    if (window.end_wall_ms == null) {
+      return;
+    }
+    const startMs = activeMsAt(take, window.end_wall_ms);
+    const next = windows[index + 1];
+    const endWall = next ? next.start_wall_ms : take.stopped_wall_ms;
+    if (endWall == null) {
+      return;
+    }
+    const endMs = activeMsAt(take, endWall);
+    if (endMs > startMs) {
+      declined.push({ startMs, durationMs: endMs - startMs });
+    }
+  });
+  return {
+    leadMs: activeMsAt(take, first.start_wall_ms),
+    declined,
+  };
+}
+
 /**
  * Active take time before a participant consented. A guest who joins mid-take
  * is not expected to hold audio for it, so coverage starts here. The server
@@ -79,12 +132,15 @@ export function consentLeadMs(
  * `leadMs` of the take passed before the person was in it; the result covers
  * the rest. Audio held from before the consent proves they were in, so the lead
  * never runs past the first held span: a guest who taps Join again mid-take
- * after losing the mic still has that loss counted.
+ * after losing the mic still has that loss counted. `declined` spans (a Decline
+ * until the next Accept) owe no audio either: they are neither holes nor part
+ * of the take the person owes.
  */
 export function takeCoverage(
   spans: readonly Span[],
   takeMs: number,
   leadMs = 0,
+  declined: readonly Span[] = [],
 ): TakeCoverage {
   const held = spans
     .filter((span) => span.durationMs > 0)
@@ -97,18 +153,36 @@ export function takeCoverage(
           takeMs,
           Math.max(0, held[0]?.startMs ?? Number.POSITIVE_INFINITY),
         );
-  if (held.length === 0) {
-    return { kind: "none", takeMs: takeMs - lead };
+  const excused = declined
+    .filter((span) => span.durationMs > 0)
+    .toSorted((a, b) => a.startMs - b.startMs);
+  let excusedMs = 0;
+  let excusedTo = lead;
+  for (const span of excused) {
+    const start = Math.max(span.startMs, excusedTo);
+    const end = Math.min(span.startMs + span.durationMs, takeMs);
+    excusedMs += Math.max(0, end - start);
+    excusedTo = Math.max(excusedTo, end);
   }
+  const owedMs = Math.max(0, takeMs - lead - excusedMs);
+  if (held.length === 0) {
+    return { kind: "none", takeMs: owedMs };
+  }
+  const covered = [
+    ...held.map((span) => ({ ...span, kept: true })),
+    ...excused.map((span) => ({ ...span, kept: false })),
+  ].toSorted((a, b) => a.startMs - b.startMs);
   const holes: Span[] = [];
   let cursor = lead;
   let keptMs = 0;
-  for (const span of held) {
+  for (const span of covered) {
     if (span.startMs > cursor) {
       holes.push({ startMs: cursor, durationMs: span.startMs - cursor });
     }
     const end = Math.min(span.startMs + span.durationMs, takeMs);
-    keptMs += Math.max(0, end - Math.max(cursor, span.startMs));
+    if (span.kept) {
+      keptMs += Math.max(0, end - Math.max(cursor, span.startMs));
+    }
     cursor = Math.max(cursor, end);
   }
   if (takeMs > cursor) {
@@ -116,13 +190,15 @@ export function takeCoverage(
   }
   const gaps = holes.filter((hole) => hole.durationMs >= GAP_MIN_MS);
   const missingMs = holes.reduce((sum, hole) => sum + hole.durationMs, 0);
+  // A few frames that landed after a Decline must not read as more than owed.
+  const keptOwedMs = Math.min(keptMs, owedMs);
   if (gaps.length === 0 && missingMs < MISSING_TOTAL_MS) {
-    return { kind: "full", takeMs: takeMs - lead, keptMs };
+    return { kind: "full", takeMs: owedMs, keptMs: keptOwedMs };
   }
   return {
     kind: "partial",
-    takeMs: takeMs - lead,
-    keptMs,
+    takeMs: owedMs,
+    keptMs: keptOwedMs,
     gaps: gaps.length > 0 ? gaps : holes,
   };
 }
@@ -132,12 +208,20 @@ export function partialCoverage(
   rows: readonly SegmentAckRow[],
   take: TakeState,
   snapshot: RecordSnapshot,
-  consentedWallMs: number | null | undefined,
+  participantId: string,
 ): { keptSec: number; takeSec: number } | null {
+  const { leadMs, declined } = consentBounds(
+    take,
+    participantId,
+    snapshot.participants.find(
+      (person) => person.participant_id === participantId,
+    )?.consented_wall_ms,
+  );
   const coverage = takeCoverage(
     spansFromRows(rows),
     takeLengthMs(take, snapshot),
-    consentLeadMs(take, consentedWallMs),
+    leadMs,
+    declined,
   );
   return coverage.kind === "partial"
     ? {

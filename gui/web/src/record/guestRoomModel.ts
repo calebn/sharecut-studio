@@ -29,7 +29,7 @@ import {
   type SegmentAckRow,
   type SegmentSave,
 } from "./saveStatus";
-import { consentLeadMs, takeCoverage, takeLengthMs } from "./takeCoverage";
+import { consentBounds, takeCoverage, takeLengthMs } from "./takeCoverage";
 import type { RecordParticipant, RecordSnapshot } from "./types";
 import type { KeeperRecoveryActions } from "./upload/useKeeperRecoveryActions";
 import type { LocalKeeper } from "./upload/useLocalKeeper";
@@ -167,10 +167,16 @@ export function guestTakes(
         : undefined;
     const spans =
       heldTake?.spans ?? (server.kind === "held" ? server.spans : null);
+    const consent = consentBounds(
+      take,
+      me.participant_id,
+      me.consented_wall_ms,
+    );
     const coverage = takeCoverage(
       spans ?? [],
       takeLengthMs(take, snapshot),
-      consentLeadMs(take, me.consented_wall_ms),
+      consent.leadMs,
+      consent.declined,
     );
     const partial = spans !== null && coverage.kind === "partial";
     if (

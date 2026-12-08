@@ -12474,6 +12474,13 @@
             ],
             "title": "Consent Lead Ms"
           },
+          "declined_spans": {
+            "items": {
+              "$ref": "#/components/schemas/RecordRecoveryDeclinedSpanResponse"
+            },
+            "title": "Declined Spans",
+            "type": "array"
+          },
           "owed_segments": {
             "title": "Owed Segments",
             "type": "integer"
@@ -12506,6 +12513,25 @@
           "consent_lead_ms"
         ],
         "title": "RecordRecoveryBootstrapTakeResponse",
+        "type": "object"
+      },
+      "RecordRecoveryDeclinedSpanResponse": {
+        "description": "Recording-clock span of a take this recovery guest had declined.",
+        "properties": {
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "start_ms": {
+            "title": "Start Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start_ms",
+          "duration_ms"
+        ],
+        "title": "RecordRecoveryDeclinedSpanResponse",
         "type": "object"
       },
       "RecordRoomToneStatusResponse": {

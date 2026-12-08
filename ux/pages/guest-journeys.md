@@ -494,7 +494,9 @@ flowchart TD
    Removal also blocks saving earlier stopped takes that are still in progress,
    even when the guest consented to those takes. Each take has an explicit
    consent roster. A guest can save a full-quality recording only for a take
-   whose roster includes them. The host should wait for
+   whose roster includes them. Time between a guest's Not now and their next
+   Join recording in the same take is theirs, not missing audio, so it never
+   makes a take read as partly saved. The host should wait for
    "Saved to project" before removal when those parts matter.
    Removal during REC stops microphone capture and saving, then shows the Cover
    "Your recording didn't finish saving" for the full-quality recording kept on this

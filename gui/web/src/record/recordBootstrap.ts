@@ -28,6 +28,8 @@ export type RecordRecoveryTake = {
   owed_segments?: number;
   /** Active take time before this person consented; null when it can't be told. */
   consent_lead_ms?: number | null;
+  /** Recording-clock spans of this take the person had declined, which owe no audio. */
+  declined_spans?: { start_ms: number; duration_ms: number }[];
 };
 
 export type RecordRecoveryBootstrap = {

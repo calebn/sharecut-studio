@@ -9,6 +9,7 @@ from podcast_mcp.services.record.state import (
     HOST_OFFLINE_PAUSE_MS,
     HOST_PARTICIPANT_ID,
     RECORDED_ROLES,
+    ConsentWindow,
     ParticipantState,
     PauseEntry,
     PauseReason,
@@ -62,21 +63,50 @@ def _current_take(snap: RecordSnapshot) -> TakeState:
     raise RecordStateError("no active take")
 
 
-def _note_take_consent(take: TakeState, participant_id: str, *, accepted: bool) -> None:
-    """Update the current take's consent roster for a mid-take Accept/Decline."""
+def _note_take_consent(
+    take: TakeState, participant_id: str, *, accepted: bool, now_wall_ms: int
+) -> None:
+    """Update the current take's consent roster and windows for a mid-take Accept/Decline."""
     ids = take.consented_participant_ids
     if accepted and participant_id not in ids:
         ids.append(participant_id)
     elif not accepted and participant_id in ids:
         ids.remove(participant_id)
+    if not take.consent_windows:
+        # A take stored before consent windows existed keeps none, so readers
+        # fall back to the participant's single consent time for all of it.
+        return
+    windows = take.consent_windows.setdefault(participant_id, [])
+    is_open = bool(windows) and windows[-1].end_wall_ms is None
+    if accepted and not is_open:
+        windows.append(ConsentWindow(start_wall_ms=now_wall_ms))
+    elif not accepted and is_open:
+        windows[-1].end_wall_ms = now_wall_ms
 
 
 def _note_take_consent_if_live(
-    snap: RecordSnapshot, person: ParticipantState, *, accepted: bool
+    snap: RecordSnapshot, person: ParticipantState, *, accepted: bool, now_wall_ms: int
 ) -> None:
-    """Update the current take's roster when a recorded participant's consent changes mid-take."""
+    """Update the current take when a recorded participant's consent changes mid-take."""
     if snap.state in ("recording", "paused") and person.role in RECORDED_ROLES:
-        _note_take_consent(_current_take(snap), person.participant_id, accepted=accepted)
+        _note_take_consent(
+            _current_take(snap),
+            person.participant_id,
+            accepted=accepted,
+            now_wall_ms=now_wall_ms,
+        )
+
+
+def _new_take(snap: RecordSnapshot, take_index: int, now_wall_ms: int) -> TakeState:
+    """A take started now, with a consent window open for everyone on its roster."""
+    roster = take_consented_participant_ids(snap)
+    return TakeState(
+        take_index=take_index,
+        session_start_wall_ms=now_wall_ms,
+        session_start_iso=_iso(now_wall_ms),
+        consented_participant_ids=roster,
+        consent_windows={pid: [ConsentWindow(start_wall_ms=now_wall_ms)] for pid in roster},
+    )
 
 
 def _host_live(snap: RecordSnapshot) -> bool:
@@ -228,7 +258,7 @@ def apply_record_command(
         accepted = bool(cmd.payload.get("accepted"))
         person.consented = accepted
         person.consented_wall_ms = now_wall_ms
-        _note_take_consent_if_live(out, person, accepted=accepted)
+        _note_take_consent_if_live(out, person, accepted=accepted, now_wall_ms=now_wall_ms)
         return out
     if ctype == "SetMuted":
         person = _require_self(out, cmd)
@@ -275,14 +305,7 @@ def apply_record_command(
             raise RecordStateError("cannot start: nobody has accepted recording")
         take_index = out.take_index + 1
         out.take_index = take_index
-        out.takes.append(
-            TakeState(
-                take_index=take_index,
-                session_start_wall_ms=now_wall_ms,
-                session_start_iso=_iso(now_wall_ms),
-                consented_participant_ids=take_consented_participant_ids(out),
-            )
-        )
+        out.takes.append(_new_take(out, take_index, now_wall_ms))
         out.state = "recording"
         out.pre_roll = None
         out.host_offline_since_wall_ms = None
@@ -367,6 +390,6 @@ def apply_record_command(
         target.connected = False
         target.consented = None
         target.removed = True
-        _note_take_consent_if_live(out, target, accepted=False)
+        _note_take_consent_if_live(out, target, accepted=False, now_wall_ms=now_wall_ms)
         return out
     raise CodedValueError(f"unknown record command type: {ctype}", code="record_command_unknown")

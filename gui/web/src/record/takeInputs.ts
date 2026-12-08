@@ -77,7 +77,7 @@ export function takeInputs(
       const status = statusOf(ownRows, take.segment_reports?.[id], !open);
       const partial =
         status === "saved"
-          ? partialCoverage(ownRows, take, snapshot, person?.consented_wall_ms)
+          ? partialCoverage(ownRows, take, snapshot, id)
           : null;
       return {
         id,

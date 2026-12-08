@@ -42,6 +42,14 @@ class PauseEntry(BaseModel):
     pause_reason: PauseReason | None = None
 
 
+class ConsentWindow(BaseModel):
+    """A stretch of one take during which a recorded participant had consented."""
+
+    model_config = ConfigDict(extra="ignore")
+    start_wall_ms: int
+    end_wall_ms: int | None = None
+
+
 class TakeState(BaseModel):
     model_config = ConfigDict(extra="ignore")
     take_index: int
@@ -51,6 +59,11 @@ class TakeState(BaseModel):
     pauses: list[PauseEntry] = Field(default_factory=list)
     consented_participant_ids: list[str]
     segment_reports: dict[str, int] = Field(default_factory=dict)
+    # Per participant, when they were in this take: one window from Start (or a
+    # mid-take Accept) that a Decline closes and a later Accept follows with a
+    # new one. Takes stored before this field have none; readers then fall back
+    # to the participant's single ``consented_wall_ms``.
+    consent_windows: dict[str, list[ConsentWindow]] = Field(default_factory=dict)
     # Read-time only: ``RecordSessionService.snapshot()`` overlays it from the upload
     # tombstones (the single authority). ``exclude`` keeps every ``model_dump()``
     # write-back from storing it, so the stored snapshot never gains the key.
@@ -240,6 +253,36 @@ def consent_lead_ms(take: TakeState, consented_wall_ms: int | None) -> int | Non
     if take.stopped_wall_ms is not None and consented_wall_ms > take.stopped_wall_ms:
         return None
     return recording_ms_at(take, wall_ms=consented_wall_ms)
+
+
+def take_consent_bounds(
+    take: TakeState, participant_id: str, consented_wall_ms: int | None
+) -> tuple[int | None, list[tuple[int, int]]]:
+    """Recording-clock lead before ``participant_id`` was in ``take``, and the spans they had declined.
+
+    Each declined span is ``(start_ms, duration_ms)``: from a Decline to the next
+    Accept, or to the stop when none followed. Mirrors the web's ``consentBounds``.
+    Without the take's ``consent_windows`` the lead comes from ``consented_wall_ms``
+    as before and nothing is declined.
+    """
+    windows = take.consent_windows.get(participant_id)
+    if not windows:
+        return consent_lead_ms(take, consented_wall_ms), []
+    lead = recording_ms_at(take, wall_ms=windows[0].start_wall_ms)
+    declined: list[tuple[int, int]] = []
+    for index, window in enumerate(windows):
+        if window.end_wall_ms is None:
+            continue
+        start = recording_ms_at(take, wall_ms=window.end_wall_ms)
+        if index + 1 < len(windows):
+            end = recording_ms_at(take, wall_ms=windows[index + 1].start_wall_ms)
+        elif take.stopped_wall_ms is not None:
+            end = recording_ms_at(take, wall_ms=take.stopped_wall_ms)
+        else:
+            continue
+        if end > start:
+            declined.append((start, end - start))
+    return lead, declined
 
 
 def recording_ms_at(take: TakeState, *, wall_ms: int) -> int:

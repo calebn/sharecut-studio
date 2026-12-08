@@ -54,6 +54,11 @@ export type PauseEntry = {
   pause_reason?: PauseReason | null;
 };
 
+export type ConsentWindow = {
+  start_wall_ms: number;
+  end_wall_ms?: number | null;
+};
+
 export type TakeState = {
   take_index: number;
   session_start_wall_ms: number;
@@ -64,6 +69,11 @@ export type TakeState = {
   consented_participant_ids: string[];
   /** Segment counts each participant reported for this take, by participant id. */
   segment_reports?: Record<string, number>;
+  /**
+   * When each recorded participant was in this take: a window from Start (or a mid-take Accept)
+   * that a Decline closes. Absent for a take stored before the server kept them.
+   */
+  consent_windows?: Record<string, ConsentWindow[]>;
   /**
    * The host threw this take away: its recordings are gone and nothing is owed for it. The server
    * derives it from its tombstones on every read; absent from an older server, which means false.

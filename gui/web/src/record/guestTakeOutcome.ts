@@ -2,7 +2,7 @@ import type { RoomSaving } from "../system/roomTileModel";
 import type { TakeShortfall } from "./recoveryShortfall";
 import { type SegmentAckRow, segmentCoverage } from "./saveStatus";
 import {
-  consentLeadMs,
+  consentBounds,
   type Span,
   spansFromRows,
   takeCoverage,
@@ -132,10 +132,14 @@ function coverageOutcome(
   me: RecordParticipant,
   takeIndex: number,
 ): OwnTakeOutcome {
+  const consent = state
+    ? consentBounds(state, me.participant_id, me.consented_wall_ms)
+    : { leadMs: 0, declined: [] };
   const coverage = takeCoverage(
     spans,
     state ? takeLengthMs(state, snapshot) : 0,
-    state ? consentLeadMs(state, me.consented_wall_ms) : 0,
+    consent.leadMs,
+    consent.declined,
   );
   if (coverage.kind === "none" && coverage.takeMs > 0) {
     return { kind: "not-recorded", take: takeIndex + 1 };
