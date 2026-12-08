@@ -5670,7 +5670,7 @@ button.sys-picker-option:focus-visible {
   padding: var(--space-1) var(--space-4);
   border-block-start: 1px solid var(--color-border);
   color: var(--color-text-secondary);
-  font-size: var(--font-size-micro);
+  font-size: var(--font-size-small);
 }
 
 .sys-actions--dock .sys-menu {
