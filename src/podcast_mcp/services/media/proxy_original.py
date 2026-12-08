@@ -47,7 +47,7 @@ from podcast_mcp.util.coded_error import CodedError, CodedKeyError, CodedValueEr
 from podcast_mcp.util.ffmpeg_policy import ffmpeg_policy
 from podcast_mcp.util.fingerprint import FileStamp, file_stamp
 from podcast_mcp.util.hashing import sha256_file
-from podcast_mcp.util.process import is_in_process_media_tool, run
+from podcast_mcp.util.process import is_in_process_media_tool
 from podcast_mcp.util.project_state import render_lock
 from podcast_mcp.util.tracks import dialogue_track_ids
 from podcast_mcp.util.workspace_paths import resolve_under_workspace, resolve_within
@@ -343,8 +343,7 @@ def _discard(directory: Path) -> None:
 
 def _decode(engine: FFmpegEngine, recording: Path, wav: Path) -> None:
     """PCM of the recording's first audio stream, as the Edited render reads its source."""
-    cmd = [engine.ffmpeg, "-y", "-i", str(recording), "-map", "0:a:0"]
-    run([*cmd, "-acodec", "pcm_s16le", str(wav)], check=True, capture_output=True)
+    engine.export_audio(recording, wav, codec="pcm_s16le", extra_args=["-map", "0:a:0"])
 
 
 def _encode(engine: FFmpegEngine, wav: Path, directory: Path) -> tuple[float, list[str]]:
