@@ -385,34 +385,53 @@ export const CHECKS: FeedView = feedView({
   ],
 });
 
+const UNTITLED_AT_512: Finding = {
+  key: "item.chapters",
+  severity: "warn",
+  platform: null,
+  message: "A chapter at 5:12 has no title",
+  fix: null,
+};
+
+const SHARED_AT_1000: Finding = {
+  key: "item.chapters",
+  severity: "warn",
+  platform: null,
+  message: "2 chapters start at 10:00",
+  fix: null,
+};
+
+const TROUBLE_CHAPTERS = derived(
+  [
+    { at: 0, title: "Cold open" },
+    { at: 312, title: "" },
+    { at: 600.1, title: "The old mill" },
+    { at: 600.4, title: "What the river wanted" },
+  ],
+  "4 chapters",
+);
+
 export const CHAPTER_TROUBLE: FeedView = feedView({
+  sections: { chapters: TROUBLE_CHAPTERS },
+  extra: [UNTITLED_AT_512, SHARED_AT_1000],
+});
+
+export const CHAPTER_ONLY: FeedView = feedView({
+  sections: { chapters: TROUBLE_CHAPTERS },
+  extra: [UNTITLED_AT_512, SHARED_AT_1000],
+});
+
+export const CHAPTER_ONE: FeedView = feedView({
   sections: {
     chapters: derived(
       [
         { at: 0, title: "Cold open" },
         { at: 312, title: "" },
-        { at: 600.1, title: "The old mill" },
-        { at: 600.4, title: "What the river wanted" },
       ],
-      "4 chapters",
+      "2 chapters",
     ),
   },
-  extra: [
-    {
-      key: "item.chapters",
-      severity: "warn",
-      platform: null,
-      message: "A chapter at 5:12 has no title",
-      fix: null,
-    },
-    {
-      key: "item.chapters",
-      severity: "warn",
-      platform: null,
-      message: "2 chapters start at 10:00",
-      fix: null,
-    },
-  ],
+  extra: [UNTITLED_AT_512],
 });
 
 const FIRST_RUN_ITEM: Scalars = {

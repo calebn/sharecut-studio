@@ -187,26 +187,30 @@ export const Checks: Story = {
   },
 };
 
+const chapterTroublePlay: Story["play"] = async ({ canvasElement, args }) => {
+  const view = within(canvasElement);
+  await expect(
+    view.getByRole("button", { name: "Edit chapters" }),
+  ).toBeVisible();
+  await userEvent.click(view.getByText("Checks"));
+  await expect(view.getByText("2 chapters start at 10:00")).toBeVisible();
+  await userEvent.click(
+    view.getByRole("button", {
+      name: "Edit chapters: A chapter at 5:12 has no title",
+    }),
+  );
+  await expect(args.onOpenSource).toHaveBeenCalledWith("chapters");
+};
+
 export const ChapterTrouble: Story = {
   args: { view: CHAPTER_TROUBLE },
-  decorators: [
-    (Story) => (
-      <div style={{ inlineSize: "23.4375rem", maxInlineSize: "100%" }}>
-        <Story />
-      </div>
-    ),
-  ],
-  play: async ({ canvasElement, args }) => {
-    const view = within(canvasElement);
-    await userEvent.click(view.getByText("Checks"));
-    await expect(view.getByText("2 chapters start at 10:00")).toBeVisible();
-    await userEvent.click(
-      view.getByRole("button", {
-        name: "Edit chapters: A chapter at 5:12 has no title",
-      }),
-    );
-    await expect(args.onOpenSource).toHaveBeenCalledWith("chapters");
-  },
+  play: chapterTroublePlay,
+};
+
+export const ChapterTroublePhone: Story = {
+  args: { view: CHAPTER_TROUBLE },
+  globals: { viewport: { value: "mobile360", isRotated: false } },
+  play: chapterTroublePlay,
 };
 
 export const StaleFile: Story = {

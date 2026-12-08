@@ -40,6 +40,11 @@ _COMMAND_FIXES = {
 }
 
 
+_SOURCE_FIXES = {
+    "item.chapters": "podcast edit list-chapters, then podcast edit update-chapter --title … --at-time …",
+}
+
+
 def _fix_text(fix: dict[str, Any] | None) -> str:
     if fix is None:
         return ""
@@ -71,7 +76,7 @@ def _show_text(view: dict[str, Any]) -> str:
         )
     for finding in view["findings"]:
         where = f" {finding['platform']}" if finding["platform"] else ""
-        fix = _fix_text(finding["fix"])
+        fix = _fix_text(finding["fix"]) or _SOURCE_FIXES.get(finding["key"], "")
         lines.append(
             f"{finding['severity']}{where}: {finding['message']}" + (f"  ({fix})" if fix else "")
         )

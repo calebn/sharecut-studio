@@ -1,5 +1,5 @@
 {
-  "about": "Chapter findings on item.chapters: chapters in, findings out (severity and exact message, in order). Read by tests/test_chapter_checks_golden.py and by gui/web FeedChecks.test.tsx; there is no TypeScript copy of the checks. shiftedFrom lists the times before a cut moved them. The clock is the one in chapter_seconds.json.",
+  "about": "Chapter findings on item.chapters: chapters in, findings out (severity, platform, message and at, in order). platform is the pill the finding carries (null for warns, Apple for the long-title info). at is the first at of the chapter group the message names; it is test metadata and not on the wire. Read by tests/test_chapter_checks_golden.py and by gui/web FeedChecks.test.tsx; there is no TypeScript copy of the checks. shiftedFrom lists the times before a cut moved them. The clock is the one in chapter_seconds.json.",
   "cases": [
     {
       "name": "clean",
@@ -30,7 +30,9 @@
       "findings": [
         {
           "severity": "warn",
-          "message": "A chapter at 5:12 has no title"
+          "platform": null,
+          "message": "A chapter at 5:12 has no title",
+          "at": 312
         }
       ]
     },
@@ -49,7 +51,9 @@
       "findings": [
         {
           "severity": "warn",
-          "message": "A chapter at 1:00 has no title"
+          "platform": null,
+          "message": "A chapter at 1:00 has no title",
+          "at": 60
         }
       ]
     },
@@ -68,7 +72,9 @@
       "findings": [
         {
           "severity": "warn",
-          "message": "A chapter at 1:00 has no title"
+          "platform": null,
+          "message": "A chapter at 1:00 has no title",
+          "at": 60
         }
       ]
     },
@@ -87,7 +93,9 @@
       "findings": [
         {
           "severity": "warn",
-          "message": "2 chapters start at 0:12"
+          "platform": null,
+          "message": "2 chapters start at 0:12",
+          "at": 12.0
         }
       ]
     },
@@ -110,7 +118,44 @@
       "findings": [
         {
           "severity": "warn",
-          "message": "3 chapters start at 0:12"
+          "platform": null,
+          "message": "3 chapters start at 0:12",
+          "at": 12.0
+        }
+      ]
+    },
+    {
+      "name": "two shared seconds",
+      "chapters": [
+        {
+          "at": 12.0,
+          "title": "Intro"
+        },
+        {
+          "at": 12.4,
+          "title": "Mill"
+        },
+        {
+          "at": 70.1,
+          "title": "Dam"
+        },
+        {
+          "at": 70.6,
+          "title": "Weir"
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warn",
+          "platform": null,
+          "message": "2 chapters start at 0:12",
+          "at": 12.0
+        },
+        {
+          "severity": "warn",
+          "platform": null,
+          "message": "2 chapters start at 1:10",
+          "at": 70.1
         }
       ]
     },
@@ -143,7 +188,9 @@
       "findings": [
         {
           "severity": "warn",
-          "message": "2 chapters start at 0:10"
+          "platform": null,
+          "message": "2 chapters start at 0:10",
+          "at": 10.2
         }
       ],
       "shiftedFrom": [
@@ -166,11 +213,15 @@
       "findings": [
         {
           "severity": "warn",
-          "message": "2 chapters at 0:07 have no title"
+          "platform": null,
+          "message": "2 chapters at 0:07 have no title",
+          "at": 7.0
         },
         {
           "severity": "warn",
-          "message": "2 chapters start at 0:07"
+          "platform": null,
+          "message": "2 chapters start at 0:07",
+          "at": 7.0
         }
       ]
     },
@@ -195,7 +246,9 @@
       "findings": [
         {
           "severity": "warn",
-          "message": "A chapter at 1:02:05 has no title"
+          "platform": null,
+          "message": "A chapter at 1:02:05 has no title",
+          "at": 3725
         }
       ]
     },
@@ -210,7 +263,9 @@
       "findings": [
         {
           "severity": "warn",
-          "message": "A chapter at 1:00:00 has no title"
+          "platform": null,
+          "message": "A chapter at 1:00:00 has no title",
+          "at": 3599.96
         }
       ]
     },
@@ -225,7 +280,9 @@
       "findings": [
         {
           "severity": "info",
-          "message": "Apple suggests chapter titles under 45 characters."
+          "platform": "Apple",
+          "message": "Apple suggests chapter titles under 45 characters.",
+          "at": 0
         }
       ]
     }

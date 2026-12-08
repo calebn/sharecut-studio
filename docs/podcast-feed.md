@@ -178,8 +178,8 @@ The rest of the Apple and Podcasting 2.0 elements are rows you set only when you
 Every finding has a severity, the platform it protects, a message and, when one exists, the fix.
 
 - **blocker**: the XML would break RSS 2.0 or the podcast minimum. A missing show, title, description or website, an audio file that was never exported, an export with only a WAV, or no address for the audio file. A blocker never stops the audio export.
-- **warn**: a platform will complain, or listeners will see the problem. A chapter with no title ("A chapter at 5:12 has no title", "2 chapters at 0:07 have no title") or chapters that start in the same printed second ("2 chapters start at 0:12"; neither has a platform, and neither blocks writing, Copy or export). Missing intro, language, category, explicit flag or artwork (Apple), notes over 10,000 characters (Apple) or 4,000 bytes (PSP-1), a soundbite outside 15 to 120 seconds, a speaker listed as a guest (Podcasting 2.0).
-- **info**: optional or advisory. A long title (Spotify), no owner email, no episode number, a changed pin, and what a flag does to apps once it is set (`channel.block`, `channel.complete`, `channel.newFeedUrl`).
+- **warn**: a platform will complain, or listeners will see the problem. A chapter with no title ("A chapter at 5:12 has no title", "2 chapters at 0:07 have no title") or chapters that start in the same printed second ("2 chapters start at 0:12"; neither has a platform, and neither blocks writing, Copy or export). Missing intro, language, category, explicit flag or artwork (Apple), notes over 10,000 characters (Apple) or 4,000 bytes (PSP-1), a soundbite outside 15 to 120 seconds, a speaker listed as a guest (Podcasting 2.0). The readiness strip and the CLI point a chapter finding at the chapter tools.
+- **info**: optional or advisory. A long title (Spotify), a chapter title of 45 characters or more (Apple), no owner email, no episode number, a changed pin, and what a flag does to apps once it is set (`channel.block`, `channel.complete`, `channel.newFeedUrl`).
 
 Findings sort blocker, warn, info.
 

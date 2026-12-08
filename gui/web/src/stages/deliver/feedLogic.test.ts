@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { at, first } from "../../test/at";
 import type { Finding } from "../../types/feedView";
 import {
+  CHAPTER_ONE,
   CHECKS,
   CHOOSE_SHOW,
   DRIFTED,
@@ -52,6 +53,13 @@ describe("readiness", () => {
       findings: PENDING.findings.filter((f) => f.key !== "item.intro"),
     };
     expect(readinessTitle(readiness(one))).toBe("1 thing left");
+  });
+
+  it("counts a lone untitled chapter as one thing left", () => {
+    const state = readiness(CHAPTER_ONE);
+    expect(state).toMatchObject({ kind: "open", left: 1, blockers: 0 });
+    expect(state.kind === "open" && state.first.key).toBe("item.chapters");
+    expect(readinessTitle(state)).toBe("1 thing left");
   });
 
   it("is not ready while a pin whose auto value changed stands", () => {
