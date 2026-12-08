@@ -28,7 +28,6 @@ class RangeHistoryParams(TypedDict, total=False):
 
 
 def shorten_excerpt(text: str) -> str:
-    """At most ``EXCERPT_MAX_CHARS`` characters, cut at a word boundary, with an ellipsis."""
     text = re.sub(r"\s+", " ", text).strip().replace('"', "\u201d")
     if len(text) <= EXCERPT_MAX_CHARS:
         return text
@@ -41,7 +40,6 @@ def shorten_excerpt(text: str) -> str:
 def range_excerpt(
     project: EpisodeProject, targets: Sequence[ExactRangeTarget], defaults: EffectiveConfig
 ) -> str | None:
-    """The words spoken in a one-interval range, or None; a failure here never fails the edit."""
     try:
         for target in targets:
             parts = [(span.start, span.end) for span in target.intervals]
@@ -73,7 +71,6 @@ def _distinct_spans(targets: Sequence[ExactRangeTarget]) -> list[tuple[float, fl
 def range_edit_params(
     targets: Sequence[ExactRangeTarget], action: str, action_id: str, propose: bool = False
 ) -> RangeHistoryParams:
-    """Where the edit was: its times for one interval, else how many intervals it had."""
     params = RangeHistoryParams(action_id=action_id, action=action)
     if propose:
         params["propose"] = True
@@ -91,7 +88,6 @@ def add_range_excerpt(
     targets: Sequence[ExactRangeTarget],
     defaults: EffectiveConfig,
 ) -> None:
-    """Add what was said, for a one-interval edit, from ``project`` as it is now."""
     if "interval_count" in params or params.get("propose"):
         return
     excerpt = range_excerpt(project, targets, defaults)

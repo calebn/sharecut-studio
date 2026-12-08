@@ -163,7 +163,6 @@ function settle(key: string, lane: MixLane): void {
   notifyLanes();
 }
 
-/** A queued value stays pending until the replay that saves it has run. */
 function releaseQueuedWhenSaved(key: string, lane: MixLane): void {
   let sawActivity = documentActivityBusy(lane.projectPath);
   const stop = subscribeDocumentActivity(() => {

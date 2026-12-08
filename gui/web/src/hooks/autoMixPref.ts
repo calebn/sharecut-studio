@@ -10,7 +10,6 @@ export function autoMixPaused(): boolean {
   return readLocal(AUTO_MIX_PREF_KEY) === "off";
 }
 
-/** Pause or resume the automatic rebuild in every part of this tab. */
 export function setAutoMixPaused(paused: boolean): void {
   writeLocal(AUTO_MIX_PREF_KEY, paused ? "off" : "on");
   for (const listener of [...listeners]) listener();
@@ -33,7 +32,6 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** Whether the automatic rebuild is paused, following changes from this or another tab. */
 export function useAutoMixPaused(): boolean {
   return useSyncExternalStore(subscribe, autoMixPaused, () => false);
 }

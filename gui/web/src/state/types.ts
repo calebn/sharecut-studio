@@ -455,7 +455,6 @@ export interface DawState {
   renderPreviewManual: boolean;
   renderPreviewOwnJobId: string | null;
   mixRefreshFailed: MixRefreshFailure | null;
-  /** Id of the newest render that ended cancelled, so the automatic rebuild can tell a cancel it did not send. */
   renderPreviewCancelledJob: string | null;
   /** Audio import / track ingest in flight. */
   ingestBusy: boolean;

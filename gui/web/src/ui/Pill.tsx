@@ -8,7 +8,6 @@ type Props = {
   tone?: PillTone;
   title?: string;
   className?: string;
-  /** Id of text that describes the chip; the chip then takes keyboard focus so it can be read. */
   describedBy?: string;
   children: ReactNode;
 };
