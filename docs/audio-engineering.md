@@ -1329,8 +1329,9 @@ Three checks make the context an agent's ears at edit boundaries (#775):
   and clustered the same way; the line that holds the most copies (its slope refitted
   through them) replaces the steady lag when its count is less probable under a null
   searched the same way than the steady count is under the steady null. The profile then
-  reports `drift_ppm` and `lag_ms` at the copies' middle, and reads the level along the
-  line (#5589). Chance
+  reports `drift_ppm` (its slope refitted as the median slope across the kept copies, so a
+  few chance copies can't lever it), `lag_ms` at `lag_at_sec` (the consistent copies' median
+  time; `null` for a steady lag), and reads the level along the line (#5589). Chance
   peaks between independent voices also cluster near 0 ms (full overlap gives the
   normalised correlation its largest variance at small lags), which is where a
   same-room path sits, so every pair is scored against its own **null**: the same

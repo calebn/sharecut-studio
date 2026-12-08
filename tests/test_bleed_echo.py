@@ -197,8 +197,9 @@ def test_bleed_under_clock_drift_is_found_on_its_drift_line(ppm: float) -> None:
     assert profile.echo_risk(cfg) is True
     assert profile.drift_ppm == pytest.approx(ppm, abs=5.0)
     assert profile.consistent_frames >= 0.6 * profile.copy_frames
-    # lag_ms is the lag at the copies' middle; each 60 s block reads within 2 ms of the line.
-    assert profile.lag_ms == pytest.approx(60.0 + ppm * 1e-3 * 300.0, abs=2.0)
+    # lag_ms is the line's lag at lag_at_sec, the consistent copies' median time.
+    assert profile.lag_at_sec is not None and 100.0 < profile.lag_at_sec < 500.0
+    assert profile.lag_ms == pytest.approx(60.0 + ppm * 1e-3 * profile.lag_at_sec, abs=1.0)
     steady = _pair(
         host,
         guest,
@@ -207,7 +208,7 @@ def test_bleed_under_clock_drift_is_found_on_its_drift_line(ppm: float) -> None:
         bleed_track_id="guest",
         config=EchoConfig(max_drift_ppm=0.0),
     )
-    assert steady.drift_ppm == 0.0
+    assert steady.drift_ppm == 0.0 and steady.lag_at_sec is None
     assert steady.consistent_frames < 0.2 * steady.copy_frames
     assert profile.to_dict(cfg)["drift_ppm"] == pytest.approx(ppm, abs=5.0)
 
@@ -724,7 +725,8 @@ def test_profiles_pinned() -> None:
         "null_copy_rate=0.41884328358208955, "
         "null_consistent_rate=0.012126865671641791, "
         "long_delay_regions=(), "
-        "drift_ppm=0.0)]"
+        "drift_ppm=0.0, "
+        "lag_at_sec=None)]"
     )
 
 
@@ -848,3 +850,18 @@ def test_periodic_harmonic_burst_locks_to_zero_lag_over_300ms_window() -> None:
     assert profile.echo_risk(cfg) is True
     assert profile.lag_ms == pytest.approx(0.0, abs=0.5)
     assert profile.consistent_frames == profile.copy_frames
+
+
+def test_drift_fit_reports_the_lag_where_the_echo_has_copies():
+    """An echo over the first 100 s of 600 s is read at its own middle, not the span's."""
+    from podcast_mcp.engines.bleed_echo import _consistent
+
+    rng = np.random.default_rng(3)
+    frame_sec = 0.1
+    echo = [(i, 20.0 + 0.08 * (i * frame_sec - 50.0), 0.6) for i in range(1000)]
+    noise = [(i, float(rng.uniform(-200.0, 200.0)), 0.3) for i in range(1000, 6000, 5)]
+    fit = _consistent(echo + noise, EchoConfig(), frame_sec=frame_sec, drift=True)
+    assert fit.mid_sec == pytest.approx(50.0, abs=1.0)
+    assert fit.slope_ms_per_sec == pytest.approx(0.08, abs=0.002)
+    lag = np.median([lag - fit.trend_ms(idx * frame_sec) for idx, lag, _ in fit.rows])
+    assert lag == pytest.approx(20.0, abs=0.5)
