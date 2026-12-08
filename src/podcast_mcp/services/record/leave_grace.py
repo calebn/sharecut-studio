@@ -208,10 +208,15 @@ class LeaveGrace:
                         return
                 self._leave_now(participant_id, connection_id, self._model())
         except WorkspaceQuiescingError:
-            # the room is closing: drop the hold so the tile never reads Reconnecting… for good
+            # a quiesce can be undone: try again later rather than leave the hold stranded
             with leaves.lock:
-                if leaves.held.get(key) is pending:
-                    leaves.held.pop(key, None)
+                retry = leaves.held.get(key) is pending and not pending.cancelled
+            if retry and pending.fire is not None:
+                pending.handle = _schedule_leave(
+                    PARTICIPANT_RECONNECT_GRACE_MS / 1000, pending.fire
+                )
+                if pending.cancelled:
+                    pending.handle.cancel()
         except (RecordStateError, RecordAuthzError, RoomFullError):
             return
 

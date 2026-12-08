@@ -580,7 +580,7 @@ def test_a_chosen_leave_shows_left_at_once(minimal_project, sample_wav, captured
     assert len(_applied_leaves(published, pid)) == 1
 
 
-def test_a_closing_workspace_drops_the_hold_instead_of_reconnecting_for_good(
+def test_a_hold_that_fires_while_the_workspace_is_quiescing_tries_again(
     minimal_project, sample_wav, captured_leaves, monkeypatch
 ):
     ws, room, client = _room(minimal_project, sample_wav)
@@ -588,13 +588,19 @@ def test_a_closing_workspace_drops_the_hold_instead_of_reconnecting_for_good(
     pid = echo["participant_id"]
     svc = _svc(ws, room)
     _close(sock)
-    assert _held_since(svc.snapshot(), pid) is not None
+    first = captured_leaves.leaves[-1]
 
     def quiescing(_workspace):
         raise WorkspaceQuiescingError("closing")
 
-    monkeypatch.setattr(leave_grace, "operation", quiescing)
-    captured_leaves.fire_all()
+    with monkeypatch.context() as patched:
+        patched.setattr(leave_grace, "operation", quiescing)
+        first.fn()
+    retry = captured_leaves.leaves[-1]
+    assert retry is not first and retry.delay_s == 5.0
+    assert _held_since(svc.snapshot(), pid) is not None
+    retry.fn()
+    assert _person(svc, pid)["connected"] is False
     assert _held_since(svc.snapshot(), pid) is None
 
 
