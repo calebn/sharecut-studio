@@ -705,8 +705,13 @@ def overlap_normalized_ncc(
     *,
     max_lag_sec: float = LOCAL_BLEED_MAX_LAG_SEC,
     mask: np.ndarray | None = None,
+    signed: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Compute zero-mean overlap-normalized ``|NCC|`` across ``[-max_lag_sec, +max_lag_sec]``."""
+    """Compute zero-mean overlap-normalized ``|NCC|`` across ``[-max_lag_sec, +max_lag_sec]``.
+
+    ``signed=True`` keeps the sign, for envelopes: a victim that gets quieter whenever the
+    peer talks (a ducked noise floor) is anti-correlated, which is not bleed.
+    """
     n = min(victim_samples.size, peer_samples.size)
     if sample_rate <= 0 or max_lag_sec <= 0.0 or n < 16:
         return np.empty(0, dtype=np.int64), np.empty(0, dtype=np.float64)
@@ -739,9 +744,8 @@ def overlap_normalized_ncc(
     usable = (cnt >= min_overlap) & (var_v >= min_energy) & (var_p >= min_energy)
     scores = np.zeros(lags.size, dtype=np.float64)
     if np.any(usable):
-        scores[usable] = np.clip(
-            np.abs(cov[usable]) / np.sqrt(var_v[usable] * var_p[usable]), 0.0, 1.0
-        )
+        corr = cov[usable] / np.sqrt(var_v[usable] * var_p[usable])
+        scores[usable] = np.clip(corr, -1.0, 1.0) if signed else np.clip(np.abs(corr), 0.0, 1.0)
     return lags, scores
 
 

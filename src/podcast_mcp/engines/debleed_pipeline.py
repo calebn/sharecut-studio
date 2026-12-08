@@ -44,7 +44,7 @@ from podcast_mcp.util.timebase import SourceSec
 from podcast_mcp.util.wav import open_wav, pcm_wav_header
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
-DEBLEED_ENGINE_REV = 1
+DEBLEED_ENGINE_REV = 2
 _DEFAULT_SAMPLE_RATE = 48000
 _SPAN_FRAME_SEC = 0.02
 _SPAN_MIN_DEPTH_DB = 6.0

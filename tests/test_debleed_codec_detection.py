@@ -70,6 +70,24 @@ def test_quiet_codec_bleed_is_found_and_removed(bleed_db: float) -> None:
     assert abs(_change_db(tracks["peer"], res.tracks["peer"], 0.0, 18.0)) <= 0.25
 
 
+def test_noise_floor_ducked_while_the_host_talks_is_not_bleed() -> None:
+    """A guest track whose room noise drops whenever the host talks (a ducking app or
+    noise gate) moves against the host, not with it; that is not bleed to remove."""
+    tracks = _turn_taking(None)
+    peer = tracks["peer"].astype(np.float64)
+    n = peer.size
+    win = round(0.05 * SR)
+    env = np.sqrt(np.convolve(peer**2, np.full(win, 1.0 / win), mode="same"))
+    duck = np.where(env > 0.01, 0.1, 1.0)
+    duck = np.convolve(duck, np.full(win, 1.0 / win), mode="same")
+    victim = tracks["victim"].astype(np.float64)
+    ducked = victim * np.r_[duck[: round(12.0 * SR)], np.ones(n - round(12.0 * SR))]
+    tracks["victim"] = (ducked * 4.0).astype(np.float32)
+    res = apply_hybrid_debleed(tracks, SR)
+    assert not res.couplings[("victim", "peer")].coherent
+    assert abs(_change_db(tracks["victim"], res.tracks["victim"], 0.0, 18.0)) <= 0.25
+
+
 def test_turn_taking_without_bleed_is_left_alone() -> None:
     tracks = _turn_taking(None)
     res = apply_hybrid_debleed(tracks, SR)

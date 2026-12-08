@@ -121,7 +121,11 @@ def test_guard_floor_caps_stage_two_at_a_light_duck() -> None:
     mask[100:200] = True
     floor = protection_floor_gain(mask, HOP, cfg)
     cap = 10.0 ** (-cfg.max_attenuation_db / 20.0)
-    assert np.allclose(floor[100:200], cap)
+    # A short attack ramp avoids a click, then the floor sits at the cap.
+    attack = round(cfg.floor_attack_ms / 1000.0 / HOP)
+    assert floor[100] > 0.3 * cap
+    assert floor[100 + 2 * attack] > 0.9 * cap
+    assert np.allclose(floor[100 + 5 * attack : 200], cap, rtol=0.01)
     assert floor[:100].max() == 0.0
     # Eases off after the run instead of snapping shut on the next syllable.
     assert 0.0 < floor[210] < cap
@@ -130,10 +134,25 @@ def test_guard_floor_caps_stage_two_at_a_light_duck() -> None:
 
 def test_retention_votes_only_while_the_peer_talks() -> None:
     cfg = DoubleTalkConfig()
-    det = np.zeros(4)
-    applied = np.array([-0.5, -9.0, -0.5, -9.0])
-    peer_on = np.array([True, True, False, False])
+    det = np.zeros(60)
+    # Stage 1 cut most frames hard (bleed) and left a few alone (the victim's own voice).
+    applied = np.tile([-0.5, -9.0, -9.0], 20)
+    peer_on = np.ones(60, dtype=bool)
+    peer_on[45:] = False
     votes = retention_evidence(det, applied, peer_on, cfg)
     assert votes[0] > 0.9  # Stage 1 left the frame alone: the victim's own voice
     assert votes[1] < 0.05  # Stage 1 took most of it: bleed
-    assert votes[2] == 0.0 and votes[3] == 0.0
+    assert not votes[45:].any()
+
+
+def test_retention_stays_silent_when_stage_one_left_the_pair_alone() -> None:
+    """A skipped or barely cut pair keeps every frame, which says nothing about who talks."""
+    cfg = DoubleTalkConfig()
+    det = np.zeros(200)
+    peer_on = np.ones(200, dtype=bool)
+    assert not retention_evidence(det, np.zeros(200), peer_on, cfg).any()
+    assert not retention_evidence(det, np.full(200, -2.0), peer_on, cfg).any()
+    # Too few peer frames to judge.
+    few = np.zeros(200, dtype=bool)
+    few[:5] = True
+    assert not retention_evidence(det, np.full(200, -9.0), few, cfg).any()
