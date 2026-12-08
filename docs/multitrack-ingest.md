@@ -368,7 +368,9 @@ absolute sample that is not digital silence): unclipped, one click or bump that 
 both tracks carries the whole peak, and unrelated real speech peaked at z 30 to 65. The
 lag is used only when its clipped peak stands at least 10 standard deviations above the
 other lags (`CROSS_SPEAKER_MIN_PEAK_Z`) with at least 60 s of live audio, not digital
-silence, in both windows (`CROSS_SPEAKER_MIN_LIVE_SEC`); otherwise the speaker is held
+silence, in both windows (`CROSS_SPEAKER_MIN_LIVE_SEC`, counted in 10 ms frames that are
+mostly not exact zeros, so the zero crossings and quiet floor of integer PCM count as
+live); otherwise the speaker is held
 at 0 with `align_method: audio_rejected`. The old rule took any raw peak of 0.05.
 Measured with `uv run python scripts/benchmark_cross_speaker_offsets.py --windows W
 --trials 60 --null-trials 360` (tracks built from the lab's mic clips and LibriSpeech,
@@ -392,7 +394,8 @@ of its speech, so give `ingest consolidate` and `ingest report` a longer
 the old rule gated pairs took a wrong lag in 2% to 28% of trials. The lab's one same-room
 pair (`lana_uh_cluster`, Audra and Caleb) scores 14.3 at its 157 ms lag but is 25 s long.
 Not modelled: codecs, a remote call's network echo and music beds. A long WAV window is
-read in several reads (one read stops at 16 MiB, 29 s of 96 kHz 24-bit stereo). The rows
+read in several reads (one read stops at 16 MiB, 29 s of 96 kHz 24-bit stereo), and a
+window past the file's end stops there without an ffmpeg run. The rows
 of `ingest report` carry `correlation_peak`, `peak_z` and `correlation_live_sec`, and an
 audio lag under z 12 (`CLEAR_AUDIO_PEAK_Z`) is reported at medium confidence at best
 (#5589).

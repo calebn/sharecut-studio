@@ -40,9 +40,10 @@ PEAK_LOBE_SEC = 0.010
 # overlap: bleed scored 11.2 to 18.3 and one unrelated pair of 96 reached 11.9.
 ACOUSTIC_MIN_PEAK_Z = 10.0
 # The wide cross-speaker search clips each track at this many robust standard deviations
-# (from the median absolute sample) before correlating. Unclipped, one click or bump that
-# lands in both tracks carries the whole peak: unrelated real speech peaked at z 25 to 66 on
-# 30 to 90 s windows (scripts/benchmark_cross_speaker_offsets.py, #5589).
+# (from the median absolute sample that is not digital silence) before correlating.
+# Unclipped, one click or bump that lands in both tracks carries the whole peak: unrelated
+# real speech peaked at z 30 to 65 on 60 to 90 s windows
+# (scripts/benchmark_cross_speaker_offsets.py, #5589).
 ROBUST_CLIP_SIGMA = 2.0
 # A cross-speaker lag is used only when its clipped peak stands this far above the other
 # lags, with at least this much live audio (not digital silence) in both windows. Chance
@@ -447,9 +448,6 @@ def load_mono_window(
     return samples
 
 
-_MAX_WINDOW_READS = 64
-
-
 def load_whole_mono_window(
     path: Path,
     *,
@@ -459,33 +457,54 @@ def load_whole_mono_window(
     ffmpeg: str | None = None,
 ) -> np.ndarray:
     """``load_mono_window`` for the whole duration. One WAV read stops at 16 MiB of PCM
-    (29 s of 96 kHz 24-bit stereo), so the rest is read in further windows until the
-    duration or the file runs out."""
+    (29 s of 96 kHz 24-bit stereo), so a WAV is read in further windows until the duration
+    or the file runs out; the file's end stops the reads without falling back to ffmpeg.
+    Other containers decode the whole window in one ffmpeg run."""
+    want = round(duration_sec * sample_rate)
     parts: list[np.ndarray] = []
     got = 0
-    want = round(duration_sec * sample_rate)
-    for _ in range(_MAX_WINDOW_READS):
-        if got >= want:
-            break
+    while got < want:
         try:
-            part = load_mono_window(
+            part, _n = read_wav_mono_window(
                 path,
                 start_sec=start_sec + got / sample_rate,
                 duration_sec=(want - got) / sample_rate,
-                sample_rate=sample_rate,
-                ffmpeg=ffmpeg,
+                out_rate=sample_rate,
             )
-        except AudioWindowUnavailableError:
-            if parts:
-                break  # the file ended between reads
-            raise
+        except (OSError, ValueError):
+            part = np.zeros(0, dtype=np.float64)
         if part.size == 0:
             break
-        parts.append(part)
+        parts.append(np.asarray(part, dtype=np.float32))
         got += part.size
     if not parts:
-        raise AudioWindowUnavailableError(no_audio_decoded_message(path))
+        return load_mono_window(
+            path,
+            start_sec=start_sec,
+            duration_sec=duration_sec,
+            sample_rate=sample_rate,
+            ffmpeg=ffmpeg,
+        )
     return np.concatenate(parts)[:want]
+
+
+# Live audio is counted per frame this long: a frame is live when most of its samples are
+# not exactly zero. Per sample, the zero crossings and quiet room tone of integer PCM would
+# read a 60 s window as under 60 s live; per frame, only a gate's digital silence counts out.
+_LIVE_FRAME_SEC = 0.010
+
+
+def live_audio_sec(x: np.ndarray, sample_rate: int) -> float:
+    """Seconds of ``x`` that are live audio, not digital silence (see ``_LIVE_FRAME_SEC``)."""
+    frame = max(1, round(_LIVE_FRAME_SEC * sample_rate))
+    nonzero = x != 0
+    full = nonzero.size // frame * frame
+    counts = nonzero[:full].reshape(-1, frame).sum(axis=1)
+    live = int(np.count_nonzero(2 * counts > frame)) * frame
+    tail = nonzero[full:]
+    if tail.size and 2 * int(tail.sum()) > tail.size:
+        live += tail.size
+    return live / sample_rate
 
 
 def _standardize(x: np.ndarray, clip_sigma: float | None) -> np.ndarray:
@@ -519,7 +538,7 @@ def estimate_offset_from_arrays(
     n = min(len(ref), len(src))
     if n < sample_rate:
         raise AudioWindowUnavailableError("analysis window too short for correlation")
-    live_sec = min(np.count_nonzero(ref[:n]), np.count_nonzero(src[:n])) / sample_rate
+    live_sec = min(live_audio_sec(ref[:n], sample_rate), live_audio_sec(src[:n], sample_rate))
     ref = _standardize(ref[:n], clip_sigma)
     src = _standardize(src[:n], clip_sigma)
 
