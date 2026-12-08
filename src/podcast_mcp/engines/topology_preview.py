@@ -21,7 +21,12 @@ import numpy as np
 
 from podcast_mcp.engines.debleed_envelope import downsample_for_coupling, shift_frames
 from podcast_mcp.engines.level_profile import LevelProfile
-from podcast_mcp.engines.track_topology import FRAME_SEC, PEER_VOICE_OVER_ROOM_DB
+from podcast_mcp.engines.track_topology import (
+    FRAME_SEC,
+    OWN_VOICE_DOMINANCE_DB,
+    PEER_VOICE_OVER_ROOM_DB,
+    VOICE_LEVEL_PERCENTILE,
+)
 from podcast_mcp.util.dsp import frame_rms_db
 
 PreviewVoice = Literal["both", "peer", "own"]
@@ -53,6 +58,13 @@ def _frames_db(samples: np.ndarray, sample_rate: int) -> np.ndarray:
     ds, ds_sr = downsample_for_coupling(np.asarray(samples), sample_rate)
     frame = max(1, round(FRAME_SEC * ds_sr))
     return frame_rms_db(ds.astype(np.float64), frame, frame)
+
+
+def _voice_db(frames_db: np.ndarray, profile: LevelProfile) -> float:
+    voiced = frames_db[frames_db >= profile.room_db + PEER_VOICE_OVER_ROOM_DB]
+    if voiced.size == 0:
+        return float(profile.speech_db)
+    return float(np.percentile(voiced, VOICE_LEVEL_PERCENTILE))
 
 
 def _widen(mask: np.ndarray, frames: int) -> np.ndarray:
@@ -90,7 +102,12 @@ def voice_masks(
     t_db, p_db = t_db[:n], p_db[:n]
     lag_frames = round((lag_ms or 0.0) / 1000.0 / FRAME_SEC)
     p_db = shift_frames(p_db, lag_frames, fill=float(np.min(p_db, initial=0.0)))
-    peer_on = _runs_only(p_db >= peer_profile.room_db + PEER_VOICE_OVER_ROOM_DB)
+    # As in the classifier, a frame where the track leads the peer by a wide margin, each
+    # against its own voice, is the track's speaker echoing into the peer's mic.
+    leads = (t_db - _voice_db(t_db, track_profile)) - (
+        p_db - _voice_db(p_db, peer_profile)
+    ) > OWN_VOICE_DOMINANCE_DB
+    peer_on = _runs_only((p_db >= peer_profile.room_db + PEER_VOICE_OVER_ROOM_DB) & ~leads)
     margin = max(1, round(_WORD_MARGIN_SEC / FRAME_SEC))
     own_on = (t_db >= track_profile.room_db + PEER_VOICE_OVER_ROOM_DB) & ~_widen(peer_on, margin)
     return peer_on, _runs_only(own_on)
@@ -128,8 +145,8 @@ def _best_window(
 def pick_decision_preview(peer_on: np.ndarray, own_on: np.ndarray) -> tuple[PreviewClip, ...]:
     """One ten-second clip holding both voices, else up to two five-second clips, one each.
 
-    Deterministic: the earliest of equally good spots wins. Empty when neither voice
-    talks long enough to hear.
+    Deterministic: the earliest of equally good spots wins. Two clips that land on one
+    span become one ``both`` clip. Empty when neither voice talks long enough to hear.
     """
     n = min(peer_on.size, own_on.size)
     peer_on, own_on = peer_on[:n].astype(bool), own_on[:n].astype(bool)
@@ -151,4 +168,7 @@ def pick_decision_preview(peer_on: np.ndarray, own_on: np.ndarray) -> tuple[Prev
         )
         if start is not None:
             clips.append(_clip(voice, start, width, n))
+    if len(clips) == 2 and (clips[0].start, clips[0].end) == (clips[1].start, clips[1].end):
+        # One span serves both voices (a short recording, or masks that do not split).
+        return (PreviewClip("both", clips[0].start, clips[0].end),)
     return tuple(clips)

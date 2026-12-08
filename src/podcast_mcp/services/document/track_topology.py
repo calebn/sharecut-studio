@@ -230,6 +230,23 @@ def _preview(
     }
 
 
+def _empty_report(start: float | None, end: float | None) -> TrackTopologyReport:
+    """Fewer than two dialogue tracks with audio: nothing to pair, nothing decoded."""
+    win_start = max(0.0, float(start or 0.0))
+    return {
+        "schema": SCHEMA_VERSION,
+        "window": {
+            "clock": "timeline",
+            "start": round(win_start, 3),
+            "end": round(max(win_start, float(end if end is not None else win_start)), 3),
+            "truncated": False,
+        },
+        "pairs": [],
+        "findings": [],
+        "summary": {"pair_count": 0, "finding_count": 0},
+    }
+
+
 class TrackTopologyService:
     """Classify how each dialogue track pair relates, over a workspace."""
 
@@ -242,6 +259,8 @@ class TrackTopologyService:
         """Classify every dialogue track pair across ``[start, end]`` of the timeline."""
         project = self._ws.project
         dialogue_ids, pair_ids = _resolve_pair_ids(project, None, None)
+        if not pair_ids:
+            return _empty_report(start, end)
         win_start, win_end = _resolve_window_bounds(project, dialogue_ids, start, end)
         truncated = end is None and win_end - win_start > MAX_ANALYSIS_SEC
         if truncated:
