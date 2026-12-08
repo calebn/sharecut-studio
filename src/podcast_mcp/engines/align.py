@@ -320,9 +320,8 @@ def read_open_wav_mono_window(
         wf.setpos(start - lead)
         raw = wf.readframes(lead + count + tail)
     except RuntimeError:
-        # ``wave`` raises RuntimeError seeking past the RIFF chunk: a header that claims more
-        # audio than the file holds (cut-off copy, unfinished 0xFFFFFFFF size). The window
-        # starts past the real end.
+        # ``wave`` seeking past the RIFF chunk: the data size claims more than the file holds
+        # (an unfinished 0xFFFFFFFF size), and the window starts past the real end.
         return np.zeros(0, dtype=np.float64), 0
     bytes_read = len(raw)
     from podcast_mcp.util.wav_pcm import decode_integer_pcm_mono
