@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
+import { attachDebleedBands } from "./debleedBands";
 import { postDocumentCommand } from "./documentCommand";
 import { e2eProjectPath } from "./env";
 import {
@@ -13,7 +14,6 @@ import { inspectSelection } from "./stageNav";
 // The Inspector card for an automatic reduction must not cover a band's pick:
 // the picks exist only while the card is open, so the card has to make room.
 const CLIENT_ID = "e2e-inspector-bleed-picks-landscape";
-const BAND = { fade_out_ms: 5, fade_in_ms: 5 };
 const JOINS_S = [8, 14, 15.5, 20, 26, 32];
 
 test.use({
@@ -60,7 +60,6 @@ function splitAtJoin(joinS: number) {
   const project = readProject();
   const left = project.timeline.clips[0];
   left.source_end = joinS;
-  left.off_speaker_mute_regions = [{ start_s: 4, end_s: joinS, ...BAND }];
   project.timeline.clips.splice(1, 0, {
     ...left,
     id: "bleed-right",
@@ -69,11 +68,12 @@ function splitAtJoin(joinS: number) {
     timeline_start: joinS,
     fade_in_ms: 500,
     fade_out_ms: 500,
-    off_speaker_mute_regions: [
-      { start_s: joinS, end_s: joinS + 6, ...BAND },
-      { start_s: 54, end_s: 60, ...BAND },
-    ],
   });
+  attachDebleedBands(project, left.track_id, [
+    { start_s: 4, end_s: joinS },
+    { start_s: joinS, end_s: joinS + 6 },
+    { start_s: 54, end_s: 60 },
+  ]);
   writeProject(project);
 }
 
@@ -83,10 +83,10 @@ function bandsOnLowerLane() {
   const guest = project.timeline.clips.find(
     (clip: { track_id: string }) => clip.track_id === "guest",
   );
-  guest.off_speaker_mute_regions = [
-    { start_s: 10, end_s: 16, ...BAND },
-    { start_s: 54, end_s: 60, ...BAND },
-  ];
+  attachDebleedBands(project, guest.track_id, [
+    { start_s: 10, end_s: 16 },
+    { start_s: 54, end_s: 60 },
+  ]);
   writeProject(project);
   return guest.id as string;
 }

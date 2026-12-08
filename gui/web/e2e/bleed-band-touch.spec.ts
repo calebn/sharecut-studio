@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { LONG_PRESS_MS } from "../src/hooks/gestureConstants";
 import { TOUCH_HIT_RADIUS_PX } from "../src/timeline/hitCandidates";
+import { attachDebleedBands } from "./debleedBands";
 import { postDocumentCommand } from "./documentCommand";
 import { e2eProjectPath } from "./env";
 import {
@@ -16,7 +17,6 @@ import { type Point, touch, watchCommands } from "./touchTimeline";
 const CLIENT_ID = "e2e-bleed-band-touch";
 const JOIN_S = 20;
 const HOLD_MARGIN_MS = 250;
-const BAND = { fade_out_ms: 5, fade_in_ms: 5 };
 
 const VIEWPORTS = [
   { name: "phone portrait", width: 390, height: 844, phone: true },
@@ -35,7 +35,6 @@ test.beforeEach(async () => {
   const project = JSON.parse(fs.readFileSync(projectPath, "utf8"));
   const left = project.timeline.clips[0];
   left.source_end = JOIN_S;
-  left.off_speaker_mute_regions = [{ start_s: 4, end_s: JOIN_S, ...BAND }];
   project.timeline.clips.splice(1, 0, {
     ...left,
     id: "bleed-right",
@@ -44,11 +43,12 @@ test.beforeEach(async () => {
     timeline_start: JOIN_S,
     fade_in_ms: 500,
     fade_out_ms: 500,
-    off_speaker_mute_regions: [
-      { start_s: JOIN_S, end_s: JOIN_S + 6, ...BAND },
-      { start_s: 54, end_s: 60, ...BAND },
-    ],
   });
+  attachDebleedBands(project, left.track_id, [
+    { start_s: 4, end_s: JOIN_S },
+    { start_s: JOIN_S, end_s: JOIN_S + 6 },
+    { start_s: 54, end_s: 60 },
+  ]);
   fs.writeFileSync(projectPath, `${JSON.stringify(project, null, 2)}\n`);
   await switchE2eProject(projectPath);
 });

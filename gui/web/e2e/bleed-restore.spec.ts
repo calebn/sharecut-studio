@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { expect, test } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
+import { attachDebleedBands } from "./debleedBands";
 import { createRelocatedE2eProject } from "./liveProject";
 import { openPhoneTimeline, rememberInspectorDetent } from "./phoneTimeline";
 import { withShareableProject } from "./shareableProject";
@@ -12,14 +13,11 @@ function createBleedRestoreProject(prefix: string) {
   const project = JSON.parse(fs.readFileSync(projectPath, "utf8"));
   const selected = project.timeline.clips[0];
   selected.source_end = 8;
-  selected.off_speaker_mute_regions = [
-    { start_s: 4, end_s: 6, fade_out_ms: 5, fade_in_ms: 5 },
-  ];
+  attachDebleedBands(project, selected.track_id, [{ start_s: 4, end_s: 6 }]);
   const other = {
     ...selected,
     id: "bleed-other-occurrence",
     timeline_start: 10,
-    off_speaker_mute_regions: [],
   };
   project.timeline.clips.push(other);
   fs.writeFileSync(projectPath, `${JSON.stringify(project, null, 2)}\n`);
@@ -56,7 +54,7 @@ for (const viewport of [
           name: "Automatic regions in this clip",
         });
         const region = regions.getByRole("button", {
-          name: /^Automatic speaker mute Timeline .* Source /,
+          name: /^Automatic reduction Timeline .* Source /,
         });
         await expect(region).toBeVisible();
         const restore = page.getByRole("button", {
