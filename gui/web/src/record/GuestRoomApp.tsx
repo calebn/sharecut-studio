@@ -38,10 +38,10 @@ import {
   joinMic,
   lostTakeDockLine,
   storageSeenBy,
-  tookPart,
 } from "./guestRoomModel";
 import { guestTabTitle } from "./guestTabTitle";
 import { coversLocalTakes, deviceWork, ownSaving } from "./guestTakeOutcome";
+import { tookPart } from "./guestTakeRoster";
 import { headphonesRule, readHeadphonesEnv } from "./headphonesRule";
 import { type ByteSink, createOpfsSink } from "./keeper/store";
 import { LeaveUnsentDialog } from "./LeaveUnsentDialog";
