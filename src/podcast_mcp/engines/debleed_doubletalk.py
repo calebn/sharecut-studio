@@ -37,10 +37,10 @@ class DoubleTalkConfig:
     """Tuning for run-level double-talk protection in the Stage 2 expander."""
 
     enabled: bool = True
-    retention_mid_db: float = -3.0
+    retention_mid_gain_db: float = -3.0
     retention_span_db: float = 1.0
     min_over_room_db: float = 12.0
-    retention_engage_db: float = -4.5
+    retention_engage_gain_db: float = -4.5
     retention_engage_percentile: float = 25.0
     retention_min_frames: int = 20
     retention_min_stage1_db: float = 3.0
@@ -75,11 +75,12 @@ def retention_evidence(
     retention_db = np.asarray(v_apply_db, dtype=np.float64) - np.asarray(v_det_db, np.float64)
     observed = retention_db[peer_active]
     if observed.size < cfg.retention_min_frames or (
-        float(np.percentile(observed, cfg.retention_engage_percentile)) > cfg.retention_engage_db
+        float(np.percentile(observed, cfg.retention_engage_percentile))
+        > cfg.retention_engage_gain_db
     ):
         return np.zeros_like(retention_db)
     span = max(cfg.retention_span_db, 0.1)
-    z = np.clip((retention_db - cfg.retention_mid_db) / span, -_SIGMOID_CLIP, _SIGMOID_CLIP)
+    z = np.clip((retention_db - cfg.retention_mid_gain_db) / span, -_SIGMOID_CLIP, _SIGMOID_CLIP)
     return np.where(peer_active, 1.0 / (1.0 + np.exp(-2.0 * z)), 0.0)
 
 
