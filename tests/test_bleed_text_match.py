@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -446,6 +447,84 @@ def test_echo_twin_path_takes_its_lag_from_the_twins_or_the_acoustic_measurement
     assert echo_twin_path(few, _echo_profile("guest", "host", lag_ms=3.0)) == EchoTwinPath(
         "guest", "host", 0.003, 0.15, 0
     )
+
+
+_DRIFT_PPM = 100.0
+_DRIFT_ANCHOR_SEC = 1800.0
+_DRIFT_BASE_LAG_SEC = -0.14
+_DRIFT_WORDS = ("one", "two", "three", "four", "five", "six", "seven", "eight")
+
+
+def _drift_lag(t: float) -> float:
+    return _DRIFT_BASE_LAG_SEC + _DRIFT_PPM * 1e-6 * (t - _DRIFT_ANCHOR_SEC)
+
+
+def _drifting_project(tmp_path: Path, *, copies: int) -> tuple[EpisodeProject, list[float]]:
+    """A guest speaking every 300 s for an hour; the host mic's ASR copy of each word sits
+    at a lag that walks +100 ppm (+0.36 s over the hour, past the 150 ms tolerance)."""
+    starts = [float(t) for t in range(60, 3600, 300)][: max(copies, 1)]
+    guest = [(_DRIFT_WORDS[i % 8], t, 0.3, 0.9) for i, t in enumerate(starts)]
+    host = [(_DRIFT_WORDS[i % 8], t + _drift_lag(t), 0.3, 1.0) for i, t in enumerate(starts)]
+    project = _echo_project(tmp_path, host=_words(*host[:copies]), guest=_words(*guest))
+    for clip in project.timeline.clips:
+        clip.source_end = 3700.0
+    return project, starts
+
+
+def _drifting_profile() -> EchoPairProfile:
+    return replace(
+        _echo_profile("guest", "host", lag_ms=_drift_lag(_DRIFT_ANCHOR_SEC) * 1000.0),
+        drift_ppm=_DRIFT_PPM,
+        lag_at_sec=_DRIFT_ANCHOR_SEC,
+    )
+
+
+def test_echo_twin_path_follows_a_drifting_lag_over_an_hour(tmp_path: Path) -> None:
+    """Twins an hour apart sit 0.36 s apart: one steady lag keeps only the densest bin's
+    few, while the drift line holds every copy."""
+    project, starts = _drifting_project(tmp_path, copies=len(range(60, 3600, 300)))
+    profile = _drifting_profile()
+    path = echo_twin_path(project, profile)
+    assert path.drift_ppm == _DRIFT_PPM
+    assert path.anchor_sec == _DRIFT_ANCHOR_SEC
+    assert path.twins == len(starts)
+    assert path.lag_sec == pytest.approx(_DRIFT_BASE_LAG_SEC, abs=1e-6)
+    for t in starts:
+        assert path.is_twin(t, t + _drift_lag(t)) is True
+    assert path.is_twin(starts[0], starts[0] + _drift_lag(starts[-1])) is False
+
+    steady = echo_twin_path(project, replace(profile, drift_ppm=0.0, lag_at_sec=None))
+    assert steady.twins < path.twins
+    assert steady.drift_ppm == 0.0 and steady.anchor_sec == 0.0
+    assert not steady.is_twin(starts[-1], starts[-1] + _drift_lag(starts[-1]))
+
+
+def test_echo_twin_path_with_few_twins_still_follows_the_acoustic_drift(tmp_path: Path) -> None:
+    project, starts = _drifting_project(tmp_path, copies=3)
+    path = echo_twin_path(project, _drifting_profile())
+    assert path.twins == 0
+    assert path.lag_sec == pytest.approx(_drift_lag(_DRIFT_ANCHOR_SEC))
+    assert path.is_twin(starts[0], starts[0] + _drift_lag(starts[0])) is True
+    assert path.is_twin(starts[-1], starts[-1] + _drift_lag(starts[-1])) is True
+    steady = echo_twin_path(project, replace(_drifting_profile(), drift_ppm=0.0, lag_at_sec=None))
+    assert steady.is_twin(starts[0], starts[0] + _drift_lag(starts[0])) is False
+
+
+def test_echo_twin_losers_catch_copies_all_along_a_drifting_path(tmp_path: Path) -> None:
+    project, starts = _drifting_project(tmp_path, copies=len(range(60, 3600, 300)))
+    with patch(
+        "podcast_mcp.engines.audio_audit._rms_for_track_at_timeline",
+        side_effect=lambda project, track_id, t_start, t_end, **kwargs: (
+            -24.0 if track_id == "host" else -25.0
+        ),
+    ):
+        losers = overlap_text_match_losers(
+            project,
+            policy=AnalysisPolicy(bleed_text_match_enabled=True),
+            echo_pairs=[_drifting_profile()],
+            defaults=load_defaults(),
+        )
+    assert [e["word_index"] for e in losers if e["track_id"] == "host"] == list(range(len(starts)))
 
 
 def test_echo_twin_paths_retain_two_way_room_pairs(tmp_path: Path) -> None:

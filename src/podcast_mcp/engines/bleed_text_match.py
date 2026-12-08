@@ -39,9 +39,18 @@ class EchoTwinPath:
     tolerance_sec: float = ECHO_TWIN_TOLERANCE_SEC
     twins: int = 0
     two_way: bool = False
+    # Two recorders' clocks run apart (50 to 100 ppm is 0.18 to 0.36 s over an hour), so a
+    # measured path's lag walks: ``lag_sec`` holds at ``anchor_sec`` and moves by
+    # ``drift_ppm`` microseconds per second from there (#5589). Both stay 0 for a steady lag.
+    drift_ppm: float = 0.0
+    anchor_sec: float = 0.0
+
+    def lag_at(self, source_start: float) -> float:
+        """The path's lag for a source word starting at ``source_start`` (session clock)."""
+        return self.lag_sec + self.drift_ppm * 1e-6 * (source_start - self.anchor_sec)
 
     def is_twin(self, source_start: float, bleed_start: float) -> bool:
-        return abs((bleed_start - source_start) - self.lag_sec) <= self.tolerance_sec
+        return abs((bleed_start - source_start) - self.lag_at(source_start)) <= self.tolerance_sec
 
 
 @dataclass(frozen=True)
@@ -63,8 +72,19 @@ def _lane_words(project: EpisodeProject, track_id: str) -> list[_LaneWord]:
     return out
 
 
-def _twin_deltas(source_words: list[_LaneWord], bleed_words: list[_LaneWord]) -> list[float]:
-    """``bleed.start - source.start`` for every identical-text pair within the search lag."""
+def _twin_deltas(
+    source_words: list[_LaneWord],
+    bleed_words: list[_LaneWord],
+    *,
+    drift_ppm: float = 0.0,
+    anchor_sec: float = 0.0,
+) -> list[float]:
+    """``bleed.start - source.start`` for every identical-text pair within the search lag.
+
+    With ``drift_ppm`` each delta is taken back along the drift line to ``anchor_sec``, so
+    twins an hour apart fall in one bin and the search lag bounds the lag at the anchor.
+    """
+    slope = drift_ppm * 1e-6
     by_token: dict[str, list[float]] = defaultdict(list)
     for lw in source_words:
         if tok := normalize_token(lw.word.text):
@@ -72,7 +92,7 @@ def _twin_deltas(source_words: list[_LaneWord], bleed_words: list[_LaneWord]) ->
     deltas: list[float] = []
     for lw in bleed_words:
         for start in by_token.get(normalize_token(lw.word.text), ()):
-            d = lw.start - start
+            d = lw.start - start - slope * (start - anchor_sec)
             if abs(d) <= ECHO_TWIN_MAX_LAG_SEC:
                 deltas.append(d)
     return deltas
@@ -82,20 +102,40 @@ def echo_twin_path(project: EpisodeProject, profile: EchoPairProfile) -> EchoTwi
     """The transcript-side lag of a measured bleed path.
 
     With at least ``ECHO_TWIN_MIN_TWINS`` identical-text twins the lag is the median
-    delta around their densest 50 ms bin; with fewer, the acoustic lag stands in.
+    delta around their densest 50 ms bin; with fewer, the acoustic lag stands in. A
+    measured clock drift (``profile.drift_ppm``, with the second ``lag_at_sec`` where
+    ``lag_ms`` holds) carries into the path either way, so the lag follows the line and
+    stays within tolerance over a long episode (#5589).
     """
+    anchor = profile.lag_at_sec
+    ppm = profile.drift_ppm if anchor is not None and round(profile.drift_ppm) != 0 else 0.0
+    anchor_sec = anchor if anchor is not None and ppm else 0.0
     deltas = _twin_deltas(
         _lane_words(project, profile.source_track_id),
         _lane_words(project, profile.bleed_track_id),
+        drift_ppm=ppm,
+        anchor_sec=anchor_sec,
     )
     if len(deltas) < ECHO_TWIN_MIN_TWINS:
         lag = (profile.lag_ms or 0.0) / 1000.0
-        return EchoTwinPath(profile.source_track_id, profile.bleed_track_id, lag, twins=0)
+        return EchoTwinPath(
+            profile.source_track_id,
+            profile.bleed_track_id,
+            lag,
+            twins=0,
+            drift_ppm=ppm,
+            anchor_sec=anchor_sec,
+        )
     bins = Counter(round(d / _TWIN_BIN_SEC) for d in deltas)
     center = bins.most_common(1)[0][0] * _TWIN_BIN_SEC
     near = [d for d in deltas if abs(d - center) <= ECHO_TWIN_TOLERANCE_SEC]
     return EchoTwinPath(
-        profile.source_track_id, profile.bleed_track_id, median(near), twins=len(near)
+        profile.source_track_id,
+        profile.bleed_track_id,
+        median(near),
+        twins=len(near),
+        drift_ppm=ppm,
+        anchor_sec=anchor_sec,
     )
 
 
