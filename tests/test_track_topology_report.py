@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from tests.test_bleed_diagnose import _make_two_track_project
 from tests.test_debleed_candidates import SR
-from tests.test_track_topology import _scene
+from tests.test_track_topology import _delayed, _scene, _voices
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app as cli_app
@@ -100,6 +100,38 @@ def test_voice_masks_split_a_combined_recording_by_speaker() -> None:
     assert _talk_sec(own_on, 1.0, 6.0) <= 0.2
     assert _talk_sec(own_on, 7.2, 12.4) >= 3.0
     assert _talk_sec(peer_on, 7.2, 12.4) <= 0.2
+
+
+def test_the_owners_voice_echoing_into_the_clean_mic_is_not_the_peer() -> None:
+    """Without headphones the clean mic picks up the combined track's owner too."""
+    tracks = _scene("combined", 0.0)
+    _, guest_voice, _ = _voices()
+    host = (tracks["host"] + _delayed(guest_voice, 5.0, -12.0, SR)).astype(np.float32)
+    guest = tracks["guest"]
+    peer_on, own_on = voice_masks(
+        guest, host, SR, track_profile(guest, SR), track_profile(host, SR), lag_ms=60.0
+    )
+    assert _talk_sec(peer_on, 7.2, 12.4) <= 0.2
+    assert _talk_sec(own_on, 7.2, 12.4) >= 3.0
+    (clip,) = pick_decision_preview(peer_on, own_on)
+    assert clip.voice == "both"
+
+
+def test_clips_that_land_on_one_span_become_one() -> None:
+    peer = _mask(2.4, (0.0, 1.2))
+    own = _mask(2.4, (1.25, 2.4))
+    assert pick_decision_preview(peer, own) == pick_decision_preview(peer, own)
+    (clip,) = pick_decision_preview(peer, own)
+    assert (clip.voice, clip.start, clip.end) == ("both", 0.0, 2.4)
+
+
+def test_a_single_track_has_nothing_to_pair(tmp_path: Path) -> None:
+    path = _project(tmp_path, "combined")
+    ws = ProjectWorkspace.open(path)
+    ws.project.timeline.tracks = ws.project.timeline.tracks[:1]
+    report = TrackTopologyService(ws).report()
+    assert report["pairs"] == [] and report["findings"] == []
+    assert report["summary"] == {"pair_count": 0, "finding_count": 0}
 
 
 def _project(tmp_path: Path, kind: str, level_db: float = 0.0) -> Path:
