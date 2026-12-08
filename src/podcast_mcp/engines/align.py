@@ -256,6 +256,19 @@ def _readable_wav(path: Path) -> bool:
         return False
 
 
+def _cut_off_wav(path: Path) -> bool:
+    """Whether ``path`` is an empty ``.wav`` or a WAV whose header ends before its data."""
+    if path.suffix.lower() != ".wav":
+        return False
+    try:
+        with open_wav(path):
+            return False
+    except EOFError:
+        return True
+    except (OSError, wave.Error):
+        return False
+
+
 def read_open_wav_mono_window(
     wf: wave.Wave_read,
     *,
@@ -294,8 +307,14 @@ def read_open_wav_mono_window(
     margin = _antialias_margin(in_rate, out_rate) if filtered else 0
     lead = min(margin, start)
     tail = min(margin, nframes - start - count)
-    wf.setpos(start - lead)
-    raw = wf.readframes(lead + count + tail)
+    try:
+        wf.setpos(start - lead)
+        raw = wf.readframes(lead + count + tail)
+    except RuntimeError:
+        # ``wave`` raises RuntimeError seeking past the RIFF chunk: a header that claims more
+        # audio than the file holds (cut-off copy, unfinished 0xFFFFFFFF size). The window
+        # starts past the real end.
+        return np.zeros(0, dtype=np.float64), 0
     bytes_read = len(raw)
     from podcast_mcp.util.wav_pcm import decode_integer_pcm_mono
 
@@ -480,9 +499,10 @@ def load_whole_mono_window(
 ) -> np.ndarray:
     """``load_mono_window`` for the whole duration. One WAV read stops at 16 MiB of PCM
     (29 s of 96 kHz 24-bit stereo), so a WAV is read in further windows until the duration
-    or the file runs out; the file's end stops the reads, and a WAV that ends before the
-    window raises ``AudioWindowUnavailableError``, without falling back to ffmpeg. Other
-    containers decode the whole window in one ffmpeg run."""
+    or the file runs out; the file's end stops the reads, also where the header claims more
+    audio than the file holds. A WAV that ends before the window, or an empty or cut-off one,
+    raises ``AudioWindowUnavailableError`` without falling back to ffmpeg. Other containers
+    decode the whole window in one ffmpeg run."""
     want = round(duration_sec * sample_rate)
     parts: list[np.ndarray] = []
     got = 0
@@ -494,7 +514,7 @@ def load_whole_mono_window(
                 duration_sec=(want - got) / sample_rate,
                 out_rate=sample_rate,
             )
-        except (OSError, ValueError):
+        except (OSError, ValueError, EOFError):  # EOFError: empty, or a cut-off header
             part = np.zeros(0, dtype=np.float64)
         if part.size == 0:
             break
@@ -504,6 +524,9 @@ def load_whole_mono_window(
         if want > 0 and _readable_wav(path):
             # A WAV that ends before the window starts: a short recording, not a decode job.
             raise AudioWindowUnavailableError(f"{path.name} ends before the analysis window")
+        if want > 0 and _cut_off_wav(path):
+            # No audio to decode; the extract's probe reports the file.
+            raise AudioWindowUnavailableError(f"{path.name} is cut off before its audio")
         return load_mono_window(
             path,
             start_sec=start_sec,

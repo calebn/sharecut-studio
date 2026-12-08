@@ -399,6 +399,52 @@ def test_cross_speaker_offsets_skips_a_wav_that_ends_before_the_window_without_f
     assert results["Guest"].offset_sec == pytest.approx(0.1, abs=0.002)
 
 
+@pytest.mark.parametrize("header", ["cut_off_copy", "data_size_past_the_riff_end"])
+def test_cross_speaker_offsets_stops_at_the_real_end_of_a_wav_that_claims_more(
+    tmp_path: Path, header: str
+) -> None:
+    sr = 8000
+    rng = np.random.default_rng(9)
+    host = rng.standard_normal(160 * sr) * 0.05
+    bleed = np.concatenate([np.zeros(sr // 10), host])[: host.size] * 0.1
+    ref, other = tmp_path / "host.wav", tmp_path / "guest.wav"
+    _noise_wav(ref, host)
+    _noise_wav(other, rng.standard_normal(host.size) * 0.05 + bleed)
+    # 110 s of the 160 s claimed: the first window holds 50 s, under the live-audio bar, so the
+    # later windows start past the real end.
+    data = bytearray(other.read_bytes())[: 44 + 110 * sr * 2]
+    assert data[36:40] == b"data"
+    if header == "data_size_past_the_riff_end":  # RIFF size patched, data size left unset
+        data[4:8] = (len(data) - 8).to_bytes(4, "little")
+        data[40:44] = b"\xff\xff\xff\xff"
+    other.write_bytes(bytes(data))
+    with patch.object(align, "run", side_effect=AssertionError("ffmpeg ran")):
+        guest = cross_speaker_offsets(
+            [("Host", [ref]), ("Guest", [other])],
+            analysis_start_sec=60.0,
+            analysis_duration_sec=90.0,
+        )["Guest"]
+    assert guest.live_sec == pytest.approx(50.0)
+    assert guest.peak_z is not None and guest.peak_z >= align.CROSS_SPEAKER_MIN_PEAK_Z
+    assert guest.offset_sec == 0.0  # held: too little live audio to take the lag
+
+
+@pytest.mark.parametrize("cut", [0, 20])
+def test_cross_speaker_offsets_holds_an_empty_or_cut_off_wav_without_ffmpeg(
+    tmp_path: Path, cut: int
+) -> None:
+    sr = 8000
+    ref, other = tmp_path / "host.wav", tmp_path / "guest.wav"
+    _noise_wav(ref, np.random.default_rng(10).standard_normal(160 * sr) * 0.05)
+    _noise_wav(other, np.zeros(sr))
+    other.write_bytes(other.read_bytes()[:cut])  # empty, or the header cut off at 20 bytes
+    with patch.object(align, "run", side_effect=AssertionError("ffmpeg ran")):
+        guest = cross_speaker_offsets(
+            [("Host", [ref]), ("Guest", [other])], analysis_start_sec=60.0
+        )["Guest"]
+    assert (guest.offset_sec, guest.correlation_peak) == (0.0, 0.0)
+
+
 def test_consolidate_two_speaker_manifest(sample_wav: Path, tmp_path: Path) -> None:
     audio_dir = tmp_path / "audio"
     audio_dir.mkdir()
