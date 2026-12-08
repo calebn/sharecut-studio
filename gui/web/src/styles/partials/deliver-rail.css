@@ -1,0 +1,116 @@
+.dv-wide {
+  display: grid;
+  flex: 1;
+  grid-template-columns: clamp(17.5rem, 32cqi, 22.5rem) minmax(0, 1fr);
+  min-block-size: 0;
+  inline-size: 100%;
+}
+
+.dv-wide .dv-rail {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+  border-inline-end: 1px solid var(--color-border-subtle);
+  background: var(--color-bg-surface);
+}
+
+.dv-wide .dv-rail-list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-block-size: 0;
+  overflow-y: auto;
+  padding: var(--space-4);
+}
+
+.dv-wide .dv-rail-foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-block-start: 1px solid var(--color-border-subtle);
+  background: var(--color-bg-surface);
+}
+
+.dv-wide .dv-rail-row .sys-status {
+  min-block-size: 4rem;
+  padding-inline: var(--space-3);
+  border-inline-start: 0.1875rem solid transparent;
+  border-radius: var(--radius-sm);
+}
+
+.dv-wide .dv-rail-row .sys-status-line {
+  min-block-size: 4rem;
+  align-items: center;
+}
+
+.dv-wide .dv-rail-row [data-row-control] {
+  flex: 1;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-1);
+}
+
+.dv-wide .dv-rail-row:has([aria-current="true"]) .sys-status {
+  border-inline-start-color: var(--color-accent);
+  background: var(--color-accent-subtle);
+}
+
+.dv-wide .sys-status-pill {
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-xl);
+  background: var(--color-bg-sunken);
+  font-size: var(--font-size-ui);
+  white-space: nowrap;
+}
+
+.dv-wide .dv-readiness-toggle {
+  inline-size: 100%;
+}
+
+.dv-wide .dv-bench {
+  min-block-size: 0;
+  overflow-y: auto;
+  padding: var(--space-5);
+}
+
+.dv-wide .dv-bench-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  max-inline-size: 65rem;
+}
+
+.dv-wide .dv-bench .sys-status-children {
+  padding-block: var(--space-3);
+}
+
+@container dv-stage (max-width: 50rem) {
+  .dv-wide {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-y: auto;
+  }
+
+  .dv-wide .dv-rail {
+    display: contents;
+  }
+
+  .dv-wide .dv-rail-list {
+    overflow-y: visible;
+  }
+
+  .dv-wide .dv-rail-foot {
+    position: sticky;
+    inset-block-end: 0;
+    z-index: 1;
+    order: 2;
+  }
+
+  .dv-wide .dv-bench {
+    overflow-y: visible;
+  }
+}

@@ -1,16 +1,20 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { mountDeliverChapterAdd } from "../../commands/deliverChapterAdd";
+import { useNowSec } from "../../hooks/useNowSec";
+import { useDawStore } from "../../state/dawStore";
 import { Cover } from "../../system/Cover";
 import { Player } from "../../system/Player";
 import { Skeleton } from "../../system/Skeleton";
 import { StageHandoff } from "../../system/StageHandoff";
-import type { StageId } from "../../types/stage";
+import type { OutputId, StageId } from "../../types/stage";
 import { Toast } from "../../ui";
 import { useKeepFocusInView } from "../../ui/useKeepFocusInView";
 import { ChaptersList } from "./ChaptersList";
 import { ClipsRow } from "./ClipsRow";
 import type { ClipWord } from "./clipTrim";
+import { DeliverRail } from "./DeliverRail";
 import { DeliverSection } from "./DeliverSection";
+import { DeliverWide } from "./DeliverWide";
 import {
   afterExportOf,
   type DeliverFiles,
@@ -31,17 +35,26 @@ import {
   reviewHandoff,
   sentenceStarts,
 } from "./deliverLogic";
+import { EpisodeBench } from "./EpisodeBench";
 import { EpisodeFile } from "./EpisodeFile";
 import { ExportButton } from "./ExportButton";
+import { ExportFoot } from "./ExportFoot";
 import { FeedBench, type FeedBenchProps } from "./FeedBench";
+import { feedSummary } from "./feedLogic";
 import { LastExportRow } from "./LastExportRow";
 import type { ExportScope } from "./outputFacts";
+import {
+  type ListenFacts,
+  OUTPUT_TITLE,
+  type OutputVerbId,
+} from "./outputLogic";
 import { Readiness } from "./Readiness";
 import { TranscriptSection } from "./TranscriptSection";
 import type { TranscriptOptions } from "./transcriptLogic";
 import { useChapterEdits } from "./useChapterEdits";
 import { useClipEdits } from "./useClipEdits";
 import { useDeliverNotices } from "./useDeliverNotices";
+import { copyShowNotes, useDeliverOutputs } from "./useDeliverOutputs";
 import { useFocusRecovery } from "./useFocusRecovery";
 
 export type DeliverStageProps = {
@@ -66,7 +79,14 @@ export type DeliverStageProps = {
   words?: readonly ClipWord[];
   /** Peaks spread evenly over the episode, 0 to 1, for the clip trim strip. */
   peaks?: readonly number[];
-  layout?: "desktop" | "phone";
+  /** "wide" is the rail and one open output; "desktop" the two columns. */
+  layout?: "wide" | "desktop" | "phone";
+  /** Where the open output is remembered on this device. */
+  projectPath?: string | null;
+  /** The Listen link row's facts for the rail; null or absent hides the row there. */
+  listenFacts?: ListenFacts | null;
+  /** Rail verbs the host owns: the Listen link's copy, retry and Refresh mix. */
+  onOutputVerb?: (id: OutputVerbId) => void;
   state?: "ready" | "loading" | "error";
   /** Guests get Review only; Deliver shows a Cover instead of controls. */
   guest?: boolean;
@@ -156,6 +176,9 @@ export function DeliverStage({
   findingClips = false,
   onOpenClipInEdit,
   onRetry,
+  projectPath,
+  listenFacts,
+  onOutputVerb,
 }: DeliverStageProps) {
   const [settings, setSettings] = useState(initialSettings);
   const partRevision = useRef(0);
@@ -234,6 +257,43 @@ export function DeliverStage({
   );
   const shownState = currentExportState(scopedExport, request);
   const exporting = shownState.phase === "running";
+  const wide = layout === "wide";
+  const nowSec = useNowSec(wide && lastExportNowMs === undefined);
+  const readinessOpen = useDawStore((s) => s.deliverView.readinessOpen);
+  const setDeliverView = useDawStore((s) => s.setDeliverView);
+  const feedData = feed?.data;
+  const outputs = useDeliverOutputs({
+    enabled: wide && !guest && state !== "error",
+    projectPath,
+    whole: {
+      exportState,
+      exportScope,
+      settings,
+      clips,
+      chapters,
+      edits,
+      loudnessChoice: hostedLoudness ? hostedLoudness.choice : undefined,
+      wholeNamedFiles,
+    },
+    facts: {
+      loading,
+      exportBlocker: blocker,
+      files,
+      filesLoading: false,
+      nowMs: lastExportNowMs ?? nowSec * 1000,
+      chapters: chapters.length,
+      clips,
+      findingClips,
+      listen: showLink && listen ? (listenFacts ?? null) : null,
+      feed: feedData
+        ? feedSummary({
+            load: feedData.load,
+            view: feedData.served?.view ?? null,
+            request: feedData.request,
+          })
+        : null,
+    },
+  });
 
   const release = useRef<number | null>(null);
   const clearInFlight = () => {
@@ -299,7 +359,12 @@ export function DeliverStage({
 
   const rows = readinessRows(facts);
   const handoff = reviewHandoff(facts);
-  addRef.current = chapterEdits.add;
+  addRef.current = wide
+    ? () => {
+        outputs.openOutput("chapters");
+        chapterEdits.add();
+      }
+    : chapterEdits.add;
   const sharedState = loading ? "loading" : "ready";
   const transcriptPart = transcript ? (
     <TranscriptSection
@@ -345,16 +410,146 @@ export function DeliverStage({
       commitTitles={clipTitleCommit}
     />
   );
+  const listenPart =
+    !showLink || !listen ? null : state === "loading" ? (
+      <Skeleton layout="list" rows={2} />
+    ) : (
+      <DeliverSection title="Listen link" headingRef={listenHeading}>
+        {listen({
+          highlight: !isPart && shownState.phase === "done" && !namedFiles,
+          phone,
+          returnFocus: () => listenHeading.current,
+        })}
+      </DeliverSection>
+    );
+  const lastExport = loading
+    ? null
+    : { files, running: exporting, nowMs: lastExportNowMs };
+  const feedPart = feed ? <FeedBench {...feed} /> : null;
+  const episode = {
+    settings,
+    total,
+    saveTo,
+    exportState: shownState,
+    files,
+    namedFiles,
+    pendingCuts: facts.suggestions.total - facts.suggestions.decided,
+    state: sharedState,
+    runningPart: exportScope?.current === "part",
+    hasTranscriptSection: Boolean(transcript),
+    options: exportOptions && {
+      ...exportOptions,
+      onExportAgain: exportAgainAndStart,
+    },
+    onSettings: changeSettings,
+    onChangeFolder,
+    onExport: () => startExport(),
+    onCancel,
+  } as const;
+  const after = afterExportOf(
+    isPart || namedFiles ? undefined : files,
+    shownState.phase === "done" ||
+      (shownState.phase === "running" && exportScope?.current !== "part"),
+  );
+  const toastPart = (
+    <Toast
+      className="sys-toast-dock"
+      toast={notices.toast}
+      timeoutMs={toastMs}
+      onUndo={notices.undo ?? undefined}
+      onDismiss={notices.dismiss}
+    />
+  );
+  const playerPart = showPlayer ? (
+    <Player
+      form="bar"
+      playing={playing}
+      time={clock.time}
+      total={clock.total}
+      onPlayPause={() => setPlaying(!playing)}
+    />
+  ) : null;
+  const stageProps = {
+    ref: setRootEl,
+    className: "dv-stage",
+    "data-layout": layout,
+    tabIndex: -1,
+    onPointerDownCapture: notices.dropCarried,
+    onKeyDownCapture: notices.dropCarried,
+  };
+
+  if (wide) {
+    const benches: Record<OutputId, ReactNode> = {
+      episode: (
+        <EpisodeBench
+          episode={episode}
+          lastExport={lastExport}
+          transcript={transcriptPart}
+          dawSession={dawSession}
+        />
+      ),
+      chapters: chaptersPart,
+      listen: listenPart,
+      feed: feedPart,
+      clips: clipsPart,
+    };
+    const onVerb = (id: OutputVerbId) => {
+      if (id === "add-chapter") addRef.current?.();
+      else if (id === "find-clips") {
+        onFindClips();
+        outputs.openOutput("clips", true);
+      } else if (id === "copy-notes")
+        void copyShowNotes(feed?.data.served?.view.notesHtml ?? "");
+      else if (id === "retry-feed") feed?.data.refresh();
+      else onOutputVerb?.(id);
+    };
+    return (
+      <div {...stageProps}>
+        <DeliverWide
+          open={outputs.open}
+          busy={loading}
+          benchTitle={outputs.open === "feed" ? OUTPUT_TITLE.feed : undefined}
+          readiness={
+            <Readiness
+              variant="rail"
+              rows={rows}
+              state={sharedState}
+              onFix={onFix}
+              open={readinessOpen}
+              onToggle={(open) => setDeliverView({ readinessOpen: open })}
+            />
+          }
+          rail={
+            <DeliverRail
+              rows={outputs.rows}
+              next={outputs.next}
+              open={outputs.open}
+              onOpen={(id, by) => outputs.openOutput(id, by === "keyboard")}
+              onVerb={onVerb}
+            />
+          }
+          foot={
+            <ExportFoot
+              exportState={shownState}
+              blocker={blocker}
+              after={after}
+              showShortcut={!isPart}
+              onExport={() => startExport()}
+              onCancel={onCancel}
+            />
+          }
+          bench={outputs.open ? benches[outputs.open] : null}
+        />
+        <div className="dv-foot">
+          {toastPart}
+          {playerPart}
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div
-      ref={setRootEl}
-      className="dv-stage"
-      data-layout={layout}
-      tabIndex={-1}
-      onPointerDownCapture={notices.dropCarried}
-      onKeyDownCapture={notices.dropCarried}
-    >
+    <div {...stageProps}>
       <section
         ref={keepFocusInView}
         className="dv-page"
@@ -364,29 +559,7 @@ export function DeliverStage({
         <Readiness rows={rows} state={sharedState} onFix={onFix} />
         <div className="dv-columns">
           <div className="dv-col">
-            <EpisodeFile
-              settings={settings}
-              total={total}
-              saveTo={saveTo}
-              exportState={shownState}
-              files={files}
-              namedFiles={namedFiles}
-              pendingCuts={facts.suggestions.total - facts.suggestions.decided}
-              state={sharedState}
-              dock={phone}
-              runningPart={exportScope?.current === "part"}
-              hasTranscriptSection={Boolean(transcript)}
-              options={
-                exportOptions && {
-                  ...exportOptions,
-                  onExportAgain: exportAgainAndStart,
-                }
-              }
-              onSettings={changeSettings}
-              onChangeFolder={onChangeFolder}
-              onExport={() => startExport()}
-              onCancel={onCancel}
-            />
+            <EpisodeFile {...episode} dock={phone} />
             {dawSession}
             {phone ? null : (
               <>
@@ -397,26 +570,9 @@ export function DeliverStage({
             )}
           </div>
           <div className="dv-col">
-            {!showLink || !listen ? null : state === "loading" ? (
-              <Skeleton layout="list" rows={2} />
-            ) : (
-              <DeliverSection title="Listen link" headingRef={listenHeading}>
-                {listen({
-                  highlight:
-                    !isPart && shownState.phase === "done" && !namedFiles,
-                  phone,
-                  returnFocus: () => listenHeading.current,
-                })}
-              </DeliverSection>
-            )}
-            {!loading ? (
-              <LastExportRow
-                files={files}
-                running={exporting}
-                nowMs={lastExportNowMs}
-              />
-            ) : null}
-            {feed ? <FeedBench {...feed} /> : null}
+            {listenPart}
+            {lastExport ? <LastExportRow {...lastExport} /> : null}
+            {feedPart}
           </div>
         </div>
         {phone ? (
@@ -433,12 +589,7 @@ export function DeliverStage({
             exporting={exporting}
             showShortcut={!isPart}
             blocker={blocker}
-            after={afterExportOf(
-              isPart || namedFiles ? undefined : files,
-              shownState.phase === "done" ||
-                (shownState.phase === "running" &&
-                  exportScope?.current !== "part"),
-            )}
+            after={after}
             onExport={() => startExport()}
           />
         ) : null}
@@ -453,22 +604,8 @@ export function DeliverStage({
             />
           </div>
         ) : null}
-        <Toast
-          className="sys-toast-dock"
-          toast={notices.toast}
-          timeoutMs={toastMs}
-          onUndo={notices.undo ?? undefined}
-          onDismiss={notices.dismiss}
-        />
-        {showPlayer ? (
-          <Player
-            form="bar"
-            playing={playing}
-            time={clock.time}
-            total={clock.total}
-            onPlayPause={() => setPlaying(!playing)}
-          />
-        ) : null}
+        {toastPart}
+        {playerPart}
       </div>
     </div>
   );
