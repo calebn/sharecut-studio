@@ -85,7 +85,7 @@ function Live({ width, ...props }: ScriptPaneProps & { width?: string }) {
     <div
       style={
         width
-          ? { ...frame, inlineSize: width }
+          ? { ...frame, inlineSize: width, maxInlineSize: "100%" }
           : props.layout === "phone"
             ? phoneFrame
             : frame
