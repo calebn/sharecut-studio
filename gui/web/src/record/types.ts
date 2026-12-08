@@ -147,7 +147,8 @@ export type RecoveryStatus =
   | "incomplete"
   | "sending"
   | "received"
-  | "needs_attention";
+  | "needs_attention"
+  | "not_recorded";
 
 /** Why a received recording did not reach the timeline by itself. */
 export type LandConflictReason = "partial_already_placed" | "suggestion_closed";
@@ -175,6 +176,8 @@ export type RecordSessionParticipant = {
   landed_takes: number[];
   /** Takes whose audio arrived but could not be placed. */
   land_failed_takes: number[];
+  /** Consented takes the person's device reported opening no audio for: nothing to receive. */
+  not_recorded_takes?: number[];
   conflict_reason: LandConflictReason | null;
   recovery_link: RecoveryLink | null;
 };

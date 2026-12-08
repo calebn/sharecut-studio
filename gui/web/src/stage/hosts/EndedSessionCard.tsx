@@ -74,6 +74,7 @@ function recoveryTone(status: RecoveryStatus): PillTone {
       return "neutral";
     case "incomplete":
     case "needs_attention":
+    case "not_recorded":
       return "warning";
   }
 }

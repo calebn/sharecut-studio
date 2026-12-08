@@ -2221,10 +2221,16 @@ export interface RecordSessionParticipantResponse {
   display_name: string;
   role: string;
   track_id: string | null;
-  recovery_status: "incomplete" | "sending" | "received" | "needs_attention";
+  recovery_status:
+    | "incomplete"
+    | "sending"
+    | "received"
+    | "needs_attention"
+    | "not_recorded";
   missing_takes: Array<number>;
   landed_takes: Array<number>;
   land_failed_takes: Array<number>;
+  not_recorded_takes: Array<number>;
   conflict_reason: string | null;
   recovery_link: RecoveryLinkSummary | null;
 }

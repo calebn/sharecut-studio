@@ -189,6 +189,7 @@ class RecordSessionParticipantResponse(BaseModel):
     missing_takes: list[int]
     landed_takes: list[int]
     land_failed_takes: list[int]
+    not_recorded_takes: list[int]
     conflict_reason: str | None
     recovery_link: RecoveryLinkSummary | None
 

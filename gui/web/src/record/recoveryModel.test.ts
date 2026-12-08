@@ -59,7 +59,65 @@ describe("recoveryModel", () => {
       sending: "Sending",
       received: "Received",
       needs_attention: "Needs attention",
+      not_recorded: "Not recorded",
     });
+  });
+
+  it("reads a take the guest's browser reported no audio for as not recorded, not owed, with the link still offered", () => {
+    const one = person({
+      recovery_status: "not_recorded",
+      landed_takes: [],
+      not_recorded_takes: [1],
+    });
+    expect(showsRecoveryStatus(one)).toBe(true);
+    expect(owesAudio(one)).toBe(false);
+    expect(canOfferLink(one)).toBe(true);
+    expect(recoveryDetail(one)).toBe(
+      "Their browser reported no audio for take 2. If they recorded in another browser, send them a recovery link.",
+    );
+    expect(
+      recoveryDetail(
+        person({ recovery_status: "not_recorded", not_recorded_takes: [0, 2] }),
+      ),
+    ).toBe(
+      "Their browser reported no audio for 2 takes. If they recorded in another browser, send them a recovery link.",
+    );
+    expect(
+      recoveryDetail(
+        person({
+          role: "host",
+          recovery_status: "not_recorded",
+          not_recorded_takes: [0],
+        }),
+      ),
+    ).toBe("This device reported no audio for take 1.");
+    expect(
+      canOfferLink(person({ role: "host", recovery_status: "not_recorded" })),
+    ).toBe(false);
+    expect(
+      sessionsOwingAudio([session("s1", { participants: [one] })]),
+    ).toEqual([]);
+    const linked = {
+      ...one,
+      recovery_link: {
+        id: "l1",
+        token: "tok",
+        url: "https://example.test/rec/tok",
+        expires_at: null,
+      },
+    };
+    expect(owesAudio(linked)).toBe(true);
+    expect(
+      sessionsOwingAudio([session("s1", { participants: [linked] })]).map(
+        (s) => s.session_id,
+      ),
+    ).toEqual(["s1"]);
+    expect(
+      recoveryEvents(
+        [session("s1", { participants: [linked] })],
+        [session("s1", { participants: [person()] })],
+      ).map((event) => event.kind),
+    ).toEqual(["received"]);
   });
 
   it("hides recovery status for producers with no takes and shows it for recorded or non-received people", () => {
@@ -80,7 +138,7 @@ describe("recoveryModel", () => {
     ).toBe(true);
   });
 
-  it("offers recovery links only to incomplete or sending guests", () => {
+  it("offers recovery links only to incomplete, sending or not recorded guests", () => {
     expect(canOfferLink(person({ recovery_status: "incomplete" }))).toBe(true);
     expect(canOfferLink(person({ recovery_status: "sending" }))).toBe(true);
     expect(canOfferLink(person({ recovery_status: "received" }))).toBe(false);

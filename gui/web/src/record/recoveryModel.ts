@@ -13,6 +13,7 @@ export const RECOVERY_LABEL: Readonly<Record<RecoveryStatus, string>> = {
   sending: "Sending",
   received: "Received",
   needs_attention: "Needs attention",
+  not_recorded: "Not recorded",
 };
 
 const CONFLICT_CAUSE: Readonly<Record<string, string>> = {
@@ -43,7 +44,8 @@ export function hasRecoveryTakes(person: RecordSessionParticipant): boolean {
   return (
     (person.missing_takes?.length ?? 0) +
       (person.landed_takes?.length ?? 0) +
-      (person.land_failed_takes?.length ?? 0) >
+      (person.land_failed_takes?.length ?? 0) +
+      (person.not_recorded_takes?.length ?? 0) >
     0
   );
 }
@@ -53,17 +55,30 @@ export function showsRecoveryStatus(person: RecordSessionParticipant): boolean {
   return statusOf(person) !== "received" || hasRecoveryTakes(person);
 }
 
-/** Whether the person's audio is not yet received and still needs tracking. */
+/**
+ * Whether the person's audio is not yet received and still needs tracking. A
+ * take reported as holding no audio is waited on only while a recovery link is
+ * out, since the browser that recorded may still send it through that link.
+ */
 export function owesAudio(person: RecordSessionParticipant): boolean {
-  return statusOf(person) !== "received";
+  const status = statusOf(person);
+  if (status === "not_recorded") {
+    return person.recovery_link != null;
+  }
+  return status !== "received";
 }
 
-/** A guest whose recovery link can be copied: audio not yet received, and incomplete or sending. */
+/**
+ * A guest whose recovery link can be copied: audio not yet received, and
+ * incomplete or sending, or reported as not recorded, since that report may
+ * come from a browser other than the one that recorded.
+ */
 export function canOfferLink(person: RecordSessionParticipant): boolean {
   return (
     person.role === "guest" &&
     (person.recovery_status === "incomplete" ||
-      person.recovery_status === "sending")
+      person.recovery_status === "sending" ||
+      person.recovery_status === "not_recorded")
   );
 }
 
@@ -130,6 +145,19 @@ export function recoveryDetail(
       return "Sending now. Their page has to stay open until it finishes.";
     case "needs_attention":
       return conflictCause(person);
+    case "not_recorded": {
+      const takes = person.not_recorded_takes ?? [];
+      const [only] = takes;
+      const which =
+        takes.length === 1 && only !== undefined
+          ? `take ${only + 1}`
+          : takeCountCopy(takes.length);
+      // A report of no audio comes from the browser that last opened the link,
+      // which may not be the one that recorded, so the link stays on offer.
+      return person.role === "guest"
+        ? `Their browser reported no audio for ${which}. If they recorded in another browser, send them a recovery link.`
+        : `This device reported no audio for ${which}.`;
+    }
     case "received":
       return null;
   }

@@ -4,7 +4,7 @@ from typing import Any, Literal
 
 from typing_extensions import TypedDict
 
-RecoveryStatus = Literal["incomplete", "sending", "received", "needs_attention"]
+RecoveryStatus = Literal["incomplete", "sending", "received", "needs_attention", "not_recorded"]
 LandConflictMode = Literal["skip", "add", "replace"]
 
 CONFLICT_PARTIAL_ALREADY_PLACED = "partial_already_placed"

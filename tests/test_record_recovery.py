@@ -45,6 +45,7 @@ from podcast_mcp.services.record import sessions as record_sessions
 from podcast_mcp.services.record.commands import RecordCommand, authorize_record_command
 from podcast_mcp.services.record.landing import record_source_id
 from podcast_mcp.services.record.landing_math import record_source_prefix, session_landed_before
+from podcast_mcp.services.record.service import apply_record_ws_message
 from podcast_mcp.services.record.sessions import _summaries_path
 from podcast_mcp.services.record.upload import KEEPER_SAMPLE_RATE, sha256_hex
 from podcast_mcp.util import host_platform
@@ -1179,6 +1180,93 @@ def test_segment_level_recovery_status_for_paused_resumed_take_and_unrecorded_ho
     assert guest_after["recovery_status"] == "received"
     assert guest_after["landed_takes"] == [0]
     assert guest_after["missing_takes"] == []
+
+
+def test_a_take_the_guest_reported_no_audio_for_reads_not_recorded_not_received(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    """A consented guest whose device opened no segment for a take never reads Received (#5675)."""
+    monkeypatch.delenv("PODCAST_SESSION_AUTHZ", raising=False)
+    _isolate()
+    ws = _seed(minimal_project, sample_wav)
+    room = ShareService(ws).create_record_room()
+    sid = room["session_id"]
+    svc, guest_pid = _consent_room(ws, room)
+    base_ms = (
+        max(
+            (int(p.get("consented_wall_ms") or 0) for p in svc.snapshot()["participants"]),
+            default=0,
+        )
+        + 1_000
+    )
+    svc.submit(_cmd("Start"), now_wall_ms=base_ms)
+    svc.submit(_cmd("Stop"), now_wall_ms=base_ms + 3_000)
+    apply_record_ws_message(
+        svc,
+        {
+            "type": "Record",
+            "command_type": "SegmentReport",
+            "payload": {"take_index": 0, "segments": 0, "final": True},
+            "client_seq": 9,
+        },
+        client_id="rec-guest",
+        role="guest",
+        participant_id=guest_pid,
+        seq=9,
+        capabilities=["join", "monitor"],
+        connection_id="c1",
+    )
+    ShareService(ws).revoke_room(sid)
+
+    client = TestClient(create_app())
+    sessions = {
+        s["session_id"]: s
+        for s in client.get("/api/record/sessions", params={"path": str(ws.path)}).json()[
+            "sessions"
+        ]
+    }
+    guest = next(p for p in sessions[sid]["participants"] if p["participant_id"] == guest_pid)
+    assert guest["recovery_status"] == "not_recorded"
+    assert guest["not_recorded_takes"] == [0]
+    assert guest["missing_takes"] == []
+    assert guest["landed_takes"] == []
+    host = next(
+        p for p in sessions[sid]["participants"] if p["participant_id"] == HOST_PARTICIPANT_ID
+    )
+    assert host["recovery_status"] == "received"
+    assert host["not_recorded_takes"] == []
+
+    # The report may come from a browser that did not record: audio that arrives
+    # later, here through the guest's recovery link, still reads received.
+    minted = ShareService(ws).create_record_recovery_link(session_id=sid, participant_id=guest_pid)
+    pcm = _pcm_samples(KEEPER_SAMPLE_RATE // 2, value=700)
+    wav = _wav_bytes(pcm)
+    up = client.post(
+        f"/api/rec/{minted['token']}/upload",
+        params={
+            "take_index": 0,
+            "segment_index": 0,
+            "part_seq": 0,
+            "sha256": sha256_hex(pcm),
+            "file_sha256": sha256_hex(wav),
+            "final": True,
+            "expected_parts": 1,
+            "join_offset_ms": 0,
+        },
+        headers={"X-Record-Participant": guest_pid},
+        content=pcm,
+    )
+    assert up.status_code == 200, up.text
+    after = {
+        s["session_id"]: s
+        for s in client.get("/api/record/sessions", params={"path": str(ws.path)}).json()[
+            "sessions"
+        ]
+    }
+    guest_after = next(p for p in after[sid]["participants"] if p["participant_id"] == guest_pid)
+    assert guest_after["recovery_status"] == "received"
+    assert guest_after["not_recorded_takes"] == []
+    assert guest_after["landed_takes"] == [0]
 
 
 def _land_host_wav(ws, session_id: str, duration_sec: float, *, take_index: int = 0) -> None:

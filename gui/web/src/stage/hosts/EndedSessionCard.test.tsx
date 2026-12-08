@@ -54,6 +54,36 @@ const mount = (over: Partial<RecordSessionSummary> = {}) =>
   );
 
 describe("EndedSessionCard", () => {
+  it("says Not recorded for a guest whose browser reported no audio for a take, and keeps the recovery link", () => {
+    render(
+      <EndedSessionCard
+        session={{
+          ...base,
+          participants: [
+            person({
+              display_name: "Tess",
+              recovery_status: "not_recorded",
+              landed_takes: [0, 2],
+              not_recorded_takes: [1],
+            }),
+          ],
+        }}
+        trackNames={names}
+        onCopyRecoveryLink={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Not recorded")).toBeInTheDocument();
+    expect(screen.queryByText("Received")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Their browser reported no audio for take 2. If they recorded in another browser, send them a recovery link.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Copy recovery link for Tess" }),
+    ).toBeInTheDocument();
+  });
+
   it("shows the numbered heading with the date, the people, takes and duration, and mapping rows", async () => {
     const { container } = mount();
     const region = screen.getByRole("region", {

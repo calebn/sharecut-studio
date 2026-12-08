@@ -131,6 +131,7 @@ describe("loadHostRecordSessions", () => {
         missing_takes: [],
         landed_takes: [],
         land_failed_takes: [],
+        not_recorded_takes: [],
         conflict_reason: null,
         recovery_link: null,
       },
