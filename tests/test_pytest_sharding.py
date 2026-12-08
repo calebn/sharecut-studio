@@ -10,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-from conftest import shard_of
 from github_yaml import load_github_yaml
 from script_loader import load_script
 
@@ -30,24 +29,37 @@ HOOK_CONFTEST = textwrap.dedent(
     sys.modules["repo_conftest"] = repo
     spec.loader.exec_module(repo)
     pytest_collection_modifyitems = repo.pytest_collection_modifyitems
+    pytest_report_header = repo.pytest_report_header
     """
 )
 
 
-def _collect(tmp_path: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+def _collect(tmp_path: Path, env: dict[str, str], *flags: str) -> subprocess.CompletedProcess[str]:
     (tmp_path / "conftest.py").write_text(HOOK_CONFTEST)
     (tmp_path / "test_six.py").write_text(
         "\n".join(f"def test_{name}(): pass" for name in "abcdef") + "\n"
     )
     clean = {key: value for key, value in os.environ.items() if not key.startswith("PYTEST_SHARD_")}
     return subprocess.run(
-        [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"],
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "--collect-only",
+            *(flags or ("-q",)),
+            "-p",
+            "no:cacheprovider",
+        ],
         cwd=tmp_path,
         env={**clean, **env},
         text=True,
         capture_output=True,
         check=False,
     )
+
+
+def _header(result: subprocess.CompletedProcess[str]) -> str:
+    return next(line for line in result.stdout.splitlines() if line.startswith("shard "))
 
 
 def _ids(result: subprocess.CompletedProcess[str]) -> set[str]:
@@ -65,7 +77,7 @@ def _ids(result: subprocess.CompletedProcess[str]) -> set[str]:
 def test_shard_of_is_a_stable_one_based_hash_of_the_node_id(
     nodeid: str, count: int, expected: int
 ) -> None:
-    assert shard_of(nodeid, count) == expected
+    assert load_script("pytest_shards").hash_shard(nodeid, count) == expected
 
 
 def test_two_shards_partition_the_collected_tests(tmp_path: Path) -> None:
@@ -76,6 +88,17 @@ def test_two_shards_partition_the_collected_tests(tmp_path: Path) -> None:
     assert first | second == whole
     assert not first & second
     assert first and second
+
+
+def test_the_header_names_the_shard_and_what_the_plan_balances(tmp_path: Path) -> None:
+    sharded = {"PYTEST_SHARD_INDEX": "1", "PYTEST_SHARD_COUNT": "6"}
+    assert re.fullmatch(
+        r"shard 1/6: plan balances \d+ modules \(\d+ s planned here, ideal \d+ s\)"
+        r"(; \d+ modules on disk not in plan hash by test id)?",
+        _header(_collect(tmp_path, sharded, "-rN")),
+    )
+    unsharded = _collect(tmp_path, {}, "-rN").stdout.splitlines()
+    assert not [line for line in unsharded if line.startswith("shard ")]
 
 
 @pytest.mark.parametrize(

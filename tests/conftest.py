@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import atexit
+import functools
 import json
 import logging
 import os
@@ -9,12 +10,11 @@ import subprocess
 import tempfile
 import threading
 import time
-import zlib
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from dataclasses import dataclass
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -37,6 +37,7 @@ from podcast_mcp.util.binaries import resolve_ffmpeg
 from podcast_mcp.util.host_platform import WINDOWS, HostPlatform, using
 from podcast_relay.limits import reset_relay_limiters_for_tests
 from process_caches import reset_isolated_caches
+from script_loader import load_script
 from sentinel_home import TOOLCHAIN_CACHES, artifact_files, passthrough_env, stray_files
 
 _REPO_PIPELINE_DEFAULTS = repo_root() / ".agents" / "defaults" / "pipeline.yaml"
@@ -67,8 +68,40 @@ def pytest_xdist_auto_num_workers(config: pytest.Config) -> int:
     return automatic_xdist_workers(os.cpu_count())
 
 
-def shard_of(nodeid: str, count: int) -> int:
-    return zlib.crc32(nodeid.encode()) % count + 1
+@functools.cache
+def shard_plan(count: int) -> tuple[ModuleType, dict[str, int]]:
+    shards = load_script("pytest_shards")
+    return shards, shards.balance(shards.load_durations(), count)
+
+
+def shard_of_item(nodeid: str, count: int) -> int:
+    shards, assignment = shard_plan(count)
+    return int(shards.shard_of_item(nodeid, count, assignment))
+
+
+def shard_env() -> tuple[int, int] | None:
+    raw_index = os.environ.get("PYTEST_SHARD_INDEX")
+    raw_count = os.environ.get("PYTEST_SHARD_COUNT")
+    if raw_index is None and raw_count is None:
+        return None
+    try:
+        index, count = int(raw_index or ""), int(raw_count or "")
+    except ValueError:
+        index = count = 0
+    if not 1 <= index <= count:
+        raise pytest.UsageError(
+            f"PYTEST_SHARD_INDEX={raw_index!r} and PYTEST_SHARD_COUNT={raw_count!r} "
+            "must be integers with 1 <= index <= count"
+        )
+    return index, count
+
+
+def pytest_report_header(config: pytest.Config) -> str | None:
+    del config
+    env = shard_env()
+    if env is None:
+        return None
+    return str(shard_plan(env[1])[0].describe(*env))
 
 
 _UNSCOPED_OK_MODULES = Path(__file__).with_name("unscoped_ok_modules.txt")
@@ -88,23 +121,14 @@ def pytest_itemcollected(item: pytest.Item) -> None:
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    raw_index = os.environ.get("PYTEST_SHARD_INDEX")
-    raw_count = os.environ.get("PYTEST_SHARD_COUNT")
-    if raw_index is None and raw_count is None:
+    env = shard_env()
+    if env is None:
         return
-    try:
-        index, count = int(raw_index or ""), int(raw_count or "")
-    except ValueError:
-        index = count = 0
-    if not 1 <= index <= count:
-        raise pytest.UsageError(
-            f"PYTEST_SHARD_INDEX={raw_index!r} and PYTEST_SHARD_COUNT={raw_count!r} "
-            "must be integers with 1 <= index <= count"
-        )
+    index, count = env
     kept: list[pytest.Item] = []
     dropped: list[pytest.Item] = []
     for item in items:
-        (kept if shard_of(item.nodeid, count) == index else dropped).append(item)
+        (kept if shard_of_item(item.nodeid, count) == index else dropped).append(item)
     config.hook.pytest_deselected(items=dropped)
     items[:] = kept
 

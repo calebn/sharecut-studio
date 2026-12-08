@@ -80,7 +80,7 @@ and `frontend-suite` (the planner's `quick` scope). On pull requests the
 |-----|------|
 | `changes` | Not a required check. Runs `scripts/ci_plan.py plan` and hands `frontend-suite` and the browser matrix their plan; both required frontend aggregates fail when it does not succeed. |
 | `pytest-quality` | Python 3.14. `ruff check` + `ruff format --check` + `bandit` + `vulture` + `deptry` + `mypy`, project compatibility, the docs-sync gate and Conventional Commit subjects. Runs once per run, beside the shards. |
-| `pytest-shard` | Six matrix jobs on Python 3.14 with CTracer, each running its hash share of `pytest -n auto -m "not e2e_slow and not e2e_real"` with `--cov-fail-under=0` and uploading its coverage data (`tests/test_generated_artifacts.py` runs every generated-artifact and contract check, so one failing file names the stale output). On a PR that changes only `gui/web/`, only docs, or both, a single job runs only the test files that read those paths, without coverage. On any other PR a single job runs only the test files the diff reaches, without coverage, and the planner chooses the full suite when a changed file is named by no test. A strictly proven version-only release refresh runs the planner and version-policy tests without coverage; [final release validation](#release-refreshes-and-final-validation) still requires a full pre-merge receipt. |
+| `pytest-shard` | Six matrix jobs on Python 3.14 with CTracer, each running its planned share (module durations in `tests/pytest-shard-plan.json`; see [Pytest shard plan](#pytest-shard-plan)) of `pytest -n auto -m "not e2e_slow and not e2e_real"` with `--cov-fail-under=0` and uploading its coverage data (`tests/test_generated_artifacts.py` runs every generated-artifact and contract check, so one failing file names the stale output). On a PR that changes only `gui/web/`, only docs, or both, a single job runs only the test files that read those paths, without coverage. On any other PR a single job runs only the test files the diff reaches, without coverage, and the planner chooses the full suite when a changed file is named by no test. A strictly proven version-only release refresh runs the planner and version-policy tests without coverage; [final release validation](#release-refreshes-and-final-validation) still requires a full pre-merge receipt. |
 | `pytest` | The required check. Needs `changes`, `pytest-quality` and `pytest-shard`, and fails unless the plan, quality and every planned shard succeeded (a `quick` plan, a push, accepts skipped shards). On full runs it combines the shard coverage and enforces the 95% floor. |
 | `pytest-python-floor` | Advisory (not a required repository merge check): Python 3.11, the `requires-python` floor, runs `tests/test_wav_util.py` and `tests/test_bleed_gate_channels.py`, which pin the EXTENSIBLE-WAV reads that 3.11's stdlib `wave` rejects (#1183). The `pytest-shard` jobs use 3.14; a local 3.11 venv reproduces the gap. |
 | `frontend-suite` → `frontend` | The workload runs in `gui/web`: `npm ci`, `npm audit --omit=dev --audit-level=high` (advisory, `continue-on-error`, failures noted in the job summary; see [§ Dependency updates and audit](testing.md#dependency-updates-and-audit)), `npm run lint` (oxlint + Stylelint tokens/rem/`@container`; `!important`/`@layer` consent-gated), `npm run format:check` (Biome), `npm run typecheck` (strict `tsc`), `npm test` (Vitest + `axe-core` via `expectNoA11yViolations`; all `.stories.ts` and `.stories.tsx` modules are discovered, rendered with Storybook preview annotations, played, and axe-checked including body portals by `gui/web/src/test/allStories.test.tsx`; keeper PCM/WAV/segment bars in `gui/web/src/record/keeper/`; mix-minus MM1–MM9 in `gui/web/src/audio/mixMinus.test.ts`; stories/Storybook/test helpers never imported by app code or root build configs in `gui/web/src/test/storyGovernance.test.ts`; browser storage only through the helpers, in `gui/web/src/utils/storageGuard.test.ts`), `npm run build` (Vite module-ID guard rejects story/Storybook inputs in every app build) |
@@ -620,6 +620,30 @@ gh run download <run-id> --repo calebn/sharecut-studio \
   --pattern 'playwright-reports-main-*' --dir /tmp/e2e-reports/<run-id>
 python3 scripts/e2e_shards.py build --shards <n> /tmp/e2e-reports/<run-id> [/tmp/e2e-reports/<other-run-id> ...]
 python3 scripts/e2e_shards.py show   # planned seconds per shard against the ideal
+```
+
+### Pytest shard plan
+
+A full run splits the suite across six `pytest-shard` jobs, and the six in the matrix is the
+only place the shard count is written. `tests/pytest-shard-plan.json` holds one number per
+test module: its CPU seconds, the minimum over each test's samples in recent full runs. The
+shards are derived from it when pytest collects, by the same greedy longest-first balance the
+e2e plan uses, so any shard count balances, including a local `PYTEST_SHARD_COUNT=4`. Every
+shard and xdist worker reads the same file, so they all compute the same assignment, and
+`shard 3/6: plan balances ...` in the pytest header says what this shard planned. A module the
+plan does not name, such as a new test file, hashes by test id until the plan is rebuilt.
+
+`tests/test_pytest_shard_plan.py` fails on a duplicate key, text that is not sorted and
+indented as `build` writes it, and a non-positive duration. A key naming a module that is no
+longer on disk is tolerated: it only skews the balance slightly, so a test file deleted on
+`develop` never turns a pull request red, and the next rebuild drops the key. `show` lists the
+stale keys and the unplanned modules. When test files have been added or removed, or a shard
+drifts, rebuild from the
+`pytest-reports-*` artifacts of at least three recent full runs:
+
+```sh
+python3 scripts/pytest_shards.py build <run-id> <run-id> <run-id> [...]
+python3 scripts/pytest_shards.py show   # modules and planned seconds per shard
 ```
 
 ### Browser compatibility matrix
