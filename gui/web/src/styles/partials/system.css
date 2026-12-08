@@ -819,8 +819,8 @@ button.sys-version-line {
   }
 
   :root[data-shell="phone"] .sys-header-left .sys-save-btn {
-    min-inline-size: var(--touch-min);
-    min-block-size: var(--touch-min);
+    min-inline-size: var(--touch-fixed);
+    min-block-size: var(--touch-fixed);
   }
 
   .sys-header-left .sys-save-short,
@@ -878,10 +878,15 @@ button.sys-version-line {
   }
 
   /* The title gives up room to the controls beside it (the More button holds
-     what the right side did) and wraps only when they cannot fit at 6rem. */
+     what the right side did) and wraps only when they cannot fit at 6rem, or
+     less when the save light needs the rest of the row. */
   .sys-header-left > .sys-header-menu,
   .sys-header-left > .sys-header-guest {
     flex: 1 1 6rem;
+  }
+
+  .sys-header-left > .sys-header-menu:has(~ .sys-save) {
+    flex-basis: min(6rem, 100% - 3rem);
   }
 
   .sys-header-left > .sys-header-guest:has(~ .sys-save) {
@@ -912,6 +917,11 @@ button.sys-version-line {
 }
 
 @container sys-app-header (max-width: 19rem) {
+  /* Same specificity as the base margin rule above; this one wins by coming later. */
+  .sys-header-left > .sys-header-guest ~ .sys-save {
+    margin-inline-start: var(--space-1);
+  }
+
   .sys-app-header[data-player-history]
     .sys-header-guest
     ~ .sys-header-short

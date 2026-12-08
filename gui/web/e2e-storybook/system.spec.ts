@@ -4589,11 +4589,12 @@ test("System/AppHeader a phone host header keeps Invite and search in the Projec
 });
 
 for (const [shell, width] of [
+  ["phone", 320],
   ["phone", 360],
   ["tablet", 820],
   ["desktop", 1280],
 ] as const) {
-  test(`System/AppHeader a guest's light keeps its start margin of space-3 in the ${shell} shell`, async ({
+  test(`System/AppHeader a guest's light keeps its start margin of space-3 in the ${shell} shell at ${width} px`, async ({
     page,
   }) => {
     await open(page, "system-appheader--failed-guest", width);
@@ -4613,6 +4614,30 @@ for (const [shell, width] of [
     expect(margins.start).toBe(margins.expected);
   });
 }
+
+test("System/AppHeader a guest's light narrows its start margin to space-1 at 200% text on a 320 px phone", async ({
+  page,
+}) => {
+  await open(page, "system-appheader--failed-guest", 320);
+  await page.evaluate(() => {
+    document.documentElement.dataset.shell = "phone";
+    document.documentElement.style.fontSize = "32px";
+  });
+  const light = page.locator(".sys-header-left > .sys-save");
+  await expect(light).toBeVisible();
+  await expect
+    .poll(() =>
+      light.evaluate((el) => {
+        const probe = document.createElement("div");
+        probe.style.marginInlineStart = "var(--space-1)";
+        el.parentElement?.append(probe);
+        const expected = getComputedStyle(probe).marginInlineStart;
+        probe.remove();
+        return getComputedStyle(el).marginInlineStart === expected;
+      }),
+    )
+    .toBe(true);
+});
 
 test("System/AppHeader a failed save at 600 px keeps people, Invite and search in the header", async ({
   page,
