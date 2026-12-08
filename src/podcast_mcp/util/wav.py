@@ -140,6 +140,8 @@ def open_wav(source: str | Path | BinaryIO) -> Iterator[wave.Wave_read]:
 
 
 _BLOCK_ALIGN_OFFSET = 12  # nBlockAlign within the ``fmt `` body
+# PCM, IEEE float, A-law, mu-law, EXTENSIBLE: nBlockAlign is one frame of samples.
+_SAMPLE_FORMAT_TAGS = {struct.pack("<H", tag) for tag in (1, 3, 6, 7, _FORMAT_EXTENSIBLE)}
 
 
 def cut_off_audio(path: Path) -> bool:
@@ -162,7 +164,8 @@ def cut_off_audio(path: Path) -> bool:
                 if name == b"data":
                     return end - fh.tell() < frame
                 body = fh.read(min(size, _BLOCK_ALIGN_OFFSET + 2)) if name == b"fmt " else b""
-                if len(body) == _BLOCK_ALIGN_OFFSET + 2:
+                # Sample formats only: an ADPCM block is many frames, and ffmpeg decodes part of one.
+                if len(body) == _BLOCK_ALIGN_OFFSET + 2 and body[:2] in _SAMPLE_FORMAT_TAGS:
                     frame = max(1, struct.unpack_from("<H", body, _BLOCK_ALIGN_OFFSET)[0])
                 fh.seek(size + (size & 1) - len(body), 1)
             return True

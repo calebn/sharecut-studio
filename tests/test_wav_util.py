@@ -347,9 +347,12 @@ def test_cut_off_audio_walks_past_an_odd_chunk_and_leaves_other_files_alone(
     padded.write_bytes(whole[:12] + list_chunk + whole[12:])
     float_wav = tmp_path / "float.wav"  # wave refuses it; ffmpeg decodes it
     float_wav.write_bytes(whole.replace(struct.pack("<HH", 1, 2), struct.pack("<HH", 3, 2), 1))
+    adpcm = tmp_path / "adpcm.wav"  # a 256-byte IMA block; ffmpeg decodes part of one
+    adpcm.write_bytes(whole[:20] + struct.pack("<HHIIHH", 0x11, 1, 8000, 4055, 256, 4) + whole[36:])
     not_wav = tmp_path / "clip.m4a"
     not_wav.write_bytes(b"\x00" * 64)
     assert not cut_off_audio(padded)
     assert not cut_off_audio(float_wav)
+    assert not cut_off_audio(adpcm)
     assert not cut_off_audio(not_wav)
     assert cut_off_audio(tmp_path / "missing.wav") is False
