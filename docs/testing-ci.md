@@ -71,7 +71,7 @@ GitHub Actions workflow `.github/workflows/test.yml` runs Python, frontend and
 a browser matrix (plus the advisory `pytest-python-floor`) in parallel on
 promotion dispatch and on `workflow_dispatch`; a push to `develop` runs only `pytest-quality`
 and `frontend-suite` (the planner's `quick` scope). On pull requests the
-`changes` job runs only the tests the diff reaches and a browser smoke job; promotion runs the rest (see
+`changes` job runs only the tests the diff reaches and a browser smoke job (plus the `compat-ui` reachability sweep on a UI path); promotion runs the rest (see
 [§ Which jobs a run needs](testing.md#which-jobs-a-run-needs)). **All required checks must pass** (including Playwright axe) for a green build:
 
 **Runner minutes.** On a full run the six `pytest-shard` jobs and `pytest-quality` each install the project, so a full run uses about seven Python jobs at once against the Actions concurrency quota.
@@ -671,7 +671,7 @@ waveform tiles, ruler ticks, and the envelope window through the same hooks.
 The `frontend-e2e-suites` compatibility job runs the focused
 `gui/web/e2e-compat/` matrix (`playwright.compat.config.ts`) in bundled Chromium
 and Playwright WebKit, concurrently with the sharded main Chromium suite on
-separate runners. Pull requests run neither compat engine. The
+separate runners. Pull requests run neither full compat engine; a UI path adds only the chromium `compat-ui` sweep. The
 required `frontend-e2e` check gates every shard and compat job the plan ran. It covers
 fixture Raw audition playback
 time advancing and staying fixed after Pause (the disposable fixture has no premix), a host
