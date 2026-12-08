@@ -18,9 +18,10 @@ listens, and explicit clocks. Existing keys (``summary``, ``warnings``,
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import logging
 import tempfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from heapq import nsmallest
 from pathlib import Path
@@ -63,6 +64,20 @@ from podcast_mcp.util.timebase import SourceSec, TimelineSec
 from podcast_mcp.util.tracks import dialogue_track_ids
 
 log = logging.getLogger(__name__)
+_SKIP_ECHO: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "_audition_skip_echo", default=False
+)
+
+
+@contextlib.contextmanager
+def skip_echo_hypotheses() -> Iterator[None]:
+    """Skip stem echo-profile scans inside ``build_audition_context`` (e.g., suggested compare side)."""
+    token = _SKIP_ECHO.set(True)
+    try:
+        yield
+    finally:
+        _SKIP_ECHO.reset(token)
+
 
 if TYPE_CHECKING:
     from podcast_mcp.engines.prosody import ProsodyParams
@@ -1037,6 +1052,8 @@ def _echo_hypotheses(
     defaults: EffectiveConfig,
 ) -> tuple[list[dict[str, Any]], bool]:
     """``echo_risk`` per directed mic pair, and whether any stem was skipped as stale."""
+    if _SKIP_ECHO.get():
+        return [], False
     cfg = EchoConfig()
     profiles, skipped = echo_profiles(
         project, start_sec=timeline_start, end_sec=timeline_end, defaults=defaults

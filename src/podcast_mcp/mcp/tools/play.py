@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from mcp.server import MCPServer
 from mcp.types import AudioContent, TextContent
 
@@ -171,14 +173,15 @@ def play_compose_tool(
 
 def audition_context_tool(
     project_path: str,
-    start_sec: float,
-    end_sec: float,
+    start_sec: float = 0.0,
+    end_sec: float = 0.0,
     skew_warn_sec: float = 0.05,
     detail: str = "summary",
     fresh: bool = False,
     compare_edit_id: str | None = None,
     include_audio: bool = False,
     boost_db: float = 0.0,
+    windows: list[dict[str, Any]] | None = None,
 ) -> str | list[TextContent | AudioContent]:
     """Caption each dialogue track in a timeline window + clip-skew / render freshness.
 
@@ -189,6 +192,11 @@ def audition_context_tool(
     ``visual`` adds per-lane waveform/spectrogram PNGs, placed word boundaries, and a shared
     dialogue waveform. Returns ``audition_context.v2`` with explicit clocks and suggested listens.
     ``auxiliary_tracks`` lists music and sound-effect placements in the window.
+    Pass ``windows`` (up to 20 items, each ``{"start_sec": ..., "end_sec": ...}`` or
+    ``{"edit_id": "...", "pad_sec": 0.5}``) for a compact ``audition_context_batch.v1``
+    report with top-level ``verdict`` (``clean`` / ``needs_attention`` / ``stale_blind``),
+    ``actionable_issues``, and episode-level ``shared`` metadata (``render_status``,
+    ``effects_by_track``, ``limits``, deduplicated ``prosody_hints``) emitted once.
     Set ``fresh`` for visual evidence rendered from the current timeline. Set
     ``compare_edit_id`` for the same evidence before and after hypothetically applying
     one pending remove or mute inside the requested window. Neither changes the project.
@@ -203,6 +211,21 @@ def audition_context_tool(
     (session) seconds. Does not play audio.
     """
     ws = ProjectWorkspace.open(project_path)
+    if windows is not None:
+        if fresh or compare_edit_id is not None or include_audio:
+            from podcast_mcp.util.coded_error import CodedValueError
+
+            raise CodedValueError(
+                "Batch windows cannot be combined with fresh, compare_edit_id, or include_audio.",
+                code="invalid_batch_options",
+            )
+        return to_json(
+            PlayService(ws).audition_context_batch(
+                windows=windows,
+                skew_warn_sec=skew_warn_sec,
+                detail=detail,
+            ),
+        )
     report = PlayService(ws).audition_context(
         start_sec,
         end_sec,
