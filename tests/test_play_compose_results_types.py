@@ -122,7 +122,7 @@ _NOT_REQUIRED = {
         "comparison",
         "join_continuity",
     },
-    results.AuditionComparisonSide: {"combined_waveform"},
+    results.AuditionComparisonSide: {"combined_waveform", "join_continuity"},
     results.CombinedWaveform: {"reason"},
     AuditionTrackWire: {"speech_activity", "acoustics"},
     AuditionTrackAcousticsWire: {"hum_db", "hum_prominence_db", "level_profile", "energy_contour"},

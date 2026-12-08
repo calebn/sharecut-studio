@@ -167,6 +167,8 @@ def fresh_audition(
             }
             if "combined_waveform" in after:
                 side["combined_waveform"] = after["combined_waveform"]
+            if "join_continuity" in after:
+                side["join_continuity"] = after["join_continuity"]
             report["comparison"] = {
                 "edit_id": compare_edit_id,
                 "current_window": report["window"],

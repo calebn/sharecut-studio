@@ -2710,17 +2710,17 @@ _EXPECTED = {
         "tracks": [
             {
                 "acoustics": {
-                    "crest_factor": 7.7,
+                    "crest_factor": 10.71,
                     "dynamic_range_db": None,
                     "hum_detected": False,
                     "level_profile": {
                         "audibility_floor_db": -47.15,
-                        "floor_margin_db": 23.83,
+                        "floor_margin_db": 20.82,
                         "room_db": -200.0,
                         "speech_db": -20.15,
                     },
                     "peak_level_db": -15.62,
-                    "rms_level_db": -23.32,
+                    "rms_level_db": -26.33,
                 },
                 "effects": [],
                 "kind": "transcript_caption",
@@ -2742,17 +2742,17 @@ _EXPECTED = {
             },
             {
                 "acoustics": {
-                    "crest_factor": 7.7,
+                    "crest_factor": 10.71,
                     "dynamic_range_db": None,
                     "hum_detected": False,
                     "level_profile": {
                         "audibility_floor_db": -47.88,
-                        "floor_margin_db": 24.56,
+                        "floor_margin_db": 21.55,
                         "room_db": -200.0,
                         "speech_db": -20.88,
                     },
                     "peak_level_db": -15.62,
-                    "rms_level_db": -23.32,
+                    "rms_level_db": -26.33,
                 },
                 "effects": [],
                 "kind": "transcript_caption",

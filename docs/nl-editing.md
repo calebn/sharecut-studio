@@ -107,8 +107,10 @@ text-native quantized dBFS contour (`tracks[].acoustics.energy_contour`: `step_s
 `start_sec`, integer `levels_db` buckets) and top-level `join_continuity[]` metrics for any
 clip splice inside the window (`verdict`, `risk`, `invisibility`, `reasons`, `join_in_mode`,
 `fade_out_ms`, `fade_in_ms`, `gate_fill_active`, plus optional click/hires-click spikes,
-`level_jump_db`, `noise_floor_db`, and `floor_delta_db`). Guest share contexts strip
-`tracks[].acoustics` and omit `join_continuity`.
+`level_jump_db`, `noise_floor_db`, and `floor_delta_db`; joins with a `speech_crosses_cut`
+hypothesis never report `pass`). Under `compare_edit_id`, `comparison.suggested.join_continuity`
+carries the proposed cut's splice QA. Guest share contexts strip `tracks[].acoustics` and
+omit `join_continuity`.
 
 In host visual audition output, a word in `visuals[].events` starts at timeline
 second `t` and plot position `x`. When the marker has a positive played extent,
