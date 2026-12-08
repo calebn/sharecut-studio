@@ -447,10 +447,11 @@ def test_batch_applied_edit_id_resolves_shifted_current_seam_and_long_tangent_cu
         for j in w0["join_continuity"]
     )
 
-    # cut-long removed 65s; post-cut seam is a point at ~7.5s, so window is ~1.0s (no dsp_unavailable!)
+    # cut-long removed 65s; post-cut seam is a point at ~7.5s, so window is ~1.0s (never window_too_long!)
     w1 = batch["windows"][1]
     assert w1["window"]["end"] - w1["window"]["start"] <= 2.0
-    assert not any(h["code"] == "dsp_unavailable" for h in w1["hypotheses"])
+    assert not any("window_too_long" in str(h.get("evidence", "")) for h in w1["hypotheses"])
+    assert any(j["track_id"] == "host" for j in w1["join_continuity"])
 
 
 def test_batch_point_split_tiny_pad_and_bare_string_guards(
