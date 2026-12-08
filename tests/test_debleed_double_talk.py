@@ -186,7 +186,7 @@ def test_stage_two_ignores_retention_on_pairs_stage_one_did_not_cut() -> None:
     cfg = dataclasses.replace(
         base,
         double_talk=dataclasses.replace(
-            base.double_talk, retention_engage_db=100.0, retention_min_frames=0
+            base.double_talk, retention_engage_gain_db=100.0, retention_min_frames=0
         ),
     )
 
