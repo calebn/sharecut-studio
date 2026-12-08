@@ -91,6 +91,7 @@ A mint while online sharing is not set up still succeeds, and its response carri
 sentence with a link to this guide under a review or Listen link just made, when the link is on
 a local-network address (in the Invite sheet, and under the Listen row on Deliver); a record room
 says it on the room card instead. The CLI prints `message` as a `Warning:` line.
+If the host closes the Invite sheet before the mint returns, nothing is copied and a toast says the link was created but not copied (with an Open Invite action), or why it was not created; the warning is kept and shown when the sheet is next opened.
 
 ### Proposed decision: Studio starts the host tunnel while a link is live
 

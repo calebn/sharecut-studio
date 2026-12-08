@@ -27,12 +27,10 @@ import {
   FEATURE_TUNNEL_STATUS,
 } from "../../extensions/features";
 import {
-  assertCreateAllowed,
   copyText,
   createdRoomNotes,
   END_ROOM_UNCHECKED_REASON,
   earlierRoomEndable,
-  freshHostRows,
   RECORD_END_RUNNING,
   useHostRoomReader,
   useRecordHostStore,
@@ -55,9 +53,8 @@ import { shareUndoOpen, UNDO_STILL_OPEN } from "../../state/shareUndoOpen";
 import type { ReverseAction } from "../../state/types";
 import type { HostShareRow } from "../../types/shares";
 import { isValidFocusTarget } from "../../ui/focusTarget";
-import { ApiError, errorMessage } from "../../utils/apiError";
+import { errorMessage } from "../../utils/apiError";
 import { useStableCallback } from "../../utils/useStableCallback";
-import { copyWhenReady } from "./copyWhenReady";
 import {
   ANOTHER_CHANGE,
   type EndResult,
@@ -65,67 +62,41 @@ import {
   type ShareFlow,
 } from "./shareFlowContext";
 import {
+  type EndFocus,
+  useEndFocusReturn,
+  useWholeLinkCopy,
+} from "./shareListeners";
+import {
   LINK_UNDO,
   refusalCopy,
   roomUndoCopy,
   type UndoCopy,
   undoDwellMs,
 } from "./shareUndo";
+import {
+  ABANDONED,
+  type Carry,
+  type CreateRequest,
+  copyWhenMade,
+  type Ending,
+  holdCreateFor,
+  inviteSheetShown,
+  isRoomGone,
+  linkNameOf,
+  NOTHING_TO_UNDO,
+  OTHER_ROOM_ONLY,
+  type Owner,
+  RECORD_LINES,
+  type Scope,
+  sharesShown,
+  useAnnounceAfterVisit,
+  visitLines,
+  visitReporter,
+} from "./shareVisit";
 import { useTunnelStatus } from "./useTunnelStatus";
 
 const COPIED_MS = 2000;
 const BLOCKED_MS = 30_000;
-const OTHER_ROOM_ONLY =
-  "Invite ends an earlier room. End the current room with End room in the Record header.";
-const NOTHING_TO_UNDO: HostRevoked = {
-  restorableUntil: null,
-  restoreMs: null,
-  notRestorable: 0,
-};
-
-/** The project and visit a result belongs to; anything else is dropped. */
-type Scope = {
-  projectPath: string;
-  projectEpoch: number;
-  generation: number;
-};
-
-type CreateRequest = {
-  scope: Scope;
-  choices: ShareChoices;
-  /** The listen link, made from the Deliver row or the sheet's Listen group. */
-  listen: boolean;
-};
-type Owner = { scope: Scope; kind: "visit" | "end" | "create-review" };
-type Ending =
-  | { kind: "link"; token: string }
-  | { kind: "room"; sessionId: string };
-
-function isRoomGone(err: unknown): boolean {
-  return err instanceof ApiError && err.status === 404;
-}
-
-const NO_ADDRESS = new Error("The link has no address to copy yet.");
-const ABANDONED = new Error(
-  "The project or stage changed before the link arrived.",
-);
-
-/** Where the links are on show: the Deliver stage's listen link, or the Invite sheet over any stage. */
-function sharesShown(s: { stage: string; openSheet: string | null }): boolean {
-  return s.stage === "deliver" || s.openSheet === "invite";
-}
-
-function inviteSheetShown(s: {
-  openSheet: string | null;
-  composer: { surface: string };
-}): boolean {
-  return s.openSheet === "invite" && s.composer.surface !== "chapters";
-}
-
-/** What a link is called in the status line. */
-function linkNameOf(request: CreateRequest): string {
-  return request.listen ? "Listen link" : "Review link";
-}
 
 /**
  * The host's review links and record rooms, outside any stage so a result
@@ -162,12 +133,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
   const loadGeneration = useRef(0);
   const busyOwner = useRef<Owner | null>(null);
   const staleRequest = useRef<CreateRequest | null>(null);
-  const endFocus = useRef<{
-    target: Ending;
-    heading: HTMLElement;
-    trigger: Element | null;
-    fallback: HTMLElement | null;
-  } | null>(null);
+  const endFocus = useRef<EndFocus | null>(null);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentRows = useStableCallback(() => rows);
   const readHostRoom = useHostRoomReader();
@@ -192,9 +158,11 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const copyTurn = useRef(0);
+  const latestCopyStart = useRef(0);
 
   const beginCopy = useCallback(() => {
     copyTurn.current += 1;
+    latestCopyStart.current = copyTurn.current;
     return copyTurn.current;
   }, []);
 
@@ -336,6 +304,35 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     [load, scopeNow],
   );
 
+  const applyCarry = useCallback(
+    ({ warning, notes, recovery: stale }: Carry) => {
+      if (warning) setLinkWarning((on) => on ?? warning);
+      if (notes?.length) {
+        setError((now) => [now, ...notes].filter(Boolean).join(" "));
+      }
+      if (!stale || staleRequest.current !== null) return;
+      staleRequest.current = { ...stale.request, scope: scopeNow() };
+      setRefreshFor({
+        choices: stale.request.choices,
+        listen: stale.request.listen,
+      });
+      setRecovery({
+        kind: "needs_refresh",
+        message: stale.message,
+        refreshError: null,
+      });
+    },
+    [scopeNow],
+  );
+  const idle = useCallback(() => busyOwner.current === null, []);
+  const { announceAfterVisit, takeCarry } = useAnnounceAfterVisit({
+    isSameProject,
+    relist,
+    latestStart: latestCopyStart,
+    apply: applyCarry,
+    idle,
+  });
+
   // Leaving the surface ends the visit. An accepted end belongs to the project.
   useLayoutEffect(() => {
     const before = seen.current;
@@ -371,36 +368,27 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       setRows([]);
       setLoaded(false);
       setListFailed(false);
+    } else if (onDeliver) {
+      const carried = takeCarry();
+      if (carried) applyCarry(carried);
     }
-  }, [projectPath, projectEpoch, onDeliver, clearCopiedTimer, clearBlocked]);
+  }, [
+    projectPath,
+    projectEpoch,
+    onDeliver,
+    clearCopiedTimer,
+    clearBlocked,
+    takeCarry,
+    applyCarry,
+  ]);
 
-  useLayoutEffect(() => {
-    const end = endFocus.current;
-    if (!end) return;
-    if (!isValidFocusTarget(end.heading)) {
-      endFocus.current = null;
-      return;
-    }
-    if (
-      rows.some(
-        (row) =>
-          row.usable &&
-          (end.target.kind === "link"
-            ? row.token === end.target.token
-            : row.session_id === end.target.sessionId),
-      )
-    ) {
-      return;
-    }
-    endFocus.current = null;
-    const active = document.activeElement;
-    if (
-      active === end.trigger ||
-      active === document.body ||
-      active === end.fallback
-    )
-      end.heading.focus({ preventScroll: true });
-  }, [rows]);
+  useEffect(() => {
+    if (busy || !onDeliver) return;
+    const carried = takeCarry();
+    if (carried) applyCarry(carried);
+  }, [busy, onDeliver, takeCarry, applyCarry]);
+
+  useEndFocusReturn(endFocus, rows);
 
   useEffect(() => {
     mounted.current = true;
@@ -414,34 +402,10 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     };
   }, [clearBlocked, clearCopiedTimer]);
 
-  useEffect(() => {
-    if (!blockedKey) return;
-    const onCopy = () => {
-      const selection = window.getSelection();
-      if (
-        !selection ||
-        selection.isCollapsed ||
-        !selection.anchorNode ||
-        !selection.focusNode
-      )
-        return;
-      const { anchorNode, focusNode } = selection;
-      const picked = selection.toString().trim();
-      const whole = Array.from(
-        document.querySelectorAll(".sys-link-text[data-selected]"),
-      ).some(
-        (link) =>
-          link.contains(anchorNode) &&
-          link.contains(focusNode) &&
-          picked === (link.textContent ?? "").trim(),
-      );
-      if (!whole) return;
-      markCopied(blockedKey);
-      announce(`${blockedLabel.current} copied`);
-    };
-    document.addEventListener("copy", onCopy);
-    return () => document.removeEventListener("copy", onCopy);
-  }, [announce, blockedKey, markCopied]);
+  useWholeLinkCopy(blockedKey, (key) => {
+    markCopied(key);
+    announce(`${blockedLabel.current} copied`);
+  });
 
   const reload = useCallback(() => void load(scopeNow()), [load, scopeNow]);
 
@@ -465,20 +429,34 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
   const finishCreate = useCallback(
     async (request: CreateRequest, minted: Promise<HostShareRow>) => {
       const turn = beginCopy();
-      const copying = copyWhenReady(
-        minted.then((share) => {
-          if (!isCurrent(request.scope)) throw ABANDONED;
-          if (!share.url) throw NO_ADDRESS;
-          return share.url;
-        }),
+      const name = linkNameOf(request);
+      const lines = visitLines(name, "created");
+      const report = visitReporter(
+        announceAfterVisit,
+        request.scope,
+        turn,
+        request.listen,
+        lines,
       );
-      copying.catch(() => undefined);
+      const copying = copyWhenMade(
+        minted,
+        () => isCurrent(request.scope),
+        (share) => share.url,
+      );
       let share: HostShareRow;
       try {
         share = await minted;
       } catch (err) {
-        if (!isCurrent(request.scope)) return;
         const recoverable = createRecoveryOf(err);
+        if (!isCurrent(request.scope)) {
+          report.failed(
+            err,
+            recoverable.kind === "refresh"
+              ? { recovery: { request, message: recoverable.message } }
+              : undefined,
+          );
+          return;
+        }
         staleRequest.current = null;
         if (recoverable.kind === "refresh") {
           staleRequest.current = request;
@@ -497,8 +475,9 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
         }
         return;
       }
+      const carry = { warning: shareWarning(share) };
       if (!isCurrent(request.scope)) {
-        relist(request.scope);
+        report.notCopied(carry);
         return;
       }
       staleRequest.current = null;
@@ -506,37 +485,43 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       if (share.url) {
         try {
           await copying;
-          if (!isCurrent(request.scope)) return;
+          if (!isCurrent(request.scope)) {
+            report.copied(carry);
+            return;
+          }
           markCopied(shareCopyKey("link", share.token));
-          announce(`${linkNameOf(request)} created and copied`);
+          announce(lines.copied);
         } catch {
-          if (!isCurrent(request.scope)) return;
+          if (!isCurrent(request.scope)) {
+            report.notCopied(carry);
+            return;
+          }
           if (refuseCopy(turn)) {
             markBlocked(
               shareCopyKey("link", share.token),
-              linkNameOf(request),
-              `${linkNameOf(request)} created. Your browser would not copy it, so it is selected: copy it with the keyboard.`,
+              name,
+              `${name} created. Your browser would not copy it, so it is selected: copy it with the keyboard.`,
             );
           } else {
-            announce(`${linkNameOf(request)} created`);
+            announce(lines.plain);
           }
         }
       } else {
-        announce(`${linkNameOf(request)} created`);
+        announce(lines.plain);
       }
       await load(request.scope);
-      const warning = shareWarning(share);
-      if (warning && isCurrent(request.scope)) setLinkWarning(warning);
+      if (carry.warning && isCurrent(request.scope))
+        setLinkWarning(carry.warning);
     },
     [
       announce,
+      announceAfterVisit,
       beginCopy,
       isCurrent,
       load,
       markBlocked,
       markCopied,
       refuseCopy,
-      relist,
     ],
   );
 
@@ -630,24 +615,9 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     announceStatus(UNDO_STILL_OPEN, { toast: false });
   }, [announceStatus]);
 
-  const holdCreate = useStableCallback(async (projectPath: string) => {
-    const { rows, slow } = await freshHostRows(readHostRoom);
-    const room = readHostRoom();
-    await assertCreateAllowed(
-      projectPath,
-      room
-        ? {
-            rows,
-            rowsSlow: slow,
-            hostKeeper: {
-              settled: room.captureSettled ?? true,
-              error: room.capture?.keeperError ?? null,
-              ran: room.keeperRanTake ?? false,
-            },
-          }
-        : null,
-    );
-  });
+  const holdCreate = useStableCallback((projectPath: string) =>
+    holdCreateFor(projectPath, readHostRoom),
+  );
 
   const createRecord = useCallback(() => {
     if (shareUndoOpen()) {
@@ -668,31 +638,42 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       return createHostRecordRoom(scope.projectPath);
     })();
     const turn = beginCopy();
-    const copying = copyWhenReady(
-      made.then((room) => {
-        if (!isCurrent(scope)) throw ABANDONED;
-        if (!room.guest.url) throw NO_ADDRESS;
-        return room.guest.url;
-      }),
+    const copying = copyWhenMade(
+      made,
+      () => isCurrent(scope),
+      (room) => room.guest.url,
     );
-    copying.catch(() => undefined);
+    const report = visitReporter(
+      announceAfterVisit,
+      scope,
+      turn,
+      false,
+      RECORD_LINES,
+    );
     void (async () => {
       try {
         const room = await made;
         readHostRoom()?.recheck();
+        const carry = { notes: createdRoomNotes(room) };
         if (!isCurrent(scope)) {
-          relist(scope);
+          report.notCopied(carry);
           return;
         }
         if (room.guest.url) {
           try {
             await copying;
-            if (!isCurrent(scope)) return;
+            if (!isCurrent(scope)) {
+              report.copied(carry);
+              return;
+            }
             markCopied(shareCopyKey("link", room.guest.token));
-            announce("Record links created and guest link copied");
+            announce(RECORD_LINES.copied);
           } catch {
-            if (!isCurrent(scope)) return;
-            announce("Record links created");
+            if (!isCurrent(scope)) {
+              report.notCopied(carry);
+              return;
+            }
+            announce(RECORD_LINES.plain);
             if (refuseCopy(turn)) {
               setError(
                 `Your browser would not copy the guest link. Use Copy guest link, or copy it by hand: ${room.guest.url}`,
@@ -700,21 +681,23 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
             }
           }
         } else {
-          announce("Record links created");
+          announce(RECORD_LINES.plain);
         }
         await load(scope);
-        const notes = createdRoomNotes(room);
+        const { notes } = carry;
         if (notes.length > 0 && isCurrent(scope)) {
           setError((now) => [now, ...notes].filter(Boolean).join(" "));
         }
       } catch (err) {
         if (isCurrent(scope)) setError(errorMessage(err));
+        else if (err !== ABANDONED) report.failed(err);
       } finally {
         finish(owner);
       }
     })();
   }, [
     announce,
+    announceAfterVisit,
     begin,
     beginCopy,
     finish,
@@ -725,7 +708,6 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     markCopied,
     refuseCopy,
     readHostRoom,
-    relist,
     scopeNow,
   ]);
 
@@ -736,31 +718,43 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       if (!owner) return;
       const made = replaceHostRecordInvite(scope.projectPath, sourceToken);
       const turn = beginCopy();
-      const copying = copyWhenReady(
-        made.then((share) => {
-          if (!isCurrent(scope)) throw ABANDONED;
-          if (!share.url) throw NO_ADDRESS;
-          return share.url;
-        }),
+      const copying = copyWhenMade(
+        made,
+        () => isCurrent(scope),
+        (share) => share.url,
       );
-      copying.catch(() => undefined);
+      const lost = visitLines("Record invite", "replaced");
       void (async () => {
         try {
           const share = await made;
+          const who = share.record_role === "producer" ? "Producer" : "Guest";
+          const lines = visitLines(`${who} link`, "replaced");
+          const report = visitReporter(
+            announceAfterVisit,
+            scope,
+            turn,
+            false,
+            lines,
+          );
           if (!isCurrent(scope)) {
-            relist(scope);
+            report.notCopied();
             return;
           }
-          const who = share.record_role === "producer" ? "Producer" : "Guest";
           if (share.url) {
             try {
               await copying;
-              if (!isCurrent(scope)) return;
+              if (!isCurrent(scope)) {
+                report.copied();
+                return;
+              }
               markCopied(shareCopyKey("link", share.token));
-              announce(`${who} link replaced and copied`);
+              announce(lines.copied);
             } catch {
-              if (!isCurrent(scope)) return;
-              announce("Record invite replaced");
+              if (!isCurrent(scope)) {
+                report.notCopied();
+                return;
+              }
+              announce(lost.plain);
               if (refuseCopy(turn)) {
                 setError(
                   `Your browser would not copy the ${who.toLowerCase()} link. Copy it by hand: ${share.url}`,
@@ -768,11 +762,16 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
               }
             }
           } else {
-            announce("Record invite replaced");
+            announce(lost.plain);
           }
           await load(scope);
         } catch (err) {
           if (isCurrent(scope)) setError(errorMessage(err));
+          else {
+            visitReporter(announceAfterVisit, scope, turn, false, lost).failed(
+              err,
+            );
+          }
         } finally {
           finish(owner);
         }
@@ -780,6 +779,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     },
     [
       announce,
+      announceAfterVisit,
       begin,
       beginCopy,
       finish,
@@ -787,7 +787,6 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       load,
       markCopied,
       refuseCopy,
-      relist,
       scopeNow,
     ],
   );

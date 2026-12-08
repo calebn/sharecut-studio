@@ -387,6 +387,77 @@ test.describe("Invite sheet", () => {
     });
   });
 
+  const settle = (page: Page) =>
+    page.evaluate(() => new Promise((r) => setTimeout(r, 100)));
+
+  /** Presses Copy on a new Commenter link, closes the sheet while the mint is held, then lets the mint through. */
+  async function closeMidMint(page: Page, sheet: Locator) {
+    const pageErrors: Error[] = [];
+    page.on("pageerror", (err) => pageErrors.push(err));
+    let creates = 0;
+    const allowCreate = deferred();
+    await page.route("**/api/shares", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      creates += 1;
+      await allowCreate.promise;
+      await route.fallback();
+    });
+    await sheet
+      .getByRole("button", { name: "Copy new Commenter link" })
+      .click();
+    await expect.poll(() => creates).toBe(1);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "Invite" })).toBeHidden();
+    allowCreate.resolve();
+    return pageErrors;
+  }
+
+  test("a link made after the sheet closed says it was not copied and offers Open Invite", async ({
+    page,
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      const sheet = await openInvite(page, projectPath);
+      await page.evaluate(() => navigator.clipboard.writeText("elsewhere"));
+      const pageErrors = await closeMidMint(page, sheet);
+      const toast = page.locator(".ui-toast-region--app .ui-toast");
+      await expect(toast).toContainText("Review link created but not copied");
+      expect(await clipboard(page)).toBe("elsewhere");
+      await toast.getByRole("button", { name: "Open Invite" }).click();
+      const reopened = page.getByRole("dialog", { name: "Invite" });
+      await expect(reopened).toBeVisible();
+      const made = (await hostList(page, projectPath)).find(
+        (r) => r.docs_role === "commenter",
+      );
+      expect(made?.url).toBeTruthy();
+      await reopened
+        .getByRole("button", { name: "Copy Commenter link" })
+        .click();
+      await expect.poll(() => clipboard(page)).toBe(made?.url);
+      await settle(page);
+      expect(pageErrors).toEqual([]);
+    });
+  });
+
+  test("a denied clipboard raises no page error when the sheet closes mid-mint", async ({
+    page,
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      const sheet = await openInvite(page, projectPath);
+      await page.evaluate(() => navigator.clipboard.writeText("elsewhere"));
+      await page.context().clearPermissions();
+      const pageErrors = await closeMidMint(page, sheet);
+      await expect(
+        page.locator(".ui-toast-region--app .ui-toast"),
+      ).toContainText("Review link created but not copied");
+      await settle(page);
+      expect(pageErrors).toEqual([]);
+      await page
+        .context()
+        .grantPermissions(["clipboard-read", "clipboard-write"]);
+      expect(await clipboard(page)).toBe("elsewhere");
+    });
+  });
+
   test("the header Invite opens in Edit and Deliver, and Escape returns focus to it", async ({
     page,
   }) => {
