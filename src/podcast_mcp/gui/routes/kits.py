@@ -111,7 +111,12 @@ def save_kit_route(body: KitSaveRequest) -> dict[str, str | int]:
             for entry in body.entries
         ]
         return save_kit(
-            KitStore(), SegmentStore(), body.name, entries, expected_version=body.expected_version
+            KitStore(),
+            SegmentStore(),
+            body.name,
+            entries,
+            expected_version=body.expected_version,
+            expected_content_sha256=body.expected_content_sha256,
         ).wire()
     except CodedValueError as exc:
         refuse_kit(exc, _SAVE_STATUS)

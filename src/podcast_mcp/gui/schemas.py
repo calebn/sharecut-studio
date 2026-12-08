@@ -297,6 +297,7 @@ class KitSaveRequest(BaseModel):
     name: str
     entries: list[KitSaveEntry]
     expected_version: Annotated[StrictInt, Field(ge=1)] | None = None
+    expected_content_sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")] | None = None
 
 
 class KitImportCommit(BaseModel):

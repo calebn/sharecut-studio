@@ -298,6 +298,7 @@ class KitSummaryRowResponse(BaseModel):
     versions: list[int]
     entries: int
     edit_entries: list[KitEntry]
+    content_sha256: str
     missing: int
     usable: bool
     problem: str | None = None

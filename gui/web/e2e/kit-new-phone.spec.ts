@@ -53,6 +53,7 @@ const SHOW_KIT: Row = {
   version: 2,
   versions: [1, 2],
   entries: 2,
+  content_sha256: "a".repeat(64),
   edit_entries: [
     {
       segment_id: "acme-read-21bc0000",
@@ -98,6 +99,7 @@ async function mockLibrary(
         const body = route.request().postDataJSON() as {
           name: string;
           expected_version?: number;
+          expected_content_sha256?: string;
           entries: Row[];
         };
         mock.saves.push(body);
@@ -316,6 +318,7 @@ for (const { cell, theme, reducedMotion } of withAppearance(CELLS)) {
         {
           name: "Show Kit",
           expected_version: 2,
+          expected_content_sha256: "a".repeat(64),
           entries: [
             { segment_id: "cold-open-1a2b3c4d", at: "start", note: null },
             {

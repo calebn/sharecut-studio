@@ -285,7 +285,12 @@ class KitStore:
         return self.scan().kits
 
     def add(
-        self, kit: KitFile, *, keep_existing: bool = False, expected_version: int | None = None
+        self,
+        kit: KitFile,
+        *,
+        keep_existing: bool = False,
+        expected_version: int | None = None,
+        expected_content_sha256: str | None = None,
     ) -> KitAddResult:
         """Store ``kit`` as the next version of its id, unless a stored version has its entries.
 
@@ -295,9 +300,16 @@ class KitStore:
         newest stored version has these entries.
         """
         with self._lock():
-            if expected_version is not None:
-                versions = self.versions(kit.id)
-                if not versions or versions[-1] != expected_version:
+            if expected_version is not None or expected_content_sha256 is not None:
+                try:
+                    current = self.get(kit.id)
+                except CodedValueError:
+                    current = None
+                if (
+                    current is None
+                    or current.version != expected_version
+                    or current.content_sha256 != expected_content_sha256
+                ):
                     raise CodedValueError(
                         "The kit changed while you were editing it. Reopen it to see the latest version.",
                         code="kit_changed",

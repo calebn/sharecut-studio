@@ -112,6 +112,7 @@ export interface KitRow {
   versions: number[];
   entries: number;
   edit_entries: GeneratedKitEntry[];
+  content_sha256: string;
   missing: number;
   usable: boolean;
   /** The first entry that fails, in the server's words; null when the kit is usable. */

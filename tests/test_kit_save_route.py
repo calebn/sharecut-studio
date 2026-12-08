@@ -117,7 +117,10 @@ def test_edit_entries_round_trip_without_changing_the_cli_or_mcp_list(
         entries[0],
         {"segment_id": ids[0], "at": 12.5, "version": None, "note": None},
     ]
-    compact = {key: value for key, value in row.items() if key != "edit_entries"}
+    assert row["content_sha256"] == KitStore().get(kit_id).content_sha256
+    compact = {
+        key: value for key, value in row.items() if key not in {"edit_entries", "content_sha256"}
+    }
     cli = CliRunner().invoke(app, ["kit", "list", "--json"])
     assert cli.exit_code == 0, cli.output
     assert json.loads(cli.output) == [compact]
@@ -125,7 +128,12 @@ def test_edit_entries_round_trip_without_changing_the_cli_or_mcp_list(
 
     unchanged = client.post(
         "/api/kits",
-        json=_body(ids, entries=row["edit_entries"], expected_version=row["version"]),
+        json=_body(
+            ids,
+            entries=row["edit_entries"],
+            expected_version=row["version"],
+            expected_content_sha256=row["content_sha256"],
+        ),
     )
     assert (unchanged.status_code, unchanged.json()) == (
         200,
@@ -137,7 +145,12 @@ def test_edit_entries_round_trip_without_changing_the_cli_or_mcp_list(
     changed_entries = list(reversed(row["edit_entries"]))
     changed = client.post(
         "/api/kits",
-        json=_body(ids, entries=changed_entries, expected_version=row["version"]),
+        json=_body(
+            ids,
+            entries=changed_entries,
+            expected_version=row["version"],
+            expected_content_sha256=row["content_sha256"],
+        ),
     )
     assert (changed.status_code, changed.json()) == (
         200,
@@ -153,11 +166,19 @@ def test_editing_an_older_kit_version_is_refused_without_creating_a_version(
 ) -> None:
     kit_id = kit_id_for("Show Kit")
     assert client.post("/api/kits", json=_body(ids)).status_code == 200
-    original = client.get("/api/kits").json()[0]["edit_entries"]
+    original = client.get("/api/kits").json()[0]
     save_kit(KitStore(), SegmentStore(), "Show Kit", [make_entry(ids[0], 1, 25.0, "Later")])
 
     current = KitStore().get(kit_id)
-    stale = client.post("/api/kits", json=_body(ids, entries=original, expected_version=1))
+    stale = client.post(
+        "/api/kits",
+        json=_body(
+            ids,
+            entries=original["edit_entries"],
+            expected_version=original["version"],
+            expected_content_sha256=original["content_sha256"],
+        ),
+    )
     assert (stale.status_code, stale.headers[CODE]) == (409, "kit_changed")
     assert KitStore().versions(kit_id) == [1, 2]
     assert KitStore().get(kit_id) == current
@@ -166,10 +187,61 @@ def test_editing_an_older_kit_version_is_refused_without_creating_a_version(
 def test_editing_a_removed_kit_does_not_recreate_it(client: TestClient, ids: list[str]) -> None:
     kit_id = kit_id_for("Show Kit")
     assert client.post("/api/kits", json=_body(ids)).status_code == 200
+    snapshot = client.get("/api/kits").json()[0]
     KitStore().remove(kit_id)
-    stale = client.post("/api/kits", json=_body(ids, expected_version=1))
+    stale = client.post(
+        "/api/kits",
+        json=_body(ids, expected_version=1, expected_content_sha256=snapshot["content_sha256"]),
+    )
     assert (stale.status_code, stale.headers[CODE]) == (409, "kit_changed")
     assert KitStore().versions(kit_id) == []
+
+
+def test_editing_a_replaced_same_version_kit_refuses_the_obsolete_draft(
+    client: TestClient, ids: list[str]
+) -> None:
+    kit_id = kit_id_for("Show Kit")
+    assert client.post("/api/kits", json=_body(ids)).status_code == 200
+    snapshot = client.get("/api/kits").json()[0]
+    KitStore().remove(kit_id)
+    save_kit(KitStore(), SegmentStore(), "Show Kit", [make_entry(ids[1], 1, 7.25, "New")])
+    replacement = KitStore().get(kit_id)
+    assert replacement.version == snapshot["version"]
+    assert replacement.content_sha256 != snapshot["content_sha256"]
+    stale = client.post(
+        "/api/kits",
+        json=_body(
+            ids,
+            entries=snapshot["edit_entries"],
+            expected_version=snapshot["version"],
+            expected_content_sha256=snapshot["content_sha256"],
+        ),
+    )
+    assert (stale.status_code, stale.headers[CODE]) == (409, "kit_changed")
+    assert KitStore().versions(kit_id) == [1]
+    assert KitStore().get(kit_id) == replacement
+
+
+def test_recreating_a_kit_with_identical_entries_remains_an_unchanged_save(
+    client: TestClient, ids: list[str]
+) -> None:
+    kit_id = kit_id_for("Show Kit")
+    assert client.post("/api/kits", json=_body(ids)).status_code == 200
+    snapshot = client.get("/api/kits").json()[0]
+    KitStore().remove(kit_id)
+    assert client.post("/api/kits", json=_body(ids)).status_code == 200
+    unchanged = client.post(
+        "/api/kits",
+        json=_body(
+            ids,
+            entries=snapshot["edit_entries"],
+            expected_version=snapshot["version"],
+            expected_content_sha256=snapshot["content_sha256"],
+        ),
+    )
+    assert unchanged.status_code == 200
+    assert unchanged.json() == {"status": "unchanged", "id": kit_id, "version": 1}
+    assert KitStore().versions(kit_id) == [1]
 
 
 def test_same_entries_as_the_cli_path_save_the_same_bytes(
@@ -290,7 +362,13 @@ def test_a_segment_missing_from_the_library_is_a_409_that_names_it(
 def test_a_busy_library_is_a_409(
     client: TestClient, ids: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def busy(self: KitStore, kit: object, *, expected_version: int | None = None) -> object:
+    def busy(
+        self: KitStore,
+        kit: object,
+        *,
+        expected_version: int | None = None,
+        expected_content_sha256: str | None = None,
+    ) -> object:
         raise CodedValueError("Another action is using the kit library.", code="kit_busy")
 
     monkeypatch.setattr(KitStore, "add", busy)
