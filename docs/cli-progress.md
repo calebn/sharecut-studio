@@ -15,7 +15,7 @@ Long-running CLI operations report progress on **stderr** so stdout stays clean 
 
 When stderr is **not** a TTY and `--json-progress` is off, there is no CLI consumer → `NullProgress` (progress stays silent). Use `--json-progress` in pipes when you want machine-readable events. A command handed to a running Studio (`docs/gui-integration.md`) is not on a TTY either, so it draws no bars; `--json-progress` events still reach the caller.
 
-The root callback's reporter is scoped to one invocation (`ctx.call_on_close(reset_progress)`), so in-process callers such as `CliRunner` never leave a reporter bound to a stderr stream they have since closed.
+The root callback's reporter is scoped to one invocation (`cli_session`, entered with `ctx.with_resource`, which resets the progress binding and closes the reporter when the invocation ends), so in-process callers such as `CliRunner` never leave a reporter bound to a stderr stream they have since closed.
 
 Adapters compose sinks with `compose_progress` (CLI + optional in-process GUI SSE). See [progress.md](progress.md) § Consumer fan-out.
 
