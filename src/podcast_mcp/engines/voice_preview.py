@@ -41,8 +41,13 @@ class PreviewClip:
 Span = tuple[float, float]
 
 
+# Overlaps and window starts are compared to the millisecond, so float noise from the
+# boundary arithmetic never decides a tie.
+_MS = 3
+
+
 def _overlap(spans: Iterable[Span], start: float, end: float) -> float:
-    return sum(max(0.0, min(e, end) - max(s, start)) for s, e in spans)
+    return round(sum(max(0.0, min(e, end) - max(s, start)) for s, e in spans), _MS)
 
 
 def _first_heard(spans: Sequence[Span], start: float, end: float) -> float:
@@ -71,14 +76,14 @@ class _Voices:
         return cls(solo, noisy, sorted(bounds))
 
     def order(self) -> list[int]:
-        return sorted(self.solo, key=lambda v: (self.solo[v][0][0], v))
+        return sorted(self.solo, key=lambda v: (min(s for s, _ in self.solo[v]), v))
 
     def candidates(self, length: float, duration: float) -> list[float]:
         """Window starts placed by turn boundaries: starting at one, centred on one (a
         hand-over between two long turns), or ending at one."""
         last = max(0.0, duration - length)
         starts = {
-            min(max(0.0, b - shift), last)
+            round(min(max(0.0, b - shift), last), _MS)
             for b in self.boundaries
             for shift in (0.0, length / 2, length)
         }
