@@ -4512,7 +4512,7 @@ const PHONE_HOST_STORIES = [
   "system-appheader--waiting-with-tools",
 ];
 
-test("System/AppHeader a phone host keeps the title 120 px from 360 to 570 in every save state, and the same at 360", async ({
+test("System/AppHeader a phone host keeps the title 120 px from 360 to 570 in every save state, and a failed save never narrows it at 360", async ({
   browser,
 }) => {
   const atPhone: number[] = [];
@@ -4538,7 +4538,10 @@ test("System/AppHeader a phone host keeps the title 120 px from 360 to 570 in ev
     await context.close();
   }
   for (const width of atPhone) expect(width).toBeGreaterThanOrEqual(120);
-  expect(atPhone[0]).toBe(atPhone[1]);
+  // A failed host header steps Redo aside and closes the gap to draw "Save failed"
+  // (docs/gui-viewer.md, save light), so its title may be wider than a saved
+  // header's, never narrower.
+  expect(atPhone[1]).toBeGreaterThanOrEqual(atPhone[0]);
 });
 
 test("System/AppHeader a failed save keeps the title 120 px past the phone cut-over, 577 to 640", async ({
