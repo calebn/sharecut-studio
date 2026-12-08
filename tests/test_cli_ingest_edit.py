@@ -437,7 +437,7 @@ def test_ingest_consolidate_places_audio_offsets_on_session_clock(
     audio_dir.mkdir()
     reference = (
         np.random.default_rng(1465)
-        .integers(-12000, 12000, size=60 * sample_rate, dtype=np.int16)
+        .integers(-12000, 12000, size=70 * sample_rate, dtype=np.int16)
         .astype("<i2", copy=False)
     )
 
@@ -486,7 +486,7 @@ speakers:
             "--analysis-start",
             "5",
             "--analysis-duration",
-            "50",
+            "62",
             "--align-mode",
             align_mode,
         ],
@@ -502,10 +502,10 @@ speakers:
     assert report["cross_speaker_offsets_sec"]["Guest Early"] == pytest.approx(3.0, abs=0.01)
     assert report["cross_speaker_offsets_sec"]["Guest Late"] == pytest.approx(-3.0, abs=0.01)
     assert (early.source_start, early.source_end, early.timeline_start) == pytest.approx(
-        (3.0, 63.0, 0.0), abs=0.01
+        (3.0, 73.0, 0.0), abs=0.01
     )
     assert (late.source_start, late.source_end, late.timeline_start) == pytest.approx(
-        (0.0, 57.0, 3.0), abs=0.01
+        (0.0, 67.0, 3.0), abs=0.01
     )
     assert project.meta.ingest_alignment is not None
     assert project.meta.ingest_alignment["Guest Early"].content_align_sec == -3.0

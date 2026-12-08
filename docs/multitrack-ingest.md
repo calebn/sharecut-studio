@@ -322,7 +322,7 @@ podcast play --project ./my_episode/episode.sharecut \
 | Flag | Default | Meaning |
 |------|---------|---------|
 | `--analysis-start` | `0` | Session window start for sweep |
-| `--analysis-duration` | `90` | Window length (sec); an audio lag needs 45 or more |
+| `--analysis-duration` | `90` | Window length (sec) |
 | `--sweep-min` / `--sweep-max` / `--sweep-step` | `0` / `240` / `5` | Guest `session_start_in_file_sec` candidates |
 | `--waveform-top` | `3` | PNG stacks for top N candidates |
 | `--diag-dir` | workspace `artifacts/alignment` | Output directory for PNGs |
@@ -360,33 +360,42 @@ ingest converts it to the session-clock placement shift (`content_align_sec`),
 which has the opposite sign. Manifest and transcript offsets already use the
 session-clock sign and are applied unchanged.
 
-The audio lag comes from one ±180 s search, so its peak is the best of about three
-million lags and a chance match is easy to find. Both windows are first clipped at 2
-robust standard deviations (`ROBUST_CLIP_SIGMA`, from the median absolute sample): unclipped, one
-click or bump that lands in both tracks carries the whole peak, and unrelated real speech
-peaked at z 25 to 66 in each window length. The lag is used only when its clipped peak stands at least 9 standard
-deviations above the other lags (`CROSS_SPEAKER_MIN_PEAK_Z`) over at least 45 s of audio
-in both windows (`CROSS_SPEAKER_MIN_WINDOW_SEC`); otherwise the speaker is held at 0 with
-`align_method: audio_rejected`. The old rule took any raw peak of 0.05. Measured with
-`scripts/benchmark_cross_speaker_offsets.py` (tracks built from the lab's mic clips and
-LibriSpeech, the two sides from disjoint takes; bleed 20 to 300 ms late through a small
-room, its window starting up to a third later in the session):
+The audio lag comes from one search over every lag up to ±180 s that the two windows
+can overlap (±90 s, about 1.4 million lags, for the default 90 s window; a lag longer
+than the window cannot be found), so a chance match is easy to find. Both windows are
+first clipped at 2 robust standard deviations (`ROBUST_CLIP_SIGMA`, from the median
+absolute sample that is not digital silence): unclipped, one click or bump that lands in
+both tracks carries the whole peak, and unrelated real speech peaked at z 30 to 65. The
+lag is used only when its clipped peak stands at least 10 standard deviations above the
+other lags (`CROSS_SPEAKER_MIN_PEAK_Z`) with at least 60 s of live audio, not digital
+silence, in both windows (`CROSS_SPEAKER_MIN_LIVE_SEC`); otherwise the speaker is held
+at 0 with `align_method: audio_rejected`. The old rule took any raw peak of 0.05.
+Measured with `uv run python scripts/benchmark_cross_speaker_offsets.py --windows W
+--trials 60 --null-trials 360` (tracks built from the lab's mic clips and LibriSpeech,
+the two sides from disjoint takes, pauses over a -60 dBFS floor; bleed 20 to 300 ms late
+through a small room, its window starting up to a third later in the session):
 
 | Window | Unrelated pairs given a lag, old / new | Bleed found, -20 dB | -30 dB | -40 dB |
 |---|---|---|---|---|
-| 45 s | 17% / 0 | 80–95% / 100% | 5–15% / 98–100% | 0 / 92–97% |
-| 60 s | 22% / 0 | 68–97% / 100% | 3–13% / 100% | 0 / 93–95% |
-| 90 s | 10% / 0 | 70–100% / 100% | 0–2% / 100% | 0 / 98–100% |
+| 60 s | 18% / 0 | 68–97% / 100% | 3–13% / 100% | 0 / 92–95% |
+| 90 s | 7% / 0 | 70–100% / 100% | 0–2% / 100% | 0 / 97–100% |
+| 120 s | 2% / 0 | 48–100% / 100% | 0–2% / 100% | 0 / 98–100% |
 
-Bleed cells are old / new, 60 trials each; the new rule took no wrong lag, the old one
-up to 22%. Over 1,440 further unrelated pairs correlated over 45 to 90 s none reached 9
-(highest 8.8); shorter windows have heavier tails (6 of 900 reached it at 30 s, 22 of 600
-at 20 s), which is why a shorter window, as from a short file or `--analysis-duration`
-under 45, gives no audio lag at all. The lab's one same-room pair (`lana_uh_cluster`,
-Audra and Caleb) scores 11.0 at its 157 ms lag but is only 25 s long. Not modelled:
-codecs, a remote call's network echo and music beds. The consolidate report's rows carry
-`correlation_peak`, `peak_z` and `correlation_window_sec`, and an audio lag under z 12
-(`CLEAR_AUDIO_PEAK_Z`) is reported at medium confidence at best (#5589).
+Bleed cells are old / new; the new rule took no wrong lag, the old one up to 20%. With
+60 to 120 s live none of the 1,080 unrelated pairs reached 9 (highest 8.6). Chance peaks
+grow as live audio shrinks: at 45 s, 2 of 360 reached 9 and one 10.1, and gated tracks
+(pauses as digital silence, so 2 to 33 s live in a 45 s window) reached 12.8. The
+benchmark's speech pools run out at about 48 s live on a gated track, so it measures no
+gated pair over the floor: a gated mic gets an audio lag only from a window holding 60 s
+of its speech, so give `ingest consolidate` and `ingest report` a longer
+`--analysis-duration` (a mic that speaks a third of the time needs about 180 s). Under
+the old rule gated pairs took a wrong lag in 2% to 28% of trials. The lab's one same-room
+pair (`lana_uh_cluster`, Audra and Caleb) scores 14.3 at its 157 ms lag but is 25 s long.
+Not modelled: codecs, a remote call's network echo and music beds. A long WAV window is
+read in several reads (one read stops at 16 MiB, 29 s of 96 kHz 24-bit stereo). The rows
+of `ingest report` carry `correlation_peak`, `peak_z` and `correlation_live_sec`, and an
+audio lag under z 12 (`CLEAR_AUDIO_PEAK_Z`) is reported at medium confidence at best
+(#5589).
 
 **Primary score:** `simultaneous_speech_sec` (VAD overlap). **Secondary:** correlation peak, anchor match, drift between two windows (`drift_warning` in suggest output).
 

@@ -45,11 +45,13 @@ ACOUSTIC_MIN_PEAK_Z = 10.0
 # 30 to 90 s windows (scripts/benchmark_cross_speaker_offsets.py, #5589).
 ROBUST_CLIP_SIGMA = 2.0
 # A cross-speaker lag is used only when its clipped peak stands this far above the other
-# lags, over at least this much audio. Of 1,440 unrelated pairs of real speech correlated
-# over 45 to 90 s (+/-180 s search) none reached 9 (highest 8.8). Shorter windows have
-# heavier tails: 6 of 900 pairs reached it at 30 s (highest 13.2), 22 of 600 at 20 s.
-CROSS_SPEAKER_MIN_PEAK_Z = 9.0
-CROSS_SPEAKER_MIN_WINDOW_SEC = 45.0
+# lags, with at least this much live audio (not digital silence) in both windows. Chance
+# peaks grow as live audio shrinks, and faster between gated mics. With 60 to 120 s live,
+# none of 1,080 unrelated pairs reached 9 (highest 8.6); with 45 s, 2 of 360 reached 9 and
+# one 10.1; gated pairs with 2 to 33 s live reached 12.8
+# (scripts/benchmark_cross_speaker_offsets.py, #5589).
+CROSS_SPEAKER_MIN_PEAK_Z = 10.0
+CROSS_SPEAKER_MIN_LIVE_SEC = 60.0
 
 
 @dataclass
@@ -61,8 +63,8 @@ class AlignmentResult:
     # How far the peak stands above the other lags, in their standard deviations.
     # Chance peaks between unrelated speech reach 0.05 to 0.14 raw; this tells them apart.
     peak_z: float | None = None
-    # Seconds of audio the two windows had in common (the shorter one).
-    window_sec: float | None = None
+    # Seconds of live audio (not digital silence) in the sparser of the two windows.
+    live_sec: float | None = None
 
 
 def lag_peak_z(corr: np.ndarray, peak_idx: int, center_idx: int, *, lobe: int, n: int) -> float:
@@ -445,13 +447,59 @@ def load_mono_window(
     return samples
 
 
+_MAX_WINDOW_READS = 64
+
+
+def load_whole_mono_window(
+    path: Path,
+    *,
+    start_sec: float,
+    duration_sec: float,
+    sample_rate: int = 8000,
+    ffmpeg: str | None = None,
+) -> np.ndarray:
+    """``load_mono_window`` for the whole duration. One WAV read stops at 16 MiB of PCM
+    (29 s of 96 kHz 24-bit stereo), so the rest is read in further windows until the
+    duration or the file runs out."""
+    parts: list[np.ndarray] = []
+    got = 0
+    want = round(duration_sec * sample_rate)
+    for _ in range(_MAX_WINDOW_READS):
+        if got >= want:
+            break
+        try:
+            part = load_mono_window(
+                path,
+                start_sec=start_sec + got / sample_rate,
+                duration_sec=(want - got) / sample_rate,
+                sample_rate=sample_rate,
+                ffmpeg=ffmpeg,
+            )
+        except AudioWindowUnavailableError:
+            if parts:
+                break  # the file ended between reads
+            raise
+        if part.size == 0:
+            break
+        parts.append(part)
+        got += part.size
+    if not parts:
+        raise AudioWindowUnavailableError(no_audio_decoded_message(path))
+    return np.concatenate(parts)[:want]
+
+
 def _standardize(x: np.ndarray, clip_sigma: float | None) -> np.ndarray:
     """Zero mean, unit spread; with ``clip_sigma``, samples past that many robust standard
-    deviations (median absolute sample / 0.6745) are clipped first, so a lone transient
-    cannot outweigh the speech around it."""
+    deviations are clipped first, so a lone transient cannot outweigh the speech around it.
+
+    The robust deviation is the median absolute sample over 0.6745, taken over the samples
+    that are not digital silence: a gated mic is mostly exact zeros, and their median would
+    clip its speech down to a sign."""
+    silent = x == 0
     x = x - np.mean(x)
     if clip_sigma is not None:
-        robust = float(np.median(np.abs(x))) / 0.6745
+        live = np.abs(x[~silent])
+        robust = float(np.median(live)) / 0.6745 if live.size else 0.0
         if robust > 0.0:
             x = np.clip(x, -clip_sigma * robust, clip_sigma * robust)
             x = x - np.mean(x)
@@ -471,6 +519,7 @@ def estimate_offset_from_arrays(
     n = min(len(ref), len(src))
     if n < sample_rate:
         raise AudioWindowUnavailableError("analysis window too short for correlation")
+    live_sec = min(np.count_nonzero(ref[:n]), np.count_nonzero(src[:n])) / sample_rate
     ref = _standardize(ref[:n], clip_sigma)
     src = _standardize(src[:n], clip_sigma)
 
@@ -494,7 +543,7 @@ def estimate_offset_from_arrays(
         offset_sec=offset_sec,
         correlation_peak=peak,
         peak_z=peak_z,
-        window_sec=n / sample_rate,
+        live_sec=live_sec,
     )
 
 
@@ -520,14 +569,14 @@ def estimate_offset_sec(
     """
     ref_start = reference_start_sec if reference_start_sec is not None else analysis_start_sec
     src_start = source_start_sec if source_start_sec is not None else analysis_start_sec
-    ref = load_mono_window(
+    ref = load_whole_mono_window(
         reference,
         start_sec=ref_start,
         duration_sec=analysis_duration_sec,
         sample_rate=sample_rate,
         ffmpeg=ffmpeg,
     )
-    src = load_mono_window(
+    src = load_whole_mono_window(
         source,
         start_sec=src_start,
         duration_sec=analysis_duration_sec,
@@ -546,10 +595,10 @@ def estimate_offset_sec(
 
 
 def cross_speaker_confirmed(result: AlignmentResult) -> bool:
-    """Whether a cross-speaker lag stands far enough above its other lags, over enough audio,
-    to be used."""
-    z, window = result.peak_z, result.window_sec
-    if z is None or window is None or window < CROSS_SPEAKER_MIN_WINDOW_SEC:
+    """Whether a cross-speaker lag stands far enough above its other lags, over enough live
+    audio, to be used."""
+    z, live = result.peak_z, result.live_sec
+    if z is None or live is None or live < CROSS_SPEAKER_MIN_LIVE_SEC:
         return False
     return z >= CROSS_SPEAKER_MIN_PEAK_Z  # NaN fails the comparison
 
@@ -617,6 +666,6 @@ def cross_speaker_offsets(
                 offset_sec=0.0,
                 correlation_peak=result.correlation_peak,
                 peak_z=result.peak_z,
-                window_sec=result.window_sec,
+                live_sec=result.live_sec,
             )
     return out

@@ -129,7 +129,7 @@ def test_consolidate_audio_rejected_weak_peak(sample_wav: Path, tmp_path: Path) 
         offset_sec=0.5,
         correlation_peak=0.01,
         peak_z=3.0,
-        window_sec=90.0,
+        live_sec=90.0,
     )
     with patch(
         "podcast_mcp.ingest.consolidate.cross_speaker_offsets",
@@ -338,7 +338,7 @@ def test_alignment_report_includes_correlation_peak(
         offset_sec=0.2,
         correlation_peak=0.12,
         peak_z=15.0,
-        window_sec=90.0,
+        live_sec=90.0,
     )
     with (
         patch(
@@ -364,7 +364,7 @@ def test_alignment_report_includes_correlation_peak(
     guest_row = next(r for r in rows if r["speaker"] == "Guest")
     assert guest_row["correlation_peak"] == 0.12
     assert guest_row["peak_z"] == 15.0
-    assert guest_row["correlation_window_sec"] == 90.0
+    assert guest_row["correlation_live_sec"] == 90.0
     assert guest_row["content_align_sec"] == -0.2
     assert guest_row["session_offset_sec"] == -0.2
     assert guest_row["extract_trim_start_sec"] == 0.2
@@ -488,7 +488,7 @@ def test_consolidate_audio_extract_uses_session_clock_offset(
         offset_sec=0.5,
         correlation_peak=0.9,
         peak_z=40.0,
-        window_sec=90.0,
+        live_sec=90.0,
     )
     with patch(
         "podcast_mcp.ingest.consolidate.cross_speaker_offsets",

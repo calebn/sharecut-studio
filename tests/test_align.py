@@ -107,12 +107,12 @@ def test_cross_speaker_offsets_detects_delay(tmp_path: Path) -> None:
     audio_dir.mkdir()
     ref = audio_dir / "ref.wav"
     late = audio_dir / "late.wav"
-    _nonperiodic_wav(ref, duration_sec=46.0)
+    _noise_wav(ref, np.random.default_rng(5).standard_normal(62 * 8000) * 0.1)
     _delayed_copy(ref, late, 0.5)
     results = cross_speaker_offsets(
         [("Ref", [ref]), ("Late", [late])],
         analysis_start_sec=0.0,
-        analysis_duration_sec=align.CROSS_SPEAKER_MIN_WINDOW_SEC,
+        analysis_duration_sec=align.CROSS_SPEAKER_MIN_LIVE_SEC + 1.0,
     )
     assert results["Ref"].offset_sec == 0.0
     assert 0.35 <= results["Late"].offset_sec <= 0.65
@@ -128,13 +128,13 @@ def _noise_wav(dst: Path, samples: np.ndarray, sample_rate: int = 8000) -> None:
 
 
 def _unrelated_pair_with_one_shared_click() -> tuple[np.ndarray, np.ndarray]:
-    """Two independent 60 s noise beds; the same 20 ms click lands 5 s into one, 8 s into the
+    """Two independent 62 s noise beds; the same 20 ms click lands 5 s into one, 8 s into the
     other."""
     sr = 8000
     rng = np.random.default_rng(3)
     click = rng.standard_normal(int(0.02 * sr)) * 0.8
-    a = rng.standard_normal(60 * sr) * 0.02
-    b = rng.standard_normal(60 * sr) * 0.02
+    a = rng.standard_normal(62 * sr) * 0.02
+    b = rng.standard_normal(62 * sr) * 0.02
     a[5 * sr : 5 * sr + click.size] += click
     b[8 * sr : 8 * sr + click.size] += click
     return a, b
@@ -163,7 +163,7 @@ def test_cross_speaker_offsets_rejects_unrelated_tracks_sharing_a_click(tmp_path
     results = cross_speaker_offsets(
         [("Ref", [ref]), ("Guest", [other])],
         analysis_start_sec=0.0,
-        analysis_duration_sec=60.0,
+        analysis_duration_sec=61.0,
     )
     guest = results["Guest"]
     assert guest.offset_sec == 0.0
@@ -174,7 +174,7 @@ def test_cross_speaker_offsets_rejects_unrelated_tracks_sharing_a_click(tmp_path
 def test_cross_speaker_offsets_finds_quiet_bleed_under_its_own_speech(tmp_path: Path) -> None:
     sr = 8000
     rng = np.random.default_rng(4)
-    a = rng.standard_normal(60 * sr) * 0.02
+    a = rng.standard_normal(62 * sr) * 0.02
     leak = np.concatenate([np.zeros(sr // 2), a])[: a.size] * 0.1  # -20 dB, 0.5 s late
     ref, other = tmp_path / "ref.wav", tmp_path / "other.wav"
     _noise_wav(ref, a)
@@ -182,19 +182,17 @@ def test_cross_speaker_offsets_finds_quiet_bleed_under_its_own_speech(tmp_path: 
     guest = cross_speaker_offsets(
         [("Ref", [ref]), ("Guest", [other])],
         analysis_start_sec=0.0,
-        analysis_duration_sec=60.0,
+        analysis_duration_sec=61.0,
     )["Guest"]
     assert guest.offset_sec == pytest.approx(0.5, abs=0.002)
     assert align.cross_speaker_confirmed(guest)
 
 
-def test_cross_speaker_confirmed_needs_a_finite_score_over_the_bar_on_a_long_enough_window() -> (
-    None
-):
-    shortest = align.CROSS_SPEAKER_MIN_WINDOW_SEC
+def test_cross_speaker_confirmed_needs_a_finite_score_over_the_bar_with_enough_live_audio() -> None:
+    shortest = align.CROSS_SPEAKER_MIN_LIVE_SEC
 
-    def scored(z: float | None, window: float | None = shortest) -> align.AlignmentResult:
-        return align.AlignmentResult(Path("a"), Path("b"), 0.1, 0.02, peak_z=z, window_sec=window)
+    def scored(z: float | None, live: float | None = shortest) -> align.AlignmentResult:
+        return align.AlignmentResult(Path("a"), Path("b"), 0.1, 0.02, peak_z=z, live_sec=live)
 
     bar = align.CROSS_SPEAKER_MIN_PEAK_Z
     assert align.cross_speaker_confirmed(scored(bar))
@@ -203,6 +201,66 @@ def test_cross_speaker_confirmed_needs_a_finite_score_over_the_bar_on_a_long_eno
     assert not align.cross_speaker_confirmed(scored(float("nan")))
     assert not align.cross_speaker_confirmed(scored(50.0, shortest - 0.01))
     assert not align.cross_speaker_confirmed(scored(50.0, None))
+
+
+def _gated(rng: np.random.Generator, x: np.ndarray, sample_rate: int = 8000) -> np.ndarray:
+    """Zero about two thirds of ``x`` in 0.5 to 3 s runs, as a gated mic leaves it."""
+    out = x.copy()
+    t = 0
+    while t < out.size:
+        run = int(rng.uniform(0.5, 3.0) * sample_rate)
+        if rng.random() < 0.66:
+            out[t : t + run] = 0.0
+        t += run
+    return out
+
+
+def test_clipping_keeps_bleed_between_gated_tracks_that_are_mostly_silent() -> None:
+    sr = 8000
+    rng = np.random.default_rng(7)
+    a = _gated(rng, rng.standard_normal(240 * sr) * 0.05)
+    leak = np.concatenate([np.zeros(sr // 2), a])[: a.size] * 0.1
+    b = _gated(rng, rng.standard_normal(a.size) * 0.05 + leak)
+    assert np.mean(a == 0) > 0.5 and np.mean(b == 0) > 0.5
+    guest = align.estimate_offset_from_arrays(
+        a,
+        b,
+        max_lag_sec=180.0,
+        sample_rate=sr,
+        reference=Path("a"),
+        source=Path("b"),
+        clip_sigma=align.ROBUST_CLIP_SIGMA,
+    )
+    assert guest.offset_sec == pytest.approx(0.5, abs=0.002)
+    assert (guest.peak_z or 0.0) > 20.0
+    assert align.cross_speaker_confirmed(guest)
+
+
+def test_cross_speaker_offsets_reads_past_one_wav_read_s_cap(tmp_path: Path) -> None:
+    """At 96 kHz 24-bit stereo one capped read holds 29 s; the 45 s gate needs the rest."""
+    rate = 96000
+    rng = np.random.default_rng(2)
+    base = rng.integers(-(2**22), 2**22, size=63 * rate).astype("<i4")
+    late = np.concatenate([np.zeros(rate // 2, dtype="<i4"), base])[: base.size]
+
+    def write(path: Path, mono: np.ndarray) -> None:
+        stereo = np.repeat(mono[:, None], 2, axis=1).reshape(-1)
+        with wave.open(str(path), "wb") as w:
+            w.setnchannels(2)
+            w.setsampwidth(3)
+            w.setframerate(rate)
+            w.writeframes(stereo.view(np.uint8).reshape(-1, 4)[:, :3].tobytes())
+
+    ref, other = tmp_path / "ref.wav", tmp_path / "late.wav"
+    write(ref, base)
+    write(other, late)
+    guest = cross_speaker_offsets(
+        [("Ref", [ref]), ("Late", [other])],
+        analysis_start_sec=0.0,
+        analysis_duration_sec=62.0,
+    )["Late"]
+    assert guest.live_sec == pytest.approx(61.5)
+    assert guest.offset_sec == pytest.approx(0.5, abs=0.002)
 
 
 def test_cross_speaker_offsets_does_not_trust_a_short_window(tmp_path: Path) -> None:
@@ -218,7 +276,7 @@ def test_cross_speaker_offsets_does_not_trust_a_short_window(tmp_path: Path) -> 
         analysis_start_sec=0.0,
         analysis_duration_sec=60.0,
     )["Guest"]
-    assert guest.window_sec == pytest.approx(30.0)
+    assert guest.live_sec == pytest.approx(30.0, abs=0.1)
     assert (guest.peak_z or 0.0) > align.CROSS_SPEAKER_MIN_PEAK_Z
     assert guest.offset_sec == 0.0
 
