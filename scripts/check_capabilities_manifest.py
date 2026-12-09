@@ -21,7 +21,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
-CATALOG_SOURCES = ("catalog.ts", "catalogHistory.ts")
+CATALOG_SOURCES = ("catalog.ts", "catalogHistory.ts", "catalogTimelineKeys.ts")
 KEYMAP_SOURCES = (
     ("registry.ts", "export const KEYMAP_COMMANDS", "] as const"),
     ("registryHistory.ts", "export const HISTORY_KEYMAP_COMMANDS", "\n];"),
@@ -81,7 +81,7 @@ def _keymap_chords() -> dict[str, str]:
         req_mod = "requireMod: true" in chunk
         req_alt = "requireAlt: true" in chunk
         req_shift = "requireShift: true" in chunk
-        keys_m = re.search(r"keys:\s*\[([^\]]+)\]", chunk)
+        keys_m = re.search(r'keys:\s*\[((?:\s*"(?:[^"\\]|\\.)*"\s*,?)+)\s*\]', chunk)
         key_vals = [
             _unescape_ts_string(v)
             for v in re.findall(r'"([^"]+)"', keys_m.group(1) if keys_m else "")

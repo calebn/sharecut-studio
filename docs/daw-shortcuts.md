@@ -63,6 +63,12 @@ A stage shortcut announces the new stage and moves focus into its content, inclu
 | `Tab` | Next occurrence (`edit.nextOccurrence`) | afterCutActive | After a words cut, selects the next place the same words were said; Shift+Tab the previous |
 | `ArrowLeft` | Set clip fade (`edit.setClipFade`) | focusedFadeHandle | Left/Right 1 ms; Shift 10 ms. Release to save; Escape cancels. |
 | `ArrowLeft` | Trim clip edge (`edit.trimClipEdge`) | focusedTrimHandle | Left/Right 10 ms; Shift 100 ms. Release to save; Escape cancels. |
+| `]` | Next handle (`timeline.focusNextHandle`) | A clip, suggestion or one of its handles focused | On a focused clip or suggestion: its first handle, then each next one; Escape returns to the clip |
+| `[` | Previous handle (`timeline.focusPreviousHandle`) | A clip, suggestion or one of its handles focused | On a focused clip or suggestion: its last handle, then each earlier one; Escape returns to the clip |
+| `ArrowDown` | Next lane (`timeline.focusLaneBelow`) | A clip, suggestion or one of its handles focused | On a focused clip or suggestion: the item that covers its start, else the nearest, in the lane below |
+| `ArrowUp` | Previous lane (`timeline.focusLaneAbove`) | A clip, suggestion or one of its handles focused | On a focused clip or suggestion: the item that covers its start, else the nearest, in the lane above; after Next lane it returns to where you left |
+| `PageDown` | Jump ten items later (`timeline.focusLaterItem`) | A clip, suggestion or one of its handles focused | On a focused clip or suggestion: ten items later in its lane, stopping at the last |
+| `PageUp` | Jump ten items earlier (`timeline.focusEarlierItem`) | A clip, suggestion or one of its handles focused | On a focused clip or suggestion: ten items earlier in its lane, stopping at the first |
 | `Mod+C` | Copy (`edit.copy`) | editStage | Mod+C |
 | `Mod+X` | Cut (`edit.cut`) | editStagePass12 | Mod+X |
 | `Mod+V` | Paste (`edit.paste`) | editStagePass12 | Mod+V: same-track at playhead |

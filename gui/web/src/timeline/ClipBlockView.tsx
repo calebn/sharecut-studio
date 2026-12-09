@@ -23,6 +23,11 @@ import { rippleDetail } from "../utils/ripplePreview";
 import type { ClipBlockGeometry } from "./clipBlockGeometry";
 import { FadeCurves } from "./FadeCurves";
 import { HIT_SURFACE_PROPS, hitTargetProps } from "./hitTargets";
+import {
+  ariaDescription,
+  LANE_ITEM_HINT,
+  returnFocusOnEscape,
+} from "./itemFocus";
 import { RippleArrow } from "./RippleArrow";
 import { timelineTestIds } from "./selectors";
 import { TrimHint } from "./TrimHint";
@@ -94,6 +99,9 @@ const TRIM_TIP = capabilityTooltip("daw.edit.trimClipEdge");
 const FADE_TIP = capabilityTooltip("daw.edit.setClipFade");
 const MOVE_TIP = capabilityTooltip("daw.edit.moveClips");
 
+const HANDLE_KEYS =
+  "Arrow keys adjust; Shift takes larger steps; Escape cancels a change in progress, then returns to the clip.";
+
 const NO_TICKS: readonly number[] = [];
 
 export type ClipHandle = "fade-in" | "fade-out" | "trim-in" | "trim-out";
@@ -131,6 +139,7 @@ export interface ClipBlockViewProps {
   previewHidden?: boolean;
   /** Ghost on a dest lane: paint only, no hit or handles. */
   interactive?: boolean;
+  tabStop?: boolean;
   /** Inaudible-cut snap ticks (source seconds). */
   snapTicks?: readonly number[];
   /** Clip waveform (the live adapter passes WaveformLayer). */
@@ -181,6 +190,7 @@ export function ClipBlockView({
   moving = false,
   previewHidden = false,
   interactive = true,
+  tabStop = true,
   snapTicks = NO_TICKS,
   waveform,
   ghostWaveform,
@@ -235,6 +245,12 @@ export function ClipBlockView({
     role,
   });
   const label = clipLabel(labels.speaker, labels.duration, width);
+  const handleKeyDown =
+    (handle: ClipHandle) => (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+      const drafting = fadeDragEdge != null || trimDragging;
+      onHandleKeyDown?.(handle, e);
+      if (!drafting) returnFocusOnEscape(e);
+    };
   const title =
     canMove && interactive ? `${labels.select} · ${MOVE_TIP}` : labels.select;
   // Render ignores the fades at a cut join: this clip's fade-in when its
@@ -275,6 +291,10 @@ export function ClipBlockView({
           title={title}
           aria-label={labels.select}
           aria-pressed={selected}
+          tabIndex={tabStop ? 0 : -1}
+          data-lane-start={clip.timeline_start}
+          data-lane-end={savedEnd}
+          {...ariaDescription(LANE_ITEM_HINT)}
           {...(canMove
             ? hitTargetProps("clip", clip.id, savedStart, {
                 selected,
@@ -355,11 +375,15 @@ export function ClipBlockView({
           )}
           style={{ left: fadeInPx }}
           title={FADE_TIP}
-          aria-label={`${FADE_TIP} · in ${fadeInMs} ms. Arrow keys adjust; Shift takes larger steps; Escape cancels. Inspector also sets the length.`}
+          tabIndex={-1}
+          aria-label={`Fade in, ${fadeInMs} ms`}
+          {...ariaDescription(
+            `${FADE_TIP}. ${HANDLE_KEYS} The Inspector also sets the length.`,
+          )}
           onPointerDown={(e) => onHandlePointerDown?.("fade-in", e)}
           onFocus={(e) => onHandleFocus?.("fade-in", e)}
           onBlur={() => onHandleBlur?.("fade-in")}
-          onKeyDown={(e) => onHandleKeyDown?.("fade-in", e)}
+          onKeyDown={handleKeyDown("fade-in")}
           onKeyUp={(e) => onHandleKeyUp?.("fade-in", e)}
           data-bump={bumpedHandle === "fade-in" ? "" : undefined}
           onPointerCancel={onHandlePointerCancel}
@@ -382,11 +406,15 @@ export function ClipBlockView({
           )}
           style={{ right: fadeOutPx }}
           title={FADE_TIP}
-          aria-label={`${FADE_TIP} · out ${fadeOutMs} ms. Arrow keys adjust; Shift takes larger steps; Escape cancels. Inspector also sets the length.`}
+          tabIndex={-1}
+          aria-label={`Fade out, ${fadeOutMs} ms`}
+          {...ariaDescription(
+            `${FADE_TIP}. ${HANDLE_KEYS} The Inspector also sets the length.`,
+          )}
           onPointerDown={(e) => onHandlePointerDown?.("fade-out", e)}
           onFocus={(e) => onHandleFocus?.("fade-out", e)}
           onBlur={() => onHandleBlur?.("fade-out")}
-          onKeyDown={(e) => onHandleKeyDown?.("fade-out", e)}
+          onKeyDown={handleKeyDown("fade-out")}
           onKeyUp={(e) => onHandleKeyUp?.("fade-out", e)}
           data-bump={bumpedHandle === "fade-out" ? "" : undefined}
           onPointerCancel={onHandlePointerCancel}
@@ -413,11 +441,15 @@ export function ClipBlockView({
             className="trim-handle in"
             {...hitTargetProps("trim-in", clip.id, savedStart, { selected })}
             title={`${TRIM_TIP} · start`}
-            aria-label={`${TRIM_TIP} · start, ripple: later clips move. Arrow keys adjust; Shift takes larger steps; Escape cancels.`}
+            tabIndex={-1}
+            aria-label="Trim start"
+            {...ariaDescription(
+              `${TRIM_TIP}, ripple: later clips move. ${HANDLE_KEYS}`,
+            )}
             onPointerDown={(e) => onHandlePointerDown?.("trim-in", e)}
             onFocus={(e) => onHandleFocus?.("trim-in", e)}
             onBlur={() => onHandleBlur?.("trim-in")}
-            onKeyDown={(e) => onHandleKeyDown?.("trim-in", e)}
+            onKeyDown={handleKeyDown("trim-in")}
             onKeyUp={(e) => onHandleKeyUp?.("trim-in", e)}
             data-bump={bumpedHandle === "trim-in" ? "" : undefined}
             onPointerCancel={onHandlePointerCancel}
@@ -434,11 +466,15 @@ export function ClipBlockView({
             className="trim-handle out"
             {...hitTargetProps("trim-out", clip.id, savedEnd, { selected })}
             title={`${TRIM_TIP} · end`}
-            aria-label={`${TRIM_TIP} · end, ripple: later clips move. Arrow keys adjust; Shift takes larger steps; Escape cancels.`}
+            tabIndex={-1}
+            aria-label="Trim end"
+            {...ariaDescription(
+              `${TRIM_TIP}, ripple: later clips move. ${HANDLE_KEYS}`,
+            )}
             onPointerDown={(e) => onHandlePointerDown?.("trim-out", e)}
             onFocus={(e) => onHandleFocus?.("trim-out", e)}
             onBlur={() => onHandleBlur?.("trim-out")}
-            onKeyDown={(e) => onHandleKeyDown?.("trim-out", e)}
+            onKeyDown={handleKeyDown("trim-out")}
             onKeyUp={(e) => onHandleKeyUp?.("trim-out", e)}
             data-bump={bumpedHandle === "trim-out" ? "" : undefined}
             onPointerCancel={onHandlePointerCancel}

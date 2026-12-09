@@ -12,9 +12,7 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Play / pause",
     tooltip: "Play / pause",
   },
-  "daw.transport.seek": {
-    label: "Seek playhead",
-  },
+  "daw.transport.seek": { label: "Seek playhead" },
   "daw.transport.stop": {
     label: "Pause and return",
     tooltip: "Pause and return to where playback started",
@@ -77,12 +75,8 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     tooltip:
       "Give a list of sounds each its own suggested action in one undo step",
   },
-  "daw.navigation.nudgePlayheadBack": {
-    label: "Nudge playhead back",
-  },
-  "daw.navigation.nudgePlayheadForward": {
-    label: "Nudge playhead forward",
-  },
+  "daw.navigation.nudgePlayheadBack": { label: "Nudge playhead back" },
+  "daw.navigation.nudgePlayheadForward": { label: "Nudge playhead forward" },
   "daw.navigation.goToStart": {
     label: "Go to start",
     tooltip: "Go to start",
@@ -135,12 +129,8 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Ripple delete clip",
     tooltip: "Ripple delete clip",
   },
-  "daw.edit.copy": {
-    label: "Copy",
-  },
-  "daw.edit.cut": {
-    label: "Cut",
-  },
+  "daw.edit.copy": { label: "Copy" },
+  "daw.edit.cut": { label: "Cut" },
   "daw.edit.paste": {
     label: "Paste",
     tooltip:
@@ -460,60 +450,24 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Import audio…",
     tooltip: "Import audio…",
   },
-  "agent.episode": {
-    label: "Episode / track CRUD",
-  },
-  "agent.transcript": {
-    label: "Transcript layers",
-  },
-  "agent.edits": {
-    label: "Edit decisions / NL cuts",
-  },
-  "agent.timeline": {
-    label: "Timeline / FX / reconcile",
-  },
-  "agent.social_clips": {
-    label: "Social clips",
-  },
-  "agent.comments": {
-    label: "Timeline comments",
-  },
-  "agent.review": {
-    label: "Review versions / share",
-  },
-  "agent.pipeline": {
-    label: "Pipeline / master / bounce",
-  },
-  "agent.history": {
-    label: "History",
-  },
-  "agent.play": {
-    label: "Play / audition",
-  },
-  "agent.session": {
-    label: "DAW session sync",
-  },
-  "agent.ingest": {
-    label: "Ingest alignment",
-  },
-  "agent.align-accept": {
-    label: "Align accept gate",
-  },
-  "agent.speaker": {
-    label: "Speaker attribution",
-  },
-  "agent.gui": {
-    label: "Open ShareCut Studio GUI",
-  },
-  "agent.segments": {
-    label: "Segment library",
-  },
-  "agent.kits": {
-    label: "Kits",
-  },
-  "agent.document": {
-    label: "Generic document commands",
-  },
+  "agent.episode": { label: "Episode / track CRUD" },
+  "agent.transcript": { label: "Transcript layers" },
+  "agent.edits": { label: "Edit decisions / NL cuts" },
+  "agent.timeline": { label: "Timeline / FX / reconcile" },
+  "agent.social_clips": { label: "Social clips" },
+  "agent.comments": { label: "Timeline comments" },
+  "agent.review": { label: "Review versions / share" },
+  "agent.pipeline": { label: "Pipeline / master / bounce" },
+  "agent.history": { label: "History" },
+  "agent.play": { label: "Play / audition" },
+  "agent.session": { label: "DAW session sync" },
+  "agent.ingest": { label: "Ingest alignment" },
+  "agent.align-accept": { label: "Align accept gate" },
+  "agent.speaker": { label: "Speaker attribution" },
+  "agent.gui": { label: "Open ShareCut Studio GUI" },
+  "agent.segments": { label: "Segment library" },
+  "agent.kits": { label: "Kits" },
+  "agent.document": { label: "Generic document commands" },
   "daw.transcript.correct": {
     label: "Correct transcript",
     tooltip:
@@ -577,6 +531,12 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Restore original audio",
     tooltip: "Restore one selected automatic reduction in this clip occurrence",
   },
+  "daw.timeline.nextHandle": { label: "Next handle" },
+  "daw.timeline.previousHandle": { label: "Previous handle" },
+  "daw.timeline.nextLane": { label: "Next lane" },
+  "daw.timeline.previousLane": { label: "Previous lane" },
+  "daw.timeline.jumpItemsLater": { label: "Jump ten items later" },
+  "daw.timeline.jumpItemsEarlier": { label: "Jump ten items earlier" },
   "daw.edit.rollClipJoin": {
     label: "Roll clip join",
     tooltip: "Drag join to roll both clip edges · clips stay flush",

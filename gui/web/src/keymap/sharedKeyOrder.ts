@@ -44,6 +44,16 @@ export const SHARED_KEY_ORDER: readonly SharedKeyOrder[] = [
     why: "a focused clip handle takes the arrow before the playhead nudge does",
   },
   {
+    key: "ArrowUp",
+    order: ["timeline.focusLaneAbove", "track.moveUp"],
+    why: "a focused clip or suggestion moves to the lane above before an Inspector track is moved up",
+  },
+  {
+    key: "ArrowDown",
+    order: ["timeline.focusLaneBelow", "track.moveDown"],
+    why: "a focused clip or suggestion moves to the lane below before an Inspector track is moved down",
+  },
+  {
     key: "Backspace",
     order: ["track.remove", "edit.delete"],
     why: "the inspector track is removed before a clip is deleted",

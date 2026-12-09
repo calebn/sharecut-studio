@@ -46,6 +46,7 @@ import { joinPairs } from "./joinPairs";
 import { LaneEnvelope } from "./LaneEnvelope";
 import { LaneRippleLayer } from "./LaneRippleLayer";
 import { laneColor, laneColorIndex } from "./laneColors";
+import { laneEntries } from "./laneEntries";
 import { laneProps } from "./laneProps";
 import { lodClipPlan, visibleJoinPairs } from "./lodLaneItems";
 import { PendingEditOverlay } from "./PendingEditOverlay";
@@ -57,6 +58,7 @@ import {
   VIRTUALIZE_MIN_CLIPS,
 } from "./useLaneViewportWindow";
 import type { RangeGesture } from "./useRangeGesture";
+import "./ItemFocus.css";
 
 const NOOP = () => undefined;
 
@@ -99,6 +101,8 @@ interface TrackLaneProps {
   onSelectSeam: (trackId: string, id: string) => void;
   onSelectAppliedMute?: (trackId: string, id: string) => void;
   canMoveClips?: boolean;
+  tabStop?: boolean;
+  onLaneFocus?: (trackId: string) => void;
   selectedClipIds?: readonly string[];
   previewStartById?: Readonly<Record<string, number>>;
   hideClipIds?: ReadonlySet<string>;
@@ -133,6 +137,8 @@ export function TrackLaneView({
   onSelectSeam,
   onSelectAppliedMute = NOOP,
   canMoveClips = false,
+  tabStop = true,
+  onLaneFocus,
   selectedClipIds = EMPTY_ARR,
   previewStartById = EMPTY_OBJ,
   hideClipIds,
@@ -300,6 +306,11 @@ export function TrackLaneView({
     ],
   );
 
+  const entries = useMemo(
+    () => laneEntries(clips, lodPlan.clipIndices, pendingEdits, track.id),
+    [clips, lodPlan.clipIndices, pendingEdits, track.id],
+  );
+
   const clearDrop = () => {
     setDropOver(false);
     setIngestDropTrackId(null);
@@ -312,6 +323,7 @@ export function TrackLaneView({
       data-testid={timelineTestIds.lane}
       data-track-id={track.id}
       data-waveform-status={waveformStatus}
+      onFocusCapture={() => onLaneFocus?.(track.id)}
       onPointerEnter={(e) => {
         if (e.pointerType === "touch") {
           return;
@@ -418,7 +430,25 @@ export function TrackLaneView({
                 />
               ))
             : null}
-          {lodPlan.clipIndices.map((i) => {
+          {entries.map((entry) => {
+            if (entry.kind === "pending") {
+              return (
+                <PendingEditOverlay
+                  key={`pending-${entry.id}`}
+                  edits={entry.edits}
+                  onlySpan={entry.span}
+                  trackId={track.id}
+                  zoomPxPerSec={zoomPxPerSec}
+                  selectedId={
+                    selection?.kind === "pending" ? selection.id : null
+                  }
+                  timelineWidthPx={width}
+                  tabStop={tabStop}
+                  onSelect={selectPending}
+                />
+              );
+            }
+            const i = entry.index;
             const clip = clips[i]!;
             const next = clips[i + 1];
             const trimBounds = trimNeighborBounds(clips, i, TRIM_MODE);
@@ -456,6 +486,7 @@ export function TrackLaneView({
                 onSelect={selectClip}
                 onSelectClip={selectClip}
                 canMove={canMoveClips}
+                tabStop={tabStop}
                 gainDb={trackOutputGainDb(track)}
                 previewTimelineStart={previewStartById[clip.id] ?? null}
                 previewHidden={hideClipIds?.has(clip.id) ?? false}
@@ -597,14 +628,6 @@ export function TrackLaneView({
             }
             onSelect={selectAppliedMute}
             viewWindow={viewWindow}
-          />
-          <PendingEditOverlay
-            edits={pendingEdits}
-            trackId={track.id}
-            zoomPxPerSec={zoomPxPerSec}
-            selectedId={selection?.kind === "pending" ? selection.id : null}
-            timelineWidthPx={width}
-            onSelect={selectPending}
           />
           {prosody ? (
             <ProsodyOverlay

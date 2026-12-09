@@ -17,6 +17,7 @@ export type CommandCategory =
 export type ContextPredicateId =
   | "focusedFadeHandle"
   | "focusedTrimHandle"
+  | "timelineItemFocused"
   | "always"
   | "editorFocused"
   | "timelineFocused"

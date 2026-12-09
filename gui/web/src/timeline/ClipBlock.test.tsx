@@ -1900,11 +1900,11 @@ describe("ClipBlock waveform", () => {
       const zeroIn = container.querySelector(
         "button.fade-corner.in.zero",
       ) as HTMLElement;
-      expect(zeroIn.getAttribute("aria-label")).toContain(" · in 0 ms.");
+      expect(zeroIn.getAttribute("aria-label")).toBe("Fade in, 0 ms");
       const regionOut = container.querySelector(
         "button.fade-corner.out",
       ) as HTMLElement;
-      expect(regionOut.getAttribute("aria-label")).toContain(" · out 30 ms.");
+      expect(regionOut.getAttribute("aria-label")).toBe("Fade out, 30 ms");
     });
   });
 

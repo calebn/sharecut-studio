@@ -1,4 +1,5 @@
 import { HISTORY_COMMANDS } from "./catalogHistory";
+import { TIMELINE_KEY_COMMANDS } from "./catalogTimelineKeys";
 import { SEGMENT_COMMAND_DETAILS } from "./segmentCatalog";
 import type { CommandDef } from "./types";
 
@@ -203,6 +204,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     notes: "Shift+T: collapses the timeline to its strip so Script fills Edit",
   },
   ...HISTORY_COMMANDS,
+  ...TIMELINE_KEY_COMMANDS,
   "project.home": {
     id: "project.home",
     category: "ui",

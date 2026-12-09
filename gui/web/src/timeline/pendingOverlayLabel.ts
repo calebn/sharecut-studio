@@ -73,11 +73,10 @@ export function pendingOverlayLabel(edit: PendingEditView): string {
   return note ? `${head} · ${note}` : head;
 }
 
-export function pendingOverlayName(
-  edit: PendingEditView,
-  edge?: "start" | "end",
-): string {
-  if (edge) return `Move ${edge} of ${pendingSubject(edit)}`;
+export const PENDING_EDGE_HINT =
+  "Drag to adjust. Press Enter or Space to open the inspector and use Source start or Source end for keyboard adjustment.";
+
+export function pendingOverlayName(edit: PendingEditView): string {
   const { measure, title, clock } = shapeOf(edit);
   const subject = present([
     capitalized(pendingSubject(edit)),

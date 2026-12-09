@@ -47,6 +47,11 @@ import { openCreateMenu } from "./createMenuHost";
 import { inProject } from "./envelopes";
 import { registerCommand } from "./execute";
 import { runFocusedClipHandle } from "./focusedClipHandle";
+import {
+  focusAcrossLanes,
+  focusAdjacentStop,
+  focusLaneJump,
+} from "./itemStops";
 import { runRangeAction } from "./rangeActions";
 import { noteSplitPieces, rememberConsumedRange } from "./rangeUndo";
 import { resolveTrackId } from "./targets";
@@ -509,6 +514,27 @@ export function registerClipboardCommands(): void {
 }
 
 export function registerClipMoveCommands(): void {
+  const moveFocusAmongStops = (direction: 1 | -1): ExecuteResult =>
+    focusAdjacentStop(direction)
+      ? { status: "ok" }
+      : { status: "disabled", reason: "Focus a clip or suggestion first" };
+  const acrossLanes = (direction: 1 | -1): ExecuteResult =>
+    focusAcrossLanes(direction)
+      ? { status: "ok" }
+      : { status: "disabled", reason: "No lane that way" };
+  const jumpAlongLane = (direction: 1 | -1): ExecuteResult =>
+    focusLaneJump(direction)
+      ? { status: "ok" }
+      : { status: "disabled", reason: "Focus a clip or suggestion first" };
+  registerCommand("timeline.focusLaneBelow", () => acrossLanes(1));
+  registerCommand("timeline.focusLaneAbove", () => acrossLanes(-1));
+  registerCommand("timeline.focusLaterItem", () => jumpAlongLane(1));
+  registerCommand("timeline.focusEarlierItem", () => jumpAlongLane(-1));
+  registerCommand("timeline.focusNextHandle", () => moveFocusAmongStops(1));
+  registerCommand("timeline.focusPreviousHandle", () =>
+    moveFocusAmongStops(-1),
+  );
+
   registerCommand("edit.trimClipEdge", (args, ctx) => {
     if (!ctx.canApplyPass12)
       return { status: "disabled", reason: "Edits not allowed" };

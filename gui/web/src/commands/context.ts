@@ -49,6 +49,7 @@ import {
   type HistoryAvailability,
   historyAvailability,
 } from "./historyAvailability";
+import { isTimelineItemFocused } from "./itemStops";
 import type { ContextPredicateId } from "./types";
 
 export type CommandContext = {
@@ -56,6 +57,7 @@ export type CommandContext = {
   stage: StageId;
   focusedFadeHandle: boolean;
   focusedTrimHandle: boolean;
+  timelineItemFocused: boolean;
   timelineFocused: boolean;
   transcriptFocused: boolean;
   editorFocused: boolean;
@@ -186,6 +188,7 @@ export function buildCommandContext(
     stage: s.stage,
     focusedFadeHandle: focusedClipHandleKind() === "fade",
     focusedTrimHandle: focusedClipHandleKind() === "trim",
+    timelineItemFocused: isTimelineItemFocused(),
     timelineFocused: s.timelineFocused,
     transcriptFocused,
     editorFocused: s.timelineFocused || transcriptFocused,
@@ -294,6 +297,10 @@ export function evaluateWhen(
       return ctx.focusedTrimHandle
         ? { ok: true }
         : { ok: false, reason: "No trim handle focused" };
+    case "timelineItemFocused":
+      return ctx.timelineItemFocused
+        ? { ok: true }
+        : { ok: false, reason: "No clip or suggestion focused" };
     case "always":
       return { ok: true };
     case "editorFocused":
@@ -606,6 +613,7 @@ export function gateNeverRuns(
     case "editStage":
     case "suggestionSelected":
     case "timelineFocused":
+    case "timelineItemFocused":
     case "timelineSurface":
       return noEditStage;
     case "editStageStructural":

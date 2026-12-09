@@ -19,7 +19,7 @@ documentation annotation, not the runtime share gate.
 
 > **Auto-generated** from [`contracts/capabilities.manifest.json`](https://github.com/calebn/sharecut-studio/blob/main/contracts/capabilities.manifest.json). Do not edit by hand — run `make schema-export`.
 
-**169** capabilities · **134** ShareCut Studio commands · **69** keyed · **230** MCP tools · **18** skills on rows (+ **19** hub skills).
+**175** capabilities · **140** ShareCut Studio commands · **75** keyed · **230** MCP tools · **18** skills on rows (+ **19** hub skills).
 
 Keyboard chords: [UX shortcuts](https://ux.sharecut.studio/#/shortcuts). Document plane: [Document commands](#/document-commands). Guest MCP allowlist: [Remote MCP](#/remote-mcp).
 
@@ -140,6 +140,12 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Record here | view | `record.here` | — (not industry-standard; the Create menu and the Action bar verb) | `long-press-empty` | `timeline.createMenu` | — | — | — | — | time · look |
 | Add comment | view | `comment.draftAt` | `C` | `long-press-empty` | `timeline.createMenu`, `actionBar` | — | — | — | — | time · none |
 | Restore original audio | project | `edit.restoreClipBleed` | — (Select a region in the Auto reduction inspector, then Keep on the Action bar) | — | `restoreClipBleed` | `restore_clip_bleed_tool` | `podcast edit restore-clip-bleed` | — | yes | none · none |
+| Next handle | view | `timeline.focusNextHandle` | `]` | — | — | — | — | — | — | — |
+| Previous handle | view | `timeline.focusPreviousHandle` | `[` | — | — | — | — | — | — | — |
+| Next lane | view | `timeline.focusLaneBelow` | `ArrowDown` | — | — | — | — | — | — | — |
+| Previous lane | view | `timeline.focusLaneAbove` | `ArrowUp` | — | — | — | — | — | — | — |
+| Jump ten items later | view | `timeline.focusLaterItem` | `PageDown` | — | — | — | — | — | — | — |
+| Jump ten items earlier | view | `timeline.focusEarlierItem` | `PageUp` | — | — | — | — | — | — | — |
 | Roll clip join | project | `edit.rollClipJoin` | — (pointer Seam diamond or Seam pill; Alt+Arrow on the focused Seam, no industry-standard key) | `long-press-arm-drag` | `timeline.clip.joinDiamond`, `transcript.seam` | `roll_clip_join_tool` | `podcast edit roll-join` | — | — | time · none |
 | Set clip fade | project | `edit.setClipFade` | `ArrowLeft` | `long-press-arm-drag`, `hold-nudge` | `timeline.clip.fadeHandle`, `inspector.clip.fadeCurve` | `set_clip_fade_tool` | `podcast edit set-clip-fade` | — | — | time · none |
 | Set clip gain | project | `edit.setClipGain` | — (level in dB, set from the clip Inspector or the agent) | — | `inspector.clip.gain` | `set_clip_gain_tool`, `set_clips_gain_tool` | `podcast doc submit` | — | — | none · none |

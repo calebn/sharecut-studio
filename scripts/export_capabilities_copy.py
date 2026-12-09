@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -48,7 +49,11 @@ def generate() -> str:
         "};",
         "",
         "export const CAPABILITY_COPY: Record<string, CapabilityCopy> = "
-        + json.dumps(by_id, indent=2, ensure_ascii=False)
+        + re.sub(
+            r'\{\n\s+("label": "(?:[^"\\\n]|\\.)*")\n\s+\}',
+            r"{ \1 }",
+            json.dumps(by_id, indent=2, ensure_ascii=False),
+        )
         + ";",
         "",
         "export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = "

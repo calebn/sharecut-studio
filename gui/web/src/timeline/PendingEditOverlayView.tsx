@@ -20,6 +20,11 @@ import {
 import { clipsForOriginTrack } from "../utils/timebase";
 import { hitTargetProps, OWN_TAP_HIT_SURFACE_PROPS } from "./hitTargets";
 import {
+  ariaDescription,
+  LANE_ITEM_HINT,
+  returnFocusOnEscape,
+} from "./itemFocus";
+import {
   canShowPendingCoarseHandles,
   pendingCoarseHandleCenters,
 } from "./pendingCoarseControls";
@@ -29,7 +34,18 @@ import {
   pendingEdgePreview,
   pendingOuterEndpoint,
 } from "./pendingEdgeDrag";
-import { pendingOverlayLabel, pendingOverlayName } from "./pendingOverlayLabel";
+import { pendingHandleGeometry } from "./pendingHandleGeometry";
+import {
+  PENDING_EDGE_HINT,
+  pendingOverlayLabel,
+  pendingOverlayName,
+} from "./pendingOverlayLabel";
+import {
+  floatBounds,
+  rootRem,
+  touchTargetPx,
+  viewportPosition,
+} from "./pendingOverlayViewport";
 import { pendingOverlayWidthPx } from "./pendingOverlayWidth";
 import { snapActive } from "./snapOverlay";
 import "./PendingEditOverlay.css";
@@ -43,6 +59,8 @@ export interface PendingEditOverlayViewProps {
   timelineWidthPx: number;
   clipsByTrack: Record<string, ClipRow[]>;
   canAdjust: boolean;
+  tabStop?: boolean;
+  onlySpan?: number;
   onSelect: (id: string) => void;
   onCommitSpan: (
     projectPath: string,
@@ -81,56 +99,7 @@ type Gesture =
     } & DragCapture);
 
 const IDLE: Gesture = { kind: "idle" };
-const VIEWPORT_GUTTER_REM = 0.5;
-const FLOATING_LABEL_WIDTH_REM = 15;
 const LABEL_INLINE_WIDTH_REM = 9;
-
-function rootRem(): number {
-  return (
-    Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 1
-  );
-}
-
-/**
- * The chrome that bounds where the floating label may sit. Its size changes without a
- * scroll or resize (a comment grows the marker lane; the Player grows to its
- * expanded form), so the overlay observes each one.
- */
-const FLOAT_BOUNDS_SELECTORS = [".marker-lane", ".stage-frame-player"];
-const floatBounds = FLOAT_BOUNDS_SELECTORS.map(
-  (selector) => () => document.querySelector(selector),
-);
-
-function touchTargetPx(): number {
-  const targetRem = Number.parseFloat(
-    getComputedStyle(document.documentElement).getPropertyValue("--touch-min"),
-  );
-  return targetRem * rootRem();
-}
-
-/** Where the floating label may reach on the inline end: the viewport, or the Inspector column's edge (#1696). */
-function floatRight(): number {
-  return (
-    document.querySelector(".bottom-sheet--column")?.getBoundingClientRect()
-      .left ?? window.innerWidth
-  );
-}
-
-function viewportPosition(anchor: HTMLElement): { left: number; top: number } {
-  const bounds = anchor.getBoundingClientRect();
-  const rem = rootRem();
-  const gutter = VIEWPORT_GUTTER_REM * rem;
-  const width = FLOATING_LABEL_WIDTH_REM * rem;
-  const left = Math.min(
-    Math.max(gutter, bounds.left),
-    Math.max(gutter, floatRight() - width - gutter),
-  );
-  const top = Math.min(
-    Math.max(gutter, bounds.top),
-    Math.max(gutter, window.innerHeight - 8 * rem - gutter),
-  );
-  return { left, top };
-}
 
 function PendingEditRegion({
   edit,
@@ -143,6 +112,7 @@ function PendingEditRegion({
   timelineWidthPx,
   clipsByTrack,
   canAdjust,
+  tabStop,
   onSelect,
   onCommitSpan,
 }: {
@@ -156,6 +126,7 @@ function PendingEditRegion({
   timelineWidthPx: number;
   clipsByTrack: Record<string, ClipRow[]>;
   canAdjust: boolean;
+  tabStop: boolean;
   onSelect: (id: string) => void;
   onCommitSpan: PendingEditOverlayViewProps["onCommitSpan"];
 }) {
@@ -291,38 +262,16 @@ function PendingEditRegion({
       )
     : null;
   const coarseHandles = coarseCenters !== null;
-  const handleHalfWidth = coarseHandles ? coarseTargetPx / 2 : 0.25 * rootRem();
-  const maxHandleCenter = Math.max(
-    handleHalfWidth,
-    timelineWidthPx - handleHalfWidth,
-  );
-  const clampHandleCenter = (edgeSec: number) =>
-    Math.min(
-      Math.max(edgeSec * zoomPxPerSec, handleHalfWidth),
-      maxHandleCenter,
-    );
-  let startHandleCenter = coarseCenters?.start ?? clampHandleCenter(start);
-  let endHandleCenter = coarseCenters?.end ?? clampHandleCenter(end);
-  if (
-    !coarseHandles &&
-    endHandleCenter - startHandleCenter < 2 * handleHalfWidth
-  ) {
-    const middle = (startHandleCenter + endHandleCenter) / 2;
-    startHandleCenter = middle - handleHalfWidth;
-    endHandleCenter = middle + handleHalfWidth;
-    if (startHandleCenter < handleHalfWidth) {
-      const correction = handleHalfWidth - startHandleCenter;
-      startHandleCenter += correction;
-      endHandleCenter += correction;
-    }
-    if (endHandleCenter > maxHandleCenter) {
-      const correction = endHandleCenter - maxHandleCenter;
-      startHandleCenter -= correction;
-      endHandleCenter -= correction;
-    }
-  }
-  const startHandleOffset = startHandleCenter - start * zoomPxPerSec;
-  const endHandleOffset = endHandleCenter - end * zoomPxPerSec;
+  const { handleHalfWidth, startHandleOffset, endHandleOffset } =
+    pendingHandleGeometry({
+      coarseHandles,
+      coarseTargetPx,
+      coarseCenters,
+      timelineWidthPx,
+      zoomPxPerSec,
+      start,
+      end,
+    });
   const regionOffset = regionCenter - hitCenter;
   const left = hitCenter;
   const width = hitWidth;
@@ -731,7 +680,9 @@ function PendingEditRegion({
           edge === "start" ? start : end,
           { selected, detail: edit.type },
         )}
-        aria-label={pendingOverlayName(edit, edge)}
+        tabIndex={-1}
+        aria-label={edge === "start" ? "Start edge" : "End edge"}
+        {...ariaDescription(PENDING_EDGE_HINT)}
         aria-describedby={edgeHintId}
         onClick={(event) => {
           event.stopPropagation();
@@ -771,7 +722,9 @@ function PendingEditRegion({
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             event.stopPropagation();
+            const dragging = currentGesture.current.kind !== "idle";
             cancelGesture();
+            if (!dragging) returnFocusOnEscape(event);
           }
         }}
       />
@@ -831,14 +784,18 @@ function PendingEditRegion({
             : OWN_TAP_HIT_SURFACE_PROPS)}
           aria-label={pendingOverlayName(edit)}
           aria-pressed={selected}
+          tabIndex={tabStop ? 0 : -1}
+          data-lane-start={span.start}
+          data-lane-end={span.end}
+          {...ariaDescription(LANE_ITEM_HINT)}
           onClick={(event) => {
             event.stopPropagation();
+            event.currentTarget.focus({ preventScroll: true });
             onSelect(edit.id);
           }}
         />
         <span id={edgeHintId} className="sr-only">
-          Drag to adjust. Press Enter or Space to open the inspector and use
-          Source start or Source end for keyboard adjustment.
+          {PENDING_EDGE_HINT}
         </span>
         {visibleLabel}
         {buttonFor("start", canDragStart)}
@@ -858,6 +815,8 @@ export function PendingEditOverlayView({
   timelineWidthPx,
   clipsByTrack,
   canAdjust,
+  tabStop = true,
+  onlySpan,
   onSelect,
   onCommitSpan,
 }: PendingEditOverlayViewProps) {
@@ -873,37 +832,40 @@ export function PendingEditOverlayView({
             pendingEditTrackIds(edit).includes(trackId) && edit.mappable,
         )
         .flatMap((edit) =>
-          edit.timeline_spans.map((span, spanIndex) => (
-            <PendingEditRegion
-              key={`${projectPath}:${projectEpoch}:${edit.id}-${spanIndex}`}
-              edit={edit}
-              span={span}
-              spanIndex={spanIndex}
-              trackId={trackId}
-              zoomPxPerSec={zoomPxPerSec}
-              selected={selectedId === edit.id}
-              projectPath={projectPath}
-              timelineWidthPx={timelineWidthPx}
-              clipsByTrack={clipsByTrack}
-              canAdjust={
-                canAdjust &&
-                canRetimePendingEdit(
-                  projectPath,
-                  shareCapabilities,
-                  shareAuthor,
-                  edit.author,
-                  frozenReview,
-                ) &&
-                !edit.exact_range &&
-                edit.timebase !== "timeline" &&
-                !isPendingProposalOp(edit.type) &&
-                edit.source_start != null &&
-                edit.source_end != null
-              }
-              onSelect={onSelect}
-              onCommitSpan={onCommitSpan}
-            />
-          )),
+          edit.timeline_spans.map((span, spanIndex) =>
+            onlySpan !== undefined && onlySpan !== spanIndex ? null : (
+              <PendingEditRegion
+                key={`${projectPath}:${projectEpoch}:${edit.id}-${spanIndex}`}
+                edit={edit}
+                span={span}
+                spanIndex={spanIndex}
+                trackId={trackId}
+                zoomPxPerSec={zoomPxPerSec}
+                selected={selectedId === edit.id}
+                projectPath={projectPath}
+                timelineWidthPx={timelineWidthPx}
+                clipsByTrack={clipsByTrack}
+                canAdjust={
+                  canAdjust &&
+                  canRetimePendingEdit(
+                    projectPath,
+                    shareCapabilities,
+                    shareAuthor,
+                    edit.author,
+                    frozenReview,
+                  ) &&
+                  !edit.exact_range &&
+                  edit.timebase !== "timeline" &&
+                  !isPendingProposalOp(edit.type) &&
+                  edit.source_start != null &&
+                  edit.source_end != null
+                }
+                tabStop={tabStop}
+                onSelect={onSelect}
+                onCommitSpan={onCommitSpan}
+              />
+            ),
+          ),
         )}
     </>
   );

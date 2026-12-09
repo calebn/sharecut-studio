@@ -115,6 +115,7 @@ import {
   useTimelineMetrics,
 } from "./timelineMetrics";
 import { attachTimelineZoomGestures } from "./timelineZoomGestures";
+import { useActiveLane } from "./useActiveLane";
 import {
   FixedPlayheadRecenter,
   TimelineScrollSync,
@@ -797,6 +798,12 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
     project?.pending_edits ?? EMPTY_ARR,
     pendingEditTrackIds,
   );
+  const { activeLaneId, onLaneFocus } = useActiveLane(
+    project?.tracks,
+    project?.clips.tracks,
+    pendingEditSlices,
+    selectedTrackIds,
+  );
   const appliedRecordSlices = useByTrack(
     project?.applied_edits.records ?? EMPTY_ARR,
     appliedRecordTrackIds,
@@ -1056,6 +1063,8 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
                             onRangeGesture={rangeGesture.gesture}
                             onSeek={onSeek}
                             canMoveClips={canMoveClips}
+                            tabStop={track.id === activeLaneId}
+                            onLaneFocus={onLaneFocus}
                             selectedClipIds={selectedClipIds}
                             previewStartById={lanePreview.previewStartById}
                             hideClipIds={lanePreview.hideIds}
