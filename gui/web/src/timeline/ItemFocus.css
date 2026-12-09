@@ -15,7 +15,9 @@
   .trim-handle:focus-visible,
   .fade-corner:focus-visible,
   .pending-handle:focus-visible {
-    outline-color: Highlight;
+    --item-focus-ink: Highlight;
+
+    outline-color: var(--item-focus-ink);
     outline-width: calc(1.5 * var(--focus-ring-width));
   }
 }
