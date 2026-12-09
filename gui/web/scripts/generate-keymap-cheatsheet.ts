@@ -32,6 +32,7 @@ const WHEN_HINTS: Record<string, string> = {
     "Desktop or tablet shell (when not typing in a field or on a focused Scrub field)",
   editorFocused: "Timeline or Script focused",
   timelineFocused: "Timeline focused",
+  timelineItemFocused: "A clip, suggestion or one of its handles focused",
   canSuggestStructural: "Structural edits allowed",
   hasProject: "Project loaded",
   recordRoomOpen: "Host, with a record room open",

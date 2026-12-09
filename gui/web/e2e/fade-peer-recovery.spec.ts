@@ -73,10 +73,10 @@ test("refreshes a refused fade before retry while peer projections stay delayed"
       );
       await expect(block.locator(".fade-corner.in")).toHaveClass(/zero/);
       await expect(block.locator(".fade-corner.in")).toHaveAccessibleName(
-        /in 0 ms/,
+        "Fade in, 0 ms",
       );
       await expect(block.locator(".fade-corner.out")).toHaveAccessibleName(
-        /out 0 ms/,
+        "Fade out, 0 ms",
       );
       expect(await pair()).toEqual([0, 0]);
       const retry = page.waitForResponse((response) => {

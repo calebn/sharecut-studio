@@ -3741,6 +3741,96 @@
       }
     },
     {
+      "id": "daw.timeline.nextHandle",
+      "label": "Next handle",
+      "effect": "view",
+      "service": "ShareCut Studio command bus",
+      "industry_standard_key": false,
+      "gates": [
+        "timelineItemFocused"
+      ],
+      "surfaces": {
+        "command": "timeline.focusNextHandle",
+        "keyboard": "]"
+      },
+      "omit": {}
+    },
+    {
+      "id": "daw.timeline.previousHandle",
+      "label": "Previous handle",
+      "effect": "view",
+      "service": "ShareCut Studio command bus",
+      "industry_standard_key": false,
+      "gates": [
+        "timelineItemFocused"
+      ],
+      "surfaces": {
+        "command": "timeline.focusPreviousHandle",
+        "keyboard": "["
+      },
+      "omit": {}
+    },
+    {
+      "id": "daw.timeline.nextLane",
+      "label": "Next lane",
+      "effect": "view",
+      "service": "ShareCut Studio command bus",
+      "industry_standard_key": false,
+      "gates": [
+        "timelineItemFocused"
+      ],
+      "surfaces": {
+        "command": "timeline.focusLaneBelow",
+        "keyboard": "ArrowDown"
+      },
+      "omit": {}
+    },
+    {
+      "id": "daw.timeline.previousLane",
+      "label": "Previous lane",
+      "effect": "view",
+      "service": "ShareCut Studio command bus",
+      "industry_standard_key": false,
+      "gates": [
+        "timelineItemFocused"
+      ],
+      "surfaces": {
+        "command": "timeline.focusLaneAbove",
+        "keyboard": "ArrowUp"
+      },
+      "omit": {}
+    },
+    {
+      "id": "daw.timeline.jumpItemsLater",
+      "label": "Jump ten items later",
+      "effect": "view",
+      "service": "ShareCut Studio command bus",
+      "industry_standard_key": false,
+      "gates": [
+        "timelineItemFocused"
+      ],
+      "surfaces": {
+        "command": "timeline.focusLaterItem",
+        "keyboard": "PageDown"
+      },
+      "omit": {}
+    },
+    {
+      "id": "daw.timeline.jumpItemsEarlier",
+      "label": "Jump ten items earlier",
+      "effect": "view",
+      "service": "ShareCut Studio command bus",
+      "industry_standard_key": false,
+      "gates": [
+        "timelineItemFocused"
+      ],
+      "surfaces": {
+        "command": "timeline.focusEarlierItem",
+        "keyboard": "PageUp"
+      },
+      "omit": {}
+    },
+    {
       "id": "daw.edit.rollClipJoin",
       "label": "Roll clip join",
       "effect": "project",

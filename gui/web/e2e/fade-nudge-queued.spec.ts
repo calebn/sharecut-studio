@@ -27,7 +27,7 @@ for (const surface of ["Inspector", "timeline"]) {
       await inspectSelection(page);
 
       const fadeIn = page.getByRole("spinbutton", { name: "Fade in" });
-      const handle = block.getByRole("button", { name: /· in \d+ ms\./ });
+      const handle = block.getByRole("button", { name: /^Fade in, \d+ ms$/ });
       await expect(fadeIn).toHaveAttribute("aria-valuenow", "0");
       const serverFadeIn = async () => {
         const response = await page.request.get(
@@ -79,7 +79,7 @@ for (const surface of ["Inspector", "timeline"]) {
       await status.dispose();
 
       await expect(fadeIn).toHaveAttribute("aria-valuenow", "10");
-      await expect(handle).toHaveAttribute("aria-label", /· in 10 ms\./);
+      await expect(handle).toHaveAttribute("aria-label", "Fade in, 10 ms");
       await expect(handle).not.toHaveClass(/zero/);
       expect(await serverFadeIn()).toBe(0);
 

@@ -85,6 +85,7 @@ export interface ClipBlockProps {
   moving?: boolean;
   /** Ghost on a dest lane — paint only, no hit/handles. */
   interactive?: boolean;
+  tabStop?: boolean;
   onMovePreview?: (clipId: string, info: ClipMovePointerInfo) => void;
   onMoveCommit?: (clipId: string, info: ClipMovePointerInfo) => void;
   onMoveCancel?: (clipId: string) => void;
@@ -129,6 +130,7 @@ export function ClipBlockLive({
   previewHidden = false,
   moving = false,
   interactive = true,
+  tabStop = true,
   onMovePreview,
   onMoveCommit,
   onMoveCancel,
@@ -458,6 +460,7 @@ export function ClipBlockLive({
     onBlur: cancelBodyDrag,
     onClick: (e) => {
       e.stopPropagation();
+      e.currentTarget.focus({ preventScroll: true });
       if (bodyMovedRef.current) {
         bodyMovedRef.current = false;
         pointerHandledRef.current = false;
@@ -508,6 +511,7 @@ export function ClipBlockLive({
       moving={moving}
       previewHidden={previewHidden}
       interactive={interactive}
+      tabStop={tabStop}
       snapTicks={drawTicks ? ticks : EMPTY_ARR}
       waveform={
         clipDrawsPieces(clip, mediaRef) ? (

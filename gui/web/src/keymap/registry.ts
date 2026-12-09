@@ -297,6 +297,68 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     notes: "Left/Right 10 ms; Shift 100 ms. Release to save; Escape cancels.",
   },
   {
+    id: "timeline.focusNextHandle",
+    category: "edit",
+    label: "Next handle",
+    keys: ["]"],
+    bareKey: true,
+    when: "timelineItemFocused",
+    notes:
+      "On a focused clip or suggestion: its first handle, then each next one; Escape returns to the clip",
+  },
+  {
+    id: "timeline.focusPreviousHandle",
+    category: "edit",
+    label: "Previous handle",
+    keys: ["["],
+    bareKey: true,
+    when: "timelineItemFocused",
+    notes:
+      "On a focused clip or suggestion: its last handle, then each earlier one; Escape returns to the clip",
+  },
+  {
+    id: "timeline.focusLaneBelow",
+    category: "edit",
+    label: "Next lane",
+    keys: ["ArrowDown"],
+    bareKey: true,
+    requireShift: false,
+    when: "timelineItemFocused",
+    notes:
+      "On a focused clip or suggestion: the item that covers its start, else the nearest, in the lane below",
+  },
+  {
+    id: "timeline.focusLaneAbove",
+    category: "edit",
+    label: "Previous lane",
+    keys: ["ArrowUp"],
+    bareKey: true,
+    requireShift: false,
+    when: "timelineItemFocused",
+    notes:
+      "On a focused clip or suggestion: the item that covers its start, else the nearest, in the lane above; after Next lane it returns to where you left",
+  },
+  {
+    id: "timeline.focusLaterItem",
+    category: "edit",
+    label: "Jump ten items later",
+    keys: ["PageDown"],
+    bareKey: true,
+    when: "timelineItemFocused",
+    notes:
+      "On a focused clip or suggestion: ten items later in its lane, stopping at the last",
+  },
+  {
+    id: "timeline.focusEarlierItem",
+    category: "edit",
+    label: "Jump ten items earlier",
+    keys: ["PageUp"],
+    bareKey: true,
+    when: "timelineItemFocused",
+    notes:
+      "On a focused clip or suggestion: ten items earlier in its lane, stopping at the first",
+  },
+  {
     id: "navigation.nudgePlayheadBack",
     category: "navigation",
     label: "Nudge playhead back",

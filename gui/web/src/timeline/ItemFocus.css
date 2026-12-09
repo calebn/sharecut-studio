@@ -1,0 +1,21 @@
+.clip-hit:focus-visible,
+.pending-hit:focus-visible,
+.trim-handle:focus-visible,
+.fade-corner:focus-visible,
+.pending-handle:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: calc(-1 * var(--focus-ring-width));
+  box-shadow: inset 0 0 0 calc(2 * var(--focus-ring-width))
+    var(--color-text-primary);
+}
+
+@media (forced-colors: active) {
+  .clip-hit:focus-visible,
+  .pending-hit:focus-visible,
+  .trim-handle:focus-visible,
+  .fade-corner:focus-visible,
+  .pending-handle:focus-visible {
+    outline-color: Highlight;
+    outline-width: calc(1.5 * var(--focus-ring-width));
+  }
+}

@@ -497,7 +497,7 @@
   height: var(--lane-height);
   pointer-events: auto;
   cursor: pointer;
-  z-index: var(--z-overlay);
+  z-index: var(--z-edit-overlay);
   min-width: 0.75rem;
   transform: translateX(-50%);
 }

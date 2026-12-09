@@ -175,7 +175,7 @@ test.describe("Timeline fade curves", () => {
     await expectPageAxeClean(page, ".lane-row .clip-block");
   });
 
-  test("reveals trim strips and zero fade corners on keyboard focus, both Tab directions", async ({
+  test("reveals trim strips and zero fade corners on keyboard focus, both bracket directions", async ({
     page,
   }) => {
     await openProject(page, e2eProjectPath);
@@ -190,20 +190,18 @@ test.describe("Timeline fade curves", () => {
     const trimOut = clip.locator(".trim-handle.out");
     await expect(trimIn).toHaveCSS("opacity", "0");
     await expect(corner).toHaveCSS("opacity", "0");
-    // Forward: Tab from the clip body lands on the zero fade corner, revealed.
     await clip.locator(".clip-hit").focus();
-    await page.keyboard.press("Tab");
-    await expect(corner).toBeFocused();
+    await page.keyboard.press("]");
+    await expect(trimIn).toBeFocused();
     await expect(corner).toHaveCSS("opacity", "1");
     await expect(trimIn).toHaveCSS("opacity", "1");
-    // Reverse: leave the clip from its last control, then Shift+Tab back in.
-    await trimOut.focus();
+    await clip.locator(".clip-hit").focus();
+    await page.keyboard.press("[");
+    await expect(trimOut).toBeFocused();
+    await expect(trimOut).toHaveCSS("opacity", "1");
     await page.keyboard.press("Tab");
     await expect(trimOut).not.toBeFocused();
     await expect(trimOut).toHaveCSS("opacity", "0");
-    await page.keyboard.press("Shift+Tab");
-    await expect(trimOut).toBeFocused();
-    await expect(trimOut).toHaveCSS("opacity", "1");
     await expectPageAxeClean(page, ".lane-row .clip-block");
   });
 

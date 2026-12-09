@@ -311,6 +311,7 @@ function TrackColumnView({
         className="track-headers-well"
         title={deselectTip}
         aria-label={deselectTip}
+        tabIndex={-1}
         onClick={deselectAllTracks}
       />
     </div>
