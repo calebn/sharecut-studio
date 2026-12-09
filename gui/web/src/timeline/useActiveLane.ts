@@ -19,7 +19,9 @@ export function useActiveLane(
   const selectionKey = selectedTrackIds.join("\n");
   const [focused, setFocused] = useState<FocusedLane | null>(null);
   const activeLaneId =
-    focused?.selectionKey === selectionKey && laneIds.includes(focused.laneId)
+    focused?.selectionKey === selectionKey &&
+    laneIds.includes(focused.laneId) &&
+    hasItems(focused.laneId)
       ? focused.laneId
       : activeLaneFor(laneIds, selectedTrackIds, hasItems);
   const onLaneFocus = useCallback(

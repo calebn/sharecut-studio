@@ -186,6 +186,31 @@ test("clicking a clip moves focus off a handle onto the clip", async ({
   });
 });
 
+test("the timeline keeps a Tab stop after the focused lane loses its last item", async ({
+  page,
+}) => {
+  await withTimeline(page, async () => {
+    const guestLane = '.lane-row[data-track-id="guest"]';
+    await page.locator(`${guestLane} button.pending-hit`).focus();
+    await page.keyboard.press("Enter");
+    await page
+      .getByRole("button", { name: "Keep", exact: true })
+      .first()
+      .click();
+    await expect(page.locator(`${guestLane} button.pending-hit`)).toHaveCount(
+      0,
+    );
+    await page.locator(`${guestLane} button.clip-hit`).click({
+      position: { x: 40, y: 30 },
+    });
+    await page.keyboard.press("Delete");
+    await expect(page.locator(`${guestLane} button.clip-hit`)).toHaveCount(0);
+    await expect(
+      page.locator(`:is(${TIMELINE_ITEM})[tabindex="0"]`),
+    ).not.toHaveCount(0);
+  });
+});
+
 test("the Tab stop follows the lane that Down moved into", async ({ page }) => {
   await withTimeline(page, async () => {
     await focusFirstClip(page);

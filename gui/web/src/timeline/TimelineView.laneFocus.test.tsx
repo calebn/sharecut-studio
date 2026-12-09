@@ -1,4 +1,4 @@
-import { fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRegisteredCommands } from "../commands/execute";
 import { registerDawCommands } from "../commands/register";
@@ -64,12 +64,25 @@ function mount(
       <TimelineView />
     </DawProvider>,
   );
+  const emptyLane = (id: string) => {
+    const next = {
+      ...initial,
+      clips: {
+        ...initial.clips,
+        tracks: { ...initial.clips.tracks, [id]: [] },
+      },
+      pending_edits: initial.pending_edits.filter(
+        (edit) => edit.track_id !== id,
+      ),
+    };
+    act(() => useDawStore.getState().hydrate(PATH, next));
+  };
   const lane = (id: string) => [
     ...view.container.querySelectorAll<HTMLElement>(
       `.lane-row[data-track-id="${id}"] ${ITEM.replaceAll(", ", `, .lane-row[data-track-id="${id}"] `)}`,
     ),
   ];
-  return { lane };
+  return { lane, emptyLane };
 }
 
 describe("TimelineView lane focus rules", () => {
@@ -105,6 +118,38 @@ describe("TimelineView lane focus rules", () => {
       [],
     );
     expect(lane("guest").map((el) => el.tabIndex)).toEqual([0]);
+  });
+
+  it("moves the Tab stop to another lane when the focused lane loses its last item", () => {
+    const { lane, emptyLane } = mount(
+      ["reference", "guest"],
+      {
+        reference: [
+          clipRow({
+            id: "r",
+            track_id: "reference",
+            timeline_start: 0,
+            timeline_end: 10,
+          }),
+        ],
+        guest: [
+          clipRow({
+            id: "g",
+            track_id: "guest",
+            timeline_start: 0,
+            timeline_end: 10,
+          }),
+        ],
+      },
+      [],
+    );
+    const guest = lane("guest")[0] as HTMLElement;
+    act(() => guest.focus());
+    expect(lane("guest").map((el) => el.tabIndex)).toEqual([0]);
+    expect(lane("reference").map((el) => el.tabIndex)).toEqual([-1]);
+    emptyLane("guest");
+    expect(lane("guest")).toEqual([]);
+    expect(lane("reference").map((el) => el.tabIndex)).toEqual([0]);
   });
 
   it("keeps a multi-span suggestion in time order, one Tab stop per span", () => {

@@ -133,7 +133,11 @@ describe("nextLaneItem by overlap", () => {
   ];
 
   it("prefers the item that covers the start over a nearer start", () => {
-    expect(nextLaneItem(lanes, 0, "r15", 1)?.item.id).toBe("clip");
+    const nearer = [
+      [span("r15", 15, 15.4)],
+      [span("clip", 0, 60), span("near", 14, 14.4)],
+    ];
+    expect(nextLaneItem(nearer, 0, "r15", 1)?.item.id).toBe("clip");
   });
 
   it("prefers the innermost covering item", () => {
