@@ -431,12 +431,20 @@ function PaletteOption({
   const command = row.kind === "command" ? row.command : undefined;
   const label = row.kind === "command" ? row.command.label : row.entry.label;
   const srLabel = row.kind === "command" ? undefined : row.entry.srLabel;
-  const note =
-    row.kind === "command" ? (reason ?? row.command.note) : row.entry.context;
+  const note = row.kind === "command" ? row.command.note : row.entry.context;
+  const description =
+    row.kind === "command" ? row.command.description : undefined;
   const keys = row.kind === "command" ? row.command.shortcut : null;
   const keysId = `${id}-keys`;
   const noteId = `${id}-note`;
-  const labelledBy = [`${id}-label`, keys ? keysId : null, note ? noteId : null]
+  const reasonId = `${id}-reason`;
+  const descriptionId = `${id}-description`;
+  const labelledBy = [
+    `${id}-label`,
+    keys ? keysId : null,
+    note ? noteId : null,
+    reason ? reasonId : null,
+  ]
     .filter(Boolean)
     .join(" ");
   const run = () => {
@@ -453,6 +461,7 @@ function PaletteOption({
       aria-selected={plain ? undefined : active}
       aria-disabled={plain ? undefined : disabled || undefined}
       aria-labelledby={plain ? undefined : labelledBy}
+      aria-describedby={plain || !description ? undefined : descriptionId}
       data-remap-open={children ? "" : undefined}
       className="command-palette-option"
       // A press on an option must not pull focus off Search or Close.
@@ -510,11 +519,33 @@ function PaletteOption({
           </>
         ) : null}
       </span>
+      {description ? (
+        <>
+          {" "}
+          <span
+            id={descriptionId}
+            className="command-palette-note command-palette-description"
+          >
+            {description}
+          </span>
+        </>
+      ) : null}
       {note ? (
         <>
           {" "}
           <span id={noteId} className="command-palette-note">
             {note}
+          </span>
+        </>
+      ) : null}
+      {reason ? (
+        <>
+          {" "}
+          <span
+            id={reasonId}
+            className="command-palette-note command-palette-reason"
+          >
+            {reason}
           </span>
         </>
       ) : null}

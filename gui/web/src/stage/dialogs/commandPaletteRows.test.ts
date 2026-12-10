@@ -3,7 +3,7 @@ import type { RecentProject } from "../../api";
 import { COMMANDS, listCatalogIds } from "../../commands/catalog";
 import { buildCommandContext } from "../../commands/context";
 import { registerDawCommands } from "../../commands/register";
-import { keymapCommandById } from "../../keymap/registry";
+import { KEYMAP_COMMANDS, keymapCommandById } from "../../keymap/registry";
 import { shareProjectKey } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import { minimalProject } from "../../test/fixtures";
@@ -57,6 +57,39 @@ describe("paletteCommands", () => {
         .map((r) => r.id)
         .sort(),
     ).toEqual([...expected].sort());
+  });
+
+  it("describes every row in its own words, apart from the reason it is greyed", () => {
+    const rows = rowsNow();
+    expect(rows.filter((r) => !r.description).map((r) => r.id)).toEqual([]);
+    expect(rows.filter((r) => r.description === r.label)).toEqual([]);
+    const reveal = rows.find((r) => r.id === "view.revealSelection");
+    expect(reveal?.description).toBe("Scrolls the timeline to the selection");
+    expect(reveal?.disabledReason).toBe("Nothing selected");
+    expect(rows.find((r) => r.id === "range.play")?.description).toBe(
+      "Plays only the selected range, once",
+    );
+  });
+
+  it("names no key in a description, since keys can be remapped", () => {
+    const keys = [...new Set(KEYMAP_COMMANDS.flatMap((c) => c.keys))];
+    const escape = (key: string) =>
+      key.replace(/[\\^$.*+?()[\]{}|/-]/g, "\\$&");
+    const named = rowsNow().filter((r) => {
+      const text = r.description ?? "";
+      return (
+        /\b(Ctrl|Cmd|Mod|Shift|Alt|Option|Esc|Escape|Enter|Space|Backspace|Tab|F\d+)\b|\(\S{1,2}\)/.test(
+          text,
+        ) ||
+        keys.some((key) =>
+          key.length > 1
+            ? new RegExp(`\\b${escape(key)}\\b`).test(text)
+            : !/\d/.test(key) &&
+              new RegExp(`(^|[\\s(])${escape(key)}([\\s).,;]|$)`).test(text),
+        )
+      );
+    });
+    expect(named.map((r) => `${r.id}: ${r.description}`)).toEqual([]);
   });
 
   it("lists J and L with honest labels, found by search and keyed apart", () => {

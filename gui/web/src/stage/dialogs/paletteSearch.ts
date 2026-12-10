@@ -35,6 +35,7 @@ export type PaletteCommand = {
   defaultKey?: string;
   /** Shared-key note (see `KeymapCommand.collision`), shown under the row. */
   note?: string;
+  description?: string;
   /** Why the command cannot run right now; null when it can. */
   disabledReason: string | null;
   /** Own group (Stages, Help) instead of the category section when browsing. */

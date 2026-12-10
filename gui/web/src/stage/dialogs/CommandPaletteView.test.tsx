@@ -914,6 +914,40 @@ describe("CommandPaletteView", () => {
       expect(groupNames()).toEqual(["Help", "Transport", "Gestures"]);
     });
 
+    it("keeps a greyed row's description and shows the reason beside it, the reason in its name and the description as its description", () => {
+      renderPalette({
+        commands: [
+          first(COMMANDS),
+          {
+            ...at(COMMANDS, 1),
+            description: "Zoom the timeline to the selection",
+            disabledReason: "Nothing selected",
+          },
+        ],
+      });
+      const option = screen.getByRole("option", { name: /Blade cut/ });
+      expect(option).toHaveAttribute("aria-disabled", "true");
+      const note = option.querySelector<HTMLElement>(
+        ".command-palette-description",
+      );
+      const reason = option.querySelector<HTMLElement>(
+        ".command-palette-reason",
+      );
+      expect(note?.textContent).toBe("Zoom the timeline to the selection");
+      expect(reason?.textContent).toBe("Nothing selected");
+      expect(option.getAttribute("aria-describedby")).toBe(note!.id);
+      const shared = option.querySelector<HTMLElement>(
+        ".command-palette-note:not(.command-palette-description):not(.command-palette-reason)",
+      );
+      const follows = (a: Node, b: Node) =>
+        Boolean(
+          a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING,
+        );
+      expect(follows(note!, shared!)).toBe(true);
+      expect(follows(shared!, reason!)).toBe(true);
+      expect(option.getAttribute("aria-labelledby")).toContain(reason!.id);
+    });
+
     it.each(["", "   "])(
       "treats blank disabledReason %j as disabled with UNAVAILABLE_REASON and wires aria-labelledby",
       async (blank) => {

@@ -150,10 +150,10 @@ describe("followSync", () => {
   });
 
   it("clamps a leader's zoom to this session's ceiling and scrolls to their start", () => {
-    // 1 ms over 1200 px wants 1.2M px/s; a 60 s session stops at 48,000.
+    // 1 ms over 1200 px wants 1.2M px/s; a 60 s session stops at 12,000.
     expect(
       viewportToZoomScroll({ start_sec: 30, end_sec: 30.001 }, 1200, 60),
-    ).toEqual({ zoomPxPerSec: 48000, scrollLeft: 30 * 48000 });
+    ).toEqual({ zoomPxPerSec: 12000, scrollLeft: 30 * 12000 });
     // An hour-long session caps content at MAX_CONTENT_PX.
     const hour = viewportToZoomScroll(
       { start_sec: 10, end_sec: 10.01 },

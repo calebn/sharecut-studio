@@ -150,7 +150,7 @@ async function openPalette(page: Page): Promise<PaletteRow[]> {
     els.map((el) => ({
       label: el.querySelector(".command-palette-label")?.textContent ?? "",
       disabled: el.getAttribute("aria-disabled") === "true",
-      note: el.querySelector(".command-palette-note")?.textContent ?? null,
+      note: el.querySelector(".command-palette-reason")?.textContent ?? null,
     })),
   );
 }

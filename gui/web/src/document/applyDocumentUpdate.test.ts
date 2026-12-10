@@ -160,7 +160,7 @@ describe("applyDocumentSnapshot", () => {
     useDawStore
       .getState()
       .hydrate("/tmp/p.json", minimalProject({ timeline_duration_sec: 60 }));
-    useDawStore.setState({ zoomPxPerSec: 48000, scrollLeft: 0 });
+    useDawStore.setState({ zoomPxPerSec: 12000, scrollLeft: 0 });
     applyDocumentSnapshot({
       server_seq: 9,
       project: minimalProject({ timeline_duration_sec: 3600 }),

@@ -244,6 +244,26 @@ describe("TimelineRuler", () => {
     expect(onFit).toHaveBeenCalledTimes(1);
   });
 
+  it("fits on a double-click on the strip outside the drawn window, once", () => {
+    const onFit = vi.fn();
+    useDawStore.setState({ scrollLeft: 1_000_000 });
+    const { container } = render(
+      <Ruler
+        sessionSec={60}
+        zoomPxPerSec={12_000}
+        canvasWidthPx={720_000}
+        viewportPx={1200}
+        onFit={onFit}
+      />,
+    );
+    fireEvent.doubleClick(
+      container.querySelector<HTMLElement>(".timeline-ruler")!,
+    );
+    expect(onFit).toHaveBeenCalledTimes(1);
+    fireEvent.doubleClick(screen.getByRole("slider", sliderName));
+    expect(onFit).toHaveBeenCalledTimes(2);
+  });
+
   it("draws its needle as the store-driven Playhead, and none on the phone", () => {
     useDawStore.setState({ playheadSec: 1.5, zoomPxPerSec: 40 });
     const { container, rerender } = render(<Ruler />);
