@@ -173,6 +173,8 @@ describe("gesture package governance", () => {
  * gesture adds a line here, or routes through `commands/gestures.ts`.
  */
 const SURFACE_GESTURES: Record<string, string> = {
+  "commands/focusOrigin.ts":
+    "records whether the last press was a pointer or a key so a command counts keyboard focus only; it starts no gesture",
   "hooks/useLongPress.ts":
     "one long-press timing for track headers, transcript words and the rail's icon-only labels (gestureConstants)",
   "hooks/useTwoFingerTap.ts":

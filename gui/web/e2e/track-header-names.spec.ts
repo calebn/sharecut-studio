@@ -714,6 +714,75 @@ test.describe("laptop 1280x800, fine pointer", () => {
     await expect(button).toHaveAttribute("aria-pressed", "false");
   });
 
+  test("Shift+S solos the lane a mouse range was dragged on, not a header the mouse clicked or the palette gave focus back to", async ({
+    page,
+  }) => {
+    await open(page);
+    const reference = longButton(page);
+    await reference.click();
+    await reference.click();
+    await expect(reference).toBeFocused();
+    const gap = await page.evaluate(() => {
+      const lane = document.querySelector('.lane-row[data-track-id="guest"]');
+      if (!lane) return null;
+      const area = lane.getBoundingClientRect();
+      for (let y = area.top + 4; y < area.bottom; y += 6) {
+        for (let x = area.right - 120; x > area.left + 40; x -= 6) {
+          const hit = document.elementFromPoint(x, y);
+          if (hit && lane.contains(hit) && !hit.closest("button")) {
+            return { x, y };
+          }
+        }
+      }
+      return null;
+    });
+    if (!gap) throw new Error("no empty gap in the guest lane");
+    const from = gap.x;
+    const y = gap.y;
+    await page.mouse.move(from, y);
+    await page.mouse.down();
+    await page.mouse.move(from - 40, y, { steps: 6 });
+    await page.mouse.up();
+    await expect(reference).toBeFocused();
+    await page.keyboard.press("/");
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await expect(reference).toBeFocused();
+    await page.keyboard.press("Shift+S");
+    await expect(
+      headerOf(shortButton(page)).getByRole("button", { name: "Solo guest" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(soloOf(reference)).toHaveAttribute("aria-pressed", "false");
+  });
+
+  test("M keeps acting on the selected track after the palette hands focus back to another header's Solo", async ({
+    page,
+  }) => {
+    await open(page);
+    const reference = longButton(page);
+    const guest = shortButton(page);
+    const guestMute = headerOf(guest).getByRole("button", {
+      name: "Mute guest",
+    });
+    await guest.click();
+    await guest.click();
+    await expect(guest).toHaveAttribute("aria-pressed", "true");
+    await headerOf(reference).hover();
+    await soloOf(reference).click();
+    await soloOf(reference).click();
+    await expect(soloOf(reference)).toBeFocused();
+    await page.keyboard.press("m");
+    await expect(guestMute).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("/");
+    await expect(soloOf(reference)).not.toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(soloOf(reference)).toBeFocused();
+    await page.keyboard.press("m");
+    await expect(guestMute).toHaveAttribute("aria-pressed", "false");
+    await expect(muteOf(reference)).toHaveAttribute("aria-pressed", "false");
+  });
+
   test("the page is axe clean with the tip closed", async ({ page }) => {
     await open(page);
     await expectPageAxeClean(page);
@@ -1169,6 +1238,20 @@ test.describe("short touch lane 932x432", () => {
     await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
     await expect(mute).toHaveAttribute("aria-pressed", "true");
     await expect(button).toHaveAttribute("aria-pressed", "false");
+  });
+
+  test("M with keyboard focus on a header mutes that track", async ({
+    page,
+  }) => {
+    await open(page);
+    const button = longButton(page);
+    await expect(
+      page.locator(".track-headers .sys-track-main[aria-pressed=true]"),
+    ).toHaveCount(0);
+    await focusByTab(page, button);
+    await expect(muteOf(button)).toHaveAttribute("aria-pressed", "false");
+    await page.keyboard.press("m");
+    await expect(muteOf(button)).toHaveAttribute("aria-pressed", "true");
   });
 });
 
