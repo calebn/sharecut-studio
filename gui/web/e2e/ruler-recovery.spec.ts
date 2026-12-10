@@ -367,6 +367,43 @@ test("ruler double click restores session fit and literal three-second hit mappi
   });
 });
 
+test("ruler double click fits the episode from the zoom ceiling, scrolled away from the start", async ({
+  page,
+}) => {
+  await withShareableProject(async (projectPath) => {
+    await openModes(page, projectPath);
+    const ruler = page.getByRole("slider", { name: "Timeline position" });
+    const fit = await rulerScale(ruler);
+    const zoomIn = page.getByRole("button", { name: "Zoom in" });
+    for (let index = 0; index < 60 && (await zoomIn.isEnabled()); index++)
+      await zoomIn.click();
+    await page.mouse.move(700, 300);
+    await page.mouse.wheel(4000, 0);
+    await expect
+      .poll(() =>
+        page
+          .locator(".timeline-scroll")
+          .evaluate((element) => element.scrollLeft),
+      )
+      .toBeGreaterThan(0);
+    const ceiling = await rulerScale(ruler);
+    expect(ceiling.pxPerSecond).toBeGreaterThan(fit.pxPerSecond * 50);
+    await page
+      .locator(".timeline-ruler")
+      .dblclick({ position: { x: 200, y: 12 } });
+    await expect
+      .poll(async () => (await rulerScale(ruler)).pxPerSecond)
+      .toBeCloseTo(fit.pxPerSecond, 5);
+    await expect
+      .poll(() =>
+        page
+          .locator(".timeline-scroll")
+          .evaluate((element) => element.scrollLeft),
+      )
+      .toBe(0);
+  });
+});
+
 test("after a horizontal scroll a labelled ruler tick sits on the lane's own time position", {
   annotation: { type: "878-cell", description: "F03-tick-lane-alignment" },
 }, async ({ page, receipts }) => {

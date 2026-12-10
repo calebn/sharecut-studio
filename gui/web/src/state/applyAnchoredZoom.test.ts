@@ -312,7 +312,7 @@ describe("applyAnchoredZoom", () => {
           );
       }
     };
-    // A 60 s session reaches the 48,000 px/s cap.
+    // A 60 s session reaches the 12,000 px/s cap.
     useDawStore.setState({
       project: { timeline_duration_sec: 60 } as never,
       zoomPxPerSec: 10,
@@ -345,8 +345,8 @@ describe("applyAnchoredZoom", () => {
   it("reclamps zoom around the view centre when the session grows", () => {
     useDawStore.setState({
       project: { timeline_duration_sec: 60 } as never,
-      zoomPxPerSec: 48000,
-      scrollLeft: 30 * 48000 - 200, // 30 s at the centre of 400 px
+      zoomPxPerSec: 12000,
+      scrollLeft: 30 * 12000 - 200, // 30 s at the centre of 400 px
       ...testTimelineElement(fakeTimelineEl()),
       ...testLeadPx(0),
     });

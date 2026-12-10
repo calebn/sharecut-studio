@@ -157,28 +157,32 @@ test.describe("pyramid waveforms", () => {
     await page.locator(".timeline-scroll").waitFor({ state: "visible" });
     await expectPaintedWaveformTile(page);
 
-    // Zoom in until the session-aware ceiling stops it (48,000 px/s on the
+    // Zoom in until the session-aware ceiling stops it (12,000 px/s on the
     // 60 s fixture), at most 50 steps.
     const { rulerWidthPx: width, atCeiling } = await zoomTimelineIn(page, {
       maxSteps: 50,
       untilCeiling: true,
     });
     expect(atCeiling).toBe(true);
-    // The fixture's ceiling is the 48,000 px/s cap, not the content cap.
-    expect(width).toBeGreaterThan(60 * 48000 * 0.99);
+    // The fixture's ceiling is the 12,000 px/s cap, not the content cap.
+    expect(width).toBeGreaterThan(60 * 12000 * 0.99);
     expect(width).toBeLessThanOrEqual(15_000_000);
 
-    // Below level 0 the host draws from PCM, as a line at this zoom.
+    // Below level 0 the host draws from PCM: 4 samples a CSS px, a line on a 2x screen.
     await expectPaintedWaveformTile(page);
     await expect.poll(() => seen.pcm, { timeout: 30_000 }).toBeGreaterThan(0);
     await expect
-      .poll(async () => (await waveformTilesByMode(page))?.line ?? 0, {
-        timeout: 30_000,
-      })
+      .poll(
+        async () => {
+          const modes = await waveformTilesByMode(page);
+          return (modes?.pcm ?? 0) + (modes?.line ?? 0);
+        },
+        { timeout: 30_000 },
+      )
       .toBeGreaterThan(0);
     expect(seen.audioWindows).toBe(0);
 
-    // Ruler: millisecond labels, and only a few viewports of ticks mount.
+    // Ruler: centisecond labels at the 10 ms step, and only a few viewports of ticks mount.
     const ruler = await page.evaluate(() => {
       const view =
         (document.querySelector(".timeline-scroll") as HTMLElement | null)
@@ -190,7 +194,7 @@ test.describe("pyramid waveforms", () => {
     });
     expect(ruler.labels.length).toBeGreaterThan(0);
     for (const label of ruler.labels) {
-      expect(label).toMatch(/^\d+:\d{2}\.\d{3,4}$/);
+      expect(label).toMatch(/^\d+:\d{2}\.\d{2,4}$/);
     }
     // The ruler draws a window of at most four viewports and one label's bleed, a tick per 64 px at most.
     expect(ruler.labels.length).toBeLessThanOrEqual(

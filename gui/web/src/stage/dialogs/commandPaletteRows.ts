@@ -8,6 +8,7 @@
 
 import type { RecentProject } from "../../api";
 import { COMMANDS, listCatalogIds } from "../../commands/catalog";
+import { COMMAND_DESCRIPTIONS } from "../../commands/commandDescriptions";
 import {
   type CommandContext,
   evaluateWhen,
@@ -107,6 +108,9 @@ export function paletteCommands(
         shortcut: displayShortcutFor(def.id) ?? null,
         ...(keyed ? { defaultKey: keyed.keys[0] } : {}),
         ...(keyed?.collision ? { note: keyed.collision } : {}),
+        ...(COMMAND_DESCRIPTIONS[def.id]
+          ? { description: COMMAND_DESCRIPTIONS[def.id] }
+          : {}),
         disabledReason: historyPreviewBlocks(def)
           ? HISTORY_PREVIEW_REASON
           : gate.ok

@@ -10,6 +10,7 @@
 @import "./partials/panels.css";
 @import "./partials/bottom-sheet.css";
 @import "./partials/command-palette.css";
+@import "./partials/command-palette-rows.css";
 @import "./partials/export-presets.css";
 @import "./partials/ui.css";
 @import "./partials/toast-progress.css";

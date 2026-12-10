@@ -81,7 +81,13 @@ export const TimelineRuler = memo(function TimelineRuler({
     [bands],
   );
   return (
-    <div className="timeline-ruler">
+    <div
+      className="timeline-ruler"
+      role="presentation"
+      onDoubleClick={(event) => {
+        if (!(event.target as Element).closest("button")) onFit();
+      }}
+    >
       <div className="timeline-ruler-window" style={{ insetInlineStart: left }}>
         <Ruler
           start={left / zoomPxPerSec}
@@ -94,7 +100,6 @@ export const TimelineRuler = memo(function TimelineRuler({
           covered={covered}
           anchorProps={ANCHOR}
           onSeek={onSeek}
-          onFit={onFit}
           onScrubStart={scrubStart}
           onScrub={scrub}
           onScrubEnd={scrubEnd}

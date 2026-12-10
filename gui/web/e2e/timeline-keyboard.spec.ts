@@ -272,6 +272,19 @@ test("the Deselect all tracks bar is not reachable by Tab", async ({
     await expect(
       page.getByRole("button", { name: "Deselect all tracks" }),
     ).toHaveAttribute("tabindex", "-1");
+    const bar = await page
+      .getByRole("button", { name: "Deselect all tracks" })
+      .evaluate((el) => {
+        const style = getComputedStyle(el);
+        return {
+          border: style.borderTopWidth,
+          background: style.backgroundColor,
+          height: el.getBoundingClientRect().height,
+        };
+      });
+    expect(bar.border).toBe("0px");
+    expect(bar.background).toBe("rgba(0, 0, 0, 0)");
+    expect(bar.height).toBeGreaterThan(0);
   });
 });
 

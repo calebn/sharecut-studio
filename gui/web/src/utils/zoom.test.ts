@@ -43,8 +43,8 @@ describe("fitZoomPxPerSec", () => {
 describe("clampZoomPxPerSec / discrete steps", () => {
   it("clamps to min and to the session-aware max", () => {
     expect(clampZoomPxPerSec(0, 60)).toBe(MIN_ZOOM_PX_PER_SEC);
-    expect(MAX_ZOOM_PX_PER_SEC).toBe(48000);
-    expect(clampZoomPxPerSec(1e9, 60)).toBe(48000);
+    expect(MAX_ZOOM_PX_PER_SEC).toBe(12000);
+    expect(clampZoomPxPerSec(1e9, 60)).toBe(12000);
     // An hour: 15M px of content caps zoom at ~4167 px/s.
     expect(clampZoomPxPerSec(1e9, 3600)).toBeCloseTo(MAX_CONTENT_PX / 3600, 6);
     expect(clampZoomPxPerSec(9999, 60)).toBe(9999);
@@ -109,16 +109,16 @@ describe("anchoredZoomScroll", () => {
 describe("anchoredZoomScroll at the ceiling", () => {
   it("stops at the session's max and anchors at the clamped zoom", () => {
     const { zoom, scrollLeft } = anchoredZoomScroll({
-      currentZoom: 40000,
-      nextZoom: 50000,
+      currentZoom: 10000,
+      nextZoom: 15000,
       clientX: 400,
       rectLeft: 0,
-      scrollLeft: 1_000_000,
+      scrollLeft: 250_000,
       sessionSec: 60,
     });
-    expect(zoom).toBe(48000);
-    // 1,000,400 px at 40,000 px/s is 25.01 s: still under the pointer.
-    expect((400 + scrollLeft) / zoom).toBeCloseTo(25.01, 9);
+    expect(zoom).toBe(12000);
+    // 250,400 px at 10,000 px/s is 25.04 s: still under the pointer.
+    expect((400 + scrollLeft) / zoom).toBeCloseTo(25.04, 9);
   });
 });
 

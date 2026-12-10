@@ -629,7 +629,8 @@ when the scale or the shading version changes.
 ### Deep zoom
 
 Zoom runs from `min_zoom_px_per_sec` (0.05) to `max_zoom_px_per_sec`
-(48,000 px/s: about one CSS px per sample at 48 kHz), and the ceiling is
+(12,000 px/s: 12 CSS px a millisecond, four samples a CSS px at 48 kHz, and the
+ruler's finest step is 10 ms), and the ceiling is
 session-aware: `effectiveMaxZoomPxPerSec(sessionSec)` keeps
 `sessionSec × zoom ≤ max_content_px` (15,000,000 px), so a one-hour session
 tops out near 4,167 px/s. `utils/zoom.ts` `clampZoomPxPerSec(zoom,
