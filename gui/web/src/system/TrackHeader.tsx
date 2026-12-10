@@ -167,6 +167,7 @@ export const TrackHeader = memo(function TrackHeader({
     <div
       ref={headerRef}
       className="sys-track"
+      data-header-track-id={id}
       {...anchorProps?.header}
       draggable={onDragStart ? true : undefined}
       onPointerDown={(event) => {

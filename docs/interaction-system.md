@@ -157,7 +157,9 @@ queue still decides it through `rejectEdits`, which keeps the audio).
 ## Targets
 
 1. `resolveTrackId` in `commands/targets.ts` is the pattern: explicit argument,
-   then selection, then focused track, then nothing.
+   then the selected clip's or track's, then the first targeted track, and only
+   when nothing is selected and the keyboard moved focus to a header or lane
+   row, that row's track, then nothing.
 2. A command whose `when` is false renders disabled with a `disabledReason`
    that says what to select or open. `Button`, `ToggleButton` and
    `CommandButton` have no native `disabled` (#1444). A control that cannot

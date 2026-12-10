@@ -45,6 +45,7 @@ const MANIFEST_CAPABILITIES: ManifestCapability[] = JSON.parse(
 /** Allowlisted non-bus keydown sites (component Escape / a11y widgets). */
 const KEYDOWN_LISTENER_ALLOWLIST = new Set([
   "keymap/listener.ts",
+  "commands/focusOrigin.ts",
   // Escape with focus inside the message card dismisses it before the keymap's Escape order (selection, Follow) can act on something else.
   "ui/Toast.tsx",
   // The same window-level listener, to prove the Escape a focused message card handles never reaches the keymap.

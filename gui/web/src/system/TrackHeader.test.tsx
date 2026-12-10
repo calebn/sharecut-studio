@@ -1052,4 +1052,11 @@ describe("TrackHeader accessibility", () => {
       unmount();
     }
   });
+
+  it("names its track for focus lookup without the lane attribute a drop hit-test reads", () => {
+    const { container } = setup({ id: "maya" });
+    const root = container.querySelector(".sys-track");
+    expect(root).toHaveAttribute("data-header-track-id", "maya");
+    expect(root).not.toHaveAttribute("data-track-id");
+  });
 });

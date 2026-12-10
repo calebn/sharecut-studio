@@ -274,3 +274,31 @@ test("the Deselect all tracks bar is not reachable by Tab", async ({
     ).toHaveAttribute("tabindex", "-1");
   });
 });
+
+test("M mutes no track when a suggestion is selected and the palette hands focus back to another header", async ({
+  page,
+}) => {
+  await withTimeline(page, async () => {
+    const solo = page.getByRole("button", { name: "Solo reference" });
+    const mute = (name: string) =>
+      page.getByRole("button", { name: `Mute ${name}`, exact: true });
+    const hit = page.locator(
+      '.lane-row[data-track-id="guest"] button.pending-hit',
+    );
+    const at = await hit.boundingBox();
+    if (!at) throw new Error("no suggestion box");
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    await expect(hit).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: "reference", exact: true }).hover();
+    await solo.click();
+    await solo.click();
+    await expect(solo).toBeFocused();
+    await page.keyboard.press("/");
+    await expect(solo).not.toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(solo).toBeFocused();
+    await page.keyboard.press("m");
+    await expect(mute("reference")).toHaveAttribute("aria-pressed", "false");
+    await expect(mute("guest")).toHaveAttribute("aria-pressed", "false");
+  });
+});
