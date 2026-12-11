@@ -168,7 +168,12 @@ async function wideNodes(
       node.data.trim() &&
       tag !== "SCRIPT" &&
       tag !== "STYLE" &&
-      !node.parentElement?.matches(APP_COPY)
+      !node.parentElement?.matches(APP_COPY) &&
+      !(
+        context.startsWith("system-statuslist--rail at ") &&
+        node.parentElement?.matches(".sys-pill-text") &&
+        node.data === "Next"
+      )
     ) {
       nodes.push(node);
     }
