@@ -56,9 +56,18 @@ class TunnelRefused(Exception):
 @dataclass
 class PendingHttp:
     headers_ready: asyncio.Event = field(default_factory=asyncio.Event)
-    queue: asyncio.Queue[bytes | None] = field(default_factory=asyncio.Queue)
+    queue: asyncio.Queue[bytes | Exception | None] = field(default_factory=asyncio.Queue)
     status: int = 502
     headers: dict[str, str] = field(default_factory=dict)
+
+    def abort(self) -> None:
+        if not self.headers_ready.is_set():
+            self.status = 502
+            self.headers = {"cache-control": "no-store"}
+            self.headers_ready.set()
+            self.queue.put_nowait(None)
+        else:
+            self.queue.put_nowait(RuntimeError("host delivery incomplete"))
 
 
 @dataclass
@@ -245,6 +254,8 @@ class RelayState:
                 old.ws_streams.clear()
                 old.ws_stream_tokens.clear()
                 old.to_host.close(discard=True)
+                for pending in old.pending.values():
+                    pending.abort()
         if old is not None and old is not session:
             with contextlib.suppress(Exception):
                 await old.writer.close(1013, "host tunnel replaced")
@@ -276,6 +287,8 @@ class RelayState:
             session.ws_streams.clear()
             session.ws_stream_tokens.clear()
             session.to_host.close(discard=True)
+            for pending in session.pending.values():
+                pending.abort()
 
     async def update_shares(
         self,

@@ -1165,3 +1165,21 @@ async def test_readvertise_without_session_returns_false_and_next_connect_uses_n
     ws = _LiveRelayWs()
     async with _live_session(client, ws):
         assert [share["token"] for share in ws.sent[1]["shares"]] == [other_token]
+
+
+@pytest.mark.asyncio
+async def test_proxy_http_preserves_identity_body_length():
+    tc = TunnelClient(RelayConfig(local_gui_url="http://gui.test"))
+    sent: list[dict] = []
+
+    async def send(payload: dict) -> None:
+        sent.append(payload)
+
+    await tc._proxy_http(
+        _stream_client(200, b"asset", {"content-type": "text/javascript", "content-length": "5"}),
+        {"id": "asset", "method": "GET", "path": "r/asset.js", "headers": {}, "share_token": "tok"},
+        send=send,
+    )
+    assert sent[0]["headers"]["content-length"] == "5"
+    assert b"".join(base64.b64decode(p["body_b64"]) for p in sent if p.get("body_b64")) == b"asset"
+    assert sent[-1]["eof"] is True

@@ -26,6 +26,7 @@ from podcast_mcp.services.collaboration.tunnel_failure import (
     classify_failure,
     relay_rejection,
 )
+from podcast_mcp.services.collaboration.tunnel_http import stream_headers_for_delivery
 from podcast_mcp.services.collaboration.tunnel_status import (
     HEARTBEAT_INTERVAL_SEC,
     LineListener,
@@ -330,6 +331,7 @@ class TunnelClient:
         if query:
             url = url + "?" + query
 
+        response_started = False
         try:
             # Do not follow redirects: the share /audio route may 302 to object storage so the
             # browser fetches media outside the WebSocket tunnel.
@@ -368,14 +370,7 @@ class TunnelClient:
                     )
                     return
 
-                # httpx aiter_bytes() decompresses while leaving the compressed
-                # Content-Length - that mismatch resets HTTP/2 at Caddy. Drop
-                # encoding/length and stream the decoded body (chunked at edge).
-                stream_headers = {
-                    k: v
-                    for k, v in resp_headers.items()
-                    if k.lower() not in ("content-encoding", "content-length")
-                }
+                stream_headers = stream_headers_for_delivery(resp_headers, resp.status_code, method)
                 first = True
                 stream_iter = (
                     resp.aiter_bytes()
@@ -394,6 +389,7 @@ class TunnelClient:
                         payload["headers"] = stream_headers
                         first = False
                     await send(payload)
+                    response_started = True
                     await asyncio.sleep(0)
 
                 final: dict[str, Any] = {
@@ -418,9 +414,10 @@ class TunnelClient:
                     "http_response",
                     id=req_id,
                     status=502,
-                    headers={},
+                    headers={"cache-control": "no-store"},
                     body_b64="",
                     eof=True,
+                    delivery_error=response_started,
                 )
             )
 

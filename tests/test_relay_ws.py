@@ -1371,3 +1371,43 @@ def test_record_ws_observe_query_rides_ws_open(monkeypatch):
                 assert open_msg["type"] == "ws_open"
                 assert open_msg["path"] == "api/rec/ws"
                 assert open_msg["query"] == "client_id=prod-1&observe=1"
+
+
+@pytest.mark.asyncio
+async def test_delivery_error_ends_stream_without_successful_completion(monkeypatch):
+    from podcast_relay.routes.tunnel import _ingest_http_response
+
+    monkeypatch.setenv("PODCAST_RELAY_RATE_LIMIT", "0")
+    monkeypatch.setenv("PODCAST_RELAY_HOST_TOKENS", "secret")
+    app = create_relay_app()
+
+    class Host:
+        async def send_json(self, data):
+            pending = session.pending[data["id"]]
+            await _ingest_http_response(pending, {"status": 200, "headers": {}, "eof": False})
+            await _ingest_http_response(pending, {"delivery_error": True})
+
+    session = TunnelSession(host_id="h1", websocket=Host(), host_token="secret")
+    await app.state.relay.register_tunnel(session)
+    await app.state.relay.update_shares(
+        "h1",
+        attach_share_claims(
+            [{"token": "full", "capabilities": ["play"]}], host_id="h1", secret="secret"
+        ),
+    )
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as http:
+        with pytest.raises(RuntimeError, match="host delivery incomplete"):
+            await http.get("/api/review/full/audio")
+    assert not session.pending
+
+
+@pytest.mark.asyncio
+async def test_pending_abort_before_headers_returns_no_store_gateway_response():
+    from podcast_relay.state import PendingHttp
+
+    pending = PendingHttp()
+    pending.abort()
+    assert pending.headers_ready.is_set()
+    assert pending.status == 502
+    assert pending.headers == {"cache-control": "no-store"}
+    assert await pending.queue.get() is None
