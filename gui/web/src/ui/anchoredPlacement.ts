@@ -39,10 +39,18 @@ export interface AnchoredPlacement {
   maxHeight: number;
   /** Widest the panel may be; wider content wraps. */
   maxWidth: number;
-  side: "below" | "above" | "inline-end" | "inline-start";
+  side: "below" | "above" | "inline-end" | "inline-start" | "dock";
   /** True when the panel would sit under `clearTop` chrome on both sides. */
   covered: boolean;
 }
+
+export type PanelPlacer = (input: {
+  element: HTMLElement;
+  panel: PanelSize;
+  viewport: PlacementViewport;
+  margin: number;
+  gap: number;
+}) => AnchoredPlacement | null;
 
 /**
  * Fixed-position box for a panel hung off `anchor`: on the preferred side

@@ -77,6 +77,8 @@ function layoutOpenMenuPanel(trigger: HTMLElement, panel: HTMLElement): void {
       panel.style.setProperty(name, value);
     }
   };
+  if (natural.height > placed.maxHeight) panel.dataset.scrolls = "";
+  else delete panel.dataset.scrolls;
   set("left", `${placed.left}px`);
   set("top", `${placed.top}px`);
   set("--menu-available-height", `${placed.maxHeight / rootPx}rem`);

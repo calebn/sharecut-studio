@@ -30,6 +30,9 @@
 @import "./partials/save-light.css";
 @import "./partials/system.css";
 @import "./partials/system-save-failed.css";
+@import "./partials/system-menu-peek.css";
+@import "./partials/edit-bar-dock.css";
+@import "./partials/system-actions-compact.css";
 @import "./partials/system-script-notice.css";
 @import "./partials/system-script-waiting.css";
 @import "./partials/system-script-trackmute.css";

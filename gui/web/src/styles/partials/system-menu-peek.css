@@ -1,0 +1,31 @@
+.sys-more-menu .ui-menu-panel[data-scrolls] {
+  --sys-menu-room: min(90dvh, var(--menu-available-height));
+  --sys-menu-row: 2.25rem;
+  --sys-menu-pad: calc(2 * var(--space-1));
+
+  max-block-size: min(
+    var(--sys-menu-room),
+    max(
+      calc(var(--sys-menu-row) * 2),
+      calc(
+        round(
+          down,
+          var(--sys-menu-room) -
+          var(--sys-menu-pad) -
+          var(--sys-menu-row) /
+          2,
+          var(--sys-menu-row)
+        ) +
+        var(--sys-menu-row) /
+        2 +
+        var(--sys-menu-pad)
+      )
+    )
+  );
+}
+
+@media (pointer: coarse) {
+  .sys-more-menu .ui-menu-panel[data-scrolls] {
+    --sys-menu-row: var(--touch-min);
+  }
+}

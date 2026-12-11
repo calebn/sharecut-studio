@@ -37,6 +37,7 @@ import { useAudioDrop } from "./useAudioDrop";
 import { useIngestTransitions } from "./useIngestTransitions";
 import { useInspectorOpen } from "./useInspectorOpen";
 import { useRevealEditedLane } from "./useRevealEditedLane";
+import { useScriptBarForm } from "./useScriptBarForm";
 import { useScriptSize } from "./useScriptSize";
 import {
   AVAILABLE_VIEW_ANCHOR,
@@ -84,6 +85,7 @@ function EditWorkspaceAdapter({
     guestMode,
     shareCapabilities,
     editedTrackId,
+    wordSelected,
   } = useDawStore(
     useShallow((s) => ({
       project: s.project,
@@ -96,6 +98,7 @@ function EditWorkspaceAdapter({
       guestMode: s.guestMode,
       shareCapabilities: s.shareCapabilities,
       editedTrackId: s.selection?.kind === "track" ? s.selection.trackId : null,
+      wordSelected: s.selection?.kind === "transcriptRange",
     })),
   );
   const shell = useViewportClass();
@@ -266,11 +269,15 @@ function EditWorkspaceAdapter({
   const rangeFields = inspector.rangeActionsInSheet ? null : (
     <RangeFields numeric={!phone} />
   );
+  const beside = useScriptBarForm(root, !phone && scriptShown, wordSelected);
+  const besideDock = !phone && wordSelected && beside.form === "dock";
+  const docked = phone || besideDock;
   const actionBar = (
     <EditActionBar
-      form={phone ? "dock" : "floating"}
+      form={docked ? "dock" : "floating"}
       root={root}
-      clear={!(scriptShown && scriptClear)}
+      clear={!(scriptShown && scriptClear) || besideDock}
+      revealWhenPinned={besideDock}
     />
   );
   const corner = (
@@ -313,6 +320,7 @@ function EditWorkspaceAdapter({
       scriptWidthRem={size.widthRem}
       rangeFields={rangeFields}
       actionBar={actionBar}
+      dockBand={besideDock ? beside : undefined}
       timeline={timeline}
       corner={corner}
       divider={

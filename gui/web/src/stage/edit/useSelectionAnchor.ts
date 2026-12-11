@@ -10,12 +10,22 @@ import { useShallow } from "zustand/react/shallow";
 import { scrollerOf } from "../../commands/timelineReveal";
 import { useDawStore } from "../../state/dawStore";
 import type { Selection } from "../../types/project";
-import { type AnchorRect, visualViewportBox } from "../../ui/anchoredPlacement";
+import {
+  type AnchorRect,
+  type PanelPlacer,
+  visualViewportBox,
+} from "../../ui/anchoredPlacement";
 import { anchorLost, type Pin, pinOf } from "../../ui/anchorPin";
 import type { AnchorExclusion } from "../../ui/useAnchoredPanel";
 import { useResizeObserver } from "../../ui/useResizeObserver";
 import { timelineChromeBottom } from "../../utils/timelineChrome";
 import { timelineHeaderOffsetWidth } from "../../utils/timelineViewport";
+import {
+  scriptRegion,
+  scriptSelectionBox,
+  scriptWordAt,
+} from "./scriptBarAnchor";
+import { placeScriptBar } from "./scriptBarPlacement";
 import { timelineCorner } from "./timelineCorner";
 
 const esc = (value: string) => CSS.escape(value);
@@ -88,19 +98,14 @@ function findSelectionAnchor(
     root.querySelector<HTMLElement>(".timeline-area") ??
     root.querySelector<HTMLElement>(".edit-timeline-col");
   switch (selection.kind) {
-    case "transcriptRange": {
-      const first = Math.min(selection.startWordIndex, selection.endWordIndex);
-      // The Edit Script keys a word `track:source:index`; the guest transcript
-      // puts its turn's ordinal in front.
-      const key = esc(
-        `${selection.trackId}:${selection.sourceId ?? ""}:${first}`,
-      );
+    case "transcriptRange":
       return (
-        root.querySelector<HTMLElement>(
-          `.sys-script-word[data-word-key="${key}"], .sys-script-word[data-word-key$=":${key}"]`,
+        scriptWordAt(
+          root,
+          selection,
+          Math.min(selection.startWordIndex, selection.endWordIndex),
         ) ?? laneOf(root, selection.trackId)
       );
-    }
     case "range": {
       for (const id of selection.target.track_ids) {
         const overlay = root.querySelector<HTMLElement>(
@@ -158,6 +163,8 @@ type SelectionAnchor = {
   readonly exclusion: AnchorExclusion;
   readonly moves: readonly unknown[];
   readonly clearTop: () => number;
+  readonly placer: PanelPlacer | null;
+  readonly avail: number | null | undefined;
   /** Where the pinned bar's room begins: the right edge of the sticky track headers, 0 while attached. */
   readonly clearStart: () => number;
   /** False until the anchor is found and while its node is detached. */
@@ -209,6 +216,10 @@ export function useSelectionAnchor(
       excludeRef.current = header;
       withinRef.current = within;
       setExcluded(header);
+      setHint(
+        found?.closest(".sys-script")?.querySelector(".sys-coach-tip--at") ??
+          null,
+      );
       setLocated((was) =>
         was.node === found && was.forRange === rangeSelected
           ? was
@@ -232,9 +243,39 @@ export function useSelectionAnchor(
     };
   }, [root, within, selection, rangeSelected, enabled, project, zoomPxPerSec]);
 
+  const [hint, setHint] = useState<Element | null>(null);
+  const [held, setHeld] = useState(false);
+  const heldRef = useRef(false);
+  heldRef.current = held;
+  useLayoutEffect(() => {
+    const script = node?.closest(".sys-script");
+    if (!script || typeof MutationObserver === "undefined") {
+      setHeld(false);
+      return;
+    }
+    const read = () => setHeld(script.hasAttribute("data-handle-grabbed"));
+    read();
+    const observer = new MutationObserver(read);
+    observer.observe(script, {
+      attributes: true,
+      attributeFilter: ["data-handle-grabbed"],
+    });
+    return () => observer.disconnect();
+  }, [node]);
+
+  const [hintShift, setHintShift] = useState(0);
   const moves = useMemo(
-    () => [zoomPxPerSec, node, selection, excluded, root],
-    [zoomPxPerSec, node, selection, excluded, root],
+    () => [
+      zoomPxPerSec,
+      node,
+      selection,
+      excluded,
+      root,
+      held,
+      hint,
+      hintShift,
+    ],
+    [zoomPxPerSec, node, selection, excluded, root, held, hint, hintShift],
   );
 
   // The pin is the bounds math; the observer and the scroll listeners only say
@@ -305,6 +346,125 @@ export function useSelectionAnchor(
     return header ? header.getBoundingClientRect().right : 0;
   }, []);
 
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+  const stableX = useRef<{ key: string; x: number } | null>(null);
+  const lastSide = useRef<"below" | "above" | null>(null);
+  const availRef = useRef<number | null>(null);
+  const [avail, setAvail] = useState<number | null>(null);
+  const placeInScript = useCallback<PanelPlacer>(
+    (input) => {
+      const first = ref.current;
+      const current = selectionRef.current;
+      if (!first?.isConnected || current?.kind !== "transcriptRange")
+        return null;
+      const region = scriptRegion(first, pinBox(first));
+      const box = scriptSelectionBox(first, current, region);
+      const tip = first
+        .closest(".sys-script")
+        ?.querySelector(".sys-coach-tip--at")
+        ?.getBoundingClientRect();
+      const hint =
+        tip && tip.width > 0 && tip.height > 0
+          ? {
+              left: tip.left,
+              top: tip.top,
+              right: tip.right,
+              bottom: tip.bottom,
+            }
+          : null;
+      const pin = pinOf(
+        hint
+          ? {
+              ...box,
+              top: Math.min(box.top, hint.top),
+              bottom: Math.max(box.bottom, hint.bottom),
+            }
+          : box,
+        region,
+      );
+      const key = `${first.dataset.wordKey ?? ""}|${Math.round(region.left)}|${Math.round(region.right)}`;
+      if (stableX.current?.key !== key) {
+        const word = first.getBoundingClientRect();
+        lastSide.current = null;
+        stableX.current = {
+          key,
+          x: (word.left + word.right) / 2 - input.panel.width / 2,
+        };
+      }
+      const headerEl = first
+        .closest(".sys-script")
+        ?.querySelector<HTMLElement>(".sys-script-header");
+      const headerBox = headerEl ? headerEl.getBoundingClientRect() : null;
+      const cornerEl = timelineCorner(root);
+      const corner = cornerEl ? cornerEl.getBoundingClientRect() : null;
+      const headers = root?.querySelector(".track-headers");
+      const avoidStart = headers ? headers.getBoundingClientRect().right : 0;
+      const width = Math.max(
+        Number(input.element.dataset.naturalWidth) || 0,
+        input.panel.width,
+      );
+      const panel = { ...input.panel, width };
+      const doc = root?.ownerDocument;
+      const above = doc
+        ?.querySelector("header.sys-app-header-host")
+        ?.getBoundingClientRect();
+      const below = doc
+        ?.querySelector('[aria-label="Player"]')
+        ?.getBoundingClientRect();
+      const stageTop = Math.max(
+        input.viewport.top,
+        above?.bottom ?? input.viewport.top,
+      );
+      const stageBottom = Math.min(
+        input.viewport.top + input.viewport.height,
+        below?.top ?? input.viewport.top + input.viewport.height,
+      );
+      const viewport =
+        stageBottom > stageTop
+          ? { ...input.viewport, top: stageTop, height: stageBottom - stageTop }
+          : input.viewport;
+      const placed = placeScriptBar({
+        ...input,
+        viewport,
+        panel,
+        selection: pin.rect,
+        anchorLeft: stableX.current.x,
+        avoidStart,
+        pinned: pin.pinned,
+        region,
+        corner,
+        header: headerBox,
+        avoid: hint ? [box, hint] : [box],
+        prefer: lastSide.current,
+      });
+      if (hint) {
+        requestAnimationFrame(() => {
+          const now = first
+            .closest(".sys-script")
+            ?.querySelector(".sys-coach-tip--at")
+            ?.getBoundingClientRect();
+          if (now && (now.top !== hint.top || now.left !== hint.left))
+            setHintShift((n) => n + 1);
+        });
+      }
+      if (placed.side === "above" || placed.side === "below")
+        lastSide.current = placed.side;
+      const next = width > placed.maxWidth ? Math.round(placed.maxWidth) : null;
+      if (next !== availRef.current) {
+        availRef.current = next;
+        setAvail(next);
+      }
+      return { ...placed, covered: heldRef.current };
+    },
+    [root],
+  );
+  const scriptAnchored =
+    enabled &&
+    node?.isConnected === true &&
+    selection?.kind === "transcriptRange" &&
+    node.matches(".sys-script-word");
+
   const rect = useCallback(() => {
     const el = ref.current;
     if (!el?.isConnected) return null;
@@ -318,6 +478,8 @@ export function useSelectionAnchor(
     ref,
     clearTop,
     clearStart,
+    placer: scriptAnchored ? placeInScript : null,
+    avail: scriptAnchored ? avail : undefined,
     exclusion,
     moves,
     rect,

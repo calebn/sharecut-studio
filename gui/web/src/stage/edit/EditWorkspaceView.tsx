@@ -20,6 +20,7 @@ export interface EditWorkspaceViewProps {
   /** In and Out, the occurrence choice and the word handles, when the selection sheet does not carry them. */
   rangeFields?: ReactNode;
   actionBar?: ReactNode;
+  dockBand?: { block: number; foot: number };
   /** The headers and lanes, or the empty-session drop target. */
   timeline: ReactNode;
   /** Zoom, eye and Script toggle over the lanes. */
@@ -51,6 +52,7 @@ export function EditWorkspaceView({
   scriptWidthRem,
   rangeFields,
   actionBar,
+  dockBand,
   timeline,
   corner,
   divider,
@@ -105,7 +107,16 @@ export function EditWorkspaceView({
         .join(" ")}
       data-arrangement={arrangement}
       data-state={state}
-      style={{ "--script-width": `${scriptWidthRem}rem` } as CSSProperties}
+      data-bar-form={dockBand === undefined ? undefined : "dock"}
+      style={
+        {
+          "--script-width": `${scriptWidthRem}rem`,
+          "--bar-dock-block":
+            dockBand === undefined ? undefined : `${dockBand.block}px`,
+          "--bar-foot":
+            dockBand === undefined ? undefined : `${dockBand.foot}px`,
+        } as CSSProperties
+      }
     >
       <div
         ref={bindings?.timeline}

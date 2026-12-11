@@ -91,7 +91,10 @@ async function recordPlacement(page: Page, name: string) {
   await page.screenshot({ path: path.join(directory, `${name}.png`) });
   expect(overlap(measured.bar, measured.header)).toBe(false);
   expect(overlap(measured.bar, measured.word)).toBe(false);
-  expect(measured.bar.bottom).toBeLessThanOrEqual(measured.word.top + 1);
+  expect(
+    measured.bar.bottom <= measured.word.top + 1 ||
+      measured.bar.top >= measured.word.bottom - 1,
+  ).toBe(true);
   expect(measured.next.reachable).toBe(true);
   expect(measured.bar.left).toBeGreaterThanOrEqual(0);
   expect(measured.bar.top).toBeGreaterThanOrEqual(0);
