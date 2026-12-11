@@ -22,7 +22,7 @@ Guest browser / MCP client
 **Source of truth stays on your machine.**  The relay is a pass-through proxy;
 it never stores audio or project data, but share audio and media may transit
 while a share is active.  When you quit Studio (or stop `podcast tunnel`), the relay
-returns a stable "host offline" page to guests.
+returns a stable "host offline" page to guests. A response interrupted by host disconnect or an idle timeout is aborted rather than reported as complete. The relay preserves a known length only when it describes the delivered bytes.
 
 For `/rec/{token}` navigations while the host tunnel is offline (`503`, preserving the `"Studio not open yet"` heading), the relay serves a same-origin static script (`/api/relay/offline-record.js`, no inline script) that inspects this origin's local OPFS (`Sharecut Recordings/<sessionId>/<takeIndex>/<participantId>/<segmentIndex>.wav`). Without uploading media to cloud storage or requesting microphone or room access, it shows **Recordings to send**, **Waiting for host to come online**, and a **Save a local copy** lossless `.wav` export when unsent local audio exists (or an honest storage-unreadable notice if browser storage cannot be read), and polls `GET /api/rec/{token}/bootstrap` while visible so the page reloads into the Studio SPA and resumes direct upload as soon as the host comes back online (`200`).
 

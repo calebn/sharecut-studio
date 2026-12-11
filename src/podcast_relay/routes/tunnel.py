@@ -28,6 +28,9 @@ from podcast_relay.state import (
 
 async def _ingest_http_response(pending: PendingHttp, data: dict[str, Any]) -> None:
     """Apply one host ``http_response`` frame (possibly chunked) to ``pending``."""
+    if data.get("delivery_error") is True:
+        pending.abort()
+        return
     if not pending.headers_ready.is_set():
         pending.status = int(data.get("status") or 502)
         headers = data.get("headers") or {}

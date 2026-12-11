@@ -83,9 +83,6 @@ _HOP_BY_HOP_RESP = frozenset(
     {
         "transfer-encoding",
         "connection",
-        # StreamingResponse reassembles tunnel chunks; never forward an upstream
-        # Content-Length that may not match the decoded body (HTTP/2 reset).
-        "content-length",
     }
 )
 
@@ -107,6 +104,7 @@ _PENDING_PREVIEW_RESP_HEADERS = frozenset(
 _ALLOWED_RESP_HEADERS = _PENDING_PREVIEW_RESP_HEADERS | frozenset(
     {
         "content-type",
+        "content-length",
         "cache-control",
         "accept-ranges",
         "etag",
@@ -307,6 +305,12 @@ async def proxy_to_host(
             _release_gates()
             return notice_response(request)
         out_headers = _response_headers(pending.headers)
+        if (
+            pending.status != 200
+            or request.method != "GET"
+            or (_header(pending.headers, "content-encoding") or "").lower() not in ("", "identity")
+        ):
+            out_headers = {k: v for k, v in out_headers.items() if k.lower() != "content-length"}
         if meter is not None:
             out_headers.update(
                 proxied_security_headers(media, f"{request.url.scheme}://{request.url.netloc}")
@@ -318,8 +322,10 @@ async def proxy_to_host(
                 while True:
                     try:
                         chunk = await asyncio.wait_for(pending.queue.get(), idle)
-                    except TimeoutError:
-                        break
+                    except TimeoutError as exc:
+                        raise RuntimeError("host delivery timed out") from exc
+                    if isinstance(chunk, Exception):
+                        raise chunk
                     if chunk is None:
                         break
                     if meter is not None:

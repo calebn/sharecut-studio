@@ -397,9 +397,9 @@ async def test_a_stream_with_no_traffic_for_the_idle_time_ends(
     session.websocket.send_json = stall  # type: ignore[method-assign,union-attr]
     started = time.monotonic()
     async with client(app) as http:
-        res = await http.get("/api/review/tok/audio")
+        with pytest.raises(RuntimeError, match="host delivery timed out"):
+            await http.get("/api/review/tok/audio")
 
-    assert res.content == b"abc"
     assert time.monotonic() - started < 3
     assert session.pending == {}
 
