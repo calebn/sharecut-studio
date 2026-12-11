@@ -196,7 +196,7 @@ export const Rail: Story = {
     const canvas = within(canvasElement);
     const nav = canvas.getByRole("navigation", { name: "Deliver outputs" });
     const episode = within(nav).getByRole("button", {
-      name: /Episode file\s*,\s*Exported 2 h ago/,
+      name: /^Episode file\s*,\s+Exported 2 h ago$/,
     });
     await expect(episode).toHaveAttribute("aria-current", "true");
     episode.focus();
