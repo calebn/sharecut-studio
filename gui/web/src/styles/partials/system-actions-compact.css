@@ -1,0 +1,3 @@
+.sys-actions--floating[data-compact] .sys-actions-reveal > span {
+  display: none;
+}

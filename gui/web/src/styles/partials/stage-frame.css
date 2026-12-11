@@ -40,9 +40,9 @@ html[data-shell="phone"] {
    folds the tab bar into the header, so sheets rest on the Player alone, which
    is one touch-height row there plus the Player's own top hairline (its
    controls fill the row, so the border adds to the height). */
-html[data-frame-short][data-shell="phone"] {
+html[data-frame-short]:not([data-player="none"], [data-player="dock"]) {
   --frame-bottom-chrome: calc(
-    var(--touch-min) +
+    var(--touch-fixed) +
     1px +
     env(safe-area-inset-bottom)
   );

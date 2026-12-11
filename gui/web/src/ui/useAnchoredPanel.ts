@@ -1,9 +1,11 @@
 import { type RefObject, useLayoutEffect } from "react";
 import { useStableCallback } from "../utils/useStableCallback";
 import {
+  type AnchoredPlacement,
   type AnchorRect,
   areaRects,
   inlineSizeCaps,
+  type PanelPlacer,
   placeAnchored,
   placeAnchoredExcluding,
   visualViewportBox,
@@ -44,6 +46,7 @@ export type DialogAnchor = {
    * falls back to the rect of `ref`.
    */
   rect?: () => AnchorRect | null;
+  placer?: PanelPlacer | null;
 };
 
 /**
@@ -66,6 +69,7 @@ export function useAnchoredPanel(
   const clearTop = anchor?.clearTop;
   const clearStart = anchor?.clearStart;
   const rectOf = anchor?.rect;
+  const placer = anchor?.placer;
   const active = enabled && anchorRef != null;
 
   const place = useStableCallback(() => {
@@ -102,8 +106,15 @@ export function useAnchoredPanel(
       viewport.width = Math.max(0, viewport.width - (startX - viewport.left));
       viewport.left = startX;
     }
-    const placed =
-      excluded.length > 0 && withinEl
+    const placed: AnchoredPlacement =
+      placer?.({
+        element: panel,
+        panel: size,
+        viewport,
+        margin: options.margin,
+        gap: options.gap,
+      }) ??
+      (excluded.length > 0 && withinEl
         ? placeAnchoredExcluding(
             anchorRect,
             size,
@@ -112,7 +123,7 @@ export function useAnchoredPanel(
             withinEl.getBoundingClientRect(),
             options,
           )
-        : placeAnchored(anchorRect, size, viewport, options);
+        : placeAnchored(anchorRect, size, viewport, options));
     panel.style.left = `${placed.left}px`;
     panel.style.top = `${placed.top}px`;
     panel.style.visibility = placed.covered ? "hidden" : "";

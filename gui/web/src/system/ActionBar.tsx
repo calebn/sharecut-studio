@@ -12,7 +12,7 @@ import {
   useState,
 } from "react";
 import { Button, Menu, MenuItem, SegmentedControl, ToggleButton } from "../ui";
-import type { AnchorRect } from "../ui/anchoredPlacement";
+import type { AnchorRect, PanelPlacer } from "../ui/anchoredPlacement";
 import {
   disabledAttrs,
   isUnavailable,
@@ -35,6 +35,7 @@ import { SplitPopover } from "./SplitPopover";
 import { SystemIcon } from "./SystemIcon";
 import { type MoreOnMount, useActionMoreRequest } from "./useActionMoreRequest";
 import { useBarFocusRescue } from "./useBarFocusRescue";
+import { useFloatingFold } from "./useFloatingFold";
 
 export type { BarItem };
 
@@ -52,8 +53,10 @@ export type ActionBarPlacement =
       readonly clearStart?: () => number;
       /** The rect to place against; see `DialogAnchor.rect`. */
       readonly rect?: () => AnchorRect | null;
+      readonly placer?: PanelPlacer | null;
       /** The anchor has scrolled out of its box and the bar rides at the edge. */
       readonly pinned?: boolean;
+      readonly avail?: number | null;
     }
   | { readonly form: "dock" }
   | { readonly form: "inline" };
@@ -275,12 +278,14 @@ function MoreMenu({
   onVerb,
   request,
   moreOnMount,
+  describedBy,
 }: {
   look: Look;
   rows: readonly BarItem[];
   onVerb: ActionBarProps["onVerb"];
   request?: number;
   moreOnMount?: MoreOnMount;
+  describedBy?: string;
 }) {
   const { open, setOpen, triggerProps } = useActionMoreRequest(
     request,
@@ -298,11 +303,11 @@ function MoreMenu({
         open={open}
         onOpenChange={setOpen}
         label="More actions"
-        className="ui-menu-root sys-menu"
+        className="ui-menu-root sys-menu sys-more-menu"
         trigger={(trigger) => (
           <LookButton
             look={look}
-            item={{ id: "more" }}
+            item={{ id: "more", describedBy }}
             {...triggerProps(trigger)}
           />
         )}
@@ -403,6 +408,7 @@ function Items({
         rows={more}
         onVerb={onVerb}
         request={moreRequest}
+        describedBy={first.describedBy}
       />
     ) : (
       <LookButton
@@ -688,17 +694,11 @@ function Floating({
   placement: Extract<ActionBarPlacement, { form: "floating" }>;
 }) {
   const barRef = useRef<HTMLDivElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
   useBarFocusRescue(barRef);
-  const gated = items.find((item) => isUnavailable(item.disabledReason));
-  const { note, describedBy } = useDisabledReasonNote(
-    gated?.disabledReason,
-    "sys-actions-reason",
-  );
-  const noted = items.map((item) =>
-    item === gated
-      ? { ...item, describedBy: describedBy["aria-describedby"] }
-      : item,
-  );
+  const shape = `${leading ? 1 : 0}${trailing ? 1 : 0}${primary?.id ?? ""}`;
+  const avail = placement.avail;
+  const fold = useFloatingFold({ row: rowRef, items, more, avail, shape });
   useAnchoredPanel(
     barRef,
     {
@@ -710,6 +710,7 @@ function Floating({
       clearTop: placement.clearTop,
       clearStart: placement.clearStart,
       rect: placement.rect,
+      placer: placement.placer,
     },
     true,
   );
@@ -724,12 +725,12 @@ function Floating({
       role="group"
       aria-label={ariaLabel}
     >
-      <div className="sys-actions-row">
+      <div className="sys-actions-row" ref={rowRef}>
         {leading}
         <Items
           look="floating"
-          items={noted}
-          more={more}
+          items={fold.items}
+          more={fold.more}
           onVerb={onVerb}
           moreRequest={moreRequest}
         />
@@ -740,7 +741,7 @@ function Floating({
           <span className="sys-actions-trailing">{trailing}</span>
         ) : null}
       </div>
-      {note}
+      {fold.note}
     </div>
   );
 }

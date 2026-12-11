@@ -168,6 +168,7 @@ function RevealButton({
         floating ? "sys-icon-btn sys-actions-reveal" : "sys-actions-dock-btn"
       }
       aria-label={label}
+      title={label}
       data-reveal-selection=""
     >
       <SystemIcon name="locate" size={floating ? 16 : 20} />
@@ -187,6 +188,7 @@ function EditActionBarImpl({
   onRan,
   inInspector = false,
   clear = false,
+  revealWhenPinned = false,
   onCleared,
   onClose,
   moreOnMount,
@@ -198,6 +200,7 @@ function EditActionBarImpl({
   /** The dock of the open Inspector sheet, whose own grip stands for Inspect. */
   inInspector?: boolean;
   clear?: boolean;
+  revealWhenPinned?: boolean;
   onCleared?: () => void;
   onClose?: () => void;
 }) {
@@ -380,8 +383,9 @@ function EditActionBarImpl({
     project.pending_edits.find((e) => e.id === selection.id)?.timeline_start ==
       null;
   const reveal =
-    (floating ? pinned : anchor.present && end !== undefined && !placeless) &&
-    selection ? (
+    (floating || revealWhenPinned
+      ? pinned
+      : anchor.present && end !== undefined && !placeless) && selection ? (
       <RevealButton floating={floating} label={revealLabel} />
     ) : null;
   const trailing =
@@ -403,6 +407,8 @@ function EditActionBarImpl({
               moves: anchor.moves,
               clearTop: anchor.clearTop,
               rect: anchor.rect,
+              placer: anchor.placer,
+              avail: anchor.avail,
               clearStart: anchor.clearStart,
               pinned,
             }
