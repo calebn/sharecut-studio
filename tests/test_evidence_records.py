@@ -552,15 +552,25 @@ def test_no_record_is_written_when_the_disk_would_be_left_under_the_headroom(
     assert _records(project) == [] and calls.count == 2
 
 
+@pytest.mark.parametrize("free_delta, expected", [(0, True), (-1, False)])
 def test_a_record_that_fits_with_the_headroom_is_written(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    free_delta: int,
+    expected: bool,
 ) -> None:
-    free = shutil.disk_usage(tmp_path).free
-    monkeypatch.setattr(evidence_records, "SPILL_HEADROOM_BYTES", max(0, free - 1_000_000))
+    evidence: Evidence = {JUMP: np.ones(16, np.float32)}
+    size = sum(array.nbytes for array in evidence.values())
+    headroom = 4096
+    usage = shutil.disk_usage(tmp_path)._replace(free=size + headroom + free_delta)
+    monkeypatch.setattr(evidence_records, "SPILL_HEADROOM_BYTES", headroom)
+    monkeypatch.setattr(evidence_records.shutil, "disk_usage", lambda _: usage)
     key = evidence_records.record_key(("x",))
     assert key is not None
 
-    assert evidence_records.write_record(tmp_path / "r", key, {JUMP: np.ones(16, np.float32)})
+    directory = tmp_path / "r"
+    assert evidence_records.write_record(directory, key, evidence) is expected
+    assert evidence_records.record_path(directory, key).is_file() is expected
 
 
 def test_a_record_that_vanishes_while_pruning_is_skipped(
