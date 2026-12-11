@@ -50,7 +50,10 @@ for (const ratio of [0.5, 0.97]) {
       await openProject(page, projectPath);
       const play = page.getByRole("button", { name: "Play", exact: true });
       await expect(play).toBeVisible();
-      await expectFeedback(page, /^Refresh failed/);
+      await expectFeedback(
+        page,
+        "Couldn't update mix. It plays edited stems meanwhile. Bad request",
+      );
       const card = page.locator(".ui-toast-region--app .ui-toast");
       await page.clock.runFor(TOAST_MS + 100);
       if (ratio < 0.95) {

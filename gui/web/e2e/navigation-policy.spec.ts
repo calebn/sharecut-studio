@@ -173,7 +173,8 @@ test("F03/F13 native ruler clock and modifier wheel anchor reversal bounds and t
         await wheel(page, -120);
         bounds.push({ phase: "up", width: await width(page) });
       }
-      await expect.poll(() => width(page)).toBe(2880000);
+      // The documented 12,000 px/s ceiling on this 60-second clip.
+      await expect.poll(() => width(page)).toBe(60 * 12_000);
       const ceiling = await width(page);
       await wheel(page, -120);
       expect(await width(page)).toBe(ceiling);
