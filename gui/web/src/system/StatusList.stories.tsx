@@ -206,6 +206,7 @@ export const Rail: Story = {
     await userEvent.keyboard("{ArrowUp}");
     const listen = within(nav).getByRole("button", { name: /^Listen link/ });
     await expect(listen).toHaveFocus();
+    await expect(within(nav).getByText("Next")).toBeVisible();
     await expect(listen).toHaveAccessibleDescription(", suggested next");
     await userEvent.keyboard("{Enter}");
     await expect(listen).toHaveAttribute("aria-current", "true");
