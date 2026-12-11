@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { expectFeedback } from "./feedback";
 import { withShareableProject } from "./shareableProject";
-import { openProject } from "./stageNav";
+import { openProject, runPaletteCommand } from "./stageNav";
 
 /**
  * #1960: a failure card must not cover Listen's Play row, the dock or the mode
@@ -33,7 +33,6 @@ function overlaps(a: Box, b: Box): boolean {
 
 test.use({
   hasTouch: true,
-  storageState: { cookies: [], origins: [] },
 });
 
 for (const phone of PHONES) {
@@ -50,6 +49,7 @@ for (const phone of PHONES) {
       await openProject(page, projectPath);
       const play = page.getByRole("button", { name: "Play", exact: true });
       await expect(play).toBeVisible();
+      await runPaletteCommand(page, "Refresh mix");
       await expectFeedback(page, /^Refresh failed/);
       const card = page.locator(".ui-toast-region--app .ui-toast");
       const nav = page.locator(".stage-frame-tabs");
