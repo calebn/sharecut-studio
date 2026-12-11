@@ -62,6 +62,10 @@
   );
 }
 
+html[data-frame-short] .edit-workspace--stacked .edit-timeline-col {
+  min-block-size: 0;
+}
+
 .edit-script {
   display: flex;
   flex: 0 1 var(--script-width);

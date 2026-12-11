@@ -379,4 +379,25 @@ describe("App styles", () => {
       ).toMatch(/grid-row:\s*3/);
     });
   });
+
+  it("keeps short-frame header, player, and stacked lanes compact under 200% text", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const shortCss = readFileSync(
+      join(here, "styles/partials/system-short-frame.css"),
+      "utf8",
+    );
+    const editCss = readFileSync(
+      join(here, "styles/partials/stage-edit.css"),
+      "utf8",
+    );
+    expect(shortCss).toMatch(/html\[data-frame-short\] \.sys-app-header/);
+    expect(shortCss).toMatch(/min-block-size:\s*var\(--touch-fixed\)/);
+    expect(shortCss).toMatch(
+      /html\[data-frame-short\]\s+\.sys-player-host\s+>\s+\.sys-player:not\(\.sys-player--expanded\)/,
+    );
+    expect(shortCss).toMatch(/html\[data-frame-short\] \.sys-script-chrome/);
+    expect(editCss).toMatch(
+      /html\[data-frame-short\] \.edit-workspace--stacked \.edit-timeline-col\s*\{[^}]*min-block-size:\s*0/,
+    );
+  });
 });

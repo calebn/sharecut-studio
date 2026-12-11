@@ -58,7 +58,7 @@ const CLICK_AFTER_RELEASE_MS = 100;
 type Snap = { id: number; x0: number; y0: number; at: number; word: number };
 
 const NO_SNAP =
-  "button, a, input, textarea, select, [contenteditable], [role=button], .sys-script-margin, .sys-script-editor";
+  "button, a, input, textarea, select, [contenteditable], [role=button], .sys-script-chrome, .sys-script-header, .sys-script-margin, .sys-script-editor";
 
 const insideGrip = (target: EventTarget | null) =>
   target instanceof Element && target.closest(".sys-handle") !== null;

@@ -161,7 +161,7 @@ function StageFrameAdapter({
             menuPeople={<AvatarStack variant="menu" />}
             followPillSlot={<AvatarStack variant="pill" />}
             compact={shortFrame}
-            stagesInMenu={shell === "phone"}
+            stagesInMenu={shell === "phone" || shortFrame}
             toolsSlot={
               shortFrame && stage === "edit" && hasTracks ? (
                 <ToolsButton ref={toolsRef} />

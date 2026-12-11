@@ -1,0 +1,139 @@
+/* Compact single touch-height chrome on short viewports so large text
+   cannot inflate the top header or bottom player into the workspace. */
+html[data-frame-short]:not(:has(.sys-player--expanded)) .stage-frame {
+  overflow: clip;
+}
+
+html[data-frame-short] .sys-app-header {
+  min-block-size: var(--touch-fixed);
+  padding-block: 0;
+}
+
+html[data-frame-short] .sys-header-left {
+  min-block-size: var(--touch-fixed);
+}
+
+html[data-frame-short] .sys-header-project,
+html[data-frame-short] .sys-header-stage-button,
+html[data-frame-short] .sys-header-more-button,
+html[data-frame-short] .sys-save-btn,
+html[data-frame-short] .sys-app-header .sys-icon-btn,
+html[data-frame-short] .sys-app-header .sys-text-btn,
+html[data-frame-short] .header-tools-button {
+  min-inline-size: var(--touch-fixed);
+  min-block-size: var(--touch-fixed);
+  block-size: var(--touch-fixed);
+  padding-block: 0;
+  line-height: 1;
+}
+
+html[data-frame-short] .sys-header-symbol {
+  max-block-size: var(--touch-fixed);
+}
+
+html[data-frame-short]
+  .sys-player-host
+  > .sys-player:not(.sys-player--expanded) {
+  min-block-size: calc(var(--touch-fixed) + 1px);
+  block-size: calc(var(--touch-fixed) + 1px);
+  padding-block: 0;
+}
+
+html[data-frame-short]
+  .sys-player-host
+  > .sys-player:not(.sys-player--expanded)
+  :is(
+    .sys-player-expand,
+    .sys-player-time,
+    .sys-player-skip,
+    .sys-player-speed,
+    .sys-player-hear-btn,
+    .sys-player-hear > button,
+    .sys-player-comment,
+    .sys-player-retry,
+    .sys-icon-btn:not(.sys-play-btn)
+  ) {
+  min-block-size: var(--touch-fixed);
+  block-size: var(--touch-fixed);
+  padding-block: 0;
+  line-height: 1;
+}
+
+html[data-frame-short]
+  .sys-player-host
+  > .sys-player:not(.sys-player--expanded)
+  .sys-play
+  .sys-play-btn {
+  inline-size: var(--touch-fixed);
+  block-size: var(--touch-fixed);
+  min-inline-size: var(--touch-fixed);
+  min-block-size: var(--touch-fixed);
+  padding: 0;
+}
+
+html[data-frame-short]
+  .sys-player-host
+  > .sys-player:not(.sys-player--expanded)
+  :is(
+    .sys-player-hear,
+    .sys-player-cuts,
+    .sys-player-solo,
+    .sys-player-following
+  ) {
+  min-block-size: var(--touch-fixed);
+  max-block-size: var(--touch-fixed);
+}
+
+html[data-frame-short]
+  .sys-player-host
+  > .sys-player:not(.sys-player--expanded)
+  .sys-play-ring {
+  inline-size: var(--touch-fixed);
+  block-size: var(--touch-fixed);
+}
+
+html[data-frame-short]
+  .sys-player-host
+  > .sys-player:not(.sys-player--expanded)
+  .sys-player-time {
+  min-block-size: var(--touch-fixed);
+  padding-block: 0;
+}
+
+html[data-frame-short]
+  .sys-player-host
+  > .sys-player:not(.sys-player--expanded)
+  .sys-player-now {
+  line-height: 1;
+}
+
+/* Scrollable Script sub-header in short frames reclaims vertical room for
+   transcript lines while keeping every control reachable at scroll top. */
+html[data-frame-short] .edit-script-body {
+  padding-block: var(--space-1);
+}
+
+html[data-frame-short] .sys-script-body {
+  padding-block: var(--space-1);
+}
+
+html[data-frame-short] .sys-script-chrome {
+  margin-block-start: calc(var(--space-1) * -1);
+  margin-block-end: var(--space-1);
+  margin-inline: calc(var(--space-6) * -1);
+}
+
+html[data-frame-short] .sys-script[data-layout="phone"] .sys-script-chrome {
+  margin-inline: calc(var(--space-4) * -1);
+}
+
+html[data-frame-short] .sys-script-header {
+  min-block-size: var(--touch-fixed);
+}
+
+html[data-frame-short] .sys-script-tool {
+  min-inline-size: var(--touch-fixed);
+  min-block-size: var(--touch-fixed);
+  block-size: var(--touch-fixed);
+  padding-block: 0;
+}

@@ -577,7 +577,7 @@ and In, Out, Length and the lane toggles commit it as you type, so the first com
 makes the range selection with no Apply. Pressing Enter keeps focus in the same field after the first commit. Esc drops the draft
 and changes nothing in History.
 Selection does not seek or change follow mode.
-The Action bar and Range fields have one home per shell. The desktop shell shows the verbs in the floating Action bar beside the selection. The phone and tablet shells show them as the body of the
+The Action bar and Range fields have one home per shell. The desktop and tablet shells show the verbs in the floating Action bar beside the selection (below selected Script words, above the last visible line when it has no room below, moved to the Script's far edge when neither side has room, docked in the Timeline view corner's row only when no edge clears the selection or it has scrolled out of view, and never over the Script header, the selected words, their knobs, the corner's buttons or the touch hint "Drag the handles to adjust"); the phone docks them above the Player. The phone and tablet shells show the Range fields as the body of the
 selection sheet (`Inspector` renders them for a timeline or transcript range;
 the Range fields sit above any other selection once a range exists), so the bar never sits under the sheet's scrim and the
 sheet is never empty.

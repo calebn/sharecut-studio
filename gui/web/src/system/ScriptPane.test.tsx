@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -1015,5 +1021,35 @@ describe("ScriptPane status", () => {
       "blocks",
     );
     expect(screen.queryByRole("group")).toBeNull();
+  });
+
+  it("moves the sub-header inside the scrolling body when data-frame-short is active", async () => {
+    document.documentElement.setAttribute("data-frame-short", "");
+    try {
+      const { container } = render(
+        <ScriptPane
+          {...props({
+            onFind: vi.fn(),
+            onFollowChange: vi.fn(),
+            findBar: <div className="sys-script-find-stub">find</div>,
+          })}
+        />,
+      );
+      const body = container.querySelector(".sys-script-body");
+      const header = container.querySelector(".sys-script-header");
+      expect(body).not.toBeNull();
+      expect(header).not.toBeNull();
+      expect(body?.contains(header)).toBe(true);
+      expect(container.querySelector(".sys-script-chrome")).not.toBeNull();
+
+      document.documentElement.removeAttribute("data-frame-short");
+      await waitFor(() => {
+        expect(
+          body?.contains(container.querySelector(".sys-script-header")),
+        ).toBe(false);
+      });
+    } finally {
+      document.documentElement.removeAttribute("data-frame-short");
+    }
   });
 });

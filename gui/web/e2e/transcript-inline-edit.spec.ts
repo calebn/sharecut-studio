@@ -5,6 +5,8 @@ import { postDocumentCommand, postHistoryMove } from "./documentCommand";
 import { e2eProjectPath } from "./env";
 import { controlGeometry } from "./inspectorResponsiveEvidence";
 import { expectNoHorizontalScroll } from "./modelsMock";
+import { setRootFontSize } from "./rootFontSize";
+import { scriptScrollTo } from "./scriptBarFlow";
 import { withShareableProject } from "./shareableProject";
 import { openProject, phone } from "./stageNav";
 import { openScript, withDocumentCommandTypes } from "./transcriptEdit";
@@ -374,3 +376,788 @@ for (const { name, viewport, touch, short } of [
     });
   });
 }
+
+const SIDEWAYS_PHONES = [
+  { name: "844x390", width: 844, height: 390 },
+  { name: "932x430", width: 932, height: 430 },
+] as const;
+const SIDEWAYS_WORDS = 12;
+const SIDEWAYS_SCROLLS = [0, 30, 40, 120, 240] as const;
+
+async function tapCentre(page: Page, locator: ReturnType<Page["locator"]>) {
+  const box = await locator.boundingBox();
+  expect(box).not.toBeNull();
+  await page.touchscreen.tap(box!.x + box!.width / 2, box!.y + box!.height / 2);
+}
+
+for (const cell of SIDEWAYS_PHONES) {
+  test.describe(`Script header and word bar on a phone held sideways at ${cell.name}`, () => {
+    test.use({
+      viewport: { width: cell.width, height: cell.height },
+      hasTouch: true,
+      reducedMotion: "reduce",
+    });
+
+    test("a tap on a header control with a word selected runs that control and no command, at every scroll", async ({
+      page,
+    }) => {
+      test.setTimeout(240000);
+      await withShareableProject(async (projectPath) => {
+        await page.addInitScript(() => {
+          localStorage.setItem("sharecut.coachTipSeen.selectionHandles", "1");
+        });
+        await openProject(page, projectPath);
+        await phone.showText(page);
+        const header = page.locator(".sys-script-header");
+        const bar = page.locator(
+          '[role="group"][aria-label="Selection actions"]',
+        );
+        const word = page
+          .locator(".sys-script-body")
+          .getByRole("button", { name: /^my(?: \(.*\))?$/ })
+          .first();
+        await withDocumentCommandTypes(page, async (commands) => {
+          for (const at of SIDEWAYS_SCROLLS) {
+            for (const label of [
+              "Find in transcript",
+              "Follow the playhead",
+              "Show cut text",
+              "Clear selection",
+            ]) {
+              await scriptScrollTo(page, 0);
+              await word.scrollIntoViewIfNeeded();
+              if ((await word.getAttribute("data-selected")) === null)
+                await tapCentre(page, word);
+              await expect(word).toHaveAttribute("data-selected", "");
+              await scriptScrollTo(page, at);
+              const isShort = await page.evaluate(() =>
+                document.documentElement.hasAttribute("data-frame-short"),
+              );
+              await expect
+                .poll(
+                  async () => {
+                    const first = await bar.boundingBox();
+                    await page.evaluate(
+                      () =>
+                        new Promise<void>((done) =>
+                          requestAnimationFrame(() =>
+                            requestAnimationFrame(() => done()),
+                          ),
+                        ),
+                    );
+                    const second = await bar.boundingBox();
+                    return first !== null && first.y === second?.y;
+                  },
+                  { message: `bar settles at scroll ${at}` },
+                )
+                .toBe(true);
+              if (isShort && at > 0) {
+                const visibleOverlap = await page.evaluate(() => {
+                  const barEl = document.querySelector(
+                    '[role="group"][aria-label="Selection actions"]',
+                  );
+                  const bodyEl = document.querySelector(".sys-script-body");
+                  const headerEl = document.querySelector(".sys-script-header");
+                  if (!barEl || !bodyEl || !headerEl) return false;
+                  const b = barEl.getBoundingClientRect();
+                  const p = bodyEl.getBoundingClientRect();
+                  const h = headerEl.getBoundingClientRect();
+                  const visTop = Math.max(p.top, h.top);
+                  const visBottom = Math.min(p.bottom, h.bottom);
+                  if (visBottom <= visTop) return false;
+                  return (
+                    b.left < h.right &&
+                    b.right > h.left &&
+                    b.top < visBottom &&
+                    b.bottom > visTop
+                  );
+                });
+                expect(
+                  visibleOverlap,
+                  `bar overlaps visible script header at scroll ${at}`,
+                ).toBe(false);
+                continue;
+              }
+              const control = header.getByRole("button", {
+                name: label,
+                exact: true,
+              });
+              const pressed = await control.getAttribute("aria-pressed");
+              await tapCentre(page, control);
+              if (label === "Clear selection")
+                await expect(word).not.toHaveAttribute("data-selected", "");
+              else if (pressed !== null)
+                await expect(
+                  control,
+                  `${label} at scroll ${at}`,
+                ).toHaveAttribute(
+                  "aria-pressed",
+                  pressed === "true" ? "false" : "true",
+                );
+              else await expect(page.getByRole("searchbox")).toBeVisible();
+              await page.keyboard.press("Escape");
+              await scriptScrollTo(page, 0);
+              await page.keyboard.press("Escape");
+            }
+          }
+          expect(commands).toEqual([]);
+        });
+      });
+    });
+
+    test("a double tap on each of the first words opens Fix text", async ({
+      page,
+    }) => {
+      await withShareableProject(async (projectPath) => {
+        await openProject(page, projectPath);
+        await phone.showText(page);
+        const list = page.locator(".sys-script-body");
+        const words = list.locator(".sys-script-word");
+        for (let index = 0; index < SIDEWAYS_WORDS; index += 1) {
+          const word = words.nth(index);
+          await word.scrollIntoViewIfNeeded();
+          await tapCentre(page, word);
+          await tapCentre(page, word);
+          const field = list.getByRole("textbox", { name: "Fix text" });
+          await expect(field, `word ${index}`).toBeFocused();
+          await field.press("Escape");
+          await expect(field).toHaveCount(0);
+          await page.keyboard.press("Escape");
+        }
+      });
+    });
+
+    test("the one-time hint keeps its Dismiss button reachable beside the bar", async ({
+      page,
+    }) => {
+      await withShareableProject(async (projectPath) => {
+        await openProject(page, projectPath);
+        await phone.showText(page);
+        const word = page.locator(".sys-script-body .sys-script-word").first();
+        await tapCentre(page, word);
+        const dismiss = page.locator(".sys-coach-tip--at button");
+        await expect(dismiss.first()).toBeVisible();
+        const reach = await dismiss.first().evaluate((el) => {
+          const r = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(
+            r.left + r.width / 2,
+            r.top + r.height / 2,
+          );
+          return hit !== null && el.contains(hit);
+        });
+        expect(reach).toBe(true);
+      });
+    });
+  });
+}
+
+const STAGE_TABS = ["Record", "Prepare", "Review", "Deliver", "Edit"] as const;
+const LOW_WORD = 8;
+
+test.describe("A word selected low in the Script, scrolled out below, at 1180x600 and 200% text", () => {
+  test.use({
+    viewport: { width: 1180, height: 600 },
+    hasTouch: true,
+    reducedMotion: "reduce",
+  });
+
+  for (const tab of STAGE_TABS) {
+    test(`a tap on ${tab} in the stage switcher runs only that control`, async ({
+      page,
+    }) => {
+      await withShareableProject(async (projectPath) => {
+        await page.addInitScript(() => {
+          localStorage.setItem("sharecut.coachTipSeen.selectionHandles", "1");
+        });
+        await openProject(page, projectPath);
+        await setRootFontSize(page, 32);
+        const word = page
+          .locator(".sys-script-body .sys-script-word")
+          .nth(LOW_WORD);
+        await word.scrollIntoViewIfNeeded();
+        await tapCentre(page, word);
+        await expect(word).toHaveAttribute("data-selected", "");
+        await scriptScrollTo(page, 0);
+        await expect(
+          page.locator('[role="group"][aria-label="Selection actions"]'),
+        ).toBeVisible();
+        await withDocumentCommandTypes(page, async (commands) => {
+          const menu = page.getByRole("button", { name: /^Stage menu, / });
+          if (await menu.isVisible()) {
+            await tapCentre(page, menu);
+            const item = page.getByRole("menuitem", {
+              name: new RegExp(`^${tab}\\b`),
+            });
+            await tapCentre(page, item);
+          } else {
+            const target = page.locator(".sys-stage-list").getByText(tab, {
+              exact: true,
+            });
+            await tapCentre(page, target);
+          }
+          if (tab !== "Edit")
+            await expect(page.locator(".edit-workspace")).toHaveCount(0);
+          expect(commands).toEqual([]);
+        });
+      });
+    });
+  }
+});
+
+const BAND_SCROLLS = [0, 40, 120, 240, 600] as const;
+const EDIT_DOCK = '[role="group"][aria-label="Edit actions"]';
+const FLOATING_BAR = '[role="group"][aria-label="Selection actions"]';
+
+for (const cell of SIDEWAYS_PHONES) {
+  test.describe(`A word selected on a phone held sideways at ${cell.name} and 200% text`, () => {
+    test.use({
+      viewport: { width: cell.width, height: cell.height },
+      hasTouch: true,
+      reducedMotion: "reduce",
+    });
+
+    test("the actions dock where no floating bar fits, clear of the word, handles, hint, header buttons and app chrome, and Cut runs", async ({
+      page,
+    }) => {
+      test.setTimeout(240000);
+      await withShareableProject(async (projectPath) => {
+        await openProject(page, projectPath);
+        await openScript(page);
+        await setRootFontSize(page, 32);
+        const word = page
+          .locator(".sys-script-body .sys-script-word")
+          .nth(SIDEWAYS_WORDS);
+        await word.evaluate((node) => (node as HTMLElement).click());
+        await expect(word).toHaveAttribute("data-selected", "");
+        await expect(page.locator(FLOATING_BAR)).toHaveCount(0);
+        const dock = page.locator(EDIT_DOCK);
+        await expect(dock).toBeVisible();
+        for (const at of BAND_SCROLLS) {
+          await scriptScrollTo(page, at);
+          await page.evaluate(
+            () =>
+              new Promise<void>((done) =>
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() => done()),
+                ),
+              ),
+          );
+          const overlaps = await page.evaluate((selector) => {
+            const rect = (el: Element) => el.getBoundingClientRect();
+            const hit = (a: DOMRect, b: DOMRect) =>
+              a.left < b.right &&
+              a.right > b.left &&
+              a.top < b.bottom &&
+              a.bottom > b.top;
+            const bar = document.querySelector(selector);
+            if (!bar) return ["no dock"];
+            const box = rect(bar);
+            const body = document.querySelector(".sys-script-body");
+            const pane = body ? rect(body) : null;
+            const shown = (el: Element) => {
+              const r = rect(el);
+              if (!el.closest(".sys-script-body"))
+                return r.height > 0 ? r : null;
+              if (!pane) return null;
+              const top = Math.max(r.top, pane.top);
+              const bottom = Math.min(r.bottom, pane.bottom);
+              return bottom > top
+                ? new DOMRect(r.left, top, r.width, bottom - top)
+                : null;
+            };
+            const found: string[] = [];
+            if (pane && pane.bottom > box.top + 0.5)
+              found.push("sys-script-body-under-dock");
+            const chrome = [
+              "header.sys-app-header-host",
+              '[aria-label="Player"]',
+            ];
+            for (const sel of chrome) {
+              const el = document.querySelector(sel);
+              if (el && hit(box, rect(el))) found.push(sel);
+            }
+            for (const el of document.querySelectorAll(
+              ".sys-script-header button, .edit-corner button, .sys-coach-tip, .sys-handle, .sys-script-word[data-selected]",
+            )) {
+              const r = shown(el);
+              if (r && hit(box, r)) found.push(el.className.toString());
+            }
+            return found;
+          }, EDIT_DOCK);
+          expect(overlaps, `scroll ${at}`).toEqual([]);
+        }
+        await withDocumentCommandTypes(page, async (commands) => {
+          const cut = dock.getByRole("button", { name: /^Cut/ });
+          await expect(cut).toBeVisible();
+          await cut.tap();
+          await expect.poll(() => commands.length).toBeGreaterThan(0);
+        });
+      });
+    });
+  });
+}
+
+const DOCK_CELLS = [
+  { name: "844x390", width: 844, height: 390 },
+  { name: "932x430", width: 932, height: 430 },
+  { name: "1024x450", width: 1024, height: 450 },
+] as const;
+
+async function reachable(
+  page: Page,
+  selector: string,
+  skip = "",
+): Promise<{ x: number; y: number; key: string } | null> {
+  return page.evaluate(
+    ([sel, skipSel]) => {
+      const nodes = [...document.querySelectorAll<HTMLElement>(sel)];
+      for (const node of nodes.slice(0, 40)) {
+        if (skipSel && node.matches(skipSel)) continue;
+        node.scrollIntoView({ block: "center", inline: "center" });
+        const r = node.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        const x = (r.left + r.right) / 2;
+        const mid = (r.top + r.bottom) / 2;
+        let best: number | null = null;
+        for (
+          let y = Math.max(r.top, 0) + 1;
+          y < Math.min(r.bottom, innerHeight);
+          y += 4
+        ) {
+          const top = document.elementFromPoint(x, y);
+          if (
+            x >= 0 &&
+            x <= innerWidth &&
+            top &&
+            node.contains(top) &&
+            (best === null || Math.abs(y - mid) < Math.abs(best - mid))
+          )
+            best = y;
+        }
+        if (best !== null)
+          return {
+            x,
+            y: best,
+            key:
+              node.dataset.wordKey ?? node.getAttribute("data-clip-id") ?? "",
+          };
+      }
+      return null;
+    },
+    [selector, skip],
+  );
+}
+
+for (const cell of DOCK_CELLS) {
+  test.describe(`Real taps at ${cell.name} and 200% text`, () => {
+    test.use({
+      viewport: { width: cell.width, height: cell.height },
+      hasTouch: true,
+      reducedMotion: "reduce",
+    });
+
+    async function ready(page: Page, projectPath: string) {
+      await page.addInitScript(() => {
+        localStorage.setItem("sharecut.coachTipSeen.selectionHandles", "1");
+      });
+      await openProject(page, projectPath);
+      await openScript(page);
+      await setRootFontSize(page, 32);
+    }
+
+    test("with nothing selected there is no dock, and a tap selects a word, a clip, and shift-drag selects words", async ({
+      page,
+    }) => {
+      test.setTimeout(240000);
+      await withShareableProject(async (projectPath) => {
+        await ready(page, projectPath);
+        await expect(page.locator(EDIT_DOCK)).toHaveCount(0);
+        const padding = () =>
+          page
+            .locator(".stage-frame-body")
+            .evaluate((node) => getComputedStyle(node).marginBottom);
+        const base = await padding();
+        const word = await reachable(page, ".sys-script-word");
+        expect(word, "a word is hit-testable at rest").not.toBeNull();
+        await page.touchscreen.tap(word!.x, word!.y);
+        await expect(
+          page.locator(`.sys-script-word[data-word-key="${word!.key}"]`),
+        ).toHaveAttribute("data-selected", "");
+        await page.keyboard.press("Escape");
+        await expect(page.locator(EDIT_DOCK)).toHaveCount(0);
+        const clip = await reachable(page, ".clip-hit");
+        expect(clip, "a clip is hit-testable at rest").not.toBeNull();
+        await page.touchscreen.tap(clip!.x, clip!.y);
+        await expect(page.locator(".clip-block.selected")).toHaveCount(1);
+        await expect(page.locator(EDIT_DOCK)).toHaveCount(0);
+        expect(await padding()).toBe(base);
+        await page.keyboard.press("Escape");
+        const first = await reachable(page, ".sys-script-word");
+        const second = await reachable(
+          page,
+          ".sys-script-word",
+          `[data-word-key="${first?.key}"]`,
+        );
+        expect(first && second).toBeTruthy();
+        await page.mouse.move(first!.x, first!.y);
+        await page.keyboard.down("Shift");
+        await page.mouse.down();
+        await page.mouse.move(second!.x, second!.y, { steps: 4 });
+        await page.mouse.up();
+        await page.keyboard.up("Shift");
+        await expect(
+          page.locator(".sys-script-word[data-selected]").first(),
+        ).toBeVisible();
+      });
+    });
+
+    test("with a word selected the dock appears clear of everything, Escape removes it and its padding, and another word can be tapped", async ({
+      page,
+    }) => {
+      test.setTimeout(240000);
+      await withShareableProject(async (projectPath) => {
+        await ready(page, projectPath);
+        const base = await page
+          .locator(".stage-frame-body")
+          .evaluate((node) => getComputedStyle(node).marginBottom);
+        const word = await reachable(page, ".sys-script-word");
+        expect(word).not.toBeNull();
+        await page.touchscreen.tap(word!.x, word!.y);
+        const dock = page.locator(EDIT_DOCK);
+        await expect(dock).toBeVisible();
+        const chrome = await page.evaluate((selector) => {
+          const bar = document.querySelector(selector);
+          if (!bar) return ["no dock"];
+          const box = bar.getBoundingClientRect();
+          return ["header.sys-app-header-host", '[aria-label="Player"]'].filter(
+            (sel) => {
+              const el = document.querySelector(sel);
+              if (!el) return false;
+              const r = el.getBoundingClientRect();
+              return (
+                box.left < r.right &&
+                box.right > r.left &&
+                box.top < r.bottom &&
+                box.bottom > r.top
+              );
+            },
+          );
+        }, EDIT_DOCK);
+        expect(chrome).toEqual([]);
+        const other = await reachable(
+          page,
+          ".sys-script-word",
+          "[data-selected]",
+        );
+        expect(other, "another word stays tappable").not.toBeNull();
+        await page.touchscreen.tap(other!.x, other!.y);
+        await expect(
+          page.locator(`.sys-script-word[data-word-key="${other!.key}"]`),
+        ).toHaveAttribute("data-selected", "");
+        const clip = await reachable(page, ".clip-hit");
+        expect(clip, "a clip stays tappable").not.toBeNull();
+        await page.touchscreen.tap(clip!.x, clip!.y);
+        await expect(page.locator(".clip-block.selected")).toHaveCount(1);
+        await expect(dock).toHaveCount(0);
+        await page.keyboard.press("Escape");
+        const again = await reachable(page, ".sys-script-word");
+        await page.touchscreen.tap(again!.x, again!.y);
+        await expect(dock).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(dock).toHaveCount(0);
+        expect(
+          await page
+            .locator(".stage-frame-body")
+            .evaluate((node) => getComputedStyle(node).marginBottom),
+        ).toBe(base);
+      });
+    });
+  });
+}
+
+const CONTROL_INSETS = [2, 4, 8, 16] as const;
+
+const SHORT_CELLS = [
+  { name: "800x300", width: 800, height: 300 },
+  { name: "800x320", width: 800, height: 320 },
+  { name: "800x330", width: 800, height: 330 },
+  { name: "800x360", width: 800, height: 360 },
+  { name: "780x360", width: 780, height: 360 },
+  { name: "915x340", width: 915, height: 340 },
+  { name: "768x340", width: 768, height: 340 },
+] as const;
+
+for (const cell of [...DOCK_CELLS, ...SHORT_CELLS]) {
+  test.describe(`The dock keeps to its box at ${cell.name} and 200% text`, () => {
+    test.use({
+      viewport: { width: cell.width, height: cell.height },
+      hasTouch: true,
+      reducedMotion: "reduce",
+    });
+
+    test("every dock button and the grip lie inside the dock, the dock meets no chrome, and the top edge and corners of every Player and header control still reach that control", async ({
+      page,
+    }) => {
+      test.setTimeout(240000);
+      await withShareableProject(async (projectPath) => {
+        await page.addInitScript(() => {
+          localStorage.setItem("sharecut.coachTipSeen.selectionHandles", "1");
+        });
+        await openProject(page, projectPath);
+        await openScript(page);
+        await setRootFontSize(page, 32);
+        const marginOf = () =>
+          page
+            .locator(".stage-frame-body")
+            .evaluate((node) => getComputedStyle(node).marginBottom);
+        const base = await marginOf();
+        const word = await reachable(page, ".sys-script-word");
+        expect(word).not.toBeNull();
+        await page.touchscreen.tap(word!.x, word!.y);
+        const dock = page.locator(EDIT_DOCK);
+        await expect(dock).toBeVisible();
+        await page.evaluate(
+          () =>
+            new Promise<void>((done) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => done())),
+            ),
+        );
+        const report = await page.evaluate(
+          ([selector, insets]) => {
+            const bar = document.querySelector(selector);
+            if (!bar)
+              return {
+                outside: ["no dock"],
+                chrome: [],
+                missed: [],
+                fits: false,
+              };
+            const box = bar.getBoundingClientRect();
+            const slack = 0.5;
+            const outside: string[] = [];
+            for (const el of bar.querySelectorAll("*")) {
+              if (el.closest(".sys-actions-dock-label")) continue;
+              const r = el.getBoundingClientRect();
+              if (r.width === 0 || r.height === 0) continue;
+              if (
+                r.top < box.top - slack ||
+                r.bottom > box.bottom + slack ||
+                r.right > box.right + slack
+              )
+                outside.push(`inside:${el.className}`);
+            }
+            const cutBox = bar
+              .querySelector("button.primary, .sys-actions-primary--dock")
+              ?.getBoundingClientRect();
+            if (!cutBox || cutBox.width < 44 - slack)
+              outside.push("cut-narrow");
+            for (const el of bar.querySelectorAll("button")) {
+              const r = el.getBoundingClientRect();
+              if (r.width === 0 || r.height === 0) continue;
+              if (
+                r.left < box.left - slack ||
+                r.right > box.right + slack ||
+                r.top < box.top - slack ||
+                r.bottom > box.bottom + slack
+              )
+                outside.push(
+                  el.getAttribute("aria-label") ?? el.className.toString(),
+                );
+              if (r.height < 44 - slack) outside.push(`short:${el.className}`);
+            }
+            const regions = [
+              document.querySelector("header.sys-app-header-host"),
+              document.querySelector('[aria-label="Player"]'),
+            ];
+            const chrome: string[] = [];
+            const headerBottom =
+              regions[0]?.getBoundingClientRect().bottom ?? 0;
+            const playerTop =
+              regions[1]?.getBoundingClientRect().top ?? innerHeight;
+            const fits = playerTop - headerBottom >= box.height;
+            for (const region of fits ? regions : []) {
+              if (!region) continue;
+              const r = region.getBoundingClientRect();
+              if (
+                box.left < r.right &&
+                box.right > r.left &&
+                box.top < r.bottom &&
+                box.bottom > r.top
+              )
+                chrome.push(region.className.toString() || "Player");
+            }
+            const missed: string[] = [];
+            const controls = [
+              ...document.querySelectorAll(
+                'header.sys-app-header-host :is(button, a, [role="tab"]), [aria-label="Player"] :is(button, a, [role="slider"])',
+              ),
+            ];
+            for (const control of controls) {
+              const r = control.getBoundingClientRect();
+              if (r.width === 0 || r.height === 0) continue;
+              const cx = (r.left + r.right) / 2;
+              const points: [number, number][] = [];
+              for (const d of insets) {
+                if (d < r.height / 2) points.push([cx, r.top + d]);
+              }
+              const k = 4;
+              if (r.width > 2 * k && r.height > 2 * k)
+                points.push(
+                  [r.left + k, r.top + k],
+                  [r.right - k, r.top + k],
+                  [r.left + k, r.bottom - k],
+                  [r.right - k, r.bottom - k],
+                );
+              for (const [x, y] of points) {
+                if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight)
+                  continue;
+                const hit = document.elementFromPoint(x, y);
+                if (!hit || !control.contains(hit)) {
+                  if (hit && bar.contains(hit))
+                    missed.push(
+                      `${control.getAttribute("aria-label") ?? control.textContent?.trim().slice(0, 12)}@${Math.round(x)},${Math.round(y)}`,
+                    );
+                }
+              }
+            }
+            const headerHeight =
+              regions[0]?.getBoundingClientRect().height ?? 0;
+            const playerHeight =
+              regions[1]?.getBoundingClientRect().height ?? 0;
+            return {
+              outside,
+              chrome,
+              missed: fits ? missed : [],
+              fits,
+              headerHeight,
+              playerHeight,
+              shortFrame:
+                document.documentElement.hasAttribute("data-frame-short"),
+            };
+          },
+          [EDIT_DOCK, CONTROL_INSETS] as const,
+        );
+        expect(report.fits).toBe(true);
+        if (report.shortFrame) {
+          expect(report.headerHeight).toBeLessThanOrEqual(48.5);
+          expect(report.playerHeight).toBeLessThanOrEqual(48.5);
+        }
+        expect(report.outside).toEqual([]);
+        expect(report.chrome).toEqual([]);
+        expect(report.missed).toEqual([]);
+        const other = await reachable(
+          page,
+          ".sys-script-word",
+          "[data-selected]",
+        );
+        expect(other, "another word stays reachable").not.toBeNull();
+        await page.keyboard.press("Escape");
+        await expect(dock).toHaveCount(0);
+        expect(await marginOf()).toBe(base);
+      });
+    });
+  });
+}
+
+test.describe("Short-frame band sweep at 800px and 200% text", () => {
+  test.use({
+    viewport: { width: 800, height: 300 },
+    hasTouch: true,
+    reducedMotion: "reduce",
+  });
+
+  test("across 300..460px height the compact chrome, dock buttons, reachable words, and Player hold simultaneously", async ({
+    page,
+  }) => {
+    test.setTimeout(240000);
+    await withShareableProject(async (projectPath) => {
+      await page.addInitScript(() => {
+        localStorage.setItem("sharecut.coachTipSeen.selectionHandles", "1");
+      });
+      await openProject(page, projectPath);
+      await openScript(page);
+      await setRootFontSize(page, 32);
+      for (const height of [300, 320, 330, 340, 360, 390, 420, 450, 460]) {
+        await page.setViewportSize({ width: 800, height });
+        await expect(page.locator("html")).toHaveAttribute(
+          "data-frame-short",
+          "",
+        );
+        await page.evaluate(
+          () =>
+            new Promise<void>((done) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => done())),
+            ),
+        );
+        const word = await reachable(page, ".sys-script-word");
+        expect(word, `word reachable at height ${height}`).not.toBeNull();
+        await page.touchscreen.tap(word!.x, word!.y);
+        const dock = page.locator(EDIT_DOCK);
+        await expect(dock).toBeVisible();
+        await expect(page.locator(FLOATING_BAR)).toHaveCount(0);
+        const metrics = await page.evaluate((selector) => {
+          const header = document.querySelector("header.sys-app-header-host");
+          const player = document.querySelector('[aria-label="Player"]');
+          const bar = document.querySelector(selector);
+          const headerRect = header?.getBoundingClientRect();
+          const playerRect = player?.getBoundingClientRect();
+          const barRect = bar?.getBoundingClientRect();
+          const scriptRect = document
+            .querySelector(".edit-script")
+            ?.getBoundingClientRect();
+          const shortButtons = [...(bar?.querySelectorAll("button") ?? [])]
+            .map((btn) => btn.getBoundingClientRect())
+            .filter((r) => r.width > 0 && r.height > 0 && r.height < 43.5);
+          return {
+            headerHeight: headerRect?.height ?? 0,
+            playerHeight: playerRect?.height ?? 0,
+            headerBottom: headerRect?.bottom ?? 0,
+            playerTop: playerRect?.top ?? 0,
+            barTop: barRect?.top ?? 0,
+            barBottom: barRect?.bottom ?? 0,
+            scriptBottom: scriptRect?.bottom ?? 0,
+            playerVisible:
+              !!playerRect &&
+              playerRect.height >= 43.5 &&
+              playerRect.bottom <= window.innerHeight + 0.5,
+            shortButtons: shortButtons.length,
+          };
+        }, EDIT_DOCK);
+        expect(
+          metrics.headerHeight,
+          `header height at ${height}`,
+        ).toBeLessThanOrEqual(48.5);
+        expect(
+          metrics.playerHeight,
+          `player height at ${height}`,
+        ).toBeLessThanOrEqual(48.5);
+        expect(metrics.playerVisible, `player visible at ${height}`).toBe(true);
+        expect(
+          metrics.barTop,
+          `dock top >= header bottom at ${height}`,
+        ).toBeGreaterThanOrEqual(metrics.headerBottom - 0.5);
+        expect(
+          metrics.barBottom,
+          `dock bottom <= player top at ${height}`,
+        ).toBeLessThanOrEqual(metrics.playerTop + 0.5);
+        expect(
+          Math.abs(metrics.scriptBottom - metrics.barTop),
+          `no double-reserved gap between Script and dock at ${height}`,
+        ).toBeLessThanOrEqual(1.5);
+        expect(metrics.shortButtons, `dock buttons >= 44px at ${height}`).toBe(
+          0,
+        );
+        const other = await reachable(
+          page,
+          ".sys-script-word",
+          "[data-selected]",
+        );
+        expect(other, `another word reachable at ${height}`).not.toBeNull();
+        const clip = await reachable(page, ".clip-hit");
+        expect(clip, `clip reachable at ${height}`).not.toBeNull();
+        await page.keyboard.press("Escape");
+        await expect(dock).toHaveCount(0);
+      }
+    });
+  });
+});

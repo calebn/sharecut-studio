@@ -25,7 +25,6 @@ import { SPACE_PLAYS } from "../keymap/typing";
 import { presenceAnchorProps } from "../presence/anchors";
 import { presenceColorVar } from "../presence/colors";
 import {
-  GUEST_SCRIPT_LABEL,
   isScriptReadOnlyGuest,
   type ScriptGuest,
 } from "../stage/edit/script/scriptGuest";
@@ -39,12 +38,11 @@ import type { CoachHint } from "./CoachTip";
 import { CoachTipBubble } from "./CoachTipBubble";
 import { Cover } from "./Cover";
 import { placeHandleHint } from "./handleHintPlace";
-import { percentOf } from "./progress";
+import { ScriptPaneHeader } from "./ScriptPaneHeader";
 import { SpeakerLabel } from "./ScriptSpeakerLabel";
 import { Seam, type SeamRoll } from "./Seam";
 import { type HandlePlace, SelectionHandles } from "./SelectionHandles";
 import { Skeleton } from "./Skeleton";
-import { StatusRow } from "./StatusRow";
 import { Suggestion } from "./Suggestion";
 import { SystemIcon } from "./SystemIcon";
 import {
@@ -107,6 +105,7 @@ import {
   spanOf,
   stepEdge,
 } from "./scriptSelection";
+import { useIsFrameShort } from "./useIsFrameShort";
 import { type GestureControl, useScriptGestures } from "./useScriptGestures";
 
 type ReadingDirection = "up" | "down";
@@ -2142,6 +2141,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
     const showHeader = readable && (!phoneGuest || onSelect !== undefined);
     const captionOnly = readable && phoneGuest && isScriptReadOnlyGuest(guest);
     const guestLabelId = useId();
+    const shortFrame = useIsFrameShort();
     const describedBy =
       guest && ((showHeader && !phoneGuest) || captionOnly)
         ? guestLabelId
@@ -2176,6 +2176,30 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
     }
 
     const unsureShown = unsureCount ?? unsure;
+    const headerInline = shortFrame && status.kind !== "loading";
+    const scriptHeader = (
+      <ScriptPaneHeader
+        wrapChrome={headerInline}
+        captionOnly={captionOnly}
+        guest={guest}
+        guestLabelId={guestLabelId}
+        showHeader={showHeader}
+        phoneGuest={phoneGuest}
+        headerAction={headerAction}
+        headerActionRef={headerActionRef}
+        onFind={onFind}
+        attachFind={attachFind}
+        unsureShown={unsureShown}
+        onNextUnsure={onNextUnsure}
+        onShowCutTextChange={onShowCutTextChange}
+        showCutText={showCutText}
+        onFollowChange={onFollowChange}
+        following={following}
+        captureReadingPosition={captureReadingPosition}
+        status={status}
+        findBar={findBar}
+      />
+    );
 
     return (
       <section
@@ -2184,110 +2208,9 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
         aria-describedby={describedBy}
         aria-busy={busy || undefined}
         data-layout={layout}
+        data-handle-grabbed={dragging || undefined}
       >
-        {captionOnly && guest ? (
-          <p id={guestLabelId} className="sys-script-caption">
-            {GUEST_SCRIPT_LABEL[guest]}
-          </p>
-        ) : null}
-        {showHeader ? (
-          <div className="sys-script-header">
-            {headerAction != null ? (
-              <div ref={headerActionRef} className="sys-script-tools">
-                {headerAction}
-              </div>
-            ) : null}
-            <div className="sys-script-tools">
-              {onFind ? (
-                <button
-                  ref={attachFind}
-                  type="button"
-                  className="sys-script-tool"
-                  aria-label="Find in transcript"
-                  onClick={onFind}
-                >
-                  <SystemIcon name="text-search" size={16} />
-                </button>
-              ) : null}
-              {unsureShown > 0 && onNextUnsure ? (
-                <button
-                  type="button"
-                  className="sys-script-tool sys-script-unsure"
-                  aria-label={`${unsureShown} unsure ${unsureShown === 1 ? "word" : "words"}, go to the next`}
-                  onClick={onNextUnsure}
-                >
-                  <span aria-hidden="true">? {unsureShown}</span>
-                </button>
-              ) : null}
-              {onShowCutTextChange ? (
-                <button
-                  type="button"
-                  className="sys-script-tool"
-                  aria-label="Show cut text"
-                  aria-pressed={showCutText}
-                  onClick={() => onShowCutTextChange(!showCutText)}
-                >
-                  <SystemIcon
-                    name={showCutText ? "eye" : "eye-off"}
-                    size={16}
-                  />
-                </button>
-              ) : null}
-              {onFollowChange ? (
-                <button
-                  type="button"
-                  className="sys-script-tool"
-                  aria-label="Follow the playhead"
-                  aria-pressed={following}
-                  onClick={() => {
-                    if (following) captureReadingPosition();
-                    onFollowChange(!following);
-                  }}
-                >
-                  <SystemIcon name="pin" size={16} />
-                </button>
-              ) : null}
-            </div>
-            {guest && !phoneGuest ? (
-              <span id={guestLabelId} className="sys-script-guest">
-                {GUEST_SCRIPT_LABEL[guest]}
-              </span>
-            ) : null}
-            <div className="sys-script-notice" data-kind={status.kind}>
-              {status.kind === "transcribing" ? (
-                <StatusRow
-                  density="inline"
-                  state="running"
-                  title="Transcribing"
-                  detail={
-                    status.progress === undefined
-                      ? undefined
-                      : `${percentOf(status.progress)}%`
-                  }
-                  valueText={
-                    status.progress === undefined
-                      ? undefined
-                      : `${percentOf(status.progress)} percent`
-                  }
-                  progress={status.progress}
-                />
-              ) : null}
-              {status.kind === "outOfDate" ? (
-                <StatusRow
-                  density="inline"
-                  state="needs-you"
-                  title="Transcript out of date"
-                  action={{
-                    label: "Update",
-                    name: "Update transcript",
-                    onAction: status.onUpdate,
-                  }}
-                />
-              ) : null}
-            </div>
-          </div>
-        ) : null}
-        {findBar}
+        {headerInline ? null : scriptHeader}
         {status.kind === "loading" ? (
           <Skeleton
             rows={6}
@@ -2464,6 +2387,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
             }
             onScroll={() => reconcileViewport({ kind: "scroll" })}
           >
+            {headerInline ? scriptHeader : null}
             {turns.map((turn, turnIndex) => {
               const { lo, hi } = ranges[turnIndex] ?? { lo: -1, hi: -1 };
               return (

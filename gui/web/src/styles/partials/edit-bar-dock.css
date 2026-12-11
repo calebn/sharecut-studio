@@ -1,0 +1,73 @@
+.edit-workspace[data-bar-form="dock"] > .sys-actions--dock {
+  position: fixed;
+  inset-block-end: var(--bar-foot);
+  inset-inline: 0;
+  z-index: var(--z-timeline-popover);
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-1);
+  block-size: var(--bar-dock-block);
+  padding-block: 0;
+  overflow: hidden;
+  background: var(--color-bg-base);
+}
+
+.edit-workspace[data-bar-form="dock"] .sys-dock-slot {
+  align-items: stretch;
+}
+
+.edit-workspace[data-bar-form="dock"] .sys-dock-slot--start {
+  flex: 1 1 0;
+}
+
+.edit-workspace[data-bar-form="dock"] .sys-dock-slot--end {
+  flex: 0 0 auto;
+}
+
+.edit-workspace[data-bar-form="dock"] .sys-actions--dock .sys-actions-dock-btn,
+.edit-workspace[data-bar-form="dock"]
+  .sys-actions--dock
+  .sys-actions-primary--dock {
+  flex: 0 0 auto;
+  min-block-size: 0;
+  min-inline-size: var(--bar-dock-block);
+  block-size: 100%;
+}
+
+.edit-workspace[data-bar-form="dock"] .sys-actions--dock .sys-scope,
+.edit-workspace[data-bar-form="dock"] .sys-actions--dock .sys-actions-object {
+  min-block-size: 0;
+  max-block-size: 100%;
+  overflow: hidden;
+}
+
+.edit-workspace[data-bar-form="dock"] .sys-actions--dock .ui-control,
+.edit-workspace[data-bar-form="dock"] .sys-actions--dock .ui-segmented {
+  min-block-size: 0;
+  block-size: 100%;
+}
+
+.edit-workspace[data-bar-form="dock"] .sys-actions-dock-label {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.edit-workspace[data-bar-form="dock"] .sys-actions-grip {
+  position: relative;
+  inset: auto;
+  flex: 0 0 auto;
+  translate: none;
+  inline-size: var(--bar-dock-block);
+  block-size: 100%;
+}
+
+.edit-workspace[data-bar-form="dock"] .sys-actions-grip::before {
+  inset-block-start: 50%;
+  translate: -50% -50%;
+  inline-size: 0.3125rem;
+  block-size: 50%;
+}
