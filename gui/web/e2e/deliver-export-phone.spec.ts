@@ -442,8 +442,12 @@ test("desktop 1280x800: keyboard Export focus moves to Cancel while running, the
       await route.continue();
     });
 
-    const cancelBtn = episodeFile(page).getByRole("button", {
-      name: "Cancel",
+    const exportFoot = page.getByRole("region", {
+      name: "Export",
+      exact: true,
+    });
+    const cancelBtn = exportFoot.getByRole("button", {
+      name: "Cancel export",
       exact: true,
     });
     const downloadAll = page.getByRole("link", { name: /^Download all / });
