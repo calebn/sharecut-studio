@@ -33,7 +33,7 @@ type SplitSpeakersProps = {
 function recordingFor(phase: SplitPhase, source: PrepareSource): PrepareSource {
   switch (phase) {
     case "prompt":
-      return { ...source, state: "split-prompt" };
+      return { ...source, state: "ready", canSplit: true };
     case "splitting":
       return { ...source, state: "splitting" };
     case "failed":
@@ -87,12 +87,12 @@ function SplitSpeakers({
 
 const RECORDING: PrepareSource = {
   id: "both",
-  state: "split-prompt",
+  state: "ready",
+  canSplit: true,
   name: "Track 1",
   fileName: "interview-both.wav",
   audioTime: "25:34 of audio",
   peaks: VOICE_PEAKS,
-  voices: 3,
 };
 
 const VOICES: readonly PrepareSource[] = [
@@ -126,7 +126,6 @@ const spy: SourceActions = {
   onName: fn(),
   onRemove: fn(),
   onHear: fn(),
-  onVoices: fn(),
   onSplit: fn(),
   onCancelSplit: fn(),
   onRetry: fn(),
@@ -172,7 +171,7 @@ const meta: Meta<typeof SplitSpeakers> = {
       ...viewportStoryParameters.docs,
       description: {
         component:
-          'Splitting one recording of several people, in place on its Source card, with no dialog. Prompt asks "One recording of several people?" and offers "Number of voices" as a stepper (2 to 8, 44px buttons) and Split. A line under the waveform says "Voices talking at once are not pulled apart: that stretch plays once, on one track." and describes the Split button. Splitting shows plain progress, "about 1 min left", with Cancel splitting. Name voices turns the card into one card per voice, each with Hear (plays a few seconds of that voice), a name field and its time as "11:02 of audio"; names are typed after hearing, so they cannot rotate. A toast offers one Undo that puts the single recording back. Failed says the plain cause with Try again and Details. Buttons carry the card name ("Split Track 1", "Remove voice 2") so stacked cards differ.\n\n**Motion.** Progress grows with `--motion-state`; the new cards appear with `--motion-panel`. Not implemented in this slice.',
+          'One recording of several people offers a one-step Split speakers button on its Source card (which opens Prepare\'s inline Split speakers panel with required count, optional voice samples, pre-apply turn preview, and Apply). Splitting shows plain progress, "About 1 min left", with Cancel splitting. Name voices turns the card into one card per voice, each with Hear (plays a few seconds of that voice), a name field and its time as "11:02 of audio". A toast offers one Undo that puts the single recording back.\n\n**Motion.** Progress grows with `--motion-state`; the new cards appear with `--motion-panel`. Not implemented in this slice.',
       },
     },
   },
@@ -197,7 +196,6 @@ function Live(props: SplitSpeakersProps) {
   const actions: SourceActions = {
     ...props.actions,
     onName: (id, name) => pick(id).actions.onName(id, name),
-    onVoices: (id, voices) => pick(id).actions.onVoices(id, voices),
     onHear: (id) => pick(id).actions.onHear(id),
     onSplit: (id) => {
       props.actions.onSplit(id);
@@ -251,18 +249,7 @@ export const Prompt: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
-      canvas.getAllByText("One recording of several people?"),
-    ).toHaveLength(1);
-    await userEvent.click(
-      canvas.getByRole("button", { name: "More voices for Track 1" }),
-    );
-    await expect(
-      within(canvas.getByRole("group", { name: "Number of voices" })).getByText(
-        "4",
-      ),
-    ).toBeVisible();
-    await expect(
-      canvas.getByRole("button", { name: "Split Track 1" }),
+      canvas.getByRole("button", { name: "Split speakers for Track 1" }),
     ).toBeVisible();
   },
 };

@@ -183,7 +183,7 @@ function getAction(page: Page) {
   return page.getByRole("button", { name: "Get the transcription model" });
 }
 
-/** Track inspector > Split speakers… opens Prepare at that source's split prompt. */
+/** Track inspector > Split speakers… opens Prepare at that track's inline Split speakers panel. */
 async function openSplitSpeakers(page: Page): Promise<void> {
   if ((page.viewportSize()?.width ?? 0) < 720) {
     await phone.showTimeline(page);
@@ -192,9 +192,7 @@ async function openSplitSpeakers(page: Page): Promise<void> {
   await page
     .getByRole("button", { name: "Split speakers…", exact: true })
     .click();
-  await expect(
-    page.getByRole("group", { name: "Number of voices", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByLabel("Number of people")).toBeVisible();
 }
 
 for (const viewport of VIEWPORTS) {
@@ -397,9 +395,9 @@ for (const viewport of VIEWPORTS) {
         );
         await openHostProject(page);
         await openSplitSpeakers(page);
+        await page.getByLabel("Number of people").fill("2");
         await page
-          .getByRole("button", { name: /^Split /, exact: false })
-          .first()
+          .getByRole("button", { name: "Find voices", exact: true })
           .click();
 
         await expect(page.getByText("Needs the speaker model")).toBeVisible();

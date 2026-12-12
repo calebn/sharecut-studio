@@ -670,3 +670,36 @@ def test_the_route_conflicts_while_another_slot_job_runs(room: Path) -> None:
         "/api/speaker/split", json={"path": str(room), "track_id": "room", "speaker_count": 2}
     )
     assert res.status_code == 409
+
+
+def test_the_route_dry_run_returns_turn_details_and_voice_clips_without_mutating(
+    room: Path,
+) -> None:
+    before = ProjectWorkspace.open(room).project.model_dump_json()
+    client = _client()
+    res = client.post(
+        "/api/speaker/split",
+        json={
+            "path": str(room),
+            "track_id": "room",
+            "speaker_count": 2,
+            "names": ["Ana", "Ben"],
+            "dry_run": True,
+        },
+    )
+    assert res.status_code == 200
+    job_id = res.json()["job"]["id"]
+    started = client.app.state.jobs.get_job(job_id)
+    assert started is not None
+    client.app.state.jobs.wait(started, timeout=5)
+    status = client.get("/api/pipeline/status").json()["job"]
+    assert status["id"] == job_id
+    assert status["status"] == "ok", status
+    result = status["result"]
+    assert result["dry_run"] is True
+    assert result["speakers"] == ["Ana", "Ben"]
+    assert len(result["turn_details"]) == result["turns"]
+    assert any(t["unsure"] or t["overlapping"] for t in result["turn_details"])
+    assert {c["speaker"] for c in result["voice_clips"]} == {"Ana", "Ben"}
+    assert all(c["timeline_spans"] for c in result["voice_clips"])
+    assert ProjectWorkspace.open(room).project.model_dump_json() == before

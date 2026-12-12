@@ -188,37 +188,25 @@ export type SplitProgress = { detail?: string; progress?: number };
 type SessionsInput = {
   tracks: readonly TrackView[];
   transcribed: ReadonlySet<string>;
-  voicesIn: ReadonlyMap<string, number>;
   /** A host may split; a review guest may not. */
   mayManage: boolean;
   ingestBusy: boolean;
   playingId: string | null;
-  chosenVoices: Readonly<Record<string, number>>;
   splitting: Readonly<Record<string, SplitProgress>>;
   splitFailed: Readonly<Record<string, string>>;
   /** Tracks whose split stopped for a missing model, which the card asks for in place. */
   splitNeeds?: Readonly<Record<string, NeedTarget>>;
   job: PipelineJobSnapshot | null;
-  /** A track the person asked to split ("Split speakers…"); its prompt shows. */
-  focusTrackId?: string | null;
   /** Tracks added to a project that already ran, not processed yet. */
   newTrackIds?: ReadonlySet<string>;
 };
 
-export const MIN_VOICES = 2;
-
-/** Whether a track offers the split prompt: one file that holds several voices, or the only file. */
+/** Any unsplit dialogue track with audio offers Split speakers to a host (#5840). */
 function offersSplit(
   track: TrackView,
-  input: Pick<SessionsInput, "mayManage" | "voicesIn" | "focusTrackId"> & {
-    sources: number;
-  },
+  input: Pick<SessionsInput, "mayManage">,
 ): boolean {
-  if (!input.mayManage || track.speaker_split_id || !hasMedia(track)) {
-    return false;
-  }
-  if (input.focusTrackId === track.id) return true;
-  return input.sources === 1 || (input.voicesIn.get(track.id) ?? 0) > 1;
+  return input.mayManage && !track.speaker_split_id && hasMedia(track);
 }
 
 function audioTime(track: TrackView): string | undefined {
@@ -231,7 +219,6 @@ function audioTime(track: TrackView): string | undefined {
 function sourceState(
   track: TrackView,
   input: SessionsInput,
-  splittable: boolean,
 ): { state: SourceCardProps["state"]; cause?: string; model?: NeedTarget } {
   const model = input.splitNeeds?.[track.id];
   if (model) return { state: "failed", model };
@@ -246,18 +233,13 @@ function sourceState(
   if (input.ingestBusy && !(track.duration_sec && track.duration_sec > 0)) {
     return { state: "probing" };
   }
-  if (splittable) return { state: "split-prompt" };
   if (!track.speaker?.trim()) return { state: "needs-name" };
   return { state: input.newTrackIds?.has(track.id) ? "new" : "ready" };
 }
 
-function prepareSource(
-  track: TrackView,
-  input: SessionsInput,
-  sources: number,
-): PrepareSource {
-  const splittable = offersSplit(track, { ...input, sources });
-  const { state, cause, model } = sourceState(track, input, splittable);
+function prepareSource(track: TrackView, input: SessionsInput): PrepareSource {
+  const splittable = offersSplit(track, input);
+  const { state, cause, model } = sourceState(track, input);
   const split = input.splitting[track.id];
   return {
     id: track.id,
@@ -266,7 +248,6 @@ function prepareSource(
     fileName: mediaName(track),
     audioTime: audioTime(track),
     playing: input.playingId === track.id,
-    voices: input.chosenVoices[track.id] ?? MIN_VOICES,
     canSplit: splittable,
     splitDetail: split?.detail,
     progress: split?.progress,
@@ -324,9 +305,7 @@ export function prepareSessions(input: SessionsInput): PrepareSession[] {
       target: "end",
       targetLocked: true,
       ...sessionStatus(input, sources),
-      sources: sources.map((track) =>
-        prepareSource(track, input, sources.length),
-      ),
+      sources: sources.map((track) => prepareSource(track, input)),
     },
   ];
 }

@@ -36,6 +36,29 @@ class VoicePreviewClip(TypedDict):
     speakers: list[str]
 
 
+class TimelineSpanSummary(TypedDict):
+    start_s: float
+    end_s: float
+
+
+class AttributionTurn(TypedDict):
+    start_sec: float
+    end_sec: float
+    speakers: list[str]
+    confidence: float
+    unsure: bool
+    overlapping: bool
+    timeline_spans: list[TimelineSpanSummary]
+
+
+class SpeakerVoiceSample(TypedDict):
+    speaker: str
+    start_sec: float
+    end_sec: float
+    confidence: float
+    timeline_spans: list[TimelineSpanSummary]
+
+
 class AttributionSummary(TypedDict):
     dry_run: bool
     speakers: list[str]
@@ -48,3 +71,5 @@ class AttributionSummary(TypedDict):
     # Source seconds to play before splitting: one hand-over window for two voices, else
     # a short clip of each voice (``engines/voice_preview.py``).
     preview: list[VoicePreviewClip]
+    turn_details: list[AttributionTurn]
+    voice_clips: list[SpeakerVoiceSample]

@@ -148,6 +148,7 @@ class SpeakerSplitRequest(BaseModel):
     track_id: str
     speaker_count: int = Field(ge=2, le=8)
     names: list[Annotated[str, Field(max_length=80)]] | None = Field(default=None, max_length=8)
+    dry_run: bool = False
     # Each named speaker's known-voice spans in SOURCE seconds, as the CLI and MCP take them.
     enrollment: (
         dict[

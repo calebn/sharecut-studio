@@ -8,6 +8,8 @@ export type SplitSpeakersRequest = {
   names: string[] | null;
   /** Each named speaker's voice sample in recording seconds, or null for none. */
   enrollment: Record<string, Array<[number, number]>> | null;
+  /** Preview turns and voice samples without splitting the track yet (#5840). */
+  dryRun?: boolean;
 };
 
 export async function startSplitSpeakersJob(
@@ -26,6 +28,7 @@ export async function startSplitSpeakersJob(
         speaker_count: request.speakerCount,
         names: request.names,
         enrollment: request.enrollment,
+        dry_run: Boolean(request.dryRun),
       }),
     },
   );

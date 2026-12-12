@@ -19,7 +19,6 @@ const actions: SourceActions = {
   onName: vi.fn(),
   onRemove: vi.fn(),
   onHear: vi.fn(),
-  onVoices: vi.fn(),
   onSplit: vi.fn(),
   onCancelSplit: vi.fn(),
   onRetry: vi.fn(),

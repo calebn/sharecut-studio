@@ -36,10 +36,6 @@ export function useDemoSessions(
       }));
       spy.onName(id, name);
     },
-    onVoices: (id, voices) => {
-      change(id, (source) => ({ ...source, voices }));
-      spy.onVoices(id, voices);
-    },
     onHear: (id) => {
       change(id, (source) => ({ ...source, playing: !source.playing }));
       spy.onHear(id);

@@ -28,25 +28,41 @@ import {
 } from "../../utils/apiError";
 import { plainError } from "../../utils/plainError";
 import {
+  parseSplitSpeakersPreviewResult,
   parseSplitSpeakersResult,
+  type SplitSpeakersPreviewResult,
   splitSpeakersDoneCopy,
 } from "../../utils/speakerSplit";
 import { toastCopy } from "../../utils/toastCatalog";
-import { MIN_VOICES, type SplitProgress, sourceTracks } from "./prepareMappers";
+import { type SplitProgress, sourceTracks } from "./prepareMappers";
 import type { SourceActions } from "./prepareTypes";
 import { startSoloSpanPreview, stopSoloSpanPreview } from "./soloSpanPreview";
+import { splitDraftSignature, splittableTracksOf } from "./splitSpeakersModel";
 
 const NAME_SAVE_MS = 600;
 const HEAR_SEC = 4;
 
 type Keyed<T> = Readonly<Record<string, T>>;
 
-type SplitRequest = {
+export type SplitRequest = {
   projectPath: string;
   projectEpoch: number;
   trackId: string;
   speakerCount: number;
+  names: string[] | null;
+  enrollment: Record<string, Array<[number, number]>> | null;
+  mode: "preview" | "apply";
   label: string;
+  signature: string;
+};
+
+export type StoredSplitPreview = {
+  result: SplitSpeakersPreviewResult;
+  signature: string;
+};
+
+export type ActiveSplitProgress = SplitProgress & {
+  mode: "preview" | "apply";
 };
 
 type SplitOperation = {
@@ -82,9 +98,13 @@ export function usePrepareSources(input: {
 }) {
   const { projectPath, tracks, activityJob, isPlaying, canIngest } = input;
   const [names, setNames] = useState<Keyed<string>>({});
-  const [chosenVoices, setChosenVoices] = useState<Keyed<number>>({});
-  const [splitting, setSplitting] = useState<Keyed<SplitProgress>>({});
+  const [splitting, setSplitting] = useState<Keyed<ActiveSplitProgress>>({});
   const [splitFailed, setSplitFailed] = useState<Keyed<string>>({});
+  const [previews, setPreviews] = useState<Keyed<StoredSplitPreview>>({});
+  const [splitPanelOpen, setSplitPanelOpen] = useState(false);
+  const [activeSplitTrackId, setActiveSplitTrackId] = useState<string | null>(
+    null,
+  );
   const [playingId, setPlayingId] = useState<string | null>(null);
   const splitOperations = useRef(new Map<string, SplitOperation>());
   const retrySplits = useRef(new Map<string, SplitRequest>());
@@ -113,7 +133,10 @@ export function usePrepareSources(input: {
       setSplitNeeds((current) => without(current, request.trackId));
       setSplitting((current) => ({
         ...current,
-        [request.trackId]: { detail: "Waiting for another split" },
+        [request.trackId]: {
+          mode: request.mode,
+          detail: "Waiting for another split",
+        },
       }));
     }
     void (async () => {
@@ -158,8 +181,8 @@ export function usePrepareSources(input: {
     })();
   });
   const timers = useRef(new Map<string, { timer: number; name: string }>());
-  const latest = useRef({ projectPath, tracks, chosenVoices });
-  latest.current = { projectPath, tracks, chosenVoices };
+  const latest = useRef({ projectPath, tracks });
+  latest.current = { projectPath, tracks };
   const previewToken = useRef<number | null>(null);
 
   // A typed name is shown at once and saved a moment after the last key.
@@ -281,7 +304,16 @@ export function usePrepareSources(input: {
   const startSplit = useCallback(
     async (request: SplitRequest): Promise<boolean> => {
       if (!ownsSplit(request)) return false;
-      const { projectPath: path, trackId, label, speakerCount } = request;
+      const {
+        projectPath: path,
+        trackId,
+        label,
+        speakerCount,
+        names: reqNames,
+        enrollment,
+        mode,
+        signature,
+      } = request;
       if (splitOperations.current.has(trackId)) return false;
       if (!latest.current.tracks.some((track) => track.id === trackId))
         return false;
@@ -299,7 +331,7 @@ export function usePrepareSources(input: {
       setSplitNeeds((current) => without(current, trackId));
       setSplitting((current) => ({
         ...current,
-        [trackId]: { detail: "Starting" },
+        [trackId]: { mode, detail: "Starting" },
       }));
       const scope = projectScopedSignal(path);
       let jobId: string | null = null;
@@ -307,8 +339,9 @@ export function usePrepareSources(input: {
         const job = await startSplitSpeakersJob(path, {
           trackId,
           speakerCount,
-          names: null,
-          enrollment: null,
+          names: reqNames,
+          enrollment,
+          dryRun: mode === "preview",
         });
         jobId = job.id;
         const cancelled = operation.state.kind === "cancelling";
@@ -320,10 +353,27 @@ export function usePrepareSources(input: {
         const store = useDawStore.getState();
         store.expectJobResult(job.id);
         seedStudioJob(job);
-        const done = await followJobToOk(job.id, "Split failed", {
-          signal: scope.signal,
-        });
+        const done = await followJobToOk(
+          job.id,
+          mode === "preview" ? "Preview failed" : "Split failed",
+          { signal: scope.signal },
+        );
         if (!ownsOperation()) return false;
+        if (mode === "preview") {
+          const preview = parseSplitSpeakersPreviewResult(done.result);
+          if (preview == null) {
+            throw new Error(
+              "The preview finished without returning speaker turns",
+            );
+          }
+          setPreviews((current) => ({
+            ...current,
+            [trackId]: { result: preview, signature },
+          }));
+          useDawStore.getState().markJobResultsSpoken([job.id]);
+          resumed.current.delete(trackId);
+          return true;
+        }
         const result = parseSplitSpeakersResult(done.result);
         if (result == null) {
           throw new Error("The split finished without saying what it made");
@@ -337,6 +387,9 @@ export function usePrepareSources(input: {
         if (result.history_head_id) {
           splitUndos.current.set(trackId, result.history_head_id);
         }
+        setPreviews((current) => without(current, trackId));
+        setSplitPanelOpen(false);
+        setActiveSplitTrackId(null);
         after.markJobResultsSpoken([job.id]);
         resumed.current.delete(trackId);
         return true;
@@ -362,6 +415,7 @@ export function usePrepareSources(input: {
           }));
         } else {
           resumed.current.delete(trackId);
+          retrySplits.current.set(trackId, request);
           setSplitFailed((current) => ({
             ...current,
             [trackId]: plainError(errorMessage(error)),
@@ -385,26 +439,61 @@ export function usePrepareSources(input: {
   );
   startSplitRef.current = startSplit;
 
-  const splitTrack = (trackId: string) => {
-    const {
-      projectPath: path,
-      tracks: all,
-      chosenVoices: chosen,
-    } = latest.current;
-    const track = all.find((candidate) => candidate.id === trackId);
-    if (!track) return;
-    const pending = pendingSplits.current.get(trackId);
-    void startSplit(
-      pending?.request ??
-        retrySplits.current.get(trackId) ?? {
-          projectPath: path,
-          projectEpoch: useDawStore.getState().projectEpoch,
-          trackId,
-          speakerCount: chosen[trackId] ?? MIN_VOICES,
-          label: track.speaker?.trim() || track.label || trackId,
-        },
-    );
-  };
+  const openSplitPanel = useCallback((trackId?: string) => {
+    const eligible = splittableTracksOf(latest.current.tracks, true);
+    const chosen =
+      trackId && eligible.some((t) => t.id === trackId)
+        ? trackId
+        : (eligible[0]?.id ?? null);
+    if (!chosen) return;
+    setActiveSplitTrackId(chosen);
+    setSplitPanelOpen(true);
+  }, []);
+
+  const closeSplitPanel = useCallback(() => {
+    setSplitPanelOpen(false);
+  }, []);
+
+  const runSplitRequest = useCallback(
+    (opts: {
+      trackId: string;
+      speakerCount: number;
+      names: string[] | null;
+      enrollment: Record<string, Array<[number, number]>> | null;
+      mode: "preview" | "apply";
+    }) => {
+      const { projectPath: path, tracks: all } = latest.current;
+      const track = all.find((candidate) => candidate.id === opts.trackId);
+      if (!track) return;
+      void startSplit({
+        projectPath: path,
+        projectEpoch: useDawStore.getState().projectEpoch,
+        trackId: opts.trackId,
+        speakerCount: opts.speakerCount,
+        names: opts.names,
+        enrollment: opts.enrollment,
+        mode: opts.mode,
+        label: track.speaker?.trim() || track.label || opts.trackId,
+        signature: splitDraftSignature(
+          opts.trackId,
+          opts.speakerCount,
+          opts.names,
+          opts.enrollment,
+        ),
+      });
+    },
+    [startSplit],
+  );
+
+  const retryTrackSplit = useCallback(
+    (trackId: string) => {
+      const pending = pendingSplits.current.get(trackId);
+      const retry = retrySplits.current.get(trackId);
+      const request = pending?.request ?? retry;
+      if (request) void startSplit(request);
+    },
+    [startSplit],
+  );
 
   const projectEpoch = useDawStore((s) => s.projectEpoch);
   useEffect(() => {
@@ -415,6 +504,9 @@ export function usePrepareSources(input: {
     setSplitNeeds({});
     setSplitFailed({});
     setSplitting({});
+    setPreviews({});
+    setSplitPanelOpen(false);
+    setActiveSplitTrackId(null);
     pendingSplits.current.clear();
     splitOperations.current.clear();
     retrySplits.current.clear();
@@ -429,7 +521,7 @@ export function usePrepareSources(input: {
   }, [projectPath, projectEpoch, clear]);
 
   // The split's own progress, from the job the Activity chip follows.
-  const shownSplitting = Object.fromEntries(
+  const shownSplitting: Keyed<ActiveSplitProgress> = Object.fromEntries(
     Object.entries(splitting).map(([id, progress]) => {
       const state = splitOperations.current.get(id)?.state;
       const jobId =
@@ -442,6 +534,7 @@ export function usePrepareSources(input: {
         id,
         job && total > 0
           ? {
+              mode: progress.mode,
               detail: `Finding voices · ${job.current ?? 0} of ${total}`,
               progress: (job.current ?? 0) / total,
             }
@@ -457,6 +550,25 @@ export function usePrepareSources(input: {
     if (here < 0 || to < 0) return;
     void executePointerCommand("track.reorder", { trackId: id, index: to });
   };
+
+  const cancelTrackSplit = useCallback(
+    (id: string) => {
+      pendingSplits.current.delete(id);
+      setSplitNeeds((current) => without(current, id));
+      retrySplits.current.delete(id);
+      const operation = splitOperations.current.get(id);
+      if (!operation) {
+        setSplitting((current) => without(current, id));
+      } else if (operation.state.kind === "starting") {
+        operation.state = { kind: "cancelling" };
+      } else if (operation.state.kind === "running") {
+        const { jobId } = operation.state;
+        operation.state = { kind: "cancelling-job", jobId };
+        cancelSplit(operation, jobId);
+      }
+    },
+    [cancelSplit],
+  );
 
   const actions: SourceActions = {
     onName: (id, name) => {
@@ -476,26 +588,10 @@ export function usePrepareSources(input: {
     },
     onRemove: (id) => runPointerCommand("track.remove", { trackId: id }),
     onHear: hear,
-    onVoices: (id, voices) =>
-      setChosenVoices((current) => ({ ...current, [id]: voices })),
-    onSplit: splitTrack,
-    onCancelSplit: (id) => {
-      pendingSplits.current.delete(id);
-      setSplitNeeds((current) => without(current, id));
-      retrySplits.current.delete(id);
-      const operation = splitOperations.current.get(id);
-      if (!operation) {
-        setSplitting((current) => without(current, id));
-      } else if (operation.state.kind === "starting") {
-        operation.state = { kind: "cancelling" };
-      } else if (operation.state.kind === "running") {
-        const { jobId } = operation.state;
-        operation.state = { kind: "cancelling-job", jobId };
-        cancelSplit(operation, jobId);
-      }
-    },
+    onSplit: openSplitPanel,
+    onCancelSplit: cancelTrackSplit,
     onRetry: (id) => {
-      if (splitFailed[id] || pendingSplits.current.has(id)) splitTrack(id);
+      if (splitFailed[id] || pendingSplits.current.has(id)) retryTrackSplit(id);
       else runPointerCommand("media.import", { trackId: id });
     },
     onDetails: (id) => {
@@ -529,10 +625,17 @@ export function usePrepareSources(input: {
   return {
     actions,
     names,
-    chosenVoices,
     splitting: shownSplitting,
     splitFailed,
     splitNeeds,
     playingId,
+    previews,
+    splitPanelOpen,
+    activeSplitTrackId,
+    setActiveSplitTrackId,
+    openSplitPanel,
+    closeSplitPanel,
+    runSplitRequest,
+    cancelTrackSplit,
   };
 }

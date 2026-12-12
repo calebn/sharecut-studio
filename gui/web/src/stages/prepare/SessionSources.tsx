@@ -69,7 +69,6 @@ export function SessionSources({
                 onName={(name) => actions.onName(source.id, name)}
                 onRemove={() => actions.onRemove(source.id)}
                 onHear={() => actions.onHear(source.id)}
-                onVoices={(voices) => actions.onVoices(source.id, voices)}
                 onSplit={() => actions.onSplit(source.id)}
                 onCancelSplit={() => actions.onCancelSplit(source.id)}
                 onRetry={() => actions.onRetry(source.id)}

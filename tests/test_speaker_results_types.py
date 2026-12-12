@@ -211,6 +211,42 @@ def test_attribution_summary_matches_the_typed_dict():
         "crosstalk_sec": 2.5,
         "low_confidence_sec": 2.5,
         "preview": [{"start_sec": 0.0, "end_sec": 5.0, "speakers": ["Ann"]}],
+        "turn_details": [
+            {
+                "start_sec": 0.0,
+                "end_sec": 4.0,
+                "speakers": ["Ann"],
+                "confidence": 0.9,
+                "unsure": False,
+                "overlapping": False,
+                "timeline_spans": [{"start_s": 0.0, "end_s": 4.0}],
+            },
+            {
+                "start_sec": 4.0,
+                "end_sec": 6.5,
+                "speakers": ["Ben", "Ann"],
+                "confidence": 0.3,
+                "unsure": True,
+                "overlapping": True,
+                "timeline_spans": [{"start_s": 4.0, "end_s": 6.5}],
+            },
+        ],
+        "voice_clips": [
+            {
+                "speaker": "Ann",
+                "start_sec": 0.0,
+                "end_sec": 4.0,
+                "confidence": 0.9,
+                "timeline_spans": [{"start_s": 0.0, "end_s": 4.0}],
+            },
+            {
+                "speaker": "Ben",
+                "start_sec": 4.0,
+                "end_sec": 6.5,
+                "confidence": 0.3,
+                "timeline_spans": [{"start_s": 4.0, "end_s": 6.5}],
+            },
+        ],
     }
     assert json.loads(json.dumps(result)) == result
 
@@ -228,6 +264,42 @@ def test_attribution_summary_matches_the_typed_dict():
                 "seconds_by_speaker": {"Ann": 3.0, "Ben": 2.5},
                 "crosstalk_sec": 2.5,
                 "preview": [{"start_sec": 0.0, "end_sec": 5.0, "speakers": ["Ann"]}],
+                "turn_details": [
+                    {
+                        "start_sec": 0.0,
+                        "end_sec": 3.0,
+                        "speakers": ["Ann"],
+                        "confidence": 0.9,
+                        "unsure": False,
+                        "overlapping": False,
+                        "timeline_spans": [{"start_s": 0.0, "end_s": 3.0}],
+                    },
+                    {
+                        "start_sec": 3.0,
+                        "end_sec": 5.5,
+                        "speakers": ["Ben", "Ann"],
+                        "confidence": 0.8,
+                        "unsure": False,
+                        "overlapping": True,
+                        "timeline_spans": [{"start_s": 3.0, "end_s": 5.5}],
+                    },
+                ],
+                "voice_clips": [
+                    {
+                        "speaker": "Ann",
+                        "start_sec": 0.0,
+                        "end_sec": 3.0,
+                        "confidence": 0.9,
+                        "timeline_spans": [{"start_s": 0.0, "end_s": 3.0}],
+                    },
+                    {
+                        "speaker": "Ben",
+                        "start_sec": 3.0,
+                        "end_sec": 5.5,
+                        "confidence": 0.8,
+                        "timeline_spans": [{"start_s": 3.0, "end_s": 5.5}],
+                    },
+                ],
             },
             id="turns-none-low-confidence",
         ),
@@ -238,6 +310,8 @@ def test_attribution_summary_matches_the_typed_dict():
                 "seconds_by_speaker": {"Ann": 0.0, "Ben": 0.0},
                 "crosstalk_sec": 0.0,
                 "preview": [],
+                "turn_details": [],
+                "voice_clips": [],
             },
             id="zero-turns",
         ),
@@ -257,9 +331,13 @@ def test_attribution_summary_without_low_confidence_turns(turns, expected_counts
         "speakers": ["Ann", "Ben"],
         "method": "enroll",
         "backend": "mock",
-        **{k: v for k, v in expected_counts.items() if k != "preview"},
+        "turns": expected_counts["turns"],
+        "seconds_by_speaker": expected_counts["seconds_by_speaker"],
+        "crosstalk_sec": expected_counts["crosstalk_sec"],
         "low_confidence_sec": 0,
         "preview": expected_counts["preview"],
+        "turn_details": expected_counts["turn_details"],
+        "voice_clips": expected_counts["voice_clips"],
     }
     assert type(result) is dict
     assert list(result) == _keys(AttributionSummary)

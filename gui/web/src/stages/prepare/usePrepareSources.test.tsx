@@ -123,6 +123,64 @@ const RESULT = {
   history_head_id: "h2",
 };
 
+const PREVIEW_RESULT = {
+  dry_run: true,
+  speakers: ["Speaker 1", "Speaker 2"],
+  method: "cluster",
+  backend: "stub",
+  turns: 2,
+  seconds_by_speaker: { "Speaker 1": 4, "Speaker 2": 3 },
+  crosstalk_sec: 1,
+  low_confidence_sec: 1,
+  preview: [{ start_sec: 0, end_sec: 5, speakers: ["Speaker 1"] }],
+  turn_details: [
+    {
+      start_sec: 0,
+      end_sec: 4,
+      speakers: ["Speaker 1"],
+      confidence: 0.9,
+      unsure: false,
+      overlapping: false,
+      timeline_spans: [{ start_s: 0, end_s: 4 }],
+    },
+    {
+      start_sec: 4,
+      end_sec: 7,
+      speakers: ["Speaker 2", "Speaker 1"],
+      confidence: 0.3,
+      unsure: true,
+      overlapping: true,
+      timeline_spans: [{ start_s: 4, end_s: 7 }],
+    },
+  ],
+  voice_clips: [
+    {
+      speaker: "Speaker 1",
+      start_sec: 0,
+      end_sec: 4,
+      confidence: 0.9,
+      timeline_spans: [{ start_s: 0, end_s: 4 }],
+    },
+    {
+      speaker: "Speaker 2",
+      start_sec: 4,
+      end_sec: 7,
+      confidence: 0.3,
+      timeline_spans: [{ start_s: 4, end_s: 7 }],
+    },
+  ],
+};
+
+function splitCall(
+  trackId: string,
+  speakerCount = 2,
+  mode: "preview" | "apply" = "apply",
+  names: string[] | null = null,
+  enrollment: Record<string, Array<[number, number]>> | null = null,
+) {
+  return { trackId, speakerCount, names, enrollment, mode };
+}
+
 beforeEach(() => {
   api.current = MISSING;
   vi.clearAllMocks();
@@ -271,10 +329,17 @@ describe("track commands", () => {
     expect(result.current.actions.onDropAudio).toBeUndefined();
   });
 
-  it("keeps the voice count the person chose", () => {
+  it("opens the split speakers panel for a track on onSplit and defaults Analyze to first splittable track", () => {
     const { result } = setup();
-    act(() => result.current.actions.onVoices("maya", 4));
-    expect(result.current.chosenVoices).toEqual({ maya: 4 });
+    expect(result.current.splitPanelOpen).toBe(false);
+    act(() => result.current.actions.onSplit("joss"));
+    expect(result.current.splitPanelOpen).toBe(true);
+    expect(result.current.activeSplitTrackId).toBe("joss");
+    act(() => result.current.closeSplitPanel());
+    expect(result.current.splitPanelOpen).toBe(false);
+    act(() => result.current.openSplitPanel());
+    expect(result.current.splitPanelOpen).toBe(true);
+    expect(result.current.activeSplitTrackId).toBe("maya");
   });
 });
 
@@ -364,17 +429,44 @@ describe("hear", () => {
 });
 
 describe("split", () => {
+  it("runs a dry-run preview without refreshing or mutating, storing turns and voice clips", async () => {
+    vi.mocked(followJobToOk).mockResolvedValueOnce(
+      pipelineJobSnapshot({
+        id: "split-1",
+        kind: "split_speakers",
+        status: "ok",
+        result: PREVIEW_RESULT,
+      }),
+    );
+    const { result } = setup();
+    await act(async () =>
+      result.current.runSplitRequest(
+        splitCall("maya", 2, "preview", ["Ana", "Ben"], { Ana: [[1, 3]] }),
+      ),
+    );
+    expect(startSplitSpeakersJob).toHaveBeenCalledWith(PATH, {
+      trackId: "maya",
+      speakerCount: 2,
+      names: ["Ana", "Ben"],
+      enrollment: { Ana: [[1, 3]] },
+      dryRun: true,
+    });
+    expect(refreshDocumentProject).not.toHaveBeenCalled();
+    expect(result.current.previews.maya?.result.turns).toBe(2);
+    expect(result.current.previews.maya?.result.voice_clips).toHaveLength(2);
+  });
+
   it("splits with the chosen voice count, then refreshes and says it with Undo", async () => {
     const announce = vi.fn();
     useDawStore.setState({ announceStatus: announce });
     const { result } = setup();
-    act(() => result.current.actions.onVoices("maya", 3));
-    await act(async () => result.current.actions.onSplit("maya"));
+    await act(async () => result.current.runSplitRequest(splitCall("maya", 3)));
     expect(startSplitSpeakersJob).toHaveBeenCalledWith(PATH, {
       trackId: "maya",
       speakerCount: 3,
       names: null,
       enrollment: null,
+      dryRun: false,
     });
     expect(refreshDocumentProject).toHaveBeenCalledWith(PATH);
     expect(announce).toHaveBeenCalledWith(
@@ -391,7 +483,7 @@ describe("split", () => {
       feedbackToast: null,
     });
     const { result } = setup();
-    await act(async () => result.current.actions.onSplit("maya"));
+    await act(async () => result.current.runSplitRequest(splitCall("maya")));
     expect(useDawStore.getState().feedbackToast?.undo).toBe("h2");
     act(() => result.current.actions.onName("maya", "M"));
     expect(useDawStore.getState().feedbackToast?.undo).toBeNull();
@@ -466,7 +558,7 @@ describe("split", () => {
       feedbackToast: null,
     });
     const { result } = setup();
-    await act(async () => result.current.actions.onSplit("maya"));
+    await act(async () => result.current.runSplitRequest(splitCall("maya")));
     expect(useDawStore.getState().feedbackToast?.undo).toBe("h2");
     act(() => result.current.actions.onName("joss", "J"));
     expect(useDawStore.getState().feedbackToast?.undo).toBe("h2");
@@ -481,7 +573,7 @@ describe("split", () => {
     );
     const { result, rerender } = setup();
     await act(async () => {
-      result.current.actions.onSplit("maya");
+      result.current.runSplitRequest(splitCall("maya"));
     });
     await waitFor(() => expect(result.current.splitting.maya).toBeDefined());
     rerender({
@@ -495,6 +587,7 @@ describe("split", () => {
       }),
     });
     expect(result.current.splitting.maya).toEqual({
+      mode: "apply",
       detail: "Finding voices · 2 of 8",
       progress: 0.25,
     });
@@ -511,7 +604,7 @@ describe("split", () => {
     vi.mocked(cancelPipelineRun).mockResolvedValue(pipelineJobSnapshot());
     const { result } = setup();
     await act(async () => {
-      result.current.actions.onSplit("maya");
+      result.current.runSplitRequest(splitCall("maya"));
     });
     await waitFor(() => expect(result.current.splitting.maya).toBeDefined());
     act(() => result.current.actions.onCancelSplit("maya"));
@@ -521,7 +614,7 @@ describe("split", () => {
   it("fails the card with the cause, and Try again splits again", async () => {
     vi.mocked(followJobToOk).mockRejectedValueOnce(new Error("Out of memory"));
     const { result } = setup();
-    await act(async () => result.current.actions.onSplit("maya"));
+    await act(async () => result.current.runSplitRequest(splitCall("maya")));
     expect(result.current.splitFailed).toEqual({ maya: "Out of memory" });
     await act(async () => result.current.actions.onRetry("maya"));
     expect(startSplitSpeakersJob).toHaveBeenCalledTimes(2);
@@ -533,7 +626,7 @@ describe("split", () => {
       new Error("Failed reading /home/maya/proj/audio/take1.wav: bad_header"),
     );
     const { result } = setup();
-    await act(async () => result.current.actions.onSplit("maya"));
+    await act(async () => result.current.runSplitRequest(splitCall("maya")));
     const shown = result.current.splitFailed.maya;
     expect(shown).toBeDefined();
     expect(shown).not.toContain("/home/maya");
@@ -553,7 +646,7 @@ describe("split", () => {
   it("asks for the speaker model on the card, and splits by itself when it lands", async () => {
     vi.mocked(startSplitSpeakersJob).mockRejectedValueOnce(SPEAKER_NEEDED);
     const { result, rerender } = setup();
-    await act(async () => result.current.actions.onSplit("maya"));
+    await act(async () => result.current.runSplitRequest(splitCall("maya")));
     expect(result.current.splitNeeds.maya).toMatchObject({
       id: "speaker-ecapa",
     });
@@ -570,7 +663,7 @@ describe("split", () => {
       .mockRejectedValueOnce(SPEAKER_NEEDED)
       .mockRejectedValueOnce(SPEAKER_NEEDED);
     const { result, rerender } = setup();
-    await act(async () => result.current.actions.onSplit("maya"));
+    await act(async () => result.current.runSplitRequest(splitCall("maya")));
     api.current = SPEAKER_IN;
     rerender({ projectPath: PATH, activityJob: null, isPlaying: false });
     await waitFor(() => expect(startSplitSpeakersJob).toHaveBeenCalledTimes(2));
@@ -607,14 +700,8 @@ describe("split recovery queue", () => {
       }),
     );
     const { result, rerender } = setup();
-    act(() => result.current.actions.onVoices("maya", 3));
-    await act(async () => result.current.actions.onSplit("maya"));
-    act(() => result.current.actions.onVoices("joss", 4));
-    await act(async () => result.current.actions.onSplit("joss"));
-    act(() => {
-      result.current.actions.onVoices("maya", 5);
-      result.current.actions.onVoices("joss", 6);
-    });
+    await act(async () => result.current.runSplitRequest(splitCall("maya", 3)));
+    await act(async () => result.current.runSplitRequest(splitCall("joss", 4)));
     api.current = SPEAKER_IN;
     rerender({ projectPath: PATH, activityJob: null, isPlaying: false });
     await waitFor(() => expect(split).toHaveBeenCalledTimes(3));
@@ -625,9 +712,11 @@ describe("split recovery queue", () => {
         speakerCount: 3,
         names: null,
         enrollment: null,
+        dryRun: false,
       },
     ]);
     expect(result.current.splitting.joss).toEqual({
+      mode: "apply",
       detail: "Waiting for another split",
     });
     await act(async () =>
@@ -648,6 +737,7 @@ describe("split recovery queue", () => {
         speakerCount: 4,
         names: null,
         enrollment: null,
+        dryRun: false,
       },
     ]);
   });
@@ -657,7 +747,7 @@ describe("split recovery queue", () => {
     async (change) => {
       vi.mocked(startSplitSpeakersJob).mockRejectedValueOnce(needed);
       const { result, rerender } = setup();
-      await act(async () => result.current.actions.onSplit("maya"));
+      await act(async () => result.current.runSplitRequest(splitCall("maya")));
       await act(async () => {
         const projectPath =
           change === "path" ? "/tmp/other/episode.sharecut" : PATH;
@@ -705,7 +795,7 @@ describe("split drain ownership", () => {
       );
       split.mockRejectedValueOnce(needed);
       const { result, rerender } = setup();
-      await act(async () => result.current.actions.onSplit("maya"));
+      await act(async () => result.current.runSplitRequest(splitCall("maya")));
       api.current = SPEAKER_IN;
       rerender({ projectPath: PATH, activityJob: null, isPlaying: false });
       await waitFor(() => expect(follow).toHaveBeenCalledTimes(1));
@@ -719,10 +809,12 @@ describe("split drain ownership", () => {
         rerender({ projectPath: path, activityJob: null, isPlaying: false });
       });
       split.mockRejectedValueOnce(needed).mockRejectedValueOnce(needed);
-      act(() => result.current.actions.onVoices("maya", 3));
-      await act(async () => result.current.actions.onSplit("maya"));
-      act(() => result.current.actions.onVoices("joss", 4));
-      await act(async () => result.current.actions.onSplit("joss"));
+      await act(async () =>
+        result.current.runSplitRequest(splitCall("maya", 3)),
+      );
+      await act(async () =>
+        result.current.runSplitRequest(splitCall("joss", 4)),
+      );
       api.current = modelsApi({
         status: modelStatus(
           registryRows().map((row) =>
@@ -741,6 +833,7 @@ describe("split drain ownership", () => {
           speakerCount: 3,
           names: null,
           enrollment: null,
+          dryRun: false,
         },
       ]);
       await act(async () =>
@@ -754,6 +847,7 @@ describe("split drain ownership", () => {
         ),
       );
       expect(result.current.splitting.joss).toEqual({
+        mode: "apply",
         detail: "Waiting for another split",
       });
       expect(result.current.splitFailed).toEqual({});
@@ -776,6 +870,7 @@ describe("split drain ownership", () => {
           speakerCount: 4,
           names: null,
           enrollment: null,
+          dryRun: false,
         },
       ]);
       expect(refreshDocumentProject).toHaveBeenCalledWith(path);
@@ -817,7 +912,7 @@ describe("split cancellation and failed queue retirement", () => {
       );
       const { result, rerender } = setup();
       await act(async () => {
-        result.current.actions.onSplit("maya");
+        result.current.runSplitRequest(splitCall("maya"));
       });
       if (mode === "model-resumed") {
         api.current = SPEAKER_IN;
@@ -825,14 +920,20 @@ describe("split cancellation and failed queue retirement", () => {
         await waitFor(() => expect(split).toHaveBeenCalledTimes(2));
       }
       act(() => result.current.actions.onCancelSplit("maya"));
-      expect(result.current.splitting.maya).toEqual({ detail: "Starting" });
-      act(() => result.current.actions.onSplit("maya"));
+      expect(result.current.splitting.maya).toEqual({
+        mode: "apply",
+        detail: "Starting",
+      });
+      act(() => result.current.runSplitRequest(splitCall("maya")));
       expect(split).toHaveBeenCalledTimes(mode === "direct" ? 1 : 2);
       await act(async () =>
         accept(pipelineJobSnapshot({ id: "late-job", kind: "split_speakers" })),
       );
       expect(cancelPipelineRun).toHaveBeenCalledWith("late-job");
-      expect(result.current.splitting.maya).toEqual({ detail: "Starting" });
+      expect(result.current.splitting.maya).toEqual({
+        mode: "apply",
+        detail: "Starting",
+      });
       await act(async () =>
         finish(
           pipelineJobSnapshot({ id: "late-job", status: "ok", result: RESULT }),
@@ -853,8 +954,8 @@ describe("split cancellation and failed queue retirement", () => {
       }),
     );
     const { result, rerender } = setup();
-    await act(async () => result.current.actions.onSplit("maya"));
-    await act(async () => result.current.actions.onSplit("joss"));
+    await act(async () => result.current.runSplitRequest(splitCall("maya")));
+    await act(async () => result.current.runSplitRequest(splitCall("joss")));
     api.current = SPEAKER_IN;
     rerender({ projectPath: PATH, activityJob: null, isPlaying: false });
     await waitFor(() => expect(split).toHaveBeenCalledTimes(3));
@@ -874,9 +975,8 @@ describe("split cancellation and failed queue retirement", () => {
     split.mockRejectedValueOnce(needed).mockRejectedValueOnce(needed);
     vi.mocked(followJobToOk).mockRejectedValueOnce(new Error("Out of memory"));
     const { result, rerender } = setup();
-    await act(async () => result.current.actions.onSplit("maya"));
-    act(() => result.current.actions.onVoices("joss", 4));
-    await act(async () => result.current.actions.onSplit("joss"));
+    await act(async () => result.current.runSplitRequest(splitCall("maya")));
+    await act(async () => result.current.runSplitRequest(splitCall("joss", 4)));
     api.current = SPEAKER_IN;
     rerender({ projectPath: PATH, activityJob: null, isPlaying: false });
     await waitFor(() =>
@@ -887,18 +987,18 @@ describe("split cancellation and failed queue retirement", () => {
     api.current = MISSING;
     rerender({ projectPath: PATH, activityJob: null, isPlaying: false });
     split.mockRejectedValueOnce(needed);
-    await act(async () => result.current.actions.onSplit("music"));
+    await act(async () => result.current.runSplitRequest(splitCall("music")));
     api.current = SPEAKER_IN;
     rerender({ projectPath: PATH, activityJob: null, isPlaying: false });
     await waitFor(() => expect(split).toHaveBeenCalledTimes(5));
     expect(at(split.mock.calls, 4)[1].trackId).toBe("music");
-    act(() => result.current.actions.onVoices("joss", 6));
     await act(async () => result.current.actions.onRetry("joss"));
     expect(at(split.mock.calls, 5)[1]).toEqual({
       trackId: "joss",
       speakerCount: 4,
       names: null,
       enrollment: null,
+      dryRun: false,
     });
   });
 });
@@ -915,7 +1015,7 @@ describe("split operation epoch ownership", () => {
     );
     const { result, unmount } = setup();
     await act(async () => {
-      result.current.actions.onSplit("maya");
+      result.current.runSplitRequest(splitCall("maya"));
     });
     unmount();
     await act(async () =>
@@ -941,7 +1041,7 @@ describe("split operation epoch ownership", () => {
     );
     const { result, rerender } = setup();
     await act(async () => {
-      result.current.actions.onSplit("maya");
+      result.current.runSplitRequest(splitCall("maya"));
     });
     await waitFor(() => expect(follow).toHaveBeenCalledTimes(1));
     act(() => {
@@ -951,7 +1051,7 @@ describe("split operation epoch ownership", () => {
       rerender({ projectPath: PATH, activityJob: null, isPlaying: false });
     });
     await act(async () => {
-      result.current.actions.onSplit("maya");
+      result.current.runSplitRequest(splitCall("maya"));
     });
     await waitFor(() => expect(follow).toHaveBeenCalledTimes(2));
     await act(async () =>
@@ -959,7 +1059,10 @@ describe("split operation epoch ownership", () => {
         pipelineJobSnapshot({ id: "old", status: "ok", result: RESULT }),
       ),
     );
-    expect(result.current.splitting.maya).toEqual({ detail: "Starting" });
+    expect(result.current.splitting.maya).toEqual({
+      mode: "apply",
+      detail: "Starting",
+    });
     await act(async () =>
       newFinish(
         pipelineJobSnapshot({ id: "new", status: "ok", result: RESULT }),
@@ -984,11 +1087,12 @@ describe("split cancellation on the source card", () => {
         index={1}
         name="Maya"
         fileName="maya.wav"
-        state={source.splitting.maya ? "splitting" : "split-prompt"}
+        canSplit={!source.splitting.maya}
+        state={source.splitting.maya ? "splitting" : "ready"}
         splitDetail={source.splitting.maya?.detail}
         onName={(name) => source.actions.onName("maya", name)}
         onRemove={() => source.actions.onRemove("maya")}
-        onSplit={() => source.actions.onSplit("maya")}
+        onSplit={() => source.runSplitRequest(splitCall("maya"))}
         onCancelSplit={() => source.actions.onCancelSplit("maya")}
       />
     );
@@ -1011,20 +1115,28 @@ describe("split cancellation on the source card", () => {
     );
     vi.mocked(cancelPipelineRun).mockResolvedValue(pipelineJobSnapshot());
     render(<SplitCard />, { wrapper });
-    await userEvent.click(screen.getByRole("button", { name: "Split Maya" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Split speakers for Maya" }),
+    );
     await userEvent.click(
       screen.getByRole("button", { name: "Cancel splitting Maya" }),
     );
-    expect(screen.queryByRole("button", { name: "Split Maya" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Split speakers for Maya" }),
+    ).toBeNull();
     await act(async () =>
       accept(pipelineJobSnapshot({ id: "late-card", kind: "split_speakers" })),
     );
     expect(cancelPipelineRun).toHaveBeenCalledWith("late-card");
-    expect(screen.queryByRole("button", { name: "Split Maya" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Split speakers for Maya" }),
+    ).toBeNull();
     await act(async () =>
       finish(pipelineJobSnapshot({ id: "late-card", status: "cancelled" })),
     );
-    expect(screen.getByRole("button", { name: "Split Maya" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Split speakers for Maya" }),
+    ).toBeVisible();
     expect(startSplitSpeakersJob).toHaveBeenCalledTimes(1);
   });
 
@@ -1039,7 +1151,9 @@ describe("split cancellation on the source card", () => {
       .mockRejectedValueOnce(new Error("lost response"))
       .mockResolvedValueOnce(pipelineJobSnapshot());
     render(<SplitCard />, { wrapper });
-    await userEvent.click(screen.getByRole("button", { name: "Split Maya" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Split speakers for Maya" }),
+    );
     await waitFor(() => expect(followJobToOk).toHaveBeenCalledTimes(1));
     await userEvent.click(
       screen.getByRole("button", { name: "Cancel splitting Maya" }),
@@ -1092,19 +1206,16 @@ describe("failed split queue on project reopen", () => {
                 index={index + 1}
                 name={track.id}
                 fileName={`${track.id}.wav`}
+                canSplit={!progress && !failed && !need}
                 state={
-                  failed || need
-                    ? "failed"
-                    : progress
-                      ? "splitting"
-                      : "split-prompt"
+                  failed || need ? "failed" : progress ? "splitting" : "ready"
                 }
                 cause={failed}
                 splitDetail={progress?.detail}
                 modelAsk={need ? <ModelNeedRow model={need} /> : undefined}
                 onName={(name) => source.actions.onName(track.id, name)}
                 onRemove={() => source.actions.onRemove(track.id)}
-                onSplit={() => source.actions.onSplit(track.id)}
+                onSplit={() => source.runSplitRequest(splitCall(track.id))}
                 onRetry={() => source.actions.onRetry(track.id)}
               />
             );
@@ -1113,8 +1224,12 @@ describe("failed split queue on project reopen", () => {
       );
     }
     const { rerender } = render(<Cards />, { wrapper });
-    await userEvent.click(screen.getByRole("button", { name: "Split maya" }));
-    await userEvent.click(screen.getByRole("button", { name: "Split joss" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Split speakers for maya" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Split speakers for joss" }),
+    );
     api.current = SPEAKER_IN;
     rerender(<Cards />);
     expect(
@@ -1129,7 +1244,9 @@ describe("failed split queue on project reopen", () => {
     expect(
       screen.queryByText("Another split did not finish. Try again."),
     ).toBeNull();
-    expect(screen.getByRole("button", { name: "Split joss" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Split speakers for joss" }),
+    ).toBeVisible();
     expect(startSplitSpeakersJob).toHaveBeenCalledTimes(3);
   });
 });

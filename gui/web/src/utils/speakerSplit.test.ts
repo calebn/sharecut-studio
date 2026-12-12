@@ -5,6 +5,7 @@ import type {
   ProjectView,
 } from "../types/project";
 import {
+  parseSplitSpeakersPreviewResult,
   parseSplitSpeakersResult,
   siblingSplitLanes,
   speakerLaneMoveTarget,
@@ -200,5 +201,66 @@ describe("split copy", () => {
     expect(splitSpeakersDoneCopy(result, "Room")).toBe(
       "Split Room into 3 tracks: Ana, Ben and Cy.",
     );
+  });
+});
+
+describe("parseSplitSpeakersPreviewResult", () => {
+  it("keeps well-formed preview turns and voice clips and ignores malformed entries", () => {
+    expect(parseSplitSpeakersPreviewResult({ dry_run: false })).toBeNull();
+    const parsed = parseSplitSpeakersPreviewResult({
+      dry_run: true,
+      speakers: ["Ana", "Ben"],
+      method: "enroll",
+      turns: 2,
+      seconds_by_speaker: { Ana: 8, Ben: 6 },
+      crosstalk_sec: 1.5,
+      low_confidence_sec: 2.0,
+      turn_details: [
+        {
+          start_sec: 0,
+          end_sec: 4,
+          speakers: ["Ana"],
+          confidence: 0.91,
+          unsure: false,
+          overlapping: false,
+          timeline_spans: [{ start_s: 0, end_s: 4 }],
+        },
+        {
+          start_sec: 5,
+          end_sec: 3,
+          speakers: ["Ben"],
+          confidence: 0.8,
+          unsure: false,
+          overlapping: false,
+          timeline_spans: [],
+        },
+      ],
+      voice_clips: [
+        {
+          speaker: "Ana",
+          start_sec: 0,
+          end_sec: 4,
+          confidence: 0.91,
+          timeline_spans: [{ start_s: 0, end_s: 4 }],
+        },
+        {
+          speaker: "Ben",
+          start_sec: -1,
+          end_sec: 2,
+          confidence: 0.8,
+          timeline_spans: [],
+        },
+      ],
+    });
+    expect(parsed).toMatchObject({
+      dry_run: true,
+      speakers: ["Ana", "Ben"],
+      method: "enroll",
+      turns: 2,
+      crosstalk_sec: 1.5,
+      low_confidence_sec: 2.0,
+    });
+    expect(parsed?.turn_details).toHaveLength(1);
+    expect(parsed?.voice_clips).toHaveLength(1);
   });
 });

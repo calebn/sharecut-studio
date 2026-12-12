@@ -25,7 +25,6 @@ const meta: Meta<typeof SourceCard> = {
     onMerge: fn(),
     onRetry: fn(),
     onDetails: fn(),
-    onVoices: fn(),
   },
   decorators: [
     (Story) => (
@@ -40,7 +39,7 @@ const meta: Meta<typeof SourceCard> = {
       ...viewportStoryParameters.docs,
       description: {
         component:
-          'One uploaded voice track, as a section. Its controls are separate tab stops in reading order: the speaker name, Hear, Remove and More. A card that sounds like several people asks "One recording of several people?" and adds the voice count (a stepper, 2 to 8, with 44px buttons) and Split (`canSplit`, on by default only for that state), with one sentence saying voices talking at once are not pulled apart. Remove, Split, Number of voices, Speaker name, Try again, Details, Cancel splitting, Replace audio and Move carry the card name for assistive tech ("Remove Maya"). More holds Replace audio, Merge, and Move up and Move down, the keyboard way to reorder tracks. Dropping an audio file on a ready card replaces its audio at once (`onDropAudio`), with an Undo toast and no question; the stage labels the drop \"Replace Maya\'s audio\" (`onDropHover`). A grip at the start of the actions row drags the card to reorder it within its session (pointer only; `grip`). While `splitting` the card shows progress with Cancel splitting. Hear reads "Hear voice 2" until the voice is named, then "Hear Maya". Time reads "5:11 of audio", never a share. The status line says what is happening in words: Uploading, Checking file, Ready, Needs a name, or the plain cause of a failure.\n\n**Motion.** None.',
+          'One uploaded voice track, as a section. Its controls are separate tab stops in reading order: the speaker name, Hear, Split speakers (when `canSplit` is true), Remove and More. Remove, Split speakers, Speaker name, Try again, Details, Cancel splitting, Replace audio and Move carry the card name for assistive tech ("Remove Maya"). More holds Replace audio, Merge, and Move up and Move down, the keyboard way to reorder tracks. Dropping an audio file on a ready card replaces its audio at once (`onDropAudio`), with an Undo toast and no question; the stage labels the drop "Replace Maya\'s audio" (`onDropHover`). A grip at the start of the actions row drags the card to reorder it within its session (pointer only; `grip`). While `splitting` the card shows progress with Cancel splitting. Hear reads "Hear voice 2" until the voice is named, then "Hear Maya". Time reads "5:11 of audio", never a share. The status line says what is happening in words: Uploading, Checking file, Ready, Needs a name, or the plain cause of a failure.\n\n**Motion.** None.',
       },
     },
   },
@@ -51,16 +50,7 @@ type Story = StoryObj<typeof SourceCard>;
 
 function Live(props: SourceCardProps) {
   const [name, setName] = useState(props.name);
-  const [voices, setVoices] = useState(props.voices ?? 2);
-  return (
-    <SourceCard
-      {...props}
-      name={name}
-      onName={setName}
-      voices={voices}
-      onVoices={setVoices}
-    />
-  );
+  return <SourceCard {...props} name={name} onName={setName} />;
 }
 
 export const NeedsName: Story = {
@@ -123,25 +113,13 @@ export const Failed: Story = {
   render: (args) => <Live {...args} />,
 };
 
-export const SplitPrompt: Story = {
-  args: { state: "split-prompt", name: "Track 1", voices: 3 },
-  render: (args) => <Live {...args} />,
-};
-
-export const VoicesStepper: Story = {
-  args: { state: "split-prompt", name: "Maya", voices: 8 },
+export const ReadyCanSplit: Story = {
+  args: { state: "ready", name: "Maya", canSplit: true },
   render: (args) => <Live {...args} />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const more = canvas.getByRole("button", { name: "More voices for Maya" });
-    await expect(more).toHaveAttribute("aria-disabled", "true");
-    await userEvent.click(
-      canvas.getByRole("button", { name: "Fewer voices for Maya" }),
-    );
     await expect(
-      within(canvas.getByRole("group", { name: "Number of voices" })).getByText(
-        "7",
-      ),
+      canvas.getByRole("button", { name: "Split speakers for Maya" }),
     ).toBeVisible();
   },
 };
@@ -176,17 +154,6 @@ export const WithGrip: Story = {
     },
   },
   render: (args) => <Live {...args} />,
-};
-
-export const ReadyCanSplit: Story = {
-  args: { state: "ready", name: "Maya", voices: 3, canSplit: true },
-  render: (args) => <Live {...args} />,
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
-    await expect(
-      canvas.getByRole("button", { name: "Split Maya" }),
-    ).toBeVisible();
-  },
 };
 
 export const Splitting: Story = {

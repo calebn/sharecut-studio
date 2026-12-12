@@ -1,4 +1,4 @@
-import { type DragEvent, type ReactNode, useId, useRef, useState } from "react";
+import { type DragEvent, type ReactNode, useRef, useState } from "react";
 import { Button, Field, Menu, MenuItem } from "../ui";
 import { OverviewStrip } from "./OverviewStrip";
 import { percentOf } from "./progress";
@@ -14,11 +14,8 @@ type SourceCardState =
   | "new"
   | "needs-name"
   | "failed"
-  | "split-prompt"
   | "splitting";
 
-const MIN_VOICES = 2;
-const MAX_VOICES = 8;
 const MAX_NAME = 80;
 
 export type SourceCardProps = {
@@ -37,12 +34,7 @@ export type SourceCardProps = {
   peaks?: readonly number[];
   playing?: boolean;
   onHear?: () => void;
-  voices?: number;
-  onVoices?: (voices: number) => void;
-  /**
-   * Show the voice count and Split. Defaults to the `split-prompt` state: one
-   * recording that sounds like several people. Other cards are one voice.
-   */
+  /** True when the track can start Split speakers from its card (#5840). */
   canSplit?: boolean;
   onSplit?: () => void;
   /** Plain progress while `splitting`: "Finding voices · 1 of 1517". */
@@ -75,7 +67,6 @@ function hasAudio(state: SourceCardState): boolean {
     state === "ready" ||
     state === "new" ||
     state === "needs-name" ||
-    state === "split-prompt" ||
     state === "splitting"
   );
 }
@@ -105,9 +96,7 @@ export function SourceCard({
   peaks,
   playing = false,
   onHear,
-  voices = MIN_VOICES,
-  onVoices,
-  canSplit,
+  canSplit = false,
   onSplit,
   splitDetail,
   onCancelSplit,
@@ -131,22 +120,13 @@ export function SourceCard({
   useFocusRescue(card, () => () => card.current);
   const dragDepth = useRef(0);
   const [dropOver, setDropOver] = useState(false);
-  const reasonId = useId();
-  const limitId = useId();
   const named = name.trim();
   const who = !named
     ? `voice ${index}`
     : sameNameAs || nameElsewhere
       ? `${named}, voice ${index}`
       : named;
-  const splittable = canSplit ?? state === "split-prompt";
-  const atFewest = voices <= MIN_VOICES;
-  const atMost = voices >= MAX_VOICES;
-  const reason = atFewest
-    ? "Two is the fewest"
-    : atMost
-      ? "Eight is the most"
-      : null;
+  const splittable = Boolean(canSplit);
   const accepting =
     onDropAudio !== undefined && hasAudio(state) && state !== "splitting";
   const setOver = (over: boolean) => {
@@ -254,14 +234,6 @@ export function SourceCard({
             detail={audioTime}
           />
         ) : null}
-        {state === "split-prompt" ? (
-          <StatusRow
-            density="inline"
-            state="needs-you"
-            title="One recording of several people?"
-            detail={audioTime}
-          />
-        ) : null}
         {state === "splitting" ? (
           <StatusRow
             density="inline"
@@ -302,12 +274,6 @@ export function SourceCard({
             <div className="sys-source-wave" aria-hidden="true">
               <OverviewStrip height={16} peaks={peaks} label="Waveform" />
             </div>
-            {state === "splitting" || !splittable ? null : (
-              <p id={limitId} className="sys-source-limit">
-                Voices talking at once are not pulled apart: that stretch plays
-                once, on one track.
-              </p>
-            )}
             {state === "splitting" ? null : (
               <div className="sys-source-controls">
                 <Button
@@ -319,53 +285,14 @@ export function SourceCard({
                   {`Hear ${who}`}
                 </Button>
                 {splittable ? (
-                  <>
-                    <div
-                      className="sys-stepper"
-                      role="group"
-                      aria-label="Number of voices"
-                      aria-describedby={reason ? reasonId : undefined}
-                    >
-                      <Button
-                        className="sys-stepper-button"
-                        aria-label={`Fewer voices for ${who}`}
-                        aria-disabled={atFewest || undefined}
-                        aria-describedby={atFewest ? reasonId : undefined}
-                        onClick={
-                          atFewest ? undefined : () => onVoices?.(voices - 1)
-                        }
-                      >
-                        <SystemIcon name="minus" size={16} />
-                      </Button>
-                      <output className="sys-stepper-value" aria-live="polite">
-                        {voices}
-                      </output>
-                      <Button
-                        className="sys-stepper-button"
-                        aria-label={`More voices for ${who}`}
-                        aria-disabled={atMost || undefined}
-                        aria-describedby={atMost ? reasonId : undefined}
-                        onClick={
-                          atMost ? undefined : () => onVoices?.(voices + 1)
-                        }
-                      >
-                        <SystemIcon name="plus" size={16} />
-                      </Button>
-                    </div>
-                    {reason ? (
-                      <span id={reasonId} className="sys-stepper-reason">
-                        {reason}
-                      </span>
-                    ) : null}
-                    <Button
-                      onClick={onSplit}
-                      aria-label={`Split ${who}`}
-                      aria-describedby={limitId}
-                    >
-                      <SystemIcon name="split" size={14} />
-                      Split
-                    </Button>
-                  </>
+                  <Button
+                    className="ui-control--quiet"
+                    onClick={onSplit}
+                    aria-label={`Split speakers for ${who}`}
+                  >
+                    <SystemIcon name="split" size={14} />
+                    Split speakers
+                  </Button>
                 ) : null}
               </div>
             )}

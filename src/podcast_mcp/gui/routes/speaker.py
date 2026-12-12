@@ -50,6 +50,7 @@ def speaker_split(
             speaker_count=body.speaker_count,
             names=body.names,
             enrollment=body.enrollment,
+            dry_run=body.dry_run,
         )
     except ModelMissing:
         raise

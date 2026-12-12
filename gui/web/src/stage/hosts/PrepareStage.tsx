@@ -1,6 +1,7 @@
 import { memo, useCallback } from "react";
 import { useProfilePreparation } from "../../hooks/useLevelProfileWarm";
 import { useViewportClass } from "../../hooks/useViewportClass";
+import { SplitSpeakersPanel } from "../../stages/prepare/SplitSpeakersPanel";
 import { TopologyCards } from "../../stages/prepare/TopologyCard";
 import { usePrepareModel } from "../../stages/prepare/usePrepareModel";
 import { useProjectTopology } from "../../stages/prepare/useProjectTopology";
@@ -37,13 +38,17 @@ function PrepareStageAdapter({ loadFailure }: PrepareStageProps) {
     topologyCards.length > 0 ? (
       <TopologyCards cards={topologyCards} />
     ) : undefined;
+  const splitSpeakers =
+    model.splitSpeakers.tracks.length > 0 ? (
+      <SplitSpeakersPanel {...model.splitSpeakers} />
+    ) : undefined;
   return (
     <PrepareStageView
       shell={shell}
       state={hostStateOf(loaded ? true : null, loadFailure)}
       failure={loadFailure}
       scrollRef={scrollRef}
-      view={{ ...model.view, profilePreparation, topology }}
+      view={{ ...model.view, profilePreparation, topology, splitSpeakers }}
       advanced={model.advanced}
     />
   );
