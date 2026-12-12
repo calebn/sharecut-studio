@@ -26,7 +26,7 @@ type Props = {
 
 const POPOVER = '[popover], [role="dialog"], [role="menu"], [role="listbox"]';
 const FIELD =
-  'textarea, select, [contenteditable="true"], [role="spinbutton"], input:not([type="button"], [type="checkbox"], [type="radio"])';
+  'textarea, select, [contenteditable="true"], [role="spinbutton"], [role="slider"], input:not([type="button"], [type="checkbox"], [type="radio"])';
 
 const rowOf = (el: Element | null | undefined, open: OutputId | null) =>
   el

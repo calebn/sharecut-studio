@@ -414,6 +414,20 @@ describe("StatusRow row control", () => {
     expect(onOpen).toHaveBeenCalledWith("keyboard");
   });
 
+  it.each([
+    "{Shift>}{ArrowRight}{/Shift}",
+    "{Control>}{ArrowRight}{/Control}",
+    "{Alt>}{ArrowRight}{/Alt}",
+    "{Meta>}{ArrowRight}{/Meta}",
+  ])("does not open on a modified forward arrow (%s)", async (key) => {
+    const onOpen = vi.fn();
+    render(<StatusRow state="queued" title="Clips" onOpen={onOpen} />);
+    const control = screen.getByRole("button", { name: "Clips" });
+    control.focus();
+    await userEvent.keyboard(key);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
   it("keeps the pill out of the name and says it through the description", () => {
     render(
       <>

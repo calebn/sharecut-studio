@@ -150,7 +150,13 @@ export function StatusRow({
               const forward = isRtl(event.currentTarget)
                 ? "ArrowLeft"
                 : "ArrowRight";
-              if (event.key !== forward || event.altKey || event.metaKey)
+              if (
+                event.key !== forward ||
+                event.altKey ||
+                event.ctrlKey ||
+                event.metaKey ||
+                event.shiftKey
+              )
                 return;
               event.preventDefault();
               onOpen("keyboard");
