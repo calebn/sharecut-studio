@@ -19,7 +19,7 @@ documentation annotation, not the runtime share gate.
 
 > **Auto-generated** from [`contracts/capabilities.manifest.json`](https://github.com/calebn/sharecut-studio/blob/main/contracts/capabilities.manifest.json). Do not edit by hand — run `make schema-export`.
 
-**175** capabilities · **140** ShareCut Studio commands · **75** keyed · **230** MCP tools · **18** skills on rows (+ **19** hub skills).
+**176** capabilities · **141** ShareCut Studio commands · **75** keyed · **230** MCP tools · **18** skills on rows (+ **19** hub skills).
 
 Keyboard chords: [UX shortcuts](https://ux.sharecut.studio/#/shortcuts). Document plane: [Document commands](#/document-commands). Guest MCP allowlist: [Remote MCP](#/remote-mcp).
 
@@ -53,6 +53,7 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Cut selection | project | `edit.delete` | `Backspace` | — | `clipInspector`, `actionBar` | `delete_clips_tool` | `podcast edit delete-clips` | — | — | none · none |
 | Remove track | project | `track.remove` | `Backspace` | — | `trackInspector` | `track_remove_tool` | `podcast doc submit` | — | — | none · none |
 | Split speakers… | project | `track.splitSpeakers` | — (opens Prepare at the track's split prompt, which asks for the speaker count; reached from the track inspector and Commands and shortcuts) | — | `SourceCard`, `trackInspector` | `speaker_split_tool` | `podcast speaker split` | `podcast-speaker-attribution` | — | none · none |
+| Extract bleed from mixed tracks | project | `track.extractBleed` | — (opened from a Prepare topology finding or Commands and shortcuts) | — | `PrepareView` | `debleed_tracks_tool` | `podcast pipeline run` | `podcast-audio-cleanup` | — | none · none |
 | Extract room tone | project | `track.extractRoomTone` | — (Host action in the track inspector; also Commands and shortcuts, MCP and CLI) | — | `trackInspector` | `extract_room_tone_bed_tool` | `podcast track room-tone extract` | `podcast-audio-cleanup` | — | none · none |
 | Remove extracted room tone | project | `track.clearRoomTone` | — (Host action in the track inspector; also Commands and shortcuts, MCP and CLI) | — | `trackInspector` | `clear_extracted_room_tone_bed_tool` | `podcast track room-tone clear` | `podcast-audio-cleanup` | — | none · none |
 | Duck music under speech | project | `track.duckUnderSpeech` | — (Host action in the track inspector; also Commands and shortcuts, MCP and CLI) | — | `trackInspector` | `apply_ducking_tool` | `podcast edit duck` | `podcast-mix-music` | yes | none · none |

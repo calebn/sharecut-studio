@@ -9,7 +9,7 @@ listed in ``pairs`` only: de-bleed handles them on its own. A combined call reco
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, NotRequired
 
 import numpy as np
 from typing_extensions import TypedDict
@@ -42,19 +42,6 @@ FindingKind = Literal["combined_call_recording", "duplicate"]
 ActionId = Literal["replace_with_solo_file", "extract_with_peer", "mute_one_copy"]
 
 
-class PairTopologyWire(TypedDict):
-    """How ``track_id`` relates to ``peer_id``."""
-
-    track_id: str
-    peer_id: str
-    kind: TopologyKind
-    lag_ms: float | None
-    peer_level_db: float | None
-    tracking_frac: float
-    uncarried_frac: float
-    peer_voice_sec: float
-
-
 class PreviewClipWire(TypedDict):
     """A span of the finding's track to listen to, on the timeline."""
 
@@ -66,6 +53,20 @@ class PreviewClipWire(TypedDict):
 class TopologyPreviewWire(TypedDict):
     track_id: str
     clips: list[PreviewClipWire]
+
+
+class PairTopologyWire(TypedDict):
+    """How ``track_id`` relates to ``peer_id``."""
+
+    track_id: str
+    peer_id: str
+    kind: TopologyKind
+    lag_ms: float | None
+    peer_level_db: float | None
+    tracking_frac: float
+    uncarried_frac: float
+    peer_voice_sec: float
+    preview: NotRequired[TopologyPreviewWire]
 
 
 class TopologyActionWire(TypedDict):
@@ -270,7 +271,12 @@ class TrackTopologyService:
         for tid in dialogue_ids:
             audio[tid] = np.asarray(
                 raw_timeline_window(
-                    project, tid, win_start, win_end, sample_rate=DIAGNOSE_SAMPLE_RATE
+                    project,
+                    tid,
+                    win_start,
+                    win_end,
+                    sample_rate=DIAGNOSE_SAMPLE_RATE,
+                    prefer_debleed=True,
                 ),
                 dtype=np.float32,
             )
@@ -290,9 +296,18 @@ class TrackTopologyService:
                 track_id=a,
                 peer_id=b,
             )
-            pairs.extend((_pair_to_wire(fwd), _pair_to_wire(rev)))
             for own in (fwd, rev):
-                if own.kind == "contains_peer" or (own is fwd and own.kind == "duplicate"):
+                wire = _pair_to_wire(own)
+                is_strong_bleed = (
+                    own.kind == "bleed"
+                    and own.peer_level_db is not None
+                    and own.peer_level_db >= -15.0
+                )
+                if (
+                    own.kind == "contains_peer"
+                    or (own is fwd and own.kind == "duplicate")
+                    or is_strong_bleed
+                ):
                     tid, pid = own.track_id, own.peer_id
                     preview = _preview(
                         tid,
@@ -303,8 +318,14 @@ class TrackTopologyService:
                         win_start,
                         duplicate=own.kind == "duplicate",
                     )
-                    build = _combined_finding if own.kind == "contains_peer" else _duplicate_finding
-                    findings.append(build(project, own, preview))
+                    if is_strong_bleed:
+                        wire["preview"] = preview
+                    else:
+                        build = (
+                            _combined_finding if own.kind == "contains_peer" else _duplicate_finding
+                        )
+                        findings.append(build(project, own, preview))
+                pairs.append(wire)
         return {
             "schema": SCHEMA_VERSION,
             "window": {

@@ -101,6 +101,10 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Split speakers…",
     tooltip: "Split this track into one track per speaker",
   },
+  "daw.track.extractBleed": {
+    label: "Extract bleed from mixed tracks",
+    tooltip: "Separate bleed from mixed dialogue tracks",
+  },
   "daw.track.extractRoomTone": {
     label: "Extract room tone",
     tooltip: "Cut a room-tone bed from this track's own quiet stretch",
@@ -672,6 +676,7 @@ export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {
   actionBar: "daw.edit.mute",
   trackInspector: "daw.track.setVolume",
   SourceCard: "daw.media.import",
+  PrepareView: "daw.track.extractBleed",
   trackHeader: "daw.track.soloToggle",
   trackHeadersWell: "daw.track.deselectAll",
   "trackHeaders.soloChip": "daw.track.clearSolo",

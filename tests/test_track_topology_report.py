@@ -174,6 +174,52 @@ def test_clean_mics_and_bleed_need_no_finding(tmp_path: Path, kind: str, level_d
     ).report()
     assert report["findings"] == []
     assert report["summary"] == {"pair_count": 1, "finding_count": 0}
+    if kind == "bleed":
+        bleed_pairs = [p for p in report["pairs"] if p["kind"] == "bleed"]
+        assert len(bleed_pairs) == 1
+        assert bleed_pairs[0]["preview"]["track_id"] == bleed_pairs[0]["track_id"]
+        assert bleed_pairs[0]["preview"]["clips"][0]["voice"] == "both"
+    else:
+        assert all("preview" not in p for p in report["pairs"])
+
+
+def test_report_reads_active_debleed_so_extracted_track_clears_and_undo_restores(
+    tmp_path: Path,
+) -> None:
+    path = _project(tmp_path, "combined")
+    ws = ProjectWorkspace.open(path)
+    assert len(TrackTopologyService(ws).report()["findings"]) == 1
+
+    # Simulate an active de-bled WAV (only the track's clean own voice remains) and verify
+    # disabling or removing track.debleed restores the finding.
+    clean_victim = _scene("clean")["guest"]
+    debleed_dir = ws.project.artifacts_dir() / "debleed"
+    debleed_dir.mkdir(parents=True, exist_ok=True)
+    debleed_wav = debleed_dir / "victim.wav"
+    import hashlib
+    import wave
+
+    from podcast_mcp.models import TrackDebleed
+    from podcast_mcp.util.tracks import track_audio_path
+
+    raw_victim = track_audio_path(ws.project, "victim")
+    with wave.open(str(debleed_wav), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(SR)
+        wav.writeframes(np.clip(clean_victim * 32767.0, -32768, 32767).astype("<i2").tobytes())
+    victim = ws.project.track_by_id("victim")
+    assert victim is not None
+    victim.debleed = TrackDebleed(
+        path="artifacts/debleed/victim.wav",
+        source_sha256=hashlib.sha256(raw_victim.read_bytes()).hexdigest(),
+        config_hash="test",
+        regime="debleed",
+    )
+    assert TrackTopologyService(ws).report()["findings"] == []
+
+    victim.debleed = None
+    assert len(TrackTopologyService(ws).report()["findings"]) == 1
 
 
 def test_duplicate_mixdown_is_one_finding_with_a_talking_preview(tmp_path: Path) -> None:

@@ -652,7 +652,8 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # #5631: replaced legacy off-speaker transcript bleed gate with pre-compression debleed.
 # #5841: raw_timeline_window in ungated_audio is unused by track_evidence; recorded
 # track-evidence samples and keys are unchanged.
-EVIDENCE_CODE_PIN = "88cfd90bd502628a"
+# #5839: prefer_debleed defaults to False on raw_timeline_window; samples/keys unchanged.
+EVIDENCE_CODE_PIN = "2d11962773444b6b"
 EVIDENCE_RECORD_REV_PIN = 3
 
 

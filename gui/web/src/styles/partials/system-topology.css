@@ -1,0 +1,37 @@
+/* Prepare topology cards (#5839). Tokens and rem units only. */
+
+.sys-topology-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.sys-topology-message {
+  margin: 0;
+  color: var(--color-text-primary);
+}
+
+.sys-topology-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.sys-topology-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.sys-topology-action {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.sys-topology-action-note {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-small);
+}

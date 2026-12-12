@@ -931,6 +931,23 @@ export const COMMANDS: Record<string, CommandDef> = {
     notes:
       "Opens Prepare at the split prompt for the inspector track (args { trackId? }); the split runs as a job and is one undo step",
   },
+  "track.extractBleed": {
+    id: "track.extractBleed",
+    mutates: true,
+    category: "edit",
+    label: "Extract bleed from mixed tracks",
+    keywords: [
+      "debleed",
+      "bleed",
+      "separate",
+      "combined call",
+      "peer",
+      "spill",
+    ],
+    when: "hostProjectLoaded",
+    notes:
+      "Separates strong bleed from mixed tracks on the host; undoable from History",
+  },
   "track.extractRoomTone": {
     id: "track.extractRoomTone",
     mutates: true,
@@ -991,7 +1008,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     mutates: true,
     category: "edit",
     label: "Import audio…",
-    keywords: ["add file", "upload", "recording"],
+    keywords: ["add file", "upload", "recording", "replace", "solo"],
     when: "canIngestMedia",
     notes: "Mod+I: Menu or drop on arrange; selected lane or new tracks",
   },

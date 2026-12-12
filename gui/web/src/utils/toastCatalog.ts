@@ -358,6 +358,8 @@ export const TOAST_COPY = {
     `${target} stopped at ${boundary}`,
   "timeline.touchArmed": (target: string, hint: string) =>
     `${target} armed: ${hint}, lift to finish`,
+  "topology.extracted": "Separated bleed from mixed tracks.",
+  "topology.extracting": "Separating bleed from mixed tracks…",
   "trackMeta.queued": "Track metadata change queued. Still sending.",
   "transcript.ignored": (ignored: boolean, suffix: string = "") =>
     `${ignored ? "Ignored selection" : "Restored selection"}${suffix}`,
