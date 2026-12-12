@@ -58,6 +58,8 @@ export const TOAST_COPY = {
     "Studio is out of reach. Ducking is queued and will try to apply when it is back.",
   "edit.clipsDeleted": (ripple: boolean, count: number) =>
     `${ripple ? "Ripple deleted" : "Deleted"} ${count === 1 ? "clip" : `${count} clips`}`,
+  "edit.droppedChapters": (titles: readonly string[]) =>
+    `Removed ${titles.length === 1 ? "chapter" : "chapters"}: ${titles.map((title) => (title === "" ? "A chapter" : JSON.stringify(title))).join(", ")}`,
   "edit.commentReopened": "Comment reopened",
   "edit.commentResolved": "Comment resolved",
   "edit.copiedDuration": (seconds: number) => `Copied ${seconds.toFixed(2)}s`,

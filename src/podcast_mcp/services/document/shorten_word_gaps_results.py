@@ -19,12 +19,15 @@ class ShortenWordGapsApplied(BaseModel):
     span_count: int
     per_track_source: dict[str, list[float]]
     cut_speech: dict[str, Any] | None = None
+    dropped_chapter_titles: list[str] | None = None
 
     @model_serializer(mode="wrap")
     def _drop_unset_cut_speech(self, handler: SerializerFunctionWrapHandler) -> Any:
         data: dict[str, Any] = handler(self)
         if data.get("cut_speech") is None:
             data.pop("cut_speech", None)
+        if not data.get("dropped_chapter_titles"):
+            data.pop("dropped_chapter_titles", None)
         return data
 
 

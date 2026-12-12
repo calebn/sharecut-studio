@@ -198,6 +198,7 @@ export interface ReverseAction {
 
 /** The visible twin of an announcement, with its Undo while one is valid. */
 export interface FeedbackToast {
+  droppedChapterTitles?: readonly string[];
   id: number;
   message: string;
   tone: ToastTone;
@@ -289,6 +290,7 @@ export type ToastProgressJob = {
 };
 
 export interface AnnounceOptions {
+  droppedChapterTitles?: readonly string[];
   action?: ToastAction;
   progressJob?: ToastProgressJob;
   /** Edits of the same kind announced back to back fold into one toast. */

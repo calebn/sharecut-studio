@@ -1,5 +1,6 @@
 import type { HistoryEntryId } from "../types/project";
 import { plainError } from "../utils/plainError";
+import { toastCopy } from "../utils/toastCatalog";
 import type {
   AnnounceOptions,
   DawStore,
@@ -136,6 +137,15 @@ export function toastOwned(record: JobFeedback | undefined): boolean {
   return record.kind === "ready" && record.surface === "toast";
 }
 
+function withDroppedChapters(
+  message: string,
+  titles: readonly string[] | undefined,
+): string {
+  return titles?.length
+    ? `${message}. ${toastCopy("edit.droppedChapters", titles)}`
+    : message;
+}
+
 export function feedbackPatch(
   s: DawStore,
   input: FeedbackInput,
@@ -156,7 +166,10 @@ export function feedbackPatch(
       ? input.message
       : tone === "error"
         ? plainError(input.rawMessage)
-        : input.rawMessage;
+        : withDroppedChapters(
+            input.rawMessage,
+            options.undo ? options.droppedChapterTitles : undefined,
+          );
   const showToast = message !== "" && options.toast !== false;
   if (
     !(input.kind === "jobs" && input.ownedOutcome) &&
@@ -180,6 +193,16 @@ export function feedbackPatch(
   const merged = showToast
     ? mergedEdits(s.feedbackToast, options, tone, baseHead)
     : null;
+  const titles =
+    input.kind === "public" &&
+    tone === "status" &&
+    options.undo &&
+    options.droppedChapterTitles?.length
+      ? options.droppedChapterTitles
+      : [];
+  const combinedTitles = merged
+    ? [...(s.feedbackToast?.droppedChapterTitles ?? []), ...titles]
+    : titles;
   return {
     statusAnnouncement: message,
     statusAnnouncementSeq: id,
@@ -189,7 +212,10 @@ export function feedbackPatch(
             id,
             message:
               merged && options.kind
-                ? mergedToastLabel(options.kind, merged.entries.length)
+                ? withDroppedChapters(
+                    mergedToastLabel(options.kind, merged.entries.length),
+                    combinedTitles,
+                  )
                 : input.kind === "jobs"
                   ? input.toastCopy
                   : message,
@@ -208,6 +234,9 @@ export function feedbackPatch(
               ? { progressJob: options.progressJob }
               : {}),
             kind: options.kind ?? null,
+            ...(combinedTitles.length
+              ? { droppedChapterTitles: combinedTitles }
+              : {}),
             merged,
             lapsed: null,
           },
