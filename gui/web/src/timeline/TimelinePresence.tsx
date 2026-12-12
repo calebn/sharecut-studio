@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import { execute } from "../commands/execute";
+import { useTouchCapable } from "../hooks/useTouchCapable";
 import {
   isObservingClient,
   remotePlayheadSec,
@@ -234,7 +235,8 @@ export const TimelinePresence = memo(function TimelinePresence({
   const host = useRef<HTMLDivElement>(null);
   const rem = useRem(host);
   const pointerKind = useDawStore((s) => s.pointerKind);
-  const hit = presenceHitPx(pointerKind, rem);
+  const touchCapable = useTouchCapable();
+  const hit = presenceHitPx(touchCapable ? "coarse" : pointerKind, rem);
   const flags = useMemo(
     () =>
       presenceFlags(visiblePeople(people, followingClientId), {
