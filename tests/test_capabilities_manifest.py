@@ -34,6 +34,12 @@ def test_capabilities_docs_export_check_passes() -> None:
     assert proc.returncode == 0, proc.stderr + proc.stdout
 
 
+def test_add_chapter_tooltip_describes_only_the_command_effect() -> None:
+    data = json.loads((ROOT / "contracts" / "capabilities.manifest.json").read_text())
+    row = next(cap for cap in data["capabilities"] if cap["id"] == "daw.edit.addChapter")
+    assert row["tooltip"] == "Add a chapter marker at the playhead"
+
+
 def test_keymap_chords_reports_alt_track_height_commands() -> None:
     mod = load_script("check_capabilities_manifest")
     chords = mod._keymap_chords()

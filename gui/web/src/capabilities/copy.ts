@@ -512,7 +512,7 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
   },
   "daw.edit.addChapter": {
     label: "Add chapter at playhead",
-    tooltip: "Add a chapter marker at the playhead · turns Markers on",
+    tooltip: "Add a chapter marker at the playhead",
   },
   "daw.envelope.addPoint": {
     label: "Add envelope point",
