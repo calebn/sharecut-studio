@@ -257,10 +257,6 @@ export function exportResultCopy(paths: readonly string[]): string {
   return `Exported ${plural(paths.length, "file", "files")} to export/`;
 }
 
-export function exportFileName(path: string): string {
-  return path.split(/[\\/]/).pop() || path;
-}
-
 function db(value: number): string {
   const text = Math.abs(value).toFixed(1);
   return value < 0 ? `−${text}` : text;
