@@ -3,9 +3,9 @@ import {
   ATTENTION_POLL_MS,
   type AttentionStatus,
 } from "../services/offlineQueue/offlineAttention";
-import { QUIET_EDIT_FALLBACK_MS } from "../stage/frame/announceAfterNextStatus";
 import { attentionRegionLabel } from "../stage/frame/attentionLabel";
 import { useDawStore } from "../state/dawStore";
+import { QUIET_EDIT_FALLBACK_MS } from "../utils/statusTiming";
 
 type Input = {
   projectPath: string;
