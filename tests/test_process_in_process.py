@@ -6,12 +6,14 @@ import contextlib
 import errno
 import gc
 import io
+import multiprocessing
 import os
 import resource
 import shutil
 import subprocess
 import threading
 import time
+import traceback
 import types
 from dataclasses import replace
 from pathlib import Path
@@ -23,12 +25,13 @@ from ffmpeg_in_process_support import FakeBackend
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.util import process
 from podcast_mcp.util.hashing import sha256_file
-from podcast_mcp.util.host_platform import IOS, MACOS
+from podcast_mcp.util.host_platform import IOS, MACOS, using
 from podcast_mcp.util.process import IN_PROCESS_FFMPEG, IN_PROCESS_FFPROBE, Streams
 from process_child_contract import CASES, run_case
 
 ROW = replace(IOS, media_tools="in_process")
 MIB = 1 << 20
+_NO_DESCRIPTOR_CASE_DEADLINE_SEC = 10.0
 
 
 @pytest.fixture
@@ -135,35 +138,93 @@ def test_a_backend_stuck_in_a_pipe_call_is_abandoned_and_the_reader_sees_eof(
     child.stdin.close()
 
 
-def test_an_abandoned_child_gives_eof_with_no_descriptor_left_to_open(
-    backend: FakeBackend, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(process, "_KILL_GRACE_SEC", 0.1)
-    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
-    outcome: dict[str, Any] = {}
+def test_an_abandoned_child_gives_eof_with_no_descriptor_left_to_open() -> None:
+    context = multiprocessing.get_context("spawn")
+    parent, child = context.Pipe(duplex=False)
+    runner = context.Process(target=_run_no_descriptor_case, args=(child,))
+    try:
+        runner.start()
+    except BaseException:
+        parent.close()
+        child.close()
+        raise
+    else:
+        child.close()
 
-    def scenario() -> None:
-        with process.popen(
-            [IN_PROCESS_FFMPEG, "ignore_kill"], stdin=process.PIPE, stdout=process.PIPE
-        ) as child:
-            probe = os.open(os.devnull, os.O_RDONLY)
-            os.close(probe)
-            resource.setrlimit(resource.RLIMIT_NOFILE, (probe, hard))
-            try:
-                with pytest.raises(OSError) as exhausted:
-                    os.open(os.devnull, os.O_RDONLY)
-                assert exhausted.value.errno == errno.EMFILE
-                child.kill()
-                outcome["code"] = child.wait()
-            finally:
-                resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
-            outcome["eof"] = child.stdout.read()
+    try:
+        if not parent.poll(_NO_DESCRIPTOR_CASE_DEADLINE_SEC):
+            _stop_isolated_case(runner)
+            pytest.fail(
+                f"isolated case exceeded its 10-second deadline (exit code {runner.exitcode})"
+            )
+        try:
+            outcome = parent.recv()
+        except (EOFError, OSError) as exc:
+            pytest.fail(f"isolated case produced no result ({exc}; exit code {runner.exitcode})")
+        runner.join(2)
+        if runner.is_alive():
+            _stop_isolated_case(runner)
+            pytest.fail("isolated case sent a result but did not exit")
+        assert runner.exitcode == 0, outcome.get("error", "isolated case failed")
+        assert outcome == {"code": -9, "eof": b""}
+    finally:
+        parent.close()
+        if runner.is_alive():
+            _stop_isolated_case(runner)
+        runner.close()
 
-    runner = threading.Thread(target=scenario, daemon=True)
+
+def _stop_isolated_case(runner: Any) -> None:
+    runner.terminate()
+    runner.join(2)
+    if runner.is_alive():
+        runner.kill()
+        runner.join(2)
+    if runner.is_alive():
+        pytest.fail("isolated case process survived terminate and kill cleanup")
+
+
+def test_isolated_cleanup_stops_a_benign_worker() -> None:
+    context = multiprocessing.get_context("spawn")
+    waiting = context.Event()
+    runner = context.Process(target=waiting.wait)
     runner.start()
-    runner.join(10)
-    assert not runner.is_alive(), "the with-exit hung after the kill"
-    assert outcome == {"code": -9, "eof": b""}
+    try:
+        _stop_isolated_case(runner)
+        assert not runner.is_alive()
+        assert runner.exitcode is not None
+    finally:
+        if runner.is_alive():
+            _stop_isolated_case(runner)
+        runner.close()
+
+
+def _run_no_descriptor_case(result: Any) -> None:
+    try:
+        process._KILL_GRACE_SEC = 0.1
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        with using(ROW), process.using_in_process_backend(FakeBackend()):
+            with process.popen(
+                [IN_PROCESS_FFMPEG, "ignore_kill"], stdin=process.PIPE, stdout=process.PIPE
+            ) as child:
+                probe = os.open(os.devnull, os.O_RDONLY)
+                os.close(probe)
+                resource.setrlimit(resource.RLIMIT_NOFILE, (probe, hard))
+                try:
+                    with pytest.raises(OSError) as exhausted:
+                        os.open(os.devnull, os.O_RDONLY)
+                    assert exhausted.value.errno == errno.EMFILE
+                    child.kill()
+                    code = child.wait()
+                finally:
+                    resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+                eof = child.stdout.read()
+        result.send({"code": code, "eof": eof})
+    except BaseException as exc:
+        result.send({"error": f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}"})
+        raise
+    finally:
+        result.close()
 
 
 def _open_fds() -> set[str]:
