@@ -1418,11 +1418,13 @@ enforced-by:
 -->
 
 A remote playhead's flag on the Edit ruler is a real button whose own box is
-the press area: 24 px square for a mouse, 44 px square for a finger at the
-default text size, from the last pointer used (`usePointerType`, passed to
-`presenceFlags` as `hit`, so the merge distance and the box are one number). The
-box scales with the root font size but is capped at 48 px, the fixed 24 px
-ruler plus one 24 px marker row, so larger text never takes it into the first
+the press area: 24 px square on a fine-pointer-only device, 44 px square at
+the default text size on a touch-capable device or with coarse input.
+`TimelinePresence` uses `useTouchCapable` and the last input kind and passes
+the chosen `hit` to `presenceFlags`, so the merge distance and box are one
+number; mouse or pen input on a touch-capable device does not reduce the
+target. The box scales with the root font size but is capped at 48 px, the
+fixed 24 px ruler plus one 24 px marker row, so larger text never takes it into the first
 lane. A 16 px pill is drawn inside it. People
 whose boxes would overlap share one `+N` flag, so no two press areas ever
 overlap. The button has `touch-action: manipulation`, so a swipe that starts on
@@ -1440,9 +1442,9 @@ anywhere outside the box is unchanged. The cost was weighed against a 24 px
 tall target, which would break the 44 px floor that `e2e/touch-floor.spec.ts`
 measures on every button.
 
-With a mouse the same holds over the ruler: a press inside the flag's 24 px box
-over the ruler body goes to the flag and does not scrub, seek or fit. Outside
-the box the ruler scrubs and seeks as before.
+The same holds over the ruler: a press inside the flag's box (24 px on a
+fine-pointer-only device) goes to the flag and does not scrub, seek or fit.
+Outside the box the ruler scrubs and seeks as before.
 
 A flag nobody can jump to (a guest link whose stage cannot open where that
 person is) is a plain mark: no button, no press area, and the pointer passes
