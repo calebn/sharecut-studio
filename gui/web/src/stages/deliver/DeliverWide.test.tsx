@@ -129,6 +129,24 @@ describe("Deliver wide layout", () => {
     expect(benchTitle()).not.toHaveFocus();
   });
 
+  it("keeps Escape in a focused Clips trim slider", async () => {
+    renderWide();
+    await userEvent.click(row(/^Clips,/));
+    await userEvent.click(
+      screen.getByRole("button", { name: "More for Nobody asked the river" }),
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Trim" }),
+    );
+    const handle = screen.getByRole("slider", {
+      name: "In handle of Nobody asked the river",
+    });
+    handle.focus();
+    await userEvent.keyboard("{Escape}");
+    expect(handle).toHaveFocus();
+    expect(benchTitle()).not.toHaveFocus();
+  });
+
   it("tabs from Readiness to the open row, its verb, the foot, then the bench", async () => {
     resetDeliverView({ open: "chapters" });
     renderWide({ facts: OPEN_FACTS });
