@@ -319,7 +319,16 @@ export function DeliverStage({
   const lastExport = loading
     ? null
     : { files, running: exporting, nowMs: lastExportNowMs };
-  const feedPart = feed ? <FeedBench {...feed} /> : null;
+  const feedPart = feed ? (
+    <FeedBench
+      {...feed}
+      onOpenSource={(owner) => {
+        if (!guest && !phone && owner === "chapters")
+          outputs.openOutput("chapters", true);
+        else feed.onOpenSource(owner);
+      }}
+    />
+  ) : null;
   const episode = {
     settings,
     total,

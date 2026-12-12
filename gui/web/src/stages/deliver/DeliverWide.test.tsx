@@ -14,6 +14,7 @@ import {
   WIDE_PATH,
   wideProps,
 } from "./deliverWideFixture";
+import { CHAPTER_TROUBLE } from "./feedFixture";
 
 function renderWide(extra: Partial<DeliverStageProps> = {}) {
   const props = wideProps(extra);
@@ -220,6 +221,47 @@ describe("Deliver wide layout", () => {
     update({ state: "ready" });
     expect(benchTitle()).toBe(heading);
     expect(heading).toHaveFocus();
+  });
+
+  it("opens and keeps the Chapters heading focused while chapter data loads", async () => {
+    resetDeliverView({ open: "feed" });
+    const onOpenSource = vi.fn();
+    const { update } = renderWide({
+      state: "loading",
+      feed: { data: feedDataOf(CHAPTER_TROUBLE), access: "host", onOpenSource },
+    });
+    await userEvent.click(
+      screen.getAllByRole("button", { name: /^Edit chapters/ })[0]!,
+    );
+    const heading = benchTitle();
+    expect(heading).toHaveTextContent("Chapters");
+    expect(heading).toHaveFocus();
+    expect(onOpenSource).not.toHaveBeenCalled();
+    update({ state: "ready" });
+    expect(benchTitle()).toBe(heading);
+    expect(heading).toHaveFocus();
+  });
+
+  it("delegates the phone chapter source action to the existing host callback", async () => {
+    const onOpenSource = vi.fn();
+    renderWide({
+      layout: "phone",
+      feed: { data: feedDataOf(CHAPTER_TROUBLE), access: "host", onOpenSource },
+    });
+    await userEvent.click(
+      screen.getAllByRole("button", { name: /^Edit chapters/ })[0]!,
+    );
+    expect(onOpenSource).toHaveBeenCalledWith("chapters");
+  });
+
+  it("delegates other feed sources to the host callback", async () => {
+    resetDeliverView({ open: "feed" });
+    const onOpenSource = vi.fn();
+    renderWide({ feed: { data: feedDataOf(), access: "host", onOpenSource } });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Edit speakers" }),
+    );
+    expect(onOpenSource).toHaveBeenCalledWith("speakers");
   });
 
   it("keeps the feed row's summary while another bench is open", () => {
