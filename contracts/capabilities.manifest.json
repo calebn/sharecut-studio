@@ -594,6 +594,35 @@
       }
     },
     {
+      "id": "daw.track.extractBleed",
+      "label": "Extract bleed from mixed tracks",
+      "effect": "project",
+      "service": "ShareCut Studio command bus \u2192 debleed_tracks pipeline step",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "command": "track.extractBleed",
+        "gui": [
+          "PrepareView"
+        ],
+        "mcp": [
+          "debleed_tracks_tool"
+        ],
+        "cli": "podcast pipeline run",
+        "skill": "podcast-audio-cleanup"
+      },
+      "omit": {
+        "keyboard_reason": "opened from a Prepare topology finding or Commands and shortcuts"
+      },
+      "tooltip": "Separate bleed from mixed dialogue tracks",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.track.extractRoomTone",
       "label": "Extract room tone",
       "effect": "project",

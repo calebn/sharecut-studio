@@ -1578,6 +1578,7 @@ export interface PairTopologyWire {
   tracking_frac: number;
   uncarried_frac: number;
   peer_voice_sec: number;
+  preview?: TopologyPreviewWire;
 }
 
 /** WebAuthn authenticator selection criteria. */

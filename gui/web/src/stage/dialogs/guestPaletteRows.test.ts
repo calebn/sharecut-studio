@@ -123,6 +123,7 @@ const HOST_ONLY_AND_RECORD = [
   "stage.prepare",
   "stage.record",
   "track.duckUnderSpeech",
+  "track.extractBleed",
   "track.splitSpeakers",
   "transcript.adjustTiming",
 ];

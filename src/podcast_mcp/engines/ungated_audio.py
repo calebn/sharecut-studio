@@ -377,8 +377,10 @@ def raw_timeline_window(
     *,
     sample_rate: int = 48_000,
     preserve_channels: bool = False,
+    prefer_debleed: bool = False,
 ) -> np.ndarray:
-    """Decode only selected raw clip windows, retaining all requested frequencies."""
+    """Decode only selected timeline clip windows, optionally preferring active de-bleed WAVs."""
+    from podcast_mcp.engines.debleed_pipeline import resolve_effective_source_path
     from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 
     track = project.track_by_id(track_id)
@@ -389,9 +391,12 @@ def raw_timeline_window(
         )
     spans = SessionTimeline(project).lane_clip_spans(track_id)
     if not spans:
+        src = track_audio_path(project, track_id)
+        if prefer_debleed:
+            src = resolve_effective_source_path(project, track, None, src)
         loader = load_wav_channels_window if preserve_channels else load_whole_mono_window
         window = loader(
-            track_audio_path(project, track_id),
+            src,
             start_sec=start,
             duration_sec=end - start,
             sample_rate=sample_rate,
@@ -407,9 +412,12 @@ def raw_timeline_window(
             mapped = (first, first + hi - lo) if hi - lo > 1e-9 else None
         if mapped is None:
             continue
+        src = resolve_clip_audio_path(project, track, span.clip)
+        if prefer_debleed:
+            src = resolve_effective_source_path(project, track, span.clip, src)
         loader = load_wav_channels_window if preserve_channels else load_whole_mono_window
         window = loader(
-            resolve_clip_audio_path(project, track, span.clip),
+            src,
             start_sec=float(mapped[0]),
             duration_sec=float(mapped[1] - mapped[0]),
             sample_rate=sample_rate,

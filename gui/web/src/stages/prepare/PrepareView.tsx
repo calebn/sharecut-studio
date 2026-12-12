@@ -57,6 +57,8 @@ export type PrepareViewProps = {
   /** The one line the phone shows first: "Getting ready: 2 of 3 done". */
   readySummary: string;
   profilePreparation?: ProfilePreparation | null;
+  /** Plain-language mixed-track / bleed findings for Getting ready (#5839). */
+  topology?: ReactNode;
   /** Names and terms. The speakers come from the named Source cards. */
   terms?: readonly string[];
   onTermsChange?: (terms: string[]) => void;
@@ -174,6 +176,7 @@ export function PrepareView({
   onAdvanced,
   onRowAction,
   onHandoff,
+  topology,
 }: PrepareViewProps) {
   // On a phone the rows fold behind the summary, but a row that needs you or
   // failed has a button the person must reach, so the summary opens when one
@@ -206,10 +209,13 @@ export function PrepareView({
   const root = useRef<HTMLDivElement>(null);
   const compact = useCompact(root);
   useFocusRescue(root, (target) => {
-    if (target.closest("[data-profile-preparation]")) {
+    if (
+      target.closest("[data-profile-preparation]") ||
+      target.closest("[data-topology-cards]")
+    ) {
       return () =>
         root.current?.querySelector<HTMLElement>(
-          ".sys-prepare-summary, .sys-prepare-tools button",
+          "[data-topology-cards] button, .sys-prepare-summary, .sys-prepare-tools button",
         );
     }
     const near = (items: HTMLElement[], at: number) =>
@@ -370,6 +376,7 @@ export function PrepareView({
         </button>
       </h2>
       {profile}
+      {topology}
       <div
         id={ids.readyBody}
         className="sys-prepare-ready-body"
@@ -389,6 +396,7 @@ export function PrepareView({
         {advanced}
       </div>
       {profile}
+      {topology}
       {note}
       <ReadyList rows={rows} onAction={onRow} />
     </section>

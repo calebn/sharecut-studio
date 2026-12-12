@@ -1,7 +1,9 @@
 import { memo, useCallback } from "react";
 import { useProfilePreparation } from "../../hooks/useLevelProfileWarm";
 import { useViewportClass } from "../../hooks/useViewportClass";
+import { TopologyCards } from "../../stages/prepare/TopologyCard";
 import { usePrepareModel } from "../../stages/prepare/usePrepareModel";
+import { useProjectTopology } from "../../stages/prepare/useProjectTopology";
 import { useDawStore } from "../../state/dawStore";
 import { useKeepFocusInView } from "../../ui/useKeepFocusInView";
 import { useStageScroll } from "../useStageScroll";
@@ -30,13 +32,18 @@ function PrepareStageAdapter({ loadFailure }: PrepareStageProps) {
   );
   const model = usePrepareModel();
   const profilePreparation = useProfilePreparation();
+  const topologyCards = useProjectTopology();
+  const topology =
+    topologyCards.length > 0 ? (
+      <TopologyCards cards={topologyCards} />
+    ) : undefined;
   return (
     <PrepareStageView
       shell={shell}
       state={hostStateOf(loaded ? true : null, loadFailure)}
       failure={loadFailure}
       scrollRef={scrollRef}
-      view={{ ...model.view, profilePreparation }}
+      view={{ ...model.view, profilePreparation, topology }}
       advanced={model.advanced}
     />
   );

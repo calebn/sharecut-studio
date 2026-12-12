@@ -192,6 +192,11 @@ const COVERED: Record<string, Proof> = {
     test: "splits with the chosen voice count, then refreshes and says it with Undo",
     shows: /undo: "h2"/,
   },
+  "track.extractBleed": {
+    file: "commands/topologyExtract.test.ts",
+    test: "runs debleed_tracks as a host job, refreshes project, and offers undo when history advances",
+    shows: /undo: "commit-debleed-1"/,
+  },
   "transcript.ignoreWords": {
     file: "commands/transcriptIgnore.test.ts",
     test: "offers Undo on the toast for the history entry the command left",

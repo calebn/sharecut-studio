@@ -147,6 +147,8 @@ export const COMMAND_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "track.remove": "Takes the selected track off the episode",
   "track.splitSpeakers":
     "Opens Prepare to split the track into one track for each speaker",
+  "track.extractBleed":
+    "Runs bleed extraction across mixed tracks using each clean peer track",
   "track.extractRoomTone":
     "Cuts a stretch of room tone from the track's own quiet moments",
   "track.clearRoomTone": "Takes the cut stretch of room tone off the track",

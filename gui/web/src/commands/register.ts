@@ -21,6 +21,7 @@ import { registerRoomToneBedCommands } from "./roomToneBed";
 import { registerSpeakerMoveLaneSpanCommands } from "./speakerMoveLaneSpan";
 import { registerSpeakerSplitCommands } from "./speakerSplit";
 import { registerStageHandoffCommand } from "./stageHandoff";
+import { registerTopologyExtractCommands } from "./topologyExtract";
 import { registerTrackMixCommands } from "./trackMix";
 import { registerTranscriptIgnoreCommands } from "./transcriptIgnore";
 import { registerTranscriptRangeCommands } from "./transcriptRange";
@@ -53,6 +54,7 @@ export function registerDawCommands(): void {
   registerHostCommands();
   registerProjectMediaCommands();
   registerSpeakerSplitCommands();
+  registerTopologyExtractCommands();
   registerTranscriptViewCommands();
   registerClipMoveCommands();
   registerTrackMixCommands();

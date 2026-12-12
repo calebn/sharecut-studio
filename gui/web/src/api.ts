@@ -380,6 +380,16 @@ export {
 export type { SplitSpeakersRequest } from "./api/speakerSplit";
 export { startSplitSpeakersJob } from "./api/speakerSplit";
 export type {
+  PairTopologyWire,
+  PreviewClipWire,
+  TopologyActionWire,
+  TopologyFindingWire,
+  TopologyPreviewWire,
+  TopologyQuery,
+  TrackTopologyReport,
+} from "./api/topology";
+export { loadProjectTopology } from "./api/topology";
+export type {
   TranscriptExportFile,
   TranscriptExportResult,
   TranscriptFormat,

@@ -6,7 +6,6 @@ import {
   setTrackMetaCommand,
   startSplitSpeakersJob,
 } from "../../api";
-import { playSpan } from "../../commands/playSpan";
 import {
   executePointerCommand,
   runPointerCommand,
@@ -35,6 +34,7 @@ import {
 import { toastCopy } from "../../utils/toastCatalog";
 import { MIN_VOICES, type SplitProgress, sourceTracks } from "./prepareMappers";
 import type { SourceActions } from "./prepareTypes";
+import { startSoloSpanPreview, stopSoloSpanPreview } from "./soloSpanPreview";
 
 const NAME_SAVE_MS = 600;
 const HEAR_SEC = 4;
@@ -160,7 +160,7 @@ export function usePrepareSources(input: {
   const timers = useRef(new Map<string, { timer: number; name: string }>());
   const latest = useRef({ projectPath, tracks, chosenVoices });
   latest.current = { projectPath, tracks, chosenVoices };
-  const soloBefore = useRef<Record<string, boolean> | null>(null);
+  const previewToken = useRef<number | null>(null);
 
   // A typed name is shown at once and saved a moment after the last key.
   const saveName = useCallback((trackId: string, name: string) => {
@@ -215,28 +215,25 @@ export function usePrepareSources(input: {
   // Hearing a voice solos it for a moment; the solo goes back when it stops.
   useEffect(() => {
     if (isPlaying || playingId === null) return;
-    setPlayingId(null);
-    if (soloBefore.current) {
-      useDawStore.getState().setSoloMap(soloBefore.current);
-      soloBefore.current = null;
+    if (previewToken.current !== null) {
+      stopSoloSpanPreview(previewToken.current);
+    } else {
+      setPlayingId(null);
     }
-    useDawStore.getState().setSoloPreview(false);
   }, [isPlaying, playingId]);
 
   useEffect(
     () => () => {
-      if (soloBefore.current) {
-        useDawStore.getState().setSoloMap(soloBefore.current);
-        soloBefore.current = null;
+      if (previewToken.current !== null) {
+        stopSoloSpanPreview(previewToken.current);
       }
-      useDawStore.getState().setSoloPreview(false);
     },
     [],
   );
 
   const hear = useCallback((id: string) => {
     const store = useDawStore.getState();
-    if (store.isPlaying && soloBefore.current) {
+    if (store.isPlaying && previewToken.current !== null) {
       store.setIsPlaying(false);
       return;
     }
@@ -244,15 +241,20 @@ export function usePrepareSources(input: {
       (row) => row.track_id === id,
     );
     const start = first?.timeline_start ?? first?.start ?? 0;
-    const preview = playSpan(start, start + HEAR_SEC, 0, () => {
-      soloBefore.current = store.soloTracks;
-      store.setSoloMap({ [id]: true });
-      store.setSoloPreview(true);
+    const preview = startSoloSpanPreview({
+      trackId: id,
+      start,
+      end: start + HEAR_SEC,
+      onStop: () => {
+        previewToken.current = null;
+        setPlayingId(null);
+      },
     });
     if (preview.status === "disabled") {
       store.announceStatus(preview.reason, { tone: "error" });
       return;
     }
+    previewToken.current = preview.token;
     setPlayingId(id);
   }, []);
 

@@ -477,7 +477,7 @@ Known limits: a combined recording whose level control drifts by 5 dB or more, o
 
 Each finding carries a timeline preview of its track (`engines/topology_preview.py`): the ten seconds holding the most of whichever voice talks less, given at least 2 s of each, the earliest of equal spots, started in a pause up to 1 s earlier when one keeps nearly as much (within 0.5 s). The peer's speaker talks where the clean peer track sits 12 dB over its room (shifted by the reported lag) and the track does not lead it by 9 dB or more, each against its own voice (so the owner echoing into the clean mic does not count), and the track's own speaker where the track does while the peer is quiet (100 ms margin each side); runs under 100 ms do not count. When no ten seconds hold both, two five-second clips stand in, one per voice (`peer`, then `own`), each left out with under 1 s of its voice. Two clips on one span (a recording under about 5 s) become one. A duplicate's preview is the ten seconds with the most talking. With fewer than two dialogue tracks nothing is decoded.
 
-Still open on #5693: the Prepare → Analyze card that shows these findings with its Replace / Extract buttons, and Case 4 (a multi-speaker track with no reference peer).
+The Prepare stage (`gui/web/src/stages/prepare/TopologyCard.tsx` and `track.extractBleed`) surfaces cards from this report for `combined_call_recording`, `duplicate`, and loud `bleed` (`peer_level_db >= -15`) with decision-preview playback and Replace / Extract / Mute actions; `independent`, `unknown`, and quieter bleed stay hidden. Case 4 (a multi-speaker track with no reference peer) remains open.
 
 ## Assigning speakers
 
