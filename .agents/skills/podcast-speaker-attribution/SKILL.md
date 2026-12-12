@@ -31,11 +31,11 @@ Before enroll/compare on a new episode, ask how many distinct speakers (and name
 | Normal episode pipeline | Let `precorrect_transcript` gate speaker pass |
 | Same-room bleed cleanup | `enroll` → `gate-track --apply` → [podcast-mute-bleed](podcast-mute-bleed/SKILL.md) |
 | Compare all tracks at one moment | `podcast speaker compare --start X --end Y` |
-| Several people on one recording, want a lane each | `split --track T --speakers N --dry-run`, then `--apply` (below). The host can do it in Studio: track inspector → **Split speakers…** (a speaker count only: no names, no enrollment, owner crosstalk only; type each name on the new track's Source card; names and `--enroll` are MCP/CLI); Studio does not report overlap (the MCP/CLI result carries `crosstalk_sec`) and offers one Undo |
+| Several people on one recording, want a lane each | `split --track T --speakers N --dry-run`, then `--apply` (below). The host can do it in Studio from Prepare's **Getting ready** entry card, any unsplit dialogue Source card, or track inspector → **Split speakers…**, using the inline **Split speakers** panel: required speaker count (`2` to `8`, never guessed), optional names and source-second **Voice sample** bounds (**Hear sample**), **Find voices** (`dry_run: true`) preview surfacing per-voice **Hear**, confidence %, **Low confidence**, and **Overlapping speech**, and 1-undo **Apply split** (owner crosstalk mode only; CLI/MCP also offer `--crosstalk both|lane`) |
 | Two people on one mic, keep one lane | `enroll --speaker A --track T --start … --end …` (repeat per person) |
 | Debug one window | `podcast speaker score` or `speaker_score_tool` |
 | Re-build profiles after source media change | `podcast speaker enroll` then `gate-track --dry-run` |
-| Speaker model not downloaded | Skip; precorrect continues with glossary + cross-track. Download it with `podcast bootstrap --component speaker-ecapa` or **Get** on the Models sheet (or the Source card's model row) in Studio |
+| Speaker model not downloaded | Skip; precorrect continues with glossary + cross-track. Download it with `podcast bootstrap --component speaker-ecapa` or **Get** on the Models sheet (or the **Split speakers** panel's inline model row) in Studio |
 
 ## Commands
 
@@ -56,7 +56,7 @@ podcast speaker split --project PATH --track T --enroll "NAME=START:END" … --a
 
 ## Split one recording into a lane per speaker
 
-Studio's **Split speakers…** (Prepare stage) does not send an enrollment; the API still accepts `enrollment` (source seconds) from the CLI and agents.
+Studio's **Split speakers** panel (Prepare stage) opens from **Getting ready**, any unsplit dialogue Source card, or **Split speakers…**, requires `2` to `8` speakers, accepts optional speaker names and source-second **Voice sample** enrollment spans, and runs a `dry_run: true` **Find voices** preview before committing **Apply split** in one undo step; the CLI and agents use `SpeakerService.split_speakers` directly with `enrollment` (source seconds).
 
 1. Ask how many people talk and their names. The count is required; never guess it.
 2. Ask the user to confirm a few seconds of only each speaker (source seconds) and pass them as `--enroll NAME=START:END` / `enrollment={"Name": [[s, e]]}`. Enrollment names the lanes and keeps clustering from splitting one voice.

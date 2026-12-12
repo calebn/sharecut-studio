@@ -32,6 +32,32 @@ describe("startSplitSpeakersJob", () => {
       speaker_count: 3,
       names: ["Ana", "Ben", "Cy"],
       enrollment: { Ana: [[1.5, 6]] },
+      dry_run: false,
+    });
+  });
+
+  it("posts dry_run: true when requesting a split preview", async () => {
+    const job = { id: "s-preview", kind: "split_speakers" };
+    hostFetch.mockResolvedValue(
+      new Response(JSON.stringify({ job }), { status: 200 }),
+    );
+    await expect(
+      startSplitSpeakersJob("/tmp/ep/episode.sharecut", {
+        trackId: "room",
+        speakerCount: 2,
+        names: null,
+        enrollment: null,
+        dryRun: true,
+      }),
+    ).resolves.toEqual(job);
+    const [, init] = hostFetch.mock.calls[0]!;
+    expect(JSON.parse(init.body)).toEqual({
+      path: "/tmp/ep/episode.sharecut",
+      track_id: "room",
+      speaker_count: 2,
+      names: null,
+      enrollment: null,
+      dry_run: true,
     });
   });
 
