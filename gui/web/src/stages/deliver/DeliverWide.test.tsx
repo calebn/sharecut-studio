@@ -180,6 +180,30 @@ describe("Deliver wide layout", () => {
     }
   });
 
+  it("keeps the Listen heading focusable while its bench is loading", async () => {
+    const { update } = renderWide({ state: "loading", exportState: DONE });
+    const listenRow = row(/^Listen link,/);
+    listenRow.focus();
+
+    await userEvent.keyboard("{Enter}");
+
+    const heading = benchTitle();
+    expect(heading).toHaveTextContent("Listen link");
+    expect(heading).toHaveFocus();
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(listenRow).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(heading).toHaveFocus();
+    await userEvent.keyboard("{Escape}");
+    expect(listenRow).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(heading).toHaveFocus();
+
+    update({ state: "ready" });
+    expect(benchTitle()).toBe(heading);
+    expect(heading).toHaveFocus();
+  });
+
   it("keeps the feed row's summary while another bench is open", () => {
     resetDeliverView({ open: "episode" });
     renderWide({
