@@ -2,8 +2,9 @@ import type { Page } from "@playwright/test";
 
 export async function recordLiveLog(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const spoken: string[] = [];
-    (window as unknown as { __liveLog: string[] }).__liveLog = spoken;
+    const timed: { text: string; at: number }[] = [];
+    (window as unknown as { __timedLiveLog: typeof timed }).__timedLiveLog =
+      timed;
     let bound: Element | null = null;
     let observer: MutationObserver | null = null;
     const bind = () => {
@@ -15,7 +16,9 @@ export async function recordLiveLog(page: Page): Promise<void> {
       bound = region;
       observer = new MutationObserver(() => {
         const text = region.textContent?.trim();
-        if (text) spoken.push(text);
+        if (text) {
+          timed.push({ text, at: performance.now() });
+        }
       });
       observer.observe(region, {
         childList: true,
@@ -32,7 +35,15 @@ export async function recordLiveLog(page: Page): Promise<void> {
 }
 
 export async function liveLog(page: Page): Promise<string[]> {
+  return (await timedLiveLog(page)).map((entry) => entry.text);
+}
+
+export async function timedLiveLog(
+  page: Page,
+): Promise<{ text: string; at: number }[]> {
   return page.evaluate(() => [
-    ...((window as unknown as { __liveLog?: string[] }).__liveLog ?? []),
+    ...((
+      window as unknown as { __timedLiveLog?: { text: string; at: number }[] }
+    ).__timedLiveLog ?? []),
   ]);
 }

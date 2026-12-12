@@ -18,7 +18,7 @@ import { assertDisposableE2eProject, e2eProjectPath } from "./env";
 import { fontsReady } from "./fontsReady";
 import { createEpisodeFromHome, openHome } from "./home";
 import { test } from "./isolatedProject";
-import { liveLog, recordLiveLog } from "./liveLog";
+import { liveLog, recordLiveLog, timedLiveLog } from "./liveLog";
 import {
   createRelocatedE2eProject,
   removeRelocatedE2eProject,
@@ -381,10 +381,34 @@ test.describe("Stage shell on desktop", () => {
       return ((await response.json()) as ProjectView).chapters.length;
     };
     const before = await chapterCount();
+    await recordLiveLog(page);
     await openStageProject(page, isolatedProject);
     await goToStage(page, "deliver");
     await openDeliverOutput(page, "Chapters");
     await page.getByRole("button", { name: "Add at playhead" }).click();
+    await page.waitForFunction(() => {
+      const log = (
+        window as unknown as { __timedLiveLog: { text: string; at: number }[] }
+      ).__timedLiveLog;
+      const confirmation = log.find(
+        (entry) => entry.text === "Added Chapter 1 at 0:00",
+      );
+      return confirmation && performance.now() - confirmation.at >= 3500;
+    });
+    const events = await timedLiveLog(page);
+    const confirmation = events.find(
+      (entry) => entry.text === "Added Chapter 1 at 0:00",
+    );
+    expect(confirmation).toBeDefined();
+    const relevant = events.filter(
+      (entry) =>
+        entry.at >= confirmation!.at && entry.at < confirmation!.at + 3500,
+    );
+    expect(
+      relevant.filter((entry) =>
+        /^Needs attention\. \d+ pending$/.test(entry.text),
+      ),
+    ).toEqual([]);
     await expect.poll(chapterCount).toBe(before + 1);
     await page.getByRole("button", { name: /^Remove Chapter/ }).click();
     await expect.poll(chapterCount).toBe(before);
