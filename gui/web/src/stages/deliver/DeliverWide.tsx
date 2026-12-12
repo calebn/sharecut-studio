@@ -65,14 +65,21 @@ export function DeliverWide({
     seen.current = benchFocus;
     heading.current.focus();
   });
-  const benchScroll = useStageScroll("deliver", `bench:${open}`, ".dv-bench");
+  const benchScroll = useStageScroll(
+    "deliver",
+    `bench:${open}`,
+    ".dv-bench",
+    true,
+  );
+  const stackedScroll = useStageScroll("deliver", "stacked", undefined, true);
   const wide = useRef<HTMLElement | null>(null);
   const wideRef = useCallback(
     (node: HTMLElement | null) => {
       wide.current = node;
       benchScroll(node);
+      stackedScroll(node);
     },
-    [benchScroll],
+    [benchScroll, stackedScroll],
   );
   useResizeObserver(
     () => wide.current?.querySelector(".dv-rail-foot"),
@@ -84,7 +91,7 @@ export function DeliverWide({
       );
     },
   );
-  const railScroll = useStageScroll("deliver", "rail", ".dv-rail-list");
+  const railScroll = useStageScroll("deliver", "rail", ".dv-rail-list", true);
   const headingValue = useMemo<BenchHeading>(
     () => ({ level: 2, ref: heading, title: benchTitle }),
     [benchTitle],

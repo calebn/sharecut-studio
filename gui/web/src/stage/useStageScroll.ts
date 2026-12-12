@@ -11,12 +11,15 @@ const MAX_RESTORE_FRAMES = 12;
  *
  * Returns a callback ref for a wrapper; `selector` names the scroller inside
  * it (the wrapper itself when omitted), because the scroller may mount after
- * the wrapper does.
+ * the wrapper does. For responsive hosts that alternate between scrolling
+ * and non-scrolling layouts, opt in with `activeScrollHost` so a layout clamp
+ * does not replace the last offset of the inactive host.
  */
 export function useStageScroll(
   stage: StageId,
   key: string,
   selector?: string,
+  activeScrollHost = false,
 ): (node: HTMLElement | null) => void {
   // A project switch clears the stage view, but the old DOM node can still be
   // detached afterwards.  Include the epoch in the ref identity so that the
@@ -35,26 +38,58 @@ export function useStageScroll(
       const saved =
         useDawStore.getState().stageViews[stage]?.panelScroll[key] ?? 0;
       let top = saved;
+      let restoreTop = saved;
       let frame = 0;
       let tries = 0;
+      const isActive = (el: HTMLElement) =>
+        !activeScrollHost ||
+        /^(auto|scroll)$/.test(getComputedStyle(el).overflowY);
+      let active = false;
       const restore = () => {
         const el = scroller();
-        if (el) {
-          el.scrollTop = saved;
-          if (el.scrollTop === saved) return;
-        }
+        if (el && isActive(el)) {
+          el.scrollTop = restoreTop;
+          if (el.scrollTop === restoreTop) return;
+        } else if (activeScrollHost) return;
         // The list can mount or measure after its wrapper: try again next frame.
         if (++tries < MAX_RESTORE_FRAMES)
           frame = requestAnimationFrame(restore);
       };
-      restore();
+      const updateActive = () => {
+        const el = scroller();
+        const next = !!el && isActive(el);
+        if (next && !active) {
+          restoreTop = top;
+          tries = 0;
+          cancelAnimationFrame(frame);
+          restore();
+        }
+        active = next;
+      };
+      if (activeScrollHost) updateActive();
+      else restore();
+      const observer = activeScrollHost
+        ? new ResizeObserver(updateActive)
+        : null;
+      observer?.observe(node);
+      const initialScroller = scroller();
+      if (initialScroller && initialScroller !== node)
+        observer?.observe(initialScroller);
       const onScroll = (e: Event) => {
-        if (e.target === scroller()) top = (e.target as HTMLElement).scrollTop;
+        const el = scroller();
+        if (
+          e.target === el &&
+          el &&
+          isActive(el) &&
+          (!activeScrollHost || active)
+        )
+          top = el.scrollTop;
       };
       node.addEventListener("scroll", onScroll, true);
       cleanup.current = () => {
         cancelAnimationFrame(frame);
         node.removeEventListener("scroll", onScroll, true);
+        observer?.disconnect();
         if (
           top !== saved &&
           useDawStore.getState().projectEpoch === projectEpoch
@@ -63,6 +98,6 @@ export function useStageScroll(
         }
       };
     },
-    [stage, key, selector, projectEpoch],
+    [stage, key, selector, projectEpoch, activeScrollHost],
   );
 }
