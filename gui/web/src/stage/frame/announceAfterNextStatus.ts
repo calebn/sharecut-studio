@@ -1,7 +1,5 @@
 import { useDawStore } from "../../state/dawStore";
-
-/** An edit that announces nothing of its own still gets its reminder spoken. */
-export const QUIET_EDIT_FALLBACK_MS = 1500;
+import { QUIET_EDIT_FALLBACK_MS } from "../../utils/statusTiming";
 
 /**
  * Says `text` in the status slot after the next announcement lands, or after a

@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../../state/dawStore";
-import {
-  announceAfterNextStatus,
-  QUIET_EDIT_FALLBACK_MS,
-} from "./announceAfterNextStatus";
+import { QUIET_EDIT_FALLBACK_MS } from "../../utils/statusTiming";
+import { announceAfterNextStatus } from "./announceAfterNextStatus";
 
 const REMINDER = "You changed the host's episode, and everyone sees it.";
 

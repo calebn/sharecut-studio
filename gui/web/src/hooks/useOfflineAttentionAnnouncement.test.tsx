@@ -88,7 +88,7 @@ describe("useOfflineAttentionAnnouncement", () => {
       (props) => useOfflineAttentionAnnouncement(props),
       { initialProps: input },
     );
-    await act(() =>
+    act(() =>
       useDawStore.getState().announceStatus("Chapter added", { toast: false }),
     );
     rerender({ ...input, pending: 1 });
@@ -114,7 +114,7 @@ describe("useOfflineAttentionAnnouncement", () => {
       { initialProps: input },
     );
     await act(() => vi.advanceTimersByTime(1000));
-    await act(() =>
+    act(() =>
       useDawStore.getState().announceStatus("Chapter added", { toast: false }),
     );
     await act(() => vi.advanceTimersByTime(3499));
