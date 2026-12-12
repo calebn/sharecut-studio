@@ -883,6 +883,7 @@ Keyboard **`=` / `+` / `-` / `\`** (zoom in / out / fit session width) require *
 | `GET /api/audio?path=&kind=&track_id=&rerender=` | Stream premix / stem / raw via `PlayService` (Range + ETag) |
 | `GET /api/waveform-snap?path=&track_id=&start=&end=` | Windowed inaudible-cut ticks + islands for the snap overlay |
 | `GET /api/project/prosody?path=` | Cached prosody profile per dialogue track mapped to the timeline via `SessionTimeline` (`PlayService.prosody_overlay`); reads the `analyze_prosody` cache only, never computes (#719) |
+| `GET /api/project/topology?path=&start=&end=` | Host-only read-only track topology report over dialogue pairs (`TrackTopologyService.report`, #5839); optional timeline `start`/`end` bounds (default caps at 30 min, `window.truncated`). No guest twin (`_HOST_GATE`). Preview spans play via the existing `GET /api/audio` (`kind=raw`, `track_id=preview.track_id`) or `POST /api/range-audio` routes |
 | `GET /api/history/diff?path=&from_index=&to_index=` | Snapshot delta |
 | `POST /api/document/command?path=` | Typed document commands (`UndoHistory`, `SetClipFade`, `TrimClipEdge`, `SetEnvelope`, `AddChapter`, …) |
 | `POST /api/review/{token}/daw/document/command` | Guest document commands (capability-gated; see [host-online-relay.md](host-online-relay.md)) |

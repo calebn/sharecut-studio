@@ -73,6 +73,8 @@ from podcast_mcp.services.document import (
     HistoryDiffResult,
     HistoryService,
     PlayService,
+    TrackTopologyReport,
+    TrackTopologyService,
 )
 from podcast_mcp.services.document_sync import (
     VIEW_PROJECTION_QUERY_DESCRIPTION,
@@ -551,6 +553,28 @@ def get_project_prosody(
     """Cached prosody profile per dialogue track, timeline-mapped, for the DAW overlay (#719)."""
     project_path = resolve_project(path, request)
     return PlayService(ProjectWorkspace.open(project_path)).prosody_overlay()
+
+
+@router.get(
+    "/api/project/topology",
+    dependencies=_HOST_GATE,
+    response_model=TrackTopologyReport,
+)
+def get_project_topology(
+    request: Request,
+    path: str = Query(..., description="Path to episode.sharecut"),
+    start: float | None = Query(None, description="Optional timeline window start in seconds"),
+    end: float | None = Query(None, description="Optional timeline window end in seconds"),
+) -> TrackTopologyReport:
+    """Read-only track topology report over dialogue track pairs (#5839)."""
+    project_path = resolve_project(path, request)
+    ws = ProjectWorkspace.open(project_path)
+    try:
+        return TrackTopologyService(ws).report(start=start, end=end)
+    except FileNotFoundError as exc:
+        raise coded_exception_error(404, exc, code="audio_file_missing") from exc
+    except ValueError as exc:
+        raise coded_exception_error(400, exc, code="topology_invalid") from exc
 
 
 @router.get("/api/audio", dependencies=_MEDIA_HOST_GATE)

@@ -582,6 +582,12 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.project:get_project_topology",
+      "method": "GET",
+      "path": "/api/project/topology"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.project:forget_recent_project",
       "method": "DELETE",
       "path": "/api/projects/recent"
