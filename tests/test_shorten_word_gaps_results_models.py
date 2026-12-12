@@ -119,3 +119,17 @@ def test_service_returns_unchanged_model(tmp_path):
 
 def test_service_returns_held_model(tmp_path):
     assert isinstance(_shorten(_path(tmp_path, _HELD_WORDS, "h"), 0.35), ShortenWordGapsHeld)
+
+
+def test_receipt_preserves_raw_duplicates_and_omits_empty():
+    titles = ["", "A", "A"]
+    assert (
+        ShortenWordGapsApplied(**_applied(dropped_chapter_titles=titles)).model_dump()[
+            "dropped_chapter_titles"
+        ]
+        == titles
+    )
+    assert (
+        "dropped_chapter_titles"
+        not in ShortenWordGapsApplied(**_applied(dropped_chapter_titles=[])).model_dump()
+    )

@@ -7,12 +7,16 @@ import {
 } from "../edit/clipboard";
 import { useDawStore } from "../state/dawStore";
 import { minimalProject } from "../test/fixtures";
+import { parseHistoryEntryId } from "../types/project";
 import { clearRegisteredCommands, execute } from "./execute";
 import { registerDawCommands } from "./register";
 
 vi.mock("../api", () => ({
   pasteSegment: vi.fn(async () => undefined),
-  rippleDeleteClips: vi.fn(async () => ({ queued: false, asked: false })),
+  rippleDeleteClips: vi.fn(async () => ({
+    undo: null,
+    droppedChapterTitles: [],
+  })),
   deleteClips: vi.fn(async () => undefined),
   duplicateSegment: vi.fn(async () => undefined),
   setTrackMuteCommand: vi.fn(async () => ({})),
@@ -86,6 +90,26 @@ describe("edit.copy/cut/paste", () => {
     expect(getClipboard()?.mode).toBe("copy");
     expect(getClipboard()?.extracts.length).toBe(1);
   });
+
+  it.each(["edit.cut", "edit.rippleDelete"])(
+    "announces the actual receipt from %s",
+    async (command) => {
+      vi.mocked(api.rippleDeleteClips).mockResolvedValueOnce({
+        undo: parseHistoryEntryId("h1"),
+        droppedChapterTitles: ["One", "One"],
+      });
+      expect((await execute(command)).status).toBe("ok");
+      expect(useDawStore.getState().feedbackToast).toMatchObject({
+        undo: parseHistoryEntryId("h1"),
+        droppedChapterTitles: ["One", "One"],
+      });
+      expect(useDawStore.getState().statusAnnouncement).toContain(
+        'Removed chapters: "One", "One"',
+      );
+      expect(useDawStore.getState().selection).toBeNull();
+      if (command === "edit.cut") expect(getClipboard()?.mode).toBe("cut");
+    },
+  );
 
   it("cuts then pastes via PasteSegment extracts", async () => {
     expect((await execute("edit.cut")).status).toBe("ok");

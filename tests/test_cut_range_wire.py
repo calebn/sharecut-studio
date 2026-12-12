@@ -918,3 +918,47 @@ def test_handler_text_no_match_raises(tmp_path):
     with pytest.raises(CodedValueError) as raised:
         _handler_text(_applied(tmp_path), query="zzz")
     assert raised.value.code == "no_transcript_match"
+
+
+@pytest.mark.parametrize("operation", ["range", "text"])
+def test_handler_reports_removed_chapter_titles(tmp_path, operation):
+    from podcast_mcp.models import ChapterMarker, load_project
+
+    path = _applied(tmp_path)
+    project = load_project(Path(path))
+    project.editorial.chapters = [
+        ChapterMarker(time=0.4 if operation == "range" else 1.3, title="Cut")
+    ]
+    save_project(project)
+    if operation == "range":
+        result = _handler_cut(path, start=0.2, end=0.65, mode="ripple", use_inaudible_opt=False)
+    else:
+        result = _handler_text(path, query="h1", use_inaudible_opt=False)
+    assert result["dropped_chapter_titles"] == ["Cut"]
+
+
+def test_cli_and_mcp_report_removed_chapter_titles(tmp_path):
+    from podcast_mcp.models import ChapterMarker, load_project
+
+    def marked(name):
+        path = _applied(tmp_path, name)
+        project = load_project(Path(path))
+        project.editorial.chapters = [ChapterMarker(time=0.4, title='A, "B"')]
+        save_project(project)
+        return path
+
+    cli = _cli(marked("cli"), *RANGE_ARGS)
+    assert cli.exit_code == 0
+    assert cli.stdout.endswith(' Removed chapter: "A, \\"B\\"".\n')
+    json_cli = _cli(marked("json"), *RANGE_ARGS, "--json")
+    assert json.loads(json_cli.stdout)["dropped_chapter_titles"] == ['A, "B"']
+    mcp = mcp_timeline.ripple_delete_tool(marked("mcp"), START, END, False)
+    assert json.loads(mcp)["dropped_chapter_titles"] == ['A, "B"']
+
+
+def test_cli_ripple_summary_displays_legacy_blank_title():
+    from podcast_mcp.cli.edit import _ripple_delete_summary
+
+    assert _ripple_delete_summary({"dropped_chapter_titles": [""]}) == (
+        "Ripple-deleted. Removed chapter: A chapter."
+    )

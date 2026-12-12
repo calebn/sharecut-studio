@@ -83,7 +83,9 @@ const operationRows: Operation[] = [
   {
     name: "edit.rippleDelete clip",
     start: (request) => {
-      apiMocks.rippleDeleteClips.mockReturnValue(request.promise);
+      apiMocks.rippleDeleteClips.mockReturnValue(
+        request.promise.then((undo) => ({ undo, droppedChapterTitles: [] })),
+      );
       return execute("edit.rippleDelete", { clipId: "clip-a" });
     },
     expectedMessage: "Ripple deleted clip",
@@ -93,7 +95,9 @@ const operationRows: Operation[] = [
   {
     name: "edit.cut clip",
     start: (request) => {
-      apiMocks.rippleDeleteClips.mockReturnValue(request.promise);
+      apiMocks.rippleDeleteClips.mockReturnValue(
+        request.promise.then((undo) => ({ undo, droppedChapterTitles: [] })),
+      );
       return execute("edit.cut");
     },
     expectedMessage: "Cut to clipboard",
