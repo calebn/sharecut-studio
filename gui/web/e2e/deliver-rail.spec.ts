@@ -175,35 +175,43 @@ test("at 200% text the rail stacks, keeps every row whole, and Export stays reac
   }
 });
 
+async function setRememberedScroll(host: Locator): Promise<number> {
+  await expect(host).toHaveCSS("overflow-y", "auto");
+  await expect
+    .poll(() => host.evaluate((el) => el.scrollHeight - el.clientHeight))
+    .toBeGreaterThan(2);
+  // Wait for the chosen positive position's event, not a queued initial or
+  // layout-clamp scroll event. The hook records the event, not the assignment.
+  const top = await host.evaluate(
+    (el) =>
+      new Promise<number>((resolve) => {
+        const middle = Math.floor((el.scrollHeight - el.clientHeight) / 2);
+        const target = middle === el.scrollTop ? middle + 1 : middle;
+        const onScroll = () => {
+          if (el.scrollTop !== target) return;
+          el.removeEventListener("scroll", onScroll);
+          resolve(el.scrollTop);
+        };
+        el.addEventListener("scroll", onScroll);
+        el.scrollTop = target;
+      }),
+  );
+  expect(top).toBeGreaterThan(0);
+  return top;
+}
+
 test("stacked Deliver remembers its scroll position across stage switches", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 780, height: 700 });
   await openProject(page, e2eProjectPath, { stage: "deliver" });
   const wide = page.locator(".dv-wide");
-  const before = await wide.evaluate(
-    (el) =>
-      new Promise<{ top: number; height: number; client: number }>(
-        (resolve) => {
-          el.addEventListener(
-            "scroll",
-            () =>
-              resolve({
-                top: el.scrollTop,
-                height: el.scrollHeight,
-                client: el.clientHeight,
-              }),
-            { once: true },
-          );
-          el.scrollTop = Math.floor((el.scrollHeight - el.clientHeight) / 2);
-        },
-      ),
-  );
-  expect(before.height).toBeGreaterThan(before.client);
-  expect(before.top).toBeGreaterThan(0);
+  await expect(bench(page)).toBeVisible();
+  await expect(rail(page)).toBeVisible();
+  const before = await setRememberedScroll(wide);
   await goToStage(page, "edit");
   await goToStage(page, "deliver");
-  await expect.poll(() => wide.evaluate((el) => el.scrollTop)).toBe(before.top);
+  await expect.poll(() => wide.evaluate((el) => el.scrollTop)).toBe(before);
 });
 
 test("stacked and desktop Deliver retain independent positions on layout changes", async ({
@@ -212,28 +220,12 @@ test("stacked and desktop Deliver retain independent positions on layout changes
   await page.setViewportSize({ width: 1280, height: 700 });
   await openProject(page, e2eProjectPath, { stage: "deliver" });
   const list = page.locator(".dv-rail-list");
-  const desktop = await list.evaluate(
-    (el) =>
-      new Promise<number>((resolve) => {
-        el.addEventListener("scroll", () => resolve(el.scrollTop), {
-          once: true,
-        });
-        el.scrollTop = Math.floor((el.scrollHeight - el.clientHeight) / 2);
-      }),
-  );
-  expect(desktop).toBeGreaterThan(0);
+  await expect(bench(page)).toBeVisible();
+  await expect(rail(page)).toBeVisible();
+  const desktop = await setRememberedScroll(list);
   await page.setViewportSize({ width: 780, height: 700 });
   const wide = page.locator(".dv-wide");
-  const stacked = await wide.evaluate(
-    (el) =>
-      new Promise<number>((resolve) => {
-        el.addEventListener("scroll", () => resolve(el.scrollTop), {
-          once: true,
-        });
-        el.scrollTop = Math.floor((el.scrollHeight - el.clientHeight) / 2);
-      }),
-  );
-  expect(stacked).toBeGreaterThan(0);
+  const stacked = await setRememberedScroll(wide);
   await page.setViewportSize({ width: 1280, height: 700 });
   await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(desktop);
   await goToStage(page, "edit");
