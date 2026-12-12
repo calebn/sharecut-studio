@@ -79,6 +79,7 @@ Committed cuts are archived in `editorial.edit_log` (not deleted with `edit_deci
 | `edit_impact_report_tool` | Net seconds shortened (cut span minus the kept `replace_gap_sec` pad, clamped at 0; once per cut, per track in `by_track_sec`) and applied-edit count, from approved edits in `editorial.edit_log` plus any applied decisions still in `edit_decisions`; mutes count as applied but remove no time; segment `start`/`end` stay the gross span |
 | `render_status_tool` | Stem freshness, premix, reconciliation stale, `auto`, and `pending` (true only inside the Studio process; stdio MCP and the CLI read false) |
 | `reconciliation_status_tool` | Transcript/audio drift flag |
+| `GET /api/project/topology?path=&start=&end=` | Host-only (`_HOST_GATE`, no guest twin) thin adapter over `TrackTopologyService.report` returning `TrackTopologyReport` (`api.generated.ts` / `ApiRouteResponses`); optional `start`/`end` timeline seconds, HTTP 400 (`invalid_arguments`, `topology_invalid`, `invalid_audio`) / 404 (`audio_file_missing`). Findings carry timeline `preview.clips[]` on `preview.track_id`; GUI playback reuses existing `POST /api/range-audio` or `GET /api/audio` endpoints rather than adding a new audio route |
 
 Mutation tools return **JSON** with `operation`, echoed input params, and summary fields (`clip_count`, `affected_tracks`, …).
 

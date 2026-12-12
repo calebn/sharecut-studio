@@ -25,6 +25,7 @@ ROUTES = [
     ("GET", "/api/project/meta"),
     ("GET", "/api/waveform-snap"),
     ("GET", "/api/project/prosody"),
+    ("GET", "/api/project/topology"),
     ("GET", "/api/audio"),
     ("GET", "/api/history/diff"),
     ("GET", "/api/history/preview"),

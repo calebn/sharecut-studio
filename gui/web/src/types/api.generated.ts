@@ -1568,6 +1568,18 @@ export interface OfferKit {
   entries: Array<OfferEntry>;
 }
 
+/** How ``track_id`` relates to ``peer_id``. */
+export interface PairTopologyWire {
+  track_id: string;
+  peer_id: string;
+  kind: "independent" | "bleed" | "contains_peer" | "duplicate" | "unknown";
+  lag_ms: number | null;
+  peer_level_db: number | null;
+  tracking_frac: number;
+  uncarried_frac: number;
+  peer_voice_sec: number;
+}
+
 /** WebAuthn authenticator selection criteria. */
 export interface PasskeyAuthenticatorSelectionResponse {
   residentKey: string;
@@ -1787,6 +1799,13 @@ export interface PrecorrectReportUnavailableResponse {
   report_id: string;
   report_version: 1;
   report_status: "unavailable";
+}
+
+/** A span of the finding's track to listen to, on the timeline. */
+export interface PreviewClipWire {
+  voice: "both" | "peer" | "own";
+  start: number;
+  end: number;
 }
 
 export interface ProfileWarmCancelResult {
@@ -3107,7 +3126,51 @@ export interface TimingStep {
   quiet?: QuietSpan | null;
 }
 
+/** One way to resolve a finding, and the tool that does it. */
+export interface TopologyActionWire {
+  id: "replace_with_solo_file" | "extract_with_peer" | "mute_one_copy";
+  label: string;
+  recommended: boolean;
+  tool: string;
+  note: string | null;
+}
+
+export interface TopologyFindingWire {
+  kind: "combined_call_recording" | "duplicate";
+  track_id: string;
+  peer_id: string;
+  message: string;
+  actions: Array<TopologyActionWire>;
+  preview: TopologyPreviewWire;
+}
+
+export interface TopologyPreviewWire {
+  track_id: string;
+  clips: Array<PreviewClipWire>;
+}
+
+export interface TopologySummaryWire {
+  pair_count: number;
+  finding_count: number;
+}
+
+export interface TopologyWindowWire {
+  clock: "timeline";
+  start: number;
+  end: number;
+  truncated: boolean;
+}
+
 export type TrackRole = "dialogue" | "music" | "sfx" | "intro" | "outro";
+
+/** Top-level wire report returned by ``TrackTopologyService.report``. */
+export interface TrackTopologyReport {
+  schema: "track_topology.v1";
+  window: TopologyWindowWire;
+  pairs: Array<PairTopologyWire>;
+  findings: Array<TopologyFindingWire>;
+  summary: TopologySummaryWire;
+}
 
 export interface TrackView {
   range_media_seal?: string;
@@ -3440,6 +3503,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/project": ProjectView | ProjectProjectionPatchResponse;
   readonly "GET /api/project/meta": ProjectMetaResponse;
   readonly "GET /api/project/prosody": ProsodyOverlayReport;
+  readonly "GET /api/project/topology": TrackTopologyReport;
   readonly "GET /api/projects/recent": RecentProjectsResponse;
   readonly "GET /api/proxy/manifest": HostProxyManifestResponse;
   readonly "GET /api/rec/{token}/bootstrap":
