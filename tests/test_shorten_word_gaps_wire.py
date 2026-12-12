@@ -415,3 +415,31 @@ def test_handler_held_returns_the_four_key_dict_and_changes_nothing(tmp_path):
     before = Path(path).read_bytes()
     _check_held(_handler(path))
     _untouched(path, before)
+
+
+def test_handler_reports_removed_chapter_titles(tmp_path):
+    from podcast_mcp.models import ChapterMarker, load_project, save_project
+
+    path = _applied(tmp_path)
+    project = load_project(Path(path))
+    project.editorial.chapters = [ChapterMarker(time=0.4, title="Pause")]
+    save_project(project)
+    assert _handler(path)["dropped_chapter_titles"] == ["Pause"]
+
+
+def test_multiple_shortened_gaps_report_each_committed_chapter_loss(tmp_path):
+    from podcast_mcp.models import ChapterMarker, load_project, save_project
+
+    words = ([(0, 0.2), (1.0, 1.2), (2.0, 2.2)], [(4.0, 4.2), (4.3, 4.5)])
+    path = _path(tmp_path, words)
+    project = load_project(Path(path))
+    project.editorial.chapters = [
+        ChapterMarker(time=0.4, title="First"),
+        ChapterMarker(time=1.4, title="Second"),
+        ChapterMarker(time=5.0, title="Kept"),
+    ]
+    save_project(project)
+    result = _handler(path)
+    assert result["span_count"] == 2
+    assert result["dropped_chapter_titles"] == ["First", "Second"]
+    assert [c.title for c in load_project(Path(path)).editorial.chapters] == ["Kept"]

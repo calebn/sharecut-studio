@@ -249,6 +249,8 @@ Every ripple that removes time (`ripple_delete`, ripple trims) automatically rem
 - Overlapping spans are clamped to surviving material (zero-length → dropped)
 - When a cut or replace squeezes two or more chapters into one printed second, only the latest stays. A legacy group that already shared the second is left alone unless the edit squeezes another chapter into that second; then only the later chapter is kept. A shift alone never drops one. History Undo brings a dropped chapter back exactly. Restore (`revert_applied_edit_tool`) does too for ripple cuts: a dropped chapter that sat on dialogue audio returns with that audio, wherever later edits moved it, and one whose audio a later cut removed returns when that cut is restored. Replace, trim, move segment and ripple-deleting selected clips have no Restore, so their dropped chapters come back through History only.
 
+Direct applied ripple cuts by range, transcript query, shortened gaps or clip deletion report `dropped_chapter_titles` when the committed edit reduces chapter title counts. The list preserves raw titles and multiplicity in pre-cut order; it does not identify which equal-titled marker was removed. Gap edits, held cuts and direct cuts with no title loss omit the field. This receipt does not describe mixed approval or revise operations.
+
 Agents do not need a separate remap call after tighten/NL ripple cuts.
 
 ## Public review share

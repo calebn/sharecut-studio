@@ -26,11 +26,14 @@ class CutRangeRippleApplied(BaseModel):
     per_track_source: dict[str, list[float]]
     cut_speech: dict[str, Any] | None = None
     join_quality: dict[str, Any] | None = None
+    dropped_chapter_titles: list[str] | None = None
 
     @model_serializer(mode="wrap")
     def _drop_unset_optionals(self, handler: SerializerFunctionWrapHandler) -> Any:
         data: dict[str, Any] = handler(self)
         _drop_none(data, "cut_speech", "join_quality")
+        if not data.get("dropped_chapter_titles"):
+            data.pop("dropped_chapter_titles", None)
         return data
 
 
@@ -69,11 +72,14 @@ class RippleDeleteTextApplied(BaseModel):
     span_count: int
     per_track_source: dict[str, list[float]]
     cut_speech: dict[str, Any] | None = None
+    dropped_chapter_titles: list[str] | None = None
 
     @model_serializer(mode="wrap")
     def _drop_unset_cut_speech(self, handler: SerializerFunctionWrapHandler) -> Any:
         data: dict[str, Any] = handler(self)
         _drop_none(data, "cut_speech")
+        if not data.get("dropped_chapter_titles"):
+            data.pop("dropped_chapter_titles", None)
         return data
 
 

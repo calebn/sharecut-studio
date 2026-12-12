@@ -197,3 +197,19 @@ def test_builders_reject_unknown_keys():
         crr.cut_range_result(_ripple(extra=1))
     with pytest.raises(ValidationError):
         crr.ripple_delete_text_result(_text(extra=1))
+
+
+@pytest.mark.parametrize(
+    "model,data",
+    [
+        (crr.CutRangeRippleApplied, _ripple),
+        (crr.RippleDeleteTextApplied, _text),
+    ],
+)
+def test_receipt_preserves_raw_duplicates_and_omits_empty(model, data):
+    titles = ["", "A", "A"]
+    assert (
+        model(**data(dropped_chapter_titles=titles)).model_dump()["dropped_chapter_titles"]
+        == titles
+    )
+    assert "dropped_chapter_titles" not in model(**data(dropped_chapter_titles=[])).model_dump()

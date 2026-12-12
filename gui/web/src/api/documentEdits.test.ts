@@ -33,6 +33,7 @@ import {
   moveClips,
   previewDucking,
   restoreAppliedEdit,
+  rippleDeleteClips,
   selectSessionTakeCommand,
   setClipFade,
   setClipGain,
@@ -908,4 +909,125 @@ describe("applyDuckingCommand", () => {
       queued: true,
     });
   });
+});
+
+describe("ripple clip chapter receipt", () => {
+  const fresh = () => ({
+    ok: true,
+    type: "Applied",
+    history_head_id: "h1",
+    command: {
+      type: "DeleteClip",
+      payload: {
+        result: {
+          operation: "ripple_delete_clips",
+          mode: "ripple",
+          dropped_chapter_titles: ["A, B", "A, B", ""],
+        },
+      },
+    },
+  });
+  it("returns the fresh applied receipt with its own Undo", async () => {
+    vi.mocked(submitQueuedDocumentCommand).mockResolvedValueOnce(fresh());
+    expect(await rippleDeleteClips("/ep", ["c"])).toEqual({
+      undo: "h1",
+      droppedChapterTitles: ["A, B", "A, B", ""],
+    });
+  });
+  it.each([
+    { queued: true },
+    { idempotent: true },
+    { dry_run: true },
+    { ok: false },
+    { type: "Proposed" },
+    { history_head_id: null },
+    { needs_confirmation: true },
+    { unchanged: true },
+    {
+      command: {
+        type: "Other",
+        payload: {
+          result: {
+            operation: "ripple_delete_clips",
+            mode: "ripple",
+            dropped_chapter_titles: ["A"],
+          },
+        },
+      },
+    },
+    {
+      command: {
+        type: "DeleteClip",
+        payload: {
+          result: {
+            operation: "ripple_delete_clips",
+            mode: "ripple",
+            status: "unchanged",
+            dropped_chapter_titles: ["A"],
+          },
+        },
+      },
+    },
+    {
+      command: {
+        type: "DeleteClip",
+        payload: {
+          result: {
+            operation: "ripple_delete_clips",
+            mode: "ripple",
+            needs_confirmation: {},
+            dropped_chapter_titles: ["A"],
+          },
+        },
+      },
+    },
+    { command: { type: "DeleteClip", payload: {} } },
+    {
+      command: {
+        type: "DeleteClip",
+        payload: {
+          result: {
+            operation: "ripple_delete_clips",
+            mode: "ripple",
+            dropped_chapter_titles: [],
+          },
+        },
+      },
+    },
+    {
+      command: {
+        type: "DeleteClip",
+        payload: {
+          result: {
+            operation: "ripple_delete_clips",
+            mode: "ripple",
+            dropped_chapter_titles: ["A", 1],
+          },
+        },
+      },
+    },
+    {
+      command: {
+        type: "DeleteClip",
+        payload: {
+          result: {
+            operation: "ripple_delete_clips",
+            mode: "gap",
+            dropped_chapter_titles: ["A"],
+          },
+        },
+      },
+    },
+  ])(
+    "does not report an unconfirmed or malformed receipt %#",
+    async (override) => {
+      vi.mocked(submitQueuedDocumentCommand).mockResolvedValueOnce({
+        ...fresh(),
+        ...override,
+      });
+      const result = await rippleDeleteClips("/ep", ["c"]);
+      expect(result.droppedChapterTitles).toEqual([]);
+      expect(result.undo).toBe(override.history_head_id === null ? null : "h1");
+    },
+  );
 });
