@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from podcast_mcp.engines import audibility_reuse
-from podcast_mcp.engines.align import load_mono_window
+from podcast_mcp.engines.align import load_whole_mono_window
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.media_probe import probe_media
 from podcast_mcp.engines.mono_downmix import ffmpeg_mono_mean_layout
@@ -389,7 +389,7 @@ def raw_timeline_window(
         )
     spans = SessionTimeline(project).lane_clip_spans(track_id)
     if not spans:
-        loader = load_wav_channels_window if preserve_channels else load_mono_window
+        loader = load_wav_channels_window if preserve_channels else load_whole_mono_window
         window = loader(
             track_audio_path(project, track_id),
             start_sec=start,
@@ -407,7 +407,7 @@ def raw_timeline_window(
             mapped = (first, first + hi - lo) if hi - lo > 1e-9 else None
         if mapped is None:
             continue
-        loader = load_wav_channels_window if preserve_channels else load_mono_window
+        loader = load_wav_channels_window if preserve_channels else load_whole_mono_window
         window = loader(
             resolve_clip_audio_path(project, track, span.clip),
             start_sec=float(mapped[0]),
