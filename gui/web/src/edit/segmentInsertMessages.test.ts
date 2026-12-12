@@ -181,6 +181,46 @@ describe("segmentInsertMessages", () => {
     ).toBe("Inserted Bed over the episode: 0:22 at 0:00");
   });
 
+  it.each(["ripple", "own_lane"] as const)(
+    "reports the preview and acknowledged chapter for %s using chapter time",
+    (placement) => {
+      const preview = insertPreview({
+        at: 61.9,
+        chapter_added: "Preview title",
+      });
+      expect(insertPreviewLines(preview, placement)).toContain(
+        "Adds the chapter Preview title at 1:01.",
+      );
+      const applied = {
+        operation: "insert_segment" as const,
+        affected_tracks: [],
+        clip_count: 1,
+        timeline_duration_sec: 90,
+        segment_id: "a",
+        segment_version: 1,
+        at: 61.9,
+        duration_sec: 22,
+        tracks: {},
+        placement,
+        chapter_added: "Actual normalized title",
+      };
+      expect(segmentInsertedMessage("Bed", applied)).toContain(
+        "Added the chapter Actual normalized title at 1:01",
+      );
+      expect(segmentInsertedMessage("Bed", applied)).not.toContain(
+        "Preview title",
+      );
+      expect(
+        segmentInsertedMessage("Bed", { ...applied, chapter_added: "" }),
+      ).not.toContain("chapter");
+      expect(
+        insertPreviewLines({ ...preview, chapter_added: null }, placement).join(
+          " ",
+        ),
+      ).not.toContain("the chapter");
+    },
+  );
+
   it("says a skipped chapter before the length line and in the toast", () => {
     const skip = "Ad break gets no chapter. Intro already starts at 0:12";
     const preview = insertPreview({ at: 12, chapter_skipped: skip });

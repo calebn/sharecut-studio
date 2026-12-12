@@ -42,6 +42,8 @@ class _SegmentInsertReport(_SegmentInsertResult):
             del data["placement"]
         if "chapter_skipped" in data and data["chapter_skipped"] is None:
             del data["chapter_skipped"]
+        if isinstance(self, SegmentInsertApplied) and data.get("chapter_added") is None:
+            data.pop("chapter_added", None)
         if "timeline_revision" in data and data["timeline_revision"] is None:
             del data["timeline_revision"]
         return data
@@ -72,6 +74,7 @@ class SegmentInsertApplied(_SegmentInsertReport):
 
     dry_run: Literal[False] = False
     operation: Literal["insert_segment"]
+    chapter_added: str | None = None
     affected_tracks: list[str]
     clip_count: int
     timeline_duration_sec: float | None

@@ -8,6 +8,7 @@ import {
   segmentInsertRefusal,
 } from "../api";
 import { SEGMENT_TIMELINE_CHANGED_CODE } from "../utils/apiError";
+import { chapterClock } from "../utils/chapterRules";
 import { formatTimeShort } from "../utils/time";
 
 export type InsertPosition = "start" | "end" | "playhead";
@@ -143,17 +144,33 @@ const duckingLine = (row: SegmentRow | null): string =>
       ? "It plays at the level it was saved with until you run ducking (podcast edit duck), which lowers music under speech."
       : "It plays at the level it was saved with. It was not saved to duck under dialogue.";
 
+function chapterMessage(
+  title: string | null | undefined,
+  skipped: string | undefined,
+  at: number,
+  tense: "Adds" | "Added",
+): string | null {
+  if (skipped) return skipped;
+  return title ? `${tense} the chapter ${title} at ${chapterClock(at)}` : null;
+}
+
 function ownLanePreviewLines(
   preview: SegmentInsertPreview,
   row: SegmentRow | null,
 ): string[] {
   const tracks = preview.tracks_added.length;
+  const chapter = chapterMessage(
+    preview.chapter_added,
+    preview.chapter_skipped,
+    preview.at,
+    "Adds",
+  );
   const where = tracks > 1 ? `${tracks} new tracks` : "a new track";
   return [
     `Adds ${formatTimeShort(preview.duration_sec)} at ${formatTimeShort(preview.at)} on ${where}.`,
     "Nothing already in the episode moves.",
     duckingLine(row),
-    ...(preview.chapter_skipped ? [`${preview.chapter_skipped}.`] : []),
+    ...(chapter ? [`${chapter}.`] : []),
     `The episode becomes ${formatTimeShort(preview.timeline_duration_after_sec)} long.`,
   ];
 }
@@ -189,7 +206,13 @@ export function insertPreviewLines(
   const lanes = preview.tracks_added.length;
   if (lanes > 0)
     lines.push(lanes === 1 ? "Adds a new lane." : `Adds ${lanes} new lanes.`);
-  if (preview.chapter_skipped) lines.push(`${preview.chapter_skipped}.`);
+  const chapter = chapterMessage(
+    preview.chapter_added,
+    preview.chapter_skipped,
+    preview.at,
+    "Adds",
+  );
+  if (chapter) lines.push(`${chapter}.`);
   lines.push(
     `The episode becomes ${formatTimeShort(preview.timeline_duration_after_sec)} long.`,
   );
@@ -202,7 +225,13 @@ export function segmentInsertedMessage(
 ): string {
   const where = applied.placement === "own_lane" ? " over the episode" : "";
   const base = `Inserted ${name}${where}: ${formatTimeShort(applied.duration_sec)} at ${formatTimeShort(applied.at)}`;
-  return applied.chapter_skipped ? `${base}. ${applied.chapter_skipped}` : base;
+  const chapter = chapterMessage(
+    applied.chapter_added,
+    applied.chapter_skipped,
+    applied.at,
+    "Added",
+  );
+  return chapter ? `${base}. ${chapter}` : base;
 }
 
 export function segmentInsertQueuedMessage(name: string): string {

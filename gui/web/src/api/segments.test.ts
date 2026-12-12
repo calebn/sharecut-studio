@@ -305,7 +305,8 @@ describe("segment insert", () => {
   it("lists exactly the keys of the applied fixture", () => {
     expect(Object.keys(applied).sort()).toEqual(
       SEGMENT_INSERT_APPLIED_KEYS.filter(
-        (k) => k !== "placement" && k !== "chapter_skipped",
+        (k) =>
+          k !== "placement" && k !== "chapter_skipped" && k !== "chapter_added",
       ).sort(),
     );
   });
@@ -332,6 +333,22 @@ describe("segment insert", () => {
       if (!outcome.queued)
         expect("chapter_skipped" in outcome.applied).toBe(false);
     }
+  });
+
+  it("keeps only a string chapter_added from the applied receipt", async () => {
+    for (const value of ["Actual title", null, 3, { title: "Wrong" }]) {
+      vi.mocked(submitDocumentCommand).mockResolvedValue(
+        envelope({ ...applied, chapter_added: value }),
+      );
+      const outcome = await insertSegment("/p", { segment_id: "a-1", at: 2 });
+      expect(outcome.queued).toBe(false);
+      if (!outcome.queued) {
+        if (typeof value === "string")
+          expect(outcome.applied.chapter_added).toBe(value);
+        else expect("chapter_added" in outcome.applied).toBe(false);
+      }
+    }
+    expect(SEGMENT_INSERT_APPLIED_KEYS).toContain("chapter_added");
   });
 
   it("forwards placement only when the request carries it", async () => {

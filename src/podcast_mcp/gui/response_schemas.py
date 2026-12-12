@@ -343,6 +343,7 @@ class KitApplyEntryResponse(BaseModel):
     timeline_duration_sec: float | None = None
     tracks: dict[str, str]
     chapter_skipped: str | None = None
+    chapter_added: str | None = None
     history_head_id: str | None = None
 
 

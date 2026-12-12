@@ -1422,6 +1422,7 @@ export interface KitApplyEntryResponse {
   timeline_duration_sec?: number | null;
   tracks: Record<string, string>;
   chapter_skipped?: string | null;
+  chapter_added?: string | null;
   history_head_id?: string | null;
 }
 
