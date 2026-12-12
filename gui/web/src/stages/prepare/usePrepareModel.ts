@@ -177,6 +177,7 @@ export function usePrepareModel(): PrepareModel {
     activityJob,
     isPlaying,
     canIngest,
+    mayManage,
   });
   const { cleanup, onCleanup } = useCleanup(workingSet);
   const vocabulary = useVocabulary(

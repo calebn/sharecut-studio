@@ -25,6 +25,7 @@ import type { CleanupSettings } from "./PrepareView";
 import type { PreparePhase } from "./prepareAnnouncement";
 import type { PrepareSession, PrepareSource } from "./prepareTypes";
 import type { ReadyRowData, ReadyRowId } from "./ReadyList";
+import { isTrackSplittable } from "./splitSpeakersModel";
 import { type LanguageStatus, recordedLanguageName } from "./useLanguageStatus";
 import { languageName } from "./whisperLanguages";
 
@@ -206,7 +207,7 @@ function offersSplit(
   track: TrackView,
   input: Pick<SessionsInput, "mayManage">,
 ): boolean {
-  return input.mayManage && !track.speaker_split_id && hasMedia(track);
+  return isTrackSplittable(track, input.mayManage);
 }
 
 function audioTime(track: TrackView): string | undefined {

@@ -211,4 +211,44 @@ describe("SplitSpeakersPanel", () => {
       mode: "apply",
     });
   });
+
+  it("blocks Apply split with a clear reason when an optional sample becomes incomplete after preview", async () => {
+    const onRun = vi.fn();
+    const sig = JSON.stringify({
+      trackId: "t1",
+      speakerCount: 2,
+      names: null,
+      enrollment: null,
+    });
+    render(
+      <SplitSpeakersPanel
+        {...baseProps({
+          onRun,
+          previews: { t1: { result: PREVIEW, signature: sig } },
+        })}
+      />,
+    );
+    await userEvent.type(screen.getByLabelText("Number of people"), "2");
+    expect(
+      screen.getByRole("button", { name: "Apply split" }),
+    ).not.toHaveAttribute("aria-disabled", "true");
+
+    await userEvent.type(
+      screen.getByLabelText("Sample from (Speaker 1)"),
+      "0:05",
+    );
+    expect(
+      screen.getByText("Enter both From and To times, or clear both."),
+    ).toBeVisible();
+    const applyBtn = screen.getByRole("button", { name: "Apply split" });
+    expect(applyBtn).toBeDisabled();
+    expect(applyBtn).toHaveAccessibleDescription(
+      "Fix the highlighted voice sample or name fields first.",
+    );
+    await userEvent.click(applyBtn);
+    expect(onRun).not.toHaveBeenCalled();
+
+    await userEvent.clear(screen.getByLabelText("Sample from (Speaker 1)"));
+    expect(screen.getByRole("button", { name: "Apply split" })).toBeEnabled();
+  });
 });

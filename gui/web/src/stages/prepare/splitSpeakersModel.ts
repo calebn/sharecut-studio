@@ -20,15 +20,21 @@ export type ResolvedSpeakerDraft = {
   hasValidSample: boolean;
 };
 
+export function isTrackSplittable(
+  track: TrackView,
+  mayManage: boolean,
+): boolean {
+  return (
+    Boolean(track.has_source_audio ?? track.media_path) &&
+    splitSpeakersBlocker(track, mayManage) === null
+  );
+}
+
 export function splittableTracksOf(
   tracks: readonly TrackView[],
   mayManage: boolean,
 ): TrackView[] {
-  return tracks.filter(
-    (track) =>
-      Boolean(track.has_source_audio ?? track.media_path) &&
-      splitSpeakersBlocker(track, mayManage) === null,
-  );
+  return tracks.filter((track) => isTrackSplittable(track, mayManage));
 }
 
 /**
