@@ -308,26 +308,35 @@ describe("Deliver wide layout", () => {
   });
 
   it("opens each bench at its own scroll offset", async () => {
-    renderWide();
-    const body = document.querySelector<HTMLElement>(
-      ".dv-bench",
-    ) as HTMLElement;
-    let top = 0;
-    Object.defineProperty(body, "scrollTop", {
-      configurable: true,
-      get: () => top,
-      set: (v: number) => {
-        top = v;
-      },
-    });
-    top = 240;
-    fireEvent.scroll(body);
-    await userEvent.click(row(/^Chapters,/));
-    expect(benchTitle()).toHaveTextContent("Chapters");
-    expect(top).toBe(0);
-    await userEvent.click(row(/^Episode file,/));
-    expect(benchTitle()).toHaveTextContent("Episode file");
-    expect(top).toBe(240);
+    // jsdom does not load the responsive stylesheet; model the desktop host
+    // before the callback ref attaches, as the browser's CSS does.
+    const style = document.createElement("style");
+    style.textContent = ".dv-bench { overflow-y: auto; }";
+    document.head.append(style);
+    try {
+      renderWide();
+      const body = document.querySelector<HTMLElement>(
+        ".dv-bench",
+      ) as HTMLElement;
+      let top = 0;
+      Object.defineProperty(body, "scrollTop", {
+        configurable: true,
+        get: () => top,
+        set: (v: number) => {
+          top = v;
+        },
+      });
+      top = 240;
+      fireEvent.scroll(body);
+      await userEvent.click(row(/^Chapters,/));
+      expect(benchTitle()).toHaveTextContent("Chapters");
+      expect(top).toBe(0);
+      await userEvent.click(row(/^Episode file,/));
+      expect(benchTitle()).toHaveTextContent("Episode file");
+      expect(top).toBe(240);
+    } finally {
+      style.remove();
+    }
   });
 
   it("opens Episode from the foot Export without a stored pick or a focus move", async () => {

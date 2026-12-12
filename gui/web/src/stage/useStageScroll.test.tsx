@@ -153,4 +153,42 @@ describe("useStageScroll", () => {
       340,
     );
   });
+  it("retains an inactive host's offset through clamping and restores on activation", () => {
+    let notify: ResizeObserverCallback = () => {};
+    const original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(callback: ResizeObserverCallback) {
+        notify = callback;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    function Responsive() {
+      const ref = useStageScroll("edit", "responsive", undefined, true);
+      return <div ref={ref} data-testid="host" style={{ overflowY: "auto" }} />;
+    }
+    try {
+      const { getByTestId, unmount } = render(<Responsive />);
+      const host = scroller(getByTestId("host"));
+      host.scrollTop = 240;
+      fireEvent.scroll(host);
+      host.style.overflowY = "visible";
+      act(() => notify([], {} as ResizeObserver));
+      host.scrollTop = 0;
+      fireEvent.scroll(host);
+      host.style.overflowY = "auto";
+      // A clamped event queued by the layout change can arrive before the
+      // observer detects reactivation. It must not erase the prior position.
+      fireEvent.scroll(host);
+      act(() => notify([], {} as ResizeObserver));
+      expect(host.scrollTop).toBe(240);
+      unmount();
+      expect(
+        useDawStore.getState().stageViews.edit?.panelScroll.responsive,
+      ).toBe(240);
+    } finally {
+      globalThis.ResizeObserver = original;
+    }
+  });
 });
