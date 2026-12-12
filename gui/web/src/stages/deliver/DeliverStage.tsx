@@ -322,7 +322,17 @@ export function DeliverStage({
   const feedPart = feed ? (
     <FeedBench
       {...feed}
-      onOpenSource={(owner) => {
+      onOpenSource={(owner, chapterAt) => {
+        if (
+          !guest &&
+          !loading &&
+          owner === "chapters" &&
+          chapterAt !== undefined &&
+          chapterEdits.focusUntitledTitleAt(chapterAt)
+        ) {
+          if (!phone) outputs.openOutput("chapters");
+          return;
+        }
         if (!guest && !phone && owner === "chapters")
           outputs.openOutput("chapters", true);
         else feed.onOpenSource(owner);

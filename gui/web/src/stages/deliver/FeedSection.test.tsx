@@ -1172,6 +1172,19 @@ describe("chapter trouble leads the strip", () => {
     expect(onOpenSource).toHaveBeenCalledWith("chapters");
   });
 
+  it("passes the singleton's exact position from the strip", async () => {
+    const view = {
+      ...CHAPTER_ONE,
+      findings: CHAPTER_ONE.findings.map((finding) => ({
+        ...finding,
+        chapterAt: 312.4,
+      })),
+    };
+    const { user, onOpenSource } = setup(view);
+    await user.click(strip().getByRole("button", { name: /Edit chapters/ }));
+    expect(onOpenSource).toHaveBeenCalledWith("chapters", 312.4);
+  });
+
   it("says 1 thing left for a single untitled chapter", () => {
     setup(CHAPTER_ONE);
     expect(strip().getByText("1 thing left")).toBeInTheDocument();

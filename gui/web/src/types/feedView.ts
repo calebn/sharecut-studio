@@ -94,6 +94,7 @@ export type Finding = {
   platform: string | null;
   message: string;
   fix: Fix | null;
+  chapterAt?: number | null;
 };
 
 /** What the service knows about the file on disk. Writing and failing are a surface's own request states. */

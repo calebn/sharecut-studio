@@ -51,6 +51,44 @@ function open(c: Case, props: { readOnly?: boolean; withSource?: boolean }) {
 }
 
 describe("FeedChecks chapter findings", () => {
+  it.each([
+    0,
+    7.4,
+    null,
+    undefined,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    "7.4" as unknown as number,
+  ])("passes only a finite chapter target (%s)", async (chapterAt) => {
+    const onOpenSource = vi.fn();
+    render(
+      <FeedChecks
+        findings={[
+          {
+            key: "item.chapters",
+            severity: "warn",
+            platform: null,
+            message: "Untitled",
+            fix: null,
+            chapterAt,
+          },
+        ]}
+        summary="one"
+        onFix={vi.fn()}
+        onOpenSource={onOpenSource}
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", {
+        name: "Edit chapters: Untitled",
+        hidden: true,
+      }),
+    );
+    if (typeof chapterAt === "number" && Number.isFinite(chapterAt))
+      expect(onOpenSource).toHaveBeenCalledWith("chapters", chapterAt);
+    else expect(onOpenSource).toHaveBeenCalledWith("chapters");
+  });
+
   it.each(WITH_FINDINGS)(
     "$name offers Edit chapters per finding",
     async (c) => {

@@ -3,9 +3,10 @@ import { SystemIcon } from "../../system/SystemIcon";
 import type { Finding, Fix, Severity } from "../../types/feedView";
 import { Button, Pill } from "../../ui";
 import {
-  findingSource,
+  findingSourceArgs,
   fixLabel,
-  type SourceOwner,
+  type OpenSource,
+  openFindingSource,
   sortFindings,
 } from "./feedLogic";
 
@@ -24,7 +25,7 @@ type Props = {
   /** A link that can only read shows the findings without buttons. */
   readOnly?: boolean;
   inPlace?: (fix: Fix) => boolean;
-  onOpenSource?: (owner: SourceOwner) => void;
+  onOpenSource?: OpenSource;
 };
 
 /** Every finding, closed by default: the readiness strip already leads with the first one. */
@@ -54,7 +55,7 @@ export function FeedChecks({
               : finding.fix;
           const source =
             !readOnly && finding.fix === null && onOpenSource
-              ? findingSource(finding)
+              ? findingSourceArgs(finding)
               : null;
           return (
             <li
@@ -82,7 +83,7 @@ export function FeedChecks({
               {source && onOpenSource ? (
                 <Button
                   className="fd-finding-fix"
-                  onClick={() => onOpenSource(source)}
+                  onClick={() => openFindingSource(onOpenSource, source)}
                   aria-label={`Edit chapters: ${finding.message}`}
                 >
                   Edit chapters
