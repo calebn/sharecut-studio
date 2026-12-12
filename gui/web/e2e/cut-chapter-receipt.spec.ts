@@ -22,6 +22,7 @@ type Seeded = {
 };
 
 const standardNames = ["Earlier chapter", "Inside chapter", "Later chapter"];
+const blankNames = [" \u0085", "\ufeff", "Later chapter"];
 const longNames = [
   'A long chapter title, with "quoted words" and a detailed description of the opening conversation about the project',
   'A long chapter title, with "quoted words" and a detailed description of the opening conversation about the project',
@@ -83,12 +84,21 @@ for (const action of [
     shortcut: "ControlOrMeta+Backspace",
     compact: true,
   },
+  {
+    label: "legacy blank chapter titles",
+    shortcut: "ControlOrMeta+Backspace",
+    blank: true,
+  },
 ]) {
   test(`host ${action.label} names both actually dropped chapters, and Undo restores them`, async ({
     page,
   }) => {
     if (action.compact) await page.setViewportSize({ width: 960, height: 600 });
-    const names = action.compact ? longNames : standardNames;
+    const names = action.blank
+      ? blankNames
+      : action.compact
+        ? longNames
+        : standardNames;
     await withShareableProject(
       async (projectPath) => {
         const snapshot = async () => {
@@ -119,10 +129,12 @@ for (const action of [
           .toEqual(["Later chapter"]);
         const toast = page.locator(".ui-toast-region--app .ui-toast");
         await expect(toast).toContainText(
-          `Removed chapters: ${names
-            .slice(0, 2)
-            .map((name) => JSON.stringify(name))
-            .join(", ")}`,
+          action.blank
+            ? "Removed chapters: A chapter, A chapter"
+            : `Removed chapters: ${names
+                .slice(0, 2)
+                .map((name) => JSON.stringify(name))
+                .join(", ")}`,
         );
         if (action.compact) {
           const undo = toast.getByRole("button", { name: "Undo", exact: true });
