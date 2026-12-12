@@ -107,6 +107,42 @@ describe("Readiness as the rail header", () => {
       screen.getByRole("button", { name: "Resolve comments" }),
     ).toHaveFocus();
   });
+
+  it("returns focus to the rail toggle when the focused fix is resolved", () => {
+    const { rerender } = render(<Rail rows={readinessRows(OPEN_FACTS)} />);
+    const fix = screen.getByRole("button", { name: "Resolve comments" });
+    fix.focus();
+    expect(fix).toHaveFocus();
+
+    rerender(<Rail rows={readinessRows(CLEAR_FACTS)} />);
+
+    expect(
+      screen.queryByRole("button", { name: "Resolve comments" }),
+    ).toBeNull();
+    expect(toggle()).toHaveFocus();
+  });
+
+  it("does not take focus from an unrelated control during resolution", () => {
+    const { rerender } = render(
+      <>
+        <Rail rows={readinessRows(OPEN_FACTS)} />
+        <button type="button">Outside</button>
+      </>,
+    );
+    screen.getByRole("button", { name: "Resolve comments" }).focus();
+    const outside = screen.getByRole("button", { name: "Outside" });
+    outside.focus();
+    expect(outside).toHaveFocus();
+
+    rerender(
+      <>
+        <Rail rows={readinessRows(CLEAR_FACTS)} />
+        <button type="button">Outside</button>
+      </>,
+    );
+
+    expect(screen.getByRole("button", { name: "Outside" })).toHaveFocus();
+  });
 });
 
 describe("Readiness as a section", () => {

@@ -1,6 +1,7 @@
-import { useId } from "react";
+import { useId, useRef } from "react";
 import { Skeleton } from "../../system/Skeleton";
 import { StatusRow } from "../../system/StatusRow";
+import { useFocusRescue } from "../../system/useFocusRescue";
 import type { StageId } from "../../types/stage";
 import { type ReadinessRow, readinessSummary } from "./deliverLogic";
 
@@ -29,9 +30,14 @@ export function Readiness({
 }: Props) {
   const id = useId();
   const listId = useId();
+  const root = useRef<HTMLElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  useFocusRescue(root, (target) =>
+    target.closest(".dv-readiness-list") ? () => toggle.current : () => null,
+  );
   if (state === "loading") {
     return (
-      <section className="dv-readiness" aria-label="Readiness">
+      <section ref={root} className="dv-readiness" aria-label="Readiness">
         <Skeleton layout="list" rows={4} />
       </section>
     );
@@ -43,6 +49,7 @@ export function Readiness({
   const summary = readinessSummary(rows);
   return (
     <section
+      ref={root}
       className="dv-readiness"
       data-variant={rail ? "rail" : undefined}
       aria-labelledby={id}
@@ -50,6 +57,7 @@ export function Readiness({
       {rail ? (
         <h2 id={id} className="dv-section-title">
           <button
+            ref={toggle}
             type="button"
             className="sys-status-toggle dv-readiness-toggle"
             aria-expanded={shown}
