@@ -140,6 +140,7 @@ export interface SegmentInsertApplied {
   tracks: Record<string, string>;
   placement?: SegmentPlacement;
   chapter_skipped?: string;
+  chapter_added?: string;
 }
 
 export const SEGMENT_INSERT_APPLIED_KEYS = [
@@ -154,6 +155,7 @@ export const SEGMENT_INSERT_APPLIED_KEYS = [
   "tracks",
   "placement",
   "chapter_skipped",
+  "chapter_added",
 ] as const satisfies readonly (keyof SegmentInsertApplied)[];
 
 export type SegmentInsertOutcome =
@@ -315,6 +317,9 @@ function appliedInsert(value: unknown): SegmentInsertApplied {
     ),
     ...(value.placement === "own_lane"
       ? { placement: "own_lane" as const }
+      : {}),
+    ...(typeof value.chapter_added === "string"
+      ? { chapter_added: value.chapter_added }
       : {}),
     ...(typeof value.chapter_skipped === "string"
       ? { chapter_skipped: value.chapter_skipped }

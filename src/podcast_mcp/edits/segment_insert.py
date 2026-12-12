@@ -290,6 +290,8 @@ def insert_segment(
         project.chapters.sort(key=lambda marker: marker.time)
     update_timeline_duration(project)
     extra: dict[str, Any] = {} if placement == "ripple" else {"placement": placement}
+    if chapter.added:
+        extra["chapter_added"] = chapter.added
     if chapter.skipped:
         extra["chapter_skipped"] = chapter.skipped
     return change_summary(

@@ -106,6 +106,49 @@ describe("InsertSegmentHost", () => {
     expect(toast?.undo).toBe("h-9");
   });
 
+  it.each([
+    {
+      applied: { ...APPLIED, chapter_added: "Actual welcome" },
+      message:
+        "Inserted Cold open: 0:22 at 0:00. Added the chapter Actual welcome at 0:00",
+    },
+    {
+      applied: {
+        ...APPLIED,
+        chapter_skipped:
+          "Cold open gets no chapter. Topic already starts at 0:00",
+      },
+      message:
+        "Inserted Cold open: 0:22 at 0:00. Cold open gets no chapter. Topic already starts at 0:00",
+    },
+    { applied: APPLIED, message: "Inserted Cold open: 0:22 at 0:00" },
+  ])(
+    "reports the acknowledged chapter outcome, not the preview: $message",
+    async ({ applied, message }) => {
+      vi.mocked(api.previewSegmentInsert).mockResolvedValue(
+        insertPreview({ chapter_added: "Preview welcome", at: 0 }),
+      );
+      vi.mocked(api.insertSegment).mockResolvedValue({
+        queued: false,
+        applied,
+        historyHead: "h-9" as never,
+      });
+      render(<InsertSegmentHost />);
+      open();
+      await pickIntro();
+      expect(
+        await screen.findByText("Adds the chapter Preview welcome at 0:00."),
+      ).toBeVisible();
+      await userEvent.click(screen.getByRole("button", { name: "Insert" }));
+      await waitFor(() =>
+        expect(useDawStore.getState().chrome.insertSegmentOpen).toBe(false),
+      );
+      const toast = useDawStore.getState().feedbackToast;
+      expect(toast?.message).toBe(message);
+      expect(toast?.undo).toBe("h-9");
+    },
+  );
+
   it("says an own-lane insert went over the episode, with Undo", async () => {
     vi.mocked(api.insertSegment).mockResolvedValue({
       queued: false,
@@ -163,6 +206,9 @@ describe("InsertSegmentHost", () => {
   });
 
   it("says a queued insert waits for a reconnect, with no Undo and no move claim", async () => {
+    vi.mocked(api.previewSegmentInsert).mockResolvedValue(
+      insertPreview({ chapter_added: "Preview welcome", at: 0 }),
+    );
     vi.mocked(api.insertSegment).mockResolvedValue({
       queued: true,
       historyHead: null,
@@ -170,6 +216,9 @@ describe("InsertSegmentHost", () => {
     render(<InsertSegmentHost />);
     open();
     await pickIntro();
+    expect(
+      await screen.findByText("Adds the chapter Preview welcome at 0:00."),
+    ).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Insert" }));
     await waitFor(() =>
       expect(useDawStore.getState().chrome.insertSegmentOpen).toBe(false),
@@ -179,7 +228,7 @@ describe("InsertSegmentHost", () => {
       "Insert of Cold open queued. Reconnect to send it.",
     );
     expect(toast?.undo).toBeFalsy();
-    expect(toast?.message).not.toMatch(/moved|inserted/i);
+    expect(toast?.message).not.toMatch(/moved|inserted|added the chapter/i);
   });
 
   it("keeps the card open and explains a refusal", async () => {

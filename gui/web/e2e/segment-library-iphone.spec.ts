@@ -312,7 +312,13 @@ const python = process.env.CI
   ? "python"
   : path.join(repoRoot, ".venv/bin/python");
 
-function fixture(prefix: string, name: string, drift = true) {
+function fixture(
+  prefix: string,
+  name: string,
+  drift = true,
+  chapter = false,
+  holdChapter = false,
+) {
   const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   registerE2eCleanupWorkspace(workspaceDir);
   const projectPath = execFileSync(
@@ -323,14 +329,26 @@ function fixture(prefix: string, name: string, drift = true) {
         "import sys",
         "from pathlib import Path",
         "from tests.daw_export_fixture import create_daw_export_project",
-        "from podcast_mcp.models.episode import TrackRole",
+        "from podcast_mcp.models.episode import TrackRole, ChapterMarker",
         "from podcast_mcp.segments.store import SegmentStore",
+        "from podcast_mcp.segments.model import SEGMENT_JSON, segment_json",
+        "from podcast_mcp.services.document.segment_capture import capture_segment",
         "from podcast_mcp.services.app import ProjectWorkspace",
         "from podcast_mcp.services.document import save_segment, report_segment_drift",
         "from podcast_mcp.services.document_sync import submit_segment_insert",
         "ws = create_daw_export_project(Path(sys.argv[1]).resolve())",
+        "if sys.argv[5] == 'hold':",
+        "    ws.project.chapters = [ChapterMarker(time=0, title='Opening')]",
+        "    ws.save()",
         "store = SegmentStore()",
-        "first = save_segment(ws, store, name=sys.argv[2], clip_ids=['moved'], role=TrackRole.INTRO)",
+        "if sys.argv[4] == 'chapter':",
+        "    folder = Path(sys.argv[1]) / 'chapter-capture'",
+        "    captured = capture_segment(ws, name=sys.argv[2], directory=folder, clip_ids=['moved'], role=TrackRole.INTRO)",
+        "    titled = captured.model_copy(update={'chapter_title': 'Synthetic welcome'})",
+        "    (folder / SEGMENT_JSON).write_text(segment_json(titled), encoding='utf-8')",
+        "    first = store.add(folder)",
+        "else:",
+        "    first = save_segment(ws, store, name=sys.argv[2], clip_ids=['moved'], role=TrackRole.INTRO)",
         "if sys.argv[3] == 'drift':",
         "    submit_segment_insert(ws.path, first.id, 'end', version=first.version)",
         "    second = save_segment(ProjectWorkspace.open(ws.path, adopt=False), store, name=sys.argv[2], clip_ids=['overlap'], role=TrackRole.INTRO)",
@@ -342,6 +360,8 @@ function fixture(prefix: string, name: string, drift = true) {
       workspaceDir,
       name,
       drift ? "drift" : "single",
+      chapter ? "chapter" : "no-chapter",
+      holdChapter ? "hold" : "free",
     ],
     {
       cwd: repoRoot,
@@ -435,6 +455,9 @@ for (const { cell, theme, reducedMotion } of withAppearance(REUSE_VIEWPORTS)) {
           const timeline = () =>
             JSON.parse(fs.readFileSync(projectPath, "utf8")).timeline;
           const before = timeline();
+          const chapters = () =>
+            JSON.parse(fs.readFileSync(projectPath, "utf8")).editorial.chapters;
+          const beforeChapters = chapters();
           const openPaletteCard = async (label: string) => {
             await openProjectDialog(page, "palette");
             const search = page.getByRole("combobox", {
@@ -483,11 +506,25 @@ for (const { cell, theme, reducedMotion } of withAppearance(REUSE_VIEWPORTS)) {
             exact: true,
           });
           await expect(apply).toBeEnabled();
+          await expect(
+            insert.getByText("Adds the chapter Synthetic welcome at 0:00."),
+          ).toBeVisible();
           await expectTouchTargets(insert);
           await expectNoHorizontalScroll(page);
           await expectSurfaceAxeClean(page, '[role="dialog"]');
           await apply.tap();
           await expect(insert).toBeHidden();
+          await expect(page.locator(".ui-toast-region--app")).toContainText(
+            "Added the chapter Synthetic welcome at 0:00",
+          );
+          await expect
+            .poll(() =>
+              chapters().some(
+                (chapter: { title: string; time: number }) =>
+                  chapter.title === "Synthetic welcome" && chapter.time === 0,
+              ),
+            )
+            .toBe(true);
           await expect
             .poll(() => timeline().clips.length)
             .toBeGreaterThan(before.clips.length);
@@ -511,6 +548,7 @@ for (const { cell, theme, reducedMotion } of withAppearance(REUSE_VIEWPORTS)) {
             .tap();
           await expect.poll(() => timeline().clips).toEqual(before.clips);
           await expect.poll(() => timeline().tracks).toEqual(before.tracks);
+          await expect.poll(() => chapters()).toEqual(beforeChapters);
           await expect(page.getByRole("dialog")).toHaveCount(0);
           await expect(
             page.locator(
@@ -519,11 +557,73 @@ for (const { cell, theme, reducedMotion } of withAppearance(REUSE_VIEWPORTS)) {
           ).toHaveCount(0);
         },
         undefined,
-        (prefix) => fixture(prefix, name, false),
+        (prefix) => fixture(prefix, name, false, true),
       );
     });
   });
 }
+
+test.describe("segment chapter conflict on a phone viewport", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    deviceScaleFactor: 1,
+  });
+
+  test("reports a skipped chapter from the real own-lane insert and keeps the holder", async ({
+    page,
+  }) => {
+    const name = "Synthetic intro";
+    const skipped =
+      "Synthetic intro gets no chapter. Opening already starts at 0:00";
+    await withShareableProject(
+      async (projectPath) => {
+        await openProject(page, projectPath);
+        const project = () => JSON.parse(fs.readFileSync(projectPath, "utf8"));
+        const before = project();
+        await openProjectDialog(page, "palette");
+        await page
+          .getByRole("combobox", { name: "Search commands" })
+          .fill("Insert segment");
+        await page.getByRole("option", { name: /^Insert segment/ }).tap();
+        const insert = page.getByRole("dialog", { name: "Insert segment" });
+        const label = insert
+          .getByRole("radio", { name: new RegExp(name) })
+          .locator("xpath=ancestor::label[1]");
+        await label.scrollIntoViewIfNeeded();
+        await label.tap();
+        await insert
+          .getByRole("radio", { name: /Play over the episode/ })
+          .tap();
+        await expect(insert.getByText(`${skipped}.`)).toBeVisible();
+        const apply = insert.getByRole("button", {
+          name: "Insert",
+          exact: true,
+        });
+        await expect(apply).toBeEnabled();
+        await apply.tap();
+        await expect(insert).toBeHidden();
+        const toast = page.locator(".ui-toast-region--app");
+        await expect(toast).toContainText(skipped);
+        await expect(toast).not.toContainText(
+          "Added the chapter Synthetic welcome",
+        );
+        await expect
+          .poll(() => project().timeline.clips.length)
+          .toBeGreaterThan(before.timeline.clips.length);
+        expect(project().editorial.chapters).toEqual(before.editorial.chapters);
+        await toast.getByRole("button", { name: "Undo", exact: true }).tap();
+        await expect
+          .poll(() => project().timeline.clips)
+          .toEqual(before.timeline.clips);
+        expect(project().editorial.chapters).toEqual(before.editorial.chapters);
+      },
+      undefined,
+      (prefix) => fixture(prefix, name, false, true, true),
+    );
+  });
+});
 
 type UpdatedClip = {
   id: string;

@@ -859,6 +859,7 @@ def test_the_insert_reports_print_the_same_bytes_as_before(tmp_path: Path, proje
             "at": 4.0,
             "duration_sec": 2.0,
             "operation": "insert_segment",
+            "chapter_added": "Welcome",
             "affected_tracks": ["host", "warm_intro", "warm_intro_2"],
             "clip_count": 4,
             "timeline_duration_sec": 10.0,
@@ -868,7 +869,9 @@ def test_the_insert_reports_print_the_same_bytes_as_before(tmp_path: Path, proje
     )
     cli = runner.invoke(app, ["segment", "insert", project, plain.id, "--at", "end", "--json"])
     assert cli.exit_code == 0, cli.output
-    assert list(json.loads(cli.output)) == list(json.loads(inserted))
+    assert list(json.loads(cli.output)) == [
+        key for key in json.loads(inserted) if key != "chapter_added"
+    ]
 
 
 def test_the_journal_keeps_the_handler_result_in_its_order(tmp_path: Path, project: str) -> None:
@@ -976,6 +979,7 @@ def test_a_moved_comment_prints_the_same_bytes_as_before(tmp_path: Path, project
             "at": 4.0,
             "duration_sec": 2.0,
             "operation": "insert_segment",
+            "chapter_added": "Welcome",
             "affected_tracks": ["host", "warm_intro", "warm_intro_2"],
             "clip_count": 4,
             "timeline_duration_sec": 10.0,
@@ -986,12 +990,13 @@ def test_a_moved_comment_prints_the_same_bytes_as_before(tmp_path: Path, project
     assert load_project(Path(project)).review.comments[0].timeline_start == 8.0
 
 
+@pytest.mark.parametrize("title", [None, "  Welcome  "])
 def test_a_retried_insert_returns_the_stored_result_and_inserts_once(
-    tmp_path: Path, project: str
+    tmp_path: Path, project: str, title: str | None
 ) -> None:
     from podcast_mcp.services.document import SegmentInsertApplied
 
-    segment = _save(tmp_path, "Plain Sting")
+    segment = _save(tmp_path, "Plain Sting", chapter_title=title)
     command = DocumentCommand(
         type="InsertSegment",
         payload={"segment_id": segment.id, "at": 2.0},
@@ -1005,6 +1010,8 @@ def test_a_retried_insert_returns_the_stored_result_and_inserts_once(
     retry = DocumentSyncService.open(project).submit(command)
 
     stored = first["command"]["payload"]["result"]
+    assert stored.get("chapter_added") == ("Welcome" if title else None)
+    assert ("chapter_added" in stored) == (title is not None)
     assert json.dumps(retry["command"]["payload"]["result"]) == json.dumps(stored)
     assert _layout(project) == after_first
     assert json.dumps(SegmentInsertApplied.model_validate(stored).journal()) == json.dumps(stored)
@@ -1036,13 +1043,19 @@ def test_the_web_key_lists_match_the_insert_models() -> None:
     assert keys("SEGMENT_INSERT_APPLIED_KEYS") == set(applied.journal()) | {
         "placement",
         "chapter_skipped",
+        "chapter_added",
     }
+    assert "chapter_added" not in applied.journal()
     assert "placement" not in applied.journal()
     assert "chapter_skipped" not in applied.journal()
     own = applied.model_copy(update={"placement": "own_lane"})
     assert set(own.journal()) == set(applied.journal()) | {"placement"}
     skipped = applied.model_copy(update={"chapter_skipped": "Sting gets no chapter. Intro x"})
     assert skipped.journal()["chapter_skipped"] == "Sting gets no chapter. Intro x"
+    assert "chapter_added" not in skipped.journal()
+    assert json.dumps(
+        SegmentInsertApplied.model_validate(skipped.journal()).journal()
+    ) == json.dumps(skipped.journal())
 
 
 # --- placement: own_lane (issue #1777) -------------------------------------------------------
@@ -1964,6 +1977,8 @@ def test_preview_and_apply_agree_on_chapter_added_and_chapter_skipped(
         revision = {"expected_revision": preview["timeline_revision"]} if with_revision else {}
         applied = _mcp_insert(project, segment.id, at, placement=placement, **revision)
         assert applied.get("chapter_skipped") == preview.get("chapter_skipped")
+        assert applied.get("chapter_added") == preview["chapter_added"]
+        assert ("chapter_added" in applied) == (preview["chapter_added"] is not None)
         added = [title for t, title in _chapter_list(project) if t == at]
         assert added == ([preview["chapter_added"]] if preview["chapter_added"] else [])
         assert (preview["chapter_added"] is None) == ("chapter_skipped" in preview)
@@ -1980,8 +1995,26 @@ def test_applied_result_reports_the_skip_decided_under_the_lock(
     _set_chapters(project, [(2.4, "Intro")])
     applied = _mcp_insert(project, segment.id, 2.0, placement="own_lane")
 
+    assert "chapter_added" not in applied
     assert applied["chapter_skipped"] == "Under Bed gets no chapter. Intro already starts at 0:02"
     assert _chapter_list(project) == [(2.4, "Intro")]
+
+
+def test_applied_result_reports_the_addition_decided_under_the_lock(
+    tmp_path: Path, project: str
+) -> None:
+    _set_chapters(project, [(2.4, "Intro")])
+    segment = _save(tmp_path, "Under Bed", role="music", chapter_title="  Bed starts  ")
+
+    preview = _mcp_insert(project, segment.id, 2.0, dry_run=True, placement="own_lane")
+    assert preview["chapter_added"] is None
+    assert "chapter_skipped" in preview
+    _set_chapters(project, [(3.4, "Intro")])
+    applied = _mcp_insert(project, segment.id, 2.0, placement="own_lane")
+
+    assert applied["chapter_added"] == "Bed starts"
+    assert "chapter_skipped" not in applied
+    assert _chapter_list(project) == [(2.0, "Bed starts"), (3.4, "Intro")]
 
 
 def test_chapter_skipped_is_left_out_when_none(tmp_path: Path, project: str) -> None:
