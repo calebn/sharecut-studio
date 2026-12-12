@@ -10,7 +10,7 @@ import { FeedSection } from "./FeedSection";
 import {
   AGENT_PIN,
   CHAPTER_ONE,
-  CHAPTER_ONLY,
+  CHAPTER_TROUBLE,
   CHECKS,
   CHOOSE_SHOW,
   DRIFTED,
@@ -1154,7 +1154,7 @@ describe("chapter trouble leads the strip", () => {
   };
 
   it("counts both warnings and names the first one", () => {
-    setup(CHAPTER_ONLY);
+    setup(CHAPTER_TROUBLE);
     expect(strip().getByText("2 things left")).toBeInTheDocument();
     expect(
       strip().getByText("A chapter at 5:12 has no title"),
@@ -1162,7 +1162,7 @@ describe("chapter trouble leads the strip", () => {
   });
 
   it("offers Edit chapters on the strip and opens the Chapters list once", async () => {
-    const { user, onOpenSource } = setup(CHAPTER_ONLY);
+    const { user, onOpenSource } = setup(CHAPTER_TROUBLE);
     await user.click(
       strip().getByRole("button", {
         name: "Edit chapters, A chapter at 5:12 has no title",
@@ -1178,15 +1178,15 @@ describe("chapter trouble leads the strip", () => {
   });
 
   it("gives a viewer no button on the strip", () => {
-    setup(CHAPTER_ONLY, { access: "viewer" });
+    setup(CHAPTER_TROUBLE, { access: "viewer" });
     expect(strip().queryByRole("button")).toBeNull();
   });
 
   it("lets a blocker lead with its own fix", () => {
     setup({
-      ...CHAPTER_ONLY,
+      ...CHAPTER_TROUBLE,
       findings: [
-        ...CHAPTER_ONLY.findings,
+        ...CHAPTER_TROUBLE.findings,
         {
           key: "item.enclosure.length",
           severity: "blocker",

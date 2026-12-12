@@ -416,11 +416,6 @@ export const CHAPTER_TROUBLE: FeedView = feedView({
   extra: [UNTITLED_AT_512, SHARED_AT_1000],
 });
 
-export const CHAPTER_ONLY: FeedView = feedView({
-  sections: { chapters: TROUBLE_CHAPTERS },
-  extra: [UNTITLED_AT_512, SHARED_AT_1000],
-});
-
 export const CHAPTER_ONE: FeedView = feedView({
   sections: {
     chapters: derived(
