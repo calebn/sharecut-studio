@@ -100,4 +100,57 @@ describe("useStageScroll", () => {
     rerender(<Keyed name="b" />);
     expect(node.scrollTop).toBe(0);
   });
+
+  it("does not save a stale offset across a project switch and rebinds the node", () => {
+    const { getByTestId, unmount } = render(<Pane selector=".list" />);
+    const list = scroller(getByTestId("list"));
+    list.scrollTop = 340;
+    fireEvent.scroll(list);
+
+    act(() => {
+      useDawStore.getState().hydrate("/tmp/scroll/next.json", minimalProject());
+      useDawStore.getState().setPanelScroll("edit", "script", 125);
+    });
+
+    // The hook's epoch-bound ref is rebound on the same wrapper/list node and
+    // restores the new project's saved offset, rather than the old 340 px.
+    expect(list.scrollTop).toBe(125);
+    expect(useDawStore.getState().stageViews.edit?.panelScroll.script).toBe(
+      125,
+    );
+    unmount();
+    expect(useDawStore.getState().stageViews.edit?.panelScroll.script).toBe(
+      125,
+    );
+  });
+
+  it("clears the old offset for a new project with no saved view", () => {
+    const { getByTestId, unmount } = render(<Pane selector=".list" />);
+    const list = scroller(getByTestId("list"));
+    list.scrollTop = 340;
+    fireEvent.scroll(list);
+    act(() => {
+      useDawStore
+        .getState()
+        .hydrate("/tmp/scroll/fresh.json", minimalProject());
+    });
+    expect(list.scrollTop).toBe(0);
+    unmount();
+    expect(useDawStore.getState().stageViews.edit).toBeUndefined();
+  });
+
+  it("keeps an active pane offset during a same-project refresh", () => {
+    const { getByTestId, unmount } = render(<Pane selector=".list" />);
+    const list = scroller(getByTestId("list"));
+    list.scrollTop = 340;
+    fireEvent.scroll(list);
+    act(() => {
+      useDawStore.getState().hydrate("/tmp/scroll/p.json", minimalProject());
+    });
+    expect(list.scrollTop).toBe(340);
+    unmount();
+    expect(useDawStore.getState().stageViews.edit?.panelScroll.script).toBe(
+      340,
+    );
+  });
 });
