@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { memo } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { execute } from "../commands/execute";
+import { resetTouchSeenForTests } from "../hooks/useTouchCapable";
 import {
   resetServerClock,
   setServerClockOffsetForTests,
@@ -15,6 +16,7 @@ import {
   sampleTrack,
   sessionRoster,
 } from "../test/fixtures";
+import { stubMatchMedia } from "../test/matchMedia";
 import type { SessionClient } from "../types/session";
 import { setRoleBubbleUp } from "../utils/roleBubble";
 import { TimelinePresence } from "./TimelinePresence";
@@ -106,6 +108,7 @@ const xOf = (el: HTMLElement) => el.style.getPropertyValue("--sys-presence-x");
 beforeEach(() => {
   leafRenders.mockClear();
   vi.mocked(execute).mockClear();
+  resetTouchSeenForTests();
 });
 
 afterEach(() => {
@@ -122,6 +125,8 @@ afterEach(() => {
     scrollLeft: 0,
   });
   resetServerClock();
+  resetTouchSeenForTests();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -275,6 +280,16 @@ describe("TimelinePresence", () => {
       act(() => useDawStore.setState({ pointerKind: "coarse" }));
       rerender(<Host />);
       expect(side()).toBe("44px");
+    });
+
+    it("keeps a touch-sized press area on a coarse-capable device after mouse input", () => {
+      stubMatchMedia(true);
+      seed([remote("bea")]);
+      useDawStore.setState({ pointerKind: "fine" });
+      const { container } = render(<Host />);
+      expect(container.querySelector("button.sys-presence-hit")).toHaveStyle({
+        "--sys-presence-hit-w": "44px",
+      });
     });
 
     it("merges people whose press areas overlap into one +N flag", () => {
