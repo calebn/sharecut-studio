@@ -18,6 +18,11 @@ export function useStageScroll(
   key: string,
   selector?: string,
 ): (node: HTMLElement | null) => void {
+  // A project switch clears the stage view, but the old DOM node can still be
+  // detached afterwards.  Include the epoch in the ref identity so that the
+  // node is rebound to the new project's saved offset, and so cleanup can
+  // distinguish a stale callback from an ordinary stage/key unmount.
+  const projectEpoch = useDawStore((state) => state.projectEpoch);
   const cleanup = useRef<(() => void) | null>(null);
 
   return useCallback(
@@ -50,11 +55,14 @@ export function useStageScroll(
       cleanup.current = () => {
         cancelAnimationFrame(frame);
         node.removeEventListener("scroll", onScroll, true);
-        if (top !== saved) {
+        if (
+          top !== saved &&
+          useDawStore.getState().projectEpoch === projectEpoch
+        ) {
           useDawStore.getState().setPanelScroll(stage, key, top);
         }
       };
     },
-    [stage, key, selector],
+    [stage, key, selector, projectEpoch],
   );
 }
