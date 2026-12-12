@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from podcast_mcp.edits.chapter_rules import chapter_title
+from podcast_mcp.util.chapter_title import chapter_title
 
 
 def ripple_delete_summary(result: dict[str, Any]) -> str:
