@@ -14,6 +14,20 @@ import {
   HOST_PARTICIPANT_ID,
   hostRecordSnapshot,
 } from "./recordRoom";
+import { setRootFontSize } from "./rootFontSize";
+import {
+  type Box,
+  endKnobCentre,
+  extendBy,
+  openScriptWithBar,
+  pointerOnBar,
+  SCRIPT_BAR,
+  type ScriptBarProbe,
+  scriptScrollTo,
+  selectWord,
+  settledProbe,
+  wordKeyOnLine,
+} from "./scriptBarFlow";
 import { switchE2eProject } from "./shareableProject";
 import {
   goToStage,
@@ -1050,7 +1064,7 @@ test.describe("Action bar follows and stays clear", () => {
     expect(clip!.y - (box!.y + box!.height)).toBeLessThanOrEqual(16);
   });
 
-  test("hangs above a selected word so the next lines stay clickable", async ({
+  test("hangs below a selected word, and a later word clear of the bar still extends the range", async ({
     page,
   }) => {
     await openEdit(page);
@@ -1064,12 +1078,21 @@ test.describe("Action bar follows and stays clear", () => {
     const word = await words.nth(2).boundingBox();
     await expect
       .poll(async () => (await bar.boundingBox())?.y ?? Number.NaN)
-      .toBeLessThanOrEqual((word?.y ?? 0) + 1);
+      .toBeGreaterThanOrEqual((word?.y ?? 0) + (word?.height ?? 0));
+    const barBox = await bar.boundingBox();
     const count = await words.count();
     let later = -1;
     for (let i = 3; i < count; i++) {
       const box = await words.nth(i).boundingBox();
-      if (box && word && box.y > word.y + word.height) {
+      if (
+        box &&
+        word &&
+        barBox &&
+        box.y > word.y + word.height &&
+        (box.y >= barBox.y + barBox.height ||
+          box.x + box.width <= barBox.x ||
+          box.x >= barBox.x + barBox.width)
+      ) {
         later = i;
         break;
       }
@@ -1327,5 +1350,912 @@ test.describe("Keep on words at 320 px", () => {
         ),
     );
     expect(sent.map((command) => command.type)).toEqual(["RestoreAppliedEdit"]);
+  });
+});
+
+const SCRIPT_BAR_CELLS = [
+  { name: "laptop 1280x800", width: 1280, height: 800, touch: false, font: 16 },
+  { name: "iPad 820x1180", width: 820, height: 1180, touch: true, font: 16 },
+  {
+    name: "laptop 200% text",
+    width: 1280,
+    height: 800,
+    touch: false,
+    font: 32,
+  },
+  { name: "iPad 200% text", width: 820, height: 1180, touch: true, font: 32 },
+] as const;
+
+for (const cell of SCRIPT_BAR_CELLS) {
+  test.describe(`the floating word bar over the Script at ${cell.name}`, () => {
+    test.use({
+      viewport: { width: cell.width, height: cell.height },
+      hasTouch: cell.touch,
+    });
+
+    async function open(page: Page): Promise<void> {
+      await page.addInitScript(() => {
+        localStorage.setItem("sharecut.coachTipSeen.selectionHandles", "1");
+      });
+      await openScriptWithBar(page, projectPath);
+      if (cell.font !== 16) await setRootFontSize(page, cell.font);
+      await scriptScrollTo(page, 0);
+    }
+
+    function expectBelowOrDocked(probe: ScriptBarProbe): void {
+      const bar = probe.bar as Box;
+      const selected = probe.selected as Box;
+      if (cell.font === 16 || bar.top >= selected.bottom) {
+        expect(bar.top).toBeGreaterThanOrEqual(selected.bottom);
+        return;
+      }
+      if (bar.bottom <= selected.top) return;
+      expectInsideScript(probe);
+    }
+
+    function expectInsideScript(probe: ScriptBarProbe): void {
+      const bar = probe.bar as Box;
+      expect(bar.top).toBeGreaterThanOrEqual(probe.region.top);
+      expect(bar.bottom).toBeLessThanOrEqual(probe.region.bottom);
+    }
+
+    function expectOnScreen(probe: ScriptBarProbe): void {
+      expect(probe.bar).not.toBeNull();
+      const bar = probe.bar as Box;
+      expect(bar.left).toBeGreaterThanOrEqual(0);
+      expect(bar.top).toBeGreaterThanOrEqual(0);
+      expect(bar.right).toBeLessThanOrEqual(probe.viewport.width);
+      expect(bar.bottom).toBeLessThanOrEqual(probe.viewport.height);
+      expect(probe.headerOverlap).toBe(0);
+      expect(probe.headerButtons.filter((b) => b.covered)).toEqual([]);
+      if (cell.touch)
+        for (const button of probe.barButtons)
+          expect(button.height, button.name).toBeGreaterThanOrEqual(44);
+    }
+
+    test("sits below a mid-turn word, so a click on the line above still reaches its word", async ({
+      page,
+    }) => {
+      await open(page);
+      await selectWord(page, await wordKeyOnLine(page, 1), cell.touch);
+      const probe = await settledProbe(page);
+      expectOnScreen(probe);
+      expectBelowOrDocked(probe);
+      expect(probe.lineAbove.length).toBeGreaterThan(0);
+      expect(probe.lineAbove.filter((w) => w.covered)).toEqual([]);
+      const above = probe.lineAbove.at(-1)?.key ?? "";
+      await selectWord(page, above, cell.touch);
+      await expect(selectionBar(page)).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(selectionBar(page)).toBeHidden();
+    });
+
+    test("sits below a first-line word and leaves the Script header and its buttons alone", async ({
+      page,
+    }) => {
+      await open(page);
+      await selectWord(page, await wordKeyOnLine(page, 0), cell.touch);
+      const probe = await settledProbe(page);
+      expectOnScreen(probe);
+      expectBelowOrDocked(probe);
+      await selectionBar(page)
+        .getByRole("button", { name: "Cut", exact: true })
+        .click({ trial: true });
+    });
+
+    test("a selection that spans lines hangs below its last line", async ({
+      page,
+    }) => {
+      await open(page);
+      await selectWord(page, await wordKeyOnLine(page, 0), cell.touch);
+      await extendBy(page, 9);
+      const probe = await settledProbe(page);
+      expectOnScreen(probe);
+      expectBelowOrDocked(probe);
+    });
+
+    test("on the last line it covers no word below, or flips above the line, never far away", async ({
+      page,
+    }) => {
+      await open(page);
+      await scriptScrollTo(page, "bottom");
+      const last = page.locator(".sys-script-word").last();
+      await last.scrollIntoViewIfNeeded();
+      const key = (await last.getAttribute("data-word-key")) ?? "";
+      await selectWord(page, key, cell.touch);
+      const probe = await settledProbe(page);
+      expectOnScreen(probe);
+      const bar = probe.bar as Box;
+      const selected = probe.selected as Box;
+      if (bar.top >= selected.bottom) {
+        expect(probe.coveredWords).toEqual([]);
+        return;
+      }
+      if (bar.bottom <= selected.top) {
+        expect(selected.top - bar.bottom).toBeLessThanOrEqual(
+          2 * (bar.bottom - bar.top),
+        );
+        return;
+      }
+      expectInsideScript(probe);
+    });
+
+    test("the bar is not under the pointer while a knob is held, and returns on release", async ({
+      page,
+    }) => {
+      await open(page);
+      await selectWord(page, await wordKeyOnLine(page, 1), cell.touch);
+      await settledProbe(page);
+      const start = await endKnobCentre(page);
+      await page.mouse.move(start.x, start.y);
+      await page.mouse.down();
+      const covered: number[] = [];
+      for (let step = 1; step <= 24; step++) {
+        const point = { x: start.x, y: start.y + 4 * step };
+        await page.mouse.move(point.x, point.y);
+        if (await pointerOnBar(page, point)) covered.push(step);
+      }
+      await page.mouse.up();
+      expect(covered).toEqual([]);
+      await expect(selectionBar(page)).toBeVisible();
+      await expect(selectionBar(page)).toHaveCSS("visibility", "visible");
+      const probe = await settledProbe(page);
+      expectOnScreen(probe);
+    });
+
+    test("growing the selection keeps the bar's left edge fixed", async ({
+      page,
+    }) => {
+      await open(page);
+      await selectWord(page, await wordKeyOnLine(page, 0), cell.touch);
+      const lefts: number[] = [];
+      for (let press = 0; press <= 18; press++) {
+        if (press > 0) await page.keyboard.press("Shift+ArrowRight");
+        const probe = await settledProbe(page);
+        expectOnScreen(probe);
+        lefts.push(Math.round((probe.bar as Box).left));
+      }
+      const runs = lefts.filter(
+        (left, at) => at === 0 || left !== lefts[at - 1],
+      );
+      expect(runs.length).toBeLessThanOrEqual(2);
+      expect(new Set(runs).size).toBe(runs.length);
+      if (cell.font === 16) expect(runs).toHaveLength(1);
+    });
+
+    if (cell.font > 16)
+      test("sweeping the Script by hand leaves the Script for the dock at most once, and never covers the selected words", async ({
+        page,
+      }) => {
+        await open(page);
+        await selectWord(page, await wordKeyOnLine(page, 1), cell.touch);
+        await settledProbe(page);
+        const SWEEP_STEP = 6;
+        const MIN_SHOWN = 4;
+        let inView = 0;
+        let switches = 0;
+        let wasDocked: boolean | null = null;
+        for (let scrolled = 0; scrolled <= 600; scrolled += SWEEP_STEP) {
+          await scriptScrollTo(page, scrolled);
+          const probe = await settledProbe(page);
+          const sel = probe.selected as Box;
+          const shown =
+            Math.min(sel.bottom, probe.region.bottom) -
+            Math.max(sel.top, probe.region.top);
+          if (shown < MIN_SHOWN) continue;
+          inView += 1;
+          const bar = probe.bar as Box;
+          const at = `scrolled ${scrolled}`;
+          expect(probe.headerOverlap, at).toBe(0);
+          const apart =
+            bar.right <= sel.left ||
+            bar.left >= sel.right ||
+            bar.bottom <= sel.top ||
+            bar.top >= sel.bottom;
+          expect(apart, at).toBe(true);
+          const docked =
+            bar.right <= probe.region.left ||
+            bar.bottom <= probe.region.top ||
+            bar.top >= probe.region.bottom;
+          if (wasDocked !== null && docked !== wasDocked) switches += 1;
+          wasDocked = docked;
+        }
+        expect(inView).toBeGreaterThan(1);
+        expect(switches).toBeLessThanOrEqual(2);
+      });
+
+    if (cell.font > 16)
+      test("after a hand scroll the selection leaves, and the bar docks clear of the Script header and Find", async ({
+        page,
+      }) => {
+        await open(page);
+        await selectWord(page, await wordKeyOnLine(page, 1), cell.touch);
+        await scriptScrollTo(page, "bottom");
+        const probe = await settledProbe(page);
+        expect(probe.selected?.bottom).toBeLessThanOrEqual(probe.region.top);
+        expectOnScreen(probe);
+        const bar = probe.bar as Box;
+        if (
+          cell.width > 1000 &&
+          probe.trackHeaders &&
+          bar.left < probe.trackHeaders.right
+        )
+          throw new Error("the dock covers the track headers");
+        await page
+          .getByRole("button", { name: "Find in transcript" })
+          .click({ timeout: 3000 });
+        await expect(
+          page.getByRole("searchbox", { name: "Find", exact: true }),
+        ).toBeVisible();
+      });
+  });
+}
+
+const HINT_CELLS = [
+  { name: "iPad 820x1180", width: 820, height: 1180 },
+  { name: "iPad 1024x1366", width: 1024, height: 1366 },
+  { name: "iPad 1180x820 landscape", width: 1180, height: 820 },
+] as const;
+
+for (const cell of HINT_CELLS) {
+  for (const line of [0, 1]) {
+    test.describe(`the touch hint and the word bar at ${cell.name}, line ${line}`, () => {
+      test.use({
+        viewport: { width: cell.width, height: cell.height },
+        hasTouch: true,
+      });
+
+      test("never overlap: the hint and its Dismiss are what a finger reaches", async ({
+        page,
+      }) => {
+        await openScriptWithBar(page, projectPath);
+        await scriptScrollTo(page, 0);
+        await selectWord(page, await wordKeyOnLine(page, line), true);
+        const hint = page.locator(".sys-coach-tip", {
+          hasText: "Drag the handles to adjust",
+        });
+        await expect(hint).toBeVisible();
+        const probe = await settledProbe(page);
+        const dismiss = hint.getByRole("button", { name: "Dismiss hint" });
+        const reached = async (target: Locator) => {
+          const box = (await target.boundingBox()) as {
+            x: number;
+            y: number;
+            width: number;
+            height: number;
+          };
+          return page.evaluate(
+            ([x, y]) =>
+              document.elementFromPoint(x, y)?.closest(".sys-coach-tip") !==
+              null,
+            [box.x + box.width / 2, box.y + box.height / 2],
+          );
+        };
+        expect(await reached(hint)).toBe(true);
+        expect(await reached(dismiss)).toBe(true);
+        const tipBox = (await hint.boundingBox()) as {
+          x: number;
+          y: number;
+          width: number;
+          height: number;
+        };
+        const bar = probe.bar as Box;
+        const apart =
+          bar.right <= tipBox.x ||
+          bar.left >= tipBox.x + tipBox.width ||
+          bar.bottom <= tipBox.y ||
+          bar.top >= tipBox.y + tipBox.height;
+        expect(apart).toBe(true);
+        expect(probe.headerOverlap).toBe(0);
+      });
+    });
+  }
+}
+
+const KNOB_CELLS = [
+  {
+    name: "laptop 1280x640 at 200%",
+    width: 1280,
+    height: 640,
+    touch: false,
+    hint: false,
+    line: 1,
+  },
+  {
+    name: "iPad 1180x820 landscape at 200%",
+    width: 1180,
+    height: 820,
+    touch: true,
+    hint: false,
+    line: 0,
+  },
+  {
+    name: "iPad 1180x820 landscape at 200% with the hint",
+    width: 1180,
+    height: 820,
+    touch: true,
+    hint: true,
+    line: 0,
+  },
+  {
+    name: "iPad 820x1180 at 200% with the hint",
+    width: 820,
+    height: 1180,
+    touch: true,
+    hint: true,
+    line: 1,
+  },
+] as const;
+
+for (const cell of KNOB_CELLS) {
+  test.describe(`the word bar never covers the selection or its knobs at ${cell.name}`, () => {
+    test.use({
+      viewport: { width: cell.width, height: cell.height },
+      hasTouch: cell.touch,
+    });
+
+    async function openSelected(page: Page): Promise<void> {
+      await page.addInitScript((hint) => {
+        if (!hint)
+          localStorage.setItem("sharecut.coachTipSeen.selectionHandles", "1");
+      }, cell.hint);
+      await openScriptWithBar(page, projectPath);
+      await setRootFontSize(page, 32);
+      await scriptScrollTo(page, 0);
+      await selectWord(page, await wordKeyOnLine(page, cell.line), cell.touch);
+      await settledProbe(page);
+    }
+
+    const knobAt = (page: Page) =>
+      page.evaluate(() => {
+        const rect = (el: Element | null) => {
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+        };
+        const bar = document.querySelector(
+          '[role="group"][aria-label="Selection actions"]',
+        );
+        const hits = ["start", "end"].map((edge) => {
+          const knob = document.querySelector(
+            `.sys-handle[data-edge="${edge}"] .sys-handle-knob`,
+          );
+          const at = rect(knob);
+          const top = at ? document.elementFromPoint(at.x, at.y) : null;
+          return {
+            edge,
+            at,
+            onBar: top !== null && bar !== null && bar.contains(top),
+            onKnob: top !== null && top.closest(".sys-handle") !== null,
+          };
+        });
+        return hits;
+      });
+
+    test("the end knob is what a pointer reaches, and dragging it grows the selection", async ({
+      page,
+    }) => {
+      await openSelected(page);
+      const hits = await knobAt(page);
+      const end = hits.find((h) => h.edge === "end");
+      expect(end?.onBar).toBe(false);
+      expect(end?.onKnob).toBe(true);
+      const from = end?.at as { x: number; y: number };
+      const before = await page
+        .locator(".sys-script-word[data-selected]")
+        .count();
+      if (cell.touch) {
+        const cdp = await page.context().newCDPSession(page);
+        const DRAG_STEPS = 10;
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [from],
+        });
+        for (let step = 1; step <= DRAG_STEPS; step++)
+          await cdp.send("Input.dispatchTouchEvent", {
+            type: "touchMove",
+            touchPoints: [{ x: from.x + step * 6, y: from.y + step * 4 }],
+          });
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchEnd",
+          touchPoints: [],
+        });
+      } else {
+        await page.mouse.move(from.x, from.y);
+        await page.mouse.down();
+        for (let step = 1; step <= 10; step++)
+          await page.mouse.move(from.x + step * 6, from.y + step * 4);
+        await page.mouse.up();
+      }
+      await expect
+        .poll(() => page.locator(".sys-script-word[data-selected]").count())
+        .toBeGreaterThan(before);
+    });
+
+    test("a tap on the end knob runs no bar verb", async ({ page }) => {
+      await openSelected(page);
+      const end = (await knobAt(page)).find((h) => h.edge === "end");
+      const at = end?.at as { x: number; y: number };
+      if (cell.touch) await page.touchscreen.tap(at.x, at.y);
+      else await page.mouse.click(at.x, at.y);
+      await expect(selectionBar(page)).toBeVisible();
+      await expect(page.getByText(/Record stage|Saving/)).toHaveCount(0);
+    });
+
+    test("the bar clears the selected words, both knobs and the Timeline corner", async ({
+      page,
+    }) => {
+      await openSelected(page);
+      const probe = await settledProbe(page);
+      const bar = probe.bar as Box;
+      const overlap = (a: Box, b: Box) =>
+        a.left < b.right &&
+        a.right > b.left &&
+        a.top < b.bottom &&
+        a.bottom > b.top;
+      expect(overlap(bar, probe.selected as Box)).toBe(false);
+      const corner = await page.evaluate(() => {
+        const el = document.querySelector(".edit-corner");
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      });
+      if (corner) expect(overlap(bar, corner)).toBe(false);
+      expect(probe.headerOverlap).toBe(0);
+    });
+  });
+}
+
+const REACH_CELLS = [
+  {
+    name: "laptop 1280x640",
+    width: 1280,
+    height: 640,
+    touch: false,
+    hint: false,
+  },
+  {
+    name: "iPad 1180x820 landscape",
+    width: 1180,
+    height: 820,
+    touch: true,
+    hint: false,
+  },
+  {
+    name: "iPad 1180x820 landscape with the hint",
+    width: 1180,
+    height: 820,
+    touch: true,
+    hint: true,
+  },
+] as const;
+
+for (const cell of REACH_CELLS) {
+  test.describe(`every word bar verb stays reachable at ${cell.name} at 200% text`, () => {
+    test.use({
+      viewport: { width: cell.width, height: cell.height },
+      hasTouch: cell.touch,
+    });
+
+    test("no verb, Cut included, is clipped or covered while the Script scrolls", async ({
+      page,
+    }) => {
+      await page.addInitScript((hint) => {
+        if (!hint)
+          localStorage.setItem("sharecut.coachTipSeen.selectionHandles", "1");
+      }, cell.hint);
+      await openScriptWithBar(page, projectPath);
+      await setRootFontSize(page, 32);
+      await scriptScrollTo(page, 0);
+      await selectWord(page, await wordKeyOnLine(page, 0), cell.touch);
+      const SWEEP_STEP = 8;
+      const SWEEP_END = 400;
+      for (let scrolled = 0; scrolled <= SWEEP_END; scrolled += SWEEP_STEP) {
+        await scriptScrollTo(page, scrolled);
+        await settledProbe(page);
+        const found = await page.evaluate((selector) => {
+          const bar = document.querySelector(selector) as HTMLElement;
+          const row = bar.querySelector(".sys-actions-row") as HTMLElement;
+          const box = bar.getBoundingClientRect();
+          const buttons = [...bar.querySelectorAll<HTMLElement>("button")];
+          return {
+            clipped: row.scrollWidth > row.clientWidth + 1,
+            names: buttons.map(
+              (b) =>
+                b.getAttribute("aria-label") ?? b.textContent?.trim() ?? "",
+            ),
+            unreachable: buttons
+              .filter((b) => {
+                const r = b.getBoundingClientRect();
+                const x = (r.left + r.right) / 2;
+                const y = (r.top + r.bottom) / 2;
+                const hit = document.elementFromPoint(x, y);
+                return (
+                  x < box.left ||
+                  x > box.right ||
+                  hit === null ||
+                  hit.closest("button") !== b
+                );
+              })
+              .map(
+                (b) => b.getAttribute("aria-label") ?? b.textContent?.trim(),
+              ),
+          };
+        }, SCRIPT_BAR);
+        const at = `scrolled ${scrolled}`;
+        expect(found.clipped, at).toBe(false);
+        expect(found.unreachable, at).toEqual([]);
+        expect(found.names.join("|"), at).toMatch(/Cut/);
+      }
+    });
+  });
+}
+
+const WHEEL_CELLS = [
+  { name: "iPad 1180x820 landscape", width: 1180, height: 820 },
+  { name: "iPad 820x1180", width: 820, height: 1180 },
+] as const;
+
+for (const cell of WHEEL_CELLS) {
+  test.describe(`the word bar folds and unfolds with the room at ${cell.name} at 200% text`, () => {
+    test.use({
+      viewport: { width: cell.width, height: cell.height },
+      hasTouch: true,
+    });
+
+    const seen = (page: Page) =>
+      page.evaluate(
+        (selector) =>
+          [...document.querySelectorAll(`${selector} button`)].map(
+            (b) => b.getAttribute("aria-label") ?? b.textContent?.trim() ?? "",
+          ),
+        SCRIPT_BAR,
+      );
+
+    async function pick(page: Page): Promise<void> {
+      await page.addInitScript(() => {
+        localStorage.setItem("sharecut.coachTipSeen.selectionHandles", "1");
+      });
+      await openScriptWithBar(page, projectPath);
+      await setRootFontSize(page, 32);
+      await scriptScrollTo(page, 0);
+      await selectWord(page, await wordKeyOnLine(page, 0), true);
+      await settledProbe(page);
+    }
+
+    test("the More menu either fits or shows a half-visible row as its cue to scroll", async ({
+      page,
+    }) => {
+      await pick(page);
+      await page.locator(`${SCRIPT_BAR} [aria-haspopup="menu"]`).tap();
+      const panel = page.locator(".ui-menu-panel");
+      await expect(panel).toBeVisible();
+      const cue = await panel.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const rows = [...el.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+        const fractions = rows.map((row) => {
+          const r = row.getBoundingClientRect();
+          const shown =
+            Math.min(r.bottom, box.bottom) - Math.max(r.top, box.top);
+          return Math.max(0, Math.min(1, shown / r.height));
+        });
+        return {
+          scrolls: el.scrollHeight > el.clientHeight + 1,
+          partial: fractions.filter((f) => f > 0 && f < 1),
+        };
+      });
+      if (cue.scrolls) {
+        expect(cue.partial).toHaveLength(1);
+        expect(cue.partial[0]).toBeGreaterThanOrEqual(0.3);
+        expect(cue.partial[0]).toBeLessThanOrEqual(0.7);
+      }
+    });
+
+    if (cell.width > 1000) {
+      test("a verb that folds away hands its focus to More, and folding never paints the whole bar", async ({
+        page,
+      }) => {
+        await pick(page);
+        const bar = page.locator(SCRIPT_BAR);
+        await bar.getByRole("button", { name: "Split", exact: true }).focus();
+        const HAND_SCROLL = 184;
+        await scriptScrollTo(page, HAND_SCROLL);
+        await settledProbe(page);
+        await expect(
+          bar.getByRole("button", { name: "Split", exact: true }),
+        ).toHaveCount(0);
+        const onMore = await page.evaluate(
+          (selector) =>
+            document
+              .querySelector(selector)
+              ?.contains(document.activeElement) === true &&
+            document.activeElement?.getAttribute("aria-haspopup") === "menu",
+          SCRIPT_BAR,
+        );
+        expect(onMore).toBe(true);
+        const FRAMES = 20;
+        const counts = page.evaluate(
+          ([selector, frames]) =>
+            new Promise<number[]>((done) => {
+              const out: number[] = [];
+              const sample = () => {
+                out.push(
+                  document.querySelectorAll(`${selector} button`).length,
+                );
+                if (out.length < (frames as number))
+                  requestAnimationFrame(sample);
+                else done(out);
+              };
+              requestAnimationFrame(sample);
+            }),
+          [SCRIPT_BAR, FRAMES] as const,
+        );
+        await page.keyboard.press("Shift+ArrowRight");
+        expect(new Set(await counts).size).toBe(1);
+      });
+    }
+
+    test("an 8 px wheel sweep down and back shows what a jump to the same place shows", async ({
+      page,
+      context,
+    }) => {
+      test.setTimeout(240000);
+      await pick(page);
+      const body = (await page.locator(".sys-script-body").boundingBox()) as {
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+      };
+      await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2);
+      const NOTCH = 8;
+      const CHECKPOINTS = [96, 184, 240, 320];
+      const top = async () =>
+        page.evaluate(
+          () =>
+            document.querySelector<HTMLElement>(".sys-script-body")
+              ?.scrollTop ?? 0,
+        );
+      const along: { at: number; names: string[]; dir: string }[] = [];
+      const walk = async (dir: "down" | "up", goal: number) => {
+        const FRAMES = 60;
+        const STABLE = 4;
+        for (;;) {
+          const now = await top();
+          if (dir === "down" ? now >= goal : now <= goal) return;
+          const free = await page.evaluate(() => {
+            const el = document.querySelector(".sys-script-body");
+            if (!el) return null;
+            const r = el.getBoundingClientRect();
+            const GRID = 7;
+            for (let row = 0; row < GRID; row++)
+              for (let col = 0; col < GRID; col++) {
+                const x = r.left + ((col + 0.5) / GRID) * r.width;
+                const y = r.top + ((row + 0.5) / GRID) * r.height;
+                if (
+                  document.elementFromPoint(x, y)?.closest(".sys-script-body")
+                )
+                  return { x, y };
+              }
+            return null;
+          });
+          if (free) await page.mouse.move(free.x, free.y);
+          await page.mouse.wheel(0, dir === "down" ? NOTCH : -NOTCH);
+          let at = now;
+          let same = 0;
+          for (let frame = 0; frame < FRAMES && same < STABLE; frame++) {
+            await page.evaluate(
+              () =>
+                new Promise<void>((done) =>
+                  requestAnimationFrame(() => done()),
+                ),
+            );
+            const next = await top();
+            same = next === at && next !== now ? same + 1 : 0;
+            at = next;
+          }
+          if (at === now) return;
+          if (CHECKPOINTS.includes(at))
+            along.push({ at, names: await seen(page), dir });
+        }
+      };
+      const LAST = CHECKPOINTS[CHECKPOINTS.length - 1] as number;
+      await walk("down", LAST);
+      await walk("up", 0);
+      expect(along.length).toBeGreaterThanOrEqual(CHECKPOINTS.length - 1);
+      const fresh = await context.newPage();
+      await fresh.setViewportSize({ width: cell.width, height: cell.height });
+      for (const row of along) {
+        await pick(fresh);
+        await scriptScrollTo(fresh, row.at);
+        await settledProbe(fresh);
+        expect(row.names, `${row.dir} at ${row.at}`).toEqual(await seen(fresh));
+      }
+    });
+  });
+}
+
+test.describe("the word bar on the phone dock", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  test("a tapped word shows the dock inside the screen with 44 px targets", async ({
+    page,
+  }) => {
+    await openProject(page, projectPath);
+    await phone.showText(page);
+    await page.locator(".sys-script-word").first().tap();
+    const dock = dockBar(page);
+    await expect(dock).toBeVisible();
+    await expect(dock).toBeInViewport({ ratio: 1 });
+    const heights = await dock
+      .getByRole("button")
+      .evaluateAll((buttons) =>
+        buttons.map((b) => b.getBoundingClientRect().height),
+      );
+    for (const height of heights) expect(height).toBeGreaterThanOrEqual(44);
+  });
+});
+
+const MENU_CELLS = [
+  { name: "iPad 1180x820", width: 1180, height: 820, touch: true },
+  { name: "iPad 820x1180", width: 820, height: 1180, touch: true },
+  { name: "laptop 1280x640", width: 1280, height: 640, touch: false },
+] as const;
+const MENU_FONTS = [16, 32] as const;
+const MENU_SCROLLS = [0, 60, 120, 184, 240, 320] as const;
+const MENU_LINES = [0, 1] as const;
+const MENU_MIN_OPENINGS = 37;
+const MENU_TOP_TAP = 6;
+
+for (const cell of MENU_CELLS) {
+  test.describe(`the More menu stays in its room and clear of More at ${cell.name}`, () => {
+    test.use({
+      viewport: { width: cell.width, height: cell.height },
+      hasTouch: cell.touch,
+    });
+
+    for (const font of MENU_FONTS) {
+      test(`at ${font === 16 ? 100 : 200}% text, above and below`, async ({
+        page,
+      }) => {
+        test.setTimeout(240000);
+        await page.addInitScript(() => {
+          localStorage.setItem("sharecut.coachTipSeen.selectionHandles", "1");
+        });
+        await openScriptWithBar(page, projectPath);
+        await setRootFontSize(page, font);
+        const trigger = page.locator(`${SCRIPT_BAR} [aria-haspopup="menu"]`);
+        const panel = page.locator(".ui-menu-panel");
+        let openings = 0;
+        const sides = new Set<string>();
+        for (const line of MENU_LINES) {
+          for (const at of MENU_SCROLLS) {
+            await page.keyboard.press("Escape");
+            await expect(
+              page.locator(".sys-script-word[data-selected]"),
+            ).toHaveCount(0);
+            await scriptScrollTo(page, 0);
+            await selectWord(page, await wordKeyOnLine(page, line), cell.touch);
+            await scriptScrollTo(page, at);
+            await settledProbe(page);
+            if ((await trigger.count()) === 0) continue;
+            if (cell.touch) await trigger.tap();
+            else await trigger.click();
+            await expect(panel).toBeVisible();
+            const seen = await page.evaluate(
+              ([selector, tap]) => {
+                const more = document.querySelector<HTMLElement>(
+                  `${selector} [aria-haspopup="menu"]`,
+                );
+                const menu =
+                  document.querySelector<HTMLElement>(".ui-menu-panel");
+                if (!more || !menu) return null;
+                const m = more.getBoundingClientRect();
+                const p = menu.getBoundingClientRect();
+                const rootPx =
+                  Number.parseFloat(
+                    getComputedStyle(document.documentElement).fontSize,
+                  ) || 16;
+                const room =
+                  Number.parseFloat(
+                    menu.style.getPropertyValue("--menu-available-height"),
+                  ) * rootPx;
+                const x = m.left + m.width / 2;
+                const y = m.top + (tap as number);
+                const hit = document.elementFromPoint(x, y);
+                return {
+                  above: p.bottom <= m.top + 1,
+                  height: p.height,
+                  room,
+                  top: p.top,
+                  bottom: p.bottom,
+                  overlaps:
+                    p.left < m.right &&
+                    p.right > m.left &&
+                    p.top < m.bottom &&
+                    p.bottom > m.top,
+                  inside: innerHeight,
+                  x,
+                  y,
+                  onMore: hit !== null && more.contains(hit),
+                };
+              },
+              [SCRIPT_BAR, MENU_TOP_TAP] as const,
+            );
+            expect(seen).not.toBeNull();
+            if (!seen) continue;
+            openings += 1;
+            sides.add(seen.above ? "above" : "below");
+            const where = `${cell.name} ${font}px line ${line} scroll ${at}`;
+            expect(seen.overlaps, `${where}: the menu covers More`).toBe(false);
+            expect(
+              seen.height,
+              `${where}: taller than its room`,
+            ).toBeLessThanOrEqual(seen.room + 1);
+            expect(
+              seen.top,
+              `${where}: above the screen`,
+            ).toBeGreaterThanOrEqual(0);
+            expect(
+              seen.bottom,
+              `${where}: below the screen`,
+            ).toBeLessThanOrEqual(seen.inside);
+            expect(seen.onMore, `${where}: the top of More hits a row`).toBe(
+              true,
+            );
+            if (cell.touch) await page.touchscreen.tap(seen.x, seen.y);
+            else await page.mouse.click(seen.x, seen.y);
+            await expect(panel).toBeHidden();
+          }
+        }
+        test.info().annotations.push({
+          type: "openings",
+          description: `${openings} ${[...sides].join("+")}`,
+        });
+        expect(openings).toBeGreaterThanOrEqual(
+          Math.ceil(
+            MENU_MIN_OPENINGS / (MENU_CELLS.length * MENU_FONTS.length),
+          ),
+        );
+      });
+    }
+  });
+}
+
+test.describe("a window resize that folds the focused verb hands its focus to More", () => {
+  test.use({ hasTouch: true, viewport: { width: 1180, height: 820 } });
+
+  const NARROW = { width: 1180, height: 560 };
+
+  test("focus stays inside the bar on a button", async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem("sharecut.coachTipSeen.selectionHandles", "1");
+    });
+    await openScriptWithBar(page, projectPath);
+    await setRootFontSize(page, 32);
+    await selectWord(page, await wordKeyOnLine(page, 0), true);
+    await scriptScrollTo(page, 240);
+    await settledProbe(page);
+    const bar = page.locator(SCRIPT_BAR);
+    const name = "Comment";
+    const verb = bar.getByRole("button", { name, exact: true });
+    await verb.focus();
+    await page.setViewportSize(NARROW);
+    await expect(verb).toHaveCount(0);
+    const now = await page.evaluate((selector) => {
+      const active = document.activeElement;
+      return {
+        inBar: document.querySelector(selector)?.contains(active) === true,
+        isButton: active instanceof HTMLButtonElement,
+      };
+    }, SCRIPT_BAR);
+    expect(now, `focus after folding ${name}`).toEqual({
+      inBar: true,
+      isButton: true,
+    });
   });
 });

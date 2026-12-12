@@ -2184,6 +2184,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
         aria-describedby={describedBy}
         aria-busy={busy || undefined}
         data-layout={layout}
+        data-handle-grabbed={dragging || undefined}
       >
         {captionOnly && guest ? (
           <p id={guestLabelId} className="sys-script-caption">

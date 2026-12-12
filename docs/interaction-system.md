@@ -93,9 +93,10 @@ Each thing is declared once. A second map from the same key is a bug.
    answers to bounds math, not to an observer: the anchor's rect against its
    scroller (the timeline less its sticky track headers and ruler; the Script
    pane for a word), clipped to the visual viewport (`useSelectionAnchor` builds that box, `ui/anchorPin.ts`
-   `pinOf` does the bounds math). The pinned bar also stays right of the sticky track headers. Any overlap
-   keeps the bar attached beside the visible part. Once the anchor is wholly
-   out, the bar stays on screen at the nearest edge (`sys-actions--pinned`)
+   `pinOf` does the bounds math). The pinned bar also stays right of the sticky track headers.
+   Any overlap keeps the bar attached beside the visible part. Once the anchor
+   is wholly out, the bar for a clip, range, pending edit or other timeline
+   anchor stays on screen at the nearest edge (`sys-actions--pinned`)
    with its verbs, and gains **Show edit** (a pending edit) or **Show
    selection** (every other anchored kind) before Clear. The control runs the
    command `view.revealSelection` (Commands and shortcuts, no key; it changes no project, so MCP and CLI
@@ -103,7 +104,22 @@ Each thing is declared once. A second map from the same key is a bug.
    (`commands/timelineReveal.ts` `revealAnchor`), asks the Timeline and the Script to reveal the selection even within 600 ms of a scroll of your own (a forced linked reveal, which also unpins both surfaces while playing), and never moves the playhead,
    the selection or focus; on the phone, where the view scrubs the fixed
    playhead, it seeks to the selection's start like Seek to start, and still
-   leaves the selection and focus alone. The
+   leaves the selection and focus alone. A bar for selected Script words is
+   placed by `stage/edit/scriptBarPlacement.ts` instead, and the rest of this
+   rule's pinned bar (Show control, announcement) applies to it unchanged:
+   it hangs below the whole selection (its last line and end handle), so the line of words above
+   stays clickable, with its left edge held where it first appeared for as long as the selection
+   grows, so it only steps down a line at a time. When the last visible line has no room below, it flips above the
+   selection; when neither side has room it takes the edge of the Script on the far side of the selection (the same side
+   it was on while that still clears), rather than leave for the dock while the selection is in view; when no edge clears
+   the selection, or the selection has scrolled out of the Script, it docks in the
+   row of the Timeline view corner (beside the corner, above it when the row is too narrow, right of the track headers where it fits),
+   and at the foot of the Script body only where no corner is drawn. It never covers the Script header or
+   its buttons, the selected words, either selection knob (with the hit area around it), the touch hint or the Timeline
+   corner's controls. A dock too wide for the room left of the selection is narrowed to that room, and the verbs that no
+   longer fit fold into More (from the end, with Split ranked above Hear, Comment, Fix text and Record over, so Split folds last of them and can still fold when Show selection takes the room; Cut always stays, then Inspect where it fits), instead of scrolling out of reach, and they come back as soon as the room does, so the verbs shown depend on the room, not on how you scrolled. A focused verb that folds hands its focus to More, a disabled verb's reason stays linked from More while it is folded, and the bar never leaves the band between the app header and the Player, so it never covers the stage switcher, Undo, Redo, Tools or Play; once the fold is exhausted the Show selection button drops its label and keeps its name as a tooltip and for assistive tech; a More menu taller than its room ends on a half-visible row (one that fits is not cut), never taller than the room and never over its own More button, so it reads as scrollable. Where the Script body is a single line, as on a phone held sideways, the bar hangs above the Script header, over the Timeline, at every scroll position (also once the word has scrolled partly under the header), clear of the header, the word and the hint; only if even that is off screen does it keep off the word and cover the header. Floating where the bar fits, docked where it cannot: when the band between the app header and the Player is shorter than six times the text size (a phone held sideways at 200% text, a short tablet at 200%), and a Script word selection exists, the bar takes its dock form along the foot of that band instead of floating (with nothing selected, or a clip or range selected, nothing changes), as one compact row with the grip beside the verbs, icon-only verbs that keep their names as tooltips and accessible names, and nothing drawn outside the row, with Cut and Clear always shown, Show selection (while the selection is out of view, with its name as a tooltip), Inspect, and the other verbs folding into More only when the width runs out; the row is never under the 44 px touch target, even where the band is shorter than the row, and the panes above it give up its height; it is chosen from the measured band alone, with half a text size of hysteresis, so it does not flip while you scroll. While a selection knob is held it is hidden, and it is placed once on release. The docked bar
+   carries Show selection whenever the selection's first word is out of view, which includes a long selection whose later words are still shown. While the touch hint "Drag the handles to adjust" is up, the bar starts
+   below it (above it where the hint hangs above the selection), so the hint stays readable and its Dismiss reachable. The
    floating bar shows it only while pinned and drops it when the anchor is
    back; the phone dock, which has no pin state, shows it (labelled "Show", named in full) whenever the anchor is
    drawn and Clear or Close sits beside it, folding verbs into More as the width needs. Reaching the

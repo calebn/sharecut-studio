@@ -64,6 +64,11 @@ const AXIS_LOOPS: Record<string, { loops: number; reason: string }> = {
     reason:
       "the loading header and its grey blocks are drawn from theme colors, and the holds-still check (boxes, shift, shell) is asked in both themes (#3891)",
   },
+  "edit-action-bar.spec.ts": {
+    loops: 1,
+    reason:
+      "the More menu height is a function of the text size, so 100% and 200% are the subject",
+  },
   "editor-player-history.spec.ts": {
     loops: 2,
     reason:

@@ -17,6 +17,7 @@ const FLOOR_SELECTORS = [
   ".stage-frame-player",
   ".edit-dock",
   ".edit-dock .sys-actions-grip",
+  '.edit-workspace[data-bar-form="dock"] > .sys-actions--dock',
   ".precision-jog",
   ".bottom-sheet:not(.bottom-sheet--column)",
   ".sys-inspector--phone .sys-inspector-grip",
