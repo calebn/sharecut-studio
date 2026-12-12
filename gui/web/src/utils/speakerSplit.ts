@@ -166,6 +166,162 @@ export function parseSplitSpeakersResult(
   };
 }
 
+export type SplitSpeakersPreviewTurn = {
+  start_sec: number;
+  end_sec: number;
+  speakers: string[];
+  confidence: number;
+  unsure: boolean;
+  overlapping: boolean;
+  timeline_spans: Array<{ start_s: number; end_s: number }>;
+};
+
+export type SplitSpeakersVoiceClip = {
+  speaker: string;
+  start_sec: number;
+  end_sec: number;
+  confidence: number;
+  timeline_spans: Array<{ start_s: number; end_s: number }>;
+};
+
+/** `SpeakerService.split_speakers(..., dry_run=True)`'s preview payload (#5840). */
+export type SplitSpeakersPreviewResult = {
+  dry_run: true;
+  speakers: string[];
+  method: "enroll" | "cluster";
+  turns: number;
+  seconds_by_speaker: Record<string, number>;
+  crosstalk_sec: number;
+  low_confidence_sec: number;
+  turn_details: SplitSpeakersPreviewTurn[];
+  voice_clips: SplitSpeakersVoiceClip[];
+};
+
+function parseTimelineSpans(
+  raw: unknown,
+): Array<{ start_s: number; end_s: number }> {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap(
+    (span): Array<{ start_s: number; end_s: number }> =>
+      isRecord(span) &&
+      typeof span.start_s === "number" &&
+      Number.isFinite(span.start_s) &&
+      typeof span.end_s === "number" &&
+      Number.isFinite(span.end_s) &&
+      span.start_s >= 0 &&
+      span.end_s > span.start_s
+        ? [{ start_s: span.start_s, end_s: span.end_s }]
+        : [],
+  );
+}
+
+/** Reads a finished `dry_run=True` split job's preview; null when malformed. */
+export function parseSplitSpeakersPreviewResult(
+  raw: unknown,
+): SplitSpeakersPreviewResult | null {
+  if (!isRecord(raw) || raw.dry_run !== true || !Array.isArray(raw.speakers)) {
+    return null;
+  }
+  const speakers = raw.speakers.filter(
+    (name): name is string => typeof name === "string" && name.trim() !== "",
+  );
+  if (speakers.length < 2 || speakers.length !== raw.speakers.length) {
+    return null;
+  }
+  const secondsBySpeaker: Record<string, number> = {};
+  if (isRecord(raw.seconds_by_speaker)) {
+    for (const speaker of speakers) {
+      const val = raw.seconds_by_speaker[speaker];
+      secondsBySpeaker[speaker] =
+        typeof val === "number" && Number.isFinite(val) && val >= 0 ? val : 0;
+    }
+  } else {
+    for (const speaker of speakers) secondsBySpeaker[speaker] = 0;
+  }
+  const turnDetails = Array.isArray(raw.turn_details)
+    ? raw.turn_details.flatMap((turn): SplitSpeakersPreviewTurn[] => {
+        if (
+          !isRecord(turn) ||
+          typeof turn.start_sec !== "number" ||
+          !Number.isFinite(turn.start_sec) ||
+          typeof turn.end_sec !== "number" ||
+          !Number.isFinite(turn.end_sec) ||
+          turn.start_sec < 0 ||
+          turn.end_sec <= turn.start_sec ||
+          !Array.isArray(turn.speakers) ||
+          turn.speakers.length === 0 ||
+          !turn.speakers.every((s) => typeof s === "string") ||
+          typeof turn.confidence !== "number" ||
+          !Number.isFinite(turn.confidence) ||
+          typeof turn.unsure !== "boolean" ||
+          typeof turn.overlapping !== "boolean"
+        ) {
+          return [];
+        }
+        return [
+          {
+            start_sec: turn.start_sec,
+            end_sec: turn.end_sec,
+            speakers: turn.speakers,
+            confidence: turn.confidence,
+            unsure: turn.unsure,
+            overlapping: turn.overlapping,
+            timeline_spans: parseTimelineSpans(turn.timeline_spans),
+          },
+        ];
+      })
+    : [];
+  const voiceClips = Array.isArray(raw.voice_clips)
+    ? raw.voice_clips.flatMap((clip): SplitSpeakersVoiceClip[] => {
+        if (
+          !isRecord(clip) ||
+          typeof clip.speaker !== "string" ||
+          typeof clip.start_sec !== "number" ||
+          !Number.isFinite(clip.start_sec) ||
+          typeof clip.end_sec !== "number" ||
+          !Number.isFinite(clip.end_sec) ||
+          clip.start_sec < 0 ||
+          clip.end_sec <= clip.start_sec ||
+          typeof clip.confidence !== "number" ||
+          !Number.isFinite(clip.confidence)
+        ) {
+          return [];
+        }
+        return [
+          {
+            speaker: clip.speaker,
+            start_sec: clip.start_sec,
+            end_sec: clip.end_sec,
+            confidence: clip.confidence,
+            timeline_spans: parseTimelineSpans(clip.timeline_spans),
+          },
+        ];
+      })
+    : [];
+  return {
+    dry_run: true,
+    speakers,
+    method: raw.method === "enroll" ? "enroll" : "cluster",
+    turns:
+      typeof raw.turns === "number" && Number.isFinite(raw.turns)
+        ? raw.turns
+        : turnDetails.length,
+    seconds_by_speaker: secondsBySpeaker,
+    crosstalk_sec:
+      typeof raw.crosstalk_sec === "number" &&
+      Number.isFinite(raw.crosstalk_sec)
+        ? raw.crosstalk_sec
+        : 0,
+    low_confidence_sec:
+      typeof raw.low_confidence_sec === "number" &&
+      Number.isFinite(raw.low_confidence_sec)
+        ? raw.low_confidence_sec
+        : 0,
+    turn_details: turnDetails,
+    voice_clips: voiceClips,
+  };
+}
+
 export function splitSpeakersDoneCopy(
   result: SplitSpeakersResult,
   trackLabel: string,

@@ -41,11 +41,14 @@ from podcast_mcp.project.transcript_context import (
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.speaker_results import (
     AttributionSummary,
+    AttributionTurn,
     CompareError,
     PairComparison,
     SpeakerCountSaved,
     SpeakerDoctor,
     SpeakerEnrollment,
+    SpeakerVoiceSample,
+    TimelineSpanSummary,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.progress import (
@@ -54,7 +57,7 @@ from podcast_mcp.util.progress import (
     resolve_progress,
     resolve_progress_task,
 )
-from podcast_mcp.util.timebase import TimelineSec
+from podcast_mcp.util.timebase import SourceSec, TimelineSec
 from podcast_mcp.util.tracks import track_audio_path
 
 
@@ -417,7 +420,17 @@ class SpeakerService:
             cancel_check=cancel_check,
         )
         if dry_run:
-            return _attribution_summary(attribution, speakers)
+            timeline = SessionTimeline(project)
+
+            def _map_span(start_sec: float, end_sec: float) -> list[TimelineSpanSummary]:
+                return [
+                    {"start_s": float(start), "end_s": float(end)}
+                    for start, end in timeline.map_source_span(
+                        track_id, SourceSec(start_sec), SourceSec(end_sec)
+                    )
+                ]
+
+            return _attribution_summary(attribution, speakers, timeline_mapper=_map_span)
         raise_if_cancel_requested(cancel_check)
 
         def apply_split(p: EpisodeProject) -> Mapping[str, Any]:
@@ -516,6 +529,30 @@ class SpeakerService:
             "history_head_id": self.ws.project.history.head_id(),
         }
 
+    @classmethod
+    def run_job(
+        cls,
+        ws: ProjectWorkspace,
+        cfg: Mapping[str, Any],
+        *,
+        progress: ProgressReporter | None = None,
+        cancel_check: Callable[[], bool] | None = None,
+        before_commit: Callable[[], None] | None = None,
+    ) -> tuple[str, dict[str, Any]]:
+        """Execute one ``kind=split_speakers`` GUI job in preview or apply mode."""
+        dry_run = bool(cfg.get("dry_run", False))
+        split = cls(ws).split_speakers(
+            cfg["track_id"],
+            speaker_count=cfg["speaker_count"],
+            names=cfg.get("names"),
+            enrollment=coerce_enrollment(cfg.get("enrollment")),
+            dry_run=dry_run,
+            progress=progress,
+            cancel_check=cancel_check,
+            before_commit=before_commit if not dry_run else None,
+        )
+        return ("Split preview ready" if dry_run else "Split complete"), dict(split)
+
 
 def coerce_enrollment(
     raw: Mapping[str, Sequence[Sequence[float]]] | None,
@@ -564,15 +601,74 @@ def _speaker_names(count: int, names: Sequence[str] | None, enrolled: list[str])
     return enrolled + [f"Speaker {i + 1}" for i in range(len(enrolled), count)]
 
 
+_VOICE_CLIP_MAX_SEC = 5.0
+
+
+def _voice_clips(
+    attribution: SpeakerAttribution,
+    speakers: list[str],
+    map_span: Callable[[float, float], list[TimelineSpanSummary]],
+) -> list[SpeakerVoiceSample]:
+    """Pick each speaker's clearest up-to-5s sample for pre-apply voice auditioning."""
+    clips: list[SpeakerVoiceSample] = []
+    for index, speaker in enumerate(speakers):
+        owned = [t for t in attribution.turns if t.speakers and t.speakers[0] == index]
+        if not owned:
+            continue
+        best = max(
+            owned,
+            key=lambda t: (
+                0 if t.crosstalk else 1,
+                round(t.confidence, 4),
+                min(t.end - t.start, _VOICE_CLIP_MAX_SEC),
+            ),
+        )
+        start_sec = round(best.start, 2)
+        end_sec = round(min(best.end, best.start + _VOICE_CLIP_MAX_SEC), 2)
+        raw_end = min(best.end, best.start + _VOICE_CLIP_MAX_SEC)
+        if end_sec <= start_sec:
+            continue
+        clips.append(
+            {
+                "speaker": speaker,
+                "start_sec": start_sec,
+                "end_sec": end_sec,
+                "confidence": round(best.confidence, 3),
+                "timeline_spans": map_span(best.start, raw_end),
+            }
+        )
+    return clips
+
+
 def _attribution_summary(
-    attribution: SpeakerAttribution, speakers: list[str]
+    attribution: SpeakerAttribution,
+    speakers: list[str],
+    *,
+    timeline_mapper: Callable[[float, float], list[TimelineSpanSummary]] | None = None,
 ) -> AttributionSummary:
+    map_span: Callable[[float, float], list[TimelineSpanSummary]] = (
+        timeline_mapper
+        if timeline_mapper is not None
+        else lambda s, e: [{"start_s": round(s, 2), "end_s": round(e, 2)}]
+    )
     seconds = dict.fromkeys(speakers, 0.0)
     crosstalk = 0.0
+    turn_details: list[AttributionTurn] = []
     for turn in attribution.turns:
         seconds[speakers[turn.speakers[0]]] += turn.end - turn.start
         if turn.crosstalk:
             crosstalk += turn.end - turn.start
+        turn_details.append(
+            {
+                "start_sec": round(turn.start, 2),
+                "end_sec": round(turn.end, 2),
+                "speakers": [speakers[v] for v in turn.speakers],
+                "confidence": round(turn.confidence, 3),
+                "unsure": turn.confidence < LOW_CONFIDENCE,
+                "overlapping": turn.crosstalk,
+                "timeline_spans": map_span(turn.start, turn.end),
+            }
+        )
     return {
         "dry_run": True,
         "speakers": speakers,
@@ -592,4 +688,6 @@ def _attribution_summary(
             }
             for clip in voice_preview(attribution.turns, attribution.duration)
         ],
+        "turn_details": turn_details,
+        "voice_clips": _voice_clips(attribution, speakers, map_span),
     }

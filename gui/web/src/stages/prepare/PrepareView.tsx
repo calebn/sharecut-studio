@@ -59,6 +59,8 @@ export type PrepareViewProps = {
   profilePreparation?: ProfilePreparation | null;
   /** Plain-language mixed-track / bleed findings for Getting ready (#5839). */
   topology?: ReactNode;
+  /** Analyze entry and inline preview workflow for Split speakers (#5840). */
+  splitSpeakers?: ReactNode;
   /** Names and terms. The speakers come from the named Source cards. */
   terms?: readonly string[];
   onTermsChange?: (terms: string[]) => void;
@@ -177,6 +179,7 @@ export function PrepareView({
   onRowAction,
   onHandoff,
   topology,
+  splitSpeakers,
 }: PrepareViewProps) {
   // On a phone the rows fold behind the summary, but a row that needs you or
   // failed has a button the person must reach, so the summary opens when one
@@ -211,11 +214,13 @@ export function PrepareView({
   useFocusRescue(root, (target) => {
     if (
       target.closest("[data-profile-preparation]") ||
-      target.closest("[data-topology-cards]")
+      target.closest("[data-topology-cards]") ||
+      target.closest("[data-split-panel]") ||
+      target.closest("[data-split-entry]")
     ) {
       return () =>
         root.current?.querySelector<HTMLElement>(
-          "[data-topology-cards] button, .sys-prepare-summary, .sys-prepare-tools button",
+          "[data-split-panel] input, [data-split-entry] button, [data-topology-cards] button, .sys-prepare-summary, .sys-prepare-tools button",
         );
     }
     const near = (items: HTMLElement[], at: number) =>
@@ -377,6 +382,7 @@ export function PrepareView({
       </h2>
       {profile}
       {topology}
+      {splitSpeakers}
       <div
         id={ids.readyBody}
         className="sys-prepare-ready-body"
@@ -397,6 +403,7 @@ export function PrepareView({
       </div>
       {profile}
       {topology}
+      {splitSpeakers}
       {note}
       <ReadyList rows={rows} onAction={onRow} />
     </section>

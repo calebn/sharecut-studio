@@ -929,7 +929,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     keywords: ["speakers", "one track", "interview", "room mic", "per person"],
     when: "editStageSplitSpeakers",
     notes:
-      "Opens Prepare at the split prompt for the inspector track (args { trackId? }); the split runs as a job and is one undo step",
+      "Opens Prepare in the Split speakers panel for the inspector track (args { trackId? }); supports voice count (2 to 8), optional names and samples, Find voices preview, and 1-undo Apply split",
   },
   "track.extractBleed": {
     id: "track.extractBleed",

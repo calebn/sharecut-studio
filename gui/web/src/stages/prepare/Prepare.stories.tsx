@@ -28,7 +28,6 @@ const sourceActions: SourceActions = {
   onName: fn(),
   onRemove: fn(),
   onHear: fn(),
-  onVoices: fn(),
   onSplit: fn(),
   onCancelSplit: fn(),
   onRetry: fn(),

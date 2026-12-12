@@ -36,7 +36,6 @@ from podcast_mcp.services.media import (
     BounceRequest,
     BounceService,
     SpeakerService,
-    coerce_enrollment,
 )
 from podcast_mcp.services.pipeline import (
     BootstrapRequest,
@@ -202,6 +201,7 @@ class JobManager:
         speaker_count: int,
         names: list[str] | None = None,
         enrollment: dict[str, list[tuple[float, float]]] | None = None,
+        dry_run: bool = False,
         share_id: str | None = None,
         author: str | None = None,
         before_commit: Callable[[], None] | None = None,
@@ -216,16 +216,18 @@ class JobManager:
                 track_id, speaker_count=speaker_count, names=names, enrollment=enrollment
             )
 
+        cfg = {
+            "track_id": track_id,
+            "speaker_count": speaker_count,
+            "names": names,
+            "enrollment": enrollment,
+            "dry_run": dry_run,
+        }
         return self._spawn(
             project_path,
             kind="split_speakers",
             label="Split speakers",
-            config={
-                "track_id": track_id,
-                "speaker_count": speaker_count,
-                "names": names,
-                "enrollment": enrollment,
-            },
+            config=cfg,
             validate=validate_split,
             origin=JobOrigin(share_id=share_id, author=author, before_commit=before_commit),
         )
@@ -842,18 +844,13 @@ class JobManager:
                 "file_ids": [f"{BOUNCES_DIRNAME}/{p.name}" for p in paths],
             }
         if job.kind == "split_speakers":
-            cfg = job.config or {}
-            split = SpeakerService(ws).split_speakers(
-                cfg["track_id"],
-                speaker_count=cfg["speaker_count"],
-                names=cfg.get("names"),
-                enrollment=coerce_enrollment(cfg.get("enrollment")),
-                dry_run=False,
+            return SpeakerService.run_job(
+                ws,
+                job.config or {},
                 progress=reporter,
                 cancel_check=cancel_check,
                 before_commit=job.before_commit,
             )
-            return "Split complete", dict(split)
         if job.kind == "analyze":
             from podcast_mcp.services.pipeline import analyze_working_set
 

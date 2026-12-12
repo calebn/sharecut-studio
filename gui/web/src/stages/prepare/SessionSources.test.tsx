@@ -17,7 +17,6 @@ function actions(): SourceActions {
     onName: vi.fn(),
     onRemove: vi.fn(),
     onHear: vi.fn(),
-    onVoices: vi.fn(),
     onSplit: vi.fn(),
     onCancelSplit: vi.fn(),
     onRetry: vi.fn(),
@@ -30,15 +29,18 @@ function actions(): SourceActions {
   };
 }
 
-function source(id: string, state: PrepareSource["state"]): PrepareSource {
+function source(
+  id: string,
+  state: PrepareSource["state"],
+  canSplit = false,
+): PrepareSource {
   return {
     id,
     state,
     name: "",
     fileName: `${id}.wav`,
     audioTime: "5:00 of audio",
-    voices: 2,
-    canSplit: state === "split-prompt",
+    canSplit,
     progress: 0.2,
     splitDetail: "1 of 9",
     cause: "Could not tell the voices apart.",
@@ -46,15 +48,15 @@ function source(id: string, state: PrepareSource["state"]): PrepareSource {
 }
 
 describe("SessionSources routing", () => {
-  it("hands each card's own id to Split, Cancel splitting and Try again", async () => {
+  it("hands each card's own id to Split speakers, Cancel splitting and Try again", async () => {
     const handlers = actions();
     render(
       <SessionSources
         session={{
           ...session(),
           sources: [
-            source("first", "split-prompt"),
-            source("second", "split-prompt"),
+            source("first", "ready", true),
+            source("second", "ready", true),
             source("third", "splitting"),
             source("fourth", "failed"),
           ],
@@ -64,7 +66,7 @@ describe("SessionSources routing", () => {
       />,
     );
     await userEvent.click(
-      screen.getByRole("button", { name: "Split voice 2" }),
+      screen.getByRole("button", { name: "Split speakers for voice 2" }),
     );
     expect(handlers.onSplit).toHaveBeenCalledWith("second");
     await userEvent.click(
@@ -73,29 +75,6 @@ describe("SessionSources routing", () => {
     expect(handlers.onCancelSplit).toHaveBeenCalledWith("third");
     await userEvent.click(screen.getByRole("button", { name: /Try again/ }));
     expect(handlers.onRetry).toHaveBeenCalledWith("fourth");
-  });
-
-  it("says what Split does not do on each card that offers Split", () => {
-    render(
-      <SessionSources
-        session={{
-          ...session(),
-          sources: [
-            source("first", "split-prompt"),
-            source("second", "split-prompt"),
-            source("third", "ready"),
-          ],
-        }}
-        firstIndex={1}
-        actions={actions()}
-      />,
-    );
-    const sentence =
-      "Voices talking at once are not pulled apart: that stretch plays once, on one track.";
-    expect(screen.getAllByText(sentence)).toHaveLength(2);
-    expect(
-      screen.getAllByRole("button", { name: /^Split/ })[0],
-    ).toHaveAccessibleDescription(sentence);
   });
 });
 

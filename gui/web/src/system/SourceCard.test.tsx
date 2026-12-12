@@ -29,14 +29,12 @@ function Card(props: Partial<SourceCardProps>) {
 
 describe("SourceCard", () => {
   it("is a section whose controls are separate tab stops in order", async () => {
-    render(<Card voices={4} canSplit onMoveUp={vi.fn()} />);
+    render(<Card canSplit onMoveUp={vi.fn()} />);
     expect(screen.getByRole("region", { name: "Voice 2" })).toBeVisible();
     const order = [
       "Speaker name for voice 2",
       "Hear voice 2",
-      "Fewer voices for voice 2",
-      "More voices for voice 2",
-      "Split voice 2",
+      "Split speakers for voice 2",
       "Remove voice 2",
       "More for voice 2",
     ];
@@ -87,37 +85,11 @@ describe("SourceCard", () => {
     );
   });
 
-  it("does not fill Split with the accent, even when prompted", () => {
-    render(<Card name="Maya" state="split-prompt" />);
-    expect(screen.getByRole("button", { name: "Split Maya" })).not.toHaveClass(
-      "primary",
-    );
-  });
-
-  it("steps the voice count from 2 to 8 with visible bound reasons", async () => {
-    const onVoices = vi.fn();
-    const { rerender } = render(
-      <Card canSplit name="Maya" voices={2} onVoices={onVoices} />,
-    );
-    const fewer = screen.getByRole("button", { name: "Fewer voices for Maya" });
-    expect(fewer).toHaveAttribute("aria-disabled", "true");
-    expect(fewer).toHaveAccessibleDescription("Two is the fewest");
-    await userEvent.click(fewer);
-    expect(onVoices).not.toHaveBeenCalled();
-    await userEvent.click(
-      screen.getByRole("button", { name: "More voices for Maya" }),
-    );
-    expect(onVoices).toHaveBeenLastCalledWith(3);
-    rerender(<Card canSplit name="Maya" voices={8} onVoices={onVoices} />);
-    const more = screen.getByRole("button", { name: "More voices for Maya" });
-    expect(more).toHaveAttribute("aria-disabled", "true");
-    expect(more).toHaveAccessibleDescription("Eight is the most");
-    await userEvent.click(more);
-    expect(onVoices).toHaveBeenCalledTimes(1);
-    await userEvent.click(
-      screen.getByRole("button", { name: "Fewer voices for Maya" }),
-    );
-    expect(onVoices).toHaveBeenLastCalledWith(7);
+  it("does not fill Split speakers with the accent", () => {
+    render(<Card name="Maya" canSplit />);
+    expect(
+      screen.getByRole("button", { name: "Split speakers for Maya" }),
+    ).not.toHaveClass("primary");
   });
 
   it("offers Replace audio and Merge from the More menu", async () => {
@@ -147,7 +119,6 @@ describe("SourceCard", () => {
     ["probing", "Checking file"],
     ["ready", "Ready"],
     ["needs-name", "Needs a name"],
-    ["split-prompt", "One recording of several people?"],
     ["splitting", "Finding voices"],
   ] as const)("says %s in words", (state, text) => {
     render(<Card state={state} progress={0.3} />);
@@ -203,81 +174,36 @@ describe("SourceCard", () => {
     expect(screen.getByText("Another voice is also called Sam.")).toBeVisible();
   });
 
-  it("shows the voice count and Split only when the card can split", () => {
+  it("shows Split speakers only when the card can split", () => {
     const { rerender } = render(<Card />);
-    expect(screen.queryByRole("spinbutton")).toBeNull();
-    expect(screen.queryByRole("button", { name: /^Split/ })).toBeNull();
-    rerender(<Card state="split-prompt" />);
     expect(
-      screen.getByRole("group", { name: "Number of voices" }),
+      screen.queryByRole("button", { name: /^Split speakers/ }),
+    ).toBeNull();
+    rerender(<Card canSplit />);
+    expect(
+      screen.getByRole("button", { name: "Split speakers for voice 2" }),
     ).toBeVisible();
-    expect(screen.getByRole("button", { name: "Split voice 2" })).toBeVisible();
-    rerender(<Card state="split-prompt" canSplit={false} />);
-    expect(screen.queryByRole("button", { name: /^Split/ })).toBeNull();
-    rerender(<Card canSplit />);
-    expect(screen.getByRole("button", { name: "Split voice 2" })).toBeVisible();
-  });
-
-  it("says the split question once", () => {
-    render(<Card state="split-prompt" />);
+    rerender(<Card canSplit={false} />);
     expect(
-      screen.getAllByText("One recording of several people?"),
-    ).toHaveLength(1);
-  });
-
-  it("says what Split does not do, only where Split is shown", () => {
-    const sentence =
-      "Voices talking at once are not pulled apart: that stretch plays once, on one track.";
-    const { rerender } = render(<Card state="split-prompt" />);
-    expect(screen.getAllByText(sentence)).toHaveLength(1);
-    expect(
-      screen.getByRole("button", { name: "Split voice 2" }),
-    ).toHaveAccessibleDescription(sentence);
-    rerender(<Card state="split-prompt" canSplit={false} />);
-    expect(screen.queryByText(sentence)).toBeNull();
-    rerender(<Card />);
-    expect(screen.queryByText(sentence)).toBeNull();
-    rerender(<Card canSplit />);
-    expect(screen.getAllByText(sentence)).toHaveLength(1);
-  });
-
-  it("does not say it while the card is splitting", () => {
-    render(<Card state="splitting" canSplit />);
-    expect(
-      screen.queryByText(
-        "Voices talking at once are not pulled apart: that stretch plays once, on one track.",
-      ),
+      screen.queryByRole("button", { name: /^Split speakers/ }),
     ).toBeNull();
   });
 
-  it("gives each card's sentence its own id", () => {
-    render(
-      <>
-        <Card state="split-prompt" name="Maya" />
-        <Card state="split-prompt" name="Jon" />
-      </>,
-    );
-    const [first, second] = screen.getAllByText(
-      "Voices talking at once are not pulled apart: that stretch plays once, on one track.",
-    );
-    expect(first?.id).not.toBe("");
-    expect(first?.id).not.toBe(second?.id);
+  it("hides Split speakers while the card is splitting", () => {
+    render(<Card state="splitting" canSplit />);
     expect(
-      screen.getByRole("button", { name: "Split Jon" }),
-    ).toHaveAccessibleDescription(second?.textContent ?? "");
-    expect(
-      screen
-        .getByRole("button", { name: "Split Jon" })
-        .getAttribute("aria-describedby"),
-    ).toBe(second?.id);
+      screen.queryByRole("button", { name: /^Split speakers/ }),
+    ).toBeNull();
   });
 
-  it("puts the card's name in Remove, Split, Replace and Move", async () => {
+  it("puts the card's name in Remove, Split speakers, Replace and Move", async () => {
     render(
       <Card name="Maya" canSplit onMoveUp={vi.fn()} onMoveDown={vi.fn()} />,
     );
     expect(screen.getByRole("button", { name: "Remove Maya" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Split Maya" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Split speakers for Maya" }),
+    ).toBeVisible();
     await userEvent.click(
       screen.getByRole("button", { name: "More for Maya" }),
     );
@@ -438,11 +364,12 @@ describe("SourceCard focus", () => {
     );
   }
 
-  it("calls onSplit once when Split is pressed", async () => {
+  it("calls onSplit once when Split speakers is pressed", async () => {
     const onSplit = vi.fn();
     render(
       <SourceCard
-        state="split-prompt"
+        state="ready"
+        canSplit
         index={1}
         name=""
         onName={vi.fn()}
@@ -454,26 +381,25 @@ describe("SourceCard focus", () => {
       />,
     );
     await userEvent.click(
-      screen.getByRole("button", { name: "Split voice 1" }),
+      screen.getByRole("button", { name: "Split speakers for voice 1" }),
     );
     expect(onSplit).toHaveBeenCalledTimes(1);
   });
 
-  it("stays in the card when Split replaces the controls", async () => {
-    const { rerender } = render(<Stage state="split-prompt" />);
+  it("stays in the card when splitting replaces the controls", async () => {
+    const { rerender } = render(<Stage state="ready" />);
     const card = screen.getByRole("region", { name: "Voice 1" });
-    screen.getByRole("button", { name: "Split voice 1" }).focus();
-    await userEvent.keyboard("{Enter}");
+    screen.getByRole("button", { name: "Hear voice 1" }).focus();
     rerender(<Stage state="splitting" />);
     expect(document.activeElement).toBe(card);
   });
 
-  it("stays in the card when Cancel splitting returns to the prompt", async () => {
+  it("stays in the card when Cancel splitting returns to ready", async () => {
     const { rerender } = render(<Stage state="splitting" />);
     const card = screen.getByRole("region", { name: "Voice 1" });
     screen.getByRole("button", { name: "Cancel splitting voice 1" }).focus();
     await userEvent.keyboard("{Enter}");
-    rerender(<Stage state="split-prompt" />);
+    rerender(<Stage state="ready" />);
     expect(document.activeElement).toBe(card);
   });
 
@@ -487,7 +413,7 @@ describe("SourceCard focus", () => {
   });
 
   it("leaves focus alone when it is on a control that stays", () => {
-    const { rerender } = render(<Stage state="split-prompt" />);
+    const { rerender } = render(<Stage state="ready" />);
     screen.getByRole("button", { name: "Remove voice 1" }).focus();
     rerender(<Stage state="splitting" />);
     expect(

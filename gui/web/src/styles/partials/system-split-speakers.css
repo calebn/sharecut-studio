@@ -1,0 +1,155 @@
+/* Prepare Split speakers entry and in-place preview panel (#5840). Tokens and rem units only. */
+
+.sys-split-entry,
+.sys-split-panel {
+  container: sys-split-panel / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.sys-split-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.sys-split-note {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-ui);
+}
+
+.sys-split-count-input {
+  max-inline-size: 9rem;
+}
+
+.sys-split-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.sys-split-person {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-sunken);
+}
+
+.sys-split-person-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.sys-split-name-field {
+  flex: 1 1 11rem;
+}
+
+.sys-split-sample-field {
+  flex: 0 1 6.5rem;
+}
+
+.sys-split-sample-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.sys-split-row-error {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: var(--font-size-small);
+}
+
+.sys-split-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.sys-split-voices,
+.sys-split-turns {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sys-split-voice,
+.sys-split-turn {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-elevated);
+}
+
+.sys-split-turn-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  min-inline-size: 0;
+  flex: 1 1 14rem;
+}
+
+.sys-split-turn-time {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--font-size-small);
+  color: var(--color-text-secondary);
+}
+
+.sys-split-turn-who {
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.sys-split-turn-confidence {
+  font-size: var(--font-size-small);
+  color: var(--color-text-secondary);
+}
+
+.sys-split-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-0) var(--space-1);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-small);
+  font-weight: 500;
+  background: var(--color-warning-callout-bg);
+  color: var(--color-warning-callout-fg);
+}
+
+.sys-split-turns-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+@container sys-split-panel (max-width: 24rem) {
+  .sys-split-person-fields {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .sys-split-name-field,
+  .sys-split-sample-field {
+    flex: 1 1 auto;
+  }
+}

@@ -488,8 +488,9 @@ The tool does not guess speaker names. List **one speaker per person** in `inges
 A room mic or a phone recorder puts several people on one file. `podcast speaker split`
 (MCP `speaker_split_tool`, `SpeakerService.split_speakers`) turns that lane into one
 lane per speaker, so each can be levelled, EQ'd and processed like a multitrack
-episode (#1095). ShareCut Studio runs the same service from the track inspector
-(**Split speakers…**, below).
+episode (#1095). ShareCut Studio runs the same service from Prepare's **Getting ready**
+section, every unsplit Source card (**Split speakers**), the track inspector, or
+Commands and shortcuts (**Split speakers…**, below).
 
 ```bash
 podcast speaker split --project P --track room --speakers 3 --dry-run
@@ -542,36 +543,47 @@ more is crosstalk) and a confidence. `edits/speaker_split.py` applies it in one
   mute. It is off by default: the open lane already carries the bed, so every fill adds
   another copy of it to the mix. A gated recording has no room tone and stays silent.
 
-**In ShareCut Studio.** In the host's **Prepare** stage, find the recording under
-**Sources**. **Split speakers…** in the track inspector or Commands and shortcuts
-(`track.splitSpeakers`) opens **Prepare** at that recording's card. When the card
-offers a split, set **Number of voices** to 2 through 8 and select **Split**.
-The card shows **Finding voices** during the job. **Cancel splitting** requests
-cancellation. The job checks for cancellation during attribution and before
-it applies the split. If the speaker model is missing, the card offers **Get
-the speaker model** and retries after download.
+**In ShareCut Studio.** In the host's **Prepare** stage, every unsplit dialogue
+track with audio offers one-step entry to **Split speakers** from both the
+**Getting ready** entry card and the track's own **Source card**. **Split speakers…**
+in the track inspector or Commands and shortcuts (`track.splitSpeakers`) also opens
+**Prepare** straight into the **Split speakers** panel focused on that track. No heuristic
+or warning infers a speaker count from the audio or project.
 
-Studio refreshes **Sources** with the new voices named `Speaker N` in
-first-speech order. On each card, select **Hear** to audition the voice and
-fill in **Speaker name**. The completion message names the new tracks and offers
-**Undo** for the split. The split is one undo step, with history entries
-`before split speakers` and `after split speakers`.
+Inside the inline **Split speakers** panel, **Number of people** (2 to 8) starts blank
+and is required user input. Once entered, Studio shows optional voice name inputs and
+optional **Voice sample** start/end bounds (source seconds, with **Hear sample** to play
+the mapped timeline span) for each person. Selecting **Find voices** runs a `dry_run: true`
+preview pass (**Finding voices** progress row with **Cancel splitting**); if the speaker
+model is missing, the panel offers **Get** (`Get the speaker model`) and reruns
+automatically after download. The preview lists each discovered speaker's spoken duration
+with **Hear**, overall overlapping-speech and low-confidence totals, and a turn list
+with confidence percentages, **Low confidence** and **Overlapping speech** tags, a
+**Needs attention** filter, and per-turn **Hear** playback. Changing the track, speaker
+count, names, or samples marks any earlier preview stale until **Find voices again** runs.
 
-The card sends `path`, `track_id`, and `speaker_count` to
-`POST /api/speaker/split`, with `names` and `enrollment` set to `null`.
-The endpoint also accepts optional names and enrollment samples. The
-`{name: [[start, end]]}` enrollment map uses source seconds, as do CLI
-`--enroll` and MCP `enrollment`. With explicit
-names, include every enrolled name. Without them, enrolled names come first.
-CLI and MCP also accept crosstalk and room-tone fill options.
+Selecting **Apply split** commits the split (**Applying split** progress row) and
+refreshes **Sources** with the new tracks (named after the user's names or `Speaker N` in
+first-speech order). On each card, select **Hear** to audition the voice and fill in
+**Speaker name**. The completion message names the new tracks and offers **Undo** for the
+split. The split is one undo step, with history entries `before split speakers` and
+`after split speakers`.
+
+The panel sends `path`, `track_id`, `speaker_count`, `names`, `enrollment`, and
+`dry_run` to `POST /api/speaker/split` (`dry_run: true` for **Find voices**, `dry_run: false`
+for **Apply split**). The `{name: [[start, end]]}` enrollment map uses source seconds, as
+do CLI `--enroll` and MCP `enrollment`. With explicit names, include every enrolled name.
+Without them, enrolled names come first. CLI and MCP also accept crosstalk and room-tone
+fill options.
 
 The endpoint checks the track, count, names, enrollment, and embedding backend
-before starting the `split_speakers` pipeline-slot job. The job applies
-`SpeakerService.split_speakers` with the `owner` crosstalk mode and room-tone
-fill off. Progress advances as the service embeds the windows and finishes
-attribution. The result includes `lanes[{track_id, name, muted_sec}]`,
-`crosstalk_sec`, `crosstalk_regions`,
-`low_confidence_sec`, `low_confidence_regions`, and `history_head_id`. The
+before starting the `split_speakers` pipeline-slot job (`SpeakerService.run_job`). When
+`dry_run` is false, the job applies `SpeakerService.split_speakers` with the `owner`
+crosstalk mode and room-tone fill off. Progress advances as the service embeds the
+windows and finishes attribution. Both preview and apply return `AttributionSummary`
+(`lanes[{track_id, name, muted_sec}]`, `crosstalk_sec`, `crosstalk_regions`,
+`low_confidence_sec`, `low_confidence_regions`, `history_head_id` when applied, plus
+`turn_details` with `timeline_spans` and `voice_clips` when `dry_run` is true). The
 `*_regions` fields count regions. Low-confidence turns have confidence below
 `LOW_CONFIDENCE` (0.5).
 

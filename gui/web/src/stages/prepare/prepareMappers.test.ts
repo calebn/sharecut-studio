@@ -64,11 +64,9 @@ const base: ReadyInput = {
 
 const sessionBase = {
   transcribed: new Set<string>(),
-  voicesIn: new Map<string, number>(),
   mayManage: true,
   ingestBusy: false,
   playingId: null,
-  chosenVoices: {},
   splitting: {},
   splitFailed: {},
   job: null,
@@ -207,7 +205,7 @@ describe("prepareSessions", () => {
     });
   });
 
-  it("offers the split prompt on the only file, or on a file with several voices", () => {
+  it("offers one-step Split speakers on every unsplit track with audio without guessing count", () => {
     const only = first(
       first(
         prepareSessions({
@@ -216,31 +214,22 @@ describe("prepareSessions", () => {
         }),
       ).sources,
     );
-    expect(only).toMatchObject({ state: "split-prompt", canSplit: true });
+    expect(only).toMatchObject({ state: "ready", canSplit: true });
     const many = first(
       prepareSessions({
         ...sessionBase,
-        voicesIn: new Map([["a", 3]]),
         tracks: [sampleTrack({ id: "a" }), sampleTrack({ id: "b" })],
       }),
     ).sources;
-    expect(many.map((s) => s.canSplit)).toEqual([true, false]);
+    expect(many.map((s) => s.canSplit)).toEqual([true, true]);
+    expect(many.map((s) => s.state)).toEqual(["needs-name", "needs-name"]);
   });
 
-  it("shows the prompt on the file the person asked to split", () => {
-    const sources = first(
-      prepareSessions({
-        ...sessionBase,
-        focusTrackId: "b",
-        tracks: [sampleTrack({ id: "a" }), sampleTrack({ id: "b" })],
-      }),
-    ).sources;
-    expect(sources.map((s) => s.state)).toEqual(["needs-name", "split-prompt"]);
+  it("does not offer Split speakers on a lane that is already split", () => {
     const lane = first(
       first(
         prepareSessions({
           ...sessionBase,
-          focusTrackId: "a",
           tracks: [sampleTrack({ id: "a", speaker_split_id: "s1" })],
         }),
       ).sources,
@@ -270,7 +259,7 @@ describe("prepareSessions", () => {
     expect(lane.canSplit).toBe(false);
   });
 
-  it("follows a split in flight and its failure, and the chosen voice count", () => {
+  it("follows a split in flight and its failure", () => {
     const tracks2 = [sampleTrack({ id: "a" }), sampleTrack({ id: "b" })];
     const session = first(
       prepareSessions({
@@ -278,7 +267,6 @@ describe("prepareSessions", () => {
         tracks: tracks2,
         splitting: { a: { detail: "Finding voices", progress: 0.5 } },
         splitFailed: { b: "Could not tell the voices apart." },
-        chosenVoices: { a: 4 },
         playingId: "b",
       }),
     );
@@ -286,7 +274,6 @@ describe("prepareSessions", () => {
       state: "splitting",
       splitDetail: "Finding voices",
       progress: 0.5,
-      voices: 4,
     });
     expect(at(session.sources, 1)).toMatchObject({
       state: "failed",

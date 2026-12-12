@@ -420,6 +420,7 @@ export interface SpeakerSplitRequest {
   track_id: string;
   speaker_count: number;
   names?: Array<string> | null;
+  dry_run?: boolean;
   enrollment?: Record<string, Array<[number, number]>> | null;
 }
 

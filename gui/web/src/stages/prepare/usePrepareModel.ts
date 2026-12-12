@@ -48,6 +48,7 @@ import {
   transcriptIndex,
 } from "./prepareMappers";
 import type { ReadyActionArgs, ReadyRowId } from "./ReadyList";
+import type { SplitSpeakersEntryProps } from "./SplitSpeakersPanel";
 import {
   readSoundScanStart,
   SOUND_SCAN_PATH,
@@ -55,6 +56,7 @@ import {
   soundScanTime,
   writeSoundScanStart,
 } from "./soundScan";
+import { splittableTracksOf } from "./splitSpeakersModel";
 import { useCleanup } from "./useCleanup";
 import { useJobCoverage } from "./useJobCoverage";
 import { useLanguageStatus } from "./useLanguageStatus";
@@ -65,6 +67,7 @@ import { useVocabulary } from "./useVocabulary";
 
 type PrepareModel = {
   view: PrepareViewProps;
+  splitSpeakers: SplitSpeakersEntryProps;
   advanced: {
     open: boolean;
     onClose: () => void;
@@ -134,7 +137,7 @@ export function usePrepareModel(): PrepareModel {
   const running = isPipelineRunning(job ?? undefined);
   const waitingForSetup = setupWaiting && !running;
 
-  const { transcribed, voices } = useMemo(
+  const { transcribed } = useMemo(
     () => transcriptIndex(project?.transcript?.utterances, allTracks),
     [project?.transcript, allTracks],
   );
@@ -207,21 +210,36 @@ export function usePrepareModel(): PrepareModel {
     const speaker = sourceState.names[track.id];
     return speaker === undefined ? track : { ...track, speaker };
   });
+  const cardSplitNeeds =
+    sourceState.splitPanelOpen && sourceState.activeSplitTrackId
+      ? Object.fromEntries(
+          Object.entries(sourceState.splitNeeds).filter(
+            ([id]) => id !== sourceState.activeSplitTrackId,
+          ),
+        )
+      : sourceState.splitNeeds;
   const sessions = prepareSessions({
     tracks,
     transcribed,
-    voicesIn: voices,
     mayManage,
     ingestBusy,
     playingId: sourceState.playingId,
-    chosenVoices: sourceState.chosenVoices,
     splitting: sourceState.splitting,
     splitFailed: sourceState.splitFailed,
-    splitNeeds: sourceState.splitNeeds,
+    splitNeeds: cardSplitNeeds,
     job,
-    focusTrackId,
     newTrackIds: planShown ? new Set(newTracks.map((t) => t.id)) : undefined,
   });
+  const [splitFocusCount, setSplitFocusCount] = useState(0);
+  const { openSplitPanel } = sourceState;
+  const openSplitFromFocus =
+    focusTrackId && sessions.length > 0 ? focusTrackId : null;
+  useEffect(() => {
+    if (!openSplitFromFocus) return;
+    openSplitPanel(openSplitFromFocus);
+    setSplitFocusCount((c) => c + 1);
+    useDawStore.getState().setPrepareFocusTrackId(null);
+  }, [openSplitFromFocus, openSplitPanel]);
   usePrepareFocus(focusTrackId, sessions.length > 0);
   useEffect(() => {
     if (!takeSoundScanStartFailure(projectPath)) return;
@@ -472,6 +490,7 @@ export function usePrepareModel(): PrepareModel {
       onSplit: (id) => {
         useDawStore.getState().setPrepareFocusTrackId(null);
         sourceState.actions.onSplit(id);
+        setSplitFocusCount((c) => c + 1);
       },
     },
     onImport: () => {
@@ -504,8 +523,31 @@ export function usePrepareModel(): PrepareModel {
       }),
     [handoff.disabledReason],
   );
+  const splittableTracks = useMemo(
+    () => splittableTracksOf(tracks, mayManage),
+    [tracks, mayManage],
+  );
   return {
     view,
+    splitSpeakers: {
+      tracks: splittableTracks,
+      open: sourceState.splitPanelOpen,
+      activeTrackId: sourceState.activeSplitTrackId,
+      focusRequestCount: splitFocusCount,
+      splitting: sourceState.splitting,
+      splitFailed: sourceState.splitFailed,
+      splitNeeds: sourceState.splitNeeds,
+      previews: sourceState.previews,
+      pipelineBusy: running,
+      onSelectTrack: sourceState.setActiveSplitTrackId,
+      onOpen: (trackId?: string) => {
+        sourceState.openSplitPanel(trackId);
+        setSplitFocusCount((c) => c + 1);
+      },
+      onClose: sourceState.closeSplitPanel,
+      onRun: sourceState.runSplitRequest,
+      onCancel: sourceState.cancelTrackSplit,
+    },
     advanced: {
       open: advancedOpen,
       onClose: () => setAdvancedOpen(false),

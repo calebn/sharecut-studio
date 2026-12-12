@@ -12,7 +12,6 @@ export type PrepareSource = Pick<
   | "progress"
   | "peaks"
   | "playing"
-  | "voices"
   | "canSplit"
   | "splitDetail"
   | "cause"
@@ -45,7 +44,6 @@ export type SourceActions = {
   onName: (id: string, name: string) => void;
   onRemove: (id: string) => void;
   onHear: (id: string) => void;
-  onVoices: (id: string, voices: number) => void;
   onSplit: (id: string) => void;
   onCancelSplit: (id: string) => void;
   onRetry: (id: string) => void;

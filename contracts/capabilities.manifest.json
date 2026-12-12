@@ -585,7 +585,7 @@
         "skill": "podcast-speaker-attribution"
       },
       "omit": {
-        "keyboard_reason": "opens Prepare at the track's split prompt, which asks for the speaker count; reached from the track inspector and Commands and shortcuts"
+        "keyboard_reason": "opens Prepare in the Split speakers panel for the track (requiring 2 to 8 count, optional names/samples, preview, and apply); reached from Getting ready, Source cards, the track inspector, and Commands and shortcuts"
       },
       "tooltip": "Split this track into one track per speaker",
       "presence": {
