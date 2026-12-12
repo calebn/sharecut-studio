@@ -1,3 +1,4 @@
+import { chapterTitle } from "./chapterTitle";
 import { plural } from "./format";
 import { MIX_FAILED_HINT, MIX_FAILED_LABEL } from "./staleRender";
 
@@ -59,7 +60,7 @@ export const TOAST_COPY = {
   "edit.clipsDeleted": (ripple: boolean, count: number) =>
     `${ripple ? "Ripple deleted" : "Deleted"} ${count === 1 ? "clip" : `${count} clips`}`,
   "edit.droppedChapters": (titles: readonly string[]) =>
-    `Removed ${titles.length === 1 ? "chapter" : "chapters"}: ${titles.map((title) => (title === "" ? "A chapter" : JSON.stringify(title))).join(", ")}`,
+    `Removed ${titles.length === 1 ? "chapter" : "chapters"}: ${titles.map((title) => (chapterTitle(title) ? JSON.stringify(title) : "A chapter")).join(", ")}`,
   "edit.commentReopened": "Comment reopened",
   "edit.commentResolved": "Comment resolved",
   "edit.copiedDuration": (seconds: number) => `Copied ${seconds.toFixed(2)}s`,

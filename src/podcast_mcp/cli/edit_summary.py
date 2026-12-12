@@ -3,14 +3,11 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from podcast_mcp.edits.chapter_rules import chapter_title
+
 
 def ripple_delete_summary(result: dict[str, Any]) -> str:
-    """One-line verdict for a ripple-delete result (``--json`` has the rest).
-
-    ``ripple-delete`` otherwise prints ~200 lines of per-detector JSON with no
-    verdict up front, so an agent has to pull `verdict` / `risk` /
-    `timeline_duration_sec` out by hand.
-    """
+    """Human-readable verdict and chapter-loss receipt for a direct ripple deletion."""
     bits: list[str] = []
     duration = result.get("timeline_duration_sec")
     if duration is not None:
@@ -29,7 +26,7 @@ def ripple_delete_summary(result: dict[str, Any]) -> str:
     titles = result.get("dropped_chapter_titles")
     if titles:
         names = ", ".join(
-            json.dumps(title, ensure_ascii=False) if title.strip() else "A chapter"
+            json.dumps(title, ensure_ascii=False) if chapter_title(title) else "A chapter"
             for title in titles
         )
         summary += f" Removed {'chapter' if len(titles) == 1 else 'chapters'}: {names}."
