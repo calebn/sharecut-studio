@@ -11,6 +11,7 @@ import { useStageScroll } from "../../stage/useStageScroll";
 import { useDawStore } from "../../state/dawStore";
 import { Skeleton } from "../../system/Skeleton";
 import type { OutputId } from "../../types/stage";
+import { useKeepFocusInView } from "../../ui/useKeepFocusInView";
 import { useResizeObserver } from "../../ui/useResizeObserver";
 import { type BenchHeading, DeliverBenchHeading } from "./deliverBenchHeading";
 
@@ -65,6 +66,7 @@ export function DeliverWide({
     seen.current = benchFocus;
     heading.current.focus();
   });
+  const keepBenchFocusInView = useKeepFocusInView(true);
   const benchScroll = useStageScroll(
     "deliver",
     `bench:${open}`,
@@ -142,7 +144,11 @@ export function DeliverWide({
         </div>
         {foot}
       </div>
-      <section aria-label="Output" className="dv-bench">
+      <section
+        ref={keepBenchFocusInView}
+        aria-label="Output"
+        className="dv-bench"
+      >
         <div role="presentation" className="dv-bench-body" onKeyDown={keyDown}>
           {open === null ? (
             <Skeleton layout="list" rows={4} />
