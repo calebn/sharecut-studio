@@ -1,4 +1,7 @@
+import { chapterTitle } from "./chapterTitle";
 import { toastCopy } from "./toastCatalog";
+
+export { chapterTitle } from "./chapterTitle";
 
 export type TimedChapter = { id: string; at: number; title: string };
 
@@ -42,12 +45,6 @@ export function chapterClock(at: number): string {
   return hours > 0
     ? `${hours}:${String(minutes).padStart(2, "0")}:${secs}`
     : `${minutes}:${secs}`;
-}
-
-const EDGE_SPACE = /^[\s\u001c-\u001f\u0085]+|[\s\u001c-\u001f\u0085]+$/g;
-
-export function chapterTitle(text: string): string {
-  return text.replace(EDGE_SPACE, "");
 }
 
 export function chapterName(chapter: { title: string }): string {

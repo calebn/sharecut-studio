@@ -956,9 +956,10 @@ def test_cli_and_mcp_report_removed_chapter_titles(tmp_path):
     assert json.loads(mcp)["dropped_chapter_titles"] == ['A, "B"']
 
 
-def test_cli_ripple_summary_displays_legacy_blank_title():
+@pytest.mark.parametrize("title", ["", " ", "\ufeff", "\u0085", "\u001c\u001f"])
+def test_cli_ripple_summary_displays_legacy_blank_title(title):
     from podcast_mcp.cli.edit_summary import ripple_delete_summary
 
-    assert ripple_delete_summary({"dropped_chapter_titles": [""]}) == (
+    assert ripple_delete_summary({"dropped_chapter_titles": [title]}) == (
         "Ripple-deleted. Removed chapter: A chapter."
     )

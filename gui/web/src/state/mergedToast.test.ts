@@ -46,6 +46,19 @@ describe("merged edit toasts", () => {
     expect(toast()?.merged?.entries).toEqual(["h3", "h2", "h1"]);
   });
 
+  it.each(["", " ", "\ufeff", "\u0085", "\u001c\u001f"])(
+    "describes legacy blank title %j without changing the receipt",
+    (title) => {
+      headAt("h0");
+      say("Cut", { undo: "h1", kind: "cut", droppedChapterTitles: [title] });
+      expect(toast()?.message).toBe("Cut. Removed chapter: A chapter");
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "Cut. Removed chapter: A chapter",
+      );
+      expect(toast()?.droppedChapterTitles).toEqual([title]);
+    },
+  );
+
   it("does not carry losses across a refused merge", () => {
     headAt("h0");
     say("Cut", { undo: "h1", kind: "cut", droppedChapterTitles: ["old"] });
