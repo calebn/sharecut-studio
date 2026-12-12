@@ -1,6 +1,7 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { useDawStore } from "../state/dawStore";
 import type { StageId } from "../types/stage";
+import { useResizeObserver } from "../ui/useResizeObserver";
 
 const MAX_RESTORE_FRAMES = 12;
 
@@ -27,11 +28,27 @@ export function useStageScroll(
   // distinguish a stale callback from an ordinary stage/key unmount.
   const projectEpoch = useDawStore((state) => state.projectEpoch);
   const cleanup = useRef<(() => void) | null>(null);
+  const wrapper = useRef<HTMLElement | null>(null);
+  const update = useRef<(() => void) | null>(null);
+  useResizeObserver(
+    () => {
+      const node = wrapper.current;
+      if (!node) return [];
+      const child = selector ? node.querySelector(selector) : null;
+      return child ? [node, child] : [node];
+    },
+    () => update.current?.(),
+    activeScrollHost,
+  );
+  // Resolve a late-mounted or replaced child after every caller commit too.
+  useLayoutEffect(() => update.current?.());
 
   return useCallback(
     (node: HTMLElement | null) => {
       cleanup.current?.();
       cleanup.current = null;
+      wrapper.current = node;
+      update.current = null;
       if (!node) return;
       const scroller = () =>
         selector ? node.querySelector<HTMLElement>(selector) : node;
@@ -44,7 +61,7 @@ export function useStageScroll(
       const isActive = (el: HTMLElement) =>
         !activeScrollHost ||
         /^(auto|scroll)$/.test(getComputedStyle(el).overflowY);
-      let active = false;
+      let active: HTMLElement | null = null;
       const restore = () => {
         const el = scroller();
         if (el && isActive(el)) {
@@ -57,31 +74,28 @@ export function useStageScroll(
       };
       const updateActive = () => {
         const el = scroller();
-        const next = !!el && isActive(el);
-        if (next && !active) {
-          restoreTop = top;
-          tries = 0;
+        const next = el && isActive(el) ? el : null;
+        if (next !== active) {
           cancelAnimationFrame(frame);
-          restore();
+          frame = 0;
+          active = next;
+          if (next) {
+            restoreTop = top;
+            tries = 0;
+            restore();
+          }
         }
-        active = next;
       };
       if (activeScrollHost) updateActive();
       else restore();
-      const observer = activeScrollHost
-        ? new ResizeObserver(updateActive)
-        : null;
-      observer?.observe(node);
-      const initialScroller = scroller();
-      if (initialScroller && initialScroller !== node)
-        observer?.observe(initialScroller);
+      update.current = activeScrollHost ? updateActive : null;
       const onScroll = (e: Event) => {
         const el = scroller();
         if (
           e.target === el &&
           el &&
           isActive(el) &&
-          (!activeScrollHost || active)
+          (!activeScrollHost || active === el)
         )
           top = el.scrollTop;
       };
@@ -89,7 +103,8 @@ export function useStageScroll(
       cleanup.current = () => {
         cancelAnimationFrame(frame);
         node.removeEventListener("scroll", onScroll, true);
-        observer?.disconnect();
+        update.current = null;
+        wrapper.current = null;
         if (
           top !== saved &&
           useDawStore.getState().projectEpoch === projectEpoch
