@@ -957,8 +957,8 @@ def test_cli_and_mcp_report_removed_chapter_titles(tmp_path):
 
 
 def test_cli_ripple_summary_displays_legacy_blank_title():
-    from podcast_mcp.cli.edit import _ripple_delete_summary
+    from podcast_mcp.cli.edit_summary import ripple_delete_summary
 
-    assert _ripple_delete_summary({"dropped_chapter_titles": [""]}) == (
+    assert ripple_delete_summary({"dropped_chapter_titles": [""]}) == (
         "Ripple-deleted. Removed chapter: A chapter."
     )

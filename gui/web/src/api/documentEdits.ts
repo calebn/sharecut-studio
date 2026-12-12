@@ -1031,8 +1031,7 @@ export async function rippleDeleteClips(
     result.status !== "needs_confirmation" &&
     result.operation === "ripple_delete_clips" &&
     result.mode === "ripple";
-  const titles =
-    valid && isSuggestionRecord(result) ? result.dropped_chapter_titles : null;
+  const titles = valid ? result.dropped_chapter_titles : null;
   return {
     undo,
     droppedChapterTitles:
