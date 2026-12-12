@@ -92,6 +92,24 @@ function suite(name: string, width: number, touch: boolean) {
         : { viewport: { width, height: 800 } },
     );
 
+    if (touch) {
+      test("mouse input does not shrink a touch-capable presence target", async ({
+        page,
+      }) => {
+        await open(page, PRESENCE("two-remote"));
+        expect(
+          await page.evaluate(() => matchMedia("(pointer: coarse)").matches),
+        ).toBe(true);
+        const flag = pills(page).first();
+        const before = await box(flag);
+        expect(before.width).toBeGreaterThanOrEqual(FLOOR_PX);
+        expect(before.height).toBeGreaterThanOrEqual(FLOOR_PX);
+        await page.mouse.move(5, 5);
+        await settled(page);
+        expect(await box(flag)).toEqual(before);
+      });
+    }
+
     test("a ruler label under a flag fades, and the same label comes back, in the same place, when the flag moves on", async ({
       page,
     }) => {
