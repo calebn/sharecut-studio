@@ -3136,11 +3136,12 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Deliver",
             "Readiness",
             "Episode file",
+            "Listen link",
             "Chapters",
             "Clips",
           ],
           "rows": [],
-          "text": "Episode fileChaptersClipsExportStill loading.0:00 / 52:001515 Original Edited",
+          "text": "Episode fileListen linkChaptersClipsExportStill loading.0:00 / 52:001515 Original Edited",
         },
         "phone: no mix": {
           "buttons": [

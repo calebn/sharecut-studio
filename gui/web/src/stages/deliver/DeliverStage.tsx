@@ -303,15 +303,17 @@ export function DeliverStage({
     />
   );
   const listenPart =
-    !showLink || !listen ? null : state === "loading" ? (
-      <Skeleton layout="list" rows={2} />
-    ) : (
+    !showLink || !listen ? null : (
       <DeliverSection title="Listen link" headingRef={listenHeading}>
-        {listen({
-          highlight: !isPart && shownState.phase === "done" && !namedFiles,
-          phone,
-          returnFocus: () => listenHeading.current,
-        })}
+        {state === "loading" ? (
+          <Skeleton layout="list" rows={2} />
+        ) : (
+          listen({
+            highlight: !isPart && shownState.phase === "done" && !namedFiles,
+            phone,
+            returnFocus: () => listenHeading.current,
+          })
+        )}
       </DeliverSection>
     );
   const lastExport = loading
