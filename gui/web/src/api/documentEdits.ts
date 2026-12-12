@@ -988,16 +988,59 @@ export async function deleteClips(
   );
 }
 
+export interface RippleDeleteClipsOutcome {
+  undo: HistoryEntryId | null;
+  droppedChapterTitles: readonly string[];
+}
+
 export async function rippleDeleteClips(
   projectPath: string,
   clipIds: string[],
-): Promise<HistoryEntryId | null> {
-  return replyHistoryHead(
-    await submitDocumentCommand(projectPath, DocumentCommand.DeleteClip, {
+): Promise<RippleDeleteClipsOutcome> {
+  const reply = await submitDocumentCommand(
+    projectPath,
+    DocumentCommand.DeleteClip,
+    {
       clip_ids: clipIds,
       mode: "ripple",
-    }),
+    },
   );
+  const undo = replyHistoryHead(reply);
+  const command = reply.command;
+  const payload = isSuggestionRecord(command) ? command.payload : null;
+  const result = isSuggestionRecord(payload) ? payload.result : null;
+  const valid =
+    reply.ok === true &&
+    reply.type === "Applied" &&
+    undo !== null &&
+    reply.queued !== true &&
+    reply.idempotent !== true &&
+    reply.dry_run !== true &&
+    !reply.needs_confirmation &&
+    !reply.unchanged &&
+    reply.status !== "unchanged" &&
+    reply.status !== "needs_confirmation" &&
+    isSuggestionRecord(command) &&
+    command.type === DocumentCommand.DeleteClip &&
+    isSuggestionRecord(payload) &&
+    payload.dry_run !== true &&
+    isSuggestionRecord(result) &&
+    !result.needs_confirmation &&
+    !result.unchanged &&
+    result.status !== "unchanged" &&
+    result.status !== "needs_confirmation" &&
+    result.operation === "ripple_delete_clips" &&
+    result.mode === "ripple";
+  const titles = valid ? result.dropped_chapter_titles : null;
+  return {
+    undo,
+    droppedChapterTitles:
+      Array.isArray(titles) &&
+      titles.length > 0 &&
+      titles.every((title) => typeof title === "string")
+        ? [...titles]
+        : [],
+  };
 }
 
 export async function duplicateSegment(

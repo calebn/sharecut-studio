@@ -256,15 +256,24 @@ export async function runDeleteClips(
     return { status: "disabled", reason: "Unknown clip" };
   }
   try {
-    const undo = ripple
+    const outcome = ripple
       ? await rippleDeleteClips(s.projectPath, [...clipIds])
-      : await deleteClips(s.projectPath, [...clipIds]);
+      : {
+          undo: await deleteClips(s.projectPath, [...clipIds]),
+          droppedChapterTitles: [],
+        };
     if (!inProject(s)) return { status: "ok" };
     const store = useDawStore.getState();
     store.setSelection(null, null);
     store.announceStatus(
       toastCopy("edit.clipsDeleted", ripple, clipIds.length),
-      { undo, kind: "delete" },
+      {
+        undo: outcome.undo,
+        kind: "delete",
+        ...(outcome.droppedChapterTitles.length
+          ? { droppedChapterTitles: outcome.droppedChapterTitles }
+          : {}),
+      },
     );
     return { status: "ok" };
   } catch (e) {
@@ -438,13 +447,17 @@ export function registerClipboardCommands(): void {
       void navigator.clipboard?.writeText?.(payload.plainText).catch(() => {});
     }
     try {
-      const undo = await rippleDeleteClips(s.projectPath, [s.selection.id]);
+      const { undo, droppedChapterTitles } = await rippleDeleteClips(
+        s.projectPath,
+        [s.selection.id],
+      );
       if (!inProject(s)) return { status: "ok" };
       const store = useDawStore.getState();
       store.setSelection(null, null);
       store.announceStatus(toastCopy("edit.cutToClipboard"), {
         undo,
         kind: "cut",
+        ...(droppedChapterTitles.length ? { droppedChapterTitles } : {}),
       });
       return { status: "ok" };
     } catch (e) {

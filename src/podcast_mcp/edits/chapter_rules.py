@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import re
 from collections.abc import Sequence
 from itertools import pairwise
 from typing import Any
 
 from podcast_mcp.models import ChapterMarker
 from podcast_mcp.util.chapter_clock import chapter_clock, chapter_second
+from podcast_mcp.util.chapter_title import chapter_title as chapter_title
 from podcast_mcp.util.coded_error import CodedValueError
 
 TITLE_REQUIRED = "chapter_title_required"
@@ -15,11 +15,6 @@ NOT_FOUND = "chapter_not_found"
 AMBIGUOUS = "chapter_ambiguous"
 SAME_TIME_SEC = 0.0005
 _SQUEEZE_TOLERANCE = 1e-6
-_EDGE_SPACE = re.compile(r"^[\s\ufeff]+|[\s\ufeff]+\Z")
-
-
-def chapter_title(text: str) -> str:
-    return _EDGE_SPACE.sub("", text)
 
 
 def chapter_name(chapter: ChapterMarker) -> str:

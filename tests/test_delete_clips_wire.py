@@ -438,3 +438,26 @@ def test_cli_apply_ripple_override_with_cut_speech(episode):
     result = _cli(episode, "--ids", "h2", "--mode", "ripple", "--override-audio-checks")
     assert result.exit_code == 0, result.output
     assert result.stdout == json.dumps(RIPPLE_APPLIED_SPEECH, indent=2) + "\n"
+
+
+def test_handler_reports_removed_chapter_titles(episode):
+    from podcast_mcp.models import ChapterMarker
+
+    project = load_project(episode)
+    project.editorial.chapters = [ChapterMarker(time=3.0, title="Opening")]
+    save_project(project)
+    result = edit_handlers.delete_clip(
+        ProjectWorkspace.open(episode), {"clip_ids": ["h1"], "mode": "ripple"}
+    )
+    assert result["dropped_chapter_titles"] == ["Opening"]
+
+
+def test_gap_model_omits_even_a_supplied_receipt():
+    from podcast_mcp.services.document.delete_clips_results import DeleteClipsApplied
+
+    assert (
+        "dropped_chapter_titles"
+        not in DeleteClipsApplied(
+            **GAP_APPLIED, dropped_chapter_titles=["Not a gap removal"]
+        ).model_dump()
+    )

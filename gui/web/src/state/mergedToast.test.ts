@@ -15,6 +15,99 @@ describe("merged edit toasts", () => {
     useDawStore.setState({ feedbackToast: null, project: null });
   });
 
+  it("reports current losses live and accumulated losses in the merged toast", () => {
+    headAt("h0");
+    say("Ripple deleted clip", {
+      undo: "h1",
+      kind: "delete",
+      droppedChapterTitles: ["A, B", "A, B", ""],
+    });
+    expect(toast()?.message).toBe(
+      'Ripple deleted clip. Removed chapters: "A, B", "A, B", A chapter',
+    );
+    headAt("h1");
+    say("Deleted clip", { undo: "h2", kind: "delete" });
+    expect(useDawStore.getState().statusAnnouncement).toBe("Deleted clip");
+    expect(toast()?.message).toBe(
+      '2 deletes. Removed chapters: "A, B", "A, B", A chapter',
+    );
+    headAt("h2");
+    say("Ripple deleted clip", {
+      undo: "h3",
+      kind: "delete",
+      droppedChapterTitles: ["Long title"],
+    });
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      'Ripple deleted clip. Removed chapter: "Long title"',
+    );
+    expect(toast()?.message).toBe(
+      '3 deletes. Removed chapters: "A, B", "A, B", A chapter, "Long title"',
+    );
+    expect(toast()?.merged?.entries).toEqual(["h3", "h2", "h1"]);
+  });
+
+  it.each(["", " ", "\ufeff", "\u0085", "\u001c\u001f"])(
+    "describes legacy blank title %j without changing the receipt",
+    (title) => {
+      headAt("h0");
+      say("Cut", { undo: "h1", kind: "cut", droppedChapterTitles: [title] });
+      expect(toast()?.message).toBe("Cut. Removed chapter: A chapter");
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "Cut. Removed chapter: A chapter",
+      );
+      expect(toast()?.droppedChapterTitles).toEqual([title]);
+    },
+  );
+
+  it("does not carry losses across a refused merge", () => {
+    headAt("h0");
+    say("Cut", { undo: "h1", kind: "cut", droppedChapterTitles: ["old"] });
+    headAt("other");
+    say("Cut", { undo: "h2", kind: "cut", droppedChapterTitles: ["new"] });
+    expect(toast()?.message).toBe('Cut. Removed chapter: "new"');
+  });
+
+  it("keeps loss through a lapsed merge and drops it after undo", () => {
+    headAt("h0");
+    say("Cut", { undo: "h1", kind: "cut", droppedChapterTitles: ["Old"] });
+    headAt("h2");
+    useDawStore.getState().dropFeedbackUndo(toast()!.id);
+    say("Cut", { undo: "h2", kind: "cut" });
+    expect(toast()?.message).toBe('2 cuts. Removed chapter: "Old"');
+    headAt("h3");
+    useDawStore.getState().dropFeedbackUndo(toast()!.id, true);
+    say("Cut", { undo: "h3", kind: "cut" });
+    expect(toast()?.message).toBe("Cut");
+  });
+
+  it("does not attach receipt metadata to errors or edits without Undo", () => {
+    headAt("h0");
+    say("Failed", {
+      tone: "error",
+      undo: "h1",
+      droppedChapterTitles: ["Hidden"],
+    });
+    expect(toast()?.message).toBe("Failed");
+    expect(toast()?.droppedChapterTitles).toBeUndefined();
+    say("Queued", { droppedChapterTitles: ["Hidden"] });
+    expect(toast()?.message).toBe("Queued");
+    expect(toast()?.droppedChapterTitles).toBeUndefined();
+  });
+
+  it("retains a long quoted title when a loss follows a no-loss edit", () => {
+    const title = 'A "quoted", long chapter ' + "x".repeat(300);
+    headAt("h0");
+    say("Cut", { undo: "h1", kind: "cut" });
+    headAt("h1");
+    say("Cut", { undo: "h2", kind: "cut", droppedChapterTitles: [title] });
+    expect(toast()?.message).toBe(
+      `2 cuts. Removed chapter: ${JSON.stringify(title)}`,
+    );
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      `Cut. Removed chapter: ${JSON.stringify(title)}`,
+    );
+  });
+
   it("leaves a lone edit unmerged", () => {
     headAt("h0");
     say("Cut to clipboard", { undo: "h1", kind: "cut" });
@@ -224,7 +317,7 @@ describe("merged edit toasts", () => {
 
   it("stops folding at 25 edits and starts a new toast", () => {
     headAt("h0");
-    say("Cut", { undo: "e1", kind: "cut" });
+    say("Cut", { undo: "e1", kind: "cut", droppedChapterTitles: ["old"] });
     for (let i = 2; i <= 25; i++) {
       headAt(`e${i - 1}`);
       say("Cut", { undo: `e${i}`, kind: "cut" });

@@ -530,3 +530,60 @@ def test_a_two_span_padded_cut_defers_only_the_earliest_span(tmp_path):
     settled = settle_padded_cut(project, spans, pad)
     assert [(s.start, s.end) for s in settled] == [(10.6, 20.0), (21.5, 31.0)]
     assert _rows(project) == _approx([(10.0, "A"), (11.45, "E"), (13.1, "C")])
+
+
+def test_direct_cut_receipt_counts_titles_and_undo_restores_exact_chapters(tmp_path, monkeypatch):
+    before = _marks((10.0, "Same"), (15.0, "Other"), (20.0, "Same"), (30.1, "Later"))
+    ws = _ws(tmp_path, monkeypatch, before)
+    result = submit_host_command_result(
+        str(ws.path),
+        "CutRange",
+        {"start": 10.6, "end": 30.0, "mode": "ripple", "use_inaudible_opt": False},
+    )
+    assert result["dropped_chapter_titles"] == ["Same", "Other", "Same"]
+    assert _rows(load_project(ws.path)) == _approx([(10.7, "Later")])
+    submit_host_history_command(str(ws.path), "UndoHistory", {}, unguarded=True)
+    assert load_project(ws.path).editorial.chapters == before
+
+
+def test_direct_cut_receipt_counts_only_missing_duplicate_and_omits_later_no_loss(
+    tmp_path, monkeypatch
+):
+    ws = _ws(tmp_path, monkeypatch, _marks((5.0, "Same"), (20.0, "Same"), (35.0, "Later")))
+    result = submit_host_command_result(
+        str(ws.path),
+        "CutRange",
+        {"start": 10.0, "end": 30.0, "mode": "ripple", "use_inaudible_opt": False},
+    )
+    assert result["dropped_chapter_titles"] == ["Same"]
+    assert _rows(load_project(ws.path)) == _approx([(5.0, "Same"), (15.0, "Later")])
+    result = submit_host_command_result(
+        str(ws.path),
+        "CutRange",
+        {"start": 1.0, "end": 2.0, "mode": "ripple", "use_inaudible_opt": False},
+    )
+    assert "dropped_chapter_titles" not in result
+
+
+def test_direct_cut_same_command_retry_replays_receipt_without_a_second_history_step(
+    tmp_path, monkeypatch
+):
+    from podcast_mcp.services.document_sync.host_submit import submit_host_document_command
+
+    ws = _ws(tmp_path, monkeypatch, _marks((20.0, "Inside"), (35.0, "Later")))
+    payload = {"start": 10.0, "end": 30.0, "mode": "ripple", "use_inaudible_opt": False}
+    first = submit_host_document_command(
+        str(ws.path), "CutRange", payload, command_id="receipt-retry", include_snapshot=False
+    )
+    saved = load_project(ws.path)
+    head = saved.history.head_id()
+    chapters = list(saved.editorial.chapters)
+    retry = submit_host_document_command(
+        str(ws.path), "CutRange", payload, command_id="receipt-retry", include_snapshot=False
+    )
+    assert first["command"]["payload"]["result"]["dropped_chapter_titles"] == ["Inside"]
+    assert retry["idempotent"] is True
+    assert retry["command"]["payload"]["result"] == first["command"]["payload"]["result"]
+    saved = load_project(ws.path)
+    assert saved.history.head_id() == head
+    assert saved.editorial.chapters == chapters
