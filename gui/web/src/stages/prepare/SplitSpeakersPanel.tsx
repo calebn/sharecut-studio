@@ -229,7 +229,10 @@ export function SplitSpeakersPanel({
   const storedPreview: StoredSplitPreview | undefined = previews[track.id];
   const preview: SplitSpeakersPreviewResult | undefined = storedPreview?.result;
   const previewStale =
-    storedPreview !== undefined && storedPreview.signature !== signature;
+    storedPreview !== undefined &&
+    (storedPreview.signature !== signature ||
+      resolved.hasError ||
+      parsedCount === null);
 
   const splitProgress = splitting[track.id];
   const anySplitBusy = Object.keys(splitting).length > 0;
@@ -253,11 +256,16 @@ export function SplitSpeakersPanel({
           ? "Wait for the running job to finish before previewing."
           : undefined;
 
-  const applyReason = previewStale
-    ? "Settings changed. Run Find voices again before applying."
-    : busy
-      ? "Wait for the running job to finish before applying."
-      : undefined;
+  const applyReason =
+    parsedCount === null
+      ? `Enter how many people are on this recording (${MIN_SPLIT_SPEAKERS} to ${MAX_SPLIT_SPEAKERS}).`
+      : resolved.hasError
+        ? "Fix the highlighted voice sample or name fields first."
+        : previewStale
+          ? "Settings changed. Run Find voices again before applying."
+          : busy
+            ? "Wait for the running job to finish before applying."
+            : undefined;
 
   const flaggedTurns =
     preview?.turn_details.filter((turn) => turn.unsure || turn.overlapping) ??

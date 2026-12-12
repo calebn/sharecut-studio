@@ -31,6 +31,7 @@ import {
   parseSplitSpeakersPreviewResult,
   parseSplitSpeakersResult,
   type SplitSpeakersPreviewResult,
+  type SplitSpeakersResult,
   splitSpeakersDoneCopy,
 } from "../../utils/speakerSplit";
 import { toastCopy } from "../../utils/toastCatalog";
@@ -95,8 +96,11 @@ export function usePrepareSources(input: {
   isPlaying: boolean;
   /** False for a guest or a share link: a card then takes no drop. */
   canIngest: boolean;
+  /** Host management permission for Split speakers entry. */
+  mayManage: boolean;
 }) {
-  const { projectPath, tracks, activityJob, isPlaying, canIngest } = input;
+  const { projectPath, tracks, activityJob, isPlaying, canIngest, mayManage } =
+    input;
   const [names, setNames] = useState<Keyed<string>>({});
   const [splitting, setSplitting] = useState<Keyed<ActiveSplitProgress>>({});
   const [splitFailed, setSplitFailed] = useState<Keyed<string>>({});
@@ -181,8 +185,8 @@ export function usePrepareSources(input: {
     })();
   });
   const timers = useRef(new Map<string, { timer: number; name: string }>());
-  const latest = useRef({ projectPath, tracks });
-  latest.current = { projectPath, tracks };
+  const latest = useRef({ projectPath, tracks, mayManage });
+  latest.current = { projectPath, tracks, mayManage };
   const previewToken = useRef<number | null>(null);
 
   // A typed name is shown at once and saved a moment after the last key.
@@ -301,13 +305,41 @@ export function usePrepareSources(input: {
     [],
   );
 
+  const finishAppliedSplit = useCallback(
+    async (
+      request: SplitRequest,
+      operation: SplitOperation,
+      jobId: string,
+      result: SplitSpeakersResult,
+    ): Promise<boolean> => {
+      const owns = () =>
+        splitOperations.current.get(request.trackId) === operation &&
+        ownsSplit(request);
+      await refreshDocumentProject(request.projectPath);
+      if (!owns()) return false;
+      const after = useDawStore.getState();
+      after.announceStatus(splitSpeakersDoneCopy(result, request.label), {
+        undo: result.history_head_id,
+      });
+      if (result.history_head_id) {
+        splitUndos.current.set(request.trackId, result.history_head_id);
+      }
+      setPreviews((current) => without(current, request.trackId));
+      setSplitPanelOpen(false);
+      setActiveSplitTrackId(null);
+      after.markJobResultsSpoken([jobId]);
+      resumed.current.delete(request.trackId);
+      return true;
+    },
+    [],
+  );
+
   const startSplit = useCallback(
     async (request: SplitRequest): Promise<boolean> => {
       if (!ownsSplit(request)) return false;
       const {
         projectPath: path,
         trackId,
-        label,
         speakerCount,
         names: reqNames,
         enrollment,
@@ -378,24 +410,21 @@ export function usePrepareSources(input: {
         if (result == null) {
           throw new Error("The split finished without saying what it made");
         }
-        await refreshDocumentProject(path);
-        if (!ownsOperation()) return false;
-        const after = useDawStore.getState();
-        after.announceStatus(splitSpeakersDoneCopy(result, label), {
-          undo: result.history_head_id,
-        });
-        if (result.history_head_id) {
-          splitUndos.current.set(trackId, result.history_head_id);
-        }
-        setPreviews((current) => without(current, trackId));
-        setSplitPanelOpen(false);
-        setActiveSplitTrackId(null);
-        after.markJobResultsSpoken([job.id]);
-        resumed.current.delete(trackId);
-        return true;
+        return await finishAppliedSplit(request, operation, job.id, result);
       } catch (error) {
         if (jobId !== null) useDawStore.getState().settleJobResult(jobId);
         if (!ownsOperation()) return false;
+        if (mode === "apply" && error instanceof JobCancelledError) {
+          const committed = parseSplitSpeakersResult(error.job.result);
+          if (committed != null) {
+            return await finishAppliedSplit(
+              request,
+              operation,
+              error.job.id,
+              committed,
+            );
+          }
+        }
         if (
           operation.state.kind === "cancelling" ||
           operation.state.kind === "cancelling-job"
@@ -435,12 +464,15 @@ export function usePrepareSources(input: {
         }
       }
     },
-    [stopFor, cancelSplit],
+    [stopFor, cancelSplit, finishAppliedSplit],
   );
   startSplitRef.current = startSplit;
 
   const openSplitPanel = useCallback((trackId?: string) => {
-    const eligible = splittableTracksOf(latest.current.tracks, true);
+    const eligible = splittableTracksOf(
+      latest.current.tracks,
+      latest.current.mayManage,
+    );
     const chosen =
       trackId && eligible.some((t) => t.id === trackId)
         ? trackId

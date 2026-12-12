@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cancelPipelineRun,
   followJobToOk,
+  JobCancelledError,
   setTrackMetaCommand,
   startSplitSpeakersJob,
 } from "../../api";
@@ -85,6 +86,7 @@ function setup(
   over: {
     activityJob?: ReturnType<typeof pipelineJobSnapshot> | null;
     canIngest?: boolean;
+    mayManage?: boolean;
   } = {},
 ) {
   return renderHook(
@@ -99,6 +101,7 @@ function setup(
         isPlaying: props.isPlaying ?? false,
         activityJob: props.activityJob,
         canIngest: over.canIngest ?? true,
+        mayManage: over.mayManage ?? true,
       }),
     {
       wrapper,
@@ -1081,6 +1084,7 @@ describe("split cancellation on the source card", () => {
       isPlaying: false,
       activityJob: null,
       canIngest: true,
+      mayManage: true,
     });
     return (
       <SourceCard
@@ -1169,6 +1173,44 @@ describe("split cancellation on the source card", () => {
     expect(cancelPipelineRun).toHaveBeenCalledTimes(2);
     await act(async () => finish(pipelineJobSnapshot({ status: "cancelled" })));
   });
+
+  it("completes an applied split when a late cancellation arrives with a committed result", async () => {
+    const announce = vi.fn();
+    useDawStore.setState({ announceStatus: announce });
+    let finishReject!: (err: unknown) => void;
+    vi.mocked(followJobToOk).mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          finishReject = reject;
+        }),
+    );
+    vi.mocked(cancelPipelineRun).mockResolvedValue(pipelineJobSnapshot());
+    const { result } = setup();
+    await act(async () => {
+      result.current.runSplitRequest(splitCall("maya"));
+    });
+    await waitFor(() => expect(result.current.splitting.maya).toBeDefined());
+    act(() => result.current.actions.onCancelSplit("maya"));
+    await act(async () => {
+      finishReject(
+        new JobCancelledError(
+          pipelineJobSnapshot({
+            id: "split-1",
+            kind: "split_speakers",
+            status: "cancelled",
+            result: RESULT,
+          }),
+          "Cancelled after commit",
+        ),
+      );
+    });
+    await waitFor(() => expect(result.current.splitting).toEqual({}));
+    expect(refreshDocumentProject).toHaveBeenCalledWith(PATH);
+    expect(announce).toHaveBeenCalledWith(
+      expect.stringContaining("Speaker 1"),
+      { undo: "h2" },
+    );
+  });
 });
 
 describe("failed split queue on project reopen", () => {
@@ -1193,6 +1235,7 @@ describe("failed split queue on project reopen", () => {
         isPlaying: false,
         activityJob: null,
         canIngest: true,
+        mayManage: true,
       });
       return (
         <>
