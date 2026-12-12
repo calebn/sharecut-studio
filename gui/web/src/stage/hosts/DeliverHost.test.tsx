@@ -9,10 +9,6 @@ import {
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  FakeResizeObserver,
-  stubResizeObserver,
-} from "../../test/resizeObserver";
 
 const wire = vi.hoisted(() => ({
   post: vi.fn(),
@@ -1008,23 +1004,27 @@ describe("Deliver host when the stage is left and opened again", () => {
   });
 
   it("keeps how far the open output's bench was scrolled", () => {
-    stubResizeObserver();
-    const first = render(<DeliverStage />);
-    const page = first.container.querySelector<HTMLElement>(".dv-bench");
-    if (!page) throw new Error("no bench");
-    // jsdom does not load the desktop stylesheet that makes the bench scroll.
-    page.style.overflowY = "auto";
-    act(() => FakeResizeObserver.of(page).fire());
-    Object.defineProperty(page, "scrollTop", {
-      configurable: true,
-      value: 240,
-    });
-    fireEvent.scroll(page);
-    first.unmount();
-    expect(
-      useDawStore.getState().stageViews.deliver?.panelScroll["bench:episode"],
-    ).toBe(240);
-    vi.unstubAllGlobals();
+    // jsdom does not load the desktop stylesheet. Establish the scrolling
+    // host before both the focus and scroll-memory refs attach.
+    const style = document.createElement("style");
+    style.textContent = ".dv-bench { overflow-y: auto; }";
+    document.head.append(style);
+    try {
+      const first = render(<DeliverStage />);
+      const page = first.container.querySelector<HTMLElement>(".dv-bench");
+      if (!page) throw new Error("no bench");
+      Object.defineProperty(page, "scrollTop", {
+        configurable: true,
+        value: 240,
+      });
+      fireEvent.scroll(page);
+      first.unmount();
+      expect(
+        useDawStore.getState().stageViews.deliver?.panelScroll["bench:episode"],
+      ).toBe(240);
+    } finally {
+      style.remove();
+    }
   });
 });
 

@@ -162,10 +162,16 @@ export function StatusRow({
               onOpen("keyboard");
             }}
           >
-            <span className="sys-status-title">{title}</span>
+            {detail ? <span className="sr-only">{title},</span> : null}
+            <span
+              className="sys-status-title"
+              aria-hidden={detail ? true : undefined}
+            >
+              {title}
+            </span>
             {detail ? (
               <>
-                <span className="sr-only">,</span>{" "}
+                {" "}
                 <span className="sys-status-detail">{detail}</span>
               </>
             ) : null}

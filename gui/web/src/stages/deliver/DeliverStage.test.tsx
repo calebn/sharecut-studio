@@ -2754,12 +2754,24 @@ describe("round five of the audit: the whole visible page, state by state", () =
     ["the model missing", { exportState: NEEDS_MODEL }],
   ];
 
-  const shownText = (node: Node): string =>
-    node instanceof Element && getComputedStyle(node).display === "none"
-      ? ""
-      : node.nodeType === 3
-        ? (node.textContent ?? "")
-        : Array.from(node.childNodes).map(shownText).join("");
+  const shownText = (node: Node): string => {
+    if (node instanceof Element && getComputedStyle(node).display === "none") {
+      return "";
+    }
+    if (node instanceof Element && node.matches("button[data-row-control]")) {
+      // Pin the actual visible title/detail and the announced name separately.
+      // Raw textContent includes the screen-reader-only title and would record
+      // it twice even though only one title is displayed and announced.
+      const title = node.querySelector(".sys-status-title")?.textContent ?? "";
+      const detail = node.querySelector(".sys-status-detail")?.textContent;
+      const name = detail ? `${title}, ${detail}` : title;
+      expect(node).toHaveAccessibleName(name);
+      return name;
+    }
+    return node.nodeType === 3
+      ? (node.textContent ?? "")
+      : Array.from(node.childNodes).map(shownText).join("");
+  };
 
   const nameOf = (el: Element) => {
     const label = el.getAttribute("aria-label");

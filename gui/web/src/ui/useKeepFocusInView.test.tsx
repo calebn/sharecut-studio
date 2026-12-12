@@ -14,6 +14,17 @@ function Pane() {
   );
 }
 
+function ResponsivePane() {
+  const ref = useKeepFocusInView(true);
+  return (
+    <div ref={ref} data-testid="host">
+      <button type="button" data-testid="control">
+        control
+      </button>
+    </div>
+  );
+}
+
 function Page() {
   const ref = useKeepFocusInView();
   return (
@@ -75,6 +86,30 @@ function setup(geometry: Geometry, controlTop: number) {
 }
 
 describe("useKeepFocusInView", () => {
+  it("does not scroll an inactive host or restore stale focus across a host switch", () => {
+    render(<ResponsivePane />);
+    const host = screen.getByTestId("host");
+    const control = screen.getByTestId("control");
+    const state = lay(host, control, {
+      clientHeight: 1000,
+      scrollHeight: 1500,
+    });
+    state.controlTop = 800;
+    const scrollIntoView = vi.fn();
+    control.scrollIntoView = scrollIntoView;
+    host.style.overflowY = "auto";
+    act(() => control.focus());
+    host.style.overflowY = "visible";
+    state.clientHeight = 400;
+    act(() => FakeResizeObserver.of(host).fire(host));
+    expect(host.scrollTop).toBe(0);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    host.style.overflowY = "auto";
+    act(() => FakeResizeObserver.of(host).fire(host));
+    expect(host.scrollTop).toBe(0);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
   it("keeps its distance from the end when a shrink hides the focused control", () => {
     const { host, control, state, scrollIntoView } = setup(
       { clientHeight: 1500, scrollHeight: 1900 },

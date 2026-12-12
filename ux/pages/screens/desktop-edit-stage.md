@@ -12,7 +12,7 @@ flowchart TB
   HD --> main --> PL
 ```
 
-While one project stays open, returning to a stage restores its saved pane scroll position (for example, the Script or Deliver output). Switching projects uses the new project's view state, starting at the top when no position is saved; a late unmount of the previous pane cannot carry its offset into the new project. In Deliver, the stacked layout remembers the whole page's scroll position separately from the desktop output and rail positions.
+While one project stays open, returning to a stage restores its saved pane scroll position (for example, the Script or Deliver output). Switching projects uses the new project's view state, starting at the top when no position is saved; a late unmount of the previous pane cannot carry its offset into the new project. In Deliver, the stacked layout remembers the whole page's scroll position separately from the desktop output and rail positions. When the desktop output bench shrinks, it keeps an already-visible focused control in view; it does not pull a deliberately scrolled-away control back into view. Output row names read as the output title, then its state line, without an extra space before the comma.
 
 | Region | Content schema |
 |--------|----------------|
