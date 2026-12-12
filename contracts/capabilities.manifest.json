@@ -3593,7 +3593,7 @@
       "id": "daw.edit.addChapter",
       "label": "Add chapter at playhead",
       "effect": "project",
-      "tooltip": "Add a chapter marker at the playhead \u00b7 turns Markers on",
+      "tooltip": "Add a chapter marker at the playhead",
       "service": "ShareCut Studio \u2192 AddChapter document command",
       "industry_standard_key": false,
       "gates": [
