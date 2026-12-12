@@ -7,11 +7,13 @@ import math
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
-from mcp.types import AudioContent
 from typing_extensions import TypedDict
+
+if TYPE_CHECKING:
+    from mcp.types import AudioContent
 
 from podcast_mcp.engines.align import load_mono_window
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -83,6 +85,8 @@ class BoundedAudioClip:
 
 def to_mcp_audio_content(clip: BoundedAudioClip) -> AudioContent:
     """Wrap ``clip`` in a spec-compliant MCP ``AudioContent`` block."""
+    from mcp.types import AudioContent
+
     return AudioContent(
         type="audio",
         data=base64.b64encode(clip.data).decode("ascii"),

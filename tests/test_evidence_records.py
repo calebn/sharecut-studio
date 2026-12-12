@@ -650,7 +650,9 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # #4461: windowed_recording_rms_cache in windowed_rms is an additive held-source helper unused
 # by track_evidence; recorded track-evidence samples and keys are unchanged.
 # #5631: replaced legacy off-speaker transcript bleed gate with pre-compression debleed.
-EVIDENCE_CODE_PIN = "55b5fb8ab8b8aa6c"
+# #5841: raw_timeline_window in ungated_audio is unused by track_evidence; recorded
+# track-evidence samples and keys are unchanged.
+EVIDENCE_CODE_PIN = "88cfd90bd502628a"
 EVIDENCE_RECORD_REV_PIN = 3
 
 
