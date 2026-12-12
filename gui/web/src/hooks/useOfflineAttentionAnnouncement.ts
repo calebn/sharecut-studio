@@ -1,5 +1,9 @@
-import { useEffect, useRef } from "react";
-import type { AttentionStatus } from "../services/offlineQueue/offlineAttention";
+import { useEffect, useEffectEvent, useRef } from "react";
+import {
+  ATTENTION_POLL_MS,
+  type AttentionStatus,
+} from "../services/offlineQueue/offlineAttention";
+import { QUIET_EDIT_FALLBACK_MS } from "../stage/frame/announceAfterNextStatus";
 import { attentionRegionLabel } from "../stage/frame/attentionLabel";
 import { useDawStore } from "../state/dawStore";
 
@@ -49,7 +53,18 @@ function attentionAnnouncement(input: Input): string | null {
 export function useOfflineAttentionAnnouncement(input: Input): void {
   const { projectPath, unreadable, loaded, status } = input;
   const spoken = useRef({ projectPath: "", message: "" });
-  const message = attentionAnnouncement(input);
+  const hostPendingOnly =
+    !input.guest &&
+    input.pending > 0 &&
+    input.conflictCount === 0 &&
+    !input.unreadable &&
+    !input.dismissFailed &&
+    !(input.waitingPosts ?? 0) &&
+    !(input.returnedPosts ?? 0);
+  const checkingPending = hostPendingOnly && loaded && status === "checking";
+  const effectiveStatus = checkingPending ? "ready" : status;
+  const message = attentionAnnouncement({ ...input, status: effectiveStatus });
+  const isChecking = useEffectEvent(() => status === "checking");
 
   useEffect(() => {
     if (spoken.current.projectPath !== projectPath) {
@@ -57,15 +72,49 @@ export function useOfflineAttentionAnnouncement(input: Input): void {
     }
     if (message) {
       if (message !== spoken.current.message) {
+        if (hostPendingOnly) {
+          let timer: ReturnType<typeof setTimeout>;
+          const schedule = () => {
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+              if (isChecking()) {
+                schedule();
+                return;
+              }
+              unsubscribe();
+              spoken.current.message = message;
+              useDawStore.getState().announceStatus(message, { toast: false });
+            }, ATTENTION_POLL_MS + QUIET_EDIT_FALLBACK_MS);
+          };
+          let sequence = useDawStore.getState().statusAnnouncementSeq;
+          const unsubscribe = useDawStore.subscribe((state) => {
+            if (state.statusAnnouncementSeq !== sequence) {
+              sequence = state.statusAnnouncementSeq;
+              schedule();
+            }
+          });
+          schedule();
+          return () => {
+            unsubscribe();
+            clearTimeout(timer);
+          };
+        }
         spoken.current.message = message;
         useDawStore.getState().announceStatus(message, { toast: false });
       }
     } else if (
-      status !== "checking" &&
-      status !== "dismissing" &&
+      effectiveStatus !== "checking" &&
+      effectiveStatus !== "dismissing" &&
       !(unreadable && !loaded)
     ) {
       spoken.current.message = "";
     }
-  }, [projectPath, message, status, unreadable, loaded]);
+  }, [
+    projectPath,
+    message,
+    effectiveStatus,
+    unreadable,
+    loaded,
+    hostPendingOnly,
+  ]);
 }
