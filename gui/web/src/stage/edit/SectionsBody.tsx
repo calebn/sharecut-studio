@@ -1,4 +1,5 @@
 import { useDaw } from "../../state/useDaw";
+import { InspectorRow } from "../../system/InspectorRow";
 import { useSelectionSections } from "./selectionSections";
 
 export function SectionsBody({ withRange }: { withRange: boolean }) {
@@ -9,16 +10,11 @@ export function SectionsBody({ withRange }: { withRange: boolean }) {
         ?.filter((section) => withRange || section.id !== "range")
         .flatMap((section) =>
           section.rows.map((row) => (
-            <div
+            <InspectorRow
               key={`${section.id}:${row.id}`}
-              className="sys-inspector-row"
-              data-unlabelled={row.label ? undefined : ""}
-            >
-              {row.label ? (
-                <span className="sys-inspector-label">{row.label}</span>
-              ) : null}
-              <div className="sys-inspector-slot">{row.control}</div>
-            </div>
+              row={row}
+              rowMarker="omit"
+            />
           )),
         )}
     </div>

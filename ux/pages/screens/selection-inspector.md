@@ -2,6 +2,8 @@
 
 Ordinary half/full modifier sheets retain one scroll area. When the software keyboard is up, the header and Close stay pinned and focusing a field reveals it within that sheet, without scrolling the Timeline.
 
+The desktop card and touch Inspector use the same row layout: a labeled row places its label beside its control, while a row without a label gives the control the full width. On a narrow takeover, the existing responsive layout can stack labels above controls.
+
 | | |
 |--|--|
 | **Purpose** | Modifier for whatever is selected (pending cut, clip fade, track FX, word, …) |

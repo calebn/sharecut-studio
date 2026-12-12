@@ -13,6 +13,7 @@ import { CloseButton, Dialog } from "../ui";
 import { rootFontPx } from "../ui/rootFont";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import { useStableCallback } from "../utils/useStableCallback";
+import { InspectorRow, type InspectorRowData } from "./InspectorRow";
 import type { SystemIconName } from "./icons";
 import { isImeKey } from "./imeKey";
 import {
@@ -35,18 +36,11 @@ import { SystemIcon } from "./SystemIcon";
 import { useGrab } from "./useGrab";
 import { VerbButton } from "./VerbButton";
 
-type InspectorRow = {
-  id: string;
-  /** A row without a label gives the control the whole width. */
-  label?: string;
-  control: ReactNode;
-};
-
 export type InspectorSection = {
   id: string;
   /** A titled section collapses by its heading; one without a title is always open. */
   title?: string;
-  rows: readonly InspectorRow[];
+  rows: readonly InspectorRowData[];
   defaultCollapsed?: boolean;
 };
 
@@ -239,19 +233,9 @@ function Header({
   );
 }
 
-function Rows({ rows }: { rows: readonly InspectorRow[] }) {
+function Rows({ rows }: { rows: readonly InspectorRowData[] }) {
   return rows.map((row) => (
-    <div
-      key={row.id}
-      className="sys-inspector-row"
-      data-row={row.id}
-      data-unlabelled={row.label ? undefined : ""}
-    >
-      {row.label ? (
-        <span className="sys-inspector-label">{row.label}</span>
-      ) : null}
-      <div className="sys-inspector-slot">{row.control}</div>
-    </div>
+    <InspectorRow key={row.id} row={row} rowMarker="id" />
   ));
 }
 

@@ -59,13 +59,17 @@ describe("envelope point content", () => {
 
   it("shows the point's Time and Level and saves one Level step as one write", async () => {
     open();
-    expect(screen.getByRole("spinbutton", { name: "Time" })).toHaveAttribute(
-      "aria-valuenow",
-      "1.01",
+    const time = screen.getByRole("spinbutton", { name: "Time" });
+    const level = screen.getByRole("spinbutton", { name: "Level" });
+    expect(time).toHaveAttribute("aria-valuenow", "1.01");
+    expect(level).toHaveAttribute("aria-valuetext", "0.50 ×");
+    expect(time.closest(".sys-inspector-row")).toHaveAttribute(
+      "data-row",
+      "time",
     );
-    expect(screen.getByRole("spinbutton", { name: "Level" })).toHaveAttribute(
-      "aria-valuetext",
-      "0.50 ×",
+    expect(level.closest(".sys-inspector-row")).toHaveAttribute(
+      "data-row",
+      "level",
     );
     await press("Level", "ArrowUp");
     expect(api.setEnvelope).toHaveBeenCalledTimes(1);

@@ -1,4 +1,5 @@
 import { useDaw } from "../../state/useDaw";
+import { InspectorRow } from "../../system/InspectorRow";
 import { useEnvelopePointSections } from "./envelopePointSections";
 
 /** The point's rows as the touch sheet carries them. */
@@ -8,17 +9,7 @@ export function EnvelopePointBody() {
     <div className="sys-inspector-rows">
       {sections?.flatMap((section) =>
         section.rows.map((row) => (
-          <div
-            key={row.id}
-            className="sys-inspector-row"
-            data-row={row.id}
-            data-unlabelled={row.label ? undefined : ""}
-          >
-            {row.label ? (
-              <span className="sys-inspector-label">{row.label}</span>
-            ) : null}
-            <div className="sys-inspector-slot">{row.control}</div>
-          </div>
+          <InspectorRow key={row.id} row={row} rowMarker="id" />
         )),
       )}
     </div>
