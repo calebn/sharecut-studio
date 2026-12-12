@@ -62,3 +62,34 @@ def test_the_topology_report_reads_a_track_longer_than_one_read(
 
     assert report["window"]["end"] == pytest.approx(float(SECONDS))
     assert {p["kind"] for p in report["pairs"]} == {"duplicate"}
+
+
+def test_a_track_with_no_clips_reads_a_window_over_the_read_bound_whole(
+    tmp_path: Path, small_reads: None
+) -> None:
+    signal = _signal()
+    project = load_project(_make_two_track_project(tmp_path, signal, signal, sample_rate=RATE))
+    project.timeline.clips = []
+
+    window = raw_timeline_window(project, "victim", 0.0, float(SECONDS), sample_rate=RATE)
+
+    assert window.shape == (SECONDS * RATE,)
+    np.testing.assert_allclose(window, signal, atol=1e-4)
+
+
+def test_a_44k_file_read_at_8k_keeps_its_length_and_a_low_tone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file_rate, out_rate = 44100, 8000
+    tone = (0.5 * np.sin(2 * np.pi * 50.0 * np.arange(SECONDS * file_rate) / file_rate)).astype(
+        np.float32
+    )
+    project = load_project(_make_two_track_project(tmp_path, tone, tone, sample_rate=file_rate))
+    whole = raw_timeline_window(project, "victim", 0.0, float(SECONDS), sample_rate=out_rate)
+
+    monkeypatch.setattr(align, "_MAX_WAV_WINDOW_BYTES", 4 * file_rate * 2)
+    pieced = raw_timeline_window(project, "victim", 0.0, float(SECONDS), sample_rate=out_rate)
+
+    assert pieced.shape == whole.shape == (SECONDS * out_rate,)
+    # Each read resamples on its own, so a boundary may sit up to half an output sample off.
+    np.testing.assert_allclose(pieced, whole, atol=0.05)
