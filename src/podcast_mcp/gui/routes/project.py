@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 import re
 from datetime import datetime
@@ -8,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request, Response
+from filelock import Timeout
 from pydantic import BaseModel
 
 from podcast_mcp.gui.assembler import dump_project_projection
@@ -81,7 +83,16 @@ from podcast_mcp.services.document_sync import (
     parse_view_projection,
 )
 from podcast_mcp.services.session_sync import is_loopback_host
-from podcast_mcp.util.workspace_admission import WorkspaceRef, operation, project_ref
+from podcast_mcp.util.coded_error import CodedError, GuardRefusal
+from podcast_mcp.util.process import SPAWN_ERRORS
+from podcast_mcp.util.redact import mentions_host_path
+from podcast_mcp.util.workspace_admission import (
+    StaleWorkspaceError,
+    WorkspaceAuthorityError,
+    WorkspaceRef,
+    operation,
+    project_ref,
+)
 
 log = logging.getLogger(__name__)
 
@@ -568,13 +579,25 @@ def get_project_topology(
 ) -> TrackTopologyReport:
     """Read-only track topology report over dialogue track pairs (#5839)."""
     project_path = resolve_project(path, request)
+    if (start is not None and not math.isfinite(start)) or (
+        end is not None and not math.isfinite(end)
+    ):
+        raise coded_http_error(
+            400, "start and end must be finite numbers", code="invalid_arguments"
+        )
     ws = ProjectWorkspace.open(project_path)
     try:
         return TrackTopologyService(ws).report(start=start, end=end)
+    except (Timeout, GuardRefusal, StaleWorkspaceError, WorkspaceAuthorityError):
+        raise
     except FileNotFoundError as exc:
-        raise coded_exception_error(404, exc, code="audio_file_missing") from exc
+        raise coded_http_error(404, "Audio file is missing.", code="audio_file_missing") from exc
+    except (*SPAWN_ERRORS, OSError) as exc:
+        raise coded_http_error(400, "Audio could not be decoded.", code="invalid_audio") from exc
     except ValueError as exc:
-        raise coded_exception_error(400, exc, code="topology_invalid") from exc
+        code = exc.code if isinstance(exc, CodedError) else "topology_invalid"
+        detail = "Audio could not be decoded." if mentions_host_path(str(exc)) else str(exc)
+        raise coded_http_error(400, detail, code=code) from exc
 
 
 @router.get("/api/audio", dependencies=_MEDIA_HOST_GATE)
