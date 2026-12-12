@@ -207,6 +207,7 @@ class Finding(WireModel):
     platform: str | None
     message: str
     fix: Fix | None
+    chapter_at: float | None = Field(default=None, alias="chapterAt")
 
 
 ScalarFact = Fact[FieldValue]
@@ -230,7 +231,7 @@ class FeedView(WireModel):
         return _drop_unset_wire_keys(data)
 
 
-_OPTIONAL_WIRE_KEYS = frozenset({"args", "group", "img", "href"})
+_OPTIONAL_WIRE_KEYS = frozenset({"args", "group", "img", "href", "chapterAt"})
 
 
 def _drop_unset_wire_keys(node: Any) -> Any:

@@ -1,12 +1,12 @@
 import { type DeliverFiles, filesOfKinds } from "./deliverFiles";
 import { FeedSection } from "./FeedSection";
-import { EMPTY_VIEW, type FeedAccess, type SourceOwner } from "./feedLogic";
+import { EMPTY_VIEW, type FeedAccess, type OpenSource } from "./feedLogic";
 import type { FeedData } from "./useFeed";
 
 export type FeedBenchProps = {
   data: FeedData;
   access: FeedAccess;
-  onOpenSource: (owner: SourceOwner) => void;
+  onOpenSource: OpenSource;
   files?: DeliverFiles;
   filesRunning?: boolean;
   exportBlockedReason?: string;

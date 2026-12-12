@@ -183,6 +183,8 @@ Every finding has a severity, the platform it protects, a message and, when one 
 
 Findings sort blocker, warn, info.
 
+A warning for one untitled chapter includes the optional `chapterAt` finding field when that exact raw start time identifies one chapter in the feed snapshot. The value is a navigation hint in seconds, not a rounded clock or a persistent identifier. Aggregate, ambiguous, informational and older findings omit it. Host Deliver uses it to focus the current uniquely matching untitled chapter; when the hint is missing or no longer resolves, the action still opens the Chapters list.
+
 Before the feed file is first written the episode has no guid. The XML leaves `<guid>` out, and the view says so with an info finding on `item.guid`, "Created when you write the feed file." A blank saved guid or one the XML cannot carry blocks publication. Restore the episode's original guid from a known copy. Preview omits the damaged guid, and the write preserves the saved project, show ledger and previous feed file.
 
 ## Hosting

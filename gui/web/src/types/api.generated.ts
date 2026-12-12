@@ -847,6 +847,7 @@ export interface Finding {
   platform: string | null;
   message: string;
   fix: EditFix | InputFix | CommandFix | null;
+  chapterAt?: number | null;
 }
 
 /** Selected folder path from ``POST /api/project/pick-folder``. */

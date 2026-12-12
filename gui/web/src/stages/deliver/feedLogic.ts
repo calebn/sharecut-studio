@@ -226,8 +226,25 @@ export function fixLabel(fix: Fix): string {
   return fieldOf(fix.kind === "input" ? fix.key : fix.edit.key).add;
 }
 
-export function findingSource(finding: Finding): SourceOwner | null {
-  return finding.key === "item.chapters" ? "chapters" : null;
+export type SourceOpenArgs =
+  | [owner: SourceOwner]
+  | [owner: "chapters", chapterAt: number];
+export type OpenSource = (owner: SourceOwner, chapterAt?: number) => void;
+
+export function openFindingSource(
+  open: OpenSource,
+  args: SourceOpenArgs,
+): void {
+  if (args.length === 2) open(args[0], args[1]);
+  else open(args[0]);
+}
+
+export function findingSourceArgs(finding: Finding): SourceOpenArgs | null {
+  if (finding.key !== "item.chapters") return null;
+  return typeof finding.chapterAt === "number" &&
+    Number.isFinite(finding.chapterAt)
+    ? ["chapters", finding.chapterAt]
+    : ["chapters"];
 }
 
 /** The key a fix still needs a value for, so a click opens its editor instead of sending. */

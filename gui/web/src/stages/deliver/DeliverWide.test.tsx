@@ -14,7 +14,7 @@ import {
   WIDE_PATH,
   wideProps,
 } from "./deliverWideFixture";
-import { CHAPTER_TROUBLE } from "./feedFixture";
+import { CHAPTER_ONE, CHAPTER_TROUBLE } from "./feedFixture";
 
 function renderWide(extra: Partial<DeliverStageProps> = {}) {
   const props = wideProps(extra);
@@ -223,12 +223,77 @@ describe("Deliver wide layout", () => {
     expect(heading).toHaveFocus();
   });
 
+  it.each(["wide", "phone"] as const)(
+    "focuses the current blank chapter on %s without writing",
+    async (layout) => {
+      resetDeliverView({ open: "feed" });
+      const onChapters = vi.fn();
+      const onOpenSource = vi.fn();
+      const view = {
+        ...CHAPTER_ONE,
+        findings: CHAPTER_ONE.findings.map((finding) => ({
+          ...finding,
+          chapterAt: 312.4,
+        })),
+      };
+      const { container } = renderWide({
+        layout,
+        initialChapters: [
+          { id: "a", at: 0, title: "First" },
+          { id: "b", at: 312.4, title: "" },
+        ],
+        onChapters,
+        feed: { data: feedDataOf(view), access: "host", onOpenSource },
+      });
+      await userEvent.click(
+        screen.getAllByRole("button", { name: /^Edit chapters/ })[0]!,
+      );
+      expect(
+        container.querySelector('[data-chapter-id="b"] .dv-chapter-title'),
+      ).toHaveFocus();
+      expect(onChapters).not.toHaveBeenCalled();
+      expect(onOpenSource).not.toHaveBeenCalled();
+    },
+  );
+
+  it("falls back to the heading for a stale target without writing", async () => {
+    resetDeliverView({ open: "feed" });
+    const onChapters = vi.fn();
+    const view = {
+      ...CHAPTER_ONE,
+      findings: CHAPTER_ONE.findings.map((finding) => ({
+        ...finding,
+        chapterAt: 312.4,
+      })),
+    };
+    renderWide({
+      initialChapters: [{ id: "b", at: 312.4, title: "Already titled" }],
+      onChapters,
+      feed: { data: feedDataOf(view), access: "host", onOpenSource: vi.fn() },
+    });
+    await userEvent.click(
+      screen.getAllByRole("button", { name: /^Edit chapters/ })[0]!,
+    );
+    expect(benchTitle()).toHaveFocus();
+    expect(onChapters).not.toHaveBeenCalled();
+  });
+
   it("opens and keeps the Chapters heading focused while chapter data loads", async () => {
     resetDeliverView({ open: "feed" });
     const onOpenSource = vi.fn();
+    const onChapters = vi.fn();
+    const view = {
+      ...CHAPTER_ONE,
+      findings: CHAPTER_ONE.findings.map((finding) => ({
+        ...finding,
+        chapterAt: 312,
+      })),
+    };
     const { update } = renderWide({
       state: "loading",
-      feed: { data: feedDataOf(CHAPTER_TROUBLE), access: "host", onOpenSource },
+      initialChapters: [{ id: "target", at: 312, title: "" }],
+      onChapters,
+      feed: { data: feedDataOf(view), access: "host", onOpenSource },
     });
     await userEvent.click(
       screen.getAllByRole("button", { name: /^Edit chapters/ })[0]!,
@@ -240,6 +305,7 @@ describe("Deliver wide layout", () => {
     update({ state: "ready" });
     expect(benchTitle()).toBe(heading);
     expect(heading).toHaveFocus();
+    expect(onChapters).not.toHaveBeenCalled();
   });
 
   it("delegates the phone chapter source action to the existing host callback", async () => {

@@ -6405,6 +6405,17 @@
       "Finding": {
         "additionalProperties": false,
         "properties": {
+          "chapterAt": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapterat"
+          },
           "fix": {
             "anyOf": [
               {

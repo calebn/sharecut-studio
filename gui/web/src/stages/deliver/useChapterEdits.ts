@@ -45,6 +45,17 @@ export function useChapterEdits({
 
   const focusChapter = (id: string, part: "title" | "time", select = false) =>
     setChapterFocus({ id, part, select });
+  const focusUntitledTitleAt = (at: number): boolean => {
+    if (!Number.isFinite(at)) return false;
+    const matches = liveChaptersRef.current.filter(
+      (chapter) => chapter.at === at,
+    );
+    const match = matches[0];
+    if (matches.length !== 1 || !match || chapterTitle(match.title) !== "")
+      return false;
+    focusChapter(match.id, "title", true);
+    return true;
+  };
   const setLiveChapters = (next: readonly Chapter[]) => {
     liveChaptersRef.current = next;
     setChapters(next);
@@ -136,6 +147,7 @@ export function useChapterEdits({
     chapters,
     chapterFocus,
     chapterFocused,
+    focusUntitledTitleAt,
     add,
     remove,
     retitle,

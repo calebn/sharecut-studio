@@ -6,4 +6,4 @@ The Podcast listing shows the episode as a podcast app will show it, read from t
 
 A correction that needs an inline Listing field (from the readiness strip or Checks) switches back from **XML** to **Listing** and focuses the editor. **Review** for changed notes switches back and focuses **Keep mine**; it does not choose that action. Neither navigation saves a value or writes the feed.
 
-In host Deliver, **Edit chapters** opens the Chapters output and focuses its heading on a wide screen. On the stacked phone page it scrolls to Chapters and focuses the first control, or the section heading if that control is unavailable. This navigation does not change the chapter.
+In host Deliver, **Edit chapters** on a warning for one uniquely identifiable untitled chapter focuses that chapter’s title field, from either the strip or Checks. For a group of chapters, a missing or stale target, or a list that is still loading, it opens Chapters and focuses the heading on a wide screen. On the stacked phone page the fallback scrolls to Chapters and focuses the first control, or the section heading if that control is unavailable. This navigation does not change the chapter.

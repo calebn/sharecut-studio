@@ -11,7 +11,7 @@ from podcast_mcp.cli.feed import _show_text
 from podcast_mcp.edits.chapter_rules import collapse_shared_seconds
 from podcast_mcp.edits.comment_remap import chapter_fates_for_cut, remap_review_anchors_for_cuts
 from podcast_mcp.feed.chapter_checks import CHAPTER_CHECKS
-from podcast_mcp.feed.fields import Found
+from podcast_mcp.feed.fields import Found, Resolution
 from podcast_mcp.feed.model import Derived, FeedChapter
 from podcast_mcp.feed.notes import clean_text
 from podcast_mcp.feed.resolve import resolve
@@ -114,3 +114,46 @@ def test_the_cli_names_the_chapter_tools_for_a_chapter_finding(tmp_path: Path) -
     assert text.count("podcast edit list-chapters") == 1
     assert text.count("podcast edit update-chapter") == 1
     assert "--title ''" in text
+
+
+@pytest.mark.parametrize(
+    ("chapters", "expected"),
+    [
+        ([(0.0, "")], [("A chapter at 0:00 has no title", 0.0)]),
+        (
+            [(7.4, ""), (7.8, "Named")],
+            [("A chapter at 0:07 has no title", 7.4), ("2 chapters start at 0:07", None)],
+        ),
+        ([(59.96, "")], [("A chapter at 1:00 has no title", 59.96)]),
+        (
+            [(7.4, ""), (7.4, "Named")],
+            [("A chapter at 0:07 has no title", None), ("2 chapters start at 0:07", None)],
+        ),
+        (
+            [(7.1, ""), (7.2, "")],
+            [("2 chapters at 0:07 have no title", None), ("2 chapters start at 0:07", None)],
+        ),
+        ([(1.0, "x" * 45)], [("Apple suggests chapter titles under 45 characters.", None)]),
+    ],
+)
+def test_resolver_wire_chapter_target_requires_unique_raw_singleton(
+    tmp_path: Path, chapters: list[tuple[float, str]], expected: list[tuple[str, float | None]]
+) -> None:
+    project = make_project(tmp_path)
+    project.chapters = [ChapterMarker(time=at, title=title) for at, title in chapters]
+    wire = resolve(inputs(project), {}).wire()
+    findings = [f for f in wire["findings"] if f["key"] == "item.chapters"]
+    assert [(f["message"], f.get("chapterAt")) for f in findings] == expected
+    assert all(
+        ("chapterAt" in f) == (target is not None)
+        for f, (_, target) in zip(findings, expected, strict=True)
+    )
+    assert all(f["fix"] is None for f in findings)
+    assert all("platform" in f and "fix" in f for f in wire["findings"])
+
+
+@pytest.mark.parametrize("at", [float("nan"), float("inf"), float("-inf")])
+def test_nonfinite_blank_has_no_target(at: float, tmp_path: Path) -> None:
+    found = Found([FeedChapter(at=at, title="")], Derived(rule="test"))
+    findings = list(CHAPTER_CHECKS[0](Resolution(inputs(make_project(tmp_path)), {}), found))
+    assert findings[0].chapter_at is None

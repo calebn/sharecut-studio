@@ -34,7 +34,7 @@ import {
   type FeedAccess,
   FILE_LINE_STATE,
   feedBlockers,
-  findingSource,
+  findingSourceArgs,
   fixBlock,
   fixLabel,
   fixShownInPlace,
@@ -42,12 +42,13 @@ import {
   isHostFeed,
   KEY,
   needsInput,
+  type OpenSource,
+  openFindingSource,
   PIN_FIELDS,
   READ_ONLY_WHY,
   readiness,
   readinessTitle,
   readinessTone,
-  type SourceOwner,
   writeLine,
   xmlLines,
 } from "./feedLogic";
@@ -71,7 +72,7 @@ type Props = {
   onAction: (fix: Fix) => void;
   exportBlockedReason?: string;
   /** Opens the stage that owns a fact the listing reads but never edits. */
-  onOpenSource: (owner: SourceOwner) => void;
+  onOpenSource: OpenSource;
   /** The feed file's row, when the export folder holds one. */
   files?: FileListProps;
 };
@@ -259,7 +260,7 @@ export function FeedSection({
   const tone = readinessTone(ready);
   const first = ready.kind === "ready" ? null : ready.first;
   const firstFix = first?.fix ?? null;
-  const firstSource = first ? findingSource(first) : null;
+  const firstSource = first ? findingSourceArgs(first) : null;
   const action = isFeedReadOnly(access)
     ? undefined
     : ready.kind === "check"
@@ -279,7 +280,7 @@ export function FeedSection({
           ? {
               label: "Edit chapters",
               name: `Edit chapters, ${first?.message ?? ""}`,
-              onAction: () => onOpenSource(firstSource),
+              onAction: () => openFindingSource(onOpenSource, firstSource),
             }
           : undefined;
   return (

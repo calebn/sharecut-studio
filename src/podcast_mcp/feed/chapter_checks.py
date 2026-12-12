@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections import Counter
+import math
+from collections import Counter, defaultdict
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
@@ -13,9 +14,19 @@ if TYPE_CHECKING:
 
 
 def untitled_chapters(_: Resolution, found: Found) -> Iterable[Finding]:
-    blank = Counter(chapter_second(c.at) for c in found.value if not chapter_title(c.title))
-    for second, count in sorted(blank.items()):
+    positions = Counter(c.at for c in found.value)
+    blank: dict[int, list[float]] = defaultdict(list)
+    for chapter in found.value:
+        if not chapter_title(chapter.title):
+            blank[chapter_second(chapter.at)].append(chapter.at)
+    for second, times in sorted(blank.items()):
+        count = len(times)
         clock = chapter_clock(second)
+        at = (
+            times[0]
+            if count == 1 and math.isfinite(times[0]) and positions[times[0]] == 1
+            else None
+        )
         yield Finding(
             key="item.chapters",
             severity="warn",
@@ -26,6 +37,7 @@ def untitled_chapters(_: Resolution, found: Found) -> Iterable[Finding]:
                 else f"{count} chapters at {clock} have no title"
             ),
             fix=None,
+            chapterAt=at,
         )
 
 
