@@ -2794,51 +2794,67 @@ test.describe("Deliver chapter toasts on a 320x568 phone", () => {
   }
 });
 
-test("wide host feed chapter warning opens and focuses Chapters", async ({
-  page,
-  isolatedProject,
-  baseURL,
-}) => {
-  const origin = new URL(baseURL!).origin;
-  const view: FeedView = {
-    ...readyPodcastListing,
-    findings: [
-      {
-        key: "item.chapters",
-        severity: "warn",
-        platform: null,
-        message: "A chapter has no title",
-        fix: null,
-      },
-    ],
-  };
-  await page.route("**/api/feed*", async (route) => {
-    const url = new URL(route.request().url());
-    if (
-      url.origin === origin &&
-      url.pathname === "/api/feed" &&
-      route.request().method() === "GET"
-    )
-      return route.fulfill({
-        json: { view, itemXml: "<item/>" } satisfies Served,
-      });
-    return route.continue();
+for (const phone of [false, true]) {
+  test(`${phone ? "phone" : "wide"} host feed chapter warning opens and focuses Chapters`, async ({
+    page,
+    isolatedProject,
+    baseURL,
+  }) => {
+    if (phone) await page.setViewportSize({ width: 390, height: 844 });
+    const origin = new URL(baseURL!).origin;
+    const view: FeedView = {
+      ...readyPodcastListing,
+      findings: [
+        {
+          key: "item.chapters",
+          severity: "warn",
+          platform: null,
+          message: "A chapter has no title",
+          fix: null,
+        },
+      ],
+    };
+    await page.route("**/api/feed*", async (route) => {
+      const url = new URL(route.request().url());
+      if (
+        url.origin === origin &&
+        url.pathname === "/api/feed" &&
+        route.request().method() === "GET"
+      )
+        return route.fulfill({
+          json: { view, itemXml: "<item/>" } satisfies Served,
+        });
+      return route.continue();
+    });
+    await openStageProject(page, isolatedProject, { stage: "deliver" });
+    await openDeliverOutput(page, "Show notes and feed");
+    const feed = page.getByRole("region", {
+      name: phone ? "Podcast listing" : "Show notes and feed",
+    });
+    await feed
+      .getByRole("button", { name: /^Edit chapters/ })
+      .first()
+      .click();
+    const region = page.getByRole("region", {
+      name: "Chapters",
+      exact: true,
+    });
+    const chapters = region.getByRole("heading", {
+      name: "Chapters",
+      exact: true,
+    });
+    await expect(chapters).toBeVisible();
+    if (phone) {
+      await expect(region.locator("button, input").first()).toBeFocused();
+    } else {
+      await expect(chapters).toBeFocused();
+      await expect(deliverRow(page, "Chapters")).toHaveAttribute(
+        "aria-current",
+        "true",
+      );
+    }
+    await expect(
+      page.getByRole("region", { name: "Deliver", exact: true }),
+    ).toBeVisible();
   });
-  await openStageProject(page, isolatedProject, { stage: "deliver" });
-  await openDeliverOutput(page, "Show notes and feed");
-  const feed = page.getByRole("region", { name: "Show notes and feed" });
-  await feed
-    .getByRole("button", { name: /^Edit chapters/ })
-    .first()
-    .click();
-  const chapters = page.getByRole("heading", { name: "Chapters", exact: true });
-  await expect(chapters).toBeVisible();
-  await expect(chapters).toBeFocused();
-  await expect(
-    page.getByRole("region", { name: "Deliver", exact: true }),
-  ).toBeVisible();
-  await expect(deliverRow(page, "Chapters")).toHaveAttribute(
-    "aria-current",
-    "true",
-  );
-});
+}

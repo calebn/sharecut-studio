@@ -16,10 +16,14 @@ export function openFeedSource(owner: SourceOwner) {
           (el) => el.textContent === title,
         );
   const section = heading?.closest<HTMLElement>(".dv-section");
-  if (!section) {
+  if (!heading || !section) {
     runPointerCommand("stage.edit");
     return;
   }
   section.scrollIntoView({ block: "start" });
-  section.querySelector<HTMLElement>("button, input")?.focus();
+  const control = section.querySelector<HTMLElement>("button, input");
+  control?.focus();
+  if (control && document.activeElement === control) return;
+  heading.tabIndex = -1;
+  heading.focus();
 }
