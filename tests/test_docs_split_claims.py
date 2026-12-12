@@ -1,4 +1,4 @@
-"""Docs and copy must not claim Studio reports overlap, unsure stretches or voice samples (#1998)."""
+"""Docs and copy match the Studio Split speakers panel contract (#1998, updated by #5840)."""
 
 from __future__ import annotations
 
@@ -51,16 +51,16 @@ def test_philosophy_glossary_has_no_listen_for_or_unsure_stretch_row() -> None:
     assert "Unsure stretch" not in rows
 
 
-def test_philosophy_overlapping_speech_row_says_studio_does_not_report_it() -> None:
+def test_philosophy_overlapping_speech_row_matches_split_preview_contract() -> None:
     row = _row(PHILOSOPHY, "Overlapping speech")
     assert "the dialog says how long it lasts" not in row
-    assert "does not pull it apart or report it" in row
+    assert "Studio does not pull it apart" in row
+    assert "Overlapping speech" in row
 
 
-def test_glossaries_have_no_voice_sample_row() -> None:
-    assert "Voice sample" not in _table_rows(PHILOSOPHY)
-    assert "Voice sample" not in _table_rows(GLOSSARY)
-    assert "voice sample" not in _row(GLOSSARY, "Split speakers")
+def test_glossaries_match_split_speakers_voice_sample_contract() -> None:
+    assert "Voice sample" in _table_rows(PHILOSOPHY)
+    assert "Voice sample" in _row(GLOSSARY, "Split speakers")
     assert "Voices talking at once are not pulled apart" in _row(GLOSSARY, "Split speakers")
 
 
@@ -70,21 +70,23 @@ def test_gui_viewer_has_no_review_split_or_split_dialog() -> None:
     assert "completed split dialog" not in text
 
 
-def test_speaker_attribution_doc_does_not_say_studio_reports_overlap_or_takes_names() -> None:
+def test_speaker_attribution_doc_describes_inline_panel_and_preview() -> None:
     text = _text(ATTRIBUTION)
-    assert "reports overlapping speech" not in text
     assert "stretches it is unsure of" not in text
-    assert "optional names" not in text
     assert "Resemblyzer clustering" not in text
+    assert "dry_run: true" in text
+    assert "Overlapping speech" in text
+    assert "Voice sample" in text
 
 
-def test_speaker_attribution_skill_matches_the_studio_card() -> None:
+def test_speaker_attribution_skill_matches_the_studio_panel() -> None:
     text = _text(SKILL)
     assert "the result lists overlapping and unsure stretches" not in text
-    assert "optional names" not in text
     assert "count and names" not in text
     assert "Download speaker model" not in text
     assert "**Get** on the Models sheet" in text
+    assert "**Find voices**" in text
+    assert "**Apply split**" in text
 
 
 def test_model_inventory_has_no_open_decision_or_planned_slices_headings() -> None:
