@@ -13,7 +13,6 @@ import shutil
 import subprocess
 import threading
 import time
-import traceback
 import types
 from dataclasses import replace
 from pathlib import Path
@@ -152,7 +151,8 @@ def test_an_abandoned_child_gives_eof_with_no_descriptor_left_to_open() -> None:
         child.close()
 
     try:
-        if not parent.poll(_NO_DESCRIPTOR_CASE_DEADLINE_SEC):
+        runner.join(_NO_DESCRIPTOR_CASE_DEADLINE_SEC)
+        if runner.is_alive():
             _stop_isolated_case(runner)
             pytest.fail(
                 f"isolated case exceeded its 10-second deadline (exit code {runner.exitcode})"
@@ -161,10 +161,6 @@ def test_an_abandoned_child_gives_eof_with_no_descriptor_left_to_open() -> None:
             outcome = parent.recv()
         except (EOFError, OSError) as exc:
             pytest.fail(f"isolated case produced no result ({exc}; exit code {runner.exitcode})")
-        runner.join(2)
-        if runner.is_alive():
-            _stop_isolated_case(runner)
-            pytest.fail("isolated case sent a result but did not exit")
         assert runner.exitcode == 0, outcome.get("error", "isolated case failed")
         assert outcome == {"code": -9, "eof": b""}
     finally:
@@ -203,7 +199,13 @@ def _run_no_descriptor_case(result: Any) -> None:
     try:
         process._KILL_GRACE_SEC = 0.1
         soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
-        with using(ROW), process.using_in_process_backend(FakeBackend()):
+        with (
+            pytest.MonkeyPatch.context() as patch,
+            using(ROW),
+            process.using_in_process_backend(FakeBackend()),
+        ):
+            patch.setattr(subprocess, "Popen", lambda *_a, **_k: pytest.fail("spawned"))
+            patch.setattr(shutil, "which", lambda *_a, **_k: pytest.fail("which"))
             with process.popen(
                 [IN_PROCESS_FFMPEG, "ignore_kill"], stdin=process.PIPE, stdout=process.PIPE
             ) as child:
@@ -221,7 +223,7 @@ def _run_no_descriptor_case(result: Any) -> None:
                 eof = child.stdout.read()
         result.send({"code": code, "eof": eof})
     except BaseException as exc:
-        result.send({"error": f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}"})
+        result.send({"error": f"{type(exc).__name__}: {exc}"[:512]})
         raise
     finally:
         result.close()
