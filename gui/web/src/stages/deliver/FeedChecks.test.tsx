@@ -83,11 +83,21 @@ describe("FeedChecks chapter findings", () => {
     expect(screen.queryAllByRole("button", { hidden: true })).toHaveLength(0);
   });
 
-  it.each(WITH_FINDINGS)("$name prints the clock of its group", (c) => {
+  it.each(WITH_FINDINGS)("$name prints the clock of its group", async (c) => {
+    open(c, {});
+    await userEvent.click(screen.getByText("Checks"));
     for (const row of c.findings) {
-      const clock = /\d+(?::\d{2})+/.exec(row.message)?.[0];
-      if (!clock) continue;
-      expect(clock).toBe(chapterClock(row.at));
+      const finding = screen.getByText(row.message, { exact: true });
+      expect(finding).toBeVisible();
+      expect(finding).toHaveTextContent(row.message);
+      const renderedText = finding.textContent ?? "";
+      const clock = /\d+(?::\d{2})+/.exec(renderedText)?.[0];
+      if (c.name === "long title") {
+        expect(clock).toBeUndefined();
+        expect(renderedText).toBe(row.message);
+      } else {
+        expect(clock).toBe(chapterClock(row.at));
+      }
     }
   });
 
