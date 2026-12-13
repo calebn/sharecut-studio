@@ -18,7 +18,12 @@ import {
 import { setRootFontSize } from "./rootFontSize";
 import { e2eRuntimeEnv } from "./runtimeEnv";
 import { withShareableProject } from "./shareableProject";
-import { goToStage, openProject, openProjectDialog } from "./stageNav";
+import {
+  goToStage,
+  openProject,
+  openProjectDialog,
+  openProjectWithPreparedPlayback,
+} from "./stageNav";
 import { withAppearance } from "./theme";
 
 test("Home palette and Settings open the same Segment library sheet", async ({
@@ -451,7 +456,7 @@ for (const { cell, theme, reducedMotion } of withAppearance(REUSE_VIEWPORTS)) {
             colorScheme: theme,
             reducedMotion: reducedMotion ? "reduce" : "no-preference",
           });
-          await openProject(page, projectPath);
+          await openProjectWithPreparedPlayback(page, projectPath);
           const timeline = () =>
             JSON.parse(fs.readFileSync(projectPath, "utf8")).timeline;
           const before = timeline();
