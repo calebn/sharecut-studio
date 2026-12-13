@@ -23,16 +23,43 @@ import {
   type FadeCurve,
   type HistoryEntryId,
   type PendingEditView,
-  parseHistoryEntryId,
 } from "../types/project";
 import { ApiError } from "../utils/apiError";
 import type { EditMode, TrimEdge } from "../utils/clipEdgePreview";
 import { documentClientId, newCommandId } from "../utils/documentClient";
 import { type ClipFadeCurves, clipEdgeCurve } from "../utils/fadeCurves";
-import { type HeldCut, type ReviewOutcome } from "../utils/pendingReviewPass";
+import { type ReviewOutcome } from "../utils/pendingReviewPass";
+import {
+  commandResult,
+  type DuckingOutcome,
+  type DuckingPlan,
+  type DuckingTrackPlan,
+  duckingPlan,
+  isSuggestionRecord,
+  type RippleDeleteClipsOutcome,
+  type RoomToneBedOutcome,
+  replyHistoryHead,
+  reviewOutcome,
+  rippleDeleteClipsOutcome,
+  roomToneBedOutcome,
+  type SplitOutcome,
+  type SplitPiece,
+  splitOutcome,
+} from "./documentEditOutcomes";
 import { postHostDocumentCommand } from "./documentTransport";
 import { apiFetch, HOST_KEY } from "./http";
 import { loadDocumentState } from "./project";
+
+export type {
+  DuckingOutcome,
+  DuckingPlan,
+  DuckingTrackPlan,
+  RippleDeleteClipsOutcome,
+  RoomToneBedOutcome,
+  SplitOutcome,
+  SplitPiece,
+};
+export { replyHistoryHead };
 
 /** Wire shape for a guarded transcript command's optional stale-text guard. */
 function withExpectedText(expectedText?: string | null): {
@@ -55,56 +82,6 @@ export async function submitDocumentCommand(
     throw new ApiError(HISTORY_PREVIEW_REASON, "history_previewing", 409);
   }
   return submitQueuedDocumentCommand(projectPath, type, payload, opts);
-}
-
-/**
- * The history entry a command's own reply says it left at the head, read under
- * the server's lock with the change. Null when the command moved no history, or
- * was queued, so a toast never offers to undo someone else's change.
- */
-export function replyHistoryHead(
-  result: Record<string, unknown>,
-): HistoryEntryId | null {
-  return parseHistoryEntryId(result.history_head_id);
-}
-
-function reviewOutcome(result: Record<string, unknown>): ReviewOutcome {
-  if (result.queued === true)
-    return { queued: true, count: null, historyHead: null, held: [] };
-  const review = result.review_result;
-  const count = isSuggestionRecord(review) ? review.count : null;
-  if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0)
-    throw new Error("The review reply is missing its affected edit count.");
-  return {
-    queued: false,
-    count,
-    historyHead: replyHistoryHead(result),
-    held: heldOf(review),
-  };
-}
-
-const UNDESCRIBED_HOLD = "it could not be applied";
-
-/** Cuts Approve all left pending, each with the reason the list can show. */
-function heldOf(review: unknown): HeldCut[] {
-  const held = isSuggestionRecord(review) ? review.held : null;
-  if (!Array.isArray(held)) return [];
-  return held.flatMap((row): HeldCut[] =>
-    isSuggestionRecord(row) &&
-    typeof row.id === "string" &&
-    typeof row.label === "string"
-      ? [
-          {
-            id: row.id,
-            label: row.label,
-            reason:
-              typeof row.reason === "string" && row.reason !== ""
-                ? row.reason
-                : UNDESCRIBED_HOLD,
-          },
-        ]
-      : [],
-  );
 }
 
 export async function approveEdits(
@@ -237,10 +214,6 @@ export function pendingEditBaseline(
     start: edit.source_start,
     end: edit.source_end,
   };
-}
-
-function isSuggestionRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export async function updatePendingEdit(
@@ -688,68 +661,6 @@ export async function setEnvelope(
   return replyHistoryHead(result);
 }
 
-/** One music track's share of a ducking plan. */
-export type DuckingTrackPlan = {
-  trackId: string;
-  /** The saved dips differ from what the plan would write. */
-  changed: boolean;
-  /** Dips the earlier run wrote that this plan replaces. */
-  replacedEarlierDips: number;
-  /** The plan thinned its dips to fit the point limit. */
-  simplified: boolean;
-};
-
-/** What a ducking run would write, from the host's dry run or the apply reply. */
-export type DuckingPlan = {
-  planToken: string;
-  depthDb: number;
-  tracks: DuckingTrackPlan[];
-};
-
-export type DuckingOutcome = DuckingPlan & {
-  applied: boolean;
-  /** The entry the apply left at the head; null when nothing changed or the send was queued. */
-  historyHead: HistoryEntryId | null;
-  /** The host was out of reach, so the send waits in the queue. */
-  queued: boolean;
-};
-
-function duckingPlan(result: unknown): DuckingPlan {
-  const rows = isSuggestionRecord(result) ? result.tracks : null;
-  if (
-    !isSuggestionRecord(result) ||
-    typeof result.plan_token !== "string" ||
-    typeof result.depth_db !== "number" ||
-    !Array.isArray(rows)
-  )
-    throw new Error("The ducking reply is missing its plan.");
-  return {
-    planToken: result.plan_token,
-    depthDb: result.depth_db,
-    tracks: rows.flatMap((row): DuckingTrackPlan[] =>
-      isSuggestionRecord(row) && typeof row.track_id === "string"
-        ? [
-            {
-              trackId: row.track_id,
-              changed: row.changed === true,
-              replacedEarlierDips:
-                typeof row.replaced_generated === "number"
-                  ? row.replaced_generated
-                  : 0,
-              simplified: row.coarsened === true,
-            },
-          ]
-        : [],
-    ),
-  };
-}
-
-function commandResult(reply: Record<string, unknown>): unknown {
-  const command = reply.command;
-  const payload = isSuggestionRecord(command) ? command.payload : null;
-  return isSuggestionRecord(payload) ? payload.result : null;
-}
-
 /**
  * Plan "Duck music under speech" without writing: the tracks it would change
  * and the token that lets the apply refuse a project that moved on. Sent
@@ -879,83 +790,6 @@ export async function deleteSocialClip(
   return reply ? replyHistoryHead(reply) : null;
 }
 
-type SplitTimes = readonly [number, ...number[]];
-export type SplitPiece = Readonly<{ id: string; trackId: string }>;
-
-export type SplitOutcome =
-  | {
-      kind: "split";
-      times: SplitTimes;
-      undo: HistoryEntryId | null;
-      pieces: readonly SplitPiece[] | null;
-    }
-  | { kind: "suggested"; times: SplitTimes }
-  | { kind: "queued" }
-  | { kind: "unavailable" };
-
-function isSplitTimes(value: unknown): value is SplitTimes {
-  return (
-    Array.isArray(value) &&
-    value.length > 0 &&
-    value.every(
-      (time) => typeof time === "number" && Number.isFinite(time) && time >= 0,
-    )
-  );
-}
-
-function splitPieces(
-  value: unknown,
-  targetTracks?: readonly string[] | null,
-): readonly SplitPiece[] | null {
-  if (!Array.isArray(value) || value.length === 0) return null;
-  const ids = new Set<string>();
-  const pieces: SplitPiece[] = [];
-  for (const row of value) {
-    if (
-      !isSuggestionRecord(row) ||
-      Object.keys(row).length !== 2 ||
-      typeof row.track_id !== "string" ||
-      !row.track_id ||
-      typeof row.clip_id !== "string" ||
-      !row.clip_id ||
-      ids.has(row.clip_id) ||
-      (targetTracks?.length && !targetTracks.includes(row.track_id))
-    )
-      return null;
-    ids.add(row.clip_id);
-    pieces.push({ id: row.clip_id, trackId: row.track_id });
-  }
-  return targetTracks?.length
-    ? [...pieces].sort(
-        (a, b) =>
-          targetTracks.indexOf(a.trackId) - targetTracks.indexOf(b.trackId),
-      )
-    : pieces;
-}
-
-function splitOutcome(
-  reply: Record<string, unknown>,
-  targetTracks?: readonly string[] | null,
-): SplitOutcome {
-  if (reply.queued === true) return { kind: "queued" };
-  const outcome = reply.split_outcome;
-  if (!isSuggestionRecord(outcome) || !isSplitTimes(outcome.times)) {
-    return { kind: "unavailable" };
-  }
-  if (outcome.kind === "suggested") {
-    return { kind: "suggested", times: outcome.times };
-  }
-  if (outcome.kind === "split") {
-    return {
-      kind: "split",
-      times: outcome.times,
-      undo: replyHistoryHead(reply),
-      pieces: splitPieces(outcome.pieces, targetTracks),
-    };
-  }
-  return { kind: "unavailable" };
-}
-
 export async function splitAtTime(
   projectPath: string,
   atTime: number,
@@ -988,11 +822,6 @@ export async function deleteClips(
   );
 }
 
-export interface RippleDeleteClipsOutcome {
-  undo: HistoryEntryId | null;
-  droppedChapterTitles: readonly string[];
-}
-
 export async function rippleDeleteClips(
   projectPath: string,
   clipIds: string[],
@@ -1005,42 +834,7 @@ export async function rippleDeleteClips(
       mode: "ripple",
     },
   );
-  const undo = replyHistoryHead(reply);
-  const command = reply.command;
-  const payload = isSuggestionRecord(command) ? command.payload : null;
-  const result = isSuggestionRecord(payload) ? payload.result : null;
-  const valid =
-    reply.ok === true &&
-    reply.type === "Applied" &&
-    undo !== null &&
-    reply.queued !== true &&
-    reply.idempotent !== true &&
-    reply.dry_run !== true &&
-    !reply.needs_confirmation &&
-    !reply.unchanged &&
-    reply.status !== "unchanged" &&
-    reply.status !== "needs_confirmation" &&
-    isSuggestionRecord(command) &&
-    command.type === DocumentCommand.DeleteClip &&
-    isSuggestionRecord(payload) &&
-    payload.dry_run !== true &&
-    isSuggestionRecord(result) &&
-    !result.needs_confirmation &&
-    !result.unchanged &&
-    result.status !== "unchanged" &&
-    result.status !== "needs_confirmation" &&
-    result.operation === "ripple_delete_clips" &&
-    result.mode === "ripple";
-  const titles = valid ? result.dropped_chapter_titles : null;
-  return {
-    undo,
-    droppedChapterTitles:
-      Array.isArray(titles) &&
-      titles.length > 0 &&
-      titles.every((title) => typeof title === "string")
-        ? [...titles]
-        : [],
-  };
+  return rippleDeleteClipsOutcome(reply);
 }
 
 export async function duplicateSegment(
@@ -1228,27 +1022,6 @@ export async function removeTrackCommand(
   return submitDocumentCommand(projectPath, DocumentCommand.RemoveTrack, {
     track_id: trackId,
   });
-}
-
-export type RoomToneBedOutcome =
-  | { done: true; historyHead: HistoryEntryId | null }
-  | { done: false; reason: string };
-
-function roomToneBedOutcome(
-  reply: Record<string, unknown>,
-  doneKey: "extracted" | "cleared",
-): RoomToneBedOutcome {
-  const command = reply.command;
-  const payload = isSuggestionRecord(command) ? command.payload : null;
-  const result = isSuggestionRecord(payload) ? payload.result : null;
-  if (!isSuggestionRecord(result))
-    throw new Error("The room tone reply is missing its result.");
-  if (result[doneKey] === true)
-    return { done: true, historyHead: replyHistoryHead(reply) };
-  return {
-    done: false,
-    reason: typeof result.reason === "string" ? result.reason : "unknown",
-  };
 }
 
 /** Cut a room-tone bed for the track from its own quiet stretch; one undo step. */
