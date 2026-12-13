@@ -1,271 +1,19 @@
 import { createHash } from "node:crypto";
-import { type CDPSession, expect, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { drainAudioTap } from "./audioTap";
 import type { InteractionReceipt } from "./interactionEvidence";
 import { setAudition } from "./stageNav";
+import { parseTimecodeSec } from "./timecode";
 
-export type NativeEnvelopeMedia = {
-  time: number;
-  paused: boolean;
-  ready: number;
-  ended: boolean;
-  error: number | null;
-  volume: number;
-  muted: boolean;
-  rate: number;
-  duration: number | null;
-  kind: string;
-  trackId: string;
-  version: string | null;
-};
-function failNativeMediaProtocol(
-  receipts: InteractionReceipt[],
-  phase: string,
-  details: {
-    text: string;
-    lineNumber: number;
-    columnNumber: number;
-    exception?: { className?: string; description?: string };
-    stackTrace?: {
-      callFrames: {
-        functionName: string;
-        lineNumber: number;
-        columnNumber: number;
-      }[];
-    };
-  },
-): never {
-  const redact = (text: string) =>
-    text
-      .replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi, "[redacted URL]")
-      .replace(/\?[^\s"'<>]+/g, "?[redacted query]");
-  const evidence = {
-    phase,
-    text: redact(details.text),
-    className: details.exception?.className,
-    description: details.exception?.description
-      ? redact(details.exception.description)
-      : undefined,
-    lineNumber: details.lineNumber,
-    columnNumber: details.columnNumber,
-    stack: details.stackTrace?.callFrames.map((frame) => ({
-      functionName: redact(frame.functionName),
-      lineNumber: frame.lineNumber,
-      columnNumber: frame.columnNumber,
-    })),
-  };
-  receipts.push({
-    checkpoint: "native-media-protocol-exception",
-    observation: evidence,
-  });
-  throw new Error(`Native media ${phase} failed: ${JSON.stringify(evidence)}`);
-}
-
-async function captureNativeMedia(
-  session: CDPSession,
-  projectPath: string,
-  trackId: string,
-  receipts: InteractionReceipt[],
-): Promise<string | undefined> {
-  const prototype = await session.send("Runtime.evaluate", {
-    expression: "HTMLAudioElement.prototype",
-    objectGroup: "envelope-native-media",
-  });
-  if (!prototype.result.objectId)
-    throw new Error("Native HTMLAudioElement prototype unavailable");
-  const instances = await session.send("Runtime.queryObjects", {
-    prototypeObjectId: prototype.result.objectId,
-    objectGroup: "envelope-native-media",
-  });
-  const result = await session.send("Runtime.callFunctionOn", {
-    objectId: instances.objects.objectId,
-    arguments: [{ value: projectPath }, { value: trackId }],
-    returnByValue: false,
-    functionDeclaration: `function(projectPath, trackId) {
-      return Array.from(this).find((media) => {
-        if (!media.currentSrc || media.paused || media.muted || media.volume <= 0 || media.readyState < 2 || media.error) return false;
-        const url = new URL(media.currentSrc, location.href);
-        return url.pathname === '/api/audio' && url.searchParams.get('path') === projectPath && url.searchParams.get('track_id') === trackId && url.searchParams.get('kind') === 'stem';
-      });
-    }`,
-  });
-  if (result.exceptionDetails)
-    failNativeMediaProtocol(receipts, "capture", result.exceptionDetails);
-  return result.result.objectId;
-}
-async function sampleNativeMedia(
-  session: CDPSession,
-  objectId: string,
-  receipts: InteractionReceipt[],
-): Promise<NativeEnvelopeMedia> {
-  const result = await session.send("Runtime.callFunctionOn", {
-    objectId,
-    returnByValue: true,
-    functionDeclaration: `function() {
-      const url = new URL(this.currentSrc, location.href);
-      return {time: this.currentTime, paused: this.paused, ready: this.readyState, ended: this.ended, error: this.error?.code ?? null, volume: this.volume, muted: this.muted, rate: this.playbackRate, duration: Number.isFinite(this.duration) ? this.duration : null, kind: url.searchParams.get('kind'), trackId: url.searchParams.get('track_id'), version: url.searchParams.get('v')};
-    }`,
-  });
-  if (result.exceptionDetails)
-    failNativeMediaProtocol(receipts, "sampling", result.exceptionDetails);
-  return result.result.value as NativeEnvelopeMedia;
-}
-async function releaseMediaSession(session: CDPSession, primary: unknown) {
-  const results = await Promise.allSettled([
-    session.send("Runtime.releaseObjectGroup", {
-      objectGroup: "envelope-native-media",
-    }),
-  ]);
-  const detached = await session.detach().then(
-    () => null,
-    (error: unknown) => error,
-  );
-  if (primary !== undefined) return;
-  const failed = results.find((result) => result.status === "rejected");
-  if (failed?.status === "rejected") throw failed.reason;
-  if (detached != null) throw detached;
-}
-
-async function observeNativeStemBytes(
-  session: CDPSession,
-  projectPath: string,
-  trackId: string,
-) {
-  let requestId: string | undefined;
-  let responseURL: string | undefined;
-  let headers: Record<string, string> = {};
-  let status: number | undefined;
-  let buffered = Buffer.alloc(0);
-  const chunks: Buffer[] = [];
-  let streamState: "waiting" | "pending" | "ready" | "failed" = "waiting";
-  let streamError: string | null = null;
-  let missingData = false;
-  let finished = false;
-  let failure: { canceled: boolean; error: string } | null = null;
-  const bytes = () => Buffer.concat([buffered, ...chunks]);
-  const responseReceived = (event: {
-    requestId: string;
-    response: { url: string; status: number; headers: Record<string, string> };
-  }) => {
-    const url = new URL(event.response.url);
-    if (
-      requestId ||
-      url.pathname !== "/api/audio" ||
-      url.searchParams.get("path") !== projectPath ||
-      url.searchParams.get("track_id") !== trackId ||
-      url.searchParams.get("kind") !== "stem"
-    )
-      return;
-    requestId = event.requestId;
-    responseURL = event.response.url;
-    status = event.response.status;
-    headers = Object.fromEntries(
-      Object.entries(event.response.headers).map(([key, value]) => [
-        key.toLowerCase(),
-        String(value),
-      ]),
-    );
-    streamState = "pending";
-    void session.send("Network.streamResourceContent", { requestId }).then(
-      (result) => {
-        buffered = Buffer.from(result.bufferedData, "base64");
-        streamState = "ready";
-      },
-      () => {
-        streamState = "failed";
-        streamError =
-          "Network.streamResourceContent rejected; native byte capture unavailable";
-      },
-    );
-  };
-  const dataReceived = (event: {
-    requestId: string;
-    dataLength: number;
-    data?: string;
-  }) => {
-    if (event.requestId !== requestId) return;
-    if (event.data !== undefined) {
-      const chunk = Buffer.from(event.data, "base64");
-      if (chunk.length !== event.dataLength) missingData = true;
-      chunks.push(chunk);
-    } else if (
-      event.dataLength > 0 &&
-      (streamState === "ready" || chunks.length > 0)
-    )
-      missingData = true;
-  };
-  const loadingFinished = (event: { requestId: string }) => {
-    if (event.requestId === requestId) finished = true;
-  };
-  const loadingFailed = (event: {
-    requestId: string;
-    canceled?: boolean;
-    errorText: string;
-  }) => {
-    if (event.requestId === requestId)
-      failure = { canceled: event.canceled === true, error: event.errorText };
-  };
-  session.on("Network.responseReceived", responseReceived);
-  session.on("Network.dataReceived", dataReceived);
-  session.on("Network.loadingFinished", loadingFinished);
-  session.on("Network.loadingFailed", loadingFailed);
-  const dispose = () => {
-    session.off("Network.responseReceived", responseReceived);
-    session.off("Network.dataReceived", dataReceived);
-    session.off("Network.loadingFinished", loadingFinished);
-    session.off("Network.loadingFailed", loadingFailed);
-  };
-  try {
-    await session.send("Network.enable");
-  } catch (error) {
-    dispose();
-    throw error;
+function loudestRms(frames: readonly number[][]): number {
+  let loudest = 0;
+  for (const frame of frames) {
+    if (frame.length === 0) continue;
+    let sumSq = 0;
+    for (const sample of frame) sumSq += sample * sample;
+    loudest = Math.max(loudest, Math.sqrt(sumSq / frame.length));
   }
-  return {
-    dispose,
-    bytes,
-    url: () => responseURL,
-    async ready() {
-      await expect.poll(() => streamState).toMatch(/ready|failed/);
-      expect(streamState, streamError ?? "CDP streaming must activate").toBe(
-        "ready",
-      );
-      expect([200, 206]).toContain(status);
-      expect(headers["content-type"]).toMatch(/audio\//);
-      expect(headers["content-encoding"] ?? "identity").toBe("identity");
-      if (status === 206)
-        expect(headers["content-range"]).toMatch(/^bytes 0-\d+\/\d+$/);
-      await expect.poll(() => bytes().length).toBeGreaterThan(44);
-      expect(missingData).toBe(false);
-    },
-    snapshot() {
-      const url = responseURL ? new URL(responseURL) : null;
-      const delivered = bytes();
-      return {
-        requestId,
-        streamState,
-        streamError,
-        missingData,
-        finished,
-        failure,
-        route: url
-          ? {
-              path: url.pathname,
-              kind: url.searchParams.get("kind"),
-              trackId: url.searchParams.get("track_id"),
-              version: url.searchParams.get("v"),
-              rerender: url.searchParams.get("rerender"),
-            }
-          : null,
-        status,
-        contentType: headers["content-type"],
-        contentRange: headers["content-range"] ?? null,
-        bufferedBytes: buffered.length,
-        liveChunkLengths: chunks.map((chunk) => chunk.length),
-        prefixBytes: delivered.length,
-        prefixSha256: createHash("sha256").update(delivered).digest("hex"),
-      };
-    },
-  };
+  return loudest;
 }
 
 export async function proveHostEnvelopePlayback(
@@ -274,132 +22,88 @@ export async function proveHostEnvelopePlayback(
   trackId: string,
   receipts: InteractionReceipt[],
 ) {
-  const session = await page.context().newCDPSession(page);
   let primary: unknown;
-  let stream: Awaited<ReturnType<typeof observeNativeStemBytes>> | undefined;
-  let phase = "arm-network-observer";
-  let nativeBefore: NativeEnvelopeMedia | undefined;
-  let nativeAfter: NativeEnvelopeMedia | undefined;
+  let phase = "arm-proxy-observer";
+  const clock = page.locator(".sys-player-now").first();
+  let startSec = 0;
+  let endSec = 0;
+  let heardRms = 0;
+  let stemUrl = "";
   try {
-    stream = await observeNativeStemBytes(session, projectPath, trackId);
-    const pending = page.waitForResponse((response) => {
-      const url = new URL(response.url());
-      return (
-        url.pathname === "/api/audio" &&
-        url.searchParams.get("path") === projectPath &&
-        url.searchParams.get("track_id") === trackId &&
-        url.searchParams.get("kind") === "stem"
-      );
-    });
-    const [, response] = await Promise.all([setAudition(page, "fx"), pending]);
-    expect([200, 206]).toContain(response.status());
-    expect(response.headers()["content-type"]).toMatch(/audio\//);
-    const url = new URL(response.url());
-    expect(url.searchParams.get("v")).toEqual(expect.stringMatching(/\S/));
-    phase = "capture-native-delivered-prefix";
-    await stream.ready();
-    expect(stream.url()).toBe(response.url());
-    phase = "native-media-playback";
+    await setAudition(page, "fx");
+    await page.locator(".sys-player-time").first().click();
+    const goToTime = page.getByRole("textbox", { name: "Go to time" });
+    await goToTime.fill("2s");
+    await goToTime.press("Enter");
+    await expect(goToTime).toHaveCount(0);
+    await drainAudioTap(page);
+    phase = "proxy-playback";
+    startSec = parseTimecodeSec(await clock.innerText());
     await page.getByRole("button", { name: "Play", exact: true }).click();
-    let mediaObject: string | undefined;
+    await expect(
+      page.getByRole("button", { name: "Pause", exact: true }),
+    ).toBeVisible();
     await expect
-      .poll(async () => {
-        mediaObject = await captureNativeMedia(
-          session,
-          projectPath,
-          trackId,
-          receipts,
-        );
-        return mediaObject != null;
-      })
+      .poll(
+        async () => {
+          endSec = parseTimecodeSec(await clock.innerText());
+          const drained = await drainAudioTap(page);
+          heardRms = Math.max(heardRms, loudestRms(drained.frames));
+          return endSec - startSec > 0.3 && heardRms > 0.005;
+        },
+        { message: "host proxy playback advances with audible audio" },
+      )
       .toBe(true);
-    const before = await sampleNativeMedia(session, mediaObject!, receipts);
-    nativeBefore = before;
-    expect(before.version).toBe(url.searchParams.get("v"));
-    let after = before;
-    await expect
-      .poll(async () => {
-        after = await sampleNativeMedia(session, mediaObject!, receipts);
-        return (
-          !after.paused &&
-          after.version === before.version &&
-          after.time > before.time + 0.2 &&
-          !after.error
-        );
-      })
-      .toBe(true);
-    nativeAfter = after;
     await page.getByRole("button", { name: "Pause", exact: true }).click();
-    phase = "bind-native-prefix-to-full-resource";
-    stream.dispose();
-    const delivered = stream.bytes();
-    const nativeDelivery = stream.snapshot();
-    expect(nativeDelivery.missingData).toBe(false);
-    const fullResponse = await page.request.get(response.url(), {
-      headers: { Range: "bytes=0-" },
-    });
-    expect([200, 206]).toContain(fullResponse.status());
+    phase = "fetch-rendered-stem";
+    stemUrl = `/api/audio?path=${encodeURIComponent(projectPath)}&kind=stem&track_id=${encodeURIComponent(trackId)}&rerender=true`;
+    const fullResponse = await page.request.get(stemUrl);
+    expect(
+      fullResponse.ok(),
+      `stem fetch ${fullResponse.status()}: ${await fullResponse.text()}`,
+    ).toBe(true);
+    expect(fullResponse.headers()["content-type"]).toMatch(/audio\//);
     const full = await fullResponse.body();
-    if (fullResponse.status() === 206)
-      expect(fullResponse.headers()["content-range"]).toBe(
-        `bytes 0-${full.length - 1}/${full.length}`,
-      );
-    const decoded = decodePcm(full);
-    expect(delivered.length).toBeGreaterThanOrEqual(
-      decoded.dataOffset + decoded.format.block,
-    );
-    expect(delivered.equals(full.subarray(0, delivered.length))).toBe(true);
-    const contentRange = response.headers()["content-range"];
-    if (response.status() === 206) {
-      const range = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(contentRange ?? "");
-      expect(range).not.toBeNull();
-      expect(Number(range![3])).toBe(full.length);
-      expect(Number(range![1])).toBe(0);
-      expect(delivered.length).toBeLessThanOrEqual(Number(range![2]) + 1);
-    } else expect(delivered.length).toBeLessThanOrEqual(full.length);
+    decodePcm(full);
     return {
       pcm: full,
+      heardRms,
       receipt: {
         route: {
-          path: url.pathname,
-          kind: url.searchParams.get("kind"),
-          trackId: url.searchParams.get("track_id"),
-          version: url.searchParams.get("v"),
-          rerender: url.searchParams.get("rerender"),
+          path: "/api/audio",
+          kind: "stem",
+          trackId,
         },
         response: {
-          status: response.status(),
-          contentType: response.headers()["content-type"],
-          contentRange: contentRange ?? null,
-          deliveredBytes: delivered.length,
-          deliveredSha256: createHash("sha256").update(delivered).digest("hex"),
+          status: fullResponse.status(),
+          contentType: fullResponse.headers()["content-type"],
           fullBytes: full.length,
           fullSha256: createHash("sha256").update(full).digest("hex"),
         },
-        nativeDelivery,
-        mediaObject,
-        before,
-        after,
+        proxyPlayback: {
+          startSec,
+          endSec,
+          heardRms,
+        },
         scope:
-          "The same actual native HTMLMediaElement, observed contiguous native response prefix and separately fetched matching full resource; not complete native-body capture or heard-audio proof",
+          "Real host ProxyEngine playback advancing with audible Web Audio tap output, paired with the rendered stem PCM resource for sample-exact gain verification",
       },
     };
   } catch (error) {
     primary = error;
     throw error;
   } finally {
-    stream?.dispose();
     receipts.push({
-      checkpoint: "native-stem-observer-terminal",
+      checkpoint: "host-proxy-stem-observer-terminal",
       observation: {
         phase,
         failed: primary !== undefined,
-        stream: stream?.snapshot() ?? null,
-        nativeBefore,
-        nativeAfter,
+        stemUrl,
+        startSec,
+        endSec,
+        heardRms,
       },
     });
-    await releaseMediaSession(session, primary);
   }
 }
 function decodePcm(bytes: Buffer) {

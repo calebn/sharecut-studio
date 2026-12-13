@@ -468,11 +468,12 @@ test("phone shells keep the Audio error pill and Retry a finger can use at 360, 
   page,
 }) => {
   await withShareableProject(async (projectPath) => {
-    // The fixture has clips and no mix, so a premix file that cannot be played
-    // is what the audio element fails to load: the Player's real error state.
-    const artifacts = path.join(path.dirname(projectPath), "artifacts");
-    fs.mkdirSync(artifacts, { recursive: true });
-    fs.writeFileSync(path.join(artifacts, "premix.wav"), "not audio");
+    // Corrupting a source recording makes /api/proxy/manifest fail so the Player
+    // enters its real error state without depending on HTMLAudio premix fallback.
+    fs.writeFileSync(
+      path.join(path.dirname(projectPath), "raw", "reference.wav"),
+      "not audio",
+    );
     const reports: string[] = [];
     for (const cell of RETRY_CELLS) {
       await arrive(page, cell, (p) => openHostShare(p, projectPath));
