@@ -73,7 +73,7 @@ function previewRequest(page: Page, mode: "current" | "suggested") {
 function collectAudio(page: Page) {
   const urls: string[] = [];
   page.on("request", (request) => {
-    if (request.url().includes("/api/audio?")) urls.push(request.url());
+    if (request.url().includes("/api/proxy/")) urls.push(request.url());
   });
   return urls;
 }
@@ -82,6 +82,11 @@ async function openFiller(page: Page, projectPath: string) {
   await openProject(page, projectPath, { stage: "review" });
   const stage = page.locator(".rv-stage");
   await expect(stage).toBeVisible();
+  // Wait for /api/transcript-check to settle so the first ArrowDown always
+  // lands on the first filler item rather than racing onto the second.
+  await expect(
+    stage.getByRole("heading", { name: "Check the transcript before cutting" }),
+  ).toBeVisible();
   await stage.focus();
   await page.keyboard.press("ArrowDown");
   await expect(cardAb(page)).toBeVisible();
@@ -229,14 +234,33 @@ for (const shell of SHELLS) {
             )
             .toBe(true);
           await expectSide(page, "A");
+          const afterPlayStart = audio.length;
           await page.getByRole("button", { name: "Play", exact: true }).click();
           await expect(
             page.getByRole("button", { name: "Pause", exact: true }),
           ).toBeVisible();
           await expectSide(page, "A");
           await expect
-            .poll(() => audio.filter((url) => url.includes("kind=raw")).length)
+            .poll(() =>
+              audio.some(
+                (url) =>
+                  url.includes("/api/proxy/manifest") &&
+                  url.includes("mode=original"),
+              ),
+            )
+            .toBe(true);
+          await expect
+            .poll(
+              () =>
+                audio.filter((url) => url.includes("/api/proxy/original/"))
+                  .length,
+            )
             .toBeGreaterThan(0);
+          expect(
+            audio
+              .slice(afterPlayStart)
+              .some((url) => url.includes("mode=edited")),
+          ).toBe(false);
           await page.unrouteAll({ behavior: "ignoreErrors" });
         },
         undefined,
