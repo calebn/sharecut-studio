@@ -286,14 +286,36 @@ class HistoryMatch(StrEnum):
     STATE_DIFFERS = "its current entry holds other state (a commit that never landed)"
 
 
+def _normalize_track_dict(track: Any) -> Any:
+    if not isinstance(track, dict) or "proxy" not in track:
+        return track
+    proxy = track["proxy"]
+    normalized = {k: v for k, v in track.items() if k != "proxy"}
+    if isinstance(proxy, dict):
+        remote = {
+            k: proxy[k]
+            for k in ("object_store_prefix", "object_store_uploaded_at")
+            if proxy.get(k) is not None
+        }
+        if remote:
+            normalized["proxy"] = remote
+    return normalized
+
+
 def _normalize_snapshot_dict(raw: dict[str, Any]) -> dict[str, Any]:
-    """Strip non-undoable fields (pipeline step & review versions) without mutating ``raw``."""
+    """Strip non-undoable fields (pipeline step, review versions, local proxy cache) without mutating ``raw``."""
     state = dict(raw)
     state.pop("render_last_completed_step", None)
     review = state.get("review")
     if isinstance(review, dict):
         state["review"] = {
             k: v for k, v in review.items() if k not in ("versions", "active_version_id")
+        }
+    timeline = state.get("timeline")
+    if isinstance(timeline, dict) and isinstance(timeline.get("tracks"), list):
+        state["timeline"] = {
+            **timeline,
+            "tracks": [_normalize_track_dict(track) for track in timeline["tracks"]],
         }
     return state
 

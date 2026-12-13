@@ -4,7 +4,14 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
 import { registerE2eCleanupWorkspace } from "./cleanupManifest";
+import { e2eProjectPath } from "./env";
+import { switchE2eProject } from "./shareableProject";
 import { openProject, openProjectMenu } from "./stageNav";
+
+test.afterEach(async ({ page }) => {
+  await page.goto("about:blank");
+  await switchE2eProject(e2eProjectPath);
+});
 
 const SAMPLE_RATE = 16_000;
 const DURATION_SEC = 26;
@@ -215,10 +222,10 @@ function writeSyntheticProject(
 test("Prepare topology card stays hidden on independent tracks, surfaces combined recordings with preview and Replace", async ({
   page,
 }) => {
-  await page.request.post("/api/project/close");
   const clean = writeSyntheticProject("sharecut-e2e-topo-clean-", {
     combined: false,
   });
+  await switchE2eProject(clean.projectPath);
   const cleanTopology = page.waitForResponse(
     (res) =>
       res.url().includes("/api/project/topology") && res.status() === 200,
@@ -227,10 +234,11 @@ test("Prepare topology card stays hidden on independent tracks, surfaces combine
   await cleanTopology;
   await expect(page.locator("[data-topology-cards]")).toHaveCount(0);
 
-  await page.request.post("/api/project/close");
+  await page.goto("about:blank");
   const combined = writeSyntheticProject("sharecut-e2e-topo-comb-", {
     combined: true,
   });
+  await switchE2eProject(combined.projectPath);
   await openProject(page, combined.projectPath, { stage: "prepare" });
 
   const cards = page.locator("[data-topology-cards]");
@@ -270,10 +278,10 @@ test("Prepare topology card stays hidden on independent tracks, surfaces combine
 test("Extract bleed runs from Commands palette cleanly on mixed tracks", async ({
   page,
 }) => {
-  await page.request.post("/api/project/close");
   const combined = writeSyntheticProject("sharecut-e2e-topo-extract-", {
     combined: true,
   });
+  await switchE2eProject(combined.projectPath);
   await openProject(page, combined.projectPath, { stage: "prepare" });
 
   await expect(

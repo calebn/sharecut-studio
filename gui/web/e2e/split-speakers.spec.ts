@@ -4,7 +4,14 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
 import { registerE2eCleanupWorkspace } from "./cleanupManifest";
+import { e2eProjectPath } from "./env";
+import { switchE2eProject } from "./shareableProject";
 import { openProject } from "./stageNav";
+
+test.afterEach(async ({ page }) => {
+  await page.goto("about:blank");
+  await switchE2eProject(e2eProjectPath);
+});
 
 const SAMPLE_RATE = 16_000;
 const DURATION_SEC = 16;
@@ -148,8 +155,8 @@ function writeTwoTrackProject(): string {
 test("Split speakers works from Analyze and Source cards with required count, sample, confidence preview, apply, and undo", async ({
   page,
 }) => {
-  await page.request.post("/api/project/close");
   const projectPath = writeTwoTrackProject();
+  await switchE2eProject(projectPath);
 
   let splitPhase: "idle" | "preview" | "applied" | "undone" = "idle";
   let seenDryRunPayload: Record<string, unknown> | null = null;

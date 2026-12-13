@@ -120,7 +120,7 @@ next commit rewrites it from the project's history, and its snapshots stay behin
 harmless orphans. The warning names the reason: a current entry that holds other state (a
 commit that never landed), a current snapshot that is missing or unreadable (damage or an
 out-of-band delete), or no current entry. Snapshots are compared in their saved JSON form
-(`project.store.snapshots_equal`), excluding `render_last_completed_step` and the review versions with the active choice.
+(`project.store.snapshots_equal`), excluding `render_last_completed_step`, the review versions with the active choice, and local `track.proxy` cache metadata (`object_store_prefix` and `object_store_uploaded_at` remain compared).
 The pipeline cursor is saved and restored with each snapshot, but advancing it
 alone does not create an undo action or invalidate an otherwise matching index.
 
