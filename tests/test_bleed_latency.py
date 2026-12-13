@@ -400,7 +400,7 @@ def test_align_tracks_recovers_held_equal_length_lane_beyond_500ms(tmp_path: Pat
     assert bh.geometry(ws, "audra") == (src_start, _src_end, tl_start)
 
 
-def test_coarse_bleed_lag_is_gain_invariant_and_respects_copy_direction(tmp_path: Path) -> None:
+def test_coarse_bleed_lag_is_gain_invariant_and_respects_copy_direction() -> None:
     """Coarse > 500 ms bleed search stays gain-invariant at -12/-24 dB, recovers negative lags
     when bidirectional pairs agree, and only proposes a copy_later lag at +1.25 s."""
     base = bh.tracks(
@@ -462,3 +462,38 @@ def test_coarse_bleed_search_rejects_uncorrelated_and_wrong_syllable_peaks() -> 
         measure_bleed_latency(bh.levels(sparse), "caleb", references=bh.references(sparse))
     )
     assert sparse_sol["audra"] == (None, "no_bleed_evidence", "keep")
+
+    # Coarse-range split: 3 windows at +1.25s and 3 windows at +1.67s (+420 ms wrong-syllable
+    # gap past tolerance) must fail settlement after coarse proposes +1.25s.
+    split = bh.tracks(bleed={}, gated=("audra",))
+    delayed_a = bh.delay(voices["audra"], 1.25)
+    delayed_b = bh.delay(voices["audra"], 1.67)
+    for k in (0, 2, 4):
+        s = slice(k * win, (k + 1) * win)
+        split["caleb"][s] += 0.1 * delayed_a[s]
+    for k in (1, 3, 5):
+        s = slice(k * win, (k + 1) * win)
+        split["caleb"][s] += 0.1 * delayed_b[s]
+    split_sol = _summary(
+        measure_bleed_latency(bh.levels(split), "caleb", references=bh.references(split))
+    )
+    assert split_sol["audra"] == (None, "no_bleed_evidence", "keep")
+
+
+def test_coarse_bleed_search_handles_elevated_floor_when_mic_softer_than_source() -> None:
+    """When mic_over_source_db < 0 and room noise + bleed raise mc above -DOMINANCE_DB, the
+    relaxed ceiling still discovers the >500 ms lag and passes fine validation (#5589)."""
+    rng = np.random.default_rng(7)
+    voices = bh.voices(seed=7)
+    total = voices["caleb"].size
+    tracks = {
+        "caleb": voices["caleb"] + 0.25 * voices["audra"] + 0.06 * rng.standard_normal(total),
+        "lana": voices["lana"] + 0.25 * voices["audra"] + 0.06 * rng.standard_normal(total),
+        "audra": bh.delay(voices["audra"], 1.25),
+    }
+
+    sol = measure_bleed_latency(bh.levels(tracks), "caleb", references=bh.references(tracks))
+    audra = sol.track("audra")
+    assert audra is not None
+    assert (audra.reason, audra.decision) == ("latency", "apply")
+    assert audra.latency_sec == pytest.approx(1.25, abs=0.015)

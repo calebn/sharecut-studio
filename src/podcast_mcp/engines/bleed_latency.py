@@ -273,19 +273,15 @@ def _fine_window_lags(
     return rows
 
 
-def _coarse_bleed_shift_hops(source: np.ndarray, mic: np.ndarray) -> int | None:
-    """Fast FFT coarse lag estimate on ``0.05 s`` envelopes when ``|lag| > MAX_LAG_SEC``."""
-    count = min(source.size, mic.size)
-    n_blocks = count // COARSE_STRIDE
-    if n_blocks < _MIN_COARSE_BLOCKS:
-        return None
-    coarse_hop = HOP_SEC * COARSE_STRIDE
-    limit_sec = min(MAX_COARSE_LAG_SEC, n_blocks * coarse_hop * 0.25)
-    if limit_sec < MAX_LAG_SEC:
-        return None
-    sc = source[: n_blocks * COARSE_STRIDE].reshape(n_blocks, COARSE_STRIDE).mean(axis=1)
-    mc = mic[: n_blocks * COARSE_STRIDE].reshape(n_blocks, COARSE_STRIDE).mean(axis=1)
-    mask = (mc < -DOMINANCE_DB).astype(np.float64)
+def _coarse_peak_shift_hops(
+    sc: np.ndarray,
+    mc: np.ndarray,
+    ceiling_db: float,
+    *,
+    coarse_hop: float,
+    limit_sec: float,
+) -> int | None:
+    mask = (mc < ceiling_db).astype(np.float64)
     if int(np.count_nonzero(mask)) < _MIN_COARSE_QUIET_BLOCKS:
         return None
     lags, scores = overlap_normalized_ncc(
@@ -309,6 +305,35 @@ def _coarse_bleed_shift_hops(source: np.ndarray, mic: np.ndarray) -> int | None:
     if z_score < COARSE_MIN_Z_SCORE:
         return None
     return round(env_lag_sec / HOP_SEC)
+
+
+def _coarse_bleed_shift_hops(
+    source: np.ndarray, mic: np.ndarray, *, mic_over_source_db: float
+) -> int | None:
+    """Fast FFT coarse lag estimate on ``0.05 s`` envelopes when ``|lag| > MAX_LAG_SEC``."""
+    count = min(source.size, mic.size)
+    n_blocks = count // COARSE_STRIDE
+    if n_blocks < _MIN_COARSE_BLOCKS:
+        return None
+    coarse_hop = HOP_SEC * COARSE_STRIDE
+    limit_sec = min(MAX_COARSE_LAG_SEC, n_blocks * coarse_hop * 0.25)
+    if limit_sec < MAX_LAG_SEC:
+        return None
+    sc = source[: n_blocks * COARSE_STRIDE].reshape(n_blocks, COARSE_STRIDE).mean(axis=1)
+    mc = mic[: n_blocks * COARSE_STRIDE].reshape(n_blocks, COARSE_STRIDE).mean(axis=1)
+    ceilings = [-DOMINANCE_DB]
+    if mic_over_source_db < 0.0:
+        # Leave at least 0.5 dB (DOMINANCE_DB / 12) below 0 dB voice level so own-speech peaks stay masked.
+        relaxed = min(-(DOMINANCE_DB / 12.0), -DOMINANCE_DB - mic_over_source_db)
+        if relaxed > ceilings[0]:
+            ceilings.append(relaxed)
+    for ceiling_db in ceilings:
+        found = _coarse_peak_shift_hops(
+            sc, mc, ceiling_db, coarse_hop=coarse_hop, limit_sec=limit_sec
+        )
+        if found is not None:
+            return found
+    return None
 
 
 def measure_pair(
@@ -336,7 +361,7 @@ def measure_pair(
     """
     rows = _fine_window_lags(source, mic, mic_over_source_db=mic_over_source_db)
     if len(rows) < MIN_SUPPORTED_WINDOWS:
-        coarse_hops = _coarse_bleed_shift_hops(source, mic)
+        coarse_hops = _coarse_bleed_shift_hops(source, mic, mic_over_source_db=mic_over_source_db)
         if coarse_hops is not None:
             coarse_rows = _fine_window_lags(
                 source,
