@@ -372,3 +372,93 @@ def test_theil_sen_and_step_runs_resist_outlier_jitter_above_20ms() -> None:
     # A sustained step between two flat plateaus still splits cleanly into two runs (#1090).
     stepped = np.array([0.12, 0.12, 0.12, 0.20, 0.20, 0.20])
     assert _step_runs(stepped, deadband_sec=0.02).tolist() == [0, 0, 0, 1, 1, 1]
+
+
+def test_align_tracks_recovers_held_equal_length_lane_beyond_500ms(tmp_path: Path) -> None:
+    """Equal-length stems staggered > 500 ms (past MAX_LAG_SEC) are shifted by align_tracks
+    without requiring realign, and re-runs hold the aligned placement (#5589)."""
+    ws = bh.workspace(
+        tmp_path / "late_1250ms",
+        bh.tracks(
+            bleed={"caleb": {"audra": 0.0}, "lana": {"audra": 0.0}},
+            latency={"audra": 1.25},
+            gated=("audra",),
+        ),
+    )
+
+    first = run_conversation_align(ws.project, defaults=load_defaults())
+    audra = next(p for p in first.plans if p.track_id == "audra")
+    assert audra.method == "bleed_lag"
+    assert audra.offset_sec == pytest.approx(-1.25, abs=0.015)
+    src_start, _src_end, tl_start = bh.geometry(ws, "audra")
+    assert (tl_start, round(src_start, 2)) == (0.0, 1.25)
+
+    again = run_conversation_align(ws.project, defaults=load_defaults())
+    audra_again = next(p for p in again.plans if p.track_id == "audra")
+    assert audra_again.method == "bleed_lag"
+    assert audra_again.offset_sec == pytest.approx(-1.25, abs=0.015)
+    assert bh.geometry(ws, "audra") == (src_start, _src_end, tl_start)
+
+
+def test_coarse_bleed_lag_is_gain_invariant_and_respects_copy_direction(tmp_path: Path) -> None:
+    """Coarse > 500 ms bleed search stays gain-invariant at -12/-24 dB, recovers negative lags
+    when bidirectional pairs agree, and only proposes a copy_later lag at +1.25 s."""
+    base = bh.tracks(
+        bleed={"caleb": {"audra": 0.0}, "lana": {"audra": 0.0}},
+        latency={"audra": 1.25},
+        gated=("audra",),
+    )
+    expected = _summary(
+        measure_bleed_latency(bh.levels(base), "caleb", references=bh.references(base))
+    )
+    assert expected["audra"] == (1.25, "latency", "apply")
+
+    for gain_db in (-12.0, -24.0):
+        scale = 10 ** (gain_db / 20.0)
+        scaled = {**base, "audra": base["audra"] * scale, "caleb": base["caleb"] * scale}
+        got = _summary(
+            measure_bleed_latency(bh.levels(scaled), "caleb", references=bh.references(scaled))
+        )
+        assert got == expected
+
+    # Bidirectional negative lag: Audra's track starts 0.85 s early relative to Caleb & Lana.
+    neg_tracks = bh.tracks(
+        bleed={"caleb": {"audra": 0.0}, "audra": {"caleb": 0.0}},
+        latency={"caleb": 0.85, "lana": 0.85},
+    )
+    neg_sol = _summary(
+        measure_bleed_latency(bh.levels(neg_tracks), "caleb", references=bh.references(neg_tracks))
+    )
+    assert neg_sol["audra"] == (-0.85, "latency", "apply")
+
+    # One-way copy arriving 1.25 s after direct voice (loudspeaker loop): propose, never apply.
+    loop_tracks = bh.tracks(bleed={"caleb": {"lana": 1.25}}, gated=())
+    loop_sol = _summary(
+        measure_bleed_latency(
+            bh.levels(loop_tracks), "caleb", references=bh.references(loop_tracks)
+        )
+    )
+    assert loop_sol["lana"] == (-1.25, "copy_later", "propose")
+
+
+def test_coarse_bleed_search_rejects_uncorrelated_and_wrong_syllable_peaks() -> None:
+    """Uncorrelated tracks and sparse +380..+500 ms syllable coincidences stay no_bleed."""
+    clean = bh.tracks(bleed={}, gated=("audra",))
+    clean_sol = _summary(
+        measure_bleed_latency(bh.levels(clean), "caleb", references=bh.references(clean))
+    )
+    assert clean_sol["audra"] == (None, "no_bleed_evidence", "keep")
+    assert clean_sol["lana"] == (None, "no_bleed_evidence", "keep")
+
+    # Two isolated windows with +420 ms wrong-syllable bleed must not pass settlement.
+    sparse = bh.tracks(bleed={}, gated=("audra",))
+    voices = bh.voices()
+    win = round(30.0 * bh.RATE)
+    delayed = bh.delay(voices["audra"], 0.42)
+    for k in (1, 4):
+        s = slice(k * win, (k + 1) * win)
+        sparse["caleb"][s] += 0.1 * delayed[s]
+    sparse_sol = _summary(
+        measure_bleed_latency(bh.levels(sparse), "caleb", references=bh.references(sparse))
+    )
+    assert sparse_sol["audra"] == (None, "no_bleed_evidence", "keep")

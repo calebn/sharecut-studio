@@ -356,3 +356,29 @@ def test_cut_off_audio_walks_past_an_odd_chunk_and_leaves_other_files_alone(
     assert not cut_off_audio(adpcm)
     assert not cut_off_audio(not_wav)
     assert cut_off_audio(tmp_path / "missing.wav") is False
+
+
+def test_cut_off_audio_skips_multi_megabyte_zero_padding_fast(tmp_path: Path) -> None:
+    """Pathological multi-MiB all-zero WAVs return True in milliseconds, while valid chunks after
+    8-byte-aligned zero runs still resolve accurately."""
+    import time
+
+    size = 16 * 1024 * 1024
+    zeros = tmp_path / "zeros.wav"
+    with zeros.open("wb") as fh:
+        fh.write(b"RIFF" + struct.pack("<I", size - 8) + b"WAVE")
+        fh.truncate(size)
+
+    t0 = time.monotonic()
+    assert cut_off_audio(zeros) is True
+    assert time.monotonic() - t0 < 0.5
+
+    whole = _wav_24_bit_stereo(10)
+    padded = tmp_path / "zero_padded_valid.wav"
+    pad_size = 2 * 1024 * 1024 + 16  # spans multiple 1 MiB skip blocks and remains 8-byte aligned
+    with padded.open("wb") as fh:
+        fh.write(whole[:12])
+        fh.write(b"\x00" * pad_size)
+        fh.write(whole[12:])
+
+    assert cut_off_audio(padded) is False
