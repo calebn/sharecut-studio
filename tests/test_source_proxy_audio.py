@@ -226,3 +226,53 @@ def test_arnndn_padding_keeps_window_and_guest_chunk_extents(minimal_project: Pa
     ).stdout
     expected_frames = round(descriptor["overlap_ms"] * rate / 1000) + block_frames
     assert len(pcm) == expected_frames * 2
+
+
+def test_opposite_polarity_stereo_proxy_preserves_two_channels(minimal_project: Path) -> None:
+    import math
+    import struct
+
+    ws = ProjectWorkspace.open(minimal_project)
+    project = ws.project
+    engine = FFmpegEngine()
+    rate = 48_000
+    frames = rate * 1
+    pcm = bytearray(frames * 4)
+    for i in range(frames):
+        sample = int(0.5 * 32767 * math.sin(2 * math.pi * 440 * i / rate))
+        struct.pack_into("<hh", pcm, i * 4, sample, -sample)
+
+    raw = project.workspace_path() / "raw" / "stereo.wav"
+    raw.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(raw), "wb") as handle:
+        handle.setnchannels(2)
+        handle.setsampwidth(2)
+        handle.setframerate(rate)
+        handle.writeframes(bytes(pcm))
+
+    track = Track(
+        id="guest", label="Guest", media=MediaAsset(path="raw/stereo.wav", duration_sec=1.0)
+    )
+    project.tracks = [track]
+    project.clips = []
+    project.timeline.duration_sec = 1.0
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.save()
+
+    with write_grant(WriteGrantKind.DISPATCHER):
+        generation = proxy_variants.ensure_proxy_manifest(ws)
+    descriptor = proxy_variants.proxy_manifest_payload(
+        generation, lambda tid, proxy_hash, i: f"/{tid}/{proxy_hash}/{i}"
+    )["tracks"][track.id]
+    chunk = proxy_variants.accepted_proxy_chunk_path(
+        ws, track.id, 0, expected_hash=descriptor["hash"]
+    )
+    assert engine.probe(chunk).channels == 2
+    decoded = subprocess.run(
+        [engine.ffmpeg, "-v", "error", "-i", str(chunk), "-f", "s16le", "-"],
+        check=True,
+        capture_output=True,
+    ).stdout
+    samples = struct.unpack(f"<{len(decoded) // 2}h", decoded)
+    left_peak = max(abs(s) for s in samples[0::2])
+    assert left_peak > 8000

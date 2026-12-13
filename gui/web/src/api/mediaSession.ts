@@ -1,4 +1,4 @@
-import type { ProxyManifest } from "../audio/proxyMath";
+import type { ProxyManifest, ProxyManifestMode } from "../audio/proxyMath";
 import { getSessionToken } from "../sessionAuth";
 import {
   isShareProjectKey,
@@ -19,18 +19,26 @@ import { apiFetch, apiSend } from "./http";
 
 export async function loadProxyManifest(
   projectPath: string,
+  mode: ProxyManifestMode = "edited",
 ): Promise<ProxyManifest | null> {
-  if (!isShareProjectKey(projectPath)) {
-    return null;
+  if (isShareProjectKey(projectPath)) {
+    if (!shareTokenFromKey(projectPath)) {
+      return null;
+    }
+    const res = await apiSend(projectPath, { guest: "/daw/proxy/manifest" });
+    if (!res.ok) {
+      if (res.headers.get(ERROR_CODE_HEADER) === PROXY_ARTIFACT_DAMAGED_CODE)
+        throw await readApiFailure(res);
+      return null;
+    }
+    return (await res.json()) as ProxyManifest;
   }
-  if (!shareTokenFromKey(projectPath)) {
-    return null;
-  }
-  const res = await apiSend(projectPath, { guest: "/daw/proxy/manifest" });
+  const params = new URLSearchParams({ path: projectPath, mode });
+  const res = await apiSend(projectPath, {
+    host: `/api/proxy/manifest?${params.toString()}`,
+  });
   if (!res.ok) {
-    if (res.headers.get(ERROR_CODE_HEADER) === PROXY_ARTIFACT_DAMAGED_CODE)
-      throw await readApiFailure(res);
-    return null;
+    throw await readApiFailure(res);
   }
   return (await res.json()) as ProxyManifest;
 }

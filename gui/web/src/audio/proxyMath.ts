@@ -577,3 +577,45 @@ export function buildSchedule(
   }
   return out;
 }
+
+/**
+ * Expand clip lanes for tracks whose manifest has audio but no clips reference
+ * them, matching legacy full-length playback on unclipped tracks.
+ */
+export function proxyClipsByTrack(
+  project: Pick<ProjectView, "tracks" | "clips">,
+  manifest: ProxyManifest,
+): Record<string, readonly ClipRow[]> {
+  const originTrackIds = new Set<string>();
+  for (const clips of Object.values(project.clips.tracks)) {
+    for (const clip of clips) {
+      originTrackIds.add(clip.origin_track_id ?? clip.track_id);
+    }
+  }
+  let expanded: Record<string, readonly ClipRow[]> | null = null;
+  for (const track of project.tracks) {
+    if ((project.clips.tracks[track.id]?.length ?? 0) > 0) continue;
+    if (originTrackIds.has(track.id)) continue;
+    const manifestTrack = manifest.tracks[track.id];
+    if (!manifestTrack || !(manifestTrack.duration_sec > 0)) continue;
+    expanded ??= { ...project.clips.tracks };
+    expanded[track.id] = [
+      {
+        id: `__implicit_track_${track.id}`,
+        track_id: track.id,
+        origin_track_id: track.id,
+        source_id: null,
+        source_start: 0,
+        source_end: manifestTrack.duration_sec,
+        timeline_start: 0,
+        timeline_end: manifestTrack.duration_sec,
+        fade_in_ms: 0,
+        fade_out_ms: 0,
+        join_in_mode: "cut",
+        source_duration_sec: manifestTrack.duration_sec,
+        recording_key: null,
+      },
+    ];
+  }
+  return expanded ?? project.clips.tracks;
+}
