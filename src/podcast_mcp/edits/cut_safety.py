@@ -694,17 +694,17 @@ def complete_effect_acoustics(
         )
         try:
             if _effect_has_accepted_mute(project, effect):
-                timeline_cache = heard_caches.get(effect.track_id)
-                if timeline_cache is None:
-                    heard = track_evidence.heard(project, effect.track_id, defaults)
-                    timeline_cache = TrackAudioCache(jump=heard.jump, waveform=heard.waveform)
-                    heard_caches[effect.track_id] = timeline_cache
+                tid = effect.track_id
+                if (tc := heard_caches.get(tid)) is None:
+                    h = track_evidence.heard(
+                        project, tid, defaults, plain=effect.before_plain_graph
+                    )
+                    tc = heard_caches[tid] = TrackAudioCache(h.jump, h.waveform)
                 source_cache = recording_cache(effect.recording)
+                b = effect.before
                 cache = _source_clock_cache(
-                    timeline_cache,
-                    effect.before.timeline_start - effect.before.source.src_start
-                    if effect.before is not None
-                    else 0.0,
+                    tc,
+                    0.0 if b is None else b.timeline_start - b.source.src_start,
                     recording_profile=(source_cache.jump.profile, source_cache.waveform.profile),
                 )
                 share = None
