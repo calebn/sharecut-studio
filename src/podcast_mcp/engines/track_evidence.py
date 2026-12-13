@@ -128,9 +128,7 @@ class _Entry:
             if rate not in self._profiles:
                 self._profiles[rate] = track_profile(self.samples[rate], rate)
             profile = self._profiles[rate]
-        return TrackRmsCache(
-            samples=self.samples[rate], sample_rate=rate, recording_profile=profile
-        )
+        return TrackRmsCache(self.samples[rate], rate, recording_profile=profile)
 
 
 @dataclass(frozen=True)
@@ -141,18 +139,22 @@ class HeardAudio:
     waveform: TrackRmsCache
 
 
-def heard(project: EpisodeProject, track_id: str, defaults: EffectiveConfig) -> HeardAudio:
+def heard(
+    project: EpisodeProject,
+    track_id: str,
+    defaults: EffectiveConfig,
+    *,
+    plain: tuple[Audio, str] | None = None,
+) -> HeardAudio:
     """Return the track as heard, with the transcript gate off and the effects chain left out, at both evidence resolutions."""
-    entry = _entry(project, track_id, defaults, locked=False, rates=_RATES)
+    entry = _entry(project, track_id, defaults, locked=False, rates=_RATES, plain=plain)
     if isinstance(entry, Declined):
         with _rendered(project, track_id, defaults, entry, locked=False) as path, unscoped():
             return HeardAudio(
                 jump=TrackRmsCache.from_timeline_stem(path, sample_rate=JUMP_SAMPLE_RATE),
                 waveform=TrackRmsCache.from_timeline_stem(path, sample_rate=WAVEFORM_SAMPLE_RATE),
             )
-    return HeardAudio(
-        jump=entry.cache(JUMP_SAMPLE_RATE), waveform=entry.cache(WAVEFORM_SAMPLE_RATE)
-    )
+    return HeardAudio(entry.cache(JUMP_SAMPLE_RATE), entry.cache(WAVEFORM_SAMPLE_RATE))
 
 
 def rms(
@@ -191,14 +193,11 @@ def rms_readers(
                 planned[track_id] = _plan(project, track_id, defaults)
         except Exception as exc:
             planned[track_id] = exc
-    missing: dict[EvidenceKey, Audio] = {}
-    for plan in planned.values():
-        if (
-            isinstance(plan, tuple)
-            and plan[0] not in missing
-            and not store.holds(plan[0], _rates(plan[1]))
-        ):
-            missing[plan[0]] = plan[1]
+    missing = {
+        plan[0]: plan[1]
+        for plan in planned.values()
+        if isinstance(plan, tuple) and not store.holds(plan[0], _rates(plan[1]))
+    }
     evaluated: dict[EvidenceKey, _Entry | Declined | Exception] = {}
     if len(missing) > 1:
         keys = list(missing)
@@ -274,8 +273,7 @@ def plan_window(
     key, tree = planned
     if _store().holds(key, _rates(tree)) or not single_layout(tree):
         return None
-    rate = common_rate(tree)
-    if rate is None:
+    if (rate := common_rate(tree)) is None:
         return None
     return WindowPlan(project, track_id, defaults, private, key, tree, rate)
 
@@ -355,21 +353,26 @@ def _record_dir(project: EpisodeProject) -> Path:
 
 
 def _plan(
-    project: EpisodeProject, track_id: str, defaults: EffectiveConfig
+    project: EpisodeProject,
+    track_id: str,
+    defaults: EffectiveConfig,
+    plain: tuple[Audio, str] | None = None,
 ) -> tuple[EvidenceKey, Audio] | Declined:
     """Return the track's tree and its key, or the reason its evidence needs the render."""
-    track = project.track_by_id(track_id)
-    if track is None:
+    if (track := project.track_by_id(track_id)) is None:
         raise CodedValueError(
             f"track {track_id!r} is unavailable. Add media to that track first.",
             code="track_has_no_media",
         )
-    plain = timeline_render.unfiltered_track_audio(project, track, defaults)
-    if plain is None:
-        reason = timeline_render.unfiltered_audio_decline(project, track)
-        assert reason is not None
+    if (reason := timeline_render.unfiltered_audio_decline(project, track)) is not None:
         return Declined(reason)
-    tree, curve = plain
+    built = (
+        plain
+        if plain is not None
+        else timeline_render.unfiltered_track_audio(project, track, defaults)
+    )
+    assert built is not None
+    tree, curve = built
     try:
         revisions = _stamps(tree)
     except OSError:
@@ -384,9 +387,7 @@ def _rates(tree: Audio) -> tuple[int, ...]:
 
 def _stamps(tree: Audio) -> tuple[FileStamp, ...]:
     """The stamp of every file the tree reads, in path order: the key's ``revisions``."""
-    paths = {
-        path for leaf in sources(tree) for path in (leaf.path, leaf.fill_path) if path is not None
-    }
+    paths = {p for leaf in sources(tree) for p in (leaf.path, leaf.fill_path) if p is not None}
     return tuple(file_stamp(path) for path in sorted(paths))
 
 
@@ -426,9 +427,10 @@ def _entry(
     *,
     locked: bool,
     rates: tuple[int, ...] | None = None,
+    plain: tuple[Audio, str] | None = None,
 ) -> _Entry | Declined:
     with project_state_lock(project) if locked else nullcontext():
-        planned = _plan(project, track_id, defaults)
+        planned = _plan(project, track_id, defaults, plain=plain)
     if isinstance(planned, Declined):
         return planned
     key, tree = planned
@@ -615,9 +617,7 @@ def _record_name(
     key: EvidenceKey, tree: Audio, rates: tuple[int, ...], build_id: tuple[object, ...] | None
 ) -> str | None:
     """The record's name, or ``None`` when the evidence cannot be named (best effort: a record is never worth failing a build)."""
-    if build_id is None:
-        return None
-    if build_id[0] in (IN_PROCESS_FFMPEG, IN_PROCESS_FFPROBE):
+    if build_id is None or build_id[0] in (IN_PROCESS_FFMPEG, IN_PROCESS_FFPROBE):
         return None
     try:
         return evidence_records.record_key(

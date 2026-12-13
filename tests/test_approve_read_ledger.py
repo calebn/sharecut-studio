@@ -118,3 +118,62 @@ def test_a_verdict_that_reads_the_bleed_path_fails_the_ledger(tmp_path):
 
     assert set(reads) == set(BLEED_PATH_READS)
     assert all("reading" in where[0] for where in reads.values())
+
+
+def test_approving_a_cut_reuses_before_placement_graph_for_heard_evidence(tmp_path):
+    """#2359: ``complete_effect_acoustics`` passes the immutable ``before`` graph from
+    ``completed_audio_effects`` to ``track_evidence.heard`` so ``placed_track_audio`` builds
+    once per changed track instead of twice, while keeping exact HeardAudio and decline rules."""
+    import numpy as np
+
+    from podcast_mcp.edits import cut_effects
+    from podcast_mcp.engines import timeline_render
+    from podcast_mcp.models import AutomationEnvelope, AutomationPoint
+
+    project = _project(tmp_path)
+    defaults = load_defaults()
+    # Pre-warm reference without graph handoff first via direct unfiltered_track_audio vs heard.
+    plain = timeline_render.unfiltered_track_audio(project, project.track_by_id("caleb"), defaults)
+    assert plain is not None
+    direct_heard = track_evidence.heard(project, "caleb", defaults)
+    handed_heard = track_evidence.heard(project, "caleb", defaults, plain=plain)
+    assert np.array_equal(direct_heard.jump.samples, handed_heard.jump.samples)
+    assert np.array_equal(direct_heard.waveform.samples, handed_heard.waveform.samples)
+
+    track_evidence._RETAINED.clear()
+    calls: list[tuple[str, str]] = []
+    real = timeline_render.placed_track_audio
+
+    def spy_render(*args, **kwargs):
+        calls.append(("timeline_render", args[1].id))
+        return real(*args, **kwargs)
+
+    def spy_effects(*args, **kwargs):
+        calls.append(("cut_effects", args[1].id))
+        return real(*args, **kwargs)
+
+    with (
+        patch.object(timeline_render, "placed_track_audio", spy_render),
+        patch.object(cut_effects, "placed_track_audio", spy_effects),
+    ):
+        assert approve_edits(project, ["pause"], defaults=defaults) == 1
+
+    assert [where for where, tid in calls if tid == "caleb" and where == "timeline_render"] == []
+    assert [tid for where, tid in calls if where == "cut_effects" and tid == "caleb"] == [
+        "caleb",
+        "caleb",
+    ]
+
+    # A declined track still falls back to Declined even when a plain graph is passed.
+    declined_proj = _project(tmp_path / "declined")
+    declined_proj.automation_envelopes.append(
+        AutomationEnvelope(
+            track_id="caleb",
+            points=[
+                AutomationPoint(id="p1", time=0.0, value=0.0),
+                AutomationPoint(id="p2", time=1.0, value=-3.0),
+            ],
+        )
+    )
+    planned_declined = track_evidence._plan(declined_proj, "caleb", defaults, plain=plain)
+    assert planned_declined == track_evidence.Declined.ENVELOPE

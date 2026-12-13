@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -16,7 +16,7 @@ from podcast_mcp.edits.cut_policy import (
 )
 from podcast_mcp.edits.cut_quality import LONG_FADE_SEC
 from podcast_mcp.edits.ripple import RippleRemoval, TrimPlan, ripple_track_ids
-from podcast_mcp.engines.audio import GainRamp, MuteSampleEnvelope, PlacedSource, SourceAudio
+from podcast_mcp.engines.audio import Audio, GainRamp, MuteSampleEnvelope, PlacedSource, SourceAudio
 from podcast_mcp.engines.session_timeline import (
     clip_plays_lane,
 )
@@ -26,6 +26,7 @@ from podcast_mcp.models import (
     EditDecision,
     EditDecisionType,
     EpisodeProject,
+    Track,
 )
 from podcast_mcp.util.batch_scope import scoped, scoped_by_file
 from podcast_mcp.util.intervals import subtract_intervals
@@ -71,6 +72,38 @@ class CutAudioEffect:
     envelope: GainRamp | MuteSampleEnvelope | None = None
     timeline_start: float = 0.0
     before: PlacedSource | None = None
+    before_plain_graph: tuple[Audio, str] | None = field(default=None, compare=False, repr=False)
+
+
+def _placed_before_and_after(
+    before: EpisodeProject,
+    candidate: EpisodeProject,
+    track: Track,
+    old_clips: list[Clip],
+    new_clips: list[Clip],
+    curve: str,
+    defaults: dict[str, Any],
+) -> tuple[list[PlacedSource], list[PlacedSource], tuple[Audio, str] | None]:
+    raw_old = clips_for_track(before, track.id)
+    can_reuse_before = bool(raw_old) and before.track_by_id(track.id) == track
+    before_plain: tuple[Audio, str] | None = None
+    graphs: list[list[PlacedSource]] = []
+    for project, clips in ((before, old_clips), (candidate, new_clips)):
+        if clips:
+            tree = placed_track_audio(
+                project,
+                track,
+                clips,
+                # Both placement graphs use the same grid rule without a track effect chain.
+                grid=track_grid(project, track, clips),
+                micro_fade_ms=shell_micro_fade_ms(clips, defaults),
+            ).audio
+            if project is before and can_reuse_before:
+                before_plain = (tree, curve)
+            graphs.append(placed_sources(tree, crossfade_curve=curve))
+        else:
+            graphs.append([])
+    return graphs[0], graphs[1], before_plain
 
 
 def completed_audio_effects(
@@ -106,24 +139,9 @@ def completed_audio_effects(
         old_clips, new_clips = clip_sets
         if old_clips == new_clips:
             continue
-        graphs = []
-        for project, clips in ((before, old_clips), (candidate, new_clips)):
-            graphs.append(
-                placed_sources(
-                    placed_track_audio(
-                        project,
-                        track,
-                        clips,
-                        # Both placement graphs use the same grid rule without a track effect chain.
-                        grid=track_grid(project, track, clips),
-                        micro_fade_ms=shell_micro_fade_ms(clips, defaults),
-                    ).audio,
-                    crossfade_curve=curve,
-                )
-                if clips
-                else []
-            )
-        old, new = graphs
+        old, new, before_plain = _placed_before_and_after(
+            before, candidate, track, old_clips, new_clips, curve, defaults
+        )
         bindings = _before_occurrences(old, new, introduced_clips)
 
         def append(
@@ -135,6 +153,7 @@ def completed_audio_effects(
             envelope: GainRamp | MuteSampleEnvelope | None = None,
             track_id: str = track.id,
             before_leaf: PlacedSource | None = None,
+            before_plain_graph: tuple[Audio, str] | None = before_plain,
         ) -> None:
             source = leaf.source
             ids = (contributors_by_clip or {}).get(source.clip_id or "", contributors)
@@ -155,6 +174,7 @@ def completed_audio_effects(
                     and before_leaf.source.src_start <= start + SOURCE_GEOMETRY_TOLERANCE_SEC
                     and before_leaf.source.src_end >= end - SOURCE_GEOMETRY_TOLERANCE_SEC
                     else None,
+                    before_plain_graph=before_plain_graph,
                 )
             )
 
