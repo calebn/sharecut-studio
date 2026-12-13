@@ -1,5 +1,4 @@
 import { test } from "@playwright/test";
-import { e2eProjectPath } from "../e2e/env";
 import { withAppearance } from "../e2e/theme";
 import { checkUnsureWordJumps } from "../e2e/unsureWordsFlow";
 
@@ -19,7 +18,6 @@ for (const { cell, theme, reducedMotion } of withAppearance([
     }) => {
       await checkUnsureWordJumps(
         page,
-        e2eProjectPath,
         `${browserName}-${cell.width}-${theme}`,
         theme,
       );
