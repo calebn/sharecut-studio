@@ -82,15 +82,19 @@ describe("followSync", () => {
     ).toBe(10);
   });
 
-  it("clamps a leader's published rate to the rates a leader plays at", () => {
+  it("clamps a leader's published rate to signed leader scan bounds", () => {
     expect(leaderRate(1.5)).toBe(1.5);
     expect(leaderRate(4)).toBe(4);
     expect(leaderRate(100)).toBe(4);
     expect(leaderRate(0.01)).toBe(1);
     expect(leaderRate(0.75)).toBe(1);
+    expect(leaderRate(-1)).toBe(-1);
+    expect(leaderRate(-2)).toBe(-2);
+    expect(leaderRate(-4)).toBe(-4);
+    expect(leaderRate(-100)).toBe(-4);
+    expect(leaderRate(-0.5)).toBe(-1);
     for (const bad of [
       0,
-      -2,
       Number.NaN,
       Number.POSITIVE_INFINITY,
       "2",
@@ -101,12 +105,17 @@ describe("followSync", () => {
     }
     const t = { playing: true, playhead_sec: 10, rate: 50, stamped_ns: 1e9 };
     expect(expectedPlayheadSec(t, 2000, 600)).toBe(14);
+    const rev = { playing: true, playhead_sec: 10, rate: -2, stamped_ns: 1e9 };
+    expect(expectedPlayheadSec(rev, 2000, 600)).toBe(8);
   });
 
-  it("never asks a follower's player for more than 4x while correcting", () => {
+  it("never asks a follower's player for more than ±4x while correcting", () => {
     expect(followerPlayRate(4 * 1.03)).toBe(4);
     expect(followerPlayRate(2 * 1.03)).toBeCloseTo(2.06, 9);
     expect(followerPlayRate(0.97)).toBe(0.97);
+    expect(followerPlayRate(-4 * 1.03)).toBe(-4);
+    expect(followerPlayRate(-2 * 1.03)).toBeCloseTo(-2.06, 9);
+    expect(followerPlayRate(-0.97)).toBe(-0.97);
   });
 
   it("plans seek / nudge / none by drift band", () => {

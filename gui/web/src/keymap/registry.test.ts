@@ -61,7 +61,7 @@ describe("keymap registry", () => {
 
   it("labels J and L honestly and lets each be remapped on its own", () => {
     expect(keymapCommandById("transport.shuttleBack")).toMatchObject({
-      label: "Jump back",
+      label: "Play in reverse (-1×, -2×, -4×)",
       keys: ["J"],
     });
     expect(keymapCommandById("transport.shuttleForward")).toMatchObject({

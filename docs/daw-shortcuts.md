@@ -22,8 +22,8 @@ A stage shortcut announces the new stage and moves focus into its content, inclu
 |----------|---------|------|-------|
 | `Space` | Play / pause (`transport.togglePlay`) | Timeline or Script focused | Plays from any focused item (Enter selects); Shift+Space is Hear |
 | `K` | Pause and return (`transport.stop`) | Always (when not typing in a field or on a focused Scrub field) | K alone pauses and returns; Mod+K splits at the playhead |
-| `J` | Jump back (`transport.shuttleBack`) | Always (when not typing in a field or on a focused Scrub field) | Jumps back 3, 6, 12 s on quick repeats; no reverse audio |
-| `L` | Speed up (your speed, 2×, 4×) (`transport.shuttleForward`) | Always (when not typing in a field or on a focused Scrub field) | Plays at your playback speed, then 2× and 4× on repeats; J, K or Space returns to it |
+| `J` | Play in reverse (-1×, -2×, -4×) (`transport.shuttleBack`) | Always (when not typing in a field or on a focused Scrub field) | Plays in reverse at -1×, then -2× and -4× on repeats; L, K or Space returns to your speed |
+| `L` | Speed up (your speed, 2×, 4×) (`transport.shuttleForward`) | Always (when not typing in a field or on a focused Scrub field) | Plays at your playback speed, then 2× and 4× on repeats; K or Space stops at it and J plays in reverse |
 | `Shift+.` | Playback speed (`transport.cyclePlaybackSpeed`) | Host, or a review link that plays a published version (when not typing in a field or on a focused Scrub field) | Shift+.: cycles 1×, 1.25×, 1.5×, 2× — Bare . opens the Action bar's More menu on the Edit stage |
 | `A` | Hear the original while held (`transport.hearOriginal`) | editStage | A with no suggestion selected: hold to hear the original (the Player's Original button) |
 | No key | Refresh mix (`render.refreshMix`) | Refresh mix allowed | Commands and shortcuts only: rebuild stems/premix |

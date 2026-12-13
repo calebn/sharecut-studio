@@ -95,7 +95,7 @@ describe("paletteCommands", () => {
   it("lists J and L with honest labels, found by search and keyed apart", () => {
     const rows = rowsNow();
     expect(rows.find((r) => r.id === "transport.shuttleBack")).toMatchObject({
-      label: "Jump back",
+      label: "Play in reverse (-1×, -2×, -4×)",
       shortcut: expect.stringMatching(/J$/),
       defaultKey: "J",
       disabledReason: null,

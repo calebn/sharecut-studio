@@ -3,7 +3,7 @@ import { isFrozenReviewKey } from "../frozenReview";
 import type { DawState } from "./types";
 
 export const SPEED_UNAVAILABLE_REASON =
-  "Playback speed isn't available on live links in this browser.";
+  "Playback speed isn't available in this browser.";
 
 export const FOLLOWING_REFUSAL = "Speed follows the person you're following.";
 
@@ -85,7 +85,9 @@ export function sameProjectRatePatch(
   }
   if (s.followingClientId != null) return {};
   const prevChosen = wasAvailable ? s.chosenPlaybackRate : 1;
-  if (s.isPlaying && s.playbackRate > prevChosen) return {};
+  if (s.isPlaying && (s.playbackRate < 0 || s.playbackRate > prevChosen)) {
+    return {};
+  }
   return {
     playbackRate: effectiveChosen({
       chosenPlaybackRate: s.chosenPlaybackRate,

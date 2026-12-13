@@ -421,11 +421,6 @@ const HOT_FIELD_ALLOWLIST: readonly AllowEntry[] = [
       "Go to reads the roster entry of the person chosen when the command runs, not in render",
   },
   {
-    file: "commands/shuttle.ts",
-    reason:
-      "J steps back from the live playhead when the key runs, not in render",
-  },
-  {
     file: "commands/editing.ts",
     reason:
       "falls back to the current playhead when a blade atTime arg is omitted",

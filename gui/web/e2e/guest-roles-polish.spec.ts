@@ -43,7 +43,7 @@ const ROLE_LABEL = {
 const VIEWER_ROWS = [
   "Play / pause",
   "Pause and return",
-  "Jump back",
+  "Play in reverse (-1×, -2×, -4×)",
   "Speed up (your speed, 2×, 4×)",
   "Playback speed",
   "Nudge playhead back",
@@ -62,7 +62,7 @@ const VIEWER_ROWS = [
 const COMMENTER_ROWS = [
   "Play / pause",
   "Pause and return",
-  "Jump back",
+  "Play in reverse (-1×, -2×, -4×)",
   "Speed up (your speed, 2×, 4×)",
   "Playback speed",
   "Nudge playhead back",

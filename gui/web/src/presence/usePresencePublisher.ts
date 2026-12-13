@@ -22,8 +22,12 @@ const PRESENCE_MIN_RATE = 0.5;
 const PRESENCE_MAX_RATE = 4;
 
 export function presenceRate(rate: number): number | null {
-  if (!Number.isFinite(rate) || rate <= 0) return null;
-  return Math.min(PRESENCE_MAX_RATE, Math.max(PRESENCE_MIN_RATE, rate));
+  if (!Number.isFinite(rate) || rate === 0) return null;
+  const clamped = Math.min(
+    PRESENCE_MAX_RATE,
+    Math.max(PRESENCE_MIN_RATE, Math.abs(rate)),
+  );
+  return rate < 0 ? -clamped : clamped;
 }
 
 /** Store fields the `ui` frame is built from. */

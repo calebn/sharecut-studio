@@ -90,7 +90,7 @@ export const VERBS = [
     status: "bound",
     commandId: "transport.shuttleForward",
     alsoBound: ["transport.shuttleBack", "transport.stop"],
-    note: "J jumps back 3, 6, 12 s (no reverse audio); L plays, then 2x, 4x; K pauses and returns.",
+    note: "J plays in reverse at -1x, -2x, -4x; L plays, then 2x, 4x; K pauses and returns.",
   },
   {
     id: "hear",

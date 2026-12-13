@@ -353,7 +353,6 @@ const PLAYHEAD_WRITERS: PlayheadWriter[] = [
     prefix: "commands/navigation.ts",
     reason: "transport.seek and the step and jump commands",
   },
-  { prefix: "commands/shuttle.ts", reason: "shuttle steps the playhead" },
   {
     prefix: "timeline/useFixedPlayheadScroll.ts",
     reason:

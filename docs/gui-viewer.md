@@ -1019,19 +1019,7 @@ is reported at once, and so is a decode failure.
 A paused seek or playback snapshot change keeps decoded chunks that intersect
 the window from 30 seconds behind to two minutes ahead of the playhead. The
 engine drops its other decoded cache entries without fetching chunks.
-`hostPlaybackMeterMonitor.ts` fetches
-processed PCM16 stems and validated raw PCM16 recordings through finite byte
-ranges checked against each asset's ETag. Compatible source sample grids share
-bounded native WAV readers with separate per-track channel taps and gains. Each
-asset retains its own byte identity;
-a failed member does not disable healthy tracks. The monitor owns the current and
-next windows, aborts obsolete requests and revokes retired local URLs. Readings
-remain unavailable until native progress, tap warmup and current-position checks
-pass. Unsupported raw recording formats retain full-resource native decoding.
-Both paths follow the audible HTMLAudio transport without changing premix playback.
-Inactive
-playback retires the private meter context; the transport keeps its close barrier
-across monitor replacements and waits for close completion before opening another.
+All live episode and share-link metering now comes directly from the proxy AudioWorklet (`ProxyEngine` quantum peaks via `playbackMeterSource`), and legacy multi-track `HTMLAudioElement` timeline playback (`hostPlaybackMeterMonitor.ts` and multi-track stem/raw fallback in `useAudioTransport.ts`) is retired (`useAudioTransport` remains only as a single-element `HTMLAudioElement` helper for owned `sourcePreview` snippets and published `frozenReview` copies).
 Shared metering math and the reference-counted frame scheduler supply peak hold
 and clip detection. Transport cleanup owns audio
 resources; the meter leaf owns presentation. `playbackClipLatches.ts` retains

@@ -15,21 +15,25 @@ import { serverNowMs } from "./clock";
 
 export { serverNowMs } from "./clock";
 
-// The rates a leader plays at: a chosen speed runs 1× to 2×, an L scan up to 4×. A published rate outside that (a bug, a newer client, a crafted message) is clamped to it, so a follower never plays slower or faster than a leader can (#3816 F6). `followerPlayRate` caps what a follower's drift correction asks of its player at the same 4×.
+// The rates a leader plays at: a chosen speed runs 1× to 2×, an L scan up to 4×, and a J reverse scan -1× to -4×. A published rate outside those bounds (a bug, a newer client, a crafted message) is clamped to them, so a follower never plays slower or faster than a leader can (#3816 F6, #3234). `followerPlayRate` caps what a follower's drift correction asks of its player at ±4×.
 export const FOLLOW_RATE_MIN = 1;
 export const FOLLOW_RATE_MAX = 4;
 
-/** The rate a follower plays a leader's published rate at; anything unusable reads as 1×. */
+/** The signed rate a follower plays a leader's published rate at; zero or unusable reads as 1×. */
 export function leaderRate(rate: unknown): number {
-  if (typeof rate !== "number" || !Number.isFinite(rate) || rate <= 0) {
+  if (typeof rate !== "number" || !Number.isFinite(rate) || rate === 0) {
     return 1;
   }
-  return Math.min(FOLLOW_RATE_MAX, Math.max(FOLLOW_RATE_MIN, rate));
+  const mag = Math.min(
+    FOLLOW_RATE_MAX,
+    Math.max(FOLLOW_RATE_MIN, Math.abs(rate)),
+  );
+  return rate < 0 ? -mag : mag;
 }
 
-/** A follower's player rate after drift correction, never above the fastest leader rate. */
+/** A follower's signed player rate after drift correction, capped at ±4×. */
 export function followerPlayRate(rate: number): number {
-  return Math.min(FOLLOW_RATE_MAX, rate);
+  return Math.max(-FOLLOW_RATE_MAX, Math.min(FOLLOW_RATE_MAX, rate));
 }
 
 export function expectedPlayheadSec(
