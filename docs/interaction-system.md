@@ -94,7 +94,7 @@ Each thing is declared once. A second map from the same key is a bug.
    scroller (the timeline less its sticky track headers and ruler; the Script
    pane for a word), clipped to the visual viewport (`useSelectionAnchor` builds that box, `ui/anchorPin.ts`
    `pinOf` does the bounds math). The pinned bar also stays right of the sticky track headers. Any overlap
-   keeps the bar attached beside the visible part. Once the anchor is wholly
+   keeps the bar attached beside the visible part. The measured short-frame fallback in [GUI mobile](gui-mobile.md#decision-track-actions-move-to-tools-only-when-a-folded-timeline-cannot-fit-the-floating-row) puts only track-selection actions in Tools when the floating row cannot fit, preserving the selection anchor and the direct Player and Snap controls. The More command follows the action surface. Once the anchor is wholly
    out, the bar stays on screen at the nearest edge (`sys-actions--pinned`)
    with its verbs, and gains **Show edit** (a pending edit) or **Show
    selection** (every other anchored kind) before Clear. The control runs the
