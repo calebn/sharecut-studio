@@ -723,8 +723,8 @@ def test_a_mask_keeps_the_render(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     project = _project(tmp_path, "fade joins")
     real = track_evidence._plan
 
-    def masked(project_, track_id, defaults):  # type: ignore[no-untyped-def]
-        planned = real(project_, track_id, defaults)
+    def masked(project_, track_id, defaults, **kwargs):  # type: ignore[no-untyped-def]
+        planned = real(project_, track_id, defaults, **kwargs)
         assert not isinstance(planned, Declined)
         return planned[0], MaskAudio(planned[1], 0.0, ((0.1, 0.2),))
 

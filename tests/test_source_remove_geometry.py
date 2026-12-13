@@ -424,8 +424,8 @@ def test_remove_inside_an_accepted_mute_uses_the_heard_audio(tmp_path, monkeypat
         render_calls.append(track.id)
         return render(snapshot, track, output, render_defaults, **kwargs)
 
-    def check_heard(live, track_id, heard_defaults):
-        cache = heard_evidence(live, track_id, heard_defaults)
+    def check_heard(live, track_id, heard_defaults, **kwargs):
+        cache = heard_evidence(live, track_id, heard_defaults, **kwargs)
         snapshot = live.model_copy(deep=True)
         track = snapshot.track_by_id(track_id)
         snapshot.processing_chains = []
