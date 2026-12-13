@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from podcast_mcp.engines.play_audit import RenderDependencies
@@ -74,14 +74,20 @@ def resolve_clip_audio_path(
 
 
 def _placement_source_path(
-    project: EpisodeProject, track: Track, clip: Clip, paths: dict[str | None, Path]
+    project: EpisodeProject, track: Track, clip: Clip, paths: dict[Any, Any]
 ) -> Path:
     """Resolve effective pre-compression source (de-bled + restore bypass if active, else raw)."""
-    raw = paths.get(clip.source_id)
-    if raw is None:
-        raw = resolve_clip_audio_path(project, track, clip)
-        paths[clip.source_id] = raw
-    return debleed_pipeline.resolve_effective_source_path(project, track, clip, raw)
+    return debleed_pipeline.placement_source_path(
+        project, track, clip, paths, lambda: resolve_clip_audio_path(project, track, clip)
+    )
+
+
+def _cached_gate_fill(
+    project: EpisodeProject, track: Track, src: Path, paths: dict[Any, Any]
+) -> Path | None:
+    if (key := ("gf", src)) not in paths:
+        paths[key] = gate_fill_paths(project, track, [src])[0]
+    return paths[key]
 
 
 def _source_audio_path(
@@ -113,10 +119,10 @@ def _fill_source_path(
     source_id: str | None,
     paths: dict[str | None, Path],
 ) -> Path:
-    path = paths.get(source_id)
-    if path is None:
-        path = _source_audio_path(project, track, source_id, owner=f"clip {clip.id} fill")
-        paths[source_id] = path
+    if (path := paths.get(source_id)) is None:
+        path = paths[source_id] = _source_audio_path(
+            project, track, source_id, owner=f"clip {clip.id} fill"
+        )
     return path
 
 
@@ -624,7 +630,7 @@ def track_grid(
     recordings: dict[Path, None] = {}
     others: dict[Path, None] = {}
     optional: dict[Path, None] = {}
-    source_paths: dict[str | None, Path] = {}
+    source_paths: dict[Any, Any] = {}
     fill_paths: dict[str | None, Path] = {}
     for clip in clips:
         inside = window is None or (
@@ -634,15 +640,14 @@ def track_grid(
         try:
             path = _placement_source_path(project, track, clip, source_paths)
             found[path] = None
-            if (fill := gate_fill_paths(project, track, [path])[0]) is not None:
+            if (fill := _cached_gate_fill(project, track, path, source_paths)) is not None:
                 found[fill] = None
             if clip.timing is not None and any(step.delta_sec > 0 for step in clip.timing.steps):
                 found.update(_hole_fill_paths(project, track))
             for region in clip.mute_regions:
                 if region.fill is not None:
-                    found[
-                        _fill_source_path(project, track, clip, region.fill.source_id, fill_paths)
-                    ] = None
+                    p = _fill_source_path(project, track, clip, region.fill.source_id, fill_paths)
+                    found[p] = None
         except (FileNotFoundError, CodedValueError):
             if inside:
                 raise
@@ -818,7 +823,7 @@ def _spans_and_borrow(
     window: tuple[float, float] | None,
     origin_frame: int,
     mutes: MuteIndex,
-    source_paths: dict[str | None, Path],
+    source_paths: dict[Any, Any],
 ) -> tuple[
     list[tuple[float, float, tuple[float, float] | None]],
     list[tuple[int, int, int] | None],
@@ -853,16 +858,11 @@ def _spans_and_borrow(
         path = _placement_source_path(project, track, clip, source_paths)
         source_origin = grid.source_frame(path, clip.source_start) + start - first
         cells.append((start, end, source_origin))
-        spans.append(
-            (
-                start / grid.rate,
-                end / grid.rate,
-                (
-                    grid.source_time(path, source_origin),
-                    grid.source_time(path, source_origin + end - start),
-                ),
-            )
+        bounds = (
+            grid.source_time(path, source_origin),
+            grid.source_time(path, source_origin + end - start),
         )
+        spans.append((start / grid.rate, end / grid.rate, bounds))
     timeline_spans = [(start, end) if source is not None else None for start, end, source in spans]
     blends, borrow = _crossfade_borrows(project, sorted_clips, timeline_spans, grid, mutes)
     return spans, cells, blends, borrow
@@ -951,7 +951,7 @@ def placed_track_audio(
     clock_origin = window[0] if window else 0.0
     origin_frame = grid.frame(window[0]) if grid and window else 0
     mutes = MuteIndex(project)
-    source_paths: dict[str | None, Path] = {}
+    source_paths: dict[Any, Any] = {}
     fill_paths: dict[str | None, Path] = {}
     spans, cells, blends, borrow = _spans_and_borrow(
         project, track, sorted_clips, grid, window, origin_frame, mutes, source_paths
@@ -977,7 +977,7 @@ def placed_track_audio(
             source_start -= borrow_in
             source_end += borrow_out
             placed_start, placed_end = timeline_start - clock_origin, timeline_end - clock_origin
-        fill = gate_fill_paths(project, track, [src])[0]
+        fill = _cached_gate_fill(project, track, src, source_paths)
         ignored = ignored_lookup.for_clip(clip)
         prev = sorted_clips[index - 1] if index else None
         nxt = sorted_clips[index + 1] if index + 1 < len(sorted_clips) else None
