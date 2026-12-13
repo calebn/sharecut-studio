@@ -106,9 +106,9 @@ function contextFor(occurrence: ClipBleedOccurrence): Context | null {
     scope,
     projectEpoch: state.projectEpoch,
     authorityBasis: JSON.stringify([
-      documentAuthority.seq,
-      documentAuthority.token,
-      documentAuthority.file,
+      documentAuthority.seq - documentAuthority.cacheMetadataSaves,
+      documentAuthority.nonCacheToken ?? documentAuthority.token,
+      documentAuthority.nonCacheFile ?? documentAuthority.file,
       documentAuthority.phase,
       currentHead(scope),
     ]),

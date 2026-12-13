@@ -234,6 +234,7 @@ export function applyDocumentSnapshot(
   opts?: {
     force?: boolean;
     commandClientId?: string;
+    commandType?: string;
     scope?: DocumentScope;
     hydrationSeq?: number;
   },
@@ -342,8 +343,18 @@ export function applyDocumentSnapshot(
         documentAuthority.settled,
       ) ?? documentAuthority.settled;
   }
-  if (previous && historyEditChanged(previous.history, next.history))
-    documentAuthority.editHeadChangeSeq = seq;
+  const headChanged =
+    previous !== null && historyEditChanged(previous.history, next.history);
+  if (headChanged) documentAuthority.editHeadChangeSeq = seq;
+  const passiveCacheMetadata =
+    previous !== null &&
+    documentAuthority.phase.kind === "ready" &&
+    seq === currentDocumentSeq() + 1 &&
+    opts?.commandType === "SystemMutation" &&
+    (opts.commandClientId === "system:proxy" ||
+      opts.commandClientId === "system:review_media") &&
+    !headChanged;
+  if (passiveCacheMetadata) documentAuthority.cacheMetadataSaves += 1;
   documentAuthority.token = token;
   documentAuthority.project = next;
   documentAuthority.phase = { kind: "ready" };
@@ -351,6 +362,10 @@ export function applyDocumentSnapshot(
   releaseHeldDrafts(seq);
   finishTrimDraftsHeldBy(next);
   noteDocumentFile(snap);
+  if (!passiveCacheMetadata) {
+    documentAuthority.nonCacheToken = token;
+    documentAuthority.nonCacheFile = documentAuthority.file;
+  }
   const displayed = show(next);
   scheduleTranscriptDetailHydrate(next);
   return displayed;

@@ -93,7 +93,7 @@ type DocumentWireMsg = {
   plane: "document";
   type: string;
   snapshot?: DocumentSnapshot;
-  command?: { client_id?: string; command_id?: string };
+  command?: { type?: string; client_id?: string; command_id?: string };
 };
 type RecordWireMsg = {
   plane: "record";
@@ -465,7 +465,11 @@ export function useHostSync(
             if (msg.plane !== "document") return;
             const snap = msg.snapshot;
             if (!snap) return;
-            applyDocumentSnapshot(snap, { scope });
+            applyDocumentSnapshot(snap, {
+              scope,
+              commandClientId: msg.command?.client_id,
+              commandType: msg.command?.type,
+            });
             if (msg.command?.command_id) {
               retireCommandDraft(msg.command.command_id, snap.server_seq);
               refreshDocumentDisplay();

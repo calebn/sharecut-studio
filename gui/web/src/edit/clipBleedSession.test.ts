@@ -5,6 +5,7 @@ import type {
   OpaqueBleedRestoreTarget,
   RestoreOutcome,
 } from "../api/clipBleed";
+import { applyDocumentSnapshot } from "../document/applyDocumentUpdate";
 import {
   documentAuthority,
   documentScope,
@@ -911,5 +912,49 @@ describe("pending action lifetime regressions", () => {
     setHead(peerHead);
     setHead(head);
     expect(session.currentUndo(receipt)).toBe(false);
+  });
+
+  it("keeps the selected bleed target across passive system:proxy metadata saves, and retires on real seq updates", async () => {
+    const initial = project();
+    applyDocumentSnapshot(
+      {
+        server_seq: 1,
+        state_token: "token-1",
+        file: { mtime_ns: 10, size: 100 },
+        project: initial,
+      },
+      { scope: documentScope() },
+    );
+    const { session, selected } = harness();
+    const captured = await selected();
+    applyDocumentSnapshot(
+      {
+        server_seq: 2,
+        state_token: "token-2",
+        file: { mtime_ns: 20, size: 105 },
+        project: initial,
+      },
+      {
+        scope: documentScope(),
+        commandType: "SystemMutation",
+        commandClientId: "system:proxy",
+      },
+    );
+    expect(session.currentTarget(captured)).not.toBeNull();
+
+    applyDocumentSnapshot(
+      {
+        server_seq: 3,
+        state_token: "token-3",
+        file: { mtime_ns: 30, size: 110 },
+        project: initial,
+      },
+      {
+        scope: documentScope(),
+        commandType: "SetTrackFader",
+        commandClientId: "peer-client",
+      },
+    );
+    expect(session.currentTarget(captured)).toBeNull();
   });
 });

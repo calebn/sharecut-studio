@@ -5,6 +5,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useSyncExternalStore,
 } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
@@ -13,6 +14,7 @@ import {
 } from "../../commands/bounceRunnerHandle";
 import { barModelOf, editFactsOf, runEditVerb } from "../../commands/editVerbs";
 import { selectionAnchor } from "../../commands/timelineReveal";
+import { clipBleedSession } from "../../edit/clipBleedSession";
 import { makeRangeTarget } from "../../edit/rangeSelection";
 import { useDawStore } from "../../state/dawStore";
 import {
@@ -38,6 +40,8 @@ import { inspectorHeading, inspectorShortName } from "./inspectorHeading";
 import { useSelectionAnchor } from "./useSelectionAnchor";
 
 const EXPORT_OPTIONS = "Export options";
+const noBleedSubscription = () => () => {};
+const noBleedSnapshot = () => null;
 
 type EditActionBarForm = "floating" | "dock";
 
@@ -240,6 +244,15 @@ function EditActionBarImpl({
       }),
     [selection, project, projectPath, shareCapabilities, frozenReview],
   );
+  useSyncExternalStore(
+    selection?.kind === "bleedAttenuation"
+      ? clipBleedSession.subscribe
+      : noBleedSubscription,
+    selection?.kind === "bleedAttenuation"
+      ? clipBleedSession.getSnapshot
+      : noBleedSnapshot,
+    noBleedSnapshot,
+  );
   const run = useBounceRun();
   const exporting = run.kind === "running";
   const cancelReason =
@@ -250,29 +263,21 @@ function EditActionBarImpl({
         : run.cancelling
           ? EXPORT_CANCELLING_REASON
           : null;
-  const model = useMemo(
-    () =>
-      facts
-        ? barModelOf(
-            facts,
-            { ...useDawStore.getState(), ...gates },
-            exporting,
-            cancelReason,
-          )
-        : null,
-    [facts, gates, exporting, cancelReason],
-  );
-  const items = useMemo(
-    () =>
-      model?.items.map((item) =>
-        item.id === "export"
-          ? {
-              ...item,
-              split: { label: EXPORT_OPTIONS, content: <ExportRangeOptions /> },
-            }
-          : item,
-      ),
-    [model],
+  const model = facts
+    ? barModelOf(
+        facts,
+        { ...useDawStore.getState(), ...gates },
+        exporting,
+        cancelReason,
+      )
+    : null;
+  const items = model?.items.map((item) =>
+    item.id === "export"
+      ? {
+          ...item,
+          split: { label: EXPORT_OPTIONS, content: <ExportRangeOptions /> },
+        }
+      : item,
   );
   // The phone dock has no root of its own: it finds its anchor in the page.
   const anchor = useSelectionAnchor(

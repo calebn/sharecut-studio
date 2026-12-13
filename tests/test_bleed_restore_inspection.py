@@ -479,3 +479,20 @@ def test_unknown_track_and_duplicate_clip_ids_refuse(workspace):
     save_project(workspace.project, workspace.path)
     with pytest.raises(BleedRestoreChangedError):
         inspect_clip_bleed(workspace, "selected", track_id="host")
+
+
+def test_track_proxy_cache_update_keeps_bleed_restore_target_valid(workspace):
+    from podcast_mcp.models.episode import TrackProxy
+
+    target = inspect_clip_bleed(workspace, "selected", track_id="host").regions[0].target
+    assert target is not None
+    workspace.project.tracks[0].proxy = TrackProxy(
+        hash="b" * 64,
+        chunk_count=1,
+        chunk_duration_sec=1.0,
+        duration_sec=1.0,
+        sample_rate=16000,
+    )
+    workspace.save()
+    result = restore_clip_bleed(workspace, target)
+    assert result["clip_id"] == "selected"

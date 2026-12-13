@@ -1081,3 +1081,54 @@ def test_write_snapshot_bit_for_bit_parity_and_invalidation(tmp_path):
     assert (tmp_path / rel_manual).read_bytes() == manual.model_dump_json(
         indent=2, by_alias=True
     ).encode("utf-8")
+
+
+def test_track_proxy_cache_excluded_from_history_match_and_restore(minimal_project):
+    from podcast_mcp.models.episode import Track, TrackProxy
+    from podcast_mcp.project.store import snapshots_equal
+    from podcast_mcp.services.app import ProjectWorkspace
+
+    ws = ProjectWorkspace.open(minimal_project)
+    ws.project.timeline.tracks = [Track(id="host", label="Host")]
+    ws.save()
+    ws.mutate(
+        "before edit",
+        "after edit",
+        lambda p: setattr(p.timeline.tracks[0], "fader_db", -3.0),
+    )
+    assert len(ws.project.history.entries) == 2
+    assert match_history_to_project(ws.project, ws.project.history) is HistoryMatch.MATCHES
+
+    before_snap = snapshot_from_project(ws.project)
+    ws.project.timeline.tracks[0].proxy = TrackProxy(
+        hash="a" * 64,
+        chunk_count=1,
+        duration_sec=1.0,
+    )
+    ws.save()
+    after_snap = snapshot_from_project(ws.project)
+    assert snapshots_equal(before_snap, after_snap) is True
+    assert match_history_to_project(ws.project, ws.project.history) is HistoryMatch.MATCHES
+
+    # A subsequent mutation records only one new step, never a spurious extra "before" entry.
+    ws.mutate(
+        "before second edit",
+        "after second edit",
+        lambda p: setattr(p.timeline.tracks[0], "fader_db", -6.0),
+    )
+    assert [e.label for e in ws.project.history.entries] == [
+        "before edit",
+        "after edit",
+        "after second edit",
+    ]
+
+    # Object-store upload metadata remains tracked as a snapshot change.
+    uploaded = before_snap.model_copy(deep=True)
+    uploaded.timeline["tracks"][0]["proxy"] = TrackProxy(
+        hash="a" * 64,
+        chunk_count=1,
+        duration_sec=1.0,
+        object_store_prefix="proxies/host",
+        object_store_uploaded_at="2026-12-13T00:00:00Z",
+    ).model_dump(mode="json")
+    assert snapshots_equal(after_snap, uploaded) is False

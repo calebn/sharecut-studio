@@ -86,7 +86,7 @@ def _gate_state(
     payload = debleed_payload(project, track) if track is not None else {"active": False}
     return {
         "gate": payload,
-        "lanes": [track.model_dump(mode="json")] if track is not None else [],
+        "lanes": ([track.model_dump(mode="json", exclude={"proxy"})] if track is not None else []),
     }
 
 
