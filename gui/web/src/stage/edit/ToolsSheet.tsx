@@ -1,3 +1,4 @@
+import { useContext } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { runPointerCommand } from "../../commands/pointer";
 import { useViewportClass } from "../../hooks/useViewportClass";
@@ -5,6 +6,7 @@ import { canEditMix } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import { SystemIcon } from "../../system/SystemIcon";
 import { Button } from "../../ui";
+import { CompactTrackActions } from "./compactTrackActions";
 import { EditActionBar } from "./EditActionBar";
 import { EditCorner } from "./EditCorner";
 import { EditSurfaceSwitch } from "./PhoneEditSurfaceView";
@@ -27,6 +29,11 @@ export function ToolsSheet() {
     })),
   );
   const phone = useViewportClass() === "phone";
+  const {
+    inTools: trackActions,
+    initialMoreRequest,
+    onInitialMoreHandled,
+  } = useContext(CompactTrackActions);
   return (
     <div className="tools-sheet">
       {phone ? (
@@ -37,10 +44,15 @@ export function ToolsSheet() {
           }
         />
       ) : null}
-      {phone ? (
+      {phone || trackActions ? (
         <EditActionBar
           form="dock"
           root={null}
+          moreOnMount={
+            trackActions && initialMoreRequest !== null && onInitialMoreHandled
+              ? { request: initialMoreRequest, onHandled: onInitialMoreHandled }
+              : undefined
+          }
           clear={!(surface === "text" && headerClear)}
           onRan={() => setOpenSheet(null)}
           onCleared={() => setOpenSheet(null)}

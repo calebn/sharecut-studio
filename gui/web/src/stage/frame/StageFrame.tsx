@@ -14,6 +14,10 @@ import { useUndoCoachTip } from "../../system/useCoachTip";
 import { stageLabel } from "../../system/verbs";
 import type { StageSheet } from "../../types/stage";
 import { roleCan } from "../../utils/can";
+import {
+  CompactTrackActions,
+  useCompactTrackActions,
+} from "../edit/compactTrackActions";
 import { ToolsButton } from "../edit/ToolsButton";
 import {
   AVAILABLE_VIEW_ANCHOR,
@@ -81,6 +85,12 @@ function StageFrameAdapter({
   const shortFrame = useShortFrame(rootRef);
   useFrameHeaderBoundary(rootRef, shell);
   const toolsRef = useRef<HTMLButtonElement | null>(null);
+  const trackActionsInTools = useCompactTrackActions(
+    rootRef,
+    shortFrame,
+    shell,
+    toolsRef,
+  );
   const twoFingerUndo = useDawStore((s) => twoFingerUndoAvailable(shell, s));
   useTwoFingerTap(rootRef, { enabled: twoFingerUndo });
   // A link shows one coach tip at a time.
@@ -129,7 +139,7 @@ function StageFrameAdapter({
     setTimelineFocused,
   );
 
-  return (
+  const view = (
     <FrameAlertProvider>
       <StageFrameView
         shell={shell}
@@ -191,6 +201,11 @@ function StageFrameAdapter({
         )}
       </StageFrameView>
     </FrameAlertProvider>
+  );
+  return (
+    <CompactTrackActions.Provider value={trackActionsInTools}>
+      {view}
+    </CompactTrackActions.Provider>
   );
 }
 

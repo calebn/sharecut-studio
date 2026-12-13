@@ -33,6 +33,7 @@ import type { SystemIconName } from "./icons";
 import { Sheet } from "./Sheet";
 import { SplitPopover } from "./SplitPopover";
 import { SystemIcon } from "./SystemIcon";
+import { type MoreOnMount, useActionMoreRequest } from "./useActionMoreRequest";
 import { useBarFocusRescue } from "./useBarFocusRescue";
 
 export type { BarItem };
@@ -76,6 +77,7 @@ export type ActionBarProps = {
   readonly reserveEnd?: boolean;
   readonly ariaLabel?: string;
   readonly moreRequest?: number;
+  readonly moreOnMount?: MoreOnMount;
   readonly onVerb: (id: BarId, arg?: string) => void;
 };
 
@@ -272,25 +274,24 @@ function MoreMenu({
   rows,
   onVerb,
   request,
+  moreOnMount,
 }: {
   look: Look;
   rows: readonly BarItem[];
   onVerb: ActionBarProps["onVerb"];
   request?: number;
+  moreOnMount?: MoreOnMount;
 }) {
-  const [open, setOpen] = useState(false);
+  const { open, setOpen, triggerProps } = useActionMoreRequest(
+    request,
+    moreOnMount,
+  );
   const [sheetId, setSheetId] = useState<string | null>(null);
   const sheet =
     sheetId === null
       ? null
       : (rows.find((row) => isOptionsRow(row) && row.id === sheetId)?.split ??
         null);
-  const seen = useRef(request);
-  useEffect(() => {
-    if (request === seen.current) return;
-    seen.current = request;
-    setOpen(true);
-  }, [request]);
   return (
     <>
       <Menu
@@ -299,7 +300,11 @@ function MoreMenu({
         label="More actions"
         className="ui-menu-root sys-menu"
         trigger={(trigger) => (
-          <LookButton look={look} item={{ id: "more" }} {...trigger} />
+          <LookButton
+            look={look}
+            item={{ id: "more" }}
+            {...triggerProps(trigger)}
+          />
         )}
       >
         {rows.map((row) => {
@@ -524,6 +529,7 @@ function Dock({
   ariaLabel,
   onVerb,
   moreRequest,
+  moreOnMount,
 }: FormProps) {
   const grip = items.some((item) => item.id === "inspect");
   const root = useRef<HTMLDivElement>(null);
@@ -652,6 +658,7 @@ function Dock({
               rows={folded.more}
               onVerb={onVerb}
               request={moreRequest}
+              moreOnMount={moreOnMount}
             />
           ) : null}
         </div>

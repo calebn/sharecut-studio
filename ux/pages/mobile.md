@@ -139,7 +139,7 @@ body scroller. Feedback and fields scroll together below that header. Its half
 height leaves room for the timeline, with a minimum height for its controls on
 short screens. Drag its header or use the **Expand** and **Collapse** icon buttons to resize it.
 On a phone, the Tools sheet on a folded frame (for example a phone held sideways, or a phone at large text) opens at full height, so
-**Inspect** and the verbs are within reach; drag it down to a smaller height, or close it, to see the timeline.
+**Inspect** and the verbs are within reach; drag it down to a smaller height, or close it, to see the timeline. On a folded tablet or desktop Edit Timeline, when the floating track actions cannot fit above the Player, those track actions live in Tools instead. Snap stays in its track-header cell and Clear solo remains directly on the Player. **More** (period) opens its menu in Tools; when the frame grows and Tools closes, the actions return to their floating row.
 On the Prepare stage, resizing the window
 keeps the focused control in view.
 

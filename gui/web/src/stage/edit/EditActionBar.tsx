@@ -24,6 +24,7 @@ import { SPLIT_OPTIONS_ARG } from "../../system/actionBarSlots";
 import type { BarId } from "../../system/editActionSets";
 import { ScopeChip } from "../../system/ScopeChip";
 import { SystemIcon } from "../../system/SystemIcon";
+import type { MoreOnMount } from "../../system/useActionMoreRequest";
 import type { Selection } from "../../types/project";
 import { CloseButton } from "../../ui/CloseButton";
 import { CommandButton } from "../../ui/CommandButton";
@@ -31,6 +32,7 @@ import { dialogueTrackIds } from "../../utils/bladeTracks";
 import { toastCopy } from "../../utils/toastCatalog";
 import { useBounceRun } from "../hosts/bounceRunnerContext";
 import { scopeOf } from "./barScope";
+import { useTrackActionsInTools } from "./compactTrackActions";
 import { ExportRangeOptions } from "./ExportRangeOptions";
 import { inspectorHeading, inspectorShortName } from "./inspectorHeading";
 import { useSelectionAnchor } from "./useSelectionAnchor";
@@ -183,9 +185,11 @@ function EditActionBarImpl({
   clear = false,
   onCleared,
   onClose,
+  moreOnMount,
 }: {
   form: EditActionBarForm;
   root: HTMLElement | null;
+  moreOnMount?: MoreOnMount;
   onRan?: (id: BarId) => void;
   /** The dock of the open Inspector sheet, whose own grip stands for Inspect. */
   inInspector?: boolean;
@@ -223,6 +227,8 @@ function EditActionBarImpl({
   );
   const composing = useDawStore((s) => s.commentDraft !== null);
   const floating = form === "floating";
+  const suppressFloating =
+    useTrackActionsInTools() && floating && selection?.kind === "track";
   const facts = useMemo(
     () =>
       editFactsOf({
@@ -289,13 +295,13 @@ function EditActionBarImpl({
     if (!floating) return;
     const state = useDawStore.getState();
     const message = toastCopy("edit.returnToPinned", announceLabel.current);
-    if (pinned) {
+    if (pinned && !suppressFloating) {
       state.announceStatus(message);
       return;
     }
     const shown = state.feedbackToast;
     if (shown?.message === message) state.dismissFeedbackToast(shown.id);
-  }, [pinned, floating]);
+  }, [pinned, floating, suppressFloating]);
   const narrow = useRef<readonly string[] | null>(null);
   const factsRef = useRef(facts);
   useEffect(() => {
@@ -312,7 +318,7 @@ function EditActionBarImpl({
     [onRan],
   );
 
-  if (!facts || !model || !project) return null;
+  if (suppressFloating || !facts || !model || !project) return null;
   if (composing && !floating && !inInspector) return null;
   if (floating && !anchor.present) return null;
   if (!model.items.length && !model.primary) return null;
@@ -411,6 +417,7 @@ function EditActionBarImpl({
       trailingSlots={!floating && reveal ? 1 : 0}
       reserveEnd={inInspector}
       moreRequest={moreRequest}
+      moreOnMount={moreOnMount}
       onVerb={onVerb}
     />
   );
