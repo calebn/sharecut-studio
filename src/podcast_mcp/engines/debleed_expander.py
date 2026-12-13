@@ -41,6 +41,7 @@ from podcast_mcp.engines.debleed_envelope import (
 )
 from podcast_mcp.engines.debleed_similarity import (
     PairDirectionAssessment,
+    SimilarityOptions,
     compute_pair_similarity,
     resample_frame_curve,
     resolve_pair_directions,
@@ -73,6 +74,11 @@ class LagExpanderConfig:
     require_coherent_coupling: bool = True
     use_similarity_own_protect: bool = True
     sim_agc_boost_db: float = 8.0
+    two_timescale_agc: bool = False
+    overlap_power_protect: bool = False
+    broadband_mod_cue: bool = False
+    log_envelope_coupling: bool = False
+    adaptive_local_ratio: bool = False
     double_talk: DoubleTalkConfig = field(default_factory=DoubleTalkConfig)
     hop_sec: float = DEFAULT_HOP_SEC
     win_sec: float = DEFAULT_WIN_SEC
@@ -133,6 +139,53 @@ def _estimate_bleed_ratio_offset_db(
     return min(ratio_offset_db, 1.0)
 
 
+def _estimate_local_bleed_ratio_curve_db(
+    v_apply_db: np.ndarray,
+    p_shifted_db: np.ndarray,
+    peer_profile: LevelProfile,
+    global_ratio_db: float,
+    hop_sec: float,
+    *,
+    sim_prob: np.ndarray | None = None,
+    own_prob: np.ndarray | None = None,
+) -> np.ndarray:
+    """Estimate smooth local bleed-to-peer ratio ``R(t)`` (dB) for tracking Zoom AGC surges."""
+    n = v_apply_db.size
+    baseline = np.full(n, global_ratio_db, dtype=np.float64)
+    if n == 0 or not peer_profile.live or not math.isfinite(peer_profile.voice_floor_db):
+        return baseline
+    floor_offset_db = peer_profile.voice_floor_db - peer_profile.live_reference_db
+    peer_active = (p_shifted_db >= floor_offset_db + 3.0) & (
+        v_apply_db > float(DIGITAL_SILENCE_DB) + 1.0
+    )
+    if sim_prob is not None:
+        conf = peer_active & (sim_prob >= 0.45)
+        if own_prob is not None:
+            conf = conf & (own_prob < 0.35)
+    else:
+        conf = peer_active & (p_shifted_db >= v_apply_db + 1.5)
+    if int(np.count_nonzero(conf)) < _MIN_RATIO_FRAMES:
+        return baseline
+
+    inst = np.clip(
+        v_apply_db - p_shifted_db, global_ratio_db - 10.0, min(1.0, global_ratio_db + 16.0)
+    )
+    win = max(5, round(0.24 / max(hop_sec, _NUM_GUARD)))
+    weights = conf.astype(np.float64)
+    weighted = np.where(conf, inst, 0.0)
+    csum_w = np.cumsum(np.r_[0.0, weights])
+    csum_v = np.cumsum(np.r_[0.0, weighted])
+    idx = np.arange(n)
+    lo = np.maximum(idx - win // 2, 0)
+    hi = np.minimum(idx + win - win // 2, n)
+    w_sum = csum_w[hi] - csum_w[lo]
+    local_r = np.where(
+        w_sum >= 2.0, (csum_v[hi] - csum_v[lo]) / np.maximum(w_sum, _NUM_GUARD), global_ratio_db
+    )
+    # Keep at least global ratio when local confident ratio tracks surges upward.
+    return np.where(w_sum >= 2.0, np.maximum(local_r, global_ratio_db - 3.0), global_ratio_db)
+
+
 def _target_room_offset_db(victim_profile: LevelProfile, v_det_db: np.ndarray) -> float:
     """Gain-invariant room-floor target offset under ``victim_profile.live_reference_db``."""
     if victim_profile.room_db > float(DIGITAL_SILENCE_DB) + 1.0:
@@ -154,6 +207,7 @@ def _pair_attenuation_db(
     cfg: LagExpanderConfig,
     *,
     sim_prob: np.ndarray | None = None,
+    own_prob: np.ndarray | None = None,
     direction: PairDirectionAssessment | None = None,
 ) -> np.ndarray:
     """Compute smooth non-negative attenuation (dB) driven by lag-aligned peer bleed."""
@@ -161,13 +215,25 @@ def _pair_attenuation_db(
     if bleed_ratio_db is None:
         return np.zeros_like(v_det_db, dtype=np.float64)
 
+    ratio_curve_db: float | np.ndarray = bleed_ratio_db
+    if cfg.adaptive_local_ratio:
+        ratio_curve_db = _estimate_local_bleed_ratio_curve_db(
+            v_apply_db,
+            p_shifted_db,
+            peer_profile,
+            bleed_ratio_db,
+            cfg.hop_sec,
+            sim_prob=sim_prob,
+            own_prob=own_prob,
+        )
+
     hold_frames = max(0, round((cfg.peer_hold_ms / 1000.0) / max(cfg.hop_sec, _NUM_GUARD)))
     own_hold_frames = max(0, round((cfg.own_hold_ms / 1000.0) / max(cfg.hop_sec, _NUM_GUARD)))
     p_held_db = _causal_hold_max(p_shifted_db, hold_frames)
     v_apply_held_db = _causal_hold_max(v_apply_db, own_hold_frames)
     peer_weight = _peer_activity_weight(p_held_db, peer_profile, knee_db=cfg.peer_activity_knee_db)
 
-    predicted_bleed_db = p_held_db + bleed_ratio_db
+    predicted_bleed_db = p_held_db + ratio_curve_db
     bleed_ceiling_db = predicted_bleed_db + cfg.own_protect_margin_db
     knee = max(cfg.soft_knee_db, 1.0)
     excess_margin = (v_apply_held_db - bleed_ceiling_db) / (0.5 * knee)
@@ -182,7 +248,8 @@ def _pair_attenuation_db(
         if direction.allow_high_level_copy:
             sim_gate = peer_weight * sim_prob
         else:
-            agc_ceiling = bleed_ceiling_db + cfg.sim_agc_boost_db
+            boost_db = cfg.sim_agc_boost_db + (6.0 if cfg.adaptive_local_ratio else 0.0)
+            agc_ceiling = bleed_ceiling_db + boost_db
             agc_margin = (v_apply_held_db - agc_ceiling) / (0.5 * knee)
             agc_ok = 1.0 / (1.0 + np.exp(2.0 * np.clip(agc_margin, -_SIGMOID_CLIP, _SIGMOID_CLIP)))
             sim_gate = peer_weight * sim_prob * agc_ok
@@ -207,6 +274,8 @@ def _pair_own_evidence(
     own_prob: np.ndarray | None,
     *,
     use_retention: bool,
+    sim_prob: np.ndarray | None = None,
+    uncorr_ratio: np.ndarray | None = None,
 ) -> np.ndarray:
     """Per-frame evidence that the victim talks over this peer (see ``debleed_doubletalk``)."""
     evidence = np.zeros_like(v_det_db, dtype=np.float64) if own_prob is None else own_prob.copy()
@@ -215,13 +284,27 @@ def _pair_own_evidence(
         # victim stands well clear of its room floor while the peer talks can vote.
         room_offset_db = _target_room_offset_db(victim_profile, v_det_db)
         voiced = v_det_db >= room_offset_db + cfg.double_talk.min_over_room_db
+        if cfg.overlap_power_protect:
+            # Frames Stage 1 already pulled near room tone are bleed troughs, not victim words.
+            voiced = voiced & (v_apply_db >= room_offset_db + cfg.double_talk.min_over_room_db)
         peer_on = _peer_activity_weight(
             p_shifted_db, peer_profile, knee_db=cfg.peer_activity_knee_db
         )
-        evidence = np.maximum(
-            evidence,
-            retention_evidence(v_det_db, v_apply_db, voiced & (peer_on > 0.5), cfg.double_talk),
-        )
+        ret = retention_evidence(v_det_db, v_apply_db, voiced & (peer_on > 0.5), cfg.double_talk)
+        if (
+            cfg.overlap_power_protect
+            and sim_prob is not None
+            and own_prob is not None
+            and uncorr_ratio is not None
+        ):
+            # When sub-band similarity confirms peer bleed or uncorrelated spectral excess is low,
+            # modest Stage-1 attenuation reflects nonlinear/reverb residual rather than own speech.
+            bleed_gate = np.maximum(
+                np.clip((sim_prob - 0.35) / 0.25, 0.0, 1.0),
+                np.clip((0.18 - uncorr_ratio) / 0.08, 0.0, 1.0),
+            ) * np.clip((0.35 - own_prob) / 0.15, 0.0, 1.0)
+            ret = ret * (1.0 - bleed_gate)
+        evidence = np.maximum(evidence, ret)
     return evidence
 
 
@@ -277,6 +360,110 @@ def _victim_gain_curve(
     return smoothed_gain
 
 
+@dataclass(frozen=True)
+class _ExpanderBlockContext:
+    track_ids: list[str]
+    tracks: Mapping[str, np.ndarray]
+    detect_src: Mapping[str, np.ndarray]
+    det_env_db: Mapping[str, np.ndarray]
+    apply_env_db: Mapping[str, np.ndarray]
+    det_raw_db: Mapping[str, np.ndarray]
+    apply_raw_db: Mapping[str, np.ndarray]
+    prof_map: Mapping[str, LevelProfile]
+    resolved_couplings: Mapping[tuple[str, str], PairBleedCoupling]
+    pair_directions: Mapping[tuple[str, str], PairDirectionAssessment] | None
+    retention_pairs: Collection[tuple[str, str]] | None
+    n_frames: int
+    total_samples: int
+    sample_rate: int
+    cfg: LagExpanderConfig
+
+
+def _combine_victim_peer_curves(
+    victim_id: str, ctx: _ExpanderBlockContext
+) -> tuple[np.ndarray, np.ndarray]:
+    """Accumulate attenuation and double-talk own-speech evidence across all peers."""
+    cfg = ctx.cfg
+    n_frames = ctx.n_frames
+    v_det = ctx.det_env_db[victim_id][:n_frames]
+    v_apply = ctx.apply_env_db[victim_id][:n_frames]
+    combined_att_db = np.zeros(n_frames, dtype=np.float64)
+    own_evidence = np.zeros(n_frames, dtype=np.float64)
+    for peer_id in ctx.track_ids:
+        if peer_id == victim_id or not ctx.prof_map[peer_id].live:
+            continue
+        coupling = ctx.resolved_couplings[(victim_id, peer_id)]
+        if cfg.require_coherent_coupling and not coupling.coherent:
+            continue
+        lag_ms = coupling.lag_ms if coupling.lag_ms is not None else 0.0
+        sim_prob: np.ndarray | None = None
+        own_prob: np.ndarray | None = None
+        uncorr_ratio: np.ndarray | None = None
+        direction: PairDirectionAssessment | None = None
+        if cfg.use_similarity_own_protect:
+            sim = compute_pair_similarity(
+                ctx.detect_src[victim_id][: ctx.total_samples],
+                ctx.detect_src[peer_id][: ctx.total_samples],
+                ctx.sample_rate,
+                ctx.prof_map[victim_id],
+                ctx.prof_map[peer_id],
+                lag_ms=lag_ms,
+                hop_sec=cfg.hop_sec,
+                win_sec=cfg.win_sec,
+                options=SimilarityOptions(
+                    two_timescale_agc=cfg.two_timescale_agc,
+                    overlap_power_protect=cfg.overlap_power_protect,
+                    broadband_mod_cue=cfg.broadband_mod_cue,
+                ),
+            )
+            direction = (
+                ctx.pair_directions[(victim_id, peer_id)]
+                if ctx.pair_directions is not None and (victim_id, peer_id) in ctx.pair_directions
+                else sim.direction
+            )
+            if not direction.allow_bleed:
+                continue
+            sim_prob = resample_frame_curve(sim.sim_bleed_prob, n_frames)
+            own_prob = resample_frame_curve(sim.own_speech_prob, n_frames)
+            uncorr_ratio = resample_frame_curve(sim.uncorr_ratio, n_frames)
+        lag_frames = round((lag_ms / 1000.0) / cfg.hop_sec)
+        p_raw = ctx.det_env_db[peer_id][:n_frames]
+        edge_fill = float(p_raw[-1]) if lag_frames < 0 else float(p_raw[0])
+        p_shifted_db = shift_frames(p_raw, lag_frames, fill=edge_fill)
+        pair_att_db = _pair_attenuation_db(
+            v_det,
+            v_apply,
+            p_shifted_db,
+            ctx.prof_map[victim_id],
+            ctx.prof_map[peer_id],
+            cfg,
+            sim_prob=sim_prob,
+            own_prob=own_prob,
+            direction=direction,
+        )
+        combined_att_db = np.maximum(combined_att_db, pair_att_db)
+        if cfg.double_talk.enabled:
+            own_evidence = np.maximum(
+                own_evidence,
+                _pair_own_evidence(
+                    ctx.det_raw_db[victim_id][:n_frames],
+                    ctx.apply_raw_db[victim_id][:n_frames],
+                    p_shifted_db,
+                    ctx.prof_map[victim_id],
+                    ctx.prof_map[peer_id],
+                    cfg,
+                    own_prob,
+                    use_retention=ctx.detect_src is not ctx.tracks
+                    and (
+                        ctx.retention_pairs is None or (victim_id, peer_id) in ctx.retention_pairs
+                    ),
+                    sim_prob=sim_prob,
+                    uncorr_ratio=uncorr_ratio,
+                ),
+            )
+    return combined_att_db, own_evidence
+
+
 def _apply_expander_block(
     tracks: Mapping[str, np.ndarray],
     detect_src: Mapping[str, np.ndarray],
@@ -309,6 +496,24 @@ def _apply_expander_block(
         pair_lags_ms=pair_lags_ms,
         couplings=couplings,
         max_lag_sec=cfg.max_lag_sec,
+        log_envelope=cfg.log_envelope_coupling,
+    )
+    ctx = _ExpanderBlockContext(
+        track_ids=track_ids,
+        tracks=tracks,
+        detect_src=detect_src,
+        det_env_db=det_env_db,
+        apply_env_db=apply_env_db,
+        det_raw_db=det_raw_db,
+        apply_raw_db=apply_raw_db,
+        prof_map=prof_map,
+        resolved_couplings=resolved_couplings,
+        pair_directions=pair_directions,
+        retention_pairs=retention_pairs,
+        n_frames=n_frames,
+        total_samples=total_samples,
+        sample_rate=sample_rate,
+        cfg=cfg,
     )
     out_tracks: dict[str, np.ndarray] = {}
     gain_curves_db: dict[str, np.ndarray] = {}
@@ -318,70 +523,7 @@ def _apply_expander_block(
             out_tracks[victim_id] = arr.copy()
             gain_curves_db[victim_id] = np.zeros(n_frames, dtype=np.float64)
             continue
-        v_det = det_env_db[victim_id][:n_frames]
-        v_apply = apply_env_db[victim_id][:n_frames]
-        combined_att_db = np.zeros(n_frames, dtype=np.float64)
-        own_evidence = np.zeros(n_frames, dtype=np.float64)
-        for peer_id in track_ids:
-            if peer_id == victim_id or not prof_map[peer_id].live:
-                continue
-            coupling = resolved_couplings[(victim_id, peer_id)]
-            if cfg.require_coherent_coupling and not coupling.coherent:
-                continue
-            lag_ms = coupling.lag_ms if coupling.lag_ms is not None else 0.0
-            sim_prob: np.ndarray | None = None
-            own_prob: np.ndarray | None = None
-            direction: PairDirectionAssessment | None = None
-            if cfg.use_similarity_own_protect:
-                sim = compute_pair_similarity(
-                    detect_src[victim_id][:total_samples],
-                    detect_src[peer_id][:total_samples],
-                    sample_rate,
-                    prof_map[victim_id],
-                    prof_map[peer_id],
-                    lag_ms=lag_ms,
-                    hop_sec=cfg.hop_sec,
-                    win_sec=cfg.win_sec,
-                )
-                direction = (
-                    pair_directions[(victim_id, peer_id)]
-                    if pair_directions is not None and (victim_id, peer_id) in pair_directions
-                    else sim.direction
-                )
-                if not direction.allow_bleed:
-                    continue
-                sim_prob = resample_frame_curve(sim.sim_bleed_prob, n_frames)
-                own_prob = resample_frame_curve(sim.own_speech_prob, n_frames)
-            lag_frames = round((lag_ms / 1000.0) / cfg.hop_sec)
-            p_raw = det_env_db[peer_id][:n_frames]
-            edge_fill = float(p_raw[-1]) if lag_frames < 0 else float(p_raw[0])
-            p_shifted_db = shift_frames(p_raw, lag_frames, fill=edge_fill)
-            pair_att_db = _pair_attenuation_db(
-                v_det,
-                v_apply,
-                p_shifted_db,
-                prof_map[victim_id],
-                prof_map[peer_id],
-                cfg,
-                sim_prob=sim_prob,
-                direction=direction,
-            )
-            combined_att_db = np.maximum(combined_att_db, pair_att_db)
-            if cfg.double_talk.enabled:
-                own_evidence = np.maximum(
-                    own_evidence,
-                    _pair_own_evidence(
-                        det_raw_db[victim_id][:n_frames],
-                        apply_raw_db[victim_id][:n_frames],
-                        p_shifted_db,
-                        prof_map[victim_id],
-                        prof_map[peer_id],
-                        cfg,
-                        own_prob,
-                        use_retention=detect_src is not tracks
-                        and (retention_pairs is None or (victim_id, peer_id) in retention_pairs),
-                    ),
-                )
+        combined_att_db, own_evidence = _combine_victim_peer_curves(victim_id, ctx)
         smoothed_gain = _victim_gain_curve(combined_att_db, own_evidence, cfg)
         sample_gain = interpolate_frame_gains(smoothed_gain, hop_samples, total_samples)
         out_tracks[victim_id] = (arr.astype(np.float64) * sample_gain).astype(np.float32)
@@ -459,8 +601,19 @@ def apply_lag_compensated_expander(
             total_samples,
             pair_lags_ms=pair_lags_ms,
             max_lag_sec=cfg.max_lag_sec,
+            log_envelope=cfg.log_envelope_coupling,
         )
-        global_dirs = resolve_pair_directions(detect_src, sample_rate, prof_map, global_cpls)
+        global_dirs = resolve_pair_directions(
+            detect_src,
+            sample_rate,
+            prof_map,
+            global_cpls,
+            options=SimilarityOptions(
+                two_timescale_agc=cfg.two_timescale_agc,
+                overlap_power_protect=cfg.overlap_power_protect,
+                broadband_mod_cue=cfg.broadband_mod_cue,
+            ),
+        )
 
     best_couplings: dict[tuple[str, str], PairBleedCoupling] = {}
 

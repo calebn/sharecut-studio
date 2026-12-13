@@ -1,0 +1,454 @@
+"""Post-ASR off-speaker room-tone replacement stage (#5695 Phase 1 Variant 2).
+
+Runs *after* pre-compression de-bleed, clean ASR transcription, and
+``extract_room_tone_beds``. Replaces only confirmed multi-second off-speaker spans where:
+
+1. At least one peer track has an uninterrupted speaking turn covering the span,
+2. The victim track has zero non-suppressed recognized words (with edge padding), and
+3. The victim track has low uncorrelated acoustic energy (preserving victim laughs,
+   breaths, and un-transcribed backchannels).
+
+Every threshold uses each track's :class:`~podcast_mcp.engines.level_profile.LevelProfile`
+or ``DIGITAL_SILENCE_DB`` so decisions remain J1 (-12/-24 dB) gain-invariant. Tracks with
+real room tone crossfade (30-50 ms) into their extracted room-tone bed; digitally gated
+tracks (``room_db <= DIGITAL_SILENCE_DB + 1.0``) crossfade cleanly to silence.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Protocol, runtime_checkable
+
+import numpy as np
+
+from podcast_mcp.engines.debleed_envelope import (
+    DEFAULT_HOP_SEC,
+    DEFAULT_WIN_SEC,
+    PairBleedCoupling,
+    envelope_to_db,
+    normalized_frame_envelope,
+    resolve_pair_couplings,
+    resolve_profiles,
+)
+from podcast_mcp.engines.debleed_similarity import (
+    SimilarityOptions,
+    compute_pair_similarity,
+    resample_frame_curve,
+)
+from podcast_mcp.engines.level_profile import LevelProfile
+from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB
+
+_NUM_GUARD = 1e-12
+_LIVE_FLOOR_FALLBACK_UNDER_REF_DB = 42.0
+
+
+@runtime_checkable
+class WordLike(Protocol):
+    """Minimal transcript word interface consumed by :mod:`debleed_roomtone`."""
+
+    @property
+    def start(self) -> float: ...
+
+    @property
+    def end(self) -> float: ...
+
+    @property
+    def suppressed(self) -> bool: ...
+
+
+@dataclass(frozen=True)
+class WordTiming:
+    """Plain word span for callers without project transcript models."""
+
+    start: float
+    end: float
+    suppressed: bool = False
+
+
+@dataclass(frozen=True)
+class OffSpeakerRoomToneConfig:
+    """Configuration for post-ASR off-speaker room-tone replacement."""
+
+    min_span_sec: float = 2.0
+    word_pad_sec: float = 0.35
+    acoustic_pad_sec: float = 0.25
+    min_acoustic_event_sec: float = 0.06
+    max_peer_word_gap_sec: float = 1.2
+    fade_sec: float = 0.04
+    acoustic_over_room_margin_db: float = 8.0
+    own_prob_protect_thresh: float = 0.35
+    bleed_sim_confirm_thresh: float = 0.35
+    bleed_corr_confirm_thresh: float = 0.45
+    hop_sec: float = DEFAULT_HOP_SEC
+    win_sec: float = DEFAULT_WIN_SEC
+
+
+@dataclass(frozen=True)
+class OffSpeakerRoomToneSpan:
+    """One applied post-ASR off-speaker replacement span on ``track_id``."""
+
+    track_id: str
+    peer_track_id: str
+    start_sec: float
+    end_sec: float
+    mode: str
+
+
+@dataclass(frozen=True)
+class OffSpeakerRoomToneResult:
+    """Output tracks and transparent per-span replacement metadata."""
+
+    tracks: dict[str, np.ndarray]
+    spans: tuple[OffSpeakerRoomToneSpan, ...]
+
+
+def _victim_room_offset_db(profile: LevelProfile, v_db: np.ndarray) -> float:
+    if profile.room_db > float(DIGITAL_SILENCE_DB) + 1.0:
+        return profile.room_db - profile.live_reference_db
+    live = v_db[v_db > float(DIGITAL_SILENCE_DB) + 1.0]
+    if live.size == 0:
+        return -_LIVE_FLOOR_FALLBACK_UNDER_REF_DB
+    return min(float(np.percentile(live, 5.0)), -_LIVE_FLOOR_FALLBACK_UNDER_REF_DB)
+
+
+def _filter_min_run_frames(mask: np.ndarray, min_frames: int) -> np.ndarray:
+    """Keep only contiguous True runs of at least ``min_frames`` frames."""
+    if min_frames <= 1 or mask.size == 0 or not np.any(mask):
+        return mask.copy()
+    edges = np.flatnonzero(np.diff(np.concatenate(([0], mask.astype(np.int8), [0]))))
+    out = np.zeros_like(mask, dtype=bool)
+    for s, e in zip(edges[0::2], edges[1::2], strict=True):
+        if e - s >= min_frames:
+            out[s:e] = True
+    return out
+
+
+def _dilate_mask(mask: np.ndarray, pad_frames: int) -> np.ndarray:
+    if pad_frames <= 0 or mask.size == 0 or not np.any(mask):
+        return mask.copy()
+    padded = np.pad(mask.astype(np.int8), (pad_frames, pad_frames), constant_values=0)
+    return np.lib.stride_tricks.sliding_window_view(padded, 2 * pad_frames + 1).max(axis=1) > 0
+
+
+def _peer_turn_mask(
+    words: Sequence[WordLike], n_frames: int, hop_sec: float, max_gap_sec: float
+) -> np.ndarray:
+    """Return frames where peer speaks an uninterrupted turn (bridging inter-word gaps)."""
+    active_words = sorted(
+        (
+            (max(0.0, float(w.start)), max(0.0, float(w.end)))
+            for w in words
+            if not w.suppressed and float(w.end) > float(w.start)
+        ),
+        key=lambda item: item[0],
+    )
+    if not active_words or n_frames <= 0:
+        return np.zeros(n_frames, dtype=bool)
+    merged: list[list[float]] = [[active_words[0][0], active_words[0][1]]]
+    for s, e in active_words[1:]:
+        if s - merged[-1][1] <= max_gap_sec:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+    mask = np.zeros(n_frames, dtype=bool)
+    for s, e in merged:
+        i0 = max(0, round(s / max(hop_sec, _NUM_GUARD)))
+        i1 = min(n_frames, round(e / max(hop_sec, _NUM_GUARD)))
+        if i1 > i0:
+            mask[i0:i1] = True
+    return mask
+
+
+def _word_block_mask(
+    words: Sequence[WordLike], n_frames: int, hop_sec: float, pad_sec: float
+) -> np.ndarray:
+    mask = np.zeros(n_frames, dtype=bool)
+    for w in words:
+        if w.suppressed:
+            continue
+        i0 = max(0, round((float(w.start) - pad_sec) / max(hop_sec, _NUM_GUARD)))
+        i1 = min(n_frames, round((float(w.end) + pad_sec) / max(hop_sec, _NUM_GUARD)))
+        if i1 > i0:
+            mask[i0:i1] = True
+    return mask
+
+
+def _tile_bed_segment(bed: np.ndarray, total_samples: int, fade_samples: int) -> np.ndarray:
+    """Deterministically fill ``total_samples`` from ``bed`` with smooth cosine tile joins."""
+    src = np.asarray(bed, dtype=np.float64).reshape(-1)
+    if src.size == 0 or total_samples <= 0:
+        return np.zeros(total_samples, dtype=np.float64)
+    if src.size >= total_samples:
+        return src[:total_samples].copy()
+    if src.size <= max(2 * fade_samples, 32):
+        return np.tile(src, math.ceil(total_samples / src.size))[:total_samples]
+
+    step = src.size - fade_samples
+    out = np.zeros(total_samples, dtype=np.float64)
+    pos = 0
+    tile_idx = 0
+    while pos < total_samples:
+        take = min(src.size, total_samples - pos)
+        chunk = src[:take].copy()
+        if tile_idx > 0 and fade_samples > 0:
+            ov = min(fade_samples, take)
+            fade_in = 0.5 * (1.0 - np.cos(np.linspace(0.0, math.pi, ov)))
+            out[pos : pos + ov] = out[pos : pos + ov] * (1.0 - fade_in) + chunk[:ov] * fade_in
+            if take > ov:
+                out[pos + ov : pos + take] = chunk[ov:]
+        else:
+            out[pos : pos + take] = chunk
+        pos += step
+        tile_idx += 1
+    return out
+
+
+def _crossfade_replace(
+    audio: np.ndarray, fill_buf: np.ndarray, start_idx: int, end_idx: int, fade_samples: int
+) -> None:
+    """Replace ``audio[start_idx:end_idx]`` in place with raised-cosine boundary crossfades."""
+    span_len = end_idx - start_idx
+    if span_len <= 0:
+        return
+    fade = min(fade_samples, span_len // 3)
+    if fade <= 0:
+        audio[start_idx:end_idx] = fill_buf[:span_len]
+        return
+    ramp = 0.5 * (1.0 - np.cos(np.linspace(0.0, math.pi, fade)))
+    audio[start_idx : start_idx + fade] = (
+        audio[start_idx : start_idx + fade] * (1.0 - ramp) + fill_buf[:fade] * ramp
+    )
+    if span_len > 2 * fade:
+        audio[start_idx + fade : end_idx - fade] = fill_buf[fade : span_len - fade]
+    audio[end_idx - fade : end_idx] = (
+        fill_buf[span_len - fade : span_len] * (1.0 - ramp) + audio[end_idx - fade : end_idx] * ramp
+    )
+
+
+def _resolve_victim_bed(
+    victim_id: str,
+    arr: np.ndarray,
+    v_prof: LevelProfile,
+    elevated: np.ndarray,
+    words: Sequence[WordLike],
+    room_tone_beds: Mapping[str, np.ndarray] | None,
+    sample_rate: int,
+    cfg: OffSpeakerRoomToneConfig,
+) -> tuple[str, np.ndarray | None]:
+    if v_prof.room_db <= float(DIGITAL_SILENCE_DB) + 1.0:
+        return "silence", None
+    ext_bed = room_tone_beds.get(victim_id) if room_tone_beds is not None else None
+    if ext_bed is not None and np.asarray(ext_bed).size > 0:
+        return "room_tone", np.asarray(ext_bed, dtype=np.float64).reshape(-1)
+    quiet = (~elevated) & (~_word_block_mask(words, elevated.size, cfg.hop_sec, 0.2))
+    q_edges = np.flatnonzero(np.diff(np.concatenate(([0], quiet.astype(np.int8), [0]))))
+    q_runs = [(int(s), int(e)) for s, e in zip(q_edges[0::2], q_edges[1::2], strict=True) if e > s]
+    if not q_runs:
+        return "silence", None
+    best_s, best_e = max(q_runs, key=lambda r: r[1] - r[0])
+    s0 = max(0, round(best_s * cfg.hop_sec * sample_rate))
+    s1 = min(arr.size, round(best_e * cfg.hop_sec * sample_rate))
+    if s1 <= s0:
+        return "silence", None
+    return "room_tone", arr[s0:s1].copy()
+
+
+@dataclass(frozen=True)
+class _RoomToneContext:
+    track_ids: list[str]
+    tracks: Mapping[str, np.ndarray]
+    detect_src: Mapping[str, np.ndarray]
+    words_by_track: Mapping[str, Sequence[WordLike]]
+    prof_map: Mapping[str, LevelProfile]
+    couplings: Mapping[tuple[str, str], PairBleedCoupling]
+    room_tone_beds: Mapping[str, np.ndarray] | None
+    total_samples: int
+    sample_rate: int
+    cfg: OffSpeakerRoomToneConfig
+
+
+def _collect_peer_bleed_signals(
+    victim_id: str,
+    v_prof: LevelProfile,
+    n_frames: int,
+    ctx: _RoomToneContext,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, np.ndarray]]:
+    """Aggregate peer active turns, matched bleed confirmation, and own-speech flags."""
+    cfg = ctx.cfg
+    peer_turn_frames = np.zeros(n_frames, dtype=bool)
+    matched_bleed = np.zeros(n_frames, dtype=bool)
+    uncorr_own = np.zeros(n_frames, dtype=bool)
+    per_peer_masks: dict[str, np.ndarray] = {}
+    for peer_id in ctx.track_ids:
+        if peer_id == victim_id or not ctx.prof_map[peer_id].live:
+            continue
+        p_mask = _peer_turn_mask(
+            ctx.words_by_track.get(peer_id, ()), n_frames, cfg.hop_sec, cfg.max_peer_word_gap_sec
+        )
+        if not np.any(p_mask):
+            continue
+        per_peer_masks[peer_id] = p_mask
+        peer_turn_frames |= p_mask
+        sim = compute_pair_similarity(
+            ctx.detect_src[victim_id][: ctx.total_samples],
+            ctx.detect_src[peer_id][: ctx.total_samples],
+            ctx.sample_rate,
+            v_prof,
+            ctx.prof_map[peer_id],
+            lag_ms=ctx.couplings[(victim_id, peer_id)].lag_ms,
+            hop_sec=cfg.hop_sec,
+            win_sec=cfg.win_sec,
+            options=SimilarityOptions(
+                two_timescale_agc=True,
+                overlap_power_protect=True,
+                broadband_mod_cue=True,
+            ),
+        )
+        own_p = resample_frame_curve(sim.own_speech_prob, n_frames)
+        sim_p = resample_frame_curve(sim.sim_bleed_prob, n_frames)
+        corr_c = resample_frame_curve(sim.band_corr, n_frames)
+        uncorr_c = resample_frame_curve(sim.uncorr_ratio, n_frames)
+        matched_bleed |= p_mask & (
+            (sim_p >= cfg.bleed_sim_confirm_thresh)
+            | (corr_c >= cfg.bleed_corr_confirm_thresh)
+            | (uncorr_c <= 0.25)
+        )
+        strong_bleed = (sim_p >= 0.70) & (corr_c >= 0.85)
+        uncorr_own |= p_mask & (own_p >= cfg.own_prob_protect_thresh) & (~strong_bleed)
+    return peer_turn_frames, matched_bleed, uncorr_own, per_peer_masks
+
+
+def _process_victim_track(
+    victim_id: str, ctx: _RoomToneContext
+) -> tuple[np.ndarray, list[OffSpeakerRoomToneSpan]]:
+    cfg = ctx.cfg
+    arr = np.asarray(ctx.tracks[victim_id][: ctx.total_samples], dtype=np.float64).copy()
+    v_prof = ctx.prof_map[victim_id]
+    if not v_prof.live:
+        return arr.astype(np.float32), []
+
+    v_env, _ = normalized_frame_envelope(
+        arr, ctx.sample_rate, v_prof, hop_sec=cfg.hop_sec, win_sec=cfg.win_sec
+    )
+    n_frames = v_env.size
+    v_db = envelope_to_db(v_env)
+    elevated = v_db >= _victim_room_offset_db(v_prof, v_db) + cfg.acoustic_over_room_margin_db
+    peer_turn_frames, matched_bleed, uncorr_own, per_peer_masks = _collect_peer_bleed_signals(
+        victim_id, v_prof, n_frames, ctx
+    )
+    if not np.any(peer_turn_frames):
+        return arr.astype(np.float32), []
+
+    min_event_frames = max(1, round(cfg.min_acoustic_event_sec / max(cfg.hop_sec, _NUM_GUARD)))
+    pad_frames = max(0, round(cfg.acoustic_pad_sec / max(cfg.hop_sec, _NUM_GUARD)))
+    min_frames = max(1, round(cfg.min_span_sec / max(cfg.hop_sec, _NUM_GUARD)))
+    victim_uncorr = _filter_min_run_frames(
+        elevated & (uncorr_own | (~matched_bleed)), min_event_frames
+    )
+    v_words = ctx.words_by_track.get(victim_id, ())
+    candidate = ~(
+        _word_block_mask(v_words, n_frames, cfg.hop_sec, cfg.word_pad_sec)
+        | (~peer_turn_frames)
+        | _dilate_mask(victim_uncorr, pad_frames)
+    )
+    edges = np.flatnonzero(np.diff(np.concatenate(([0], candidate.astype(np.int8), [0]))))
+    spans_idx = [
+        (int(s), int(e))
+        for s, e in zip(edges[0::2], edges[1::2], strict=True)
+        if e - s >= min_frames
+    ]
+    if not spans_idx:
+        return arr.astype(np.float32), []
+
+    mode, bed_arr = _resolve_victim_bed(
+        victim_id, arr, v_prof, elevated, v_words, ctx.room_tone_beds, ctx.sample_rate, cfg
+    )
+    fade_samples = max(1, round(cfg.fade_sec * ctx.sample_rate))
+    applied: list[OffSpeakerRoomToneSpan] = []
+    for f0, f1 in spans_idx:
+        s_sec = f0 * cfg.hop_sec
+        e_sec = min(ctx.total_samples / ctx.sample_rate, f1 * cfg.hop_sec)
+        i0, i1 = (
+            max(0, round(s_sec * ctx.sample_rate)),
+            min(ctx.total_samples, round(e_sec * ctx.sample_rate)),
+        )
+        if i1 <= i0:
+            continue
+        fill_buf = (
+            np.zeros(i1 - i0, dtype=np.float64)
+            if bed_arr is None or mode == "silence"
+            else _tile_bed_segment(bed_arr, i1 - i0, fade_samples)
+        )
+        _crossfade_replace(arr, fill_buf, i0, i1, fade_samples)
+        best_peer = max(
+            per_peer_masks, key=lambda pid: int(np.count_nonzero(per_peer_masks[pid][f0:f1]))
+        )
+        applied.append(
+            OffSpeakerRoomToneSpan(
+                track_id=victim_id,
+                peer_track_id=best_peer,
+                start_sec=round(s_sec, 3),
+                end_sec=round(e_sec, 3),
+                mode=mode,
+            )
+        )
+    return arr.astype(np.float32), applied
+
+
+def apply_off_speaker_room_tone_replacement(
+    tracks: Mapping[str, np.ndarray],
+    words_by_track: Mapping[str, Sequence[WordLike]],
+    sample_rate: int,
+    *,
+    raw_tracks: Mapping[str, np.ndarray] | None = None,
+    profiles: Mapping[str, LevelProfile] | None = None,
+    room_tone_beds: Mapping[str, np.ndarray] | None = None,
+    couplings: Mapping[tuple[str, str], PairBleedCoupling] | None = None,
+    config: OffSpeakerRoomToneConfig | None = None,
+) -> OffSpeakerRoomToneResult:
+    """Apply post-ASR off-speaker room-tone replacement across de-bled dialogue tracks.
+
+    Only confirmed multi-second stretches where a peer speaks uninterruptedly, the victim
+    has zero non-suppressed recognized words, and uncorrelated acoustic energy is low
+    (preserving victim laughs, breaths, and backchannels) are replaced.
+    """
+    cfg = config or OffSpeakerRoomToneConfig()
+    track_ids = list(tracks.keys())
+    if len(track_ids) < 2 or sample_rate <= 0:
+        return OffSpeakerRoomToneResult(
+            tracks={tid: np.asarray(arr, dtype=np.float32).copy() for tid, arr in tracks.items()},
+            spans=(),
+        )
+    total_samples = min(np.asarray(tracks[tid]).size for tid in track_ids)
+    if total_samples <= 0:
+        return OffSpeakerRoomToneResult(
+            tracks={tid: np.zeros(0, dtype=np.float32) for tid in track_ids},
+            spans=(),
+        )
+
+    detect_src = raw_tracks if raw_tracks is not None else tracks
+    prof_map = resolve_profiles(detect_src, sample_rate, profiles)
+    resolved_cpls = resolve_pair_couplings(
+        detect_src, sample_rate, prof_map, total_samples, couplings=couplings, log_envelope=True
+    )
+    ctx = _RoomToneContext(
+        track_ids=track_ids,
+        tracks=tracks,
+        detect_src=detect_src,
+        words_by_track=words_by_track,
+        prof_map=prof_map,
+        couplings=resolved_cpls,
+        room_tone_beds=room_tone_beds,
+        total_samples=total_samples,
+        sample_rate=sample_rate,
+        cfg=cfg,
+    )
+    out_tracks: dict[str, np.ndarray] = {}
+    applied_spans: list[OffSpeakerRoomToneSpan] = []
+    for victim_id in track_ids:
+        proc, spans = _process_victim_track(victim_id, ctx)
+        out_tracks[victim_id] = proc
+        applied_spans.extend(spans)
+    return OffSpeakerRoomToneResult(tracks=out_tracks, spans=tuple(applied_spans))

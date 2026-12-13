@@ -36,6 +36,7 @@ from podcast_mcp.engines.debleed_envelope import (
 )
 from podcast_mcp.engines.debleed_similarity import (
     PairDirectionAssessment,
+    SimilarityOptions,
     apply_power_domain_stft_debleed,
     compute_pair_similarity,
     resample_frame_curve,
@@ -75,6 +76,11 @@ class SpectralDebleedConfig:
     enable_power_fallback: bool = True
     power_max_attenuation_db: float = 28.0
     power_over_subtraction: float = 1.15
+    two_timescale_agc: bool = False
+    overlap_power_protect: bool = False
+    broadband_mod_cue: bool = False
+    log_envelope_coupling: bool = False
+    fast_agc_track: bool = False
 
 
 @dataclass(frozen=True)
@@ -399,6 +405,7 @@ def _cancel_single_peer(
             dd_alpha=cfg.postfilter_dd_alpha,
             over_subtraction=cfg.power_over_subtraction,
             preserve_room_floor=cfg.preserve_room_floor,
+            fast_agc_track=cfg.fast_agc_track,
         )
     return spec_y, n_adapt, 0.0, False
 
@@ -424,6 +431,7 @@ def _apply_spectral_block(
         pair_lags_ms=pair_lags_ms,
         couplings=couplings,
         max_lag_sec=cfg.max_lag_sec,
+        log_envelope=cfg.log_envelope_coupling,
     )
     n_fft, hop = _stft_params(sample_rate)
     hop_sec = hop / sample_rate
@@ -468,6 +476,11 @@ def _apply_spectral_block(
                     prof_map[victim_id],
                     prof_map[peer_id],
                     lag_ms=lag_ms,
+                    options=SimilarityOptions(
+                        two_timescale_agc=cfg.two_timescale_agc,
+                        overlap_power_protect=cfg.overlap_power_protect,
+                        broadband_mod_cue=cfg.broadband_mod_cue,
+                    ),
                 )
                 direction = (
                     pair_directions[(victim_id, peer_id)]
@@ -567,8 +580,19 @@ def apply_spectral_debleed(
             total_samples,
             pair_lags_ms=pair_lags_ms,
             max_lag_sec=cfg.max_lag_sec,
+            log_envelope=cfg.log_envelope_coupling,
         )
-        global_dirs = resolve_pair_directions(tracks, sample_rate, prof_map, global_cpls)
+        global_dirs = resolve_pair_directions(
+            tracks,
+            sample_rate,
+            prof_map,
+            global_cpls,
+            options=SimilarityOptions(
+                two_timescale_agc=cfg.two_timescale_agc,
+                overlap_power_protect=cfg.overlap_power_protect,
+                broadband_mod_cue=cfg.broadband_mod_cue,
+            ),
+        )
 
     best_couplings: dict[tuple[str, str], PairBleedCoupling] = {}
     all_reports: list[SpectralPairReport] = []
