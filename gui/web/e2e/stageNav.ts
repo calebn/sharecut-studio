@@ -141,6 +141,29 @@ export async function openProject(
   await goToStage(page, options.stage ?? "edit");
 }
 
+/** Open a host project and wait for playback preparation and its initial save. */
+export async function openProjectWithPreparedPlayback(
+  page: Page,
+  projectPath: string,
+): Promise<void> {
+  const [response] = await Promise.all([
+    page.waitForResponse((candidate) => {
+      const url = new URL(candidate.url());
+      return (
+        candidate.request().method() === "GET" &&
+        url.pathname === "/api/proxy/manifest" &&
+        candidate.ok()
+      );
+    }),
+    openProject(page, projectPath),
+  ]);
+  const error = await response.finished();
+  if (error) throw error;
+  await expect(saveStatus(page).getByRole("button")).toHaveAccessibleName(
+    "Saved",
+  );
+}
+
 /**
  * Reload the open project and wait until the frame is up and the landing stage
  * has been picked, so a stage the spec goes to next is not overruled by it.

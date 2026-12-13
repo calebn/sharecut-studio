@@ -12,6 +12,7 @@ import {
   goToStage,
   openProject,
   openProjectDialog,
+  openProjectWithPreparedPlayback,
 } from "./stageNav";
 
 const python = process.env.CI
@@ -49,7 +50,7 @@ for (const viewport of [
     await page.setViewportSize(viewport);
     await withShareableProject(
       async (projectPath) => {
-        await openProject(page, projectPath);
+        await openProjectWithPreparedPlayback(page, projectPath);
         await goToStage(page, "deliver");
         await expandEpisodeRow(page, "Editable DAW session");
         const saved = fs.readFileSync(projectPath);
