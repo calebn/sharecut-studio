@@ -723,6 +723,8 @@ test.describe("host envelope playback", () => {
           expect(envelopeSnapshot(projectPath, track.id).points).toEqual(
             saved.points,
           );
+          expect(playback.heardRms / baseline.heardRms).toBeGreaterThan(0.25);
+          expect(playback.heardRms / baseline.heardRms).toBeLessThan(0.6);
           receipts.push({
             checkpoint: "host-edited-stem-playback",
             observation: {

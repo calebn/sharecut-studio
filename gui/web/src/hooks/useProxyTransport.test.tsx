@@ -2000,5 +2000,54 @@ describe("useProxyTransport", () => {
         ),
       );
     });
+
+    it("keeps timeline_empty tracks silent and resets scope if source audio is removed and restored", async () => {
+      const emptied = minimalProject({
+        project_path: HOST_PATH,
+        tracks: [
+          sampleTrack({ id: "host", duration_sec: 60 }),
+          sampleTrack({
+            id: "cleared",
+            duration_sec: 60,
+            timeline_empty: true,
+          }),
+        ],
+      });
+      useDawStore.getState().hydrate(HOST_PATH, emptied);
+      vi.mocked(loadProxyManifest).mockImplementation(async (_path, mode) => ({
+        ...hostProxyManifest(emptied),
+        tracks: {
+          ...hostProxyManifest(emptied).tracks,
+          cleared: {
+            ...hostProxyManifest(emptied).tracks.host!,
+            hash: "b".repeat(16),
+          },
+        },
+        mode: mode ?? "edited",
+      }));
+
+      const { result } = renderHook(() => useProxyTransport());
+      await ready();
+      expect(result.current).toBe(true);
+      const sentClips = engine.setSnapshot.mock.calls.at(-1)?.[0].clipsByTrack;
+      expect(sentClips?.host).toHaveLength(1);
+      expect(sentClips?.cleared).toBeUndefined();
+
+      // Remove all source audio, then restore it on the same projectPath/epoch.
+      act(() =>
+        useDawStore
+          .getState()
+          .setProject(minimalProject({ project_path: HOST_PATH, tracks: [] })),
+      );
+      await act(async () => {});
+      expect(result.current).toBe(false);
+
+      vi.mocked(loadProxyManifest).mockClear();
+      act(() => useDawStore.getState().setProject(emptied));
+      await vi.waitFor(() =>
+        expect(loadProxyManifest).toHaveBeenCalledWith(HOST_PATH, "edited"),
+      );
+      await vi.waitFor(() => expect(result.current).toBe(true));
+    });
   });
 });
