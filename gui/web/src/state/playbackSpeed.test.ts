@@ -50,7 +50,7 @@ afterEach(() => {
 });
 
 describe("playbackSpeedAvailable", () => {
-  it("is true for a host path, a frozen review, and a live share key when pitch stretch is available", () => {
+  it("is true for an empty path, a frozen review, and live episodes when pitch stretch is available", () => {
     expect(playbackSpeedAvailable(HOST)).toBe(true);
     expect(playbackSpeedAvailable("")).toBe(true);
     expect(playbackSpeedAvailable(shareProjectKey("tok"))).toBe(true);
@@ -60,9 +60,9 @@ describe("playbackSpeedAvailable", () => {
     expect(playbackSpeedAvailable(shareProjectKey("tok"))).toBe(true);
   });
 
-  it("is false only on a live share key when the browser cannot run pitch stretch", () => {
+  it("is false on live episodes when the browser cannot run pitch stretch", () => {
     setProxyPitchStretchAvailable(false);
-    expect(playbackSpeedAvailable(HOST)).toBe(true);
+    expect(playbackSpeedAvailable(HOST)).toBe(false);
     expect(playbackSpeedAvailable("")).toBe(true);
     expect(playbackSpeedAvailable(shareProjectKey("tok"))).toBe(false);
     rememberFrozenReview("tok", true);
@@ -95,7 +95,7 @@ describe("a frozen-review flip with no hydrate when pitch stretch is unavailable
   afterEach(() => vi.unstubAllGlobals());
 
   it("live to frozen re-applies the chosen speed", async () => {
-    s().setPlaybackSpeed(1.5);
+    useDawStore.setState({ chosenPlaybackRate: 1.5 });
     s().hydrate(shareProjectKey("tok"), minimalProject());
     expect(s().playbackRate).toBe(1);
     bootstrap(true);
@@ -107,8 +107,8 @@ describe("a frozen-review flip with no hydrate when pitch stretch is unavailable
 
   it("frozen to live returns the rate to 1", async () => {
     rememberFrozenReview("tok", true);
-    s().setPlaybackSpeed(1.5);
     s().hydrate(shareProjectKey("tok"), minimalProject());
+    s().setPlaybackSpeed(1.5);
     expect(s().playbackRate).toBe(1.5);
     bootstrap(false);
     await confirmDeadLink("tok");
@@ -118,7 +118,7 @@ describe("a frozen-review flip with no hydrate when pitch stretch is unavailable
   });
 
   it("leaves a scan and a follow alone", async () => {
-    s().setPlaybackSpeed(1.5);
+    useDawStore.setState({ chosenPlaybackRate: 1.5 });
     s().hydrate(shareProjectKey("tok"), minimalProject());
     useDawStore.setState({ isPlaying: true, playbackRate: 2 });
     bootstrap(true);
@@ -137,8 +137,8 @@ describe("a frozen-review flip with no hydrate when pitch stretch is unavailable
 
   it("frozen to live while playing at chosen 2x returns the rate to 1", async () => {
     rememberFrozenReview("tok", true);
-    s().setPlaybackSpeed(2);
     s().hydrate(shareProjectKey("tok"), minimalProject());
+    s().setPlaybackSpeed(2);
     s().setIsPlaying(true);
     expect(s().playbackRate).toBe(2);
     bootstrap(false);
@@ -148,16 +148,16 @@ describe("a frozen-review flip with no hydrate when pitch stretch is unavailable
 
   it("frozen to live keeps a 4x scan from chosen 2x and a 2x scan from chosen 1.5x", async () => {
     rememberFrozenReview("tok", true);
-    s().setPlaybackSpeed(2);
     s().hydrate(shareProjectKey("tok"), minimalProject());
+    s().setPlaybackSpeed(2);
     useDawStore.setState({ isPlaying: true, playbackRate: 4 });
     bootstrap(false);
     await confirmDeadLink("tok");
     expect(s().playbackRate).toBe(4);
 
     rememberFrozenReview("tok", true);
-    s().setPlaybackSpeed(1.5);
     s().hydrate(shareProjectKey("tok"), minimalProject());
+    s().setPlaybackSpeed(1.5);
     useDawStore.setState({ isPlaying: true, playbackRate: 2 });
     bootstrap(false);
     await confirmDeadLink("tok");
@@ -165,7 +165,7 @@ describe("a frozen-review flip with no hydrate when pitch stretch is unavailable
   });
 
   it("live to frozen while playing at 1x adopts chosen 2x, and leaves a 2x scan alone", async () => {
-    s().setPlaybackSpeed(2);
+    useDawStore.setState({ chosenPlaybackRate: 2 });
     s().hydrate(shareProjectKey("tok"), minimalProject());
     s().setIsPlaying(true);
     expect(s().playbackRate).toBe(1);
@@ -344,7 +344,7 @@ describe("a chosen speed survives every reset site", () => {
     useDawStore.setState({ followingClientId: null });
   });
 
-  it("hydrate keeps chosen speed across frozen review, live link, and host, and clamps live links when pitch stretch is unavailable", () => {
+  it("hydrate keeps chosen speed across frozen review, live link, and host, and clamps live episodes when pitch stretch is unavailable", () => {
     rememberFrozenReview("tok", true);
     s().hydrate(shareProjectKey("tok"), minimalProject());
     expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([1.5, 1.5]);
@@ -356,7 +356,7 @@ describe("a chosen speed survives every reset site", () => {
     s().hydrate(shareProjectKey("tok3"), minimalProject());
     expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([1.5, 1]);
     s().hydrate(HOST, minimalProject());
-    expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([1.5, 1.5]);
+    expect([s().chosenPlaybackRate, s().playbackRate]).toEqual([1.5, 1]);
   });
 
   it("a live link keeps chosen speed through Play and Stop, and clamps to 1x when pitch stretch is unavailable", () => {

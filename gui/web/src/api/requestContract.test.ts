@@ -90,6 +90,8 @@ describe("host requests carry the session token", () => {
     await loadPipelineSteps();
     await loadTranscriptLanguageStatus(HOST, "es");
     await loadProjectMeta(HOST);
+    await loadProxyManifest(HOST);
+    await loadProxyManifest(HOST, "original");
     await createEpisodeProject("/ws", "Ep");
     await loadDocumentState(HOST, "full");
     await uploadMediaFile(HOST, new File(["x"], "a.wav"));
@@ -104,6 +106,16 @@ describe("host requests carry the session token", () => {
       },
       {
         url: "/api/project/meta?path=%2Ftmp%2Fep%20one.project.json",
+        method: "GET",
+        token: "host-secret",
+      },
+      {
+        url: "/api/proxy/manifest?path=%2Ftmp%2Fep+one.project.json&mode=edited",
+        method: "GET",
+        token: "host-secret",
+      },
+      {
+        url: "/api/proxy/manifest?path=%2Ftmp%2Fep+one.project.json&mode=original",
         method: "GET",
         token: "host-secret",
       },
@@ -278,6 +290,7 @@ describe("refusals keep the host message and code", () => {
       () => createComment(GUEST, { body: "b", author: "a", timelineStart: 1 }),
     ],
     ["host project meta", () => loadProjectMeta(HOST)],
+    ["host proxy manifest", () => loadProxyManifest(HOST)],
     ["host session meta", () => loadSessionMeta(HOST)],
     ["host pipeline steps", () => loadPipelineSteps()],
   ])("%s", async (_name, call) => {

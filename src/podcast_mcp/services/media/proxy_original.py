@@ -154,7 +154,7 @@ def original_proxy_hash(identity: EngineIdentity, recording_sha256: str) -> str:
             "decode": "pcm_s16le",
             "codec": "mp3",
             "bitrate_kbps": proxy_media.PROXY_BITRATE_KBPS,
-            "channels": 1,
+            "max_channels": 2,
             "chunk_sec": proxy_media.CHUNK_SEC,
             "overlap_ms": proxy_media.OVERLAP_MS,
             "recording": recording_sha256,
@@ -368,16 +368,19 @@ def _decode(engine: FFmpegEngine, recording: Path, wav: Path) -> None:
 
 
 def _encode(engine: FFmpegEngine, wav: Path, directory: Path) -> tuple[float, list[str]]:
-    duration = engine.probe(wav).require_duration_sec()
+    info = engine.probe(wav)
+    duration = info.require_duration_sec()
     digests = []
     for index in range(proxy_media.chunk_count_for(duration)):
         output = directory / f"{index:05d}.mp3"
-        start, length = proxy_media.chunk_window(index, duration)
-        proxy_media._encode_chunk(
-            engine, wav, output, start, length, bitrate_kbps=proxy_media.PROXY_BITRATE_KBPS
+        proxy_media.encode_indexed_chunk(
+            engine,
+            wav,
+            output,
+            index,
+            duration,
+            channels=info.channels,
         )
-        with output.open("rb") as handle:
-            os.fsync(handle.fileno())
         if output.stat().st_size <= 0:
             raise _damaged()
         digests.append(sha256_file(output))

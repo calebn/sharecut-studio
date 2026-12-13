@@ -1887,4 +1887,118 @@ describe("useProxyTransport", () => {
       resetProxyPitchStretchForTests();
     }
   });
+
+  describe("host timeline adoption", () => {
+    const HOST_PATH = "/tmp/ep/episode.sharecut";
+
+    function hostProject() {
+      return minimalProject({
+        project_path: HOST_PATH,
+        tracks: [sampleTrack({ id: "host", duration_sec: 60 })],
+      });
+    }
+
+    it("owns a host episode across mix, fx, and original without hitting share storage", async () => {
+      const proj = hostProject();
+      useDawStore.getState().hydrate(HOST_PATH, proj);
+      vi.mocked(loadProxyManifest).mockImplementation(async (_path, mode) => ({
+        ...manifestFor(proj),
+        mode: mode ?? "edited",
+      }));
+
+      const { result } = renderHook(() => useProxyTransport());
+      await ready();
+      expect(result.current).toBe(true);
+      expect(loadProxyManifest).toHaveBeenCalledWith(HOST_PATH, "edited");
+      expect(mergeOfflineSnapshot).not.toHaveBeenCalled();
+      expect(pruneLinkAudio).not.toHaveBeenCalled();
+
+      // Unclipped track with media gets a full-length implicit clip.
+      expect(
+        engine.setSnapshot.mock.calls.at(-1)?.[0].clipsByTrack.host,
+      ).toEqual([
+        expect.objectContaining({
+          track_id: "host",
+          source_start: 0,
+          source_end: 60,
+          timeline_start: 0,
+          timeline_end: 60,
+        }),
+      ]);
+
+      // Switching between mix and fx stays in edited mode without refetching.
+      act(() => useDawStore.getState().setAuditionMode("fx"));
+      await act(async () => {});
+      expect(loadProxyManifest).toHaveBeenCalledTimes(1);
+
+      // Switching to raw while playing fetches Original without pausing, and switching back uses cache.
+      act(() => useDawStore.getState().setIsPlaying(true));
+      act(() => useDawStore.getState().setAuditionMode("raw"));
+      await vi.waitFor(() =>
+        expect(loadProxyManifest).toHaveBeenCalledWith(HOST_PATH, "original"),
+      );
+      await vi.waitFor(() =>
+        expect(engine.setSnapshot.mock.calls.at(-1)?.[0].manifest.mode).toBe(
+          "original",
+        ),
+      );
+      expect(useDawStore.getState().isPlaying).toBe(true);
+
+      act(() => useDawStore.getState().setAuditionMode("mix"));
+      await vi.waitFor(() =>
+        expect(engine.setSnapshot.mock.calls.at(-1)?.[0].manifest.mode).toBe(
+          "edited",
+        ),
+      );
+      expect(loadProxyManifest).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps the host coded failure message and refetches Original after proxy_generation_unavailable", async () => {
+      const proj = hostProject();
+      useDawStore.getState().hydrate(HOST_PATH, proj);
+      useDawStore.getState().setAuditionMode("raw");
+      vi.mocked(loadProxyManifest).mockImplementation(async (_path, mode) => ({
+        ...manifestFor(proj),
+        mode: mode ?? "edited",
+      }));
+
+      renderHook(() => useProxyTransport());
+      await ready();
+      const ref = {
+        kind: "track" as const,
+        artifactId: "host",
+        hash: "a".repeat(16),
+        index: 0,
+        url: "/api/proxy/original/host/" + "a".repeat(16) + "/0",
+      };
+      const failure = vi.mocked(ProxyEngine).mock.calls.at(-1)?.[2].onFailure;
+      act(() =>
+        failure?.(
+          new ApiError("gone", "proxy_generation_unavailable", 404),
+          ref,
+        ),
+      );
+      await vi.waitFor(() =>
+        expect(loadProxyManifest).toHaveBeenCalledTimes(2),
+      );
+      expect(loadProxyManifest).toHaveBeenLastCalledWith(HOST_PATH, "original");
+      await vi.waitFor(() =>
+        expect(useDawStore.getState().audioError).toBeNull(),
+      );
+
+      vi.mocked(loadProxyManifest).mockRejectedValueOnce(
+        new ApiError(
+          "Source recording could not be decoded.",
+          "proxy_artifact_damaged",
+          409,
+        ),
+      );
+      act(() => useDawStore.getState().setAuditionMode("mix"));
+      await vi.waitFor(() =>
+        expect(useDawStore.getState().audioError).toBe(
+          "Source recording could not be decoded.",
+        ),
+      );
+    });
+  });
 });

@@ -20,6 +20,7 @@ import {
   parseProxyManifest,
   projectProxyBasis,
   proxyBasisKey,
+  proxyClipsByTrack,
 } from "./proxyMath";
 
 function clip(partial: Partial<ClipRow> & Pick<ClipRow, "id">): ClipRow {
@@ -1409,5 +1410,59 @@ describe("a timed clip plays as the render's shells (#3062)", () => {
     const slices = buildSchedule([timedRow(hole)], 0, 200, occurrence);
     expect(slices.length).toBeGreaterThan(2);
     expect(slices.every((s) => s.chunk.kind === "artifact")).toBe(true);
+  });
+});
+
+describe("proxyClipsByTrack", () => {
+  it("expands unclipped tracks present in the manifest and preserves clipped or moved lanes", () => {
+    const base = manifest();
+    const manifestWithTwo: ProxyManifest = {
+      ...base,
+      tracks: {
+        ...base.tracks,
+        guest: {
+          ...base.tracks.host!,
+          hash: "b".repeat(16),
+          duration_sec: 45,
+        },
+      },
+    };
+    const project = {
+      tracks: [
+        { id: "host" } as never,
+        { id: "guest" } as never,
+        { id: "silent" } as never,
+      ],
+      clips: { tracks: {}, clip_count: 0 },
+    };
+    const expanded = proxyClipsByTrack(project, manifestWithTwo);
+    expect(expanded.host).toHaveLength(1);
+    expect(expanded.host?.[0]).toMatchObject({
+      track_id: "host",
+      source_start: 0,
+      source_end: 120,
+      timeline_start: 0,
+      timeline_end: 120,
+    });
+    expect(expanded.guest?.[0]).toMatchObject({
+      track_id: "guest",
+      timeline_end: 45,
+    });
+    expect(expanded.silent).toBeUndefined();
+
+    // A clip placed on another lane whose origin is `host` suppresses the implicit host clip.
+    const moved = {
+      tracks: project.tracks,
+      clips: {
+        tracks: {
+          guest: [
+            clip({ id: "m1", track_id: "guest", origin_track_id: "host" }),
+          ],
+        },
+        clip_count: 1,
+      },
+    };
+    const kept = proxyClipsByTrack(moved, manifestWithTwo);
+    expect(kept).toBe(moved.clips.tracks);
   });
 });

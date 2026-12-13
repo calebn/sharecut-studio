@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 from pathlib import Path
 
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -71,6 +72,37 @@ def chunk_count_for(duration_sec: float, *, chunk_sec: float = CHUNK_SEC) -> int
     return max(1, math.ceil(duration_sec / chunk_sec))
 
 
+def proxy_channel_count(channels: int | None) -> int:
+    """Preserve stereo channels when present while keeping mono single-channel."""
+    return 2 if (channels or 1) >= 2 else 1
+
+
+def encode_indexed_chunk(
+    eng: FFmpegEngine,
+    wav_path: Path,
+    out_path: Path,
+    index: int,
+    duration_sec: float,
+    *,
+    chunk_sec: float = CHUNK_SEC,
+    overlap_ms: int = OVERLAP_MS,
+    bitrate_kbps: int = PROXY_BITRATE_KBPS,
+    channels: int | None = None,
+) -> None:
+    start, length = chunk_window(index, duration_sec, chunk_sec=chunk_sec, overlap_ms=overlap_ms)
+    _encode_chunk(
+        eng,
+        wav_path,
+        out_path,
+        start,
+        length,
+        bitrate_kbps=bitrate_kbps,
+        channels=proxy_channel_count(channels),
+    )
+    with out_path.open("rb") as handle:
+        os.fsync(handle.fileno())
+
+
 def _encode_chunk(
     eng: FFmpegEngine,
     wav_path: Path,
@@ -79,6 +111,7 @@ def _encode_chunk(
     dur_sec: float,
     *,
     bitrate_kbps: int = PROXY_BITRATE_KBPS,
+    channels: int = 1,
 ) -> None:
     out_path.parent.mkdir(parents=True, exist_ok=True)
     seek = MediaSeek.at(max(0.0, start_sec), lead_sec=0.0)
@@ -90,7 +123,7 @@ def _encode_chunk(
         str(wav_path),
         *seek.output_args(dur_sec),
         "-ac",
-        "1",
+        str(proxy_channel_count(channels)),
         "-codec:a",
         "libmp3lame",
         "-b:a",

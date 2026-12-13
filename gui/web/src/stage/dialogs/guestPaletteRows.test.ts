@@ -222,7 +222,7 @@ describe("a guest link's palette", () => {
     expect(reasons()).toEqual(RECORD_COMMAND_IDS.map(() => null));
   });
 
-  it("greys Playback speed on live links when pitch stretch is unavailable", () => {
+  it("greys Playback speed on live episodes when pitch stretch is unavailable", () => {
     setProxyPitchStretchAvailable(false);
     expect(
       new Map(rows("viewer", "review")).get("transport.cyclePlaybackSpeed"),
@@ -232,7 +232,7 @@ describe("a guest link's palette", () => {
     ).toBe(SPEED_UNAVAILABLE_REASON);
     expect(
       new Map(rows("host", "edit")).get("transport.cyclePlaybackSpeed"),
-    ).toBeNull();
+    ).toBe(SPEED_UNAVAILABLE_REASON);
   });
 
   it("lists a Viewer only what it can use, with a reason on the two that need a range", () => {

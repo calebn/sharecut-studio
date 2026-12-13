@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from "react";
 import { isFrozenReviewKey } from "../frozenReview";
-import { isShareProjectKey } from "../shareMode";
 import type { DawState } from "./types";
 
 export const SPEED_UNAVAILABLE_REASON =
@@ -40,13 +39,13 @@ export function useProxyPitchStretchAvailable(): boolean {
   );
 }
 
-// Host paths and frozen reviews always keep pitch via HTMLAudioElement; live share links
-// use the Web Audio pitch-preserving worklet and fall back to 1x if this browser cannot run it.
+// Frozen reviews play via HTMLAudioElement; live episodes (host and share links) use
+// the Web Audio pitch-preserving worklet and fall back to 1x if this browser cannot run it.
 export function playbackSpeedAvailable(projectPath: string): boolean {
-  if (isShareProjectKey(projectPath) && !isFrozenReviewKey(projectPath)) {
-    return proxyPitchStretchAvailable;
+  if (!projectPath || isFrozenReviewKey(projectPath)) {
+    return true;
   }
-  return true;
+  return proxyPitchStretchAvailable;
 }
 
 // Why the speed cannot change now, else undefined; following wins because the leader's rate is theirs.

@@ -265,7 +265,7 @@ def _input_hash(
         "ffmpeg_policy": identity["ffmpeg_policy"],
         "codec": "mp3",
         "bitrate_kbps": proxy_media.PROXY_BITRATE_KBPS,
-        "channels": 1,
+        "max_channels": 2,
         "chunk_sec": proxy_media.CHUNK_SEC,
         "overlap_ms": proxy_media.OVERLAP_MS,
     }
@@ -544,7 +544,8 @@ def _prepare(
                 )
     wav = temporary / "render.wav"
     render_source_proxy_inputs(project, inputs, wav, engine=engine, defaults=defaults)
-    duration = engine.probe(wav).require_duration_sec()
+    info = engine.probe(wav)
+    duration = info.require_duration_sec()
     count = proxy_media.chunk_count_for(duration, chunk_sec=proxy_media.CHUNK_SEC)
     descriptor = TrackProxy(
         hash="0" * 64,
@@ -577,17 +578,9 @@ def _prepare(
         for index in range(count):
             output = private / f"{index:05d}.mp3"
             if donor is None:
-                start, duration_chunk = proxy_media.chunk_window(
-                    index,
-                    duration,
-                    chunk_sec=descriptor.chunk_sec,
-                    overlap_ms=descriptor.overlap_ms,
+                proxy_media.encode_indexed_chunk(
+                    engine, wav, output, index, duration, channels=info.channels
                 )
-                proxy_media._encode_chunk(
-                    engine, wav, output, start, duration_chunk, bitrate_kbps=descriptor.bitrate_kbps
-                )
-                with output.open("rb") as handle:
-                    os.fsync(handle.fileno())
             else:
                 source = donor.directory / output.name
                 try:

@@ -24,9 +24,11 @@ import {
   LegacyProxyOccurrencesError,
   manifestChunkRefs,
   type ProxyManifest,
+  type ProxyManifestMode,
   parseProxyManifest,
   projectProxyBasis,
   proxyBasisKey,
+  proxyClipsByTrack,
 } from "../audio/proxyMath";
 import { TransportUnavailableError } from "../audio/transport/transportNode";
 import { recoverDocument } from "../document/applyDocumentUpdate";
@@ -55,6 +57,7 @@ import {
   transportUnavailableMessage,
 } from "../utils/audioErrorLabel";
 import { sortedVolumePoints } from "../utils/envelopes";
+import { projectHasSourceAudio } from "../utils/projectMedia";
 import { isSavedCopyFresh } from "../utils/savedCopyAge";
 import { toastCopy } from "../utils/toastCatalog";
 
@@ -69,9 +72,10 @@ function finishAudition(atSec: number): void {
 }
 
 /**
- * Guest proxy transport: the signed-rate transport worklet over FX source-clock chunks.
- * Returns true while the proxy owns timeline playback. Owned source previews
- * yield playback to HTMLAudio without discarding the ready proxy engine.
+ * Host + guest timeline proxy transport: the signed-rate transport worklet over
+ * source-clock chunks (`edited` for Full mix/FX stems, `original` for Original).
+ * Returns true while the proxy owns timeline playback. Frozen reviews and owned
+ * source previews yield playback to HTMLAudio without discarding the ready proxy engine.
  */
 export function useProxyTransport(): boolean {
   const {
@@ -79,6 +83,7 @@ export function useProxyTransport(): boolean {
     projectPath,
     projectEpoch,
     isPlaying,
+    auditionMode,
     sourcePreview,
     playbackRate,
     playheadSec,
@@ -92,6 +97,7 @@ export function useProxyTransport(): boolean {
     projectPath: s.projectPath,
     projectEpoch: s.projectEpoch,
     isPlaying: s.isPlaying,
+    auditionMode: s.auditionMode,
     sourcePreview: s.sourcePreview,
     playbackRate: s.playbackRate,
     playheadSec: s.playheadSec,
@@ -102,6 +108,10 @@ export function useProxyTransport(): boolean {
     soloTracks: s.soloTracks,
   }));
 
+  const isGuest = projectPath ? isShareProjectKey(projectPath) : false;
+  const proxyMode: ProxyManifestMode =
+    !isGuest && auditionMode === "raw" ? "original" : "edited";
+  const hasSourceAudio = project !== null && projectHasSourceAudio(project);
   const basis = useMemo(
     () => (project ? projectProxyBasis(project) : null),
     [project],
@@ -111,6 +121,7 @@ export function useProxyTransport(): boolean {
     path: string;
     epoch: number;
     key: string;
+    mode: ProxyManifestMode;
     manifest: ProxyManifest;
   } | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -119,6 +130,7 @@ export function useProxyTransport(): boolean {
   const requestGeneration = useRef(0);
   const recoveredRefs = useRef(new Set<string>());
   const pendingManifest = useRef<ProxyManifest | null>(null);
+  const manifestByModeRef = useRef(new Map<string, ProxyManifest>());
   const acceptedKeyRef = useRef<string | null>(null);
   const ownedErrorRef = useRef<string | null>(null);
   const engineFaultRef = useRef<{ retryable: boolean } | null>(null);
@@ -136,10 +148,7 @@ export function useProxyTransport(): boolean {
   // stem proxies would play the live edit, and the server refuses their manifest.
   const frozenReview = isFrozenReviewKey(projectPath);
   const ownsTimeline =
-    !!projectPath &&
-    isShareProjectKey(projectPath) &&
-    !frozenReview &&
-    sourcePreview === null;
+    !!projectPath && !frozenReview && sourcePreview === null && hasSourceAudio;
   const active =
     accepted !== null &&
     accepted.path === projectPath &&
@@ -166,6 +175,7 @@ export function useProxyTransport(): boolean {
     );
     ownedErrorRef.current = message;
     state.setAudioError(message);
+    manifestByModeRef.current.clear();
     acceptedKeyRef.current = null;
     setAccepted(null);
   });
@@ -198,6 +208,10 @@ export function useProxyTransport(): boolean {
         if (recoveredRefs.current.has(key)) return;
         recoveredRefs.current.add(key);
         pendingManifest.current = null;
+        lastAcceptedRef.current = null;
+        manifestByModeRef.current.delete(
+          `${projectPath}|${projectEpoch}|${basisKey}|${proxyMode}`,
+        );
         setRefresh((value) => value + 1);
       }
     },
@@ -297,13 +311,16 @@ export function useProxyTransport(): boolean {
   }, [accepted, projectPath, projectEpoch, basisKey]);
 
   useEffect(() => {
-    if (!projectPath || !isShareProjectKey(projectPath) || frozenReview) return;
+    if (!projectPath || frozenReview || !hasSourceAudio) return;
     let disposed = false;
     const scope = `${projectPath}|${projectEpoch}`;
     const retrying = engineScopeRef.current === scope;
     engineScopeRef.current = scope;
     acceptedKeyRef.current = null;
-    if (!retrying) ownedErrorRef.current = null;
+    if (!retrying) {
+      ownedErrorRef.current = null;
+      manifestByModeRef.current.clear();
+    }
     engineFaultRef.current = null;
     recoveredRefs.current.clear();
     pendingManifest.current = null;
@@ -361,7 +378,7 @@ export function useProxyTransport(): boolean {
       engineRef.current = null;
       pendingManifest.current = null;
     };
-  }, [projectPath, projectEpoch, frozenReview, engineRetry]);
+  }, [projectPath, projectEpoch, frozenReview, hasSourceAudio, engineRetry]);
 
   useEffect(
     () => () => {
@@ -369,18 +386,12 @@ export function useProxyTransport(): boolean {
       ctxRef.current = null;
       held?.ctx.close().catch(noop);
     },
-    [projectPath, projectEpoch, frozenReview],
+    [projectPath, projectEpoch, frozenReview, hasSourceAudio],
   );
 
   useEffect(() => {
     const project = useDawStore.getState().project;
-    if (
-      !projectPath ||
-      !isShareProjectKey(projectPath) ||
-      frozenReview ||
-      !project
-    )
-      return;
+    if (!projectPath || frozenReview || !project || !hasSourceAudio) return;
     const basis = projectProxyBasis(project);
     const generation = ++requestGeneration.current;
     const current = () => {
@@ -393,14 +404,21 @@ export function useProxyTransport(): boolean {
         proxyBasisKey(projectProxyBasis(state.project)) === basisKey
       );
     };
+    const modeCacheKey = `${projectPath}|${projectEpoch}|${basisKey}|${proxyMode}`;
     void (async () => {
       try {
         if (!engineRef.current) return;
         let cachedFallback = false;
-        let manifest = pendingManifest.current;
+        const cachedModeManifest = manifestByModeRef.current.get(modeCacheKey);
+        let manifest =
+          cachedModeManifest ??
+          (pendingManifest.current &&
+          (pendingManifest.current.mode ?? "edited") === proxyMode
+            ? pendingManifest.current
+            : null);
         if (!manifest || proxyBasisKey(manifest.project_basis) !== basisKey) {
           try {
-            const raw = await loadProxyManifest(projectPath);
+            const raw = await loadProxyManifest(projectPath, proxyMode);
             if (!current()) return;
             if (raw === null) throw new Error("Audio proxy is unavailable.");
             manifest = parseProxyManifest(raw);
@@ -411,6 +429,7 @@ export function useProxyTransport(): boolean {
             if (!current()) return;
             if (!snapshot?.manifest || !isSavedCopyFresh(snapshot.saved_at)) {
               if (
+                token &&
                 error instanceof ApiError &&
                 error.code === PROXY_ARTIFACT_DAMAGED_CODE
               )
@@ -461,11 +480,13 @@ export function useProxyTransport(): boolean {
           throw new Error("Invalid proxy output track.");
         pendingManifest.current = null;
         lastAcceptedRef.current = manifest;
+        manifestByModeRef.current.set(modeCacheKey, manifest);
         acceptedKeyRef.current = basisKey;
         setAccepted({
           path: projectPath,
           epoch: projectEpoch,
           key: basisKey,
+          mode: proxyMode,
           manifest,
         });
         if (engineFaultRef.current === null) {
@@ -509,13 +530,21 @@ export function useProxyTransport(): boolean {
     return () => {
       requestGeneration.current += 1;
     };
-  }, [projectPath, projectEpoch, basisKey, refresh, frozenReview]);
+  }, [
+    projectPath,
+    projectEpoch,
+    basisKey,
+    proxyMode,
+    hasSourceAudio,
+    refresh,
+    frozenReview,
+  ]);
 
   useEffect(() => {
     if (!active || !project || !accepted) return;
     engineRef.current?.setSnapshot({
       manifest: accepted.manifest,
-      clipsByTrack: project.clips.tracks,
+      clipsByTrack: proxyClipsByTrack(project, accepted.manifest),
       tracks: project.tracks,
       volumeByTrack: Object.fromEntries(
         project.tracks.map((track) => [
