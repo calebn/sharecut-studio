@@ -21,7 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -374,13 +374,13 @@ def resolve_effective_source_path(
     raw_path: Path,
 ) -> Path:
     """Return pre-compression de-bleed WAV (with any clip ``bleed_restore`` blended), else raw."""
+    debleed_path = current_debleed_path(project, track)
+    if debleed_path is None:
+        return raw_path
     if clip is not None and not is_primary_track_clip(project, track.id, clip):
         return raw_path
     primary_raw = _track_raw_path(project, track)
     if primary_raw is None or not same_recording(raw_path, primary_raw):
-        return raw_path
-    debleed_path = current_debleed_path(project, track)
-    if debleed_path is None:
         return raw_path
     regions = active_restore_regions(clip, raw_path) if clip is not None else ()
     if not regions:
@@ -399,6 +399,26 @@ def resolve_effective_source_path(
     if not cached.is_file():
         write_restored_debleed_wav(debleed_path, raw_path, regions, cached)
     return cached
+
+
+def placement_source_path(
+    project: EpisodeProject,
+    track: Track,
+    clip: Clip,
+    paths: dict[Any, Any],
+    resolve_raw: Callable[[], Path],
+) -> Path:
+    """Resolve effective pre-compression source once per `(source_id)` unless clip carries restore."""
+    has_restore = bool(clip.bleed_restore and clip.bleed_restore.regions)
+    eff_key = ("eff", clip.source_id)
+    if not has_restore and eff_key in paths:
+        return paths[eff_key]
+    if (raw := paths.get(clip.source_id)) is None:
+        raw = paths[clip.source_id] = resolve_raw()
+    resolved = resolve_effective_source_path(project, track, clip, raw)
+    if not has_restore:
+        paths[eff_key] = resolved
+    return resolved
 
 
 def _track_timeline_offset_sec(project: EpisodeProject, track: Track) -> float:

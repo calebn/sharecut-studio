@@ -387,3 +387,85 @@ def test_primary_source_id_clips_use_debleed_and_secondary_sources_bypass(tmp_pa
     )
     got_fills = gate_fill_paths(project, host_track, [debleed_path, restored, secondary_wav])
     assert got_fills == [fill_abs.resolve(), fill_abs.resolve(), None]
+
+
+def test_placement_path_cache_and_early_debleed_exit(tmp_path: Path, monkeypatch) -> None:
+    """#2359: ``resolve_effective_source_path`` short-circuits when de-bleed is inactive, and
+    ``track_grid`` / ``placed_track_audio`` cache effective & gate-fill paths per ``source_id``
+    while keeping per-clip ``bleed_restore`` regions distinct."""
+    from podcast_mcp.engines import debleed_pipeline, timeline_render
+    from podcast_mcp.engines.audio import sources
+    from podcast_mcp.models import ClipBleedRestore
+    from podcast_mcp.models.episode import SourceSpan
+    from podcast_mcp.util.hashing import sha256_file
+
+    ws_dir = _make_lab_bleed_workspace(tmp_path)
+    ws = ProjectWorkspace.open(ws_dir)
+    project = ws.project
+    host_track = next(t for t in project.tracks if t.id == "host")
+    base_clip = next(c for c in project.clips if c.track_id == "host")
+    raw_host = (Path(project.workspace_dir) / host_track.media.path).resolve()
+
+    # 1. Early exit when de-bleed is absent: never calls _track_raw_path or same_recording.
+    monkeypatch.setattr(
+        debleed_pipeline,
+        "_track_raw_path",
+        lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("_track_raw_path called")),
+    )
+    assert resolve_effective_source_path(project, host_track, base_clip, raw_host) == raw_host
+    monkeypatch.undo()
+
+    # 2. Multi-clip caching across track_grid + placed_track_audio when de-bleed is active,
+    #    preserving distinct restored derivatives for clips with bleed_restore regions.
+    run_project_debleed(project, defaults=load_defaults())
+    host_track = next(t for t in project.tracks if t.id == "host")
+    debleed_path = current_debleed_path(project, host_track)
+    assert debleed_path is not None
+
+    clips = [
+        Clip(
+            id=f"h_{i}",
+            track_id="host",
+            source_start=float(i),
+            source_end=float(i) + 0.8,
+            timeline_start=float(i),
+        )
+        for i in range(4)
+    ]
+    clips[2].bleed_restore = ClipBleedRestore(
+        source_sha256=sha256_file(raw_host),
+        regions=[SourceSpan(start_s=2.1, end_s=2.5)],
+    )
+    project.clips = [c for c in project.clips if c.track_id != "host"] + clips
+
+    eff_calls = 0
+    gf_calls = 0
+    real_eff = debleed_pipeline.resolve_effective_source_path
+    real_gf = timeline_render.gate_fill_paths
+
+    def spy_eff(proj, trk, clp, raw):
+        nonlocal eff_calls
+        eff_calls += 1
+        return real_eff(proj, trk, clp, raw)
+
+    def spy_gf(proj, trk, paths):
+        nonlocal gf_calls
+        gf_calls += 1
+        return real_gf(proj, trk, paths)
+
+    monkeypatch.setattr(debleed_pipeline, "resolve_effective_source_path", spy_eff)
+    monkeypatch.setattr(timeline_render, "gate_fill_paths", spy_gf)
+
+    grid = timeline_render.track_grid(project, host_track, clips)
+    placed = timeline_render.placed_track_audio(project, host_track, clips, grid=grid)
+
+    # Without caching: 4 clips * (track_grid + _spans_and_borrow + placed_track_audio) = 12 eff
+    # calls and 8 gf calls. With caching: 1 shared + 1 restore per pass = 4 eff, 4 gf total.
+    assert eff_calls <= 5
+    assert gf_calls <= 4
+
+    srcs = [s.path.resolve() for s in sources(placed.audio)]
+    assert srcs[0] == debleed_path.resolve()
+    assert srcs[1] == debleed_path.resolve()
+    assert srcs[3] == debleed_path.resolve()
+    assert srcs[2] != debleed_path.resolve() and srcs[2] != raw_host and srcs[2].is_file()
