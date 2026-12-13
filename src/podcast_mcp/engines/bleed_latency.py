@@ -28,11 +28,18 @@ from typing import Any, Literal
 
 import numpy as np
 
+from podcast_mcp.engines.bleed_echo import overlap_normalized_ncc
 from podcast_mcp.engines.envelope_lag import LEVEL_FLOOR_DB, PEER_OPEN_DB, envelope_lag
 
 FRAME_SEC = 0.03
 HOP_SEC = 0.005
 MAX_LAG_SEC = 0.5
+COARSE_STRIDE = 10
+MAX_COARSE_LAG_SEC = 15.0
+COARSE_MIN_CORRELATION = 0.25
+COARSE_MIN_Z_SCORE = 3.5
+_MIN_COARSE_BLOCKS = 200
+_MIN_COARSE_QUIET_BLOCKS = 40
 WINDOW_SEC = 30.0
 DOMINANCE_DB = 6.0
 MIN_WINDOW_FRAMES = 100
@@ -215,6 +222,95 @@ def _settled(times: np.ndarray, lags: np.ndarray, tolerance_sec: float) -> np.nd
     return near
 
 
+def _shift_source_envelope(
+    source: np.ndarray, count: int, shift_hops: int
+) -> tuple[np.ndarray, int, int]:
+    """Return ``source`` shifted left by ``shift_hops`` (`shifted[t] = source[t + shift_hops]`)
+    and the inclusive/exclusive unpadded index range ``[lo_offset, hi_end]`` on ``[0, count)``."""
+    if shift_hops == 0:
+        return source[:count], 0, count
+    if shift_hops > 0:
+        avail = source[shift_hops : shift_hops + count]
+        if avail.size < count:
+            shifted = np.concatenate([avail, np.full(count - avail.size, LEVEL_FLOOR_DB)])
+        else:
+            shifted = avail
+        hi = min(count, max(0, source.size - shift_hops))
+        return shifted, 0, hi
+    pad_n = min(-shift_hops, count)
+    shifted = np.concatenate([np.full(pad_n, LEVEL_FLOOR_DB), source[: max(0, count - pad_n)]])
+    return shifted, pad_n, count
+
+
+def _fine_window_lags(
+    source: np.ndarray,
+    mic: np.ndarray,
+    *,
+    mic_over_source_db: float,
+    shift_hops: int = 0,
+) -> list[tuple[float, float]]:
+    """Measure ``±MAX_LAG_SEC`` window lags against ``source`` shifted by ``shift_hops``."""
+    count = min(source.size, mic.size)
+    reach = round(MAX_LAG_SEC / HOP_SEC)
+    shifted, valid_lo, valid_hi = _shift_source_envelope(source, count, shift_hops)
+    first_lo = max(reach, valid_lo + reach)
+    first_hi = min(count - reach, valid_hi - reach)
+    if first_hi <= first_lo:
+        return []
+    floor = np.full(reach, LEVEL_FLOOR_DB)
+    padded = np.concatenate([floor, shifted, floor])
+    near = np.lib.stride_tricks.sliding_window_view(padded, 2 * reach + 1).max(axis=1)
+    mask = (near > PEER_OPEN_DB) & (near - mic[:count] >= DOMINANCE_DB + mic_over_source_db)
+    step = round(WINDOW_SEC / HOP_SEC)
+    rows: list[tuple[float, float]] = []
+    for first in range(first_lo, first_hi, step):
+        frames = first + np.flatnonzero(mask[first : min(first + step, first_hi)])
+        found = envelope_lag(
+            mic, shifted, frames, reach=reach, hop_sec=HOP_SEC, min_frames=MIN_WINDOW_FRAMES
+        )
+        if found is not None and found.supported:
+            rows.append((first * HOP_SEC, (found.lag + shift_hops) * HOP_SEC))
+    return rows
+
+
+def _coarse_bleed_shift_hops(source: np.ndarray, mic: np.ndarray) -> int | None:
+    """Fast FFT coarse lag estimate on ``0.05 s`` envelopes when ``|lag| > MAX_LAG_SEC``."""
+    count = min(source.size, mic.size)
+    n_blocks = count // COARSE_STRIDE
+    if n_blocks < _MIN_COARSE_BLOCKS:
+        return None
+    coarse_hop = HOP_SEC * COARSE_STRIDE
+    limit_sec = min(MAX_COARSE_LAG_SEC, n_blocks * coarse_hop * 0.25)
+    if limit_sec < MAX_LAG_SEC:
+        return None
+    sc = source[: n_blocks * COARSE_STRIDE].reshape(n_blocks, COARSE_STRIDE).mean(axis=1)
+    mc = mic[: n_blocks * COARSE_STRIDE].reshape(n_blocks, COARSE_STRIDE).mean(axis=1)
+    mask = (mc < -DOMINANCE_DB).astype(np.float64)
+    if int(np.count_nonzero(mask)) < _MIN_COARSE_QUIET_BLOCKS:
+        return None
+    lags, scores = overlap_normalized_ncc(
+        mc, sc, round(1.0 / coarse_hop), max_lag_sec=limit_sec, mask=mask, signed=True
+    )
+    if scores.size == 0:
+        return None
+    best_idx = int(np.argmax(scores))
+    peak = float(scores[best_idx])
+    if peak < COARSE_MIN_CORRELATION:
+        return None
+    env_lag_sec = float(-lags[best_idx] * coarse_hop)
+    if abs(env_lag_sec) < MAX_LAG_SEC - coarse_hop:
+        return None
+    excl = max(1, round(MAX_LAG_SEC / coarse_hop))
+    bg_mask = np.ones(scores.size, dtype=bool)
+    bg_mask[max(0, best_idx - excl) : min(scores.size, best_idx + excl + 1)] = False
+    bg = scores[bg_mask]
+    bg_std = float(np.std(bg)) if bg.size else 0.0
+    z_score = (peak - float(np.mean(bg))) / max(bg_std, 1e-6) if bg.size else 0.0
+    if z_score < COARSE_MIN_Z_SCORE:
+        return None
+    return round(env_lag_sec / HOP_SEC)
+
+
 def measure_pair(
     source: np.ndarray,
     mic: np.ndarray,
@@ -231,26 +327,25 @@ def measure_pair(
     ``mic_over_source_db`` is the mic's reference level less the source's. Frames count
     where the source is open within reach and out-levels the mic, as recorded, by
     ``DOMINANCE_DB``: the source talks and the mic carries only its copy. The
-    neighbourhood maximum keeps that mask the same at every candidate lag. A window
-    counts when it settles (:func:`_settled`); the lag is their median and drift is a
-    trend inside the runs between steps beyond ``deadband_sec``, so a latency that steps
-    and holds is not drift.
+    neighbourhood maximum keeps that mask the same at every candidate lag. When no bleed
+    is found within ``±MAX_LAG_SEC``, a coarse ``50 ms`` envelope sweep up to
+    ``±MAX_COARSE_LAG_SEC`` proposes a macro lag verified by the same windowed scorer.
+    A window counts when it settles (:func:`_settled`); the lag is their median and drift
+    is a trend inside the runs between steps beyond ``deadband_sec``, so a latency that
+    steps and holds is not drift.
     """
-    count = min(source.size, mic.size)
-    reach = round(MAX_LAG_SEC / HOP_SEC)
-    floor = np.full(reach, LEVEL_FLOOR_DB)
-    padded = np.concatenate([floor, source[:count], floor])
-    near = np.lib.stride_tricks.sliding_window_view(padded, 2 * reach + 1).max(axis=1)
-    mask = (near > PEER_OPEN_DB) & (near - mic[:count] >= DOMINANCE_DB + mic_over_source_db)
-    step = round(WINDOW_SEC / HOP_SEC)
-    rows: list[tuple[float, float]] = []
-    for first in range(reach, count - reach, step):
-        frames = first + np.flatnonzero(mask[first : min(first + step, count - reach)])
-        found = envelope_lag(
-            mic, source, frames, reach=reach, hop_sec=HOP_SEC, min_frames=MIN_WINDOW_FRAMES
-        )
-        if found is not None and found.supported:
-            rows.append((first * HOP_SEC, found.lag * HOP_SEC))
+    rows = _fine_window_lags(source, mic, mic_over_source_db=mic_over_source_db)
+    if len(rows) < MIN_SUPPORTED_WINDOWS:
+        coarse_hops = _coarse_bleed_shift_hops(source, mic)
+        if coarse_hops is not None:
+            coarse_rows = _fine_window_lags(
+                source,
+                mic,
+                mic_over_source_db=mic_over_source_db,
+                shift_hops=coarse_hops,
+            )
+            if len(coarse_rows) >= MIN_SUPPORTED_WINDOWS:
+                rows = coarse_rows
     if len(rows) < MIN_SUPPORTED_WINDOWS:
         return PairLag(source_track_id, mic_track_id, None, len(rows), 0, None, None, "no_bleed")
     times, lags = (np.array(column) for column in zip(*rows, strict=True))

@@ -144,6 +144,9 @@ _BLOCK_ALIGN_OFFSET = 12  # nBlockAlign within the ``fmt `` body
 _SAMPLE_FORMAT_TAGS = {struct.pack("<H", tag) for tag in (1, 3, 6, 7, _FORMAT_EXTENSIBLE)}
 
 
+_ZERO_SKIP_CHUNK = 1 << 20  # 1 MiB (divisible by 8 to keep 8-byte RIFF alignment)
+
+
 def cut_off_audio(path: Path) -> bool:
     """Whether ``path`` holds no whole audio frame: under 12 bytes (nothing decodes that), or a
     RIFF/RF64 WAVE whose chunks run out before ``data``, or whose ``data`` chunk holds less than
@@ -160,6 +163,16 @@ def cut_off_audio(path: Path) -> bool:
                 return False
             frame = 1
             while len(chunk := fh.read(8)) == 8:
+                if chunk == b"\x00\x00\x00\x00\x00\x00\x00\x00":
+                    # An uninitialized zero run reads as 8-byte size=0 chunks; skip aligned 1 MiB
+                    # blocks instead of looping 8 bytes at a time across multi-MiB zero files.
+                    while buf := fh.read(_ZERO_SKIP_CHUNK):
+                        stripped = buf.lstrip(b"\x00")
+                        if stripped:
+                            aligned = ((len(buf) - len(stripped)) // 8) * 8
+                            fh.seek(aligned - len(buf), 1)
+                            break
+                    continue
                 name, size = struct.unpack("<4sI", chunk)
                 if name == b"data":
                     return end - fh.tell() < frame
