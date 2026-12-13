@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Page, type Response, test } from "@playwright/test";
 import { loseConnectionOnLoad, NARROW_PHONE, SIZES } from "./guestLink";
 import { guestLinkAudio, guestSavedCopy } from "./offlineQueue";
 import { playButton } from "./playback";
@@ -96,21 +96,39 @@ for (const [role, phone] of [
                 .catch(() => undefined);
             const pill = page.locator(".sys-player-pill.sys-pill--danger");
 
-            await openGuestShare(page, token);
-            await dismissHint();
-            await expect
-              .poll(async () =>
-                (await savedOccurrences(page, token)).map((o) => o.bakesMutes),
-              )
-              .toContain(false);
-            const [occurrence] = await savedOccurrences(page, token);
-            const alternateChunk = page.waitForResponse((response) =>
-              new URL(response.url()).pathname.endsWith(
-                `/${occurrence!.artifactId}/0`,
-              ),
-            );
-            await playButton(page).click();
-            expect((await alternateChunk).ok()).toBe(true);
+            // Set up the chunk response listener before opening the share because
+            // AudioWorklet setLayout eagerly requests chunk 0 on load (#5686).
+            const chunkResponses: Array<{ pathname: string; ok: boolean }> = [];
+            const onChunkResponse = (response: Response) => {
+              const { pathname } = new URL(response.url());
+              if (/\/daw\/proxy\/[^/]+\/[^/]+\/\d+$/.test(pathname)) {
+                chunkResponses.push({ pathname, ok: response.ok() });
+              }
+            };
+            page.on("response", onChunkResponse);
+            try {
+              await openGuestShare(page, token);
+              await dismissHint();
+              await expect
+                .poll(async () =>
+                  (await savedOccurrences(page, token)).map(
+                    (o) => o.bakesMutes,
+                  ),
+                )
+                .toContain(false);
+              const [occurrence] = await savedOccurrences(page, token);
+              await playButton(page).click();
+              await expect
+                .poll(
+                  () =>
+                    chunkResponses.find((r) =>
+                      r.pathname.endsWith(`/${occurrence!.artifactId}/0`),
+                    )?.ok,
+                )
+                .toBe(true);
+            } finally {
+              page.off("response", onChunkResponse);
+            }
             await expect.poll(started).toBeGreaterThan(0);
             await expect
               .poll(async () => (await guestLinkAudio(page, token)).entries)

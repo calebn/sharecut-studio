@@ -9,6 +9,7 @@ import {
 import { switchE2eProject } from "./shareableProject";
 import { goToStage, openProject } from "./stageNav";
 import {
+  isRouteTeardownError,
   openScript,
   SCRIPT_SELECTED,
   SCRIPT_WORD,
@@ -54,9 +55,17 @@ async function holdAppliedWordCut(page: Page) {
         await route.continue();
         return;
       }
-      const response = await route.fetch();
-      await reply.promise;
-      await route.fulfill({ response });
+      try {
+        const response = await route.fetch();
+        await reply.promise;
+        await route.fulfill({ response });
+      } catch (error) {
+        if (isRouteTeardownError(page, error)) {
+          await route.abort().catch(() => undefined);
+          return;
+        }
+        throw error;
+      }
     },
   );
   return reply;
@@ -191,8 +200,9 @@ for (const cutReply of ["settled", "pending"] as const) {
     });
     const reply =
       cutReply === "pending" ? await holdAppliedWordCut(page) : null;
+    let peer: Page | null = null;
     try {
-      const peer = await peerContext.newPage();
+      peer = await peerContext.newPage();
       await servePendingEditsCleared(peer);
       await openProject(peer, projectPath);
       const peerBody = await openScript(peer);
@@ -254,6 +264,12 @@ for (const cutReply of ["settled", "pending"] as const) {
       expect(await historyHead(page, projectPath)).toBe(cutHead);
     } finally {
       reply?.resolve();
+      await peer
+        ?.unrouteAll({ behavior: "ignoreErrors" })
+        .catch(() => undefined);
+      await page
+        .unrouteAll({ behavior: "ignoreErrors" })
+        .catch(() => undefined);
       await peerContext.close();
     }
   });

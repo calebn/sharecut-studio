@@ -18,6 +18,15 @@ export async function openScript(page: Page): Promise<Locator> {
   return body;
 }
 
+/** True when Playwright aborted or disposed an in-flight route response during teardown. */
+export function isRouteTeardownError(page: Page, error: unknown): boolean {
+  if (page.isClosed()) return true;
+  if (!(error instanceof Error)) return false;
+  return /Response has been disposed|Target page, context or browser has been closed|Route is already handled/i.test(
+    error.message,
+  );
+}
+
 /**
  * Serve the project without pending edits. Specs share one live project and
  * earlier ones leave suggested cuts behind; the Script folds the words under a
@@ -31,12 +40,20 @@ export async function servePendingEditsCleared(
   await page.route(
     (url) => new URL(url).pathname === "/api/document/state",
     async (route) => {
-      const response = await route.fetch();
-      const body = (await response.json()) as Record<string, unknown>;
-      const project = (body.project ?? body.patch) as Record<string, unknown>;
-      project.pending_edits = [];
-      transform?.(project);
-      await route.fulfill({ response, json: body });
+      try {
+        const response = await route.fetch();
+        const body = (await response.json()) as Record<string, unknown>;
+        const project = (body.project ?? body.patch) as Record<string, unknown>;
+        project.pending_edits = [];
+        transform?.(project);
+        await route.fulfill({ response, json: body });
+      } catch (error) {
+        if (isRouteTeardownError(page, error)) {
+          await route.abort().catch(() => undefined);
+          return;
+        }
+        throw error;
+      }
     },
   );
 }
