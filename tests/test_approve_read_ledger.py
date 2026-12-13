@@ -136,6 +136,7 @@ def test_approving_a_cut_reuses_before_placement_graph_for_heard_evidence(tmp_pa
     plain = timeline_render.unfiltered_track_audio(project, project.track_by_id("caleb"), defaults)
     assert plain is not None
     direct_heard = track_evidence.heard(project, "caleb", defaults)
+    track_evidence._RETAINED.clear()
     handed_heard = track_evidence.heard(project, "caleb", defaults, plain=plain)
     assert np.array_equal(direct_heard.jump.samples, handed_heard.jump.samples)
     assert np.array_equal(direct_heard.waveform.samples, handed_heard.waveform.samples)
@@ -177,3 +178,31 @@ def test_approving_a_cut_reuses_before_placement_graph_for_heard_evidence(tmp_pa
     )
     planned_declined = track_evidence._plan(declined_proj, "caleb", defaults, plain=plain)
     assert planned_declined == track_evidence.Declined.ENVELOPE
+
+    # Guard checks: when before has no explicit clips (full_span_clip fallback) or when Track
+    # metadata differs on candidate, before_plain_graph must remain None.
+    no_clips = _project(tmp_path / "no_clips")
+    no_clips_caleb = next(c for c in no_clips.clips if c.track_id == "caleb")
+    no_clips.clips = [c for c in no_clips.clips if c.track_id != "caleb"]
+    cand_split = no_clips.model_copy(deep=True)
+    cand_split.clips.append(
+        no_clips_caleb.model_copy(
+            update={"id": "c_cut", "source_start": 0.0, "source_end": 10.0, "timeline_start": 0.0}
+        )
+    )
+    no_clips_eff = cut_effects.completed_audio_effects(
+        no_clips, cand_split, frozenset({"pause"}), defaults=defaults
+    )
+    assert no_clips_eff and all(e.before_plain_graph is None for e in no_clips_eff)
+
+    changed_track_before = _project(tmp_path / "changed_track")
+    changed_track_after = changed_track_before.model_copy(deep=True)
+    changed_track_after.track_by_id("caleb").gain_db = -3.0
+    changed_track_after.clips = [
+        c.model_copy(update={"source_start": 0.5}) if c.track_id == "caleb" else c
+        for c in changed_track_after.clips
+    ]
+    changed_eff = cut_effects.completed_audio_effects(
+        changed_track_before, changed_track_after, frozenset({"pause"}), defaults=defaults
+    )
+    assert changed_eff and all(e.before_plain_graph is None for e in changed_eff)

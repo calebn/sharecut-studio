@@ -278,9 +278,9 @@ def _plan_as(monkeypatch: pytest.MonkeyPatch, override: dict[str, str | Declined
     """Plan each track in ``override`` as the named track's plan, or as the decline."""
     real = track_evidence._plan
 
-    def plan(project: EpisodeProject, track_id: str, defaults):  # type: ignore[no-untyped-def]
+    def plan(project: EpisodeProject, track_id: str, defaults, **kwargs):  # type: ignore[no-untyped-def]
         wanted = override.get(track_id, track_id)
-        return wanted if isinstance(wanted, Declined) else real(project, wanted, defaults)
+        return wanted if isinstance(wanted, Declined) else real(project, wanted, defaults, **kwargs)
 
     monkeypatch.setattr(track_evidence, "_plan", plan)
 

@@ -653,6 +653,7 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # #5841: raw_timeline_window in ungated_audio is unused by track_evidence; recorded
 # track-evidence samples and keys are unchanged.
 # #5839: prefer_debleed defaults to False on raw_timeline_window; samples/keys unchanged.
+# #2359: track_evidence.heard/_entry/_plan accept prebuilt unfiltered (Audio, curve) graphs while preserving exact decline/file-stamp semantics.
 EVIDENCE_CODE_PIN = "94c1d4d770ee7dcc"
 EVIDENCE_RECORD_REV_PIN = 3
 
