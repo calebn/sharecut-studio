@@ -42,7 +42,7 @@ function trackActionNeedsRoom(frame: HTMLElement): boolean {
   const available =
     Math.min(lane.bottom, bottom, viewport.top + viewport.height) -
     Math.max(lane.top, timelineChromeBottom(scroll), viewport.top);
-  const coarse = window.matchMedia("(pointer: coarse)").matches;
+  const coarse = window.matchMedia?.("(pointer: coarse)")?.matches ?? false;
   const needed =
     tokenHeightPx(
       frame,
@@ -135,18 +135,18 @@ export function useCompactTrackActions(
   useTriggerLayoutEffect(() => {
     if (!eligible) return;
     const viewport = window.visualViewport;
-    const pointer = window.matchMedia("(pointer: coarse)");
+    const pointer = window.matchMedia?.("(pointer: coarse)");
     window.addEventListener("resize", update);
     window.addEventListener("scroll", update);
-    viewport?.addEventListener("resize", update);
-    viewport?.addEventListener("scroll", update);
-    pointer.addEventListener("change", update);
+    viewport?.addEventListener?.("resize", update);
+    viewport?.addEventListener?.("scroll", update);
+    pointer?.addEventListener?.("change", update);
     return () => {
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update);
-      viewport?.removeEventListener("resize", update);
-      viewport?.removeEventListener("scroll", update);
-      pointer.removeEventListener("change", update);
+      viewport?.removeEventListener?.("resize", update);
+      viewport?.removeEventListener?.("scroll", update);
+      pointer?.removeEventListener?.("change", update);
     };
   }, [eligible, short, shell, key, inTools, openSheet, modal, routed]);
   useTriggerLayoutEffect(update, [short, shell, key, openSheet, modal]);
