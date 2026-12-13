@@ -13,11 +13,12 @@ gain stage driven by pre-Stage-1 RAW sidechains:
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 import numpy as np
 
+from podcast_mcp.engines.debleed_doubletalk import DoubleTalkConfig
 from podcast_mcp.engines.debleed_envelope import (
     COMB_FILTER_MAX_LAG_MS,
     PairBleedCoupling,
@@ -31,6 +32,7 @@ from podcast_mcp.engines.debleed_expander import (
 )
 from podcast_mcp.engines.debleed_similarity import (
     PairDirectionAssessment,
+    SimilarityOptions,
     resolve_pair_directions,
 )
 from podcast_mcp.engines.debleed_spectral import (
@@ -105,6 +107,52 @@ class HybridDebleedResult:
     stage2_regime: HybridRegime
     couplings: dict[tuple[str, str], PairBleedCoupling]
     spectral_reports: tuple[SpectralPairReport, ...]
+
+
+def refined_hybrid_config() -> HybridDebleedConfig:
+    """Variant 1 (``dsp_refined``): #5695 pre-compression DSP refinements for owner evaluation.
+
+    Adds adaptive local AGC-ratio tracking ``R(t)``, two-timescale (60/200 ms) similarity
+    with surge-proof double-talk guarding, power-domain & per-band overlap own-speech
+    protection, wideband modulation cue for laughter/breathy bleed, and log-envelope
+    coupling for quiet codec bleed under heavy crosstalk.
+    """
+    refined_dt = DoubleTalkConfig(
+        retention_engage_percentile=20.0,
+        retention_mid_gain_db=-3.5,
+        retention_span_db=1.5,
+        on_threshold=0.55,
+        off_threshold=0.30,
+        min_run_ms=120.0,
+    )
+    return HybridDebleedConfig(
+        spectral=replace(
+            _DEFAULT_SPECTRAL,
+            two_timescale_agc=True,
+            overlap_power_protect=True,
+            broadband_mod_cue=True,
+            log_envelope_coupling=True,
+            fast_agc_track=True,
+        ),
+        residual_expander=replace(
+            _DEFAULT_RESIDUAL_EXPANDER,
+            two_timescale_agc=True,
+            overlap_power_protect=True,
+            broadband_mod_cue=True,
+            log_envelope_coupling=True,
+            adaptive_local_ratio=True,
+            double_talk=refined_dt,
+        ),
+        remote_expander=replace(
+            _DEFAULT_REMOTE_EXPANDER,
+            two_timescale_agc=True,
+            overlap_power_protect=True,
+            broadband_mod_cue=True,
+            log_envelope_coupling=True,
+            adaptive_local_ratio=True,
+            double_talk=refined_dt,
+        ),
+    )
 
 
 def _select_stage2_regime(
@@ -223,8 +271,23 @@ def apply_hybrid_debleed(
             total_samples,
             pair_lags_ms=pair_lags_ms,
             max_lag_sec=cfg.spectral.max_lag_sec,
+            log_envelope=cfg.spectral.log_envelope_coupling
+            or cfg.residual_expander.log_envelope_coupling,
         )
-        global_dirs = resolve_pair_directions(tracks, sample_rate, prof_map, global_cpls)
+        global_dirs = resolve_pair_directions(
+            tracks,
+            sample_rate,
+            prof_map,
+            global_cpls,
+            options=SimilarityOptions(
+                two_timescale_agc=cfg.spectral.two_timescale_agc
+                or cfg.residual_expander.two_timescale_agc,
+                overlap_power_protect=cfg.spectral.overlap_power_protect
+                or cfg.residual_expander.overlap_power_protect,
+                broadband_mod_cue=cfg.spectral.broadband_mod_cue
+                or cfg.residual_expander.broadband_mod_cue,
+            ),
+        )
     block_len = round(cfg.block_sec * sample_rate)
     if cfg.block_sec <= 0.0 or total_samples <= round(block_len * 1.25):
         return _apply_hybrid_block(
