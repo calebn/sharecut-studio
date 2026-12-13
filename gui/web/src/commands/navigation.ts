@@ -1,6 +1,7 @@
 import { flushSync } from "react-dom";
 import { patchComment } from "../api";
 import { seekLimitSec } from "../audio/proxyMath";
+import { isFrozenReviewKey } from "../frozenReview";
 import { followCapsOf, planGoTo } from "../presence/goToPlan";
 import { withSettledPreviewTransport } from "../presence/previewTransportPublication";
 import { rosterEntry } from "../presence/roster";
@@ -20,7 +21,11 @@ import { clampToSession, playheadNudgeStepSec } from "../utils/time";
 import { toastCopy } from "../utils/toastCatalog";
 import { registerCommand } from "./execute";
 import { seekReveal } from "./seek";
-import { shuttleBack, shuttleForward } from "./shuttle";
+import {
+  REVERSE_PUBLISHED_REASON,
+  shuttleBack,
+  shuttleForward,
+} from "./shuttle";
 import type { ExecuteResult } from "./types";
 import { cancelUserStageSwitch, markUserStageSwitch } from "./userStageSwitch";
 
@@ -63,13 +68,29 @@ export function registerNavigationCommands(): void {
     return { status: "ok" };
   });
 
-  const shuttle = (step: () => void): ExecuteResult => {
+  const shuttle = (step: () => void, allowFrozen = true): ExecuteResult => {
     const s = useDawStore.getState();
     const reason = transportAvailability(s).togglePlay;
     if (reason !== undefined) {
       return { status: "disabled", reason };
     }
+    if (!allowFrozen && isFrozenReviewKey(s.projectPath)) {
+      s.announceStatus(REVERSE_PUBLISHED_REASON, { toast: false });
+      return {
+        status: "disabled",
+        reason: REVERSE_PUBLISHED_REASON,
+        told: true,
+      };
+    }
     s.stopFollow("local");
+    if (s.sourcePreview !== null) {
+      return withSettledPreviewTransport(() => {
+        // Exit owned source preview cleanly with a false->true play edge so timeline proxy resumes.
+        flushSync(() => s.setIsPlaying(false));
+        step();
+        return { status: "ok" };
+      });
+    }
     step();
     return { status: "ok" };
   };
@@ -83,7 +104,7 @@ export function registerNavigationCommands(): void {
     s.cyclePlaybackSpeed();
     return { status: "ok" };
   });
-  registerCommand("transport.shuttleBack", () => shuttle(shuttleBack));
+  registerCommand("transport.shuttleBack", () => shuttle(shuttleBack, false));
   registerCommand("transport.shuttleForward", () => shuttle(shuttleForward));
 
   registerCommand("transport.seek", (args) => {

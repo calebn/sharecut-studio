@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { playbackPositionSec } from "../audio/playbackClock";
+import { isFrozenReviewKey } from "../frozenReview";
 import {
   expectedPlayheadSec,
   followerPlayRate,
@@ -11,6 +12,7 @@ import {
 } from "../presence/followSync";
 import { sessionClientList } from "../presence/roster";
 import { useDawStore } from "../state/dawStore";
+import { effectiveChosen } from "../state/playbackSpeed";
 
 const CORRECTION_MS = 250;
 const STARTUP_RATE_ADJUSTMENT = 0.03;
@@ -63,33 +65,49 @@ export function useFollowTransport(): void {
       // The leader's real signed rate on every live path, so expected and local position stay in step.
       const baseRate = leaderRate(t.rate);
       if (!Number.isFinite(expected)) return;
+      const frozen = isFrozenReviewKey(s.projectPath);
+      const safeRate = frozen && baseRate < 0 ? effectiveChosen(s) : baseRate;
+      if (frozen && t.playing && baseRate < 0) {
+        if (s.isPlaying) s.setIsPlaying(false);
+        if (Math.abs(s.playheadSec - expected) > 0.05) {
+          s.setPlayheadSec(expected);
+        }
+        s.setPlaybackRate(safeRate);
+        nudgeClock.startedAt = null;
+        playbackPhase = { kind: "steady" };
+        previousPlaying = false;
+        return;
+      }
       if (!t.playing) playbackPhase = { kind: "steady" };
       if (previousPlaying !== true && t.playing) {
         s.setPlayheadSec(expected);
-        s.setPlaybackRate(baseRate);
+        s.setPlaybackRate(safeRate);
         s.setIsPlaying(true);
         playbackPhase = { kind: "waiting", seeked: false };
       } else if (!t.playing && (previousPlaying === true || s.isPlaying)) {
         s.setIsPlaying(false);
         s.setPlayheadSec(t.playhead_sec);
-        s.setPlaybackRate(baseRate);
+        s.setPlaybackRate(safeRate);
         nudgeClock.startedAt = null;
       } else if (t.playing && s.isPlaying && seek) {
         s.setPlayheadSec(expected);
-        s.setPlaybackRate(baseRate);
+        s.setPlaybackRate(safeRate);
         playbackPhase = { kind: "waiting", seeked: true };
       } else if (t.playing && s.isPlaying) {
         const localPosition = playbackPositionSec();
         if (playbackPhase.kind !== "steady") {
-          if (localPosition == null) return;
+          if (localPosition == null) {
+            s.setPlaybackRate(baseRate);
+            return;
+          }
           const errorSec = expected - localPosition;
           const nowMs = performance.now();
           if (playbackPhase.kind === "waiting") {
             const startupPlan = planCorrection(localPosition, expected);
             if (startupPlan.action === "seek") {
+              s.setPlaybackRate(baseRate);
               if (playbackPhase.seeked) {
                 playbackPhase = { kind: "steady" };
-                s.setPlaybackRate(baseRate);
               } else {
                 playbackPhase = { kind: "waiting", seeked: true };
                 s.setPlayheadSec(startupPlan.toSec);
@@ -149,7 +167,7 @@ export function useFollowTransport(): void {
         if (Math.abs(s.playheadSec - t.playhead_sec) > 0.05) {
           s.setPlayheadSec(t.playhead_sec);
         }
-        s.setPlaybackRate(baseRate);
+        s.setPlaybackRate(safeRate);
       }
       previousPlaying = t.playing;
     };
