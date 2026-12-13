@@ -31,6 +31,16 @@ export const useTrackActionsInTools = () =>
 
 const BAR = ".edit-workspace > .sys-actions--floating";
 
+function menuTriggerFor(scope: ParentNode | null, target: HTMLElement) {
+  const menu = target.closest('[role="menu"]');
+  if (!menu?.id || !scope) return undefined;
+  return Array.from(
+    scope.querySelectorAll<HTMLElement>(
+      '[aria-haspopup="menu"][aria-controls]',
+    ),
+  ).find((control) => control.getAttribute("aria-controls") === menu.id);
+}
+
 function trackActionNeedsRoom(frame: HTMLElement): boolean {
   const scroll = frame.querySelector<HTMLElement>(".timeline-scroll");
   const player = frame.querySelector<HTMLElement>(".stage-frame-player");
@@ -104,15 +114,18 @@ export function useCompactTrackActions(
     if (next === routed) return;
     if (next !== null) {
       const active = document.activeElement;
-      if (
-        active instanceof HTMLElement &&
-        el.querySelector(BAR)?.contains(active)
-      ) {
+      const bar = el.querySelector(BAR);
+      const focused =
+        active instanceof HTMLElement
+          ? (menuTriggerFor(bar, active) ??
+            (bar?.contains(active) ? active : undefined))
+          : undefined;
+      if (focused) {
         restore.current = {
           key,
           label:
-            active.getAttribute("aria-label") ??
-            active.getAttribute("title") ??
+            focused.getAttribute("aria-label") ??
+            focused.getAttribute("title") ??
             "",
           trigger: tools.current,
           entered: false,
@@ -184,14 +197,10 @@ export function useCompactTrackActions(
         .closest('[role="dialog"]')
         ?.querySelector(".tools-sheet");
       const inDock = target.closest(".sys-actions--dock");
-      const menu = target.closest('[role="menu"]');
-      const inDockMenu =
-        menu?.id &&
-        Array.from(
-          document.querySelectorAll(
-            ".tools-sheet .sys-actions--dock [aria-controls]",
-          ),
-        ).some((control) => control.getAttribute("aria-controls") === menu.id);
+      const inDockMenu = menuTriggerFor(
+        document.querySelector(".tools-sheet .sys-actions--dock"),
+        target,
+      );
       if (
         inTools &&
         key !== null &&
