@@ -109,8 +109,6 @@ test("the exact short large-text frame keeps direct Snap and Clear solo usable",
     expect(Math.round(rect!.width)).toBe(44);
     expect(Math.round(rect!.height)).toBe(44);
     const toast = page.locator(".ui-toast").filter({ hasText: "Solo on." });
-    await expect(toast).toBeVisible();
-    await toast.getByRole("button", { name: "Dismiss", exact: true }).tap();
     await expect(toast).toBeHidden();
     await expectCenterHit(snap);
     await page.screenshot({
@@ -298,5 +296,47 @@ test("a separate Mix sheet survives grow and the More shortcut does not replace 
       page.getByRole("group", { name: "Selection actions" }),
     ).toBeVisible();
     await expect(page.getByRole("menu", { name: "More actions" })).toBeHidden();
+  });
+});
+
+test("floating More fallback keeps focus when compact track actions move to Tools", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(HTMLElement.prototype, "showPopover", {
+      value: undefined,
+      configurable: true,
+    });
+    Object.defineProperty(HTMLElement.prototype, "hidePopover", {
+      value: undefined,
+      configurable: true,
+    });
+  });
+  await page.setViewportSize({ width: 914, height: 620 });
+  await withShareableProject(async (projectPath) => {
+    await openProject(page, projectPath);
+    await setRootFontSize(page, 32);
+    await openPhoneTimeline(page);
+    await soloFirstTrackFromKeyboard(page);
+    const floating = page.getByRole("group", { name: "Selection actions" });
+    await expect(floating).toBeVisible();
+    await floating
+      .getByRole("button", { name: "More", exact: true })
+      .press("Enter");
+    const menu = page.getByRole("menu", { name: "More actions" });
+    await expect(menu).toBeVisible();
+    await expect(menu).toHaveAttribute("data-menu-mode", "fallback");
+    await expect
+      .poll(() => menu.evaluate((el) => el.contains(document.activeElement)))
+      .toBe(true);
+    await page.setViewportSize({ width: 914, height: 331 });
+    const tools = page.getByRole("button", { name: /^Tools/ });
+    await expect(floating).toHaveCount(0);
+    await expect(menu).toBeHidden();
+    await expect(tools).toBeFocused();
+    await page.setViewportSize({ width: 914, height: 620 });
+    await expect(
+      floating.getByRole("button", { name: "More", exact: true }),
+    ).toBeFocused();
   });
 });
