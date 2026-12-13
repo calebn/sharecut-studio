@@ -1433,12 +1433,10 @@ test.describe("Stage shell on a phone", () => {
     page,
   }) => {
     await withShareableProject(async (projectPath) => {
-      const premix = path.join(
-        path.dirname(projectPath),
-        "artifacts",
-        "premix.wav",
+      fs.writeFileSync(
+        path.join(path.dirname(projectPath), "raw", "reference.wav"),
+        "not audio",
       );
-      fs.writeFileSync(premix, "not audio");
       for (const [width, height] of [
         [360, 780],
         [390, 844],

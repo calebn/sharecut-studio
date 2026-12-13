@@ -1,4 +1,5 @@
 import { expect, type Page, type TestInfo } from "@playwright/test";
+import { installAudioTap } from "./audioTap";
 import {
   acceptedEnvelopeCommand,
   addEnvelopePoint,
@@ -671,6 +672,7 @@ test.describe("host envelope playback", () => {
           receipts,
         );
         try {
+          await installAudioTap(page);
           await openEnvelope(page, projectPath, "dark", receipts);
           const { proveHostEnvelopePlayback, compareConstantEnvelopePcm } =
             await import("./envelopePlaybackEvidence");
