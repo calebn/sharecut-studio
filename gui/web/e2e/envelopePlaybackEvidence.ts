@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
+import fs from "node:fs";
 import { expect, type Page } from "@playwright/test";
 import { drainAudioTap } from "./audioTap";
 import type { InteractionReceipt } from "./interactionEvidence";
 import { setAudition } from "./stageNav";
 import { parseTimecodeSec } from "./timecode";
+import { trackHeaderButton, trackHeaderOf } from "./trackHeader";
 
 function loudestRms(frames: readonly number[][]): number {
   let loudest = 0;
@@ -16,6 +18,14 @@ function loudestRms(frames: readonly number[][]): number {
   return loudest;
 }
 
+function trackLabelForId(projectPath: string, trackId: string): string {
+  const data = JSON.parse(fs.readFileSync(projectPath, "utf8")) as {
+    timeline?: { tracks?: Array<{ id?: string; label?: string }> };
+  };
+  const track = data.timeline?.tracks?.find((t) => t.id === trackId);
+  return track?.label ?? trackId;
+}
+
 export async function proveHostEnvelopePlayback(
   page: Page,
   projectPath: string,
@@ -25,12 +35,22 @@ export async function proveHostEnvelopePlayback(
   let primary: unknown;
   let phase = "arm-proxy-observer";
   const clock = page.locator(".sys-player-now").first();
+  const label = trackLabelForId(projectPath, trackId);
+  const header = trackHeaderOf(trackHeaderButton(page, label));
+  const solo = header.locator('button[data-kind="solo"]');
+  let soloedByUs = false;
   let startSec = 0;
   let endSec = 0;
   let heardRms = 0;
   let stemUrl = "";
   try {
     await setAudition(page, "fx");
+    await header.hover();
+    if ((await solo.getAttribute("aria-pressed")) !== "true") {
+      await solo.click();
+      soloedByUs = true;
+      await expect(solo).toHaveAttribute("aria-pressed", "true");
+    }
     await page.locator(".sys-player-time").first().click();
     const goToTime = page.getByRole("textbox", { name: "Go to time" });
     await goToTime.fill("2s");
@@ -49,7 +69,7 @@ export async function proveHostEnvelopePlayback(
           endSec = parseTimecodeSec(await clock.innerText());
           const drained = await drainAudioTap(page);
           heardRms = Math.max(heardRms, loudestRms(drained.frames));
-          return endSec - startSec > 0.3 && heardRms > 0.005;
+          return endSec - startSec > 0.7 && heardRms > 0.005;
         },
         { message: "host proxy playback advances with audible audio" },
       )
@@ -93,6 +113,10 @@ export async function proveHostEnvelopePlayback(
     primary = error;
     throw error;
   } finally {
+    if (soloedByUs) {
+      await header.hover().catch(() => undefined);
+      await solo.click().catch(() => undefined);
+    }
     receipts.push({
       checkpoint: "host-proxy-stem-observer-terminal",
       observation: {

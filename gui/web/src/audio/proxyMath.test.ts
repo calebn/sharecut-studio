@@ -1431,11 +1431,22 @@ describe("proxyClipsByTrack", () => {
       tracks: [
         { id: "host" } as never,
         { id: "guest" } as never,
+        { id: "cleared", timeline_empty: true } as never,
         { id: "silent" } as never,
       ],
       clips: { tracks: {}, clip_count: 0 },
     };
-    const expanded = proxyClipsByTrack(project, manifestWithTwo);
+    const expanded = proxyClipsByTrack(project, {
+      ...manifestWithTwo,
+      tracks: {
+        ...manifestWithTwo.tracks,
+        cleared: {
+          ...base.tracks.host!,
+          hash: "c".repeat(16),
+          duration_sec: 30,
+        },
+      },
+    });
     expect(expanded.host).toHaveLength(1);
     expect(expanded.host?.[0]).toMatchObject({
       track_id: "host",
@@ -1448,6 +1459,7 @@ describe("proxyClipsByTrack", () => {
       track_id: "guest",
       timeline_end: 45,
     });
+    expect(expanded.cleared).toBeUndefined();
     expect(expanded.silent).toBeUndefined();
 
     // A clip placed on another lane whose origin is `host` suppresses the implicit host clip.

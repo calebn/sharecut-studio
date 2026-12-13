@@ -594,6 +594,7 @@ export function proxyClipsByTrack(
   }
   let expanded: Record<string, readonly ClipRow[]> | null = null;
   for (const track of project.tracks) {
+    if (track.timeline_empty) continue;
     if ((project.clips.tracks[track.id]?.length ?? 0) > 0) continue;
     if (originTrackIds.has(track.id)) continue;
     const manifestTrack = manifest.tracks[track.id];

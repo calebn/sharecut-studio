@@ -311,7 +311,10 @@ export function useProxyTransport(): boolean {
   }, [accepted, projectPath, projectEpoch, basisKey]);
 
   useEffect(() => {
-    if (!projectPath || frozenReview || !hasSourceAudio) return;
+    if (!projectPath || frozenReview || !hasSourceAudio) {
+      engineScopeRef.current = "";
+      return;
+    }
     let disposed = false;
     const scope = `${projectPath}|${projectEpoch}`;
     const retrying = engineScopeRef.current === scope;
