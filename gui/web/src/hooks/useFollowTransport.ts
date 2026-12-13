@@ -60,7 +60,7 @@ export function useFollowTransport(): void {
         now,
         s.project?.timeline_duration_sec ?? 1e9,
       );
-      // The leader's real published rate on every path, so expected and local position stay in step. On a live-episode link the proxy pitch-shifts any rate other than 1x (slice 2 limitation).
+      // The leader's real signed rate on every live path, so expected and local position stay in step.
       const baseRate = leaderRate(t.rate);
       if (!Number.isFinite(expected)) return;
       if (!t.playing) playbackPhase = { kind: "steady" };
@@ -106,7 +106,8 @@ export function useFollowTransport(): void {
               direction: errorSec < 0 ? -1 : 1,
               deadlineMs:
                 nowMs +
-                (Math.abs(errorSec) / (baseRate * STARTUP_RATE_ADJUSTMENT)) *
+                (Math.abs(errorSec) /
+                  (Math.abs(baseRate) * STARTUP_RATE_ADJUSTMENT)) *
                   1000 +
                 CORRECTION_MS,
             };
@@ -120,8 +121,10 @@ export function useFollowTransport(): void {
           } else {
             s.setPlaybackRate(
               followerPlayRate(
-                baseRate *
-                  (1 + playbackPhase.direction * STARTUP_RATE_ADJUSTMENT),
+                baseRate +
+                  playbackPhase.direction *
+                    Math.abs(baseRate) *
+                    STARTUP_RATE_ADJUSTMENT,
               ),
             );
           }
@@ -137,7 +140,9 @@ export function useFollowTransport(): void {
         if (plan.action === "seek") s.setPlayheadSec(plan.toSec);
         s.setPlaybackRate(
           followerPlayRate(
-            baseRate * (plan.action === "nudge" ? plan.rate : 1),
+            plan.action === "nudge"
+              ? baseRate + Math.abs(baseRate) * (plan.rate - 1)
+              : baseRate,
           ),
         );
       } else if (!t.playing) {

@@ -138,13 +138,14 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
   {
     id: "transport.shuttleBack",
     category: "transport",
-    label: "Jump back",
+    label: "Play in reverse (-1×, -2×, -4×)",
     keys: ["J"],
     bareKey: true,
     requireShift: false,
     noRepeat: true,
     when: "always",
-    notes: "Jumps back 3, 6, 12 s on quick repeats; no reverse audio",
+    notes:
+      "Plays in reverse at -1×, then -2× and -4× on repeats; L, K or Space returns to your speed",
   },
   {
     id: "transport.shuttleForward",
@@ -156,7 +157,7 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     noRepeat: true,
     when: "always",
     notes:
-      "Plays at your playback speed, then 2× and 4× on repeats; J, K or Space returns to it",
+      "Plays at your playback speed, then 2× and 4× on repeats; K or Space stops at it and J plays in reverse",
   },
   {
     id: "transport.cyclePlaybackSpeed",

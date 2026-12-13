@@ -2,7 +2,7 @@ export const COMMAND_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "transport.togglePlay": "Starts or stops playback from the playhead",
   "transport.stop":
     "Stops playback and puts the playhead back where it started",
-  "transport.shuttleBack": "Skips back 3, 6, then 12 seconds on quick repeats",
+  "transport.shuttleBack": "Plays in reverse at -1×, then steps to -2× and -4×",
   "transport.shuttleForward": "Plays at your speed, then steps up to 2× and 4×",
   "transport.cyclePlaybackSpeed":
     "Cycles playback through 1×, 1.25×, 1.5× and 2×",

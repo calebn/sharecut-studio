@@ -438,51 +438,78 @@ describe("usePresencePublisher", () => {
     }
   });
 
-  it("clamps the published rate to 0.5 to 4 and refuses the rest", () => {
+  it("clamps the published rate magnitude to 0.5..4 in either direction and refuses zero or non-finite", () => {
     expect(presenceRate(5)).toBe(4);
     expect(presenceRate(0.25)).toBe(0.5);
     expect(presenceRate(1.5)).toBe(1.5);
+    expect(presenceRate(-1)).toBe(-1);
+    expect(presenceRate(-2)).toBe(-2);
+    expect(presenceRate(-5)).toBe(-4);
+    expect(presenceRate(-0.25)).toBe(-0.5);
     expect(presenceRate(0)).toBeNull();
-    expect(presenceRate(-1)).toBeNull();
     expect(presenceRate(Number.NaN)).toBeNull();
   });
 
-  it.each([-1, 0])(
-    "publishes a hold at the live position while the rate is %s",
-    (rate) => {
-      const release = bindPlaybackClock(() => 7.5);
-      useDawStore.setState({
-        followingClientId: null,
-        isPlaying: true,
-        playheadSec: 7,
-        playbackRate: rate,
-        chosenPlaybackRate: 2,
+  it("publishes reverse playback state when the rate is negative", () => {
+    const release = bindPlaybackClock(() => 7.5);
+    useDawStore.setState({
+      followingClientId: null,
+      isPlaying: true,
+      playheadSec: 7,
+      playbackRate: -2,
+      chosenPlaybackRate: 1.5,
+    });
+    const sent: Record<string, unknown>[] = [];
+    const { unmount } = renderHook(() =>
+      usePresencePublisher((f) => sent.push(f), "Host"),
+    );
+    try {
+      const transports = sent.flatMap((f) => {
+        const t = (f.meta as { transport?: unknown }).transport;
+        return t ? [t as Record<string, unknown>] : [];
       });
-      const sent: Record<string, unknown>[] = [];
-      const { unmount } = renderHook(() =>
-        usePresencePublisher((f) => sent.push(f), "Host"),
-      );
-      try {
-        const transports = sent.flatMap((f) => {
-          const t = (f.meta as { transport?: unknown }).transport;
-          return t ? [t as Record<string, unknown>] : [];
-        });
-        expect(transports.length).toBeGreaterThan(0);
-        for (const t of transports)
-          expect(t).toEqual({ playing: false, playhead_sec: 7.5, rate: 2 });
-      } finally {
-        unmount();
-        release();
-      }
-    },
-  );
+      expect(transports.length).toBeGreaterThan(0);
+      for (const t of transports)
+        expect(t).toEqual({ playing: true, playhead_sec: 7.5, rate: -2 });
+    } finally {
+      unmount();
+      release();
+    }
+  });
 
-  it("publishes the playing state again when the rate snaps back", () => {
+  it("publishes a hold at the live position while the rate is 0", () => {
+    const release = bindPlaybackClock(() => 7.5);
+    useDawStore.setState({
+      followingClientId: null,
+      isPlaying: true,
+      playheadSec: 7,
+      playbackRate: 0,
+      chosenPlaybackRate: 2,
+    });
+    const sent: Record<string, unknown>[] = [];
+    const { unmount } = renderHook(() =>
+      usePresencePublisher((f) => sent.push(f), "Host"),
+    );
+    try {
+      const transports = sent.flatMap((f) => {
+        const t = (f.meta as { transport?: unknown }).transport;
+        return t ? [t as Record<string, unknown>] : [];
+      });
+      expect(transports.length).toBeGreaterThan(0);
+      for (const t of transports)
+        expect(t).toEqual({ playing: false, playhead_sec: 7.5, rate: 2 });
+    } finally {
+      unmount();
+      release();
+    }
+  });
+
+  it("publishes the playing state again when an unusable rate snaps back", () => {
     useDawStore.setState({
       followingClientId: null,
       isPlaying: true,
       playheadSec: 4,
-      playbackRate: -1,
+      playbackRate: 0,
       chosenPlaybackRate: 1,
     });
     const sent: Record<string, unknown>[] = [];

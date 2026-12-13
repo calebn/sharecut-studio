@@ -64,10 +64,11 @@ export const COMMANDS: Record<string, CommandDef> = {
   "transport.shuttleBack": {
     id: "transport.shuttleBack",
     category: "transport",
-    label: "Jump back",
+    label: "Play in reverse (-1×, -2×, -4×)",
     keywords: ["rewind", "shuttle", "reverse"],
     when: "always",
-    notes: "Jumps back 3 s, then 6 s, then 12 s on quick repeats",
+    notes:
+      "Plays in reverse at -1×, then steps to -2× and -4× on repeats; L, K or Space returns to forward speed",
     breaksFollow: true,
     announcesRefusal: true,
   },

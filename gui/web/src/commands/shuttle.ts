@@ -1,32 +1,20 @@
-import { seekLimitSec } from "../audio/proxyMath";
+import { isFrozenReviewKey } from "../frozenReview";
 import { useDawStore } from "../state/dawStore";
 import { effectiveChosen } from "../state/playbackSpeed";
-import { clampToSession } from "../utils/time";
 
-const BACK_STEPS_SEC = [3, 6, 12] as const;
-const REPEAT_WINDOW_MS = 1000;
 const SCAN_RATES = [2, 4] as const;
+const REVERSE_SCAN_RATES = [-1, -2, -4] as const;
 
-let backStep = 0;
-let lastBackAt = Number.NEGATIVE_INFINITY;
-
-export function resetShuttleEscalation(): void {
-  backStep = 0;
-  lastBackAt = Number.NEGATIVE_INFINITY;
-}
-
-useDawStore.subscribe((s, prev) => {
-  if ((prev.isPlaying && !s.isPlaying) || prev.projectPath !== s.projectPath) {
-    resetShuttleEscalation();
-  }
-});
+export const REVERSE_PUBLISHED_REASON =
+  "Reverse playback isn't available on a published copy.";
 
 export function shuttleForward(): void {
   const s = useDawStore.getState();
   const chosen = effectiveChosen(s);
-  const next = s.isPlaying
-    ? (SCAN_RATES.find((rate) => rate > s.playbackRate) ?? 4)
-    : chosen;
+  const next =
+    s.isPlaying && s.playbackRate > 0
+      ? (SCAN_RATES.find((rate) => rate > s.playbackRate) ?? 4)
+      : chosen;
   if (!s.isPlaying) s.setIsPlaying(true);
   s.setPlaybackRate(next);
   s.announceStatus(`Playing ${next}×`, { toast: false });
@@ -34,15 +22,15 @@ export function shuttleForward(): void {
 
 export function shuttleBack(): void {
   const s = useDawStore.getState();
-  const now = Date.now();
-  backStep =
-    now - lastBackAt < REPEAT_WINDOW_MS
-      ? Math.min(backStep + 1, BACK_STEPS_SEC.length - 1)
-      : 0;
-  lastBackAt = now;
-  const step = BACK_STEPS_SEC[backStep]!;
-  const duration = seekLimitSec(s.project);
-  s.setPlaybackRate(effectiveChosen(s));
-  s.setPlayheadSec(clampToSession(s.playheadSec - step, duration));
-  s.announceStatus(`Back ${step} s`, { toast: false });
+  if (isFrozenReviewKey(s.projectPath)) {
+    s.announceStatus(REVERSE_PUBLISHED_REASON, { toast: false });
+    return;
+  }
+  const next =
+    s.isPlaying && s.playbackRate < 0
+      ? (REVERSE_SCAN_RATES.find((rate) => rate < s.playbackRate) ?? -4)
+      : -1;
+  if (!s.isPlaying) s.setIsPlaying(true);
+  s.setPlaybackRate(next);
+  s.announceStatus(`Playing ${next}×`, { toast: false });
 }

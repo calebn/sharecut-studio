@@ -692,4 +692,50 @@ describe("useFollowTransport", () => {
       release();
     }
   });
+
+  it("tracks a reversing leader with signed aligning and steady drift nudges", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1000);
+    let audioPosition = 10.1;
+    const release = bindPlaybackClock(() => audioPosition);
+    const peer = (position: number, rate: number) => ({
+      client_id: "lead",
+      role: "viewer",
+      last_seen_ns: Date.now() * 1e6,
+      meta: {
+        transport: {
+          playing: true,
+          playhead_sec: position,
+          rate,
+          stamped_ns: Date.now() * 1e6,
+        },
+      },
+    });
+    useDawStore.setState({
+      followingClientId: "lead",
+      sessionClients: sessionRoster([peer(10, -2)]),
+    });
+    const { unmount } = renderHook(() => useFollowTransport());
+    try {
+      expect(useDawStore.getState().playbackRate).toBe(-2);
+      // After 250ms at -2x, expected is 9.5; localPosition 9.6 is behind in reverse -> -2.06x.
+      audioPosition = 9.6;
+      await act(() => vi.advanceTimersByTime(250));
+      expect(useDawStore.getState().playbackRate).toBeCloseTo(-2.06, 9);
+      // Crossing expected finishes startup alignment back to -2x.
+      audioPosition = 8.95;
+      await act(() => vi.advanceTimersByTime(250));
+      expect(useDawStore.getState().playbackRate).toBe(-2);
+      // Steady lag behind in reverse speeds up magnitude (-2.06x); ahead slows (-1.94x).
+      audioPosition = 8.6;
+      await act(() => vi.advanceTimersByTime(250));
+      expect(useDawStore.getState().playbackRate).toBeCloseTo(-2.06, 9);
+      audioPosition = 7.9;
+      await act(() => vi.advanceTimersByTime(250));
+      expect(useDawStore.getState().playbackRate).toBeCloseTo(-1.94, 9);
+    } finally {
+      unmount();
+      release();
+    }
+  });
 });

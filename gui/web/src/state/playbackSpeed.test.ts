@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rememberFrozenReview } from "../api/project";
-import {
-  resetShuttleEscalation,
-  shuttleBack,
-  shuttleForward,
-} from "../commands/shuttle";
+import { shuttleBack, shuttleForward } from "../commands/shuttle";
 import { confirmDeadLink } from "../hooks/useDeadLinkWatch";
 import { shareProjectKey } from "../shareMode";
 import { minimalProject, sampleTrack } from "../test/fixtures";
@@ -32,7 +28,6 @@ function hydrateHost() {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(1_000_000);
-  resetShuttleEscalation();
   resetPlaybackSpeedPrefStateForTests();
   resetProxyPitchStretchForTests();
   rememberFrozenReview("tok", false);
@@ -400,12 +395,8 @@ describe("shuttle from a chosen speed", () => {
     expect(s().playbackRate).toBe(4);
   });
 
-  it("K, Space and J come back to the chosen speed, which stays chosen", () => {
-    for (const back of [
-      () => s().togglePlaying(),
-      () => s().stopPlayback(),
-      () => shuttleBack(),
-    ]) {
+  it("K and Space come back to the chosen speed, while J starts reverse without changing chosen speed", () => {
+    for (const back of [() => s().togglePlaying(), () => s().stopPlayback()]) {
       shuttleForward();
       shuttleForward();
       expect(s().playbackRate).toBe(2);
@@ -415,6 +406,15 @@ describe("shuttle from a chosen speed", () => {
       expect(localStorage.getItem(PLAYBACK_SPEED_STORAGE_KEY)).toBe("1.5");
       useDawStore.setState({ isPlaying: false });
     }
+    shuttleForward();
+    shuttleForward();
+    expect(s().playbackRate).toBe(2);
+    shuttleBack();
+    expect([s().isPlaying, s().playbackRate]).toEqual([true, -1]);
+    expect(s().chosenPlaybackRate).toBe(1.5);
+    shuttleForward();
+    expect([s().isPlaying, s().playbackRate]).toEqual([true, 1.5]);
+    expect(localStorage.getItem(PLAYBACK_SPEED_STORAGE_KEY)).toBe("1.5");
   });
 });
 

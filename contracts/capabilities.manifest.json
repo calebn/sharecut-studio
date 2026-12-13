@@ -98,7 +98,7 @@
     },
     {
       "id": "daw.transport.shuttleBack",
-      "label": "Jump back",
+      "label": "Play in reverse (-1\u00d7, -2\u00d7, -4\u00d7)",
       "effect": "session",
       "service": "ShareCut Studio command bus \u2192 services/document",
       "industry_standard_key": true,
@@ -114,7 +114,7 @@
         "cli": "podcast session seek"
       },
       "omit": {},
-      "tooltip": "Jump back 3, 6, then 12 s on quick repeats",
+      "tooltip": "Play in reverse at -1\u00d7, then step to -2\u00d7 and -4\u00d7",
       "presence": {
         "cursor": "anchor",
         "follow": "look",
