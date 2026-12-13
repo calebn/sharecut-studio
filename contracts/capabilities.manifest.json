@@ -109,9 +109,8 @@
         "command": "transport.shuttleBack",
         "keyboard": "J",
         "mcp": [
-          "seek_session_tool"
-        ],
-        "cli": "podcast session seek"
+          "set_session_playing_tool"
+        ]
       },
       "omit": {},
       "tooltip": "Play in reverse at -1\u00d7, then step to -2\u00d7 and -4\u00d7",

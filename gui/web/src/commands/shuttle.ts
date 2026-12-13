@@ -11,13 +11,15 @@ export const REVERSE_PUBLISHED_REASON =
 export function shuttleForward(): void {
   const s = useDawStore.getState();
   const chosen = effectiveChosen(s);
+  const episodePlaying = s.isPlaying && s.sourcePreview === null;
   const next =
-    s.isPlaying && s.playbackRate > 0
+    episodePlaying && s.playbackRate > 0
       ? (SCAN_RATES.find((rate) => rate > s.playbackRate) ?? 4)
       : chosen;
-  if (!s.isPlaying) s.setIsPlaying(true);
-  s.setPlaybackRate(next);
-  s.announceStatus(`Playing ${next}×`, { toast: false });
+  if (s.sourcePreview !== null) s.setIsPlaying(false);
+  if (!episodePlaying) useDawStore.getState().setIsPlaying(true);
+  useDawStore.getState().setPlaybackRate(next);
+  useDawStore.getState().announceStatus(`Playing ${next}×`, { toast: false });
 }
 
 export function shuttleBack(): void {
@@ -26,11 +28,13 @@ export function shuttleBack(): void {
     s.announceStatus(REVERSE_PUBLISHED_REASON, { toast: false });
     return;
   }
+  const episodePlaying = s.isPlaying && s.sourcePreview === null;
   const next =
-    s.isPlaying && s.playbackRate < 0
+    episodePlaying && s.playbackRate < 0
       ? (REVERSE_SCAN_RATES.find((rate) => rate < s.playbackRate) ?? -4)
       : -1;
-  if (!s.isPlaying) s.setIsPlaying(true);
-  s.setPlaybackRate(next);
-  s.announceStatus(`Playing ${next}×`, { toast: false });
+  if (s.sourcePreview !== null) s.setIsPlaying(false);
+  if (!episodePlaying) useDawStore.getState().setIsPlaying(true);
+  useDawStore.getState().setPlaybackRate(next);
+  useDawStore.getState().announceStatus(`Playing ${next}×`, { toast: false });
 }

@@ -1,6 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bindPlaybackClock } from "../audio/playbackClock";
+import { rememberFrozenReview } from "../frozenReview";
 import { applyServerClock, resetServerClock } from "../presence/clock";
 import { shareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
@@ -15,6 +16,7 @@ describe("useFollowTransport", () => {
   afterEach(() => {
     vi.useRealTimers();
     resetServerClock();
+    rememberFrozenReview("frozen", false);
     useDawStore.setState({ chosenPlaybackRate: 1, playbackRate: 1 });
     localStorage.clear();
   });
@@ -733,6 +735,90 @@ describe("useFollowTransport", () => {
       audioPosition = 7.9;
       await act(() => vi.advanceTimersByTime(250));
       expect(useDawStore.getState().playbackRate).toBeCloseTo(-1.94, 9);
+    } finally {
+      unmount();
+      release();
+    }
+  });
+
+  it("holds a frozen-review follower paused at its chosen rate when a live peer reverses, and resumes forward play", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1000);
+    rememberFrozenReview("frozen", true);
+    useDawStore.getState().hydrate(shareProjectKey("frozen"), minimalProject());
+    useDawStore.getState().setPlaybackSpeed(1.5);
+    const peer = (position: number, rate: number, playing = true) => ({
+      client_id: "lead",
+      role: "editor",
+      last_seen_ns: Date.now() * 1e6,
+      meta: {
+        transport: {
+          playing,
+          playhead_sec: position,
+          rate,
+          stamped_ns: Date.now() * 1e6,
+        },
+      },
+    });
+    useDawStore.setState({
+      followingClientId: "lead",
+      sessionClients: sessionRoster([peer(10, 1.5, true)]),
+    });
+    const { unmount } = renderHook(() => useFollowTransport());
+    try {
+      expect(useDawStore.getState().isPlaying).toBe(true);
+      expect(useDawStore.getState().playbackRate).toBe(1.5);
+      act(() =>
+        useDawStore.getState().setSessionClients([peer(10.5, -2, true)]),
+      );
+      expect(useDawStore.getState().isPlaying).toBe(false);
+      expect(useDawStore.getState().playbackRate).toBe(1.5);
+      expect(useDawStore.getState().playheadSec).toBe(10.5);
+      await act(() => vi.advanceTimersByTime(500));
+      expect(useDawStore.getState().isPlaying).toBe(false);
+      expect(useDawStore.getState().playheadSec).toBeCloseTo(9.5, 5);
+      act(() =>
+        useDawStore.getState().setSessionClients([peer(9.5, 1.5, true)]),
+      );
+      expect(useDawStore.getState().isPlaying).toBe(true);
+      expect(useDawStore.getState().playbackRate).toBe(1.5);
+    } finally {
+      unmount();
+    }
+  });
+
+  it("updates playbackRate immediately on a direction flip even before the audio clock settles or when startup seeks", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1000);
+    let clockSec: number | null = null;
+    const release = bindPlaybackClock(() => clockSec);
+    const peer = (position: number, rate: number) => ({
+      client_id: "lead",
+      role: "viewer",
+      last_seen_ns: Date.now() * 1e6,
+      meta: {
+        transport: {
+          playing: true,
+          playhead_sec: position,
+          rate,
+          stamped_ns: Date.now() * 1e6,
+        },
+      },
+    });
+    useDawStore.setState({
+      followingClientId: "lead",
+      sessionClients: sessionRoster([peer(10, 2)]),
+    });
+    const { unmount } = renderHook(() => useFollowTransport());
+    try {
+      expect(useDawStore.getState().playbackRate).toBe(2);
+      // Rate flip with localPosition === null updates rate without a 250ms lag.
+      act(() => useDawStore.getState().setSessionClients([peer(10, -1)]));
+      expect(useDawStore.getState().playbackRate).toBe(-1);
+      // Rate flip where startup seek fires (>250ms drift) also applies the new signed rate immediately.
+      clockSec = 8;
+      act(() => useDawStore.getState().setSessionClients([peer(10, -4)]));
+      expect(useDawStore.getState().playbackRate).toBe(-4);
     } finally {
       unmount();
       release();

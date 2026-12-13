@@ -169,11 +169,64 @@ describe("transport.shuttleBack / transport.shuttleForward", () => {
       shareProjectKey("tok"),
       minimalProject({ tracks: [sampleTrack()] }),
     );
-    await execute("transport.shuttleBack");
+    const res = await execute("transport.shuttleBack");
+    expect(res).toMatchObject({
+      status: "disabled",
+      reason: REVERSE_PUBLISHED_REASON,
+      told: true,
+    });
     expect(s().isPlaying).toBe(false);
     expect(s().playbackRate).toBe(1);
     expect(s().statusAnnouncement).toBe(REVERSE_PUBLISHED_REASON);
   });
+
+  it.each([true, false])(
+    "J and L exit an owned source preview (playing=%s) and clear playUntilSec without escalating",
+    async (previewPlaying) => {
+      s().setPlaybackSpeed(1.5);
+      for (const [cmd, expectedRate] of [
+        ["transport.shuttleBack", -1],
+        ["transport.shuttleForward", 1.5],
+      ] as const) {
+        useDawStore.setState({
+          isPlaying: true,
+          playbackRate: cmd === "transport.shuttleBack" ? -1 : 2,
+          playUntilSec: 12,
+        });
+        s().beginSourcePreview({
+          ownerId: "pending:edit",
+          media: { kind: "rendered", url: "blob:preview" },
+          startSec: 1,
+          endSec: 2,
+        });
+        if (!previewPlaying && s().sourcePreview) {
+          s().updateSourcePreview(
+            s().sourcePreview!.ownerId,
+            s().sourcePreview!.generation,
+            2,
+            true,
+          );
+        }
+        const transitions: Array<{ playing: boolean; preview: boolean }> = [];
+        const unsub = useDawStore.subscribe((cur) => {
+          transitions.push({
+            playing: cur.isPlaying,
+            preview: cur.sourcePreview !== null,
+          });
+        });
+        try {
+          expect(await execute(cmd)).toEqual({ status: "ok" });
+        } finally {
+          unsub();
+        }
+        expect(s().sourcePreview).toBeNull();
+        expect(s().isPlaying).toBe(true);
+        expect(s().playbackRate).toBe(expectedRate);
+        expect(s().playUntilSec).toBeNull();
+        expect(transitions.some((t) => !t.playing && !t.preview)).toBe(true);
+      }
+    },
+  );
 
   it("J while following switches to -1x and ends the follow", async () => {
     useDawStore.setState({
