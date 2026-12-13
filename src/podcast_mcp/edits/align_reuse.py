@@ -50,7 +50,7 @@ log = logging.getLogger(__name__)
 
 # Bump whenever the planner, apply or artifact writer changes what they produce from the
 # same inputs, so a sidecar an older build wrote never skips a run of the new one.
-ALGO_VERSION = 3
+ALGO_VERSION = 4
 REUSE_SUMMARY = "reused alignment (inputs unchanged)"
 
 # Track fields later pipeline steps or the mixer write and the planner never reads.
@@ -233,7 +233,7 @@ def record_run(
 
 # Bump whenever the clipped-onset judgment (``clipped_onsets.copy_leads`` or what it reads)
 # changes what it finds from the same audio, so stored leads an older build wrote never stand.
-ONSET_ALGO_VERSION = 1
+ONSET_ALGO_VERSION = 2
 
 
 def onset_sidecar_path(project: EpisodeProject) -> Path:
