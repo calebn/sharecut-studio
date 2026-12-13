@@ -2,26 +2,27 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
-import { repoRoot } from "./env";
+import { e2eProjectPath, repoRoot } from "./env";
+import {
+  createRelocatedE2eProject,
+  removeRelocatedE2eProject,
+} from "./liveProject";
+import { switchE2eProject } from "./shareableProject";
 import { openPanel, openProject } from "./stageNav";
 import { setTheme, type Theme } from "./theme";
 
-function lower(body: Record<string, unknown>): void {
-  const transcript = body.transcript as
-    | { utterances?: Array<Record<string, unknown>> }
-    | null
-    | undefined;
-  const targets = new Set(["reference:3", "reference:24", "guest:12"]);
-  for (const u of transcript?.utterances ?? []) {
-    const trackId = u.track_id as string;
-    for (const w of (u.words as Array<Record<string, unknown>>) ?? []) {
-      const key = `${trackId}:${String(w.word_index)}`;
-      if (targets.has(key)) {
-        w.confidence = 0.4;
-        w.unsure = true;
-      }
-    }
+function seedUnsureWords(projectPath: string): void {
+  const data = JSON.parse(fs.readFileSync(projectPath, "utf8"));
+  for (const [trackId, indices] of [
+    ["reference", [3, 24]],
+    ["guest", [12]],
+  ] as const) {
+    const transcript = data.transcripts.per_track.find(
+      (track: { track_id: string }) => track.track_id === trackId,
+    );
+    for (const index of indices) transcript.words[index].confidence = 0.4;
   }
+  fs.writeFileSync(projectPath, `${JSON.stringify(data, null, 2)}\n`);
 }
 
 async function recordPlacement(page: Page, name: string) {
@@ -106,19 +107,29 @@ async function recordPlacement(page: Page, name: string) {
 
 export async function checkUnsureWordJumps(
   page: Page,
+  name: string,
+  theme: Theme,
+): Promise<void> {
+  const fixture = createRelocatedE2eProject("sharecut-e2e-unsure-jump-");
+  try {
+    seedUnsureWords(fixture.projectPath);
+    await switchE2eProject(fixture.projectPath);
+    await checkUnsureWordJumpsInProject(page, fixture.projectPath, name, theme);
+  } finally {
+    try {
+      await switchE2eProject(e2eProjectPath);
+    } finally {
+      removeRelocatedE2eProject(fixture.workspaceDir);
+    }
+  }
+}
+
+async function checkUnsureWordJumpsInProject(
+  page: Page,
   projectPath: string,
   name: string,
   theme: Theme,
 ): Promise<void> {
-  await page.route(
-    (url) => new URL(url).pathname === "/api/document/state",
-    async (route) => {
-      const response = await route.fetch();
-      const body = (await response.json()) as Record<string, unknown>;
-      lower((body.project ?? body.patch) as Record<string, unknown>);
-      await route.fulfill({ response, json: body });
-    },
-  );
   await openProject(page, projectPath);
   await setTheme(page, theme);
   await expect(page.getByRole("heading", { level: 1 })).toContainText(
