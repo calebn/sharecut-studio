@@ -388,7 +388,7 @@ for (const viewport of [
     const name = "Synthetic intro";
     await withShareableProject(
       async (projectPath) => {
-        await openProject(page, projectPath);
+        await openProjectWithPreparedPlayback(page, projectPath);
         const title = page.getByText(`${name} has a newer version`);
         await expect(title).toBeVisible();
         const slot = page.locator(".sys-room-alert-slot");
@@ -584,7 +584,7 @@ test.describe("segment chapter conflict on a phone viewport", () => {
       "Synthetic intro gets no chapter. Opening already starts at 0:00";
     await withShareableProject(
       async (projectPath) => {
-        await openProject(page, projectPath);
+        await openProjectWithPreparedPlayback(page, projectPath);
         const project = () => JSON.parse(fs.readFileSync(projectPath, "utf8"));
         const before = project();
         await openProjectDialog(page, "palette");
@@ -683,7 +683,7 @@ for (const scenario of [
         const others = original.filter((clip) => clip.id !== target.id);
         const beforeMix =
           scenario.copies === 1 ? updateMixHash(projectPath, "Before") : null;
-        await openProject(page, projectPath);
+        await openProjectWithPreparedPlayback(page, projectPath);
         await goToStage(page, "edit");
         if (scenario.text === 32) await setRootFontSize(page, 32);
         const notice = page.locator(".sys-room-alert-slot");
