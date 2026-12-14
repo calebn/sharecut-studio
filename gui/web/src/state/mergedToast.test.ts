@@ -46,7 +46,7 @@ describe("merged edit toasts", () => {
     expect(toast()?.merged?.entries).toEqual(["h3", "h2", "h1"]);
   });
 
-  it.each(["", " ", "\ufeff", "\u0085", "\u001c\u001f"])(
+  it.each(["", " ", "\ufeff", "\u0085", "\u001c\u001f", "\u200b\u2060\u00ad"])(
     "describes legacy blank title %j without changing the receipt",
     (title) => {
       headAt("h0");

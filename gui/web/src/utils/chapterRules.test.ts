@@ -188,9 +188,22 @@ describe("chapterTitle", () => {
       ..."\t\n\u000b\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680",
       ..."\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a",
       ..."\u2028\u2029\u202f\u205f\u3000\ufeff",
+      ..."\u00ad\u061c\u180e\u200b\u200c\u200d\u200e\u200f\u202a\u2060\u2066",
+      "\u{13439}",
+      "\u{e0020}",
     ];
-    for (const ch of trimmed) expect(chapterTitle(`${ch}x${ch}`)).toBe("x");
-    for (const ch of ["\u200b", "\u180e", "\u00ad"])
-      expect(chapterTitle(ch)).toBe(ch);
+    for (const ch of trimmed) {
+      expect(chapterTitle(ch)).toBe("");
+      expect(chapterTitle(`${ch}x${ch}`)).toBe("x");
+    }
+    expect(chapterTitle("\u200b \u2060\u00ad")).toBe("");
+    // Interior ZWJ/ZWNJ and trailing variation selectors are preserved.
+    expect(chapterTitle("\u{1f468}\u200d\u{1f469}\u200d\u{1f467}")).toBe(
+      "\u{1f468}\u200d\u{1f469}\u200d\u{1f467}",
+    );
+    expect(
+      chapterTitle("\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"),
+    ).toBe("\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645");
+    expect(chapterTitle("\u2764\ufe0f")).toBe("\u2764\ufe0f");
   });
 });

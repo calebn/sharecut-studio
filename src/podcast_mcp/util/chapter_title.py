@@ -1,14 +1,31 @@
 from __future__ import annotations
 
 import json
-import re
+import unicodedata
 from collections.abc import Sequence
 
-_EDGE_SPACE = re.compile(r"^[\s\ufeff]+|[\s\ufeff]+\Z")
+
+def _is_edge_blank(char: str) -> bool:
+    r"""Match ``/^[\s\p{Cc}\p{Cf}]+$/u`` across Unicode scalar values.
+
+    ``U+13439..U+1343F`` gained category ``Cf`` in Unicode 15.0 (newer than Python 3.11).
+    """
+    return (
+        char.isspace()
+        or unicodedata.category(char) in ("Cc", "Cf")
+        or 0x13439 <= ord(char) <= 0x1343F
+    )
 
 
 def chapter_title(text: str) -> str:
-    return _EDGE_SPACE.sub("", text)
+    """Trim leading and trailing whitespace, controls, and invisible format characters."""
+    start = 0
+    end = len(text)
+    while start < end and _is_edge_blank(text[start]):
+        start += 1
+    while end > start and _is_edge_blank(text[end - 1]):
+        end -= 1
+    return text[start:end]
 
 
 def dropped_chapters_sentence(titles: Sequence[str]) -> str:

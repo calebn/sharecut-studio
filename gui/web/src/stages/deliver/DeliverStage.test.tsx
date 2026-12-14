@@ -5699,13 +5699,18 @@ describe("chapter guards", () => {
   it.each([
     ["blank", ""],
     ["whitespace-only", "   "],
+    ["invisible-only", "\u200b\u2060\u00ad"],
   ])("keeps the old title when a %s title is entered", async (_kind, typed) => {
     const onChapters = vi.fn();
     setup({ onChapters });
     const field = title("The old mill");
     await userEvent.click(field);
     await userEvent.clear(field);
-    await userEvent.keyboard(`${typed}{Enter}`);
+    if (typed) {
+      await userEvent.paste(typed);
+      expect(field).toHaveValue(typed);
+    }
+    await userEvent.keyboard("{Enter}");
     expect(title("The old mill")).toHaveValue("The old mill");
     expect(title("The old mill")).toHaveFocus();
     expect(toastText()).toBe("A chapter needs a title. Kept The old mill");

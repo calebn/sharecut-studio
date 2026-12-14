@@ -285,6 +285,27 @@
           "at": 0
         }
       ]
+    },
+    {
+      "name": "blank invisible format characters",
+      "chapters": [
+        {
+          "at": 0,
+          "title": "Cold open"
+        },
+        {
+          "at": 60,
+          "title": "\u200b\u2060\u00ad"
+        }
+      ],
+      "findings": [
+        {
+          "severity": "warn",
+          "platform": null,
+          "message": "A chapter at 1:00 has no title",
+          "at": 60
+        }
+      ]
     }
   ]
 }

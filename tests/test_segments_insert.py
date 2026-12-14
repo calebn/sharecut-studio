@@ -1955,7 +1955,7 @@ def test_whitespace_title_is_stored_stripped_and_blank_adds_nothing(
     _mcp_insert(project, spaced.id, 2.0)
     assert _chapter_list(project) == [(2.0, "Intro"), (8.0, "Later")]
 
-    for index, title in enumerate(("   ", "\ufeff")):
+    for index, title in enumerate(("   ", "\ufeff", "\u200b\u2060\u00ad")):
         blank = _save(tmp_path, f"Blank {index}", chapter_title=title)
         dry = _mcp_insert(project, blank.id, 5.0, dry_run=True)
         assert dry["chapter_added"] is None
