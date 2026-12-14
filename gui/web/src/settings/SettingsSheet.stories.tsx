@@ -51,7 +51,7 @@ const meta: Meta<typeof SettingsSheet> = {
       ...isolatedStoryParameters.docs,
       description: {
         component:
-          "Settings from the app menu: Appearance (System, Light, Dark, shared with the Project menu), Saved in with Reveal in folder and Move… (desktop app only), the episode's Longest automatic join fade (0 to 200 ms in 5 ms steps; the reset dot returns to the app default; it limits only the fades ShareCut adds at joins), and the rows that open Models, and Commands and shortcuts. A 420 px sheet on the right of a desktop or tablet, a bottom sheet as tall as its rows on a phone. On Home there is no project, so Saved in, the join fade limit and Commands and shortcuts are absent. Rows act as they change; there is no Apply.",
+          "Settings from the app menu: Appearance (System, Light, Dark, shared with the Project menu), Saved in with Reveal in folder and Move… (desktop app only; after a confirmed move Open episode replaces them, and after a move whose outcome is unknown Reload and check does, with a note naming both folders), the episode's Longest automatic join fade (0 to 200 ms in 5 ms steps; the reset dot returns to the app default; it limits only the fades ShareCut adds at joins), and the rows that open Models, and Commands and shortcuts. A 420 px sheet on the right of a desktop or tablet, a bottom sheet as tall as its rows on a phone. On Home there is no project, so Saved in, the join fade limit and Commands and shortcuts are absent. Rows act as they change; there is no Apply.",
       },
     },
   },
@@ -308,6 +308,36 @@ export const Moving: Story = {
   },
 };
 
+export const MoveUnconfirmed: Story = {
+  args: {
+    savedIn: {
+      folder: FOLDER,
+      revealing: false,
+      error: null,
+      unconfirmed: {
+        chosenFolder: "/Volumes/Archive/Podcasts",
+        onReloadAndCheck: fn(),
+      },
+    },
+  },
+  play: async ({ args, canvasElement, viewMode }) => {
+    if (viewMode === "docs") return;
+    const sheet = await openSheet(canvasElement);
+    await expect(
+      within(sheet).queryByRole("button", { name: "Move…" }),
+    ).toBeNull();
+    await expect(
+      within(sheet).getByText(/The move may have finished/),
+    ).toBeVisible();
+    await userEvent.click(
+      within(sheet).getByRole("button", { name: "Reload and check" }),
+    );
+    await expect(
+      args.savedIn?.unconfirmed?.onReloadAndCheck,
+    ).toHaveBeenCalledOnce();
+  },
+};
+
 export const MoveRefused: Story = {
   args: {
     savedIn: {
@@ -316,7 +346,7 @@ export const MoveRefused: Story = {
       onMove: fn(),
       revealing: false,
       error:
-        "Some edits are still waiting to be saved. Wait for them to finish, then move the episode.",
+        "Some edits are still waiting to be saved. Wait for them to send, or restart the app if they stay stuck, then move the episode.",
     },
   },
   play: async ({ canvasElement, viewMode }) => {
@@ -324,7 +354,7 @@ export const MoveRefused: Story = {
     const sheet = await openSheet(canvasElement);
     await expect(
       within(sheet).getByText(
-        "Some edits are still waiting to be saved. Wait for them to finish, then move the episode.",
+        "Some edits are still waiting to be saved. Wait for them to send, or restart the app if they stay stuck, then move the episode.",
       ),
     ).toBeVisible();
   },
