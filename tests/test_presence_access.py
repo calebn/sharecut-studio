@@ -579,10 +579,20 @@ def test_a_hub_pumped_presence_delta_reaches_a_commenter_without_the_link_role(
     ):
         _read_until(editor, lambda f: f["type"] == "Snapshot")
         _read_until(commenter, lambda f: f["type"] == "Snapshot")
-        _read_until(editor, lambda f: any(c["client_id"].endswith("tab-c") for c in _clients_of(f)))
+        # A delta needs both seats in the last fanned-out roster. Until then a playhead change
+        # can coalesce with the join and arrive as a full ``Presence``. The hello Snapshot
+        # does not prove it, so wait for the hub's own frame.
+        _read_until(
+            commenter,
+            lambda f: (
+                f["type"] == "Presence"
+                and {c["client_id"].rsplit("-", 1)[-1] for c in _clients_of(f)} == {"c", "e"}
+            ),
+        )
         editor.send_json({"type": "Presence", "client_seq": 3, "playhead_sec": 2.0})
         seen = _read_until(
             commenter,
             lambda f: f["type"] == "PresenceDelta" and f["author_client_id"].endswith("tab-e"),
         )
+        assert seen["changes"]["playhead_sec"] == 2.0
         assert "link_role" not in json.dumps(seen)
