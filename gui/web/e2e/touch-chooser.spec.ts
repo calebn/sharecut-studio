@@ -1185,7 +1185,7 @@ for (const cell of [
         await p.locator("html").evaluate((el, root) => {
           el.style.fontSize = `${root}px`;
         }, cell.root);
-      await setZoom(p, 0, "keyboard");
+      await setZoom(p, 0);
       const at = await centerOf(
         p,
         `${lane} [data-hit-kind="envelope-point"][data-hit-id="env-edge"]`,
