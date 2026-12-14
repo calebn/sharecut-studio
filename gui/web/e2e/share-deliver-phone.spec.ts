@@ -798,6 +798,14 @@ function measureDeliver(page: Page) {
       : [];
     const message = toast?.querySelector<HTMLElement>(".ui-toast-message");
     const toastRect = toast?.getBoundingClientRect() ?? null;
+    const exportRect = document
+      .querySelector(".dv-export")
+      ?.getBoundingClientRect();
+    const exportCovered =
+      toastRect !== null &&
+      exportRect !== undefined &&
+      toastRect.top < exportRect.bottom &&
+      toastRect.bottom > exportRect.top;
     const covered: string[] = [];
     if (toast) {
       for (const el of document.querySelectorAll<HTMLElement>(
@@ -838,6 +846,7 @@ function measureDeliver(page: Page) {
       toastHeight: toastRect?.height ?? null,
       toastOverflow: toast ? toast.scrollHeight - toast.clientHeight : null,
       toastShare: toastRect ? toastRect.height / innerHeight : null,
+      exportCovered,
       messageShare: message
         ? message.getBoundingClientRect().height / innerHeight
         : null,
@@ -909,6 +918,9 @@ for (const { cell, theme } of withAppearance(CELLS)) {
                 `controls hit-testing to the toast (scroller ${m.scrollerClientHeight}px, toast ${m.toastHeight}px)`,
               )
               .toEqual([]);
+          // At large text no spot above Export is clear of the pressed Copy.
+          if (rootPx === 16)
+            expect.soft(m.exportCovered, "toast over Export").toBe(false);
           expect
             .soft(m.messageShare ?? 0, "toast message share of the screen")
             .toBeLessThanOrEqual(TOAST_MAX_SHARE);

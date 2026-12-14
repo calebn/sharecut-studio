@@ -77,6 +77,38 @@ describe("toastDockBottomPx (phone)", () => {
     expect(bottom).toBe(568 - (379 + 132));
   });
 
+  it("clears the pinned Export button as well as the control just pressed", () => {
+    // Deliver at 320x568, root 16: Copy link is 250-294, the pinned Export 392-440.
+    expect(
+      toastDockBottomPx({
+        viewportHeight: 568,
+        ceilingPx: 45,
+        floorTopsPx: [456],
+        restTopPx: 512,
+        toastHeightPx: 90,
+        gapPx: 8,
+        pressedPx: { top: 250, bottom: 294 },
+        pinnedPx: [{ top: 392, bottom: 440 }],
+      }),
+    ).toBe(568 - (392 - 8));
+  });
+
+  it("keeps clear of the pressed control when no spot above Export does", () => {
+    // Deliver at 320x568, root 32: above Export (379) would cover Copy link (291-379).
+    expect(
+      toastDockBottomPx({
+        viewportHeight: 568,
+        ceilingPx: 97,
+        floorTopsPx: [523],
+        restTopPx: 523,
+        toastHeightPx: 132,
+        gapPx: 16,
+        pressedPx: { top: 291, bottom: 379 },
+        pinnedPx: [{ top: 395, bottom: 491 }],
+      }),
+    ).toBe(568 - (379 + 132));
+  });
+
   it("moves below the control just pressed when there is no room above it", () => {
     // A tall status area (ceiling 280) over a sheet at 500: the spot is 426–488.
     const bottom = toastDockBottomPx({
@@ -509,6 +541,20 @@ describe("useToastDock", () => {
     box("stage-frame-player", H - 28, H);
     box("sys-composer", H - 84, H - 36, 360, 390);
     expect(readBottom()).toBe(36);
+  });
+
+  it.each([
+    ["shown", false, 84],
+    ["inert behind a dialog", true, 12],
+  ])("keeps clear of the Export button when %s", (_name, inert, expected) => {
+    document.documentElement.dataset.shell = "phone";
+    const H = window.innerHeight;
+    const { readBottom } = mountRegion();
+    box("stage-frame-tabs", H - 4, H);
+    const foot = box("dv-foot", H - 76, H - 4);
+    foot.toggleAttribute("inert", inert);
+    foot.append(box("dv-export", H - 76, H - 28, 40, 390));
+    expect(readBottom()).toBe(expected);
   });
 
   it("projects the pressed control against the card", () => {
