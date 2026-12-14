@@ -34,6 +34,7 @@ import {
   scaledMinBlock,
 } from "../../system/inspectorSheetMath";
 import { areaRects } from "../../ui/anchoredPlacement";
+import { isCrampedAtLargeText } from "../../ui/crampedScreen";
 import { openerControl } from "../../ui/pressedControl";
 import { rootFontPx } from "../../ui/rootFont";
 import { useResizeObserver } from "../../ui/useResizeObserver";
@@ -520,7 +521,7 @@ function Phone({
   const [tight, setTight] = useState(false);
   const history = useTakeoverHistory();
   const [slotTooShort, setSlotTooShort] = useState(false);
-  const cramped = useCrampedSheet();
+  const cramped = useCrampedSheet(isCrampedAtLargeText);
   const chosen = useRef(false);
   const box = useRef<HTMLDivElement>(null);
   const fullChrome = useRef<{

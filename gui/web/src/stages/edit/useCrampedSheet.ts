@@ -7,13 +7,13 @@ const SHORT_REM = 40;
 /** A short screen opens the sheet full: the half detent leaves the form little room beside the pinned footer. */
 export const opensFull = () => viewportRem() < SHORT_REM;
 
-/** `isCrampedScreen`, kept current: there a pinned footer would leave the form no height. */
-export function useCrampedSheet(): boolean {
-  const [cramped, setCramped] = useState(isCrampedScreen);
+/** A screen test from `crampedScreen`, kept current as the window or the text size changes. */
+export function useCrampedSheet(test = isCrampedScreen): boolean {
+  const [cramped, setCramped] = useState(test);
   const [probe, setProbe] = useState<HTMLElement | null>(null);
-  const measure = () => setCramped(isCrampedScreen());
+  const measure = () => setCramped(test());
   useEffect(() => {
-    const onResize = () => setCramped(isCrampedScreen());
+    const onResize = () => setCramped(test());
     window.addEventListener("resize", onResize);
     // A probe one rem wide resizes when the text size changes, which fires no window event.
     const element = document.createElement("div");
@@ -26,7 +26,7 @@ export function useCrampedSheet(): boolean {
       window.removeEventListener("resize", onResize);
       element.remove();
     };
-  }, []);
+  }, [test]);
   useResizeObserver(probe, measure);
   return cramped;
 }

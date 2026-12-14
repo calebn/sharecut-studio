@@ -14,7 +14,7 @@ import { useTriggerLayoutEffect } from "../hooks/useTriggerEffect";
 import { useStableCallback } from "../utils/useStableCallback";
 import { Button } from "./Button";
 import { CloseButton } from "./CloseButton";
-import { viewportRem } from "./crampedScreen";
+import { LARGE_TEXT_ROOT_PX, viewportRem } from "./crampedScreen";
 import { revealBelowChrome } from "./focusAndReveal";
 import { Icon } from "./Icon";
 import { SheetHostPlacement } from "./sheetHost";
@@ -51,7 +51,6 @@ export type BottomSheetBackgroundPolicy = "interactive" | "dismiss";
 export type SheetPlacement = "sheet" | "column";
 
 const TOUCH_MIN_REM = 2.75;
-const LARGE_TEXT_ROOT_PX = 32;
 /**
  * The compact short frame (`useShortFrame`) gives the sheet a taller slot, so
  * the slot alone no longer says the screen is small: at large text a screen
