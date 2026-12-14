@@ -28,8 +28,12 @@ import {
 import { type InteractionReceipt, test } from "./interactionEvidence";
 import { rememberInspectorDetent } from "./phoneTimeline";
 import { withShareableProject } from "./shareableProject";
-import { openHostShare } from "./shareNavigation";
-import { closeTools, inspectSelection, openToolsIfFolded } from "./stageNav";
+import {
+  closeTools,
+  inspectSelection,
+  openProjectWithPreparedPlayback,
+  openToolsIfFolded,
+} from "./stageNav";
 import { setTheme, withAppearance } from "./theme";
 import { inspectTrack } from "./trackHeader";
 
@@ -52,7 +56,6 @@ test.describe("root32 phone envelope keyboard restoration", () => {
     await withShareableProject(
       async (projectPath) => {
         const track = envelopeTrack(projectPath);
-        const origin = envelopeSnapshot(projectPath, track.id);
         const observer = observeEnvelopeCommands(
           page,
           projectPath,
@@ -60,7 +63,14 @@ test.describe("root32 phone envelope keyboard restoration", () => {
           receipts,
         );
         try {
-          await setup(page, projectPath, "dark", 32, receipts);
+          const origin = await setup(
+            page,
+            projectPath,
+            "dark",
+            32,
+            receipts,
+            track.id,
+          );
           await observer.verifyAssets();
           await pointInspectTrack(page, track.label, receipts);
           await pointerControl(
@@ -214,13 +224,15 @@ async function setup(
   theme: "light" | "dark",
   rootFont: number,
   receipts: InteractionReceipt[],
-) {
+  baselineTrackId: string,
+): Promise<ReturnType<typeof envelopeSnapshot>> {
   // A phone's or tablet's timeline selections open the drawer at full, with
   // the inspector.
   if (page.viewportSize()!.width < 1000) {
     await rememberInspectorDetent(page, "full");
   }
-  await openHostShare(page, projectPath);
+  await openProjectWithPreparedPlayback(page, projectPath);
+  const baseline = envelopeSnapshot(projectPath, baselineTrackId);
   if (page.viewportSize()!.width < 720) {
     // A frame too short for its rows folds the surface switch into Tools.
     const folded = await openToolsIfFolded(page);
@@ -252,6 +264,7 @@ async function setup(
       theme,
     },
   });
+  return baseline;
 }
 async function openClip(page: Page, receipts: InteractionReceipt[]) {
   await dismissToast(page);
@@ -319,8 +332,7 @@ for (const {
     }, info) => {
       await withShareableProject(
         async (projectPath) => {
-          const track = envelopeTrack(projectPath),
-            origin = envelopeSnapshot(projectPath, track.id);
+          const track = envelopeTrack(projectPath);
           const observer = observeEnvelopeCommands(
             page,
             projectPath,
@@ -328,7 +340,14 @@ for (const {
             receipts,
           );
           try {
-            await setup(page, projectPath, theme, rootFont, receipts);
+            const origin = await setup(
+              page,
+              projectPath,
+              theme,
+              rootFont,
+              receipts,
+              track.id,
+            );
             await observer.verifyAssets();
             await captureInspector(
               page,
@@ -575,8 +594,7 @@ test.describe("root32 phone many points and request recovery", () => {
   }, info) => {
     await withShareableProject(
       async (projectPath) => {
-        const track = envelopeTrack(projectPath),
-          saved = envelopeSnapshot(projectPath, track.id);
+        const track = envelopeTrack(projectPath);
         const observer = observeEnvelopeCommands(
           page,
           projectPath,
@@ -585,7 +603,14 @@ test.describe("root32 phone many points and request recovery", () => {
         );
         let release = () => {};
         try {
-          await setup(page, projectPath, "dark", 32, receipts);
+          const saved = await setup(
+            page,
+            projectPath,
+            "dark",
+            32,
+            receipts,
+            track.id,
+          );
           await pointInspectTrack(page, track.label, receipts);
           await pointerControl(
             page,
@@ -701,10 +726,16 @@ for (const viewport of [
         await withShareableProject(
           async (projectPath) => {
             const track = envelopeTrack(projectPath);
-            const before = envelopeSnapshot(projectPath, track.id);
             if (viewport.width === 320)
               await page.setViewportSize({ width: 390, height: 844 });
-            await setup(page, projectPath, "dark", 16, receipts);
+            const before = await setup(
+              page,
+              projectPath,
+              "dark",
+              16,
+              receipts,
+              track.id,
+            );
             await pointInspectTrack(page, track.label, receipts);
             await pointerControl(
               page,

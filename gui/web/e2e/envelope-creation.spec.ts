@@ -20,7 +20,7 @@ import { pointCentre } from "./lifecycleAudit";
 import { openPhoneTimeline, rememberInspectorDetent } from "./phoneTimeline";
 import { withShareableProject } from "./shareableProject";
 import { openHostShare } from "./shareNavigation";
-import { setAudition } from "./stageNav";
+import { openProjectWithPreparedPlayback, setAudition } from "./stageNav";
 import { setTheme, type Theme } from "./theme";
 
 async function openEnvelope(
@@ -33,6 +33,14 @@ async function openEnvelope(
   if (phone) await rememberInspectorDetent(page, "half");
   await openHostShare(page, projectPath);
   if (phone) await openPhoneTimeline(page);
+  return openEnvelopeControls(page, projectPath, theme, receipts);
+}
+async function openEnvelopeControls(
+  page: Page,
+  projectPath: string,
+  theme: Theme,
+  receipts: InteractionReceipt[],
+) {
   await setTheme(page, theme);
   const track = envelopeTrack(projectPath);
   await openEnvelopeTrackDetails(page, track.label, receipts);
@@ -123,7 +131,6 @@ for (const core of [
       await withShareableProject(
         async (projectPath) => {
           const track = envelopeTrack(projectPath);
-          const origin = envelopeSnapshot(projectPath, track.id);
           const observer = observeEnvelopeCommands(
             page,
             projectPath,
@@ -132,7 +139,8 @@ for (const core of [
           );
           try {
             if (core.phone) await rememberInspectorDetent(page, "half");
-            await openHostShare(page, projectPath);
+            await openProjectWithPreparedPlayback(page, projectPath);
+            const origin = envelopeSnapshot(projectPath, track.id);
             if (core.phone) await openPhoneTimeline(page);
             await setTheme(page, core.theme);
             await observer.verifyAssets();
@@ -388,7 +396,6 @@ for (const profile of profiles) {
       await withShareableProject(
         async (projectPath) => {
           const track = envelopeTrack(projectPath);
-          const origin = envelopeSnapshot(projectPath, track.id);
           const observer = observeEnvelopeCommands(
             page,
             projectPath,
@@ -396,12 +403,15 @@ for (const profile of profiles) {
             receipts,
           );
           try {
-            await openEnvelope(
+            if (profile.phone) await rememberInspectorDetent(page, "half");
+            await openProjectWithPreparedPlayback(page, projectPath);
+            const origin = envelopeSnapshot(projectPath, track.id);
+            if (profile.phone) await openPhoneTimeline(page);
+            await openEnvelopeControls(
               page,
               projectPath,
               profile.theme,
               receipts,
-              profile.phone,
             );
             const originalFont = await page
               .locator("html")
