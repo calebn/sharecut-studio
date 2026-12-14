@@ -15,10 +15,8 @@ if [[ "${SHARECUT_APPIMAGE_DOCKER:-}" == "1" ]]; then
   scratch="$(mktemp -d "${CARGO_TARGET_DIR:-${TMPDIR:-/tmp}}/sharecut-appimage.XXXXXXXX")"
   on_exit 'rm -rf "$scratch"'
   mkdir -p "$scratch/tmp"
-  export TMPDIR="$scratch/tmp"
   python3 "$ROOT/scripts/desktop/prepare_linux_appimage_tools.py" stage \
     "$cache_root/tauri" "$scratch/cache/tauri" "${SHARECUT_APPIMAGE_EMULATED:-0}"
-  export XDG_CACHE_HOME="$scratch/cache"
 fi
 
 DIST_PROFILE="$(resolve_distribution_profile)"
@@ -81,6 +79,10 @@ bundle_root="${CARGO_TARGET_DIR:-$ROOT/gui/desktop/src-tauri/target}/release/bun
 rm -rf "$bundle_root/appimage" "$bundle_root/appimage_deb"
 (
   cd "$ROOT/gui/desktop"
+  if [[ "${SHARECUT_APPIMAGE_DOCKER:-}" == "1" ]]; then
+    export XDG_CACHE_HOME="$scratch/cache"
+    export TMPDIR="$scratch/tmp"
+  fi
   npm ci
   # Spaces in productName make linuxdeploy AppDir / .desktop names fail.
   # Do not merge extra bundle.resources keys — Tauri deep-merges and would
@@ -113,5 +115,9 @@ if [[ ${#found[@]} -eq 0 ]]; then
 fi
 if [[ "${SKIP_APPIMAGE_SMOKE:-}" != "1" ]]; then
   echo "==> AppImage sidecar health smoke"
-  "$ROOT/scripts/desktop/smoke_linux_appimage.sh" "${found[0]}"
+  if [[ "${SHARECUT_APPIMAGE_DOCKER:-}" == "1" ]]; then
+    TMPDIR="$scratch/tmp" "$ROOT/scripts/desktop/smoke_linux_appimage.sh" "${found[0]}"
+  else
+    "$ROOT/scripts/desktop/smoke_linux_appimage.sh" "${found[0]}"
+  fi
 fi
