@@ -567,7 +567,9 @@ comment composer beside the card does not lift it (`feedback/toastDock.ts`,
 On phones the dock measures bottom chrome (the tab bar, or the Player, which is
 the Listen dock on a phone Viewer or Commenter link), the host Record room's dock
 (the toast rests above it, with the Comments sheet closed or open at any detent),
-the latest pressed control and the comment composer. When a clear position fits, the card moves above the
+the latest pressed control and the comment composer. When the resting spot only reaches into one of them by
+less than the gap under the card, the card slides down into that gap, so Copy link at the foot of the Deliver
+page does not push the card into the middle of the page. Otherwise, when a clear position fits, the card moves above the
 pressed control (Play, say), or below when there is no room above, on a short phone such as 320x460 where the
 dock spot would land on Play (#1960). Its full-sheet fallback can cover scrolling
 content in those other workflows. If the floating card covers the lower edge
