@@ -17,6 +17,7 @@ export type SettingsSavedIn = {
   /** Left out with `onReveal`: the host's folder dialog is a desktop-app feature too. */
   onMove?: () => void;
   onOpenMovedEpisode?: () => void;
+  unconfirmed?: { chosenFolder: string; onReloadAndCheck: () => void };
   moving?: boolean;
   error: string | null;
 };
@@ -211,7 +212,8 @@ export function SettingsSheet({
   const moveRef = useRef<HTMLButtonElement>(null);
   const reopenRef = useRef<HTMLButtonElement>(null);
   const movedNoteId = useId();
-  const reopen = savedIn?.onOpenMovedEpisode;
+  const unconfirmed = savedIn?.unconfirmed;
+  const reopen = savedIn?.onOpenMovedEpisode ?? unconfirmed?.onReloadAndCheck;
   const revealing = savedIn?.revealing ?? false;
   const moving = savedIn?.moving ?? false;
   const busy = revealing || moving;
@@ -247,7 +249,7 @@ export function SettingsSheet({
                       aria-describedby={movedNoteId}
                       onClick={reopen}
                     >
-                      Open episode
+                      {unconfirmed ? "Reload and check" : "Open episode"}
                     </Button>
                   ) : (
                     <>
@@ -280,7 +282,9 @@ export function SettingsSheet({
             </div>
             {reopen ? (
               <p id={movedNoteId} className="settings-sheet-help">
-                The episode moved.
+                {unconfirmed
+                  ? `The move may have finished. The episode is in ${savedIn.folder} or ${unconfirmed.chosenFolder}. Edits are paused until you reload.`
+                  : "The episode moved."}
               </p>
             ) : null}
             <InlineError message={savedIn.error} />

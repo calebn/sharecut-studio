@@ -20,6 +20,7 @@ import { canApplyPass12 } from "../shareMode";
 import {
   MOVE_IN_PROGRESS,
   MOVE_WAIT_FOR_EDITS,
+  MoveOutcomeUnknown,
   withHostMove,
 } from "../state/commandSendOwnership";
 import { useDawStore } from "../state/dawStore";
@@ -55,8 +56,6 @@ const MOVE_CHECK_FAILED =
   "Couldn't check whether all edits are saved. Keep this episode open and try Move again when editing has finished.";
 const MOVE_PICK_FAILED =
   "Couldn't open the selected folder. The move hasn't started. Try Move again.";
-const MOVE_UNCONFIRMED =
-  "Couldn't confirm where this episode is. Check the folder you chose and the original folder before trying again.";
 const JOIN_FADE_LIMIT_READ_ONLY =
   "This link can view, but not change, episode settings. Ask the host for an editor link.";
 
@@ -142,6 +141,12 @@ export function SettingsHost() {
     from: string;
     to: string;
   } | null>(null);
+  const [unconfirmedMove, setUnconfirmedMove] = useState<{
+    from: string;
+    chosen: string;
+  } | null>(null);
+  const unconfirmed =
+    unconfirmedMove?.from === projectPath ? unconfirmedMove : null;
   const movedTo = confirmedMove?.from === projectPath ? confirmedMove.to : null;
   useEffect(() => {
     const openSettings = () => runPointerCommand("settings.open");
@@ -170,6 +175,7 @@ export function SettingsHost() {
     setMoveFailure(null);
     void mover.run(async () => {
       let fallback = MOVE_CHECK_FAILED;
+      let chosen: string | null = null;
       try {
         refuseWhileRecording();
         await refuseWhileEditsQueued(projectPath);
@@ -185,11 +191,11 @@ export function SettingsHost() {
           return;
         }
         if ("cancelled" in picked) return;
+        chosen = picked.folder;
         fallback = MOVE_CHECK_FAILED;
         const destination = await withHostMove(projectPath, async () => {
           await refuseWhileEditsQueued(projectPath);
           refuseWhileRecording();
-          fallback = MOVE_UNCONFIRMED;
           try {
             const moved = await moveProject(
               projectPath,
@@ -205,13 +211,22 @@ export function SettingsHost() {
             return moved.project_path;
           } catch (error) {
             const destination = partialMoveDestination(error);
-            if (destination === null) throw error;
-            return destination;
+            if (destination !== null) return destination;
+            if (
+              error instanceof ApiError &&
+              MOVE_REFUSAL_CODES.has(error.code)
+            ) {
+              throw error;
+            }
+            throw new MoveOutcomeUnknown(error);
           }
         });
         setConfirmedMove({ from: projectPath, to: destination });
         openEpisode(destination);
       } catch (error) {
+        if (error instanceof MoveOutcomeUnknown && chosen !== null) {
+          setUnconfirmedMove({ from: projectPath, chosen });
+        }
         setMoveFailure({ opening, message: moveErrorMessage(error, fallback) });
       }
     });
@@ -243,13 +258,25 @@ export function SettingsHost() {
           ? {
               folder: parentFolder(movedTo ?? projectPath),
               onReveal:
-                movedTo === null && isTauri() ? revealFolder : undefined,
-              onMove: movedTo === null && isTauri() ? moveFolder : undefined,
+                movedTo === null && unconfirmed === null && isTauri()
+                  ? revealFolder
+                  : undefined,
+              onMove:
+                movedTo === null && unconfirmed === null && isTauri()
+                  ? moveFolder
+                  : undefined,
+              unconfirmed:
+                movedTo === null && unconfirmed !== null
+                  ? {
+                      chosenFolder: unconfirmed.chosen,
+                      onReloadAndCheck: () => openEpisode(projectPath),
+                    }
+                  : undefined,
               onOpenMovedEpisode:
                 movedTo === null ? undefined : () => openEpisode(movedTo),
               moving: mover.busy && movedTo === null,
               revealing: reveal.busy,
-              error: movedTo === null ? error : null,
+              error: movedTo === null && unconfirmed === null ? error : null,
             }
           : undefined
       }

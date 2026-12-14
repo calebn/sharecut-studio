@@ -24,7 +24,10 @@ import {
 } from "../presence/pointerPreference";
 import { loadHostCommandCount } from "../services/offlineQueue/offlineStore";
 import { CommandPalette } from "../stage/dialogs/CommandPalette";
-import { withCommandSendOwnership } from "../state/commandSendOwnership";
+import {
+  MOVE_UNCONFIRMED_BLOCK,
+  withCommandSendOwnership,
+} from "../state/commandSendOwnership";
 import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import { AppHeader } from "../system/AppHeader";
@@ -547,11 +550,14 @@ describe("Move…", () => {
     const sheet = await openSettings();
     await user.click(within(sheet).getByRole("button", { name: "Move…" }));
     expect(
-      await within(sheet).findByText(
-        "Couldn't confirm where this episode is. Check the folder you chose and the original folder before trying again.",
-      ),
+      await within(sheet).findByRole("button", { name: "Reload and check" }),
     ).toBeVisible();
+    expect(sheet).toHaveTextContent("The move may have finished");
+    expect(within(sheet).queryByRole("alert")).toBeNull();
     expect(assign).not.toHaveBeenCalled();
+    await expect(
+      withCommandSendOwnership(projectPath, "shared", async () => "saved"),
+    ).rejects.toThrow(MOVE_UNCONFIRMED_BLOCK);
   });
 
   it("shows the server's refusal under the row and keeps the episode where it is", async () => {
@@ -893,6 +899,107 @@ describe("Move…", () => {
       pending.resolve("saved");
       await command;
     }
+  });
+
+  it.each([
+    ["a transport failure", () => new TypeError("Failed to fetch")],
+    ["an unknown error", () => new Error("boom")],
+    [
+      "a server error with no code",
+      () => new ApiError("Internal Server Error", null, 500),
+    ],
+  ])(
+    "keeps the old path fenced and offers Reload and check after %s",
+    async (_name, failure) => {
+      tauri.on = true;
+      inProject(projectPath);
+      vi.mocked(pickFolder).mockResolvedValue({ folder: "/Volumes/Archive" });
+      vi.mocked(moveProject).mockRejectedValueOnce(failure());
+      const user = userEvent.setup();
+      render(<Harness />);
+      const sheet = await openSettings();
+      await user.click(within(sheet).getByRole("button", { name: "Move…" }));
+      expect(
+        await within(sheet).findByRole("button", { name: "Reload and check" }),
+      ).toBeVisible();
+      expect(within(sheet).queryByRole("alert")).toBeNull();
+      expect(sheet).not.toHaveTextContent("before trying again");
+      expect(assign).not.toHaveBeenCalled();
+      const save = vi.fn(async () => "saved");
+      await expect(
+        withCommandSendOwnership(projectPath, "shared", save),
+      ).rejects.toThrow(
+        "Studio couldn't confirm the move. Reload to check where the episode is, then try the edit again.",
+      );
+      expect(save).not.toHaveBeenCalled();
+      expect(within(sheet).queryByRole("button", { name: "Move…" })).toBeNull();
+      expect(sheet).toHaveTextContent("/Volumes/Archive");
+      expect(sheet).toHaveTextContent("The move may have finished");
+      await user.click(
+        within(sheet).getByRole("button", { name: "Reload and check" }),
+      );
+      expect(assign).toHaveBeenCalledOnce();
+      expect(String(assign.mock.calls[0]?.[0])).toContain(
+        encodeURIComponent(projectPath),
+      );
+    },
+  );
+
+  it("keeps the Reload and check recovery after Settings closes and reopens", async () => {
+    tauri.on = true;
+    inProject(projectPath);
+    vi.mocked(pickFolder).mockResolvedValue({ folder: "/Volumes/Archive" });
+    vi.mocked(moveProject).mockRejectedValueOnce(
+      new TypeError("Failed to fetch"),
+    );
+    const user = userEvent.setup();
+    render(<Harness />);
+    const sheet = await openSettings();
+    await user.click(within(sheet).getByRole("button", { name: "Move…" }));
+    await within(sheet).findByRole("button", { name: "Reload and check" });
+    await user.keyboard("{Escape}");
+    const reopened = await openSettings();
+    expect(
+      within(reopened).getByRole("button", { name: "Reload and check" }),
+    ).toBeVisible();
+  });
+
+  it("releases the fence after a definite server refusal", async () => {
+    tauri.on = true;
+    inProject(projectPath);
+    vi.mocked(pickFolder).mockResolvedValue({ folder: "/Volumes/Archive" });
+    vi.mocked(moveProject).mockRejectedValueOnce(
+      new ApiError("The folder is in use.", "move_in_use", 409),
+    );
+    const user = userEvent.setup();
+    render(<Harness />);
+    const sheet = await openSettings();
+    await user.click(within(sheet).getByRole("button", { name: "Move…" }));
+    expect(await within(sheet).findByRole("alert")).toHaveTextContent(
+      "The folder is in use.",
+    );
+    expect(
+      within(sheet).queryByRole("button", { name: "Reload and check" }),
+    ).toBeNull();
+    await expect(
+      withCommandSendOwnership(projectPath, "shared", async () => "saved"),
+    ).resolves.toBe("saved");
+  });
+
+  it("tells the person how to let queued edits send before moving", async () => {
+    tauri.on = true;
+    inProject(projectPath);
+    queued.count = 1;
+    const user = userEvent.setup();
+    render(<Harness />);
+    const sheet = await openSettings();
+    await user.click(within(sheet).getByRole("button", { name: "Move…" }));
+    expect(
+      await within(sheet).findByText(
+        "Some edits are still waiting to be saved. Wait for them to send, or restart the app if they stay stuck, then move the episode.",
+      ),
+    ).toBeVisible();
+    expect(moveProject).not.toHaveBeenCalled();
   });
 
   it("says so when the computer has no folder dialog", async () => {

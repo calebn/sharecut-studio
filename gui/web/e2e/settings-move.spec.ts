@@ -72,14 +72,22 @@ test("Settings asks the host to check the destination after a move response is l
       } finally {
         releaseResponse();
       }
+      const reload = sheet.getByRole("button", { name: "Reload and check" });
+      await expect(reload).toBeVisible();
+      await expect(sheet.getByText(/The move may have finished/)).toBeVisible();
+      await expect(sheet.getByText(destination)).toBeVisible();
+      await expect(move).toHaveCount(0);
+      await expect(reveal).toHaveCount(0);
+      const field = sheet.getByRole("spinbutton", {
+        name: "Longest automatic join fade",
+      });
+      await expect(field).toHaveAttribute("aria-valuenow", /\d+/);
+      await field.press("ArrowUp");
       await expect(
         sheet.getByText(
-          "Couldn't confirm where this episode is. Check the folder you chose and the original folder before trying again.",
+          "Studio couldn't confirm the move. Reload to check where the episode is, then try the edit again.",
         ),
       ).toBeVisible();
-      await expect(move).toBeEnabled();
-      await expect(reveal).toBeEnabled();
-      await expect(move).not.toHaveAttribute("aria-busy");
       expect(fs.existsSync(projectPath)).toBe(false);
       const moved = path.join(
         destination,
@@ -87,6 +95,17 @@ test("Settings asks the host to check the destination after a move response is l
         path.basename(projectPath),
       );
       expect(fs.existsSync(moved)).toBe(true);
+      await reload.click();
+      await expect(
+        page.getByRole("heading", {
+          name: "This episode isn't open on this computer",
+        }),
+      ).toBeVisible();
+      await page.getByRole("button", { name: /^Open / }).click();
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get("project") === moved,
+      );
+      await expect(page.locator(".stage-frame")).toBeVisible();
     });
   } finally {
     fs.rmSync(destination, { recursive: true, force: true });
