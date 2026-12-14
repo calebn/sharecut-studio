@@ -123,6 +123,7 @@ export function useSeamJoinFields(
     return () => {
       const live = useDawStore.getState();
       if (live.joinDraft?.id === rightId) live.setJoinDraft(null);
+      if (live.rollPreview?.rightClipId === rightId) live.setRollPreview(null);
     };
   }, [seamId, rightId]);
 
@@ -214,30 +215,63 @@ export function useSeamJoinFields(
     settle(await replay.commit(seam.id, () => setSeamJoin(seam, mode, value)));
   };
 
+  const clearOwnedRollPreview = (targetRightId: string) => {
+    const live = useDawStore.getState();
+    if (live.rollPreview?.rightClipId === targetRightId) {
+      live.setRollPreview(null);
+    }
+  };
   const clearOffsetDraft = () => {
     gesture.current = null;
     setDraftOffsetMs(null);
+    clearOwnedRollPreview(right.id);
   };
   const previewOffset = (value: number) => {
     beginEdit();
     replay.supersede();
     gesture.current ??= seam;
     setDraftOffsetMs(value);
+    const snapshot = gesture.current;
+    useDawStore.getState().setRollPreview({
+      trackId: snapshot.trackId,
+      leftClipId: snapshot.left.id,
+      rightClipId: snapshot.right.id,
+      deltaSec: originEnd + value / 1000 - snapshot.left.source_end,
+      fromLeftEndSec: snapshot.left.source_end,
+    });
   };
   const commitOffset = async (value: number) => {
     beginEdit();
     const snapshot = gesture.current ?? seam;
-    clearOffsetDraft();
+    gesture.current = null;
+    setDraftOffsetMs(null);
     setError(null);
-    const deltaMs =
-      (originEnd + value / 1000 - snapshot.left.source_end) * 1000;
-    const result = await replay.commit(seam.id, () =>
-      rollSeam(snapshot, deltaMs),
-    );
-    if (result.status === "failed") setError(result.message);
-    else if (result.status === "queued") setError(ROLL_QUEUED_MESSAGE);
-    else if (result.status === "skipped")
-      setError(rollSkipMessage(snapshot, deltaMs));
+    const deltaSec = originEnd + value / 1000 - snapshot.left.source_end;
+    const deltaMs = deltaSec * 1000;
+    const hadPreview =
+      useDawStore.getState().rollPreview?.rightClipId === snapshot.right.id;
+    const willSend =
+      Math.abs(deltaMs) >= 0.05 && editable && !busy && interval !== null;
+    if (hadPreview || willSend) {
+      useDawStore.getState().setRollPreview({
+        trackId: snapshot.trackId,
+        leftClipId: snapshot.left.id,
+        rightClipId: snapshot.right.id,
+        deltaSec,
+        fromLeftEndSec: snapshot.left.source_end,
+      });
+    }
+    try {
+      const result = await replay.commit(seam.id, () =>
+        rollSeam(snapshot, deltaMs),
+      );
+      if (result.status === "failed") setError(result.message);
+      else if (result.status === "queued") setError(ROLL_QUEUED_MESSAGE);
+      else if (result.status === "skipped")
+        setError(rollSkipMessage(snapshot, deltaMs));
+    } finally {
+      clearOwnedRollPreview(snapshot.right.id);
+    }
   };
 
   return {

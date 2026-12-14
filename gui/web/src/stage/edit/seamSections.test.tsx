@@ -391,6 +391,44 @@ describe("seam sheet Offset", () => {
     expect(rollSeam).not.toHaveBeenCalled();
   });
 
+  it("publishes live rollPreview while scrubbing Offset and clears on Escape, save settle, or unmount", async () => {
+    openRolled();
+    pointerDrag(25);
+    expect(useDawStore.getState().rollPreview).toEqual({
+      trackId: "host",
+      leftClipId: "c1",
+      rightClipId: "c2",
+      deltaSec: expect.closeTo(0.025, 9),
+      fromLeftEndSec: 10,
+    });
+
+    fireEvent.keyDown(offset(), { key: "Escape" });
+    expect(useDawStore.getState().rollPreview).toBeNull();
+    await release(135);
+
+    let finishSave: () => void = () => undefined;
+    vi.mocked(rollSeam).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishSave = () => resolve({ status: "done" });
+        }),
+    );
+    pointerDrag(15);
+    expect(useDawStore.getState().rollPreview?.deltaSec).toBeCloseTo(0.015, 9);
+    fireEvent.pointerUp(offset(), { clientX: 125, pointerId: 1 });
+    expect(useDawStore.getState().rollPreview?.deltaSec).toBeCloseTo(0.015, 9);
+    await act(async () => {
+      finishSave();
+      await Promise.resolve();
+    });
+    expect(useDawStore.getState().rollPreview).toBeNull();
+
+    pointerDrag(10);
+    expect(useDawStore.getState().rollPreview).not.toBeNull();
+    cleanup();
+    expect(useDawStore.getState().rollPreview).toBeNull();
+  });
+
   it("sends only the change from the displayed offset when a value is typed", async () => {
     openRolled();
     moveStoreTo(10.005);

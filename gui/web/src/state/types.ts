@@ -24,6 +24,7 @@ import type {
   ViewerSessionSnapshot,
 } from "../types/session";
 import type { StageId } from "../types/stage";
+import type { SeamRollPreview } from "../utils/clipEdgePreview";
 import type { LaneHeightMode } from "../utils/laneHeightPref";
 import type { PlaybackSpeed } from "../utils/playbackSpeedPref";
 import type { RippleTrim } from "../utils/ripplePreview";
@@ -461,6 +462,8 @@ export interface DawState extends HistoryPreviewSliceState {
    * null: the join blend reads its tier and label from it.
    */
   joinDraft: ClipRow | null;
+  /** Live seam roll drafted by the inspector Offset ScrubField, or null. */
+  rollPreview: SeamRollPreview | null;
   /**
    * The ripple trim a drag or a focused handle's arrows are previewing, or
    * null. Every lane it ripples draws where its later clips go
@@ -678,6 +681,7 @@ export interface DawState extends HistoryPreviewSliceState {
   setPendingRetimeInFlight: (editId: string | null) => void;
   setPendingRefineGate: (editId: string | null) => void;
   setJoinDraft: (draft: ClipRow | null) => void;
+  setRollPreview: (preview: SeamRollPreview | null) => void;
   setRippleTrim: (trim: RippleTrim | null, settle?: boolean) => void;
   setHighlightStaleRender: (on: boolean) => void;
   setRenderPreviewBusy: (on: boolean, manual?: boolean) => void;

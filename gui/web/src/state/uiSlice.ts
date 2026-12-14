@@ -34,25 +34,18 @@ import {
   noteZoomPointerClientX,
   peekZoomPointerClientX,
 } from "../utils/zoomPointer";
-import { composerPatch, initialSession } from "./composerSession";
 import { joinJobCopy } from "./jobCopy";
 import { inspectKeyOf } from "./selection";
 import { transcriptSelectionFollowPatch } from "./selectionSlice";
 import { timelineViewportRegistry } from "./timelineViewportRegistry";
 import type {
-  AnnouncedJobKind,
   ChromeFlags,
   DawStore,
-  JobFeedback,
-  JobStartToken,
-  KnownPerson,
   LaneHeightMode,
   LayerVisibility,
-  RangeDraft,
   ShellBreakpoint,
   ToastAction,
   TranscriptInlineEditFailure,
-  TranscriptInlineEditRequest,
 } from "./types";
 import {
   endGestureToast,
@@ -64,12 +57,16 @@ import {
   spokenResultsPatch,
   toastOwned,
 } from "./uiFeedback";
+import { chromeInitial, uiAlwaysInitial, uiProjectInitial } from "./uiInitial";
 
 export {
+  chromeInitial,
   justAnnounced,
   mergedToastLabel,
   resetFeedbackRepeatForTests,
   SPOKEN_JOB_RESULT_LIMIT,
+  uiAlwaysInitial,
+  uiProjectInitial,
 };
 
 /** Time-column width guess (px) for a shell whose timeline has not measured. */
@@ -229,70 +226,14 @@ type UiSlice = Pick<
   | "setPendingRefineGate"
   | "joinDraft"
   | "setJoinDraft"
+  | "rollPreview"
+  | "setRollPreview"
   | "rippleTrim"
   | "rippleSettle"
   | "setRippleTrim"
   | "fitToWindow"
   | "measureTimelineViewport"
 >;
-
-/** UI state `hydrate` clears on every call. */
-export function uiAlwaysInitial() {
-  return {
-    transcriptInlineEditRequest: null as TranscriptInlineEditRequest | null,
-    ingestBusy: false,
-    ingestFileCount: 0,
-    ingestDropTrackId: null as string | null,
-  };
-}
-
-/** UI state tied to one project; `hydrate` clears it when the project path changes. */
-export function uiProjectInitial() {
-  return {
-    ...composerPatch(initialSession),
-    highlightStaleRender: false,
-    renderPreviewBusy: false,
-    renderPreviewManual: false,
-    renderPreviewOwnJobId: null,
-    chapterAddPending: false,
-    timelineFollowPlayhead: true,
-    joinMutationInFlight: false,
-    pendingDecisionInFlight: null as string | null,
-    pendingRetimeInFlight: null as string | null,
-    pendingRefineGate: null as string | null,
-    joinDraft: null,
-    rippleTrim: null,
-    rippleSettle: true,
-    rangeArmed: false,
-    rangeDraft: null as RangeDraft | null,
-    agentRangeScope: null as readonly string[] | null,
-    rangeBusy: false,
-    inspectorKey: null as string | null,
-    prepareFocusTrackId: null,
-    feedbackToast: null,
-    knownPeople: [] as readonly KnownPerson[],
-    jobFeedback: new Map<string, JobFeedback>(),
-    jobResultStarts: new Map<JobStartToken, AnnouncedJobKind>(),
-    spokenJobResultIds: [] as readonly string[],
-  };
-}
-
-export function chromeInitial(): ChromeFlags {
-  return {
-    commandPaletteOpen: false,
-    exportRequested: false,
-    transcriptRequested: false,
-    hostMcpDialogOpen: false,
-    helpDialogOpen: false,
-    helpDialogStep: "menu",
-    modelsSheetOpen: false,
-    segmentLibraryOpen: false,
-    saveSegmentOpen: false,
-    insertSegmentOpen: false,
-    settingsSheetOpen: false,
-    transcriptFindReplaceOpen: false,
-  };
-}
 
 export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
   set,
@@ -839,6 +780,7 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
       set({ pendingRetimeInFlight }),
     setPendingRefineGate: (pendingRefineGate) => set({ pendingRefineGate }),
     setJoinDraft: (joinDraft) => set({ joinDraft }),
+    setRollPreview: (rollPreview) => set({ rollPreview }),
     setRippleTrim: (rippleTrim, settle = true) =>
       set({ rippleTrim, rippleSettle: settle }),
     fitToWindow: (viewportWidth) => {

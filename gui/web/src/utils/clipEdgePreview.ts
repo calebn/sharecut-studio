@@ -52,6 +52,12 @@ export type RollPreview = {
   deltaSec: number;
 };
 
+export type SeamRollPreview = RollPreview & {
+  trackId: string;
+  /** Left clip `source_end` when the preview started, so saved snapshots drop it with no double-shift frame. */
+  fromLeftEndSec: number;
+};
+
 /** Live geometry for one clip while a join roll is previewed (both sides stay flush). */
 export function clipGeometryDuringRoll(
   clip: {

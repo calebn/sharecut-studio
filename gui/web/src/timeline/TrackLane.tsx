@@ -187,7 +187,24 @@ export function TrackLaneView({
   const muteState = useTrackMuteState(track.id, track.muted);
   const [dropOver, setDropOver] = useState(false);
   const [dragFileCount, setDragFileCount] = useState(1);
-  const [rollPreview, setRollPreview] = useState<RollPreview | null>(null);
+  const [localRollPreview, setLocalRollPreview] = useState<RollPreview | null>(
+    null,
+  );
+  const storeRollPreview = useDawStore((s) =>
+    s.rollPreview?.trackId === track.id ? s.rollPreview : null,
+  );
+  const activeStoreRoll = useMemo(() => {
+    if (!storeRollPreview) return null;
+    const leftClip = clips.find((c) => c.id === storeRollPreview.leftClipId);
+    if (
+      !leftClip ||
+      Math.abs(leftClip.source_end - storeRollPreview.fromLeftEndSec) > 1e-9
+    ) {
+      return null;
+    }
+    return storeRollPreview;
+  }, [storeRollPreview, clips]);
+  const rollPreview = localRollPreview ?? activeStoreRoll;
   const [focusedClipId, setFocusedClipId] = useState<string | null>(null);
   // A trim that ends lets the later clips slide to where it put them.
   const [settling, setSettling] = useState(false);
@@ -567,7 +584,7 @@ export function TrackLaneView({
             trackId={track.id}
             zoomPxPerSec={zoomPxPerSec}
             rollPreview={rollPreview}
-            onRollPreview={setRollPreview}
+            onRollPreview={setLocalRollPreview}
             isMoving={isMoving}
             onSelectSeam={selectSeam}
             viewWindow={viewWindow}
