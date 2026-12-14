@@ -427,6 +427,45 @@ def test_collect_gate_counts_each_rest_review_comment_thread_as_unresolved(
     assert "2 unresolved review thread(s)" in verdict["blockers"]
 
 
+def _ccr_gh_json(rows: Any, calls: list[tuple[str, ...]]) -> Any:
+    def fake_gh_json(*args: str) -> Any:
+        calls.append(args)
+        if "graphql" in args:
+            raise RuntimeError(
+                "gh: GitHub GraphQL is not available from Claude Code sessions (HTTP 403)"
+            )
+        if args == (
+            "api",
+            "repos/calebn/sharecut-studio/pulls/7/ccr/review_threads?per_page=100&page=1",
+        ):
+            return rows
+        raise AssertionError(f"unexpected gh_json call: {args}")
+
+    return fake_gh_json
+
+
+def test_collect_review_threads_reads_ccr_route_when_graphql_is_unavailable(
+    monkeypatch: Any,
+) -> None:
+    calls: list[tuple[str, ...]] = []
+    rows = [{"id": 1, "isResolved": True}, {"id": 2, "is_resolved": False}]
+    monkeypatch.setattr(gate, "gh_json", _ccr_gh_json(rows, calls))
+    threads = gate.collect_review_threads("calebn/sharecut-studio", 7)
+    assert threads == [{"isResolved": True}, {"isResolved": False}]
+    assert calls[-1] == (
+        "api",
+        "repos/calebn/sharecut-studio/pulls/7/ccr/review_threads?per_page=100&page=1",
+    )
+
+
+def test_collect_review_threads_fails_closed_on_ccr_row_without_resolved_flag(
+    monkeypatch: Any,
+) -> None:
+    monkeypatch.setattr(gate, "gh_json", _ccr_gh_json([{"id": 1}], []))
+    with pytest.raises(RuntimeError, match="no resolved flag"):
+        gate.collect_review_threads("calebn/sharecut-studio", 7)
+
+
 def test_current_required_checks_exclude_manual_and_historical_runs(monkeypatch: Any) -> None:
     def fake_gh(*args: str) -> Any:
         path = args[1]
