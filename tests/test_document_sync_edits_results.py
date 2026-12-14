@@ -163,7 +163,7 @@ def test_typeddict_required_and_optional_keys() -> None:
     assert HeldEditSummary.__optional_keys__ == frozenset({"code"})
 
     assert ApproveEditsCountResult.__required_keys__ == frozenset({"count"})
-    assert ApproveEditsCountResult.__optional_keys__ == frozenset()
+    assert ApproveEditsCountResult.__optional_keys__ == frozenset({"dropped_chapter_titles"})
 
     assert ApproveEditsConfirmationResult.__required_keys__ == frozenset(
         {"operation", "unchanged", "needs_confirmation", "apply_anyway"}
@@ -174,7 +174,7 @@ def test_typeddict_required_and_optional_keys() -> None:
         {"count", "held", "unknown_ids", "approved_ids"}
     )
     assert ApproveEditsReportResult.__optional_keys__ == frozenset(
-        {"needs_confirmation", "confirm_ids"}
+        {"needs_confirmation", "confirm_ids", "dropped_chapter_titles"}
     )
 
     assert RejectEditsResult.__required_keys__ == frozenset({"count"})
