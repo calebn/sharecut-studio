@@ -265,6 +265,8 @@ for (const viewport of [
         await page.locator("html").evaluate((html) => {
           html.style.fontSize = "32px";
         });
+        // The takeover replaces the sheet and its fields: interact after it has.
+        await expect(page.locator(".sys-inspector--takeover")).toBeVisible();
       }
 
       const inspector = page.locator(".modifier-inspector").filter({
