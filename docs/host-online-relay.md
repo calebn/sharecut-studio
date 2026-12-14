@@ -1660,6 +1660,12 @@ Stream close codes and UTF-8-bounded reasons propagate in both directions.
 
 `util/ws_delivery.py` owns the shared queue accounting and serialized writer.
 Writes have a five-second deadline that includes waiting for another write.
+The host's tunnel connection is the exception: it carries every guest's
+responses at once, so its deadline covers only the write in progress, and a
+full uplink queues writes instead of counting as a slow consumer. Only a write
+that stalls for five seconds closes the tunnel with `1013 slow consumer`, which
+cuts every response on it. Proxied responses go up in 64 KiB pieces so one
+write fits that deadline on a slow home uplink.
 Terminal close cancels the active write and has its own five-second deadline.
 Host tunnel control replies and HTTP request dispatch use the same writer as
 proxied data. A failed HTTP dispatch releases its pending request and returns
