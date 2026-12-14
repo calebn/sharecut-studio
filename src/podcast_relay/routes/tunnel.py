@@ -141,7 +141,14 @@ def build_tunnel_router(state: RelayState) -> APIRouter:
                         break
                     await session.send(payload)
 
+            async def _reply(payload: dict[str, Any]) -> None:
+                # Through the pump, so the receive loop never waits behind a write and keeps
+                # reading the host's responses while the link is busy.
+                assert session is not None
+                await session.enqueue_to_host(payload)
+
             host_pump = asyncio.create_task(_pump_to_host())
+            registered = False
             expiry = (
                 asyncio.create_task(_close_at_expiry(state, session, lease_exp))
                 if lease_exp
@@ -154,7 +161,7 @@ def build_tunnel_router(state: RelayState) -> APIRouter:
                     if mtype == "register":
                         reg2 = check_register(reg_key)
                         if not reg2.allowed:
-                            await session.send(
+                            await _reply(
                                 msg(
                                     "error",
                                     detail="rate limit exceeded",
@@ -172,7 +179,13 @@ def build_tunnel_router(state: RelayState) -> APIRouter:
                         if session.limit_kind:
                             ack["limited"] = session.limit_kind
                             ack["refused"] = session.refused_shares
-                        await session.send(ack)
+                        if registered:
+                            await _reply(ack)
+                        else:
+                            # The host reads the next frame as this ack, and its shares are
+                            # already routed, so write it before any guest request can get in.
+                            registered = True
+                            await session.send(ack)
                     elif mtype == "http_response":
                         req_id = str(data.get("id") or "")
                         pending = session.pending.get(req_id)
@@ -217,18 +230,19 @@ def build_tunnel_router(state: RelayState) -> APIRouter:
                                 stream_id=stream_id,
                             )
                     elif mtype == "ping":
-                        await session.send(msg("pong"))
+                        await _reply(msg("pong"))
                     elif mtype == "pong":
                         pass
                     else:
-                        await session.send(msg("error", detail=f"unknown type {mtype!r}"))
+                        await _reply(msg("error", detail=f"unknown type {mtype!r}"))
             finally:
                 session.to_host.close(discard=True)
                 for task in filter(None, (host_pump, expiry)):
                     task.cancel()
                     with contextlib.suppress(asyncio.CancelledError, Exception):
                         await task
-        except WebSocketDisconnect:
+        except (WebSocketDisconnect, asyncio.QueueFull):
+            # QueueFull: the tunnel already closed (host stopped reading, or it was replaced).
             pass
         finally:
             # host_id is read before auth; only tear down a tunnel this socket registered

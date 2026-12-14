@@ -106,7 +106,9 @@ class TunnelSession:
         async def close(code: int, reason: str) -> None:
             await self.websocket.close(code=code, reason=reason)
 
-        self.writer = SerializedWsWriter(write, close)
+        # Every guest request and stream to this host shares the tunnel, so time only the write in
+        # progress: a busy link queues writes instead of closing all of them as a slow consumer.
+        self.writer = SerializedWsWriter(write, close, deadline_includes_queue=False)
 
     async def enqueue_to_host(self, payload: dict[str, Any]) -> None:
         try:
