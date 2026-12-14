@@ -49,6 +49,7 @@ const RESET_ON_SWITCH: Reset = {
   pendingRetimeInFlight: null,
   pendingRefineGate: null,
   joinDraft: null,
+  rollPreview: null,
   rippleTrim: null,
   rippleSettle: true,
   rangeArmed: false,

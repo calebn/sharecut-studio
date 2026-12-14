@@ -1,4 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -459,5 +465,90 @@ describe("TrackLane prosody overlay", () => {
       <TrackLane {...baseProps} onSeek={vi.fn()} onSelectClip={vi.fn()} />,
     );
     expect(container.querySelector(".prosody-overlay")).toBeNull();
+  });
+});
+
+describe("TrackLane store rollPreview", () => {
+  afterEach(() => {
+    cleanup();
+    useDawStore.getState().setRollPreview(null);
+  });
+
+  it("slides the seam and clips during store rollPreview and drops it cleanly once the saved clip lands", () => {
+    const leftClip: ClipRow = {
+      ...clip,
+      id: "l",
+      source_start: 0,
+      source_end: 5,
+      source_duration_sec: 12,
+      timeline_start: 0,
+      timeline_end: 5,
+    };
+    const rightClip: ClipRow = {
+      ...clip,
+      id: "r",
+      source_start: 5,
+      source_end: 10,
+      source_duration_sec: 12,
+      timeline_start: 5,
+      timeline_end: 10,
+      join_left_clip_id: "l",
+    };
+    const lane = [leftClip, rightClip];
+    useDawStore.getState().hydrate(
+      "/tmp/p.json",
+      minimalProject({
+        tracks: [track],
+        clips: { tracks: { host: lane }, clip_count: 2 },
+        edit_boundaries: editBoundaries(lane),
+      }),
+    );
+
+    const { container, rerender } = render(
+      <TrackLane
+        {...baseProps}
+        clips={lane}
+        onSeek={vi.fn()}
+        onSelectClip={vi.fn()}
+      />,
+    );
+    const seamEl = () => container.querySelector<HTMLElement>(".seam-mark");
+    expect(seamEl()?.style.left).toBe("500px");
+
+    act(() => {
+      useDawStore.getState().setRollPreview({
+        trackId: "host",
+        leftClipId: "l",
+        rightClipId: "r",
+        deltaSec: 0.5,
+        fromLeftEndSec: 5,
+      });
+    });
+    expect(seamEl()?.style.left).toBe("550px");
+
+    // Once the saved snapshot updates leftClip.source_end to 5.5, stale store rollPreview must not double-shift.
+    const savedLane: ClipRow[] = [
+      { ...leftClip, source_end: 5.5, timeline_end: 5.5 },
+      { ...rightClip, source_start: 5.5, timeline_start: 5.5 },
+    ];
+    act(() => {
+      useDawStore.getState().hydrate(
+        "/tmp/p.json",
+        minimalProject({
+          tracks: [track],
+          clips: { tracks: { host: savedLane }, clip_count: 2 },
+          edit_boundaries: editBoundaries(savedLane),
+        }),
+      );
+    });
+    rerender(
+      <TrackLane
+        {...baseProps}
+        clips={savedLane}
+        onSeek={vi.fn()}
+        onSelectClip={vi.fn()}
+      />,
+    );
+    expect(seamEl()?.style.left).toBe("550px");
   });
 });
