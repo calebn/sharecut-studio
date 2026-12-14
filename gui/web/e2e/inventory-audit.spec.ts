@@ -12,7 +12,7 @@ import { createRelocatedE2eProject } from "./liveProject";
 import { markerGestureProbe } from "./markerGestureProbe";
 import { openPhoneTimeline } from "./phoneTimeline";
 import { withShareableProject } from "./shareableProject";
-import { openPanel, openProject, phone } from "./stageNav";
+import { openPanel, openProjectWithPreparedPlayback, phone } from "./stageNav";
 import { setTheme } from "./theme";
 
 type Clip = {
@@ -289,7 +289,7 @@ async function audit(
       };
       page.on("request", listener);
       try {
-        await openProject(page, projectPath);
+        await openProjectWithPreparedPlayback(page, projectPath);
         await expect(page.locator(".stage-frame")).toBeVisible();
         if (profile.width < 720) await openPhoneTimeline(page);
         await setTheme(page, profile.theme);

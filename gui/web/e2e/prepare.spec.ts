@@ -642,7 +642,7 @@ for (const profile of [
         await expect(processNew).toBeEnabled();
         expect(requests).toHaveLength(0);
         const ready = page.locator(".sys-prepare-ready");
-        const readyHeading = ready.getByRole("heading", { level: 2 });
+        const readyHeading = ready.locator("h2.sys-prepare-title");
         await expect(readyHeading).toHaveCount(1);
         const summary = readyHeading.getByRole("button");
         if (profile.name === "phone") {
@@ -721,6 +721,9 @@ for (const profile of [
         const suggest = ready
           .locator(".sys-status")
           .filter({ has: page.getByText("Find suggestions", { exact: true }) });
+        const suggestOff = suggest.getByText("Off in Advanced", {
+          exact: true,
+        });
         const planTop = await captureViewport(
           page,
           testInfo,
@@ -741,9 +744,19 @@ for (const profile of [
               `All ${before.timeline.tracks.length} tracks · Clean`,
               { exact: true },
             ),
-            suggest: suggest.getByText("Off in Advanced", { exact: true }),
+            ...(profile.name === "phone" ? {} : { suggest: suggestOff }),
           },
         );
+        if (profile.name === "phone") {
+          await suggestOff.scrollIntoViewIfNeeded();
+          await captureViewport(
+            page,
+            testInfo,
+            proofDir,
+            `${proofName}-plan-suggest-viewport`,
+            { suggest: suggestOff },
+          );
+        }
         await processNew.scrollIntoViewIfNeeded();
         await expect(processNew).toBeEnabled();
         const planHandoff = await captureViewport(

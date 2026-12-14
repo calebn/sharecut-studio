@@ -11,7 +11,11 @@ import {
 } from "./liveProject";
 import { openPhoneTimeline, rememberInspectorDetent } from "./phoneTimeline";
 import { switchE2eProject } from "./shareableProject";
-import { inspectSelection, stageTab } from "./stageNav";
+import {
+  inspectSelection,
+  openProjectWithPreparedPlayback,
+  stageTab,
+} from "./stageNav";
 import { type Point, touch, watchCommands } from "./touchTimeline";
 
 const CLIENT_ID = "e2e-bleed-band-touch";
@@ -115,7 +119,7 @@ async function openBands(
     { body: "Ada at the join", author: "Ada", timeline_start: JOIN_S },
     projectPath,
   );
-  await page.goto(`/?project=${encodeURIComponent(projectPath)}`);
+  await openProjectWithPreparedPlayback(page, projectPath);
   if (viewport.phone) await openPhoneTimeline(page);
   await page.locator('[data-clip-id="bleed-right"]').first().click();
   await inspectSelection(page);

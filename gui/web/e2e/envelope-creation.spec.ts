@@ -123,7 +123,6 @@ for (const core of [
       await withShareableProject(
         async (projectPath) => {
           const track = envelopeTrack(projectPath);
-          const origin = envelopeSnapshot(projectPath, track.id);
           const observer = observeEnvelopeCommands(
             page,
             projectPath,
@@ -133,6 +132,7 @@ for (const core of [
           try {
             if (core.phone) await rememberInspectorDetent(page, "half");
             await openHostShare(page, projectPath);
+            const origin = envelopeSnapshot(projectPath, track.id);
             if (core.phone) await openPhoneTimeline(page);
             await setTheme(page, core.theme);
             await observer.verifyAssets();
@@ -388,7 +388,6 @@ for (const profile of profiles) {
       await withShareableProject(
         async (projectPath) => {
           const track = envelopeTrack(projectPath);
-          const origin = envelopeSnapshot(projectPath, track.id);
           const observer = observeEnvelopeCommands(
             page,
             projectPath,
@@ -403,6 +402,7 @@ for (const profile of profiles) {
               receipts,
               profile.phone,
             );
+            const origin = envelopeSnapshot(projectPath, track.id);
             const originalFont = await page
               .locator("html")
               .evaluate((element) =>

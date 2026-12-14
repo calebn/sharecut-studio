@@ -1,6 +1,10 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { e2eProjectPath } from "./env";
-import { openProject, openProjectMenu, openProjectMenuItem } from "./stageNav";
+import {
+  openProjectMenu,
+  openProjectMenuItem,
+  openProjectWithPreparedPlayback,
+} from "./stageNav";
 
 /**
  * Shared reachability helpers for overlay viewport coverage.
@@ -19,7 +23,7 @@ export async function openHostProject(
   heading: RegExp = /aligned dialogue/i,
   options: { timeout?: number } = {},
 ): Promise<void> {
-  await openProject(page, e2eProjectPath);
+  await openProjectWithPreparedPlayback(page, e2eProjectPath);
   await expect(page.getByRole("heading", { level: 1 })).toContainText(
     heading,
     options,
