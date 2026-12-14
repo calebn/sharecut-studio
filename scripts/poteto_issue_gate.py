@@ -30,6 +30,9 @@ CLAIM_MARK = re.compile(
 CLOSES_ISSUE = re.compile(r"(?im)^\s*(?:fixes|closes|resolves)\s+#(\d+)\s*$")
 PART_OF_ISSUE = re.compile(r"(?im)^\s*part\s+of\s+#(\d+)\s*$")
 _RESOURCE_NOT_ACCESSIBLE = "Resource not accessible by integration"
+_GRAPHQL_UNAVAILABLE = "GraphQL is not available"
+_CCR_PAGE_SIZE: Final = 100
+_CCR_MAX_PAGES: Final = 50
 
 _REVIEW_COMMENTS_PER_PAGE: Final = "100"
 
@@ -362,10 +365,38 @@ def adapt_review_comment_pages(pages: list[list[dict[str, Any]]]) -> list[dict[s
     return [{"isResolved": False} for _ in sorted(roots)]
 
 
+def ccr_review_threads(repo: str, pr_number: int) -> list[dict[str, Any]]:
+    """Read review threads from the Claude Code session REST route."""
+    threads: list[dict[str, Any]] = []
+    for page in range(1, _CCR_MAX_PAGES + 1):
+        suffix = f"pulls/{pr_number}/ccr/review_threads?per_page={_CCR_PAGE_SIZE}&page={page}"
+        payload = gh_json("api", _api_path(repo, suffix))
+        if isinstance(payload, dict):
+            payload = payload.get("threads", payload.get("nodes"))
+        if not isinstance(payload, list):
+            raise RuntimeError("ccr review threads response is not a list")
+        for row in payload:
+            if not isinstance(row, dict):
+                raise RuntimeError("ccr review thread row is not an object")
+            flags = [
+                row[k]
+                for k in ("isResolved", "is_resolved", "resolved")
+                if isinstance(row.get(k), bool)
+            ]
+            if not flags:
+                raise RuntimeError("ccr review thread row has no resolved flag")
+            threads.append({"isResolved": flags[0]})
+        if len(payload) < _CCR_PAGE_SIZE:
+            return threads
+    raise RuntimeError("ccr review threads exceeded the page cap")
+
+
 def collect_review_threads(repo: str, pr_number: int) -> list[dict[str, Any]]:
     try:
         return review_threads(repo, pr_number)
     except RuntimeError as exc:
+        if _GRAPHQL_UNAVAILABLE in str(exc):
+            return ccr_review_threads(repo, pr_number)
         if _RESOURCE_NOT_ACCESSIBLE not in str(exc):
             raise
         return adapt_review_comment_pages(rest_fetch_review_comment_pages(repo, pr_number))

@@ -77,7 +77,7 @@ Resolve review threads and valid findings. Respect `needs-user-input`,
 follow-up code PRs on an `owner-check` issue are not deadlocked.
 
 Require the native independent per-PR Shipping verdict.
-Complete applicable owner audio listening, live UI checks, and product approval
+Complete applicable owner audio listening (only for audio or cut changes), live UI checks, and product approval
 before merge. Automated checks cannot stand in for an owner gate.
 
 For an issue-backed PR, run this additional manual, read-only repository predicate
@@ -92,6 +92,12 @@ The helper fails closed on required checks, a moved head, a base other than the 
 an ambiguous issue link, a missing or lost live claim, missing issue merging or PR review/merging stage,
 holds, unresolved review threads, won't-do items, or an unmergeable PR.
 Its JSON result is an additional predicate, not the native independent verdict.
+
+The helper runs anywhere `gh` works, including Claude Code cloud sessions, where
+review threads come from the CCR REST route when GraphQL is unavailable. A Mac run
+is never a per-PR requirement. Mac checks are optional and required only for what
+can be checked solely on the owner's Mac (signed macOS or iOS builds, TestFlight,
+the owner's real local projects).
 
 The issue and live claim must be at merging. Keep exactly one PR stage,
 `pipeline:review`, while qualifying. Publish `pipeline:merging` only after the
