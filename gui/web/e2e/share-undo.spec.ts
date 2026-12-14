@@ -389,6 +389,10 @@ test.describe("large-text phone Invite toast", () => {
     await sheet.getByRole("button", { name: "More for Viewer link" }).tap();
     await page.getByRole("menuitem", { name: "Stop sharing" }).tap();
     await expectFeedback(page, "Link stopped.");
+    // The list refreshes after the toast: measure once the stopped row has gone.
+    await expect(
+      sheet.getByRole("button", { name: "More for Viewer link" }),
+    ).toHaveCount(0);
     const scroll = sheet.locator(".sys-sheet-scroll");
     await expect
       .poll(() =>
