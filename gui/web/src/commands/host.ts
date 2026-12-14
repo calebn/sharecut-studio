@@ -491,17 +491,24 @@ export function registerHostCommands(): void {
         return { status: "ok" };
       }),
   );
-  registerCommand(
-    "record.setTarget",
-    (args, ctx) =>
-      recordRoomGate(ctx) ??
-      runRecordCommand(async () => {
-        await submitHostRecordTransport("SetTarget", {
-          target: args.target ?? { kind: "end" },
-        });
-        return { status: "ok" };
-      }),
-  );
+  registerCommand("record.setTarget", (args, ctx) => {
+    const blocked = recordRoomGate(ctx);
+    if (blocked) {
+      return blocked;
+    }
+    if (args.target == null) {
+      return {
+        status: "disabled",
+        reason: "Choose where this session lands on the Record stage.",
+      };
+    }
+    return runRecordCommand(async () => {
+      await submitHostRecordTransport("SetTarget", {
+        target: args.target,
+      });
+      return { status: "ok" };
+    });
+  });
   registerCommand(
     "record.pause",
     (_args, ctx) => recordRoomGate(ctx) ?? runRecordTransportCommand("Pause"),

@@ -77,11 +77,18 @@ describe("record transport command failures", () => {
     },
   );
 
-  it("record.setTarget submits the end target by default and reports a refusal", async () => {
+  it("record.setTarget requires an explicit target and reports a refusal", async () => {
+    expect(await execute("record.setTarget")).toEqual({
+      status: "disabled",
+      reason: "Choose where this session lands on the Record stage.",
+    });
+    expect(submit).not.toHaveBeenCalled();
     submit.mockResolvedValue(undefined);
-    expect(await execute("record.setTarget")).toEqual({ status: "ok" });
+    expect(
+      await execute("record.setTarget", { target: { kind: "start" } }),
+    ).toEqual({ status: "ok" });
     expect(submit).toHaveBeenCalledWith("SetTarget", {
-      target: { kind: "end" },
+      target: { kind: "start" },
     });
     submit.mockRejectedValue(new Error("the target is locked"));
     const result = await execute("record.setTarget", {

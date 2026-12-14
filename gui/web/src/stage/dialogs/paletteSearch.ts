@@ -74,8 +74,8 @@ export function groupPaletteCommands(
 }
 
 /**
- * Every query word must appear in the label, a catalog keyword, the category
- * or the shortcut. Labels
+ * Every query word must appear in the label, description, a catalog keyword,
+ * the category or the shortcut. Labels
  * that start with the query rank first, then labels with a word starting with
  * it, then the rest; commands that can run come before ones that cannot.
  */
@@ -100,6 +100,7 @@ export function searchPaletteCommands(
         : PALETTE_CATEGORY_LABELS[command.category]
       ).toLowerCase(),
       command.shortcut?.toLowerCase() ?? "",
+      command.description?.toLowerCase() ?? "",
     ].join(" ");
     if (!words.every((word) => haystack.includes(word))) {
       return;
