@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import shutil
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -17,12 +18,23 @@ def stage(source: Path, destination: Path, *, emulated: bool) -> None:
     for name, url in DOWNLOADS.items():
         old = source / name
         new = destination / name
+        if name == PLUGIN and not emulated and not old.is_file():
+            continue
         new.parent.mkdir(parents=True, exist_ok=True)
         if old.is_file():
             shutil.copyfile(old, new)
         else:
-            with urllib.request.urlopen(url, timeout=60) as response, new.open("wb") as output:
-                shutil.copyfileobj(response, output)
+            for attempt in range(3):
+                try:
+                    with (
+                        urllib.request.urlopen(url, timeout=60) as response,
+                        new.open("wb") as output,
+                    ):
+                        shutil.copyfileobj(response, output)
+                    break
+                except urllib.error.URLError:
+                    if attempt == 2:
+                        raise
         new.chmod(0o755)
     if emulated:
         normalize(destination / PLUGIN)
@@ -37,7 +49,7 @@ def normalize(image: Path) -> None:
             or header[8:11] != b"AI\x02"
             or header[18:20] != b"\x3e\x00"
         ):
-            raise ValueError("AppImage plugin has an unexpected ELF header")
+            raise ValueError("AppImage has an unexpected ELF header")
         stream.seek(8)
         stream.write(b"\0\0\0")
 
