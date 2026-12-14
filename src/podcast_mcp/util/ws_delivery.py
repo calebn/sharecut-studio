@@ -27,7 +27,7 @@ class SerializedWsWriter(Generic[T]):
     """One connection's write owner. Closing cancels its blocked active write.
 
     By default a send's deadline includes waiting behind other writes, so one socket's backlog
-    counts as a slow consumer. A multiplexed tunnel passes ``deadline_includes_queue=False``:
+    counts as a slow consumer. The host's tunnel writer passes ``deadline_includes_queue=False``:
     many streams share it, so only the write in progress is timed, and a full uplink queues
     writes instead of closing every stream on it.
     """
