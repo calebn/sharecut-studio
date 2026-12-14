@@ -63,6 +63,41 @@ Cross-backend agreement (mean symmetric WER): **93%** overall (rehana 33%, vicky
 
 **Takeaway:** whisper.cpp is much faster on Apple Silicon but `ggml-base.en.bin` over-transcribes on this dialogue (especially vicky: 428 words vs 147 reference in 90s). faster-whisper `base` is far more accurate against the existing reference transcripts. A larger whisper.cpp model or tuning may close the gap; speed alone is not enough to swap backends.
 
+## Apple Silicon quality check (2026-12-14)
+
+On Apple Silicon, desktop uses faster-whisper on the CPU. The whisper.cpp desktop
+adapter remains available for comparison. The latest comparison on develop
+`a7814a28ee` used the same `large-v3-turbo` model family on an Apple Silicon
+Mac, with English, four CPU threads, the production faster-whisper options,
+and the whisper.cpp adapter with whisper-cli 1.9.6. Each backend ran once per
+input. Full-track WER counts words outside reference speech windows as well
+as words inside them.
+
+| Public reference | faster-whisper CPU | whisper.cpp Metal |
+|---|---:|---:|
+| LibriSpeech `asr_gold`, three separate utterances | 0%, 0%, 0% | 0%, 3.2%, 0% |
+| `aligned_dialogue` reference track | 0% | 4.8% |
+| `aligned_dialogue` guest track | 50% | 0% |
+| AMI ES2002a headset 0, speaker A, 280–370 s | 17.1% | 24.4% |
+
+The `aligned_dialogue` audio repeats each utterance twice. The CPU run omitted
+one entire guest utterance, so its 50% WER reflects 12 deleted reference words.
+This remains an observed baseline issue. The AMI interval had 82 annotated
+words and came from the densest 90-second window on a 30-second grid. It is a
+single meeting headset, so its result does not establish accuracy across
+podcast recordings. Its reference uses the [AMI manual annotations, version
+1.6.2](https://groups.inf.ed.ac.uk/ami/download/). The LibriSpeech fixtures
+document their corpus and label provenance in their READMEs.
+
+The installed word aligner re-timed each backend transcript for both
+`aligned_dialogue` tracks. After alignment, windowed WER for the reference track was 0% on CPU and
+7.1% with whisper.cpp. On the guest track it was 50% on CPU and 41.7% with
+whisper.cpp. Windowed WER uses word timing and can discard recognized words
+outside reference windows. The whisper.cpp guest text was complete, but only
+14 of its 24 words received accepted alignment spans. The earlier 10% target
+applies only to `test_fixture_5min`. The experiment and commands are recorded on
+[#2248](https://github.com/calebn/sharecut-studio/issues/2248).
+
 ## Shipped-default accuracy scorecard
 
 Use the opt-in scorecard to run the production transcription step twice on the same whole-track WAVs, with forced word alignment explicitly off and on. It uses the bundled pipeline defaults (not machine-specific pipeline tuning); the current desktop ASR model is `large-v3-turbo`. Install the shipped Whisper and word-aligner models and supported FFmpeg pair through [Setup](setup.md).
