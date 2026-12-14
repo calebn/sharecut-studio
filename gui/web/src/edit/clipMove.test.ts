@@ -303,9 +303,9 @@ describe("patchClipsMove / laneMovePreview", () => {
     const nudge = [
       { clip_id: "c1", timeline_start: 2.00005, track_id: "host" },
     ];
-    // 50 µs: 0.002 px at 40 px/s (no move), 2.4 px at 48,000 px/s (a move).
+    // 50 µs: 0.002 px at 40 px/s (no move), 0.6 px at 12,000 px/s (a move).
     expect(movesDifferFromClips(clips, nudge, 40)).toBe(false);
-    expect(movesDifferFromClips(clips, nudge, 48000)).toBe(true);
+    expect(movesDifferFromClips(clips, nudge, 12000)).toBe(true);
     // At 0.05 px/s, 0.5 px is 10 s: a snapped 3 s move must still commit.
     const snapped = [{ clip_id: "c1", timeline_start: 5, track_id: "host" }];
     expect(movesDifferFromClips(clips, snapped, 0.05)).toBe(true);

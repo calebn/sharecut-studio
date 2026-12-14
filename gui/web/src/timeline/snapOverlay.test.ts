@@ -13,10 +13,10 @@ describe("uniqueTicks", () => {
 
 describe("magnetSec", () => {
   it("snaps to a tick within the pixel radius at deep zoom", () => {
-    // 10 µs is 0.48 px at 48,000 px/s: inside the 8 px magnet.
-    expect(magnetSec(1.00001, [1], 48000)).toBe(1);
-    // 1 ms is 48 px away: no snap.
-    expect(magnetSec(1.001, [1], 48000)).toBe(1.001);
+    // 10 µs is 0.12 px at 12,000 px/s: inside the 8 px magnet.
+    expect(magnetSec(1.00001, [1], 12000)).toBe(1);
+    // 1 ms is 12 px away: no snap.
+    expect(magnetSec(1.001, [1], 12000)).toBe(1.001);
   });
 });
 

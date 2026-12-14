@@ -110,15 +110,15 @@ describe("quietBandsInView", () => {
 
   it("washes a long pause when the view shows only a sliver of it", () => {
     bins.fill = pause;
-    // 20 ms of view at 48,000 px/s, inside the pause.
-    expect(quietBandsInView(meta, 48000, [2.5, 2.52], [0, 10])).toEqual([
+    // 20 ms of view at 12,000 px/s, inside the pause.
+    expect(quietBandsInView(meta, 12000, [2.5, 2.52], [0, 10])).toEqual([
       { startSec: 2.5, endSec: 2.52 },
     ]);
   });
 
   it("clips a band to the view at its edge", () => {
     bins.fill = pause;
-    const [band] = quietBandsInView(meta, 48000, [2.99, 3.01], [0, 10]);
+    const [band] = quietBandsInView(meta, 12000, [2.99, 3.01], [0, 10]);
     expect(band!.startSec).toBe(2.99);
     expect(band!.endSec).toBeCloseTo(3, 6);
   });
@@ -126,11 +126,11 @@ describe("quietBandsInView", () => {
   it("still ignores a short dip, and quiet media outside the clip", () => {
     // A 50 ms dip: under QUIET_MIN_DURATION_SEC.
     bins.fill = (i) => (i >= 200 && i < 205 ? 0 : 20000);
-    expect(quietBandsInView(meta, 48000, [2.01, 2.03], [0, 10])).toEqual([]);
+    expect(quietBandsInView(meta, 12000, [2.01, 2.03], [0, 10])).toEqual([]);
     // The pause runs on past a clip that ends at 2.05 s: only 50 ms of it
     // is in the clip.
     bins.fill = pause;
-    expect(quietBandsInView(meta, 48000, [2.01, 2.03], [0, 2.05])).toEqual([]);
+    expect(quietBandsInView(meta, 12000, [2.01, 2.03], [0, 2.05])).toEqual([]);
   });
 
   it("is empty for an empty view", () => {

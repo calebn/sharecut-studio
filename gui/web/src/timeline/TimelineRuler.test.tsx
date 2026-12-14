@@ -56,18 +56,18 @@ describe("TimelineRuler", () => {
     );
 
   it("draws a chunk of the canvas around the viewport, each tick at its canvas x", () => {
-    // 60 s at 48,000 px/s: 2.88M px of canvas, 2 ms ticks 96 px apart.
-    useDawStore.setState({ scrollLeft: 1_000_000 });
+    // 60 s at 12,000 px/s: 720k px of canvas, 10 ms ticks 120 px apart.
+    useDawStore.setState({ scrollLeft: 250_000 });
     const { container } = render(
       <Ruler
         sessionSec={60}
-        zoomPxPerSec={48_000}
-        canvasWidthPx={2_880_000}
+        zoomPxPerSec={12_000}
+        canvasWidthPx={720_000}
         viewportPx={1200}
       />,
     );
-    // The chunk is one viewport (1200 px): scroll 1,000,000 is in the chunk from 999,600, and the window starts a viewport before it.
-    expect(windowLeft(container)).toBe(998_400);
+    // The chunk is one viewport (1200 px): scroll 250,000 is in the chunk from 249,600, and the window starts a viewport before it.
+    expect(windowLeft(container)).toBe(248_400);
     expect(
       container
         .querySelector<HTMLElement>(".sys-ruler")
@@ -77,24 +77,24 @@ describe("TimelineRuler", () => {
     expect(shown.length).toBeGreaterThan(0);
     expect(shown.length).toBeLessThanOrEqual(Math.ceil((4800 + 64) / 64) + 1);
     for (const tick of shown) {
-      expect(tick.textContent).toMatch(/^\d+:\d{2}\.\d{3}$/);
+      expect(tick.textContent).toMatch(/^\d+:\d{2}\.\d{2}$/);
       const x = Number.parseFloat(tick.style.getPropertyValue("--sys-ruler-x"));
       const canvasX = windowLeft(container) + x;
-      expect(canvasX).toBeGreaterThanOrEqual(998_400 - 64);
-      expect(canvasX).toBeLessThanOrEqual(1_003_200);
-      // The label names the time its canvas x is (to the label's millisecond), and the tick sits on the step grid.
+      expect(canvasX).toBeGreaterThanOrEqual(248_400 - 64);
+      expect(canvasX).toBeLessThanOrEqual(253_200 + 1e-6);
+      // The label names the time its canvas x is (to the label's precision), and the tick sits on the step grid.
       const [minutes, secs] = (tick.textContent ?? "0:0").split(":");
       const seconds = Number(minutes) * 60 + Number(secs);
-      expect(Math.abs(canvasX - seconds * 48_000)).toBeLessThanOrEqual(24);
-      expect(Math.abs(canvasX / 96 - Math.round(canvasX / 96))).toBeLessThan(
+      expect(Math.abs(canvasX - seconds * 12_000)).toBeLessThanOrEqual(60);
+      expect(Math.abs(canvasX / 120 - Math.round(canvasX / 120))).toBeLessThan(
         1e-6,
       );
     }
     expect(screen.getByRole("slider", sliderName)).toHaveAttribute(
       "aria-valuetext",
-      "0:00.000",
+      "0:00.00",
     );
-    act(() => useDawStore.setState({ scrollLeft: 2_000_000 }));
+    act(() => useDawStore.setState({ scrollLeft: 500_000 }));
     const moved = ticks(container).filter((tick) => tick.textContent);
     expect(moved[0]?.textContent).not.toBe(shown[0]?.textContent);
   });
@@ -106,8 +106,8 @@ describe("TimelineRuler", () => {
       <Profiler id="ruler" onRender={() => commits++}>
         <Ruler
           sessionSec={60}
-          zoomPxPerSec={48_000}
-          canvasWidthPx={2_880_000}
+          zoomPxPerSec={12_000}
+          canvasWidthPx={720_000}
           viewportPx={1200}
         />
       </Profiler>,
@@ -130,8 +130,8 @@ describe("TimelineRuler", () => {
     const { container } = render(
       <Ruler
         sessionSec={60}
-        zoomPxPerSec={48_000}
-        canvasWidthPx={2_880_000}
+        zoomPxPerSec={12_000}
+        canvasWidthPx={720_000}
         viewportPx={viewportPx}
       />,
     );
@@ -145,7 +145,7 @@ describe("TimelineRuler", () => {
       return left <= from && left + width >= to;
     };
     // The start, middle and last px of a chunk: the worst cases for the margin ahead.
-    for (const scroll of [1_000_800, 1_001_000, 1_001_399]) {
+    for (const scroll of [250_800, 251_000, 251_399]) {
       for (const jump of [viewportPx, -viewportPx]) {
         act(() => useDawStore.setState({ scrollLeft: scroll }));
         // Before the host sees the jump, the window drawn for `scroll` already covers where it lands.

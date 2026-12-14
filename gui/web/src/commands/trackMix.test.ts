@@ -74,6 +74,7 @@ describe("track mix commands (#386)", () => {
       selection: { kind: "track", trackId: "host" },
       viewerMute: {},
       statusAnnouncement: "",
+      feedbackToast: null,
     });
   });
 
@@ -200,10 +201,13 @@ describe("track mix commands (#386)", () => {
       reason: "nope",
       told: true,
     });
-    expect(announced).toHaveBeenCalledTimes(1);
-    expect(announced).toHaveBeenCalledWith("Mix change failed: nope", {
+    expect(announced).toHaveBeenNthCalledWith(1, "host muted in the mix.", {
+      toast: false,
+    });
+    expect(announced).toHaveBeenNthCalledWith(2, "Mix change failed: nope", {
       tone: "error",
     });
+    expect(announced).toHaveBeenCalledTimes(2);
     expect(hostTrack()).toMatchObject({ fader_db: 0, muted: true });
     expect(useDawStore.getState().statusAnnouncement).toContain("nope");
   });
@@ -428,6 +432,48 @@ describe("track mix commands (#386)", () => {
     expect(useDawStore.getState().viewerMute.host).toBe(false);
     expect(api.setTrackMuteCommand).not.toHaveBeenCalled();
     expect(hostTrack()?.muted).toBe(false);
+  });
+
+  it("announces mix mute and unmute in the live region without raising a toast", async () => {
+    const announced = vi.spyOn(useDawStore.getState(), "announceStatus");
+    expect((await execute("track.muteToggle")).status).toBe("ok");
+    expect(announced).toHaveBeenCalledWith("host muted in the mix.", {
+      toast: false,
+    });
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "host muted in the mix.",
+    );
+    expect(useDawStore.getState().feedbackToast).toBeNull();
+
+    serverSends({ muted: true });
+    expect((await execute("track.muteToggle")).status).toBe("ok");
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "host unmuted in the mix.",
+    );
+    expect(useDawStore.getState().feedbackToast).toBeNull();
+  });
+
+  it("announces listen-only mute toggles for viewers and leftover listen unmutes for editors", async () => {
+    useDawStore.setState({ viewerMute: { host: true } });
+    expect((await execute("track.muteToggle")).status).toBe("ok");
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "host unmuted for you only.",
+    );
+    expect(useDawStore.getState().feedbackToast).toBeNull();
+
+    useDawStore.setState({
+      projectPath: "share:tok",
+      shareCapabilities: COMMENTER_CAPABILITIES,
+    });
+    expect((await execute("track.muteToggle")).status).toBe("ok");
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "host muted for you only.",
+    );
+    expect((await execute("track.muteToggle")).status).toBe("ok");
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "host unmuted for you only.",
+    );
+    expect(useDawStore.getState().feedbackToast).toBeNull();
   });
 
   it("tells a guest why they can't unmute a saved mute", async () => {

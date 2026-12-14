@@ -196,7 +196,7 @@ describe("LaneEnvelope drawing", () => {
   });
 
   it("mounts only the window's points, placed relative to it, at a deep zoom", () => {
-    act(() => useDawStore.setState({ scrollLeft: 153_000 }));
+    act(() => useDawStore.setState({ scrollLeft: 38_000 }));
     putPoints([
       { id: "a", time: 0.1, value: 1 },
       { id: "b", time: 3.2, value: 1 },
@@ -204,7 +204,7 @@ describe("LaneEnvelope drawing", () => {
     ]);
     render(
       <TimelineGestureProvider value={hold}>
-        <Harness canvas={2_880_000} zoom={48_000} />
+        <Harness canvas={720_000} zoom={12_000} />
       </TimelineGestureProvider>,
     );
     const left = Number.parseFloat(
@@ -212,7 +212,7 @@ describe("LaneEnvelope drawing", () => {
     );
     expect(screen.getAllByRole("slider")).toHaveLength(1);
     expect(point(2).style.getPropertyValue("--sys-env-x")).toBe(
-      `${3.2 * 48_000 - left}px`,
+      `${3.2 * 12_000 - left}px`,
     );
   });
 
