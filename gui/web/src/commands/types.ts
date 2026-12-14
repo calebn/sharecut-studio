@@ -61,6 +61,7 @@ export type ContextPredicateId =
   | "roomTakeIdle"
   | "roomTakeLive"
   | "roomKeysActive"
+  | "stageHandoffReady"
   | "canUndo"
   | "canRedo"
   | `stageAllowed:${StageId}`;

@@ -56,3 +56,28 @@ test("record commands are greyed in the palette with no room and enable when a r
     await expect(pauseEnabled).not.toHaveAttribute("aria-disabled", "true");
   });
 });
+
+test("palette matches descriptions, disables Take the hand-off outside Prepare, and hides Set session target", async ({
+  page,
+}) => {
+  await withShareableProject(async (projectPath) => {
+    await openProject(page, projectPath);
+    await goToStage(page, "edit");
+
+    const search = await searchPalette(page, "Reverses your last change");
+    await expect(paletteRow(page, "Undo")).toBeVisible();
+
+    await search.fill("Take the hand-off");
+    const handoff = paletteRow(page, "Take the hand-off");
+    await expect(handoff).toBeVisible();
+    await expect(handoff).toHaveAttribute("aria-disabled", "true");
+    await expect(handoff).toContainText("Open Prepare to take the hand-off");
+    await search.press("Enter");
+    await expect(
+      page.getByRole("dialog", { name: "Commands and shortcuts" }),
+    ).toBeVisible();
+
+    await search.fill("Set session target");
+    await expect(paletteRow(page, "Set session target")).toHaveCount(0);
+  });
+});

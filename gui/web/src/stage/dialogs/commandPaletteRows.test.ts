@@ -136,10 +136,16 @@ describe("paletteCommands", () => {
     ["loudness", "export.deliverables"],
     ["razor", "edit.bladeCut"],
     ["invite", "share.manage"],
+    ["reverses", "history.undo"],
+    ["countdown", "record.setPreRoll"],
   ])("finds what people call it: %s → %s", (query, id) => {
     expect(searchPaletteCommands(rowsNow(), query).map((r) => r.id)).toContain(
       id,
     );
+  });
+
+  it("excludes Set session target from the palette so it cannot reset a staged target", () => {
+    expect(rowsNow().find((r) => r.id === "record.setTarget")).toBeUndefined();
   });
 
   it("treats focus-only gates as met, as a pointer click does", () => {

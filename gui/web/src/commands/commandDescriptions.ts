@@ -15,7 +15,7 @@ export const COMMAND_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "Opens the timeline and Script for editing, or scrolls to the playhead when already there",
   "stage.review": "Opens the stage for reviewing the edited episode",
   "stage.handoff":
-    "From Prepare, processes new audio if there is any, otherwise moves on to Review or Edit; does nothing on other stages",
+    "From Prepare, processes new audio if there is any, otherwise moves on to Review or Edit",
   "stage.deliver": "Opens the stage for exporting and sharing the episode",
   "view.toggleScript": "Shows or hides the Script beside the timeline",
   "view.scriptFocus":
@@ -120,8 +120,6 @@ export const COMMAND_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "Records a minute of the quiet room, for filling gaps later",
   "record.setPreRoll":
     "Turns the 3-second countdown before the first take on or off",
-  "record.setTarget":
-    "Makes this session's recording land at the end of the episode",
   "record.pause": "Holds the recording without ending it",
   "record.resume": "Carries on a paused recording",
   "record.stop": "Ends the recording and saves it",

@@ -175,7 +175,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     category: "navigation",
     label: "Take the hand-off",
     keywords: ["next stage", "continue"],
-    when: "hasProject",
+    when: "stageHandoffReady",
     announcesRefusal: true,
     notes: "Mod+Enter: the open stage's hand-off button, Prepare today",
   },
@@ -727,8 +727,9 @@ export const COMMANDS: Record<string, CommandDef> = {
     label: "Set session target",
     keywords: ["start", "end", "where", "land", "place"],
     when: "recordRoomOpen",
+    paletteRunnable: false,
     notes:
-      "Choose where this session lands (before the first take): the start or the end of the episode, or staged as an insert or replace",
+      "Args: { target } — choose where this session lands (before the first take): the start or the end of the episode, or staged as an insert or replace",
   },
   "record.pause": {
     id: "record.pause",

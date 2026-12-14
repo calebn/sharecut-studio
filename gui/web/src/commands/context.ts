@@ -32,6 +32,7 @@ import { stageRoleOf, stagesForRole } from "../state/stageRoutes";
 import type { DawStore, ShellBreakpoint } from "../state/types";
 import type { Selection } from "../types/project";
 import type { StageId } from "../types/stage";
+import { unavailableReason } from "../utils/disabledReason";
 import { withoutHistoryPreviewGate } from "../utils/historyPreviewGate";
 import { splitSpeakersBlocker } from "../utils/speakerSplit";
 import { afterCutPick } from "./afterCutHost";
@@ -50,6 +51,11 @@ import {
   historyAvailability,
 } from "./historyAvailability";
 import { isTimelineItemFocused } from "./itemStops";
+import {
+  NO_STAGE_HANDOFF_REASON,
+  type StageHandoffAction,
+  stageHandoffAction,
+} from "./stageHandoff";
 import type { ContextPredicateId } from "./types";
 
 export type CommandContext = {
@@ -107,6 +113,7 @@ export type CommandContext = {
   /** none only when the host socket is up and attached with no room; unknown allows. */
   recordRoom: RecordRoomStatus;
   roomKeys: RoomKeyHandlers | null;
+  stageHandoff: StageHandoffAction | null;
 };
 
 export const isSuggestionSelected = (
@@ -257,6 +264,7 @@ export function buildCommandContext(
     recordStageActive: s.stage === "record",
     recordRoom: recordRoomStatus(useRecordHostStore.getState()),
     roomKeys: roomKeys(),
+    stageHandoff: stageHandoffAction(),
   }));
 }
 
@@ -552,6 +560,17 @@ export function evaluateWhen(
       return ctx.roomKeys?.take === "live"
         ? { ok: true }
         : { ok: false, reason: "No take is open" };
+    case "stageHandoffReady": {
+      const host = evaluateWhen("hostProjectLoaded", ctx);
+      if (!host.ok) return host;
+      if (!ctx.stageHandoff) {
+        return { ok: false, reason: NO_STAGE_HANDOFF_REASON };
+      }
+      const blocked = unavailableReason(ctx.stageHandoff.disabledReason);
+      return blocked !== undefined
+        ? { ok: false, reason: blocked }
+        : { ok: true };
+    }
     default:
       return { ok: false, reason: `Unknown when: ${String(when)}` };
   }
@@ -579,6 +598,8 @@ export function gateNeverRuns(
     case "editStageSaveSegment":
     case "editStageInsertSegment":
       return true;
+    case "stageHandoffReady":
+      return !ctx.allowedStages.includes("prepare");
     case "stageAllowed:record":
     case "stageAllowed:prepare":
     case "stageAllowed:edit":

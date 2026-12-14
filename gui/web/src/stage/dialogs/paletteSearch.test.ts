@@ -92,6 +92,22 @@ describe("searchPaletteCommands", () => {
     ).toEqual(["view.master", "export.deliverables"]);
   });
 
+  it("matches command description words below label matches", () => {
+    const described = [
+      cmd("view.reversePrefix", "Reverse clip list", "view"),
+      cmd("history.undo", "Undo", "history", {
+        description: "Reverses your last change",
+      }),
+    ];
+    expect(ids(searchPaletteCommands(described, "reverse last"))).toEqual([
+      "history.undo",
+    ]);
+    expect(ids(searchPaletteCommands(described, "reverse"))).toEqual([
+      "view.reversePrefix",
+      "history.undo",
+    ]);
+  });
+
   it("finds nothing for a word no command has", () => {
     expect(searchPaletteCommands(COMMANDS, "xylophone")).toEqual([]);
   });

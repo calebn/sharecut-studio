@@ -5,7 +5,7 @@ import { minimalProject } from "../test/fixtures";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { clearRegisteredCommands, execute } from "./execute";
 import { registerDawCommands } from "./register";
-import { offerStageHandoff } from "./stageHandoff";
+import { NO_STAGE_HANDOFF_REASON, offerStageHandoff } from "./stageHandoff";
 
 describe("stage.handoff", () => {
   beforeEach(() => {
@@ -31,6 +31,14 @@ describe("stage.handoff", () => {
     expect(await execute("stage.handoff")).toEqual({ status: "ok" });
     expect(run).toHaveBeenCalledOnce();
     withdraw();
+  });
+
+  it("refuses outside Prepare when no hand-off is offered", async () => {
+    useDawStore.setState({ stage: "edit" });
+    expect(await execute("stage.handoff")).toEqual({
+      status: "disabled",
+      reason: NO_STAGE_HANDOFF_REASON,
+    });
   });
 
   it("says why the hand-off cannot run, and runs nothing", async () => {
@@ -64,10 +72,13 @@ describe("stage.handoff", () => {
     },
   );
 
-  it("does nothing, and announces nothing, once the stage has withdrawn its hand-off", async () => {
+  it("refuses once the stage has withdrawn its hand-off", async () => {
     const run = vi.fn();
     offerStageHandoff({ run })();
-    expect(await execute("stage.handoff")).toEqual({ status: "ok" });
+    expect(await execute("stage.handoff")).toEqual({
+      status: "disabled",
+      reason: NO_STAGE_HANDOFF_REASON,
+    });
     expect(run).not.toHaveBeenCalled();
   });
 

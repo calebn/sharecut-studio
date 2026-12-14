@@ -1308,7 +1308,7 @@
       "service": "ShareCut Studio command bus \u2192 services/document",
       "industry_standard_key": false,
       "gates": [
-        "hasProject"
+        "stageHandoffReady"
       ],
       "surfaces": {
         "command": "stage.handoff",
@@ -1969,7 +1969,7 @@
         "skill": "podcast-record-session"
       },
       "omit": {
-        "keyboard_reason": "Reached from Commands and shortcuts and the session target chip in the Record room",
+        "keyboard_reason": "Reached from the session target chip in the Record room",
         "guest": true
       },
       "tooltip": "Set where this session lands",

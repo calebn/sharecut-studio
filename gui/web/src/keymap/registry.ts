@@ -276,7 +276,7 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     bareKey: false,
     requireMod: true,
     requireShift: false,
-    when: "hasProject",
+    when: "stageHandoffReady",
     notes: "Mod+Enter: the open stage's hand-off button, Prepare today",
   },
   {

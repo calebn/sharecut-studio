@@ -39,7 +39,7 @@ A stage shortcut announces the new stage and moves focus into its content, inclu
 | `Mod+3` | Go to Edit (`stage.edit`) | Project loaded, host or editor link | Mod+3; a browser tab may keep Mod+1–5 for tab switching, so use the Stage bar there (desktop app unaffected) |
 | `Mod+4` | Go to Review (`stage.review`) | Project loaded | Mod+4; a browser tab may keep Mod+1–5 for tab switching, so use the Stage bar there (desktop app unaffected) |
 | `Mod+5` | Go to Deliver (`stage.deliver`) | Project loaded, host or editor link | Mod+5; a browser tab may keep Mod+1–5 for tab switching, so use the Stage bar there (desktop app unaffected) |
-| `Mod+Enter` | Take the hand-off (`stage.handoff`) | Project loaded | Mod+Enter: the open stage's hand-off button, Prepare today |
+| `Mod+Enter` | Take the hand-off (`stage.handoff`) | Prepare stage with an available hand-off (host) | Mod+Enter: the open stage's hand-off button, Prepare today |
 | `ArrowLeft` | Nudge playhead back (`navigation.nudgePlayheadBack`) | Always (when not typing in a field or on a focused Scrub field) | Shift for 5 seconds |
 | `ArrowRight` | Nudge playhead forward (`navigation.nudgePlayheadForward`) | Always (when not typing in a field or on a focused Scrub field) | Shift for 5 seconds |
 | `Mod+ArrowLeft` | Go to start (`navigation.goToStart`) | Always (when not typing in a field or on a focused Scrub field) | Mod+ArrowLeft: Home alias for laptops |
@@ -174,7 +174,7 @@ Available via toolbar / `execute`; some also appear in Commands and shortcuts (`
 | Start recording | `record.start` | Host, with a record room open |  |
 | Capture room tone | `record.roomTone` | Host, with a record room open | Record 1 minute of room tone on ready devices between takes. Replace the host's saved room tone in Devices. |
 | Quiet please countdown | `record.setPreRoll` | Host, with a record room open | Turn the 3 second countdown before the first take on or off (args { enabled? }; no args toggles). New rooms keep the choice |
-| Set session target | `record.setTarget` | Host, with a record room open | Choose where this session lands (before the first take): the start or the end of the episode, or staged as an insert or replace |
+| Set session target | `record.setTarget` | Host, with a record room open | Args: { target } — choose where this session lands (before the first take): the start or the end of the episode, or staged as an insert or replace |
 | Pause recording | `record.pause` | Host, with a record room open |  |
 | Resume recording | `record.resume` | Host, with a record room open |  |
 | Stop recording | `record.stop` | Host, with a record room open |  |
