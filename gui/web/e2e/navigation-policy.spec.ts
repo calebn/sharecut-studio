@@ -7,7 +7,7 @@ import { withShareableProject } from "./shareableProject";
 import {
   createReviewShare,
   openGuestShare,
-  openHostShare,
+  openPreparedHostShare,
 } from "./shareNavigation";
 import { setTheme } from "./theme";
 import { openScript } from "./transcriptEdit";
@@ -103,7 +103,7 @@ test("F03/F13 native ruler clock and modifier wheel anchor reversal bounds and t
 }, info) => {
   await withShareableProject(
     async (projectPath) => {
-      await openHostShare(page, projectPath);
+      await openPreparedHostShare(page, projectPath);
       await setTheme(page, "light");
       await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
       await nativeEvidence(page);
@@ -215,7 +215,7 @@ test("F09 host numeric inspector opens an envelope point's time and level", asyn
 }) => {
   await withShareableProject(
     async (projectPath) => {
-      await openHostShare(page, projectPath);
+      await openPreparedHostShare(page, projectPath);
       await layer(page, "Volume envelope", true);
       await setTheme(page, "dark");
       await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -246,7 +246,7 @@ test("F09 a viewer link shows no envelope points and posts no document command",
 }) => {
   await withShareableProject(
     async (projectPath) => {
-      await openHostShare(page, projectPath);
+      await openPreparedHostShare(page, projectPath);
       const token = await createReviewShare(page, projectPath, "viewer");
       const context = await browser.newContext({
         baseURL: new URL(page.url()).origin,
