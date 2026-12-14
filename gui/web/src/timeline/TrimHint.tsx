@@ -100,20 +100,28 @@ export function TimelineCoachHint({
       gap: GAP_REM * rem,
       obstacles: coachObstacles(target),
     };
-    let at = fitTip(tip, layout, rem);
-    if (!at && !point) {
+    const fitWithin = (view: typeof layout.view): Spot | null => {
+      const at = fitTip(tip, { ...layout, view }, rem);
+      if (at || point) return at;
       const within = trimInnerView(target, view);
-      if (within) at = fitTip(tip, { ...layout, view: within }, rem);
-      if (!at) {
-        // Narrowing to the fade-to-fade span can wrap a large-text note
-        // taller than the lanes. Try between the trim strips, below fades.
-        const withinTop = belowFadeCorners(target);
-        if (withinTop !== null) {
-          const stripView = trimInnerView(target, view, false) ?? view;
-          at = fitTip(tip, { ...layout, view: stripView, withinTop }, rem);
-        }
+      if (within) {
+        const narrowed = fitTip(tip, { ...layout, view: within }, rem);
+        if (narrowed) return narrowed;
       }
-    }
+      // Narrowing to the fade-to-fade span can wrap a large-text note
+      // taller than the lanes. Try between the trim strips, below fades.
+      const withinTop = belowFadeCorners(target);
+      if (withinTop === null) return null;
+      const stripView = trimInnerView(target, view, false) ?? view;
+      return fitTip(tip, { ...layout, view: stripView, withinTop }, rem);
+    };
+    // A short screen's last lane can end a few pixels too soon for the margin:
+    // the note may then sit flush with the lanes' bottom edge.
+    const at =
+      fitWithin(view) ??
+      (point
+        ? null
+        : fitWithin({ ...view, bottom: view.bottom + MARGIN_REM * rem }));
     if (at === null) {
       setSpot(null);
       onRelease?.();
