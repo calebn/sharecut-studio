@@ -646,3 +646,13 @@ html[data-shell] body {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
 }
+
+/* Hit testing follows the rounded border: keep the square corners of the touch
+   Mute and Solo targets tappable. */
+@media (pointer: coarse) {
+  .sys-track-toggle::after {
+    content: "";
+    position: absolute;
+    inset: calc((100% - var(--touch-min)) / 2);
+  }
+}
