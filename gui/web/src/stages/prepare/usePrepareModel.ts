@@ -467,7 +467,8 @@ export function usePrepareModel(): PrepareModel {
       : job && !running && jobCoversMedia
         ? reuseNote(job)
         : undefined,
-    terms: vocabulary.terms,
+    // No field until the saved list is in: a term typed before it would be dropped.
+    terms: vocabulary.ready ? vocabulary.terms : undefined,
     onTermsChange: vocabulary.onTermsChange,
     needsRetranscribe: !waitingForSetup && vocabulary.needsRetranscribe,
     onRetranscribe: run.retranscribe,
