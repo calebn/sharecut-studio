@@ -100,8 +100,10 @@ test.describe("the phone Inspector sheet over the Script", () => {
     });
   }
 
-  test.describe("320x640 r24", () => {
-    test.use({ viewport: { width: 320, height: 640 } });
+  // Tall enough that the frame stays unfolded at this text size: a folded frame
+  // scrolls the Script header inside the body, above where the sheet can reach.
+  test.describe("320x844 r24", () => {
+    test.use({ viewport: { width: 320, height: 844 } });
 
     test("a sheet at the top of the Script body keeps the guard geometry, and the word is clear after lowering to the dock", async ({
       page,
