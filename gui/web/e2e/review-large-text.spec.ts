@@ -15,11 +15,12 @@ const DECISION = {
 };
 
 const UNSURE_WORDS = [1, 15, 20];
+const CUTS = 14;
 
 function reviewProject(prefix: string) {
   const copy = createRelocatedE2eProject(prefix);
   const data = JSON.parse(fs.readFileSync(copy.projectPath, "utf8"));
-  data.editorial.edit_decisions = Array.from({ length: 14 }, (_, i) => ({
+  data.editorial.edit_decisions = Array.from({ length: CUTS }, (_, i) => ({
     ...DECISION,
     id: `long-${i}`,
     start: 1 + i * 1.5,
@@ -46,15 +47,19 @@ const verb = (page: Page): Locator =>
 async function openReview(page: Page, projectPath: string, phone: boolean) {
   await openProject(page, projectPath, { stage: "review" });
   await expect(page.locator(".rv-stage")).toBeVisible();
+  const sheet = page.getByRole("dialog", { name: "Review queue" });
   if (phone) {
     await page.locator(".rv-phone-top").getByRole("button").first().click();
-    const sheet = page.getByRole("dialog", { name: "Review queue" });
     await expect(sheet).toBeVisible();
-    await sheet.locator(".sys-queue-main").first().click();
-    await expect(sheet).toBeHidden();
-  } else {
-    await page.locator(".rv-queue .sys-queue-main").first().click();
   }
+  const rows = (phone ? sheet : page.locator(".rv-queue")).locator(
+    ".sys-queue-main",
+  );
+  // Unsure words join the queue above the cuts once the transcript words load,
+  // and a pick is kept, so a click before then holds a cut.
+  await expect(rows).toHaveCount(CUTS + UNSURE_WORDS.length);
+  await rows.first().click();
+  if (phone) await expect(sheet).toBeHidden();
   await expect(verb(page)).toBeVisible();
 }
 
