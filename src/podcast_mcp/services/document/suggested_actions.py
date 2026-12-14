@@ -16,10 +16,16 @@ def revise_suggested_actions(
     overrides: dict[str, str],
     application_intent: CutIntent,
     skip_unsure: bool = False,
+    ids: list[str] | None = None,
 ) -> SuggestedActionsApplied:
     """Re-apply the latest Apply suggested actions batch with ``overrides`` on top."""
     from podcast_mcp.services.document.history import HistoryService
 
+    if ids is not None:
+        raise CodedValueError(
+            "revise re-applies the whole latest batch; give overrides, not ids",
+            code="revise_takes_no_ids",
+        )
     mgr = ws.history()
     history = HistoryService(ws)
     with ws.transaction() as project:

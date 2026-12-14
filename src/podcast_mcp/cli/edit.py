@@ -37,6 +37,7 @@ from podcast_mcp.services.document import (
     with_audio_check,
 )
 from podcast_mcp.services.jobs import run_audio_edit
+from podcast_mcp.util.chapter_title import dropped_chapters_sentence
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import RENDER_LOCK_TIMEOUT_SEC
 
@@ -327,7 +328,11 @@ def edit_approve_cmd(
         if "needs_confirmation" in result
         else []
     )
-    typer.echo(f"Approved {n} edit(s).")
+    summary = f"Approved {n} edit(s)."
+    dropped = result.get("dropped_chapter_titles")
+    if dropped:
+        summary += " " + dropped_chapters_sentence(dropped)
+    typer.echo(summary)
     _echo_held(held_all, asked)
     if unsure:
         typer.echo(

@@ -4,7 +4,7 @@ import type { ProjectView } from "../src/types/project";
 import { assertDisposableE2eProject } from "./env";
 import { createRelocatedE2eProject } from "./liveProject";
 import { silenceWav, withShareableProject } from "./shareableProject";
-import { openProject } from "./stageNav";
+import { openPanel, openProject } from "./stageNav";
 
 type Seeded = {
   timeline: {
@@ -17,7 +17,10 @@ type Seeded = {
     clips: Record<string, unknown>[];
     duration_sec: number;
   };
-  editorial: { chapters: { time: number; title: string }[] };
+  editorial: {
+    chapters: { time: number; title: string }[];
+    edit_decisions?: Record<string, unknown>[];
+  };
   transcripts: Record<string, unknown>;
 };
 
@@ -178,3 +181,93 @@ for (const action of [
     );
   });
 }
+
+test("host Review approval names dropped chapters and Undo restores them", async ({
+  page,
+}) => {
+  await withShareableProject(
+    async (projectPath) => {
+      const snapshot = async () => {
+        const response = await page.request.get(
+          `/api/project?path=${encodeURIComponent(projectPath)}&phase=full`,
+        );
+        expect(response.ok()).toBe(true);
+        const project = (await response.json()) as ProjectView;
+        return { chapters: project.chapters, clips: project.clips.tracks };
+      };
+      const before = await snapshot();
+      expect(before.chapters.map(({ title }) => title)).toEqual(standardNames);
+      await openProject(page, projectPath, { stage: "review" });
+      await openPanel(page, "queue");
+      await expect(page.locator(".rv-stage")).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Checks, 1" }),
+      ).toBeVisible();
+      await page.locator(".sys-queue-main", { hasText: "0:11" }).click();
+      await expect(page.locator(".rv-stage h2")).toHaveText("Suggestion");
+      await page
+        .locator(".rv-stage")
+        .getByRole("button", { name: "Cut", exact: true })
+        .click();
+      const response = page.waitForResponse(
+        (reply) =>
+          reply.url().includes("/api/document/command") &&
+          reply.request().postDataJSON()?.type === "ApproveEdits",
+      );
+      await page
+        .locator(".rv-stage")
+        .getByRole("button", { name: "Cut anyway", exact: true })
+        .click();
+      expect((await response).ok()).toBe(true);
+      await expect
+        .poll(async () => (await snapshot()).chapters.map(({ title }) => title))
+        .toEqual(["Later chapter"]);
+      const toast = page.locator(".ui-toast-region--app .ui-toast");
+      await expect(toast).toContainText(
+        'Removed chapters: "Earlier chapter", "Inside chapter"',
+      );
+      await toast.getByRole("button", { name: "Undo", exact: true }).click();
+      await expect.poll(snapshot).toEqual(before);
+    },
+    undefined,
+    (prefix) => {
+      const fixture = rippleChapterProject(prefix, standardNames);
+      const project = JSON.parse(
+        fs.readFileSync(fixture.projectPath, "utf8"),
+      ) as Seeded;
+      const track = project.timeline.tracks[0];
+      project.timeline.clips = [
+        {
+          id: "whole",
+          track_id: track.id,
+          source_id: null,
+          timeline_start: 0,
+          source_start: 0,
+          source_end: 40,
+          fade_in_ms: 0,
+          fade_out_ms: 0,
+          join_in_mode: "fade",
+          mute_regions: [],
+        },
+      ];
+      project.editorial.edit_decisions = [
+        {
+          id: "cut-drop",
+          track_id: track.id,
+          type: "remove",
+          start: 10.6,
+          end: 30,
+          timebase: "source",
+          scope: "session",
+          reason: "guest:suggest",
+          applied: false,
+          review_required: true,
+          proposal_origin: "programmatic",
+          boundary_intent: "programmatic",
+        },
+      ];
+      fs.writeFileSync(fixture.projectPath, JSON.stringify(project));
+      return fixture;
+    },
+  );
+});

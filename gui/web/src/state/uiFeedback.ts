@@ -141,9 +141,9 @@ function withDroppedChapters(
   message: string,
   titles: readonly string[] | undefined,
 ): string {
-  return titles?.length
-    ? `${message}. ${toastCopy("edit.droppedChapters", titles)}`
-    : message;
+  if (!titles?.length) return message;
+  const body = message.endsWith(".") ? message : `${message}.`;
+  return `${body} ${toastCopy("edit.droppedChapters", titles)}`;
 }
 
 export function feedbackPatch(

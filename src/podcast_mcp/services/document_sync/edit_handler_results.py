@@ -20,6 +20,7 @@ class ApproveEditsCountResult(TypedDict):
     """Simple approval result when hold/skip reporting is disabled."""
 
     count: int
+    dropped_chapter_titles: NotRequired[list[str]]
 
 
 class ApproveEditsConfirmationResult(CutSpeechConfirmationResult):
@@ -37,6 +38,7 @@ class ApproveEditsReportResult(TypedDict):
     approved_ids: list[str]
     needs_confirmation: NotRequired[dict[str, Any]]
     confirm_ids: NotRequired[list[str]]
+    dropped_chapter_titles: NotRequired[list[str]]
 
 
 ApproveEditsResult = (

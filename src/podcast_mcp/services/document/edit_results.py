@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, SerializerFunctionWrapHandler, model_serializer
 
 from podcast_mcp.edits.suggested_actions import SuggestedActionsResult
 
@@ -20,6 +20,14 @@ class SuggestedActionsApplied(BaseModel):
     held_unsure: list[str]
     lowered_to_leave: int
     summary: str
+    dropped_chapter_titles: list[str] | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_empty_dropped_chapters(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data: dict[str, Any] = handler(self)
+        if not data.get("dropped_chapter_titles"):
+            data.pop("dropped_chapter_titles", None)
+        return data
 
     @classmethod
     def from_result(cls, result: SuggestedActionsResult) -> SuggestedActionsApplied:

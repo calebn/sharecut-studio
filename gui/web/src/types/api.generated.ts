@@ -633,6 +633,7 @@ export interface DocumentReviewResultResponse {
   count: number;
   held: Array<DocumentReviewHeldResponse>;
   approved_ids?: Array<string> | null;
+  dropped_chapter_titles?: Array<string> | null;
 }
 
 /** Outcome summary attached to ``SplitAtTime`` replies. */

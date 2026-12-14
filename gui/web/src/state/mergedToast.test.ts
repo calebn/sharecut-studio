@@ -59,6 +59,17 @@ describe("merged edit toasts", () => {
     },
   );
 
+  it("avoids double periods when a message already ends with a period", () => {
+    headAt("h0");
+    say("Applied 1, held 1. Cut is held: reason.", {
+      undo: "h1",
+      droppedChapterTitles: ["Intro"],
+    });
+    expect(toast()?.message).toBe(
+      'Applied 1, held 1. Cut is held: reason. Removed chapter: "Intro"',
+    );
+  });
+
   it("does not carry losses across a refused merge", () => {
     headAt("h0");
     say("Cut", { undo: "h1", kind: "cut", droppedChapterTitles: ["old"] });

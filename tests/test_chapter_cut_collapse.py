@@ -587,3 +587,156 @@ def test_direct_cut_same_command_retry_replays_receipt_without_a_second_history_
     saved = load_project(ws.path)
     assert saved.history.head_id() == head
     assert saved.editorial.chapters == chapters
+
+
+def _pending_add_chapter(edit_id: str, at: float, title: str):
+    from podcast_mcp.models import ChapterProposal, EditDecision, EditDecisionType, EditTimebase
+
+    return EditDecision(
+        id=edit_id,
+        track_id=None,
+        type=EditDecisionType.ADD_CHAPTER,
+        start=at,
+        end=at,
+        timebase=EditTimebase.TIMELINE,
+        reason="nl:add_chapter",
+        review_required=True,
+        applied=False,
+        chapter_proposal=ChapterProposal(time=at, title=title),
+    )
+
+
+def test_mixed_approve_reports_dropped_chapter_even_when_batch_adds_same_title(
+    tmp_path, monkeypatch
+):
+    from podcast_mcp.services.document_sync.host_submit import submit_host_document_command
+
+    ws = _ws(
+        tmp_path,
+        monkeypatch,
+        _marks((10.0, "Same"), (30.1, "Same"), (35.0, "Later")),
+        decisions=[
+            cut("c1", 10.6, 30.0, gap=None),
+            _pending_add_chapter("add_same", 2.0, "Same"),
+        ],
+    )
+    first = submit_host_document_command(
+        str(ws.path),
+        "ApproveEdits",
+        {"ids": ["c1", "add_same"], "hold_blocked": True},
+        command_id="mixed-approve-1",
+        include_snapshot=False,
+    )
+    assert first["command"]["payload"]["result"]["dropped_chapter_titles"] == ["Same"]
+    assert first["review_result"]["dropped_chapter_titles"] == ["Same"]
+    retry = submit_host_document_command(
+        str(ws.path),
+        "ApproveEdits",
+        {"ids": ["c1", "add_same"], "hold_blocked": True},
+        command_id="mixed-approve-1",
+        include_snapshot=False,
+    )
+    assert retry["idempotent"] is True
+    assert retry["review_result"]["dropped_chapter_titles"] == ["Same"]
+    assert _rows(load_project(ws.path)) == _approx([(2.0, "Same"), (10.7, "Same"), (15.6, "Later")])
+
+
+def test_approve_edits_tool_cli_and_unreported_mode_carry_dropped_chapters(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from podcast_mcp.cli.main import app
+
+    ws_plain = _ws(
+        tmp_path / "plain",
+        monkeypatch,
+        _marks((10.0, "Intro"), (30.1, "Keep")),
+        decisions=[cut("c1", 10.6, 30.0, gap=None)],
+    )
+    plain = submit_host_command_result(str(ws_plain.path), "ApproveEdits", {"ids": ["c1"]})
+    assert plain == {"count": 1, "dropped_chapter_titles": ["Intro"]}
+
+    ws_mcp = _ws(
+        tmp_path / "mcp",
+        monkeypatch,
+        _marks((10.0, "Intro"), (30.1, "Keep")),
+        decisions=[cut("c1", 10.6, 30.0, gap=None), _pending_add_chapter("a1", 2.0, "Intro")],
+    )
+    reply = json.loads(mcp_server.approve_edits_tool(str(ws_mcp.path), ["c1", "a1"]))
+    assert reply["approved_count"] == 2
+    assert reply["dropped_chapter_titles"] == ["Intro"]
+
+    ws_cli = _ws(
+        tmp_path / "cli",
+        monkeypatch,
+        _marks((10.0, "Intro"), (30.1, "Keep")),
+        decisions=[cut("c1", 10.6, 30.0, gap=None), _pending_add_chapter("a1", 2.0, "Intro")],
+    )
+    cli_res = CliRunner().invoke(
+        app, ["edit", "approve", "--project", str(ws_cli.path), "--ids", "c1,a1"]
+    )
+    assert cli_res.exit_code == 0, cli_res.output
+    assert 'Approved 2 edit(s). Removed chapter: "Intro".' in cli_res.output
+
+
+def test_approve_held_and_noloss_omit_dropped_chapters(tmp_path, monkeypatch):
+    from podcast_mcp.models import EditDecision, EditDecisionType
+
+    mute = EditDecision(
+        id="m1",
+        track_id="host",
+        type=EditDecisionType.MUTE,
+        start=10.5,
+        end=11.5,
+        reason="filler:um",
+        review_required=True,
+        applied=False,
+        scope="track",
+    )
+    ws = _ws(
+        tmp_path,
+        monkeypatch,
+        _marks((10.0, "Intro"), (30.1, "Keep")),
+        decisions=[mute, cut("c1", 1.0, 2.0, gap=None)],
+    )
+    res = submit_host_command_result(
+        str(ws.path), "ApproveEdits", {"ids": ["m1", "c1"], "hold_blocked": True}
+    )
+    assert res["count"] == 2
+    assert "dropped_chapter_titles" not in res
+
+
+def test_apply_suggested_actions_and_revise_report_dropped_chapters_without_masking(
+    tmp_path, monkeypatch
+):
+    c1 = cut("c1", 10.6, 15.0, gap=None)
+    c1.reason = "filler:um"
+    c2 = cut("c2", 25.0, 29.0, gap=None)
+    c2.reason = "filler:uh"
+    ws = _ws(
+        tmp_path,
+        monkeypatch,
+        _marks((12.0, "Ad"), (27.0, "Ad"), (35.0, "Outro")),
+        decisions=[c1, c2],
+    )
+    first = json.loads(
+        mcp_server.apply_suggested_actions_tool(str(ws.path), overrides={"c2": "leave"})
+    )
+    assert first["dropped_chapter_titles"] == ["Ad"]
+    assert first["summary"] == 'Applied 1 leave, 1 cut. Removed chapter: "Ad".'
+
+    # Revising to restore the first "Ad" while cutting the second "Ad" must still report "Ad".
+    revised = json.loads(
+        mcp_server.apply_suggested_actions_tool(
+            str(ws.path), overrides={"c1": "leave", "c2": "cut"}, revise=True
+        )
+    )
+    assert revised["dropped_chapter_titles"] == ["Ad"]
+    assert revised["summary"] == 'Applied 1 leave, 1 cut. Removed chapter: "Ad".'
+
+    kept = json.loads(
+        mcp_server.apply_suggested_actions_tool(
+            str(ws.path), overrides={"c1": "leave", "c2": "leave"}, revise=True
+        )
+    )
+    assert "dropped_chapter_titles" not in kept
+    assert kept["summary"] == "Applied 2 leave."

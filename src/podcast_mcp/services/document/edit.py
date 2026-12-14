@@ -391,6 +391,7 @@ class EditService(PendingOpsServiceMixin, CutMutatingService):
         asked_out: list[AskedEdits] | None = None,
         override_peer_holds: set[str] | None = None,
         unsure_out: list[HeldEdit] | None = None,
+        dropped_chapters_out: list[str] | None = None,
     ) -> int | CutSpeechConfirmation:
         """Apply pending edits with fresh complete-effect assessment.
 
@@ -419,9 +420,7 @@ class EditService(PendingOpsServiceMixin, CutMutatingService):
                 e.exact_range is None and not is_pending_op(e) for e in selected
             ):
                 self._require_refine_clear()
-            if not allow_exact and any(
-                e.id in ids and e.exact_range is not None for e in p.edit_decisions
-            ):
+            if not allow_exact and any(e.exact_range is not None for e in selected):
                 raise CodedPermissionError(
                     "Only the interactive host or an Editor can approve exact range proposals",
                     code="exact_range_needs_editor",
@@ -434,6 +433,7 @@ class EditService(PendingOpsServiceMixin, CutMutatingService):
                 asked_out=asked_out,
                 override_peer_holds=override_peer_holds,
                 defaults=self.ws.effective_config(),
+                dropped_chapters_out=dropped_chapters_out,
             )
 
         restored = False
@@ -503,13 +503,13 @@ class EditService(PendingOpsServiceMixin, CutMutatingService):
                 code="unknown_sound_action",
             )
         if revise:
-            if ids is not None:
-                raise CodedValueError(
-                    "revise re-applies the whole latest batch; give overrides, not ids",
-                    code="revise_takes_no_ids",
-                )
             return revise_suggested_actions(
-                self.ws, self.apply_suggested_actions, overrides, application_intent, skip_unsure
+                self.ws,
+                self.apply_suggested_actions,
+                overrides,
+                application_intent,
+                skip_unsure,
+                ids=ids,
             )
 
         def pending(e: EditDecision) -> bool:

@@ -628,6 +628,7 @@ class DocumentReviewResultResponse(BaseModel):
     count: int
     held: list[DocumentReviewHeldResponse]
     approved_ids: list[str] | None = None
+    dropped_chapter_titles: list[str] | None = None
 
 
 class DocumentSplitPieceResponse(BaseModel):

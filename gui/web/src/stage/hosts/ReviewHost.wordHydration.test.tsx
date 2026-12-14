@@ -1030,3 +1030,34 @@ it("restores the earlier optimistic Reopen when a subsequent Resolve fails", asy
   await act(async () => response.reject(new Error("Resolve failed")));
   expect(comment().result).toBeUndefined();
 });
+
+it("announces droppedChapterTitles on Review approval", async () => {
+  const previousAnnounce = useDawStore.getState().announceStatus;
+  const announce = vi.fn();
+  useDawStore.setState({ announceStatus: announce });
+  wire.approve.mockResolvedValueOnce({
+    queued: false,
+    count: 1,
+    historyHead: "a1b2c3d4e5f6",
+    held: [],
+    droppedChapterTitles: ["Intro"],
+  });
+  const view = renderHook(() => useReviewQueue());
+  try {
+    await act(async () => {
+      await view.result.current.stageProps.onDecide({
+        ids: ["edit:p1"],
+        result: "applied",
+      });
+    });
+    expect(announce).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        undo: "a1b2c3d4e5f6",
+        droppedChapterTitles: ["Intro"],
+      }),
+    );
+  } finally {
+    useDawStore.setState({ announceStatus: previousAnnounce });
+  }
+});

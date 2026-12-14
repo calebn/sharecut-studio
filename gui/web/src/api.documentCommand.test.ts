@@ -1108,6 +1108,38 @@ describe("host document command queue", () => {
     },
   );
 
+  it("reads droppedChapterTitles from host and stripped guest review replies", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              ok: true,
+              history_head_id: "a1b2c3d4e5f6",
+              command: { type: "ApproveEdits" },
+              review_result: {
+                count: 2,
+                held: [],
+                dropped_chapter_titles: ["Intro", ""],
+              },
+            }),
+            { status: 200 },
+          ),
+      ),
+    );
+    const { approveEdits } = await import("./api");
+    await expect(
+      approveEdits("/tmp/episode.sharecut", ["a", "b"]),
+    ).resolves.toEqual({
+      queued: false,
+      count: 2,
+      historyHead: "a1b2c3d4e5f6",
+      held: [],
+      droppedChapterTitles: ["Intro", ""],
+    });
+  });
+
   it("reads a guest's stripped Reject reply by its top-level count", async () => {
     vi.stubGlobal(
       "fetch",

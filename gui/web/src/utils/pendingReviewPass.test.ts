@@ -113,6 +113,27 @@ describe("pendingReviewFeedback", () => {
       undo: head,
     });
   });
+
+  it("forwards droppedChapterTitles through pendingReviewFeedback and finishPendingReview", () => {
+    const head = "h-drop" as import("../types/project").HistoryEntryId;
+    const path = "/tmp/review.json";
+    useDawStore.getState().hydrate(path, minimalProject({ pending_edits: [] }));
+    const capture = capturePendingReview("approve", path);
+    finishPendingReview(capture, {
+      queued: false,
+      count: 2,
+      historyHead: head,
+      held: [{ id: "h1", label: "Cut 1", reason: "unsure_word" }],
+      droppedChapterTitles: ["Intro", ""],
+    });
+    expect(useDawStore.getState().feedbackToast?.message).toBe(
+      'Applied 2, held 1. Cut 1 is held: It has a word we\'re not sure of. Check the word first, then cut. Removed chapters: "Intro", A chapter',
+    );
+    expect(useDawStore.getState().feedbackToast?.droppedChapterTitles).toEqual([
+      "Intro",
+      "",
+    ]);
+  });
 });
 
 describe("bulk done message", () => {

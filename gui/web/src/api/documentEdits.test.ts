@@ -498,14 +498,37 @@ describe("updatePendingEdit", () => {
     );
   });
 
-  it("sends revise with the overrides and no ids", async () => {
-    await applySuggestedActions("/tmp/p.json", null, { a: "leave" }, true);
+  it("sends revise with the overrides and no ids and forwards droppedChapterTitles", async () => {
+    vi.mocked(submitQueuedDocumentCommand).mockResolvedValueOnce({
+      ok: true,
+      history_head_id: "h-revise",
+      command: {
+        type: "ApplySuggestedActions",
+        payload: {
+          result: {
+            applied_count: 2,
+            lowered_to_leave: 0,
+            held: [],
+            dropped_chapter_titles: ["Ad"],
+            summary: 'Applied 1 leave, 1 cut. Removed chapter: "Ad".',
+          },
+        },
+      },
+    });
+    const out = await applySuggestedActions(
+      "/tmp/p.json",
+      null,
+      { a: "leave", b: "cut" },
+      true,
+    );
     expect(submitQueuedDocumentCommand).toHaveBeenCalledWith(
       "/tmp/p.json",
       "ApplySuggestedActions",
-      { overrides: { a: "leave" }, revise: true },
+      { overrides: { a: "leave", b: "cut" }, revise: true },
       undefined,
     );
+    expect(out.droppedChapterTitles).toEqual(["Ad"]);
+    expect(out.summary).toBe('Applied 1 leave, 1 cut. Removed chapter: "Ad".');
   });
 
   it("rejects a queued timing result without its durable command identity", async () => {

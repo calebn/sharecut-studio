@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import logging
-from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from typing import Any, TypeVar
 
+from podcast_mcp.edits.chapter_rules import dropped_chapter_titles
 from podcast_mcp.edits.cut_speech import (
     CutSpeechConfirmationResult,
     UnconfirmedCutSpeech,
@@ -72,7 +72,7 @@ class CutMutatingService(WorkspaceService):
         from podcast_mcp.edits.cut_application import TimelineCut, apply_timeline_cut
 
         def mutate(project: EpisodeProject) -> Mapping[str, Any]:
-            before = tuple(c.title for c in project.editorial.chapters) if ripple else ()
+            before = list(project.editorial.chapters) if ripple else []
             report = apply_timeline_cut(
                 project,
                 TimelineCut(removal, EditMode.RIPPLE if ripple else EditMode.GAP, clip_ids),
@@ -82,12 +82,7 @@ class CutMutatingService(WorkspaceService):
             )
             report["operation"] = operation
             if ripple:
-                remaining = Counter(before) - Counter(c.title for c in project.editorial.chapters)
-                dropped = []
-                for title in before:
-                    if remaining[title] > 0:
-                        dropped.append(title)
-                        remaining[title] -= 1
+                dropped = dropped_chapter_titles(before, project.editorial.chapters)
                 if dropped:
                     report["dropped_chapter_titles"] = dropped
             return report

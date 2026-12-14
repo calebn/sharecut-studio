@@ -50,6 +50,14 @@ function heldOf(review: unknown): HeldCut[] {
   );
 }
 
+export function droppedChapterTitlesList(value: unknown): string[] {
+  return Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((title) => typeof title === "string")
+    ? [...value]
+    : [];
+}
+
 export function reviewOutcome(result: Record<string, unknown>): ReviewOutcome {
   if (result.queued === true)
     return { queued: true, count: null, historyHead: null, held: [] };
@@ -57,11 +65,16 @@ export function reviewOutcome(result: Record<string, unknown>): ReviewOutcome {
   const count = isSuggestionRecord(review) ? review.count : null;
   if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0)
     throw new Error("The review reply is missing its affected edit count.");
+  const dropped =
+    count > 0 && isSuggestionRecord(review)
+      ? droppedChapterTitlesList(review.dropped_chapter_titles)
+      : [];
   return {
     queued: false,
     count,
     historyHead: replyHistoryHead(result),
     held: heldOf(review),
+    ...(dropped.length ? { droppedChapterTitles: dropped } : {}),
   };
 }
 
@@ -235,12 +248,7 @@ export function rippleDeleteClipsOutcome(
   const titles = valid ? result.dropped_chapter_titles : null;
   return {
     undo,
-    droppedChapterTitles:
-      Array.isArray(titles) &&
-      titles.length > 0 &&
-      titles.every((title) => typeof title === "string")
-        ? [...titles]
-        : [],
+    droppedChapterTitles: droppedChapterTitlesList(titles),
   };
 }
 

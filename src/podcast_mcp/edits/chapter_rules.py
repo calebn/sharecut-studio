@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Sequence
 from itertools import pairwise
 from typing import Any
@@ -120,3 +121,18 @@ def chapter_update_payload(
         "time": old.time if new_time is None else new_time,
         "title": old.title if new_title is None else new_title,
     }
+
+
+def dropped_chapter_titles(
+    before: Sequence[ChapterMarker], after: Sequence[ChapterMarker]
+) -> list[str]:
+    """Return raw chapter titles dropped between ``before`` and ``after`` in ``before`` order."""
+    remaining = Counter(chapter.title for chapter in before) - Counter(
+        chapter.title for chapter in after
+    )
+    dropped: list[str] = []
+    for chapter in before:
+        if remaining[chapter.title] > 0:
+            dropped.append(chapter.title)
+            remaining[chapter.title] -= 1
+    return dropped
