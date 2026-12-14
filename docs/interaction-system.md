@@ -292,7 +292,9 @@ There are three overlay primitives.
    announcement speak through it too. Floating placement uses the card's horizontal
    footprint. Visible comment and guest-name fields that intersect it take
    protection priority when a clear position fits (`feedback/toastDock.ts`,
-   #2199, #2221). On phones the floors include the host Record room's dock
+   #2199, #2221). When the resting spot reaches into such a field or the
+   just-pressed control by less than the gap over the chrome, the card slides into
+   that gap instead of moving away. On phones the floors include the host Record room's dock
    (#4660) and the visible Edit actions with the Inspect grip above them. If no
    clear position fits, the fallback can cover a control. A floating phone toast
    covering a Sheet's scrolling tail adds temporary scroll clearance only when
