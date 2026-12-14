@@ -235,14 +235,14 @@ async def test_queue_deadline_is_optional_for_a_shared_tunnel(deadline_includes_
         closed.append((code, reason))
 
     writer = SerializedWsWriter(
-        write, close, timeout=0.5, deadline_includes_queue=deadline_includes_queue
+        write, close, timeout=1.0, deadline_includes_queue=deadline_includes_queue
     )
     first = asyncio.create_task(writer.send("first"))
     await entered.wait()
     queued = [asyncio.create_task(writer.send(value)) for value in ("second", "third")]
-    loop.call_later(0.3, released["first"].set)
-    loop.call_later(0.6, released["second"].set)
-    results = await asyncio.wait_for(asyncio.gather(first, *queued, return_exceptions=True), 2.0)
+    loop.call_later(0.6, released["first"].set)
+    loop.call_later(1.2, released["second"].set)
+    results = await asyncio.wait_for(asyncio.gather(first, *queued, return_exceptions=True), 4.0)
     if deadline_includes_queue:
         assert any(isinstance(result, TimeoutError) for result in results)
         assert closed == [(1013, "slow consumer")]
