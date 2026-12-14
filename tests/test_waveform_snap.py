@@ -40,8 +40,8 @@ def test_waveform_snap_window_returns_ticks(minimal_project, sample_wav):
     )
     assert focused["start"] == pytest.approx(7.0)
     assert focused["end"] == pytest.approx(9.0)
-    # Ticks round to 1 µs: 20 µs apart stays two ticks (at 48,000 px/s that
-    # is about a pixel); sub-µs noise still merges.
+    # Ticks round to 1 µs: 20 µs apart stays two ticks (at 12,000 px/s that
+    # is 0.24 px); sub-µs noise still merges.
     with patch.object(
         AnalysisService,
         "preview_inaudible_cut",

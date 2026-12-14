@@ -20,6 +20,22 @@ export function soloButtonLabel(label: string): string {
   return `Solo ${label}`;
 }
 
+/** Live-region announcement after toggling track mute. */
+export function muteAnnouncement(
+  trackLabel: string | undefined,
+  trackId: string,
+  muted: boolean,
+  scope: "mix" | "listen",
+): string {
+  const name = trackLabel?.trim() || trackId;
+  if (scope === "listen") {
+    return muted
+      ? `${name} muted for you only.`
+      : `${name} unmuted for you only.`;
+  }
+  return muted ? `${name} muted in the mix.` : `${name} unmuted in the mix.`;
+}
+
 const MUTE_ACTION: Record<MuteState, string> = {
   saved: "Unmute",
   listen: "Unmute",

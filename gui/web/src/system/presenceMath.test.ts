@@ -228,7 +228,7 @@ describe("presenceFlags", () => {
       presenceFlags(people, at(24, { pxPerSecond: 0.05, width: 100 })),
     ).toHaveLength(1);
     expect(
-      presenceFlags(people, at(24, { pxPerSecond: 48000, width: 1_000_000 })),
+      presenceFlags(people, at(24, { pxPerSecond: 12_000, width: 720_000 })),
     ).toHaveLength(2);
   });
 

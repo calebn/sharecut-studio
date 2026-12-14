@@ -187,18 +187,18 @@ describe("followSync", () => {
   });
 
   it("never publishes a span under the server's minimum", () => {
-    // 48px at 48,000px/s is a 1 ms span; float subtraction can land under it.
-    const v = zoomScrollToViewport(33600, 48000, 48);
+    // 12 px at 12,000 px/s is a 1 ms span; float subtraction can land under it.
+    const v = zoomScrollToViewport(8400, 12000, 12);
     expect(v.start_sec).toBeCloseTo(0.7, 12);
     expect(v.end_sec - v.start_sec).toBeGreaterThanOrEqual(0.001);
     // A span far under the minimum is widened to it.
-    const tiny = zoomScrollToViewport(33600, 48000, 1);
+    const tiny = zoomScrollToViewport(8400, 12000, 1);
     expect(tiny.end_sec - tiny.start_sec).toBeGreaterThanOrEqual(0.001);
   });
 
   it("publishes a deep-zoomed viewport under the old 0.1 s floor", () => {
-    // 1200px at 48,000px/s is a 25 ms window.
-    const v = zoomScrollToViewport(48000, 48000, 1200);
+    // 300 px at 12,000 px/s is a 25 ms window.
+    const v = zoomScrollToViewport(12000, 12000, 300);
     expect(v.start_sec).toBeCloseTo(1, 12);
     expect(v.end_sec - v.start_sec).toBeCloseTo(0.025, 9);
   });

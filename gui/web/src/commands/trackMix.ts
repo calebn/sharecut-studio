@@ -1,4 +1,7 @@
-import { SAVED_MUTE_READ_ONLY } from "../tracks/trackMuteCopy";
+import {
+  muteAnnouncement,
+  SAVED_MUTE_READ_ONLY,
+} from "../tracks/trackMuteCopy";
 
 export { SAVED_MUTE_READ_ONLY } from "../tracks/trackMuteCopy";
 
@@ -399,7 +402,12 @@ export function registerTrackMixCommands(): void {
           told: true,
         };
       }
+      const nextMuted = !s.viewerMute[trackId];
       s.toggleViewerMute(trackId);
+      s.announceStatus(
+        muteAnnouncement(track?.label, trackId, nextMuted, "listen"),
+        { toast: false },
+      );
       return { status: "ok" };
     }
     if (!track) {
@@ -410,12 +418,34 @@ export function registerTrackMixCommands(): void {
       // first. If that's all the chip showed, M is done.
       s.toggleViewerMute(trackId);
       if (!track.muted) {
+        s.announceStatus(
+          muteAnnouncement(track.label, trackId, false, "listen"),
+          { toast: false },
+        );
         return { status: "ok" };
       }
     }
-    return commitMixField(trackId, "muted", !track.muted, (path, value) =>
-      setTrackMuteCommand(path, trackId, Boolean(value)),
+    const nextMuted = !track.muted;
+    const trackLabel = track.label;
+    const epoch = s.projectEpoch;
+    const result = await commitMixField(
+      trackId,
+      "muted",
+      nextMuted,
+      (path, value) => setTrackMuteCommand(path, trackId, Boolean(value)),
     );
+    if (
+      result.status === "ok" &&
+      useDawStore.getState().projectEpoch === epoch
+    ) {
+      useDawStore
+        .getState()
+        .announceStatus(
+          muteAnnouncement(trackLabel, trackId, nextMuted, "mix"),
+          { toast: false },
+        );
+    }
+    return result;
   });
 
   registerCommand("track.setVolume", async (args, ctx) => {

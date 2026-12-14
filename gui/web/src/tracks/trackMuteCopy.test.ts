@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { MuteState } from "../utils/audio";
 import {
   MUTE_GLYPH,
+  muteAnnouncement,
   muteButtonLabel,
   muteButtonTitle,
   SAVED_MUTE_READ_ONLY,
@@ -15,6 +16,21 @@ describe("trackMuteCopy", () => {
   it("names the M and S buttons after the track", () => {
     expect(muteButtonLabel("Caleb")).toBe("Mute Caleb");
     expect(soloButtonLabel("Caleb")).toBe("Solo Caleb");
+  });
+
+  it("formats live-region mute announcements for mix and listen-only scopes", () => {
+    expect(muteAnnouncement("Caleb", "host", true, "mix")).toBe(
+      "Caleb muted in the mix.",
+    );
+    expect(muteAnnouncement("Caleb", "host", false, "mix")).toBe(
+      "Caleb unmuted in the mix.",
+    );
+    expect(muteAnnouncement("  ", "music", true, "listen")).toBe(
+      "music muted for you only.",
+    );
+    expect(muteAnnouncement(undefined, "music", false, "listen")).toBe(
+      "music unmuted for you only.",
+    );
   });
 
   it("starts each accessible name with the visible glyph (label in name)", () => {
