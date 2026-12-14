@@ -219,7 +219,7 @@ def insert_segment(
 
     With ``placement="own_lane"`` nothing moves: no ripple, no split clip, no shifted chapter,
     comment, pending edit or volume envelope, and every lane goes on a new track. The segment's
-    chapter, its title with edge spaces stripped, is added unless another chapter starts in
+    chapter, its title with edge spaces and invisible format/control characters stripped, is added unless another chapter starts in
     ``at``'s printed second once the insert is done; then the audio still goes in and the
     result's ``chapter_skipped`` names the holder.
 

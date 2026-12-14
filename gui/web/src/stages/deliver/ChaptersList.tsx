@@ -8,6 +8,7 @@ import { VerbButton } from "../../system/VerbButton";
 import { hintOf, iconOf, verbOf } from "../../system/verbDisplay";
 import { Button, EmptyState } from "../../ui";
 import { chapterInSecond, chapterSecond } from "../../utils/chapterRules";
+import { chapterTitle } from "../../utils/chapterTitle";
 import { DeliverSection } from "./DeliverSection";
 import { type Chapter, itemNames, snapToSentenceStart } from "./deliverLogic";
 
@@ -117,7 +118,7 @@ export function ChaptersList({
   }, [focus, onFocused]);
   const add = verbOf("addChapter");
   const names = itemNames(
-    chapters.map((c) => c.title),
+    chapters.map((c) => chapterTitle(c.title)),
     "chapter",
   );
   const addButton = (
@@ -160,7 +161,7 @@ export function ChaptersList({
                 />
                 <InlineEdit
                   commitOnUnmount
-                  trim
+                  trim={chapterTitle}
                   className="dv-chapter-title"
                   label={`Title of ${names[index]}`}
                   placeholder={`Chapter ${index + 1}`}

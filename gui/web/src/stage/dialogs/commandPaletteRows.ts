@@ -31,6 +31,7 @@ import { HISTORY_PREVIEW_REASON } from "../../state/historyPreviewSlice";
 import type { SystemIconName } from "../../system/icons";
 import { STAGES, VERBS, type VerbDef } from "../../system/verbs";
 import type { ChapterMarker, SavedSnapshotView } from "../../types/project";
+import { chapterTitle } from "../../utils/chapterTitle";
 import { unavailableReason } from "../../utils/disabledReason";
 import { formatTimeShort } from "../../utils/time";
 import type {
@@ -236,7 +237,7 @@ export function paletteEntries(
         out.push({
           id: n === 0 ? base : `${base}#${n}`,
           group: "chapters",
-          label: c.title || "Untitled chapter",
+          label: chapterTitle(c.title) || "Untitled chapter",
           context: formatTimeShort(c.time),
           verb: "Go to",
           commandId: "transport.seek",

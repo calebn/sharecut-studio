@@ -752,19 +752,32 @@ describe("MarkerLane adding a chapter", () => {
     expect(onAddCancel).not.toHaveBeenCalled();
   });
 
-  it("refuses an empty name and keeps the field open", async () => {
+  it("refuses an empty or invisible-only name and keeps the field open", async () => {
     const user = userEvent.setup();
     const { onAddCommit, onAddCancel } = setup({ adding: { at: 12 } });
+    const field = screen.getByRole("textbox", { name: "Chapter name" });
     await user.keyboard("   {Enter}");
     expect(onAddCommit).not.toHaveBeenCalled();
     expect(onAddCancel).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole("textbox", { name: "Chapter name" }),
-    ).toHaveAttribute("aria-invalid", "true");
+    expect(field).toHaveAttribute("aria-invalid", "true");
     await user.keyboard("x");
-    expect(
-      screen.getByRole("textbox", { name: "Chapter name" }),
-    ).not.toHaveAttribute("aria-invalid");
+    expect(field).not.toHaveAttribute("aria-invalid");
+    await user.clear(field);
+    await user.paste("\u200b\u2060\u00ad");
+    expect(field).toHaveValue("\u200b\u2060\u00ad");
+    await user.keyboard("{Enter}");
+    expect(onAddCommit).not.toHaveBeenCalled();
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    fireEvent.blur(field);
+    expect(onAddCommit).not.toHaveBeenCalled();
+    expect(onAddCancel).toHaveBeenCalledTimes(1);
+    const wrapped = setup({ adding: { at: 20 } });
+    const second = screen.getAllByRole("textbox", { name: "Chapter name" })[1];
+    if (!second) throw new Error("missing second add field");
+    second.focus();
+    await user.paste(" \u200bQ and A\u00ad ");
+    await user.keyboard("{Enter}");
+    expect(wrapped.onAddCommit).toHaveBeenCalledWith(20, "Q and A");
   });
 
   it("cancels on Escape without letting the keymap see it, and on a blur with nothing typed", async () => {

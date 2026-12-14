@@ -29,8 +29,8 @@ type Props = {
   value: string;
   /** Called with a text that differs from `value`, on Enter and on blur. A parent that ignores it sees the same text sent again on the next end. Returning `false` refuses the text and the field shows `value` again. */
   onCommit: (value: string) => void | false;
-  /** Trims the text on commit and shows the trimmed text, so a trailing space does not stay in a field that saved nothing. */
-  trim?: boolean;
+  /** Trims the text on commit (or applies a custom normalizer) and shows the normalized text, so edge blanks do not stay in a field that saved nothing. */
+  trim?: boolean | ((value: string) => string);
   /** After the field finishes by Enter, Escape or blur. A blur that follows Enter or Escape is not reported. */
   onEnd?: (how: InlineEditEnd) => void;
   /** Enter commits; Shift+Enter breaks the line. */
@@ -75,7 +75,9 @@ export function InlineEdit({
   const [seen, setSeen] = useState(value);
   const [draft, setDraft] = useState<"edited" | "conflict" | null>(null);
   const conflictId = useId();
-  const next = trim ? text.trim() : text;
+  const normalize = (raw: string) =>
+    typeof trim === "function" ? trim(raw) : trim ? raw.trim() : raw;
+  const next = normalize(text);
   const conflict = draft === "conflict";
   if (value !== seen) {
     setSeen(value);
@@ -116,7 +118,7 @@ export function InlineEdit({
   const change = (next: string) => {
     ended.current = false;
     if (draftConflict) {
-      const edited = trim ? next.trim() : next;
+      const edited = normalize(next);
       setDraft(edited === value ? null : (draft ?? "edited"));
     }
     setText(next);

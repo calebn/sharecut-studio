@@ -157,11 +157,15 @@ describe("chapter content", () => {
     expect(title).toHaveValue("Opening");
   });
 
-  it("shows the stored title after a trailing space saves nothing", async () => {
+  it("shows the stored title after a trailing space or invisible char saves nothing", async () => {
     const user = userEvent.setup();
     open();
     const title = screen.getByRole("textbox", { name: "Title" });
     await user.type(title, " {Enter}");
+    expect(title).toHaveValue("Opening");
+    await user.type(title, "\u200b");
+    expect(title).toHaveValue("Opening\u200b");
+    await user.keyboard("{Enter}");
     expect(title).toHaveValue("Opening");
     expect(updateChapter).not.toHaveBeenCalled();
   });
