@@ -29,16 +29,25 @@ export type ProbeMessage =
   | { kind: "tick"; state: string }
   | { kind: "edge"; side: string };
 
+/** Where the transport was (`frame`) at an audio-context frame (`ctxFrame`). */
+export interface ProbeTick {
+  state: string;
+  frame: number;
+  rate: number;
+  ctxFrame: number;
+}
+
 export interface TransportProbe {
   sampleRate: number;
   messages: ProbeMessage[];
+  ticks: ProbeTick[];
 }
 
 export async function installTransportProbe(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const Base = window.AudioWorkletNode;
     if (typeof Base !== "function") return;
-    const probe: TransportProbe = { sampleRate: 0, messages: [] };
+    const probe: TransportProbe = { sampleRate: 0, messages: [], ticks: [] };
     (window as Window & { transportProbe?: TransportProbe }).transportProbe =
       probe;
     const summary = (message: Record<string, unknown>): ProbeMessage | null => {
@@ -121,8 +130,10 @@ export async function installTransportProbe(page: Page): Promise<void> {
           post(message, transfer as Transferable[] | undefined);
         };
         port.addEventListener("message", (event: MessageEvent) => {
-          const data = event.data as { type?: string; state?: string };
+          const data = event.data as Partial<ProbeTick> & { type?: string };
           if (data.type === "tick" && typeof data.state === "string") {
+            const { state, frame, rate, ctxFrame } = data as ProbeTick;
+            probe.ticks.push({ state, frame, rate, ctxFrame });
             if (data.state === lastState) return;
             lastState = data.state;
             probe.messages.push({ kind: "tick", state: data.state });
@@ -145,7 +156,7 @@ export async function transportMessages(page: Page): Promise<TransportProbe> {
       (window as Window & { transportProbe?: TransportProbe }).transportProbe ??
       null,
   );
-  return probe ?? { sampleRate: 0, messages: [] };
+  return probe ?? { sampleRate: 0, messages: [], ticks: [] };
 }
 
 export function lastLayout(messages: readonly ProbeMessage[]): ProbeTrack[] {

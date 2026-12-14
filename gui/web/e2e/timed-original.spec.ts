@@ -5,6 +5,7 @@ import { expectPausedClockToHold, playButton, seekTo } from "./playback";
 import { createScriptRecordingIdentityProject } from "./scriptRecordingIdentityProject";
 import { switchE2eProject, withShareableProject } from "./shareableProject";
 import { openProjectWithPreparedPlayback, setAudition } from "./stageNav";
+import { framesBetween } from "./tapTimeline";
 import { parseTimecodeSec } from "./timecode";
 import { loudestRms } from "./toneAnalysis";
 import {
@@ -111,28 +112,28 @@ async function expectFramesCloseToSec(
   ).toBeLessThanOrEqual(toleranceSamples);
 }
 
-async function captureBandRms(
+async function clockReaches(page: Page, sec: number): Promise<void> {
+  await expect
+    .poll(() => clockSec(page), { intervals: [20, 50] })
+    .toBeGreaterThanOrEqual(sec);
+}
+
+/** Loudest output heard while the transport was between two timeline times. */
+async function bandRms(
   page: Page,
   tap: TapRecorder,
   startSec: number,
   endSec: number,
 ): Promise<number> {
-  await expect
-    .poll(() => clockSec(page), { intervals: [20, 50] })
-    .toBeGreaterThanOrEqual(startSec);
-  await tap.restart();
-  await expect
-    .poll(
-      async () => {
-        await tap.pull();
-        const now = await clockSec(page);
-        return now >= endSec && tap.frames.length >= 3;
-      },
-      { intervals: [20, 50] },
-    )
-    .toBe(true);
-  await tap.pull();
-  return loudestRms(tap.frames);
+  const { ticks, sampleRate } = await transportMessages(page);
+  const frames = framesBetween(
+    tap,
+    ticks,
+    startSec * sampleRate,
+    endSec * sampleRate,
+  );
+  expect(frames.length).toBeGreaterThanOrEqual(3);
+  return loudestRms(frames);
 }
 
 function timedProject(
@@ -336,11 +337,13 @@ test("Original keeps the other track playing audibly when the lead track crosses
     async (projectPath) => {
       const { messageOffset } = await openOriginal(page, projectPath);
       const tap = new TapRecorder(page);
+      await tap.restart();
       await playButton(page).click();
-      expect(await captureBandRms(page, tap, 0.65, 0.9)).toBeGreaterThan(0.08);
-      expect(await captureBandRms(page, tap, 1.05, 1.45)).toBeGreaterThan(0.08);
-      expect(await captureBandRms(page, tap, 1.65, 1.95)).toBeGreaterThan(0.08);
-      await expect.poll(() => clockSec(page)).toBeGreaterThan(2.05);
+      await clockReaches(page, 2.05);
+      await tap.pull();
+      expect(await bandRms(page, tap, 0.65, 0.9)).toBeGreaterThan(0.08);
+      expect(await bandRms(page, tap, 1.05, 1.45)).toBeGreaterThan(0.08);
+      expect(await bandRms(page, tap, 1.65, 1.95)).toBeGreaterThan(0.08);
       const { sampleRate, messages } = await afterOriginal(page, messageOffset);
       expect(reachedPlaying(messages)).toBe(true);
       expect(messages.some((m) => m.kind === "rate" && m.rate !== 1)).toBe(
@@ -488,21 +491,23 @@ for (const delta of [0, -0.75, 0.75, 5]) {
       async (filePath) => {
         const { messageOffset } = await openOriginal(page, filePath);
         const tap = new TapRecorder(page);
+        await tap.restart();
         await playButton(page).click();
-
-        expect(await captureBandRms(page, tap, 0.65, 0.9)).toBeGreaterThan(
-          0.08,
-        );
-        const midRms = await captureBandRms(page, tap, 1.22, 1.52);
-        if (delta > 0) expect(midRms).toBeLessThan(0.002);
-        else expect(midRms).toBeGreaterThan(0.08);
-
         if (delta === 5) {
+          await clockReaches(page, 1.6);
+          await tap.pull();
           await seekTo(page, 6);
         }
         const resumeStart = delta === 5 ? 6.35 : 2.05;
+        await clockReaches(page, resumeStart + 0.4);
+        await tap.pull();
+
+        expect(await bandRms(page, tap, 0.65, 0.9)).toBeGreaterThan(0.08);
+        const midRms = await bandRms(page, tap, 1.22, 1.52);
+        if (delta > 0) expect(midRms).toBeLessThan(0.002);
+        else expect(midRms).toBeGreaterThan(0.08);
         expect(
-          await captureBandRms(page, tap, resumeStart, resumeStart + 0.3),
+          await bandRms(page, tap, resumeStart, resumeStart + 0.3),
         ).toBeGreaterThan(0.08);
 
         const { sampleRate, messages } = await afterOriginal(
