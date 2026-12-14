@@ -80,6 +80,7 @@ _RELAY_RATE_FAMILIES: tuple[tuple[str, str, str, str], ...] = (
         "30",
         "10",
     ),
+    ("PODCAST_RELAY_CSP_REPORT", "guest page CSP violation reports per client address", "30", "20"),
 )
 
 _RATE_ROWS: tuple[Variable, ...] = tuple(

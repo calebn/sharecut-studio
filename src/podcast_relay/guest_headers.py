@@ -11,6 +11,10 @@ from podcast_mcp import settings
 
 REPORT_ONLY = "Content-Security-Policy-Report-Only"
 ENFORCED = "Content-Security-Policy"
+# Violations post here (``podcast_relay/csp_reports.py``): ``report-to`` names the Reporting API
+# group, and ``report-uri`` serves browsers without it.
+CSP_REPORT_PATH = "/api/relay/csp-report"
+CSP_REPORT_GROUP = "csp"
 
 
 def csp_enforced() -> bool:
@@ -29,6 +33,8 @@ def guest_csp(origin: str) -> str:
             # the tunnel when the page has none), so ``'none'`` would block it.
             "base-uri 'self'",
             "frame-ancestors 'none'",
+            f"report-uri {CSP_REPORT_PATH}",
+            f"report-to {CSP_REPORT_GROUP}",
         )
     )
 
@@ -41,4 +47,5 @@ def proxied_security_headers(content_type: str | None, origin: str) -> dict[str,
     headers = {"X-Content-Type-Options": "nosniff"}
     if is_html(content_type):
         headers[ENFORCED if csp_enforced() else REPORT_ONLY] = guest_csp(origin)
+        headers["Reporting-Endpoints"] = f'{CSP_REPORT_GROUP}="{origin}{CSP_REPORT_PATH}"'
     return headers

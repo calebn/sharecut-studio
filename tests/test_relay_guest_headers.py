@@ -21,8 +21,10 @@ from podcast_relay.state import TunnelSession
 ORIGIN = "https://share.example.com"
 POLICY = (
     "form-action 'none'; connect-src 'self' wss://share.example.com; "
-    "object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+    "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; "
+    "report-uri /api/relay/csp-report; report-to csp"
 )
+ENDPOINTS = 'csp="https://share.example.com/api/relay/csp-report"'
 
 
 def test_the_policy_blocks_forms_plugins_and_framing_and_names_its_socket_origin() -> None:
@@ -74,6 +76,7 @@ def test_only_html_gets_the_policy_and_every_response_gets_nosniff(
     expected = {"X-Content-Type-Options": "nosniff"}
     if html:
         expected["Content-Security-Policy-Report-Only"] = POLICY
+        expected["Reporting-Endpoints"] = ENDPOINTS
     assert headers == expected
 
 
@@ -83,6 +86,7 @@ def test_the_switch_enforces_the_same_policy(monkeypatch: pytest.MonkeyPatch) ->
     assert proxied_security_headers("text/html", ORIGIN) == {
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": POLICY,
+        "Reporting-Endpoints": ENDPOINTS,
     }
 
 
@@ -132,6 +136,7 @@ async def test_a_proxied_page_carries_the_policy_and_drops_the_host_s_own(
     res = await _proxied_page(create_relay_app())
 
     assert res.headers["content-security-policy-report-only"] == POLICY
+    assert res.headers["reporting-endpoints"] == ENDPOINTS
     assert "content-security-policy" not in res.headers
     assert res.headers["x-content-type-options"] == "nosniff"
 
@@ -146,4 +151,8 @@ async def test_a_relay_with_no_signing_key_adds_no_headers(
     res = await _proxied_page(create_relay_app())
 
     assert res.status_code == 200
-    assert {"content-security-policy-report-only", "x-content-type-options"}.isdisjoint(res.headers)
+    assert {
+        "content-security-policy-report-only",
+        "reporting-endpoints",
+        "x-content-type-options",
+    }.isdisjoint(res.headers)

@@ -1063,6 +1063,8 @@ read pipeline settings.
 | `PODCAST_RELAY_RENEW_BURST` | `6` | Burst allowance for relay lease renewals per install. |
 | `PODCAST_RELAY_NOTICE_CONTINUE_RPM` | `30` | Requests per minute allowed for the first-visit notice Continue button per client address. |
 | `PODCAST_RELAY_NOTICE_CONTINUE_BURST` | `10` | Burst allowance for the first-visit notice Continue button per client address. |
+| `PODCAST_RELAY_CSP_REPORT_RPM` | `30` | Requests per minute allowed for guest page CSP violation reports per client address. |
+| `PODCAST_RELAY_CSP_REPORT_BURST` | `20` | Burst allowance for guest page CSP violation reports per client address. |
 <!-- settings:end -->
 
 ## Read-only GUI viewer
