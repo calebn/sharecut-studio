@@ -623,6 +623,11 @@ test.describe("End room from the Record header", () => {
         // The panel rises in over --motion-panel (translateY 12% to 0): measured
         // mid-rise it sits up to ~13 px low, so let it land before any edge is read.
         await settleSheet(sheet);
+        // The room is taller than some of these screens, and the tap that opens
+        // the sheet can leave it scrolled two ways, which moves the dock under
+        // the sheet. Measure from the room's resting scroll.
+        await scrollRoomToTop(host);
+        await settleSheet(sheet);
         await run({ host, sheet });
       },
     );
@@ -781,10 +786,9 @@ test.describe("End room from the Record header", () => {
         [360, 480],
         percent,
         async ({ host, sheet }) => {
-          for (const [index, detent] of await reachableDetents(
-            sheet,
-            percent === 200,
-          )) {
+          // #5810's compact header leaves this slot room for all three
+          // detents at both text sizes.
+          for (const [index, detent] of await reachableDetents(sheet, false)) {
             // Each detent is measured from the room's resting scroll, so the
             // End room scroll of the previous one cannot move the header foot.
             await scrollRoomToTop(host);
@@ -837,11 +841,11 @@ test.describe("End room from the Record header", () => {
     });
   }
 
-  test("360x640 live phase at 200% text: every offered Comments height moves the sheet", async ({
+  test("360x385 live phase at 200% text: every offered Comments height moves the sheet", async ({
     browser,
   }) => {
     test.slow();
-    await inLiveSheet(browser, [360, 640], 200, async ({ host, sheet }) => {
+    await inLiveSheet(browser, [360, 385], 200, async ({ host, sheet }) => {
       const close = sheet.getByRole("button", { name: "Close" });
       const collapse = sheet.getByRole("button", { name: "Collapse to strip" });
       const expand = sheet.getByRole("button", {
@@ -884,6 +888,7 @@ test.describe("End room from the Record header", () => {
   for (const [width, height, percent] of [
     [375, 667, 150],
     [375, 667, 200],
+    [360, 385, 200],
     [320, 568, 150],
     [320, 568, 200],
     [360, 480, 150],
@@ -902,9 +907,7 @@ test.describe("End room from the Record header", () => {
         async ({ host, sheet }) => {
           await settleSheet(sheet);
           await expect(sheet).toHaveClass(
-            width === 375 && percent === 200
-              ? /bottom-sheet--full/
-              : /bottom-sheet--half/,
+            height === 385 ? /bottom-sheet--full/ : /bottom-sheet--half/,
           );
           const e = await sheetEdges(host);
           const chrome = await sheet
