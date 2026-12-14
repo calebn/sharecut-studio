@@ -170,16 +170,29 @@ def chapter_anchors(
     end: float,
     fates: Sequence[float | None],
     places: Sequence[float | None],
+    *,
+    pad: ReinsertPad | None = None,
 ) -> list[AnchorBefore]:
     out: list[AnchorBefore] = []
     for index, (chapter, fate, place) in enumerate(zip(chapters, fates, places, strict=True)):
         inside = start - _ANCHOR_EPS <= chapter.time <= end + _ANCHOR_EPS
         if not inside and fate is not None:
             continue
-        held = None if inside or place is None else _audio_at(project, place)
+        held = (
+            None
+            if inside or place is None
+            else _audio_at(
+                project,
+                place,
+                seam=start,
+                before_seam=chapter.time < start - _ANCHOR_EPS,
+                pad=pad,
+            )
+        )
         out.append(
             AnchorBefore(
                 kind="chapter",
+                id=None if held is None else f"play:{held[2]}",
                 index=index,
                 start=chapter.time - start,
                 post_start=None if fate is None else fate - start,
@@ -191,12 +204,40 @@ def chapter_anchors(
     return out
 
 
-def _audio_at(project: EpisodeProject, time: float) -> tuple[str, SourceEdge] | None:
+def _clip_source_to_timeline(clip: Clip, source_s: float) -> float | None:
+    """Half-open ``source_to_timeline``: matches ``[src_a, src_b)``, not exclusive ``source_end``."""
+    for src_a, src_b, tl_a in clip.virtual_pieces():
+        if src_a <= source_s < src_b:
+            return tl_a + (source_s - src_a)
+    return None
+
+
+def _audio_at(
+    project: EpisodeProject,
+    time: float,
+    *,
+    seam: float,
+    before_seam: bool,
+    pad: ReinsertPad | None = None,
+) -> tuple[str, SourceEdge, int] | None:
+    pad_ids = set(pad.clip_ids) if pad is not None else set()
+    shift_left, shift_right = _pad_shifts(pad)
+    seam_edge = seam + (shift_left if before_seam else shift_right)
     for tid in dialogue_track_ids(project):
-        for clip in clips_for_track(project, tid):
+        clips = [c for c in clips_for_track(project, tid) if c.id not in pad_ids]
+        for clip in clips:
             sec = clip.timeline_to_source(time)
-            if sec is not None:
-                return tid, SourceEdge(source_id=clip.source_id, sec=sec)
+            if sec is None:
+                continue
+            play_index = sum(
+                1
+                for other in clips
+                if other.source_id == clip.source_id
+                and (t := _clip_source_to_timeline(other, sec)) is not None
+                and t < time - _ANCHOR_EPS
+                and (t <= seam_edge + _ANCHOR_EPS if before_seam else t >= seam_edge - _ANCHOR_EPS)
+            )
+            return tid, SourceEdge(source_id=clip.source_id, sec=sec), play_index
     return None
 
 
@@ -500,6 +541,7 @@ def _restore_anchors(project: EpisodeProject, inverse: ReinsertClips, at: float)
             claimed.add(i)
             moved_chapters.append((anchor, i))
     spans = {c.id: c.timeline_spans for c in review.comments}
+    before_times = [ch.time for ch in editorial.chapters]
     shift_review_anchors_for_insert(project, at, inverse.duration_sec)
     for comment in review.comments:
         comment.timeline_spans = spans[comment.id]
@@ -512,17 +554,19 @@ def _restore_anchors(project: EpisodeProject, inverse: ReinsertClips, at: float)
         review.comments[i] = review.comments[i].model_copy(update=update)
     for anchor, i in moved_chapters:
         editorial.chapters[i] = editorial.chapters[i].model_copy(update={"time": at + anchor.start})
+    _reposition_moved_chapters(editorial.chapters, [i for _, i in moved_chapters], before_times)
     for anchor in sorted(
         (a for a in inverse.anchors if a.post_start is None), key=lambda a: a.index
     ):
         if anchor.kind == "chapter":
             chapter = anchor.chapter
             assert chapter is not None
-            time = _chapter_home(project, inverse, anchor, at + chapter.time)
+            time = _chapter_home(project, inverse, anchor, at, at + chapter.time)
             if time is not None:
+                restored_time = max(0.0, time)
                 editorial.chapters.insert(
-                    min(anchor.index, len(editorial.chapters)),
-                    chapter.model_copy(update={"time": max(0.0, time)}),
+                    _chapter_insert_index(editorial.chapters, anchor.index, restored_time),
+                    chapter.model_copy(update={"time": restored_time}),
                 )
         elif anchor.comment is not None and anchor.comment.id not in comment_index:
             comment = anchor.comment
@@ -537,40 +581,205 @@ def _restore_anchors(project: EpisodeProject, inverse: ReinsertClips, at: float)
                     }
                 ),
             )
-    editorial.chapters.sort(key=lambda c: c.time)
+
+
+def _insert_time_index(chapters: Sequence[ChapterMarker], at_time: float) -> int:
+    return next((i for i, ch in enumerate(chapters) if ch.time > at_time), len(chapters))
+
+
+def _chapter_insert_index(chapters: Sequence[ChapterMarker], preferred: int, at_time: float) -> int:
+    idx = min(preferred, len(chapters))
+    left_ok = idx == 0 or chapters[idx - 1].time <= at_time + _ANCHOR_EPS
+    right_ok = idx == len(chapters) or at_time <= chapters[idx].time + _ANCHOR_EPS
+    return idx if left_ok and right_ok else _insert_time_index(chapters, at_time)
+
+
+def _reposition_moved_chapters(
+    chapters: list[ChapterMarker],
+    moved_indices_list: Sequence[int],
+    before_times: Sequence[float],
+) -> None:
+    """Reorder only moved chapters that crossed an untouched neighbour during restore."""
+    moved_indices = set(moved_indices_list)
+    untouched = [
+        (idx, before_times[idx], ch.time)
+        for idx, ch in enumerate(chapters)
+        if idx not in moved_indices
+    ]
+    crossed: list[ChapterMarker] = []
+    drop_indices: list[int] = []
+    for i in moved_indices_list:
+        ch = chapters[i]
+        ch_before = before_times[i]
+        crossed_untouched = any(
+            (idx < i and ut_before <= ch_before + _ANCHOR_EPS and ut > ch.time + _ANCHOR_EPS)
+            or (idx > i and ut_before >= ch_before - _ANCHOR_EPS and ut < ch.time - _ANCHOR_EPS)
+            for idx, ut_before, ut in untouched
+        )
+        if crossed_untouched:
+            crossed.append(ch)
+            drop_indices.append(i)
+    for i in sorted(drop_indices, reverse=True):
+        chapters.pop(i)
+    for ch in crossed:
+        chapters.insert(_insert_time_index(chapters, ch.time), ch)
+
+
+def _parse_play_index(anchor_id: str | None) -> int | None:
+    if anchor_id and anchor_id.startswith("play:"):
+        raw = anchor_id.split(":", 1)[1]
+        if raw.isdigit():
+            return int(raw)
+    return None
+
+
+def _side_bounds(
+    anchor: AnchorBefore, at: float, duration: float
+) -> tuple[float | None, float | None]:
+    if anchor.start < -_ANCHOR_EPS:
+        return None, at + _ANCHOR_EPS
+    if anchor.start > duration + _ANCHOR_EPS:
+        return at + duration - _ANCHOR_EPS, None
+    return at - _ANCHOR_EPS, at + duration + _ANCHOR_EPS
+
+
+def _on_side(t: float, lo: float | None, hi: float | None) -> bool:
+    return (lo is None or t >= lo) and (hi is None or t <= hi)
+
+
+def _hand_over(anchor: AnchorBefore, other: ReinsertClips, moved: float) -> None:
+    chapter = anchor.chapter
+    assert chapter is not None
+    other.anchors.append(
+        anchor.model_copy(
+            update={
+                "id": None,
+                "start": moved,
+                "chapter": chapter.model_copy(update={"time": moved}),
+            }
+        )
+    )
+
+
+def _approx_seam_time(
+    project: EpisodeProject,
+    record: AppliedEditRecord,
+    inverse: ReinsertClips,
+    track_id: str,
+    *,
+    visited: frozenset[str] = frozenset(),
+) -> float | None:
+    loc = locate_seam(project, record, inverse)
+    if isinstance(loc, SeamLocation):
+        return loc.time
+    if record.id in visited:
+        return None
+    padded = set(dialogue_track_ids(project))
+    pad_ids = set(inverse.pad.clip_ids) if inverse.pad is not None else set()
+    seams = sorted(inverse.tracks, key=lambda s: s.track_id != track_id)
+    for seam in seams:
+        if project.track_by_id(seam.track_id) is None:
+            continue
+        shift_left, shift_right = _pad_shifts(inverse.pad if seam.track_id in padded else None)
+        clips = clips_for_track(project, seam.track_id)
+        if seam.pre is not None and (left := _find(clips, seam.pre, "source_end", skip=pad_ids)):
+            return left.timeline_end - shift_left
+        if seam.post is not None and (
+            right := _find(clips, seam.post, "source_start", skip=pad_ids)
+        ):
+            return right.timeline_start - shift_right
+    log = project.editorial.edit_log
+    rec_idx = next((i for i, r in enumerate(log) if r.id == record.id), None)
+    later_log = log if rec_idx is None else log[rec_idx + 1 :]
+    by_id = {r.id: r for r in later_log}
+    next_visited = visited | {record.id}
+    for seam in seams:
+        for edge in (seam.pre, seam.post):
+            if edge is None:
+                continue
+            for blocker_id in _blockers(later_log, record.id, seam.track_id, edge):
+                b_rec = by_id.get(blocker_id)
+                if b_rec is None or not isinstance(b_rec.inverse, ReinsertClips):
+                    continue
+                time = _approx_seam_time(
+                    project, b_rec, b_rec.inverse, seam.track_id, visited=next_visited
+                )
+                if time is not None:
+                    return time
+    return None
+
+
+def _removed_matches(
+    project: EpisodeProject,
+    inverse: ReinsertClips,
+    track_id: str,
+    edge: SourceEdge,
+    lo: float | None,
+    hi: float | None,
+) -> tuple[
+    list[tuple[tuple[float, float], ReinsertClips, float]], list[tuple[ReinsertClips, float]]
+]:
+    located: list[tuple[tuple[float, float], ReinsertClips, float]] = []
+    unlocated: list[tuple[ReinsertClips, float]] = []
+    log = project.editorial.edit_log
+    rec_idx = next((i for i, r in enumerate(log) if r.inverse is inverse), None)
+    for record in log if rec_idx is None else log[rec_idx + 1 :]:
+        other = record.inverse
+        if not isinstance(other, ReinsertClips) or other is inverse:
+            continue
+        matches = [
+            moved
+            for seam in other.tracks
+            if seam.track_id == track_id
+            for piece in seam.removed
+            if piece.source_id == edge.source_id
+            and (moved := _clip_source_to_timeline(piece, edge.sec)) is not None
+        ]
+        if not matches:
+            continue
+        seam_time = _approx_seam_time(project, record, other, track_id)
+        for moved in matches:
+            if seam_time is not None:
+                if _on_side(seam_time, lo, hi):
+                    located.append(((seam_time, moved), other, moved))
+            else:
+                unlocated.append((other, moved))
+    return located, unlocated
 
 
 def _chapter_home(
-    project: EpisodeProject, inverse: ReinsertClips, anchor: AnchorBefore, guess: float
+    project: EpisodeProject, inverse: ReinsertClips, anchor: AnchorBefore, at: float, guess: float
 ) -> float | None:
     edge, track_id = anchor.source, anchor.track_id
     if edge is None or track_id is None:
         return guess
-    times = [
+    lo, hi = _side_bounds(anchor, at, inverse.duration_sec)
+    live_times = sorted(
         t
         for clip in clips_for_track(project, track_id)
-        if clip.source_id == edge.source_id and (t := clip.source_to_timeline(edge.sec)) is not None
-    ]
-    if times:
-        return min(times, key=lambda t: abs(t - guess))
-    for record in project.editorial.edit_log:
-        other = record.inverse
-        if not isinstance(other, ReinsertClips) or other is inverse:
-            continue
-        for seam in (s for s in other.tracks if s.track_id == track_id):
-            for piece in (p for p in seam.removed if p.source_id == edge.source_id):
-                moved = piece.source_to_timeline(edge.sec)
-                if moved is None:
-                    continue
-                chapter = anchor.chapter
-                assert chapter is not None
-                other.anchors.append(
-                    anchor.model_copy(
-                        update={
-                            "start": moved,
-                            "chapter": chapter.model_copy(update={"time": moved}),
-                        }
-                    )
-                )
-                return None
+        if clip.source_id == edge.source_id
+        and (t := _clip_source_to_timeline(clip, edge.sec)) is not None
+        and _on_side(t, lo, hi)
+    )
+    removed_located, removed_unlocated = _removed_matches(project, inverse, track_id, edge, lo, hi)
+    play_index = _parse_play_index(anchor.id)
+    candidates: list[tuple[tuple[float, float], float | None, ReinsertClips | None, float]] = [
+        ((t, 0.0), t, None, 0.0) for t in live_times
+    ] + [(pos, None, other, moved) for pos, other, moved in removed_located]
+    candidates.sort(key=lambda item: item[0])
+    if play_index is not None and not removed_unlocated and 0 <= play_index < len(candidates):
+        _, live_t, other, moved = candidates[play_index]
+        if live_t is not None:
+            return live_t
+        assert other is not None
+        _hand_over(anchor, other, moved)
+        return None
+    if live_times and (play_index is None or not removed_unlocated):
+        return min(live_times, key=lambda t: abs(t - guess))
+    if removed_located or removed_unlocated:
+        _, other, moved = (
+            removed_located[0] if removed_located else ((0.0, 0.0), *removed_unlocated[0])
+        )
+        _hand_over(anchor, other, moved)
+        return None
     return guess

@@ -23,6 +23,7 @@ from podcast_mcp.edits.timeline_ops import (
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import (
     ChapterMarker,
+    Clip,
     EpisodeProject,
     SourceEdge,
     TrackRole,
@@ -740,3 +741,238 @@ def test_apply_suggested_actions_and_revise_report_dropped_chapters_without_mask
     )
     assert "dropped_chapter_titles" not in kept
     assert kept["summary"] == "Applied 2 leave."
+
+
+def _repeated_source_project(tmp_path: Path, *, plays: int) -> EpisodeProject:
+    project = build(tmp_path, length=20.0)
+    project.clips = [
+        Clip(
+            id=f"host-{i}",
+            track_id="host",
+            source_start=0.0,
+            source_end=20.0,
+            timeline_start=i * 20.0,
+        )
+        for i in range(plays)
+    ]
+    project.timeline.duration_sec = plays * 20.0
+    return project
+
+
+def test_revert_puts_dropped_chapter_on_original_play_when_source_repeats_across_seam(
+    tmp_path, monkeypatch
+):
+    project = _repeated_source_project(tmp_path, plays=2)
+    project.editorial.chapters = _marks((10.0, "A", IMAGE), (30.1, "B"))
+    ws = workspace(project, monkeypatch, tmp_path)
+    _cut(ws, 10.6, 30.0)
+    [record] = ws.project.editorial.edit_log
+    ws.mutate(
+        "before gap",
+        "after gap",
+        lambda p: insert_gap(p, 10.3, 30.0, defaults=load_defaults(), shift_anchors=True),
+    )
+    _revert(ws, [record.id])
+    assert _exact(load_project(ws.path)) == _expected(10.0, 60.1)
+
+
+def test_revert_puts_dropped_chapter_on_original_play_when_source_repeats_on_same_side(
+    tmp_path, monkeypatch
+):
+    project = _repeated_source_project(tmp_path, plays=3)
+    project.editorial.chapters = _marks((30.0, "A", IMAGE), (50.1, "B"))
+    ws = workspace(project, monkeypatch, tmp_path)
+    _cut(ws, 30.6, 50.0)
+    [record] = ws.project.editorial.edit_log
+    assert record.inverse is not None
+    assert any(
+        a.kind == "chapter" and a.post_start is None and a.id == "play:1"
+        for a in record.inverse.anchors
+    )
+    ws.mutate(
+        "before gap",
+        "after gap",
+        lambda p: insert_gap(p, 25.0, 30.0, defaults=load_defaults(), shift_anchors=True),
+    )
+    _revert(ws, [record.id])
+    assert _exact(load_project(ws.path)) == _expected(60.0, 80.1)
+
+
+def test_revert_puts_dropped_chapter_on_original_play_when_source_repeats_on_right(
+    tmp_path, monkeypatch
+):
+    project = _repeated_source_project(tmp_path, plays=3)
+    project.editorial.chapters = _marks((10.0, "A"), (30.1, "B", IMAGE), (30.5, "C"))
+    ws = workspace(project, monkeypatch, tmp_path)
+    _cut(ws, 10.3, 30.0)
+    [first] = ws.project.editorial.edit_log
+    assert first.inverse is not None
+    assert any(
+        a.kind == "chapter" and a.post_start is None and a.id == "play:0"
+        for a in first.inverse.anchors
+    )
+    ws.mutate(
+        "before gap",
+        "after gap",
+        lambda p: insert_gap(p, 10.35, 5.0, defaults=load_defaults(), shift_anchors=True),
+    )
+    _revert(ws, [first.id])
+    assert _exact(load_project(ws.path)) == [
+        (pytest.approx(10.0, abs=1e-9), "A", None),
+        (pytest.approx(35.1, abs=1e-9), "B", IMAGE),
+        (pytest.approx(35.5, abs=1e-9), "C", None),
+    ]
+
+
+def test_revert_hands_over_to_later_cut_even_when_another_play_survives_on_same_side(
+    tmp_path, monkeypatch
+):
+    project = _repeated_source_project(tmp_path, plays=3)
+    project.editorial.chapters = _marks((30.0, "A", IMAGE), (50.1, "B"))
+    ws = workspace(project, monkeypatch, tmp_path)
+    _cut(ws, 30.6, 50.0)
+    first_rec = ws.project.editorial.edit_log[0]
+    assert first_rec.inverse is not None
+    assert any(
+        a.kind == "chapter" and a.post_start is None and a.id == "play:1"
+        for a in first_rec.inverse.anchors
+    )
+    _cut(ws, 28.0, 30.3)
+    second_id = ws.project.editorial.edit_log[1].id
+
+    _revert(ws, [first_rec.id])
+    after_first = load_project(ws.path)
+    assert _rows(after_first) == _approx([(47.8, "B")])
+    [remaining] = after_first.editorial.edit_log
+    assert remaining.inverse is not None
+    assert any(
+        a.kind == "chapter"
+        and a.post_start is None
+        and a.chapter is not None
+        and a.chapter.title == "A"
+        for a in remaining.inverse.anchors
+    )
+
+    _revert(ws, [second_id])
+    assert _exact(load_project(ws.path)) == _expected(30.0, 50.1)
+
+
+def test_revert_hands_over_when_receiving_cuts_own_seam_is_blocked(tmp_path, monkeypatch):
+    project = _repeated_source_project(tmp_path, plays=3)
+    project.editorial.chapters = _marks((30.0, "A", IMAGE), (50.1, "B"))
+    ws = workspace(project, monkeypatch, tmp_path)
+    _cut(ws, 30.6, 50.0)
+    _cut(ws, 28.0, 30.2)
+    _cut(ws, 28.0, 28.3)
+    _cut(ws, 27.5, 28.0)
+    first, second, third, fourth = [r.id for r in ws.project.editorial.edit_log]
+
+    _revert(ws, [first])
+    after_first = load_project(ws.path)
+    assert _rows(after_first) == _approx([(47.1, "B")])
+
+    _revert(ws, [fourth])
+    _revert(ws, [third])
+    _revert(ws, [second])
+    assert _exact(load_project(ws.path)) == _expected(30.0, 50.1)
+
+
+def test_revert_does_not_match_source_end_on_preceding_clip(tmp_path, monkeypatch):
+    project = build(tmp_path, length=40.0)
+    project.clips = [
+        Clip(id="host-0", track_id="host", source_start=0.0, source_end=10.5, timeline_start=0.0),
+        Clip(id="host-1", track_id="host", source_start=10.5, source_end=40.0, timeline_start=10.5),
+    ]
+    project.editorial.chapters = _marks((10.5, "A", IMAGE), (29.1, "B"))
+    ws = workspace(project, monkeypatch, tmp_path)
+    _cut(ws, 10.8, 29.0)
+    [record] = ws.project.editorial.edit_log
+    assert record.inverse is not None
+    assert any(
+        a.kind == "chapter" and a.post_start is None and a.id == "play:0"
+        for a in record.inverse.anchors
+    )
+    ws.mutate(
+        "before gap",
+        "after gap",
+        lambda p: insert_gap(p, 10.2, 5.0, defaults=load_defaults(), shift_anchors=True),
+    )
+    _revert(ws, [record.id])
+    assert _exact(load_project(ws.path)) == _expected(15.5, 34.1)
+
+
+def test_revert_does_not_match_source_end_created_by_gap_split(tmp_path, monkeypatch):
+    ws = _ws(tmp_path, monkeypatch, _marks((10.0, "A", IMAGE), (30.1, "B")))
+    _cut(ws, 10.6, 30.0)
+    [record] = ws.project.editorial.edit_log
+    ws.mutate(
+        "before gap",
+        "after gap",
+        lambda p: insert_gap(p, 10.0, 5.0, defaults=load_defaults(), shift_anchors=True),
+    )
+    _revert(ws, [record.id])
+    assert _exact(load_project(ws.path)) == _expected(15.0, 35.1)
+
+
+def test_revert_padded_hole_left_keeps_original_left_play_when_source_repeats(
+    tmp_path, monkeypatch
+):
+    project = build(tmp_path, layout="hole-left", length=12.0)
+    project.clips = [
+        Clip(
+            id="host-pre",
+            track_id="host",
+            source_start=0.90,
+            source_end=0.97,
+            timeline_start=0.0,
+        ),
+        Clip(
+            id="host-a",
+            track_id="host",
+            source_start=0.80,
+            source_end=0.97,
+            timeline_start=0.80,
+        ),
+        *[c for c in project.clips if c.id != "host-a"],
+    ]
+    project.editorial.chapters = _marks((0.96, "A", IMAGE), (2.0, "B"))
+    project.edit_decisions = [cut("c", 1.0, 1.9, gap=1.0)]
+    ws = workspace(project, monkeypatch, tmp_path, pad_mode="silence")
+    assert EditService(ws).approve(["c"]) == 1
+    [record] = ws.project.editorial.edit_log
+    assert record.inverse is not None and record.inverse.pad is not None
+    assert any(
+        a.kind == "chapter" and a.post_start is None and a.id == "play:1"
+        for a in record.inverse.anchors
+    )
+    ws.mutate(
+        "before gap",
+        "after gap",
+        lambda p: insert_gap(p, 0.5, 0.3, defaults=load_defaults(), shift_anchors=True),
+    )
+    _revert(ws, [record.id])
+    assert _exact(load_project(ws.path)) == _expected(1.26, 2.3)
+
+
+def test_revert_preserves_unrelated_unsorted_chapters(tmp_path, monkeypatch):
+    ws = _ws(tmp_path, monkeypatch, _marks((30.1, "B"), (10.0, "A"), (35.0, "C")))
+    _cut(ws, 33.0, 34.0)
+    [record] = ws.project.editorial.edit_log
+    _revert(ws, [record.id])
+    assert _rows(load_project(ws.path)) == _approx([(30.1, "B"), (10.0, "A"), (35.0, "C")])
+
+
+def test_revert_preserves_unsorted_chapters_for_boundary_and_dropped_chapters(
+    tmp_path, monkeypatch
+):
+    ws_boundary = _ws(tmp_path, monkeypatch, _marks((35.0, "B"), (10.0, "A"), (30.0, "C")))
+    _cut(ws_boundary, 20.0, 30.0)
+    [rec_b] = ws_boundary.project.editorial.edit_log
+    _revert(ws_boundary, [rec_b.id])
+    assert _rows(load_project(ws_boundary.path)) == _approx([(35.0, "B"), (10.0, "A"), (30.0, "C")])
+
+    ws_dropped = _ws(tmp_path, monkeypatch, _marks((35.0, "B"), (10.0, "A"), (25.0, "C")))
+    _cut(ws_dropped, 20.0, 30.0)
+    [rec_d] = ws_dropped.project.editorial.edit_log
+    _revert(ws_dropped, [rec_d.id])
+    assert _rows(load_project(ws_dropped.path)) == _approx([(35.0, "B"), (10.0, "A"), (25.0, "C")])
