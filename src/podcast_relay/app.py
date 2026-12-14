@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import threading
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI
 
 from podcast_mcp import settings
 from podcast_mcp.util.body_limits import relay_ws_max_size
 from podcast_relay.caps import RelayMeter, load_caps_config
+from podcast_relay.csp_reports import router as csp_reports_router
 from podcast_relay.policy import RelayConfigError, RelayPolicy, load_policy, watch_denylist
 from podcast_relay.reports import router as reports_router
 from podcast_relay.reports import start_report_worker
@@ -133,10 +136,25 @@ def create_relay_app() -> FastAPI:
         _watch_denylist_while_running(app, state, policy)
         if ledger is not None:
             _flush_usage_while_running(app, ledger)
+    app.include_router(csp_reports_router)
     app.include_router(build_tunnel_router(state))
     app.include_router(build_proxy_router(state))
     app.include_router(build_guest_ws_router(state))
     return app
+
+
+# The relay's own INFO lines (guest CSP violations, guest websocket closes) go to uvicorn's
+# stderr handler; uvicorn's default config sets up only its own loggers and would drop them.
+_APP_LOGGERS = ("podcast_relay", "podcast_mcp.util.relay_protocol")
+
+
+def relay_log_config() -> dict[str, Any]:
+    from uvicorn.config import LOGGING_CONFIG
+
+    config = copy.deepcopy(LOGGING_CONFIG)
+    for name in _APP_LOGGERS:
+        config["loggers"][name] = {"handlers": ["default"], "level": "INFO", "propagate": False}
+    return config
 
 
 def main() -> None:
@@ -170,6 +188,7 @@ def main() -> None:
         host=host,
         port=port,
         log_level="info",
+        log_config=relay_log_config(),
         ws_max_size=ws_max_size,
         forwarded_allow_ips=settings.value("PODCAST_RELAY_FORWARDED_ALLOW_IPS", "127.0.0.1"),
     )

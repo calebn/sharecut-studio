@@ -355,6 +355,7 @@ Enrollment is rate limited by `util/rate_limit` limiters (`podcast_relay/limits.
 | `enroll_global` | all clients | 60 burst, 10 per minute | `PODCAST_RELAY_ENROLL_GLOBAL` |
 | `renew` | the install | 6 burst, 6 per minute | `PODCAST_RELAY_RENEW` |
 | `notice_continue` | the client's exact IP | 10 burst, 30 per minute | `PODCAST_RELAY_NOTICE_CONTINUE` |
+| `csp_report` | the client's exact IP | 20 burst, 30 per minute | `PODCAST_RELAY_CSP_REPORT` |
 
 A refused enrollment answers `400 invalid_enrollment` or `400 proof_invalid` (with
 `pow_bits`), `403 install_denied`, `426 build_too_old` or `429` with `Retry-After`.
@@ -522,10 +523,22 @@ response also carries, by default, `Content-Security-Policy-Report-Only` with `f
 `connect-src 'self'` plus the relay's own `wss://` origin, `object-src 'none'`, `base-uri 'self'`
 (share pages carry a same-origin `<base href>`, which `'none'` would block)
 and `frame-ancestors 'none'` (`podcast_relay/guest_headers.py`). A host cannot send its own: the
-relay passes only an allowlist of response headers. Report-Only sends no report anywhere, so it
-shows violations in a guest's developer console and enforces nothing; the guest app has not been
-proven under enforcement. `PODCAST_RELAY_CSP_ENFORCE=1` sends the same policy as
-`Content-Security-Policy`. A relay with no signing key adds neither header and proxies responses as it
+relay passes only an allowlist of response headers. Report-Only enforces nothing; the guest app
+has not been proven under enforcement. Instead the policy names `report-uri /api/relay/csp-report`
+and `report-to csp`, with a `Reporting-Endpoints` header that points `csp` at the same path on the
+relay's own origin, so the relay log shows what a guest's browser would have blocked
+(`podcast_relay/csp_reports.py`). It logs one line per violation, `guest csp violation
+directive=... blocked=... disposition=...`, where `blocked` is a keyword such as `inline` or
+`eval`, a bare `scheme://host`, or `other`. It never logs the page address, the share token, the
+source file or the sample a browser sends. The intake takes `application/csp-report`,
+`application/reports+json` and `application/json` bodies up to 16 KiB (`415` and `413` otherwise),
+answers `204`, and is limited per client IP (`csp_report`, `429` with `Retry-After`) after those
+checks, so a page that makes its visitors post junk there cannot use up their allowance.
+`Reporting-Endpoints` is built from the scheme and host the relay sees, like `connect-src`, and
+Chromium only sends to an `https` endpoint (it then skips `report-uri`), so behind a proxy the
+proxy must be in `PODCAST_RELAY_FORWARDED_ALLOW_IPS` and keep the public Host. The relay logs these
+lines and the guest websocket close lines at INFO on stderr, beside uvicorn's own. `PODCAST_RELAY_CSP_ENFORCE=1` sends the same policy as
+`Content-Security-Policy`. A relay with no signing key adds none of these headers and proxies responses as it
 always has.
 
 ### First-visit notice
@@ -1369,6 +1382,7 @@ src/podcast_relay/         # FOSS relay server (FastAPI + WebSocket tunnel)
     proxy.py               # /r, /rec, /api/review, /api/rec, /mcp guest HTTP proxy
     guest_ws.py            # guest DAW and recording websockets bridged over the tunnel
   reports.py               # /api/reports intake router
+  csp_reports.py           # /api/relay/csp-report guest CSP violation log
 src/podcast_mcp/
   util/relay_protocol/                  # tunnel frames, share claims, guest WS close log; shared by relay and host, never imports either
   services/collaboration/tunnel.py      # TunnelClient + run_tunnel_sync

@@ -22,7 +22,7 @@ from websockets.sync.client import connect as ws_connect
 from podcast_mcp.util.relay_protocol.protocol import new_id
 from podcast_mcp.util.relay_protocol.share_claims import attach_share_claims
 from podcast_mcp.util.ws_delivery import TextWsStream as GuestWsStream
-from podcast_relay.app import _parse_host_tokens, create_relay_app, main
+from podcast_relay.app import _parse_host_tokens, create_relay_app, main, relay_log_config
 from podcast_relay.state import RelayState, TunnelSession
 
 
@@ -559,6 +559,29 @@ def test_main_invokes_uvicorn(monkeypatch):
         assert run.call_args.kwargs["host"] == "127.0.0.1"
         assert run.call_args.kwargs["port"] == 9999
         assert run.call_args.kwargs["ws_max_size"] == 16 * 1024 * 1024
+        assert run.call_args.kwargs["log_config"] == relay_log_config()
+
+
+def test_the_relay_log_config_keeps_its_own_info_lines(capsys):
+    import logging.config
+
+    config = relay_log_config()
+    # Apply only the relay's own entries, so uvicorn's loggers stay as other tests expect them.
+    config["loggers"] = {k: v for k, v in config["loggers"].items() if not k.startswith("uvicorn")}
+    logging.config.dictConfig(config)
+    try:
+        logging.getLogger("podcast_relay.csp_reports").info("guest csp violation directive=x")
+        logging.getLogger("podcast_mcp.util.relay_protocol.guest_ws_log").info("guest ws closed")
+        logging.getLogger("podcast_relay.other").debug("not shown")
+    finally:
+        for name in ("podcast_relay", "podcast_mcp.util.relay_protocol"):
+            logger = logging.getLogger(name)
+            logger.handlers.clear()
+            logger.propagate = True
+            logger.setLevel(logging.NOTSET)
+    err = capsys.readouterr().err
+    assert "guest csp violation directive=x" in err and "guest ws closed" in err
+    assert "not shown" not in err
 
 
 def test_main_exits_without_host_tokens(monkeypatch):
