@@ -54,7 +54,20 @@ for (const { width, height, touch } of [
             const enlarged = await page.addStyleTag({
               content: "html { font-size: 200%; }",
             });
-            await expect(tip).toHaveCount(0);
+            // The compact chrome leaves the tip room here, so it stays and Clear must stay clear of it.
+            await expect(tip).toBeVisible();
+            await expect
+              .poll(async () => {
+                const note = await tip.boundingBox();
+                const button = await clear.boundingBox();
+                return note!.y - (button!.y + button!.height);
+              })
+              .toBeGreaterThanOrEqual(0);
+            await expect
+              .poll(() =>
+                clear.evaluate((el) => el.scrollHeight - el.clientHeight),
+              )
+              .toBeLessThanOrEqual(1);
             await expect(clear).toBeInViewport({ ratio: 1 });
             const bounds = await clear.boundingBox();
             expect(bounds?.width).toBeGreaterThanOrEqual(44);
