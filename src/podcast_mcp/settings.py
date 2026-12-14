@@ -136,6 +136,10 @@ VARIABLES: tuple[Variable, ...] = (
     *_group(
         "Models and engines",
         (
+            "OMP_NUM_THREADS",
+            "When set, leave the default serial CPU Whisper thread count to CTranslate2.",
+        ),
+        (
             "PODCAST_WHISPER_MODEL",
             "Whisper model name; overrides preferences and the pipeline default.",
         ),

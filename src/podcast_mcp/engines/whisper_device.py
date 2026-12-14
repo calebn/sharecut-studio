@@ -11,9 +11,16 @@ import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from podcast_mcp.util.hardware import HardwareProfile, accelerator_preference, hardware_profile
+from podcast_mcp import settings
+from podcast_mcp.util.hardware import (
+    HardwareProfile,
+    accelerator_preference,
+    cpu_budget,
+    hardware_profile,
+)
 
 CPU_COMPUTE_TYPE = "int8"
+WORKER_CPU_THREADS = 4
 
 log = logging.getLogger(__name__)
 _CUDA_COMPUTE_TYPES = ("float16", "int8_float16", "int8")
@@ -38,6 +45,12 @@ class WhisperPlacement:
     device: str
     compute_type: str
     reason: str | None = None
+
+    def model_thread_kwargs(self, cpu_threads: int | None) -> dict[str, int]:
+        """Respect explicit and OpenMP counts; cap the default CPU count to available cores."""
+        if cpu_threads is None and self.device == "cpu" and not settings.is_set("OMP_NUM_THREADS"):
+            cpu_threads = min(WORKER_CPU_THREADS, cpu_budget())
+        return {} if cpu_threads is None else {"cpu_threads": cpu_threads}
 
 
 CPU_PLACEMENT = WhisperPlacement("cpu", CPU_COMPUTE_TYPE)

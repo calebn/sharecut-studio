@@ -10,6 +10,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from podcast_mcp.engines.models.whisper import WHISPER_SIZE_BYTES
+from podcast_mcp.engines.whisper_device import WORKER_CPU_THREADS
 from podcast_mcp.engines.word_align import DEFAULT_ALIGNER_THREADS
 from podcast_mcp.util.hardware import available_ram_bytes, cpu_budget
 
@@ -19,7 +20,6 @@ if TYPE_CHECKING:
 T = TypeVar("T")
 J = TypeVar("J")
 
-WORKER_CPU_THREADS = 4
 DEFAULT_WORKER_RAM_BYTES = 2_400_000_000
 WORKER_OVERHEAD_BYTES = 800_000_000
 AVAILABLE_RAM_FRACTION = 0.7
