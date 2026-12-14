@@ -656,6 +656,23 @@ def test_bootstrap_single_flight_and_archive(monkeypatch) -> None:
     assert mgr.cancel_bootstrap() is nxt
 
 
+def test_finished_downloads_stay_findable_for_the_newest_eight_only(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "podcast_mcp.services.jobs.manager.run_bootstrap",
+        lambda *_a, **_k: {"ok": True, "results": {}},
+    )
+    mgr = JobManager()
+    downloads = []
+    for _ in range(11):
+        download, adopted = mgr.start_bootstrap(components=["rnnoise"])
+        assert adopted is False
+        mgr.wait(download, timeout=5)
+        downloads.append(download)
+    assert list(mgr._catalog._bootstrap_finished) == [d.id for d in downloads[2:10]]
+    assert mgr.get_bootstrap_job(downloads[1].id) is None
+    assert all(mgr.get_bootstrap_job(d.id) is d for d in downloads[2:])
+
+
 def test_bootstrap_slot_is_independent_of_the_pipeline_slot(monkeypatch) -> None:
     from podcast_mcp.services.jobs import JobSlotBusyError
 

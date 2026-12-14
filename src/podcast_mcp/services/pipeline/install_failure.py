@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import errno
-import socket
-import ssl
 import urllib.error
 from typing import Literal
 
@@ -20,20 +18,15 @@ from podcast_mcp.util.asset_sources import (
 )
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.model_manifest import HubChildError
+from podcast_mcp.util.network_cause import (
+    NetworkCause,
+    chain_links,
+    is_httpx,
+    is_transport_failure,
+    transport_cause,
+)
 
 FailureKind = Literal["http", "pin_mismatch", "network", "disk", "configuration"]
-NetworkCause = Literal[
-    "tls_verify",
-    "tls_handshake",
-    "trust_store_missing",
-    "dns",
-    "timeout",
-    "refused",
-    "reset",
-    "redirect_refused",
-    "offline",
-    "other_network",
-]
 
 _PLAIN = {
     "http_missing": "The download server doesn't have {label}.",
@@ -108,60 +101,39 @@ def _child_reason(exc: HubChildError) -> tuple[FailureKind, int | None, str] | N
     return None
 
 
-_CAUSE_DEPTH = 8
+_CHAIN_LIMIT = 24
+"""Links read in all, the failure itself included; each attempt adds up to ``CHAIN_DEPTH``."""
 
 
-def _links(exc: BaseException) -> list[BaseException]:
-    """Each exception that may say why a failure happened, nearest first, ending at the last
-    attempt of a failed download."""
-    found: list[BaseException] = []
-    stack: list[BaseException] = [exc]
-    while stack and len(found) < _CAUSE_DEPTH:
-        item = stack.pop(0)
-        if any(item is seen for seen in found):
-            continue
-        found.append(item)
-        if isinstance(item, AssetSourceError) and item.attempts:
-            stack.append(item.attempts[-1])
-            continue
-        if isinstance(item, urllib.error.URLError) and isinstance(item.reason, BaseException):
-            stack.append(item.reason)
-        for nxt in (item.__cause__, item.__context__):
-            if nxt is not None:
-                stack.append(nxt)
-    return found
+def _is_download(item: BaseException) -> bool:
+    return isinstance(item, AssetSourceError) and bool(item.attempts)
 
 
-def _is_httpx(link: BaseException, name: str) -> bool:
-    return any(
-        c.__module__.split(".")[0] == "httpx" and c.__name__ == name for c in type(link).__mro__
-    )
+def _links(exc: BaseException, found: list[BaseException] | None = None) -> list[BaseException]:
+    """Each exception that may say why a failure happened, nearest first.
+
+    A failed download (an ``AssetSourceError`` with attempts) is read attempt by attempt, last
+    first, each attempt's own chain before the next one's, so an earlier attempt's cause is
+    used only when the later attempts name none.
+    """
+    found = [] if found is None else found
+    for download in chain_links(exc, found=found, stop=_is_download):
+        attempts = download.attempts if isinstance(download, AssetSourceError) else ()
+        for attempt in reversed(attempts):
+            if len(found) >= _CHAIN_LIMIT:
+                return found[:_CHAIN_LIMIT]
+            _links(attempt, found)
+    return found[:_CHAIN_LIMIT]
 
 
 def _cause_of(link: BaseException) -> NetworkCause | None:
-    from huggingface_hub.errors import OfflineModeIsEnabled
-
-    if isinstance(link, ssl.SSLCertVerificationError):
-        return "tls_verify"
-    if isinstance(link, ssl.SSLError):
-        return "tls_handshake"
+    if isinstance(link, HubChildError):
+        return link.cause
     if isinstance(link, TrustStoreMissingError):
         return "trust_store_missing"
     if isinstance(link, RedirectRefusedError):
         return "redirect_refused"
-    if isinstance(link, socket.gaierror):
-        return "dns"
-    if isinstance(link, TimeoutError):
-        return "timeout"
-    if isinstance(link, ConnectionRefusedError):
-        return "refused"
-    if isinstance(link, OfflineModeIsEnabled):
-        return "offline"
-    if isinstance(link, ConnectionError):
-        return "reset"
-    if _is_httpx(link, "ConnectTimeout"):
-        return "timeout"
-    return None
+    return transport_cause(link)
 
 
 def network_cause(exc: BaseException) -> tuple[NetworkCause, tuple[str, ...]]:
@@ -208,10 +180,11 @@ def _reason(exc: BaseException) -> tuple[FailureKind, int | None, str] | None:
         return "http", exc.code, _http_key(exc.code)
     if isinstance(exc, OfflineModeIsEnabled | DryRunError | LocalEntryNotFoundError):
         return "network", None, "offline" if constants.HF_HUB_OFFLINE else "network"
-    if isinstance(
-        exc,
-        urllib.error.URLError | TimeoutError | ConnectionError | HTTPError,
-    ) or any(_is_httpx(exc, name) for name in ("ConnectError", "ConnectTimeout")):
+    if (
+        is_transport_failure(exc)
+        or isinstance(exc, HTTPError)
+        or any(is_httpx(exc, name) for name in ("ConnectError", "ConnectTimeout"))
+    ):
         return "network", None, "network"
     if isinstance(exc, OSError) and exc.errno in _DISK_FULL | _DISK_DENIED:
         return "disk", None, "disk_full" if exc.errno in _DISK_FULL else "disk_denied"

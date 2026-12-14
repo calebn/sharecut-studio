@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import http.client
 import json
 import os
+import ssl
 import sys
 import threading
 import time
@@ -503,6 +505,56 @@ def test_the_child_describes_each_failure_with_a_kind(
 
     assert (line["kind"], line["status"], line["errno"]) == (kind, status, code)
     assert line["error"] == type(make()).__name__
+
+
+def _httpx_connect_error_over(inner: BaseException) -> BaseException:
+    import httpx
+
+    outer = httpx.ConnectError("connect failed")
+    outer.__cause__ = inner
+    return outer
+
+
+@pytest.mark.parametrize(
+    ("make", "kind", "cause"),
+    [
+        (lambda: ConnectionResetError(errno.ECONNRESET, "reset"), "network", "reset"),
+        (lambda: _hub_error("OfflineModeIsEnabled"), "network", "offline"),
+        (lambda: ssl.SSLError(1, "bad record mac"), "network", "tls_handshake"),
+        (lambda: http.client.IncompleteRead(b"x", 9), "network", "reset"),
+        (
+            lambda: _httpx_connect_error_over(ssl.SSLCertVerificationError(1, "x")),
+            "network",
+            "tls_verify",
+        ),
+        (lambda: OSError(errno.ENOSPC, "full"), "disk", None),
+        (lambda: ValueError("bug"), "other", None),
+    ],
+)
+def test_the_child_names_why_a_network_failure_happened(
+    make: Callable[[], BaseException], kind: str, cause: str | None
+) -> None:
+    from podcast_mcp.util import hf_fetch_child
+
+    line = hf_fetch_child.describe(make())
+
+    assert (line["kind"], line["cause"]) == (kind, cause)
+
+
+@pytest.mark.parametrize(("sent", "kept"), [("tls_verify", "tls_verify"), ("made_up", None)])
+def test_the_parent_keeps_the_cause_the_child_named(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, sent: str, kept: str | None
+) -> None:
+    payload = {"error": "ConnectError", "message": "m", "kind": "network", "cause": sent}
+    _stub(monkeypatch, f"import json,sys; print(json.dumps({payload!r})); sys.exit(1)")
+    monkeypatch.setattr(model_manifest, "_dry_run_total", lambda *_a: 100)
+
+    with pytest.raises(HubChildError) as raised:
+        download_pinned_snapshot(PIN, tmp_path / "hub")
+
+    assert raised.value.cause == kept
+    failure = classify(raised.value, label="Whisper tiny.en", fix="podcast bootstrap")
+    assert failure is not None and failure.cause == (kept or "other_network")
 
 
 def _http_error(status: int) -> BaseException:

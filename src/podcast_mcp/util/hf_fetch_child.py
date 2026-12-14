@@ -10,8 +10,8 @@ when its stdin reaches EOF, so a parent that dies never leaves the transfer runn
 
 stdout carries exactly one final JSON line, ``{"path": ...}`` (exit 0) or
 ``{"error": <class name>, "status": <http status or null>, "message": ..., "kind": ...,
-"errno": ..., "xet": <bool>}`` (exit 1). ``kind`` is ``http``, ``network``, ``disk`` or
-``other``; ``xet`` is true when the failing exception is an hf_xet failure, the only failure the parent
+"errno": ..., "xet": <bool>, "cause": <NetworkCause word or null>}`` (exit 1). ``kind`` is
+``http``, ``network``, ``disk`` or ``other``; ``cause`` is set for ``network`` only; ``xet`` is true when the failing exception is an hf_xet failure, the only failure the parent
 retries over plain HTTP. Everything else the hub prints goes to stderr, which the parent points
 at a log file.
 """
@@ -29,6 +29,7 @@ import threading
 from typing import Any, TextIO
 
 from podcast_mcp.util import host_platform
+from podcast_mcp.util.network_cause import chain_cause, is_transport_failure
 
 _DISK_ERRNOS = frozenset({errno.ENOSPC, errno.EDQUOT, errno.EACCES, errno.EROFS})
 _MAX_MESSAGE = 500
@@ -50,8 +51,6 @@ def _status(exc: BaseException) -> int | None:
 
 
 def _is_network(exc: BaseException) -> bool:
-    import urllib.error
-
     from huggingface_hub.errors import (
         DryRunError,
         HTTPError,
@@ -64,9 +63,6 @@ def _is_network(exc: BaseException) -> bool:
         DryRunError,
         LocalEntryNotFoundError,
         HTTPError,
-        urllib.error.URLError,
-        TimeoutError,
-        ConnectionError,
     ]
     try:
         import httpx
@@ -74,7 +70,7 @@ def _is_network(exc: BaseException) -> bool:
         kinds.append(httpx.TransportError)
     except ImportError:
         pass
-    return isinstance(exc, tuple(kinds))
+    return is_transport_failure(exc) or isinstance(exc, tuple(kinds))
 
 
 _XET_MESSAGE_PREFIXES = (
@@ -174,7 +170,11 @@ def _xet_disk_errno(exc: BaseException) -> int | None:
 
 
 def describe(exc: BaseException) -> dict[str, Any]:
-    """The error line for ``exc``: its class name, http status, kind and OS error number."""
+    """The error line for ``exc``: its class name, http status, kind and OS error number.
+
+    A network failure also carries ``cause``, a word from the closed ``NetworkCause`` list
+    read from the exception types on its chain, so the parent records why, not just that.
+    """
     status = _status(exc)
     code = exc.errno if isinstance(exc, OSError) else _xet_disk_errno(exc)
     if status is not None:
@@ -193,6 +193,7 @@ def describe(exc: BaseException) -> dict[str, Any]:
         "kind": kind,
         "errno": code,
         "xet": xet,
+        "cause": chain_cause(exc) if kind == "network" else None,
     }
 
 

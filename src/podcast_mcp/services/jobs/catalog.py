@@ -301,6 +301,14 @@ class JobCatalog:
         for key in drop:
             self._agent_claims.pop(key, None)
 
+    def _archive_bootstrap_locked(self, job: Job) -> None:
+        """Keep a finished download findable by id, the newest ``_finished_limit`` only."""
+        if job.id in self._bootstrap_finished:
+            return
+        self._bootstrap_finished[job.id] = job
+        while len(self._bootstrap_finished) > self._finished_limit:
+            del self._bootstrap_finished[next(iter(self._bootstrap_finished))]
+
     def _archive_job(self, job: Job) -> None:
         """Keep a finished job findable by id (caller holds ``_lock``)."""
         if job.id in self._finished:
