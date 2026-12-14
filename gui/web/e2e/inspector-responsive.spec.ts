@@ -52,7 +52,6 @@ test.describe("root32 phone envelope keyboard restoration", () => {
     await withShareableProject(
       async (projectPath) => {
         const track = envelopeTrack(projectPath);
-        const origin = envelopeSnapshot(projectPath, track.id);
         const observer = observeEnvelopeCommands(
           page,
           projectPath,
@@ -61,6 +60,7 @@ test.describe("root32 phone envelope keyboard restoration", () => {
         );
         try {
           await setup(page, projectPath, "dark", 32, receipts);
+          const origin = envelopeSnapshot(projectPath, track.id);
           await observer.verifyAssets();
           await pointInspectTrack(page, track.label, receipts);
           await pointerControl(
@@ -319,8 +319,7 @@ for (const {
     }, info) => {
       await withShareableProject(
         async (projectPath) => {
-          const track = envelopeTrack(projectPath),
-            origin = envelopeSnapshot(projectPath, track.id);
+          const track = envelopeTrack(projectPath);
           const observer = observeEnvelopeCommands(
             page,
             projectPath,
@@ -329,6 +328,7 @@ for (const {
           );
           try {
             await setup(page, projectPath, theme, rootFont, receipts);
+            const origin = envelopeSnapshot(projectPath, track.id);
             await observer.verifyAssets();
             await captureInspector(
               page,
@@ -575,8 +575,7 @@ test.describe("root32 phone many points and request recovery", () => {
   }, info) => {
     await withShareableProject(
       async (projectPath) => {
-        const track = envelopeTrack(projectPath),
-          saved = envelopeSnapshot(projectPath, track.id);
+        const track = envelopeTrack(projectPath);
         const observer = observeEnvelopeCommands(
           page,
           projectPath,
@@ -586,6 +585,7 @@ test.describe("root32 phone many points and request recovery", () => {
         let release = () => {};
         try {
           await setup(page, projectPath, "dark", 32, receipts);
+          const saved = envelopeSnapshot(projectPath, track.id);
           await pointInspectTrack(page, track.label, receipts);
           await pointerControl(
             page,
@@ -701,10 +701,10 @@ for (const viewport of [
         await withShareableProject(
           async (projectPath) => {
             const track = envelopeTrack(projectPath);
-            const before = envelopeSnapshot(projectPath, track.id);
             if (viewport.width === 320)
               await page.setViewportSize({ width: 390, height: 844 });
             await setup(page, projectPath, "dark", 16, receipts);
+            const before = envelopeSnapshot(projectPath, track.id);
             await pointInspectTrack(page, track.label, receipts);
             await pointerControl(
               page,

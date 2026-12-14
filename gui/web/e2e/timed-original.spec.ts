@@ -1,144 +1,139 @@
 import fs from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { playButton, seekTo } from "./playback";
+import { installAudioTap, TapRecorder } from "./audioTap";
+import { expectPausedClockToHold, playButton, seekTo } from "./playback";
 import { createScriptRecordingIdentityProject } from "./scriptRecordingIdentityProject";
 import { switchE2eProject, withShareableProject } from "./shareableProject";
-import { openProject, setAudition } from "./stageNav";
+import { openProjectWithPreparedPlayback, setAudition } from "./stageNav";
+import { parseTimecodeSec } from "./timecode";
+import { loudestRms } from "./toneAnalysis";
+import {
+  installTransportProbe,
+  lastLayout,
+  loadedSegmentIds,
+  type ProbeMessage,
+  reachedPlaying,
+  transportMessages,
+} from "./transportProbe";
 
-type Sample = {
-  time: number;
-  clock: string;
-  leadRate: number;
-  peerTime: number | null;
-  peerRate: number | null;
-  peerPreservesPitch: boolean | null;
-};
-type PeerSeek = { atMaster: number; toPeer: number };
-type ProbeWindow = Window & {
-  mediaSamples?: Sample[];
-  rawPauses?: number[];
-  rawStarts?: number[];
-  rawSeeks?: number[];
-  peerSeeks?: PeerSeek[];
-};
-
-async function observeOriginal(page: Page, recoveryLagSec = 0): Promise<void> {
-  await page.addInitScript((lagSec) => {
-    const samples: Sample[] = [];
-    const watched = new WeakSet<HTMLMediaElement>();
-    let primary: HTMLMediaElement | null = null;
-    let peer: HTMLMediaElement | null = null;
-    const peerSeeks: PeerSeek[] = [];
-    (window as ProbeWindow).peerSeeks = peerSeeks;
-    const pauses: number[] = [];
-    const starts: number[] = [];
-    (window as ProbeWindow).rawStarts = starts;
-    (window as ProbeWindow).rawPauses = pauses;
-    (window as ProbeWindow).mediaSamples = samples;
-    const observe = (el: HTMLMediaElement) => {
-      if (!el.paused && el.currentTime > 0 && samples.length < 3000) {
-        samples.push({
-          time: el.currentTime,
-          leadRate: el.playbackRate,
-          peerTime: peer && !peer.paused ? peer.currentTime : null,
-          peerRate: peer?.playbackRate ?? null,
-          peerPreservesPitch: peer?.preservesPitch ?? null,
-          clock:
-            document.querySelector(".stage-frame-player .sys-player-now")
-              ?.textContent ?? "",
-        });
-      }
-      if (samples.length < 3000) requestAnimationFrame(() => observe(el));
-    };
-    const seeks: number[] = [];
-    (window as ProbeWindow).rawSeeks = seeks;
-    const media = HTMLMediaElement.prototype;
-    const time = Object.getOwnPropertyDescriptor(media, "currentTime")!;
-    Object.defineProperty(media, "currentTime", {
-      ...time,
-      set(this: HTMLMediaElement, second: number) {
-        if (watched.has(this)) seeks.push(second);
-        if (this === peer && primary && !primary.paused) {
-          peerSeeks.push({ atMaster: primary.currentTime, toPeer: second });
-          if (primary.currentTime >= 0.9 && primary.currentTime < 1.2) {
-            second -= lagSec;
-          }
-        }
-        time.set!.call(this, second);
-      },
-    });
-    HTMLMediaElement.prototype.pause = new Proxy(
-      HTMLMediaElement.prototype.pause,
-      {
-        apply(pause, element: HTMLMediaElement, args: []) {
-          if (watched.has(element) && !element.paused) {
-            pauses.push(element.currentTime);
-          }
-          return Reflect.apply(pause, element, args);
-        },
-      },
+function writeSineWav(wavPath: string, hz = 1000, amplitude = 8192): void {
+  const tone = Buffer.from(fs.readFileSync(wavPath));
+  const rate = tone.readUInt32LE(24);
+  for (let i = 44; i + 1 < tone.length; i += 2) {
+    tone.writeInt16LE(
+      Math.round(
+        amplitude * Math.sin((2 * Math.PI * hz * (i - 44)) / 2 / rate),
+      ),
+      i,
     );
-    HTMLMediaElement.prototype.play = new Proxy(
-      HTMLMediaElement.prototype.play,
-      {
-        apply(play, element: HTMLMediaElement, args: []) {
-          const url = new URL(element.currentSrc || element.src, location.href);
-          if (
-            url.searchParams.get("kind") === "raw" &&
-            url.searchParams.get("track_id") === "peer"
-          ) {
-            peer = element;
-          }
-          if (
-            url.searchParams.get("kind") === "raw" &&
-            url.searchParams.get("track_id") === "host" &&
-            !url.searchParams.has("source_id") &&
-            !watched.has(element)
-          ) {
-            primary = element;
-            starts.push(element.currentTime);
-            watched.add(element);
-            requestAnimationFrame(() => observe(element));
-          }
-          return Reflect.apply(play, element, args);
-        },
-      },
-    );
-  }, recoveryLagSec);
+  }
+  fs.writeFileSync(wavPath, tone);
 }
 
-test("keeps the Original timeline clock at the join while source audio plays through a timing skip", async ({
-  page,
-}) => {
-  await withShareableProject(
-    async (projectPath) => {
-      await observeOriginal(page);
-      await openProject(page, projectPath);
-      await setAudition(page, "raw");
-      await playButton(page).click();
-      const samples = () =>
-        page.evaluate(() => (window as ProbeWindow).mediaSamples ?? []);
-      await expect
-        .poll(async () => (await samples()).some((s) => s.time > 3))
-        .toBe(true);
-      await page.getByRole("button", { name: "Pause" }).click();
-      const all = await samples();
-      // Ignore the edges, where the rendered clock may be one frame behind the element.
-      const skipped = all.filter(
-        (sample) => sample.time > 2.15 && sample.time < 2.55,
-      );
-      expect(skipped.length).toBeGreaterThan(0);
-      expect([...new Set(skipped.map((sample) => sample.clock))]).toEqual([
-        "00:01.000",
-      ]);
-      expect(
-        all.some((sample) => sample.time > 2.9 && sample.clock > "00:01.000"),
-      ).toBe(true);
-    },
-    switchE2eProject,
-    (prefix) => timedProject(prefix, 1),
+async function openOriginal(page: Page, projectPath: string) {
+  await installTransportProbe(page);
+  await installAudioTap(page);
+  const originalUrls: string[] = [];
+  const postSwitchUrls: string[] = [];
+  let switched = false;
+  page.on("request", (request) => {
+    const url = request.url();
+    if (!url.includes("/api/proxy/")) return;
+    if (switched) postSwitchUrls.push(url);
+    if (url.includes("mode=original") || url.includes("/api/proxy/original/")) {
+      originalUrls.push(url);
+    }
+  });
+  await openProjectWithPreparedPlayback(page, projectPath);
+  const beforeSwitch = (await transportMessages(page)).messages;
+  const layoutCountBefore = beforeSwitch.filter(
+    (m) => m.kind === "layout",
+  ).length;
+  switched = true;
+  const originalManifest = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      response.request().method() === "GET" &&
+      url.pathname === "/api/proxy/manifest" &&
+      url.searchParams.get("mode") === "original" &&
+      response.ok()
+    );
+  });
+  await setAudition(page, "raw");
+  await originalManifest;
+  await expect
+    .poll(
+      async () =>
+        (await transportMessages(page)).messages.filter(
+          (m) => m.kind === "layout",
+        ).length,
+    )
+    .toBeGreaterThan(layoutCountBefore);
+  const after = (await transportMessages(page)).messages;
+  const messageOffset = after.findIndex(
+    (m, index) => index >= beforeSwitch.length && m.kind === "layout",
   );
-});
+  return {
+    messageOffset,
+    originalUrls,
+    postSwitchUrls,
+  };
+}
+
+async function afterOriginal(page: Page, offset: number) {
+  const probe = await transportMessages(page);
+  return {
+    sampleRate: probe.sampleRate,
+    messages: probe.messages.slice(offset),
+  };
+}
+
+function trackSegments(messages: readonly ProbeMessage[], trackId: string) {
+  return (
+    lastLayout(messages).find((track) => track.id === trackId)?.segments ?? []
+  );
+}
+
+async function clockSec(page: Page): Promise<number> {
+  return parseTimecodeSec(
+    await page.locator(".stage-frame-player .sys-player-now").innerText(),
+  );
+}
+
+async function expectFramesCloseToSec(
+  actual: number,
+  expectedSec: number,
+  sampleRate: number,
+  toleranceSamples = 4,
+) {
+  expect(
+    Math.abs(actual - Math.round(expectedSec * sampleRate)),
+  ).toBeLessThanOrEqual(toleranceSamples);
+}
+
+async function captureBandRms(
+  page: Page,
+  tap: TapRecorder,
+  startSec: number,
+  endSec: number,
+): Promise<number> {
+  await expect
+    .poll(() => clockSec(page), { intervals: [20, 50] })
+    .toBeGreaterThanOrEqual(startSec);
+  await tap.restart();
+  await expect
+    .poll(
+      async () => {
+        await tap.pull();
+        const now = await clockSec(page);
+        return now >= endSec && tap.frames.length >= 3;
+      },
+      { intervals: [20, 50] },
+    )
+    .toBe(true);
+  await tap.pull();
+  return loudestRms(tap.frames);
+}
 
 function timedProject(
   prefix: string,
@@ -168,26 +163,92 @@ function timedProject(
   return created;
 }
 
+function disjointTimedProject(prefix: string, delta = -0.75, offset = 1) {
+  const created = timedProject(prefix, 5, delta, offset);
+  const project = JSON.parse(fs.readFileSync(created.projectPath, "utf8"));
+  project.timeline.clips.push({
+    id: "other-placement",
+    track_id: "host",
+    source_start: 0,
+    source_end: 2,
+    timeline_start: 4,
+  });
+  project.timeline.duration_sec = 6;
+  fs.writeFileSync(created.projectPath, JSON.stringify(project));
+  return created;
+}
+
+test("plays Original through a timing skip on a contiguous timeline without mode=edited requests", async ({
+  page,
+}) => {
+  await withShareableProject(
+    async (projectPath) => {
+      const { messageOffset, originalUrls, postSwitchUrls } =
+        await openOriginal(page, projectPath);
+      await playButton(page).click();
+      await expect.poll(() => clockSec(page)).toBeGreaterThan(2.2);
+      await page.getByRole("button", { name: "Pause", exact: true }).click();
+      const { sampleRate, messages } = await afterOriginal(page, messageOffset);
+      expect(reachedPlaying(messages)).toBe(true);
+      expect(postSwitchUrls.some((url) => url.includes("mode=edited"))).toBe(
+        false,
+      );
+      await expect
+        .poll(
+          () =>
+            originalUrls.filter((url) => url.includes("/api/proxy/original/"))
+              .length,
+        )
+        .toBeGreaterThan(0);
+      const segs = trackSegments(messages, "host");
+      expect(segs).toHaveLength(2);
+      await expectFramesCloseToSec(segs[0]!.startFrame, 0, sampleRate);
+      await expectFramesCloseToSec(segs[0]!.endFrame, 1, sampleRate);
+      await expectFramesCloseToSec(segs[1]!.startFrame, 1, sampleRate);
+      await expectFramesCloseToSec(segs[1]!.endFrame, 6.25, sampleRate);
+      const loaded = loadedSegmentIds(messages);
+      expect(loaded.has(segs[0]!.id)).toBe(true);
+      expect(loaded.has(segs[1]!.id)).toBe(true);
+    },
+    switchE2eProject,
+    (prefix) => timedProject(prefix, 1),
+  );
+});
+
 test("Original Hear plays the selected clip to its mapped endpoint across a skip", async ({
   page,
 }) => {
   await withShareableProject(
     async (projectPath) => {
-      await observeOriginal(page);
-      await openProject(page, projectPath);
-      await setAudition(page, "raw");
+      const { messageOffset, originalUrls } = await openOriginal(
+        page,
+        projectPath,
+      );
       await page.locator('[data-clip-id="timed"] .clip-hit').click();
       await page.keyboard.press("Shift+Space");
-      const pauses = () =>
-        page.evaluate(() => (window as ProbeWindow).rawPauses ?? []);
-      await expect.poll(async () => (await pauses()).length).toBeGreaterThan(0);
-      const [firstPause] = await pauses();
-      // Read the source clock before the UI settles at the requested end.
-      expect(firstPause).toBeGreaterThan(7.9);
-      expect(firstPause).toBeLessThan(8.08);
-      await expect(
-        page.locator(".stage-frame-player .sys-player-now"),
-      ).toHaveText("00:02.250");
+      await expect
+        .poll(async () =>
+          (await afterOriginal(page, messageOffset)).messages.some(
+            (m) => m.kind === "edge" && m.side === "end",
+          ),
+        )
+        .toBe(true);
+      const { sampleRate, messages } = await afterOriginal(page, messageOffset);
+      expect(reachedPlaying(messages)).toBe(true);
+      const segs = trackSegments(messages, "host");
+      expect(segs).toHaveLength(2);
+      await expectFramesCloseToSec(segs[0]!.startFrame, 0, sampleRate);
+      await expectFramesCloseToSec(segs[1]!.endFrame, 2.25, sampleRate);
+      const loaded = loadedSegmentIds(messages);
+      expect(loaded.has(segs[0]!.id)).toBe(true);
+      expect(loaded.has(segs[1]!.id)).toBe(true);
+      expect(
+        originalUrls.some((url) => url.includes("/api/proxy/original/")),
+      ).toBe(true);
+      const clock = page.locator(".stage-frame-player .sys-player-now");
+      await expect(clock).toHaveText("00:02.250");
+      await expect(playButton(page)).toBeVisible();
+      await expectPausedClockToHold(clock);
     },
     switchE2eProject,
     (prefix) => timedProject(prefix, 5),
@@ -196,108 +257,106 @@ test("Original Hear plays the selected clip to its mapped endpoint across a skip
 
 test("Original launch from an inserted timing hole", async ({ page }) => {
   await withShareableProject(
-    async (path) => {
-      await observeOriginal(page);
-      await openProject(page, path);
-      await setAudition(page, "raw");
+    async (projectPath) => {
+      const { messageOffset } = await openOriginal(page, projectPath);
       await seekTo(page, 1);
       await expect(
         page.locator(".stage-frame-player .sys-player-now"),
       ).toHaveText("00:01.000");
       await playButton(page).click();
-      const samples = () =>
-        page.evaluate(() => (window as ProbeWindow).mediaSamples ?? []);
-      await expect
-        .poll(async () => (await samples()).length)
-        .toBeGreaterThan(0);
-      const [start] = await page.evaluate(
-        () => (window as ProbeWindow).rawStarts ?? [],
-      );
-      expect(start).toBeCloseTo(5.75, 2);
+      await expect.poll(() => clockSec(page)).toBeGreaterThan(1.75);
+      const { sampleRate, messages } = await afterOriginal(page, messageOffset);
+      expect(reachedPlaying(messages)).toBe(true);
+      const segs = trackSegments(messages, "host");
+      expect(segs).toHaveLength(2);
+      await expectFramesCloseToSec(segs[0]!.endFrame, 0.75, sampleRate);
+      await expectFramesCloseToSec(segs[1]!.startFrame, 1.5, sampleRate);
+      const loaded = loadedSegmentIds(messages);
+      expect(loaded.has(segs[1]!.id)).toBe(true);
     },
     switchE2eProject,
     (prefix) => timedProject(prefix, 5, 0.75, 0.75),
   );
 });
 
-test("Original seeks to the source join from a timing hole while playing", async ({
+test("Original seeks into a timing hole while playing and resumes through the join", async ({
   page,
 }) => {
   await withShareableProject(
     async (projectPath) => {
-      await observeOriginal(page);
-      await openProject(page, projectPath);
-      await setAudition(page, "raw");
+      const { messageOffset } = await openOriginal(page, projectPath);
       await seekTo(page, 2);
       await playButton(page).click();
-      const samples = () =>
-        page.evaluate(() => (window as ProbeWindow).mediaSamples ?? []);
-      await expect
-        .poll(async () => (await samples()).some(({ time }) => time >= 6.25))
-        .toBe(true);
+      await expect.poll(() => clockSec(page)).toBeGreaterThanOrEqual(2.25);
+      const seekBase = (await transportMessages(page)).messages.length;
       await page.evaluate(() => {
         (document.activeElement as HTMLElement | null)?.blur();
-        const seeks = (window as ProbeWindow).rawSeeks;
-        if (seeks) seeks.length = 0;
       });
       await page.keyboard.press("ArrowLeft");
       await expect
-        .poll(() => page.evaluate(() => (window as ProbeWindow).rawSeeks))
-        .toContain(5.75);
-      await expect
         .poll(async () =>
-          (await samples()).some(({ time }) => time > 5.8 && time < 6.2),
+          (await transportMessages(page)).messages
+            .slice(seekBase)
+            .find((m) => m.kind === "seek"),
         )
-        .toBe(true);
+        .toBeDefined();
+      const { sampleRate, messages: initial } = await afterOriginal(
+        page,
+        messageOffset,
+      );
+      const seekMsg = (await transportMessages(page)).messages
+        .slice(seekBase)
+        .find((m) => m.kind === "seek");
+      expect(seekMsg?.kind).toBe("seek");
+      if (seekMsg?.kind === "seek") {
+        // One second back from ~2.3s lands in or at the 0.75–1.5s hole.
+        expect(seekMsg.frame).toBeGreaterThanOrEqual(
+          Math.round(0.75 * sampleRate),
+        );
+        expect(seekMsg.frame).toBeLessThanOrEqual(
+          Math.round(1.65 * sampleRate),
+        );
+      }
+      await expect.poll(() => clockSec(page)).toBeGreaterThan(1.75);
+      const segs = trackSegments(initial, "host");
+      expect(loadedSegmentIds(initial).has(segs[1]!.id)).toBe(true);
+      expect(initial.some((m) => m.kind === "rate" && m.rate !== 1)).toBe(
+        false,
+      );
     },
     switchE2eProject,
     (prefix) => timedProject(prefix, 5, 0.75, 0.75),
   );
 });
 
-test("Original keeps the other track playing when the lead track crosses a source skip", async ({
+test("Original keeps the other track playing audibly when the lead track crosses a source skip", async ({
   page,
 }) => {
   await withShareableProject(
     async (projectPath) => {
-      await observeOriginal(page);
-      await openProject(page, projectPath);
-      await setAudition(page, "raw");
+      const { messageOffset } = await openOriginal(page, projectPath);
+      const tap = new TapRecorder(page);
       await playButton(page).click();
-      const samples = () =>
-        page.evaluate(() => (window as ProbeWindow).mediaSamples ?? []);
-      await expect
-        .poll(async () => (await samples()).some(({ time }) => time > 6.95))
-        .toBe(true);
-      const seeks = await page.evaluate(
-        () => (window as ProbeWindow).peerSeeks ?? [],
+      expect(await captureBandRms(page, tap, 0.65, 0.9)).toBeGreaterThan(0.08);
+      expect(await captureBandRms(page, tap, 1.05, 1.45)).toBeGreaterThan(0.08);
+      expect(await captureBandRms(page, tap, 1.65, 1.95)).toBeGreaterThan(0.08);
+      await expect.poll(() => clockSec(page)).toBeGreaterThan(2.05);
+      const { sampleRate, messages } = await afterOriginal(page, messageOffset);
+      expect(reachedPlaying(messages)).toBe(true);
+      expect(messages.some((m) => m.kind === "rate" && m.rate !== 1)).toBe(
+        false,
       );
-      expect(
-        seeks.filter(({ atMaster }) => atMaster >= 6 && atMaster < 6.75),
-      ).toEqual([]);
-      expect(
-        seeks.some(
-          ({ atMaster, toPeer }) =>
-            atMaster >= 6.75 && toPeer >= 1 && toPeer < 1.25,
-        ),
-      ).toBe(true);
-      const held = (await samples()).filter(
-        ({ time }) => time > 6.15 && time < 6.55,
-      );
-      const firstAtJoin = held.findIndex(({ clock }) => clock === "00:01.000");
-      expect(firstAtJoin).toBeGreaterThanOrEqual(0);
-      expect(firstAtJoin).toBeLessThanOrEqual(1);
-      if (firstAtJoin === 1) {
-        expect(held[0]?.clock).toMatch(/^00:00\.9[89]\d$/);
-      }
-      const plateau = held.slice(firstAtJoin);
-      expect(plateau.length).toBeGreaterThan(1);
-      expect(plateau.every(({ clock }) => clock === "00:01.000")).toBe(true);
-      expect(
-        held.every(
-          ({ peerTime }) => peerTime != null && peerTime > 1 && peerTime < 1.75,
-        ),
-      ).toBe(true);
+      expect(messages.some((m) => m.kind === "pause")).toBe(false);
+      const hostSegs = trackSegments(messages, "host");
+      const peerSegs = trackSegments(messages, "peer");
+      expect(hostSegs).toHaveLength(2);
+      expect(peerSegs).toHaveLength(1);
+      await expectFramesCloseToSec(peerSegs[0]!.startFrame, 0, sampleRate);
+      await expectFramesCloseToSec(peerSegs[0]!.endFrame, 10, sampleRate);
+      const loaded = loadedSegmentIds(messages);
+      expect(loaded.has(hostSegs[0]!.id)).toBe(true);
+      expect(loaded.has(hostSegs[1]!.id)).toBe(true);
+      expect(loaded.has(peerSegs[0]!.id)).toBe(true);
     },
     switchE2eProject,
     (prefix) => {
@@ -319,6 +378,7 @@ test("Original keeps the other track playing when the lead track crosses a sourc
       });
       project.timeline.duration_sec = 10;
       fs.writeFileSync(created.projectPath, JSON.stringify(project));
+      writeSineWav(`${created.workspaceDir}/raw/other.wav`);
       return created;
     },
   );
@@ -329,28 +389,21 @@ test("Original launches at the first playable source after an adjacent skip and 
 }) => {
   await withShareableProject(
     async (projectPath) => {
-      await observeOriginal(page);
-      await openProject(page, projectPath);
-      await setAudition(page, "raw");
+      const { messageOffset } = await openOriginal(page, projectPath);
       await seekTo(page, 1);
       await expect(
         page.locator(".stage-frame-player .sys-player-now"),
       ).toHaveText("00:01.000");
       await playButton(page).click();
-      const starts = () =>
-        page.evaluate(() => (window as ProbeWindow).rawStarts ?? []);
-      await expect.poll(async () => (await starts()).length).toBeGreaterThan(0);
-      const [start] = await starts();
-      expect(start).toBeCloseTo(6.5, 2);
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            (window as ProbeWindow).mediaSamples?.some(
-              ({ time }) => time > 6.55,
-            ),
-          ),
-        )
-        .toBe(true);
+      await expect.poll(() => clockSec(page)).toBeGreaterThan(1.65);
+      const { sampleRate, messages } = await afterOriginal(page, messageOffset);
+      expect(reachedPlaying(messages)).toBe(true);
+      const segs = trackSegments(messages, "host");
+      expect(segs).toHaveLength(2);
+      await expectFramesCloseToSec(segs[0]!.endFrame, 0.75, sampleRate);
+      await expectFramesCloseToSec(segs[1]!.startFrame, 1.5, sampleRate);
+      await expectFramesCloseToSec(segs[1]!.endFrame, 3, sampleRate);
+      expect(loadedSegmentIds(messages).has(segs[1]!.id)).toBe(true);
     },
     switchE2eProject,
     (prefix) => {
@@ -372,32 +425,20 @@ test("Original plays the timed clip when another placement is disjoint", async (
 }) => {
   await withShareableProject(
     async (file) => {
-      await observeOriginal(page);
-      await openProject(page, file);
-      await setAudition(page, "raw");
+      const { messageOffset } = await openOriginal(page, file);
       await seekTo(page, 1);
       await expect(
         page.locator(".stage-frame-player .sys-player-now"),
       ).toHaveText("00:01.000");
       await playButton(page).click();
-      const starts = () =>
-        page.evaluate(() => (window as ProbeWindow).rawStarts ?? []);
-      await expect.poll(async () => (await starts()).length).toBeGreaterThan(0);
-      const [start] = await starts();
-      expect(start).toBeCloseTo(5.75, 2);
-      await expect
-        .poll(() =>
-          page.evaluate(() =>
-            (window as ProbeWindow).mediaSamples?.some(
-              ({ time, clock }) =>
-                time > 5.9 &&
-                time < 6.15 &&
-                clock >= "00:01.500" &&
-                clock < "00:02.000",
-            ),
-          ),
-        )
-        .toBe(true);
+      await expect.poll(() => clockSec(page)).toBeGreaterThan(1.65);
+      expect(await clockSec(page)).toBeLessThan(2.8);
+      const { sampleRate, messages } = await afterOriginal(page, messageOffset);
+      const segs = trackSegments(messages, "host");
+      expect(segs).toHaveLength(3);
+      await expectFramesCloseToSec(segs[1]!.startFrame, 1.5, sampleRate);
+      await expectFramesCloseToSec(segs[2]!.startFrame, 4, sampleRate);
+      expect(loadedSegmentIds(messages).has(segs[1]!.id)).toBe(true);
     },
     switchE2eProject,
     (prefix) => disjointTimedProject(prefix, 0.75, 0.75),
@@ -409,160 +450,79 @@ test("Original Hear reaches its endpoint with another disjoint placement", async
 }) => {
   await withShareableProject(
     async (projectPath) => {
-      await observeOriginal(page);
-      await openProject(page, projectPath);
-      await setAudition(page, "raw");
+      const { messageOffset } = await openOriginal(page, projectPath);
       await page.locator('[data-clip-id="timed"] .clip-hit').click();
       await page.keyboard.press("Shift+Space");
-      const pauses = () =>
-        page.evaluate(() => (window as ProbeWindow).rawPauses ?? []);
-      await expect.poll(async () => (await pauses()).length).toBeGreaterThan(0);
-      const [firstPause] = await pauses();
-      expect(firstPause).toBeGreaterThan(7.9);
-      expect(firstPause).toBeLessThan(8.08);
-      const samples = await page.evaluate(
-        () => (window as ProbeWindow).mediaSamples ?? [],
-      );
-      expect(
-        samples.some(
-          ({ time, clock }) =>
-            time > 6.15 && time < 6.55 && clock === "00:01.000",
-        ),
-      ).toBe(true);
-      await expect(
-        page.locator(".stage-frame-player .sys-player-now"),
-      ).toHaveText("00:02.250");
+      await expect
+        .poll(async () =>
+          (await afterOriginal(page, messageOffset)).messages.some(
+            (m) => m.kind === "edge" && m.side === "end",
+          ),
+        )
+        .toBe(true);
+      const { sampleRate, messages } = await afterOriginal(page, messageOffset);
+      expect(reachedPlaying(messages)).toBe(true);
+      const segs = trackSegments(messages, "host");
+      expect(segs).toHaveLength(3);
+      await expectFramesCloseToSec(segs[0]!.startFrame, 0, sampleRate);
+      await expectFramesCloseToSec(segs[1]!.endFrame, 2.25, sampleRate);
+      await expectFramesCloseToSec(segs[2]!.startFrame, 4, sampleRate);
+      const loaded = loadedSegmentIds(messages);
+      expect(loaded.has(segs[0]!.id)).toBe(true);
+      expect(loaded.has(segs[1]!.id)).toBe(true);
+      const clock = page.locator(".stage-frame-player .sys-player-now");
+      await expect(clock).toHaveText("00:02.250");
+      await expect(playButton(page)).toBeVisible();
+      await expectPausedClockToHold(clock);
     },
     switchE2eProject,
     disjointTimedProject,
   );
 });
 
-function disjointTimedProject(prefix: string, delta = -0.75, offset = 1) {
-  const created = timedProject(prefix, 5, delta, offset);
-  const project = JSON.parse(fs.readFileSync(created.projectPath, "utf8"));
-  project.timeline.clips.push({
-    id: "other-placement",
-    track_id: "host",
-    source_start: 0,
-    source_end: 2,
-    timeline_start: 4,
-  });
-  project.timeline.duration_sec = 6;
-  fs.writeFileSync(created.projectPath, JSON.stringify(project));
-  return created;
-}
-
 for (const delta of [0, -0.75, 0.75, 5]) {
   test(`Original peer output across a timing correction of ${delta} s`, async ({
     page,
   }) => {
     await withShareableProject(
-      async (path) => {
-        const resumeStart = delta === 5 ? 6.35 : 2.05;
-        const captureEnd = resumeStart + 0.5;
-        await page.addInitScript((end) => {
-          const w = window as Window & { pcm?: unknown[] };
-          const samples: unknown[] = [];
-          w.pcm = samples;
-          let host: HTMLMediaElement | undefined;
-          let context: AudioContext | undefined;
-          const attached = new WeakSet<HTMLMediaElement>();
-          const play = HTMLMediaElement.prototype.play;
-          HTMLMediaElement.prototype.play = function () {
-            const url = new URL(this.currentSrc || this.src, location.href);
-            const track = url.searchParams.get("track_id");
-            if (url.searchParams.get("kind") === "raw" && track === "host")
-              host = this;
-            if (
-              url.searchParams.get("kind") === "raw" &&
-              track === "peer" &&
-              !attached.has(this)
-            ) {
-              attached.add(this);
-              context ??= new AudioContext();
-              void context.resume();
-              const meter = context.createAnalyser();
-              meter.fftSize = 2048;
-              context.createMediaElementSource(this).connect(meter);
-              meter.connect(context.destination);
-              const buffer = new Float32Array(meter.fftSize);
-              const tick = () => {
-                if (host && host.currentTime > 0.5 && host.currentTime < end) {
-                  meter.getFloatTimeDomainData(buffer);
-                  const rms = Math.sqrt(
-                    buffer.reduce((sum, v) => sum + v * v, 0) / buffer.length,
-                  );
-                  samples.push({
-                    lead: host.currentTime,
-                    peer: this.currentTime,
-                    rms,
-                    muted: this.muted,
-                    volume: this.volume,
-                    paused: this.paused,
-                    ended: this.ended,
-                    state: context?.state,
-                  });
-                }
-                if (!host || host.currentTime < end + 0.05)
-                  requestAnimationFrame(tick);
-              };
-              requestAnimationFrame(tick);
-            }
-            return play.call(this);
-          };
-        }, captureEnd);
-        await openProject(page, path);
-        await setAudition(page, "raw");
+      async (filePath) => {
+        const { messageOffset } = await openOriginal(page, filePath);
+        const tap = new TapRecorder(page);
         await playButton(page).click();
-        const pcm = () =>
-          page.evaluate(
-            () =>
-              (
-                window as Window & {
-                  pcm?: {
-                    lead: number;
-                    peer: number;
-                    rms: number;
-                    ended: boolean;
-                  }[];
-                }
-              ).pcm ?? [],
-          );
-        await expect
-          .poll(async () =>
-            (await pcm()).some((x) => x.lead > captureEnd - 0.1),
-          )
-          .toBe(true);
-        const rows = await pcm();
-        if (delta === 5) {
-          expect(rows.some(({ lead, ended }) => lead < 6 && ended)).toBe(true);
-        }
-        expect(
-          rows.every(
-            (row, index) => index === 0 || row.lead >= rows[index - 1]!.lead,
-          ),
-        ).toBe(true);
-        const resumed = rows.filter(
-          ({ lead }) => lead > resumeStart && lead < resumeStart + 0.3,
+
+        expect(await captureBandRms(page, tap, 0.65, 0.9)).toBeGreaterThan(
+          0.08,
         );
+        const midRms = await captureBandRms(page, tap, 1.22, 1.52);
+        if (delta > 0) expect(midRms).toBeLessThan(0.002);
+        else expect(midRms).toBeGreaterThan(0.08);
+
+        if (delta === 5) {
+          await seekTo(page, 6);
+        }
+        const resumeStart = delta === 5 ? 6.35 : 2.05;
         expect(
-          resumed.every(
-            ({ lead, peer }) => Math.abs(peer - (lead + 5 - delta)) < 0.2,
-          ),
-        ).toBe(true);
-        for (const [a, b] of [
-          [0.65, 0.9],
-          [1.2, 1.55],
-          [resumeStart, resumeStart + 0.3],
-        ]) {
-          const band = rows.filter((x) => x.lead > a && x.lead < b);
-          expect(band.length).toBeGreaterThan(4);
-          expect(
-            band.every((x) =>
-              delta > 0 && a === 1.2 ? x.rms < 0.002 : x.rms > 0.08,
-            ),
-          ).toBe(true);
+          await captureBandRms(page, tap, resumeStart, resumeStart + 0.3),
+        ).toBeGreaterThan(0.08);
+
+        const { sampleRate, messages } = await afterOriginal(
+          page,
+          messageOffset,
+        );
+        const peerSegs = trackSegments(messages, "peer");
+        if (delta === 0) {
+          expect(peerSegs).toHaveLength(1);
+          await expectFramesCloseToSec(peerSegs[0]!.startFrame, 0, sampleRate);
+          await expectFramesCloseToSec(peerSegs[0]!.endFrame, 3, sampleRate);
+        } else {
+          expect(peerSegs).toHaveLength(2);
+          await expectFramesCloseToSec(peerSegs[0]!.startFrame, 0, sampleRate);
+          await expectFramesCloseToSec(peerSegs[0]!.endFrame, 1, sampleRate);
+          await expectFramesCloseToSec(
+            peerSegs[1]!.startFrame,
+            delta < 0 ? 1 : 1 + delta,
+            sampleRate,
+          );
         }
       },
       switchE2eProject,
@@ -590,33 +550,11 @@ for (const delta of [0, -0.75, 0.75, 5]) {
         ];
         doc.timeline.duration_sec = 10;
         fs.writeFileSync(created.projectPath, JSON.stringify(doc));
-        const tone = Buffer.from(
-          fs.readFileSync(created.workspaceDir + "/raw/other.wav"),
-        );
-        const rate = tone.readUInt32LE(24);
-        for (let i = 44; i + 1 < tone.length; i += 2)
-          tone.writeInt16LE(
-            Math.round(
-              8192 * Math.sin((2 * Math.PI * 1000 * (i - 44)) / 2 / rate),
-            ),
-            i,
-          );
-        fs.writeFileSync(created.workspaceDir + "/raw/other.wav", tone);
+        writeSineWav(`${created.workspaceDir}/raw/other.wav`);
         return created;
       },
     );
   });
-}
-
-function medianPeerOffset(samples: Sample[], start: number, end: number) {
-  const offsets = samples
-    .filter(({ time }) => start <= time && time < end)
-    .flatMap(({ time, peerTime }) =>
-      peerTime === null ? [] : [peerTime - time],
-    )
-    .sort((a, b) => a - b);
-  expect(offsets.length).toBeGreaterThanOrEqual(3);
-  return offsets[Math.floor(offsets.length / 2)]!;
 }
 
 const correctedTracks = ["neither track", "the peer", "the lead"] as const;
@@ -659,63 +597,46 @@ function smallSkipProject(
   return created;
 }
 
-async function originalSamples(page: Page): Promise<Sample[]> {
-  return page.evaluate(() => (window as ProbeWindow).mediaSamples ?? []);
-}
-
 for (const correctedTrack of correctedTracks) {
-  test(`Original keeps the sibling on its source clock with a small skip on ${correctedTrack}`, async ({
+  test(`Original keeps both tracks sample-locked at 1x across a small skip on ${correctedTrack}`, async ({
     page,
   }) => {
     await withShareableProject(
       async (projectPath) => {
-        await observeOriginal(page);
-        await openProject(page, projectPath);
-        await setAudition(page, "raw");
-        await playButton(page).click();
-        await expect
-          .poll(async () =>
-            (await originalSamples(page)).some(({ time }) => time > 4.4),
-          )
-          .toBe(true);
-        const rows = await originalSamples(page);
-        const before = medianPeerOffset(rows, 0.15, 0.94);
-        const after = medianPeerOffset(rows, 3.18, 4.35);
-        const correction =
-          correctedTrack === "the lead"
-            ? -0.08
-            : correctedTrack === "the peer"
-              ? 0.08
-              : 0;
-        expect(Math.abs(before - 5)).toBeLessThan(0.1);
-        expect(Math.abs(after - (5 + correction))).toBeLessThan(0.025);
-        const seeks = await page.evaluate(
-          () => (window as ProbeWindow).peerSeeks ?? [],
+        const { messageOffset, postSwitchUrls } = await openOriginal(
+          page,
+          projectPath,
         );
-        expect(
-          seeks.filter(({ atMaster }) => atMaster >= 0.9 && atMaster < 4.4),
-        ).toHaveLength(correctedTrack === "the peer" ? 1 : 0);
-        expect(rows.every(({ leadRate }) => leadRate === 1)).toBe(true);
-        const peerRows = rows.filter(({ peerRate }) => peerRate !== null);
-        expect(peerRows.length).toBeGreaterThan(8);
+        await playButton(page).click();
+        await expect.poll(() => clockSec(page)).toBeGreaterThan(2.0);
+        const { sampleRate, messages } = await afterOriginal(
+          page,
+          messageOffset,
+        );
+        expect(reachedPlaying(messages)).toBe(true);
+        expect(postSwitchUrls.some((url) => url.includes("mode=edited"))).toBe(
+          false,
+        );
+        expect(messages.some((m) => m.kind === "rate" && m.rate !== 1)).toBe(
+          false,
+        );
+        expect(messages.some((m) => m.kind === "pause")).toBe(false);
+        const leadSegs = trackSegments(messages, "host");
+        const peerSegs = trackSegments(messages, "peer");
+        expect(leadSegs).toHaveLength(correctedTrack === "the lead" ? 2 : 1);
+        expect(peerSegs).toHaveLength(correctedTrack === "the peer" ? 2 : 1);
         if (correctedTrack === "the lead") {
-          expect(peerRows.some(({ peerRate }) => peerRate === 0.9)).toBe(true);
+          await expectFramesCloseToSec(leadSegs[0]!.endFrame, 1, sampleRate);
+          await expectFramesCloseToSec(leadSegs[1]!.startFrame, 1, sampleRate);
         }
-        expect(
-          peerRows.every(
-            ({ peerRate }) => peerRate! >= 0.9 && peerRate! <= 1.1,
-          ),
-        ).toBe(true);
-        expect(
-          peerRows
-            .filter(({ peerRate }) => peerRate !== 1)
-            .every(({ peerPreservesPitch }) => peerPreservesPitch === true),
-        ).toBe(true);
-        expect(
-          peerRows
-            .filter(({ time }) => time > 3.1 || correction === 0)
-            .every(({ peerRate }) => peerRate === 1),
-        ).toBe(true);
+        if (correctedTrack === "the peer") {
+          await expectFramesCloseToSec(peerSegs[0]!.endFrame, 1, sampleRate);
+          await expectFramesCloseToSec(peerSegs[1]!.startFrame, 1, sampleRate);
+        }
+        const loaded = loadedSegmentIds(messages);
+        for (const seg of [...leadSegs, ...peerSegs]) {
+          expect(loaded.has(seg.id)).toBe(true);
+        }
       },
       switchE2eProject,
       (prefix) => smallSkipProject(prefix, correctedTrack),
@@ -723,27 +644,31 @@ for (const correctedTrack of correctedTracks) {
   });
 }
 
-test("seeking Original restores the sibling rate during skip recovery", async ({
+test("seeking Original to start during playback reloads segments cleanly at 1x", async ({
   page,
 }) => {
   await withShareableProject(
     async (projectPath) => {
-      await observeOriginal(page, 0.1);
-      await openProject(page, projectPath);
-      await setAudition(page, "raw");
+      const { messageOffset } = await openOriginal(page, projectPath);
       await playButton(page).click();
-      await expect
-        .poll(async () => (await originalSamples(page)).at(-1)?.peerRate)
-        .toBe(1.1);
-      const first = (await originalSamples(page)).length;
+      await expect.poll(() => clockSec(page)).toBeGreaterThan(1.3);
+      const afterSeekBase = (await transportMessages(page)).messages.length;
       await seekTo(page, 0);
       await expect
         .poll(async () =>
-          (await originalSamples(page))
-            .slice(first)
-            .some(({ time, peerRate }) => time < 0.7 && peerRate === 1),
+          (await transportMessages(page)).messages
+            .slice(afterSeekBase)
+            .some((m) => m.kind === "seek" && m.frame === 0),
         )
         .toBe(true);
+      await expect.poll(() => clockSec(page)).toBeLessThan(0.8);
+      await expect.poll(() => clockSec(page)).toBeGreaterThan(0.85);
+      const { messages } = await afterOriginal(page, messageOffset);
+      expect(messages.some((m) => m.kind === "rate" && m.rate !== 1)).toBe(
+        false,
+      );
+      const peerSegs = trackSegments(messages, "peer");
+      expect(loadedSegmentIds(messages).has(peerSegs[0]!.id)).toBe(true);
     },
     switchE2eProject,
     (prefix) => smallSkipProject(prefix, "the peer"),

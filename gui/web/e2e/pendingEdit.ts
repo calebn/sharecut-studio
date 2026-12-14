@@ -1,6 +1,10 @@
 import { expect, type Page } from "@playwright/test";
 import { assertDisposableE2eProject, e2eProjectPath } from "./env";
-import { inspectSelectionByKey, openPanel, openProject } from "./stageNav";
+import {
+  inspectSelectionByKey,
+  openPanel,
+  openProjectWithPreparedPlayback,
+} from "./stageNav";
 
 /**
  * Suggest a 0–2 s cut on the first dialogue track through the document plane
@@ -19,7 +23,7 @@ export async function openSuggestedPendingEdit(
     throw new Error("A pending suggestion requires a private test project");
   }
   const { reason = "guest:suggest", inspect = true } = options;
-  await openProject(page, projectPath);
+  await openProjectWithPreparedPlayback(page, projectPath);
   await expect(page.getByRole("heading", { level: 1 })).toContainText(
     /aligned dialogue/i,
   );
