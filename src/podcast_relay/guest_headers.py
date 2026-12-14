@@ -25,7 +25,8 @@ def guest_csp(origin: str) -> str:
             "form-action 'none'",
             f"connect-src 'self' {socket_origin}",
             "object-src 'none'",
-            # The host rewrites share pages with ``<base href="/r/{token}/">``.
+            # Share pages carry a same-origin base tag (``/`` from the GUI, ``/r/{token}/`` from
+            # the tunnel when the page has none), so ``'none'`` would block it.
             "base-uri 'self'",
             "frame-ancestors 'none'",
         )
