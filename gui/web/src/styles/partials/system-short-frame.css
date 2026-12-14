@@ -137,3 +137,8 @@ html[data-frame-short] .sys-script-tool {
   block-size: var(--touch-fixed);
   padding-block: 0;
 }
+
+/* A text tool wraps at large text, so it grows past the icon tools' height. */
+html[data-frame-short] .sys-script-tool.linkish {
+  block-size: auto;
+}
