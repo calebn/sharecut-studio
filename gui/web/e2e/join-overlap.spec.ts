@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./isolatedProject";
 import { openPhoneTimeline } from "./phoneTimeline";
+import { settledBox } from "./settledBox";
 import { inspectSelection, openProject } from "./stageNav";
 import { withAppearance } from "./theme";
 
@@ -164,13 +165,22 @@ for (const { cell: vp, theme } of withAppearance(VIEWPORTS)) {
       ),
     ).toBe(true);
 
+    // The Inspector card may make the timeline scroll to keep the selection
+    // clear of it, so the badge is held to its place in the lane.
+    const placeInLane = async () => {
+      const [mark, row] = [await box(badge), await box(lane)];
+      return { ...mark, y: mark.y - row.y };
+    };
+    const placeBefore = await placeInLane();
     await badge.click();
     await inspectSelection(page);
     const length = page.getByRole("spinbutton", { name: "Length" });
     await expect(length).toBeVisible();
-    const lengthBefore = await box(length);
+    // The card opens low, then moves clear of the selection; read it at rest.
+    await settledBox(page.locator(".sys-inspector").first());
+    const lengthBefore = await settledBox(length);
     const widthBefore = await blendWidth(blend);
-    expectSameBox(await box(badge), badgeBefore, 0.5);
+    expectSameBox(await placeInLane(), placeBefore, 0.5);
     const badgeWith = await box(badge);
     const hide = await page.addStyleTag({
       content: ".join-blend-waves{display:none !important}",
