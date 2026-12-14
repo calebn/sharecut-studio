@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import socket
 import ssl
 import typing
@@ -27,6 +28,7 @@ from podcast_mcp.util.asset_sources import (
     RedirectRefusedError,
     TrustStoreMissingError,
 )
+from podcast_mcp.util.model_manifest import HubChildError
 
 VOCABULARY = frozenset(typing.get_args(NetworkCause))
 SECRET_URL = "https://secret-host.example/private/path/model.bin?token=hunter2"
@@ -92,6 +94,15 @@ CASES: list[tuple[str, Exception, str]] = [
         "an earlier tls failure does not outvote a later timeout",
         _attempts(_url_error(_verify_error()), TimeoutError("t")),
         "timeout",
+    ),
+    ("tls fails mid-transfer", _attempts(ssl.SSLError(1, "bad record mac")), "tls_handshake"),
+    ("the body is cut off", _attempts(http.client.IncompleteRead(b"part", 9)), "reset"),
+    ("a bare tls failure mid-transfer", ssl.SSLError(1, "bad record mac"), "tls_handshake"),
+    ("a bare cut-off body", http.client.IncompleteRead(b"part", 9), "reset"),
+    (
+        "an earlier attempt names the cause when the last names none",
+        _attempts(_url_error(_verify_error()), _url_error("no reason given")),
+        "tls_verify",
     ),
 ]
 
@@ -211,13 +222,71 @@ def test_a_shallower_branch_is_read_before_a_deeper_one() -> None:
     assert network_cause(top)[0] == "timeout"
 
 
-def test_only_the_last_attempt_of_a_failed_download_is_read() -> None:
-    failed = _attempts(_url_error(_verify_error()), OSError("plain"))
-    failed.__cause__ = socket.gaierror("dns")
-    assert network_cause(failed)[0] == "other_network"
+def test_a_failed_download_reads_its_attempts_last_first() -> None:
+    assert network_cause(_attempts(_url_error(_verify_error()), OSError("plain")))[0] == (
+        "tls_verify"
+    )
     assert network_cause(_attempts(_url_error(_verify_error()), _url_error(TimeoutError())))[0] == (
         "timeout"
     )
+
+
+def test_the_last_attempt_is_read_in_full_before_an_earlier_one() -> None:
+    deep = _url_error(_chained(OSError("wrap"), _verify_error()))
+    assert network_cause(_attempts(TimeoutError("t"), deep))[0] == "tls_verify"
+
+
+def test_a_failed_download_reads_its_attempts_not_its_own_chain() -> None:
+    failed = _attempts(OSError("a"), OSError("b"))
+    failed.__cause__ = socket.gaierror("dns")
+    assert network_cause(failed)[0] == "other_network"
+
+
+def test_a_download_raised_inside_another_error_still_reads_its_attempts() -> None:
+    outer = _chained(RuntimeError("install failed"), _attempts(_url_error(_verify_error())))
+    assert network_cause(outer)[0] == "tls_verify"
+
+
+def _wrapped(leaf: BaseException, wraps: int = 7) -> BaseException:
+    for _ in range(wraps):
+        leaf = _chained(OSError("wrap"), leaf)
+    return leaf
+
+
+@pytest.mark.parametrize(
+    ("leaf_wraps", "cause", "read"),
+    [(6, "tls_verify", 24), (7, "other_network", 24), (5, "tls_verify", 23)],
+)
+def test_the_walk_reads_twenty_four_links_across_attempts(
+    leaf_wraps: int, cause: str, read: int
+) -> None:
+    """The download itself, two plain attempts of 8 links each, then 7 links of the first."""
+    plain = [_wrapped(OSError("plain")) for _ in range(2)]
+    failed = _attempts(_wrapped(_verify_error(), leaf_wraps), *plain)
+    assert network_cause(failed)[0] == cause
+    assert len(network_cause(failed)[1]) == read
+
+
+@pytest.mark.parametrize(
+    ("cause", "expected"),
+    [
+        ("tls_verify", "tls_verify"),
+        ("reset", "reset"),
+        ("made_up", "other_network"),
+        (None, "other_network"),
+        (5, "other_network"),
+    ],
+)
+def test_a_download_child_failure_keeps_the_cause_the_child_named(
+    cause: object, expected: str
+) -> None:
+    failure = classify(HubChildError("network", "m", cause=cause), label=LABEL, fix="f")
+    assert failure is not None and failure.kind == "network" and failure.cause == expected
+
+
+def test_only_a_network_child_failure_keeps_a_cause() -> None:
+    assert HubChildError("disk", "m", cause="reset").cause is None
+    assert HubChildError("network", "m", cause="reset").cause == "reset"
 
 
 @pytest.mark.parametrize(("wraps", "cause"), [(7, "tls_verify"), (8, "other_network")])

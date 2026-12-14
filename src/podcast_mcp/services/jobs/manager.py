@@ -452,7 +452,7 @@ class JobManager:
                     cancelling=current.cancel_requested,
                 )
             if current is not None and current.status in TERMINAL_JOB_STATUSES:
-                self._catalog._bootstrap_finished[current.id] = current
+                self._catalog._archive_bootstrap_locked(current)
             job = Job.bootstrap(
                 uuid.uuid4().hex[:12],
                 list(request.components),

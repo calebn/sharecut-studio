@@ -129,7 +129,10 @@ def https_context() -> ssl.SSLContext:
     cafile = Path(certifi.where())
     if not cafile.is_file():
         raise TrustStoreMissingError("the bundled CA file is missing")
-    return ssl.create_default_context(cafile=str(cafile))
+    try:
+        return ssl.create_default_context(cafile=str(cafile))
+    except ssl.SSLError as exc:  # present but holds no readable certificate
+        raise TrustStoreMissingError("the bundled CA file is unreadable") from exc
 
 
 def _https_handler() -> urllib.request.HTTPSHandler:
@@ -480,7 +483,14 @@ def download_first_ok(
                 on_progress=on_progress,
             )
             return _source_label(url)
-        except (OSError, AssetSourceError, ValueError, TimeoutError, urllib.error.URLError) as exc:
+        except (
+            OSError,
+            AssetSourceError,
+            ValueError,
+            TimeoutError,
+            urllib.error.URLError,
+            http.client.IncompleteRead,
+        ) as exc:
             attempts.append(exc)
             if index == 0 and len(url_list) > 1:
                 logger.info("bootstrap CDN miss for %s (%s); trying upstream", dest.name, exc)

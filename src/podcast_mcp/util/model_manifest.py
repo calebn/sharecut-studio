@@ -42,6 +42,7 @@ from podcast_mcp.util.file_locks import exclusive_file_lock
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.keyed_lock import KeyedLocks
+from podcast_mcp.util.network_cause import closed_cause
 
 logger = logging.getLogger(__name__)
 
@@ -144,7 +145,7 @@ class HubChildError(RuntimeError):
     ``kind`` is ``http`` (``status`` is the HTTP status), ``network``, ``disk`` (``errno`` is
     the OS error) or ``other`` (a bug, left unclassified). The bootstrap failure classifier maps
     it like the in-process hub exceptions. ``xet`` is true when the failing exception was
-    an hf_xet failure; only those are retried over plain HTTP.
+    an hf_xet failure; only those are retried over plain HTTP. ``cause``: see ``closed_cause``.
     """
 
     def __init__(
@@ -156,6 +157,7 @@ class HubChildError(RuntimeError):
         errno: int | None = None,
         error: str = "",
         xet: bool = False,
+        cause: object = None,
     ) -> None:
         super().__init__(message)
         self.kind = kind if kind in _CHILD_KINDS else "other"
@@ -163,6 +165,7 @@ class HubChildError(RuntimeError):
         self.errno = errno
         self.error = error
         self.xet = xet
+        self.cause = closed_cause(cause) if self.kind == "network" else None
 
 
 def _child_argv(spec: Path) -> list[str]:
@@ -466,11 +469,7 @@ def _watch_child(
         return None
     if "path" in result:
         if on_progress is not None:
-            on_progress(
-                DownloadProgress(total, total)
-                if total is not None
-                else DownloadProgress(shown, None)
-            )
+            on_progress(DownloadProgress(total if total is not None else shown, total))
         return Path(result["path"])
     kind = result.get("kind")
     raise HubChildError(
@@ -480,6 +479,7 @@ def _watch_child(
         errno=_int_or_none(result.get("errno")),
         error=str(result.get("error", "")),
         xet=result.get("xet") is True,
+        cause=result.get("cause"),
     )
 
 

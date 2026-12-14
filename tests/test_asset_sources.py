@@ -151,6 +151,24 @@ def test_download_first_ok_falls_back(tmp_path: Path) -> None:
     assert calls[0].startswith("https://cdn.")
 
 
+def test_download_first_ok_tries_upstream_when_the_cdn_cuts_the_body_short(
+    tmp_path: Path,
+) -> None:
+    dest = tmp_path / "file.bin"
+
+    def fake_download(url: str, path: Path, **kwargs: object) -> None:
+        if "cdn" in url:
+            raise http.client.IncompleteRead(b"part", 9)
+        path.write_bytes(b"ok")
+
+    with patch("podcast_mcp.util.asset_sources._download_url", fake_download):
+        label = download_first_ok(
+            ["https://cdn.example.test/a.rnnn", "https://upstream.example/a.rnnn"], dest
+        )
+    assert label == "upstream"
+    assert dest.read_bytes() == b"ok"
+
+
 def test_download_first_ok_sha_mismatch_retries_upstream(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -727,6 +745,28 @@ def test_on_ios_a_missing_ca_file_is_a_trust_store_error_never_an_unverified_con
     with pytest.raises(AssetSourceError) as failed:
         download_first_ok(["https://up.example/m"], tmp_path / "out")
     assert isinstance(failed.value.attempts[-1], TrustStoreMissingError)
+    failure = classify(failed.value, label="Model", fix="f")
+    assert failure is not None and failure.cause == "trust_store_missing"
+
+
+def test_on_ios_an_unreadable_ca_file_is_a_trust_store_error_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sys
+    import types
+
+    from podcast_mcp.services.pipeline.install_failure import classify
+    from podcast_mcp.util.asset_sources import TrustStoreMissingError, https_context
+
+    broken = tmp_path / "cacert.pem"
+    broken.write_text("-----BEGIN CERTIFICATE-----\nnot base64\n-----END CERTIFICATE-----\n")
+    monkeypatch.setattr(sys, "platform", "ios")
+    monkeypatch.setitem(sys.modules, "certifi", types.SimpleNamespace(where=lambda: str(broken)))
+    with pytest.raises(TrustStoreMissingError) as raised:
+        https_context()
+    assert str(tmp_path) not in str(raised.value)
+    with pytest.raises(AssetSourceError) as failed:
+        download_first_ok(["https://up.example/m"], tmp_path / "out")
     failure = classify(failed.value, label="Model", fix="f")
     assert failure is not None and failure.cause == "trust_store_missing"
 
