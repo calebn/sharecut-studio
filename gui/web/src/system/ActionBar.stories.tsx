@@ -630,7 +630,7 @@ function RangeSplitScene({ onVerb }: { onVerb: ActionBarProps["onVerb"] }) {
   const items = withSplit(scene.items);
   return (
     <main>
-      <div style={stage}>
+      <div data-testid="range-split-floating-stage" style={stage}>
         <div ref={anchorRef} data-testid="ruler-selection" style={selected} />
         <ActionBar
           placement={{ form: "floating", anchorRef }}
@@ -666,7 +666,10 @@ function RangeSplitScene({ onVerb }: { onVerb: ActionBarProps["onVerb"] }) {
 }
 
 export const RangeSplit: Story = {
+  tags: ["wide-only"],
   parameters: {
+    wideOnlyReason:
+      "This story verifies the inline floating Export options chevron and anchored popover interaction. At narrow widths the floating bar folds Export into More, which has its own RangeSplitNarrow coverage.",
     docs: {
       description: {
         story:
@@ -711,6 +714,79 @@ export const RangeSplit: Story = {
     ]);
     await userEvent.click(
       within(menu).getByRole("menuitem", { name: "Export options" }),
+    );
+    await expect(args.onVerb).toHaveBeenLastCalledWith("export", "options");
+  },
+};
+
+export const RangeSplitNarrow: Story = {
+  parameters: {
+    docs: {
+      description: {
+        story:
+          "At narrow widths the floating Action bar folds Export into More. The options row opens the same Source controls in a sheet; the phone dock keeps its separate More menu behavior.",
+      },
+    },
+  },
+  render: (args) => <RangeSplitScene onVerb={args.onVerb} />,
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const body = within(canvasElement.ownerDocument.body);
+    const floatingStage = within(
+      canvas.getByTestId("range-split-floating-stage"),
+    );
+    await expect(
+      floatingStage.queryByRole("button", { name: "Export options" }),
+    ).toBeNull();
+    await userEvent.click(floatingStage.getByRole("button", { name: "More" }));
+    const floatingMenu = await body.findByRole("menu", {
+      name: "More actions",
+    });
+    const floatingLabels = within(floatingMenu)
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent);
+    const exportAt = floatingLabels.indexOf("Export");
+    await expect(exportAt).toBeGreaterThanOrEqual(0);
+    await expect(floatingLabels.slice(exportAt, exportAt + 2)).toEqual([
+      "Export",
+      "Export options",
+    ]);
+    await userEvent.click(
+      within(floatingMenu).getByRole("menuitem", { name: "Export options" }),
+    );
+    await expect(args.onVerb).toHaveBeenLastCalledWith("export", "options");
+    const sheet = await body.findByRole("dialog", { name: "Export options" });
+    await expect(
+      within(sheet).getByRole("group", { name: "Source" }),
+    ).toBeVisible();
+    await userEvent.click(
+      within(sheet).getByRole("button", { name: "Soloed" }),
+    );
+    await expect(
+      within(sheet).getByRole("button", { name: "Soloed" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await userEvent.keyboard("{Escape}");
+    await expect(
+      body.queryByRole("dialog", { name: "Export options" }),
+    ).toBeNull();
+
+    const dock = within(canvas.getByTestId("phone-dock"));
+    await expect(
+      dock.queryByRole("button", { name: "Export options" }),
+    ).toBeNull();
+    await userEvent.click(dock.getByRole("button", { name: "More" }));
+    const dockMenu = await body.findByRole("menu", { name: "More actions" });
+    const dockLabels = within(dockMenu)
+      .getAllByRole("menuitem")
+      .map((item) => item.textContent);
+    const dockExportAt = dockLabels.indexOf("Export");
+    await expect(dockExportAt).toBeGreaterThanOrEqual(0);
+    await expect(dockLabels.slice(dockExportAt, dockExportAt + 2)).toEqual([
+      "Export",
+      "Export options",
+    ]);
+    await userEvent.click(
+      within(dockMenu).getByRole("menuitem", { name: "Export options" }),
     );
     await expect(args.onVerb).toHaveBeenLastCalledWith("export", "options");
   },
