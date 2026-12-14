@@ -107,4 +107,31 @@ test("the Edit corner covers no lane at 844x390, and every guest M and S is hit-
   expect(measured.lanes.filter((lane) => lane.overlapPx > 0)).toEqual([]);
   expect(await hitsItself(page, "Mute guest")).toBe(true);
   expect(await hitsItself(page, "Solo guest")).toBe(true);
+
+  // The lower lane can be scrolled fully into view: the entire touch target,
+  // not only its centre, must then reach each control.
+  await page.locator(".timeline-scroll").evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  for (const name of ["Mute guest", "Solo guest"]) {
+    const button = page.getByRole("button", { name, exact: true });
+    const target = await button.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        width: r.width,
+        height: r.height,
+        allCornersHit: [1, r.width - 1].every((x) =>
+          [1, r.height - 1].every((y) => {
+            const hit = document.elementFromPoint(r.left + x, r.top + y);
+            return hit === el || (!!hit && el.contains(hit));
+          }),
+        ),
+      };
+    });
+    expect(target.width, `${name} width`).toBeGreaterThanOrEqual(44);
+    expect(target.height, `${name} height`).toBeGreaterThanOrEqual(44);
+    expect(target.allCornersHit, `${name} full target`).toBe(true);
+    await button.tap();
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+  }
 });
