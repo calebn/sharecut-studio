@@ -111,9 +111,10 @@ export type ToastDockInput = {
  * fits it, so it covers neither controls nor sheet fields. A
  * full-height sheet leaves no such band; the toast then sits above the rest
  * chrome, over the sheet's scrolling body, which the person can scroll past. If that spot covers the control just pressed, the toast
- * moves just above it, or just below it when there is no room above; the first
- * spot that covers none of them wins. If no position fits, it keeps the original
- * resting position.
+ * first slides down into the gap over the chrome. When the gap is too small, it
+ * moves just above the control, or just below it when there is no room above;
+ * the first spot that covers none of them wins. If no position fits, it keeps
+ * the original resting position.
  */
 export function toastDockBottomPx({
   viewportHeight,
@@ -137,6 +138,12 @@ export function toastDockBottomPx({
   if (clear(spot)) {
     return viewportHeight - spot;
   }
+  const slid = Math.max(
+    ...avoid
+      .filter((extent) => !clearOf(extent, spot))
+      .map((extent) => extent.bottom + toastHeightPx),
+  );
+  if (slid < dockBottom && clear(slid)) return viewportHeight - slid;
   const above = avoid
     .map((extent) => extent.top - gapPx)
     .filter(
