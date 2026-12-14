@@ -420,4 +420,33 @@ describe("ChaptersList focus", () => {
     rerender(<ChaptersList {...props} focus={null} />);
     expect(onFocused).toHaveBeenCalledOnce();
   });
+
+  it("treats invisible-only chapters as untitled in accessible names and resets trailing invisible chars", async () => {
+    const user = userEvent.setup();
+    const onRetitle = vi.fn();
+    render(
+      <ChaptersList
+        chapters={[
+          { id: "c1", at: 0, title: "Intro" },
+          { id: "c2", at: 60, title: "\u200b\u2060\u00ad" },
+        ]}
+        total={TOTAL}
+        onRetitle={onRetitle}
+        onRetime={vi.fn()}
+        onPlayFrom={vi.fn()}
+        onRemove={vi.fn()}
+        onAdd={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("spinbutton", { name: "Time of chapter 2" }),
+    ).toBeInTheDocument();
+    const introField = screen.getByRole("textbox", { name: "Title of Intro" });
+    await user.click(introField);
+    await user.paste("\u200b");
+    expect(introField).toHaveValue("Intro\u200b");
+    await user.keyboard("{Enter}");
+    expect(introField).toHaveValue("Intro");
+    expect(onRetitle).not.toHaveBeenCalled();
+  });
 });

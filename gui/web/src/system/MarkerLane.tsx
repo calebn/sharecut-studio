@@ -13,6 +13,7 @@ import {
 import { HANDLE_DRAG_MIN_PX, TOUCH_SLOP_PX } from "../hooks/gestureConstants";
 import { Menu, MenuItem } from "../ui";
 import { useResizeObserver } from "../ui/useResizeObserver";
+import { chapterTitle } from "../utils/chapterTitle";
 import { clamp } from "../utils/math";
 import { formatRulerTime, formatTime } from "../utils/time";
 import { useStableCallback } from "../utils/useStableCallback";
@@ -440,7 +441,7 @@ function AddField({
   useEffect(() => input.current?.focus(), []);
   const finish = (commit: boolean) => {
     if (done.current) return;
-    const name = title.trim();
+    const name = chapterTitle(title);
     if (commit && name === "") {
       setEmpty(true);
       return;
@@ -467,17 +468,13 @@ function AddField({
           setEmpty(false);
         }}
         onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            event.preventDefault();
-            event.stopPropagation();
-            finish(false);
-          } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-            event.preventDefault();
-            event.stopPropagation();
-            finish(true);
-          }
+          if (event.key !== "Escape" && event.key !== "Enter") return;
+          if (event.key === "Enter" && event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          event.stopPropagation();
+          finish(event.key === "Enter");
         }}
-        onBlur={() => finish(title.trim() !== "")}
+        onBlur={() => finish(chapterTitle(title) !== "")}
       />
     </span>
   );

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import sys
-import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -36,16 +35,7 @@ def test_chapter_name_of_a_blank_title_is_a_chapter() -> None:
 
 
 def test_chapter_title_trims_exactly_the_set_the_gui_trims() -> None:
-    expected = {
-        chr(point)
-        for point in range(sys.maxunicode + 1)
-        if not 0xD800 <= point <= 0xDFFF
-        and (
-            chr(point).isspace()
-            or unicodedata.category(chr(point)) in ("Cc", "Cf")
-            or 0x13439 <= point <= 0x1343F
-        )
-    }
+    expected = {chr(point) for lo, hi in GOLDEN["trimmedRanges"] for point in range(lo, hi + 1)}
     trimmed = {
         chr(point)
         for point in range(sys.maxunicode + 1)

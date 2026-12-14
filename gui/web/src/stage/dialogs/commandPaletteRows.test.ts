@@ -303,6 +303,20 @@ describe("paletteEntries", () => {
     }
   });
 
+  it("labels whitespace-only and invisible-only chapters as Untitled chapter", () => {
+    const rows = paletteEntries(buildCommandContext(), {
+      ...sources,
+      chapters: [
+        { time: 5, title: "   " },
+        { time: 15, title: "\u200b\u2060\u00ad" },
+        { time: 30, title: "\u200bWrapped\u00ad" },
+      ],
+    })
+      .filter((e) => e.group === "chapters")
+      .map((e) => e.label);
+    expect(rows).toEqual(["Untitled chapter", "Untitled chapter", "Wrapped"]);
+  });
+
   it("shows the link role as the context, and says when they are followed", () => {
     const people = (following: boolean, roleLabel: string | null) => ({
       ...sources,

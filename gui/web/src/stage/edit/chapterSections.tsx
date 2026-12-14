@@ -108,7 +108,7 @@ export function useChapterSections(
               onCommit={commitTitle}
               readOnly={busy}
               describedBy={savingDescription}
-              trim
+              trim={chapterTitle}
               className="inspector-text-field"
             />
           ) : (

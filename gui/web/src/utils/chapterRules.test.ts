@@ -112,6 +112,7 @@ const RULES = JSON.parse(
     "utf8",
   ),
 ) as {
+  trimmedRanges: [number, number][];
   chapters: { id: string; at: number; title: string }[];
   cases: RuleCase[];
 };
@@ -184,17 +185,21 @@ describe("chapterTitle", () => {
   });
 
   it("matches what the server calls blank for every code point it trims", () => {
-    const trimmed = [
-      ..."\t\n\u000b\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680",
-      ..."\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a",
-      ..."\u2028\u2029\u202f\u205f\u3000\ufeff",
-      ..."\u00ad\u061c\u180e\u200b\u200c\u200d\u200e\u200f\u202a\u2060\u2066",
-      "\u{13439}",
-      "\u{e0020}",
-    ];
-    for (const ch of trimmed) {
-      expect(chapterTitle(ch)).toBe("");
-      expect(chapterTitle(`${ch}x${ch}`)).toBe("x");
+    const expected: number[] = [];
+    for (const [lo, hi] of RULES.trimmedRanges) {
+      for (let p = lo; p <= hi; p++) expected.push(p);
+    }
+    const trimmed: number[] = [];
+    for (let p = 0; p <= 0x10ffff; p++) {
+      if (p >= 0xd800 && p <= 0xdfff) continue;
+      const ch = String.fromCodePoint(p);
+      if (chapterTitle(`${ch}x${ch}`) === "x") {
+        trimmed.push(p);
+      }
+    }
+    expect(trimmed).toEqual(expected);
+    for (const p of expected) {
+      expect(chapterTitle(String.fromCodePoint(p))).toBe("");
     }
     expect(chapterTitle("\u200b \u2060\u00ad")).toBe("");
     // Interior ZWJ/ZWNJ and trailing variation selectors are preserved.
