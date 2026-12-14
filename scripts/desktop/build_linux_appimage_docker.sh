@@ -104,7 +104,8 @@ download_pinned_deb "$DEB_DIR/sensible-utils_all.deb" \
 
 echo "==> docker run AppImage (Linux volumes for sidecar + cargo; Mac FS is case-insensitive)"
 emulated=0
-case "$(uname -m)" in
+docker_arch="$(docker info --format '{{.Architecture}}')"
+case "$docker_arch" in
   arm64|aarch64) emulated=1 ;;
 esac
 docker run --platform "$PLATFORM" --rm \

@@ -148,7 +148,12 @@ def test_build_scripts_keep_going_past_a_missing_profile_directory(
 
 
 def _run_docker_wrapper(
-    tmp_path: Path, cwd: Path, profile: str | None, *, machine: str = "x86_64"
+    tmp_path: Path,
+    cwd: Path,
+    profile: str | None,
+    *,
+    machine: str = "x86_64",
+    daemon_arch: str = "x86_64",
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
@@ -157,6 +162,7 @@ def _run_docker_wrapper(
         bin_dir / "docker",
         "#!/usr/bin/env bash\n"
         'if [[ "$1 $2" == "image inspect" ]]; then echo amd64; exit 0; fi\n'
+        f'if [[ "$1" == "info" ]]; then echo {daemon_arch}; exit 0; fi\n'
         'printf \'%s\\n\' "$@" >> "$DOCKER_LOG"\n',
     )
     _write_executable(bin_dir / "uname", f"#!/usr/bin/env bash\necho {machine}\n")
@@ -252,10 +258,21 @@ def test_docker_wrapper_refuses_a_missing_profile_before_running_docker(
 
 
 @pytest.mark.parametrize(
-    ("machine", "emulated"), [("x86_64", "0"), ("arm64", "1"), ("aarch64", "1")]
+    ("machine", "daemon_arch", "emulated"),
+    [
+        ("x86_64", "x86_64", "0"),
+        ("arm64", "aarch64", "1"),
+        ("x86_64", "aarch64", "1"),
+        ("arm64", "x86_64", "0"),
+        ("x86_64", "arm64", "1"),
+    ],
 )
-def test_docker_wrapper_marks_emulated_hosts(tmp_path: Path, machine: str, emulated: str) -> None:
-    completed, arguments = _run_docker_wrapper(tmp_path, ROOT, None, machine=machine)
+def test_docker_wrapper_uses_server_architecture(
+    tmp_path: Path, machine: str, daemon_arch: str, emulated: str
+) -> None:
+    completed, arguments = _run_docker_wrapper(
+        tmp_path, ROOT, None, machine=machine, daemon_arch=daemon_arch
+    )
 
     assert completed.returncode == 0, completed.stderr
     assert "SHARECUT_APPIMAGE_DOCKER=1" in arguments
