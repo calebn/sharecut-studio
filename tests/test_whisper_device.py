@@ -130,19 +130,73 @@ def _words_model(text: str = "hi"):
     return model
 
 
-def test_cpu_load_arguments_are_exactly_what_they_were_before(planted) -> None:
+@pytest.mark.parametrize(("budget", "threads"), [(1, 1), (2, 2), (4, 4), (8, 4)])
+def test_cpu_model_load_respects_effective_core_budget(
+    planted, monkeypatch, budget, threads
+) -> None:
+    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
     calls: list[dict] = []
 
     def factory(name, **kwargs):
         calls.append(kwargs)
         return MagicMock()
 
-    with use_hardware_profile(cpu_only_profile(4)), patch("faster_whisper.WhisperModel", factory):
+    with (
+        use_hardware_profile(cpu_only_profile(budget)),
+        patch("faster_whisper.WhisperModel", factory),
+    ):
         _engine()._get_model()
-    assert [(c["device"], c["compute_type"], c["local_files_only"]) for c in calls] == [
-        ("cpu", "int8", True)
+    assert [(c["device"], c["compute_type"], c["cpu_threads"]) for c in calls] == [
+        ("cpu", "int8", threads)
     ]
-    assert set(calls[0]) == {"device", "compute_type", "download_root", "local_files_only"}
+    assert calls[0]["local_files_only"] is True
+
+
+def test_cpu_model_load_respects_omp_override(planted, monkeypatch) -> None:
+    monkeypatch.setenv("OMP_NUM_THREADS", "7")
+    calls: list[dict] = []
+
+    def factory(name, **kwargs):
+        calls.append(kwargs)
+        return MagicMock()
+
+    with use_hardware_profile(cpu_only_profile(2)), patch("faster_whisper.WhisperModel", factory):
+        _engine()._get_model()
+    assert calls[0]["device"] == "cpu"
+    assert "cpu_threads" not in calls[0]
+
+
+def test_explicit_cpu_threads_override_budget_and_omp(planted, monkeypatch) -> None:
+    monkeypatch.setenv("OMP_NUM_THREADS", "7")
+    calls: list[dict] = []
+
+    def factory(name, **kwargs):
+        calls.append(kwargs)
+        return MagicMock()
+
+    with use_hardware_profile(cpu_only_profile(2)), patch("faster_whisper.WhisperModel", factory):
+        engine = TranscriptionEngine("tiny.en", defaults=load_defaults(), cpu_threads=6)
+        engine._get_model()
+    assert calls[0]["cpu_threads"] == 6
+
+
+def test_cuda_model_load_fallback_uses_cpu_budget(planted, monkeypatch) -> None:
+    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+    calls: list[dict] = []
+
+    def factory(name, **kwargs):
+        calls.append(kwargs)
+        if kwargs["device"] == "cuda":
+            raise RuntimeError("CUDA out of memory")
+        return MagicMock()
+
+    profile = dataclasses.replace(_gpu(), effective_cores=2)
+    with use_hardware_profile(profile), patch("faster_whisper.WhisperModel", factory):
+        _engine()._get_model()
+    assert [(c["device"], c.get("cpu_threads")) for c in calls] == [
+        ("cuda", None),
+        ("cpu", 2),
+    ]
 
 
 def test_a_gpu_machine_loads_on_cuda(planted) -> None:

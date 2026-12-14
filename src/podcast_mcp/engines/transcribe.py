@@ -4,6 +4,7 @@ import copy
 import json
 import logging
 import math
+import os
 import re
 import tempfile
 import threading
@@ -46,7 +47,11 @@ from podcast_mcp.engines.models.whisper import (
     resolve_whisper_model_path,
     validate_whisper_model,
 )
-from podcast_mcp.engines.transcribe_pool import run_jobs_concurrently, transcribe_worker_count
+from podcast_mcp.engines.transcribe_pool import (
+    WORKER_CPU_THREADS,
+    run_jobs_concurrently,
+    transcribe_worker_count,
+)
 from podcast_mcp.engines.utterance_runs import merge_project_transcripts
 from podcast_mcp.engines.whisper_device import CPU_PLACEMENT, WhisperPlacement, choose_placement
 from podcast_mcp.models import (
@@ -61,6 +66,7 @@ from podcast_mcp.util import host_platform, native_whisper
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.file_locks import hold_shared_file_lock
+from podcast_mcp.util.hardware import cpu_budget
 from podcast_mcp.util.hashing import sha256_file, short_digest
 from podcast_mcp.util.model_missing import ModelMissing
 from podcast_mcp.util.progress import (
@@ -615,7 +621,14 @@ class TranscriptionEngine:
         return self.placement
 
     def _load_model(self, factory: Any, model_path: str, placement: WhisperPlacement) -> Any:
-        threads = {} if self.cpu_threads is None else {"cpu_threads": self.cpu_threads}
+        cpu_threads = self.cpu_threads
+        if (
+            cpu_threads is None
+            and placement.device == "cpu"
+            and "OMP_NUM_THREADS" not in os.environ
+        ):
+            cpu_threads = min(WORKER_CPU_THREADS, cpu_budget())
+        threads = {} if cpu_threads is None else {"cpu_threads": cpu_threads}
         return factory(
             model_path,
             device=placement.device,
