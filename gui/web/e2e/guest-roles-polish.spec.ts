@@ -56,7 +56,6 @@ const VIEWER_ROWS = [
   "Show selection",
   "Stop following",
   "Go to Review",
-  "Take the hand-off",
   "Guides",
 ];
 const COMMENTER_ROWS = [
@@ -79,7 +78,6 @@ const COMMENTER_ROWS = [
   "Show selection",
   "Stop following",
   "Go to Review",
-  "Take the hand-off",
   "Guides",
 ];
 const GUEST_NEVER = [
