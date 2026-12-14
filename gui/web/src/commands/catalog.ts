@@ -728,8 +728,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     keywords: ["start", "end", "where", "land", "place"],
     when: "recordRoomOpen",
     paletteRunnable: false,
-    notes:
-      "Args: { target } — choose where this session lands (before the first take): the start or the end of the episode, or staged as an insert or replace",
+    notes: "Args: { target } — start, end, insert, or replace",
   },
   "record.pause": {
     id: "record.pause",
