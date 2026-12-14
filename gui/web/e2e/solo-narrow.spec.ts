@@ -122,9 +122,9 @@ const SCENARIOS: Scenario[] = [
   },
   phone(320, 640, 32, 10),
   phone(360, 800, 16, 8),
-  phone(360, 800, 32, 10),
+  phone(360, 800, 32, 6),
   phone(390, 844, 16, 8),
-  phone(390, 844, 32, 10),
+  phone(390, 844, 32, 6),
   {
     name: "914x331 landscape phone at 100% text",
     viewport: { width: 914, height: 331 },
