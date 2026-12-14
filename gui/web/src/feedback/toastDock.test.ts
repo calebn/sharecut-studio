@@ -63,6 +63,20 @@ describe("toastDockBottomPx (phone)", () => {
     expect(844 - bottom).toBeLessThanOrEqual(730);
   });
 
+  it("slides into the gap over the chrome when the control only reaches into the spot's top", () => {
+    // Deliver at 320x568, root 32: the spot is 375–507 and Copy link is 291–379.
+    const bottom = toastDockBottomPx({
+      viewportHeight: 568,
+      ceilingPx: 97,
+      floorTopsPx: [523],
+      restTopPx: 523,
+      toastHeightPx: 132,
+      gapPx: 16,
+      pressedPx: { top: 291, bottom: 379 },
+    });
+    expect(bottom).toBe(568 - (379 + 132));
+  });
+
   it("moves below the control just pressed when there is no room above it", () => {
     // A tall status area (ceiling 280) over a sheet at 500: the spot is 426–488.
     const bottom = toastDockBottomPx({
