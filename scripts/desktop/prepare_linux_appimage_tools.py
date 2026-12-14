@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Stage Tauri's Linux AppImage tools for amd64 Docker emulation."""
-
 from __future__ import annotations
 
 import shutil
