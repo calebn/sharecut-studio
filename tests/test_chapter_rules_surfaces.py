@@ -133,17 +133,22 @@ def test_add_chapter_command_refuses_a_taken_second(tmp_path: Path) -> None:
 
 def test_add_chapter_command_refuses_a_blank_title_with_title_required(tmp_path: Path) -> None:
     path = _seeded(tmp_path)
-    err = _refused(path, "AddChapter", {"time": 9.0, "title": "  "})
-    assert (err.code, str(err)) == ("chapter_title_required", "A chapter needs a title")
+    for blank in ("  ", "\u200b\u2060\u00ad"):
+        err = _refused(path, "AddChapter", {"time": 9.0, "title": blank})
+        assert (err.code, str(err)) == ("chapter_title_required", "A chapter needs a title")
     assert _chapters(path) == [(0.0, "Intro"), (5.4, "The old mill")]
 
 
 def test_update_chapter_refuses_blanking_and_keeps_the_title(tmp_path: Path) -> None:
     path = _seeded(tmp_path)
-    err = _refused(
-        path, "UpdateChapter", {"old_time": 0, "old_title": "Intro", "time": 0, "title": " "}
-    )
-    assert (err.code, str(err)) == ("chapter_title_required", "A chapter needs a title. Kept Intro")
+    for blank in (" ", "\u200b\u2060\u00ad"):
+        err = _refused(
+            path, "UpdateChapter", {"old_time": 0, "old_title": "Intro", "time": 0, "title": blank}
+        )
+        assert (err.code, str(err)) == (
+            "chapter_title_required",
+            "A chapter needs a title. Kept Intro",
+        )
     assert _chapters(path)[0] == (0.0, "Intro")
 
 

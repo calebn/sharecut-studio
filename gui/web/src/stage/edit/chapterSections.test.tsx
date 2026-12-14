@@ -133,7 +133,7 @@ describe("chapter content", () => {
     expect(updateChapter).not.toHaveBeenCalled();
   });
 
-  it("refuses an empty title and restores nothing to the server", async () => {
+  it("refuses an empty or invisible-only title and saves nothing to the server", async () => {
     const user = userEvent.setup();
     open();
     const title = screen.getByRole("textbox", { name: "Title" });
@@ -143,7 +143,14 @@ describe("chapter content", () => {
     expect(
       await screen.findByText("A chapter needs a title. Kept Opening"),
     ).not.toHaveAttribute("role");
-    expect(said).toEqual(["A chapter needs a title. Kept Opening"]);
+    await user.clear(title);
+    await user.type(title, "\u200b\u2060\u00ad");
+    expect(title).toHaveValue("\u200b\u2060\u00ad");
+    await user.keyboard("{Enter}");
+    expect(said).toEqual([
+      "A chapter needs a title. Kept Opening",
+      "A chapter needs a title. Kept Opening",
+    ]);
     stop();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(updateChapter).not.toHaveBeenCalled();

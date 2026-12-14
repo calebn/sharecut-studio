@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -34,19 +35,33 @@ def test_chapter_name_of_a_blank_title_is_a_chapter() -> None:
     assert chapter_name(ChapterMarker(time=1.0, title=" Intro ")) == "Intro"
 
 
-TRIMMED = (
-    "\t\n\x0b\x0c\r\x1c\x1d\x1e\x1f \x85\xa0\u1680"
-    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
-    "\u2028\u2029\u202f\u205f\u3000\ufeff"
-)
-
-
 def test_chapter_title_trims_exactly_the_set_the_gui_trims() -> None:
+    expected = {
+        chr(point)
+        for point in range(sys.maxunicode + 1)
+        if not 0xD800 <= point <= 0xDFFF
+        and (
+            chr(point).isspace()
+            or unicodedata.category(chr(point)) in ("Cc", "Cf")
+            or 0x13439 <= point <= 0x1343F
+        )
+    }
     trimmed = {
         chr(point)
         for point in range(sys.maxunicode + 1)
         if not 0xD800 <= point <= 0xDFFF and chapter_title(f"{chr(point)}x{chr(point)}") == "x"
     }
-    assert trimmed == set(TRIMMED)
+    assert trimmed == expected
     assert chapter_title("\x1fA \x85 B\ufeff") == "A \x85 B"
     assert chapter_title("A\n") == "A"
+    for blank in ("\u200b", "\u2060", "\u00ad", "\u180e", "\u200c", "\u200d", "\U00013439"):
+        assert chapter_title(blank) == ""
+        assert chapter_title(f"{blank}Intro{blank}") == "Intro"
+    # Interior ZWJ/ZWNJ and trailing variation selectors are preserved.
+    assert chapter_title("\U0001f468\u200d\U0001f469\u200d\U0001f467") == (
+        "\U0001f468\u200d\U0001f469\u200d\U0001f467"
+    )
+    assert chapter_title("\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645") == (
+        "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"
+    )
+    assert chapter_title("\u2764\ufe0f") == "\u2764\ufe0f"

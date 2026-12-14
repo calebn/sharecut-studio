@@ -1,5 +1,5 @@
 {
-  "about": "Chapter edit refusals: code and exact message, shared by edits/chapter_rules.py and gui/web/src/utils/chapterRules.ts. id null = add; otherwise update of that row. refused null = allowed. A title is blank when nothing is left after trimming Unicode whitespace (Python str.isspace, which includes U+001C-U+001F and U+0085) and U+FEFF from both ends.",
+  "about": "Chapter edit refusals: code and exact message, shared by edits/chapter_rules.py and gui/web/src/utils/chapterRules.ts. id null = add; otherwise update of that row. refused null = allowed. A title is blank when nothing is left after trimming Unicode whitespace (Python str.isspace, which includes U+001C-U+001F and U+0085), control characters (Cc), and invisible format characters (Cf) from both ends.",
   "chapters": [
     { "id": "a", "at": 0, "title": "Cold open" },
     { "id": "b", "at": 312.4, "title": "The old mill" },
@@ -8,7 +8,9 @@
     { "id": "d", "at": 900.2, "title": "Legacy A" },
     { "id": "e", "at": 900.7, "title": "Legacy B" },
     { "id": "f", "at": 3725.3, "title": "Late" },
-    { "id": "m", "at": 1200, "title": "\ufeffMarked\u0085" }
+    { "id": "m", "at": 1200, "title": "\ufeffMarked\u0085" },
+    { "id": "i", "at": 1500, "title": "\u200b\u2060\u00ad" },
+    { "id": "j", "at": 1800, "title": "\u200bWrapped\u00ad" }
   ],
   "cases": [
     { "name": "add into a held second", "id": null, "at": 312.94, "title": "New", "refused": { "code": "chapter_time_taken", "message": "The old mill already starts at 5:12" } },
@@ -33,6 +35,12 @@
     { "name": "a whitespace holder is A chapter", "id": null, "at": 700.6, "title": "X", "refused": { "code": "chapter_time_taken", "message": "A chapter already starts at 11:40" } },
     { "name": "BOM and control separators are blank", "id": null, "at": 10, "title": "\ufeff\u001c\u001d\u001e\u001f\u0085", "refused": { "code": "chapter_title_required", "message": "A chapter needs a title" } },
     { "name": "clearing with a BOM keeps the title", "id": "b", "at": 312.4, "title": "\u0085\ufeff", "refused": { "code": "chapter_title_required", "message": "A chapter needs a title. Kept The old mill" } },
-    { "name": "a holder name is trimmed of BOM and NEL", "id": null, "at": 1200.3, "title": "X", "refused": { "code": "chapter_time_taken", "message": "Marked already starts at 20:00" } }
+    { "name": "a holder name is trimmed of BOM and NEL", "id": null, "at": 1200.3, "title": "X", "refused": { "code": "chapter_time_taken", "message": "Marked already starts at 20:00" } },
+    { "name": "invisible format characters are blank", "id": null, "at": 10, "title": "\u200b\u2060\u00ad", "refused": { "code": "chapter_title_required", "message": "A chapter needs a title" } },
+    { "name": "clearing with invisible format characters keeps the title", "id": "b", "at": 312.4, "title": "\u200b\u2060\u00ad", "refused": { "code": "chapter_title_required", "message": "A chapter needs a title. Kept The old mill" } },
+    { "name": "an invisible-only holder is A chapter", "id": null, "at": 1500.4, "title": "X", "refused": { "code": "chapter_time_taken", "message": "A chapter already starts at 25:00" } },
+    { "name": "an invisible-only legacy title may stay blank while it moves", "id": "i", "at": 1502.3, "title": "\u200b\u2060\u00ad", "refused": null },
+    { "name": "clear an invisible-only legacy title", "id": "i", "at": 1500.0, "title": "", "refused": null },
+    { "name": "a holder name is trimmed of invisible edge characters", "id": null, "at": 1800.4, "title": "X", "refused": { "code": "chapter_time_taken", "message": "Wrapped already starts at 30:00" } }
   ]
 }

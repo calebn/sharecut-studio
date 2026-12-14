@@ -43,11 +43,19 @@ def test_chapter_update_and_delete_by_time_title():
 
 def test_add_refuses_blank_title_with_chapter_title_required() -> None:
     project = EpisodeProject.create("blank", "/tmp/ws4")
-    with pytest.raises(CodedValueError) as caught:
-        add_chapter(project, 5.0, "   ")
-    assert caught.value.code == "chapter_title_required"
-    assert str(caught.value) == "A chapter needs a title"
+    for blank in ("   ", "\u200b\u2060\u00ad", " \u200b \u00ad "):
+        with pytest.raises(CodedValueError) as caught:
+            add_chapter(project, 5.0, blank)
+        assert caught.value.code == "chapter_title_required"
+        assert str(caught.value) == "A chapter needs a title"
+        with pytest.raises(CodedValueError) as staged:
+            propose_chapter(project, time=5.0, title=blank)
+        assert staged.value.code == "chapter_title_required"
+        assert str(staged.value) == "A chapter needs a title"
     assert project.chapters == []
+    assert project.edit_decisions == []
+    added = add_chapter(project, 5.0, "\u200bIntro\u00ad")
+    assert added.title == "Intro"
 
 
 def test_add_refuses_taken_second() -> None:

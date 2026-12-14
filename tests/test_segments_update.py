@@ -257,8 +257,9 @@ def test_update_compares_the_stripped_chapter_title(titled) -> None:
     assert _update_through(ws, store, new).target_version == new.version
 
 
-def test_update_is_allowed_for_a_blank_chapter_title(titled) -> None:
-    ws, store, new = titled("   ", [])
+@pytest.mark.parametrize("blank", ["   ", "\u200b\u2060\u00ad"])
+def test_update_is_allowed_for_a_blank_chapter_title(titled, blank: str) -> None:
+    ws, store, new = titled(blank, [])
     assert ws.project.chapters == []
     assert _update_through(ws, store, new).target_version == new.version
 

@@ -1,5 +1,6 @@
-const EDGE_SPACE = /^[\s\u001c-\u001f\u0085]+|[\s\u001c-\u001f\u0085]+$/g;
+const EDGE_SPACE = /^[\s\p{Cc}\p{Cf}]+|[\s\p{Cc}\p{Cf}]+$/gu;
 
+/** Trim leading and trailing whitespace, controls, and invisible format characters. */
 export function chapterTitle(text: string): string {
   return text.replace(EDGE_SPACE, "");
 }
