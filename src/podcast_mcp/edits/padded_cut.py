@@ -37,7 +37,13 @@ def _settle(project: EpisodeProject, span: RippledSpan, pad: PadEdges) -> Ripple
                 "anchors": [
                     *(a for a in span.inverse.anchors if a.kind == "comment"),
                     *chapter_anchors(
-                        project, span.chapters_before, span.start, span.end, fates, landed
+                        project,
+                        span.chapters_before,
+                        span.start,
+                        span.end,
+                        fates,
+                        landed,
+                        pad=pad.pad,
                     ),
                 ],
             }
