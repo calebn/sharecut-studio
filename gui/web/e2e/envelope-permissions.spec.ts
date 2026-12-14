@@ -19,7 +19,7 @@ import { withShareableProject } from "./shareableProject";
 import {
   createReviewShare,
   openGuestShare,
-  openHostShare,
+  openPreparedHostShare,
   type ReviewShareRole,
 } from "./shareNavigation";
 
@@ -54,7 +54,7 @@ async function withGuestEnvelope(
   await withShareableProject(
     async (projectPath) => {
       const track = envelopeTrack(projectPath);
-      await openHostShare(page, projectPath);
+      await openPreparedHostShare(page, projectPath);
       await openEnvelopeTrackDetails(page, track.label, receipts);
       await showEnvelope(page);
       const accepted = await acceptedEnvelopeCommand(page, "SetEnvelope", () =>

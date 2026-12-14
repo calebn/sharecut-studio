@@ -28,7 +28,7 @@ import {
 import { type InteractionReceipt, test } from "./interactionEvidence";
 import { rememberInspectorDetent } from "./phoneTimeline";
 import { withShareableProject } from "./shareableProject";
-import { openHostShare } from "./shareNavigation";
+import { openPreparedHostShare } from "./shareNavigation";
 import { closeTools, inspectSelection, openToolsIfFolded } from "./stageNav";
 import { setTheme, withAppearance } from "./theme";
 import { inspectTrack } from "./trackHeader";
@@ -220,7 +220,7 @@ async function setup(
   if (page.viewportSize()!.width < 1000) {
     await rememberInspectorDetent(page, "full");
   }
-  await openHostShare(page, projectPath);
+  await openPreparedHostShare(page, projectPath);
   if (page.viewportSize()!.width < 720) {
     // A frame too short for its rows folds the surface switch into Tools.
     const folded = await openToolsIfFolded(page);

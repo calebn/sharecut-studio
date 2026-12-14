@@ -19,7 +19,7 @@ import { type InteractionReceipt, test } from "./interactionEvidence";
 import { pointCentre } from "./lifecycleAudit";
 import { openPhoneTimeline, rememberInspectorDetent } from "./phoneTimeline";
 import { withShareableProject } from "./shareableProject";
-import { openHostShare } from "./shareNavigation";
+import { openPreparedHostShare } from "./shareNavigation";
 import { setAudition } from "./stageNav";
 import { setTheme, type Theme } from "./theme";
 
@@ -31,7 +31,7 @@ async function openEnvelope(
   phone = false,
 ) {
   if (phone) await rememberInspectorDetent(page, "half");
-  await openHostShare(page, projectPath);
+  await openPreparedHostShare(page, projectPath);
   if (phone) await openPhoneTimeline(page);
   await setTheme(page, theme);
   const track = envelopeTrack(projectPath);
@@ -131,7 +131,7 @@ for (const core of [
           );
           try {
             if (core.phone) await rememberInspectorDetent(page, "half");
-            await openHostShare(page, projectPath);
+            await openPreparedHostShare(page, projectPath);
             const origin = envelopeSnapshot(projectPath, track.id);
             if (core.phone) await openPhoneTimeline(page);
             await setTheme(page, core.theme);

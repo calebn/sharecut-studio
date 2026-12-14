@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { openProjectWithPreparedPlayback } from "./stageNav";
+import { openProject, openProjectWithPreparedPlayback } from "./stageNav";
 
 export const PROXY_MANIFEST_TIMEOUT_MS = 15_000;
 
@@ -88,12 +88,7 @@ export async function createReviewShare(
   return body.share.token;
 }
 
-/** Open a host share and wait for the hydrated shell's lazy requests. */
-export async function openHostShare(
-  page: Page,
-  projectPath: string,
-): Promise<void> {
-  await openProjectWithPreparedPlayback(page, projectPath);
+async function waitHostFrameReady(page: Page): Promise<void> {
   await expect(page.locator(".stage-frame")).toBeVisible({
     timeout: PROXY_MANIFEST_TIMEOUT_MS,
   });
@@ -101,4 +96,22 @@ export async function openHostShare(
   await page.waitForLoadState("networkidle", {
     timeout: PROXY_MANIFEST_TIMEOUT_MS,
   });
+}
+
+/** Open a host share and wait for the hydrated shell's lazy requests. */
+export async function openHostShare(
+  page: Page,
+  projectPath: string,
+): Promise<void> {
+  await openProject(page, projectPath);
+  await waitHostFrameReady(page);
+}
+
+/** Open a host share and wait for proxy playback preparation and its initial save. */
+export async function openPreparedHostShare(
+  page: Page,
+  projectPath: string,
+): Promise<void> {
+  await openProjectWithPreparedPlayback(page, projectPath);
+  await waitHostFrameReady(page);
 }

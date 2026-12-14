@@ -15,7 +15,7 @@ import {
 } from "./envelopeCreationEvidence";
 import { test } from "./interactionEvidence";
 import { withShareableProject } from "./shareableProject";
-import { openHostShare } from "./shareNavigation";
+import { openPreparedHostShare } from "./shareNavigation";
 import { trackHeaderButtons } from "./trackHeader";
 
 const documentCommandURL = (url: URL) =>
@@ -40,7 +40,7 @@ test("real ordered CAS refusal keeps the winning envelope and offers a reload", 
       let release = () => {};
       let primary: unknown;
       try {
-        await openHostShare(page, projectPath);
+        await openPreparedHostShare(page, projectPath);
         await openEnvelopeTrackDetails(page, track.label, receipts);
         await showEnvelope(page);
         await acceptedEnvelopeCommand(page, "SetEnvelope", () =>
@@ -51,7 +51,7 @@ test("real ordered CAS refusal keeps the winning envelope and offers a reload", 
           viewport: { width: 1440, height: 900 },
         });
         const peer = await peerContext.newPage();
-        await openHostShare(peer, projectPath);
+        await openPreparedHostShare(peer, projectPath);
         await openEnvelopeTrackDetails(peer, track.label, receipts);
         await showEnvelope(peer);
         await openEnvelopePoint(peer, 1);
@@ -163,7 +163,7 @@ test("accepted envelope save does not reclaim a different inspector while respon
       );
       let release = () => {};
       try {
-        await openHostShare(page, projectPath);
+        await openPreparedHostShare(page, projectPath);
         await openEnvelopeTrackDetails(page, track.label, receipts);
         await showEnvelope(page);
         await acceptedEnvelopeCommand(page, "SetEnvelope", () =>

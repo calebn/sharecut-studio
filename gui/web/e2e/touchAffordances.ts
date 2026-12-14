@@ -4,12 +4,12 @@ import { expectPageAxeClean } from "./axe";
 import { e2eProjectPath } from "./env";
 import { controlGeometry } from "./inspectorResponsiveEvidence";
 import { settleAnimations } from "./motion";
-import { openHostProject } from "./overlayReachability";
 import { openPhoneTimeline } from "./phoneTimeline";
 import {
   inspectSelection,
   openPaletteAsTouch,
   openProjectDialog,
+  openProjectWithPreparedPlayback,
   projectMenuButton,
 } from "./stageNav";
 import { ownsStudioAxe, type StudioAxeOwnership } from "./studioAxeOwnership";
@@ -607,7 +607,10 @@ async function prepareTouchPage(run: TouchRun): Promise<TextScale> {
   await page.emulateMedia({
     reducedMotion: reducedMotion ? "reduce" : "no-preference",
   });
-  await openHostProject(page);
+  await openProjectWithPreparedPlayback(page, e2eProjectPath);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText(
+    /aligned dialogue/i,
+  );
   if (viewport.width <= 767) await openPhoneTimeline(page);
   else if (viewport.width <= 1194) {
     const scriptToggle = page
