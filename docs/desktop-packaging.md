@@ -1010,7 +1010,7 @@ That builds [`gui/desktop/Dockerfile.linux-appimage`](../gui/desktop/Dockerfile.
 
 If `docker pull ubuntu:22.04` hangs, the wrapper imports Ubuntu’s published jammy rootfs via curl and builds `FROM` that local tag.
 
-The Docker wrapper selects `linux/amd64` for image import, build and run. Apple Silicon uses Docker emulation to match the Linux x64 release dependency. Image, cache and volume names include `amd64`, so existing ARM resources are not reused or removed. Explicit base images and cached AppImage images must report `amd64`. Stubbed command tests cover argument selection; real local Docker build and runtime validation remain pending. The Linux x64 CI release path calls the same `build_linux_appimage.sh`.
+The Docker wrapper selects `linux/amd64` for image import, build and run. Apple Silicon uses Docker emulation to match the Linux x64 release dependency. Image, cache and volume names include `amd64`, so existing ARM resources are not reused or removed. Explicit base images and cached AppImage images must report `amd64`. The builder installs a managed Python 3.12 when its system Python lacks `tomllib`. A temporary Tauri tool cache gives AppRun executable permissions. On an emulated host, it clears the AppImage marker from temporary tool and smoke-test copies so Docker can run them. The output AppImage retains its original bytes. The Linux x64 CI release path calls the same `build_linux_appimage.sh`.
 
 
 CI acquires a catalog-pinned prebuilt payload through the same importer as the

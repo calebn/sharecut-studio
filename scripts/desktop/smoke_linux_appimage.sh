@@ -40,6 +40,12 @@ stop_sidecar() {
 on_exit stop_sidecar
 on_exit 'rm -rf "$WORKDIR"'
 
+if [[ "${SHARECUT_APPIMAGE_EMULATED:-0}" == "1" ]]; then
+  cp "$IMG" "$WORKDIR/smoke.AppImage"
+  IMG="$WORKDIR/smoke.AppImage"
+  python3 "$ROOT/scripts/desktop/prepare_linux_appimage_tools.py" normalize "$IMG"
+fi
+
 cd "$WORKDIR"
 chmod +x "$IMG" || true
 "$IMG" --appimage-extract >/dev/null

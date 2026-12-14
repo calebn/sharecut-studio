@@ -148,7 +148,7 @@ def test_build_scripts_keep_going_past_a_missing_profile_directory(
 
 
 def _run_docker_wrapper(
-    tmp_path: Path, cwd: Path, profile: str | None
+    tmp_path: Path, cwd: Path, profile: str | None, *, machine: str = "x86_64"
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
@@ -159,7 +159,7 @@ def _run_docker_wrapper(
         'if [[ "$1 $2" == "image inspect" ]]; then echo amd64; exit 0; fi\n'
         'printf \'%s\\n\' "$@" >> "$DOCKER_LOG"\n',
     )
-    _write_executable(bin_dir / "uname", "#!/usr/bin/env bash\necho x86_64\n")
+    _write_executable(bin_dir / "uname", f"#!/usr/bin/env bash\necho {machine}\n")
     _write_executable(
         bin_dir / "curl",
         "#!/usr/bin/env bash\n"
@@ -249,3 +249,14 @@ def test_docker_wrapper_refuses_a_missing_profile_before_running_docker(
     assert completed.returncode == 1
     assert completed.stderr.strip() == f"error: distribution profile not found: {caller}/{missing}"
     assert arguments == []
+
+
+@pytest.mark.parametrize(
+    ("machine", "emulated"), [("x86_64", "0"), ("arm64", "1"), ("aarch64", "1")]
+)
+def test_docker_wrapper_marks_emulated_hosts(tmp_path: Path, machine: str, emulated: str) -> None:
+    completed, arguments = _run_docker_wrapper(tmp_path, ROOT, None, machine=machine)
+
+    assert completed.returncode == 0, completed.stderr
+    assert "SHARECUT_APPIMAGE_DOCKER=1" in arguments
+    assert f"SHARECUT_APPIMAGE_EMULATED={emulated}" in arguments

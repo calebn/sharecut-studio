@@ -103,8 +103,14 @@ download_pinned_deb "$DEB_DIR/sensible-utils_all.deb" \
   "68fa82f5a319ffe48f51ea874117be3d6781c5f6b2ac4f172485fa690ebde4a3"
 
 echo "==> docker run AppImage (Linux volumes for sidecar + cargo; Mac FS is case-insensitive)"
+emulated=0
+case "$(uname -m)" in
+  arm64|aarch64) emulated=1 ;;
+esac
 docker run --platform "$PLATFORM" --rm \
   -e APPIMAGE_EXTRACT_AND_RUN=1 \
+  -e SHARECUT_APPIMAGE_DOCKER=1 \
+  -e SHARECUT_APPIMAGE_EMULATED="$emulated" \
   -e NO_STRIP=true \
   -e REBUILD_SIDECAR="${REBUILD_SIDECAR:-}" \
   -e SHARECUT_SIDECAR_OUT=/src/gui/desktop/binaries \

@@ -4,6 +4,23 @@
 # .github/workflows/release-desktop-build.yml. Iterate in Docker before GHA.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
+if [[ "${SHARECUT_APPIMAGE_DOCKER:-}" == "1" ]]; then
+  if ! python3 -c 'import tomllib' >/dev/null 2>&1; then
+    export UV_PYTHON_INSTALL_DIR="${UV_PYTHON_INSTALL_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/uv/python}"
+    uv python install --no-bin 3.12
+    managed_python="$(uv python find --managed-python 3.12)"
+    export PATH="$(dirname "$managed_python"):$PATH"
+  fi
+  cache_root="${XDG_CACHE_HOME:-$HOME/.cache}"
+  scratch="$(mktemp -d "${CARGO_TARGET_DIR:-${TMPDIR:-/tmp}}/sharecut-appimage.XXXXXXXX")"
+  on_exit 'rm -rf "$scratch"'
+  mkdir -p "$scratch/tmp"
+  export TMPDIR="$scratch/tmp"
+  python3 "$ROOT/scripts/desktop/prepare_linux_appimage_tools.py" stage \
+    "$cache_root/tauri" "$scratch/cache/tauri" "${SHARECUT_APPIMAGE_EMULATED:-0}"
+  export XDG_CACHE_HOME="$scratch/cache"
+fi
+
 DIST_PROFILE="$(resolve_distribution_profile)"
 cd "$ROOT"
 
