@@ -21,6 +21,7 @@ from podcast_mcp.models import (
     EpisodeProject,
     SoundActionRecord,
 )
+from podcast_mcp.util.chapter_title import dropped_chapters_sentence
 
 log = logging.getLogger(__name__)
 
@@ -34,9 +35,10 @@ class SuggestedActionsResult:
     held: list[str] = field(default_factory=list)
     held_unsure: list[str] = field(default_factory=list)
     left_no_overlap: int = 0
+    dropped_chapter_titles: list[str] = field(default_factory=list)
 
     def to_payload(self) -> dict[str, Any]:
-        return {
+        payload: dict[str, Any] = {
             "applied": dict(self.applied),
             "applied_count": sum(self.applied.values()),
             "cut_over_speaker": self.cut_over_speaker,
@@ -45,6 +47,9 @@ class SuggestedActionsResult:
             "lowered_to_leave": self.left_no_overlap,
             "summary": self.summary(),
         }
+        if self.dropped_chapter_titles:
+            payload["dropped_chapter_titles"] = list(self.dropped_chapter_titles)
+        return payload
 
     def summary(self) -> str:
         parts = [f"{n} {action}" for action, n in self.applied.items() if n]
@@ -57,7 +62,10 @@ class SuggestedActionsResult:
             text += f"; {len(self.held)} still pending"
             if self.held_unsure:
                 text += f" ({len(self.held_unsure)} over an unsure word)"
-        return text + "."
+        summary = text + "."
+        if self.dropped_chapter_titles:
+            summary += " " + dropped_chapters_sentence(self.dropped_chapter_titles)
+        return summary
 
 
 def describe_sounds(

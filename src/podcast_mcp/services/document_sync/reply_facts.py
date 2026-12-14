@@ -56,6 +56,7 @@ class _ReviewResult(TypedDict):
     count: int
     held: list[_ReviewHeld]
     approved_ids: NotRequired[list[str]]
+    dropped_chapter_titles: NotRequired[list[str]]
 
 
 class ReviewReplyAsk(TypedDict, total=False):
@@ -86,6 +87,9 @@ def _review_reply_facts(command_type: str, result: object, audience: str) -> Rev
     review: _ReviewResult = {"count": count, "held": held}
     if "approved_ids" in result:
         review["approved_ids"] = [str(i) for i in result["approved_ids"]]
+    dropped = result.get("dropped_chapter_titles")
+    if isinstance(dropped, list) and dropped:
+        review["dropped_chapter_titles"] = [str(title) for title in dropped]
     return {"review_result": review}
 
 

@@ -134,6 +134,7 @@ type Reply = {
   historyHead: HistoryEntryId | null;
   held?: readonly HeldCut[];
   loweredToLeave?: number;
+  droppedChapterTitles?: readonly string[];
 };
 
 export function useReviewQueue(guestShare = false) {
@@ -505,16 +506,13 @@ export function useReviewQueue(guestShare = false) {
         path,
         ids,
       );
+      const pending = useDawStore.getState().project?.pending_edits;
       return {
         ...rest,
         loweredToLeave,
         held: (held ?? []).map((id) => ({
           id,
-          label:
-            useDawStore
-              .getState()
-              .project?.pending_edits?.find((e) => e.id === id)?.label ??
-            "A suggestion",
+          label: pending?.find((e) => e.id === id)?.label ?? "A suggestion",
           reason: CLOSER_LOOK,
         })),
         count: null,
@@ -858,6 +856,7 @@ export function useReviewQueue(guestShare = false) {
             : message,
         {
           undo: reply.historyHead,
+          droppedChapterTitles: reply.droppedChapterTitles,
           reopen: wrote.token
             ? reopenCheck(path, epoch, wrote.token, current)
             : undefined,

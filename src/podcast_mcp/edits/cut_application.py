@@ -23,6 +23,7 @@ from podcast_mcp.edits import (
 from podcast_mcp.edits import pending_ops as _pending_ops
 from podcast_mcp.edits.audio_cache import TrackAudioCache
 from podcast_mcp.edits.audio_check_override import is_human_intent
+from podcast_mcp.edits.chapter_rules import dropped_chapter_titles
 from podcast_mcp.edits.cut_placement import CutScopeHold, pending_pad_source_spans
 from podcast_mcp.edits.cut_proof import (
     BatchBase,
@@ -1324,6 +1325,7 @@ def approve_edits(
     asked_out: list[AskedEdits] | None = None,
     override_peer_holds: set[str] | None = None,
     accept_leaned_on: bool = False,
+    dropped_chapters_out: list[str] | None = None,
 ) -> int:
     """Apply selected edits on a private copy, then adopt the completed result.
 
@@ -1350,16 +1352,10 @@ def approve_edits(
     to_apply = [e for e in project.edit_decisions if e.id in id_set]
     unplayed = sorted(unplayed_pending_ids(project, id_set))
     if unplayed and held_out is not None:
-        # A partial batch leaves a proposal whose audio was already cut away pending and
-        # says so; the rest still apply.
+        # A partial batch leaves a proposal whose audio was already cut away pending.
+        by_id = {e.id: e for e in project.edit_decisions}
         held_out.extend(
-            HeldEdit(
-                edit_id,
-                cut_label(project, next(e for e in project.edit_decisions if e.id == edit_id)),
-                STALE_REASON,
-                "stale",
-            )
-            for edit_id in unplayed
+            HeldEdit(i, cut_label(project, by_id[i]), STALE_REASON, "stale") for i in unplayed
         )
         id_set -= set(unplayed)
         to_apply = [e for e in to_apply if e.id in id_set]
@@ -1614,17 +1610,18 @@ def approve_edits(
         )
         archive_split_decision(project, edit, split_report, split_pairs)
         applied_ids.add(edit.id)
+    # Measure cut chapter drops before pending ops can add new chapters with the same title.
+    dropped = dropped_chapter_titles(published.editorial.chapters, project.editorial.chapters)
     applied_ids |= _pending_ops.apply_pending_ops(project, pending, defaults, held_out)
 
     before = len(project.edit_decisions)
     project.edit_decisions = [e for e in project.edit_decisions if e.id not in applied_ids]
-    receipts = cut_effects.complete_effect_receipts(
-        published, project, [e for e in published.edit_decisions if e.id in applied_ids]
-    )
+    applied_decisions = [e for e in published.edit_decisions if e.id in applied_ids]
+    receipts = cut_effects.complete_effect_receipts(published, project, applied_decisions)
     if receipts:
-        raise ScopeChangedAtApproval.for_project(
-            published, receipts, [e for e in published.edit_decisions if e.id in applied_ids]
-        )
+        raise ScopeChangedAtApproval.for_project(published, receipts, applied_decisions)
+    if dropped_chapters_out is not None:
+        dropped_chapters_out.extend(dropped)
     project_merge.adopt_project_state(published, project)
     return before - len(project.edit_decisions)
 
@@ -2335,6 +2332,7 @@ def apply_suggested_to_project(
         override_peer_holds=overridden,
         accept_leaned_on=True,
         defaults=defaults,
+        dropped_chapters_out=result.dropped_chapter_titles,
     )
     gone = before - {e.id for e in project.edit_decisions}
     applied_cuts = [i for i in cut_ids if i in gone]

@@ -422,6 +422,8 @@ def approve_edits_tool(
         "held": outcome.get("held", []),
         "unknown_ids": unknown_ids,
     }
+    if outcome.get("dropped_chapter_titles"):
+        result["dropped_chapter_titles"] = outcome["dropped_chapter_titles"]
     if "needs_confirmation" in outcome:
         result["needs_confirmation"] = outcome["needs_confirmation"]
         result["confirm_ids"] = outcome["confirm_ids"]

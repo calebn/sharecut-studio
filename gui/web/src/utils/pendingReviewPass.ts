@@ -39,6 +39,7 @@ export type ReviewOutcome = Readonly<
       count: number;
       historyHead: HistoryEntryId | null;
       held?: readonly HeldCut[];
+      droppedChapterTitles?: readonly string[];
     }
 >;
 
@@ -134,7 +135,11 @@ function currentPendingReview(
 export function pendingReviewFeedback(
   action: BulkReviewAction,
   outcome: ReviewOutcome,
-): { message: string; undo: HistoryEntryId | null } | null {
+): {
+  message: string;
+  undo: HistoryEntryId | null;
+  droppedChapterTitles?: readonly string[];
+} | null {
   if (outcome.queued)
     return { message: PENDING_REVIEW_QUEUED_MESSAGE, undo: null };
   return outcome.count === 0
@@ -148,6 +153,9 @@ export function pendingReviewFeedback(
     : {
         message: bulkReviewDoneMessage(action, outcome.count, outcome),
         undo: outcome.historyHead,
+        ...(outcome.droppedChapterTitles?.length
+          ? { droppedChapterTitles: outcome.droppedChapterTitles }
+          : {}),
       };
 }
 
@@ -159,7 +167,12 @@ export function finishPendingReview(
   const feedback = pendingReviewFeedback(capture.action, outcome);
   if (!feedback) return;
   const state = useDawStore.getState();
-  state.announceStatus(feedback.message, { undo: feedback.undo });
+  state.announceStatus(feedback.message, {
+    undo: feedback.undo,
+    ...(feedback.droppedChapterTitles?.length
+      ? { droppedChapterTitles: feedback.droppedChapterTitles }
+      : {}),
+  });
   const selected = capture.selected;
   const after = useDawStore.getState();
   if (

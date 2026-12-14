@@ -39,6 +39,9 @@ export async function acceptPending(
   }
   live.announceStatus(outcome.summary ?? toastCopy("pending.appliedFallback"), {
     undo: outcome.historyHead,
+    ...(outcome.summary == null && outcome.droppedChapterTitles?.length
+      ? { droppedChapterTitles: outcome.droppedChapterTitles }
+      : {}),
   });
   if (live.selection === selection) live.setSelection(null, null);
   return { queued: false };

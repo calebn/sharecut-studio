@@ -167,6 +167,7 @@ class DocumentReviewResult(TypedDict):
     count: int
     held: list[DocumentReviewHeld]
     approved_ids: NotRequired[list[str]]
+    dropped_chapter_titles: NotRequired[list[str]]
 
 
 class DocumentSplitPiece(TypedDict):

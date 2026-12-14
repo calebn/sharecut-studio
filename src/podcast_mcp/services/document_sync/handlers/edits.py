@@ -71,6 +71,7 @@ def approve_edits(ws: ProjectWorkspace, p: dict[str, Any]) -> ApproveEditsResult
     held: list[HeldEdit] = []
     unsure_held: list[HeldEdit] = []
     asked: list[AskedEdits] = []
+    dropped_chapters: list[str] = []
     before = {e.id for e in ws.project.edit_decisions}
     outcome = EditService(ws).approve(
         ids,
@@ -79,6 +80,7 @@ def approve_edits(ws: ProjectWorkspace, p: dict[str, Any]) -> ApproveEditsResult
         held_out=held if hold_blocked else None,
         asked_out=asked if hold_blocked else None,
         unsure_out=unsure_held if skip_unsure else None,
+        dropped_chapters_out=dropped_chapters,
     )
     if isinstance(outcome, CutSpeechConfirmation):
         base = outcome.result("approve_edits")
@@ -92,6 +94,8 @@ def approve_edits(ws: ProjectWorkspace, p: dict[str, Any]) -> ApproveEditsResult
             confirmation["unknown_ids"] = unknown_ids
         return confirmation
     if not report:
+        if dropped_chapters:
+            return {"count": outcome, "dropped_chapter_titles": dropped_chapters}
         return {"count": outcome}
     held = [*held, *unsure_held]
     # The history commit retires unplayed pending cuts, so a held stale cut can vanish unapplied.
@@ -111,6 +115,8 @@ def approve_edits(ws: ProjectWorkspace, p: dict[str, Any]) -> ApproveEditsResult
     if asked:
         result["needs_confirmation"] = asked[0].confirmation.model_dump(mode="json")
         result["confirm_ids"] = list(asked[0].edit_ids)
+    if dropped_chapters:
+        result["dropped_chapter_titles"] = dropped_chapters
     return result
 
 

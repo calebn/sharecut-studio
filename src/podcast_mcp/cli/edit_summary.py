@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-import json
 from typing import Any
 
-from podcast_mcp.util.chapter_title import chapter_title
+from podcast_mcp.util.chapter_title import dropped_chapters_sentence
 
 
 def ripple_delete_summary(result: dict[str, Any]) -> str:
@@ -25,9 +24,5 @@ def ripple_delete_summary(result: dict[str, Any]) -> str:
     summary = "Ripple-deleted: " + ", ".join(bits) + "." if bits else "Ripple-deleted."
     titles = result.get("dropped_chapter_titles")
     if titles:
-        names = ", ".join(
-            json.dumps(title, ensure_ascii=False) if chapter_title(title) else "A chapter"
-            for title in titles
-        )
-        summary += f" Removed {'chapter' if len(titles) == 1 else 'chapters'}: {names}."
+        summary += " " + dropped_chapters_sentence(titles)
     return summary

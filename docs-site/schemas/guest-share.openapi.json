@@ -4808,6 +4808,20 @@
             "title": "Count",
             "type": "integer"
           },
+          "dropped_chapter_titles": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dropped Chapter Titles"
+          },
           "held": {
             "items": {
               "$ref": "#/components/schemas/DocumentReviewHeldResponse"

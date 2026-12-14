@@ -34,6 +34,7 @@ import {
   type DuckingOutcome,
   type DuckingPlan,
   type DuckingTrackPlan,
+  droppedChapterTitlesList,
   duckingPlan,
   isSuggestionRecord,
   type RippleDeleteClipsOutcome,
@@ -131,6 +132,7 @@ export interface SuggestedActionsOutcome {
   loweredToLeave?: number;
   /** Ids the server could not apply; they stay pending. */
   held?: string[];
+  droppedChapterTitles?: readonly string[];
 }
 
 /**
@@ -162,6 +164,7 @@ export async function applySuggestedActions(
       ? done.summary
       : null;
   const record = isSuggestionRecord(done) ? done : {};
+  const dropped = droppedChapterTitlesList(record.dropped_chapter_titles);
   return {
     queued: false,
     summary,
@@ -173,6 +176,7 @@ export async function applySuggestedActions(
     held: Array.isArray(record.held)
       ? record.held.filter((h): h is string => typeof h === "string")
       : [],
+    ...(dropped.length ? { droppedChapterTitles: dropped } : {}),
   };
 }
 
