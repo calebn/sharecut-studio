@@ -77,9 +77,7 @@ export async function exerciseInviteAffordances(run: TouchRun): Promise<void> {
         sheet.getByRole("button", { name: `Collapse to ${name}`, exact: true });
       await settle(sheet);
       await expect(close).toBeFocused();
-      // Compact short-frame chrome (#5810) leaves enough slot height at 360x800 200% text
-      // for Half height to remain usable alongside Strip and Full height.
-      const opensFull = false;
+      const opensFull = viewport.textScale === true;
       await expect(height).toHaveAttribute(
         "aria-valuetext",
         opensFull ? "Full height" : "Half height",

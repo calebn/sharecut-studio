@@ -132,6 +132,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   document.documentElement.style.fontSize = "";
+  delete document.documentElement.dataset.frameShort;
   vi.restoreAllMocks();
 });
 
@@ -167,6 +168,21 @@ describe("BottomSheet at large text", () => {
     const { panel } = renderDrawerAt("half");
     expect(panel).toHaveClass("bottom-sheet--half");
   });
+
+  it.each([
+    [844, "bottom-sheet--full"],
+    [932, "bottom-sheet--half"],
+  ])(
+    "under the compact short frame a %ipx screen at 200%% text opens at %s",
+    (height, detentClass) => {
+      vi.stubGlobal("innerHeight", height);
+      document.documentElement.dataset.frameShort = "";
+      setRoot(32);
+      stubLayout(2000);
+      const { panel } = renderDrawerAt("half");
+      expect(panel).toHaveClass(detentClass);
+    },
+  );
 
   it("leaves a Peek drawer at Peek at large text", () => {
     setRoot(40);

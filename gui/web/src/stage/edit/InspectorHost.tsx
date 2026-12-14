@@ -17,6 +17,7 @@ import { revealAnchor } from "../../commands/timelineReveal";
 import { clipBleedSession } from "../../edit/clipBleedSession";
 import { useTriggerLayoutEffect } from "../../hooks/useTriggerEffect";
 import { SelectionSheetBody } from "../../inspector/SelectionSheetBody";
+import { useCrampedSheet } from "../../stages/edit/useCrampedSheet";
 import { useDaw } from "../../state/useDaw";
 import type { BarId } from "../../system/editActionSets";
 import {
@@ -518,7 +519,8 @@ function Phone({
   const [detent, setDetent] = useState<InspectorDetent>("half");
   const [tight, setTight] = useState(false);
   const history = useTakeoverHistory();
-  const [takeover, setTakeover] = useState(false);
+  const [slotTooShort, setSlotTooShort] = useState(false);
+  const cramped = useCrampedSheet();
   const chosen = useRef(false);
   const box = useRef<HTMLDivElement>(null);
   const fullChrome = useRef<{
@@ -569,13 +571,15 @@ function Phone({
       measured.width === width &&
       fullHeight - measured.height < MIN_PHONE_FIELD_REM * rootPx;
     setTight(short);
-    setTakeover(
+    setSlotTooShort(
       room > 0 && (fullHeight < scaledMinBlock(rootPx) || needsFieldRoom),
     );
     if (room > 0 && !chosen.current) setDetent(short ? "full" : "half");
   }, [fullBody, heading.name, lanes, tight]);
   useLayoutEffect(fit, [fit]);
   useResizeObserver([lanes, fullBody], fit);
+  // Only once the slot is found: the takeover leaves no phone sheet to read it from.
+  const takeover = slotTooShort || (cramped && lanes !== null);
   const dockShown = !(detent === "full" && tight);
   // A verb that opens the Inspector's fields (Fix text on a chapter, Adjust
   // bounds, a track's Level) raises a sheet resting on its dock, and the field

@@ -14,6 +14,7 @@ import { useTriggerLayoutEffect } from "../hooks/useTriggerEffect";
 import { useStableCallback } from "../utils/useStableCallback";
 import { Button } from "./Button";
 import { CloseButton } from "./CloseButton";
+import { viewportRem } from "./crampedScreen";
 import { revealBelowChrome } from "./focusAndReveal";
 import { Icon } from "./Icon";
 import { SheetHostPlacement } from "./sheetHost";
@@ -51,6 +52,12 @@ export type SheetPlacement = "sheet" | "column";
 
 const TOUCH_MIN_REM = 2.75;
 const LARGE_TEXT_ROOT_PX = 32;
+/**
+ * The compact short frame (`useShortFrame`) gives the sheet a taller slot, so
+ * the slot alone no longer says the screen is small: at large text a screen
+ * shorter than this gets no Half. A 390x844 phone at 200% text is 26.4rem.
+ */
+const COMPACT_HALF_MIN_SCREEN_REM = 27;
 
 const RESIZE_CONTROLS = ".bottom-sheet-resize-action";
 
@@ -276,7 +283,10 @@ export function BottomSheet({
     const need = Math.max(chromeRef.current?.offsetHeight ?? 0, touch) + touch;
     const margin = tightRef.current ? touch : 0;
     const canSkipHalf = canFull && !fixedRef.current;
-    const short = half < need + margin;
+    const smallScreen =
+      "frameShort" in document.documentElement.dataset &&
+      viewportRem() < COMPACT_HALF_MIN_SCREEN_REM;
+    const short = smallScreen || half < need + margin;
     const over = full < need + margin;
     settleSlot(
       canSkipHalf && (short || half === full),
