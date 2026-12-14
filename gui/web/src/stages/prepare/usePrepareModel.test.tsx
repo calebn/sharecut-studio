@@ -222,6 +222,29 @@ it.each([false, true])(
   },
 );
 
+it("offers Names and terms only once the saved list has loaded", async () => {
+  const loaded =
+    deferred<Awaited<ReturnType<typeof loadTranscriptVocabulary>>>();
+  vi.mocked(loadTranscriptVocabulary).mockReturnValue(loaded.promise);
+  setup();
+  const field = () =>
+    screen.queryByRole("textbox", { name: "Names and terms" });
+  expect(field()).toBeNull();
+  await act(async () => {
+    loaded.resolve({
+      show_title: null,
+      prompt_limit: null,
+      prompt_primer: "",
+      terms: [],
+      guest_names: [],
+      revision: "r1",
+      needs_retranscription: false,
+      edited_tracks: [],
+    });
+  });
+  expect(field()).not.toBeNull();
+});
+
 it("describes the selected Advanced steps when Prepare audio is idle", async () => {
   const workingSet = vi.mocked(usePipelineWorkingSet);
   const original = workingSet.getMockImplementation();
