@@ -82,3 +82,20 @@ export const guestLinkAudio = (page: Page, token: string) =>
     },
     [`${LINK_AUDIO_CACHE}${token}`, SHARED_AUDIO_CACHE],
   );
+
+/** How many of the link's kept chunks still name one of these audio hashes. */
+export const guestLinkAudioNaming = (
+  page: Page,
+  token: string,
+  hashes: readonly string[],
+) =>
+  page.evaluate(
+    async ([name, wanted]) => {
+      if (!(await caches.has(name))) return 0;
+      const keys = await (await caches.open(name)).keys();
+      return keys.filter((key) =>
+        wanted.some((hash) => decodeURIComponent(key.url).includes(hash)),
+      ).length;
+    },
+    [`${LINK_AUDIO_CACHE}${token}`, hashes] as const,
+  );

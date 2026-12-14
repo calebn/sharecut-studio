@@ -13,6 +13,7 @@ import { hostEdit } from "./guestTranscript";
 import { createRelocatedE2eProject } from "./liveProject";
 import {
   guestLinkAudio,
+  guestLinkAudioNaming,
   guestSavedCopy,
   SHARED_AUDIO_CACHE,
 } from "./offlineQueue";
@@ -72,12 +73,15 @@ async function withLinks(
 }
 
 function countChunkRequests(page: Page) {
-  const seen = { started: 0, finished: 0 };
+  const seen = { started: 0, finished: 0, failed: 0 };
   page.on("request", (request) => {
     if (isChunk(request.url())) seen.started += 1;
   });
   page.on("requestfinished", (request) => {
     if (isChunk(request.url())) seen.finished += 1;
+  });
+  page.on("requestfailed", (request) => {
+    if (isChunk(request.url())) seen.failed += 1;
   });
   return seen;
 }
@@ -248,11 +252,13 @@ test("a chunk still on its way when the link ends is not kept, and none is asked
     await revokeLink(host, token, projectPath);
     await untilCover(guest);
     const startedAtCover = chunks.started;
-    const finishedAtCover = chunks.finished;
 
     letThrough();
     await expect.poll(() => delivered).toBe(held.length);
-    await expect.poll(() => chunks.finished).toBeGreaterThan(finishedAtCover);
+    // Each held request settles: answered, or given up when the link ended.
+    await expect
+      .poll(() => chunks.finished + chunks.failed)
+      .toBe(startedAtCover);
     await guest.clock.runFor(5_000);
 
     await expectNothingKept(guest, token);
@@ -561,13 +567,19 @@ test("the old cache every link shared is removed the first time a link's audio i
 }) => {
   await withLinks(browser, 1, async ({ guest, tokens }) => {
     const [token] = tokens as [string];
+    // Opening the link already fetches audio. Seed the old cache after that,
+    // then load the page again so a fetch comes after the seed.
     await open(guest, token);
+    await playUntilKept(guest, token);
     await guest.evaluate(async (name) => {
       const cache = await caches.open(name);
       await cache.put("/old-audio", new Response("old"));
     }, SHARED_AUDIO_CACHE);
     expect((await guestLinkAudio(guest, token)).shared).toBe(1);
 
+    await guest.reload();
+    await expect(guest.locator(".stage-frame--guest")).toBeVisible();
+    await dismissHint(guest);
     await playUntilKept(guest, token);
 
     await expect
@@ -698,9 +710,9 @@ test("a link keeps only the audio its current version names", async ({
     await guest.reload();
     await expect(guest.locator(".stage-frame--guest")).toBeVisible();
     await dismissHint(guest);
-    await expect
-      .poll(async () => (await guestLinkAudio(guest, token)).entries)
-      .toBe(0);
     await playUntilKept(guest, token);
+    const old = Object.values(before).map((t) => t.hash);
+    await expect.poll(() => guestLinkAudioNaming(guest, token, old)).toBe(0);
+    expect((await guestLinkAudio(guest, token)).entries).toBe(CHUNKS);
   });
 });
