@@ -404,7 +404,8 @@ verdict, and applicable owner listening or product approval before an authorized
 For an issue-backed PR, `scripts/poteto_issue_gate.py` adds a manual, read-only,
 fail-closed repository predicate over current eligible workflow attempts and GitHub REST
 with GraphQL `reviewThreads` when
-available (REST comment grouping only after GraphQL 403). Its success does not
+available, else `GET pulls/{n}/ccr/review_threads` (REST comment grouping only after
+GraphQL 403). Its success does not
 replace native Shipping or grant permission to merge. Do not invent an issue for a
 contributor PR to call it.
 

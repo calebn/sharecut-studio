@@ -108,9 +108,11 @@ check runs, issue, and issue comments. For each required workflow, it selects
 the latest eligible PR run for the exact head and checks its current attempt.
 Missing, ambiguous, changed, or incomplete evidence blocks qualification.
 Review threads prefer GraphQL `reviewThreads` when GraphQL returns HTTP
-200. When GraphQL returns 403 (`Resource not accessible by integration`), threads
-fall back to `GET .../pulls/{n}/comments` grouped by walking `in_reply_to_id` to a
-thread root. That REST path is fail-closed: each group counts as unresolved because
+200. When GraphQL is unavailable, threads come from
+`GET .../pulls/{n}/ccr/review_threads`. Only when GraphQL returns 403
+(`Resource not accessible by integration`) do threads fall back to
+`GET .../pulls/{n}/comments` grouped by walking `in_reply_to_id` to a thread root.
+That REST comments path is fail-closed: each group counts as unresolved because
 REST exposes no `isResolved`.
 
 Run the helper as its own tool action. Capture the process exit status and
