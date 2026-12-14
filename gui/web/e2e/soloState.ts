@@ -24,8 +24,13 @@ export function overlaps(a: Box, b: Box): boolean {
 export async function soloFirstTrackFromKeyboard(page: Page) {
   await page.locator(".track-headers .sys-track-main").first().focus();
   await page.keyboard.press("Enter");
-  const done = page.getByRole("button", { name: "Done", exact: true });
-  if (await done.isVisible()) await done.click();
+  // Where Enter also opened the Inspector over the timeline (a card, or the
+  // whole screen on a short one), close it and keep the selection.
+  const inspector = page.locator(
+    ".sys-inspector--card, .sys-inspector-takeover",
+  );
+  if (await inspector.isVisible())
+    await inspector.getByRole("button", { name: /^(Close|Done)$/ }).click();
   await page.keyboard.press("Shift+S");
 }
 
