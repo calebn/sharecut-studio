@@ -5,7 +5,11 @@ import { minimalProject } from "../test/fixtures";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { clearRegisteredCommands, execute } from "./execute";
 import { registerDawCommands } from "./register";
-import { NO_STAGE_HANDOFF_REASON, offerStageHandoff } from "./stageHandoff";
+import {
+  NO_STAGE_HANDOFF_REASON,
+  offerStageHandoff,
+  subscribeStageHandoff,
+} from "./stageHandoff";
 
 describe("stage.handoff", () => {
   beforeEach(() => {
@@ -90,5 +94,15 @@ describe("stage.handoff", () => {
     expect(await execute("stage.handoff")).toEqual({ status: "ok" });
     expect(run).toHaveBeenCalledOnce();
     newer();
+  });
+
+  it("notifies subscribers when a hand-off is offered and withdrawn", () => {
+    const listener = vi.fn();
+    const unsub = subscribeStageHandoff(listener);
+    const withdraw = offerStageHandoff({ run: vi.fn() });
+    expect(listener).toHaveBeenCalledTimes(1);
+    withdraw();
+    expect(listener).toHaveBeenCalledTimes(2);
+    unsub();
   });
 });

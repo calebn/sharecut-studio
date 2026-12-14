@@ -15,6 +15,7 @@ import { registerComposerFocus } from "../commands/composerFocus";
 import { clearRegisteredCommands, execute } from "../commands/execute";
 import { registerFocusedClipHandle } from "../commands/focusedClipHandle";
 import { registerDawCommands } from "../commands/register";
+import { offerStageHandoff } from "../commands/stageHandoff";
 import { makeRangeTarget } from "../edit/rangeSelection";
 import { AskDialog } from "../feedback/AskDialog";
 import { askConfirm } from "../feedback/ask";
@@ -1855,5 +1856,38 @@ describe("Commands and shortcuts (/ and ?)", () => {
         code: "Slash",
       }),
     ).toEqual([]);
+  });
+});
+
+describe("stage.handoff (Mod+Enter)", () => {
+  it("stays quiet outside Prepare and announces Prepare hand-off refusals", async () => {
+    render(<KeymapHost />);
+    const canvas = screen.getByTestId("canvas");
+    const modEnter = { key: "Enter", code: "Enter", ctrlKey: true };
+    useDawStore.setState({ stage: "edit" });
+    useDawStore.getState().announceStatus("");
+
+    expect(fireEvent.keyDown(canvas, modEnter)).toBe(true);
+    expect(useDawStore.getState().statusAnnouncement).toBe("");
+    expect(vi.mocked(execute)).not.toHaveBeenCalledWith(
+      "stage.handoff",
+      expect.anything(),
+      expect.anything(),
+    );
+
+    const run = vi.fn();
+    useDawStore.setState({ stage: "prepare" });
+    disposeHandle = offerStageHandoff({
+      run,
+      disabledReason: "Still getting ready",
+    });
+
+    expect(fireEvent.keyDown(canvas, modEnter)).toBe(false);
+    await waitFor(() =>
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "Still getting ready",
+      ),
+    );
+    expect(run).not.toHaveBeenCalled();
   });
 });

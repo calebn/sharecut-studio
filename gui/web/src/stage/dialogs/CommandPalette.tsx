@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useReducer, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useReducer,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { flushSync } from "react-dom";
 import { listRecentProjects, type RecentProject } from "../../api";
 import { COMMANDS } from "../../commands/catalog";
@@ -7,6 +13,10 @@ import { execute } from "../../commands/execute";
 import { gestureNeeds } from "../../commands/gestures";
 import { executePointerCommand } from "../../commands/pointer";
 import { announceFailure, runAndAnnounceRefusal } from "../../commands/refusal";
+import {
+  stageHandoffAction,
+  subscribeStageHandoff,
+} from "../../commands/stageHandoff";
 import { useTouchCapable } from "../../hooks/useTouchCapable";
 import { bareKeyConflict } from "../../keymap/registry";
 import { clearKeymapOverride, setKeymapOverride } from "../../keymap/remaps";
@@ -87,6 +97,7 @@ export function CommandPalette({
   useDawStore((s) => s.joinMutationInFlight);
   useDawStore((s) => (s.chrome.commandPaletteOpen ? s.selection : null));
   useRecordHostStore(recordRoomStatus);
+  useSyncExternalStore(subscribeStageHandoff, stageHandoffAction, () => null);
   const { others } = useLivePresenceClients(sessionClients, localClientId);
   const [recent, setRecent] = useState<string[]>([]);
   const [projects, setProjects] = useState<RecentProject[]>([]);
