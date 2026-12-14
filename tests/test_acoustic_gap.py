@@ -1835,7 +1835,9 @@ def test_the_word_probe_factory_pins_its_cpu_threads() -> None:
     assert factory.call_args.kwargs["cpu_threads"] == 4
 
 
-def test_the_word_probe_engine_pins_its_cpu_threads() -> None:
+def test_the_word_probe_engine_pins_its_cpu_threads(monkeypatch) -> None:
+    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+    monkeypatch.setattr("podcast_mcp.engines.whisper_device.cpu_budget", lambda: 2)
     seen: dict[str, object] = {}
 
     def factory(path: str, **kwargs: object) -> object:
@@ -1851,7 +1853,7 @@ def test_the_word_probe_engine_pins_its_cpu_threads() -> None:
     TranscriptionEngine(model_size="base", defaults=load_defaults())._load_model(
         factory, "m", placement
     )
-    assert "cpu_threads" not in seen
+    assert seen["cpu_threads"] == 2
 
 
 def test_burst_count_is_one_for_a_hum_and_counts_each_pulse_at_any_level() -> None:

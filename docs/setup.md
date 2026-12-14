@@ -849,6 +849,7 @@ read pipeline settings.
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
+| `OMP_NUM_THREADS` |  | When set, leave the default serial CPU Whisper thread count to CTranslate2. |
 | `PODCAST_WHISPER_MODEL` |  | Whisper model name; overrides preferences and the pipeline default. |
 | `PODCAST_ACCELERATOR` | `auto` | auto or cpu (support override). Speech-to-text uses an NVIDIA GPU that CTranslate2 and the CUDA libraries can use and that has enough memory, unless this is cpu; other steps do not use a GPU yet. |
 | `PODCAST_MCP_WORD_ALIGNER_MODEL` |  | Local word-aligner snapshot directory. |
