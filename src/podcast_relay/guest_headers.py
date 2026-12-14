@@ -25,7 +25,8 @@ def guest_csp(origin: str) -> str:
             "form-action 'none'",
             f"connect-src 'self' {socket_origin}",
             "object-src 'none'",
-            "base-uri 'none'",
+            # The host rewrites share pages with ``<base href="/r/{token}/">``.
+            "base-uri 'self'",
             "frame-ancestors 'none'",
         )
     )

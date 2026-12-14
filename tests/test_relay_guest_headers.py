@@ -19,7 +19,7 @@ from podcast_relay.state import TunnelSession
 ORIGIN = "https://share.example.com"
 POLICY = (
     "form-action 'none'; connect-src 'self' wss://share.example.com; "
-    "object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+    "object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
 )
 
 
@@ -28,6 +28,16 @@ def test_the_policy_blocks_forms_plugins_base_and_framing_and_names_its_socket_o
     assert guest_csp("http://127.0.0.1:8081") == POLICY.replace(
         "wss://share.example.com", "ws://127.0.0.1:8081"
     )
+
+
+def test_the_policy_allows_the_base_tag_the_host_puts_on_share_pages() -> None:
+    from podcast_mcp.services.collaboration.tunnel import _rewrite_share_html
+
+    page = _rewrite_share_html(b"<html><head></head><body></body></html>", "tok")
+    directives = dict(d.split(" ", 1) for d in guest_csp(ORIGIN).split("; "))
+
+    assert b'<base href="/r/tok/" />' in page
+    assert directives["base-uri"] == "'self'"
 
 
 @pytest.mark.parametrize(
