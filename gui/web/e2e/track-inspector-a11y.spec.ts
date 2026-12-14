@@ -9,7 +9,7 @@ import { controlGeometry, wheelInspector } from "./inspectorResponsiveEvidence";
 import { openPhoneTimeline, rememberInspectorDetent } from "./phoneTimeline";
 import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
-import { openHostShare } from "./shareNavigation";
+import { openHostShare, openPreparedHostShare } from "./shareNavigation";
 import { setTheme, withAppearance } from "./theme";
 import {
   inspectTrack,
@@ -247,7 +247,7 @@ for (const viewport of [
         async (projectPath) => {
           const track = envelopeTrack(projectPath);
           if (viewport.width < 500) await rememberInspectorDetent(page, "full");
-          await openHostShare(page, projectPath);
+          await openPreparedHostShare(page, projectPath);
           await openPhoneTimeline(page);
           if (viewport.width === 320) await setRootFontSize(page, 32);
           await inspectTrack(page, trackHeaderButton(page, track.label));
@@ -373,7 +373,7 @@ for (const { viewport, short } of [
             const track = envelopeTrack(projectPath);
             if (viewport.width < 500)
               await rememberInspectorDetent(page, "full");
-            await openHostShare(page, projectPath);
+            await openPreparedHostShare(page, projectPath);
             await openPhoneTimeline(page);
             await inspectTrack(page, trackHeaderButton(page, track.label));
             const dialog = page.getByRole("dialog", {
