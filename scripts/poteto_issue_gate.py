@@ -366,7 +366,6 @@ def adapt_review_comment_pages(pages: list[list[dict[str, Any]]]) -> list[dict[s
 
 
 def ccr_review_threads(repo: str, pr_number: int) -> list[dict[str, Any]]:
-    """Read review threads from the Claude Code session REST route."""
     threads: list[dict[str, Any]] = []
     for page in range(1, _CCR_MAX_PAGES + 1):
         suffix = f"pulls/{pr_number}/ccr/review_threads?per_page={_CCR_PAGE_SIZE}&page={page}"
