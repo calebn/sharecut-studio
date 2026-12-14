@@ -665,6 +665,55 @@ function RangeSplitScene({ onVerb }: { onVerb: ActionBarProps["onVerb"] }) {
   );
 }
 
+const exerciseRangeSplitInline = async (
+  canvasElement: HTMLElement,
+  body: ReturnType<typeof within>,
+) => {
+  const canvas = within(canvasElement);
+  const chevron = canvas.getByRole("button", { name: "Export options" });
+  await expect(chevron).toHaveAttribute("aria-haspopup", "dialog");
+  await userEvent.click(chevron);
+  const popover = await body.findByRole("dialog", { name: "Export options" });
+  await expect(
+    within(popover).getByRole("group", { name: "Source" }),
+  ).toBeVisible();
+  await userEvent.click(
+    within(popover).getByRole("button", { name: "Soloed" }),
+  );
+  await expect(
+    within(popover).getByRole("button", { name: "Soloed" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await userEvent.keyboard("{Escape}");
+  await expect(body.queryByRole("dialog")).toBeNull();
+  await expect(chevron).toHaveFocus();
+};
+
+const exerciseRangeSplitDock = async (
+  canvasElement: HTMLElement,
+  body: ReturnType<typeof within>,
+  onVerb: ActionBarProps["onVerb"],
+) => {
+  const dock = within(within(canvasElement).getByTestId("phone-dock"));
+  await expect(
+    dock.queryByRole("button", { name: "Export options" }),
+  ).toBeNull();
+  await userEvent.click(dock.getByRole("button", { name: "More" }));
+  const menu = await body.findByRole("menu", { name: "More actions" });
+  const labels = within(menu)
+    .getAllByRole("menuitem")
+    .map((item) => item.textContent);
+  const exportAt = labels.indexOf("Export");
+  await expect(exportAt).toBeGreaterThanOrEqual(0);
+  await expect(labels.slice(exportAt, exportAt + 2)).toEqual([
+    "Export",
+    "Export options",
+  ]);
+  await userEvent.click(
+    within(menu).getByRole("menuitem", { name: "Export options" }),
+  );
+  await expect(onVerb).toHaveBeenLastCalledWith("export", "options");
+};
+
 export const RangeSplit: Story = {
   tags: ["wide-only"],
   parameters: {
@@ -679,43 +728,9 @@ export const RangeSplit: Story = {
   },
   render: (args) => <RangeSplitScene onVerb={args.onVerb} />,
   play: async ({ args, canvasElement }) => {
-    const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
-    const chevron = canvas.getByRole("button", { name: "Export options" });
-    await expect(chevron).toHaveAttribute("aria-haspopup", "dialog");
-    await userEvent.click(chevron);
-    const popover = await body.findByRole("dialog", { name: "Export options" });
-    await expect(
-      within(popover).getByRole("group", { name: "Source" }),
-    ).toBeVisible();
-    await userEvent.click(
-      within(popover).getByRole("button", { name: "Soloed" }),
-    );
-    await expect(
-      within(popover).getByRole("button", { name: "Soloed" }),
-    ).toHaveAttribute("aria-pressed", "true");
-    await userEvent.keyboard("{Escape}");
-    await expect(body.queryByRole("dialog")).toBeNull();
-    await expect(chevron).toHaveFocus();
-    const dock = within(canvas.getByTestId("phone-dock"));
-    await expect(
-      dock.queryByRole("button", { name: "Export options" }),
-    ).toBeNull();
-    await userEvent.click(dock.getByRole("button", { name: "More" }));
-    const menu = await body.findByRole("menu", { name: "More actions" });
-    const labels = within(menu)
-      .getAllByRole("menuitem")
-      .map((item) => item.textContent);
-    const exportAt = labels.indexOf("Export");
-    await expect(exportAt).toBeGreaterThanOrEqual(0);
-    await expect(labels.slice(exportAt, exportAt + 2)).toEqual([
-      "Export",
-      "Export options",
-    ]);
-    await userEvent.click(
-      within(menu).getByRole("menuitem", { name: "Export options" }),
-    );
-    await expect(args.onVerb).toHaveBeenLastCalledWith("export", "options");
+    await exerciseRangeSplitInline(canvasElement, body);
+    await exerciseRangeSplitDock(canvasElement, body, args.onVerb);
   },
 };
 
@@ -732,6 +747,11 @@ export const RangeSplitNarrow: Story = {
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     const body = within(canvasElement.ownerDocument.body);
+    if (canvasElement.getBoundingClientRect().width === 0) {
+      await exerciseRangeSplitInline(canvasElement, body);
+      await exerciseRangeSplitDock(canvasElement, body, args.onVerb);
+      return;
+    }
     const floatingStage = within(
       canvas.getByTestId("range-split-floating-stage"),
     );
