@@ -24,7 +24,13 @@ def ws_close_details(code: object, reason: object) -> tuple[int, str]:
 
 
 class SerializedWsWriter(Generic[T]):
-    """One connection's write owner. Closing cancels its blocked active write."""
+    """One connection's write owner. Closing cancels its blocked active write.
+
+    By default a send's deadline includes waiting behind other writes, so one socket's backlog
+    counts as a slow consumer. A multiplexed tunnel passes ``deadline_includes_queue=False``:
+    many streams share it, so only the write in progress is timed, and a full uplink queues
+    writes instead of closing every stream on it.
+    """
 
     def __init__(
         self,
@@ -32,10 +38,12 @@ class SerializedWsWriter(Generic[T]):
         close: Callable[[int, str], Awaitable[None]],
         *,
         timeout: float = WS_SEND_TIMEOUT_S,
+        deadline_includes_queue: bool = True,
     ) -> None:
         self._write = write
         self._close = close
         self._timeout = timeout
+        self._queue_timeout = timeout if deadline_includes_queue else None
         self._lock = asyncio.Lock()
         self._active: asyncio.Task[object] | None = None
         self._closed = False
@@ -47,13 +55,14 @@ class SerializedWsWriter(Generic[T]):
 
     async def send(self, payload: T) -> None:
         try:
-            async with asyncio.timeout(self._timeout):
+            async with asyncio.timeout(self._queue_timeout):
                 async with self._lock:
                     if self._closed:
                         return
                     self._active = asyncio.current_task()
                     try:
-                        await self._write(payload)
+                        async with asyncio.timeout(self._timeout):
+                            await self._write(payload)
                     except WebSocketDisconnect:
                         if not self._closed:
                             self._closed = True

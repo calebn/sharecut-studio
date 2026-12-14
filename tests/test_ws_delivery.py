@@ -213,6 +213,74 @@ async def test_lock_wait_is_part_of_deadline():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("deadline_includes_queue", [True, False])
+async def test_queue_deadline_is_optional_for_a_shared_tunnel(deadline_includes_queue):
+    """Two writes, each under the deadline, hold a third queued past it.
+
+    A guest socket counts that wait as a slow consumer; the shared tunnel writes all three.
+    """
+    loop = asyncio.get_running_loop()
+    released = {"first": asyncio.Event(), "second": asyncio.Event()}
+    entered = asyncio.Event()
+    closed: list[tuple[int, str]] = []
+    writes: list[str] = []
+
+    async def write(value: str) -> None:
+        if value in released:
+            entered.set()
+            await released[value].wait()
+        writes.append(value)
+
+    async def close(code: int, reason: str) -> None:
+        closed.append((code, reason))
+
+    writer = SerializedWsWriter(
+        write, close, timeout=0.5, deadline_includes_queue=deadline_includes_queue
+    )
+    first = asyncio.create_task(writer.send("first"))
+    await entered.wait()
+    queued = [asyncio.create_task(writer.send(value)) for value in ("second", "third")]
+    loop.call_later(0.3, released["first"].set)
+    loop.call_later(0.6, released["second"].set)
+    results = await asyncio.wait_for(asyncio.gather(first, *queued, return_exceptions=True), 2.0)
+    if deadline_includes_queue:
+        assert any(isinstance(result, TimeoutError) for result in results)
+        assert closed == [(1013, "slow consumer")]
+        assert "third" not in writes
+    else:
+        assert results == [None, None, None]
+        assert writes == ["first", "second", "third"]
+        assert closed == []
+        assert not writer.closed
+
+
+@pytest.mark.asyncio
+async def test_shared_tunnel_still_closes_on_a_stalled_write():
+    entered = asyncio.Event()
+    closed: list[tuple[int, str]] = []
+    writes: list[str] = []
+
+    async def write(value: str) -> None:
+        writes.append(value)
+        entered.set()
+        await asyncio.Event().wait()
+
+    async def close(code: int, reason: str) -> None:
+        closed.append((code, reason))
+
+    writer = SerializedWsWriter(write, close, timeout=0.05, deadline_includes_queue=False)
+    stalled = asyncio.create_task(writer.send("stalled"))
+    await entered.wait()
+    queued = asyncio.create_task(writer.send("queued"))
+    results = await asyncio.wait_for(asyncio.gather(stalled, queued, return_exceptions=True), 1.0)
+    assert isinstance(results[0], TimeoutError)
+    assert results[1] is None
+    assert writes == ["stalled"]
+    assert closed == [(1013, "slow consumer")]
+    assert writer.closed
+
+
+@pytest.mark.asyncio
 async def test_revocation_cancels_blocked_write_without_waiting_for_its_lock():
     entered = asyncio.Event()
     stopped = asyncio.Event()

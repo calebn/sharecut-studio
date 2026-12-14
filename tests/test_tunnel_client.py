@@ -413,16 +413,16 @@ async def test_proxy_http_does_not_follow_redirects():
 
 @pytest.mark.asyncio
 async def test_proxy_http_event_stream_uses_unbuffered_aiter_bytes():
-    """SSE frames must not wait for the 512 KiB HTTP chunker."""
+    """SSE frames must not wait for the fixed-size HTTP chunker."""
     cfg = RelayConfig(local_gui_url="http://gui.test")
     tc = TunnelClient(cfg)
     sent: list[dict] = []
     chunk_sizes: list[int | None] = []
 
     class _SseResp(_StreamResp):
-        async def aiter_bytes(self, chunk_size: int = 65536):
+        async def aiter_bytes(self, chunk_size: int | None = None):
             chunk_sizes.append(chunk_size)
-            async for piece in super().aiter_bytes(chunk_size):
+            async for piece in super().aiter_bytes(chunk_size or 65536):
                 yield piece
 
     sse = (
@@ -449,13 +449,40 @@ async def test_proxy_http_event_stream_uses_unbuffered_aiter_bytes():
         },
         send=_send,
     )
-    from podcast_mcp.services.collaboration.tunnel import _RESPONSE_CHUNK
-
-    assert chunk_sizes == [65536]
-    assert _RESPONSE_CHUNK not in chunk_sizes
+    assert chunk_sizes == [None]
     assert sent[0]["status"] == 200
     body = b"".join(base64.b64decode(p["body_b64"]) for p in sent if p.get("body_b64"))
     assert b"notifications/progress" in body
+
+
+@pytest.mark.asyncio
+async def test_proxy_http_sends_an_asset_in_frames_one_tunnel_write_can_carry():
+    """A big asset goes up in 64 KiB pieces, so no single tunnel write outlasts its deadline."""
+    tc = TunnelClient(RelayConfig(local_gui_url="http://gui.test"))
+    sent: list[dict] = []
+
+    async def _send(payload: dict) -> None:
+        sent.append(payload)
+
+    asset = bytes(range(256)) * 1024
+    await tc._proxy_http(
+        _stream_client(200, asset, {"content-type": "text/javascript"}),
+        {
+            "id": "asset",
+            "method": "GET",
+            "path": "r/assets/index.js",
+            "query": "",
+            "headers": {},
+            "share_token": "tok",
+            "body_b64": "",
+        },
+        send=_send,
+    )
+    pieces = [base64.b64decode(p["body_b64"]) for p in sent if p.get("body_b64")]
+    assert b"".join(pieces) == asset
+    assert len(pieces) == 4
+    assert max(len(piece) for piece in pieces) == 64 * 1024
+    assert sent[-1]["eof"] is True
 
 
 @pytest.mark.asyncio
@@ -1110,6 +1137,21 @@ async def _live_session(client: TunnelClient, ws: _LiveRelayWs):
         finally:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_tunnel_writer_times_each_write_not_the_queue_behind_it():
+    """Parallel responses queue on the shared tunnel; only a stalled write counts as slow."""
+    from podcast_mcp.util.ws_delivery import SerializedWsWriter
+
+    client = TunnelClient(RelayConfig(host_token="t", relay_url="ws://relay"))
+    with patch(
+        "podcast_mcp.services.collaboration.tunnel.SerializedWsWriter", wraps=SerializedWsWriter
+    ) as writer_cls:
+        async with _live_session(client, _LiveRelayWs()):
+            pass
+    writer_cls.assert_called_once()
+    assert writer_cls.call_args.kwargs == {"deadline_includes_queue": False}
 
 
 @pytest.mark.asyncio

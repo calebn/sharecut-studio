@@ -56,10 +56,10 @@ from podcast_mcp.util.ws_delivery import (
 
 log = logging.getLogger(__name__)
 
-# Review mixes can be hundreds of MB; send in chunks so WS keepalive stays alive.
-# Frame size aligns with relay ``PODCAST_RELAY_WS_MAX_SIZE`` (default 16 MiB).
+# Small frames: one tunnel write (64 KiB is ~88 KB of JSON, under 1 s at 1 Mbit/s) fits
+# ``WS_SEND_TIMEOUT_S`` on a slow uplink, and parallel responses interleave.
 _PROXY_TIMEOUT = 300.0
-_RESPONSE_CHUNK = 512 * 1024
+_RESPONSE_CHUNK = 64 * 1024
 
 # Map (relay path prefix) → (local path template with {token} placeholder).
 # Longer prefixes first: share HTML is rewritten so browsers request
@@ -576,7 +576,7 @@ class TunnelClient:
             async def close(code: int, reason: str) -> None:
                 await ws.close(code=code, reason=reason)
 
-            writer = SerializedWsWriter(write, close)
+            writer = SerializedWsWriter(write, close, deadline_includes_queue=False)
             send = writer.send
 
             share_count, limit = await self._register(ws, send, shares)
