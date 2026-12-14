@@ -295,7 +295,11 @@ There are three overlay primitives.
    #2199, #2221). When the resting spot reaches into such a field or the
    just-pressed control by less than the gap over the chrome, the card slides into
    that gap instead of moving away. On phones the floors include the host Record room's dock
-   (#4660) and the visible Edit actions with the Inspect grip above them. If no
+   (#4660) and the visible Edit actions with the Inspect grip above them. When
+   the resting spot reaches into Deliver's pinned Export button, the card rests
+   above the button if that spot covers neither the pressed control nor a field;
+   where it would (Copy on the Listen link at 200% text), the card covers Export
+   until it clears or is dismissed. If no
    clear position fits, the fallback can cover a control. A floating phone toast
    covering a Sheet's scrolling tail adds temporary scroll clearance only when
    a whole touch row and gap remain above it, so its last action can scroll
