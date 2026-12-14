@@ -194,6 +194,14 @@ describe("TrimHint", () => {
     expect([note().style.left, note().style.top]).toEqual(["112px", "24px"]);
   });
 
+  it("sits flush with the lanes' bottom edge when only the margin keeps it off the last clip", () => {
+    boxes.clip = rect(100, 165, 400, 217);
+    boxes.scrollerHeight = 217;
+    boxes.bar = rect(150, 111, 400, 157);
+    render(<Harness withBar />);
+    expect([note().style.left, note().style.top]).toEqual(["112px", "165px"]);
+  });
+
   it("is placed again when the lanes scroll or the window resizes", () => {
     render(<Harness />);
     expect(note().style.left).toBe("100px");
