@@ -880,8 +880,8 @@ describe("CommandPalette", () => {
       expect(peopleOptions()).toHaveLength(2);
       const user = userEvent.setup();
       await waitForDialogFocus();
-      await user.type(screen.getByRole("combobox"), "Ana");
-      await user.keyboard("{ArrowDown}{ArrowDown}");
+      await user.type(screen.getByRole("combobox"), "People Ana");
+      await user.keyboard("{ArrowDown}");
       expect(screen.getByText(/Enter: Go to Ana/)).toBeTruthy();
       resizePalette("desktop");
       expect(peopleOptions()).toHaveLength(playhead === null ? 1 : 2);
@@ -930,8 +930,8 @@ describe("CommandPalette", () => {
     const user = userEvent.setup();
     await waitForDialogFocus();
     const search = screen.getByRole("combobox");
-    await user.type(search, "Ana");
-    await user.keyboard("{ArrowDown}{ArrowDown}");
+    await user.type(search, "People Ana");
+    await user.keyboard("{ArrowDown}");
     expect(screen.getByText(/Enter: Go to Ana/)).toBeTruthy();
     const selected = search.getAttribute("aria-activedescendant");
     act(() => {
@@ -939,7 +939,7 @@ describe("CommandPalette", () => {
       Object.defineProperty(event, "pointerType", { value: "touch" });
       window.dispatchEvent(event);
     });
-    expect(search).toHaveValue("Ana");
+    expect(search).toHaveValue("People Ana");
     expect(search).toHaveAttribute("aria-activedescendant", selected);
     expect(screen.getByText(/Enter: Go to Ana/)).toBeTruthy();
     await user.keyboard("{Enter}");
