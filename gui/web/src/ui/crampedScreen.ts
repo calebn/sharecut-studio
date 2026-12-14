@@ -2,12 +2,16 @@ import { rootFontPx } from "./rootFont";
 
 const CRAMPED_REM = 22;
 
-/** The viewport height in root em, so large text counts: a rem media query ignores a root font size set by the page. */
+/** The viewport height in root em, so large text counts: a rem media query ignores a root font size set by the page. iOS shrinks `innerHeight` under the software keyboard, so the larger layout height wins. */
 export function viewportRem(): number {
   const size = Number.parseFloat(
     getComputedStyle(document.documentElement).fontSize,
   );
-  return window.innerHeight / (size > 0 ? size : 16);
+  const height = Math.max(
+    window.innerHeight,
+    document.documentElement.clientHeight,
+  );
+  return height / (size > 0 ? size : 16);
 }
 
 /** Text at 200% and up, where phone sheets give up room they keep otherwise. */
