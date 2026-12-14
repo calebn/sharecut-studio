@@ -25,6 +25,9 @@ const FLOOR_SELECTORS = [
 
 const PROTECT_SELECTORS = [".sys-composer", ".sys-actions--pinned"] as const;
 
+/** Phone actions pinned on screen; the toast rests above one when that is clear. */
+const PINNED_SELECTORS = [".dv-export:not([inert] *)"] as const;
+
 /** Phone chrome docked to the top edge; the toast stays below it. */
 const CEILING_SELECTORS = [".stage-frame--phone .stage-frame-header"] as const;
 
@@ -102,6 +105,8 @@ export type ToastDockInput = {
   pressedPx?: { top: number; bottom: number } | null;
   /** Fields take priority over the ceiling and other controls when a clear position fits. */
   protectPx?: readonly { top: number; bottom: number }[];
+  /** Pinned actions: the toast rests above one only if nothing else is covered there. */
+  pinnedPx?: readonly VerticalSpan[];
 };
 
 /**
@@ -110,8 +115,10 @@ export type ToastDockInput = {
  * Player, or the tab bar) when the band between that and the frame header
  * fits it, so it covers neither controls nor sheet fields. A
  * full-height sheet leaves no such band; the toast then sits above the rest
- * chrome, over the sheet's scrolling body, which the person can scroll past. If that spot covers the control just pressed, the toast
- * first slides down into the gap over the chrome. When the gap is too small, it
+ * chrome, over the sheet's scrolling body, which the person can scroll past.
+ * If that spot covers a pinned action, the toast rests above the action when
+ * that covers nothing else listed here. If that spot covers the control just
+ * pressed, the toast first slides down into the gap over the chrome. When the gap is too small, it
  * moves just above the control, or just below it when there is no room above;
  * the first spot that covers none of them wins. If no position fits, it keeps
  * the original resting position.
@@ -125,6 +132,7 @@ export function toastDockBottomPx({
   gapPx,
   pressedPx,
   protectPx = [],
+  pinnedPx = [],
 }: ToastDockInput): number {
   const floor = Math.min(restTopPx, ...floorTopsPx);
   const fits = floor - ceilingPx >= toastHeightPx + 2 * gapPx;
@@ -135,6 +143,19 @@ export function toastDockBottomPx({
     extent.top >= bottom || extent.bottom <= bottom - toastHeightPx;
   const clear = (bottom: number) =>
     avoid.every((extent) => clearOf(extent, bottom));
+  const clearsPinned = (bottom: number) =>
+    pinnedPx.every((extent) => clearOf(extent, bottom));
+  if (!clearsPinned(spot)) {
+    const abovePinned = pinnedPx
+      .map((extent) => extent.top - gapPx)
+      .find(
+        (bottom) =>
+          bottom - toastHeightPx >= ceilingPx + gapPx &&
+          clear(bottom) &&
+          clearsPinned(bottom),
+      );
+    if (abovePinned !== undefined) return viewportHeight - abovePinned;
+  }
   if (clear(spot)) {
     return viewportHeight - spot;
   }
@@ -285,6 +306,7 @@ export function useToastDock(
             floorTopsPx: shownRects(FLOOR_SELECTORS).map((rect) => rect.top),
             pressedPx:
               spansAcrossCard(pressed ? [pressed] : [], cardRect)[0] ?? null,
+            pinnedPx: spansAcrossCard(visibleRects(PINNED_SELECTORS), cardRect),
           }
         : { ceilingPx: 0, floorTopsPx: [], pressedPx: null };
       const bottomPx = toastDockBottomPx({
