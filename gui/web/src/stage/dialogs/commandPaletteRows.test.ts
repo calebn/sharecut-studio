@@ -3,6 +3,10 @@ import type { RecentProject } from "../../api";
 import { COMMANDS, listCatalogIds } from "../../commands/catalog";
 import { buildCommandContext } from "../../commands/context";
 import { registerDawCommands } from "../../commands/register";
+import {
+  NO_STAGE_HANDOFF_REASON,
+  offerStageHandoff,
+} from "../../commands/stageHandoff";
 import { KEYMAP_COMMANDS, keymapCommandById } from "../../keymap/registry";
 import { shareProjectKey } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
@@ -146,6 +150,23 @@ describe("paletteCommands", () => {
 
   it("excludes Set session target from the palette so it cannot reset a staged target", () => {
     expect(rowsNow().find((r) => r.id === "record.setTarget")).toBeUndefined();
+  });
+
+  it("mirrors the open Prepare hand-off state on Take the hand-off", () => {
+    const handoffReason = () =>
+      rowsNow().find((r) => r.id === "stage.handoff")?.disabledReason;
+    expect(handoffReason()).toBe(NO_STAGE_HANDOFF_REASON);
+
+    const withdrawBlocked = offerStageHandoff({
+      run: () => undefined,
+      disabledReason: "Still getting ready",
+    });
+    expect(handoffReason()).toBe("Still getting ready");
+    withdrawBlocked();
+
+    const withdrawReady = offerStageHandoff({ run: () => undefined });
+    expect(handoffReason()).toBeNull();
+    withdrawReady();
   });
 
   it("treats focus-only gates as met, as a pointer click does", () => {

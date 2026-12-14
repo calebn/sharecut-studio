@@ -21,6 +21,7 @@ import {
   type RangeAction,
   rangeActionReason,
 } from "../../commands/rangeActions";
+import type { CommandDef } from "../../commands/types";
 import {
   displayShortcutFor,
   KEYMAP_CATEGORY_ORDER,
@@ -30,6 +31,7 @@ import { HISTORY_PREVIEW_REASON } from "../../state/historyPreviewSlice";
 import type { SystemIconName } from "../../system/icons";
 import { STAGES, VERBS, type VerbDef } from "../../system/verbs";
 import type { ChapterMarker, SavedSnapshotView } from "../../types/project";
+import { unavailableReason } from "../../utils/disabledReason";
 import { formatTimeShort } from "../../utils/time";
 import type {
   PaletteCommand,
@@ -69,6 +71,19 @@ function rangeRowReason(id: string): string | null {
   return id === "range.arm" ? armRangeReason() : null;
 }
 
+function rowDisabledReason(
+  def: CommandDef,
+  pointerCtx: CommandContext,
+): string | null {
+  if (historyPreviewBlocks(def)) return HISTORY_PREVIEW_REASON;
+  const gate = evaluateWhen(def.when, pointerCtx);
+  if (!gate.ok) return gate.reason;
+  if (def.id === "stage.handoff") {
+    return unavailableReason(pointerCtx.stageHandoff?.disabledReason) ?? null;
+  }
+  return rangeRowReason(def.id);
+}
+
 /**
  * Runnable catalog commands in category order. A palette click runs a command
  * the way a pointer does, so focus-only keyboard gates (timeline or transcript
@@ -97,7 +112,6 @@ export function paletteCommands(
     )
     .map((def): PaletteCommand => {
       const keyed = keymapCommandById(def.id);
-      const gate = evaluateWhen(def.when, pointerCtx);
       const group = groupOf(def.id);
       const icon = STAGE_ICONS.get(def.id) ?? VERB_ICONS.get(def.id);
       return {
@@ -111,11 +125,7 @@ export function paletteCommands(
         ...(COMMAND_DESCRIPTIONS[def.id]
           ? { description: COMMAND_DESCRIPTIONS[def.id] }
           : {}),
-        disabledReason: historyPreviewBlocks(def)
-          ? HISTORY_PREVIEW_REASON
-          : gate.ok
-            ? rangeRowReason(def.id)
-            : gate.reason,
+        disabledReason: rowDisabledReason(def, pointerCtx),
         ...(group ? { group } : {}),
         ...(icon ? { icon } : {}),
       };

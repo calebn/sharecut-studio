@@ -10,17 +10,34 @@ export type StageHandoffAction = {
 };
 
 let current: StageHandoffAction | null = null;
+const listeners = new Set<() => void>();
+
+function notify(): void {
+  for (const listener of listeners) listener();
+}
 
 /** Current open stage's hand-off action, or null when the stage offers none. */
 export function stageHandoffAction(): StageHandoffAction | null {
   return current;
 }
 
+/** Subscribe to open-stage hand-off changes (for `useSyncExternalStore`). */
+export function subscribeStageHandoff(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 /** The open stage's hand-off button, for Mod+Enter. Returns the cleanup that withdraws it. */
 export function offerStageHandoff(action: StageHandoffAction): () => void {
   current = action;
+  notify();
   return () => {
-    if (current === action) current = null;
+    if (current === action) {
+      current = null;
+      notify();
+    }
   };
 }
 
