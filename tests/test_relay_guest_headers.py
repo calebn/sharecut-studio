@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import base64
+import re
 from pathlib import Path
+from urllib.parse import urljoin
 
 import httpx
 import pytest
@@ -23,20 +25,29 @@ POLICY = (
 )
 
 
-def test_the_policy_blocks_forms_plugins_base_and_framing_and_names_its_socket_origin() -> None:
+def test_the_policy_blocks_forms_plugins_and_framing_and_names_its_socket_origin() -> None:
     assert guest_csp(ORIGIN) == POLICY
     assert guest_csp("http://127.0.0.1:8081") == POLICY.replace(
         "wss://share.example.com", "ws://127.0.0.1:8081"
     )
 
 
-def test_the_policy_allows_the_base_tag_the_host_puts_on_share_pages() -> None:
+@pytest.mark.parametrize("gui_rendered", [True, False])
+def test_the_policy_allows_the_base_tag_a_share_page_reaches_the_guest_with(
+    gui_rendered: bool,
+) -> None:
+    from podcast_mcp.services.collaboration.share_page import inject_share_document_head
     from podcast_mcp.services.collaboration.tunnel import _rewrite_share_html
 
-    page = _rewrite_share_html(b"<html><head></head><body></body></html>", "tok")
+    page = '<html><head><title>x</title></head><body><script src="/assets/index.js"></script>'
+    if gui_rendered:
+        page = inject_share_document_head(page, "<title>Episode</title>")
+    served = _rewrite_share_html(page.encode(), "tok").decode()
+    bases = re.findall(r'<base href="([^"]*)"', served)
     directives = dict(d.split(" ", 1) for d in guest_csp(ORIGIN).split("; "))
 
-    assert b'<base href="/r/tok/" />' in page
+    assert bases == (["/"] if gui_rendered else ["/r/tok/"])
+    assert urljoin(f"{ORIGIN}/r/tok", bases[0]).startswith(f"{ORIGIN}/")
     assert directives["base-uri"] == "'self'"
 
 

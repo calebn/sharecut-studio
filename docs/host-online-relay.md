@@ -520,7 +520,7 @@ so ShareCut can sign in on its own, then start online sharing again."
 On a relay with a signing key, every response the relay proxies carries `X-Content-Type-Options: nosniff`. A proxied HTML
 response also carries, by default, `Content-Security-Policy-Report-Only` with `form-action 'none'`,
 `connect-src 'self'` plus the relay's own `wss://` origin, `object-src 'none'`, `base-uri 'self'`
-(the host's share page sets `<base href="/r/{token}/">`, which `'none'` would block)
+(share pages carry a same-origin `<base href>`, which `'none'` would block)
 and `frame-ancestors 'none'` (`podcast_relay/guest_headers.py`). A host cannot send its own: the
 relay passes only an allowlist of response headers. Report-Only sends no report anywhere, so it
 shows violations in a guest's developer console and enforces nothing; the guest app has not been
