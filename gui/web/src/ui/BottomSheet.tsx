@@ -282,8 +282,11 @@ export function BottomSheet({
     const need = Math.max(chromeRef.current?.offsetHeight ?? 0, touch) + touch;
     const margin = tightRef.current ? touch : 0;
     const canSkipHalf = canFull && !fixedRef.current;
+    // The Record room's Comments sheet has a slot of its own, between the room
+    // header and dock, which the compact frame does not enlarge.
     const smallScreen =
       "frameShort" in document.documentElement.dataset &&
+      !panel.classList.contains("sys-room-comments") &&
       viewportRem() < COMPACT_HALF_MIN_SCREEN_REM;
     const short = smallScreen || half < need + margin;
     const over = full < need + margin;
