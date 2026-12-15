@@ -18,6 +18,7 @@ import time
 from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -639,6 +640,31 @@ def test_a_studio_slow_to_answer_once_is_pinged_again(project: Path, quick_ping:
     assert pings["count"] == 2
 
 
+@pytest.fixture
+def expire_mid_trickle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Expire a Studio deadline once the client has read trickled bytes, not by the wall clock.
+
+    A short real deadline also counts the wait for the peer's handler thread, so on a
+    loaded host it can expire before Studio has read the request.
+    """
+    now = 0.0
+    received: dict[socket.socket, int] = {}
+    recv_into = studio_host_module._DeadlineSocket.recv_into
+
+    def counting_recv_into(
+        sock: studio_host_module._DeadlineSocket, buffer: object, nbytes: int = 0, flags: int = 0
+    ) -> int:
+        nonlocal now
+        count = recv_into(sock, buffer, nbytes, flags)
+        received[sock] = received.get(sock, 0) + count
+        if received[sock] >= 48:  # just past the longest prefix, so into the trickle
+            now = sock.deadline
+        return count
+
+    monkeypatch.setattr(studio_host_module, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(studio_host_module._DeadlineSocket, "recv_into", counting_recv_into)
+
+
 @contextlib.contextmanager
 def _trickling_ping(framing: str) -> Iterator[tuple[int, list[None], threading.Event]]:
     stop = threading.Event()
@@ -688,7 +714,7 @@ def _trickling_ping(framing: str) -> Iterator[tuple[int, list[None], threading.E
 @pytest.mark.timeout(12)
 @pytest.mark.parametrize("framing", ["headers", "content-length", "chunked", "close-delimited"])
 def test_a_trickling_ping_expires_both_attempts_without_bypassing_studio(
-    project: Path, quick_ping: None, framing: str
+    project: Path, expire_mid_trickle: None, framing: str
 ) -> None:
     with _trickling_ping(framing) as (port, requests, stop):
         announce_studio_host(project, _host(port=port))
@@ -743,7 +769,7 @@ def test_cancel_posts_the_run_and_token_to_studio() -> None:
 @pytest.mark.timeout(8)
 @pytest.mark.parametrize("framing", ["headers", "content-length", "chunked", "close-delimited"])
 def test_cancel_acknowledgment_has_one_deadline_and_closes_response(
-    quick_ping: None, monkeypatch: pytest.MonkeyPatch, framing: str
+    expire_mid_trickle: None, monkeypatch: pytest.MonkeyPatch, framing: str
 ) -> None:
     responses: list[http.client.HTTPResponse] = []
     original_getresponse = http.client.HTTPConnection.getresponse
