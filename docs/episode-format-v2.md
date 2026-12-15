@@ -227,8 +227,11 @@ History snapshots carry the object with the timeline. The core model and timelin
 renderer support this state. Host Restore commands and occurrence proxy variants
 require separate integration.
 
-`timeline.duration_sec` retains the pre-punch extent when a range Cut removes the
-last clips; duration and default Bounce still include the resulting silence.
+`timeline.duration_sec` retains the pre-punch extent when a range Cut (`gap` mode) removes the
+last clips; duration and default Bounce still include the resulting silence. A Script cut
+(`ripple` mode) shortens it, and its decision is stored with `scope="session"` on an exact
+range: `EditDecision.scope` has no new field or enum, and an older exact cut stored as
+`selected_tracks` still punches.
 `TimelineComment.timeline_spans` optionally carries ordered selected islands;
 `timeline_start`/`timeline_end` remain their display envelope and `track_ids`
 preserves selected lanes.

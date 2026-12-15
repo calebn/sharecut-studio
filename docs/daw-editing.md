@@ -546,26 +546,52 @@ A successful change marks the selected transcript user-edited and clears timing-
 
 ## Exact selected ranges
 
-### Decision: Range actions edit exact, sealed targets
+### Superseded decision: Range actions edit exact, sealed targets
 
 <!-- decision
 id: D-exact-range-targets
-status: accepted
+status: superseded
 date: 2026-10-03
 decided-by: calebn
 evidence:
 - #532 contextual range actions, shipped in #932
 enforced-by:
 - tests/test_selected_range.py::test_exact_cut_keeps_repeated_source_unselected_tracks_and_gaps
+superseded-by: D-script-cut-ripples-all-tracks
+-->
+
+Superseded on 2026-12-07 for Script cuts. This decision made every selected-track range Cut punch a hole in place. The owner approved that a Script cut ripples all tracks. What stays: a range target is sealed, Mute is local to the selected clip occurrences, and a Cut from the timeline range selection still punches a hole.
+
+### Decision: A Script cut ripples every dialogue track, and a timeline range Cut punches
+
+<!-- decision
+id: D-script-cut-ripples-all-tracks
+status: accepted
+date: 2026-12-07
+decided-by: calebn
+supersedes: D-exact-range-targets
+evidence:
+- #5061 Journey F slice 9 finding 5-A: after a Script cut the ruler and the Player pill disagreed (the pill said 0.3 s removed, the ruler still read 1:00) and the other speaker's lane kept playing across the cut
+- Owner approval, Caleb 2026-12-07 06:14Z, message cmsg_01JPrLKppEDPeYGwF77MLf6JTLUkwV7JMBvXkBgDC8YYRh, "Script cut ripples all tracks"
+enforced-by:
+- tests/test_selected_range.py::test_a_ripple_cut_closes_every_dialogue_lane_and_shortens_the_session
+- tests/test_selected_range.py::test_a_ripple_cut_is_one_undo_that_restores_clips_comments_and_chapters
+- tests/test_selected_range.py::test_a_ripple_record_carries_a_seam_inverse_and_restores_the_span_once
+- tests/test_selected_range.py::test_a_ripple_counts_the_span_once_for_two_intervals_and_two_speakers
+- tests/test_selected_range.py::test_a_proposed_ripple_is_pending_and_the_host_approval_ripples
+- tests/test_selected_range.py::test_a_legacy_selected_tracks_pending_cut_still_punches
+- tests/test_selected_range.py::test_a_timeline_range_cut_keeps_punching_a_hole
+- tests/test_selected_range.py::test_exact_cut_keeps_repeated_source_unselected_tracks_and_gaps
 - tests/test_selected_range.py::test_mute_is_local_to_occurrence
 - tests/test_selected_range.py::test_exact_cut_uses_canonical_microfades_and_preserves_outer_edges
 - tests/test_selected_range.py::test_bulk_exact_approval_composes_same_clip_baseline_and_one_undo
 - tests/test_selected_range.py::test_media_change_invalidates_proposal
+- tests/test_range_ripple_peer_speech.py::test_a_human_ripple_over_peer_speech_applies_and_records_what_it_cut
 - docs-sync: decision-exact-ranges
 -->
 
 A range target is a timeline footprint plus explicit lanes, the clip
-occurrences under it and seals on their media. Selected-track range Cut punches holes in place. Mute adds silence only to the selected clip occurrences. Repeated copies of the same recording remain separate targets. A changed clip placement or media revision rejects the whole action and asks for reselection. The media seal covers every recording on a selected lane, so adding a recording to that lane can require reselection even outside the chosen window.
+occurrences under it and seals on their media. A Script cut (selected words, or Find's **Cut all**) sends `EditSelectedRange` with `mode: ripple`. The decision is stored with `scope="session"`, so a proposal that a Commenter or an agent makes and the host later approves ripples as well. Applying it closes the span on every dialogue track, shortens the timeline and leaves a Seam, in one History step. A cut from the timeline range selection (`mode: gap`, the default) still punches holes in place, and so does an older pending exact cut stored with `scope="selected_tracks"`. Mute adds silence only to the selected clip occurrences. Repeated copies of the same recording remain separate targets. A changed clip placement or media revision rejects the whole action and asks for reselection. The media seal covers every recording on a selected lane, so adding a recording to that lane can require reselection even outside the chosen window.
 
 Drag empty lane space, Shift-drag a clip body, or arm **Select range** in the
 Edit corner (touch). Ordinary unarmed clip drags still
@@ -618,7 +644,7 @@ Reviewed bleed targets reuse the exact occurrence-local MUTE workflow; they pres
 
 ### Implementation notes
 
-Exact selected ranges use `edits/range_target.py` (the sealed target and its checks) and `edits/range_edits.py` (the edit). The sealed target names timeline intervals, destination lanes, clip occurrences, and opaque media revisions. Approval and pending audition use that kernel. Cut leaves holes and later placements stay aligned. A whole range action uses one workspace mutation and one History Undo. `EditSelectedRange` takes `targets[]` (1 to 64, each up to 1000 intervals): one decision per target with ids `command_id`, `command_id:1`, and so on, all in that one mutation. Targets that cover the same time on a shared track are refused (`overlapping_targets`). The Script Find bar's Select all selects every match as one range, and Cut all sends one target per speaker track set in one command. `Track.timeline_empty` distinguishes a fully removed lane from implicit raw media.
+Exact selected ranges use `edits/range_target.py` (the sealed target and its checks) and `edits/range_edits.py` (the edit). The sealed target names timeline intervals, destination lanes, clip occurrences, and opaque media revisions. Approval and pending audition use that kernel. A `mode: gap` Cut leaves holes and later placements stay aligned. A `mode: ripple` Cut (a Script cut) is stored as a `scope="session"` decision, so the approval of a pending one ripples too: `_range_candidate` punches the gap cuts first, then `_ripple_ranges` closes the ripple spans on every dialogue lane through the same writer a Tighten cut uses. It writes one `edit_selected_range` record per merged span, with a typed `ReinsertClips` inverse, no `exact_range` (so the span counts once in the edit impact) and the `cut_speech` it cut. `edit_time_behavior` reads the scope, so a session exact cut follows the ripple peer-speech rules. A proposal over another speaker's speech is held as `peer_speech`; a host or Editor Script cut over it applies and records it. Music and bed tracks do not ripple. A whole range action uses one workspace mutation and one History Undo. `EditSelectedRange` takes `targets[]` (1 to 64, each up to 1000 intervals): one decision per target with ids `command_id`, `command_id:1`, and so on, all in that one mutation. Targets that cover the same time on a shared track are refused (`overlapping_targets`). The Script Find bar's Select all selects every match as one range, and Cut all sends one target per speaker track set in one command. `Track.timeline_empty` distinguishes a fully removed lane from implicit raw media.
 
 Manual reviewed bleed targets submit a pending exact-range MUTE through the existing document command service (`propose_range_mute_tool`), and interactive host approval applies it through the same range mutation and history path.
 
