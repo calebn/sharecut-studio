@@ -31,4 +31,5 @@ class UploadPartAck(TypedDict):
     landed: bool
     land_failed: bool
     newly_acked: bool
+    rearmed: bool
     kind: str

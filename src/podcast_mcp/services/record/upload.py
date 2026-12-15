@@ -17,6 +17,10 @@ from typing import IO, Any, Literal, NamedTuple
 from podcast_mcp.models import EpisodeProject, record_artifacts_dir
 from podcast_mcp.services.record.state import ROOM_TONE_DURATION_SEC
 from podcast_mcp.services.record.upload_results import UploadFileRow, UploadPartAck, UploadStatus
+from podcast_mcp.services.record.upload_sweep import (
+    pending_record_upload_bytes,
+    sweep_stale_record_uploads,
+)
 from podcast_mcp.services.session_sync import (
     cached_store,
     connect_session_db,
@@ -42,7 +46,6 @@ CLIPPING_PARAM_MAX_CHARS = 4096
 RECORD_UPLOAD_MAX_PARTS = 256
 RECORD_UPLOAD_MAX_ASSEMBLED = 512 * 1024 * 1024
 RECORD_UPLOAD_PENDING_QUOTA = 2 * RECORD_UPLOAD_MAX_ASSEMBLED
-RECORD_UPLOAD_TTL_SEC = 7 * 24 * 3600
 RECORD_UPLOAD_COPY_CHUNK = 1024 * 1024
 UPLOAD_KIND_KEEPER = "keeper"
 UPLOAD_KIND_ROOM_TONE = "room_tone"
@@ -306,34 +309,6 @@ def cached_record_upload_store(
     )
     assert store is not None
     return store
-
-
-def pending_record_upload_bytes(root: Path) -> int:
-    if not root.is_dir():
-        return 0
-    total = 0
-    for path in root.rglob("*"):
-        try:
-            if path.is_file():
-                total += path.stat().st_size
-        except OSError:
-            continue
-    return total
-
-
-def sweep_stale_record_uploads(root: Path, *, ttl_sec: int = RECORD_UPLOAD_TTL_SEC) -> int:
-    if not root.is_dir():
-        return 0
-    now = time.time()
-    removed = 0
-    for part_file in root.rglob("*.part"):
-        try:
-            if now - part_file.stat().st_mtime > ttl_sec:
-                part_file.unlink(missing_ok=True)
-                removed += 1
-        except OSError:
-            continue
-    return removed
 
 
 @dataclass(frozen=True)
@@ -703,6 +678,23 @@ class RecordUploadStore:
                     segment_index,
                     expected_sha256,
                     expected_sha256,
+                ),
+            )
+            return cursor.rowcount == 1
+
+    def rearm_room_tone(self, session_id: str, participant_id: str, file_sha256: str) -> bool:
+        with store_access(self._workspace_ref, self._lock):
+            cursor = self._conn.execute(
+                "UPDATE record_upload_files SET land_failed_ns = NULL, land_conflict_reason = NULL "
+                "WHERE session_id = ? AND take_index = ? AND participant_id = ? "
+                "AND segment_index = ? AND file_sha256 = ? AND acked_ns IS NOT NULL "
+                "AND landed_ns IS NULL AND land_failed_ns IS NOT NULL",
+                (
+                    session_id,
+                    ROOM_TONE_TAKE_INDEX,
+                    participant_id,
+                    ROOM_TONE_SEGMENT_INDEX,
+                    file_sha256,
                 ),
             )
             return cursor.rowcount == 1
@@ -1205,10 +1197,7 @@ class RecordUploadService:
             )
             if upload_kind == UPLOAD_KIND_ROOM_TONE:
                 existing_file = self._store.file_row(
-                    session_id=sid,
-                    take_index=take,
-                    participant_id=pid,
-                    segment_index=segment,
+                    session_id=sid, take_index=take, participant_id=pid, segment_index=segment
                 )
                 different_part = known is not None and known != expected
                 different_file = (
@@ -1222,10 +1211,7 @@ class RecordUploadService:
                 held = sum(
                     int(row["byte_length"])
                     for row in self._store.parts(
-                        session_id=sid,
-                        take_index=take,
-                        participant_id=pid,
-                        segment_index=segment,
+                        session_id=sid, take_index=take, participant_id=pid, segment_index=segment
                     )
                     if int(row["part_seq"]) != seq
                 )
@@ -1261,10 +1247,7 @@ class RecordUploadService:
             and declared_parts is not None
             and len(
                 self._store.parts(
-                    session_id=sid,
-                    take_index=take,
-                    participant_id=pid,
-                    segment_index=segment,
+                    session_id=sid, take_index=take, participant_id=pid, segment_index=segment
                 )
             )
             != declared_parts
@@ -1293,7 +1276,7 @@ class RecordUploadService:
                 segment_index=segment,
                 truncated=clipping_truncated,
             )
-        newly_acked = False
+        newly_acked = rearmed = False
         if final:
             newly_acked = self._assemble(
                 session_id=sid,
@@ -1303,11 +1286,9 @@ class RecordUploadService:
                 file_sha256=str(file_sha256),
                 kind=upload_kind,
             )
+            rearmed = not newly_acked and self._resend_room_tone(sid, pid, upload_kind, file_sha256)
         existing = self._store.file_row(
-            session_id=sid,
-            take_index=take,
-            participant_id=pid,
-            segment_index=segment,
+            session_id=sid, take_index=take, participant_id=pid, segment_index=segment
         )
         return {
             "acked": True,
@@ -1319,8 +1300,15 @@ class RecordUploadService:
             "landed": bool(existing and existing.get("landed")),
             "land_failed": bool(existing and existing.get("land_failed")),
             "newly_acked": newly_acked,
+            "rearmed": rearmed,
             "kind": upload_kind,
         }
+
+    def _resend_room_tone(self, sid: str, pid: str, kind: str, file_sha256: str | None) -> bool:
+        if kind != UPLOAD_KIND_ROOM_TONE:
+            return False
+        self._drop_room_tone_parts(sid, pid)
+        return self._store.rearm_room_tone(sid, pid, str(file_sha256))
 
     def _part_path(
         self,
@@ -1407,14 +1395,17 @@ class RecordUploadService:
         with operation(project_ref(self._project)), _ingest_lock(sid, UPLOAD_KIND_ROOM_TONE, pid):
             self._clear_room_tone(sid, pid)
 
-    def _clear_room_tone(self, session_id: str, participant_id: str) -> None:
-        take = ROOM_TONE_TAKE_INDEX
-        segment = ROOM_TONE_SEGMENT_INDEX
+    def _drop_room_tone_parts(self, session_id: str, participant_id: str) -> None:
         part_dir = self._root / session_id / "room_tone" / participant_id
         if part_dir.is_dir():
             for path in part_dir.rglob("*"):
                 if path.is_file():
                     path.unlink(missing_ok=True)
+
+    def _clear_room_tone(self, session_id: str, participant_id: str) -> None:
+        take = ROOM_TONE_TAKE_INDEX
+        segment = ROOM_TONE_SEGMENT_INDEX
+        self._drop_room_tone_parts(session_id, participant_id)
         acked = self._acked_path(
             session_id, take, participant_id, segment, kind=UPLOAD_KIND_ROOM_TONE
         )
@@ -1546,7 +1537,12 @@ class RecordUploadService:
             participant_id=participant_id,
             segment_index=segment_index,
         )
-        if existing and existing["file_sha256"] == file_sha256:
+        dest = self._acked_path(session_id, take_index, participant_id, segment_index, kind=kind)
+        if (
+            existing
+            and existing["file_sha256"] == file_sha256
+            and (kind != UPLOAD_KIND_ROOM_TONE or dest.is_file())
+        ):
             return False
         parts = self._store.parts(
             session_id=session_id,
@@ -1565,7 +1561,6 @@ class RecordUploadService:
             raise RecordUploadError("room tone too large")
         if total_pcm + 44 > RECORD_UPLOAD_MAX_ASSEMBLED:
             raise RecordUploadError("assembled file too large")
-        dest = self._acked_path(session_id, take_index, participant_id, segment_index, kind=kind)
         header = pcm_wav_header(total_pcm, KEEPER_SAMPLE_RATE)
         digest = ""
 
