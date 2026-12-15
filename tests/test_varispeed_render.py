@@ -28,6 +28,7 @@ from podcast_mcp.engines.timeline_render import (
     track_grid,
 )
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, TrackRole
+from podcast_mcp.models.episode import ClipMuteRegion
 
 DEFAULTS = load_defaults()
 RATE = 48000
@@ -249,3 +250,54 @@ def test_a_drifting_leaf_offset_follows_source_time() -> None:
     )
     # At rate 1 the offset is the old constant, bit for bit.
     assert steady.offset_at(5.0) == steady.timeline_start - steady.source.src_start
+
+
+def test_a_mute_region_inside_a_drifting_clip_silences_its_drifted_span(tmp_path: Path) -> None:
+    clip = _clip()
+    clip.mute_regions = [ClipMuteRegion(start_s=4.0, end_s=5.0)]
+    project = _project(tmp_path, [clip])
+    stem = _render(project)
+    fade = clip.mute_regions[0].fade_out_ms / 1000 * SCALE + 0.002
+    silent_from, silent_to = clip.source_to_timeline(4.0), clip.source_to_timeline(5.0)
+    # The span sits where the varispeed puts source seconds 4 to 5, 4 ms later than at rate 1.
+    assert silent_from == pytest.approx(0.5 + 3.0 * SCALE)
+    silent = slice(round((silent_from + fade) * RATE), round((silent_to - fade) * RATE))
+    assert np.abs(stem[silent]).max() == 0
+    wanted = _expected(clip, stem.size)
+    for heard in (
+        slice(round(1.0 * RATE), round((silent_from - 0.01) * RATE)),
+        slice(round((silent_to + fade + 0.01) * RATE), round(8.0 * RATE)),
+    ):
+        assert np.abs(stem[heard] - wanted[heard]).max() < 2e-3
+
+
+def test_clips_at_different_rates_on_one_track_each_play_at_their_own(tmp_path: Path) -> None:
+    fast = _clip(id="a", source_start=1.0, source_end=4.0)
+    slow = _clip(id="b", ppm=-PPM, source_start=5.0, source_end=8.0, timeline_start=5.0)
+    project = _project(tmp_path, [fast, slow])
+    assert sorted(node.rate for node in _varispeeds(project)) == pytest.approx(
+        [1 - PPM * 1e-6, SCALE], abs=1e-6
+    )
+    stem = _render(project)
+    assert stem.size == round(slow.timeline_end * RATE)
+    wanted = _expected(fast, stem.size) + _expected(slow, stem.size)
+    for clip in (fast, slow):
+        inside = slice(
+            round((clip.timeline_start + 0.1) * RATE), round((clip.timeline_end - 0.1) * RATE)
+        )
+        assert np.abs(stem[inside] - wanted[inside]).max() < 2e-3
+    gap = slice(
+        round((fast.timeline_end + 0.01) * RATE), round((slow.timeline_start - 0.01) * RATE)
+    )
+    assert np.abs(stem[gap]).max() == 0
+
+
+def test_an_untimed_clip_still_plays_its_source_samples_bit_for_bit(tmp_path: Path) -> None:
+    project = _project(tmp_path, [_clip(ppm=0)])
+    assert _varispeeds(project) == []
+    stem = _render(project)
+    source = _read(Path(project.workspace_path()) / "raw" / "host.wav")
+    # Timeline 0.5 plays source 1.0: away from the edges the stem is the source, unresampled.
+    body = slice(round(0.6 * RATE), round(8.4 * RATE))
+    shift = round(0.5 * RATE)
+    assert np.array_equal(stem[body], source[body.start + shift : body.stop + shift])
