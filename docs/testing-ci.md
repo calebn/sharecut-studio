@@ -270,6 +270,12 @@ The supported Python floor remains 3.11, Ruff targets `py311`, and mypy targets
 collection, exclusions, worker policy, marker selection, and both 95% gates
 remain unchanged.
 
+A test that outlives its 60 s `--timeout` alarm, because the main thread is blocked
+where the signal handler cannot end it, is named by `faulthandler_timeout = 120`: pytest
+dumps every thread's stack to stderr once a test has run for 120 s. The setting is
+diagnostic only and fails nothing (the 46-minute `pytest-shard (6)` hang in #5917 left
+no test name in the quiet log).
+
 ### Object-store fixture allocation
 
 `tests/conftest.py` allocates one private object-store parent per pytest worker

@@ -151,6 +151,7 @@ packages = ["src/podcast_mcp", "src/podcast_relay"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+faulthandler_timeout = 120
 pythonpath = ["src", "."]
 markers = [
     "e2e: uses tests/fixtures/aligned_dialogue (or PODCAST_E2E_PROJECT override)",
