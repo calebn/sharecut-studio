@@ -212,14 +212,15 @@ longer opens word correction (it selects the word), and there is no Select
 mode to hold. See the next decision. The legacy panel keeps its tests until
 it is deleted.
 
-### Decision: The Script pane selects by click, drag and long press
+### Superseded decision: The Script pane selects by click, drag and long press
 
 <!-- decision
 id: D-script-gestures
-status: accepted
+status: superseded
 date: 2026-10-28
 decided-by: calebn
 supersedes: D-transcript-longpress-range
+superseded-by: D-script-caret-click
 evidence:
 - "Operator decisions, 2026-10-28: Fix text starts only on Enter, F2 or a double-click or double-tap on a word, and typing never edits; a word selection across tracks covers the range on both tracks; in-text joins stay until the Seam inspector lands"
 - "#2294 W2-gestures: the Script pane could not start a selection by mouse drag, double-click or long press"
@@ -233,15 +234,14 @@ enforced-by:
 - gui/web/e2e-storybook/script-gestures.spec.ts::on a phone a long press selects the word and a drag extends it without scrolling, then the grips show
 - gui/web/e2e-storybook/script-gestures.spec.ts::on a phone a finger that drifts 8 px before the hold still drags the selection out, and the pane does not scroll
 - gui/web/src/system/ScriptPane.gestures.test.tsx::a finger that drifts before the hold keeps the drag when Chrome moves its capture from the word to the body
-- gui/web/src/system/ScriptPane.gestures.test.tsx::never carries the swallow over: a click that arrives later with no pointerdown selects
 - docs-sync: decision-touch-input
 -->
 
 The Script pane has no modes, so one grammar covers mouse, touch and keys
 (design-system element 14):
 
-- A click or tap selects the word at once and seeks. It never waits for a
-  second click.
+- A click or tap placed a selection on the word at once and seeked. A later
+  decision (below) makes it a caret.
 - A mouse or pen drag from a word selects to the word under the pointer,
   across turns. A pill or a suggested run in the way is taken whole.
   Shift-click and Shift-drag extend from the selection's anchor.
@@ -262,6 +262,53 @@ Changed from the rule above: a hold that does not move selects the word
 instead of opening word correction, because Fix text now has its own gestures.
 A finger may drift a few pixels, inside the 10 px slop, before the hold arms
 without losing the drag.
+
+### Decision: A click places a caret, and a selection takes a double-click, a drag or a long press
+
+<!-- decision
+id: D-script-caret-click
+status: accepted
+date: 2026-12-07
+decided-by: calebn
+supersedes: D-script-gestures
+evidence:
+- "#5061 finding 2-A: a single click selected a word, raised the action bar and left Backspace one keystroke from a cut"
+- "Owner, 2026-12-07 06:14Z, cmsg_01JPrLKppEDPeYGwF77MLf6JTLUkwV7JMBvXkBgDC8YYRh: approved the caret grammar and a Backspace with only a caret cutting the word before it"
+enforced-by:
+- gui/web/src/system/ScriptPane.test.tsx::places the caret and seeks on a click
+- gui/web/src/system/ScriptPane.test.tsx::selects the word on a double-click and its sentence on a triple-click
+- gui/web/src/system/ScriptPane.test.tsx::hands Backspace with a caret to onDeleteBefore and takes the key
+- gui/web/src/system/ScriptPane.gestures.test.tsx::a tap places the caret, and a second tap on it soon after is a double tap
+- gui/web/src/system/ScriptPane.gestures.test.tsx::a double tap selects the word when no Fix text is offered
+- gui/web/src/system/ScriptPane.gestures.test.tsx::never carries the swallow over: a click that arrives later with no pointerdown places the caret
+- gui/web/src/stage/edit/script/ScriptHost.caret.test.tsx::places a caret before the word and selects nothing
+- gui/web/src/stage/edit/script/ScriptHost.caret.test.tsx::cuts the word before it as one undoable cut with the toast and the Tab chain
+- gui/web/src/stage/edit/script/ScriptHost.caret.test.tsx::while playing, pauses and selects the word under the playhead, whatever the caret
+- gui/web/src/stage/hosts/GuestScriptHost.select.test.tsx::Backspace on a word with only a caret is left to the window keymap
+- gui/web/src/commands/editVerbs.test.ts::cuts the word it is given, whatever is selected, through the range cut
+- gui/web/e2e/script-caret-delete.spec.ts::Backspace with a caret cuts the word before it, and Undo brings it back
+- docs-sync: decision-touch-input
+-->
+
+One click or tap on a Script word places a caret before it and seeks. It
+selects nothing, raises no action bar or dock, and writes only the playhead
+request to the Timeline.
+
+- A double-click on a word selects it, a triple-click selects its sentence, and
+  a drag or Shift-click selects from the caret. On touch a long press selects
+  the word and shows the grips, and a double tap opens Fix text. A Viewer or
+  Commenter has no Fix text, so a double tap selects the word for Hear and
+  Comment.
+- Backspace with only a caret cuts the word before it as one undoable cut,
+  with the cut toast and the Tab chain. Repeated presses walk back one word
+  each, over the seams they leave. A held key does nothing. While the
+  transport plays, Backspace still pauses and selects the playhead word.
+- Backspace with a selection cuts it, as before. The caret is held by the
+  Script, per tab, and acts only while a Script word has focus, so a caret left
+  behind never cuts after focus moves to the Timeline. Escape with a selection
+  clears it and leaves the caret at its start.
+- Touch has no Backspace route. The visible equivalent is a long press on the
+  word, then Cut in the dock.
 
 ### Superseded decision: A plain grab at a join rolls it
 
