@@ -21,6 +21,7 @@ from podcast_mcp.engines.audio import (
     SilenceAudio,
     SourceAudio,
     SourceFrameMapping,
+    VarispeedAudio,
     fade_duration,
     postorder,
     sources,
@@ -37,6 +38,7 @@ from podcast_mcp.engines.ffmpeg.render_filters import (
     automatic_gain_expression,
     mute_gain_expression,
     track_filter_af,
+    varispeed_filter,
 )
 from podcast_mcp.engines.media_seek import MediaSeek
 from podcast_mcp.engines.render_clock import (
@@ -409,15 +411,14 @@ class RenderMixin:
                                     0.0, 48000, 2, audio_start_sec=0.0, rebases_audio_reads=False
                                 )
                             )
-                        probe = silence_probe
-                        layout = f"{probe.channels}c"
+                        rate, layout = silence_probe.sample_rate, f"{silence_probe.channels}c"
+                        n = int(node.duration_sec * rate)
                         node_labels.append(
-                            emit(
-                                "",
-                                f"{_anullsrc(probe.sample_rate, layout)},"
-                                f"atrim=end_sample={int(node.duration_sec * probe.sample_rate)}",
-                            )
+                            emit("", f"{_anullsrc(rate, layout)},atrim=end_sample={n}")
                         )
+                    case VarispeedAudio():
+                        rate = forced or self.probe(sources(node.body)[0].path).sample_rate
+                        node_labels.append(emit(node_labels.pop(), varispeed_filter(node, rate)))
                 if not isinstance(node, MaskAudio):
                     if not isinstance(node, SourceAudio) and clock_path is not None:
                         label = f"[clock_{node_index}]"

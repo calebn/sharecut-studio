@@ -32,6 +32,7 @@ from podcast_mcp.engines.audio import (
     SequenceAudio,
     SilenceAudio,
     SourceAudio,
+    VarispeedAudio,
     delay_frames,
     fade_duration,
     postorder,
@@ -137,6 +138,9 @@ def plan_audio(
 ) -> Piece | None:
     if crossfade_curve != "tri" or _rereads_earlier_source(audio):
         return None
+    # A mask or a varispeed is left to the render, before any source is opened.
+    if any(isinstance(node, MaskAudio | VarispeedAudio) for node in postorder(audio)):
+        return None
     seek = MediaSeek.at(0, lead_sec=0.0)
     stack: list[Piece] = []
     for node in postorder(audio):
@@ -167,8 +171,6 @@ def plan_audio(
                 stack.append(_mix([at.start_sec for at in ats], parts, sample_rate))
             case OffSpeakerAudio():
                 stack.append(_off_speaker(stack.pop(), node, seek, sample_rate))
-            case MaskAudio():
-                return None
     return stack[0]
 
 

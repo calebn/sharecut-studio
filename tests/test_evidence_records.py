@@ -656,7 +656,9 @@ def test_a_record_that_is_read_is_the_newest_and_outlives_an_unread_one(
 # #2359: track_evidence.heard/_entry/_plan accept prebuilt unfiltered (Audio, curve) graphs while preserving exact decline/file-stamp semantics.
 # #5589: sample_grid/ungated_audio/lane_window take a per-piece drift scale; at scale 1 (every
 # clip a recorded key can name) they read the same samples, so recorded evidence is unchanged.
-EVIDENCE_CODE_PIN = "ca5d41e52ced3ad9"
+# #5589 part 2: a drifting clip's body sits in a VarispeedAudio, which plan_audio declines
+# before reading, so drift never reaches a record; scale-1 graphs are unchanged.
+EVIDENCE_CODE_PIN = "632d7176a555d40e"
 EVIDENCE_RECORD_REV_PIN = 3
 
 
@@ -689,6 +691,7 @@ TREE_AND_CONFIG_MODULES = (
     "mute_regions.py",
     "timeline_render.py",
     "timed_pieces.py",
+    "varispeed.py",
 )
 
 

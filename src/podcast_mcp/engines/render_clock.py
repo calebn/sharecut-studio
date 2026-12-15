@@ -23,6 +23,8 @@ from podcast_mcp.engines.audio import (
     RenderClock,
     SequenceAudio,
     SourceAudio,
+    VarispeedAudio,
+    delay_frames,
     postorder,
 )
 from podcast_mcp.engines.media_seek import MediaSeek
@@ -560,6 +562,12 @@ def _validate_flow(audio: Audio, clock: RenderClock, *, partial: bool) -> None:
             case OffSpeakerAudio():
                 children = [stack.pop()]
                 if producer.frames != children[0].consumer.frames:
+                    raise clock_error()
+            case VarispeedAudio():
+                children = [stack.pop()]
+                if not partial and producer.frames != delay_frames(
+                    node.duration_sec, producer.sample_rate
+                ):
                     raise clock_error()
             case SequenceAudio():
                 count = len(node.tail) + 1

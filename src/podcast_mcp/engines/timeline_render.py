@@ -51,6 +51,7 @@ from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.engines.room_tone_tiles import Tile, tile_at, tile_span
 from podcast_mcp.engines.session_timeline import clip_timeline_overlap_to_source
 from podcast_mcp.engines.timed_pieces import TimingHole, expand_timed_pieces
+from podcast_mcp.engines.varispeed import drift_body, source_frames
 from podcast_mcp.models import Clip, ClipJoinMode, EpisodeProject, FadeCurve, Track
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import run
@@ -855,12 +856,13 @@ def _spans_and_borrow(
             spans.append((start / grid.rate, end / grid.rate, None))
             cells.append(None)
             continue
-        path = _placement_source_path(project, track, clip, source_paths)
-        source_origin = grid.source_frame(path, clip.source_start) + start - first
+        path, scale = _placement_source_path(project, track, clip, source_paths), clip.time_scale
+        source_origin = grid.source_frame(path, clip.source_start)
+        source_origin += source_frames(start - first, scale)
         cells.append((start, end, source_origin))
         bounds = (
             grid.source_time(path, source_origin),
-            grid.source_time(path, source_origin + end - start),
+            grid.source_time(path, source_origin + source_frames(end - start, scale)),
         )
         spans.append((start / grid.rate, end / grid.rate, bounds))
     timeline_spans = [(start, end) if source is not None else None for start, end, source in spans]
@@ -919,15 +921,13 @@ def _stem_leaf_bounds(
     src: Path,
 ) -> tuple[float, float]:
     """The source range clip ``index`` plays in the whole stem, borrowed blends included."""
-    borrow_in = borrow[index]
-    borrow_out = borrow[index + 1] if index + 1 < len(borrow) else 0.0
+    scale, borrow_in = clip.time_scale, borrow[index] / clip.time_scale
+    borrow_out = (borrow[index + 1] if index + 1 < len(borrow) else 0.0) / scale
     if grid is not None:
-        source_origin = grid.source_frame(src, clip.source_start)
-        length = grid.frame(clip.timeline_end) - grid.frame(clip.timeline_start)
-        return (
-            grid.source_time(src, source_origin - grid.frame(borrow_in)),
-            grid.source_time(src, source_origin + length + grid.frame(borrow_out)),
-        )
+        origin = grid.source_frame(src, clip.source_start)
+        frames = grid.frame(clip.timeline_end) - grid.frame(clip.timeline_start)
+        end = origin + source_frames(frames, scale) + grid.frame(borrow_out)
+        return grid.source_time(src, origin - grid.frame(borrow_in)), grid.source_time(src, end)
     return clip.source_start - borrow_in, clip.source_end + borrow_out
 
 
@@ -965,17 +965,17 @@ def placed_track_audio(
             continue
         borrow_in = borrow[index]
         borrow_out = borrow[index + 1] if index + 1 < len(sorted_clips) else 0.0
-        src = _placement_source_path(project, track, clip, source_paths)
+        src, scale = _placement_source_path(project, track, clip, source_paths), clip.time_scale
+        lead, tail = borrow_in / scale, borrow_out / scale  # the borrows in source seconds
         if grid and (cell := cells[index]):
             start, end, source_origin = cell
-            source_start = grid.source_time(src, source_origin - grid.frame(borrow_in))
-            source_end = grid.source_time(src, source_origin + end - start + grid.frame(borrow_out))
+            source_start = grid.source_time(src, source_origin - grid.frame(lead))
+            count = source_frames(end - start, scale) + grid.frame(tail)
+            source_end = grid.source_time(src, source_origin + count)
             placed_start = (start - origin_frame) / grid.rate
             placed_end = (end - origin_frame) / grid.rate
         else:
-            source_start, source_end = source_bounds
-            source_start -= borrow_in
-            source_end += borrow_out
+            source_start, source_end = source_bounds[0] - lead, source_bounds[1] + tail
             placed_start, placed_end = timeline_start - clock_origin, timeline_end - clock_origin
         fill = _cached_gate_fill(project, track, src, source_paths)
         ignored = ignored_lookup.for_clip(clip)
@@ -1009,8 +1009,8 @@ def placed_track_audio(
             clip_id=clip.id,
             piece=pieces[index],
             source_id=clip.source_id,
-            reach_in=borrow_in,
-            reach_out=borrow_out,
+            reach_in=lead,
+            reach_out=tail,
         )
         stem_span = None
         if window and any(region.fill is not None for region in clip.mute_regions):
@@ -1042,6 +1042,8 @@ def placed_track_audio(
                 body = MaskAudio(
                     body, source_start, windows, clock, first_frame, source_rate, transforms
                 )
+        played = placed_end - placed_start + borrow_in + borrow_out
+        body = drift_body(body, scale, played, source_end - source_start)
         prepared.append(
             _PreparedClip(
                 clip,
@@ -1061,11 +1063,9 @@ def placed_track_audio(
             origin_frame=origin_frame,
             micro_fade_ms=micro_fade_ms,
         )
-    window_length = None
-    if window:
-        window_length = (
-            (grid.frame(window[1]) - origin_frame) / grid.rate if grid else window[1] - window[0]
-        )
+    window_length = window and (
+        (grid.frame(window[1]) - origin_frame) / grid.rate if grid else window[1] - window[0]
+    )
     return _place_clips(prepared, window_length=window_length, rate=grid.rate if grid else None)
 
 

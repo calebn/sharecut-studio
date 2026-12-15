@@ -168,7 +168,7 @@ def completed_audio_effects(
                     ids,
                     retained,
                     envelope,
-                    leaf.timeline_start + start - source.src_start,
+                    leaf.timeline_at(start),
                     before_leaf
                     if before_leaf is not None
                     and before_leaf.source.src_start <= start + SOURCE_GEOMETRY_TOLERANCE_SEC
@@ -193,10 +193,8 @@ def completed_audio_effects(
                     continue
                 local = replace(
                     ramp,
-                    start=max(
-                        source.src_start, source.src_start + ramp.start - leaf.timeline_start
-                    ),
-                    end=min(source.src_end, source.src_start + ramp.end - leaf.timeline_start),
+                    start=max(source.src_start, leaf.source_at(ramp.start)),
+                    end=min(source.src_end, leaf.source_at(ramp.end)),
                 )
                 result.append((local.start, local.end, CutJoin.SPLICE, True, local))
             if source.mute_spans:
@@ -441,8 +439,8 @@ def _joined_partners(first: PlacedSource, second: PlacedSource) -> bool:
         return False
     if abs(left.nominal_end - right.nominal_start) > tolerance:
         return False
-    overlap = left.reach_out + right.reach_in
-    joined_at = first.timeline_start + (left.src_end - left.src_start) - overlap
+    overlap = left.reach_out * first.rate + right.reach_in * second.rate
+    joined_at = first.timeline_start + (left.src_end - left.src_start) * first.rate - overlap
     return abs(second.timeline_start - joined_at) <= tolerance
 
 
