@@ -11,11 +11,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 import podcast_mcp.gui.routes.record_upload_http as upload_http
+from podcast_mcp.edits.record_placement import upsert_source
 from podcast_mcp.gui.server import create_app
-from podcast_mcp.models import load_project, save_project
+from podcast_mcp.models import Clip, Track, TrackRole, load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.record.commands import RecordCommand
+from podcast_mcp.services.record.landing import RecordLandingService
 from podcast_mcp.services.record.service import (
     RecordSessionService,
     next_record_client_seq,
@@ -29,6 +31,7 @@ from podcast_mcp.services.record.upload import (
     KEEPER_SAMPLE_RATE,
     ROOM_TONE_MAX_DURATION_SEC,
     ROOM_TONE_MAX_PCM_BYTES,
+    ROOM_TONE_SEGMENT_INDEX,
     ROOM_TONE_TAKE_INDEX,
     LandRollbackKey,
     RecordUploadError,
@@ -1027,22 +1030,58 @@ def test_host_room_tone_upload_and_replace(minimal_project, sample_wav, tmp_work
     assert empty.json()["room_tone_status"] == []
 
 
-def test_room_tone_before_the_first_staged_take_waits_without_failing(
-    minimal_project, sample_wav, tmp_workspace
-):
-    _isolate()
-    ws = _seed_premix(minimal_project, sample_wav)
-    room = ShareService(ws).create_record_room(target={"kind": "insert", "at_sec": 1.0})
-    client = TestClient(create_app())
-    svc = RecordSessionService(ws.project, session_id=room["session_id"])
-    svc.join(role="host", display_name="Host", client_id="host", connection_id="h1")
+INSERT_TARGET = {"kind": "insert", "at_sec": 1.0}
+REPLACE_TARGET = {"kind": "replace", "from_sec": 0.0, "to_sec": 1.0, "track_ids": ["host"]}
 
-    def upload(kind: str, samples: int):
+
+def _seed_host_audio(project) -> None:
+    """One dialogue track with a clip, which a replace target needs to name."""
+    project.tracks.append(Track(id="host", label="Host", role=TrackRole.DIALOGUE))
+    upsert_source(
+        project,
+        source_id="src-host",
+        rel="raw/src-host.wav",
+        speaker="Host",
+        duration_s=10.0,
+        sample_rate=48_000,
+        channels=1,
+    )
+    project.clips.append(
+        Clip(
+            id="host-clip",
+            track_id="host",
+            source_id="src-host",
+            source_start=0.0,
+            source_end=10.0,
+            timeline_start=0.0,
+        )
+    )
+
+
+class _HostRoom:
+    """A host in the lobby of a room with one target, uploading by the host route."""
+
+    def __init__(self, minimal_project, sample_wav, target):
+        _isolate()
+        self.ws = _seed_premix(minimal_project, sample_wav)
+        if target and target["kind"] == "replace":
+            self.ws.mutate("seed", "seeded", _seed_host_audio)
+        room = ShareService(self.ws).create_record_room(target=target)
+        self.path = str(minimal_project)
+        self.client = TestClient(create_app())
+        self.svc = RecordSessionService(self.ws.project, session_id=room["session_id"])
+        self.svc.join(role="host", display_name="Host", client_id="host", connection_id="h1")
+
+    def take(self) -> None:
+        _host_cmd(self.svc, "Start", now=1000)
+        _host_cmd(self.svc, "Stop", now=2000)
+
+    def upload(self, kind: str, samples: int = 64) -> dict:
         data, digest, wav_hash = _pcm_part(samples)
-        res = client.post(
+        res = self.client.post(
             "/api/record/upload",
             params={
-                "path": str(minimal_project),
+                "path": self.path,
                 "take_index": 0,
                 "segment_index": 0,
                 "part_seq": 0,
@@ -1057,19 +1096,110 @@ def test_room_tone_before_the_first_staged_take_waits_without_failing(
         assert res.status_code == 200, res.text
         return res.json()
 
-    def host_bed():
-        status = client.get("/api/record/upload", params={"path": str(minimal_project)})
+    def bed(self) -> dict:
+        status = self.client.get("/api/record/upload", params={"path": self.path})
         [bed] = status.json()["room_tone_status"]
         return bed
 
-    waiting = upload("room_tone", 64)
-    assert (waiting["file_ack"], waiting["landed"], waiting["land_failed"]) == (True, False, False)
-    assert (host_bed()["landed"], host_bed()["land_failed"]) == (False, False)
 
-    _host_cmd(svc, "Start", now=1000)
-    _host_cmd(svc, "Stop", now=2000)
-    assert upload("keeper", 200)["landed"] is True
-    assert (host_bed()["landed"], host_bed()["land_failed"]) == (True, False)
+def _land_does_not_complete(monkeypatch, during=None) -> None:
+    """A land that returns without landing anything, optionally doing `during(service)` first."""
+
+    def land(self, **_kwargs):
+        if during is not None:
+            during(self)
+        return {"clips": []}
+
+    monkeypatch.setattr(RecordLandingService, "land", land)
+
+
+def _answer(res: dict) -> tuple[bool, bool, bool]:
+    return res["file_ack"], res["landed"], res["land_failed"]
+
+
+@pytest.mark.parametrize("target", [INSERT_TARGET, REPLACE_TARGET], ids=["insert", "replace"])
+def test_room_tone_before_the_first_staged_take_waits_without_failing(
+    minimal_project, sample_wav, tmp_workspace, target
+):
+    room = _HostRoom(minimal_project, sample_wav, target)
+    assert _answer(room.upload("room_tone")) == (True, False, False)
+    assert (room.bed()["landed"], room.bed()["land_failed"]) == (False, False)
+
+    room.take()
+    assert room.upload("keeper", 200)["landed"] is True
+    assert (room.bed()["landed"], room.bed()["land_failed"]) == (True, False)
+
+
+@pytest.mark.parametrize("target", [None, {"kind": "start"}], ids=["end", "start"])
+def test_room_tone_that_does_not_land_fails_where_nothing_stages(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch, target
+):
+    room = _HostRoom(minimal_project, sample_wav, target)
+    _land_does_not_complete(monkeypatch)
+    assert _answer(room.upload("room_tone")) == (True, False, True)
+    assert room.bed()["land_failed"] is True
+
+
+def test_a_keeper_before_the_first_staged_take_that_does_not_land_fails(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    room = _HostRoom(minimal_project, sample_wav, INSERT_TARGET)
+    room.take()
+    _land_does_not_complete(monkeypatch)
+    assert _answer(room.upload("keeper", 200)) == (True, False, True)
+
+
+def test_room_tone_after_the_suggestion_is_staged_that_does_not_land_fails(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    room = _HostRoom(minimal_project, sample_wav, INSERT_TARGET)
+    room.take()
+    assert room.upload("keeper", 200)["landed"] is True
+    _land_does_not_complete(monkeypatch)
+    assert _answer(room.upload("room_tone")) == (True, False, True)
+
+
+def test_room_tone_the_land_already_failed_stays_failed_before_the_first_take(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    room = _HostRoom(minimal_project, sample_wav, INSERT_TARGET)
+
+    def fail_the_bed(landing) -> None:
+        [row] = landing._upload.room_tone_status(session_id=landing.session_id)
+        landing._upload.mark_land_failed(
+            session_id=landing.session_id,
+            take_index=int(row["take_index"]),
+            participant_id=str(row["participant_id"]),
+            segment_index=int(row["segment_index"]),
+            expected_sha256=row["file_sha256"],
+        )
+
+    _land_does_not_complete(monkeypatch, during=fail_the_bed)
+    assert _answer(room.upload("room_tone")) == (True, False, True)
+
+
+def test_room_tone_replaced_during_its_land_is_not_reported_waiting(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    room = _HostRoom(minimal_project, sample_wav, INSERT_TARGET)
+
+    def replace_the_bed(landing) -> None:
+        data, digest, wav_hash = _pcm_part(80)
+        landing._upload.ingest_part(
+            session_id=landing.session_id,
+            take_index=ROOM_TONE_TAKE_INDEX,
+            participant_id="p_host",
+            segment_index=ROOM_TONE_SEGMENT_INDEX,
+            part_seq=0,
+            data=data,
+            digest=digest,
+            file_sha256=wav_hash,
+            final=True,
+            kind="room_tone",
+        )
+
+    _land_does_not_complete(monkeypatch, during=replace_the_bed)
+    assert _answer(room.upload("room_tone")) == (True, False, True)
 
 
 def test_room_tone_replace_supersedes_acked_bed(minimal_project, sample_wav):
