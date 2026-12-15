@@ -285,6 +285,7 @@ def test_contract_inventory_is_explicit_and_unknown_additions_run_full() -> None
     assert set(native.NATIVE_CONTRACTS) - present == set()
     assert present <= set(native.NATIVE_CONTRACTS)
     assert {name for name, consumers in native.NATIVE_CONTRACTS.items() if consumers} == {
+        "actor-policy.json",
         "bootstrap-assets.json",
         "edit-surface.json",
         "ffmpeg-artifacts.json",

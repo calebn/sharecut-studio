@@ -139,6 +139,7 @@ NATIVE_WORKLOADS = (
 )
 
 NATIVE_CONTRACTS: dict[str, frozenset[NativeFamily]] = {
+    "actor-policy.json": PYTHON_NATIVE,
     "bootstrap-assets.json": PYTHON_NATIVE,
     "edit-surface.json": PYTHON_NATIVE,
     "ffmpeg-artifacts.json": PAYLOAD_NATIVE,
