@@ -1505,12 +1505,8 @@ def approve_edits(
                 continue
             project, report = applied
             measured.clear()
-            tl_start, track_ids, params, cuts = (
-                report.timeline_start,
-                report.track_ids,
-                report.params,
-                report.cuts,
-            )
+            tl_start, track_ids = report.timeline_start, report.track_ids
+            params, cuts = report.params, report.cuts
             if not track_ids:
                 continue
             archive_removal(
