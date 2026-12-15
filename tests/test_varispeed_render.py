@@ -254,19 +254,20 @@ def test_a_drifting_leaf_offset_follows_source_time() -> None:
 
 def test_a_mute_region_inside_a_drifting_clip_silences_its_drifted_span(tmp_path: Path) -> None:
     clip = _clip()
-    clip.mute_regions = [ClipMuteRegion(start_s=4.0, end_s=5.0)]
+    clip.mute_regions = [ClipMuteRegion(start_s=7.0, end_s=8.0)]
     project = _project(tmp_path, [clip])
     stem = _render(project)
     fade = clip.mute_regions[0].fade_out_ms / 1000 * SCALE + 0.002
-    silent_from, silent_to = clip.source_to_timeline(4.0), clip.source_to_timeline(5.0)
-    # The span sits where the varispeed puts source seconds 4 to 5, 4 ms later than at rate 1.
-    assert silent_from == pytest.approx(0.5 + 3.0 * SCALE)
+    silent_from, silent_to = clip.source_to_timeline(7.0), clip.source_to_timeline(8.0)
+    # Source seconds 7 to 8 play 6 to 7 ms later than at rate 1, more than the margins
+    # below, so a mute placed at rate-1 positions fails both the silence and the tone.
+    assert silent_from == pytest.approx(0.5 + 6.0 * SCALE)
     silent = slice(round((silent_from + fade) * RATE), round((silent_to - fade) * RATE))
     assert np.abs(stem[silent]).max() == 0
     wanted = _expected(clip, stem.size)
     for heard in (
-        slice(round(1.0 * RATE), round((silent_from - 0.01) * RATE)),
-        slice(round((silent_to + fade + 0.01) * RATE), round(8.0 * RATE)),
+        slice(round(1.0 * RATE), round((silent_from - 0.001) * RATE)),
+        slice(round((silent_to + fade) * RATE), round(8.4 * RATE)),
     ):
         assert np.abs(stem[heard] - wanted[heard]).max() < 2e-3
 
