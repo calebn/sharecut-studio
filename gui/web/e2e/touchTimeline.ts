@@ -217,11 +217,16 @@ export async function openTimeline(
 /**
  * Fit, then `steps` zoom-ins; returns px per second.
  *
+ * First lets the caller's last tap land: the timeline replays a tap's click
+ * from a zero-delay timer, and that click focuses the clip it hits. A timer
+ * queued after it fires after it, under page.clock too.
+ *
  * Focuses the ruler without a pointer. A click here can retry forever: if the
  * ruler moves during the first attempt, the retries scroll the timeline
  * sideways and leave the clicked point under the pinned track headers.
  */
 export async function setZoom(page: Page, steps: number): Promise<number> {
+  await page.evaluate(() => new Promise((landed) => setTimeout(landed)));
   const ruler = page.locator(".sys-ruler-body").first();
   await ruler.focus();
   await expect(ruler).toBeFocused();
