@@ -150,15 +150,41 @@ export function joinNameField(page: Page): Locator {
 /**
  * Fill the Join sheet's name and check that it holds `name`.
  *
- * The name lives in the page's own state and reaches the room through
- * `UpdateName` once the socket has joined, so a fill before the room echoes
- * this page's Join is safe (#764 lost it only when the old lobby remounted).
+ * Waits for the Join dialog's entrance animation and initial-focus frame to
+ * settle before typing so WebKit does not process `fill()` (`select()` +
+ * `focus()` + `insertText()`) while the sheet is mid-entrance. The name lives
+ * in the page's own state and reaches the room through `UpdateName` once the
+ * socket has joined, so a fill before the room echoes this page's Join is safe
+ * (#764 lost it only when the old lobby remounted).
  */
 export async function fillDisplayNameField(
   page: Page,
   name: string,
 ): Promise<void> {
   const field = joinNameField(page);
+  await expect
+    .poll(() =>
+      field.evaluate((el) => {
+        const dialog = el.closest('[role="dialog"]');
+        if (!dialog) return "no-dialog";
+        const panel = dialog.querySelector(".sys-join-dialog") ?? dialog;
+        for (
+          let node: Element | null = panel;
+          node;
+          node = node.parentElement
+        ) {
+          if (Number(getComputedStyle(node).opacity || 1) < 1) return "fading";
+        }
+        if (
+          panel.getAnimations().some((anim) => anim.playState === "running")
+        ) {
+          return "animating";
+        }
+        const active = document.activeElement;
+        return active && dialog.contains(active) ? "ready" : "unfocused";
+      }),
+    )
+    .toBe("ready");
   await field.fill(name);
   await expect(field).toHaveValue(name);
 }

@@ -1021,4 +1021,40 @@ describe("useDialogModal remount close restore", () => {
       screen.queryByRole("dialog", { name: "Remove the guest track?" }),
     ).toBeNull();
   });
+
+  it("does not re-invoke focus on the initial focus target when it already holds focus", () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+    try {
+      function App() {
+        const ref = useRef<HTMLInputElement>(null);
+        useLayoutEffect(() => {
+          ref.current?.focus();
+        }, []);
+        return (
+          <Dialog
+            open
+            onClose={() => undefined}
+            title="Join"
+            initialFocusRef={ref}
+          >
+            <input ref={ref} aria-label="Your name" />
+          </Dialog>
+        );
+      }
+
+      render(<App />);
+      const input = screen.getByRole("textbox", { name: "Your name" });
+      expect(input).toHaveFocus();
+      const spy = vi.spyOn(input, "focus");
+      for (const frame of frames.splice(0)) frame(0);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
