@@ -1702,8 +1702,8 @@ lane's latency steps from every latency-explained pair it shares with a track on
 reference clock (`BleedPair`, each searched around its `steady_lag` measured on the
 lane's media), in the lane's source time, with each step in a silence of its
 full-band envelope (RMS and sample peak both under their gates) and the step cost
-chosen per lane by cross-validation (`LagSteps.step_cost`). `conversation_align.py`
-(`_stepped_lanes`) places lanes on the clock outward from the reference, turns the
+chosen per lane by cross-validation (`LagSteps.step_cost`). `align_lag_steps.py`
+(`stepped_lanes`) places lanes on the clock outward from the reference, turns the
 segments into per-clip plans with a `ClipTiming`, and `apply_alignment_plans` slips the
 clip to its base shift and sets the timing map; a clip already at its recorded
 placement keeps its `meta.ingest_alignment` entry, so a re-run changes nothing. `apply_alignment_plans` reads a `bleed_lag_kept` plan, or a `hold` plan
