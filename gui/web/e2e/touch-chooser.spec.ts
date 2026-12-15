@@ -17,6 +17,7 @@ import {
   createRelocatedE2eProject,
   removeRelocatedE2eProject,
 } from "./liveProject";
+import { setRootFontSize } from "./rootFontSize";
 import { switchE2eProject } from "./shareableProject";
 import { openProject } from "./stageNav";
 import type { Theme } from "./theme";
@@ -1143,6 +1144,131 @@ test("overflow control has an explicit safe touch route", async ({
   await tapChooserControl(cdp, p, previousTargets(p));
   await expect(chooser(p)).toHaveAttribute("aria-label", /page 3 of/);
   await closeChooser(p);
+  expect(writes).toEqual([]);
+  await p.close();
+});
+
+test("the fan at 360x844 and 200% text stays inside the screen, counts its targets and marks the selected one", async ({
+  page,
+  context,
+}) => {
+  const touchMin = 44;
+  const clearance = 28;
+  await openProject(page, projectPath);
+  await buildFixture(page);
+  const { page: p, cdp } = await newTouchPage(context);
+  const writes = watchCommands(p);
+  await openTimeline(p, "phone", "light", { width: 360, height: 844 });
+  await setRootFontSize(p, 32);
+  await setZoom(p, 0);
+  const clip = await centerOf(p, `${lane} [data-hit-kind="clip"]`);
+  await touch(cdp, "touchStart", [clip]);
+  await touch(cdp, "touchEnd");
+  await p.clock.runFor(300);
+  await expect
+    .poll(async () => (await pickState(p)).selectedClips)
+    .toHaveLength(1);
+
+  const at = await clusterPoint(p, "edge");
+  await touch(cdp, "touchStart", [at]);
+  await p.clock.runFor(HOLD_MS);
+  await expect(chooser(p)).toBeVisible();
+
+  const caption = p.locator(".edit-target-chooser-caption");
+  await expect(caption).toHaveAttribute("data-count", "");
+  const total = Number(
+    (await chooser(p).getAttribute("aria-label"))?.match(
+      /Targets here, (\d+)/,
+    )?.[1],
+  );
+  expect(total).toBeGreaterThan(1);
+  await expect(caption).toHaveText(`${total} targets here`);
+
+  const fan = await chips(p).evaluateAll(
+    (items, point) =>
+      items.map((el) => {
+        const rect = el.getBoundingClientRect();
+        const dx = Math.max(rect.left - point.x, 0, point.x - rect.right);
+        const dy = Math.max(rect.top - point.y, 0, point.y - rect.bottom);
+        const hit = document.elementFromPoint(
+          rect.x + rect.width / 2,
+          rect.y + rect.height / 2,
+        );
+        return {
+          label: el.getAttribute("aria-label") ?? "",
+          width: rect.width,
+          height: rect.height,
+          inside:
+            rect.left >= 0 &&
+            rect.top >= 0 &&
+            rect.right <= innerWidth &&
+            rect.bottom <= innerHeight,
+          gap: Math.hypot(dx, dy),
+          reachable: hit !== null && el.contains(hit),
+        };
+      }),
+    at,
+  );
+  expect(fan.length).toBeGreaterThan(1);
+  for (const chip of fan) {
+    expect(chip.inside, chip.label).toBe(true);
+    expect(chip.width, chip.label).toBeGreaterThanOrEqual(touchMin);
+    expect(chip.height, chip.label).toBeGreaterThanOrEqual(touchMin);
+    expect(chip.gap, chip.label).toBeGreaterThanOrEqual(clearance - 1);
+    expect(chip.reachable, chip.label).toBe(true);
+  }
+
+  const selected = chooser(p).locator("[data-selected]");
+  const selectedLabels = fan
+    .map((chip) => chip.label)
+    .filter((label) => label.endsWith(", selected"));
+  expect(selectedLabels.length).toBeGreaterThan(0);
+  await expect(selected).toHaveCount(selectedLabels.length);
+  for (const chip of await selected.all()) {
+    await expect(chip).toHaveAttribute("aria-label", /, selected$/);
+    const mark = chip.locator(".edit-target-chooser-mark");
+    await expect(mark).toBeVisible();
+    const markBox = (await mark.boundingBox())!;
+    const chipBox = (await chip.boundingBox())!;
+    expect(markBox.width).toBeGreaterThan(0);
+    expect(markBox.x).toBeGreaterThanOrEqual(0);
+    expect(markBox.x + markBox.width).toBeLessThanOrEqual(360);
+    expect(markBox.y).toBeGreaterThanOrEqual(0);
+    expect(markBox.y + markBox.height).toBeLessThanOrEqual(844);
+    expect(markBox.x).toBeGreaterThanOrEqual(chipBox.x);
+    expect(markBox.x + markBox.width).toBeLessThanOrEqual(
+      chipBox.x + chipBox.width + 4,
+    );
+  }
+  await expect(
+    chooser(p)
+      .locator(".edit-target-chooser-chip:not([data-selected])")
+      .first(),
+  ).not.toHaveAttribute("aria-label", /, selected$/);
+  const captionBox = (await caption.boundingBox())!;
+  expect(captionBox.x).toBeGreaterThanOrEqual(0);
+  expect(captionBox.x + captionBox.width).toBeLessThanOrEqual(360);
+  expect(captionBox.y).toBeGreaterThanOrEqual(0);
+  expect(captionBox.y + captionBox.height).toBeLessThanOrEqual(844);
+  await expectPageChooserAxe(p);
+
+  await touch(cdp, "touchEnd");
+  await p.clock.runFor(250);
+  await closeChooser(p);
+
+  let tapped = 0;
+  for (let index = 0; index < fan.length; index++) {
+    expect(await openAt(cdp, p, at)).toBe(true);
+    const chip = chips(p).nth(index);
+    if (await chip.getAttribute("data-chooser-control")) {
+      await closeChooser(p);
+      continue;
+    }
+    await tapChooserControl(cdp, p, chip);
+    await expect(chooser(p)).toHaveCount(0);
+    tapped += 1;
+  }
+  expect(tapped).toBeGreaterThan(1);
   expect(writes).toEqual([]);
   await p.close();
 });
