@@ -154,6 +154,7 @@ generated-check:
 	uv run python scripts/export_pipeline_params.py --check
 	uv run python scripts/export_bootstrap_unsupported.py --check
 	uv run python scripts/export_roles.py --check
+	uv run python scripts/export_actor_policy.py --check
 	uv run python scripts/export_api_types.py --check
 
 # Docs-sync gate for this branch (the same check CI runs on the PR diff). Judges commits,
@@ -192,6 +193,7 @@ schema-export:
 	uv run python scripts/export_project_types.py
 	uv run python scripts/export_pipeline_params.py
 	uv run python scripts/export_roles.py
+	uv run python scripts/export_actor_policy.py
 	uv run python scripts/export_api_types.py
 
 # Static type checks; global strict across src/podcast_mcp, src/podcast_relay, and scripts (see [tool.mypy]).

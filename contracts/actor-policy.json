@@ -1,0 +1,1317 @@
+{
+  "agent_review_off": "hold and propose read as allow; refuse and allow_own unchanged",
+  "commands": {
+    "AcceptSessionSuggestion": {
+      "agent": {
+        "reason": "deciding a proposal is the host's job",
+        "rule": "refuse"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "refuse",
+        "host_person": "allow"
+      }
+    },
+    "AddAction": {
+      "agent": {
+        "reason": "a note; changes no audio and closes nothing",
+        "rule": "allow"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
+    "AddChapter": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "AddComment": {
+      "agent": {
+        "reason": "a note; changes no audio and closes nothing",
+        "rule": "allow"
+      },
+      "verdicts": {
+        "guest_commenter": "allow",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
+    "AddEffect": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "AddReply": {
+      "agent": {
+        "reason": "a note; changes no audio and closes nothing",
+        "rule": "allow"
+      },
+      "verdicts": {
+        "guest_commenter": "allow",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
+    "AddSocialClip": {
+      "agent": {
+        "reason": "an unapproved candidate; approval and export are the host's",
+        "rule": "allow"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
+    "AddTrack": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "ApplyAutoEdits": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "ApplyDucking": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "ApplyEditPlan": {
+      "agent": {
+        "form": "review_required",
+        "rule": "propose"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "propose",
+        "host_person": "allow"
+      }
+    },
+    "ApplyFadeRecommendationList": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "ApplyFadeRecommendations": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "ApplySuggestedActions": {
+      "agent": {
+        "reason": "deciding a proposal is the host's job",
+        "rule": "refuse"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "refuse",
+        "host_person": "allow"
+      }
+    },
+    "ApplyTranscriptCleanup": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "ApproveEdits": {
+      "agent": {
+        "reason": "deciding a proposal is the host's job",
+        "rule": "refuse"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "refuse",
+        "host_person": "allow"
+      }
+    },
+    "ApproveSocialClips": {
+      "agent": {
+        "reason": "deciding a proposal is the host's job",
+        "rule": "refuse"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "refuse",
+        "host_person": "allow"
+      }
+    },
+    "ClearExtractedRoomToneBed": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "ClearFeedField": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "CorrectTranscriptPhrase": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "CorrectTranscriptWord": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "CrossfadeJoins": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "CutRange": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "DeleteChapter": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "DeleteClip": {
+      "agent": {
+        "form": "structural",
+        "rule": "propose"
+      },
+      "verdicts": {
+        "guest_commenter": "propose",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "propose",
+        "host_person": "allow"
+      }
+    },
+    "DeleteComment": {
+      "agent": {
+        "reason": "the agent's own comment",
+        "rule": "allow_own"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow_own",
+        "host_person": "allow"
+      }
+    },
+    "DeleteSnapshot": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "DeleteSocialClip": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "DuplicateSegment": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "EditSelectedRange": {
+      "agent": {
+        "form": "range",
+        "rule": "propose"
+      },
+      "verdicts": {
+        "guest_commenter": "propose",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "propose",
+        "host_person": "allow"
+      }
+    },
+    "ExtractRoomToneBed": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "FadeJoins": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "FillRoomTone": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "ImportMediaBatch": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "InsertGap": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "InsertSegment": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "LabelSpeakerWindow": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "MoveByText": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "MoveClips": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "MoveSegment": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "PasteSegment": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "PrecorrectTranscript": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "ProposeChapter": {
+      "agent": {
+        "reason": "already a proposal; the host decides it",
+        "rule": "allow"
+      },
+      "verdicts": {
+        "guest_commenter": "allow",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
+    "ProposeDucking": {
+      "agent": {
+        "reason": "already a proposal; the host decides it",
+        "rule": "allow"
+      },
+      "verdicts": {
+        "guest_commenter": "allow",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
+    "ProposeEnvelope": {
+      "agent": {
+        "reason": "already a proposal; the host decides it",
+        "rule": "allow"
+      },
+      "verdicts": {
+        "guest_commenter": "allow",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
+    "ProposeSocialClips": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "ProposeTighten": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "ReconcileTranscript": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "RedoHistory": {
+      "agent": {
+        "reason": "moves the host's history head; an agent withdraws its own work with RejectEdits",
+        "rule": "refuse"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "refuse",
+        "host_person": "allow"
+      }
+    },
+    "RejectEdits": {
+      "agent": {
+        "reason": "withdraws the agent's own proposal",
+        "rule": "allow_own"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow_own",
+        "host_person": "allow"
+      }
+    },
+    "RejectSocialClips": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "RemoveEffect": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "RemoveTrack": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "RenameProject": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "RenameSnapshot": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "ReorderTrack": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "ReplaceTranscriptMatches": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "ResolveComment": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "RestoreAppliedEdit": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "RestoreClipBleed": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "RestoreHistory": {
+      "agent": {
+        "reason": "moves the host's history head; an agent withdraws its own work with RejectEdits",
+        "rule": "refuse"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "refuse",
+        "host_person": "allow"
+      }
+    },
+    "RippleDeleteText": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "RollClipJoin": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SaveSnapshot": {
+      "agent": {
+        "reason": "protective; a checkpoint changes nothing",
+        "rule": "allow"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
+    "SelectSessionTake": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SetActionDone": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "allow",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SetClipFade": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SetClipGain": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SetClipJoin": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SetClipsFade": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SetClipsGain": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SetEffectBypass": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SetEnvelope": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SetFeedField": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SetFeedShow": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SetJoinFadeLimit": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SetJoinMode": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SetRecordSessionName": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SetTrackFader": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SetTrackMedia": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SetTrackMeta": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SetTrackMute": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SetTranscriptWordAutomatic": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SetTranscriptWordSuppressed": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SetTranscriptWordTiming": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SetTranscriptWordsIgnored": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "ShortenWordGaps": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SkipSessionSuggestion": {
+      "agent": {
+        "reason": "deciding a proposal is the host's job",
+        "rule": "refuse"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "refuse",
+        "host_person": "allow"
+      }
+    },
+    "SplitAtTime": {
+      "agent": {
+        "form": "structural",
+        "rule": "propose"
+      },
+      "verdicts": {
+        "guest_commenter": "propose",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "propose",
+        "host_person": "allow"
+      }
+    },
+    "StageTextMatchCut": {
+      "agent": {
+        "form": "review_required",
+        "rule": "propose"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "propose",
+        "host_person": "allow"
+      }
+    },
+    "StageTimeRangeCut": {
+      "agent": {
+        "form": "review_required",
+        "rule": "propose"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "propose",
+        "host_person": "allow"
+      }
+    },
+    "StageUtteranceCut": {
+      "agent": {
+        "form": "review_required",
+        "rule": "propose"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "propose",
+        "host_person": "allow"
+      }
+    },
+    "StageWordsCut": {
+      "agent": {
+        "form": "review_required",
+        "rule": "propose"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "propose",
+        "host_person": "allow"
+      }
+    },
+    "StripSilence": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SuggestPendingEdit": {
+      "agent": {
+        "reason": "already a proposal; the host decides it",
+        "rule": "allow"
+      },
+      "verdicts": {
+        "guest_commenter": "allow",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
+    "SuppressBleed": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SuppressLowAudibility": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "TrimClipEdge": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "UndeleteSnapshot": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "UndoHistory": {
+      "agent": {
+        "reason": "moves the host's history head; an agent withdraws its own work with RejectEdits",
+        "rule": "refuse"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "refuse",
+        "host_person": "allow"
+      }
+    },
+    "UpdateChapter": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "UpdateComment": {
+      "agent": {
+        "reason": "the agent's own comment",
+        "rule": "allow_own"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow_own",
+        "host_person": "allow"
+      }
+    },
+    "UpdatePendingEdit": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "allow_own",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "UpdateSegment": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "UpdateSocialClip": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "UpdateSocialClipDetails": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "VerifyTranscript": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    }
+  }
+}

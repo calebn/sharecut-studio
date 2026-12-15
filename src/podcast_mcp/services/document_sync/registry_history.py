@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from podcast_mcp.models.agent_policy import Allow
 from podcast_mcp.services.collaboration import ReviewRole
 from podcast_mcp.services.document_sync import payloads_history as p
 from podcast_mcp.services.document_sync.command_spec import (
     GENERIC_CLI,
     GENERIC_MCP,
     GUI_SENT,
+    HOLD,
+    MOVES_HEAD,
     CommandSpec,
     named,
 )
@@ -24,6 +27,7 @@ HISTORY_COMMAND_SPECS: dict[str, CommandSpec] = {
         gui=GUI_SENT,
         mcp=named("history_undo"),
         cli=named("podcast undo"),
+        agent=MOVES_HEAD,
     ),
     "RedoHistory": CommandSpec(
         payload=p.RedoHistoryPayload,
@@ -32,6 +36,7 @@ HISTORY_COMMAND_SPECS: dict[str, CommandSpec] = {
         gui=GUI_SENT,
         mcp=named("history_redo"),
         cli=named("podcast redo"),
+        agent=MOVES_HEAD,
     ),
     "RestoreHistory": CommandSpec(
         payload=p.RestoreHistoryPayload,
@@ -40,6 +45,7 @@ HISTORY_COMMAND_SPECS: dict[str, CommandSpec] = {
         gui=GUI_SENT,
         mcp=named("history_restore_tool", GENERIC_MCP),
         cli=named("podcast history restore", GENERIC_CLI),
+        agent=MOVES_HEAD,
     ),
     "SaveSnapshot": CommandSpec(
         payload=p.SaveSnapshotPayload,
@@ -48,6 +54,7 @@ HISTORY_COMMAND_SPECS: dict[str, CommandSpec] = {
         gui=GUI_SENT,
         mcp=named("history_snapshot_save_tool", GENERIC_MCP),
         cli=named("podcast history snapshot save", GENERIC_CLI),
+        agent=Allow("protective; a checkpoint changes nothing"),
     ),
     "RenameSnapshot": CommandSpec(
         payload=p.RenameSnapshotPayload,
@@ -56,6 +63,7 @@ HISTORY_COMMAND_SPECS: dict[str, CommandSpec] = {
         gui=GUI_SENT,
         mcp=named("history_snapshot_rename_tool", GENERIC_MCP),
         cli=named("podcast history snapshot rename", GENERIC_CLI),
+        agent=HOLD,
     ),
     "DeleteSnapshot": CommandSpec(
         payload=p.DeleteSnapshotPayload,
@@ -64,6 +72,7 @@ HISTORY_COMMAND_SPECS: dict[str, CommandSpec] = {
         gui=GUI_SENT,
         mcp=named("history_snapshot_delete_tool", GENERIC_MCP),
         cli=named("podcast history snapshot delete", GENERIC_CLI),
+        agent=HOLD,
     ),
     "UndeleteSnapshot": CommandSpec(
         payload=p.UndeleteSnapshotPayload,
@@ -72,5 +81,6 @@ HISTORY_COMMAND_SPECS: dict[str, CommandSpec] = {
         gui=GUI_SENT,
         mcp=named("history_snapshot_undelete_tool", GENERIC_MCP),
         cli=named("podcast history snapshot undelete", GENERIC_CLI),
+        agent=HOLD,
     ),
 }

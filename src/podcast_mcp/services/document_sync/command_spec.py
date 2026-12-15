@@ -3,18 +3,36 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from podcast_mcp.models.agent_policy import AgentRule, Allow, AllowOwn, Hold, Refuse
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import ReviewRole
+from podcast_mcp.services.document_sync.command_summary import (
+    Describer,
+    default_describer,
+    generic_describer,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 
 Handler = Callable[[ProjectWorkspace, dict[str, Any]], Mapping[str, Any]]
 PreviewHandler = Callable[[ProjectWorkspace, Mapping[str, Any]], Mapping[str, Any] | None]
 Family = Literal["comments", "transcript", "structural"]
+GuestCapability = Literal["comment", "reply", "action"]
+
+
+HOLD = Hold()
+ALREADY_A_PROPOSAL = Allow("already a proposal; the host decides it")
+NOTE_ONLY = Allow("a note; changes no audio and closes nothing")
+OWN_PROPOSAL = AllowOwn("withdraws the agent's own proposal")
+OWN_COMMENT = AllowOwn("the agent's own comment")
+HOST_DECIDES = Refuse("deciding a proposal is the host's job")
+MOVES_HEAD = Refuse(
+    "moves the host's history head; an agent withdraws its own work with RejectEdits"
+)
 
 
 @dataclass(frozen=True)
@@ -90,7 +108,11 @@ class CommandSpec:
     ``submit_document_command_tool`` and ``podcast doc submit`` refuse the type (the named tool
     does something a bare submit cannot); ``None`` means the generic surfaces accept it.
     ``preview`` is an optional read-only hook returning a preview result without mutating or
-    journaling, or ``None`` when the command should run as a real edit.
+    journaling, or ``None`` when the command should run as a real edit. ``agent`` is the rule for
+    the host's MCP agent and has no default, so a new command cannot reach agents unchosen.
+    ``guest_capability`` is the capability a comments-family command needs from a share.
+    ``commenter_own_only`` limits a Commenter to the author's own pending edits.
+    ``describe`` summarises a payload for the host; it defaults to the generic describer.
     """
 
     payload: type[BaseModel]
@@ -104,8 +126,26 @@ class CommandSpec:
     family: Family | None = None
     generic_refusal: str | None = None
     preview: PreviewHandler | None = None
+    agent: AgentRule = field(kw_only=True)
+    guest_capability: GuestCapability | None = field(default=None, kw_only=True)
+    commenter_own_only: bool = field(default=False, kw_only=True)
+    describe: Describer = field(default=default_describer, kw_only=True)
 
     def __post_init__(self) -> None:
+        if self.describe is default_describer:
+            object.__setattr__(self, "describe", generic_describer(self.payload.__name__))
+        if self.commenter_own_only and not (
+            self.guest is ReviewRole.COMMENTER and self.editor_applies
+        ):
+            raise CodedValueError(
+                "only a command a Commenter proposes and an Editor applies can be own-only",
+                code="command_spec_invalid",
+            )
+        if self.guest_capability is not None and self.family != "comments":
+            raise CodedValueError(
+                "only a comments-family command takes a guest capability",
+                code="command_spec_invalid",
+            )
         if self.host_only_reason is not None and not self.host_only_reason.strip():
             raise CodedValueError("a host-only command needs a reason", code="command_spec_invalid")
         if self.host_only_reason and self.guest is not None:

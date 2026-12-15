@@ -1,0 +1,124 @@
+from __future__ import annotations
+
+import re
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from typing import Any
+
+MAX_TEXT = 160
+SPAN_KEYS: tuple[tuple[str, str], ...] = (
+    ("start", "end"),
+    ("start_sec", "end_sec"),
+    ("source_start", "source_end"),
+)
+OVERRIDE_KEY = "override_audio_checks"
+HIDDEN_KEYS = ("stage_id",)
+HIDDEN_PREFIXES = ("expected",)
+HIDDEN_SUFFIXES = ("_token",)
+
+
+@dataclass(frozen=True)
+class Summary:
+    text: str
+    span: tuple[float, float] | None
+    track_ids: tuple[str, ...]
+
+
+Describer = Callable[[Mapping[str, Any]], Summary]
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _span(payload: Mapping[str, Any]) -> tuple[float, float] | None:
+    for low, high in SPAN_KEYS:
+        if _is_number(payload.get(low)) and _is_number(payload.get(high)):
+            return (float(payload[low]), float(payload[high]))
+    return None
+
+
+def _track_ids(payload: Mapping[str, Any]) -> tuple[str, ...]:
+    ids = [payload["track_id"]] if isinstance(payload.get("track_id"), str) else []
+    ids += [t for t in payload.get("track_ids") or [] if isinstance(t, str)]
+    return tuple(dict.fromkeys(ids))
+
+
+def _label(payload_name: str) -> str:
+    words = re.sub(r"(?<!^)(?=[A-Z])", " ", payload_name.removesuffix("Payload")).lower()
+    return words[:1].upper() + words[1:]
+
+
+def _hidden(key: str) -> bool:
+    return (
+        key.startswith("_")
+        or key in HIDDEN_KEYS
+        or key.startswith(HIDDEN_PREFIXES)
+        or key.endswith(HIDDEN_SUFFIXES)
+    )
+
+
+def _field(key: str, value: object) -> str | None:
+    if key == OVERRIDE_KEY:
+        return "overrides audio checks" if value is True else None
+    if isinstance(value, list):
+        ids = [item["id"] for item in value if isinstance(item, Mapping) and "id" in item]
+        return (
+            f"{key}: {len(value)} ({', '.join(map(str, ids))})" if ids else f"{key}: {len(value)}"
+        )
+    if _is_number(value) or isinstance(value, str | bool):
+        return f"{key} {value}"
+    return None
+
+
+def generic_describer(payload_name: str) -> Describer:
+    label = _label(payload_name)
+
+    def describe(payload: Mapping[str, Any]) -> Summary:
+        keys = sorted((k for k in payload if not _hidden(k)), key=lambda k: k != OVERRIDE_KEY)
+        fields = [f for key in keys if (f := _field(key, payload[key])) is not None]
+        text = f"{label} ({', '.join(fields)})" if fields else label
+        if len(text) > MAX_TEXT:
+            text = text[: MAX_TEXT - 1] + "…"
+        return Summary(text, _span(payload), _track_ids(payload))
+
+    return describe
+
+
+def default_describer(payload: Mapping[str, Any]) -> Summary:
+    return generic_describer("Command")(payload)
+
+
+def describe_add_chapter(payload: Mapping[str, Any]) -> Summary:
+    return Summary(f"Add chapter {payload.get('title')!r} at {payload.get('time')}s", None, ())
+
+
+def describe_split_at_time(payload: Mapping[str, Any]) -> Summary:
+    return Summary(f"Split the timeline at {payload.get('at_time')}s", None, ())
+
+
+def describe_rename_project(payload: Mapping[str, Any]) -> Summary:
+    return Summary(f"Rename the project to {payload.get('name')!r}", None, ())
+
+
+def describe_set_feed_show(payload: Mapping[str, Any]) -> Summary:
+    show_id = payload.get("show_id")
+    text = (
+        "Unlink the episode from its show"
+        if show_id is None
+        else f"Link the episode to show {show_id!r}"
+    )
+    return Summary(text, None, ())
+
+
+def describe_restore_clip_bleed(payload: Mapping[str, Any]) -> Summary:
+    target = payload.get("target") or {}
+    region = target.get("region") or {}
+    span = (
+        (float(region["start_s"]), float(region["end_s"]))
+        if _is_number(region.get("start_s")) and _is_number(region.get("end_s"))
+        else None
+    )
+    track_ids = _track_ids(target)
+    where = f" on track {track_ids[0]}" if track_ids else ""
+    return Summary(f"Restore {target.get('kind')} bleed{where}", span, track_ids)
