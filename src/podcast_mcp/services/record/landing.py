@@ -88,6 +88,7 @@ from podcast_mcp.services.record.landing_rollback import (
     registration_present,
     revert_registration,
 )
+from podcast_mcp.services.record.landing_room_tone import copy_room_tone, room_tone_missing
 from podcast_mcp.services.record.landing_start import (
     close_start_tail,
     is_start_session,
@@ -1079,7 +1080,7 @@ class RecordLandingService:
                     progress.advance()
                     continue
                 sample_rate, channels, samples = wav_pcm_info(acked)
-                rel = _copy_room_tone(self.workspace.project, acked, self.session_id, pid)
+                rel = copy_room_tone(self.workspace.project, acked, self.session_id, pid)
                 room_tone_copied.append(
                     {
                         "participant_id": pid,
@@ -1156,7 +1157,7 @@ class RecordLandingService:
         # ``_copied_raw_matches``, the source/clip/track upserts, and
         # ``_land_live_comments``, which upserts by id. The earlier inputs come from
         # the record session store (``snap`` offsets, ``fallback``) or only widen what
-        # is re-applied (the room-tone set from ``_room_tone_missing``).
+        # is re-applied (the room-tone set from ``room_tone_missing``).
         # Re-registering a bed is an idempotent upsert, so a stale planning read
         # cannot drop or corrupt newer project state.
         skipped_conflicts: list[dict[str, Any]] = []
@@ -2376,17 +2377,6 @@ def _staged_source_missing(
     return project.source_by_id(source_id) is None
 
 
-def _room_tone_missing(
-    project: EpisodeProject, session_id: str, track_id: str, staged: bool = False
-) -> bool:
-    if staged:
-        suggestion = session_suggestion_for(project, session_id)
-        return suggestion is None or all(bed.track_id != track_id for bed in suggestion.room_tone)
-    track = project.track_by_id(track_id)
-    # An extracted bed is the pipeline's stand-in: a recorded bed still lands over it.
-    return track is None or track.room_tone is None or track.room_tone_origin is not None
-
-
 def pending_rows(
     project: EpisodeProject,
     upload: RecordUploadService,
@@ -2437,19 +2427,12 @@ def pending_rows(
         and (str(row["participant_id"]) not in removed or str(row["participant_id"]) in kept)
         and (
             not row.get("landed")
-            or _room_tone_missing(
+            or room_tone_missing(
                 project, session_id, track_id_for(str(row["participant_id"])), staged
             )
         )
     ]
     return pending, beds
-
-
-def room_tone_raw_rel(session_id: str, participant_id: str) -> str:
-    """Return the session-qualified raw path for a room-tone bed."""
-    sid = parse_session_id(session_id)
-    pid = parse_participant_id(participant_id)
-    return f"raw/room-tone/{sid}/{pid}.wav"
 
 
 def _copy_into_raw(
@@ -2478,15 +2461,6 @@ def _copy_into_raw(
     copy_file_atomic(acked, dest)
     rel = str(dest.relative_to(ws)).replace("\\", "/")
     return dest, rel
-
-
-def _copy_room_tone(
-    project: EpisodeProject, acked: Path, session_id: str, participant_id: str
-) -> str:
-    ws = Path(project.workspace_dir)
-    rel = room_tone_raw_rel(session_id, participant_id)
-    copy_file_atomic(acked, ws / rel)
-    return rel
 
 
 def _closed_message(suggestion: SessionSuggestion) -> str:

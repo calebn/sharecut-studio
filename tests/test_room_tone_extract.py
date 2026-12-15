@@ -37,13 +37,13 @@ from podcast_mcp.models import (
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.history import HistoryService
 from podcast_mcp.services.document.room_tone_bed import RoomToneBedService
-from podcast_mcp.services.record.landing import _room_tone_missing
 from podcast_mcp.services.record.landing_rollback import (
     capture_prior,
     prior_from_json,
     prior_to_json,
     revert_registration,
 )
+from podcast_mcp.services.record.landing_room_tone import room_tone_missing
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -349,10 +349,10 @@ def test_a_recorded_bed_clears_the_extracted_origin(tmp_path: Path) -> None:
 
 def test_a_recorded_bed_still_lands_over_an_extracted_one(tmp_path: Path) -> None:
     service, ws = _service(tmp_path, _host_audio(SPEECH_THEN_ROOM))
-    assert _room_tone_missing(ws.project, "s1", "host")
+    assert room_tone_missing(ws.project, "s1", "host")
     service.extract_room_tone_bed(track_id="host")
 
-    assert _room_tone_missing(ws.project, "s1", "host")
+    assert room_tone_missing(ws.project, "s1", "host")
     place_room_tone(
         ws.project,
         track_id="host",
@@ -362,7 +362,7 @@ def test_a_recorded_bed_still_lands_over_an_extracted_one(tmp_path: Path) -> Non
         sample_rate=SR,
         channels=1,
     )
-    assert not _room_tone_missing(ws.project, "s1", "host")
+    assert not room_tone_missing(ws.project, "s1", "host")
 
 
 def test_rolling_a_landing_back_restores_the_extracted_origin(tmp_path: Path) -> None:
