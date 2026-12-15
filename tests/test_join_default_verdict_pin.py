@@ -51,18 +51,18 @@ DETECTORS = [
     "late_energy_ratio",
 ]
 
-# One CI run moved two cases by 0.02 (level_drop 0.4546 -> 0.4347, pitch_level_jump 0.4373 -> 0.4578)
-# and a re-run of the same commit passed, so the risk is pinned loosely. The verdict string and the
-# detector list stay exact; pitch_level_jump sits 0.022 under the 0.48 fail line, so a bigger shift
-# fails the verdict assert instead of passing here. The cause of the swing is tracked in #2269.
-RISK_TOLERANCE = 0.03
+# The 0.02 swing once seen between CI runs (#2269) came from lpc_to_lsf: Q(z)'s trivial root
+# at w = 0 evaluated to rounding noise whose sign depended on the OpenBLAS kernel the runner's
+# CPU picked, and one sign added a near-zero LSF. With that root pinned, every x86 kernel
+# gives the same risks to four places, so the pin is tight again.
+RISK_TOLERANCE = 0.002
 
 # case -> {join_sec: (verdict, risk)}
 GOLDEN: dict[str, dict[float, tuple[str, float]]] = {
     "clean": {1.5: ("review", 0.4733), 3.0: ("fail", 0.5364)},
-    "click": {1.5: ("fail", 0.5103), 3.0: ("fail", 0.5364)},
-    "level_drop": {1.5: ("review", 0.4733), 3.0: ("review", 0.4275)},
-    "pitch_level_jump": {1.5: ("review", 0.4764), 3.0: ("review", 0.4578)},
+    "click": {1.5: ("fail", 0.5100), 3.0: ("fail", 0.5364)},
+    "level_drop": {1.5: ("review", 0.4733), 3.0: ("review", 0.4347)},
+    "pitch_level_jump": {1.5: ("review", 0.4764), 3.0: ("review", 0.4377)},
 }
 
 
@@ -128,7 +128,7 @@ def test_default_verdicts_match_the_pre_removal_golden(case: str, tmp_path: Path
     for join, (verdict, risk) in GOLDEN[case].items():
         got_verdict, got_risk, got_names = observed[join]
         assert got_verdict == verdict
-        assert got_risk == pytest.approx(risk, abs=RISK_TOLERANCE)
+        assert got_risk == pytest.approx(risk, abs=RISK_TOLERANCE), (case, join, got_risk)
         assert got_names == DETECTORS
 
 
