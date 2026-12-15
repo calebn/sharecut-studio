@@ -64,6 +64,7 @@ HELPERS = (
 
 RAW_WRITES: dict[str, int] = {
     "config/runtime.py": 1,  # O_CREAT|O_EXCL first-writer-wins relay host_id file
+    "edits/approve_window_log.py": 1,  # opt-in append-only JSONL log
     "edits/join_labels.py": 1,  # append-only JSONL verdict log
     "segments/import_staging.py": 1,  # chunked partial upload handle before os.replace
     "services/collaboration/review_versions.py": 6,  # dir_fd+O_NOFOLLOW+O_EXCL, Linux FICLONE, and O_RDONLY scanner matches
