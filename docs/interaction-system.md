@@ -184,7 +184,9 @@ queue still decides it through `rejectEdits`, which keeps the audio).
    The armed state is announced (`timeline/touchGrammar.ts` `announceArmed`)
    and cleared when the gesture ends or the surface changes. When overlapping
    targets open the chooser, a lift without a pick leaves it open with the
-   caption "Tap an item, or tap away", announced once. An active chip takes
+   caption "Tap an item, or tap away", announced once. Before any chip is under
+   the finger the caption counts the targets, and the selected target's chip
+   carries a check badge. An active chip takes
    the caption; keyboard focus movement retires the hint for that open. If
    more than five hits overlap, More and Back reach every ranked hit in the
    fan after the opening finger lifts, without committing a pick. Tap away

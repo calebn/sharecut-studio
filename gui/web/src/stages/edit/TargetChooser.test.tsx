@@ -41,6 +41,10 @@ const css = readFileSync(
   join(dir, "../../styles/partials/stage-edit.css"),
   "utf8",
 );
+const markCss = readFileSync(
+  join(dir, "../../styles/partials/stage-edit-chooser-mark.css"),
+  "utf8",
+);
 const source = readFileSync(join(dir, "TargetChooser.tsx"), "utf8");
 
 const bounds = { left: 0, top: 0, right: 600, bottom: 400 };
@@ -406,13 +410,17 @@ describe("TargetChooser chips", () => {
 describe("TargetChooser caption", () => {
   it("shows the label of the chip a finger is over, and only that one", () => {
     const { rerender, container } = render(<TargetChooser {...props()} />);
-    expect(container.querySelector(".edit-target-chooser-caption")).toBeNull();
+    expect(
+      container.querySelector(".edit-target-chooser-caption"),
+    ).toHaveTextContent("3 targets here");
     rerender(<TargetChooser {...props({ over: "comment-1" })} />);
     const caption = container.querySelector(".edit-target-chooser-caption");
     expect(caption).toHaveTextContent("Check the level here");
     expect(caption).toHaveAttribute("aria-hidden", "true");
     rerender(<TargetChooser {...props({ over: "gone" })} />);
-    expect(container.querySelector(".edit-target-chooser-caption")).toBeNull();
+    expect(
+      container.querySelector(".edit-target-chooser-caption"),
+    ).toHaveTextContent("3 targets here");
   });
 
   it("marks exactly the chip over, by id", () => {
@@ -489,7 +497,7 @@ describe("TargetChooser lifted hint", () => {
 
   it("shows no hint unless lifted", () => {
     const { container } = render(<TargetChooser {...props()} />);
-    expect(caption(container)).toBeNull();
+    expect(caption(container)).not.toHaveAttribute("data-hint");
     expect(container.querySelector("[data-hint]")).toBeNull();
   });
 
@@ -519,6 +527,101 @@ describe("TargetChooser lifted hint", () => {
   it("has no accessibility violations lifted", async () => {
     const { container } = render(
       <TargetChooser {...props({ lifted: true })} />,
+    );
+    await expectNoA11yViolations(container);
+  });
+});
+
+describe("TargetChooser count caption", () => {
+  const caption = (container: HTMLElement) =>
+    container.querySelector<HTMLElement>(".edit-target-chooser-caption");
+
+  it("counts the targets when nothing is over and the finger is not lifted", () => {
+    const { container } = render(<TargetChooser {...props()} />);
+    expect(caption(container)).toHaveTextContent("3 targets here");
+    expect(caption(container)).toHaveAttribute("data-count", "");
+    expect(caption(container)).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("counts every target across pages, not the chips on the page", () => {
+    const many = Array.from({ length: 7 }, (_, i) => ({
+      ...clip,
+      id: `clip-${i}`,
+    }));
+    const { container } = render(
+      <TargetChooser {...props({ targets: many })} />,
+    );
+    expect(caption(container)).toHaveTextContent("7 targets here");
+  });
+
+  it("gives way to the lifted hint and to the label of the chip over", () => {
+    const { container, rerender } = render(
+      <TargetChooser {...props({ lifted: true })} />,
+    );
+    expect(caption(container)).toHaveTextContent("Tap an item, or tap away");
+    expect(caption(container)).not.toHaveAttribute("data-count");
+    rerender(<TargetChooser {...props({ over: "clip-1" })} />);
+    expect(caption(container)).toHaveTextContent("Maya take 2");
+    expect(caption(container)).not.toHaveAttribute("data-count");
+  });
+
+  it("has no accessibility violations", async () => {
+    const { container } = render(<TargetChooser {...props()} />);
+    await expectNoA11yViolations(container);
+  });
+});
+
+describe("TargetChooser selected mark", () => {
+  const selectedClip = { ...clip, selected: true };
+
+  it("marks only the selected chip, hidden from the accessibility tree", () => {
+    render(<TargetChooser {...props({ targets: [selectedClip, comment] })} />);
+    const [marked, plain] = chips();
+    expect(marked).toHaveAttribute("data-selected", "");
+    expect(plain).not.toHaveAttribute("data-selected");
+    const mark = marked?.querySelector(".edit-target-chooser-mark");
+    expect(mark).toHaveAttribute("aria-hidden", "true");
+    expect(plain?.querySelector(".edit-target-chooser-mark")).toBeNull();
+  });
+
+  it("leaves the chip's accessible name to the host's label", () => {
+    render(
+      <TargetChooser
+        {...props({
+          targets: [
+            { ...selectedClip, label: "Maya take 2, selected" },
+            comment,
+          ],
+        })}
+      />,
+    );
+    expect(first(chips())).toHaveAccessibleName("Clip, Maya take 2, selected");
+  });
+
+  it("does not move the fan", () => {
+    const geometry = () =>
+      chips().map((chip) => [chip.style.left, chip.style.top]);
+    const { rerender } = render(<TargetChooser {...props()} />);
+    const before = geometry();
+    rerender(
+      <TargetChooser {...props({ targets: [selectedClip, comment, point] })} />,
+    );
+    expect(geometry()).toEqual(before);
+  });
+
+  it("thickens the ring and draws a mark in the overlay's own colours", () => {
+    expect(markCss).toMatch(
+      /\.edit-target-chooser-chip\[data-selected\] \{\s*--edit-chooser-ring-width: 0\.3125rem;/,
+    );
+    expect(markCss).toMatch(
+      /\.edit-target-chooser-mark \{[^}]*background: var\(--color-text-on-overlay\);[^}]*color: var\(--color-bg-overlay\);/,
+    );
+    expect(markCss).not.toMatch(/\d\s*px\b/);
+  });
+
+  it("has no accessibility violations", async () => {
+    const { container } = render(
+      <TargetChooser {...props({ targets: [selectedClip, comment] })} />,
     );
     await expectNoA11yViolations(container);
   });

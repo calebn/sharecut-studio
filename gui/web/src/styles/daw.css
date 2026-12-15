@@ -25,6 +25,7 @@
 @import "./partials/stage-frame.css";
 @import "./partials/stage-people.css";
 @import "./partials/stage-edit.css";
+@import "./partials/stage-edit-chooser-mark.css";
 @import "./partials/stage-edit-compose.css";
 @import "./partials/stage-hosts.css";
 @import "./partials/save-light.css";

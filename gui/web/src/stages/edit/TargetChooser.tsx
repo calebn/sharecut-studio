@@ -42,6 +42,7 @@ export type ChooserTarget = {
    * tag is hidden from AT; its text is in the accessible name.
    */
   tag?: string;
+  selected?: boolean;
 };
 
 export type TargetChooserProps = {
@@ -62,6 +63,9 @@ export type TargetChooserProps = {
 
 /** The caption after a lift that picks nothing (#4947 F10); the host also speaks it once. */
 export const CHOOSER_LIFTED_HINT = "Tap an item, or tap away";
+
+const chooserCountCaption = (count: number) =>
+  `${count} ${count === 1 ? "target" : "targets"} here`;
 
 type FanProps = Omit<TargetChooserProps, "over" | "lifted"> & {
   over: string | null;
@@ -190,8 +194,9 @@ function Fan({
     ? overLabel || null
     : lifted
       ? CHOOSER_LIFTED_HINT
-      : null;
+      : chooserCountCaption(targets.length);
   const hinting = !overTarget && lifted;
+  const counting = !overTarget && !lifted;
   const panelStyle: CSSProperties &
     Record<"--edit-chooser-chip" | "--edit-chooser-caption-max", string> = {
     "--edit-chooser-chip": `${chip}px`,
@@ -286,6 +291,7 @@ function Fan({
                 : "edit-target-chooser-chip"
             }
             data-over={target.id === over ? "" : undefined}
+            data-selected={target.selected ? "" : undefined}
             data-kind={target.kind}
             {...{ [TARGET_ID_ATTR]: target.id }}
             style={style}
@@ -295,6 +301,11 @@ function Fan({
             {target.tag ? (
               <span className="edit-target-chooser-tag" aria-hidden="true">
                 {target.tag}
+              </span>
+            ) : null}
+            {target.selected ? (
+              <span className="edit-target-chooser-mark" aria-hidden="true">
+                <SystemIcon name="check" size={12} />
               </span>
             ) : null}
             {descriptionId ? (
@@ -310,6 +321,7 @@ function Fan({
           className="edit-target-chooser-caption"
           aria-hidden="true"
           data-hint={hinting ? "" : undefined}
+          data-count={counting ? "" : undefined}
           style={{ left: layout.caption.x, top: layout.caption.y }}
         >
           {caption}
