@@ -13,6 +13,7 @@ from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.timed_pieces import expand_timed_pieces
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.models import Clip, EpisodeProject, FadeCurve
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 T = TypeVar("T")
@@ -38,10 +39,13 @@ class DawItem:
     fade_in_curve: FadeCurve
     fade_out_curve: FadeCurve
     gain_db: float
+    # Source seconds per timeline second: below 1 for a recorder whose clock ran fast
+    # (#5589). The item varispeeds, so its pitch follows the rate.
+    playrate: float = 1.0
 
     @property
     def length_sec(self) -> float:
-        return (self.end_frame - self.start_frame) / self.media.sample_rate
+        return (self.end_frame - self.start_frame) / self.media.sample_rate / self.playrate
 
 
 @dataclass(frozen=True)
@@ -145,7 +149,19 @@ def _item(clip: Clip, media: DawMedia) -> DawItem:
         clip.fade_in_curve,
         clip.fade_out_curve,
         clip.gain_db,
+        1 / clip.time_scale,
     )
+
+
+def require_unit_playrate(timeline: DawTimeline, export: str, code: str) -> None:
+    """Refuse a timeline with a varispeed item, for a format whose writer has no clip speed."""
+    for track in timeline.tracks:
+        if any(item.playrate != 1 for item in track.items):
+            raise CodedValueError(
+                f"{export} export cannot yet carry the clock-drift rate on {track.label!r}; "
+                "export a REAPER session, which plays each clip at its rate.",
+                code=code,
+            )
 
 
 def build_daw_timeline(project: EpisodeProject) -> DawTimeline:

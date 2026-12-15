@@ -4,10 +4,12 @@ import math
 
 from podcast_mcp.engines.audio import (
     AFADE_CURVE_NAMES,
+    VARISPEED_PHASE_SHIFT,
     FrameTransform,
     MuteSampleEnvelope,
     SourceFrameMapping,
     SourceMuteEnvelope,
+    VarispeedAudio,
     delay_frames,
 )
 from podcast_mcp.engines.effect_filters import format_effect
@@ -140,3 +142,19 @@ def _mask_endpoint(
     if transforms:
         return str(SourceFrameMapping(rate, 0, transforms).endpoint(seconds, ceil=True))
     return _sample_frame_expression(math.ceil(seconds * rate) - origin, rate)
+
+
+def varispeed_filter(node: VarispeedAudio, sample_rate: int) -> str:
+    """Play a body at ``node.rate`` and hold it to its exact frame count (#5589).
+
+    The body comes to ``sample_rate`` first, then is relabelled to the base rate, resampled by
+    ``rate`` and labelled back, which stretches it in time as a varispeed does. Frames are
+    renumbered before the pad and trim, so they count from the body's first sample.
+    """
+    base, target = node.rates()
+    frames = delay_frames(node.duration_sec, sample_rate)
+    return (
+        f"aresample={sample_rate},asetrate={base},"
+        f"aresample={target}:phase_shift={VARISPEED_PHASE_SHIFT},asetrate={sample_rate},"
+        f"asetpts=N/SR/TB,apad=whole_len={frames},atrim=end_sample={frames}"
+    )

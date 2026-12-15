@@ -14,6 +14,7 @@ from podcast_mcp.export.daw_timeline import (
     DawTimeline,
     DawTrack,
     partition_overlapping_items,
+    require_unit_playrate,
 )
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -98,6 +99,7 @@ def write_aaf(
     """
     if not media_paths:
         raise CodedValueError("The saved episode has no audio to export.", code="daw_export_empty")
+    require_unit_playrate(timeline, "AAF", "aaf_export_drift")
     lanes = _timeline_lanes(timeline)
     timeline_end = max(
         (Fraction(item.end, lane.sample_rate) for lane in lanes for item in lane.items),

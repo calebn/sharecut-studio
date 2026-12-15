@@ -17,6 +17,11 @@ def _gain(db: float) -> float:
     return 10 ** (db / 20)
 
 
+def _playrate_lines(playrate: float) -> tuple[str, ...]:
+    # Rate, then preserve-pitch off: the render varispeeds, so pitch moves with the rate.
+    return () if playrate == 1 else (f"      PLAYRATE {playrate:.17g} 0 0 -1 0 0.0025",)
+
+
 def reaper_project(timeline: DawTimeline) -> str:
     lines = ['<REAPER_PROJECT 0.1 "7.0" 0', "  ITEMMIX 1"]
     for track in timeline.tracks:
@@ -35,10 +40,11 @@ def reaper_project(timeline: DawTimeline) -> str:
                     f"      POSITION {item.position_sec:.17g}",
                     f"      LENGTH {item.length_sec:.17g}",
                     f"      SOFFS {item.start_frame / item.media.sample_rate:.17g}",
+                    *_playrate_lines(item.playrate),
                     "      LOOP 0",
                     f"      VOLPAN {_gain(item.gain_db):.17g} 0 1 -1",
-                    f"      FADEIN 0 {item.fade_in_ms / 1000:.17g} 0 0 0 0 0",
-                    f"      FADEOUT 0 {item.fade_out_ms / 1000:.17g} 0 0 0 0 0",
+                    f"      FADEIN 0 {item.fade_in_ms / 1000 / item.playrate:.17g} 0 0 0 0 0",
+                    f"      FADEOUT 0 {item.fade_out_ms / 1000 / item.playrate:.17g} 0 0 0 0 0",
                     "      <SOURCE WAVE",
                     f'        FILE "{item.media.package_name}"',
                     "      >",

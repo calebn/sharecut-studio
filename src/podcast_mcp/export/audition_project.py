@@ -12,6 +12,7 @@ from podcast_mcp.export.daw_timeline import (
     DawTimeline,
     DawTrack,
     partition_overlapping_items,
+    require_unit_playrate,
 )
 from podcast_mcp.models import FadeCurve
 from podcast_mcp.util.atomic_file import atomic_write
@@ -204,6 +205,7 @@ def _lanes(
 def audition_project(timeline: DawTimeline) -> AuditionProject:
     if not timeline.media:
         raise CodedValueError("The saved episode has no audio to export.", code="daw_export_empty")
+    require_unit_playrate(timeline, "SESX", "sesx_export_drift")
     rates = {media.sample_rate for media in timeline.media}
     rate = next(iter(rates)) if len(rates) == 1 else _FALLBACK_SAMPLE_RATE
     media_by_package: dict[str, _Media] = {}

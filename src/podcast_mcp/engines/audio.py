@@ -157,6 +157,33 @@ class MaskAudio:
     source_transforms: tuple[FrameTransform, ...] = ()
 
 
+# Base rate of a varispeed resample. FFmpeg's resampler keeps rate times phases (256 here)
+# within an int, and this base still states a rate to 0.09 ppm.
+VARISPEED_BASE_RATE = 6_000_000
+VARISPEED_PHASE_SHIFT = 8
+
+
+@dataclass(frozen=True)
+class VarispeedAudio:
+    """``body`` played at ``rate`` timeline seconds per body second, for exactly ``duration_sec``.
+
+    A recorder whose clock drifted plays its source resampled (#5589), so pitch moves by the
+    same tiny ratio, as a tape varispeed does. Everything inside ``body`` stays on the source
+    clock (its mutes, room tone, removed windows and fades, so a fade lasts ``rate`` times its
+    length); only this node's output is timeline time. The resample quantises ``rate`` to
+    1/6,000,000 (about 0.17 ppm), and the output is padded or cut to ``duration_sec``: at most
+    about 14 samples over an hour, at the clip's end.
+    """
+
+    body: Audio
+    rate: float
+    duration_sec: float
+
+    def rates(self) -> tuple[int, int]:
+        """The resample that plays the body at ``rate``: frames scale by ``target / base``."""
+        return VARISPEED_BASE_RATE, round(VARISPEED_BASE_RATE * self.rate)
+
+
 @dataclass(frozen=True)
 class SourceMuteEnvelope:
     start: float
@@ -181,6 +208,7 @@ Audio = (
     | SilenceAudio
     | MaskAudio
     | OffSpeakerAudio
+    | VarispeedAudio
 )
 
 
@@ -199,10 +227,37 @@ class PlacedSource:
     source: SourceAudio
     timeline_start: float
     ramps: tuple[GainRamp, ...]
+    rate: float = 1.0  # timeline seconds per source second (#5589)
+
+    def timeline_at(self, source_sec: float) -> float:
+        """Where source second ``source_sec`` of this leaf plays."""
+        offset = source_sec - self.source.src_start
+        return self.timeline_start + source_sec - self.source.src_start + offset * (self.rate - 1)
+
+    def offset_at(self, source_sec: float) -> float:
+        """Timeline minus source seconds at ``source_sec``; constant for a leaf at rate 1.
+
+        A reader that holds one offset across a window, as cut safety does, slides by
+        ``rate - 1`` per source second: under a millisecond for 100 ppm across 10 s.
+        """
+        offset = source_sec - self.source.src_start
+        return self.timeline_start - self.source.src_start + offset * (self.rate - 1)
+
+    def source_at(self, timeline_sec: float) -> float:
+        """The source second of this leaf that plays at ``timeline_sec``."""
+        offset = timeline_sec - self.timeline_start
+        return (
+            self.source.src_start
+            + timeline_sec
+            - self.timeline_start
+            + offset * (1 / self.rate - 1)
+        )
 
 
 def placed_sources(audio: Audio, *, crossfade_curve: str) -> list[PlacedSource]:
     """Every source leaf with its timeline start and gain ramps.
+
+    Inside a ``VarispeedAudio`` body, body seconds play ``rate`` timeline seconds each.
 
     Durations come from one bottom-up pass over the tree rather than a fresh walk per
     visited node. A node object shared under several parents is walked once per
@@ -211,16 +266,17 @@ def placed_sources(audio: Audio, *, crossfade_curve: str) -> list[PlacedSource]:
     result: list[PlacedSource] = []
     lengths = _durations(audio)
 
-    def visit(node: Audio, at: float, ramps: tuple[GainRamp, ...]) -> None:
+    def visit(node: Audio, at: float, ramps: tuple[GainRamp, ...], rate: float = 1.0) -> None:
         match node:
             case SourceAudio():
-                length = lengths[id(node)]
+                body_length = lengths[id(node)]
+                length = body_length * rate
                 own = []
                 if node.fade_in_sec > 0:
                     own.append(
                         GainRamp(
                             at,
-                            at + fade_duration(length, node.fade_in_sec),
+                            at + fade_duration(body_length, node.fade_in_sec) * rate,
                             True,
                             AFADE_CURVE_NAMES[node.fade_in_curve],
                             clip_fade=True,
@@ -229,7 +285,7 @@ def placed_sources(audio: Audio, *, crossfade_curve: str) -> list[PlacedSource]:
                 if node.fade_out_sec > 0:
                     own.append(
                         GainRamp(
-                            at + length - fade_duration(length, node.fade_out_sec),
+                            at + length - fade_duration(body_length, node.fade_out_sec) * rate,
                             at + length,
                             False,
                             AFADE_CURVE_NAMES[node.fade_out_curve],
@@ -241,31 +297,33 @@ def placed_sources(audio: Audio, *, crossfade_curve: str) -> list[PlacedSource]:
                         node,
                         at,
                         tuple(r for r in (*ramps, *own) if r.start < at + length and r.end > at),
+                        rate,
                     )
                 )
             case SequenceAudio():
                 for child in (node.head, *node.tail):
-                    visit(child, at, ramps)
-                    at += lengths[id(child)]
+                    visit(child, at, ramps, rate)
+                    at += lengths[id(child)] * rate
             case CrossfadeAudio():
-                seam = at + lengths[id(node.left)]
+                seam, overlap = at + lengths[id(node.left)] * rate, node.overlap_sec * rate
                 visit(
                     node.left,
                     at,
-                    (*ramps, GainRamp(seam - node.overlap_sec, seam, False, crossfade_curve)),
+                    (*ramps, GainRamp(seam - overlap, seam, False, crossfade_curve)),
+                    rate,
                 )
-                visit(
-                    node.right,
-                    seam - node.overlap_sec,
-                    (*ramps, GainRamp(seam - node.overlap_sec, seam, True, crossfade_curve)),
-                )
+                right_ramps = (*ramps, GainRamp(seam - overlap, seam, True, crossfade_curve))
+                visit(node.right, seam - overlap, right_ramps, rate)
             case MixAudio():
                 for placed in (node.head, *node.tail):
-                    visit(placed.audio, at + placed.start_sec, ramps)
+                    visit(placed.audio, at + placed.start_sec * rate, ramps, rate)
             case SilenceAudio():
                 pass
             case MaskAudio() | OffSpeakerAudio():
-                visit(node.body, at, ramps)
+                visit(node.body, at, ramps, rate)
+            case VarispeedAudio():
+                base, target = node.rates()  # the rate the render plays, not the asked one
+                visit(node.body, at, ramps, rate * target / base)
 
     visit(audio, 0.0, ())
     return result
@@ -281,7 +339,7 @@ def _audio_children(audio: Audio) -> tuple[Audio, ...]:
             return audio.left, audio.right
         case MixAudio():
             return (audio.head.audio, *(at.audio for at in audio.tail))
-        case MaskAudio() | OffSpeakerAudio():
+        case MaskAudio() | OffSpeakerAudio() | VarispeedAudio():
             return (audio.body,)
 
 
@@ -332,6 +390,8 @@ def _durations(audio: Audio) -> dict[int, float]:
                 )
             case SilenceAudio():
                 durations.append(node.duration_sec)
+            case VarispeedAudio():
+                durations[-1] = node.duration_sec
             case MaskAudio() | OffSpeakerAudio():
                 pass
         lengths[id(node)] = durations[-1]
@@ -478,24 +538,19 @@ def rendered_sources(audio: Audio, clock: RenderClock) -> tuple[RenderedSource, 
                 seek = MediaSeek(0, clock.seek_us[leaf_index], 0)
                 first = seek.first_sample(node.src_start, trim_rate)
                 last = min(seek.first_sample(node.src_end, trim_rate), first + trim.frames)
+                consumer = clock.trims[leaf_index].consumer.sample_rate
                 leaf_index += 1
-                placed = (
-                    RenderedSource(
-                        node,
-                        first,
-                        last,
-                        trim_rate,
-                        (
-                            FrameTransform(trim_rate, trim_rate, -first),
-                            FrameTransform(
-                                trim_rate, clock.trims[leaf_index - 1].consumer.sample_rate
-                            ),
-                            FrameTransform(clock.trims[leaf_index - 1].consumer.sample_rate, rate),
-                        ),
-                    ),
-                )
+                steps = (trim_rate, trim_rate, -first), (trim_rate, consumer), (consumer, rate)
+                transforms = tuple(FrameTransform(*step) for step in steps)
+                placed = (RenderedSource(node, first, last, trim_rate, transforms),)
             case SilenceAudio():
                 placed = ()
+            case VarispeedAudio():
+                # The chain resamples the body to this rate, then plays it at ``node.rate``.
+                child, (base, target) = layouts.pop(), node.rates()
+                placed = translated(
+                    translated(child.sources, child.clock.sample_rate, rate), base, target
+                )
             case OffSpeakerAudio():
                 child = layouts.pop()
                 require_rate(child.clock.sample_rate, rate)

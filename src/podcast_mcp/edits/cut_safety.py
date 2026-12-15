@@ -658,7 +658,7 @@ def complete_effect_acoustics(
                     if effect.before is None:
                         unresolved_placement = True
                         continue
-                    offset = effect.before.timeline_start - effect.before.source.src_start
+                    offset = effect.before.offset_at(edit.start)
                     if not any(
                         track_id == effect.track_id
                         and abs(existing_offset - offset) <= SOURCE_GEOMETRY_TOLERANCE_SEC
@@ -704,7 +704,7 @@ def complete_effect_acoustics(
                 b = effect.before
                 cache = _source_clock_cache(
                     tc,
-                    0.0 if b is None else b.timeline_start - b.source.src_start,
+                    0.0 if b is None else b.offset_at(effect.start),
                     recording_profile=(source_cache.jump.profile, source_cache.waveform.profile),
                 )
                 share = None
@@ -756,7 +756,7 @@ def complete_effect_acoustics(
                     continue
                 if effect.start >= subject[4] or effect.end <= subject[3]:
                     continue
-                offset = effect.before.timeline_start - effect.before.source.src_start
+                offset = effect.before.offset_at(subject[3])
                 if abs(offset - subject[1]) > SOURCE_GEOMETRY_TOLERANCE_SEC:
                     continue
                 try:

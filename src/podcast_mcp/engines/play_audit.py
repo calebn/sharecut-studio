@@ -114,11 +114,11 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
             clip_payload["join_after_hole"] = 1
         previous = c
         if c.timing is not None:
-            # Only while set, so hashes of untimed clips stay valid. `method` and `evidence`
-            # are provenance; they change no sample.
-            clip_payload["timing"] = [
-                {"at": step.at, "delta_sec": step.delta_sec} for step in c.timing.steps
-            ]
+            # Only while set (drift only when nonzero), so older hashes stay valid. `method`
+            # and `evidence` are provenance; they change no sample.
+            steps = c.timing.steps
+            clip_payload["timing"] = [{"at": s.at, "delta_sec": s.delta_sec} for s in steps]
+            clip_payload.update({"drift_ppm": c.timing.drift_ppm} if c.timing.drift_ppm else {})
             clip_payload["micro_fade_ms"] = shell_micro_fade_ms([c], defaults)
         if c.bleed_restore is not None:
             clip_payload["bleed_restore"] = c.bleed_restore.model_dump(mode="json")
