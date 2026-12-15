@@ -14,7 +14,7 @@ from filelock import Timeout
 from podcast_mcp.gui.routes.deps import bad_request_error, coded_exception_error, guard_http_error
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project, save_project
-from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.app import ProjectWorkspace, WorkspaceQuiescingError
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.media.transcript_precorrect import TranscriptContextBusyError
@@ -176,6 +176,22 @@ def test_busy_on_a_route_without_a_local_mapping(minimal_project, monkeypatch, c
         },
     )
     _assert_busy(res, LOCK_BUSY_MESSAGE)
+
+
+def test_quiescing_session_state_route_returns_503_project_busy(
+    minimal_project, monkeypatch, client
+):
+    monkeypatch.setattr(
+        "podcast_mcp.gui.routes.session.publish_viewer_snapshot",
+        _raise(WorkspaceQuiescingError("This project is busy; try again.")),
+    )
+    res = client.post(
+        "/api/session/state",
+        params={"path": str(minimal_project)},
+        json={"client_id": "v1"},
+    )
+    _assert_busy(res, "This project is busy; try again.")
+    assert res.headers["Cache-Control"] == "no-store"
 
 
 # --- auth guards -----------------------------------------------------------------------

@@ -50,6 +50,7 @@ import {
 import { createRosterRequester } from "../session/rosterRequest";
 import type { WsSender } from "../session/wsSend";
 import { getSessionToken } from "../sessionAuth";
+import { isHostMoveFenced } from "../state/commandSendOwnership";
 import { useDawStore } from "../state/dawStore";
 import { SANITY_POLL_MS } from "../state/syncCadence";
 import { openPlaneSocket, type PlaneSocketContext } from "../sync/planeSocket";
@@ -216,7 +217,14 @@ export function useHostSync(
   });
 
   const publishOverHttp = useEffectEvent(async () => {
-    if (suppressPublish || !enabled || !projectPath) return;
+    if (
+      suppressPublish ||
+      !enabled ||
+      !projectPath ||
+      isHostMoveFenced(projectPath)
+    ) {
+      return;
+    }
     const scope = activateDocumentScope(projectPath);
     const written = await postSessionState(projectPath, viewerSnapshot());
     if (isCurrentDocumentScope(scope)) {
@@ -542,7 +550,10 @@ export function useHostSync(
   usePresencePublisher(wsReady ? sendPresence : null, HOST_SESSION_LABEL);
   useFileMetaPoll(
     enabled && Boolean(projectPath),
-    () => loadSessionMeta(projectPath),
+    () =>
+      isHostMoveFenced(projectPath)
+        ? Promise.resolve({ mtime_ns: 0, exists: false })
+        : loadSessionMeta(projectPath),
     async (meta) => {
       const scope = activateDocumentScope(projectPath);
       if (sessionPollAlreadyApplied(meta.server_seq, cursorRef.current.value)) {
@@ -559,7 +570,14 @@ export function useHostSync(
   );
 
   const publish = useEffectEvent(async () => {
-    if (suppressPublish || !enabled || !projectPath) return;
+    if (
+      suppressPublish ||
+      !enabled ||
+      !projectPath ||
+      isHostMoveFenced(projectPath)
+    ) {
+      return;
+    }
     if (
       sendRef.current?.({ type: "ViewerState", snapshot: viewerSnapshot() })
     ) {

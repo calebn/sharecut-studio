@@ -283,7 +283,7 @@ export function SettingsSheet({
             {reopen ? (
               <p id={movedNoteId} className="settings-sheet-help">
                 {unconfirmed
-                  ? `The move may have finished. The episode is in ${savedIn.folder} or ${unconfirmed.chosenFolder}. Edits are paused until you reload.`
+                  ? `The move may have finished. The episode is in ${savedIn.folder} or a subfolder of ${unconfirmed.chosenFolder}. Edits are paused until you reload.`
                   : "The episode moved."}
               </p>
             ) : null}

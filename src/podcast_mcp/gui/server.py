@@ -89,7 +89,7 @@ from podcast_mcp.models.project_format import (
     ProjectVersionUnsupportedError,
 )
 from podcast_mcp.project.io import adopt_retired_entry_file
-from podcast_mcp.services.app import reconcile_pending_relocations
+from podcast_mcp.services.app import WorkspaceQuiescingError, reconcile_pending_relocations
 from podcast_mcp.services.collaboration import sweep_all_pending
 from podcast_mcp.services.document import cross_process_bridge
 from podcast_mcp.services.jobs import SetupRunQueue, shared_job_manager
@@ -311,6 +311,24 @@ async def _gui_lifespan(app: FastAPI) -> AsyncIterator[None]:
         cross_process_bridge().stop_all()
 
 
+def _register_exception_handlers(app: FastAPI) -> None:
+    """Install the app-wide HTTP exception mappings, including the single ``project_busy`` handler."""
+    app.add_exception_handler(RequestValidationError, _validation_error_handler)
+    app.add_exception_handler(StarletteHTTPException, _http_exception_handler)
+    # The one busy mapping (#488, #1810): routes let a lock timeout or quiescence propagate to it.
+    app.add_exception_handler(Timeout, project_busy_exception_handler)
+    app.add_exception_handler(TranscriptContextBusyError, project_busy_exception_handler)
+    app.add_exception_handler(WorkspaceQuiescingError, project_busy_exception_handler)
+    app.add_exception_handler(ProjectUnreadableError, project_unreadable_exception_handler)
+    app.add_exception_handler(WorkspaceAuthorityError, project_unreadable_exception_handler)
+    app.add_exception_handler(StaleWorkspaceError, stale_workspace_exception_handler)
+    app.add_exception_handler(ProjectVersionNewerError, project_version_exception_handler)
+    app.add_exception_handler(ProjectVersionUnsupportedError, project_version_exception_handler)
+    app.add_exception_handler(GuardRefusal, guard_exception_handler)
+    app.add_exception_handler(HostSetupError, host_setup_exception_handler)
+    app.add_exception_handler(ModelMissing, model_missing_exception_handler)
+
+
 def create_app(
     *,
     static_dir: Path | None = None,
@@ -353,19 +371,7 @@ def create_app(
     handoff.set_served_project(
         app, adopt_retired_entry_file(served_project) if served_project is not None else None
     )
-    app.add_exception_handler(RequestValidationError, _validation_error_handler)
-    app.add_exception_handler(StarletteHTTPException, _http_exception_handler)
-    # The one busy mapping (#488, #1810): routes let a lock timeout propagate to it.
-    app.add_exception_handler(Timeout, project_busy_exception_handler)
-    app.add_exception_handler(TranscriptContextBusyError, project_busy_exception_handler)
-    app.add_exception_handler(ProjectUnreadableError, project_unreadable_exception_handler)
-    app.add_exception_handler(WorkspaceAuthorityError, project_unreadable_exception_handler)
-    app.add_exception_handler(StaleWorkspaceError, stale_workspace_exception_handler)
-    app.add_exception_handler(ProjectVersionNewerError, project_version_exception_handler)
-    app.add_exception_handler(ProjectVersionUnsupportedError, project_version_exception_handler)
-    app.add_exception_handler(GuardRefusal, guard_exception_handler)
-    app.add_exception_handler(HostSetupError, host_setup_exception_handler)
-    app.add_exception_handler(ModelMissing, model_missing_exception_handler)
+    _register_exception_handlers(app)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=_cors_origins(),

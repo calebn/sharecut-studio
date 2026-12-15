@@ -60,6 +60,10 @@ async function withHostSend<T>(
   }
 }
 
+export function isHostMoveFenced(projectPath: string): boolean {
+  return hostActivity.get(projectPath)?.kind === "moving";
+}
+
 /** Keep the old path fenced in this tab after a confirmed move until reload. */
 export async function withHostMove(
   projectPath: string,

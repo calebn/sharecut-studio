@@ -1017,6 +1017,42 @@ describe("useHostSync presence", () => {
     }
   });
 
+  it("skips POST /api/session/state when the host move fence is active", async () => {
+    FakeWebSocket.autoOpen = false;
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+    });
+    const movedProjectPath = "/tmp/ep-move-fenced.project.json";
+    try {
+      const { postSessionState } = await import("../api");
+      const { withHostMove } = await import("../state/commandSendOwnership");
+      useDawStore.getState().hydrate(movedProjectPath, minimalProject());
+      await withHostMove(
+        movedProjectPath,
+        async () => "/tmp/moved/ep-move-fenced.project.json",
+      );
+      renderHook(() =>
+        useHostSync(
+          movedProjectPath,
+          vi.fn(),
+          () => ({ playhead_sec: 0, is_playing: false }),
+          false,
+          0,
+          null,
+          false,
+          "k",
+          true,
+        ),
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120);
+      });
+      expect(postSessionState).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("republishes over HTTP once when the socket drops with a ViewerState unechoed", async () => {
     vi.useFakeTimers({
       toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
