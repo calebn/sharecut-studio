@@ -4,6 +4,7 @@ import math
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits.approve_window_log import ApproveTrace
 from podcast_mcp.edits.audio_cache import TrackAudioCache, build_track_audio_caches
 from podcast_mcp.engines.audio_audit import build_track_rms_caches, has_active_chain
 from podcast_mcp.engines.clips_ops import clips_for_track
@@ -73,6 +74,31 @@ def _fill_revisions(project: EpisodeProject, track_id: str) -> list[tuple[str, s
     return sorted(found.items())
 
 
+def render_state_digest(project: EpisodeProject, *, defaults: EffectiveConfig) -> str:
+    """A digest of what determines each dialogue track's render in ``project``; builds no audio.
+
+    It is ``BatchBase.stamp`` of ``project``: the same inputs, read from ``project`` itself.
+    """
+    curve = str(defaults.get("render", {}).get("crossfade_curve", "tri"))
+    parts: list[Any] = [curve]
+    for tid in sorted(dialogue_track_ids(project)):
+        stem = stem_path(project, tid)
+        try:
+            revision = repr(file_revision(stem)) if stem.is_file() else None
+        except OSError:
+            revision = None
+        parts.append(
+            (
+                tid,
+                track_render_hash(project, tid, defaults=defaults),
+                revision,
+                read_stem_hash(project, tid),
+                _fill_revisions(project, tid),
+            )
+        )
+    return short_digest(repr(parts))
+
+
 class BatchBase:
     """The level profile of each dialogue track before a batch's cuts (#2357), read by every check.
 
@@ -125,26 +151,8 @@ class BatchBase:
         by ``verdict_cache.SEMANTICS``. It is computed once, at the batch's first check and
         before anything is applied.
         """
-        if self._stamp is not None:
-            return self._stamp
-        curve = str(defaults.get("render", {}).get("crossfade_curve", "tri"))
-        parts: list[Any] = [curve]
-        for tid in sorted(dialogue_track_ids(self._start)):
-            stem = stem_path(self._start, tid)
-            try:
-                revision = repr(file_revision(stem)) if stem.is_file() else None
-            except OSError:
-                revision = None
-            parts.append(
-                (
-                    tid,
-                    track_render_hash(self._start, tid, defaults=defaults),
-                    revision,
-                    read_stem_hash(self._start, tid),
-                    _fill_revisions(self._start, tid),
-                )
-            )
-        self._stamp = short_digest(repr(parts))
+        if self._stamp is None:
+            self._stamp = render_state_digest(self._start, defaults=defaults)
         return self._stamp
 
     def adopt(
@@ -201,14 +209,29 @@ class CarriedTimelineRms:
     built from the current project but reports each track's profile from the first build (the
     batch base, ``BatchBase``), so carried and rebuilt checks judge loudness by the same
     profile. ``applied`` is told where each kept cut began. ``base`` carries an earlier
-    set's batch base over, for a pass of the same batch that resumes partway through.
+    set's batch base over, for a pass of the same batch that resumes partway through. ``trace``
+    (the approve window log, #2884) is told each check's route; with none, nothing is recorded.
     """
 
-    def __init__(self, start: EpisodeProject, *, base: BatchBase | None = None) -> None:
+    def __init__(
+        self,
+        start: EpisodeProject,
+        *,
+        base: BatchBase | None = None,
+        trace: ApproveTrace | None = None,
+    ) -> None:
         self._caches: TrackRmsCacheSet | None = None
         self._intact_before = math.inf
         self._stems_fresh: tuple[bool, ...] = ()
         self.base = base if base is not None else BatchBase(start)
+        self._trace = trace
+        if trace is not None:
+            trace.new_pass()
+
+    def checking(self, edit_id: str, track_id: str | None) -> None:
+        """Name the cut whose checks the next routes belong to, for the trace."""
+        if self._trace is not None:
+            self._trace.check(edit_id, track_id)
 
     def caches_for(
         self,
@@ -220,17 +243,22 @@ class CarriedTimelineRms:
     ) -> TrackRmsCacheSet:
         fresh = self._fresh(project, defaults)
         if self._caches is None:
-            return self._rebuilt(project, fresh, defaults)
+            return self._rebuilt(project, fresh, defaults, route="rebuilt")
         if fresh != self._stems_fresh:
             # A stem went stale: its track's loudness now comes from its clips. A chained
             # track never reads its stem, so its carried evidence stands before the first cut.
             if math.isinf(self._intact_before):
-                return self._rebuilt(project, fresh, defaults)
+                return self._rebuilt(project, fresh, defaults, route="rebuilt")
             self._caches = self._carried_with_current_stems(project, defaults)
             self._stems_fresh = fresh
         if float(span[1]) + reach < self._intact_before:
+            if self._trace is not None:
+                self._trace.route("carried")
             return self._caches
         lo, hi = float(span[0]) - reach, float(span[1]) + reach
+        if self._trace is not None:
+            key = self._state_key(project, defaults)
+            self._trace.route("windowed", window=(max(0.0, lo), hi), reach=reach, key=key)
         built = build_track_rms_caches(
             project,
             track_ids=tuple(sorted(dialogue_track_ids(project))),
@@ -242,9 +270,11 @@ class CarriedTimelineRms:
 
     def whole(self, project: EpisodeProject, *, defaults: EffectiveConfig) -> TrackRmsCacheSet:
         """Every track built whole from the current project, for a check no window served."""
-        return self._rebuilt(project, self._fresh(project, defaults), defaults)
+        return self._rebuilt(project, self._fresh(project, defaults), defaults, route="whole")
 
     def applied(self, timeline_start: float) -> None:
+        if self._trace is not None:
+            self._trace.applied()
         self._intact_before = min(self._intact_before, timeline_start)
 
     def _profiles(
@@ -254,6 +284,13 @@ class CarriedTimelineRms:
         return self.base.profiles(project, self._caches, defaults=defaults)
 
     @staticmethod
+    def _state_key(project: EpisodeProject, defaults: EffectiveConfig) -> str | None:
+        try:
+            return render_state_digest(project, defaults=defaults)
+        except (OSError, ValueError, KeyError):
+            return None
+
+    @staticmethod
     def _fresh(project: EpisodeProject, defaults: EffectiveConfig) -> tuple[bool, ...]:
         return tuple(
             stem_is_fresh(project, tid, defaults=defaults)
@@ -261,8 +298,15 @@ class CarriedTimelineRms:
         )
 
     def _rebuilt(
-        self, project: EpisodeProject, fresh: tuple[bool, ...], defaults: EffectiveConfig
+        self,
+        project: EpisodeProject,
+        fresh: tuple[bool, ...],
+        defaults: EffectiveConfig,
+        *,
+        route: str,
     ) -> TrackRmsCacheSet:
+        if self._trace is not None:
+            self._trace.route(route)
         self._caches = self.base.adopt(
             project, shared_timeline_rms_caches(project, defaults=defaults), defaults=defaults
         )

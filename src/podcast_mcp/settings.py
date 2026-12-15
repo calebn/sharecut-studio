@@ -244,6 +244,10 @@ VARIABLES: tuple[Variable, ...] = (
             "Set to 1 by a debug build of the iOS app: log each request's method, path without query, status and whether the query was empty.",
         ),
         (
+            "PODCAST_APPROVE_WINDOW_LOG",
+            "Set to 1 to append one JSON line per Approve to `approve-windows.jsonl` in the log directory: how each cut's audio check was served (carried, windowed with its window, reach and state key, rebuilt, or whole), each cut's outcome and the held rate. It holds ids and digests only, no paths or text, and changes nothing Approve decides.",
+        ),
+        (
             "PODCAST_IOS_INBOX_DIR",
             "Set by the iOS app: the folder holding files opened with Open in ShareCut until the page imports them.",
         ),

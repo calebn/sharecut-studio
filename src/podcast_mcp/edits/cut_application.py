@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import (
+    approve_window_log,
     cut_effects,
     cut_placement,
     cut_policy,
@@ -1315,6 +1316,7 @@ def _apply_mute_edit(
 
 
 @batch_scope()
+@approve_window_log.logged
 def approve_edits(
     project: EpisodeProject,
     ids: list[str],
@@ -1468,7 +1470,7 @@ def approve_edits(
         newly_held: set[str] = set()
         # Cleared after each apply: the applied candidate is then written in place.
         measured: cut_safety.MeasuredSources = {}
-        timeline = CarriedTimelineRms(project, base=base)
+        timeline = CarriedTimelineRms(project, base=base, trace=approve_window_log.active())
         base = timeline.base
         for position in range(first, len(order)):
             edit = order[position]
@@ -1478,6 +1480,7 @@ def approve_edits(
             read = verdict_cache.batch_cuts_read(
                 project, edit, source_cut_placement(project, edit)[1], defaults, batch
             )
+            timeline.checking(edit.id, edit.track_id)
             applied = _apply_source_remove(
                 project,
                 edit,
@@ -1502,12 +1505,7 @@ def approve_edits(
                 continue
             project, report = applied
             measured.clear()
-            tl_start, track_ids, params, cuts = (
-                report.timeline_start,
-                report.track_ids,
-                report.params,
-                report.cuts,
-            )
+            tl_start, _, track_ids, params, cuts = report
             if not track_ids:
                 continue
             archive_removal(
