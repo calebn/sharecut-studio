@@ -25,6 +25,30 @@ describe("uploadRoomToneWav", () => {
       fileAck: true,
       landed: true,
       landFailed: false,
+      landConflictReason: null,
     });
   });
+
+  it.each([
+    ["landed", { landed: true, landFailed: false, landConflictReason: null }],
+    ["failed", { landed: false, landFailed: true, landConflictReason: null }],
+    ["waits", { landed: false, landFailed: false, landConflictReason: null }],
+    [
+      "held",
+      {
+        landed: false,
+        landFailed: false,
+        landConflictReason: "room_tone_replace_needed",
+      },
+    ],
+  ] as const)(
+    "reports the host's land outcome %s",
+    async (outcome, expected) => {
+      const transport = memoryUploadTransport();
+      transport.landOutcome = outcome;
+      const wav = new Uint8Array(44 + 8);
+      const result = await uploadRoomToneWav({ wav, transport });
+      expect(result).toEqual({ fileAck: true, ...expected });
+    },
+  );
 });

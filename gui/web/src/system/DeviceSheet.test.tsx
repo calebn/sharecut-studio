@@ -161,6 +161,45 @@ describe("DeviceSheet", () => {
     expect(onRecordRoomTone).toHaveBeenCalledOnce();
   });
 
+  it("offers Send again beside Record again when the bed is still on this device", async () => {
+    const onRecordRoomTone = vi.fn();
+    const onResendRoomTone = vi.fn();
+    const { baseElement } = render(
+      sheet({
+        tone: {
+          state: "error",
+          label: "Record again",
+          canResend: true,
+          message:
+            "Your room tone could not be sent. It is still saved on this device.",
+        },
+        onRecordRoomTone,
+        onResendRoomTone,
+      }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Send again" }));
+    await userEvent.click(screen.getByRole("button", { name: "Record again" }));
+    expect(onResendRoomTone).toHaveBeenCalledOnce();
+    expect(onRecordRoomTone).toHaveBeenCalledOnce();
+    await expectNoA11yViolations(baseElement);
+  });
+
+  it("offers only Record again when there is nothing to send", () => {
+    render(
+      sheet({
+        tone: {
+          state: "error",
+          label: "Record again",
+          message:
+            "The saved room tone is no longer on this device. Record it again.",
+        },
+        onResendRoomTone: vi.fn(),
+      }),
+    );
+    expect(screen.queryByRole("button", { name: "Send again" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Record again" })).toBeVisible();
+  });
+
   it("counts the take down with End early and Cancel in place of Record", async () => {
     const onEndRoomToneEarly = vi.fn();
     const onCancelRoomTone = vi.fn();

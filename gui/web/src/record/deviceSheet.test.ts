@@ -75,9 +75,6 @@ describe("deviceTone", () => {
       state: "too-loud",
       message: ROOM_TONE_TOO_LOUD_COPY,
     });
-    expect(
-      deviceTone({ ...base, status: "recorded", delivery: "host" }).message,
-    ).toBe("Room tone sent to the host");
     expect(deviceTone({ ...base, status: "recorded" }).message).toBe(
       "Room tone saved on this device",
     );
@@ -109,5 +106,93 @@ describe("deviceTone", () => {
       message: "Saving room tone…",
       endEarlyDisabled: true,
     });
+  });
+});
+
+describe("deviceTone delivery", () => {
+  const recorded = {
+    status: "recorded",
+    delivery: "device",
+    error: null,
+    clock: roomToneClock(0),
+    micReady: true,
+    captureReady: true,
+    takeRunning: false,
+  } as const;
+
+  it("says saved to the project only once the row landed", () => {
+    expect(deviceTone({ ...recorded, delivery: "sending" })).toMatchObject({
+      state: "sending",
+      message: "Sending room tone to the host…",
+    });
+    expect(deviceTone({ ...recorded, delivery: "saved" })).toMatchObject({
+      state: "recorded",
+      message: "Room tone saved to the project",
+    });
+  });
+
+  it.each([
+    [
+      "waiting",
+      "Room tone sent to the host. It is saved to the project with your first take.",
+    ],
+    [
+      "held",
+      "Room tone sent to the host. The host will choose whether to use it.",
+    ],
+    ["kept", "Room tone sent. The host kept the earlier room tone."],
+  ] as const)("says what a sent bed is waiting on: %s", (sent, message) => {
+    const tone = deviceTone({ ...recorded, delivery: "sent", sent });
+    expect(tone.message).toBe(message);
+    expect(tone.message).not.toMatch(/uploaded/i);
+  });
+
+  it("offers Send again and Record again when the host did not save the bed", () => {
+    expect(
+      deviceTone({
+        ...recorded,
+        status: "error",
+        error:
+          "Your room tone reached the host but was not saved to the project.",
+        errorKind: "land_failed",
+        canResend: true,
+      }),
+    ).toMatchObject({
+      state: "error",
+      label: "Record again",
+      canResend: true,
+      message:
+        "Your room tone reached the host but was not saved to the project.",
+    });
+  });
+
+  it("offers Send again when the bed could not be sent", () => {
+    expect(
+      deviceTone({
+        ...recorded,
+        status: "error",
+        error:
+          "Your room tone could not be sent. It is still saved on this device.",
+        errorKind: "upload_failed",
+        canResend: true,
+      }),
+    ).toMatchObject({ label: "Record again", canResend: true });
+  });
+
+  it("offers only Record again when the saved bed is gone from this device", () => {
+    const tone = deviceTone({
+      ...recorded,
+      status: "error",
+      error:
+        "The saved room tone is no longer on this device. Record it again.",
+      errorKind: "gone",
+      canResend: false,
+    });
+    expect(tone).toMatchObject({
+      label: "Record again",
+      message:
+        "The saved room tone is no longer on this device. Record it again.",
+    });
+    expect(tone.canResend).toBeUndefined();
   });
 });
