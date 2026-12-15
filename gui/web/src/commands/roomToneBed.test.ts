@@ -87,6 +87,15 @@ describe("room tone commands", () => {
     ],
     ["unreadable_file", "Host has audio that could not be read, so try again"],
     [
+      "unsafe_path",
+      "Host has no room tone yet because the project folder links outside the project",
+    ],
+    [
+      "access_denied",
+      "Host has no room tone yet because the project folder is not writable",
+    ],
+    ["disk_full", "Host has no room tone yet because the disk is full"],
+    [
       "gated_live",
       "Host is still being recorded, so try again when it has finished",
     ],

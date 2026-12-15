@@ -62,6 +62,7 @@ from podcast_mcp.engines.alignment_key import (
 )
 from podcast_mcp.engines.media_probe import has_several_audio_streams
 from podcast_mcp.engines.room_tone_bleed import envelope_db, follows
+from podcast_mcp.engines.room_tone_causes import SampleAbsentCause
 from podcast_mcp.engines.session_timeline import source_span_on_timeline
 from podcast_mcp.engines.snr_adaptive import (
     MIN_SNR_BELOW_SPEECH_DB,
@@ -188,23 +189,7 @@ class OwnQuietSample:
 
 @dataclass(frozen=True)
 class SampleAbsent:
-    cause: Literal[
-        "missing_track",
-        "missing_media",
-        "missing_file",
-        "unreadable_file",
-        "digital_silence",
-        "gated_live",
-        "no_quiet_run",
-        "too_short",
-        "excluded",
-        "rejected",
-        "window_unreadable",
-        "candidate_limit",
-        "no_fill_requested",
-        "voice_detector_missing",
-        "bed_changed",
-    ]
+    cause: SampleAbsentCause
     rejected_checks: tuple[str, ...] = ()
     unreadable_windows: int = 0
     bed_failure: str | None = None

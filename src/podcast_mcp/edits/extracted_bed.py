@@ -5,7 +5,12 @@ from __future__ import annotations
 from typing import Any
 
 from podcast_mcp.edits.record_placement import place_extracted_room_tone
-from podcast_mcp.engines.room_tone_extract import EXTRACTOR_REV, ExtractedBed, source_matches
+from podcast_mcp.engines.room_tone_extract import (
+    EXTRACTOR_REV,
+    ExtractedBed,
+    failure_cause,
+    source_matches,
+)
 from podcast_mcp.models import EpisodeProject, Track, TrackRole
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
@@ -33,8 +38,10 @@ def _current(project: EpisodeProject, track: Track) -> str | None:
             return None
         if sha256_file(bed) != origin.file_sha256:
             return "bed_changed"
-    except (OSError, ValueError):
-        return "unreadable_file"
+    except ValueError:
+        return "unsafe_path"
+    except OSError as exc:
+        return failure_cause(exc)
     if origin.extractor_rev == EXTRACTOR_REV and source_matches(project, track.id, origin):
         return "already_extracted"
     return None

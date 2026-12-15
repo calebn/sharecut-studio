@@ -44,6 +44,7 @@ from podcast_mcp.pipeline.mix_stems import (
     refresh_non_dialogue_stems as _refresh_segment_lane_stems,
 )
 from podcast_mcp.pipeline.results import StepOutcome, StepReuse
+from podcast_mcp.pipeline.room_tone_step import extract_room_tone_beds as extract_room_tone_beds
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.atomic_render import render_atomic
 from podcast_mcp.util.batch_scope import batch_scope, frozen_state
@@ -624,56 +625,6 @@ def debleed_tracks(project: EpisodeProject, defaults: dict[str, Any]) -> StepSum
     return (
         f"{len(applied)} de-bled ({', '.join(applied) or 'none'}); "
         f"{len(cached)} cached; {len(unchanged)} clean; {len(skipped)} skipped"
-    )
-
-
-def extract_room_tone_beds(project: EpisodeProject, defaults: dict[str, Any]) -> StepSummary:
-    """Cut a room-tone bed for each bedless dialogue track (``room_tone.extract_bed``)."""
-    from podcast_mcp.edits.extracted_bed import bedless_reason, register_extracted_bed
-    from podcast_mcp.edits.pipeline_restorers import archive_extracted_beds
-    from podcast_mcp.engines.room_tone import SampleAbsent
-    from podcast_mcp.engines.room_tone_extract import plan_extracted_bed
-    from podcast_mcp.pipeline.meta import step_noop_reason
-    from podcast_mcp.util.project_state import live_project
-
-    if reason := step_noop_reason("extract_room_tone_beds", defaults):
-        return f"skipped ({reason})"
-    tracks = [t for t in project.tracks if t.role == TrackRole.DIALOGUE and t.media]
-    live = live_project(project)
-    cut: list[str] = []
-    extracted: list[tuple[str, bool]] = []
-    kept: list[str] = []
-    absent: list[str] = []
-    with resolve_progress_task(
-        "extract_room_tone_beds",
-        "Extracting room tone",
-        total=max(1, len(tracks)),
-        prefer_parent=True,
-    ) as prog:
-        for done, track in enumerate(tracks, start=1):
-            raise_if_cancel_requested(current_cancel_check())
-            prog.set_phase("extract", f"Extracting room tone from {track.id}…")
-            skip = bedless_reason(project, track.id)
-            if skip is None:
-                plan = plan_extracted_bed(project, track.id)
-                if isinstance(plan, SampleAbsent):
-                    absent.append(f"{track.id}: {plan.cause}")
-                elif (skip := bedless_reason(live, track.id)) is None:
-                    had_bed = track.room_tone is not None
-                    reply = register_extracted_bed(project, track.id, plan)
-                    if reply["extracted"]:
-                        cut.append(f"{track.id} {plan.duration_sec:.1f} s")
-                        extracted.append((track.id, had_bed))
-                    else:
-                        absent.append(f"{track.id}: {reply['reason']}")
-            if skip is not None:
-                kept.append(f"{track.id}: {skip}")
-            prog.advance(1, message=f"Done {track.id} ({done}/{len(tracks)})")
-    archive_extracted_beds(project, extracted)
-    return (
-        f"{len(cut)} beds extracted ({', '.join(cut) or 'none'}); "
-        f"{len(kept)} kept ({', '.join(kept) or 'none'}); "
-        f"{len(absent)} none ({', '.join(absent) or 'none'})"
     )
 
 
