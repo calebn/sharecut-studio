@@ -287,7 +287,7 @@ class CarriedTimelineRms:
     def _state_key(project: EpisodeProject, defaults: EffectiveConfig) -> str | None:
         try:
             return render_state_digest(project, defaults=defaults)
-        except (OSError, ValueError, KeyError):
+        except Exception:
             return None
 
     @staticmethod
