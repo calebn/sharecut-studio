@@ -169,7 +169,7 @@ def _parse_record_role(raw: object) -> RecordRole | None:
     return None
 
 
-def _join_name(payload: dict[str, Any], name: str) -> str | None:
+def _join_name(payload: dict[str, Any], name: str | None) -> str | None:
     """The Join's name, or None for a stand-in, which a returning person's stored name outranks."""
     if payload.get("placeholder") is True:
         return None
