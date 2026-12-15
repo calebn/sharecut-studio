@@ -1,35 +1,20 @@
-import { useMemo } from "react";
 import {
   commitRangeField,
   selectRangeOccurrence,
 } from "../commands/rangeFields";
-import { timelineEndSec } from "../edit/pickupTarget";
 import {
-  clampSpan,
   defaultScope,
   makeRangeTarget,
-  resolveSelectionRange,
-  resolveTranscriptLaneTarget,
   SPAN_STEP_SEC,
 } from "../edit/rangeSelection";
 import { TrackToggleRow } from "../inspector/TrackToggleRow";
-import { isRangeSelection } from "../state/selection";
 import { useDaw } from "../state/useDaw";
 import { ScrubField } from "../system/ScrubField";
 import { Button } from "../ui";
 import { toastCopy } from "../utils/toastCatalog";
+import { planRangeFields } from "./rangeFieldPlan";
 
 const SCOPE_HINT = "Pick a track in Scope to apply this range.";
-
-/** A picked track can be removed before adoption, so only tracks still in the project count. */
-function chosenScope(
-  project: { tracks: readonly { id: string }[] },
-  chosen: readonly string[] | null,
-): readonly string[] {
-  if (!chosen) return [];
-  const live = new Set(project.tracks.map((track) => track.id));
-  return chosen.filter((id) => live.has(id));
-}
 
 export function RangeFields({
   sheet = false,
@@ -52,58 +37,26 @@ export function RangeFields({
     agentRangeScope: s.agentRangeScope,
     setAgentRangeScope: s.setAgentRangeScope,
   }));
-  const { project, selection, rangeArmed, rangeDraft, sessionRegion } = state;
-  const resolution = useMemo(() => {
-    if (!project) return { targets: [], reason: null };
-    const range = resolveSelectionRange(project, selection);
-    return selection?.kind === "transcriptRange" &&
-      range.targets.length === 0 &&
-      resolveTranscriptLaneTarget(project, selection)
-      ? {
-          ...range,
-          reason: "Select a range with a duration to use range actions.",
-        }
-      : range;
-  }, [project, selection]);
-  const target =
-    resolution.targets.length === 1 ? resolution.targets[0]! : null;
-  if (
-    !project ||
-    (!rangeArmed &&
-      !target &&
-      selection?.kind !== "transcriptRange" &&
-      !sessionRegion)
-  )
-    return null;
-  const chooser = resolution.targets.length > 1;
-  const timelineEnd = timelineEndSec(project);
-  const drafting =
-    rangeArmed && rangeDraft != null && !isRangeSelection(selection);
-  const draftSpan = drafting ? clampSpan(rangeDraft, timelineEnd) : null;
-  const span = target
-    ? { start: target.intervals[0]!.start, end: target.intervals.at(-1)!.end }
-    : draftSpan;
-  const single = target ? target.intervals.length === 1 : span !== null;
-  const inSec = span?.start ?? 0;
-  const outSec = span?.end ?? 0;
-  const scope =
-    target?.track_ids ??
-    (drafting
-      ? chosenScope(project, rangeDraft.trackIds)
-      : chosenScope(project, state.agentRangeScope));
-  const editable = showNumeric && span !== null && (always || drafting);
-  const agent = showNumeric && sessionRegion && (rangeArmed || !target);
-  const unresolved =
-    !state.rangeBusy &&
-    selection?.kind === "transcriptRange" &&
-    !target &&
-    resolution.reason &&
-    resolution.targets.length === 0;
-  // Busy feedback alone belongs outside the inline range controls.
-  if (
-    !(chooser || editable || agent || unresolved || (sheet && state.rangeBusy))
-  )
-    return null;
+  const plan = planRangeFields(state, { sheet, always, showNumeric });
+  if (!plan.show) return null;
+  const {
+    project,
+    selection,
+    sessionRegion,
+    resolution,
+    target,
+    chooser,
+    timelineEnd,
+    drafting,
+    draftSpan,
+    single,
+    inSec,
+    outSec,
+    scope,
+    editable,
+    agent,
+    unresolved,
+  } = plan;
   const tracks = project.tracks.map((track) => ({
     id: track.id,
     label: track.label,

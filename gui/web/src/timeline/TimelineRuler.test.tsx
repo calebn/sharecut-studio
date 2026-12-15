@@ -6,7 +6,7 @@ import { registerDawCommands } from "../commands/register";
 import { useDawKeymapListener } from "../keymap/listener";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
-import { minimalProject } from "../test/fixtures";
+import { minimalProject, sampleTrack } from "../test/fixtures";
 import { TimelineRuler } from "./TimelineRuler";
 
 const sliderName = { name: "Timeline position" };
@@ -346,4 +346,157 @@ it("owns ruler steps while preserving the real global arrow command elsewhere", 
     unmount();
     clearRegisteredCommands();
   }
+});
+
+function projectWithRangeClip() {
+  return minimalProject({
+    tracks: [sampleTrack({ id: "host", duration_sec: 10 })],
+    clips: {
+      tracks: {
+        host: [
+          {
+            id: "c-host",
+            track_id: "host",
+            source_id: null,
+            source_duration_sec: 10,
+            recording_key: null,
+            source_start: 0,
+            source_end: 10,
+            timeline_start: 0,
+            timeline_end: 10,
+            fade_in_ms: 0,
+            fade_out_ms: 0,
+            join_in_mode: "fade",
+            mute_regions: [],
+          },
+        ],
+      },
+      clip_count: 1,
+    },
+  });
+}
+
+describe("TimelineRuler range mirror and handles", () => {
+  afterEach(() => {
+    useDawStore.setState({
+      project: null,
+      selection: null,
+      rangeArmed: false,
+      rangeDraft: null,
+      playheadSec: 0,
+      isPlaying: false,
+    });
+  });
+
+  it("mirrors a single-interval range on the ruler and nudges its edges", async () => {
+    const project = projectWithRangeClip();
+    useDawStore.getState().hydrate("/tmp/ruler-range", project);
+    useDawStore.setState({
+      isPlaying: true,
+      playheadSec: 2.02,
+      selection: {
+        kind: "range",
+        target: {
+          kind: "exact_range",
+          intervals: [{ start: 1, end: 3 }],
+          track_ids: ["host"],
+          clips: [],
+          media_seals: {},
+        },
+      },
+    });
+
+    let renders = 0;
+    const { container } = render(
+      <Profiler id="ruler-range" onRender={() => renders++}>
+        <Ruler sessionSec={10} zoomPxPerSec={40} canvasWidthPx={400} />
+      </Profiler>,
+    );
+    expect(container.querySelector(".sys-ruler-selection")).not.toBeNull();
+    const startHandle = screen.getByRole("slider", { name: "Selection start" });
+    const endHandle = screen.getByRole("slider", { name: "Selection end" });
+    expect(startHandle).toHaveAttribute("aria-valuenow", "1");
+    expect(endHandle).toHaveAttribute("aria-valuenow", "3");
+
+    const beforePlayheadRenders = renders;
+    act(() => useDawStore.getState().setPlayheadSec(2.05));
+    expect(renders).toBe(beforePlayheadRenders);
+
+    fireEvent.keyDown(endHandle, { key: "ArrowRight", shiftKey: true });
+    const sel = useDawStore.getState().selection;
+    expect(sel?.kind).toBe("range");
+    if (sel?.kind === "range") {
+      expect(sel.target.intervals[0]).toEqual({ start: 1, end: 3.1 });
+    }
+    await expectNoA11yViolations(container);
+  });
+
+  it("omits the ruler band for discontinuous multi-interval ranges", () => {
+    const project = projectWithRangeClip();
+    useDawStore.getState().hydrate("/tmp/ruler-multi", project);
+    useDawStore.setState({
+      selection: {
+        kind: "range",
+        target: {
+          kind: "exact_range",
+          intervals: [
+            { start: 1, end: 2 },
+            { start: 4, end: 5 },
+          ],
+          track_ids: ["host"],
+          clips: [],
+          media_seals: {},
+        },
+      },
+    });
+    const { container } = render(
+      <Ruler sessionSec={10} zoomPxPerSec={40} canvasWidthPx={400} />,
+    );
+    expect(container.querySelector(".sys-ruler-selection")).toBeNull();
+    expect(
+      screen.queryByRole("slider", { name: "Selection start" }),
+    ).toBeNull();
+  });
+
+  it("restores the prior range selection when a ruler handle drag is aborted", () => {
+    const project = projectWithRangeClip();
+    useDawStore.getState().hydrate("/tmp/ruler-abort", project);
+    useDawStore.setState({
+      selection: {
+        kind: "range",
+        target: {
+          kind: "exact_range",
+          intervals: [{ start: 1, end: 3 }],
+          track_ids: ["host"],
+          clips: [],
+          media_seals: {},
+        },
+      },
+    });
+    render(<Ruler sessionSec={10} zoomPxPerSec={40} canvasWidthPx={400} />);
+    const startHandle = screen.getByRole("slider", { name: "Selection start" });
+    fireEvent.pointerDown(startHandle, {
+      pointerId: 1,
+      button: 0,
+      clientX: 40,
+      clientY: 10,
+    });
+    const ruler = screen.getByRole("group", { name: "Time ruler" });
+    fireEvent.pointerMove(ruler, {
+      pointerId: 1,
+      clientX: 60,
+      clientY: 10,
+    });
+    const mid = useDawStore.getState().selection;
+    expect(mid?.kind).toBe("range");
+    if (mid?.kind === "range") {
+      expect(mid.target.intervals[0]?.start).toBeGreaterThan(1);
+    }
+    fireEvent.keyDown(document, { key: "Escape" });
+    const restored = useDawStore.getState().selection;
+    expect(restored?.kind).toBe("range");
+    if (restored?.kind === "range") {
+      expect(restored.target.intervals[0]).toEqual({ start: 1, end: 3 });
+    }
+  });
 });

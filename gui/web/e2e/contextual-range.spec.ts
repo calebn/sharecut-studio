@@ -51,6 +51,13 @@ function repeatedProject(prefix: string) {
 async function selectRange(page: Page) {
   const range = await selectRangeSec(page, "11", "12");
   await expect(page.locator(".range-overlay")).toHaveCount(1);
+  await expect(page.locator(".sys-ruler-selection")).toBeVisible();
+  await expect(
+    page.getByRole("slider", { name: "Selection start" }),
+  ).toHaveAttribute("aria-valuenow", "11");
+  await expect(
+    page.getByRole("slider", { name: "Selection end" }),
+  ).toHaveAttribute("aria-valuenow", "12");
   await expect(actionBar(page)).toBeVisible();
   return range;
 }
