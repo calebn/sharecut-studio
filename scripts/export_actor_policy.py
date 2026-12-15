@@ -25,8 +25,7 @@ AGENT_REVIEW_OFF = "hold and propose read as allow; refuse and allow_own unchang
 
 
 def generate() -> str:
-    from podcast_mcp.services.document_sync.actor_policy import policy_matrix
-    from podcast_mcp.services.document_sync.registry import COMMANDS
+    from podcast_mcp.services.document_sync import COMMANDS, policy_matrix
 
     required = policy_matrix("required")
     commands: dict[str, dict[str, object]] = {}

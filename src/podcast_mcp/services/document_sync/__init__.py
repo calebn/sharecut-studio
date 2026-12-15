@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 from podcast_mcp.util.lazy_exports import resolve_export
 
 if TYPE_CHECKING:
+    from podcast_mcp.services.document_sync.actor_policy import policy_matrix
     from podcast_mcp.services.document_sync.capabilities import (
         document_command_types_for_caps,
         edit_commands_allowed,
@@ -260,6 +261,7 @@ __all__ = [
     "notify_document_changed",
     "parse_document_command",
     "parse_view_projection",
+    "policy_matrix",
     "submit_generic_document_command",
     "submit_guest_comment_command",
     "submit_host_command_result",
@@ -381,6 +383,7 @@ _MODULE_BY_NAME = {
     "notify_document_changed": "service",
     "parse_document_command": "payloads",
     "parse_view_projection": "projection_types",
+    "policy_matrix": "actor_policy",
     "submit_generic_document_command": "generic",
     "submit_guest_comment_command": "host_submit",
     "submit_host_command_result": "host_submit",
