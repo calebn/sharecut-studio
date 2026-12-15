@@ -91,7 +91,8 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
   },
   "daw.edit.delete": {
     label: "Cut selection",
-    tooltip: "Cut the selection",
+    tooltip:
+      "Cut the selection, or with only a caret in the Script, the word before it",
   },
   "daw.track.remove": {
     label: "Remove track",

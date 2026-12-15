@@ -287,6 +287,7 @@ export function ScriptHost({
           onRelease: handleTip.release,
         }}
         onClearSelection={selection.onClearSelection}
+        onDeleteBefore={selection.onDeleteBefore}
         onUnselectedSeamEscape={endAfterCut}
         onSeamSelect={selection.onSeamSelect}
         onSuggestionSelect={selection.onSuggestionSelect}

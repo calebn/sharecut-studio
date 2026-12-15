@@ -529,7 +529,7 @@
         "cli": "podcast edit delete-clips"
       },
       "omit": {},
-      "tooltip": "Cut the selection",
+      "tooltip": "Cut the selection, or with only a caret in the Script, the word before it",
       "presence": {
         "cursor": "none",
         "follow": "none"

@@ -592,6 +592,24 @@ export type WordsTarget =
       trackIds: readonly string[];
     };
 
+export function wordBefore(model: ScriptModel, before: number): number | null {
+  const lane = model.refs[before] ?? model.refs[before - 1];
+  for (let at = before - 1; at >= 0; at--) {
+    if (model.isCut(at)) continue;
+    const ref = model.refs[at];
+    if (
+      !lane ||
+      !ref ||
+      ref.wordIndex === null ||
+      ref.trackId !== lane.trackId ||
+      ref.sourceId !== lane.sourceId
+    )
+      return null;
+    return at;
+  }
+  return null;
+}
+
 /**
  * The project meaning of a words selection, or null when it covers no word the
  * model knows. A time target needs timed words: a selection of cut words only

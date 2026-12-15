@@ -1,4 +1,6 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { execute } from "../../../commands/execute";
+import { runAndAnnounceRefusal } from "../../../commands/refusal";
 import { makeRangeTarget } from "../../../edit/rangeSelection";
 import { useDawStore } from "../../../state/dawStore";
 import { clearScriptSelection } from "../../../state/selectionSlice";
@@ -7,14 +9,47 @@ import type {
   ScriptSelection,
   WordsSelection,
 } from "../../../system/scriptPieces";
+import { toastCopy } from "../../../utils/toastCatalog";
 import { useStableCallback } from "../../../utils/useStableCallback";
 import {
   type ScriptModel,
+  type ScriptWordRef,
   scriptReviewSelectionOf,
+  wordBefore,
   wordsTargetOf,
 } from "./scriptModel";
 
 const NO_CARETS: readonly ScriptCaret[] = [];
+
+type HostCaret = { ref: ScriptWordRef } | { index: number };
+
+const REFRESH_WAIT_MS = 10_000;
+
+function transcriptSettled(): Promise<void> {
+  const settled = () =>
+    useDawStore.getState().project?.meta?.hydration?.transcript_words !== false;
+  if (settled()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const stop = () => {
+      clearTimeout(timer);
+      unsubscribe();
+      resolve();
+    };
+    const timer = setTimeout(stop, REFRESH_WAIT_MS);
+    const unsubscribe = useDawStore.subscribe(() => {
+      if (settled()) stop();
+    });
+  });
+}
+
+function wordKey(ref: ScriptWordRef): string {
+  return `${ref.trackId}\u0000${ref.sourceId}\u0000${ref.wordIndex}`;
+}
+
+function hostCaretAt(model: ScriptModel, index: number): HostCaret {
+  const ref = model.refs[index];
+  return ref && ref.wordIndex !== null ? { ref } : { index };
+}
 
 export type ScriptSelectionProps = {
   selection: ScriptSelection | null;
@@ -23,6 +58,7 @@ export type ScriptSelectionProps = {
   onSelect: ((selection: WordsSelection) => void) | undefined;
   onCaret: (before: number) => void;
   onClearSelection: () => void;
+  onDeleteBefore: ((before: number) => boolean) | undefined;
   /** Left out with `onSelect`: a seam is picked by someone who may select. */
   onSeamSelect: ((id: string) => void) | undefined;
   onSuggestionSelect: ((id: string) => void) | undefined;
@@ -42,24 +78,23 @@ export function useScriptSelection(
   reached: (index: number) => void,
 ): ScriptSelectionProps {
   const stored = useDawStore((s) => s.selection);
-  const [caret, setCaret] = useState<number | undefined>(undefined);
-  const selection = useMemo(
+  const [caret, setCaret] = useState<HostCaret | null>(null);
+  const [cutting, setCutting] = useState(0);
+  const stateSelection = useMemo(
     () => scriptReviewSelectionOf(model, stored),
     [model, stored],
   );
-  const carets = useMemo(
-    () => (caret === undefined || selection ? NO_CARETS : [{ before: caret }]),
-    [caret, selection],
-  );
+  const selection = cutting > 0 ? null : stateSelection;
+  const carets = useMemo(() => {
+    if (caret === null || selection) return NO_CARETS;
+    const before = "ref" in caret ? model.indexOf(caret.ref) : caret.index;
+    return before === undefined ? NO_CARETS : [{ before }];
+  }, [caret, model, selection]);
 
   const onSelect = useStableCallback((next: WordsSelection) => {
     reached(next.head);
     const target = wordsTargetOf(model, next);
     if (!target) return;
-    // A click selects the one word and keeps the caret there, as the old panel
-    // did: the caret shows again when the selection is cleared, and Shift
-    // extends from it. A longer selection replaces the caret.
-    if (next.anchor !== next.head) setCaret(undefined);
     const { setSelection, project } = useDawStore.getState();
     if (target.kind === "track") {
       setSelection(
@@ -86,10 +121,48 @@ export function useScriptSelection(
   });
   const onCaret = useStableCallback((before: number) => {
     reached(before);
-    setCaret(before);
+    setCaret(hostCaretAt(model, before));
+    clearScriptSelection(useDawStore.getState());
   });
   const onClearSelection = useStableCallback(() => {
+    if (selection?.kind === "words")
+      setCaret(hostCaretAt(model, Math.min(selection.anchor, selection.head)));
     clearScriptSelection(useDawStore.getState());
+  });
+  const cutChain = useRef<Promise<unknown>>(Promise.resolve());
+  const queued = useRef(new Set<string>());
+  const onDeleteBefore = useStableCallback((before: number) => {
+    const store = useDawStore.getState();
+    if (store.isPlaying) return false;
+    let at = wordBefore(model, before);
+    let ref = at === null ? undefined : model.refs[at];
+    while (at !== null && ref && queued.current.has(wordKey(ref))) {
+      at = wordBefore(model, at);
+      ref = at === null ? undefined : model.refs[at];
+    }
+    if (!ref || ref.wordIndex === null) {
+      store.announceStatus(toastCopy("edit.nothingBeforeCaret"));
+      return true;
+    }
+    const key = wordKey(ref);
+    const word = {
+      trackId: ref.trackId,
+      sourceId: ref.sourceId,
+      wordIndex: ref.wordIndex,
+    };
+    queued.current.add(key);
+    setCutting((n) => n + 1);
+    cutChain.current = cutChain.current.then(async () => {
+      try {
+        await transcriptSettled();
+        useDawStore.getState().setAfterCut(null);
+        await runAndAnnounceRefusal(() => execute("edit.delete", { word }));
+      } finally {
+        queued.current.delete(key);
+        setCutting((n) => n - 1);
+      }
+    });
+    return true;
   });
   const onSeamSelect = useStableCallback((id: string) => {
     const { project, setSelection } = useDawStore.getState();
@@ -116,6 +189,7 @@ export function useScriptSelection(
     onSelect: mayRange ? onSelect : undefined,
     onCaret,
     onClearSelection,
+    onDeleteBefore: mayRange ? onDeleteBefore : undefined,
     onSeamSelect: mayRange ? onSeamSelect : undefined,
     onSuggestionSelect: mayRange ? onSuggestionSelect : undefined,
   };

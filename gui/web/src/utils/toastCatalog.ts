@@ -104,6 +104,7 @@ export const TOAST_COPY = {
       ? `Restored ${length} on ${trackCount} tracks`
       : `Restored ${length}`;
   },
+  "edit.nothingBeforeCaret": "Nothing before the caret in this turn",
   "edit.selectedWord": (wordText: string) =>
     `Selected "${wordText}". Cut it to remove`,
   "edit.socialApproved": "Social clip approved",

@@ -105,3 +105,15 @@ export function wordSelection({
     endWordIndex: wordIndex,
   };
 }
+
+export function wordSelectionOf(
+  value: unknown,
+): TranscriptRangeSelection | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { trackId, sourceId, wordIndex } = value as Record<string, unknown>;
+  if (typeof trackId !== "string" || !trackId) return null;
+  if (sourceId !== null && typeof sourceId !== "string") return null;
+  if (typeof wordIndex !== "number" || !Number.isInteger(wordIndex))
+    return null;
+  return wordSelection({ trackId, sourceId, wordIndex });
+}

@@ -60,7 +60,7 @@ export const COMMAND_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "edit.mute":
     "Silences the selection, or the targeted track when nothing is selected",
   "edit.delete":
-    "Removes the selected clip, range, words, chapter or volume point, or accepts the selected suggestion",
+    "Removes the selected clip, range, words, chapter or volume point, or accepts the selected suggestion; with only a caret in the Script, cuts the word before it",
   "edit.clearSelection":
     "Backs out one step at a time: a range being drawn, then open details, then the selection",
   "edit.nextOccurrence": "Jumps to the next place the same words were said",

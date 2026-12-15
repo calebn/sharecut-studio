@@ -145,7 +145,7 @@ export const VERBS = [
     ],
     status: "bound",
     commandId: "edit.delete",
-    note: "Mod+X stays Cut-to-clipboard (edit.cut), not this verb.",
+    note: "Mod+X stays Cut-to-clipboard (edit.cut), not this verb. With only a caret in the Script, Backspace cuts the word before it.",
   },
   {
     id: "keep",

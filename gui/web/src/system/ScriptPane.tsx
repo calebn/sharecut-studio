@@ -561,6 +561,7 @@ export type ScriptPaneProps = {
   onPrimary?: () => void;
   /** Esc with something selected. */
   onClearSelection?: () => void;
+  onDeleteBefore?: (before: number) => boolean;
   /** Escape on an unselected seam, before its tooltip dismisses. */
   onUnselectedSeamEscape?: () => void;
   onSeamSelect?: (id: string) => void;
@@ -615,6 +616,7 @@ type Live = {
     | "onSeek"
     | "onPrimary"
     | "onClearSelection"
+    | "onDeleteBefore"
     | "onUnselectedSeamEscape"
     | "onSeamSelect"
     | "seamRoll"
@@ -869,6 +871,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
       onSeek,
       onPrimary,
       onClearSelection,
+      onDeleteBefore,
       onUnselectedSeamEscape,
       onSeamSelect,
       seamRoll,
@@ -1164,6 +1167,7 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
           onSeek,
           onPrimary,
           onClearSelection,
+          onDeleteBefore,
           onUnselectedSeamEscape,
           onSeamSelect,
           seamRoll,
@@ -1387,8 +1391,10 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
         caretRef.current = index;
         now.props.onCaret?.(index);
         now.props.onSeek?.(index);
-        now.props.onSelect?.({ kind: "words", anchor: index, head: index });
         if (mouseDetail !== undefined) {
+          if (mouseDetail === 2) {
+            now.props.onSelect?.({ kind: "words", anchor: index, head: index });
+          }
           if (mouseDetail >= 3) {
             const turn = now.turns.find((t) =>
               t.words.some((word) => word.index === index),
@@ -1407,8 +1413,11 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
         const at = Date.now();
         const double = isDoubleTap(lastTap.current, index, at);
         lastTap.current = double ? null : { index, at };
-        if (double) {
-          now.props.onFixText?.({ start: index, end: index }, "double-tap");
+        if (!double) return;
+        if (now.props.onFixText) {
+          now.props.onFixText({ start: index, end: index }, "double-tap");
+        } else {
+          now.props.onSelect?.({ kind: "words", anchor: index, head: index });
         }
       },
       [landOn],
@@ -1597,6 +1606,17 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
             if (!now.props.onClearSelection) return;
             handled(event);
             now.props.onClearSelection();
+            return;
+          }
+          if (
+            event.key === "Backspace" &&
+            !event.shiftKey &&
+            !event.repeat &&
+            !now.selection &&
+            now.ownCaret !== undefined &&
+            now.props.onDeleteBefore?.(now.ownCaret)
+          ) {
+            handled(event);
             return;
           }
           if (event.key === "F2" && !event.shiftKey) {
