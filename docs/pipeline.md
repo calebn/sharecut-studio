@@ -995,7 +995,7 @@ below, no speed-up.
 
 With `PODCAST_APPROVE_WINDOW_LOG` on (`1`, `true`, `yes` or `on`), each `approve_edits` call appends one
 JSON line to `approve-windows.jsonl` (`edits/approve_window_log.py`, #2884) in the first log folder
-(`~/Library/Logs/ShareCut Studio` on a desktop host, not the folder of `sidecar.log`). A suggested
+(`~/Library/Logs/ShareCut Studio` on a desktop host). A suggested
 preview or an edit plan that approves on a copy writes its own line. The line records, for each
 cut, the route of every check that decided it (`carried`, `windowed`, `rebuilt`, or `whole` after a
 `WindowMiss`; none when the verdict cache answered), for a windowed check its window, reach and a
@@ -1005,8 +1005,8 @@ from; `null` when it cannot be built), and the cut's outcome: `applied`, `held`,
 report channel). Totals count every check, so a replayed pass counts again, and `held_rate` is
 `(held + asked) / cuts`. A call that raises still writes its line, with `error`. It is off by
 default: nothing is computed or written, and what Approve decides and produces is the same either
-way. The line holds edit ids, a short digest of each track id and the state keys: no paths, text or
-names.
+way. The line holds edit ids, a short digest of each track id and the state keys: no paths or
+text. The digest is unsalted, so a guessable track id can be recovered from it.
 
 Whichever way the audio is built, every check of a batch reads each track's level profile as it
 stood before the batch's cuts (the batch-base profile, `BatchBase`), for approve, the idle warm and

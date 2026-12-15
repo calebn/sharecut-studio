@@ -245,7 +245,7 @@ VARIABLES: tuple[Variable, ...] = (
         ),
         (
             "PODCAST_APPROVE_WINDOW_LOG",
-            "Set to 1 to append one JSON line per approval call to `approve-windows.jsonl` in the first log folder (`~/Library/Logs/ShareCut Studio` on a desktop host): how each cut's audio check was served (carried, windowed with its window, reach and state key, rebuilt, or whole), each cut's outcome and the held rate. It holds edit ids and digests only, no paths, text or names, and changes nothing Approve decides.",
+            "Set to 1 to append one JSON line per approval call to `approve-windows.jsonl` in the first log folder (`~/Library/Logs/ShareCut Studio` on a desktop host): how each cut's audio check was served (carried, windowed with its window, reach and state key, rebuilt, or whole), each cut's outcome and the held rate. It holds edit ids and digests only (a track as a short unsalted digest of its id), no paths or text, and changes nothing Approve decides.",
         ),
         (
             "PODCAST_IOS_INBOX_DIR",
