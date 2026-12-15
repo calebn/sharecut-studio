@@ -1,4 +1,5 @@
 import { act, render, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cancelPipelineRun,
@@ -14,6 +15,7 @@ import {
   EXPORT_CANCELLING_REASON,
   startBounce,
 } from "../../commands/bounceRunnerHandle";
+import type { ExecuteResult } from "../../commands/types";
 import type { BounceRequest } from "../../edit/exportRange";
 import { useDawStore } from "../../state/dawStore";
 import { uiProjectInitial } from "../../state/uiSlice";
@@ -29,7 +31,12 @@ import type { PipelineJobSnapshot } from "../../types/pipeline";
 import { ApiError } from "../../utils/apiError";
 import { BounceRunnerProvider } from "./bounceRunner";
 import { type BounceRun, useBounceRun } from "./bounceRunnerContext";
-import { ExportPresetContext } from "./exportFlowContext";
+import {
+  type ExportFlow,
+  ExportPresetContext,
+  type ExportPresetScope,
+  Flow,
+} from "./exportFlowContext";
 import * as deliverFiles from "./useDeliverFiles";
 
 vi.mock("../../api", async (importOriginal) => ({
@@ -276,6 +283,126 @@ describe("BounceRunnerProvider", () => {
       expect(startBounceJob).not.toHaveBeenCalled();
     },
   );
+
+  describe("export formats still loading", () => {
+    type Formats = {
+      presets: ExportPresetScope | null;
+      flow: Partial<ExportFlow>;
+    };
+    let setFormats: (next: Formats) => void;
+    const reload = vi.fn(() => 1);
+    function LateFormats({ children }: { children: React.ReactNode }) {
+      const [formats, set] = useState<Formats>({
+        presets: null,
+        flow: {
+          loading: true,
+          settingsError: null,
+          loadedGeneration: 0,
+          reload,
+        },
+      });
+      setFormats = set;
+      return (
+        <ExportPresetContext.Provider value={formats.presets}>
+          <Flow.Provider value={formats.flow as ExportFlow}>
+            <BounceRunnerProvider>{children}</BounceRunnerProvider>
+          </Flow.Provider>
+        </ExportPresetContext.Provider>
+      );
+    }
+    const loaded = (): Formats => ({
+      presets: {
+        catalogue: EXPORT_PRESETS,
+        projectPath: PATH,
+        projectEpoch: useDawStore.getState().projectEpoch,
+      },
+      flow: {
+        loading: false,
+        settingsError: null,
+        loadedGeneration: 1,
+        reload,
+      },
+    });
+
+    it("waits for the formats and then exports, saying it is loading", async () => {
+      heldFollow();
+      render(
+        <LateFormats>
+          <Probe />
+        </LateFormats>,
+      );
+      let result: ExecuteResult | undefined;
+      await act(async () => {
+        void startBounce(FULL_MIX).then((r) => {
+          result = r;
+        });
+      });
+      expect(startBounceJob).not.toHaveBeenCalled();
+      expect(toast()).toMatchObject({ message: "Loading export formats…" });
+      expect(result).toBeUndefined();
+      await act(async () => setFormats(loaded()));
+      await waitFor(() => expect(startBounceJob).toHaveBeenCalledTimes(1));
+      expect(result).toEqual({ status: "ok" });
+    });
+
+    it("starts no export and announces nothing when the project changes while waiting", async () => {
+      heldFollow();
+      render(
+        <LateFormats>
+          <Probe />
+        </LateFormats>,
+      );
+      let result: ExecuteResult | undefined;
+      await act(async () => {
+        void startBounce(FULL_MIX).then((r) => {
+          result = r;
+        });
+      });
+      expect(toast()).toMatchObject({ message: "Loading export formats…" });
+      await act(async () =>
+        useDawStore.setState({ projectPath: "/tmp/other.project.json" }),
+      );
+      await waitFor(() => expect(result).toBeDefined());
+      expect(result).toMatchObject({ status: "disabled", told: true });
+      expect(startBounceJob).not.toHaveBeenCalled();
+      expect(toast()).toBeNull();
+    });
+
+    it("says the formats did not load and retries from the toast", async () => {
+      heldFollow();
+      render(
+        <LateFormats>
+          <Probe />
+        </LateFormats>,
+      );
+      await act(async () => {
+        void startBounce(FULL_MIX);
+        setFormats({
+          presets: null,
+          flow: {
+            loading: false,
+            settingsError: "network down",
+            loadedGeneration: 0,
+            reload,
+          },
+        });
+      });
+      await waitFor(() =>
+        expect(toast()).toMatchObject({
+          message: "Export formats did not load. network down",
+          tone: "error",
+          action: { label: "Retry" },
+        }),
+      );
+      expect(startBounceJob).not.toHaveBeenCalled();
+      await act(async () => {
+        void toast()!.action!.run();
+        setFormats(loaded());
+      });
+      expect(reload).toHaveBeenCalled();
+      await waitFor(() => expect(startBounceJob).toHaveBeenCalledTimes(1));
+    });
+  });
 
   it("refuses a guest", async () => {
     useDawStore.setState({ guestMode: "viewer" });

@@ -1,12 +1,14 @@
 import {
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useRef,
   useState,
 } from "react";
 import {
   cancelPipelineRun,
+  isHostProjectKey,
   JobCancelledError,
   JobFailedError,
   startBounceJob,
@@ -41,7 +43,11 @@ import { jobResultPaths } from "../../utils/pipeline";
 import { toastCopy } from "../../utils/toastCatalog";
 import { bounceResultAction, fileIdsOf } from "./bounceResultAction";
 import { type BounceRun, BounceRunContext, IDLE } from "./bounceRunnerContext";
-import { type ExportPresetScope, useExportPresets } from "./exportFlowContext";
+import {
+  type ExportPresetScope,
+  Flow,
+  useExportPresets,
+} from "./exportFlowContext";
 import { hostFileAccess } from "./useDeliverFiles";
 import { useStallAnnouncement } from "./useStallAnnouncement";
 
@@ -51,6 +57,7 @@ type BounceModelNeed = ModelNeeded & {
   projectEpoch: number;
 };
 
+const FORMATS_NOT_READY = "Export formats are not ready.";
 const ALREADY_RUNNING = "Export is already running";
 const CUE_DWELL_MS = 600_000;
 
@@ -65,7 +72,7 @@ function formatBlocker(
     presets.projectPath !== path ||
     presets.projectEpoch !== epoch
   )
-    return "Export formats are not ready.";
+    return FORMATS_NOT_READY;
   if (!request.formats.length) return "Choose a format first.";
   for (const key of request.formats) {
     const preset = presets.catalogue.bounce.find((row) => row.key === key);
@@ -98,10 +105,19 @@ function stopOrphan(jobId: string): void {
 /** Runs outside any stage so it outlives them. */
 export function BounceRunnerProvider({ children }: { children: ReactNode }) {
   const presets = useExportPresets();
+  const flow = useContext(Flow);
+  const presetsRef = useRef(presets);
+  presetsRef.current = presets;
+  const flowRef = useRef(flow);
+  flowRef.current = flow;
+  const formatWaiters = useRef(new Set<() => void>());
   const projectPath = useDawStore((s) => s.projectPath);
   const projectEpoch = useDawStore((s) => s.projectEpoch);
   const activityJob = useDawStore((s) => s.activityJob);
   const announceStatus = useDawStore((s) => s.announceStatus);
+  useEffect(() => {
+    for (const wake of [...formatWaiters.current]) wake();
+  }, [presets, flow, projectPath, projectEpoch]);
   const [run, setRun] = useState<BounceRun>(IDLE);
   const runRef = useRef(run);
   runRef.current = run;
@@ -294,32 +310,129 @@ export function BounceRunnerProvider({ children }: { children: ReactNode }) {
     [announceStatus, stopFor, showCue, cancelFromToast, dismissCue],
   );
 
-  const start = useCallback(
-    (request: BounceRequest): Promise<ExecuteResult> => {
+  const awaitFormats = useCallback(
+    (path: string, epoch: number, generation: number | null) =>
+      new Promise<"loaded" | "failed" | "stale">((resolve) => {
+        const check = () => {
+          const s = useDawStore.getState();
+          const current = flowRef.current;
+          if (s.projectPath !== path || s.projectEpoch !== epoch)
+            return "stale";
+          const settled =
+            generation === null
+              ? presetsRef.current !== null || current?.settingsError != null
+              : (current?.loadedGeneration ?? 0) >= generation;
+          if (!settled) return null;
+          return presetsRef.current !== null ? "loaded" : "failed";
+        };
+        const done = check();
+        if (done) return resolve(done);
+        const wake = () => {
+          const result = check();
+          if (!result) return;
+          formatWaiters.current.delete(wake);
+          resolve(result);
+        };
+        formatWaiters.current.add(wake);
+      }),
+    [],
+  );
+
+  const startRef = useRef<
+    (
+      request: BounceRequest,
+      generation: number | null,
+    ) => Promise<ExecuteResult>
+  >(() => Promise.resolve({ status: "ok" }));
+
+  const loadFormats = useCallback(
+    async (
+      request: BounceRequest,
+      path: string,
+      epoch: number,
+      generation: number | null,
+    ): Promise<ExecuteResult | null> => {
+      showCue(toastCopy("deliver.exportFormatsLoading"), {
+        dwellMs: CUE_DWELL_MS,
+      });
+      const outcome = await awaitFormats(path, epoch, generation);
+      dismissCue();
+      if (outcome === "loaded") return null;
+      if (outcome === "stale")
+        return { status: "disabled", reason: "", told: true };
+      announceStatus(
+        toastCopy(
+          "deliver.exportFormatsFailed",
+          flowRef.current?.settingsError ?? "",
+        ),
+        {
+          tone: "error",
+          action: {
+            label: "Retry",
+            run: () => {
+              const generation = flowRef.current?.reload() ?? null;
+              void startRef.current(request, generation);
+            },
+          },
+        },
+      );
+      return { status: "ok" };
+    },
+    [announceStatus, awaitFormats, dismissCue, showCue],
+  );
+
+  const startAfter = useCallback(
+    async (
+      request: BounceRequest,
+      generation: number | null,
+    ): Promise<ExecuteResult> => {
       const s = useDawStore.getState();
       const path = s.projectPath;
       if (!path || s.guestMode !== null)
-        return Promise.resolve({
+        return {
           status: "disabled",
           reason: path ? "Only the host can export" : "Open a project",
-        });
-      const formatsBlocked = formatBlocker(
-        presets,
+        };
+      let formatsBlocked = formatBlocker(
+        presetsRef.current,
         path,
         s.projectEpoch,
         request,
       );
-      if (formatsBlocked)
-        return Promise.resolve({ status: "disabled", reason: formatsBlocked });
+      if (
+        formatsBlocked === FORMATS_NOT_READY &&
+        flowRef.current !== null &&
+        isHostProjectKey(path)
+      ) {
+        const failed = await loadFormats(
+          request,
+          path,
+          s.projectEpoch,
+          generation,
+        );
+        if (failed) return failed;
+        formatsBlocked = formatBlocker(
+          presetsRef.current,
+          path,
+          s.projectEpoch,
+          request,
+        );
+      }
+      if (formatsBlocked) return { status: "disabled", reason: formatsBlocked };
       if (runRef.current.kind === "running")
-        return Promise.resolve({ status: "disabled", reason: ALREADY_RUNNING });
-      const busy = exportBusyReason(s.activityJob);
-      if (busy) return Promise.resolve({ status: "disabled", reason: busy });
+        return { status: "disabled", reason: ALREADY_RUNNING };
+      const busy = exportBusyReason(useDawStore.getState().activityJob);
+      if (busy) return { status: "disabled", reason: busy };
       retried.current = null;
       clear();
       return launch(request, path, s.projectEpoch);
     },
-    [launch, clear, presets],
+    [launch, clear, loadFormats],
+  );
+  startRef.current = startAfter;
+  const start = useCallback(
+    (request: BounceRequest) => startAfter(request, null),
+    [startAfter],
   );
 
   restart.current = (need) => {

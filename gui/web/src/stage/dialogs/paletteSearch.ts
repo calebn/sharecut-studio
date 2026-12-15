@@ -92,7 +92,7 @@ export function searchPaletteCommands(
   const ranked: { command: PaletteCommand; rank: number; index: number }[] = [];
   commands.forEach((command, index) => {
     const label = command.label.toLowerCase();
-    const haystack = [
+    const named = [
       label,
       ...(command.keywords ?? []),
       (command.group
@@ -100,16 +100,18 @@ export function searchPaletteCommands(
         : PALETTE_CATEGORY_LABELS[command.category]
       ).toLowerCase(),
       command.shortcut?.toLowerCase() ?? "",
-      command.description?.toLowerCase() ?? "",
     ].join(" ");
+    const haystack = `${named} ${command.description?.toLowerCase() ?? ""}`;
     if (!words.every((word) => haystack.includes(word))) {
       return;
     }
-    const match = label.startsWith(q)
-      ? 0
-      : label.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(firstWord))
-        ? 1
-        : 2;
+    const match = words.every((word) => !named.includes(word))
+      ? 3
+      : label.startsWith(q)
+        ? 0
+        : label.split(/[^\p{L}\p{N}]+/u).some((w) => w.startsWith(firstWord))
+          ? 1
+          : 2;
     ranked.push({
       command,
       rank: match * 2 + (isUnavailable(command.disabledReason) ? 1 : 0),

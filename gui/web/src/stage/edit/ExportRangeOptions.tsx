@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useContext, useId, useMemo, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
   type BounceSource,
@@ -15,7 +15,8 @@ import { useDawStore } from "../../state/dawStore";
 import type { ProjectView } from "../../types/project";
 import { SegmentedControl } from "../../ui/SegmentedControl";
 import { ToggleButton } from "../../ui/ToggleButton";
-import { useExportPresets } from "../hosts/exportFlowContext";
+import { toastCopy } from "../../utils/toastCatalog";
+import { Flow, useExportPresets } from "../hosts/exportFlowContext";
 
 const SOURCES: readonly { id: BounceSource; label: string }[] = [
   { id: "mix", label: "Full mix" },
@@ -50,6 +51,7 @@ export function ExportRangeOptions() {
     readExportRangeChoices,
   );
   const presets = useExportPresets()?.catalogue.bounce;
+  const formatsError = useContext(Flow)?.settingsError ?? null;
   const noteId = useId();
   const scope = useMemo(() => {
     const found = project ? exportScopeOf(project, selection) : null;
@@ -164,7 +166,9 @@ export function ExportRangeOptions() {
         </>
       ) : (
         <p className="export-dialog-note" role="status">
-          Export formats are not ready.
+          {formatsError === null
+            ? toastCopy("deliver.exportFormatsLoading")
+            : toastCopy("deliver.exportFormatsFailed", formatsError)}
         </p>
       )}
     </>

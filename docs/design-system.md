@@ -297,7 +297,10 @@ Invite on every stage. Deliver carries the Listen link row today (the spec makes
 
 `Edit/ExportRangeOptions` is the Export options popover (Full mix, Selected
 tracks, Soloed; Also MP3). `BounceRunnerProvider` keeps the bounce start, the job
-follow, project-switch abort and the status announcement. Stories cover the
+follow, project-switch abort and the status announcement. A start made before
+the export formats have loaded waits for them behind a "Loading export formats…"
+toast instead of refusing; if they fail to load it says so with a Retry that
+reloads them and starts the export. Stories cover the
 default, a track selection, a soloed track and the saved-source fallback.
 
 `Stages/Deliver/Podcast listing` renders the props-only `FeedSection` from a
