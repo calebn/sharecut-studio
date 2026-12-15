@@ -511,7 +511,7 @@ session](recording-session.md#live-take-monitoring-on-the-timeline).
 
 Owner: [daw-editing.md § Exact selected ranges](daw-editing.md#exact-selected-ranges). This section keeps only the selected ranges in the GUI facet.
 
-Exact selected range pending edits expose their canonical disjoint timeline footprint. Source timing controls do not retime them. Pending Suggested audio renders an ephemeral project through the exact range kernel; it preserves timeline gaps and unselected lanes.
+Exact selected range pending edits expose their canonical disjoint timeline footprint. Source timing controls do not retime them. Pending Suggested audio renders an ephemeral project through the exact range kernel; a `gap` cut preserves timeline gaps and unselected lanes, and a session-scope (Script cut) proposal plays as the ripple it will apply.
 
 `rangeSelection.ts` resolves timeline/transcript selections into sealed targets.
 `rangeActions.ts` supplies the same five action descriptors, permission reasons
@@ -542,7 +542,7 @@ Reviewed exact MUTE proposals require interactive host approval. Rendered pendin
 
 ### Applied edit recovery
 
-The Applied edit inspector offers **Restore** only when the server reports `rec.restore.state === "ready"` for the record (a typed `inverse`: source MUTE archives, exact-range and off-speaker mutes that restore exactly, and auto-applied ripple cuts; a cut a later cut touched is `blocked` and names the cut to restore first) and the viewer has edit access. Trims, moves, clip deletes, exact-range cuts and range mutes that overlapped an existing mute report `history_only` and show the whole-action History Undo guidance, including other edits in the action and the need to undo later actions first. **Open History** opens the current History tab without running Undo. Numeric source and timeline seam displays remain unchanged. A `history_only` record returns a `local_restore_requires_history` conflict without changing the saved project, history entries, transcript caches, or render artifacts. Normal document-session setup can initialize journal and lock files before Restore runs. See [History](history.md#individual-restore-and-whole-action-undo).
+The Applied edit inspector offers **Restore** only when the server reports `rec.restore.state === "ready"` for the record (a typed `inverse`: source MUTE archives, exact-range and off-speaker mutes that restore exactly, and auto-applied ripple cuts; a cut a later cut touched is `blocked` and names the cut to restore first) and the viewer has edit access. Trims, moves, clip deletes, timeline range cuts (`gap` mode; a Script cut records a typed inverse and restores) and range mutes that overlapped an existing mute report `history_only` and show the whole-action History Undo guidance, including other edits in the action and the need to undo later actions first. **Open History** opens the current History tab without running Undo. Numeric source and timeline seam displays remain unchanged. A `history_only` record returns a `local_restore_requires_history` conflict without changing the saved project, history entries, transcript caches, or render artifacts. Normal document-session setup can initialize journal and lock files before Restore runs. See [History](history.md#individual-restore-and-whole-action-undo).
 
 ### Completed cut publication
 
