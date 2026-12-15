@@ -445,7 +445,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.gui == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # The full release dispatch runs the whole Vitest set slower; PRs and pushes keep 15.
+    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 25 || 15 }}
     defaults:
       run:
         working-directory: gui/web
