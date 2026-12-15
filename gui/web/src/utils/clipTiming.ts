@@ -9,20 +9,28 @@ export interface VirtualPiece {
   srcA: number;
   srcB: number;
   tlA: number;
+  /** Timeline seconds one source second lasts: 1 unless the recorder's clock drifted. */
+  scale: number;
 }
 
 export function clipTimingSteps(clip: Pick<ClipRow, "timing">) {
   return clip.timing?.steps ?? [];
 }
 
+/** Port of `Clip.time_scale`: timeline seconds per source second (exactly 1 without drift). */
+export function clipTimeScale(clip: Pick<ClipRow, "timing">): number {
+  return 1 + (clip.timing?.drift_ppm ?? 0) * 1e-6;
+}
+
 export function clipVirtualPieces(clip: TimedPlacement): VirtualPiece[] {
   const out: VirtualPiece[] = [];
   let cur = clip.source_start;
   let tl = clip.timeline_start;
+  const scale = clipTimeScale(clip);
   for (const step of clipTimingSteps(clip)) {
-    const pieceEndTl = tl + (step.at - cur);
+    const pieceEndTl = tl + (step.at - cur) * scale;
     if (step.at > cur) {
-      out.push({ srcA: cur, srcB: step.at, tlA: tl });
+      out.push({ srcA: cur, srcB: step.at, tlA: tl, scale });
     }
     if (step.delta_sec > 0) {
       cur = step.at;
@@ -33,17 +41,26 @@ export function clipVirtualPieces(clip: TimedPlacement): VirtualPiece[] {
     }
   }
   if (clip.source_end > cur) {
-    out.push({ srcA: cur, srcB: clip.source_end, tlA: tl });
+    out.push({ srcA: cur, srcB: clip.source_end, tlA: tl, scale });
   }
   return out;
 }
 
-export function clipTotalDelta(clip: Pick<ClipRow, "timing">): number {
+/** The steps' timeline change: a hole is timeline time, a skip removes source time (scaled). */
+function stepsTimelineDelta(clip: Pick<ClipRow, "timing">): number {
+  const scale = clipTimeScale(clip);
   let total = 0;
   for (const step of clipTimingSteps(clip)) {
-    total += step.delta_sec;
+    total += step.delta_sec > 0 ? step.delta_sec : step.delta_sec * scale;
   }
   return total;
+}
+
+/** How much longer the clip plays on the timeline than its source span. */
+export function clipTotalDelta(clip: TimedPlacement): number {
+  const drift =
+    (clip.source_end - clip.source_start) * (clipTimeScale(clip) - 1);
+  return drift + stepsTimelineDelta(clip);
 }
 
 export function clipTimingDelta(
@@ -73,22 +90,22 @@ export function clipTimingDelta(
 export function clipTimelineEnd(clip: TimedPlacement): number {
   return (
     clip.timeline_start +
-    (clip.source_end - clip.source_start) +
-    clipTotalDelta(clip)
+    (clip.source_end - clip.source_start) * clipTimeScale(clip) +
+    stepsTimelineDelta(clip)
   );
 }
 
 export function pieceTimelineEnd(piece: VirtualPiece): number {
-  return piece.tlA + (piece.srcB - piece.srcA);
+  return piece.tlA + (piece.srcB - piece.srcA) * piece.scale;
 }
 
 export function clipSourceToTimeline(
   clip: TimedPlacement,
   sourceSec: number,
 ): number | null {
-  for (const { srcA, srcB, tlA } of clipVirtualPieces(clip)) {
+  for (const { srcA, srcB, tlA, scale } of clipVirtualPieces(clip)) {
     if (srcA <= sourceSec && sourceSec < srcB) {
-      return tlA + (sourceSec - srcA);
+      return tlA + (sourceSec - srcA) * scale;
     }
   }
   return sourceSec === clip.source_end ? clipTimelineEnd(clip) : null;
@@ -100,7 +117,7 @@ export function clipTimelineToSource(
 ): number | null {
   for (const piece of clipVirtualPieces(clip)) {
     if (piece.tlA <= timelineSec && timelineSec < pieceTimelineEnd(piece)) {
-      return piece.srcA + (timelineSec - piece.tlA);
+      return piece.srcA + (timelineSec - piece.tlA) / piece.scale;
     }
   }
   return null;
@@ -116,17 +133,17 @@ export function piecesSourceToTimelineNearest(
     return sourceSec;
   }
   if (sourceSec < first.srcA) {
-    return first.tlA + (sourceSec - first.srcA);
+    return first.tlA + (sourceSec - first.srcA) * first.scale;
   }
-  for (const { srcA, srcB, tlA } of pieces) {
+  for (const { srcA, srcB, tlA, scale } of pieces) {
     if (sourceSec < srcA) {
       return tlA;
     }
     if (sourceSec < srcB) {
-      return tlA + (sourceSec - srcA);
+      return tlA + (sourceSec - srcA) * scale;
     }
   }
-  return last.tlA + (sourceSec - last.srcA);
+  return last.tlA + (sourceSec - last.srcA) * last.scale;
 }
 
 export function clipSourceToTimelineNearest(
@@ -135,7 +152,10 @@ export function clipSourceToTimelineNearest(
 ): number {
   const pieces = clipVirtualPieces(clip);
   if (pieces.length === 0) {
-    return clip.timeline_start + (sourceSec - clip.source_start);
+    return (
+      clip.timeline_start +
+      (sourceSec - clip.source_start) * clipTimeScale(clip)
+    );
   }
   return Math.min(
     piecesSourceToTimelineNearest(pieces, sourceSec),

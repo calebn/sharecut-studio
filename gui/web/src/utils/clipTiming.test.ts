@@ -18,6 +18,20 @@ import {
 } from "./timebase";
 
 const CASES = FIXTURE_CASES;
+
+/** Exact on an unscaled clip; a drifting clip's products round in the last bits. */
+function expectTime(
+  c: ShellCase,
+  actual: number | null,
+  expected: number | null,
+) {
+  if (expected === null || !c.clip.timing?.drift_ppm) {
+    expect(actual).toBe(expected);
+  } else {
+    expect(actual).toBeCloseTo(expected, 9);
+  }
+}
+
 function timedClip(c: ShellCase) {
   const { timing, ...rest } = c.clip;
   return {
@@ -32,23 +46,27 @@ function timedClip(c: ShellCase) {
 describe("clip timing pinned to Clip in models/episode.py (#2862)", () => {
   it.each(CASES)("virtual pieces and timeline end: $name", (c) => {
     const clip = timedClip(c);
-    expect(clipVirtualPieces(clip).map((p) => [p.srcA, p.srcB, p.tlA])).toEqual(
-      c.pieces,
+    const pieces = clipVirtualPieces(clip);
+    expect(pieces.map((p) => [p.srcA, p.srcB])).toEqual(
+      c.pieces.map(([a, b]) => [a, b]),
     );
+    pieces.forEach((p, i) => {
+      expectTime(c, p.tlA, c.pieces[i]![2]);
+    });
     expect(clipTimelineEnd(clip)).toBeCloseTo(c.timeline_end, 9);
   });
 
   it.each(CASES)("source to timeline: $name", (c) => {
     const clip = timedClip(c);
     for (const [source, expected] of c.source_to_timeline) {
-      expect(clipSourceToTimeline(clip, source)).toBe(expected);
+      expectTime(c, clipSourceToTimeline(clip, source), expected);
     }
   });
 
   it.each(CASES)("timeline to source: $name", (c) => {
     const clip = timedClip(c);
     for (const [timeline, expected] of c.timeline_to_source) {
-      expect(clipTimelineToSource(clip, timeline)).toBe(expected);
+      expectTime(c, clipTimelineToSource(clip, timeline), expected);
     }
   });
 });
@@ -58,7 +76,7 @@ describe("untimed clips keep the linear map", () => {
 
   it("is one piece with the linear shift", () => {
     expect(clipVirtualPieces(untimed)).toEqual([
-      { srcA: 10, srcB: 40, tlA: 100 },
+      { srcA: 10, srcB: 40, tlA: 100, scale: 1 },
     ]);
     expect(clipTimelineEnd(untimed)).toBe(130);
   });

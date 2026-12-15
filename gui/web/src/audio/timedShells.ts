@@ -1,5 +1,5 @@
 import type { ClipRow } from "../types/project";
-import { clipVirtualPieces } from "../utils/clipTiming";
+import { clipVirtualPieces, pieceTimelineEnd } from "../utils/clipTiming";
 
 export interface TimedShells {
   readonly rows: readonly ClipRow[];
@@ -29,7 +29,12 @@ export function expandTimedRows(rows: readonly ClipRow[]): TimedShells {
     const micro = row.timing.micro_fade_ms;
     const pieces = clipVirtualPieces(row);
     let prevId: string | undefined;
-    pieces.forEach(({ srcA, srcB, tlA }, k) => {
+    // A piece keeps the clip's clock drift, as `ClipTiming.drift_only` does.
+    const driftOnly = row.timing.drift_ppm
+      ? { ...row.timing, steps: [] }
+      : undefined;
+    pieces.forEach((piece, k) => {
+      const { srcA, srcB, tlA } = piece;
       const first = k === 0;
       const last = k === pieces.length - 1;
       const id = pieces.length > 1 ? `${row.id}\u0001${k}` : row.id;
@@ -45,11 +50,11 @@ export function expandTimedRows(rows: readonly ClipRow[]): TimedShells {
       shells.push({
         ...row,
         id,
-        timing: undefined,
+        timing: driftOnly,
         source_start: srcA,
         source_end: srcB,
         timeline_start: tlA,
-        timeline_end: tlA + (srcB - srcA),
+        timeline_end: pieceTimelineEnd(piece),
         fade_in_ms: fadeIn,
         fade_out_ms: fadeOut,
         fade_in_curve: first ? row.fade_in_curve : "linear",

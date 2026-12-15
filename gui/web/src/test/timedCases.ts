@@ -11,7 +11,10 @@ export interface ShellCase {
     source_start: number;
     source_end: number;
     timeline_start: number;
-    timing?: { steps: { at: number; delta_sec: number }[] };
+    timing?: {
+      steps: { at: number; delta_sec: number }[];
+      drift_ppm?: number;
+    };
   };
   timeline_end: number;
   pieces: [number, number, number][];

@@ -59,7 +59,7 @@ export function PieceWaveforms({
               top: 0,
               bottom: 0,
               left: piece.tlA * zoom,
-              width: (piece.srcB - piece.srcA) * zoom,
+              width: (piece.srcB - piece.srcA) * piece.scale * zoom,
               pointerEvents: "none",
             }}
           >
@@ -68,7 +68,7 @@ export function PieceWaveforms({
               kind={kind}
               mediaStartSec={piece.srcA}
               clipLeftCss={leftCss + piece.tlA * zoom}
-              clipWidthCss={(piece.srcB - piece.srcA) * zoom}
+              clipWidthCss={(piece.srcB - piece.srcA) * piece.scale * zoom}
               zoom={zoom}
               colorVar={colorVar}
               role={role}

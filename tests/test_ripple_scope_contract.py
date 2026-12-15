@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from contract_project_helpers import contract_project
+from contract_project_helpers import contract_project, contract_timing
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.ripple import apply_trim_geometry, plan_trim, ripple_track_ids
 from podcast_mcp.models import Clip, EditMode
@@ -39,13 +39,14 @@ def test_trim_lanes(case: dict) -> None:
             Clip(
                 id=cid,
                 track_id=tid,
-                source_id=source_id[0] if source_id else None,
+                source_id=rest[0] if rest else None,
                 timeline_start=ts,
                 source_start=ss,
                 source_end=se,
+                timing=contract_timing(*rest[1:]) if len(rest) > 1 else None,
             )
             for tid, rows in case["clips"].items()
-            for cid, ts, ss, se, *source_id in rows
+            for cid, ts, ss, se, *rest in rows
         ],
     )
     trim = case["trim"]

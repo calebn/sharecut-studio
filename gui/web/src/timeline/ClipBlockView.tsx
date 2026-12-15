@@ -67,8 +67,10 @@ function RegionSpans({
               data-testid={testId}
               className={className}
               style={{
-                left: (piece.tlA + (start - piece.srcA)) * zoomPxPerSec,
-                width: Math.max(1, (end - start) * zoomPxPerSec),
+                left:
+                  (piece.tlA + (start - piece.srcA) * piece.scale) *
+                  zoomPxPerSec,
+                width: Math.max(1, (end - start) * piece.scale * zoomPxPerSec),
               }}
               aria-hidden
             />

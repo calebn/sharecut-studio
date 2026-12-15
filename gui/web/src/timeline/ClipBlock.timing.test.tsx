@@ -247,6 +247,7 @@ describe("visiblePieceRange", () => {
     srcA: i,
     srcB: i + 1,
     tlA: i,
+    scale: 1,
   }));
   const view = { pieces, leftCss: 0, zoom: 10 };
 
