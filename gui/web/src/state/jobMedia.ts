@@ -36,13 +36,6 @@ export function runIncludesTranscribe(run: {
   );
 }
 
-/**
- * Whether a live run on this project is still making the transcript. The
- * backend lists a step when it starts, and skipped or later-only steps are
- * never listed, so the run is past transcribing once the step has settled or
- * a step after it has begun. It reports progress per step, not within one,
- * so there is no percent to offer.
- */
 export function isTranscribing(
   job: PipelineJobSnapshot | null,
   projectPath: string | null,

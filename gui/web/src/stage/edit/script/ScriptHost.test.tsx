@@ -139,12 +139,35 @@ describe("ScriptHost statuses", () => {
     expect(onTranscribe).toHaveBeenCalledOnce();
   });
 
-  it("shows Transcribing, with no percent, over the words", () => {
+  it("shows Transcribing over the words while the run reports no percent", () => {
     useDawStore.setState({ pipelineJob: transcribeRun() });
     render(<ScriptHost />);
     expect(screen.getByText("Transcribing")).toBeInTheDocument();
     expect(screen.queryByText(/%/)).toBeNull();
     expect(word("Welcome")).toBeInTheDocument();
+  });
+
+  it("goes from empty to Transcribing with a percent once a run starts", () => {
+    seedScript({ utterances: [] });
+    render(<ScriptHost />);
+    expect(screen.getByText("No transcript yet")).toBeInTheDocument();
+    act(() =>
+      useDawStore.setState({
+        pipelineJob: transcribeRun({
+          step_progress: {
+            step: "transcribe_tracks",
+            unit: "tracks",
+            current: 1,
+            total: 2,
+            fraction: 0.5,
+            eta_sec: null,
+          },
+        }),
+      }),
+    );
+    expect(screen.queryByText("No transcript yet")).toBeNull();
+    expect(screen.getByText("Transcribing")).toBeInTheDocument();
+    expect(screen.getByText("50%")).toBeInTheDocument();
   });
 
   it("shows out of date with an Update action", async () => {

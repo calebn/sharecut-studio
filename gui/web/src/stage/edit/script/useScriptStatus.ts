@@ -1,3 +1,4 @@
+import { rowProgress } from "../../../stages/prepare/prepareMappers";
 import { useDawStore } from "../../../state/dawStore";
 import { isTranscribing } from "../../../state/jobMedia";
 import type { ScriptStatus } from "../../../system/scriptPieces";
@@ -13,9 +14,14 @@ export function useScriptStatus(
 ): Exclude<ScriptStatus, { kind: "outOfDate" }> {
   const loading = useDawStore(selectTranscriptLoading);
   const transcribing = useDawStore((s) =>
-    isTranscribing(s.pipelineJob, s.projectPath),
+    isTranscribing(s.pipelineJob, s.projectPath) ? s.pipelineJob : null,
   );
   if (loading) return { kind: "loading" };
-  if (transcribing) return { kind: "transcribing" };
+  if (transcribing) {
+    return {
+      kind: "transcribing",
+      progress: rowProgress(transcribing, "transcribe")?.value,
+    };
+  }
   return hasWords ? { kind: "ready" } : { kind: "empty", onTranscribe };
 }
