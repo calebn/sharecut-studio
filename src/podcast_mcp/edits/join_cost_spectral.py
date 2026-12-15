@@ -146,10 +146,13 @@ def lpc_to_lsf(a: np.ndarray) -> np.ndarray:
     q_poly[p + 1] = 0.0
     q_poly[1:] -= aa[::-1]
     w, z = _lsf_unit_grid(512)
-    pz = np.polyval(p_poly[::-1], z)
-    qz = np.polyval(q_poly[::-1], z)
+    pz = np.real(np.polyval(p_poly[::-1], z))
+    qz = np.real(np.polyval(q_poly[::-1], z))
+    # Q(z) always has its trivial root at z = 1 (w = 0); its evaluated value is rounding
+    # noise, whose sign would add a spurious near-zero LSF and shift every later one.
+    qz[0] = 0.0
     lsf_parts: list[np.ndarray] = []
-    for arr in (np.real(pz), np.real(qz)):
+    for arr in (pz, qz):
         a0 = arr[:-1]
         a1 = arr[1:]
         z_idx = np.flatnonzero(a0 == 0.0)

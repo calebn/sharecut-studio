@@ -43,6 +43,31 @@ def test_lpc_to_lsf_in_unit_interval() -> None:
     assert np.all(lsf < np.pi)
 
 
+def test_lpc_to_lsf_ignores_the_trivial_root_whatever_its_rounding() -> None:
+    """Q(z)'s root at w = 0 is rounding noise; its sign must not add a near-zero LSF.
+
+    A last-bit change in the LPC math (another BLAS kernel) once flipped that sign, which
+    shifted every LSF by one slot and moved a join's risk by 0.02 between CI runners.
+    """
+    sr = 16000
+    t = np.arange(sr // 10) / sr
+    voice = sum(np.sin(2 * np.pi * 120 * k * t) / k for k in range(1, 12))
+    hiss = 0.003 * np.random.default_rng(1).standard_normal(t.size)
+    pcm = np.round((0.1 * voice * (0.5 + 0.5 * np.sin(2 * np.pi * 3.1 * t)) + hiss) * 32767)
+    audio = pcm / 32768.0
+    rng = np.random.default_rng(0)
+    for start in range(0, audio.size - 400, 200):
+        frame = audio[start : start + 400]
+        base = measure_spectral_side(frame, sample_rate=sr, from_end=False).lsf
+        assert base is not None
+        assert base[0] > 1e-3
+        for _ in range(4):
+            nudged = frame * (1.0 + 1e-13 * rng.standard_normal(frame.size))
+            lsf = measure_spectral_side(nudged, sample_rate=sr, from_end=False).lsf
+            assert lsf is not None
+            np.testing.assert_allclose(lsf, base, atol=1e-6)
+
+
 def test_mfcc_vector_shape() -> None:
     sr = 16000
     x = np.random.default_rng(0).normal(0, 0.1, sr // 40)
