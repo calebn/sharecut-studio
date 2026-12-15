@@ -22,13 +22,16 @@ writes files, and the caller registers the result under the project lock.
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import logging
 import os
 import re
+import subprocess
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 import numpy as np
 
@@ -97,6 +100,23 @@ def source_matches(project: EpisodeProject, track_id: str, origin: RoomToneOrigi
         return False
 
 
+def failure_cause(exc: Exception) -> Literal["access_denied", "disk_full", "unreadable_file"]:
+    if isinstance(exc, subprocess.CalledProcessError):
+        stderr = exc.stderr
+        text = (
+            stderr.decode(errors="replace") if isinstance(stderr, bytes) else stderr or ""
+        ).lower()
+        if "permission denied" in text:
+            return "access_denied"
+        if "no space left" in text or "quota exceeded" in text:
+            return "disk_full"
+    if isinstance(exc, PermissionError) or getattr(exc, "errno", None) == errno.EACCES:
+        return "access_denied"
+    if getattr(exc, "errno", None) in (errno.ENOSPC, errno.EDQUOT):
+        return "disk_full"
+    return "unreadable_file"
+
+
 def extracted_rel(track_id: str, key: str) -> str:
     name = re.sub(r"[^A-Za-z0-9_-]", "_", track_id)
     return f"{EXTRACT_DIR}/{name}-{key[:16]}.wav"
@@ -150,6 +170,10 @@ def plan_extracted_bed(project: EpisodeProject, track_id: str) -> ExtractedBed |
     rel = extracted_rel(track_id, key)
     try:
         dest = resolve_under_workspace(project, rel)
+    except ValueError:
+        log.warning("room tone extraction for %s refused an unsafe path", track_id, exc_info=True)
+        return SampleAbsent("unsafe_path")
+    try:
         sha = _write_excerpt(path, dest, start, end)
         if sha is None:
             return SampleAbsent("bed_changed")
@@ -161,9 +185,9 @@ def plan_extracted_bed(project: EpisodeProject, track_id: str) -> ExtractedBed |
         duration_sec, sample_rate, channels = written
         if sha256_file(dest) != sha:
             return SampleAbsent("bed_changed")
-    except Exception:
+    except Exception as exc:
         log.warning("room tone extraction for %s failed", track_id, exc_info=True)
-        return SampleAbsent("unreadable_file")
+        return SampleAbsent(failure_cause(exc))
     origin = RoomToneOrigin(
         source_id=None,
         source_path=source_path,

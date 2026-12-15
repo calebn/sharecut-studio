@@ -30,6 +30,11 @@ const REASONS: Record<string, string> = {
   bed_changed:
     "has a room tone file that changed on disk, so it was left alone",
   unreadable_file: "has audio that could not be read, so try again",
+  unsafe_path:
+    "has no room tone yet because the project folder links outside the project",
+  access_denied:
+    "has no room tone yet because the project folder is not writable",
+  disk_full: "has no room tone yet because the disk is full",
   gated_live: "is still being recorded, so try again when it has finished",
 };
 
