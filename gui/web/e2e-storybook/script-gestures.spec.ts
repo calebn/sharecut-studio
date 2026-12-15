@@ -149,11 +149,13 @@ test("a drag leaves the browser's own text selection empty and the words unselec
   });
 });
 
-test("Shift-click extends from the clicked word, and a plain click selects one word at once", async ({
+test("Shift-click extends from the clicked word, and a double click selects one word at once", async ({
   page,
 }) => {
   await openDesktop(page);
   await stop(page, 12).click();
+  expect(await selected(page)).toEqual([]);
+  await stop(page, 12).dblclick();
   expect(await selected(page)).toEqual(["small"]);
   await stop(page, 15).click({ modifiers: ["Shift"] });
   expect(await selected(page)).toEqual(["small", "room", "can", "sound"]);
@@ -221,7 +223,7 @@ test("Esc in the middle of a drag cancels it and the earlier selection stays", a
   page,
 }) => {
   await openDesktop(page);
-  await stop(page, 0).click();
+  await stop(page, 0).dblclick();
   const from = await centre(stop(page, 12));
   const to = await centre(stop(page, 15));
   await page.mouse.move(from.x, from.y);
@@ -300,7 +302,7 @@ test("selected words stay visible in forced colours and in dark mode", async ({
   page,
 }) => {
   await openDesktop(page);
-  await stop(page, 12).click();
+  await stop(page, 12).dblclick();
   await page.emulateMedia({ forcedColors: "active" });
   const forced = await stop(page, 12).evaluate((el) => {
     const style = getComputedStyle(el);
@@ -330,13 +332,13 @@ test("a huge turn selects from its first word to a far one in reasonable time", 
   expect(Date.now() - started).toBeLessThan(4000);
 });
 
-test("on a phone a tap selects a word, a double tap starts Fix text, and nothing overflows at 360", async ({
+test("on a phone a tap places a caret, a double tap starts Fix text, and nothing overflows at 360", async ({
   browser,
 }) => {
   const { context, page } = await touchPage(browser);
   const point = await centre(stop(page, 12));
   await page.touchscreen.tap(point.x, point.y);
-  expect(await selected(page)).toEqual(["small"]);
+  expect(await selected(page)).toEqual([]);
   await expect(page.getByRole("textbox", { name: "Fix text" })).toHaveCount(0);
   await page.touchscreen.tap(point.x, point.y);
   await expect(page.getByRole("textbox", { name: "Fix text" })).toBeVisible();

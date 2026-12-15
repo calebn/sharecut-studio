@@ -8,7 +8,7 @@ import {
 import { withGuestLink } from "./guestLink";
 import { openGuestShare } from "./shareNavigation";
 import { goToStage } from "./stageNav";
-import { SCRIPT_SELECTED } from "./transcriptEdit";
+import { SCRIPT_SELECTED, selectWord } from "./transcriptEdit";
 
 const SIZES = [
   { name: "narrow phone", width: 320, height: 568, touch: true },
@@ -58,8 +58,7 @@ async function expectClearRoundTrip(
     before.header,
     "the Script header is drawn before any selection",
   ).not.toBeNull();
-  if (touch) await word.tap();
-  else await word.click();
+  await selectWord(page, word);
   await expect(script.locator(SCRIPT_SELECTED)).toHaveCount(1);
   await expect(
     clear,

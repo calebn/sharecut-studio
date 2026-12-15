@@ -5,6 +5,7 @@ import { openProject, phone } from "./stageNav";
 import {
   openScript,
   SCRIPT_SELECTED,
+  selectWord,
   withDocumentCommandTypes,
 } from "./transcriptEdit";
 
@@ -40,8 +41,7 @@ for (const { width, height, touch } of [
 
         await withDocumentCommandTypes(page, async (commands) => {
           await expect(clear).toHaveCount(0);
-          if (touch) await word.tap();
-          else await word.click();
+          await selectWord(page, word);
           await expect(word).toHaveAttribute("data-selected");
           if (!touch) await expect(actions).toBeVisible();
           await expect(clear).toHaveText("Clear selection");
@@ -86,8 +86,7 @@ for (const { width, height, touch } of [
           await expect(word).toBeFocused();
           expect(commands).toEqual([]);
 
-          if (touch) await word.tap();
-          else await word.click();
+          await selectWord(page, word);
           await expect(clear).toBeVisible();
           await word.press("F2");
           await expect(field).toBeFocused();

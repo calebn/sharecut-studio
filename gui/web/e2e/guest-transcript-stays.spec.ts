@@ -20,6 +20,7 @@ import {
 } from "./guestTranscript";
 import { playButton } from "./playback";
 import { parseTimecodeSec } from "./timecode";
+import { selectWord } from "./transcriptEdit";
 
 for (const role of ROLES) {
   for (const size of SIZES) {
@@ -142,7 +143,7 @@ test("a slow word detail leaves the same busy Script, whose held words do not se
       const last = view.locator(WORD).last();
       // Select before the edit: a gesture on a held word is dropped, since a
       // cut renumbers word_index.
-      await last.click();
+      await selectWord(view, last);
       await expect(
         view.getByRole("group", { name: "Selection actions" }),
       ).toBeVisible();
@@ -181,7 +182,7 @@ test("a slow word detail leaves the same busy Script, whose held words do not se
         "anchored playhead stays past the first word",
       ).toBeGreaterThan(10);
 
-      await view.locator(WORD).first().click();
+      await selectWord(view, view.locator(WORD).first());
       await painted(view);
       expect(await seconds(view), "a tap on a held word does not seek").toBe(
         anchored,
@@ -200,7 +201,7 @@ test("a slow word detail leaves the same busy Script, whose held words do not se
         await selectedWords(),
         "the same words are still selected after the swap",
       ).toEqual(picked);
-      await view.locator(`${WORD}[data-selected]`).first().click();
+      await selectWord(view, view.locator(`${WORD}[data-selected]`).first());
       await painted(view);
       const heard = await seconds(view);
       await bar.getByRole("button", { name: "Comment" }).click();
@@ -245,8 +246,8 @@ for (const size of SIZES) {
         const words = view.locator(`${WORD}[data-word-key^="guest:"]`);
         const selected = view.locator(`${WORD}[data-selected]`);
         const bar = view.getByRole("group", { name: "Selection actions" });
-        if (size.phone) await words.last().tap();
-        else await words.last().click();
+        await words.last().click();
+        await selectWord(view, words.last());
         await expect(selected).toHaveCount(1);
         const picked = (await selected.innerText()).trim();
         const firstCutDuration = 5;

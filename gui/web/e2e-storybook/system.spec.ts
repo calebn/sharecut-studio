@@ -2578,7 +2578,7 @@ test("System/ScriptPane the selection grips sit on the ends of the selected word
   );
 });
 
-test("System/ScriptPane a grip's region reaches only toward its knob, so the words beside it keep their taps, and a tap in the region lands on the word under it", async ({
+test("System/ScriptPane a grip's region reaches only toward its knob, so the words beside it keep their taps, and a tap in the region puts the caret on the word under it", async ({
   browser,
 }) => {
   const { context, page } = await coarsePage(
@@ -2652,14 +2652,11 @@ test("System/ScriptPane a grip's region reaches only toward its knob, so the wor
   );
   expect(under).not.toBeNull();
   await page.touchscreen.tap(x, y);
-  // The tap selected that word, so the grips now sit on it alone.
-  await expect(page.locator(".sys-handle")).toHaveCount(2);
   await expect
     .poll(() => page.evaluate(() => document.activeElement?.textContent))
     .toBe(under);
-  await expect(page.getByRole("status")).toHaveText(
-    `1 word selected: ${under}`,
-  );
+  await expect(page.locator(".sys-handle")).toHaveCount(0);
+  await expect(page.locator(".sys-script-word[data-selected]")).toHaveCount(0);
   await context.close();
 });
 

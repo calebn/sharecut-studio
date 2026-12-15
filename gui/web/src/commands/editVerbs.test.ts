@@ -575,6 +575,45 @@ describe("Cut, and the Backspace order", () => {
     expect(runRangeAction).toHaveBeenCalledWith("cut");
   });
 
+  it("cuts the word it is given, whatever is selected, through the range cut", async () => {
+    host(EDIT_SELECTIONS.rangeOnAllTracks);
+    const word = { trackId: MIRA, sourceId: null, wordIndex: 3 };
+    await execute("edit.delete", { word });
+    expect(useDawStore.getState().selection).toEqual({
+      kind: "transcriptRange",
+      trackId: MIRA,
+      sourceId: null,
+      startWordIndex: 3,
+      endWordIndex: 3,
+    });
+    expect(runRangeAction).toHaveBeenCalledExactlyOnceWith("cut");
+  });
+
+  it.each([
+    ["no track", { sourceId: null, wordIndex: 3 }],
+    ["a fractional index", { trackId: MIRA, sourceId: null, wordIndex: 1.5 }],
+    ["a numeric source", { trackId: MIRA, sourceId: 4, wordIndex: 1 }],
+  ])("ignores a malformed word: %s", async (_name, word) => {
+    host(null);
+    const result = await execute("edit.delete", { word }, { skipWhen: true });
+    expect(result).toMatchObject({ status: "disabled" });
+    expect(useDawStore.getState().selection).toBeNull();
+    expect(runRangeAction).not.toHaveBeenCalled();
+  });
+
+  it("refuses a given word to a Viewer before it selects anything", async () => {
+    host(null, {
+      projectPath: "share:tok",
+      guestMode: "view",
+      shareCapabilities: VIEWER_CAPABILITIES,
+    });
+    const word = { trackId: MIRA, sourceId: null, wordIndex: 3 };
+    const result = await execute("edit.delete", { word });
+    expect(result).toMatchObject({ status: "disabled" });
+    expect(useDawStore.getState().selection).toBeNull();
+    expect(runRangeAction).not.toHaveBeenCalled();
+  });
+
   it("accepts a suggestion's own verb: a cut approves, a shorten applies the suggestion", async () => {
     host(EDIT_SELECTIONS.suggestion);
     vi.mocked(api.approveEdits).mockResolvedValue({

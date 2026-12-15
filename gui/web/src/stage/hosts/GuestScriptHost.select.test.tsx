@@ -20,6 +20,7 @@ import {
 import { StoredGuestScriptHost } from "../../test/StoredGuestScriptHost";
 import { drag, layout, stop } from "../../test/scriptDrag";
 import { seedScript, TWO_LANE_CLIPS } from "../../test/scriptHostKit";
+import { selectWord } from "../../test/selectWord";
 import { stubViewportShell } from "../../test/viewportShell";
 import { BottomSheet } from "../../ui/BottomSheet";
 
@@ -127,13 +128,20 @@ describe("GuestScriptHost range selection", () => {
     expect(document.querySelector("[data-selected]")).toBeNull();
   });
 
-  it("a click seeks and selects the one word", async () => {
+  it("a click seeks and selects nothing", async () => {
     as("comment", COMMENTER_CAPABILITIES);
     render(<StoredGuestScriptHost />);
     await userEvent.click(screen.getByRole("button", { name: "back" }));
     expect(seekTransport).toHaveBeenCalledExactlyOnceWith(10.5, {
       shownOn: ["script"],
     });
+    expect(useDawStore.getState().selection).toBeNull();
+  });
+
+  it("a double-click selects the one word", async () => {
+    as("comment", COMMENTER_CAPABILITIES);
+    render(<StoredGuestScriptHost />);
+    await selectWord(userEvent, screen.getByRole("button", { name: "back" }));
     expect(useDawStore.getState().selection).toMatchObject({
       kind: "transcriptRange",
       trackId: "host",
@@ -142,10 +150,19 @@ describe("GuestScriptHost range selection", () => {
     });
   });
 
+  it("Backspace on a word with only a caret is left to the window keymap", async () => {
+    as("comment", COMMENTER_CAPABILITIES);
+    render(<StoredGuestScriptHost />);
+    const back = screen.getByRole("button", { name: "back" });
+    await userEvent.click(back);
+    expect(fireEvent.keyDown(back, { key: "Backspace" })).toBe(true);
+    expect(submitDocumentCommand).not.toHaveBeenCalled();
+  });
+
   it("Shift+Arrow extends the selection", async () => {
     as("comment", COMMENTER_CAPABILITIES);
     render(<StoredGuestScriptHost />);
-    await userEvent.click(screen.getByRole("button", { name: "back" }));
+    await selectWord(userEvent, screen.getByRole("button", { name: "back" }));
     await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
     expect(useDawStore.getState().selection).toMatchObject({
       startWordIndex: 1,
@@ -156,8 +173,8 @@ describe("GuestScriptHost range selection", () => {
   it("a click on another word re-selects it, and Shift-click extends from the first", async () => {
     as("comment", COMMENTER_CAPABILITIES);
     render(<StoredGuestScriptHost />);
-    await userEvent.click(screen.getByRole("button", { name: "back" }));
-    await userEvent.click(screen.getByRole("button", { name: "show" }));
+    await selectWord(userEvent, screen.getByRole("button", { name: "back" }));
+    await selectWord(userEvent, screen.getByRole("button", { name: "show" }));
     expect(useDawStore.getState().selection).toMatchObject({
       startWordIndex: 4,
       endWordIndex: 4,
@@ -260,7 +277,7 @@ describe("GuestScriptHost range selection", () => {
     expect(state.rangeArmed).toBe(true);
   });
 
-  it("Escape clears the selection and a click on a word selects again", async () => {
+  it("Escape clears the selection and a double-click on a word selects again", async () => {
     as("comment", COMMENTER_CAPABILITIES);
     render(<StoredGuestScriptHost />);
     drag(0, 3);
@@ -268,7 +285,7 @@ describe("GuestScriptHost range selection", () => {
       key: "Escape",
     });
     expect(useDawStore.getState().selection).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: "show" }));
+    await selectWord(userEvent, screen.getByRole("button", { name: "show" }));
     expect(useDawStore.getState().selection).toMatchObject({
       startWordIndex: 4,
       endWordIndex: 4,

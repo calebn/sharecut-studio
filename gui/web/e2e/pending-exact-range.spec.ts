@@ -2,6 +2,7 @@ import { expect, type Page, type Response, test } from "@playwright/test";
 import { selectionBar } from "./actionBar";
 import { withSharedProject } from "./guestLink";
 import { openGuestShare } from "./shareNavigation";
+import { selectWord } from "./transcriptEdit";
 
 const DESKTOP = { viewport: { width: 1280, height: 800 } };
 
@@ -33,7 +34,7 @@ test("the host approves a Commenter's range proposal on the Action bar", async (
     ["commenter"],
     async ([host, commenter], links, projectPath) => {
       await openGuestShare(commenter!, links.commenter!);
-      await word(commenter!, "moody").first().click();
+      await selectWord(commenter!, word(commenter!, "moody").first());
       await selectionBar(commenter!)
         .getByRole("button", { name: "Suggest a cut" })
         .click();

@@ -161,7 +161,7 @@ export const Selected: Story = {
 
 const openFix = async (canvasElement: HTMLElement) => {
   const canvas = within(canvasElement);
-  await userEvent.click(await word(canvas, /^Welcome/));
+  await userEvent.dblClick(await word(canvas, /^Welcome/));
   await userEvent.keyboard("{Enter}");
   await expect(
     await canvas.findByRole("textbox", { name: /^Fix text/ }),
@@ -258,7 +258,7 @@ export const GuestCommenter: Story = {
         "You can comment and suggest edits",
       ),
     ).toBeVisible();
-    await userEvent.click(
+    await userEvent.dblClick(
       await word(within(context.canvasElement), /^Welcome/),
     );
     await waitFor(() =>

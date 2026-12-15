@@ -99,7 +99,7 @@ describe("GuestScript", () => {
     const third = document.querySelector('[data-stop="3"]') as HTMLElement;
     fireEvent.keyDown(third, { key: "Escape" });
     expect(onClearSelection).toHaveBeenCalledOnce();
-    await userEvent.click(third);
+    await userEvent.dblClick(third);
     expect(onSelect).toHaveBeenCalledExactlyOnceWith({
       kind: "words",
       anchor: 3,

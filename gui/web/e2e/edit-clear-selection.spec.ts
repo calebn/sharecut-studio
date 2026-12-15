@@ -16,7 +16,11 @@ import {
   phone,
 } from "./stageNav";
 import { inspectTrack } from "./trackHeader";
-import { openScript, withDocumentCommandTypes } from "./transcriptEdit";
+import {
+  openScript,
+  selectWord as pressWord,
+  withDocumentCommandTypes,
+} from "./transcriptEdit";
 
 const LAYOUTS = [
   { name: "1280x800 mouse", width: 1280, height: 800, touch: false },
@@ -251,7 +255,7 @@ test.describe("the phone dock folds what the start slot cannot hold", () => {
     await page.setViewportSize({ width, height: 740 });
     await phone.showText(page);
     const list = await openScript(page);
-    await list.locator(".sys-script-word").nth(3).tap();
+    await pressWord(page, list.locator(".sys-script-word").nth(3));
     await expect(
       list.locator(".sys-script-word[data-selected]"),
     ).not.toHaveCount(0);

@@ -10,7 +10,7 @@ import {
 } from "./lifecycleAudit";
 import { hostOfflineQueueCount } from "./offlineQueue";
 import { inspectSelectionByKey, saveStatus } from "./stageNav";
-import { openScript } from "./transcriptEdit";
+import { openScript, selectWord } from "./transcriptEdit";
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
 for (const terminal of ["escape", "synthetic-cancel"] as const)
@@ -19,7 +19,7 @@ for (const terminal of ["escape", "synthetic-cancel"] as const)
   }, info) => {
     await runAudit(page, info, false, async (p, c) => {
       const list = await openScript(page);
-      await list.locator(".sys-script-word").first().click();
+      await selectWord(page, list.locator(".sys-script-word").first());
       await inspectSelectionByKey(page);
       const end = page.getByRole("spinbutton", { name: "Word end" });
       await expect(end).toBeEnabled();

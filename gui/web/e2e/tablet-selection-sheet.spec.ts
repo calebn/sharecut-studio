@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { LONG_PRESS_MS } from "../src/hooks/gestureConstants";
 import { openHostProject } from "./overlayReachability";
 import { inspectSelection, inspectSelectionByKey } from "./stageNav";
-import { openScript } from "./transcriptEdit";
+import { openScript, selectWord } from "./transcriptEdit";
 
 test.use({ hasTouch: true });
 
@@ -32,7 +32,7 @@ for (const tablet of TABLETS) {
     await openHostProject(page);
     const list = await openScript(page);
     const word = list.locator(".sys-script-word").nth(3);
-    await word.click();
+    await selectWord(page, word);
     await expect(list.locator(".sys-script-word[data-selected]")).toHaveCount(
       1,
     );

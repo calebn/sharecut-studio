@@ -12,6 +12,7 @@ import {
   type ScriptModelInput,
   scriptSelectionOf,
   speakerColorIndex,
+  wordBefore,
   wordKey,
   wordsTargetOf,
 } from "./scriptModel";
@@ -1117,6 +1118,73 @@ describe("cut words in a selection", () => {
     expect(
       wordsTargetOf(model, { kind: "words", anchor: 1, head: 1 }),
     ).toBeNull();
+  });
+});
+
+describe("wordBefore", () => {
+  const boundary = {
+    id: "b1",
+    track_id: "host",
+    timeline_join_sec: 12.4,
+    has_cutaway: true,
+    cutaway_source_start: 12.4,
+    cutaway_source_end: 13,
+    cutaway_word_ids: [
+      {
+        track_id: "host",
+        source_id: null,
+        word_index: -2,
+        text: "uh",
+        start: 12.4,
+        end: 12.8,
+      },
+    ],
+  } as unknown as EditBoundaryView;
+
+  it("gives the word just before the caret", () => {
+    const model = buildScriptModel(input([HOST]));
+    expect(wordBefore(model, 2)).toBe(1);
+    expect(wordBefore(model, 1)).toBe(0);
+  });
+
+  it("is null at the start", () => {
+    const model = buildScriptModel(input([HOST]));
+    expect(wordBefore(model, 0)).toBeNull();
+  });
+
+  it("steps over a cut to the word before it", () => {
+    const model = buildScriptModel(
+      input(
+        [utterance("host", "Maya", [word("a", 0, 12), word("b", 1, 12.5)])],
+        { boundaries: [boundary] },
+      ),
+    );
+    expect(model.turns[0]?.words.map((w) => w.text)).toEqual(["a", "uh", "b"]);
+    expect(wordBefore(model, 2)).toBe(0);
+    expect(wordBefore(model, 1)).toBe(0);
+  });
+
+  it("is null when the word before is on another track or source", () => {
+    const model = buildScriptModel(input([HOST, GUEST]));
+    expect(wordBefore(model, 3)).toBeNull();
+    const other = buildScriptModel(
+      input([
+        utterance("host", "Maya", [word("a", 0, 1)], { source_id: "s1" }),
+        utterance("host", "Maya", [word("b", 0, 2)], { source_id: "s2" }),
+      ]),
+    );
+    expect(wordBefore(other, 1)).toBeNull();
+  });
+
+  it("is null when the word before has no project index", () => {
+    const loose = utterance("host", "Maya", [], {
+      words: undefined,
+      text: "x",
+    });
+    const model = buildScriptModel(
+      input([loose, utterance("host", "Maya", [word("b", 0, 2)])]),
+    );
+    expect(wordBefore(model, 1)).toBeNull();
   });
 });
 

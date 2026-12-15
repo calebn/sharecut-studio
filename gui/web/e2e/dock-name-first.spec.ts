@@ -10,7 +10,7 @@ import { openPhoneTimeline } from "./phoneTimeline";
 import { switchE2eProject } from "./shareableProject";
 import { goToStage, openProject, phone } from "./stageNav";
 import { inspectTrack } from "./trackHeader";
-import { openScript } from "./transcriptEdit";
+import { openScript, selectWord } from "./transcriptEdit";
 
 const SIZES = [
   { width: 320, height: 640 },
@@ -198,7 +198,7 @@ for (const { width, height } of SIZES) {
       await openProject(page, projectPath);
       await phone.showText(page);
       const list = await openScript(page);
-      await list.locator(".sys-script-word").nth(3).tap();
+      await selectWord(page, list.locator(".sys-script-word").nth(3));
       await expect(
         list.locator(".sys-script-word[data-selected]"),
       ).not.toHaveCount(0);

@@ -40,6 +40,10 @@ import {
 } from "./stageNav";
 import { projectJson, touch, watchCommands } from "./touchTimeline";
 import { trackHeaderButton } from "./trackHeader";
+import {
+  selectWord as pressWord,
+  withDocumentCommandTypes,
+} from "./transcriptEdit";
 
 const selectionBar = (page: Page) =>
   page.getByRole("group", { name: "Selection actions" });
@@ -265,7 +269,7 @@ test("the words More menu restores ignored words after mixed-selection Mute, wit
     '.sys-script-body .sys-script-word[data-word-key^="reference:"]',
   );
   const bar = selectionBar(page);
-  await words.nth(2).click();
+  await pressWord(page, words.nth(2));
   await bar.getByRole("button", { name: /^More/ }).click();
   await page.getByRole("menuitem", { name: "Mute", exact: true }).click();
   await expect(words.nth(2)).toHaveAttribute("data-state", "muted");
@@ -534,12 +538,12 @@ test.describe("Keep on words", () => {
     const words = page.locator(
       '.sys-script-body .sys-script-word[data-word-key^="reference:"]',
     );
-    await words.nth(2).click();
+    await pressWord(page, words.nth(2));
     const bar = selectionBar(page);
     await bar.getByRole("button", { name: /^More/ }).click();
     await page.getByRole("menuitem", { name: "Mute", exact: true }).click();
     await expect(words.nth(2)).toHaveAttribute("data-state", "muted");
-    await words.nth(2).click();
+    await pressWord(page, words.nth(2));
     await expect(bar.getByRole("button", { name: /^Fix text/ })).toBeVisible();
     await expect(
       bar.getByRole("button", { name: "Keep", exact: true }),
@@ -556,7 +560,7 @@ test.describe("Record over", () => {
     await openEdit(page);
     await openPanel(page, "transcript");
     const word = page.locator('.sys-script-word[data-word-key="reference::3"]');
-    await word.click();
+    await pressWord(page, word);
     const bar = selectionBar(page);
     await expect(
       bar.getByRole("button", { name: "Record over" }),
@@ -631,7 +635,7 @@ test.describe("Hear", () => {
     const word = page
       .locator('.sys-script-body .sys-script-word[data-word-key^="reference:"]')
       .nth(2);
-    await word.click();
+    await pressWord(page, word);
     await word.focus();
     await page.keyboard.press("Shift+Space");
     await expect(word).toHaveAttribute("data-selected");
@@ -741,7 +745,7 @@ test.describe("Phone dock", () => {
     await openEdit(page);
     await openPanel(page, "transcript");
     const word = page.locator('.sys-script-word[data-word-key="reference::3"]');
-    await word.tap();
+    await pressWord(page, word);
     await expect(word).toHaveAttribute("data-selected");
     await phone.showTimeline(page);
     const highlight = page.locator(
@@ -758,7 +762,7 @@ test.describe("Phone dock", () => {
     await openEdit(page);
     await openPanel(page, "transcript");
     const word = page.locator('.sys-script-word[data-word-key="reference::3"]');
-    await word.tap();
+    await pressWord(page, word);
     await expect(word).toHaveAttribute("data-selected");
     const dock = dockBar(page);
     await expect(dock.getByRole("button", { name: /^Fix text/ })).toBeVisible();
@@ -793,7 +797,7 @@ test.describe("Phone dock", () => {
       .getByRole("button", { name: "Undo", exact: true })
       .tap();
     await expect.poll(() => clipCount(page)).toBe(before);
-    await word.tap();
+    await pressWord(page, word);
     await dock.getByRole("button", { name: "Inspect", exact: true }).tap();
     const sheet = inspector(page);
     await expect(sheet).toBeVisible();
@@ -817,7 +821,7 @@ test.describe("Phone dock", () => {
     );
     await openPanel(page, "transcript");
     await expect(word).toHaveAttribute("data-state", "muted");
-    await word.tap();
+    await pressWord(page, word);
     await expect(
       dock.getByRole("button", { name: "Keep", exact: true }),
     ).toHaveCount(0);
@@ -834,7 +838,7 @@ test.describe("Phone dock", () => {
     await openEdit(page);
     await openPanel(page, "transcript");
     const word = page.locator('.sys-script-word[data-word-key="reference::3"]');
-    await word.tap();
+    await pressWord(page, word);
     await expect(word).toHaveAttribute("data-selected");
     const dock = dockBar(page);
     await expect(dock).toBeVisible();
@@ -1072,7 +1076,7 @@ test.describe("Action bar follows and stays clear", () => {
     const words = page.locator(
       '.sys-script-body .sys-script-word[data-word-key^="reference:"]',
     );
-    await words.nth(2).click();
+    await pressWord(page, words.nth(2));
     const bar = selectionBar(page);
     await expect(bar).toBeVisible();
     const word = await words.nth(2).boundingBox();
@@ -1157,8 +1161,7 @@ for (const { width, touch, short } of [
         const word = page.locator(
           '.sys-script-word[data-word-key="reference::3"]',
         );
-        if (touch) await word.tap();
-        else await word.click();
+        await pressWord(page, word);
         await expect(word).toHaveAttribute("data-selected");
         await inspectSelectionByKey(page);
         const dialog = page.locator(".sys-inspector");
@@ -1776,10 +1779,13 @@ for (const cell of KNOB_CELLS) {
       await openSelected(page);
       const end = (await knobAt(page)).find((h) => h.edge === "end");
       const at = end?.at as { x: number; y: number };
-      if (cell.touch) await page.touchscreen.tap(at.x, at.y);
-      else await page.mouse.click(at.x, at.y);
-      await expect(selectionBar(page)).toBeVisible();
-      await expect(page.getByText(/Record stage|Saving/)).toHaveCount(0);
+      const types = await withDocumentCommandTypes(page, async (sent) => {
+        if (cell.touch) await page.touchscreen.tap(at.x, at.y);
+        else await page.mouse.click(at.x, at.y);
+        await expect(page.getByText(/Record stage|Saving/)).toHaveCount(0);
+        return [...sent];
+      });
+      expect(types).toEqual([]);
     });
 
     test("the bar clears the selected words, both knobs and the Timeline corner", async ({
@@ -2087,7 +2093,7 @@ test.describe("the word bar on the phone dock", () => {
   }) => {
     await openProject(page, projectPath);
     await phone.showText(page);
-    await page.locator(".sys-script-word").first().tap();
+    await pressWord(page, page.locator(".sys-script-word").first());
     const dock = dockBar(page);
     await expect(dock).toBeVisible();
     await expect(dock).toBeInViewport({ ratio: 1 });

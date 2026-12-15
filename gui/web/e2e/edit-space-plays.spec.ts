@@ -136,15 +136,18 @@ test("Space plays and pauses from every focused Script and timeline object witho
   }
 });
 
-test("Space on a clicked Script word plays and keeps the word selected", async ({
+test("Space on a clicked Script word plays and keeps the caret", async ({
   page,
 }) => {
   await openScene(page);
   const word = words(page).nth(6);
+  const caret = page.locator(".sys-script-caret[data-own]");
   await word.click();
-  await expect(word).toHaveAttribute("data-selected");
+  await expect(caret).toHaveCount(1);
+  await expect(word).not.toHaveAttribute("data-selected");
   await expectSpacePlaysInPlace(page, word);
-  await expect(word).toHaveAttribute("data-selected");
+  await expect(caret).toHaveCount(1);
+  await expect(word).not.toHaveAttribute("data-selected");
 });
 
 test("controls keep their native Space", async ({ page }) => {
@@ -205,7 +208,7 @@ test("Enter still selects and seeks, and Shift+Space still hears", async ({
   await expect(clip).toHaveAttribute("aria-pressed", "true");
 });
 
-test("Space on a focused word selects it natively once Play is remapped off Space", async ({
+test("Space on a focused word places the caret natively once Play is remapped off Space", async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -217,9 +220,13 @@ test("Space on a focused word selects it natively once Play is remapped off Spac
   await openScene(page);
   const word = words(page).nth(6);
   await word.focus();
-  await expect(word).not.toHaveAttribute("data-selected");
+  const key = await word.getAttribute("data-word-key");
+  const caret = page.locator(
+    `.sys-script-caret[data-own] + [data-word-key="${key}"]`,
+  );
   await page.keyboard.press("Space");
-  await expect(word).toHaveAttribute("data-selected");
+  await expect(caret).toHaveCount(1);
+  await expect(word).not.toHaveAttribute("data-selected");
   await expect(playToggle(page)).toHaveAttribute("aria-label", "Play");
 });
 

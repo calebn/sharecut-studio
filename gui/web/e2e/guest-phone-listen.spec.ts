@@ -17,6 +17,7 @@ import {
 } from "./shareNavigation";
 import { runPaletteCommand } from "./stageNav";
 import { parseTimecodeSec } from "./timecode";
+import { selectWord } from "./transcriptEdit";
 import { withBrowserPages } from "./twoBrowserPages";
 
 /**
@@ -472,10 +473,7 @@ for (const profile of PROFILES) {
             .getByRole("button", { name: "Play", exact: true })
             .tap({ timeout: 10_000 });
           await expect(elapsed).not.toHaveText(/^0:0[0-2]$/);
-          await guest
-            .locator(".sys-script-word")
-            .first()
-            .tap({ timeout: 10_000 });
+          await selectWord(guest, guest.locator(".sys-script-word").first());
           await guest
             .getByRole("group", { name: "Selection actions" })
             .getByRole("button", { name: "Comment" })
@@ -700,10 +698,7 @@ for (const profile of PROFILES) {
       { width: 375, height: 667 },
       "commenter",
       async (guest) => {
-        await guest
-          .locator(".sys-script-word")
-          .first()
-          .tap({ timeout: 10_000 });
+        await selectWord(guest, guest.locator(".sys-script-word").first());
         const bar = guest.getByRole("group", { name: "Selection actions" });
         await expect(bar).toBeVisible();
         const barBox = await bar.boundingBox();
@@ -844,10 +839,7 @@ test("a desktop guest whose queue holds a comment and a suggestion keeps the fil
     { width: 1280, height: 800 },
     "commenter",
     async (guest) => {
-      await guest
-        .locator(".sys-script-word")
-        .first()
-        .click({ timeout: 10_000 });
+      await selectWord(guest, guest.locator(".sys-script-word").first());
       await guest
         .getByRole("group", { name: /actions$/ })
         .getByRole("button", { name: /^Suggest/ })
@@ -1148,7 +1140,7 @@ test("held sideways at 844x390 a long-pressed word's selection bar is not clippe
           .first()
           .evaluate((el) => Number.parseFloat(getComputedStyle(el).lineHeight)),
       ).toBeGreaterThan(27);
-      await guest.locator(".sys-script-word").first().tap({ timeout: 10_000 });
+      await selectWord(guest, guest.locator(".sys-script-word").first());
       const bar = guest.getByRole("group", { name: "Selection actions" });
       await expect(bar).toBeVisible();
       expect(await visibleShare(bar)).toBeGreaterThan(0.99);

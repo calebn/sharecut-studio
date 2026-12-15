@@ -18,6 +18,7 @@ import {
   setTranscriptLoading,
   transcribeRun,
 } from "../../../test/scriptHostKit";
+import { selectWord } from "../../../test/selectWord";
 import {
   _resetCoachTipsForTests,
   coachTipOwner,
@@ -248,7 +249,7 @@ describe("ScriptHost transcript out of date from the store", () => {
   it("keeps an open Fix field when the notice appears", async () => {
     seedScript({ project: reconcileOnly() });
     render(<ScriptHost />);
-    await userEvent.click(word("friends"));
+    await selectWord(userEvent, word("friends"));
     await userEvent.keyboard("{Enter}");
     expect(
       screen.getByRole("textbox", { name: /^Fix text/ }),
@@ -311,7 +312,7 @@ describe("ScriptHost transcript out of date from the store", () => {
 describe("ScriptHost selection", () => {
   it("writes a transcriptRange for words on one track", async () => {
     render(<ScriptHost />);
-    await userEvent.click(word("back"));
+    await selectWord(userEvent, word("back"));
     expect(selection()).toEqual({
       kind: "transcriptRange",
       trackId: "host",
@@ -459,7 +460,7 @@ describe("ScriptHost handles tip", () => {
     useDawStore.setState({ pointerKind: "coarse" });
     const { container } = render(<ScriptHost />);
     expect(screen.queryByRole("note")).toBeNull();
-    await userEvent.click(word("Welcome"));
+    await selectWord(userEvent, word("Welcome"));
     const note = await screen.findByRole("note");
     expect(note).toHaveTextContent(TIP);
     expect(container.querySelector(".sys-script")).toContainElement(note);
@@ -477,7 +478,7 @@ describe("ScriptHost handles tip", () => {
   it("frees the slot when the selection clears without a press", async () => {
     useDawStore.setState({ pointerKind: "coarse" });
     render(<ScriptHost />);
-    await userEvent.click(word("Welcome"));
+    await selectWord(userEvent, word("Welcome"));
     await screen.findByRole("note");
     expect(coachTipOwner()).not.toBeNull();
     act(() => useDawStore.getState().setSelection(null, null));
@@ -490,7 +491,7 @@ describe("ScriptHost handles tip", () => {
 
   it("shows nothing for a mouse selection", async () => {
     render(<ScriptHost />);
-    await userEvent.click(word("Welcome"));
+    await selectWord(userEvent, word("Welcome"));
     expect(screen.queryByRole("note")).toBeNull();
   });
 });
