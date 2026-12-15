@@ -521,3 +521,27 @@ describe("clipGainDips with fade curves", () => {
     expect(clipGainDips([left, right], unity)).toEqual([]);
   });
 });
+
+describe("clipGainDips on a drifting clip (#5589)", () => {
+  it("draws a mute where the clip plays its source at its rate", () => {
+    const scale = 1 + 1000e-6;
+    const dips = clipGainDips(
+      [
+        clip({
+          timeline_start: 100,
+          source_start: 10,
+          source_end: 400,
+          timeline_end: 100 + 390 * scale,
+          timing: { steps: [], drift_ppm: 1000 },
+          timing_steps: 0,
+          mute_regions: [{ start_s: 300, end_s: 301 }] as never,
+        }),
+      ],
+      unity,
+    );
+    const [span] = spans(dips);
+    // At rate 1 the mute would start at 390 s, 290 ms early.
+    expect(span?.[0]).toBeCloseTo(100 + 290 * scale, 9);
+    expect(span?.[1]).toBeCloseTo(100 + 291 * scale, 9);
+  });
+});

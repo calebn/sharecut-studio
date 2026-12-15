@@ -606,3 +606,42 @@ describe("production importers", () => {
     expect(importers).toEqual([]);
   });
 });
+
+describe("a drifting clip's segment (#5589)", () => {
+  const layoutAt = (ppm: number, ids: SegmentIdInterner) =>
+    buildProxyLayout(
+      {
+        manifest: manifestOf({ host: descriptor("dddd", 4, 200, 1) }),
+        clipsByTrack: {
+          host: [
+            clipRow({
+              id: "c",
+              source_end: 1,
+              timeline_end: 1 + ppm * 1e-6,
+              timing: { steps: [], drift_ppm: ppm },
+              timing_steps: 0,
+            }),
+          ],
+        },
+        tracks: [{ id: "host", gain_db: 0, muted: false }],
+        durationSec: Number.POSITIVE_INFINITY,
+        playUntilSec: null,
+      },
+      8000,
+      ids,
+    );
+
+  it("gets a new id when only its rate changes", () => {
+    const ids = new SegmentIdInterner();
+    const [before] = [...layoutAt(1000, ids).table.values()];
+    const [after] = [...layoutAt(1004, ids).table.values()];
+    // Both rates end on frame 8008, so only the rate tells the samples apart.
+    expect(after?.endFrame).toBe(before?.endFrame);
+    expect(after?.segmentId).not.toBe(before?.segmentId);
+  });
+
+  it("keeps an undrifted segment free of a rate", () => {
+    const [seg] = [...layoutAt(0, new SegmentIdInterner()).table.values()];
+    expect(seg?.drift).toBeUndefined();
+  });
+});

@@ -91,9 +91,24 @@ const WINDOW_BEHIND_SEC = 60;
 const STALE_WANT_MS = 4000;
 const FAR = 1e15;
 
+/** Seconds of a drifting segment resampled per task (#5589). */
+const DRIFT_SLICE_SEC = 0.5;
+
 interface DeliverFailure {
   readonly kind: "short" | "load";
   readonly error: unknown;
+}
+
+/** Whether a rebuilt table still describes the samples `seg` was resampled for. */
+function sameSource(now: SegmentSource | undefined, seg: SegmentSource) {
+  return (
+    now !== undefined &&
+    now.chunkKey === seg.chunkKey &&
+    now.startFrame === seg.startFrame &&
+    now.endFrame === seg.endFrame &&
+    now.drift?.scale === seg.drift?.scale &&
+    now.drift?.pcmStartExact === seg.drift?.pcmStartExact
+  );
 }
 
 function bytesOf(chunk: DecodedChunk): number {
@@ -105,6 +120,9 @@ export class ChunkSupplier {
   private readonly events: ChunkSupplierEvents;
   private readonly opts: typeof DEFAULTS;
   private table: SegmentTable = new Map();
+  /** The latest slice run of each drifting segment; a newer delivery replaces it. */
+  private driftRuns = new Map<number, number>();
+  private driftRun = 0;
   private generation = 0;
   private dir: 1 | -1 = 1;
   private disposed = false;
@@ -585,7 +603,13 @@ export class ChunkSupplier {
     return null;
   }
 
-  /** A drifting clip's chunk, resampled onto its timeline frames (#5589). */
+  /**
+   * A drifting clip's chunk, resampled onto its timeline frames (#5589). The
+   * resample costs about 10 ms per second of stereo audio, so it runs in
+   * slices: the one under the playhead (or the segment's first) loads now, and
+   * the rest follow one per task, nearest the playhead first, so a long chunk
+   * never blocks the page. A slice whose segment left the table is dropped.
+   */
   private deliverDrifting(
     seg: SegmentSource,
     drift: NonNullable<SegmentSource["drift"]>,
@@ -595,7 +619,7 @@ export class ChunkSupplier {
     const step = 1 / drift.scale;
     const pos0 = (seg.startFrame - drift.pcmStartExact) * step;
     const want = seg.endFrame - seg.startFrame;
-    // Frames whose read lands inside the decoded chunk.
+    // Frames whose read lands inside the decoded chunk; the rest load as silence.
     const have = Math.max(
       0,
       Math.min(want, Math.floor((chunk.length - 1 - pos0) / step) + 1),
@@ -608,22 +632,69 @@ export class ChunkSupplier {
         kind: "short",
         error: new Error("decoded chunk is shorter than its segment"),
       };
-    try {
-      const inputs = Array.from({ length: count }, (_, c) =>
-        chunk.getChannelData(c),
-      );
-      const channels = resampleSpan(inputs, pos0, step, have).map((part) => {
-        if (shortfall === 0) return part;
-        const padded = new Float32Array(want);
+    const inputs = Array.from({ length: count }, (_, c) =>
+      chunk.getChannelData(c),
+    );
+    const slice = Math.max(
+      1,
+      Math.round(DRIFT_SLICE_SEC * this.deps.sampleRate),
+    );
+    const at = this.deps.playhead().frame;
+    const from = at > seg.startFrame && at < seg.endFrame ? at : seg.startFrame;
+    const spans: [number, number][] = [];
+    for (let a = from; a < seg.endFrame; a += slice)
+      spans.push([a, Math.min(seg.endFrame, a + slice)]);
+    for (let b = from; b > seg.startFrame; b -= slice)
+      spans.push([Math.max(seg.startFrame, b - slice), b]);
+    const loadSlice = ([start, end]: [number, number]) => {
+      const offset = start - seg.startFrame;
+      const read = Math.max(0, Math.min(end - start, have - offset));
+      const parts = resampleSpan(inputs, pos0 + offset * step, step, read);
+      const channels = parts.map((part) => {
+        if (read === end - start) return part;
+        const padded = new Float32Array(end - start);
         padded.set(part);
         return padded;
       });
-      this.deps.load(seg.segmentId, seg.startFrame, channels);
+      this.deps.load(seg.segmentId, start, channels);
+    };
+    try {
+      loadSlice(spans[0] as [number, number]);
     } catch (error) {
       return { kind: "load", error };
     }
     if (shortfall > 0)
       this.emitDiagnostic({ kind: "padded", ref, frames: shortfall });
+    let next = 1;
+    const run = ++this.driftRun;
+    this.driftRuns.set(seg.segmentId, run);
+    const more = () => {
+      if (this.disposed || next >= spans.length) return;
+      if (this.driftRuns.get(seg.segmentId) !== run) return;
+      if (!sameSource(this.table.get(seg.segmentId), seg)) return;
+      try {
+        loadSlice(spans[next++] as [number, number]);
+      } catch (error) {
+        this.emitFailure({
+          kind: "load",
+          ref,
+          error,
+          attempts: 1,
+          segmentIds: [seg.segmentId],
+        });
+        return;
+      }
+      schedule();
+    };
+    const schedule = () => {
+      if (next >= spans.length) {
+        this.driftRuns.delete(seg.segmentId);
+        return;
+      }
+      if (this.deps.setTimer) this.deps.setTimer(more, 0);
+      else setTimeout(more, 0);
+    };
+    schedule();
     return null;
   }
 }
