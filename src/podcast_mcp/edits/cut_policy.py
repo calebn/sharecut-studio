@@ -188,7 +188,11 @@ def action_for_safety_observation(label: str, mode: CutMode) -> CutActionPolicy:
 
 
 def edit_time_behavior(edit: EditDecision) -> CutMode:
-    if edit.type is EditDecisionType.MUTE or edit.scope == "track" or edit.exact_range is not None:
+    if (
+        edit.type is EditDecisionType.MUTE
+        or edit.scope == "track"
+        or (edit.exact_range is not None and edit.scope != "session")
+    ):
         return "mute"
     return "ripple"
 

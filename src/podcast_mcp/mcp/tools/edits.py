@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from typing import Any, Literal
 
 from mcp.server import MCPServer
 from mcp.types import AudioContent, TextContent
@@ -52,14 +52,16 @@ def propose_range_cut_tool(
     end: float,
     command_id: str,
     track_ids: list[str] | None = None,
+    mode: Literal["gap", "ripple"] = "gap",
 ) -> str:
     """Propose an exact range cut for host review (Studio range Cut), replay-safe.
 
     ``start`` / ``end`` are timeline seconds; ``track_ids`` lists the lanes
-    (default every dialogue lane). The cut leaves a hole: later clips keep their places.
-    This never applies audio: it creates a pending exact cut that the host auditions and
-    approves (``podcast edit approve`` also can). Reuse command_id only when retrying the
-    same range. For a ripple cut across lanes use ``ripple_delete_tool``.
+    (default every dialogue lane). ``mode="gap"`` leaves a hole: later clips keep their
+    places. ``mode="ripple"`` closes the span on every dialogue lane when the host
+    approves it, as a Script cut does. This never applies audio: it creates a pending
+    exact cut that the host auditions and approves (``podcast edit approve`` also can).
+    Reuse command_id only when retrying the same range.
     """
     from podcast_mcp.util.tracks import dialogue_track_ids
 
@@ -69,7 +71,7 @@ def propose_range_cut_tool(
     reply = submit_host_document_command(
         project_path,
         "EditSelectedRange",
-        {"targets": [target.model_dump(mode="json")], "action": "cut"},
+        {"targets": [target.model_dump(mode="json")], "action": "cut", "mode": mode},
         command_id=command_id,
     )
     return to_json(host_command_result(reply))

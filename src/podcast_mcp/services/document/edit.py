@@ -283,6 +283,7 @@ class EditService(PendingOpsServiceMixin, CutMutatingService):
         targets: Sequence[ExactRangeTarget],
         action: RangeAction,
         *,
+        mode: EditMode = EditMode.GAP,
         propose: bool,
         reason: str,
         action_id: str,
@@ -293,6 +294,7 @@ class EditService(PendingOpsServiceMixin, CutMutatingService):
             self.ws,
             targets,
             action,
+            mode=mode,
             propose=propose,
             reason=reason,
             action_id=action_id,
@@ -775,10 +777,7 @@ class EditService(PendingOpsServiceMixin, CutMutatingService):
         return crr.cut_range_result(out)
 
     def ripple_delete_text(
-        self,
-        query: str,
-        *,
-        use_inaudible_opt: bool | None = None,
+        self, query: str, *, use_inaudible_opt: bool | None = None
     ) -> crr.RippleDeleteTextResult:
         self._require_refine_clear()
         with self.ws.transaction() as project:

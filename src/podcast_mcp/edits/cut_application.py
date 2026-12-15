@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-import copy
 import math
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any, NamedTuple, TypeVar, cast
-
-from pydantic import BaseModel
+from typing import Any, NamedTuple, cast
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import (
@@ -55,10 +52,17 @@ from podcast_mcp.edits.decisions import (
     reject_edits,
     unplayed_pending_ids,
 )
-from podcast_mcp.edits.edit_log import RANGE_MUTE_SOURCE_SPANS, archive_decision
+from podcast_mcp.edits.edit_log import archive_decision
 from podcast_mcp.edits.filler_pacing import filler_pad_mode, pause_trim_is_imperceptible
 from podcast_mcp.edits.join_modes import automatic_fade_ms, cap_fade_ms
 from podcast_mcp.edits.padded_cut import settle_padded_cut
+from podcast_mcp.edits.project_copy import cut_copy
+from podcast_mcp.edits.range_punch import archive_range_edits, write_range_edits
+from podcast_mcp.edits.range_ripple import (
+    plan_range_ripples,
+    record_range_ripples,
+    ripples_in_edit_time,
+)
 from podcast_mcp.edits.reinsert import PadEdges, edge_fade, pad_record
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, TrimPlan, ripple_track_ids
 from podcast_mcp.edits.session_air import SessionAir
@@ -97,12 +101,9 @@ from podcast_mcp.engines.clips_ops import (
     abutting_pairs,
     clip_split_origin,
     clips_for_track,
-    punch_timeline_range_from_clips,
-    set_track_clips,
-    shell_copy_clip,
 )
 from podcast_mcp.engines.ffmpeg import LateMpegAudioError
-from podcast_mcp.engines.mute_regions import add_source_mute, range_mute_regions, spans_touch
+from podcast_mcp.engines.mute_regions import add_source_mute
 from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
@@ -120,19 +121,13 @@ from podcast_mcp.models import (
     EditDecisionType,
     EditMode,
     EpisodeProject,
-    SourceRecording,
     SplitClipPair,
     UnmuteSource,
     UnmuteSpan,
 )
 from podcast_mcp.models.episode import (
-    EditorialSection,
     ExactRangeTarget,
-    ProjectMeta,
     RangeInterval,
-    ReviewSection,
-    TimelineSection,
-    TranscriptsSection,
 )
 from podcast_mcp.project import merge as project_merge
 from podcast_mcp.util.batch_scope import batch_scope, frozen_state, unscoped
@@ -583,87 +578,6 @@ def _apply_replace_gap_pad(
     return _PadWrite(samples, recorded)
 
 
-_M = TypeVar("_M", bound=BaseModel)
-
-
-def _replaced(model: _M, **fields: Any) -> _M:
-    """A shallow copy with ``fields`` swapped in, leaving ``model_fields_set`` as it was.
-
-    ``model_copy(update=...)`` marks every updated field as set, which changes
-    ``exclude_unset`` dumps; a deep copy does not.
-    """
-    copied = model.model_copy()
-    copied.__dict__.update(fields)
-    return copied
-
-
-def _shared(section: Any) -> Any:
-    return section
-
-
-def _sources_copy(sources: list[SourceRecording]) -> list[SourceRecording]:
-    return list(sources)
-
-
-def _meta_copy(meta: ProjectMeta) -> ProjectMeta:
-    alignment = meta.ingest_alignment
-    return _replaced(meta, ingest_alignment=None if alignment is None else dict(alignment))
-
-
-def _timeline_copy(timeline: TimelineSection) -> TimelineSection:
-    return _replaced(
-        timeline,
-        tracks=copy.deepcopy(timeline.tracks),
-        clips=[shell_copy_clip(clip) for clip in timeline.clips],
-    )
-
-
-def _editorial_copy(editorial: EditorialSection) -> EditorialSection:
-    return _replaced(
-        editorial,
-        # shallow copies: _apply_auto_removes rewrites the decisions it applied after the cut
-        edit_decisions=[decision.model_copy() for decision in editorial.edit_decisions],
-        edit_log=list(editorial.edit_log),
-        chapters=list(editorial.chapters),
-    )
-
-
-def _transcripts_copy(section: TranscriptsSection) -> TranscriptsSection:
-    return _replaced(
-        section,
-        per_track=[
-            _replaced(
-                transcript,
-                words=copy.copy(transcript.words),
-                archived_words=list(transcript.archived_words),
-            )
-            for transcript in section.per_track
-        ],
-    )
-
-
-def _review_copy(review: ReviewSection) -> ReviewSection:
-    return _replaced(review, comments=list(review.comments))
-
-
-# Every project field needs a row; tests/test_cut_copy.py checks the table against the model.
-_SECTION_COPIES: Mapping[str, Callable[[Any], Any]] = {
-    "version": _shared,
-    "meta": _meta_copy,  # a manual clip's split adds ingest_alignment entries
-    "sources": _sources_copy,  # a long room-tone fill registers its synthesised source
-    "timeline": _timeline_copy,  # clips and tracks are edited in place
-    "editorial": _editorial_copy,  # edit_log appends, chapters are replaced
-    "transcript_data": _transcripts_copy,  # words are replaced, archived words appended
-    "mix": _shared,
-    "render": _shared,
-    "social": _shared,
-    "feed": _shared,
-    "review": _review_copy,  # comments are replaced; versions are never written
-    "history": _shared,
-    "document_sync": _shared,
-}
-
-
 class _ResumeMark(NamedTuple):
     """Where an Approve all pass stood before it applied a cut: its place in the pass, the
     project then, the applied ids then and how many removes were applied before it."""
@@ -679,26 +593,7 @@ class _ResumeMark(NamedTuple):
 _RESUME_MARKS = 24
 
 
-def _cut_copy(project: EpisodeProject) -> EpisodeProject:
-    """A private copy of ``project`` for one cut that copies only what a cut writes.
-
-    Sections a cut never writes, and the word and archive-entry objects (a cut archives
-    and rebuilds words but never changes one), are shared with ``project``. Precondition:
-    nothing writes a word of ``project`` in place while the copy or any copy of it is in
-    use, because the words are shared with every one of them.
-    """
-    return _replaced(
-        project,
-        **{
-            name: _SECTION_COPIES[name](getattr(project, name))
-            for name in type(project).model_fields
-        },
-    )
-
-
-def cut_copy(project: EpisodeProject) -> EpisodeProject:
-    """Return a private cut-scoped copy of ``project`` for staging or checks."""
-    return _cut_copy(project)
+_cut_copy = cut_copy
 
 
 class SourceRemoved(NamedTuple):
@@ -1833,29 +1728,73 @@ def apply_auto_edits(project: EpisodeProject, defaults: EffectiveConfig) -> int:
     )
 
 
-def _touches_region(regions: Sequence[ClipMuteRegion], start: float, end: float) -> bool:
-    """True when a region overlaps or abuts ``[start, end)``, so a restore could not be exact."""
-    return any(spans_touch(r.start_s, r.end_s, start, end) for r in regions)
-
-
-_PriorMute = tuple[str, Sequence[ClipMuteRegion]]
-
-
-def _same_source_neighbour_holds(
-    neighbours: Iterable[_PriorMute], clip_id: str, start: float, end: float
-) -> bool:
-    """True when another clip of this recording on the track already mutes near the span.
-
-    Restore takes the span back from every clip of the recording, so such a region would go too.
-    """
-    return any(
-        _touches_region(regions, start, end)
-        for other_id, regions in neighbours
-        if other_id != clip_id
+def _range_candidate(
+    project: EpisodeProject,
+    edits: list[EditDecision],
+    *,
+    application_intent: CutIntent = CutIntent.PROGRAMMATIC,
+    defaults: EffectiveConfig,
+) -> EpisodeProject:
+    rippled = [edit for edit in edits if ripples_in_edit_time(edit)]
+    punched = [edit for edit in edits if not ripples_in_edit_time(edit)]
+    base = (
+        _punch_range_candidate(
+            project, punched, application_intent=application_intent, defaults=defaults
+        )
+        if punched or not rippled
+        else project
+    )
+    if not rippled:
+        return base
+    return _ripple_ranges(
+        project, base, rippled, application_intent=application_intent, defaults=defaults
     )
 
 
-def _range_candidate(
+def _ripple_ranges(
+    published: EpisodeProject,
+    base: EpisodeProject,
+    edits: list[EditDecision],
+    *,
+    application_intent: CutIntent,
+    defaults: EffectiveConfig,
+) -> EpisodeProject:
+    candidate = _cut_copy(base)
+    plan = plan_range_ripples(published, edits, defaults=defaults)
+    removal, speech = plan.removal, plan.speech
+    spans: list[RippledSpan] = []
+    _write_ripple_delete(
+        candidate,
+        removal,
+        record_log=False,
+        cut_speech=speech,
+        defaults=defaults,
+        spans_out=spans,
+    )
+    record_range_ripples(published, candidate, edits, plan, spans)
+    held = _completed_holds(
+        base,
+        candidate,
+        frozenset(edit.id for edit in edits),
+        defaults=defaults,
+        peers=cut_safety.PeerObservations(None, speech),
+        owned=True,
+        manual_ids=frozenset(
+            edit.id
+            for edit in edits
+            if is_human_intent(application_intent) or is_human_intent(edit.boundary_intent)
+        ),
+        mode="ripple",
+    )
+    if held:
+        raise ScopeChangedAtApproval.for_project(published, held, edits)
+    receipts = cut_effects.complete_effect_receipts(base, candidate, edits, removal=removal)
+    if receipts:
+        raise ScopeChangedAtApproval.for_project(published, receipts, edits)
+    return candidate
+
+
+def _punch_range_candidate(
     project: EpisodeProject,
     edits: list[EditDecision],
     *,
@@ -1864,7 +1803,7 @@ def _range_candidate(
 ) -> EpisodeProject:
     published = project
     plans = [(edit, edit.exact_range) for edit in edits if edit.exact_range is not None]
-    if len(plans) != len(edits) or any(not target.clips for _, target in plans):
+    if any(not target.clips for _, target in plans):
         raise CodedValueError(
             "No audible media in this range. Select a range that contains audio.",
             code="no_audible_media",
@@ -1876,151 +1815,8 @@ def _range_candidate(
             timeline_duration_sec(project),
             max(c.timeline_end for _edit, target in plans for c in target.clips),
         )
-    prior_mutes: dict[tuple[str, str | None], list[_PriorMute]] = {}
-    if any(edit.type == EditDecisionType.MUTE for edit, _target in plans):
-        for other in published.clips:
-            if other.mute_regions:
-                prior_mutes.setdefault((other.track_id, other.source_id), []).append(
-                    (other.id, other.mute_regions)
-                )
-    operations: dict[str, list[tuple[str, EditDecisionType, RangeInterval]]] = {}
-    # An edit whose write Restore could not take back exactly stays a history-only record.
-    written: dict[str, dict[tuple[str, str | None, int, int], UnmuteSpan]] = {}
-    inexact: set[str] = set()
-    # Mutes this batch already wrote, as (edit id, clip id, track, source, off_speaker, start, end).
-    batch_writes: list[tuple[str, str, str, str | None, bool, float, float]] = []
-    track_ids: set[str] = set()
-    clip_ids = {clip.id for clip in project.clips}
-    for edit, target in plans:
-        track_ids.update(c.track_id for c in target.clips)
-        for clip in target.clips:
-            if clip.id not in clip_ids:
-                project.clips.append(clip.model_copy(deep=True))
-                clip_ids.add(clip.id)
-            operations.setdefault(clip.id, []).extend(
-                (edit.id, edit.type, interval) for interval in target.intervals
-            )
-    for tid in sorted(track_ids):
-        replacements: list[Clip] = []
-        for original in project.clips:
-            if original.track_id != tid:
-                continue
-            actions = operations.get(original.id)
-            if not actions:
-                replacements.append(original)
-                continue
-            clip = original.model_copy(deep=True)
-            cuts: list[tuple[float, float]] = []
-            regions_before_edit: dict[str, list[ClipMuteRegion]] = {}
-            for edit_id, action, interval in actions:
-                a = max(interval.start, clip.timeline_start)
-                b = min(interval.end, clip.timeline_end)
-                if b <= a:
-                    continue
-                if action == EditDecisionType.MUTE:
-                    mute_regions = range_mute_regions(clip, a, b, ClipMuteRegion, clip.mute_regions)
-                    for mute_region in mute_regions:
-                        start_s, end_s = mute_region.start_s, mute_region.end_s
-                        same_list_before = regions_before_edit.setdefault(
-                            edit_id,
-                            list(clip.mute_regions),
-                        )
-                        wrote = add_source_mute(clip, mute_region)
-                        exact = (
-                            wrote
-                            and not _touches_region(same_list_before, start_s, end_s)
-                            and not _same_source_neighbour_holds(
-                                prior_mutes.get((clip.track_id, clip.source_id), ()),
-                                clip.id,
-                                start_s,
-                                end_s,
-                            )
-                        )
-                        if wrote:
-                            batch_writes.append(
-                                (
-                                    edit_id,
-                                    clip.id,
-                                    clip.track_id,
-                                    clip.source_id,
-                                    False,
-                                    start_s,
-                                    end_s,
-                                )
-                            )
-                        if exact:
-                            written.setdefault(edit_id, {})[
-                                (
-                                    clip.track_id,
-                                    clip.source_id,
-                                    round(start_s * 1e6),
-                                    round(end_s * 1e6),
-                                )
-                            ] = UnmuteSpan(
-                                track_id=clip.track_id,
-                                source_id=clip.source_id,
-                                start=start_s,
-                                end=end_s,
-                            )
-                        else:
-                            inexact.add(edit_id)
-                else:
-                    cuts.append((a, b))
-            if not cuts:
-                replacements.append(clip)
-                continue
-            remaining = [clip]
-            for start, end in sorted(cuts):
-                remaining = punch_timeline_range_from_clips(
-                    remaining, start, end, defaults=defaults
-                )
-            replacements.extend(remaining)
-        set_track_clips(project, tid, replacements)
-        if not replacements:
-            track = project.track_by_id(tid)
-            if track is not None:
-                track.timeline_empty = True
-    # Restore takes a span from every clip of its recording, so two edits of one batch that
-    # touch each other, on any clip, would carve each other: neither can be undone alone.
-    for i, (edit_a, _c, write_track, source, off, lo, hi) in enumerate(batch_writes):
-        for edit_b, _d, other_track, other_source, off_b, lo_b, hi_b in batch_writes[i + 1 :]:
-            if (
-                edit_a != edit_b
-                and (write_track, source, off) == (other_track, other_source, off_b)
-                and spans_touch(lo, hi, lo_b, hi_b)
-            ):
-                inexact.update((edit_a, edit_b))
-    history_only_writes: dict[str, list[dict[str, Any]]] = {}
-    for edit_id, _, track_id, source_id, _, start_s, end_s in batch_writes:
-        if edit_id in inexact:
-            span = UnmuteSpan(track_id=track_id, source_id=source_id, start=start_s, end=end_s)
-            history_only_writes.setdefault(edit_id, []).append(span.model_dump(mode="json"))
-    for edit, target in plans:
-        spans = written.get(edit.id)
-        archive_decision(
-            project,
-            edit,
-            inverse=(
-                UnmuteSource(spans=list(spans.values()))
-                if spans and edit.id not in inexact and edit.type == EditDecisionType.MUTE
-                else None
-            ),
-            operation="edit_selected_range",
-            timeline_start=target.intervals[0].start,
-            timeline_end=target.intervals[-1].end,
-            track_ids=target.track_ids,
-            params={
-                "exact_range": target.model_dump(mode="json"),
-                "action_id": edit.id,
-                "action": "mute" if edit.type == EditDecisionType.MUTE else "cut",
-                **(
-                    {RANGE_MUTE_SOURCE_SPANS: history_only_writes[edit.id]}
-                    if edit.id in history_only_writes
-                    else {}
-                ),
-            },
-        )
-
+    writes = write_range_edits(project, published, plans, defaults=defaults)
+    archive_range_edits(project, plans, writes)
     ids = frozenset(edit.id for edit in edits)
     held = _completed_holds(
         published,
@@ -2072,6 +1868,8 @@ def assess_offer(
             _range_candidate(project, [edit], defaults=defaults)
         except ScopeChangedAtApproval as exc:
             return list(exc.held)
+        except UnconfirmedCutSpeech:
+            return [CutScopeHold(edit.id, (), "peer_speech")]
         return []
     with _scoped_session_timeline(session_timeline):
         result = (

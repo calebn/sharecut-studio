@@ -124,3 +124,37 @@ def build_range_target(
         clips=range_geometry(project, intervals, track_ids),
         media_seals={tid: range_media_seal(project, tid) for tid in track_ids},
     )
+
+
+def _shifted(time: float, spans: list[tuple[float, float]]) -> float:
+    return time - sum(min(end, time) - start for start, end in spans if start < time)
+
+
+def remap_pending_ranges(
+    published: EpisodeProject,
+    candidate: EpisodeProject,
+    spans: list[tuple[float, float]],
+    skip_ids: frozenset[str],
+) -> None:
+    for edit in candidate.edit_decisions:
+        target = edit.exact_range
+        if target is None or edit.applied or edit.id in skip_ids:
+            continue
+        if any(
+            iv.start < end and iv.end > start for iv in target.intervals for start, end in spans
+        ) or not range_is_current(published, target):
+            continue
+        intervals = [
+            RangeInterval(start=_shifted(iv.start, spans), end=_shifted(iv.end, spans))
+            for iv in target.intervals
+        ]
+        edit.exact_range = target.model_copy(
+            update={
+                "intervals": intervals,
+                "clips": range_geometry(candidate, intervals, target.track_ids),
+                "media_seals": {t: range_media_seal(candidate, t) for t in target.track_ids},
+            },
+            deep=True,
+        )
+        edit.start = _shifted(edit.start, spans)
+        edit.end = _shifted(edit.end, spans)

@@ -795,10 +795,8 @@ class EditSelectedRangePayload(BaseModel):
         max_length=64,
         description="One target per speaker (track set), applied together as one history step.",
     )
-    override_audio_checks: bool = Field(
-        default=False,
-        description=OVERRIDE_DESCRIPTION,
-    )
+    mode: EditModeField = EditMode.GAP
+    override_audio_checks: bool = Field(default=False, description=OVERRIDE_DESCRIPTION)
 
 
 class SuggestPendingEditPayload(BaseModel):

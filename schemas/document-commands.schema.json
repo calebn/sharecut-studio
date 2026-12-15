@@ -4788,6 +4788,11 @@
           "title": "Action",
           "type": "string"
         },
+        "mode": {
+          "$ref": "#/$defs/EditMode",
+          "default": "gap",
+          "description": "ripple: close or open the time on every dialogue track, so speakers stay in sync. gap: leave silence (or paste over) and move nothing else."
+        },
         "override_audio_checks": {
           "default": false,
           "description": "Apply even if the automatic audio-quality and cut-position checks would hold this edit (a mid-word or harsh cut the owner wants anyway). Allowed for any caller that may run the command; the history entry and applied edits record who overrode and through which surface.",

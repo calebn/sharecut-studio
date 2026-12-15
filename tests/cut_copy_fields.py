@@ -2,7 +2,7 @@
 
 Each is read-only on the cut path (tests/test_cut_copy_write_scope.py hashes the input around
 every shape of cut). Listing a new field here says the same; a field a cut writes needs a
-copy in ``_SECTION_COPIES`` instead.
+copy in ``SECTION_COPIES`` instead.
 """
 
 from __future__ import annotations
