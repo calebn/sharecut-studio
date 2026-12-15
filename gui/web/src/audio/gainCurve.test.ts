@@ -348,3 +348,31 @@ describe("fade curves (tests/fixtures/gain_curve/fade_curve_cases.json)", () => 
     expect(crossing("s")).toHaveLength(0);
   });
 });
+
+describe("a drifting clip's mutes sit at its rate (#5589)", () => {
+  const scale = 1 + 1000e-6;
+  const clip = {
+    timelineStartSec: 100,
+    timelineEndSec: 100 + 30 * scale,
+    fadeInSec: 0,
+    fadeOutSec: 0,
+    sourceStartSec: 10,
+    timeScale: scale,
+    // Source seconds 20 to 22, with 0.5 s ramps on the source clock.
+    mute: [{ start: 20, end: 22, fadeOutSec: 0.5, fadeInSec: 0.5, gain: 0 }],
+  };
+  const at = (sourceSec: number) => 100 + (sourceSec - 10) * scale;
+
+  it("mutes the source span where the clip plays it", () => {
+    expect(effectiveGainAt([], clip, at(19.99))).toBe(1);
+    expect(effectiveGainAt([], clip, at(20.25))).toBeCloseTo(0.5, 9);
+    expect(effectiveGainAt([], clip, at(21))).toBe(0);
+    expect(effectiveGainAt([], clip, at(22.01))).toBe(1);
+  });
+
+  it("breaks the gain line at the mapped edges", () => {
+    const times = gainBreakpoints([], clip, 100, clip.timelineEndSec);
+    for (const edge of [20, 20.5, 21.5, 22])
+      expect(times.some((t) => Math.abs(t - at(edge)) < 1e-9)).toBe(true);
+  });
+});

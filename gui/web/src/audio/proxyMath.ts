@@ -8,6 +8,7 @@ import { DocumentCommand } from "../types/documentCommands.generated";
 import { SPLIT_MICRO_FADE_MS } from "../types/limits.generated";
 import type { ClipRow, FadeCurve, ProjectView } from "../types/project";
 import { clipGainDb, dbToLinear } from "../utils/audio";
+import { clipTimeScale } from "../utils/clipTiming";
 import { clipEdgeCurve } from "../utils/fadeCurves";
 import { originTrackId } from "../utils/timebase";
 import {
@@ -92,6 +93,8 @@ export interface ClipEnvelope {
   readonly fadeInCurve: FadeCurve;
   readonly fadeOutCurve: FadeCurve;
   readonly gainLinear: number;
+  /** Timeline seconds per source second (#5589); absent at rate 1. */
+  readonly timeScale?: number;
 }
 
 export interface ScheduledSlice {
@@ -453,14 +456,18 @@ export function buildSchedule(
   const { gapIn, gapOut, microFadeMsOf } = shellGapEdges(authoredClips, shells);
   for (const placedClip of clips) {
     // A blending join plays `borrow` seconds of the recording beyond each edge.
+    // The borrows are timeline seconds; a drifting clip reads them at its rate (#5589).
     const lead = borrowIn.get(placedClip.id) ?? 0;
     const tail = borrowOut.get(placedClip.id) ?? 0;
+    const scale = clipTimeScale(placedClip);
     const clip =
       lead > 0 || tail > 0
         ? {
             ...placedClip,
-            source_start: placedClip.source_start - lead,
-            source_end: placedClip.source_end + tail,
+            source_start:
+              placedClip.source_start - (scale === 1 ? lead : lead / scale),
+            source_end:
+              placedClip.source_end + (scale === 1 ? tail : tail / scale),
             timeline_start: placedClip.timeline_start - lead,
             timeline_end: placedClip.timeline_end + tail,
           }
@@ -507,18 +514,18 @@ export function buildSchedule(
         overlapInSec > 0
           ? overlapInSec
           : gapIn.has(clip.id)
-            ? gapEdgeFadeSec(placedClip, clip.fade_in_ms, microFadeMs)
+            ? gapEdgeFadeSec(placedClip, clip.fade_in_ms, microFadeMs) * scale
             : isCutJoin(clip)
               ? 0
-              : Math.max(0, clip.fade_in_ms) / 1000,
+              : (Math.max(0, clip.fade_in_ms) / 1000) * scale,
       fadeOutSec:
         overlapAfter > 0
           ? overlapAfter
           : gapOut.has(clip.id)
-            ? gapEdgeFadeSec(placedClip, clip.fade_out_ms, microFadeMs)
+            ? gapEdgeFadeSec(placedClip, clip.fade_out_ms, microFadeMs) * scale
             : beforeCut.has(clip.id)
               ? 0
-              : Math.max(0, clip.fade_out_ms) / 1000,
+              : (Math.max(0, clip.fade_out_ms) / 1000) * scale,
       fadeInCurve:
         overlapInSec > 0 || (isCutJoin(clip) && !gapIn.has(clip.id))
           ? "linear"
@@ -528,6 +535,7 @@ export function buildSchedule(
           ? "linear"
           : clipEdgeCurve(clip, "out"),
       gainLinear: dbToLinear(clipGainDb(clip)),
+      ...(scale !== 1 && { timeScale: scale }),
     };
     const first = chunkIndexForSource(clip.source_start, descriptor.chunk_sec);
     const last = chunkIndexForSource(
@@ -537,10 +545,15 @@ export function buildSchedule(
     for (let index = first; index <= last; index++) {
       const start = Math.max(clip.source_start, index * descriptor.chunk_sec);
       const end = Math.min(clip.source_end, (index + 1) * descriptor.chunk_sec);
-      const whenTimelineSec = clip.timeline_start + start - clip.source_start;
+      const whenTimelineSec =
+        scale === 1
+          ? clip.timeline_start + start - clip.source_start
+          : clip.timeline_start + (start - clip.source_start) * scale;
       if (
         end <= start ||
-        whenTimelineSec + end - start <= windowStartSec ||
+        (scale === 1
+          ? whenTimelineSec + end - start
+          : whenTimelineSec + (end - start) * scale) <= windowStartSec ||
         whenTimelineSec >= windowEndSec
       )
         continue;
@@ -565,7 +578,7 @@ export function buildSchedule(
           descriptor.chunk_sec,
           descriptor.overlap_ms,
         ),
-        durationSec: end - start,
+        durationSec: scale === 1 ? end - start : (end - start) * scale,
         whenTimelineSec,
         sourceStartSec: start,
         sourceEndSec: end,

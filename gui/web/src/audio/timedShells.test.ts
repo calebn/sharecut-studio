@@ -25,11 +25,19 @@ describe("expandTimedRows pinned to expand_timed_pieces (#3062)", () => {
         r.fade_out_curve ?? "linear",
         r.join_in_mode,
       ]),
-    ).toEqual(c.shells?.expect);
+    ).toEqual(
+      c.shells?.expect.map(([a, b, t, ...rest]) => [
+        a,
+        b,
+        expect.closeTo(t, 9),
+        ...rest,
+      ]),
+    );
+    const drift = c.clip.timing?.drift_ppm ?? 0;
     for (const r of rows) {
-      expect(r.timing).toBeUndefined();
+      expect(r.timing?.drift_ppm).toBe(drift || undefined);
       expect(r.timeline_end).toBeCloseTo(
-        r.timeline_start + r.source_end - r.source_start,
+        r.timeline_start + (r.source_end - r.source_start) * (1 + drift * 1e-6),
         9,
       );
     }

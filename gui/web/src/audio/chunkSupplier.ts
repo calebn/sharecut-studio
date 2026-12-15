@@ -5,6 +5,7 @@ import type {
   NeedMsg,
   StarvedMsg,
 } from "./transport/transportProtocol";
+import { resampleSpan } from "./varispeed";
 
 export interface DecodedChunk {
   readonly length: number;
@@ -551,6 +552,7 @@ export class ChunkSupplier {
     chunk: DecodedChunk,
     ref: ImmutableChunkRef,
   ): DeliverFailure | null {
+    if (seg.drift) return this.deliverDrifting(seg, seg.drift, chunk, ref);
     const from = seg.startFrame - seg.pcmStartFrame;
     const want = seg.endFrame - seg.startFrame;
     const have = Math.min(want, chunk.length - from);
@@ -574,6 +576,48 @@ export class ChunkSupplier {
         padded.set(part);
         channels.push(padded);
       }
+      this.deps.load(seg.segmentId, seg.startFrame, channels);
+    } catch (error) {
+      return { kind: "load", error };
+    }
+    if (shortfall > 0)
+      this.emitDiagnostic({ kind: "padded", ref, frames: shortfall });
+    return null;
+  }
+
+  /** A drifting clip's chunk, resampled onto its timeline frames (#5589). */
+  private deliverDrifting(
+    seg: SegmentSource,
+    drift: NonNullable<SegmentSource["drift"]>,
+    chunk: DecodedChunk,
+    ref: ImmutableChunkRef,
+  ): DeliverFailure | null {
+    const step = 1 / drift.scale;
+    const pos0 = (seg.startFrame - drift.pcmStartExact) * step;
+    const want = seg.endFrame - seg.startFrame;
+    // Frames whose read lands inside the decoded chunk.
+    const have = Math.max(
+      0,
+      Math.min(want, Math.floor((chunk.length - 1 - pos0) / step) + 1),
+    );
+    const shortfall = want - have;
+    const tolerance = this.opts.padToleranceSec * this.deps.sampleRate;
+    const count = Math.min(2, chunk.numberOfChannels);
+    if (pos0 < -0.5 || have <= 0 || count === 0 || shortfall > tolerance)
+      return {
+        kind: "short",
+        error: new Error("decoded chunk is shorter than its segment"),
+      };
+    try {
+      const inputs = Array.from({ length: count }, (_, c) =>
+        chunk.getChannelData(c),
+      );
+      const channels = resampleSpan(inputs, pos0, step, have).map((part) => {
+        if (shortfall === 0) return part;
+        const padded = new Float32Array(want);
+        padded.set(part);
+        return padded;
+      });
       this.deps.load(seg.segmentId, seg.startFrame, channels);
     } catch (error) {
       return { kind: "load", error };

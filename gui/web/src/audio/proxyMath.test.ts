@@ -1238,8 +1238,12 @@ describe("a timed clip plays as the render's shells (#3062)", () => {
     })),
   );
 
+  const scaleOf = (c: (typeof TIMED_CASES)[number]) =>
+    1 + (c.clip.timing?.drift_ppm ?? 0) * 1e-6;
+
   it.each(SCENARIOS)("tiles the pieces: $name", ({ c, chunkSec }) => {
     const slices = buildSchedule([timedRow(c)], 0, 200, chunked(chunkSec));
+    const scale = scaleOf(c);
     const merged: [number, number, number][] = [];
     for (const s of slices) {
       const last = merged[merged.length - 1];
@@ -1247,7 +1251,7 @@ describe("a timed clip plays as the render's shells (#3062)", () => {
       if (
         last &&
         Math.abs(last[1] - s.whenTimelineSec) < 1e-9 &&
-        Math.abs(last[2] + last[1] - last[0] - src) < 1e-9
+        Math.abs(last[2] + (last[1] - last[0]) / scale - src) < 1e-9
       )
         last[1] = s.whenTimelineSec + s.durationSec;
       else
@@ -1259,7 +1263,7 @@ describe("a timed clip plays as the render's shells (#3062)", () => {
     }
     const expected = (c.shells?.expect ?? []).map(([srcA, srcB, tlA]) => [
       tlA,
-      tlA + srcB - srcA,
+      tlA + (srcB - srcA) * scale,
       srcA,
     ]);
     expect(merged).toHaveLength(expected.length);
@@ -1287,7 +1291,8 @@ describe("a timed clip plays as the render's shells (#3062)", () => {
         for (const s of slices) {
           const src = sourceOf(s, chunkSec);
           expect(
-            src < skipTo - 1e-9 && src + s.durationSec > skipFrom + 1e-9,
+            src < skipTo - 1e-9 &&
+              src + s.durationSec / scaleOf(c) > skipFrom + 1e-9,
             `${name}: a slice plays inside the skip`,
           ).toBe(false);
         }
@@ -1476,5 +1481,87 @@ describe("proxyClipsByTrack", () => {
     };
     const kept = proxyClipsByTrack(moved, manifestWithTwo);
     expect(kept).toBe(moved.clips.tracks);
+  });
+});
+
+describe("buildSchedule plays a drifting clip at its rate (#5589)", () => {
+  const PPM = 1000;
+  const SCALE = 1 + PPM * 1e-6;
+  const drifting = (partial: Partial<ClipRow> & Pick<ClipRow, "id">) =>
+    clip({
+      timing: { steps: [], drift_ppm: PPM },
+      timing_steps: 0,
+      source_duration_sec: 120,
+      ...partial,
+    });
+
+  it("schedules each chunk where its source plays on the timeline", () => {
+    const slices = buildSchedule(
+      [
+        drifting({
+          id: "a",
+          source_start: 50,
+          source_end: 70,
+          timeline_start: 5,
+          timeline_end: 5 + 20 * SCALE,
+          fade_in_ms: 100,
+          fade_out_ms: 200,
+        }),
+      ],
+      0,
+      100,
+      manifest(),
+    );
+    expect(slices).toHaveLength(2);
+    const [head, tail] = [at(slices, 0), at(slices, 1)];
+    expect(head.whenTimelineSec).toBe(5);
+    expect(head.durationSec).toBeCloseTo(10 * SCALE, 9);
+    expect(tail.whenTimelineSec).toBeCloseTo(5 + 10 * SCALE, 9);
+    expect(tail.durationSec).toBeCloseTo(10 * SCALE, 9);
+    expect(head.envelope).toMatchObject({
+      timeScale: SCALE,
+      fadeInSec: expect.closeTo(0.1 * SCALE, 12),
+      fadeOutSec: expect.closeTo(0.2 * SCALE, 12),
+    });
+  });
+
+  it("reads a blending join's borrow from the source at the rate", () => {
+    const join = {
+      join_in_mode: "crossfade" as const,
+      join_crossfade_ms: 200,
+      join_borrow_sec: 0.1,
+    };
+    const slices = buildSchedule(
+      [
+        drifting({ id: "a", source_end: 2, timeline_end: 2 * SCALE }),
+        drifting({
+          id: "b",
+          source_start: 4,
+          source_end: 6,
+          timeline_start: 2 * SCALE,
+          timeline_end: 4 * SCALE,
+          join_left_clip_id: "a",
+          ...join,
+        }),
+      ],
+      0,
+      20,
+      manifest(),
+    );
+    const left = at(slices, 0);
+    const right = at(slices, 1);
+    // 0.1 timeline seconds of borrow is 0.1 / rate seconds of the recording.
+    expect(left.sourceEndSec).toBeCloseTo(2 + 0.1 / SCALE, 12);
+    expect(left.whenTimelineSec + left.durationSec).toBeCloseTo(
+      2 * SCALE + 0.1,
+      12,
+    );
+    expect(right.sourceStartSec).toBeCloseTo(4 - 0.1 / SCALE, 12);
+    expect(right.whenTimelineSec).toBeCloseTo(2 * SCALE - 0.1, 12);
+  });
+
+  it("leaves an undrifted clip's schedule without a rate", () => {
+    const [slice] = buildSchedule([clip({ id: "a" })], 0, 20, manifest());
+    expect(slice?.envelope.timeScale).toBeUndefined();
   });
 });
