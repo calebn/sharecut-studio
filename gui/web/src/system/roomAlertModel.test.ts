@@ -82,6 +82,18 @@ describe("roomAlertTitle", () => {
     ).toBe("Record room tone");
   });
 
+  it("takes the labels a room-tone alert names for its two actions", () => {
+    const alert = {
+      kind: "room-tone",
+      actionLabel: "Send again",
+      secondaryLabel: "Record again",
+      onAction: vi.fn(),
+      onSecondaryAction: vi.fn(),
+    } as const;
+    expect(roomAlertAction(alert)?.label).toBe("Send again");
+    expect(roomAlertSecondary(alert)?.label).toBe("Record again");
+  });
+
   it("counts the capturing take down with End early and Cancel", () => {
     const onAction = vi.fn();
     const onSecondaryAction = vi.fn();

@@ -5,9 +5,12 @@ import { KEEPER_BYTES_PER_SECOND } from "./keeper/pcm";
 import { MemorySink, roomToneWavPath } from "./keeper/store";
 import {
   ROOM_TONE_DURATION_SEC,
+  ROOM_TONE_GONE_COPY,
   ROOM_TONE_LAND_FAILED_COPY,
   ROOM_TONE_MIN_SEC,
+  ROOM_TONE_UPLOAD_FAILED_COPY,
 } from "./types";
+import { sha256Hex } from "./upload/chunker";
 import {
   memoryUploadTransport,
   type RecordUploadStatus,
@@ -88,7 +91,7 @@ describe("useRoomToneCapture", () => {
       await sink.read("Sharecut Recordings/room1/room-tone/p_a.wav"),
     ).toEqual(new Uint8Array(44 + 8));
     expect(transport.puts).toBe(1);
-    expect(result.current.delivery).toBe("host");
+    expect(result.current.delivery).toBe("saved");
   });
 
   describe("capturing a missing bed for a round", () => {
@@ -296,7 +299,7 @@ describe("useRoomToneCapture", () => {
       expect(result.current.status).toBe("recorded");
     });
     expect(revoke).toHaveBeenCalledTimes(1);
-    expect(result.current.delivery).toBe("host");
+    expect(result.current.delivery).toBe("saved");
     expect(result.current.error).toBeNull();
   });
 
@@ -332,14 +335,14 @@ describe("useRoomToneCapture", () => {
       result.current.record();
     });
     await waitFor(() => {
-      expect(result.current.delivery).toBe("host");
+      expect(result.current.delivery).toBe("saved");
     });
     act(() => {
       result.current.record();
     });
     expect(result.current.delivery).toBe("device");
     await waitFor(() => {
-      expect(result.current.delivery).toBe("host");
+      expect(result.current.delivery).toBe("saved");
     });
   });
 
@@ -366,7 +369,7 @@ describe("useRoomToneCapture", () => {
       expect(transport.puts).toBe(1);
     });
     await waitFor(() => {
-      expect(result.current.delivery).toBe("host");
+      expect(result.current.delivery).toBe("saved");
     });
   });
 
@@ -814,6 +817,489 @@ describe("useRoomToneCapture", () => {
           await sink.read("Sharecut Recordings/room1/room-tone/p_a.wav"),
         ).toBeNull(),
       );
+    });
+  });
+
+  describe("delivery to the project", () => {
+    const wav = new Uint8Array(44 + 8).fill(7);
+    const path = roomToneWavPath("room1", "p_a");
+    const statusRow = (
+      sha: string,
+      over: Partial<
+        NonNullable<RecordUploadStatus["room_tone_status"]>[number]
+      > = {},
+    ) => ({
+      participant_id: "p_a",
+      file_ack: true,
+      landed: false,
+      land_failed: false,
+      file_sha256: sha,
+      ...over,
+    });
+    const statusWith = (
+      rows: NonNullable<RecordUploadStatus["room_tone_status"]>,
+    ): RecordUploadStatus => ({
+      session_id: "room1",
+      segments: [],
+      room_tone_status: rows,
+    });
+    const settle = async () => {
+      for (let i = 0; i < 120; i += 1) {
+        await act(async () => {
+          await new Promise((resolve) => setImmediate(resolve));
+        });
+      }
+    };
+    const until = async (done: () => boolean) => {
+      for (let i = 0; i < 2000 && !done(); i += 1) {
+        await act(async () => {
+          await new Promise((resolve) => setImmediate(resolve));
+        });
+      }
+    };
+    const advance = async (ms: number) => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+      await settle();
+    };
+
+    beforeEach(() => {
+      encode.mockResolvedValue({
+        wav,
+        samples: new Float32Array(4).fill(0.001),
+        durationSec: ROOM_TONE_DURATION_SEC,
+      });
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
+      });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("shows saved only when the final reply says it landed", async () => {
+      const transport = memoryUploadTransport();
+      const { result } = renderHook(() =>
+        useRoomToneCapture(hookArgs({ transport })),
+      );
+      act(() => result.current.record());
+      await until(() => ["recorded", "error"].includes(result.current.status));
+      await settle();
+      expect(result.current.delivery).toBe("saved");
+      expect(result.current.sent).toBeNull();
+      expect(result.current.status).toBe("recorded");
+    });
+
+    it("says sending while the parts are on their way", async () => {
+      const transport = memoryUploadTransport();
+      const gate = deferred<void>();
+      const put = transport.put.bind(transport);
+      transport.put = async (putArgs) => {
+        await gate.promise;
+        return put(putArgs);
+      };
+      const { result } = renderHook(() =>
+        useRoomToneCapture(hookArgs({ transport })),
+      );
+      act(() => result.current.record());
+      await settle();
+      expect(result.current.delivery).toBe("sending");
+      await act(async () => gate.resolve());
+      await until(() => result.current.delivery === "saved");
+      expect(result.current.delivery).toBe("saved");
+    });
+
+    it("waits for the first take when the reply is neither landed nor failed", async () => {
+      const transport = memoryUploadTransport();
+      transport.landOutcome = "waits";
+      const status = vi.spyOn(transport, "status");
+      const { result } = renderHook(() =>
+        useRoomToneCapture(hookArgs({ transport })),
+      );
+      act(() => result.current.record());
+      await until(() => ["recorded", "error"].includes(result.current.status));
+      await settle();
+      expect(result.current.delivery).toBe("sent");
+      expect(result.current.sent).toBe("waiting");
+      expect(status).not.toHaveBeenCalled();
+      status.mockResolvedValue(
+        statusWith([statusRow(await sha256Hex(wav), { landed: true })]),
+      );
+      await advance(3000);
+      expect(result.current.delivery).toBe("saved");
+      expect(result.current.sent).toBeNull();
+    });
+
+    it("reads the host's reason for a bed it holds", async () => {
+      const transport = memoryUploadTransport();
+      transport.landOutcome = "held";
+      vi.spyOn(transport, "status").mockResolvedValue(statusWith([]));
+      const { result } = renderHook(() =>
+        useRoomToneCapture(hookArgs({ transport })),
+      );
+      act(() => result.current.record());
+      await until(() => ["recorded", "error"].includes(result.current.status));
+      await settle();
+      expect(result.current.delivery).toBe("sent");
+      expect(result.current.sent).toBe("held");
+    });
+
+    it("moves a held bed to kept when the host keeps the earlier one", async () => {
+      const transport = memoryUploadTransport();
+      transport.landOutcome = "held";
+      const status = vi
+        .spyOn(transport, "status")
+        .mockResolvedValue(statusWith([]));
+      const { result } = renderHook(() =>
+        useRoomToneCapture(hookArgs({ transport })),
+      );
+      act(() => result.current.record());
+      await until(() => ["recorded", "error"].includes(result.current.status));
+      await settle();
+      status.mockResolvedValue(
+        statusWith([
+          statusRow(await sha256Hex(wav), {
+            land_conflict_reason: "room_tone_kept",
+          }),
+        ]),
+      );
+      await advance(3000);
+      expect(result.current.sent).toBe("kept");
+      status.mockClear();
+      await advance(60_000);
+      expect(status).not.toHaveBeenCalled();
+    });
+
+    it("reports a bed the host could not save, with Send again on offer", async () => {
+      const transport = memoryUploadTransport();
+      transport.landOutcome = "failed";
+      const { result } = renderHook(() =>
+        useRoomToneCapture(hookArgs({ transport })),
+      );
+      act(() => result.current.record());
+      await until(() => ["recorded", "error"].includes(result.current.status));
+      await settle();
+      expect(result.current.status).toBe("error");
+      expect(result.current.errorKind).toBe("land_failed");
+      expect(result.current.error).toBe(ROOM_TONE_LAND_FAILED_COPY);
+      expect(result.current.canResend).toBe(true);
+      expect(result.current.delivery).toBe("device");
+    });
+
+    it("turns a bed the host later fails to save into the same error", async () => {
+      const transport = memoryUploadTransport();
+      transport.landOutcome = "waits";
+      vi.spyOn(transport, "status").mockResolvedValue(
+        statusWith([statusRow(await sha256Hex(wav), { land_failed: true })]),
+      );
+      const { result } = renderHook(() =>
+        useRoomToneCapture(hookArgs({ transport })),
+      );
+      act(() => result.current.record());
+      await until(() => ["recorded", "error"].includes(result.current.status));
+      await settle();
+      await advance(3000);
+      expect(result.current.status).toBe("error");
+      expect(result.current.errorKind).toBe("land_failed");
+      expect(result.current.canResend).toBe(true);
+    });
+
+    it("keeps the bed on this device when sending fails, and sends the same bytes again", async () => {
+      const sink = new MemorySink();
+      const transport = memoryUploadTransport();
+      const revoke = vi.spyOn(transport, "revokeRoomTone");
+      const remove = vi.spyOn(sink, "remove");
+      const sentBytes: Uint8Array[] = [];
+      const put = transport.put.bind(transport);
+      transport.put = async (putArgs) => {
+        sentBytes.push(putArgs.data);
+        return put(putArgs);
+      };
+      transport.failNext = true;
+      const { result } = renderHook(() =>
+        useRoomToneCapture(hookArgs({ sink, transport })),
+      );
+      act(() => result.current.record());
+      await until(() => ["recorded", "error"].includes(result.current.status));
+      await settle();
+      expect(result.current.status).toBe("error");
+      expect(result.current.errorKind).toBe("upload_failed");
+      expect(result.current.error).toBe(ROOM_TONE_UPLOAD_FAILED_COPY);
+      expect(result.current.canResend).toBe(true);
+      expect(await sink.read(path)).toEqual(wav);
+      const removedBefore = remove.mock.calls.length;
+
+      act(() => result.current.resend());
+      await until(() => result.current.delivery === "saved");
+      await settle();
+      expect(result.current.status).toBe("recorded");
+      expect(result.current.delivery).toBe("saved");
+      expect(result.current.error).toBeNull();
+      expect(result.current.errorKind).toBeNull();
+      expect(sentBytes).toHaveLength(2);
+      expect(sentBytes[1]).toEqual(sentBytes[0]);
+      expect(revoke).not.toHaveBeenCalled();
+      expect(remove).toHaveBeenCalledTimes(removedBefore);
+      expect(await sink.read(path)).toEqual(wav);
+      expect(encode).toHaveBeenCalledOnce();
+    });
+
+    it("resends the identical bytes after a land failure without a new take", async () => {
+      const transport = memoryUploadTransport();
+      transport.landOutcome = "failed";
+      const shas: (string | undefined)[] = [];
+      const put = transport.put.bind(transport);
+      transport.put = async (putArgs) => {
+        if (putArgs.final) shas.push(putArgs.fileSha256);
+        return put(putArgs);
+      };
+      const revoke = vi.spyOn(transport, "revokeRoomTone");
+      const { result } = renderHook(() =>
+        useRoomToneCapture(hookArgs({ transport })),
+      );
+      act(() => result.current.record());
+      await until(() => ["recorded", "error"].includes(result.current.status));
+      await settle();
+      transport.landOutcome = "landed";
+      act(() => result.current.resend());
+      await until(() => result.current.delivery === "saved");
+      expect(result.current.delivery).toBe("saved");
+      expect(shas).toHaveLength(2);
+      expect(shas[0]).toBe(shas[1]);
+      expect(shas[0]).toBe(await sha256Hex(wav));
+      expect(revoke).not.toHaveBeenCalled();
+      expect(encode).toHaveBeenCalledOnce();
+    });
+
+    it("resends from the device file after the page was reloaded", async () => {
+      const sink = new MemorySink();
+      await sink.write(path, wav);
+      const transport = memoryUploadTransport();
+      const revoke = vi.spyOn(transport, "revokeRoomTone");
+      const sentBytes: Uint8Array[] = [];
+      const put = transport.put.bind(transport);
+      transport.put = async (putArgs) => {
+        sentBytes.push(putArgs.data);
+        return put(putArgs);
+      };
+      const { result } = renderHook(() =>
+        useRoomToneCapture(hookArgs({ sink, transport })),
+      );
+      act(() => result.current.resend());
+      await until(() => result.current.delivery === "saved");
+      await settle();
+      expect(result.current.status).toBe("recorded");
+      expect(result.current.delivery).toBe("saved");
+      expect(sentBytes.length).toBeGreaterThan(0);
+      expect(revoke).not.toHaveBeenCalled();
+      expect(await sink.read(path)).toEqual(wav);
+      expect(encode).not.toHaveBeenCalled();
+    });
+
+    it("says the bed is gone when the device file is missing, and only Record again is left", async () => {
+      const transport = memoryUploadTransport();
+      const { result } = renderHook(() =>
+        useRoomToneCapture(hookArgs({ transport })),
+      );
+      act(() => result.current.resend());
+      await settle();
+      expect(result.current.status).toBe("error");
+      expect(result.current.errorKind).toBe("gone");
+      expect(result.current.error).toBe(ROOM_TONE_GONE_COPY);
+      expect(result.current.canResend).toBe(false);
+      expect(transport.puts).toBe(0);
+    });
+
+    it("does not send twice when Send again is pressed while the deferred upload is pending", async () => {
+      const transport = memoryUploadTransport();
+      const { result } = renderHook(() =>
+        useRoomToneCapture(hookArgs({ transport })),
+      );
+      act(() => result.current.record());
+      await until(() => ["recorded", "error"].includes(result.current.status));
+      await settle();
+      const before = transport.puts;
+      act(() => result.current.resend());
+      act(() => result.current.resend());
+      await until(() => result.current.delivery === "saved");
+      await settle();
+      expect(transport.puts - before).toBe(1);
+    });
+
+    it("ignores a status row for other bytes", async () => {
+      const transport = memoryUploadTransport();
+      transport.landOutcome = "waits";
+      vi.spyOn(transport, "status").mockResolvedValue(
+        statusWith([statusRow("0".repeat(64), { landed: true })]),
+      );
+      const { result } = renderHook(() =>
+        useRoomToneCapture(hookArgs({ transport })),
+      );
+      act(() => result.current.record());
+      await until(() => ["recorded", "error"].includes(result.current.status));
+      await settle();
+      await advance(3000);
+      expect(result.current.delivery).toBe("sent");
+      expect(result.current.sent).toBe("waiting");
+    });
+
+    it("keeps what is shown when a status read fails", async () => {
+      const transport = memoryUploadTransport();
+      transport.landOutcome = "waits";
+      const status = vi
+        .spyOn(transport, "status")
+        .mockRejectedValue(new Error("offline"));
+      const { result } = renderHook(() =>
+        useRoomToneCapture(hookArgs({ transport })),
+      );
+      act(() => result.current.record());
+      await until(() => ["recorded", "error"].includes(result.current.status));
+      await settle();
+      await advance(3000);
+      await advance(3000);
+      expect(status).toHaveBeenCalledTimes(2);
+      expect(result.current.delivery).toBe("sent");
+      expect(result.current.status).toBe("recorded");
+    });
+
+    it("polls every 3 s five times, then every 15 s", async () => {
+      const transport = memoryUploadTransport();
+      transport.landOutcome = "waits";
+      const status = vi
+        .spyOn(transport, "status")
+        .mockResolvedValue(statusWith([]));
+      const { result } = renderHook(() =>
+        useRoomToneCapture(hookArgs({ transport })),
+      );
+      act(() => result.current.record());
+      await until(() => ["recorded", "error"].includes(result.current.status));
+      await settle();
+      for (let i = 0; i < 5; i += 1) {
+        await advance(3000);
+      }
+      expect(status).toHaveBeenCalledTimes(5);
+      await advance(3000);
+      expect(status).toHaveBeenCalledTimes(5);
+      await advance(12_000);
+      expect(status).toHaveBeenCalledTimes(6);
+    });
+
+    it("asks again when the tab comes back or the network returns", async () => {
+      const transport = memoryUploadTransport();
+      transport.landOutcome = "waits";
+      const status = vi
+        .spyOn(transport, "status")
+        .mockResolvedValue(statusWith([]));
+      const { result } = renderHook(() =>
+        useRoomToneCapture(hookArgs({ transport })),
+      );
+      act(() => result.current.record());
+      await until(() => ["recorded", "error"].includes(result.current.status));
+      await settle();
+      act(() => {
+        window.dispatchEvent(new Event("online"));
+      });
+      await settle();
+      expect(status).toHaveBeenCalledTimes(1);
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await settle();
+      expect(status).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      [
+        "a retake",
+        (r: { current: ReturnType<typeof useRoomToneCapture> }) =>
+          r.current.record(),
+      ],
+      [
+        "a skip",
+        (r: { current: ReturnType<typeof useRoomToneCapture> }) =>
+          r.current.skip(),
+      ],
+    ] as const)("stops asking after %s", async (_name, act1) => {
+      const transport = memoryUploadTransport();
+      transport.landOutcome = "waits";
+      const status = vi
+        .spyOn(transport, "status")
+        .mockResolvedValue(statusWith([]));
+      const { result } = renderHook(() =>
+        useRoomToneCapture(hookArgs({ transport })),
+      );
+      act(() => result.current.record());
+      await until(() => ["recorded", "error"].includes(result.current.status));
+      await settle();
+      act(() => act1(result));
+      transport.landOutcome = "landed";
+      await settle();
+      await advance(60_000);
+      expect(status).not.toHaveBeenCalled();
+    });
+
+    it("stops asking and sets no state when unmounted", async () => {
+      const transport = memoryUploadTransport();
+      transport.landOutcome = "waits";
+      const status = vi
+        .spyOn(transport, "status")
+        .mockResolvedValue(statusWith([]));
+      const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { result, unmount } = renderHook(() =>
+        useRoomToneCapture(hookArgs({ transport })),
+      );
+      act(() => result.current.record());
+      await until(() => ["recorded", "error"].includes(result.current.status));
+      await settle();
+      unmount();
+      await advance(60_000);
+      expect(status).not.toHaveBeenCalled();
+      expect(errors).not.toHaveBeenCalled();
+    });
+
+    it("stops asking when capture is disabled", async () => {
+      const transport = memoryUploadTransport();
+      transport.landOutcome = "waits";
+      const status = vi
+        .spyOn(transport, "status")
+        .mockResolvedValue(statusWith([]));
+      const args = hookArgs({ transport });
+      const { result, rerender } = renderHook(useRoomToneCapture, {
+        initialProps: args,
+      });
+      act(() => result.current.record());
+      await until(() => ["recorded", "error"].includes(result.current.status));
+      await settle();
+      rerender({ ...args, enabled: false });
+      await settle();
+      await advance(60_000);
+      expect(status).not.toHaveBeenCalled();
+    });
+
+    it("abandons an answer that arrives after a resend", async () => {
+      const transport = memoryUploadTransport();
+      transport.landOutcome = "waits";
+      const pending = deferred<RecordUploadStatus>();
+      vi.spyOn(transport, "status").mockReturnValue(pending.promise);
+      const { result } = renderHook(() =>
+        useRoomToneCapture(hookArgs({ transport })),
+      );
+      act(() => result.current.record());
+      await until(() => ["recorded", "error"].includes(result.current.status));
+      await settle();
+      await advance(3000);
+      transport.landOutcome = "landed";
+      act(() => result.current.resend());
+      await act(async () =>
+        pending.resolve(
+          statusWith([statusRow("0".repeat(64), { land_failed: true })]),
+        ),
+      );
+      await until(() => result.current.delivery === "saved");
+      expect(result.current.status).toBe("recorded");
+      expect(result.current.delivery).toBe("saved");
     });
   });
 });

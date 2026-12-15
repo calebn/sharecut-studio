@@ -47,6 +47,7 @@ type Props = {
   captureReady?: boolean;
   transport?: ReturnType<typeof memoryUploadTransport> | null;
   error?: string | null;
+  canResend?: boolean;
   consented?: boolean | null;
   declined?: boolean;
 };
@@ -54,6 +55,7 @@ type Props = {
 function setup(initial: Props = {}, wrapper?: typeof StrictMode) {
   const record = vi.fn();
   const skip = vi.fn();
+  const resend = vi.fn();
   const base = memoryUploadTransport();
   const transport = { ...base };
   const view = renderHook(
@@ -71,13 +73,15 @@ function setup(initial: Props = {}, wrapper?: typeof StrictMode) {
           status: props.status ?? "idle",
           error: props.error ?? null,
           captureReady: props.captureReady ?? true,
+          canResend: props.canResend,
           record,
+          resend,
           skip,
         },
       }),
     { initialProps: initial, wrapper },
   );
-  return { record, skip, transport, ...view };
+  return { record, skip, resend, transport, ...view };
 }
 
 describe("useLateRoomTone", () => {
@@ -269,6 +273,82 @@ describe("useLateRoomTone", () => {
     });
     await waitFor(() => expect(result.current?.kind).toBe("room-tone"));
   });
+
+  it("offers Send again, then Record again, for a bed the host received but did not save", async () => {
+    const { result, record, resend } = setup({
+      transport: withStatus(async () => ({
+        segments: [],
+        room_tone_status: [
+          { participant_id: "p_late", file_ack: true, land_failed: true },
+        ],
+      })),
+    });
+    await waitFor(() => expect(result.current?.kind).toBe("room-tone"));
+    expect(result.current).toMatchObject({
+      message:
+        "Your room tone reached the host but was not saved to the project.",
+      actionLabel: "Send again",
+      secondaryLabel: "Record again",
+    });
+    result.current?.onAction?.();
+    result.current?.onSecondaryAction?.();
+    expect(resend).toHaveBeenCalledOnce();
+    expect(record).toHaveBeenCalledOnce();
+  });
+
+  it("offers Send again right after a failed save or send in this session", async () => {
+    const { result, resend } = setup({
+      status: "error",
+      error:
+        "Your room tone could not be sent. It is still saved on this device.",
+      canResend: true,
+    });
+    await waitFor(() => expect(result.current?.actionLabel).toBe("Send again"));
+    expect(result.current?.message).toBe(
+      "Your room tone could not be sent. It is still saved on this device.",
+    );
+    result.current?.onAction?.();
+    expect(resend).toHaveBeenCalledOnce();
+  });
+
+  it("offers only the plain record action when the saved bed is gone", async () => {
+    const { result } = setup({
+      status: "error",
+      error:
+        "The saved room tone is no longer on this device. Record it again.",
+      canResend: false,
+    });
+    await waitFor(() => expect(result.current?.kind).toBe("room-tone"));
+    expect(result.current?.actionLabel).toBeUndefined();
+    expect(result.current?.message).toBe(
+      "The saved room tone is no longer on this device. Record it again.",
+    );
+  });
+
+  it.each(["room_tone_replace_needed", "room_tone_kept"])(
+    "treats a bed the host holds or kept (%s) as done",
+    async (reason) => {
+      const first = setup();
+      await waitFor(() => expect(first.result.current).not.toBeNull());
+      first.rerender({ status: "recorded" });
+      first.unmount();
+      const reloaded = setup({
+        transport: withStatus(async () => ({
+          segments: [],
+          room_tone_status: [
+            {
+              participant_id: "p_late",
+              file_ack: true,
+              land_failed: true,
+              land_conflict_reason: reason,
+            },
+          ],
+        })),
+      });
+      await act(async () => {});
+      expect(reloaded.result.current).toBeNull();
+    },
+  );
 
   it("asks when the host's status cannot be read", async () => {
     const { result } = setup({
