@@ -24,7 +24,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any, get_args
 
-from podcast_mcp.models.agent_policy import Allow, Propose
+from podcast_mcp.models.agent_policy import Propose
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import ReviewRole
 from podcast_mcp.services.document_sync import payloads as p
@@ -32,8 +32,6 @@ from podcast_mcp.services.document_sync.command_spec import (
     ALREADY_A_PROPOSAL,
     HOLD,
     HOST_DECIDES,
-    NOTE_ONLY,
-    OWN_COMMENT,
     OWN_PROPOSAL,
     check_registry_complete,
     project_edit_surface_commands,
@@ -92,7 +90,6 @@ from podcast_mcp.services.document_sync.command_summary import (
 )
 from podcast_mcp.services.document_sync.commands import DocumentCommandType
 from podcast_mcp.services.document_sync.handlers import (
-    comments,
     edits,
     episode,
     feed,
@@ -101,77 +98,14 @@ from podcast_mcp.services.document_sync.handlers import (
     speaker,
     transcript,
 )
+from podcast_mcp.services.document_sync.registry_comments import COMMENT_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_history import HISTORY_COMMAND_SPECS
+from podcast_mcp.services.document_sync.registry_social_clips import SOCIAL_CLIP_COMMAND_SPECS
 from podcast_mcp.util.coded_error import CodedValueError
 
 COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
     {
-        "AddComment": CommandSpec(
-            payload=p.AddCommentPayload,
-            handler=comments.add_comment,
-            family="comments",
-            gui=GUI_SENT,
-            mcp=named("add_comment_tool", GENERIC_MCP),
-            cli=named("podcast comment add", GENERIC_CLI),
-            agent=NOTE_ONLY,
-            guest_capability="comment",
-        ),
-        "UpdateComment": CommandSpec(
-            payload=p.UpdateCommentPayload,
-            handler=comments.update_comment,
-            family="comments",
-            gui=GUI_SENT,
-            mcp=named("update_comment_tool"),
-            cli=named("podcast comment update"),
-            agent=OWN_COMMENT,
-        ),
-        "ResolveComment": CommandSpec(
-            payload=p.ResolveCommentPayload,
-            handler=comments.resolve_comment,
-            family="comments",
-            gui=GUI_SENT,
-            mcp=named("resolve_comment_tool"),
-            cli=named("podcast comment resolve"),
-            agent=HOLD,
-        ),
-        "DeleteComment": CommandSpec(
-            payload=p.DeleteCommentPayload,
-            handler=comments.delete_comment,
-            family="comments",
-            gui=GUI_SENT,
-            mcp=named("delete_comment_tool", GENERIC_MCP),
-            cli=named("podcast comment delete"),
-            agent=OWN_COMMENT,
-        ),
-        "AddReply": CommandSpec(
-            payload=p.AddReplyPayload,
-            handler=comments.add_reply,
-            family="comments",
-            gui=GUI_SENT,
-            mcp=named("add_comment_reply_tool"),
-            cli=named("podcast comment reply"),
-            agent=NOTE_ONLY,
-            guest_capability="reply",
-        ),
-        "SetActionDone": CommandSpec(
-            payload=p.SetActionDonePayload,
-            handler=comments.set_action_done,
-            family="comments",
-            gui=GUI_SENT,
-            mcp=named("set_comment_action_done_tool"),
-            cli=named("podcast comment done"),
-            agent=HOLD,
-            guest_capability="action",
-        ),
-        "AddAction": CommandSpec(
-            payload=p.AddActionPayload,
-            handler=comments.add_action,
-            family="comments",
-            gui=NO_GUI_SENDER,
-            mcp=named("add_comment_action_tool", GENERIC_MCP),
-            cli=named("podcast comment add-action"),
-            agent=NOTE_ONLY,
-        ),
+        **COMMENT_COMMAND_SPECS,
         **HISTORY_COMMAND_SPECS,
         "ApproveEdits": CommandSpec(
             payload=p.ApproveEditsPayload,
@@ -564,69 +498,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             agent=HOLD,
             describe=describe_set_feed_show,
         ),
-        "AddSocialClip": CommandSpec(
-            payload=p.AddSocialClipPayload,
-            handler=markers.add_social_clip,
-            guest=ReviewRole.EDITOR,
-            gui=GUI_SENT,
-            mcp=named(GENERIC_MCP),
-            cli=named(GENERIC_CLI),
-            agent=Allow("an unapproved candidate; approval and export are the host's"),
-        ),
-        "UpdateSocialClip": CommandSpec(
-            payload=p.UpdateSocialClipPayload,
-            handler=markers.update_social_clip,
-            guest=ReviewRole.EDITOR,
-            gui=GUI_SENT,
-            mcp=named(GENERIC_MCP),
-            cli=named("podcast clips list", GENERIC_CLI),
-            agent=HOLD,
-        ),
-        "ProposeSocialClips": CommandSpec(
-            payload=p.ProposeSocialClipsPayload,
-            handler=markers.propose_social_clips,
-            host_only_reason="a rerun recomputes the whole candidate list and holds the project lock, so a share link never starts one",
-            gui=GUI_SENT,
-            mcp=named("propose_social_clips_tool", GENERIC_MCP),
-            cli=named("podcast clips propose", GENERIC_CLI),
-            agent=HOLD,
-        ),
-        "ApproveSocialClips": CommandSpec(
-            payload=p.ApproveSocialClipsPayload,
-            handler=markers.approve_social_clips,
-            host_only_reason="approving clips decides what exports, so a share link never approves them",
-            gui=NO_GUI_SENDER,
-            mcp=named("approve_social_clips_tool", GENERIC_MCP),
-            cli=named("podcast clips approve", GENERIC_CLI),
-            agent=HOST_DECIDES,
-        ),
-        "RejectSocialClips": CommandSpec(
-            payload=p.RejectSocialClipsPayload,
-            handler=markers.reject_social_clips,
-            guest=ReviewRole.EDITOR,
-            gui=NO_GUI_SENDER,
-            mcp=named("reject_social_clips_tool", GENERIC_MCP),
-            cli=named(GENERIC_CLI),
-            agent=HOLD,
-        ),
-        "UpdateSocialClipDetails": CommandSpec(
-            payload=p.UpdateSocialClipDetailsPayload,
-            handler=markers.update_social_clip_details,
-            host_only_reason="approving a clip decides what exports, so a share link never retitles or approves one",
-            gui=GUI_SENT,
-            mcp=named("approve_social_clips_tool", GENERIC_MCP),
-            cli=named("podcast clips approve", "podcast clips list", GENERIC_CLI),
-            agent=HOLD,
-        ),
-        "DeleteSocialClip": CommandSpec(
-            payload=p.DeleteSocialClipPayload,
-            handler=markers.delete_social_clip,
-            guest=ReviewRole.EDITOR,
-            gui=GUI_SENT,
-            mcp=named("reject_social_clips_tool", GENERIC_MCP),
-            cli=named("podcast clips list", GENERIC_CLI),
-            agent=HOLD,
-        ),
+        **SOCIAL_CLIP_COMMAND_SPECS,
         "SetEnvelope": CommandSpec(
             payload=p.SetEnvelopePayload,
             handler=markers.set_envelope,
