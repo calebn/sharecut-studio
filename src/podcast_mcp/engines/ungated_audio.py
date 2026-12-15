@@ -427,7 +427,7 @@ def raw_timeline_window(
         )
         offset = round((lo - start) * sample_rate)
         count = round((hi - lo) * sample_rate)
-        need = count if span.clip.time_scale == 1 else round(count / span.clip.time_scale)
+        need = count if span.clip.time_scale == 1 else round((mapped[1] - mapped[0]) * sample_rate)
         if window.shape[0] < need:
             raise CodedValueError(
                 f"clip {span.clip.id} source samples are unavailable. Re-render the track and try again.",
