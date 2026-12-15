@@ -55,7 +55,7 @@ SHARED_FIELDS: dict[str, str] = {
     ),
     "ClipBleedRestore": ("regions source_sha256"),
     "ClipMuteRegion": ("end_s fade_in_ms fade_out_ms fill gain_db start_s"),
-    "ClipTiming": ("evidence kind method steps"),
+    "ClipTiming": ("drift_ppm evidence kind method steps"),
     "CombinedTranscript": ("utterances"),
     "CombinedUtterance": ("end source_id speaker start text track_id"),
     "CommentActionItem": ("completed_at completed_by done id text"),
