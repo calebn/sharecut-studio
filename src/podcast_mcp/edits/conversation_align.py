@@ -22,6 +22,8 @@ from typing import Any, NamedTuple
 import numpy as np
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits import align_drift, align_lag_steps
+from podcast_mcp.edits.align_lag_steps import LATENCY_RATE
 from podcast_mcp.engines import bleed_lag_segments, bleed_latency
 from podcast_mcp.engines.align import ACOUSTIC_MIN_PEAK_Z
 from podcast_mcp.engines.alignment_key import (
@@ -33,9 +35,7 @@ from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.envelope_lag import (
     LEVEL_FLOOR_DB,
     level_envelope_db,
-    stream_level_and_peak_db,
 )
-from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.level_profile import track_profile
 from podcast_mcp.engines.play_audit import probe_wav_duration_sec
 from podcast_mcp.engines.ranges import merge_timeline_ranges
@@ -74,7 +74,6 @@ from podcast_mcp.models.clip_timing import (
 )
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.dsp import db_to_amplitude
 from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.process import CalledProcessError
 from podcast_mcp.util.progress import resolve_progress_task
@@ -101,8 +100,6 @@ BLEED_LAG_METHOD = "bleed_lag"
 BLEED_LAG_KEPT_METHOD = "bleed_lag_kept"
 # Keep their placement: hold/manual unless align.realign; kept on every run.
 LOCKED_METHODS = frozenset({"hold", "manual", BLEED_LAG_KEPT_METHOD})
-LATENCY_RATE = 8000
-SILENCE_RATE = 48000  # full band, so a sibilant counts as sound where a step may go
 UNCONFIRMED_HOLD = "unconfirmed_hold"
 LARGE_MOVE_SEC = 1.0  # moves above this need waveform xcorr confirmation
 LARGE_MOVE_MIN_PEAK = 0.1
@@ -668,20 +665,32 @@ def _base_shift(clip: Clip) -> float:
     return shift_at(clip, clip.source_start)
 
 
-def _lane_shift(clips: Iterable[Clip]) -> float:
-    """Length-weighted mean shift of the clips' pieces (a drifting piece at its midpoint)."""
-    pieces = [(*piece, clip.time_scale) for clip in clips for piece in clip.virtual_pieces()]
-    return float(
-        np.average(
-            [tl_a - a + (b - a) * (scale - 1.0) / 2 for a, b, tl_a, scale in pieces],
-            weights=[b - a for a, b, _t, _s in pieces],
-        )
+def _unstepped(clip: Clip) -> bool:
+    """The clip carries no latency steps (it may carry a drift rate)."""
+    return clip.timing is None or not clip.timing.steps
+
+
+def _drift_plan(
+    plan: ClipAlignPlan,
+    clip: Clip,
+    line: align_drift.DriftLine,
+    ref_clips: list[Clip],
+    found: bleed_latency.TrackLatency,
+) -> ClipAlignPlan:
+    """``plan`` with the clip placed on its lane's latency line (:mod:`edits.align_drift`)."""
+    shift, timing, drift = align_drift.drift_placement(clip, line)
+    return replace(
+        plan,
+        offset_sec=shift - _reference_shift_at(clip, ref_clips),
+        method=BLEED_LAG_METHOD,
+        detail=f"bleed lag: {found.note()}{drift}; instead of {plan.method}: {plan.detail}",
+        timing=timing,
     )
 
 
 def _played_shift(clip: Clip) -> float:
     """The shift a bleed measurement sees: the clip's base shift, or its pieces' mean when timed."""
-    return _base_shift(clip) if clip.timing is None else _lane_shift([clip])
+    return _base_shift(clip) if clip.timing is None else align_lag_steps.lane_shift([clip])
 
 
 def _reference_shift(ref_clips: list[Clip]) -> float:
@@ -1987,7 +1996,9 @@ def _bleed_latency_stage(
     ``candidate_offset_sec`` with the reason in ``proposal``. ``flag`` keeps the plan.
     An ``aligned`` lane does not move: a plan that would have moved it becomes
     ``bleed_lag_kept``. A lane whose latency steps (``bleed_lag_segments``) gets one plan
-    per clip from its segments instead, and the segments come back per lane.
+    per clip from its segments instead, and the segments come back per lane. A lane whose
+    clean drift moves a clip past the deadband is placed on its latency line with a drift
+    rate instead (:mod:`edits.align_drift`).
     """
     moves = _planned_moves(project, units, offsets, ref_clips)
     sources: dict[Path, np.ndarray] = {}
@@ -2020,7 +2031,9 @@ def _bleed_latency_stage(
     solution = bleed_latency.measure_bleed_latency(
         levels, ref_track_id, settings, measured, references=references
     )
-    lanes = _stepped_lanes(project, solution, levels, references, measured, sources, settings)
+    lanes = align_lag_steps.stepped_lanes(
+        project, solution, levels, references, measured, sources, settings
+    )
     stepped: dict[str, bleed_lag_segments.LagSteps] = {}
     for track, clip, _tokens, _dur in units:
         found = solution.track(track.id)
@@ -2035,6 +2048,11 @@ def _bleed_latency_stage(
         plan = offsets[key]
         current = _played_shift(clip) - _reference_shift_at(clip, ref_clips)
         steps = lanes.get(track.id)
+        lane = clips_for_track(project, track.id)
+        line = align_drift.drift_line(found, clip, lane, measured[track.id], settings)
+        if line is not None and found.decision != "propose" and plan.method != "manual":
+            offsets[key] = _drift_plan(plan, clip, line, ref_clips, found)
+            continue
         if steps and plan.method != "manual":
             offsets[key] = _piecewise_plan(
                 plan,
@@ -2077,183 +2095,6 @@ def _bleed_latency_stage(
         )
         plan.detail = f"{plan.detail}; {note}; candidate {target:+.3f}s"
     return solution, stepped
-
-
-@dataclass(frozen=True)
-class _LaneMedia:
-    """A lane's media envelopes in source time, and its clips' mean timeline-minus-source shift."""
-
-    source: np.ndarray
-    heard: np.ndarray
-    heard_peak: np.ndarray
-    shift_sec: float
-
-
-def _lane_media(
-    project: EpisodeProject, track: Track, sources: dict[Path, np.ndarray], reference_db: float
-) -> _LaneMedia | None:
-    """Envelopes of a lane whose clips all read one media file, at the lane's voice level
-    (``reference_db``, as its timeline envelope is read)."""
-    clips = clips_for_track(project, track.id)
-    paths = {resolve_clip_audio_path(project, track, clip) for clip in clips}
-    if len(paths) != 1 or (path := next(iter(paths))) not in sources:
-        return None
-    grid = {"frame_sec": bleed_latency.FRAME_SEC, "hop_sec": bleed_latency.HOP_SEC}
-    gain = np.float32(db_to_amplitude(-reference_db))
-    heard, heard_peak = stream_level_and_peak_db(
-        (chunk * gain for chunk in FFmpegEngine().stream_mono_f32(path, sample_rate=SILENCE_RATE)),
-        sample_rate=SILENCE_RATE,
-        **grid,
-    )
-    return _LaneMedia(
-        source=level_envelope_db(sources[path] * gain, sample_rate=LATENCY_RATE, **grid),
-        heard=heard,
-        heard_peak=heard_peak,
-        shift_sec=_lane_shift(clips),
-    )
-
-
-def _placed(
-    media: _LaneMedia, segments: tuple[bleed_lag_segments.LagSegment, ...], size: int
-) -> np.ndarray:
-    """``media``'s envelope on the timeline grid with each segment at its own shift."""
-    out = np.full(size, LEVEL_FLOOR_DB)
-    hop = bleed_latency.HOP_SEC
-    starts = [round(segment.start_sec / hop) for segment in segments] + [media.source.size]
-    for segment, first, end in zip(segments, starts, starts[1:], strict=False):
-        frames = np.arange(first, end)
-        at = frames + round(segment.shift_sec / hop)
-        inside = (at >= 0) & (at < size)
-        out[at[inside]] = media.source[frames[inside]]
-    return out
-
-
-def _clock_links(
-    track_id: str,
-    solution: bleed_latency.LatencySolution,
-    clock: dict[str, np.ndarray],
-    settings: bleed_latency.LatencySettings,
-) -> list[tuple[str, bool, float]]:
-    """``(other, lane_talks, path_sec)`` for each pair between the lane and a track on the clock.
-
-    A pair counts when it is consistent and its talker's direct track trails its copy (or
-    is co-timed within the deadband): a copy that arrives later can carry a loudspeaker
-    path's own jitter. ``path_sec`` is the copy's path delay seen from the lane (the pair's
-    residual in the solve). Pairs with the reference come first, so they anchor the lane.
-    """
-    links: list[tuple[bool, str, bool, float]] = []
-    for p in solution.pairs:
-        if p.reason != "consistent" or (p.lag_sec or 0.0) < -settings.deadband_sec:
-            continue
-        if track_id not in (p.source_track_id, p.mic_track_id):
-            continue
-        lane_talks = p.source_track_id == track_id
-        other = p.mic_track_id if lane_talks else p.source_track_id
-        if other != track_id and other in clock:
-            path = (p.residual_sec or 0.0) * (1 if lane_talks else -1)
-            links.append((other != solution.reference_track_id, other, lane_talks, path))
-    return [
-        (other, talks, path) for _later, other, talks, path in sorted(links, key=lambda x: x[0])
-    ]
-
-
-def _stepped_lanes(
-    project: EpisodeProject,
-    solution: bleed_latency.LatencySolution,
-    levels: dict[str, np.ndarray],
-    references: dict[str, float],
-    measured: dict[str, float],
-    sources: dict[Path, np.ndarray],
-    settings: bleed_latency.LatencySettings,
-) -> dict[str, bleed_lag_segments.LagSteps]:
-    """Where each lane's latency steps, from every pair it shares with a track on the clock.
-
-    Lanes join the reference clock outward from the reference: a lane is solved from its
-    pairs with tracks already on the clock, then placed there itself (its pieces, or its
-    one latency) for the lanes after it, so a lane reached only through another sees that
-    lane's own steps removed. A last pass re-solves each lane from every pair it has with
-    a placed track. Only lanes the latency solve moves or keeps on latency grounds take
-    part. Each pair's steady lag is measured from the lane's media, so where its pieces
-    already sit does not change the answer.
-    """
-    ref = solution.reference_track_id
-    hop = bleed_latency.HOP_SEC
-    size = levels[ref].size
-    lanes: dict[str, _LaneMedia | None] = {}
-    for track in project.tracks:
-        found = solution.track(track.id)
-        if track.id == ref or track.id not in levels or found is None:
-            continue
-        if found.reason not in ("latency", "aligned"):
-            continue
-        try:
-            lanes[track.id] = _lane_media(project, track, sources, references[track.id])
-        except (OSError, ValueError, RuntimeError, CalledProcessError) as exc:
-            log.debug("align_tracks: bleed lag steps skipped for %s: %s", track.id, exc)
-            lanes[track.id] = None
-
-    def solve(track_id: str, clock: dict[str, np.ndarray]) -> bleed_lag_segments.LagSteps | None:
-        media = lanes[track_id]
-        found = solution.track(track_id)
-        if media is None or found is None:
-            return None
-        pairs = []
-        for other, lane_talks, path in _clock_links(track_id, solution, clock, settings):
-            lag = bleed_lag_segments.steady_lag(
-                media.source,
-                clock[other],
-                lane_talks=lane_talks,
-                near_sec=(found.latency_sec or 0.0) + path - media.shift_sec,
-                settings=settings,
-                other_over_lane_db=references[other] - references[track_id],
-            )
-            if lag is not None:
-                pairs.append(
-                    bleed_lag_segments.BleedPair(
-                        clock[other], lane_talks, lag, references[other] - references[track_id]
-                    )
-                )
-        return bleed_lag_segments.lag_segments(
-            media.source,
-            pairs,
-            heard=media.heard,
-            heard_peak=media.heard_peak,
-            deadband_sec=settings.deadband_sec,
-        )
-
-    def place(track_id: str, steps: bleed_lag_segments.LagSteps | None) -> np.ndarray:
-        media = lanes[track_id]
-        if steps and media is not None:
-            return _placed(media, steps.segments, size)
-        found = solution.track(track_id)
-        latency = (found.latency_sec if found else None) or 0.0
-        ahead = round((measured.get(track_id, 0.0) + latency) / hop)
-        envelope = levels[track_id]
-        if ahead >= 0:
-            return envelope[ahead:]
-        return np.concatenate([np.full(-ahead, LEVEL_FLOOR_DB), envelope])
-
-    def linked(track_id: str, clock: dict[str, np.ndarray]) -> int:
-        return len(_clock_links(track_id, solution, clock, settings))
-
-    clock = {ref: levels[ref]}
-    first: dict[str, bleed_lag_segments.LagSteps | None] = {}
-    used: dict[str, int] = {}
-    pending = set(lanes)
-    while ready := sorted(t for t in pending if linked(t, clock)):
-        reached = dict(clock)
-        for track_id in ready:
-            first[track_id] = solve(track_id, reached)
-            used[track_id] = linked(track_id, reached)
-            clock[track_id] = place(track_id, first[track_id])
-        pending -= set(ready)
-    stepped: dict[str, bleed_lag_segments.LagSteps] = {}
-    for track_id, steps in first.items():
-        others = {t: e for t, e in clock.items() if t != track_id}
-        final = solve(track_id, others) if linked(track_id, others) > used[track_id] else steps
-        if final:
-            stepped[track_id] = final
-    return stepped
 
 
 def _steps_note(steps: bleed_lag_segments.LagSteps) -> str:
@@ -2354,9 +2195,17 @@ def _timed_range(
 
     head = [step for step in timing.steps if at_head(step)]
     steps = [step for step in timing.steps if not at_head(step)]
+    scale = timing.scale
     while True:
         total = math.fsum(step.delta_sec for step in steps)
-        source_end = media_dur if keep_source_end else view_end - total
+        if keep_source_end:
+            source_end = media_dur
+        elif scale == 1.0:
+            source_end = view_end - total
+        else:
+            # The window holds the steps' timeline length; the rest plays ``scale`` per source second.
+            held = math.fsum(d if d > 0 else d * scale for d in (s.delta_sec for s in steps))
+            source_end = source_start + (view_end - source_start - held) / scale
         if media_dur > 0:
             source_end = min(source_end, media_dur)
         quiet_end = source_end + total
@@ -2374,7 +2223,7 @@ def _timed_range(
         steps = fits
     if source_end - source_start < MIN_SLIP_SEC:
         return None
-    kept = timing.model_copy(update={"steps": steps}) if steps else None
+    kept = timing.model_copy(update={"steps": steps}) if steps or timing.drift_ppm else None
     try:
         if kept is not None:
             kept.validate_within(source_start, source_end)
@@ -2598,7 +2447,7 @@ def apply_alignment_plans(
                 and plan.method in (BLEED_LAG_KEPT_METHOD, "hold")
                 and not plan.skipped_reason
                 and plan.candidate_offset_sec is None
-                and (plan.method == BLEED_LAG_KEPT_METHOD or clip.timing is None)
+                and (plan.method == BLEED_LAG_KEPT_METHOD or _unstepped(clip))
             )
             at_record = (
                 recorded is not None
@@ -2607,9 +2456,7 @@ def apply_alignment_plans(
             if carries_bleed_lag:
                 if plan.method == "hold":
                     plan.offset_sec = shift - _reference_shift_at(clip, ref_clips)
-                    plan.timing = None
-                else:
-                    plan.timing = clip.timing.model_copy(deep=True) if clip.timing else None
+                plan.timing = clip.timing.model_copy(deep=True) if clip.timing else None
                 plan.method = BLEED_LAG_METHOD
             if not at_record:
                 align_meta[key] = SpeakerIngestAlignment.from_source_to_timeline_shift(

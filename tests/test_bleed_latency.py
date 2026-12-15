@@ -56,6 +56,9 @@ def test_late_track_recovered_from_its_bleed_on_two_mics() -> None:
         "audra": (0.12, "latency", "apply"),
         "lana": (0.0, "aligned", "keep"),
     }
+    # No pair drifts, so no lane gets a rate or a drift line.
+    assert all(t.latency_at_zero_sec is None for t in solution.tracks)
+    assert all(t.line_rate_sec_per_sec is None for t in solution.tracks)
     consistent = {
         (p.source_track_id, p.mic_track_id): round(p.lag_sec or 0.0, 2)
         for p in solution.pairs
@@ -348,6 +351,9 @@ def test_clean_linear_clock_drift_above_40ms_is_modeled_and_solved() -> None:
     assert audra.latency_sec == pytest.approx(0.09, abs=0.015)
     assert audra.drift_rate_sec_per_sec is not None
     assert audra.drift_rate_sec_per_sec == pytest.approx(250e-6, abs=60e-6)
+    # The line holds at every second, so its value at second 0 is the latency at the start.
+    assert audra.latency_at_zero_sec == pytest.approx(0.06, abs=0.01)
+    assert audra.line_rate_sec_per_sec == pytest.approx(250e-6, abs=60e-6)
     pair = next(
         p for p in solution.pairs if p.source_track_id == "audra" and p.mic_track_id == "caleb"
     )

@@ -7,11 +7,11 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.align_lag_steps import lane_shift
 from podcast_mcp.edits.conversation_align import (
     AlignResult,
     ClipAlignPlan,
     _base_shift,
-    _lane_shift,
     _piecewise_plan,
     _played_shift,
     _timed_range,
@@ -776,8 +776,8 @@ def test_alignment_report_distinguishes_a_retained_timed_clip_from_a_moved_sibli
 def test_the_lane_shift_is_the_length_weighted_mean_over_the_pieces() -> None:
     clip = _clip(0.0, 240.0, 0.0, timing=_timed({"at": 100.0, "delta_sec": 0.2}))
 
-    assert _lane_shift([clip]) == pytest.approx((100.0 * 0.0 + 140.0 * 0.2) / 240.0)
-    assert _played_shift(clip) == _lane_shift([clip])
+    assert lane_shift([clip]) == pytest.approx((100.0 * 0.0 + 140.0 * 0.2) / 240.0)
+    assert _played_shift(clip) == lane_shift([clip])
     assert _played_shift(_clip(3.0, 9.0, 5.0)) == 2.0
 
 

@@ -104,13 +104,17 @@ class PairLag:
     reason: PairReason
     residual_sec: float | None = None
     drift_rate_sec_per_sec: float | None = None
+    # The pair's lag line at session second 0 (window centres): ``lag(t) = intercept + rate * t``.
+    intercept_sec: float | None = None
 
 
 @dataclass(frozen=True)
 class TrackLatency:
     """Latency behind the reference; positive means the track plays late.
 
-    ``pairs`` counts the solved pairs touching the lane.
+    ``pairs`` counts the solved pairs touching the lane. With a drift rate, the lane's
+    latency line plays ``latency_at_zero_sec + line_rate_sec_per_sec * t`` late at session
+    second ``t``, both solved from the pairs its ``latency_sec`` was solved from.
     """
 
     track_id: str
@@ -118,6 +122,8 @@ class TrackLatency:
     reason: TrackReason
     pairs: int = 0
     drift_rate_sec_per_sec: float | None = None
+    latency_at_zero_sec: float | None = None
+    line_rate_sec_per_sec: float | None = None
 
     @property
     def decision(self) -> Decision:
@@ -390,6 +396,8 @@ def measure_pair(
         intercept = float(np.median(lags[mask_r] - slope * times[mask_r]))
         predicted[mask_r] = intercept + slope * times[mask_r]
     residuals = lags - predicted
+    # A window's lag holds at its centre, not its first frame.
+    intercept = float(np.median(lags - slope * (times + WINDOW_SEC / 2)))
     lag = float(np.median(lags))
     spread = float(np.median(np.abs(residuals)))
     trend = slope * float(np.ptp(times))
@@ -415,6 +423,7 @@ def measure_pair(
         trend,
         reason,
         drift_rate_sec_per_sec=slope,
+        intercept_sec=intercept,
     )
 
 
@@ -453,6 +462,38 @@ def _least_squares(
         solved = np.linalg.lstsq(design, target, rcond=None)[0]
         latency.update({t: float(solved[i]) for t, i in column.items()})
     return latency
+
+
+def _latency_lines(
+    edges: list[PairLag],
+    track_ids: list[str],
+    reference_track_id: str,
+    settings: LatencySettings,
+    modeled: bool,
+) -> tuple[dict[str, tuple[float, float]], dict[str, tuple[float, float]]]:
+    """Each track's latency line ``(at second 0, rate)`` over all and latency-only pairs.
+
+    Solved as the latencies are, from each pair's line at second 0 instead of its median
+    lag, so a drifting lane's line holds at every second, not only near the middle of the
+    windows that measured it. Each line's two terms come from the same pairs. Empty
+    without a modeled drift.
+    """
+    if not modeled:
+        return {}, {}
+
+    def at_zero(p: PairLag) -> float:
+        return float(p.intercept_sec if p.intercept_sec is not None else p.lag_sec or 0.0)
+
+    def rate(p: PairLag) -> float:
+        return float(p.drift_rate_sec_per_sec or 0.0)
+
+    def lines(subset: list[PairLag]) -> dict[str, tuple[float, float]]:
+        zero = _least_squares(subset, track_ids, reference_track_id, value_fn=at_zero)
+        rates = _least_squares(subset, track_ids, reference_track_id, value_fn=rate)
+        return {t: (zero[t], rates.get(t, 0.0)) for t in zero}
+
+    latency_only = [p for p in edges if float(p.lag_sec or 0.0) >= -settings.deadband_sec]
+    return lines(edges), lines(latency_only)
 
 
 def solve_latency(
@@ -495,6 +536,7 @@ def solve_latency(
         if has_modeled_drift
         else {}
     )
+    lines = _latency_lines(edges, track_ids, reference_track_id, settings, has_modeled_drift)
     tracks: list[TrackLatency] = []
     for track_id in track_ids:
         value = latency.get(track_id)
@@ -513,6 +555,7 @@ def solve_latency(
                 reason = "latency" if track_id in latency_only else "copy_later"
         touching = sum(track_id in (p.source_track_id, p.mic_track_id) for p in used)
         rate = drift_rates.get(track_id) if reason not in ("conflict", "drifting") else None
+        line = (lines[1] if track_id in latency_only else lines[0]).get(track_id)
         tracks.append(
             TrackLatency(
                 track_id,
@@ -520,6 +563,8 @@ def solve_latency(
                 reason,
                 touching,
                 drift_rate_sec_per_sec=rate if rate else None,
+                latency_at_zero_sec=line[0] if rate and line else None,
+                line_rate_sec_per_sec=line[1] if rate and line else None,
             )
         )
     return LatencySolution(
@@ -562,6 +607,12 @@ def measure_bleed_latency(
             deadband_sec=settings.deadband_sec,
         )
         if pair.lag_sec is not None:
-            pair = replace(pair, lag_sec=pair.lag_sec - shift.get(s, 0.0) + shift.get(m, 0.0))
+            back = shift.get(s, 0.0), shift.get(m, 0.0)
+            intercept = pair.intercept_sec
+            pair = replace(
+                pair,
+                lag_sec=pair.lag_sec - back[0] + back[1],
+                intercept_sec=None if intercept is None else intercept - back[0] + back[1],
+            )
         pairs.append(pair)
     return solve_latency(pairs, track_ids, reference_track_id, settings)
