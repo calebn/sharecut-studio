@@ -655,6 +655,7 @@ def expire_mid_trickle(monkeypatch: pytest.MonkeyPatch) -> None:
         sock: studio_host_module._DeadlineSocket, buffer: object, nbytes: int = 0, flags: int = 0
     ) -> int:
         nonlocal now
+        assert sock.deadline - now <= studio_host_module.PING_TIMEOUT_SEC
         count = recv_into(sock, buffer, nbytes, flags)
         received[sock] = received.get(sock, 0) + count
         if received[sock] >= 48:  # just past the longest prefix, so into the trickle

@@ -217,9 +217,10 @@ export async function openTimeline(
 /**
  * Fit, then `steps` zoom-ins; returns px per second.
  *
- * First lets the caller's last tap land: the timeline replays a tap's click
- * from a zero-delay timer, and that click focuses the clip it hits. A timer
- * queued after it fires after it, under page.clock too.
+ * First waits for a zero-delay timer, so the zero-delay replay of the caller's
+ * last tap's click, which focuses the clip it hits, has run. It does not cover
+ * the 500 ms replay of a redirected tap. It hangs on a paused page.clock, so
+ * don't pause the clock before calling this.
  *
  * Focuses the ruler without a pointer. A click here can retry forever: if the
  * ruler moves during the first attempt, the retries scroll the timeline
