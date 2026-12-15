@@ -144,8 +144,10 @@ export function useRecordSync(
   const [counted, setCounted] = useState(false);
   const sendRef = useRef<WsSender | null>(null);
   const clientIdRef = useRef(documentClientId());
-  const currentName = useStableCallback(() => displayName.trim());
-  const helloName = useStableCallback(() => currentName() || standIn);
+  const currentName = useStableCallback(() => {
+    const typed = displayName.trim();
+    return { name: typed || standIn, placeholder: !typed };
+  });
   const skipLeaseRef = useRef(false);
   const cachedRef = useRef<
     Awaited<ReturnType<typeof loadRecordParticipant>> | undefined
@@ -193,8 +195,9 @@ export function useRecordSync(
     }
     joinSentRef.current = true;
     const cached = cachedRef.current;
-    const payload: Record<string, unknown> = { display_name: helloName() };
-    if (!currentName()) {
+    const hello = currentName();
+    const payload: Record<string, unknown> = { display_name: hello.name };
+    if (hello.placeholder) {
       payload.placeholder = true;
     }
     if (cached?.participant_id && cached.lease) {
@@ -207,7 +210,7 @@ export function useRecordSync(
       payload,
       client_seq: nextRecordClientSeq(token),
     });
-  }, [token, currentName, helloName]);
+  }, [token, currentName]);
 
   const active = mode !== "off";
   useEffect(() => {
@@ -259,7 +262,7 @@ export function useRecordSync(
         return recordWsUrl(
           token,
           clientIdRef.current,
-          helloName(),
+          currentName().name,
           modeRef.current,
         );
       },
@@ -410,7 +413,7 @@ export function useRecordSync(
         setSnapshot(null);
       }
     };
-  }, [token, active, helloName, sendJoin, restart]);
+  }, [token, active, currentName, sendJoin, restart]);
 
   useEffect(() => {
     if (mode !== "join") {
