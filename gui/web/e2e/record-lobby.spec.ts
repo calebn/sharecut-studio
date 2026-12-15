@@ -1123,11 +1123,33 @@ test.describe("record lobby", () => {
           (await roomToneUploads(host, projectPath)).find(
             (row) => row.participant_id === HOST_PARTICIPANT_ID,
           );
-        await recordTone.click();
-        await expect
-          .poll(hostUpload)
-          .toMatchObject({ file_ack: true, landed: false });
+        /** Records a bed and returns the host's answer to the final part. */
+        const recordHostTone = async () => {
+          const [response] = await Promise.all([
+            host.waitForResponse((res) => {
+              const url = new URL(res.url());
+              return (
+                url.pathname === "/api/record/upload" &&
+                url.searchParams.get("kind") === "room_tone" &&
+                url.searchParams.get("final") === "true" &&
+                res.request().method() === "POST"
+              );
+            }),
+            recordTone.click(),
+          ]);
+          return response.json();
+        };
+        // A bed waiting for the first staged take is not a failed save.
+        expect(await recordHostTone()).toMatchObject({
+          file_ack: true,
+          land_failed: false,
+        });
         const original = await hostUpload();
+        expect(original).toMatchObject({
+          file_ack: true,
+          landed: false,
+          land_failed: false,
+        });
         const originalWav = await roomToneWav(host);
         await host.keyboard.press("Escape");
 
@@ -1163,19 +1185,10 @@ test.describe("record lobby", () => {
         expect(await roomToneWav(host)).toEqual(originalWav);
 
         await openHostDevices(hostRoom);
-        const [replacement] = await Promise.all([
-          host.waitForResponse((response) => {
-            const url = new URL(response.url());
-            return (
-              url.pathname === "/api/record/upload" &&
-              url.searchParams.get("kind") === "room_tone" &&
-              url.searchParams.get("final") === "true" &&
-              response.request().method() === "POST"
-            );
-          }),
-          recordTone.click(),
-        ]);
-        expect(await replacement.json()).toMatchObject({ file_ack: true });
+        expect(await recordHostTone()).toMatchObject({
+          file_ack: true,
+          land_failed: false,
+        });
         expect(hostToneWrites).toEqual(
           expect.arrayContaining(["DELETE", "POST"]),
         );

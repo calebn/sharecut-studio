@@ -1027,6 +1027,51 @@ def test_host_room_tone_upload_and_replace(minimal_project, sample_wav, tmp_work
     assert empty.json()["room_tone_status"] == []
 
 
+def test_room_tone_before_the_first_staged_take_waits_without_failing(
+    minimal_project, sample_wav, tmp_workspace
+):
+    _isolate()
+    ws = _seed_premix(minimal_project, sample_wav)
+    room = ShareService(ws).create_record_room(target={"kind": "insert", "at_sec": 1.0})
+    client = TestClient(create_app())
+    svc = RecordSessionService(ws.project, session_id=room["session_id"])
+    svc.join(role="host", display_name="Host", client_id="host", connection_id="h1")
+
+    def upload(kind: str, samples: int):
+        data, digest, wav_hash = _pcm_part(samples)
+        res = client.post(
+            "/api/record/upload",
+            params={
+                "path": str(minimal_project),
+                "take_index": 0,
+                "segment_index": 0,
+                "part_seq": 0,
+                "sha256": digest,
+                "file_sha256": wav_hash,
+                "final": True,
+                "expected_parts": 1,
+                "kind": kind,
+            },
+            content=data,
+        )
+        assert res.status_code == 200, res.text
+        return res.json()
+
+    def host_bed():
+        status = client.get("/api/record/upload", params={"path": str(minimal_project)})
+        [bed] = status.json()["room_tone_status"]
+        return bed
+
+    waiting = upload("room_tone", 64)
+    assert (waiting["file_ack"], waiting["landed"], waiting["land_failed"]) == (True, False, False)
+    assert (host_bed()["landed"], host_bed()["land_failed"]) == (False, False)
+
+    _host_cmd(svc, "Start", now=1000)
+    _host_cmd(svc, "Stop", now=2000)
+    assert upload("keeper", 200)["landed"] is True
+    assert (host_bed()["landed"], host_bed()["land_failed"]) == (True, False)
+
+
 def test_room_tone_replace_supersedes_acked_bed(minimal_project, sample_wav):
     ws = _seed_premix(minimal_project, sample_wav)
     svc = RecordUploadService(ws.project)
