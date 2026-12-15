@@ -17,8 +17,8 @@ import {
  * fails. The exceptions are not resized on purpose:
  * - canvas dense targets (`.fade-corner`, `.trim-handle`, `.track-headers-well`): the
  *   dense-target pattern, with 44px inspector fields and nudges as the equivalent;
- * - transcript text (`.sys-script-word`, and `.sys-script-time` timestamps but not the
- *   speaker name, which opens the speaker popover): inline words in running text,
+ * - transcript words (`.sys-script-word`; the speaker and time buttons are 44px): inline words
+ *   in running text,
  *   where a taller hit area would take the neighbouring line's taps; the transport seeks at
  *   44px, while the ruler is 24px by design and is in the `DENSE` exemption of
  *   `e2e-compat/reachability-sweep.spec.ts`;
@@ -28,7 +28,6 @@ const DOCUMENTED_EXCEPTIONS = [
   ".trim-handle",
   ".track-headers-well",
   ".sys-script-word",
-  ".sys-script-time",
   ".sys-marker-hit",
   ".pending-hit",
   ".pending-handle",

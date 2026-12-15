@@ -498,7 +498,6 @@
   pointer-events: auto;
   cursor: pointer;
   z-index: var(--z-edit-overlay);
-  min-width: 0.75rem;
   transform: translateX(-50%);
 }
 
@@ -538,10 +537,6 @@
   border: 0;
   background: transparent;
   cursor: pointer;
-}
-
-.pending-overlay.split {
-  min-width: 0.75rem;
 }
 
 .pending-overlay.selected::before {
@@ -593,6 +588,10 @@
 
 .pending-overlay.selected .pending-handle {
   background: var(--color-overlay-white-35);
+}
+
+.pending-overlay:not(.selected) .pending-handle {
+  pointer-events: none;
 }
 
 .pending-overlay[data-coarse-pointer="true"] .pending-handle {

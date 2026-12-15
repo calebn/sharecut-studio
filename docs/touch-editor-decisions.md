@@ -376,7 +376,8 @@ of `GHOST_CLICK_MS`). If no click arrives within `GHOST_CLICK_MS` the mark
 opens anyway. A new press within the window drops the pending open.
 
 Applied mute edges stay inert, `aria-hidden` ticks. Pending regions keep
-their real scale and their 0.75rem floor at every zoom and their own touch
+their real scale, a body hit area of at least 24 px (44 px under touch, split
+at the midpoint between close neighbours) at every zoom, and their own touch
 chooser (#1051).
 
 ### Superseded decision: Sheets have no drag gesture

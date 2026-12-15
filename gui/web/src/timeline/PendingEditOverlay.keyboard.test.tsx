@@ -33,7 +33,7 @@ const edit = pendingEditView({
   timeline_spans: [{ start: 2, end: 3 }],
 });
 
-function mount() {
+function mount(selectedId: string | null = edit.id) {
   clearRegisteredCommands();
   registerDawCommands();
   vi.mocked(useWaveformSnapTicks).mockReturnValue({
@@ -52,7 +52,7 @@ function mount() {
         trackId="host"
         zoomPxPerSec={20}
         timelineWidthPx={1000}
-        selectedId={edit.id}
+        selectedId={selectedId}
         onSelect={vi.fn()}
       />
     </>,
@@ -95,6 +95,15 @@ describe("PendingEditOverlay keyboard stops", () => {
     const { body } = mount();
     expect(screen.getByRole("button", { name: /^Suggested cut/ })).toBe(body);
     expect(body).not.toHaveAttribute("tabindex", "-1");
+  });
+
+  it("reaches the edges with ] on a suggestion that is not selected", () => {
+    const { body, start, end } = mount(null);
+    body.focus();
+    fireEvent.keyDown(body, { key: "]" });
+    expect(start).toHaveFocus();
+    fireEvent.keyDown(start, { key: "]" });
+    expect(end).toHaveFocus();
   });
 
   it("moves focus to the edges with ] and back with [", () => {

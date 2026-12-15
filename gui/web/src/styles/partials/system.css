@@ -6547,6 +6547,9 @@ button.sys-script-time {
   font: inherit;
   text-align: start;
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  min-block-size: var(--target-min);
 }
 
 button.sys-script-speaker {
@@ -6762,9 +6765,8 @@ button.sys-script-speaker {
 
   button.sys-script-speaker,
   button.sys-script-time {
-    display: flex;
-    align-items: center;
     min-block-size: var(--touch-min);
+    min-inline-size: var(--touch-min);
   }
 
   /*

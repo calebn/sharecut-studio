@@ -4,6 +4,7 @@ import {
   pendingEdgePlacement,
   pendingEdgePreview,
   pendingOuterEndpoint,
+  previewedSpan,
 } from "./pendingEdgeDrag";
 
 describe("pending edge projection", () => {
@@ -100,5 +101,19 @@ describe("pending edge projection", () => {
     expect(pendingOuterEndpoint("start", null, 1, 5)).toBe(false);
     expect(pendingOuterEndpoint("start", 3, 1, 5)).toBe(false);
     expect(pendingOuterEndpoint("end", 5, 1, 5)).toBe(true);
+  });
+});
+
+describe("previewedSpan", () => {
+  const span = { start: 1, end: 5 };
+
+  it("moves only the dragged edge to the preview point", () => {
+    expect(previewedSpan(span, "start", 2)).toEqual({ start: 2, end: 5 });
+    expect(previewedSpan(span, "end", 4)).toEqual({ start: 1, end: 4 });
+  });
+
+  it("keeps the span without a drag or a preview", () => {
+    expect(previewedSpan(span, null, 2)).toEqual(span);
+    expect(previewedSpan(span, "end", undefined)).toEqual(span);
   });
 });
