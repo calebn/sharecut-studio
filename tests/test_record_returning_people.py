@@ -839,7 +839,7 @@ def test_a_staged_persons_later_take_follows_a_move_made_mid_land(
 def test_moving_a_person_who_has_only_a_staged_bed_does_not_stage_it_twice(
     minimal_project, sample_wav, tmp_workspace
 ):
-    from podcast_mcp.services.record.landing import room_tone_raw_rel
+    from podcast_mcp.services.record.landing_room_tone import room_tone_raw_rel
 
     ws = _seed(minimal_project, sample_wav)
     sam = _sam_project(ws)

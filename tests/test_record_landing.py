@@ -3217,7 +3217,7 @@ def test_overlapping_sessions_room_tone_keep_own_verified_bytes(
 
     copied_event = threading.Event()
     resume_event = threading.Event()
-    real_copy_room_tone = landing._copy_room_tone
+    real_copy_room_tone = landing.copy_room_tone
 
     def _paced_copy_room_tone(project, acked, session_id, participant_id):
         rel = real_copy_room_tone(project, acked, session_id, participant_id)
@@ -3226,7 +3226,7 @@ def test_overlapping_sessions_room_tone_keep_own_verified_bytes(
             assert resume_event.wait(timeout=5), "test main thread never resumed session A"
         return rel
 
-    monkeypatch.setattr(landing, "_copy_room_tone", _paced_copy_room_tone)
+    monkeypatch.setattr(landing, "copy_room_tone", _paced_copy_room_tone)
 
     result_a: dict[str, Any] = {}
 

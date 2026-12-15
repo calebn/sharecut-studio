@@ -2747,7 +2747,7 @@ server-side, independent of the participant's live `consented` flag.
 
 Room-tone raw artifact: each record session lands its room-tone bed to its
 own session-qualified path, `raw/room-tone/{session}/{participant}.wav`
-(`room_tone_raw_rel` in `services/record/landing.py`), and publishes it with
+(`room_tone_raw_rel` in `services/record/landing_room_tone.py`), and publishes it with
 `copy_file_atomic` so a concurrent session landing the same participant
 (most likely `p_host`, shared by every session) can never observe or copy
 over a partial file. `track.room_tone` and the `room-tone-{track}` source
