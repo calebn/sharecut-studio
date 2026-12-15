@@ -7,7 +7,10 @@ export type RecordUploadStatus = {
   room_tone_status?: {
     participant_id: string;
     file_ack?: boolean;
+    landed?: boolean;
     land_failed?: boolean;
+    file_sha256?: string | null;
+    land_conflict_reason?: string | null;
   }[];
 };
 
@@ -20,6 +23,8 @@ export type RecordUploadAck = {
   file_ack: boolean;
   landed?: boolean;
   land_failed?: boolean;
+  file_sha256?: string | null;
+  land_conflict_reason?: string | null;
 };
 
 export type RecordUploadPutArgs = {
@@ -46,8 +51,11 @@ export type RecordUploadTransport = {
   revokeRoomTone?(signal?: AbortSignal): Promise<void>;
 };
 
+export type MemoryLandOutcome = "landed" | "failed" | "waits" | "held";
+
 export function memoryUploadTransport(): RecordUploadTransport & {
   failNext: boolean;
+  landOutcome: MemoryLandOutcome;
   puts: number;
   joinOffsets: number[];
   /** Clip regions of every put, in order (undefined when none were sent). */
@@ -68,7 +76,11 @@ export function memoryUploadTransport(): RecordUploadTransport & {
   const joinOffsets: number[] = [];
   const clippingRegions: (KeeperClipRegion[] | undefined)[] = [];
   const clippingTruncated: (boolean | undefined)[] = [];
-  const state = { failNext: false, puts: 0 };
+  const state = {
+    failNext: false,
+    puts: 0,
+    landOutcome: "landed" as MemoryLandOutcome,
+  };
   const key = (take: number, segment: number) => `${take}:${segment}`;
   return {
     get failNext() {
@@ -76,6 +88,12 @@ export function memoryUploadTransport(): RecordUploadTransport & {
     },
     set failNext(value: boolean) {
       state.failNext = value;
+    },
+    get landOutcome() {
+      return state.landOutcome;
+    },
+    set landOutcome(value: MemoryLandOutcome) {
+      state.landOutcome = value;
     },
     get puts() {
       return state.puts;
@@ -143,8 +161,11 @@ export function memoryUploadTransport(): RecordUploadTransport & {
         segment_index: args.segmentIndex,
         part_seq: args.partSeq,
         file_ack: args.final === true,
-        landed: args.final === true,
-        land_failed: false,
+        landed: args.final === true && state.landOutcome === "landed",
+        land_failed: args.final === true && state.landOutcome === "failed",
+        ...(args.final === true && state.landOutcome === "held"
+          ? { land_conflict_reason: "room_tone_replace_needed" }
+          : {}),
       };
     },
     async revokeRoomTone() {

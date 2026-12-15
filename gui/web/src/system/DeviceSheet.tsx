@@ -42,6 +42,8 @@ export type DeviceSheetProps = {
   onOutputRefresh?: () => void;
   tone: DeviceTone;
   onRecordRoomTone: () => void;
+  /** With `tone.canResend`: send the bed kept on this device again. */
+  onResendRoomTone?: () => void;
   /** While the take runs: keep what was captured so far. */
   onEndRoomToneEarly?: () => void;
   /** While the take runs: drop it and go back to idle. */
@@ -70,6 +72,7 @@ export function DeviceSheet({
   onOutputRefresh,
   tone,
   onRecordRoomTone,
+  onResendRoomTone,
   onEndRoomToneEarly,
   onCancelRoomTone,
   onClose,
@@ -167,15 +170,28 @@ export function DeviceSheet({
               </div>
             ) : (
               <>
-                <Button
-                  aria-disabled={toneWaits || undefined}
-                  {...toneDescribedBy}
-                  onClick={() => {
-                    if (!toneWaits) onRecordRoomTone();
-                  }}
+                <div
+                  className={
+                    tone.canResend
+                      ? "sys-device-tone-actions"
+                      : "sys-device-tone"
+                  }
                 >
-                  {tone.label}
-                </Button>
+                  {tone.canResend && onResendRoomTone ? (
+                    <Button variant="primary" onClick={onResendRoomTone}>
+                      Send again
+                    </Button>
+                  ) : null}
+                  <Button
+                    aria-disabled={toneWaits || undefined}
+                    {...toneDescribedBy}
+                    onClick={() => {
+                      if (!toneWaits) onRecordRoomTone();
+                    }}
+                  >
+                    {tone.label}
+                  </Button>
+                </div>
                 {toneNote}
               </>
             )}

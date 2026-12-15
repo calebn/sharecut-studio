@@ -16,9 +16,18 @@ export type DeviceMic = JoinMic | { status: "none" };
 
 /** The room tone row, in the caller's words: the record side owns the copy. */
 export type DeviceTone = {
-  state: "idle" | "capturing" | "too-loud" | "too-short" | "recorded" | "error";
-  /** The button's label: "Record 1 minute of room tone". */
+  state:
+    | "idle"
+    | "capturing"
+    | "too-loud"
+    | "too-short"
+    | "sending"
+    | "recorded"
+    | "error";
+  /** The record button's label: "Record 1 minute of room tone". */
   label: string;
+  /** The bed is still on this device: offer Send again beside the record button. */
+  canResend?: boolean;
   /** The line under the title: where the bed went, or why it failed. */
   message?: string;
   /** While capturing, 0 to 1 of the take used; drawn as the row's bar. */
@@ -63,6 +72,7 @@ const TONE_ROW: Record<DeviceTone["state"], StatusRowState> = {
   capturing: "running",
   "too-loud": "needs-you",
   "too-short": "needs-you",
+  sending: "running",
   recorded: "done",
   error: "failed",
 };

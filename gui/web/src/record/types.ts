@@ -341,9 +341,22 @@ export const ROOM_TONE_PROMPT_COPY = "Record 1 minute of room tone";
 export const ROOM_TONE_TOO_SHORT_COPY = `Too short, record at least ${ROOM_TONE_MIN_SEC} seconds`;
 export const ROOM_TONE_TOO_LOUD_COPY = "Too loud: is something playing?";
 export const ROOM_TONE_DEVICE_COPY = "Room tone saved on this device";
-export const ROOM_TONE_HOST_COPY = "Room tone sent to the host";
+export const ROOM_TONE_SENDING_COPY = "Sending room tone to the host…";
+export const ROOM_TONE_WAITING_COPY =
+  "Room tone sent to the host. It is saved to the project with your first take.";
+export const ROOM_TONE_HELD_COPY =
+  "Room tone sent to the host. The host will choose whether to use it.";
+export const ROOM_TONE_KEPT_COPY =
+  "Room tone sent. The host kept the earlier room tone.";
+export const ROOM_TONE_SAVED_COPY = "Room tone saved to the project";
 export const ROOM_TONE_LAND_FAILED_COPY =
-  "Your room tone could not be saved. Record it again.";
+  "Your room tone reached the host but was not saved to the project.";
+export const ROOM_TONE_UPLOAD_FAILED_COPY =
+  "Your room tone could not be sent. It is still saved on this device.";
+export const ROOM_TONE_GONE_COPY =
+  "The saved room tone is no longer on this device. Record it again.";
+export const ROOM_TONE_SEND_AGAIN_LABEL = "Send again";
+export const ROOM_TONE_RECORD_AGAIN_LABEL = "Record again";
 export const ROOM_TONE_CAPTURING_COPY = "Recording room tone…";
 export const ROOM_TONE_SAVING_COPY = "Saving room tone…";
 export const ROOM_TONE_NOT_READY_COPY =

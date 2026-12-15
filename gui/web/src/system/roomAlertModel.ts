@@ -137,6 +137,9 @@ export type RoomAlertInput = {
   progress?: number;
   /** Without it the alert shows no action, even when its kind has one. */
   onAction?: () => void;
+  /** The room-tone alert's own labels for its two actions. */
+  actionLabel?: string;
+  secondaryLabel?: string;
   /** Keeps the action in place but pressed no more, with this as the reason. */
   actionDisabledReason?: string;
   /** Without it the alert shows no second action, even when its kind has one. */
@@ -183,7 +186,7 @@ export function roomAlertAction(
 ):
   | { label: string; onAction: () => void; disabledReason?: string }
   | undefined {
-  const label = ROOM_ALERT_TEXT[alert.kind].action;
+  const label = alert.actionLabel ?? ROOM_ALERT_TEXT[alert.kind].action;
   if (!label || !alert.onAction) return undefined;
   return {
     label,
@@ -196,7 +199,7 @@ export function roomAlertAction(
 export function roomAlertSecondary(
   alert: RoomAlertInput,
 ): { label: string; onAction: () => void } | undefined {
-  const label = ROOM_ALERT_TEXT[alert.kind].secondary;
+  const label = alert.secondaryLabel ?? ROOM_ALERT_TEXT[alert.kind].secondary;
   if (!label || !alert.onSecondaryAction) return undefined;
   return { label, onAction: alert.onSecondaryAction };
 }

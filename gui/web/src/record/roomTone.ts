@@ -16,8 +16,26 @@ export type RoomToneStatus =
   | "skipped"
   | "error";
 
-/** Where a recorded bed has got to; the host registers it at session end. */
-export type RoomToneDelivery = "device" | "host";
+/** Where a recorded bed has got to; `saved` only once the host's project holds it. */
+export type RoomToneDelivery = "device" | "sending" | "sent" | "saved";
+
+/** What the host has said about a sent bed that is not saved yet. */
+export type RoomToneSent = "waiting" | "held" | "kept";
+
+export type RoomToneErrorKind = "land_failed" | "upload_failed" | "gone";
+
+export const ROOM_TONE_HELD_REASON = "room_tone_replace_needed";
+export const ROOM_TONE_KEPT_REASON = "room_tone_kept";
+
+export function roomToneSentOf(
+  reason: string | null | undefined,
+): RoomToneSent {
+  return reason === ROOM_TONE_HELD_REASON
+    ? "held"
+    : reason === ROOM_TONE_KEPT_REASON
+      ? "kept"
+      : "waiting";
+}
 
 export function rmsDbfs(samples: Float32Array): number {
   if (samples.length === 0) {

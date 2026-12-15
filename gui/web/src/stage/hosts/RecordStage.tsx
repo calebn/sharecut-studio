@@ -911,15 +911,13 @@ function RecordStageBody({
         onOutputChange={cap.output.onChange}
         onOutputRefresh={cap.output.refresh}
         tone={deviceTone({
-          status: room.roomTone.status,
-          delivery: room.roomTone.delivery,
-          error: room.roomTone.error,
-          clock: room.roomTone.clock,
+          ...room.roomTone,
           micReady: !!cap.stream,
           captureReady: room.sink !== null && room.roomTone.captureReady,
           takeRunning: !toneAvailable,
         })}
         onRecordRoomTone={room.roomTone.record}
+        onResendRoomTone={room.roomTone.resend}
         onEndRoomToneEarly={room.roomTone.endEarly}
         onCancelRoomTone={room.roomTone.cancel}
         onClose={() => setDeviceOpen(false)}

@@ -865,15 +865,13 @@ function GuestRoomSession({
           onOutputChange={output.onChange}
           onOutputRefresh={output.refresh}
           tone={deviceTone({
-            status: roomTone.status,
-            delivery: roomTone.delivery,
-            error: roomTone.error,
-            clock: roomTone.clock,
+            ...roomTone,
             micReady: !!mic.stream,
             captureReady: roomTone.captureReady,
             takeRunning: onAir,
           })}
           onRecordRoomTone={roomTone.record}
+          onResendRoomTone={roomTone.resend}
           onEndRoomToneEarly={roomTone.endEarly}
           onCancelRoomTone={roomTone.cancel}
           onClose={() => setDeviceOpen(false)}
