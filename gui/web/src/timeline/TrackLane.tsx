@@ -51,6 +51,8 @@ import { laneProps } from "./laneProps";
 import { lodClipPlan, visibleJoinPairs } from "./lodLaneItems";
 import { PendingEditOverlay } from "./PendingEditOverlay";
 import { ProsodyOverlay } from "./ProsodyOverlay";
+import { lanePendingHitAreas } from "./pendingHitAreas";
+import { pendingHitMinPx } from "./pendingOverlayViewport";
 import { SeamLayer } from "./SeamLayer";
 import { timelineTestIds } from "./selectors";
 import {
@@ -328,6 +330,13 @@ export function TrackLaneView({
     [clips, lodPlan.clipIndices, pendingEdits, track.id],
   );
 
+  const pointerKind = useDawStore((state) => state.pointerKind);
+  const hitMinPx = pendingHitMinPx(pointerKind === "coarse");
+  const pendingHitAreas = useMemo(
+    () => lanePendingHitAreas(entries, zoomPxPerSec, hitMinPx, width),
+    [entries, zoomPxPerSec, hitMinPx, width],
+  );
+
   const clearDrop = () => {
     setDropOver(false);
     setIngestDropTrackId(null);
@@ -453,6 +462,7 @@ export function TrackLaneView({
                 <PendingEditOverlay
                   key={`pending-${entry.id}`}
                   edits={entry.edits}
+                  hitAreas={pendingHitAreas}
                   onlySpan={entry.span}
                   trackId={track.id}
                   zoomPxPerSec={zoomPxPerSec}

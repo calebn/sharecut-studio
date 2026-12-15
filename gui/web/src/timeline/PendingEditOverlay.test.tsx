@@ -48,8 +48,11 @@ import {
 import { decide } from "../test/pendingDecision";
 import type { PendingEditView } from "../types/project";
 import { PENDING_REVIEW_QUEUED_MESSAGE } from "../utils/pendingEditLabels";
+import { laneEntries } from "./laneEntries";
 import { PendingEditOverlay } from "./PendingEditOverlay";
 import { PendingEditOverlayView } from "./PendingEditOverlayView";
+import { lanePendingHitAreas } from "./pendingHitAreas";
+import { pendingHitMinPx } from "./pendingOverlayViewport";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
@@ -114,7 +117,7 @@ function setup(zoomPxPerSec: number, edits: PendingEditView[] = [edit]) {
       trackId="host"
       zoomPxPerSec={zoomPxPerSec}
       timelineWidthPx={1000}
-      selectedId={null}
+      selectedId="cut_1"
       onSelect={onSelect}
     />,
   );
@@ -522,7 +525,7 @@ describe("PendingEditOverlay handles", () => {
         trackId="host"
         zoomPxPerSec={10}
         timelineWidthPx={1000}
-        selectedId={null}
+        selectedId="cut_1"
         projectPath="/tmp/p.json"
         clipsByTrack={{}}
         canAdjust
@@ -595,7 +598,7 @@ describe("PendingEditOverlay handles", () => {
         trackId="host"
         zoomPxPerSec={10}
         timelineWidthPx={1000}
-        selectedId={null}
+        selectedId="cut_1"
         projectPath="/tmp/p.json"
         clipsByTrack={{}}
         canAdjust
@@ -704,7 +707,7 @@ describe("PendingEditOverlayView", () => {
         trackId="host"
         zoomPxPerSec={10}
         timelineWidthPx={1000}
-        selectedId={null}
+        selectedId="cut_1"
         projectPath="/tmp/p.json"
         clipsByTrack={{}}
         canAdjust
@@ -817,7 +820,7 @@ describe("PendingEditOverlayView", () => {
           trackId="host"
           zoomPxPerSec={10}
           timelineWidthPx={1000}
-          selectedId={null}
+          selectedId="cut_1"
           projectPath="/tmp/p.json"
           clipsByTrack={{}}
           canAdjust
@@ -847,7 +850,7 @@ describe("PendingEditOverlayView", () => {
         trackId="host"
         zoomPxPerSec={10}
         timelineWidthPx={1000}
-        selectedId={null}
+        selectedId="cut_1"
         projectPath="/tmp/p.json"
         clipsByTrack={{}}
         canAdjust
@@ -939,43 +942,109 @@ describe("PendingEditOverlayView", () => {
     }
   });
 
-  it("keeps a minimum end-edge hit target inside the timeline width", () => {
-    const endCut = {
+  describe("hit areas", () => {
+    const close = [0, 1, 1.9].map((start, index) => ({
       ...edit,
-      source_start: 59.9,
-      source_end: 60,
-      source_start_timeline: 59.9,
-      source_end_timeline: 60,
-      timeline_start: 59.9,
-      timeline_end: 60,
-      timeline_spans: [{ start: 59.9, end: 60 }],
-    };
-    const { container } = render(
-      <PendingEditOverlayView
-        edits={[endCut]}
-        trackId="host"
-        zoomPxPerSec={20}
-        selectedId={null}
-        projectPath="/tmp/p.json"
-        timelineWidthPx={1200}
-        clipsByTrack={{}}
-        canAdjust
-        onSelect={vi.fn()}
-        onCommitSpan={vi.fn()}
-      />,
-    );
-    const region = container.querySelector(".pending-overlay") as HTMLElement;
-    expect(region.style.left).toBe("1194px");
-    expect(region.style.width).toBe("12px");
-    expect(region.style.getPropertyValue("--pending-region-offset")).toBe(
-      "5px",
-    );
-    expect(region.style.getPropertyValue("--pending-handle-start-offset")).toBe(
-      "-10px",
-    );
-    expect(region.style.getPropertyValue("--pending-handle-end-offset")).toBe(
-      "-4px",
-    );
+      id: `close_${index}`,
+      source_start: 10 + start,
+      source_end: 10.2 + start,
+      source_start_timeline: 10 + start,
+      source_end_timeline: 10.2 + start,
+      timeline_start: 10 + start,
+      timeline_end: 10.2 + start,
+      timeline_spans: [{ start: 10 + start, end: 10.2 + start }],
+    }));
+
+    function mount(
+      edits: PendingEditView[],
+      selectedId: string | null = null,
+      timelineWidthPx = 1000,
+    ) {
+      const minPx = pendingHitMinPx(
+        useDawStore.getState().pointerKind === "coarse",
+      );
+      const hitAreas = lanePendingHitAreas(
+        laneEntries([], [], edits, "host"),
+        5,
+        minPx,
+        timelineWidthPx,
+      );
+      return render(
+        <PendingEditOverlayView
+          edits={edits}
+          hitAreas={hitAreas}
+          trackId="host"
+          zoomPxPerSec={5}
+          timelineWidthPx={timelineWidthPx}
+          selectedId={selectedId}
+          projectPath="/tmp/p.json"
+          clipsByTrack={{}}
+          canAdjust
+          onSelect={vi.fn()}
+          onCommitSpan={vi.fn()}
+        />,
+      ).container;
+    }
+
+    function box(region: Element) {
+      const el = region as HTMLElement;
+      const width = Number.parseFloat(el.style.width);
+      const centre = Number.parseFloat(el.style.left);
+      return { left: centre - width / 2, right: centre + width / 2, width };
+    }
+
+    beforeEach(() => {
+      document.documentElement.style.setProperty("--touch-min", "2.75rem");
+      document.documentElement.style.setProperty("--target-min", "1.5rem");
+      useDawStore.setState({ pointerKind: "fine" });
+    });
+    afterEach(() => {
+      document.documentElement.style.removeProperty("--touch-min");
+      document.documentElement.style.removeProperty("--target-min");
+    });
+
+    it("gives a narrow suggestion a 24 px body under a mouse and 44 px under touch", () => {
+      const lone = [first(close)];
+      const mouse = mount(lone).querySelector(".pending-overlay") as Element;
+      expect(box(mouse).width).toBe(24);
+      cleanup();
+      useDawStore.setState({ pointerKind: "coarse" });
+      const touch = mount(lone).querySelector(".pending-overlay") as Element;
+      expect(box(touch).width).toBe(44);
+    });
+
+    it("keeps three close suggestions from overlapping under touch", () => {
+      useDawStore.setState({ pointerKind: "coarse" });
+      const boxes = [...mount(close).querySelectorAll(".pending-overlay")].map(
+        box,
+      );
+      expect(boxes).toHaveLength(3);
+      expect(at(boxes, 0).right).toBeLessThanOrEqual(at(boxes, 1).left);
+      expect(at(boxes, 1).right).toBeLessThanOrEqual(at(boxes, 2).left);
+    });
+
+    it("keeps a minimum end-edge hit target inside the timeline width", () => {
+      const endCut = {
+        ...edit,
+        source_start: 59.9,
+        source_end: 60,
+        source_start_timeline: 59.9,
+        source_end_timeline: 60,
+        timeline_start: 59.9,
+        timeline_end: 60,
+        timeline_spans: [{ start: 59.9, end: 60 }],
+      };
+      const region = mount([endCut], null, 300).querySelector(
+        ".pending-overlay",
+      ) as HTMLElement;
+      expect(box(region).right).toBe(300);
+      expect(box(region).width).toBe(24);
+    });
+
+    it("keeps the edge handles mounted for the keyboard on an unselected suggestion", () => {
+      const unselected = mount([edit]);
+      expect(unselected.querySelectorAll(".pending-handle")).toHaveLength(2);
+    });
   });
 
   it("skips split handles", () => {
@@ -988,7 +1057,7 @@ describe("PendingEditOverlayView", () => {
         trackId="host"
         zoomPxPerSec={10}
         timelineWidthPx={1000}
-        selectedId={null}
+        selectedId="cut_1"
         projectPath="/tmp/p.json"
         clipsByTrack={{}}
         canAdjust

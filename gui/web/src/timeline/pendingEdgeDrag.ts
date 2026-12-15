@@ -81,3 +81,18 @@ export function pendingOuterEndpoint(
   const outerPoint = edge === "start" ? outerStart : outerEnd;
   return Math.abs(timelinePoint - outerPoint) <= ENDPOINT_EPSILON_SEC;
 }
+
+export function previewedSpan(
+  span: { start: number; end: number },
+  edge: PendingDragEdge | null,
+  timelinePoint: number | undefined,
+): { start: number; end: number } {
+  return {
+    start:
+      edge === "start" && timelinePoint !== undefined
+        ? timelinePoint
+        : span.start,
+    end:
+      edge === "end" && timelinePoint !== undefined ? timelinePoint : span.end,
+  };
+}

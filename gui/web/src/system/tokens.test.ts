@@ -124,7 +124,7 @@ const PHONE_EDIT_TOKENS = [
   "--phone-edit-corner-height",
 ];
 
-const TOUCH_FIXED_TOKENS = ["--touch-fixed"];
+const TOUCH_FIXED_TOKENS = ["--touch-fixed", "--target-min"];
 
 describe("theme tokens.css", () => {
   const current = declarations("tokens.css");

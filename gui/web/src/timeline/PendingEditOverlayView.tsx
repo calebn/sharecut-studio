@@ -33,8 +33,10 @@ import {
   pendingEdgePlacement,
   pendingEdgePreview,
   pendingOuterEndpoint,
+  previewedSpan,
 } from "./pendingEdgeDrag";
 import { pendingHandleGeometry } from "./pendingHandleGeometry";
+import { type PendingHitArea, pendingHitBox } from "./pendingHitAreas";
 import {
   PENDING_EDGE_HINT,
   pendingOverlayLabel,
@@ -60,6 +62,7 @@ export interface PendingEditOverlayViewProps {
   clipsByTrack: Record<string, ClipRow[]>;
   canAdjust: boolean;
   tabStop?: boolean;
+  hitAreas?: ReadonlyMap<string, PendingHitArea>;
   onlySpan?: number;
   onSelect: (id: string) => void;
   onCommitSpan: (
@@ -105,6 +108,7 @@ function PendingEditRegion({
   edit,
   span,
   spanIndex,
+  hitArea,
   trackId,
   zoomPxPerSec,
   selected,
@@ -119,6 +123,7 @@ function PendingEditRegion({
   edit: PendingEditView;
   span: PendingEditView["timeline_spans"][number];
   spanIndex: number;
+  hitArea: PendingHitArea | undefined;
   trackId: string;
   zoomPxPerSec: number;
   selected: boolean;
@@ -229,24 +234,17 @@ function PendingEditRegion({
             zoomPxPerSec,
           })
       : null;
-  const start =
-    livePreview && gesture.kind !== "idle" && gesture.edge === "start"
-      ? livePreview.timelinePoint
-      : span.start;
-  const end =
-    livePreview && gesture.kind !== "idle" && gesture.edge === "end"
-      ? livePreview.timelinePoint
-      : span.end;
+  const { start, end } = previewedSpan(
+    span,
+    livePreview && gesture.kind !== "idle" ? gesture.edge : null,
+    livePreview?.timelinePoint,
+  );
   const visibleWidth = pendingOverlayWidthPx(
     edit.type,
     (end - start) * zoomPxPerSec,
   );
   const regionCenter = ((start + end) / 2) * zoomPxPerSec;
-  const hitWidth = Math.max(visibleWidth, 0.75 * rootRem());
-  const hitCenter = Math.min(
-    Math.max(regionCenter, hitWidth / 2),
-    Math.max(hitWidth / 2, timelineWidthPx - hitWidth / 2),
-  );
+  const box = pendingHitBox(hitArea, dragging, regionCenter, visibleWidth);
   const coarsePointer = pointerKind === "coarse";
   const coarseTargetPx = touchTargetPx();
   const coarseHandleGeometryReady =
@@ -272,9 +270,8 @@ function PendingEditRegion({
       start,
       end,
     });
-  const regionOffset = regionCenter - hitCenter;
-  const left = hitCenter;
-  const width = hitWidth;
+  const regionOffset = regionCenter - box.left;
+  const { left, width } = box;
   const regionStyle: CSSProperties & {
     "--pending-region-width": string;
     "--pending-region-offset": string;
@@ -816,6 +813,7 @@ export function PendingEditOverlayView({
   clipsByTrack,
   canAdjust,
   tabStop = true,
+  hitAreas,
   onlySpan,
   onSelect,
   onCommitSpan,
@@ -839,6 +837,7 @@ export function PendingEditOverlayView({
                 edit={edit}
                 span={span}
                 spanIndex={spanIndex}
+                hitArea={hitAreas?.get(`${edit.id}-${spanIndex}`)}
                 trackId={trackId}
                 zoomPxPerSec={zoomPxPerSec}
                 selected={selectedId === edit.id}

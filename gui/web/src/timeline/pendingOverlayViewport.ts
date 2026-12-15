@@ -17,11 +17,19 @@ export const floatBounds = FLOAT_BOUNDS_SELECTORS.map(
   (selector) => () => document.querySelector(selector),
 );
 
-export function touchTargetPx(): number {
+function targetPx(token: string): number {
   const targetRem = Number.parseFloat(
-    getComputedStyle(document.documentElement).getPropertyValue("--touch-min"),
+    getComputedStyle(document.documentElement).getPropertyValue(token),
   );
   return targetRem * rootRem();
+}
+
+export function touchTargetPx(): number {
+  return targetPx("--touch-min");
+}
+
+export function pendingHitMinPx(coarse: boolean): number {
+  return targetPx(coarse ? "--touch-min" : "--target-min");
 }
 
 /** Where the floating label may reach on the inline end: the viewport, or the Inspector column's edge (#1696). */

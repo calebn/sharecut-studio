@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import {
+  type PendingHitSpan,
+  pendingHitAreas,
+  pendingHitBox,
+} from "./pendingHitAreas";
+
+const span = (key: string, startPx: number, endPx: number): PendingHitSpan => ({
+  key,
+  startPx,
+  endPx,
+});
+
+describe("pendingHitAreas", () => {
+  it("grows a lone narrow span to the minimum around its centre", () => {
+    const areas = pendingHitAreas([span("a", 100, 112)], 44, 1000);
+    expect(areas.get("a")).toEqual({ leftPx: 84, rightPx: 128 });
+  });
+
+  it("keeps the grown span inside the canvas at both ends", () => {
+    const areas = pendingHitAreas(
+      [span("start", 0, 2), span("end", 998, 1000)],
+      44,
+      1000,
+    );
+    expect(areas.get("start")).toEqual({ leftPx: 0, rightPx: 44 });
+    expect(areas.get("end")).toEqual({ leftPx: 956, rightPx: 1000 });
+  });
+
+  it("leaves a span that already meets the minimum as drawn", () => {
+    const areas = pendingHitAreas([span("wide", 100, 200)], 44, 1000);
+    expect(areas.get("wide")).toEqual({ leftPx: 100, rightPx: 200 });
+  });
+
+  it("splits close narrow spans at the midpoint of their centres without overlap", () => {
+    const areas = pendingHitAreas(
+      [span("a", 135, 147), span("b", 141, 153), span("c", 146, 158)],
+      44,
+      1000,
+    );
+    const a = areas.get("a");
+    const b = areas.get("b");
+    const c = areas.get("c");
+    expect(a?.rightPx).toBe(b?.leftPx);
+    expect(b?.rightPx).toBe(c?.leftPx);
+    expect(a?.rightPx).toBeCloseTo(144, 5);
+    expect(b?.rightPx).toBeCloseTo(149.5, 5);
+    for (const area of [a, b, c]) {
+      expect(area?.rightPx).toBeGreaterThanOrEqual(area?.leftPx ?? 0);
+    }
+  });
+
+  it("stops a narrow span at the edge of a wide neighbour", () => {
+    const areas = pendingHitAreas(
+      [span("wide", 100, 300), span("narrow", 310, 322)],
+      44,
+      1000,
+    );
+    expect(areas.get("wide")).toEqual({ leftPx: 100, rightPx: 300 });
+    expect(areas.get("narrow")?.leftPx).toBe(300);
+  });
+
+  it("lets a narrow span inside a wide one keep its full reach", () => {
+    const areas = pendingHitAreas(
+      [span("wide", 100, 300), span("inner", 194, 206)],
+      44,
+      1000,
+    );
+    expect(areas.get("inner")).toEqual({ leftPx: 178, rightPx: 222 });
+  });
+
+  it("does not split spans that share a centre", () => {
+    const areas = pendingHitAreas(
+      [span("a", 100, 112), span("b", 100, 112)],
+      44,
+      1000,
+    );
+    expect(areas.get("a")).toEqual(areas.get("b"));
+  });
+});
+
+describe("pendingHitBox", () => {
+  const area = { leftPx: 10, rightPx: 54 };
+
+  it("centres the box on the hit area", () => {
+    expect(pendingHitBox(area, false, 30, 12)).toEqual({ left: 32, width: 44 });
+  });
+
+  it("follows the drawn region while dragging or without an area", () => {
+    expect(pendingHitBox(area, true, 30, 12)).toEqual({ left: 30, width: 12 });
+    expect(pendingHitBox(undefined, false, 30, 12)).toEqual({
+      left: 30,
+      width: 12,
+    });
+  });
+});

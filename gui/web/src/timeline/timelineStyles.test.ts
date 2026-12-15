@@ -282,6 +282,41 @@ describe("timeline styles", () => {
     expect(layer).toMatch(/z-index:\s*var\(--z-menu\)/);
   });
 
+  it("sets the lane suggestion's width from its inline hit area, with no CSS floor", () => {
+    expect(rule(partial("timeline.css"), ".pending-overlay")).not.toMatch(
+      /min-width/,
+    );
+    expect(partial("timeline.css")).not.toMatch(
+      /\.pending-overlay\.split\s*\{/,
+    );
+  });
+
+  it("lets only the selected suggestion's edge handles take pointer input", () => {
+    expect(
+      rule(
+        partial("timeline.css"),
+        ".pending-overlay:not(.selected) .pending-handle",
+      ),
+    ).toMatch(/pointer-events:\s*none/);
+  });
+
+  it("holds the Script speaker and time buttons to 24 px, and 44 px under a coarse pointer", () => {
+    const css = partial("system.css");
+    const buttons = rule(
+      css,
+      "button.sys-script-speaker, button.sys-script-time",
+    );
+    expect(buttons).toMatch(/min-block-size:\s*var\(--target-min\)/);
+    const coarse = cssRules(css).find(
+      (r) =>
+        r.context.includes("pointer: coarse") &&
+        r.selectors.includes("button.sys-script-time") &&
+        r.body.includes("min-block-size"),
+    );
+    expect(coarse?.body).toMatch(/min-block-size:\s*var\(--touch-min\)/);
+    expect(coarse?.body).toMatch(/min-inline-size:\s*var\(--touch-min\)/);
+  });
+
   it("matches a grouped selector in any order or spacing", () => {
     expect(rule(".a,\n.b { x: 1 }", ".b, .a")).toBe(" x: 1 ");
     expect(rule("/* .a */\n.a, .b { x: 1 }", ".a,\n.b")).toBe(" x: 1 ");
