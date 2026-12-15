@@ -698,7 +698,7 @@ host. Consent and lease checks run again after the bounded body read.
 Once ingest acknowledges the file, a subsequent landing failure keeps HTTP
 `200` and the ACK, with `landed=false` and `land_failed=true`. The failure mark
 is scoped to the current file SHA generation. A later landing attempt can recover
-the retained file. Host upload refusals retain their owner detail and HTTP `400`.
+the retained file. Sending the same final room-tone file again (identical SHA-256) after a failed land re-arms the row, rebuilds the acked WAV if it is missing, drops the re-sent part files and lands once more in the same reply; a row that already landed is left alone, and different bytes still replace the bed. Host upload refusals retain their owner detail and HTTP `400`.
 
 Chunks (30 s of PCM each, the final part shorter) `POST` to a **dedicated record
 upload route** gated by `join` (not `edit`, not `POST …/daw/media/upload`).
