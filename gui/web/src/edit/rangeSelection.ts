@@ -237,7 +237,7 @@ function pointWordFragment(
     !clip ||
     repeated ||
     clip.timing ||
-    clip.timing_steps ||
+    clip.timing_steps != null ||
     (!forward.length && clip.source_end !== point) ||
     word.timeline_start == null ||
     word.timeline_end == null ||

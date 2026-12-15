@@ -198,7 +198,13 @@ describe("a row that names steps but carries none", () => {
 
   it("adds nothing without steps", () => {
     expect(clipTimingDelta(row({}))).toBe(0);
-    expect(clipTimingDelta(row({ timing_steps: 0 }))).toBe(0);
+  });
+
+  it("reads a drift-only row's extra length from its own end (#5589)", () => {
+    // `timing_steps: 0` is a clip whose timing holds only a clock drift.
+    expect(
+      clipTimingDelta(row({ timeline_end: 130.03, timing_steps: 0 })),
+    ).toBeCloseTo(0.03, 9);
   });
 });
 
