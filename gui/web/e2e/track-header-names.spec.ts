@@ -891,18 +891,16 @@ test.describe("laptop 1280x800, 125 percent text on the shortest lane", () => {
 test.describe("laptop 1280x800, 200 percent text", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test("the collapsed name is still read in a tip over the avatar", async ({
+  test("the name stays beside the avatar in the one-row header and still opens its tip", async ({
     page,
   }) => {
     await open(page);
     await setRootFontSize(page, 32);
     const button = longButton(page);
-    expect(
-      await nameOf(button)
-        .or(button.locator(".sr-only"))
-        .first()
-        .evaluate((el) => el.clientWidth),
-    ).toBeLessThanOrEqual(1);
+    const name = await box(nameOf(button));
+    expect(name.width).toBeGreaterThan(40);
+    const header = await box(headerOf(button));
+    expect(right(name)).toBeLessThanOrEqual(right(header) + 0.5);
     await button.locator(".sys-track-avatar").hover();
     await expect(tooltip(page)).toBeVisible();
     await expect(tipTitle(page)).toHaveText(LONG);
