@@ -1036,7 +1036,7 @@
         "evidence": { "type": ["string", "null"], "default": null }
       },
       "anyOf": [
-        { "properties": { "steps": { "minItems": 1 } } },
+        { "properties": { "steps": { "type": "array", "minItems": 1 } } },
         { "required": ["drift_ppm"], "not": { "properties": { "drift_ppm": { "const": 0 } } } }
       ]
     },
