@@ -19,7 +19,6 @@ export type RoomToneStatus =
 /** Where a recorded bed has got to; `saved` only once the host's project holds it. */
 export type RoomToneDelivery = "device" | "sending" | "sent" | "saved";
 
-/** What the host has said about a sent bed that is not saved yet. */
 export type RoomToneSent = "waiting" | "held" | "kept";
 
 export type RoomToneErrorKind = "land_failed" | "upload_failed" | "gone";

@@ -137,7 +137,6 @@ export type RoomAlertInput = {
   progress?: number;
   /** Without it the alert shows no action, even when its kind has one. */
   onAction?: () => void;
-  /** The room-tone alert's own labels for its two actions. */
   actionLabel?: string;
   secondaryLabel?: string;
   /** Keeps the action in place but pressed no more, with this as the reason. */

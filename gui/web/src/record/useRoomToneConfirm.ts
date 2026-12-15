@@ -11,12 +11,6 @@ const FAST_POLLS = 5;
 const FAST_MS = 3000;
 const SLOW_MS = 15_000;
 
-/**
- * Asks the host's upload status whether the bed this device sent has landed,
- * only while the send reply left that undecided. Rows are matched by participant
- * and by the sent bytes' sha256, so an earlier bed never answers for this one.
- * A failed read never changes what is shown.
- */
 export function useRoomToneConfirm(args: {
   sha256: string | null;
   transport: RecordUploadTransport | null;
@@ -54,11 +48,13 @@ export function useRoomToneConfirm(args: {
       busy = true;
       let done = false;
       try {
-        const remote = await transport.status(controller.signal);
+        const remote = await transport
+          .status(controller.signal)
+          .catch(() => null);
         if (controller.signal.aborted) {
           return;
         }
-        const row = remote.room_tone_status?.find(
+        const row = remote?.room_tone_status?.find(
           (candidate) =>
             candidate.participant_id === participantId &&
             candidate.file_sha256 === sha256,
@@ -74,8 +70,6 @@ export function useRoomToneConfirm(args: {
           done = sent === "kept";
           onOutcome.current({ kind: "sent", sent });
         }
-      } catch {
-        // A read that fails leaves what the guest sees as it is.
       } finally {
         busy = false;
       }
