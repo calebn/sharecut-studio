@@ -1,0 +1,66 @@
+@container timeline (inline-size < 30rem) {
+  .edit-workspace[data-text="large"] .timeline-scroll,
+  .edit-workspace[data-text="large"] .timeline-lock-inner {
+    /* stylelint-disable-next-line meowtec/no-px -- user-approved: canvas header column cap at large text */
+    --header-width: min(10.5rem, calc(200 * 1px));
+  }
+
+  .edit-workspace[data-text="large"]
+    .track-column-row
+    > .sys-track[data-form="default"]
+    .sys-track-main {
+    gap: var(--space-1);
+  }
+
+  .edit-workspace[data-text="large"]
+    .track-column-row
+    > .sys-track[data-form="default"]
+    .sys-track-name {
+    min-inline-size: 8ch;
+  }
+
+  .edit-workspace[data-text="large"]
+    .track-column-row
+    > .sys-track[data-form="default"]
+    .sys-track-controls {
+    display: none;
+  }
+
+  .edit-workspace[data-text="large"]
+    .track-column-row
+    > .sys-track[data-form="default"]
+    .sys-track-badge--mix {
+    display: flex;
+  }
+
+  .edit-workspace[data-text="large"]
+    .track-column-row
+    > .sys-track[data-form="default"]
+    .sys-person-avatar {
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+  }
+}
+
+.edit-workspace[data-corner="below"] .edit-corner {
+  position: static;
+  align-self: flex-end;
+  flex: none;
+  margin-block: var(--space-1) var(--space-3);
+  margin-inline: var(--space-4);
+}
+
+.edit-workspace[data-text="large"] .edit-corner-btn svg {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+}
+
+.edit-workspace[data-text="large"] .sys-script-tool:not(.linkish) {
+  min-inline-size: var(--touch-fixed);
+  block-size: var(--touch-fixed);
+}
+
+.edit-workspace[data-text="large"] .sys-script-tool svg {
+  inline-size: 0.875rem;
+  block-size: 0.875rem;
+}

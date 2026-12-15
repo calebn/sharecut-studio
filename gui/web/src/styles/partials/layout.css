@@ -533,41 +533,50 @@ html[data-shell] body {
    the phone form and the default form keeps its avatar, as the phone form
    does. The Track inspector carries mute, solo and level. */
 @container timeline (inline-size < 30rem) {
-  .timeline-scroll,
-  .timeline-lock-inner {
+  .timeline-scroll:not([data-text="large"] *),
+  .timeline-lock-inner:not([data-text="large"] *) {
     --header-width: 3.5rem;
   }
 
-  .track-headers-chrome {
+  .track-headers-chrome:not([data-text="large"] *) {
     padding: 0;
     justify-content: center;
     align-items: center;
   }
 
-  .track-headers-chrome .solo-chip {
+  .track-headers-chrome:not([data-text="large"] *) .solo-chip {
     display: none;
   }
 
-  .track-column-row > .sys-track[data-form="default"] {
+  .track-column-row:not([data-text="large"] *)
+    > .sys-track[data-form="default"] {
     align-items: center;
     padding-inline: 0;
   }
 
-  .track-column-row > .sys-track[data-form="default"] .sys-track-main {
+  .track-column-row:not([data-text="large"] *)
+    > .sys-track[data-form="default"]
+    .sys-track-main {
     justify-content: center;
     min-inline-size: var(--touch-min);
   }
 
-  .track-column-row > .sys-track[data-form="default"] .sys-track-controls {
+  .track-column-row:not([data-text="large"] *)
+    > .sys-track[data-form="default"]
+    .sys-track-controls {
     display: none;
   }
 
-  .track-column-row > .sys-track[data-form="default"] .sys-track-badge--mix {
+  .track-column-row:not([data-text="large"] *)
+    > .sys-track[data-form="default"]
+    .sys-track-badge--mix {
     display: flex;
   }
 
   /* The name stays the select button's accessible name, as in the phone form. */
-  .track-column-row > .sys-track[data-form="default"] .sys-track-name {
+  .track-column-row:not([data-text="large"] *)
+    > .sys-track[data-form="default"]
+    .sys-track-name {
     position: absolute;
     inline-size: 1px;
     block-size: 1px;

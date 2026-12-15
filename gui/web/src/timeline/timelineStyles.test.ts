@@ -138,6 +138,86 @@ describe("timeline styles", () => {
     expect(large).toMatch(/text-overflow:\s*ellipsis/);
   });
 
+  it("applies the 200 px cap and the compact large-text header only in a pane under 30rem", () => {
+    const edit = partial("stage-edit-large-text.css");
+    const narrow = (selector: string) =>
+      cssRules(edit).find(
+        (r) =>
+          r.context === "@container timeline (inline-size < 30rem)" &&
+          r.selectors.includes(selector),
+      )?.body ?? "";
+    expect(
+      narrow('.edit-workspace[data-text="large"] .timeline-scroll'),
+    ).toMatch(/--header-width:\s*min\(10\.5rem,\s*calc\(200 \* 1px\)\);/);
+    expect(
+      narrow('.edit-workspace[data-text="large"] .timeline-lock-inner'),
+    ).toMatch(/--header-width:\s*min\(10\.5rem,\s*calc\(200 \* 1px\)\);/);
+    const layout = partial("layout.css");
+    const query = layout.slice(
+      layout.indexOf("@container timeline (inline-size < 30rem)"),
+    );
+    const guard = /:not\(\[data-text="large"\] \*\)/;
+    for (const selector of [
+      ".timeline-scroll",
+      ".track-headers-chrome",
+      ".track-column-row",
+    ]) {
+      expect(query).toMatch(new RegExp(`${selector}${guard.source}`));
+    }
+    expect(layout).not.toMatch(/\.edit-workspace\[data-text="large"\]/);
+    expect(
+      narrow(
+        '.edit-workspace[data-text="large"] .track-column-row > .sys-track[data-form="default"] .sys-track-name',
+      ),
+    ).toMatch(/min-inline-size:\s*8ch/);
+  });
+
+  it("shows each track's state beside its avatar in a narrow large-text pane, with the controls hidden there only", () => {
+    const edit = partial("stage-edit-large-text.css");
+    const header =
+      '.edit-workspace[data-text="large"] .track-column-row > .sys-track[data-form="default"]';
+    const narrow = (selector: string) =>
+      cssRules(edit).find(
+        (r) =>
+          r.context === "@container timeline (inline-size < 30rem)" &&
+          r.selectors.includes(selector),
+      )?.body ?? "";
+    expect(narrow(`${header} .sys-track-badge--mix`)).toMatch(
+      /display:\s*flex/,
+    );
+    expect(narrow(`${header} .sys-track-controls`)).toMatch(/display:\s*none/);
+    expect(narrow(`${header} .sys-person-avatar`)).toMatch(
+      /inline-size:\s*1\.25rem/,
+    );
+    expect(() => rule(edit, `${header} .sys-track-controls`)).toThrow();
+    expect(edit).not.toMatch(/@container track-row/);
+  });
+
+  it("scales the corner and Script header icons with their buttons at large text, keeping a 44 px target", () => {
+    const edit = partial("stage-edit-large-text.css");
+    expect(
+      rule(edit, '.edit-workspace[data-text="large"] .edit-corner-btn svg'),
+    ).toMatch(/inline-size:\s*1\.25rem/);
+    const tool = rule(
+      edit,
+      '.edit-workspace[data-text="large"] .sys-script-tool:not(.linkish)',
+    );
+    expect(tool).toMatch(/min-inline-size:\s*var\(--touch-fixed\)/);
+    expect(tool).toMatch(/block-size:\s*var\(--touch-fixed\)/);
+  });
+
+  it("lets the corner join the column below the lanes only when the Edit workspace marks it", () => {
+    const below = rule(
+      partial("stage-edit-large-text.css"),
+      '.edit-workspace[data-corner="below"] .edit-corner',
+    );
+    expect(below).toMatch(/position:\s*static/);
+    expect(below).toMatch(/align-self:\s*flex-end/);
+    expect(rule(partial("stage-edit.css"), ".edit-corner")).toMatch(
+      /position:\s*absolute/,
+    );
+  });
+
   it("paints the remote presence layer one step above the sticky ruler and marker lane", () => {
     const layer = rule(partial("presence.css"), ".timeline-presence-window");
     expect(layer).toMatch(
