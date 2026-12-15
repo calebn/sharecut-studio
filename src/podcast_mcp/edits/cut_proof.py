@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import math
 from typing import Any
 
@@ -24,6 +25,8 @@ from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.project_state import file_revision
 from podcast_mcp.util.timebase import TimelineSec
 from podcast_mcp.util.tracks import dialogue_track_ids
+
+_LOG = logging.getLogger(__name__)
 
 
 def shared_timeline_rms_caches(
@@ -288,6 +291,7 @@ class CarriedTimelineRms:
         try:
             return render_state_digest(project, defaults=defaults)
         except Exception:
+            _LOG.warning("The approve window log could not build a state key", exc_info=True)
             return None
 
     @staticmethod
