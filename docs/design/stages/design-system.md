@@ -345,7 +345,7 @@ Storybook. Shared elements live under `System/<Element>`. Stage compositions liv
   - Comment (thread, action items, Composer, Resolve).
   - Check (unsure words stepper, transcript check, conflict).
 - Placements: Review center (max 760 px); Edit Inspect on a suggestion or comment (anchored Sheet, 320 px compact); phone Review full screen, with swipes.
-- Used: SCR-REVIEW, INS-PENDING, INS-COMMENT, CMP-COMMENT-CARD, PNL-IMPACT-REFINE-GATE, FLOW-REC-LATER pickups.
+- Used: SCR-REVIEW, INS-PENDING, INS-COMMENT, PNL-COMMENTS, PNL-IMPACT-REFINE-GATE, FLOW-REC-LATER pickups.
 - Replaces: Decision card and comment thread (rdp), comment popover and suggestion inspector (edit).
 - Story: `System/DecisionCard`: Filler, Pause, Sound, Pickup, Comment, Check, Adjusting, CompactInEdit, Phone, PhoneSwipe.
 
