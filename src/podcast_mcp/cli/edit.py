@@ -795,8 +795,13 @@ def edit_propose_range_cut_cmd(
     command_id: str | None = typer.Option(
         None, "--command-id", help="Reuse only to retry the same range"
     ),
+    mode: EditMode = typer.Option(
+        EditMode.GAP,
+        "--mode",
+        help="gap leaves a hole; ripple closes the span on every dialogue lane when approved.",
+    ),
 ) -> None:
-    """Propose an exact range cut (leaves a hole); approve it with `edit approve`."""
+    """Propose an exact range cut; approve it with `edit approve`."""
     from uuid import uuid4
 
     from podcast_mcp.util.tracks import dialogue_track_ids
@@ -811,7 +816,7 @@ def edit_propose_range_cut_cmd(
     reply = document_sync.submit_host_document_command(
         project,
         "EditSelectedRange",
-        {"targets": [target.model_dump(mode="json")], "action": "cut"},
+        {"targets": [target.model_dump(mode="json")], "action": "cut", "mode": mode.value},
         client_id="cli",
         command_id=command_id or f"cli-range-cut-{uuid4().hex}",
     )

@@ -10,7 +10,7 @@ from typing_extensions import TypedDict
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.range_edits import RangeAction, RangeEditResult
 from podcast_mcp.edits.speech_energy_guard import guard_min_overlap_sec, speech_words_in
-from podcast_mcp.models import CutIntent, EpisodeProject
+from podcast_mcp.models import CutIntent, EditMode, EpisodeProject
 from podcast_mcp.models.episode import ExactRangeTarget
 from podcast_mcp.services.app import ProjectWorkspace
 
@@ -25,6 +25,7 @@ class RangeHistoryParams(TypedDict, total=False):
     timeline_start: float
     timeline_end: float
     interval_count: int
+    mode: str
     excerpt: str
     propose: bool
 
@@ -71,9 +72,13 @@ def _distinct_spans(targets: Sequence[ExactRangeTarget]) -> list[tuple[float, fl
 
 
 def range_edit_params(
-    targets: Sequence[ExactRangeTarget], action: str, action_id: str, propose: bool = False
+    targets: Sequence[ExactRangeTarget],
+    action: str,
+    action_id: str,
+    propose: bool = False,
+    mode: EditMode = EditMode.GAP,
 ) -> RangeHistoryParams:
-    params = RangeHistoryParams(action_id=action_id, action=action)
+    params = RangeHistoryParams(action_id=action_id, action=action, mode=mode.value)
     if propose:
         params["propose"] = True
     spans = _distinct_spans(targets)
@@ -107,6 +112,7 @@ def plan_range_edit(
     targets: Sequence[ExactRangeTarget],
     action: RangeAction,
     *,
+    mode: EditMode,
     propose: bool,
     reason: str,
     action_id: str,
@@ -115,7 +121,7 @@ def plan_range_edit(
 ) -> RangeEditPlan:
     from podcast_mcp.edits.range_edits import edit_selected_range
 
-    params = range_edit_params(targets, action, action_id, propose)
+    params = range_edit_params(targets, action, action_id, propose, mode)
 
     def mutate(p: EpisodeProject) -> RangeEditResult:
         add_range_excerpt(params, p, targets, ws.effective_config())
@@ -123,6 +129,7 @@ def plan_range_edit(
             p,
             targets,
             action,
+            mode=mode,
             propose=propose,
             reason=reason,
             action_id=action_id,

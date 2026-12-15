@@ -13,6 +13,7 @@ from podcast_mcp.models import (
     CutIntent,
     EditDecision,
     EditDecisionType,
+    EditMode,
     EpisodeProject,
     ProposalOrigin,
 )
@@ -50,6 +51,7 @@ def edit_selected_range(
     targets: Sequence[ExactRangeTarget],
     action: RangeAction,
     *,
+    mode: EditMode = EditMode.GAP,
     propose: bool,
     reason: str,
     action_id: str,
@@ -60,6 +62,7 @@ def edit_selected_range(
     if not targets:
         raise CodedValueError("Send at least one target to edit.", code="no_targets")
     base_id = action_id or f"range_{uuid4().hex}"
+    scope = "session" if action == "cut" and mode is EditMode.RIPPLE else "selected_tracks"
     _refuse_overlapping(targets)
     edits: list[EditDecision] = []
     for n, target in enumerate(targets):
@@ -79,7 +82,7 @@ def edit_selected_range(
                 start=target.intervals[0].start,
                 end=target.intervals[-1].end,
                 timebase="timeline",
-                scope="selected_tracks",
+                scope=scope,
                 review_required=propose,
                 applied=False,
                 reason=reason,

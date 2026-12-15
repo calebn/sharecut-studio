@@ -80,10 +80,11 @@ def pending_cut_target(
             return {"status": "unavailable", "reason": "stale_range"}
         if not selected.clips:
             return {"status": "unavailable", "reason": "no_audible_media"}
+        ripples = operation == "remove" and edit.scope == "session"
         return CutTarget(
             tuple((interval.start, interval.end) for interval in selected.intervals),
-            "selected_lanes",
-            selected.track_ids,
+            "session_ripple" if ripples else "selected_lanes",
+            ripple_track_ids(project, selected.track_ids) if ripples else selected.track_ids,
             selected.track_ids,
             operation,
         )

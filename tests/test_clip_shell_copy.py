@@ -122,11 +122,11 @@ def test_an_empty_list_the_clip_holds_is_a_new_list():
 
 
 def test_cut_application_copies_clips_through_the_helper():
-    from podcast_mcp.edits.cut_application import _timeline_copy
+    from podcast_mcp.edits.project_copy import timeline_copy
 
     project = EpisodeProject.create("t", "/tmp/t")
     project.clips = [full_clip(), _bare()]
-    made = _timeline_copy(project.timeline)
+    made = timeline_copy(project.timeline)
     assert made.clips == project.clips
     assert shared_objects(project.timeline.clips, made.clips) == []
     assert shared_objects(project.timeline.tracks, made.tracks) == []

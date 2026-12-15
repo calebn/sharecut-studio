@@ -209,6 +209,7 @@ def test_pending_cut_edges_keep_exact_intervals_and_reject_stale_selection(
             start=2,
             end=3.2,
             exact_range=selected,
+            scope="selected_tracks",
             timebase="timeline",
             applied=False,
         )

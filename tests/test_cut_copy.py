@@ -9,7 +9,8 @@ from pydantic import BaseModel
 
 from clip_copy_support import full_clip, shared_objects
 from cut_copy_fields import SHARED_FIELDS
-from podcast_mcp.edits.cut_application import _SECTION_COPIES, _cut_copy
+from podcast_mcp.edits.cut_application import _cut_copy
+from podcast_mcp.edits.project_copy import SECTION_COPIES
 from podcast_mcp.models import (
     AppliedEditRecord,
     ArchivedTranscriptWord,
@@ -162,7 +163,7 @@ def _check(verdict: str, original: Any, made: Any, where: str) -> None:
 
 
 def test_every_project_section_has_a_copy_verdict():
-    assert set(_SECTION_COPIES) == set(EpisodeProject.model_fields) == set(TOP), (
+    assert set(SECTION_COPIES) == set(EpisodeProject.model_fields) == set(TOP), (
         "a project section was added or removed: decide in TOP (and _cut_copy) whether a cut "
         "may write it before it is shared or copied"
     )
@@ -303,7 +304,7 @@ def test_a_new_field_inside_a_shared_section_needs_a_verdict():
     }
     assert shared_field_names() == listed, (
         "a model reachable through a section _cut_copy shares gained or lost a field: if a source "
-        "cut can write it, copy it in _SECTION_COPIES; otherwise add it to SHARED_FIELDS"
+        "cut can write it, copy it in SECTION_COPIES; otherwise add it to SHARED_FIELDS"
     )
 
 

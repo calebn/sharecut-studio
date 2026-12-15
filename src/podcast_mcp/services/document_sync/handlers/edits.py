@@ -663,6 +663,7 @@ def edit_selected_range(ws: ProjectWorkspace, p: dict[str, Any]) -> RangeEditRes
     return EditService(ws).edit_selected_range(
         [ExactRangeTarget.model_validate(t) for t in p["targets"]],
         p["action"],
+        mode=EditMode(p.get("mode", EditMode.GAP)),
         propose=p.get("_range_policy") != "apply",
         reason=p.get("_range_reason", "agent:range"),
         action_id=p["_action_id"],

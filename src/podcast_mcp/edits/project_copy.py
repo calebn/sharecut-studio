@@ -1,0 +1,114 @@
+from __future__ import annotations
+
+import copy
+from collections.abc import Callable, Mapping
+from typing import Any, TypeVar
+
+from pydantic import BaseModel
+
+from podcast_mcp.engines.clips_ops import shell_copy_clip
+from podcast_mcp.models import EpisodeProject, SourceRecording
+from podcast_mcp.models.episode import (
+    EditorialSection,
+    ProjectMeta,
+    ReviewSection,
+    TimelineSection,
+    TranscriptsSection,
+)
+
+_M = TypeVar("_M", bound=BaseModel)
+
+
+def _replaced(model: _M, **fields: Any) -> _M:
+    """A shallow copy with ``fields`` swapped in, leaving ``model_fields_set`` as it was.
+
+    ``model_copy(update=...)`` marks every updated field as set, which changes
+    ``exclude_unset`` dumps; a deep copy does not.
+    """
+    copied = model.model_copy()
+    copied.__dict__.update(fields)
+    return copied
+
+
+def _shared(section: Any) -> Any:
+    return section
+
+
+def _sources_copy(sources: list[SourceRecording]) -> list[SourceRecording]:
+    return list(sources)
+
+
+def _meta_copy(meta: ProjectMeta) -> ProjectMeta:
+    alignment = meta.ingest_alignment
+    return _replaced(meta, ingest_alignment=None if alignment is None else dict(alignment))
+
+
+def timeline_copy(timeline: TimelineSection) -> TimelineSection:
+    return _replaced(
+        timeline,
+        tracks=copy.deepcopy(timeline.tracks),
+        clips=[shell_copy_clip(clip) for clip in timeline.clips],
+    )
+
+
+def _editorial_copy(editorial: EditorialSection) -> EditorialSection:
+    return _replaced(
+        editorial,
+        # shallow copies: _apply_auto_removes rewrites the decisions it applied after the cut
+        edit_decisions=[decision.model_copy() for decision in editorial.edit_decisions],
+        edit_log=list(editorial.edit_log),
+        chapters=list(editorial.chapters),
+    )
+
+
+def _transcripts_copy(section: TranscriptsSection) -> TranscriptsSection:
+    return _replaced(
+        section,
+        per_track=[
+            _replaced(
+                transcript,
+                words=copy.copy(transcript.words),
+                archived_words=list(transcript.archived_words),
+            )
+            for transcript in section.per_track
+        ],
+    )
+
+
+def _review_copy(review: ReviewSection) -> ReviewSection:
+    return _replaced(review, comments=list(review.comments))
+
+
+# Every project field needs a row; tests/test_cut_copy.py checks the table against the model.
+SECTION_COPIES: Mapping[str, Callable[[Any], Any]] = {
+    "version": _shared,
+    "meta": _meta_copy,  # a manual clip's split adds ingest_alignment entries
+    "sources": _sources_copy,  # a long room-tone fill registers its synthesised source
+    "timeline": timeline_copy,  # clips and tracks are edited in place
+    "editorial": _editorial_copy,  # edit_log appends, chapters are replaced
+    "transcript_data": _transcripts_copy,  # words are replaced, archived words appended
+    "mix": _shared,
+    "render": _shared,
+    "social": _shared,
+    "feed": _shared,
+    "review": _review_copy,  # comments are replaced; versions are never written
+    "history": _shared,
+    "document_sync": _shared,
+}
+
+
+def cut_copy(project: EpisodeProject) -> EpisodeProject:
+    """A private copy of ``project`` for one cut that copies only what a cut writes.
+
+    Sections a cut never writes, and the word and archive-entry objects (a cut archives
+    and rebuilds words but never changes one), are shared with ``project``. Precondition:
+    nothing writes a word of ``project`` in place while the copy or any copy of it is in
+    use, because the words are shared with every one of them.
+    """
+    return _replaced(
+        project,
+        **{
+            name: SECTION_COPIES[name](getattr(project, name))
+            for name in type(project).model_fields
+        },
+    )

@@ -22,6 +22,7 @@ from podcast_mcp.models import (
     Clip,
     CutIntent,
     EditDecision,
+    EditMode,
     EpisodeProject,
     ProposalOrigin,
     Track,
@@ -1338,3 +1339,440 @@ def test_proposed_range_edit_is_marked_and_reads_no_words(minimal_project, monke
     params = _history_params(svc.ws)
     assert params["propose"] is True
     assert "excerpt" not in params
+
+
+def ripple_cut(project, targets, action_id="batch", boundary_intent=CutIntent.HUMAN_BOUNDARIES):
+    return edit_selected_range(
+        project,
+        targets,
+        "cut",
+        mode=EditMode.RIPPLE,
+        propose=False,
+        reason="host:range",
+        action_id=action_id,
+        boundary_intent=boundary_intent,
+        defaults=load_defaults(),
+    )
+
+
+def lane_ends(project):
+    return {t: max(c.timeline_end for c in project.clips if c.track_id == t) for t in ("a", "b")}
+
+
+def test_a_ripple_cut_closes_every_dialogue_lane_and_shortens_the_session(tmp_path):
+    project = one_speaker_project(tmp_path)
+    ripple_cut(project, [target(project, ((10, 11),), ("a",))])
+    assert spans(project, "a") == [(0, 10, 0), (11, 60, 10)]
+    assert spans(project, "b") == [(0, 10, 0), (11, 60, 10)]
+    assert lane_ends(project) == {"a": 59, "b": 59}
+    assert project.timeline.duration_sec == 59
+
+
+def test_a_ripple_cut_is_one_undo_that_restores_clips_comments_and_chapters(minimal_project):
+    from podcast_mcp.models import ChapterMarker
+    from podcast_mcp.services.document import EditService
+
+    ws = ProjectWorkspace.open(minimal_project)
+    one_speaker_project_into(ws.project)
+    ws.project.editorial.chapters = [ChapterMarker(time=30, title="Later")]
+    save_project(ws.project)
+    before = deepcopy(ws.project.clips)
+    chapters = deepcopy(ws.project.editorial.chapters)
+    EditService(ws).edit_selected_range(
+        [target(ws.project, ((10, 11),), ("a",))],
+        "cut",
+        mode=EditMode.RIPPLE,
+        propose=False,
+        reason="host:range",
+        action_id="one",
+        boundary_intent=CutIntent.HUMAN_BOUNDARIES,
+    )
+    assert ws.project.editorial.chapters[0].time == 29
+    assert ws.project.timeline.duration_sec == 59
+    HistoryService(ws).undo()
+    assert ws.project.clips == before
+    assert ws.project.timeline.duration_sec == 60
+    assert ws.project.editorial.chapters == chapters
+
+
+def one_speaker_project_into(project):
+    project.tracks = [Track(id="a", label="a"), Track(id="b", label="b")]
+    project.clips = [
+        Clip(id="host", track_id="a", source_start=0, source_end=60, timeline_start=0),
+        Clip(id="guest", track_id="b", source_start=0, source_end=60, timeline_start=0),
+    ]
+    project.timeline.duration_sec = 60
+    return project
+
+
+def test_a_ripple_record_carries_a_seam_inverse_and_restores_the_span_once(tmp_path):
+    from podcast_mcp.edits.edit_log import apply_restores
+    from podcast_mcp.models import ReinsertClips
+
+    project = one_speaker_project(tmp_path)
+    ripple_cut(project, [target(project, ((10, 11),), ("a",))])
+    (record,) = project.editorial.edit_log
+    assert isinstance(record.inverse, ReinsertClips)
+    assert "exact_range" not in record.params
+    assert record.params["mode"] == "ripple"
+    assert (record.timeline_start, record.timeline_end) == (10, 11)
+    assert sorted(record.track_ids) == ["a", "b"]
+    plans, conflicts = plan_restores(project, [record.id], defaults=load_defaults())
+    assert conflicts == []
+    apply_restores(project, plans, defaults=load_defaults())
+    assert spans(project, "a") == [(0, 10, 0), (10, 11, 10), (11, 60, 11)]
+    assert spans(project, "b") == [(0, 10, 0), (10, 11, 10), (11, 60, 11)]
+    assert project.timeline.duration_sec == 60
+
+
+def impact_total(project):
+    from podcast_mcp.edits.decisions import edit_impact_report
+
+    return edit_impact_report(project)["total_removed_sec"]
+
+
+def test_a_ripple_counts_the_span_once_for_two_intervals_and_two_speakers(tmp_path):
+    two = one_speaker_project(tmp_path / "two")
+    ripple_cut(two, [target(two, ((10, 11), (20, 21)), ("a",))])
+    assert len(two.editorial.edit_log) == 2
+    assert impact_total(two) == pytest.approx(2.0)
+    both = one_speaker_project(tmp_path / "both")
+    ripple_cut(
+        both,
+        [target(both, ((10, 11),), ("a",)), target(both, ((10, 11),), ("b",))],
+    )
+    assert len(both.editorial.edit_log) == 1
+    (record,) = both.editorial.edit_log
+    assert record.decision_ids == ["batch", "batch:1"]
+    assert impact_total(both) == pytest.approx(1.0)
+    assert both.timeline.duration_sec == 59
+
+
+def test_a_proposed_ripple_is_pending_and_the_host_approval_ripples(minimal_project):
+    ws = ProjectWorkspace.open(minimal_project)
+    one_speaker_project_into(ws.project)
+    save_project(ws.project)
+    svc = DocumentSyncService.open(minimal_project)
+    before = deepcopy(svc.ws.project.clips)
+    cmd = DocumentCommand(
+        type="EditSelectedRange",
+        payload={
+            "action": "cut",
+            "mode": "ripple",
+            "targets": [target(svc.ws.project, ((10, 11),), ("a",)).model_dump(mode="json")],
+        },
+        client_id="guest",
+        client_seq=None,
+        role="viewer",
+    )
+    svc.submit(cmd, capabilities=capabilities_for_role("commenter"), range_policy="apply")
+    [proposal] = svc.ws.project.edit_decisions
+    assert (proposal.scope, proposal.exact_range is not None) == ("session", True)
+    assert svc.ws.project.clips == before
+    svc.submit(
+        DocumentCommand(
+            type="ApproveEdits",
+            payload={"ids": [cmd.command_id]},
+            client_id="host",
+            client_seq=None,
+            role="viewer",
+        ),
+        range_policy="apply",
+        trusted_context=INTERACTIVE_COMMAND,
+    )
+    assert not svc.ws.project.edit_decisions
+    assert spans(svc.ws.project, "a") == [(0, 10, 0), (11, 60, 10)]
+    assert spans(svc.ws.project, "b") == [(0, 10, 0), (11, 60, 10)]
+    assert impact_total(svc.ws.project) == pytest.approx(1.0)
+
+
+def test_a_legacy_selected_tracks_pending_cut_still_punches(tmp_path):
+    project = one_speaker_project(tmp_path)
+    edit_selected_range(
+        project,
+        [target(project, ((10, 11),), ("a",))],
+        "cut",
+        propose=True,
+        reason="agent:range",
+        action_id="old",
+        defaults=load_defaults(),
+    )
+    [pending] = project.edit_decisions
+    assert pending.scope == "selected_tracks"
+    approve_edits(
+        project, ["old"], application_intent=CutIntent.HUMAN_BOUNDARIES, defaults=load_defaults()
+    )
+    assert spans(project, "a") == [(0, 10, 0), (11, 60, 11)]
+    assert spans(project, "b") == [(0, 60, 0)]
+    assert project.timeline.duration_sec == 60
+
+
+def test_a_batch_with_a_punch_and_a_ripple_on_one_lane_applies_without_a_stale_seal(tmp_path):
+    project = one_speaker_project(tmp_path)
+    punch = target(project, ((10, 11),), ("a",))
+    ripple = target(project, ((30, 31),), ("a",))
+    edit_selected_range(
+        project,
+        [ripple],
+        "cut",
+        mode=EditMode.RIPPLE,
+        propose=True,
+        reason="agent:range",
+        action_id="rip",
+        defaults=load_defaults(),
+    )
+    edit_selected_range(
+        project,
+        [punch],
+        "cut",
+        propose=True,
+        reason="agent:range",
+        action_id="pun",
+        defaults=load_defaults(),
+    )
+    assert approve_edits(
+        project,
+        ["pun", "rip"],
+        application_intent=CutIntent.HUMAN_BOUNDARIES,
+        defaults=load_defaults(),
+    )
+    assert spans(project, "a") == [(0, 10, 0), (11, 30, 11), (31, 60, 30)]
+    assert spans(project, "b") == [(0, 30, 0), (31, 60, 30)]
+    assert project.timeline.duration_sec == 59
+
+
+def test_a_ripple_whose_audio_changed_is_refused_and_changes_nothing(tmp_path):
+    project = one_speaker_project(tmp_path)
+    sealed = target(project, ((10, 11),), ("a",))
+    project.clips[0].source_start = 1
+    project.clips[0].source_end = 61
+    before = deepcopy(project.clips)
+    with pytest.raises(RangeChangedError):
+        ripple_cut(project, [sealed])
+    assert project.clips == before
+    assert not project.editorial.edit_log
+
+
+def test_a_timeline_range_cut_keeps_punching_a_hole(tmp_path):
+    project = one_speaker_project(tmp_path)
+    cut_targets(project, [target(project, ((10, 11),), ("a",))])
+    assert spans(project, "a") == [(0, 10, 0), (11, 60, 11)]
+    assert spans(project, "b") == [(0, 60, 0)]
+    assert project.timeline.duration_sec == 60
+
+
+@pytest.mark.parametrize("surface", ["cli", "mcp"])
+def test_a_proposed_ripple_cut_from_the_cli_or_mcp_approves_as_a_ripple(minimal_project, surface):
+    import json
+
+    from typer.testing import CliRunner
+
+    from podcast_mcp.cli.main import app
+    from podcast_mcp.mcp.tools.edits import propose_range_cut_tool
+
+    ws = ProjectWorkspace.open(minimal_project)
+    one_speaker_project_into(ws.project)
+    save_project(ws.project)
+    if surface == "cli":
+        result = CliRunner().invoke(
+            app,
+            [
+                *("edit", "propose-range-cut", "--project", str(minimal_project)),
+                *("--start", "10", "--end", "11", "--tracks", "a"),
+                *("--mode", "ripple", "--command-id", "agent-ripple"),
+            ],
+        )
+        assert result.exit_code == 0, result.output
+    else:
+        json.loads(
+            propose_range_cut_tool(
+                str(minimal_project), 10, 11, "agent-ripple", ["a"], mode="ripple"
+            )
+        )
+    sync = DocumentSyncService.open(minimal_project)
+    [proposal] = sync.ws.project.edit_decisions
+    assert proposal.scope == "session"
+    sync.submit(
+        DocumentCommand(
+            type="ApproveEdits",
+            payload={"ids": ["agent-ripple"]},
+            client_id="host",
+            role="viewer",
+            client_seq=None,
+        ),
+        range_policy="apply",
+        trusted_context=INTERACTIVE_COMMAND,
+    )
+    assert spans(sync.ws.project, "b") == [(0, 10, 0), (11, 60, 10)]
+
+
+@pytest.mark.parametrize(
+    ("action", "scope", "expected"),
+    [
+        ("cut", "session", "ripple"),
+        ("cut", "selected_tracks", "mute"),
+        ("mute", "session", "mute"),
+        ("cut", "track", "mute"),
+    ],
+)
+def test_an_exact_edit_ripples_only_as_a_session_cut(tmp_path, action, scope, expected):
+    from podcast_mcp.edits.cut_policy import edit_time_behavior
+
+    project = one_speaker_project(tmp_path)
+    edit_selected_range(
+        project,
+        [target(project, ((10, 11),), ("a",))],
+        action,
+        mode=EditMode.RIPPLE,
+        propose=True,
+        reason="agent:range",
+        action_id="x",
+        defaults=load_defaults(),
+    )
+    [edit] = project.edit_decisions
+    edit.scope = scope
+    assert edit_time_behavior(edit) == expected
+
+
+def test_a_pending_ripple_is_auditioned_as_a_session_ripple_and_a_punch_as_selected_lanes(
+    tmp_path,
+):
+    from podcast_mcp.edits.audition_cut_edges import pending_cut_target
+
+    project = one_speaker_project(tmp_path)
+    for action_id, mode in (("rip", EditMode.RIPPLE), ("pun", EditMode.GAP)):
+        edit_selected_range(
+            project,
+            [target(project, ((10, 11) if mode is EditMode.RIPPLE else (30, 31),), ("a",))],
+            "cut",
+            mode=mode,
+            propose=True,
+            reason="agent:range",
+            action_id=action_id,
+            defaults=load_defaults(),
+        )
+    ripple, punch = (pending_cut_target(project, e) for e in project.edit_decisions)
+    assert (ripple.scope, sorted(ripple.track_ids)) == ("session_ripple", ["a", "b"])
+    assert (punch.scope, punch.track_ids) == ("selected_lanes", ["a"])
+
+
+def propose_cut(project, intervals, lane, action_id, mode=EditMode.RIPPLE):
+    edit_selected_range(
+        project,
+        [target(project, intervals, (lane,))],
+        "cut",
+        mode=mode,
+        propose=True,
+        reason="agent:range",
+        action_id=action_id,
+        defaults=load_defaults(),
+    )
+
+
+def approve_one(project, action_id):
+    approve_edits(
+        project,
+        [action_id],
+        application_intent=CutIntent.HUMAN_BOUNDARIES,
+        defaults=load_defaults(),
+    )
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [(((10, 11),), ((30, 31),)), (((30, 31),), ((10, 11),))],
+)
+@pytest.mark.parametrize("second_lane", ["a", "b"])
+def test_a_second_pending_ripple_stays_approvable_after_the_first(
+    tmp_path, first, second, second_lane
+):
+    project = one_speaker_project(tmp_path)
+    propose_cut(project, first, "a", "one")
+    propose_cut(project, second, second_lane, "two")
+    approve_one(project, "one")
+    [pending] = project.edit_decisions
+    later = second[0][0] > first[0][0]
+    expected = second[0][0] - (1 if later else 0)
+    assert (pending.start, pending.end) == (expected, expected + 1)
+    assert pending.exact_range.intervals == [RangeInterval(start=expected, end=expected + 1)]
+    approve_one(project, "two")
+    assert not project.edit_decisions
+    assert project.timeline.duration_sec == 58
+    assert lane_ends(project) == {"a": 58, "b": 58}
+
+
+def test_a_host_cut_keeps_a_proposal_on_the_other_lane_approvable(tmp_path):
+    project = one_speaker_project(tmp_path)
+    propose_cut(project, ((30, 31),), "b", "waiting")
+    ripple_cut(project, [target(project, ((10, 11),), ("a",))])
+    approve_one(project, "waiting")
+    assert spans(project, "b") == [(0, 10, 0), (11, 30, 10), (31, 60, 29)]
+    assert project.timeline.duration_sec == 58
+
+
+def test_an_old_gap_proposal_survives_a_ripple_later_on_another_lane(tmp_path):
+    project = one_speaker_project(tmp_path)
+    propose_cut(project, ((10, 11),), "b", "old", EditMode.GAP)
+    ripple_cut(project, [target(project, ((50, 51),), ("a",))])
+    [pending] = project.edit_decisions
+    assert (pending.scope, pending.start, pending.end) == ("selected_tracks", 10, 11)
+    approve_one(project, "old")
+    assert spans(project, "b") == [(0, 10, 0), (11, 50, 11), (51, 60, 50)]
+    assert spans(project, "a") == [(0, 50, 0), (51, 60, 50)]
+
+
+def test_a_pending_range_over_a_removed_span_or_changed_audio_stays_stale(tmp_path):
+    project = one_speaker_project(tmp_path)
+    propose_cut(project, ((10, 11),), "b", "inside")
+    propose_cut(project, ((30, 31),), "b", "changed")
+    changed = next(e for e in project.edit_decisions if e.id == "changed")
+    project.clips = [
+        c.model_copy(update={"source_start": c.source_start + 1, "source_end": c.source_end + 1})
+        if c.track_id == "b"
+        else c
+        for c in project.clips
+    ]
+    ripple_cut(project, [target(project, ((10, 11),), ("a",))])
+    with pytest.raises(RangeChangedError):
+        approve_one(project, "inside")
+    with pytest.raises(RangeChangedError):
+        approve_one(project, "changed")
+    assert (changed.start, changed.end) == (30, 31)
+
+
+def test_a_commenters_two_ripple_proposals_both_approve_one_by_one(minimal_project):
+    ws = ProjectWorkspace.open(minimal_project)
+    one_speaker_project_into(ws.project)
+    save_project(ws.project)
+    svc = DocumentSyncService.open(minimal_project)
+    ids = []
+    for interval, lane in (((10, 11), "a"), ((30, 31), "b")):
+        cmd = DocumentCommand(
+            type="EditSelectedRange",
+            payload={
+                "action": "cut",
+                "mode": "ripple",
+                "targets": [target(svc.ws.project, (interval,), (lane,)).model_dump(mode="json")],
+            },
+            client_id="guest",
+            client_seq=None,
+            role="viewer",
+        )
+        svc.submit(cmd, capabilities=capabilities_for_role("commenter"), range_policy="apply")
+        ids.append(cmd.command_id)
+    for edit_id in ids:
+        svc.submit(
+            DocumentCommand(
+                type="ApproveEdits",
+                payload={"ids": [edit_id]},
+                client_id="host",
+                client_seq=None,
+                role="viewer",
+            ),
+            range_policy="apply",
+            trusted_context=INTERACTIVE_COMMAND,
+        )
+    assert not svc.ws.project.edit_decisions
+    assert spans(svc.ws.project, "a") == [(0, 10, 0), (11, 30, 10), (31, 60, 29)]
+    assert spans(svc.ws.project, "b") == [(0, 10, 0), (11, 30, 10), (31, 60, 29)]
+    assert svc.ws.project.timeline.duration_sec == 58
