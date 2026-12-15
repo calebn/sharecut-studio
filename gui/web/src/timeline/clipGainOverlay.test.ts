@@ -205,12 +205,16 @@ describe("clipGainDips on the timed shells", () => {
   it.each(TIMED_CASES)("draws the fades of $name as the render does", (c) => {
     const dips = clipGainDips([timedRow(c)], unity);
     const expectRows = c.shells?.expect ?? [];
+    // A drifting clip's fades last its rate times their length (#5589).
+    const scale = 1 + (c.clip.timing?.drift_ppm ?? 0) * 1e-6;
     const want: [number, number][] = [];
     for (const [srcA, srcB, tlA, fi, fo] of expectRows) {
       const len = srcB - srcA;
-      if (fi > 0) want.push([tlA, tlA + renderedFadeSec(len, fi / 1000)]);
+      const tlB = tlA + len * scale;
+      if (fi > 0)
+        want.push([tlA, tlA + renderedFadeSec(len, fi / 1000) * scale]);
       if (fo > 0)
-        want.push([tlA + len - renderedFadeSec(len, fo / 1000), tlA + len]);
+        want.push([tlB - renderedFadeSec(len, fo / 1000) * scale, tlB]);
     }
     const got = spans(dips);
     expect(got).toHaveLength(want.length);

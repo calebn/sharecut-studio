@@ -145,7 +145,11 @@
       "pieces": [[10, 40, 100]],
       "source_to_timeline": [[10, 100], [25, 115.0075], [40, 130.015], [9, null], [41, null]],
       "timeline_to_source": [[100, 10], [115.0075, 25], [130.015, null], [99, null]],
-      "shift_at": [[10, 90], [25, 90.0075], [40, 90.015]]
+      "shift_at": [[10, 90], [25, 90.0075], [40, 90.015]],
+      "shells": {"fade_in_ms": 30, "fade_out_ms": 40, "micro_fade_ms": 10, "expect": [
+        [10, 40, 100, 30, 40, "linear", "linear", "fade"]
+      ]},
+      "holes": []
     },
     {
       "name": "drift_hole",
@@ -156,7 +160,12 @@
       "pieces": [[10, 20, 100], [20, 40, 111.992]],
       "source_to_timeline": [[15, 104.996], [20, 111.992], [40, 131.976]],
       "timeline_to_source": [[104.996, 15], [110.5, null], [111.992, 20], [131.976, null]],
-      "shift_at": [[15, 89.996], [20, 91.992], [40, 91.976]]
+      "shift_at": [[15, 89.996], [20, 91.992], [40, 91.976]],
+      "shells": {"fade_in_ms": 30, "fade_out_ms": 40, "micro_fade_ms": 10, "expect": [
+        [10, 20, 100, 30, 10, "linear", "linear", "fade"],
+        [20, 40, 111.992, 10, 40, "linear", "linear", "fade"]
+      ]},
+      "holes": [[109.992, 111.992]]
     },
     {
       "name": "drift_skip",
@@ -167,7 +176,12 @@
       "pieces": [[10, 30, 100], [33, 40, 120.02]],
       "source_to_timeline": [[20, 110.01], [31, null], [33, 120.02], [40, 127.027]],
       "timeline_to_source": [[110.01, 20], [120.02, 33], [127.027, null], [99, null]],
-      "shift_at": [[20, 90.01], [33, 87.02], [40, 87.027]]
+      "shift_at": [[20, 90.01], [33, 87.02], [40, 87.027]],
+      "shells": {"fade_in_ms": 30, "fade_out_ms": 40, "micro_fade_ms": 10, "expect": [
+        [10, 30, 100, 30, 10, "linear", "linear", "fade"],
+        [33, 40, 120.02, 10, 40, "linear", "linear", "fade"]
+      ]},
+      "holes": []
     }
   ]
 }

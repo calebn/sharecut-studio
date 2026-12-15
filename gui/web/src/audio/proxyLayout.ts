@@ -38,6 +38,17 @@ export interface SegmentSource {
   readonly startFrame: number;
   readonly endFrame: number;
   readonly pcmStartFrame: number;
+  /**
+   * A drifting clip's rate (#5589): timeline frames per chunk frame, with the exact
+   * (fractional) timeline frame of the chunk's first sample. The supplier resamples
+   * the chunk onto the timeline; absent, chunk frames load one to one.
+   */
+  readonly drift?: SegmentDrift;
+}
+
+export interface SegmentDrift {
+  readonly scale: number;
+  readonly pcmStartExact: number;
 }
 
 export type SegmentTable = ReadonlyMap<number, SegmentSource>;
@@ -147,6 +158,7 @@ interface Placed {
   readonly startFrame: number;
   readonly endFrame: number;
   readonly pcmStartFrame: number;
+  readonly drift?: SegmentDrift;
 }
 
 function place(
@@ -157,6 +169,8 @@ function place(
   const descriptor = descriptorOf(manifest, slice.chunk);
   if (!descriptor) return null;
   const { envelope } = slice;
+  const scale = envelope.timeScale ?? 1;
+  if (scale !== 1) return placeDrifting(slice, descriptor, sampleRate, scale);
   const shiftSec = envelope.timelineStartSec - envelope.sourceStartSec;
   const shift = Math.round(shiftSec * sampleRate);
   const pcmStartFrame =
@@ -184,6 +198,45 @@ function place(
     startFrame,
     endFrame,
     pcmStartFrame,
+  };
+}
+
+/** `place` for a clip whose recorder's clock drifted: source seconds map at its rate. */
+function placeDrifting(
+  slice: ScheduledSlice,
+  descriptor: ProxyArtifactManifest,
+  sampleRate: number,
+  scale: number,
+): Placed {
+  const { envelope } = slice;
+  const timelineFrameOf = (sourceSec: number) =>
+    (envelope.timelineStartSec +
+      (sourceSec - envelope.sourceStartSec) * scale) *
+    sampleRate;
+  const pcmStartExact = timelineFrameOf(
+    chunkFileStartSec(
+      slice.chunk.index,
+      descriptor.chunk_sec,
+      descriptor.overlap_ms,
+    ),
+  );
+  const pcmStartFrame = Math.ceil(pcmStartExact - 1e-6);
+  const startFrame = Math.max(
+    pcmStartFrame,
+    slice.firstOfClip
+      ? Math.round(envelope.timelineStartSec * sampleRate)
+      : Math.round(timelineFrameOf(slice.sourceStartSec)),
+  );
+  const endFrame = slice.lastOfClip
+    ? Math.round(envelope.timelineEndSec * sampleRate)
+    : Math.round(timelineFrameOf(slice.sourceEndSec));
+  return {
+    slice,
+    chunkKey: chunkRefKey(slice.chunk),
+    startFrame,
+    endFrame,
+    pcmStartFrame,
+    drift: { scale, pcmStartExact },
   };
 }
 
@@ -229,6 +282,8 @@ export function buildProxyLayout(
       placed.pcmStartFrame,
       placed.startFrame,
       placed.endFrame,
+      // A rate change keeps the frames but not the samples in them.
+      ...(placed.drift ? [placed.drift.scale] : []),
     ];
     const base = JSON.stringify(tuple);
     const ordinal = seen.get(base) ?? 0;
@@ -259,6 +314,7 @@ export function buildProxyLayout(
       startFrame: placed.startFrame,
       endFrame: placed.endFrame,
       pcmStartFrame: placed.pcmStartFrame,
+      ...(placed.drift && { drift: placed.drift }),
     });
   }
   ids.retainOnly(live);

@@ -18,6 +18,24 @@ export interface ClipFade {
   /** Off-speaker (automatic) mute spans in source seconds; see `automaticGainAt`. */
   readonly automaticMute?: readonly AutomaticMuteSpan[];
   readonly gainLinear?: number;
+  /** Timeline seconds per source second of a drifting clip (#5589); absent at rate 1. */
+  readonly timeScale?: number;
+}
+
+/** The source second under timeline `sec` of `clip`, at its rate. */
+function sourceSecAt(clip: ClipFade, sec: number): number {
+  const scale = clip.timeScale ?? 1;
+  return scale === 1
+    ? (clip.sourceStartSec ?? 0) + sec - clip.timelineStartSec
+    : (clip.sourceStartSec ?? 0) + (sec - clip.timelineStartSec) / scale;
+}
+
+/** The timeline second `clip` plays source second `at` at. */
+function timelineSecOf(clip: ClipFade, at: number): number {
+  const scale = clip.timeScale ?? 1;
+  return scale === 1
+    ? at + (clip.timelineStartSec - (clip.sourceStartSec ?? 0))
+    : clip.timelineStartSec + (at - (clip.sourceStartSec ?? 0)) * scale;
 }
 
 /** One automatic off-speaker mute in source seconds: `SourceMuteEnvelope` in `engines/audio.py`. */
@@ -169,19 +187,13 @@ export function muteGainAt(spans: readonly MuteSpan[], sec: number): number {
 /** The mute at timeline `sec` of a clip that carries spans. */
 function clipMuteGainAt(clip: ClipFade, sec: number): number {
   if (!clip.mute?.length) return 1;
-  return muteGainAt(
-    clip.mute,
-    (clip.sourceStartSec ?? 0) + sec - clip.timelineStartSec,
-  );
+  return muteGainAt(clip.mute, sourceSecAt(clip, sec));
 }
 
 /** The off-speaker gain at timeline `sec` of a clip that carries regions. */
 function clipAutomaticGainAt(clip: ClipFade, sec: number): number {
   if (!clip.automaticMute?.length) return 1;
-  return automaticGainAt(
-    clip.automaticMute,
-    (clip.sourceStartSec ?? 0) + sec - clip.timelineStartSec,
-  );
+  return automaticGainAt(clip.automaticMute, sourceSecAt(clip, sec));
 }
 
 /** What `fade_duration` in `engines/audio.py` renders: no fade longer than half its clip. */
@@ -300,14 +312,13 @@ export function gainBreakpoints(
       edgeStep(fadeOut, clip.fadeOutCurve),
     ],
   ];
-  const shift = clip.timelineStartSec - (clip.sourceStartSec ?? 0);
   for (const span of clip.mute ?? []) {
     const edges = [
       span.start,
       span.start + span.fadeOutSec,
       span.end - span.fadeInSec,
       span.end,
-    ].map((at) => at + shift);
+    ].map((at) => timelineSecOf(clip, at));
     times.push(
       ...edges,
       edges[0]! - STEP_HOLD_SEC,
@@ -322,7 +333,7 @@ export function gainBreakpoints(
       span.start + span.fadeOutSec,
       span.end - span.fadeInSec,
       span.end,
-    ].map((at) => at + shift);
+    ].map((at) => timelineSecOf(clip, at));
     times.push(
       ...edges,
       edges[0]! - STEP_HOLD_SEC,
