@@ -507,7 +507,7 @@ enforced-by:
 
 A hole is typically the aligner's lag, milliseconds to about 2 s, so the preview and the export differ there only by the room tone the export lays in.
 
-A clip whose timing carries `drift_ppm` (#5589) plays at its rate, as the render's `VarispeedAudio` plays it: `audio/proxyMath.ts` schedules each chunk where its source lands at `1 + drift_ppm / 1e6` timeline seconds per source second, its edge fades and mutes run on its source clock, and `audio/chunkSupplier.ts` resamples each decoded chunk onto its timeline frames (`audio/varispeed.ts`: a 32-tap Kaiser-windowed sinc, within about -80 dB of the exact signal below 16 kHz). Pitch moves by the same tiny ratio, at most 1000 ppm (under 2 cents), as on a tape varispeed.
+A clip whose timing carries `drift_ppm` (#5589) plays at its rate, as the render's `VarispeedAudio` plays it: `audio/proxyMath.ts` schedules each chunk where its source lands at `1 + drift_ppm / 1e6` timeline seconds per source second, its edge fades and mutes run on its source clock, and `audio/chunkSupplier.ts` resamples each decoded chunk onto its timeline frames (`audio/varispeed.ts`: a 32-tap Kaiser-windowed sinc, within about -80 dB of the exact signal below 16 kHz). It resamples in half-second slices, the one under the playhead first and then one per task, so a minute-long chunk never blocks the page. Pitch moves by the same tiny ratio, at most 1000 ppm (under 2 cents), as on a tape varispeed.
 
 
 ## Waveforms (pyramid tiles)

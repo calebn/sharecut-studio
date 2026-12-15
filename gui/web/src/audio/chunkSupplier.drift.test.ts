@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { clipRow, descriptor, manifestOf } from "../test/proxyFixtures";
-import { ChunkSupplier, type DecodedChunk } from "./chunkSupplier";
+import {
+  ChunkSupplier,
+  type DecodedChunk,
+  type SupplyDiagnostic,
+} from "./chunkSupplier";
 import { buildProxyLayout, SegmentIdInterner } from "./proxyLayout";
 import { chunkFileStartSec } from "./proxyMath";
 import { SignedRateCore } from "./transport/transportProcessor.js";
@@ -17,11 +21,12 @@ const TONE_HZ = 220;
 const tone = (sourceSec: number) =>
   0.5 * Math.sin(2 * Math.PI * TONE_HZ * sourceSec);
 
-function decodedTone(index: number): DecodedChunk {
+function decodedTone(index: number, cutFrames = 0): DecodedChunk {
   const start = Math.round(
     chunkFileStartSec(index, CHUNK_SEC, OVERLAP_MS) * SR,
   );
-  const length = Math.round((CHUNK_SEC + 2 * (OVERLAP_MS / 1000)) * SR);
+  const length =
+    Math.round((CHUNK_SEC + 2 * (OVERLAP_MS / 1000)) * SR) - cutFrames;
   const data = Float32Array.from({ length }, (_, i) => tone((start + i) / SR));
   return {
     length,
@@ -30,7 +35,7 @@ function decodedTone(index: number): DecodedChunk {
   };
 }
 
-function rig() {
+function rig(timers: (() => void)[] = [], cutLastChunk = 0) {
   const manifest = manifestOf({
     host: descriptor("rrrr", CHUNK_SEC, OVERLAP_MS, 2),
   });
@@ -61,6 +66,8 @@ function rig() {
     glideFrames: 0,
   });
   const fetched: number[] = [];
+  const failures: string[] = [];
+  const diagnostics: SupplyDiagnostic[] = [];
   const starved: number[] = [];
   let evicted = 0;
   let loads = 0;
@@ -70,7 +77,11 @@ function rig() {
         fetched.push(ref.index);
         return new ArrayBuffer(ref.index + 1);
       },
-      decode: async (bytes) => decodedTone(bytes.byteLength - 1),
+      decode: async (bytes) =>
+        decodedTone(
+          bytes.byteLength - 1,
+          bytes.byteLength === 2 ? cutLastChunk : 0,
+        ),
       load: (segmentId, startFrame, channels) => {
         loads += 1;
         const res = core.load({ segmentId, startFrame, channels });
@@ -90,8 +101,12 @@ function rig() {
         sounding: core.state === "playing" || core.state === "priming",
       }),
       sampleRate: SR,
+      setTimer: (fn) => timers.push(fn),
     },
-    { onFailure: () => undefined },
+    {
+      onFailure: (f) => failures.push(f.kind),
+      onDiagnostic: (d) => diagnostics.push(d),
+    },
   );
   supplier.setTable(built.table);
   core.setLayout(built.layout);
@@ -132,6 +147,8 @@ function rig() {
     render,
     settle,
     stats: () => ({ evicted, loads }),
+    failures,
+    diagnostics,
   };
 }
 
@@ -169,5 +186,53 @@ describe("ChunkSupplier plays a drifting clip at its rate (#5589)", () => {
       worst = Math.max(worst, Math.abs((out[i] as number) - tone(sourceSec)));
     }
     expect(worst).toBeLessThan(1e-4);
+  });
+
+  it("resamples the rest of each segment in later tasks, nearest the playhead first", async () => {
+    const timers: (() => void)[] = [];
+    const r = rig(timers);
+    r.core.seek(31000);
+    await r.ask();
+    // One half-second slice per segment loads at once.
+    expect(r.stats().loads).toBe(2);
+    while (timers.length > 0) timers.shift()?.();
+    // Segment 1 is 32032 frames from its start; segment 0 runs from the
+    // playhead to its end, then back to frame 0.
+    expect(r.stats().loads).toBe(9 + 9);
+    r.core.seek(1000);
+    r.core.play({ prime: false });
+    const out = await r.render(2048);
+    expect(r.starved).toEqual([]);
+    expect(r.stats().loads).toBe(18);
+    for (let i = 0; i < out.length; i++)
+      expect(out[i]).toBeCloseTo(tone((1000 + i) / SR / DRIFT_SCALE), 4);
+  });
+
+  it("drops the queued slices of a segment that left the table", async () => {
+    const timers: (() => void)[] = [];
+    const r = rig(timers);
+    r.core.seek(31000);
+    await r.ask();
+    r.supplier.setTable(new Map());
+    while (timers.length > 0) timers.shift()?.();
+    expect(r.stats().loads).toBe(2);
+  });
+
+  // Chunk 1 holds source 3.8 s to 8.2 s; cutting 1680 frames ends it at 7.99 s.
+  it("pads a chunk a little short of its segment with silence", async () => {
+    const r = rig([], 1680);
+    r.core.seek(32032);
+    await r.ask();
+    expect(r.failures).toEqual([]);
+    const padded = r.diagnostics.find((d) => d.kind === "padded");
+    expect(padded?.frames).toBeGreaterThan(70);
+    expect(padded?.frames).toBeLessThan(0.1 * SR);
+  });
+
+  it("fails a chunk short of its segment by more than the tolerance", async () => {
+    const r = rig([], 1680 + SR);
+    r.core.seek(32032);
+    await r.ask();
+    expect(r.failures).toEqual(["short"]);
   });
 });
