@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../../../state/dawStore";
 import { COMMENTER_CAPABILITIES } from "../../../test/fixtures";
 import { seedScript } from "../../../test/scriptHostKit";
+import { selectWord } from "../../../test/selectWord";
 import { ScriptHost } from "./ScriptHost";
 
 const seekTransport = vi.hoisted(() => vi.fn());
@@ -97,7 +98,7 @@ describe("ScriptHost guest matrix", () => {
     expect(
       screen.getByText("You can comment and suggest edits"),
     ).toBeInTheDocument();
-    await userEvent.click(word("back"));
+    await selectWord(userEvent, word("back"));
     expect(useDawStore.getState().selection).toMatchObject({
       kind: "transcriptRange",
       startWordIndex: 1,
@@ -147,7 +148,7 @@ describe("ScriptHost guest matrix", () => {
     });
     render(<ScriptHost />);
     expect(screen.queryByText(/Read only/)).toBeNull();
-    await userEvent.click(word("back"));
+    await selectWord(userEvent, word("back"));
     expect(useDawStore.getState().selection?.kind).toBe("transcriptRange");
     expect(speakers().length).toBeGreaterThan(0);
     expect(await fixOpens()).toBe(true);

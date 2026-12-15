@@ -25,6 +25,7 @@ import {
 } from "../e2e/stageNav";
 import { setTheme, type Theme, withAppearance } from "../e2e/theme";
 import { inspectTrack } from "../e2e/trackHeader";
+import { selectWord } from "../e2e/transcriptEdit";
 
 test.use({ hasTouch: true, actionTimeout: 15_000 });
 test.describe.configure({ timeout: 600_000 });
@@ -649,7 +650,7 @@ test("pending-edit and transcript-word Inspector bodies keep every control reach
     await stagePhone.showText(page);
     const word = page.locator(".sys-script-body .sys-script-word").first();
     await expect(word).toBeVisible();
-    await word.click();
+    await selectWord(page, word);
     await inspectSelection(page);
     await scanSelection("Suppress", "text");
     return reports.join("\n\n");

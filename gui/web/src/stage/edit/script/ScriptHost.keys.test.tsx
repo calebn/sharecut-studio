@@ -15,6 +15,7 @@ import {
   seedScript,
   TWO_LANE_CLIPS,
 } from "../../../test/scriptHostKit";
+import { selectWord } from "../../../test/selectWord";
 import type { EditBoundaryView, PendingEditView } from "../../../types/project";
 import { ScriptHost } from "./ScriptHost";
 
@@ -72,7 +73,7 @@ describe("ScriptHost Escape order", () => {
       screen.queryByRole("button", { name: "Clear selection" });
     expect(clear()).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: "friends" }));
+    await selectWord(user, screen.getByRole("button", { name: "friends" }));
     expect(useDawStore.getState().selection).toMatchObject({
       kind: "transcriptRange",
     });

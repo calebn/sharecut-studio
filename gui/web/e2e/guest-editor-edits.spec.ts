@@ -14,6 +14,7 @@ import { expectFeedback } from "./feedback";
 import { withSharedProject } from "./guestLink";
 import { openGuestShare } from "./shareNavigation";
 import { deliverPage, goToStage } from "./stageNav";
+import { selectWord } from "./transcriptEdit";
 
 /**
  * An Editor on a review link edits the host's episode with the hand edits the
@@ -146,7 +147,7 @@ async function commenterSuggestsCut(
   commenter: Page,
   text: string,
 ): Promise<void> {
-  await word(commenter, text).first().click();
+  await selectWord(commenter, word(commenter, text).first());
   const sent = commenter.waitForResponse(isCommand("EditSelectedRange"));
   await bar(commenter).getByRole("button", { name: "Suggest a cut" }).click();
   expect((await sent).status()).toBe(200);
@@ -169,7 +170,7 @@ test("an Editor's Cut lands on the host's episode and Undo on the toast takes it
     ["editor"],
     async ([host, guest], links, projectPath) => {
       await openGuestShare(guest!, links.editor!);
-      await word(guest!, "uncle").first().click();
+      await selectWord(guest!, word(guest!, "uncle").first());
       const highlight = guest!.locator(
         '.lane-row[data-track-id="reference"] .range-overlay',
       );
@@ -213,7 +214,7 @@ test("an Editor's Cut on a phone lands on the host's episode and Undo on the toa
         .getByRole("group", { name: "Edit surface" })
         .getByRole("button", { name: "Script" })
         .tap();
-      await word(guest!, "uncle").first().tap();
+      await selectWord(guest!, word(guest!, "uncle").first());
       const sent = guest!.waitForResponse(isCommand("EditSelectedRange"));
       await bar(guest!).getByRole("button", { name: "Cut", exact: true }).tap();
       expect((await sent).status()).toBe(200);
@@ -312,7 +313,7 @@ test("an Editor's Mute lands on the host's episode, and Undo and Redo take back 
       );
       await openGuestShare(guest!, links.editor!);
       await expect(guest!.getByLabel("Chapter Hosts")).toBeVisible();
-      await word(guest!, "moody").first().click();
+      await selectWord(guest!, word(guest!, "moody").first());
       await bar(guest!).getByRole("button", { name: "More" }).click();
       const sent = guest!.waitForResponse(isCommand("EditSelectedRange"));
       await guest!.getByRole("menuitem", { name: "Mute" }).click();
@@ -451,7 +452,7 @@ test("an Editor puts back the host's approved cut, and reads why their own range
         script(host!).getByRole("button", { name: /^Cut, .* removed$/ }),
       ).toHaveCount(0);
 
-      await word(guest!, "moody").first().click();
+      await selectWord(guest!, word(guest!, "moody").first());
       await pressCut(guest!, "EditSelectedRange");
       await expect(seam).toHaveCount(3);
       await seam.last().click();
@@ -475,7 +476,7 @@ test("an Editor fixes a word and replaces one match, the host sees both, and Und
     ["editor"],
     async ([host, guest], links) => {
       await openGuestShare(guest!, links.editor!);
-      await word(guest!, "uncle").first().click();
+      await selectWord(guest!, word(guest!, "uncle").first());
       await bar(guest!).getByRole("button", { name: "Fix text" }).click();
       const field = script(guest!).getByRole("textbox", { name: "Fix text" });
       await expect(field).toHaveValue("uncle");
@@ -521,7 +522,7 @@ test("a Commenter link offers no Fix text and never reads Host project required"
     ["commenter"],
     async ([, guest], links) => {
       await openGuestShare(guest!, links.commenter!);
-      await word(guest!, "uncle").first().click();
+      await selectWord(guest!, word(guest!, "uncle").first());
       await expect(bar(guest!).getByRole("button")).toHaveCount(2);
       await expect(
         bar(guest!).getByRole("button", { name: "Suggest a cut" }),

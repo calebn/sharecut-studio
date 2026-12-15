@@ -388,6 +388,7 @@ describe("stable callback source governance", () => {
       "stage/edit/script/useScriptPlayback.ts:onUserScroll",
       "stage/edit/script/useScriptSelection.ts:onCaret",
       "stage/edit/script/useScriptSelection.ts:onClearSelection",
+      "stage/edit/script/useScriptSelection.ts:onDeleteBefore",
       "stage/edit/script/useScriptSelection.ts:onSeamSelect",
       "stage/edit/script/useScriptSelection.ts:onSelect",
       "stage/edit/script/useScriptSelection.ts:onSuggestionSelect",

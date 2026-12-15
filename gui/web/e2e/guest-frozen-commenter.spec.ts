@@ -17,6 +17,7 @@ import {
   type ReviewShareRole,
 } from "./shareNavigation";
 import { parseTimecodeSec } from "./timecode";
+import { pressWordThatCannotSelect, selectWord } from "./transcriptEdit";
 import { withBrowserPages } from "./twoBrowserPages";
 
 /**
@@ -166,7 +167,7 @@ for (const { name, options } of SIZES) {
               localStorage.getItem("sharecut.roleHintSeen.commenter"),
             ]),
           ).toEqual(["1", null]);
-          await word(guest, "uncle").first().click();
+          await selectWord(guest, word(guest, "uncle").first());
           await expect(
             bar(guest).getByRole("button", { name: "Comment" }),
           ).toBeVisible();
@@ -269,7 +270,7 @@ for (const { name, options } of SIZES) {
               body: JSON.stringify({ detail: PUBLISHED_COPY }),
             }),
           );
-          await word(guest, "uncle").first().click();
+          await selectWord(guest, word(guest, "uncle").first());
           await bar(guest)
             .getByRole("button", { name: "Suggest a cut" })
             .click();
@@ -290,7 +291,7 @@ for (const { name, options } of SIZES) {
           await expect(guest.locator(".sys-role-hint [role=note]")).toHaveText(
             LIVE_HINT,
           );
-          await word(guest, "uncle").first().click();
+          await selectWord(guest, word(guest, "uncle").first());
           await expect(
             bar(guest).getByRole("button", { name: "Suggest a cut" }),
           ).toBeVisible();
@@ -301,7 +302,7 @@ for (const { name, options } of SIZES) {
     test("a Viewer has no selection bar", async ({ browser }) => {
       await withLink(browser, options, "viewer", true, async (guest, token) => {
         await openGuestShare(guest, token);
-        await word(guest, "uncle").first().click();
+        await pressWordThatCannotSelect(guest, word(guest, "uncle").first());
         await expect(bar(guest)).toHaveCount(0);
       });
     });
@@ -373,7 +374,7 @@ for (const { name, options } of SIZES) {
             projectPath,
           );
 
-          await word(guest, "uncle").first().click();
+          await selectWord(guest, word(guest, "uncle").first());
           const sent = guest.waitForResponse(
             (res) =>
               isDocumentCommand(res.request()) &&

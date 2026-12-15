@@ -5,7 +5,11 @@ import { expectPageAxeClean } from "./axe";
 import { e2eProjectPath } from "./env";
 import type { Finger } from "./finger";
 import { inspectSelectionByKey, openProject } from "./stageNav";
-import { openScript, withDocumentCommandTypes } from "./transcriptEdit";
+import {
+  openScript,
+  selectWord,
+  withDocumentCommandTypes,
+} from "./transcriptEdit";
 
 function transcripts(): unknown {
   const stored = JSON.parse(
@@ -22,7 +26,7 @@ function transcripts(): unknown {
 async function openWordbar(page: Page) {
   await openProject(page, e2eProjectPath);
   const list = await openScript(page);
-  await list.locator(".sys-script-word").first().click();
+  await selectWord(page, list.locator(".sys-script-word").first());
   await inspectSelectionByKey(page);
   const end = page.getByRole("spinbutton", { name: "Word end" });
   await expect(end).toBeEnabled();

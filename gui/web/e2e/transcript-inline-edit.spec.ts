@@ -9,7 +9,12 @@ import { setRootFontSize } from "./rootFontSize";
 import { scriptScrollTo } from "./scriptBarFlow";
 import { withShareableProject } from "./shareableProject";
 import { openProject, phone } from "./stageNav";
-import { openScript, withDocumentCommandTypes } from "./transcriptEdit";
+import {
+  longPressAt,
+  openScript,
+  selectWord,
+  withDocumentCommandTypes,
+} from "./transcriptEdit";
 
 test.describe("Script Fix text", () => {
   test("F2 on a focused word opens Fix text and Escape gives the word back its focus", async ({
@@ -427,7 +432,7 @@ for (const cell of SIDEWAYS_PHONES) {
               await scriptScrollTo(page, 0);
               await word.scrollIntoViewIfNeeded();
               if ((await word.getAttribute("data-selected")) === null)
-                await tapCentre(page, word);
+                await selectWord(page, word);
               await expect(word).toHaveAttribute("data-selected", "");
               await scriptScrollTo(page, at);
               const isShort = await page.evaluate(() =>
@@ -534,7 +539,7 @@ for (const cell of SIDEWAYS_PHONES) {
         await openProject(page, projectPath);
         await phone.showText(page);
         const word = page.locator(".sys-script-body .sys-script-word").first();
-        await tapCentre(page, word);
+        await selectWord(page, word);
         const dismiss = page.locator(".sys-coach-tip--at button");
         await expect(dismiss.first()).toBeVisible();
         const reach = await dismiss.first().evaluate((el) => {
@@ -575,7 +580,7 @@ test.describe("A word selected low in the Script, scrolled out below, at 1180x60
           .locator(".sys-script-body .sys-script-word")
           .nth(LOW_WORD);
         await word.scrollIntoViewIfNeeded();
-        await tapCentre(page, word);
+        await selectWord(page, word);
         await expect(word).toHaveAttribute("data-selected", "");
         await scriptScrollTo(page, 0);
         await expect(
@@ -627,7 +632,7 @@ for (const cell of SIDEWAYS_PHONES) {
         const word = page
           .locator(".sys-script-body .sys-script-word")
           .nth(SIDEWAYS_WORDS);
-        await word.evaluate((node) => (node as HTMLElement).click());
+        await selectWord(page, word);
         await expect(word).toHaveAttribute("data-selected", "");
         await expect(page.locator(FLOATING_BAR)).toHaveCount(0);
         const dock = page.locator(EDIT_DOCK);
@@ -703,6 +708,17 @@ const DOCK_CELLS = [
   { name: "1024x450", width: 1024, height: 450 },
 ] as const;
 
+async function longPressWord(
+  page: Page,
+  at: { x: number; y: number; key: string },
+) {
+  await longPressAt(
+    page,
+    { x: at.x, y: at.y },
+    page.locator(`.sys-script-word[data-word-key="${at.key}"]`),
+  );
+}
+
 async function reachable(
   page: Page,
   selector: string,
@@ -765,7 +781,7 @@ for (const cell of DOCK_CELLS) {
       await setRootFontSize(page, 32);
     }
 
-    test("with nothing selected there is no dock, and a tap selects a word, a clip, and shift-drag selects words", async ({
+    test("with nothing selected there is no dock, and a long press selects a word, a tap selects a clip, and shift-drag selects words", async ({
       page,
     }) => {
       test.setTimeout(240000);
@@ -779,7 +795,7 @@ for (const cell of DOCK_CELLS) {
         const base = await padding();
         const word = await reachable(page, ".sys-script-word");
         expect(word, "a word is hit-testable at rest").not.toBeNull();
-        await page.touchscreen.tap(word!.x, word!.y);
+        await longPressWord(page, word!);
         await expect(
           page.locator(`.sys-script-word[data-word-key="${word!.key}"]`),
         ).toHaveAttribute("data-selected", "");
@@ -822,7 +838,7 @@ for (const cell of DOCK_CELLS) {
           .evaluate((node) => getComputedStyle(node).marginBottom);
         const word = await reachable(page, ".sys-script-word");
         expect(word).not.toBeNull();
-        await page.touchscreen.tap(word!.x, word!.y);
+        await longPressWord(page, word!);
         const dock = page.locator(EDIT_DOCK);
         await expect(dock).toBeVisible();
         const chrome = await page.evaluate((selector) => {
@@ -850,7 +866,7 @@ for (const cell of DOCK_CELLS) {
           "[data-selected]",
         );
         expect(other, "another word stays tappable").not.toBeNull();
-        await page.touchscreen.tap(other!.x, other!.y);
+        await longPressWord(page, other!);
         await expect(
           page.locator(`.sys-script-word[data-word-key="${other!.key}"]`),
         ).toHaveAttribute("data-selected", "");
@@ -861,7 +877,7 @@ for (const cell of DOCK_CELLS) {
         await expect(dock).toHaveCount(0);
         await page.keyboard.press("Escape");
         const again = await reachable(page, ".sys-script-word");
-        await page.touchscreen.tap(again!.x, again!.y);
+        await longPressWord(page, again!);
         await expect(dock).toBeVisible();
         await page.keyboard.press("Escape");
         await expect(dock).toHaveCount(0);
@@ -913,7 +929,7 @@ for (const cell of [...DOCK_CELLS, ...SHORT_CELLS]) {
         const base = await marginOf();
         const word = await reachable(page, ".sys-script-word");
         expect(word).not.toBeNull();
-        await page.touchscreen.tap(word!.x, word!.y);
+        await longPressWord(page, word!);
         const dock = page.locator(EDIT_DOCK);
         await expect(dock).toBeVisible();
         await page.evaluate(
@@ -1091,7 +1107,7 @@ test.describe("Short-frame band sweep at 800px and 200% text", () => {
         );
         const word = await reachable(page, ".sys-script-word");
         expect(word, `word reachable at height ${height}`).not.toBeNull();
-        await page.touchscreen.tap(word!.x, word!.y);
+        await longPressWord(page, word!);
         const dock = page.locator(EDIT_DOCK);
         await expect(dock).toBeVisible();
         await expect(page.locator(FLOATING_BAR)).toHaveCount(0);

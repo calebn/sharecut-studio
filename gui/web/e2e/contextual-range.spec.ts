@@ -16,7 +16,7 @@ import {
   openProjectDialog,
   selectRangeSec,
 } from "./stageNav";
-import { openScript } from "./transcriptEdit";
+import { openScript, selectWord } from "./transcriptEdit";
 
 function repeatedProject(prefix: string) {
   const copy = createRelocatedE2eProject(prefix);
@@ -473,7 +473,7 @@ test("a word picked in the Script and inspected on the desktop shows Word timing
     await page.setViewportSize({ width: 1440, height: 900 });
     await openHostShare(page, projectPath);
     const list = await openScript(page);
-    await list.locator(".sys-script-word").first().click();
+    await selectWord(page, list.locator(".sys-script-word").first());
     await inspectSelectionByKey(page);
     await expect(
       page.getByRole("dialog", { name: "Inspector", exact: true }),

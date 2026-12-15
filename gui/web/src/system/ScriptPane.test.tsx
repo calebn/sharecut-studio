@@ -99,10 +99,79 @@ describe("ScriptPane words", () => {
     const user = userEvent.setup();
     const onCaret = vi.fn();
     const onSeek = vi.fn();
-    render(<ScriptPane {...props({ onCaret, onSeek })} />);
+    const onSelect = vi.fn();
+    render(<ScriptPane {...props({ onCaret, onSeek, onSelect })} />);
     await user.click(word("small"));
     expect(onCaret.mock.calls).toEqual([[12]]);
     expect(onSeek.mock.calls).toEqual([[12]]);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("selects the word on a double-click and its sentence on a triple-click", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    render(<ScriptPane {...props({ onSelect })} />);
+    await user.dblClick(word("small"));
+    expect(onSelect.mock.calls).toEqual([[words(12, 12)]]);
+    onSelect.mockClear();
+    await user.tripleClick(word("small"));
+    expect(onSelect.mock.calls.at(-1)?.[0]).toMatchObject({ kind: "words" });
+    expect(onSelect.mock.calls.at(-1)?.[0]).not.toEqual(words(12, 12));
+  });
+
+  it("hands Backspace with a caret to onDeleteBefore and takes the key", () => {
+    const onDeleteBefore = vi.fn(() => true);
+    render(
+      <ScriptPane {...props({ onDeleteBefore, carets: [{ before: 12 }] })} />,
+    );
+    const notTaken = fireEvent.keyDown(word("small"), { key: "Backspace" });
+    expect(onDeleteBefore.mock.calls).toEqual([[12]]);
+    expect(notTaken).toBe(false);
+  });
+
+  it("leaves Backspace to the page when the host declines it", () => {
+    const onDeleteBefore = vi.fn(() => false);
+    render(
+      <ScriptPane {...props({ onDeleteBefore, carets: [{ before: 12 }] })} />,
+    );
+    const notTaken = fireEvent.keyDown(word("small"), { key: "Backspace" });
+    expect(onDeleteBefore).toHaveBeenCalledOnce();
+    expect(notTaken).toBe(true);
+  });
+
+  it("does not offer Backspace to the host with a selection, a held key or a modifier", async () => {
+    const user = userEvent.setup();
+    const onDeleteBefore = vi.fn(() => true);
+    const { rerender } = render(
+      <ScriptPane
+        {...props({
+          onDeleteBefore,
+          selection: words(12, 13),
+          carets: [{ before: 12 }],
+        })}
+      />,
+    );
+    word("small (selected)").focus();
+    await user.keyboard("{Backspace}");
+    rerender(
+      <ScriptPane {...props({ onDeleteBefore, carets: [{ before: 12 }] })} />,
+    );
+    const focused = word("small");
+    focused.focus();
+    fireEvent.keyDown(focused, { key: "Backspace", repeat: true });
+    await user.keyboard("{Control>}{Backspace}{/Control}");
+    await user.keyboard("{Alt>}{Backspace}{/Alt}");
+    await user.keyboard("{Shift>}{Backspace}{/Shift}");
+    expect(onDeleteBefore).not.toHaveBeenCalled();
+  });
+
+  it("does not offer Backspace to the host without a caret", async () => {
+    const user = userEvent.setup();
+    const onDeleteBefore = vi.fn(() => true);
+    render(<ScriptPane {...props({ onDeleteBefore })} />);
+    word("small").focus();
+    await user.keyboard("{Backspace}");
+    expect(onDeleteBefore).not.toHaveBeenCalled();
   });
 
   it("extends from the caret on a Shift-click, and from the anchor once selected", async () => {
@@ -367,8 +436,7 @@ describe("ScriptPane keyboard", () => {
     await user.click(word("Welcome"));
     await user.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}");
     await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
-    // The click selected the word at once; the plain arrows then moved only the caret.
-    expect(onSelect.mock.calls).toEqual([[words(0, 0)], [words(3, 4)]]);
+    expect(onSelect.mock.calls).toEqual([[words(3, 4)]]);
     expect(word("back")).not.toHaveFocus();
   });
 

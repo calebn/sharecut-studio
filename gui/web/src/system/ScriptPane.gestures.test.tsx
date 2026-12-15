@@ -178,7 +178,7 @@ describe("ScriptPane mouse drag", () => {
     expect(onSelectionStart).not.toHaveBeenCalled();
   });
 
-  it("is a click when the pointer stays inside the slop: the word is selected and the playhead seeks", () => {
+  it("is a click when the pointer stays inside the slop: the caret lands on the word and the playhead seeks", () => {
     const { onSelect, onSeek, onCaret, onSelectionStart, body } = setup();
     const target = word("small");
     fireEvent.pointerDown(target, { ...MOUSE, ...centre(12) });
@@ -192,7 +192,7 @@ describe("ScriptPane mouse drag", () => {
     expect(onSelectionStart).not.toHaveBeenCalled();
     expect(onCaret.mock.calls).toEqual([[12]]);
     expect(onSeek.mock.calls).toEqual([[12]]);
-    expect(onSelect.mock.calls).toEqual([[words(12, 12)]]);
+    expect(onSelect).not.toHaveBeenCalled();
     expect(body).not.toHaveAttribute("data-selecting");
   });
 
@@ -208,7 +208,7 @@ describe("ScriptPane mouse drag", () => {
     expect(onCaret).toHaveBeenCalledTimes(1);
   });
 
-  it("never carries the swallow over: a click that arrives later with no pointerdown selects", () => {
+  it("never carries the swallow over: a click that arrives later with no pointerdown places the caret", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { body, onSelect, onCaret } = setup();
     drag(stop(12), 12, 14);
@@ -216,8 +216,8 @@ describe("ScriptPane mouse drag", () => {
     onSelect.mockClear();
     advance(200);
     fireEvent.click(stop(20), { detail: 0 });
-    expect(onCaret).toHaveBeenCalledTimes(1);
-    expect(onSelect.mock.calls).toEqual([[words(20, 20)]]);
+    expect(onCaret.mock.calls).toEqual([[20]]);
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it("drops a pending swallow when the gestures switch off and back on", () => {
@@ -231,22 +231,23 @@ describe("ScriptPane mouse drag", () => {
     onSelect.mockClear();
     onCaret.mockClear();
     fireEvent.click(stop(20), { detail: 1 });
-    expect(onCaret).toHaveBeenCalledTimes(1);
-    expect(onSelect.mock.calls).toEqual([[words(20, 20)]]);
+    expect(onCaret.mock.calls).toEqual([[20]]);
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it("after an Escape the swallow waits for the real release, then ends with it", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const { body, onSelect } = setup();
+    const { body, onSelect, onCaret } = setup();
     drag(stop(12), 12, 14);
     fireEvent.keyDown(document.body, { key: "Escape" });
     advance(500);
     fireEvent.pointerUp(body, { ...MOUSE, ...centre(14) });
     fireEvent.click(stop(14), { detail: 1 });
-    expect(onSelect).not.toHaveBeenCalled();
+    expect(onCaret).not.toHaveBeenCalled();
     advance(200);
     fireEvent.click(stop(14), { detail: 0 });
-    expect(onSelect.mock.calls).toEqual([[words(14, 14)]]);
+    expect(onCaret.mock.calls).toEqual([[14]]);
+    expect(onSelect).not.toHaveBeenCalled();
   });
 
   it("puts focus on the word the drag ended on, so the keyboard goes on from the head", () => {
@@ -592,15 +593,16 @@ describe("ScriptPane touch", () => {
     ).toEqual(["Welcome", "back"]);
   });
 
-  it("a tap selects the word, and a second tap on it soon after is a double tap", () => {
-    const { onSelect, onFixText } = setup();
+  it("a tap places the caret, and a second tap on it soon after is a double tap", () => {
+    const { onCaret, onSelect, onFixText } = setup();
     const tap = () => {
       fireEvent.pointerDown(word("small"), { ...FINGER, ...centre(12) });
       fireEvent.pointerUp(word("small"), { ...FINGER, ...centre(12) });
       fireEvent.click(word("small"), { detail: 1 });
     };
     tap();
-    expect(onSelect.mock.calls).toEqual([[words(12, 12)]]);
+    expect(onCaret.mock.calls).toEqual([[12]]);
+    expect(onSelect).not.toHaveBeenCalled();
     expect(onFixText).not.toHaveBeenCalled();
     advance(349);
     tap();
@@ -612,7 +614,7 @@ describe("ScriptPane touch", () => {
   });
 
   it("starts a fresh tap after the selected word is cleared", () => {
-    const { onSelect, onFixText, rerender } = setup();
+    const { onCaret, onFixText, rerender } = setup();
     const tap = () => {
       fireEvent.pointerDown(stop(12), { ...FINGER, ...centre(12) });
       fireEvent.pointerUp(stop(12), { ...FINGER, ...centre(12) });
@@ -622,7 +624,7 @@ describe("ScriptPane touch", () => {
       <ScriptPane
         turns={SCRIPT_TURNS}
         selection={selection}
-        onSelect={onSelect}
+        onCaret={onCaret}
         onFixText={onFixText}
       />
     );
@@ -633,8 +635,23 @@ describe("ScriptPane touch", () => {
     rerender(pane(null));
     tap();
 
-    expect(onSelect.mock.calls).toEqual([[words(12, 12)], [words(12, 12)]]);
+    expect(onCaret.mock.calls).toEqual([[12], [12]]);
     expect(onFixText).not.toHaveBeenCalled();
+  });
+
+  it("a double tap selects the word when no Fix text is offered", () => {
+    const { onSelect, onCaret } = setup({ onFixText: undefined });
+    const tap = () => {
+      fireEvent.pointerDown(word("small"), { ...FINGER, ...centre(12) });
+      fireEvent.pointerUp(word("small"), { ...FINGER, ...centre(12) });
+      fireEvent.click(word("small"), { detail: 1 });
+    };
+    tap();
+    expect(onSelect).not.toHaveBeenCalled();
+    advance(100);
+    tap();
+    expect(onCaret).toHaveBeenCalledTimes(2);
+    expect(onSelect.mock.calls).toEqual([[words(12, 12)]]);
   });
 
   it("a pen double tap starts Fix text like a finger's, and a pen click does not", () => {
@@ -705,37 +722,37 @@ describe("ScriptPane touch tap snap", () => {
     fireEvent.scroll(body);
   };
 
-  it("a tap in a gap takes the nearest word: caret, seek and select once, and the click after it is swallowed", () => {
+  it("a tap in a gap takes the nearest word: caret and seek once, no selection, and the click after it is swallowed", () => {
     const { body, onCaret, onSeek, onSelect } = setup();
     tapAt(body, GAP);
     expect(onCaret.mock.calls).toEqual([[13]]);
     expect(onSeek.mock.calls).toEqual([[13]]);
-    expect(onSelect.mock.calls).toEqual([[words(13, 13)]]);
+    expect(onSelect).not.toHaveBeenCalled();
     fireEvent.click(stop(13), { detail: 1 });
-    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onCaret).toHaveBeenCalledTimes(1);
     expect(onSeek).toHaveBeenCalledTimes(1);
   });
 
   it("a tap nearer a turn's speaker row than its last word takes nothing, and one nearer the word takes the word", () => {
-    const { body, onSelect, onSeek } = setup();
+    const { body, onCaret, onSeek } = setup();
     tapAt(body, { clientX: 295, clientY: 100 });
-    expect(onSelect).not.toHaveBeenCalled();
+    expect(onCaret).not.toHaveBeenCalled();
     expect(onSeek).not.toHaveBeenCalled();
     tapAt(body, { clientX: 295, clientY: 96 });
-    expect(onSelect.mock.calls).toEqual([[words(19, 19)]]);
+    expect(onCaret.mock.calls).toEqual([[19]]);
   });
 
   it("a tap right of a line end takes its last word", () => {
-    const { body, onSelect } = setup();
+    const { body, onCaret } = setup();
     tapAt(body, { clientX: 298, clientY: 62 });
-    expect(onSelect.mock.calls).toEqual([[words(14, 14)]]);
+    expect(onCaret.mock.calls).toEqual([[14]]);
   });
 
   it("a tap beyond the caps takes nothing", () => {
-    const { body, onSelect, onSeek } = setup();
+    const { body, onCaret, onSeek } = setup();
     tapAt(body, { clientX: 304, clientY: 62 });
     tapAt(body, { clientX: 300, clientY: 400 });
-    expect(onSelect).not.toHaveBeenCalled();
+    expect(onCaret).not.toHaveBeenCalled();
     expect(onSeek).not.toHaveBeenCalled();
   });
 
@@ -748,105 +765,105 @@ describe("ScriptPane touch tap snap", () => {
   });
 
   it("mouse and pen at the same point take nothing", () => {
-    const { body, onSelect, onSeek } = setup();
+    const { body, onCaret, onSeek } = setup();
     tapAt(body, GAP, MOUSE);
     tapAt(body, GAP, PEN);
-    expect(onSelect).not.toHaveBeenCalled();
+    expect(onCaret).not.toHaveBeenCalled();
     expect(onSeek).not.toHaveBeenCalled();
   });
 
   it("a touch that moves 11 px is a scroll and takes nothing", () => {
-    const { body, onSelect } = setup();
+    const { body, onCaret } = setup();
     fireEvent.pointerDown(body, { ...FINGER, ...GAP });
     fireEvent.pointerMove(body, { ...FINGER, clientX: 177, clientY: 73 });
     fireEvent.pointerUp(body, { ...FINGER, clientX: 177, clientY: 73 });
-    expect(onSelect).not.toHaveBeenCalled();
+    expect(onCaret).not.toHaveBeenCalled();
   });
 
   it("a touch that drifts 10 px still taps", () => {
-    const { body, onSelect } = setup();
+    const { body, onCaret } = setup();
     fireEvent.pointerDown(body, { ...FINGER, ...GAP });
     fireEvent.pointerMove(body, { ...FINGER, clientX: 177, clientY: 72 });
     fireEvent.pointerUp(body, { ...FINGER, ...GAP });
-    expect(onSelect.mock.calls).toEqual([[words(13, 13)]]);
+    expect(onCaret.mock.calls).toEqual([[13]]);
   });
 
   it("a pointercancel takes nothing", () => {
-    const { body, onSelect } = setup();
+    const { body, onCaret } = setup();
     fireEvent.pointerDown(body, { ...FINGER, ...GAP });
     fireEvent.pointerCancel(body, { ...FINGER, ...GAP });
     fireEvent.pointerUp(body, { ...FINGER, ...GAP });
-    expect(onSelect).not.toHaveBeenCalled();
+    expect(onCaret).not.toHaveBeenCalled();
   });
 
   it("a lift after 500 ms takes nothing and starts no hold", () => {
-    const { body, onSelect, onSelectionStart } = setup();
+    const { body, onCaret, onSelectionStart } = setup();
     fireEvent.pointerDown(body, { ...FINGER, ...GAP });
     advance(500);
     fireEvent.pointerUp(body, { ...FINGER, ...GAP });
-    expect(onSelect).not.toHaveBeenCalled();
+    expect(onCaret).not.toHaveBeenCalled();
     expect(onSelectionStart).not.toHaveBeenCalled();
     expect(body).not.toHaveAttribute("data-selecting");
   });
 
   it("a lift at 499 ms still taps", () => {
-    const { body, onSelect } = setup();
+    const { body, onCaret } = setup();
     fireEvent.pointerDown(body, { ...FINGER, ...GAP });
     advance(499);
     fireEvent.pointerUp(body, { ...FINGER, ...GAP });
-    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onCaret).toHaveBeenCalledTimes(1);
   });
 
   it("a tap within 100 ms of the scroll a fling left takes nothing", () => {
-    const { body, onSelect } = setup();
+    const { body, onCaret } = setup();
     fling(body);
     advance(100);
     tapAt(body, GAP);
-    expect(onSelect).not.toHaveBeenCalled();
+    expect(onCaret).not.toHaveBeenCalled();
   });
 
   it("a tap 101 ms after that scroll takes the word", () => {
-    const { body, onSelect } = setup();
+    const { body, onCaret } = setup();
     fling(body);
     advance(101);
     tapAt(body, GAP);
-    expect(onSelect.mock.calls).toEqual([[words(13, 13)]]);
+    expect(onCaret.mock.calls).toEqual([[13]]);
   });
 
   it("a scroll that no fling left does not hold a tap back", () => {
-    const { body, onSelect } = setup();
+    const { body, onCaret } = setup();
     fireEvent.scroll(body);
     tapAt(body, GAP);
-    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(onCaret).toHaveBeenCalledTimes(1);
   });
 
   it("a tap on a word is not held back by a fling's scroll, and keeps its click", () => {
-    const { body, onSelect } = setup();
+    const { body, onCaret } = setup();
     fling(body);
     tapAt(stop(12), centre(12));
     fireEvent.click(stop(12), { detail: 1 });
-    expect(onSelect.mock.calls).toEqual([[words(12, 12)]]);
+    expect(onCaret.mock.calls).toEqual([[12]]);
   });
 
   it("a fling ends at the next touch: after a word tap and a scroll, a gap tap snaps", () => {
-    const { body, onSelect } = setup();
+    const { body, onCaret } = setup();
     fling(body);
     advance(200);
     tapAt(stop(12), centre(12));
-    onSelect.mockClear();
+    onCaret.mockClear();
     fireEvent.scroll(body);
     tapAt(body, GAP);
-    expect(onSelect.mock.calls).toEqual([[words(13, 13)]]);
+    expect(onCaret.mock.calls).toEqual([[13]]);
   });
 
   it("a refused tap clears the fling: the next scroll and gap tap snap", () => {
-    const { body, onSelect } = setup();
+    const { body, onCaret } = setup();
     fling(body);
     tapAt(body, GAP);
-    expect(onSelect).not.toHaveBeenCalled();
+    expect(onCaret).not.toHaveBeenCalled();
     fireEvent.scroll(body);
     tapAt(body, GAP);
-    expect(onSelect.mock.calls).toEqual([[words(13, 13)]]);
+    expect(onCaret.mock.calls).toEqual([[13]]);
   });
 
   it("after a gap press that never lifts, a same-id touch on a word still starts a hold", () => {
@@ -866,33 +883,33 @@ describe("ScriptPane touch tap snap", () => {
   });
 
   it("after a gap press that never lifts and 500 ms, a new touch on a word taps it", () => {
-    const { body, onSelect } = setup();
+    const { body, onCaret } = setup();
     fireEvent.pointerDown(body, { ...FINGER, ...GAP });
     advance(500);
     const other = { pointerId: 8, pointerType: "touch", isPrimary: true };
     fireEvent.pointerDown(stop(12), { ...other, ...centre(12) });
     fireEvent.pointerUp(stop(12), { ...other, ...centre(12) });
     fireEvent.click(stop(12), { detail: 1 });
-    expect(onSelect.mock.calls).toEqual([[words(12, 12)]]);
+    expect(onCaret.mock.calls).toEqual([[12]]);
   });
 
   it("a tap on a button takes nothing, wherever it is", () => {
-    const { onSelect, onSeek } = setup({
+    const { onCaret, onSeek } = setup({
       turns: patchWords(SCRIPT_TURNS, spanPatch(2, 4, { mark: CUT })),
     });
     tapAt(screen.getByRole("button", { name: /^Cut, / }), GAP);
-    expect(onSelect).not.toHaveBeenCalled();
+    expect(onCaret).not.toHaveBeenCalled();
     expect(onSeek).not.toHaveBeenCalled();
   });
 
   it("a tap inside the Fix text editor's own box takes nothing", () => {
-    const { onSelect, onSeek } = setup({
+    const { onCaret, onSeek } = setup({
       selection: words(12, 12),
       editing: { start: 12, end: 12 },
       renderEditor: () => <div>Fix text</div>,
     });
     tapAt(screen.getByText("Fix text"), GAP);
-    expect(onSelect).not.toHaveBeenCalled();
+    expect(onCaret).not.toHaveBeenCalled();
     expect(onSeek).not.toHaveBeenCalled();
   });
 
@@ -931,29 +948,29 @@ describe("ScriptPane touch tap snap", () => {
 
   it("a tap on the time button or the speaker row takes nothing", () => {
     const onSeekTurn = vi.fn();
-    const { onSelect, onSeek, body } = setup({ onSeekTurn });
+    const { onCaret, onSeek, body } = setup({ onSeekTurn });
     tapAt(screen.getByRole("button", { name: "Go to 12:04" }), GAP);
     const margin = body.querySelector<HTMLElement>(".sys-script-margin");
     if (!margin) throw new Error("no margin");
     tapAt(margin, GAP);
-    expect(onSelect).not.toHaveBeenCalled();
+    expect(onCaret).not.toHaveBeenCalled();
     expect(onSeek).not.toHaveBeenCalled();
     expect(onSeekTurn).not.toHaveBeenCalled();
   });
 
   it("a tap inside the Fix text editor takes nothing", () => {
-    const { onSelect, onSeek } = setup({
+    const { onCaret, onSeek } = setup({
       selection: words(12, 12),
       editing: { start: 12, end: 12 },
       renderEditor: () => <input aria-label="Fix text" defaultValue="small" />,
     });
     tapAt(screen.getByRole("textbox", { name: "Fix text" }), GAP);
-    expect(onSelect).not.toHaveBeenCalled();
+    expect(onCaret).not.toHaveBeenCalled();
     expect(onSeek).not.toHaveBeenCalled();
   });
 
   it("a second finger drops the tap", () => {
-    const { body, onSelect } = setup();
+    const { body, onCaret } = setup();
     fireEvent.pointerDown(body, { ...FINGER, ...GAP });
     fireEvent.pointerDown(body, {
       pointerId: 8,
@@ -963,18 +980,18 @@ describe("ScriptPane touch tap snap", () => {
       clientY: 62,
     });
     fireEvent.pointerUp(body, { ...FINGER, ...GAP });
-    expect(onSelect).not.toHaveBeenCalled();
+    expect(onCaret).not.toHaveBeenCalled();
   });
 
   it("a press on a grip takes no snap", () => {
-    const { container, onSelect } = setup({ selection: words(12, 12) });
+    const { container, onCaret } = setup({ selection: words(12, 12) });
     const grip = container.querySelector<HTMLElement>(
       '.sys-handle[data-edge="end"]',
     );
     if (!grip) throw new Error("no end grip");
-    onSelect.mockClear();
+    onCaret.mockClear();
     tapAt(grip, GAP);
-    expect(onSelect).not.toHaveBeenCalled();
+    expect(onCaret).not.toHaveBeenCalled();
   });
 });
 
@@ -1031,12 +1048,13 @@ describe("ScriptPane edge scrolling", () => {
 });
 
 describe("ScriptPane Fix text triggers", () => {
-  it("a double-click keeps the word selected and never starts Fix text", () => {
+  it("a double-click selects the word and never starts Fix text", () => {
     const { onFixText, onSelect } = setup();
     fireEvent.click(word("small"), { detail: 1 });
+    expect(onSelect).not.toHaveBeenCalled();
     fireEvent.click(word("small"), { detail: 2 });
     expect(onFixText).not.toHaveBeenCalled();
-    expect(onSelect.mock.calls).toEqual([[words(12, 12)], [words(12, 12)]]);
+    expect(onSelect.mock.calls).toEqual([[words(12, 12)]]);
   });
 
   it("a triple-click selects the sentence around the word and nothing more", () => {

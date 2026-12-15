@@ -18,6 +18,83 @@ export async function openScript(page: Page): Promise<Locator> {
   return body;
 }
 
+export async function selectWord(page: Page, word: Locator): Promise<void> {
+  const touch = await page.evaluate(() => navigator.maxTouchPoints > 0);
+  if (!touch) {
+    await word.dblclick();
+    return;
+  }
+  await word.scrollIntoViewIfNeeded();
+  const box = await word.boundingBox();
+  if (!box) throw new Error("the word has no box to press");
+  await longPressAt(
+    page,
+    { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+    word,
+  );
+}
+
+const HOLD_PAST_LONG_PRESS_MS = 700;
+
+export async function pressWordThatCannotSelect(
+  page: Page,
+  word: Locator,
+): Promise<void> {
+  const touch = await page.evaluate(() => navigator.maxTouchPoints > 0);
+  if (!touch) {
+    await word.dblclick();
+    return;
+  }
+  await word.scrollIntoViewIfNeeded();
+  const box = await word.boundingBox();
+  if (!box) throw new Error("the word has no box to press");
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ ...point, id: 1 }],
+    });
+    const heldFrom = await page.evaluate(() => performance.now());
+    await page.waitForFunction(
+      ([from, hold]) => performance.now() - from >= hold,
+      [heldFrom, HOLD_PAST_LONG_PRESS_MS],
+    );
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+  } finally {
+    await cdp.detach();
+  }
+}
+
+export async function longPressAt(
+  page: Page,
+  point: { x: number; y: number },
+  word: Locator,
+): Promise<void> {
+  const key = await word.first().getAttribute("data-word-key");
+  const stable = key
+    ? page.locator(`${SCRIPT_WORD}[data-word-key="${key}"]`).first()
+    : word;
+  if ((await stable.getAttribute("data-selected")) !== null) return;
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ ...point, id: 1 }],
+    });
+    await expect(stable).toHaveAttribute("data-selected");
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+  } finally {
+    await cdp.detach();
+  }
+}
+
 /** True when Playwright aborted or disposed an in-flight route response during teardown. */
 export function isRouteTeardownError(page: Page, error: unknown): boolean {
   if (page.isClosed()) return true;

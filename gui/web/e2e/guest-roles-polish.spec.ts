@@ -13,6 +13,7 @@ import {
   openHostShare,
 } from "./shareNavigation";
 import { goToStage, openProjectDialog } from "./stageNav";
+import { selectWord } from "./transcriptEdit";
 
 /**
  * The three link roles on real links, at a desktop and a phone window: the
@@ -209,7 +210,7 @@ const commentField = (page: Page) =>
   page.getByRole("textbox", { name: "Comment", exact: true });
 
 async function cutWord(page: Page, text: string): Promise<void> {
-  await word(page, text).click();
+  await selectWord(page, word(page, text));
   await bar(page).getByRole("button", { name: "Cut", exact: true }).click();
   await expect(toast(page).locator(".ui-toast-message")).toContainText(
     `Cut "${text}"`,
@@ -220,7 +221,7 @@ const anyWord = (page: Page, index: number) =>
   script(page).locator(".sys-script-word").nth(index);
 
 async function cutWordAt(page: Page, index: number): Promise<void> {
-  await anyWord(page, index).click();
+  await selectWord(page, anyWord(page, index));
   await bar(page).getByRole("button", { name: "Cut", exact: true }).click();
   await expect(toast(page).locator(".ui-toast-message")).toContainText(/^Cut /);
 }
@@ -301,7 +302,7 @@ for (const [sizeName, size] of [
         await closePalette(commenter!);
 
         if (sizeName === "desktop") {
-          await word(commenter!, "uncle").click();
+          await selectWord(commenter!, word(commenter!, "uncle"));
           const chosen = await openPalette(commenter!);
           for (const runs of [
             "Cut selected range",
@@ -586,7 +587,7 @@ test("the Editor's first applied edit raises the stakes sentence once per link, 
       await expectReadingSurfaceAxeClean(guest!);
       await proof(guest!, "stakes-bubble");
 
-      await word(guest!, "moody").click();
+      await selectWord(guest!, word(guest!, "moody"));
       await expect(bubble(guest!)).toHaveCount(0);
 
       await guest!.reload();

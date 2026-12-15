@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { e2eProjectPath } from "./env";
 import { openProject } from "./stageNav";
-import { openScript } from "./transcriptEdit";
+import { openScript, selectWord as pressWord } from "./transcriptEdit";
 
 export interface Box {
   left: number;
@@ -200,8 +200,8 @@ export async function selectWord(
   touch: boolean,
 ): Promise<void> {
   const word = page.locator(`.sys-script-word[data-word-key="${key}"]`);
-  if (touch) await word.tap({ timeout: 5000 });
-  else await word.click({ timeout: 5000 });
+  if (touch) await pressWord(page, word);
+  else await word.dblclick({ timeout: 5000 });
   await expect(word).toHaveAttribute("data-selected");
 }
 

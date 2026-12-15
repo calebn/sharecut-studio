@@ -4,6 +4,7 @@ import { openProject, saveStatus } from "./stageNav";
 import {
   openScript,
   SCRIPT_SELECTED,
+  selectWord,
   servePendingEditsCleared,
 } from "./transcriptEdit";
 
@@ -26,7 +27,7 @@ test("a Script cut the server could not take is kept and its word waits to send"
     const body = await openScript(page);
     const word = body.locator(".sys-script-word").first();
     const text = ((await word.textContent()) ?? "").trim();
-    await word.click();
+    await selectWord(page, word);
     await expect(body.locator(SCRIPT_SELECTED)).toHaveCount(1);
     await page.keyboard.press("Backspace");
 

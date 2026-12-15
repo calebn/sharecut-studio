@@ -893,11 +893,7 @@ export const ShiftClickExtends: Story = {
     const canvas = within(canvasElement);
     const user = userEvent.setup();
     await user.click(canvas.getByRole("button", { name: "small" }));
-    await expect(lastSelect(args)).toEqual({
-      kind: "words",
-      anchor: 12,
-      head: 12,
-    });
+    await expect(args.onSelect).not.toHaveBeenCalled();
     await user.keyboard("{Shift>}");
     await user.click(canvas.getByRole("button", { name: "sound" }));
     await user.keyboard("{/Shift}");
@@ -909,10 +905,23 @@ export const ShiftClickExtends: Story = {
   },
 };
 
-export const ClickSelectsAWord: Story = {
+export const ClickPlacesACaret: Story = {
   ...gest,
   play: async ({ canvasElement, args }) => {
     await userEvent.click(
+      within(canvasElement).getByRole("button", { name: "small" }),
+    );
+    await expect(args.onSeek).toHaveBeenLastCalledWith(12);
+    await expect(args.onCaret).toHaveBeenLastCalledWith(12);
+    await expect(args.onSelect).not.toHaveBeenCalled();
+    await expect(args.onFixText).not.toHaveBeenCalled();
+  },
+};
+
+export const DoubleClickSelectsAWord: Story = {
+  ...gest,
+  play: async ({ canvasElement, args }) => {
+    await userEvent.dblClick(
       within(canvasElement).getByRole("button", { name: "small" }),
     );
     await expect(args.onSeek).toHaveBeenLastCalledWith(12);

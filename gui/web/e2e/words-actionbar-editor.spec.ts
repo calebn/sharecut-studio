@@ -6,7 +6,7 @@ import {
   openGuestShare,
   openHostShare,
 } from "./shareNavigation";
-import { openScript } from "./transcriptEdit";
+import { openScript, selectWord } from "./transcriptEdit";
 import { withBrowserPages } from "./twoBrowserPages";
 
 test("an Editor never sees a host-struck word, and its words menu offers Mute without host Restore", async ({
@@ -41,7 +41,7 @@ test("an Editor never sees a host-struck word, and its words menu offers Mute wi
         ).toHaveCount(1);
         const word = script.locator('[data-word-key="reference::4"]');
         await expect(word).toHaveCount(1);
-        await word.click();
+        await selectWord(editor, word);
         await expect(word).toHaveAttribute("data-selected");
         await editor
           .getByRole("group", { name: "Selection actions" })

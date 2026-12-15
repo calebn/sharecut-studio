@@ -4,6 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { createRelocatedE2eProject } from "./liveProject";
 import { withShareableProject } from "./shareableProject";
 import { goToStage, openPanel, openProject, stageTab } from "./stageNav";
+import { selectWord } from "./transcriptEdit";
 
 const INSIDE_CUT = 1;
 const OUTSIDE_CUT = 20;
@@ -78,21 +79,21 @@ test("unsure words: Looks right, Undo, Fix text, and the last word closes the ch
           .getByText("Check the transcript before cutting", { exact: true }),
       ).toBeVisible();
 
-      await words(page).filter({ hasText: "hamlet" }).click();
+      await selectWord(page, words(page).filter({ hasText: "hamlet" }));
       await stage.getByRole("button", { name: "Looks right" }).click();
       await expect(words(page)).toHaveCount(1);
       await toast(page).getByRole("button", { name: /undo/i }).click();
       await expect(words(page)).toHaveCount(2);
       await expect(stage).toBeFocused();
 
-      await words(page).filter({ hasText: "uncle" }).click();
+      await selectWord(page, words(page).filter({ hasText: "uncle" }));
       await stage.getByRole("button", { name: "Looks right" }).click();
       await expect(toast(page).getByText("Looks right")).toBeVisible();
       await toast(page).getByRole("button", { name: /undo/i }).click();
       await expect(words(page)).toHaveCount(2);
       await expect(stage).toBeFocused();
 
-      await words(page).filter({ hasText: "uncle" }).click();
+      await selectWord(page, words(page).filter({ hasText: "uncle" }));
       await stage.getByRole("button", { name: "Fix text" }).click();
       await stage
         .getByRole("textbox", { name: /^Corrected text for/ })
@@ -100,7 +101,7 @@ test("unsure words: Looks right, Undo, Fix text, and the last word closes the ch
       await stage.getByRole("button", { name: "Save" }).click();
       await expect(toast(page).getByText(/^Fixed/)).toBeVisible();
 
-      await words(page).filter({ hasText: "hamlet" }).click();
+      await selectWord(page, words(page).filter({ hasText: "hamlet" }));
       await stage.getByRole("button", { name: "Looks right" }).click();
       await expect(
         page.getByText("Check the transcript before cutting", { exact: true }),
@@ -120,11 +121,11 @@ test("fixing the last unsure word closes the check and Undo reopens it on the se
       const stage = page.locator(".rv-stage");
       await expect(words(page)).toHaveCount(2);
 
-      await words(page).filter({ hasText: "hamlet" }).click();
+      await selectWord(page, words(page).filter({ hasText: "hamlet" }));
       await stage.getByRole("button", { name: "Looks right" }).click();
       await expect(words(page)).toHaveCount(1);
 
-      await words(page).filter({ hasText: "uncle" }).click();
+      await selectWord(page, words(page).filter({ hasText: "uncle" }));
       await stage.getByRole("button", { name: "Fix text" }).click();
       await stage
         .getByRole("textbox", { name: /^Corrected text for/ })
@@ -171,12 +172,12 @@ test("Review stage tab badge counts open Check and unsure words on Edit and clea
       const stage = page.locator(".rv-stage");
       await expect(words(page)).toHaveCount(2);
 
-      await words(page).filter({ hasText: "hamlet" }).click();
+      await selectWord(page, words(page).filter({ hasText: "hamlet" }));
       await stage.getByRole("button", { name: "Looks right" }).click();
       await expect(words(page)).toHaveCount(1);
       await expect(reviewTab).toHaveAccessibleName(/Review.*2, Needs you/);
 
-      await words(page).filter({ hasText: "uncle" }).click();
+      await selectWord(page, words(page).filter({ hasText: "uncle" }));
       await stage.getByRole("button", { name: "Fix text" }).click();
       await stage
         .getByRole("textbox", { name: /^Corrected text for/ })

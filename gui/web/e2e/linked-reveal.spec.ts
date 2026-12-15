@@ -14,7 +14,7 @@ import { switchE2eProject } from "./shareableProject";
 import { armRange, openProject, phone, setAudition } from "./stageNav";
 import { parseTimecodeSec } from "./timecode";
 import { zoomTimelineIn } from "./timelineZoom";
-import { SCRIPT_SELECTED, SCRIPT_WORD } from "./transcriptEdit";
+import { SCRIPT_SELECTED, SCRIPT_WORD, selectWord } from "./transcriptEdit";
 import { withTwoBrowserPages } from "./twoBrowserPages";
 
 const LAPTOP = { width: 1280, height: 800 };
@@ -286,7 +286,7 @@ async function clickScriptWord(page: Page, index: number): Promise<string> {
   await word.scrollIntoViewIfNeeded();
   await afterHandScrollWindow(page);
   const text = (await word.textContent()) ?? "";
-  await word.click();
+  await selectWord(page, word);
   return text;
 }
 
@@ -386,7 +386,7 @@ test("A: a Script click on a far word centres the playhead and leaves zoom, pin 
   await word.scrollIntoViewIfNeeded();
   await afterHandScrollWindow(page);
   const scriptTop = (await readAll(page)).script.scrollTop;
-  await word.click();
+  await selectWord(page, word);
   await expect
     .poll(async () => (await readAll(page)).timeline.scrollLeft)
     .not.toBe(before.timeline.scrollLeft);
@@ -492,7 +492,7 @@ test("D: a nearby selection slides in with its end on the right margin", async (
   const word = page.locator(SCRIPT_WORD).nth(FAR);
   await word.scrollIntoViewIfNeeded();
   await afterHandScrollWindow(page);
-  await word.click();
+  await selectWord(page, word);
   await expect
     .poll(async () => (await readAll(page)).timeline.scrollLeft)
     .not.toBe(before.timeline.scrollLeft);
@@ -551,7 +551,7 @@ test("F: a wheel scroll protects the surface for the moment after it", async ({
     (r) => r.timeline.scrollLeft,
     parked,
   );
-  await word.click();
+  await selectWord(page, word);
   await expect(page.locator(`${SCRIPT_WORD}:focus`)).toHaveCount(1);
   const samples = await observe(
     page,
@@ -895,7 +895,7 @@ test("M: a far reveal settles in at most one move and adds no scroll while playi
       moves.push((scroller as HTMLElement).scrollLeft),
     );
   });
-  await word.click();
+  await selectWord(page, word);
   await expect
     .poll(async () => {
       const r = await readAll(page);
@@ -944,7 +944,7 @@ test("M: a far reveal adds no long task beyond the click itself", async ({
       for (const entry of list.getEntries()) longTasks.push(entry.duration);
     }).observe({ entryTypes: ["longtask"] });
   });
-  await word.click();
+  await selectWord(page, word);
   await expect
     .poll(async () => {
       const r = await readAll(page);

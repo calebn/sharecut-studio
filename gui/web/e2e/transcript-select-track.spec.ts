@@ -1,7 +1,12 @@
 import { expect, test } from "@playwright/test";
 import { e2eProjectPath } from "./env";
 import { openProject } from "./stageNav";
-import { openScript, SCRIPT_SELECTED, SCRIPT_WORD } from "./transcriptEdit";
+import {
+  openScript,
+  SCRIPT_SELECTED,
+  SCRIPT_WORD,
+  selectWord,
+} from "./transcriptEdit";
 
 test("Shift-click on another speaker selects the range on both tracks", async ({
   page,
@@ -23,7 +28,7 @@ test("Shift-click on another speaker selects the range on both tracks", async ({
     .nth(1);
   const overlay = (track: string | null | undefined) =>
     page.locator(`.lane-row[data-track-id="${track}"] .range-overlay`);
-  await start.click();
+  await selectWord(page, start);
   await expect(list.locator(SCRIPT_SELECTED)).toHaveCount(1);
   await target.click({ modifiers: ["Shift"] });
   // A range across speakers covers that time on both tracks.

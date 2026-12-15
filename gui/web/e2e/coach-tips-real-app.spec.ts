@@ -3,6 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { withShareableProject } from "./shareableProject";
 import { armRange, openProject, phone, reloadProject } from "./stageNav";
 import { buildFixture, setZoom, TRACK, visiblePoint } from "./touchTimeline";
+import { selectWord } from "./transcriptEdit";
 
 /**
  * Coach tips driven through the built app: the Script handles tip and the Undo
@@ -67,14 +68,14 @@ const tip = (page: Page, text: string) =>
 const seen = (page: Page, id: string) =>
   page.evaluate((k) => localStorage.getItem(k), SEEN(id));
 
-async function tapWord(page: Page) {
-  const word = page
-    .locator(".sys-script-body")
-    .getByRole("button", { name: /^my(?: \(.*\))?$/ })
-    .first();
-  await word.scrollIntoViewIfNeeded();
-  const box = (await word.boundingBox())!;
-  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+async function selectFirstMy(page: Page) {
+  await selectWord(
+    page,
+    page
+      .locator(".sys-script-body")
+      .getByRole("button", { name: /^my(?: \(.*\))?$/ })
+      .first(),
+  );
 }
 
 const INERT_COLUMNS = 16;
@@ -238,7 +239,7 @@ for (const cell of phones) {
             document.documentElement.style.fontSize = `${px}px`;
           }, cell.root);
         }
-        await tapWord(page);
+        await selectFirstMy(page);
         const t = tip(page, "Drag the handles to adjust");
         await expect(t).toBeVisible();
         await shot(page, `handles-tip-${cell.name}`);
@@ -265,11 +266,11 @@ for (const cell of phones) {
         }
         await expect(t).toHaveCount(0);
         expect(await seen(page, "selectionHandles")).toBe("1");
-        await tapWord(page);
+        await selectFirstMy(page);
         await expect(t).toHaveCount(0);
         await reloadProject(page);
         await phone.showText(page);
-        await tapWord(page);
+        await selectFirstMy(page);
         await expect(
           page.locator(".sys-script-word[data-selected]").first(),
         ).toBeVisible();
@@ -288,7 +289,7 @@ for (const cell of phones) {
             document.documentElement.style.fontSize = `${px}px`;
           }, cell.root);
         }
-        await tapWord(page);
+        await selectFirstMy(page);
         await expect(tip(page, "Drag the handles to adjust")).toBeVisible();
         // At 200% text the selection action bar is not drawn, so cut by key there.
         const cut = page.getByRole("button", { name: /^Cut\b/ });
@@ -813,11 +814,7 @@ test.describe("fine pointer desktop", () => {
     await withShareableProject(async (projectPath) => {
       await openProject(page, projectPath);
       await phone.showText(page);
-      await page
-        .locator(".sys-script-body")
-        .getByRole("button", { name: /^my(?: \(.*\))?$/ })
-        .first()
-        .click();
+      await selectFirstMy(page);
       await page
         .getByRole("button", { name: /^Cut\b/ })
         .first()

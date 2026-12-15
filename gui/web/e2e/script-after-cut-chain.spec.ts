@@ -13,6 +13,7 @@ import {
   openScript,
   SCRIPT_SELECTED,
   SCRIPT_WORD,
+  selectWord,
   servePendingEditsCleared,
 } from "./transcriptEdit";
 
@@ -103,7 +104,7 @@ async function walkChain(page: Page, settled: boolean) {
   await openProject(page, projectPath);
   const body = await openScript(page);
   const first = body.locator(SCRIPT_WORD).filter({ hasText: /^the$/ }).first();
-  await first.click();
+  await selectWord(page, first);
   const picked = page.locator(SCRIPT_SELECTED);
   try {
     await cut(true);
@@ -154,7 +155,10 @@ test("Tab moves focus without selecting another match after leaving Edit", async
   await openProject(page, projectPath);
   const body = await openScript(page);
   const beforeCut = await historyHead(page, projectPath);
-  await body.locator(SCRIPT_WORD).filter({ hasText: /^the$/ }).first().click();
+  await selectWord(
+    page,
+    body.locator(SCRIPT_WORD).filter({ hasText: /^the$/ }).first(),
+  );
   await page.keyboard.press("Backspace");
   await expect(page.locator(".ui-toast-message")).toContainText(
     /Cut .* · \d+ more/,
@@ -216,7 +220,7 @@ for (const cutReply of ["settled", "pending"] as const) {
       const toast = page.locator(".ui-toast-message");
       await page.bringToFront();
       const headBefore = await historyHead(page, projectPath);
-      await repeated.first().click();
+      await selectWord(page, repeated.first());
       await page.keyboard.press("Backspace");
       await expect
         .poll(() => historyHead(page, projectPath))
@@ -235,7 +239,7 @@ for (const cutReply of ["settled", "pending"] as const) {
 
       await peer.bringToFront();
       await expect(peerWordInScript).toHaveCount(2);
-      await peerWord.first().click();
+      await selectWord(peer, peerWord.first());
       await peer.keyboard.press("Backspace");
       const peerToast = peer.locator(".ui-toast");
       await expect(peerToast.locator(".ui-toast-message")).toContainText(
@@ -300,7 +304,7 @@ for (const preview of [false, true]) {
     const initialCount = await repeated.count();
     const headBefore = await historyHead(page, projectPath);
 
-    await repeated.first().click();
+    await selectWord(page, repeated.first());
     await page.keyboard.press("Backspace");
     const toast = page.locator(".ui-toast");
     await expect(toast.locator(".ui-toast-message")).toContainText(
@@ -363,7 +367,7 @@ test("one Tab waits for the first repeated Cut even after the server has saved i
   const before = await historyHead(page, projectPath);
   const reply = await holdAppliedWordCut(page);
   try {
-    await words.first().click();
+    await selectWord(page, words.first());
     await page.keyboard.press("Backspace");
     await expect.poll(() => historyHead(page, projectPath)).not.toBe(before);
     await expect(words).toHaveCount(3);
@@ -384,7 +388,7 @@ test("Tab waits when the next cut is visible before its reply arrives", async ({
   const body = await openScript(page);
   const words = body.locator(SCRIPT_WORD).filter({ hasText: /^the$/ });
   const picked = body.locator(SCRIPT_SELECTED);
-  await words.first().click();
+  await selectWord(page, words.first());
   await page.keyboard.press("Backspace");
   await expect(page.locator(".ui-toast-message")).toContainText(
     /Cut .* · \d+ more/,

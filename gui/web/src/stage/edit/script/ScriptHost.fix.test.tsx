@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../../../state/dawStore";
 import type { ScriptPaneHandle } from "../../../system/ScriptPane";
 import { seedScript } from "../../../test/scriptHostKit";
+import { selectWord } from "../../../test/selectWord";
 import { StatusLive } from "../../frame/StatusLive";
 import { ScriptHost } from "./ScriptHost";
 import { useScriptFixText } from "./useScriptFixText";
@@ -88,7 +89,7 @@ beforeEach(() => {
 
 async function openWith(key: string) {
   render(<ScriptHost />);
-  await userEvent.click(word("friends"));
+  await selectWord(userEvent, word("friends"));
   await userEvent.keyboard(key);
 }
 
@@ -126,7 +127,7 @@ describe("ScriptHost Fix text", () => {
 
   it("keeps the open field and its typing across a remount", async () => {
     const first = render(<ScriptHost />);
-    await userEvent.click(word("friends"));
+    await selectWord(userEvent, word("friends"));
     await userEvent.keyboard("{Enter}");
     await userEvent.clear(field());
     await userEvent.type(field(), "frien");
@@ -176,7 +177,7 @@ describe("ScriptHost Fix text", () => {
 
   it("commits a phrase on one track as one correction", async () => {
     render(<ScriptHost />);
-    await userEvent.click(word("back"));
+    await selectWord(userEvent, word("back"));
     await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}{Enter}");
     expect(
       screen.getByRole("textbox", { name: "Fix text, 2 words" }),
@@ -232,7 +233,7 @@ describe("ScriptHost Fix text", () => {
         <StatusLive />
       </>,
     );
-    await userEvent.click(word("friends"));
+    await selectWord(userEvent, word("friends"));
     await userEvent.keyboard("{Enter}");
     await userEvent.clear(field());
     await userEvent.type(field(), "friend");
@@ -282,7 +283,7 @@ describe("ScriptHost Fix text", () => {
         }),
     );
     const first = render(<ScriptHost />);
-    await userEvent.click(word("friends"));
+    await selectWord(userEvent, word("friends"));
     await userEvent.keyboard("{Enter}");
     await userEvent.clear(field());
     await userEvent.type(field(), "friend{Enter}");
@@ -326,7 +327,7 @@ describe("ScriptHost Fix text", () => {
       statusAnnouncement: "",
       statusAnnouncementSeq: 70,
     });
-    await userEvent.click(word("friends"));
+    await selectWord(userEvent, word("friends"));
     await userEvent.keyboard("{Enter}");
     await userEvent.type(field(), "friend{Enter}");
     view.rerender(<StatusLive />);
@@ -360,7 +361,7 @@ describe("ScriptHost Fix text", () => {
       statusAnnouncement: "",
       statusAnnouncementSeq: 90,
     });
-    await userEvent.click(word("friends"));
+    await selectWord(userEvent, word("friends"));
     await userEvent.keyboard("{Enter}");
     await userEvent.type(field(), "friend{Enter}");
     const project = useDawStore.getState().project;
@@ -414,7 +415,7 @@ describe("ScriptHost Fix text", () => {
         <button type="button">Project destination</button>
       </>,
     );
-    await userEvent.click(word("friends"));
+    await selectWord(userEvent, word("friends"));
     await userEvent.keyboard("{Enter}");
     await userEvent.clear(field());
     await userEvent.type(field(), "friend");
@@ -451,7 +452,7 @@ describe("ScriptHost Fix text", () => {
         <button type="button">Project destination</button>
       </>,
     );
-    await userEvent.click(word("friends"));
+    await selectWord(userEvent, word("friends"));
     await userEvent.keyboard("{Enter}");
     await userEvent.click(
       screen.getByRole("button", { name: "Project destination" }),
@@ -480,7 +481,7 @@ describe("ScriptHost Fix text", () => {
           <button type="button">External destination</button>
         </>,
       );
-      await userEvent.click(word("friends"));
+      await selectWord(userEvent, word("friends"));
       await userEvent.keyboard("{Enter}");
       await userEvent.clear(field());
       await userEvent.type(field(), "friend");
@@ -560,7 +561,7 @@ describe("ScriptHost Fix text", () => {
       shareCapabilities: ["play", "view", "comment"],
     });
     render(<ScriptHost />);
-    await userEvent.click(word("show"));
+    await selectWord(userEvent, word("show"));
     await userEvent.keyboard("{F2}");
     expect(screen.queryByRole("textbox")).toBeNull();
   });

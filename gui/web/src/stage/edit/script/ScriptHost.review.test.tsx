@@ -10,6 +10,7 @@ import {
   seedScript,
   transcribeRun,
 } from "../../../test/scriptHostKit";
+import { selectWord } from "../../../test/selectWord";
 import type { EditBoundaryView } from "../../../types/project";
 import { ScriptHost } from "./ScriptHost";
 import { FIX_CUT_TEXT } from "./useScriptFixText";
@@ -59,7 +60,7 @@ beforeEach(() => {
 describe("ScriptHost Fix text identity", () => {
   it("stays on the words it opened on when a word is added earlier", async () => {
     render(<ScriptHost />);
-    await userEvent.click(word("friends"));
+    await selectWord(userEvent, word("friends"));
     await userEvent.keyboard("{Enter}");
     expect(field()).toHaveValue("friends");
     // An earlier turn arrives: every window index after it moves by one.
@@ -93,7 +94,7 @@ describe("ScriptHost Fix text identity", () => {
 
   it("closes when the words it opened on are gone", async () => {
     render(<ScriptHost />);
-    await userEvent.click(word("friends"));
+    await selectWord(userEvent, word("friends"));
     await userEvent.keyboard("{Enter}");
     act(() => {
       const project = useDawStore.getState().project;
@@ -113,7 +114,7 @@ describe("ScriptHost Fix text identity", () => {
 describe("ScriptHost Tab to the next unsure word", () => {
   it("puts focus, selection and the announcement on the next word", async () => {
     render(<ScriptHost />);
-    await userEvent.click(word("friends"));
+    await selectWord(userEvent, word("friends"));
     await userEvent.keyboard("{Enter}");
     await userEvent.type(field(), "!{Tab}");
     await act(async () => {});
@@ -132,7 +133,7 @@ describe("ScriptHost Tab to the next unsure word", () => {
 describe("ScriptHost click", () => {
   it("leaves the caret on the word once the selection is cleared", async () => {
     render(<ScriptHost />);
-    await userEvent.click(word("back"));
+    await selectWord(userEvent, word("back"));
     expect(useDawStore.getState().selection).toMatchObject({
       startWordIndex: 1,
       endWordIndex: 1,
@@ -144,7 +145,7 @@ describe("ScriptHost click", () => {
 
   it("lets a longer selection take the caret's place", async () => {
     render(<ScriptHost />);
-    await userEvent.click(word("back"));
+    await selectWord(userEvent, word("back"));
     await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
     expect(lastProps.current?.carets).toEqual([]);
     expect(lastProps.current?.selection).toEqual({
@@ -171,7 +172,7 @@ describe("ScriptHost while the words are not settled", () => {
 
   it("closes an open field when the Script stops being ready, and does not bring it back", async () => {
     render(<ScriptHost />);
-    await userEvent.click(word("friends"));
+    await selectWord(userEvent, word("friends"));
     await userEvent.keyboard("{Enter}");
     expect(field()).toBeInTheDocument();
     act(() => useDawStore.setState({ pipelineJob: transcribeRun() }));
@@ -182,7 +183,7 @@ describe("ScriptHost while the words are not settled", () => {
 
   it("says the open fix was not saved when a run starts under it", async () => {
     render(<ScriptHost />);
-    await userEvent.click(word("friends"));
+    await selectWord(userEvent, word("friends"));
     await userEvent.keyboard("{Enter}");
     await userEvent.type(field(), "!");
     act(() => useDawStore.setState({ pipelineJob: transcribeRun() }));
@@ -214,7 +215,7 @@ describe("ScriptHost while the words are not settled", () => {
       }),
     );
     render(<ScriptHost />);
-    await userEvent.click(word("friends"));
+    await selectWord(userEvent, word("friends"));
     await userEvent.keyboard("{Enter}");
     await userEvent.type(field(), "!{Tab}");
     act(() => useDawStore.setState({ pipelineJob: transcribeRun() }));
@@ -309,7 +310,7 @@ describe("ScriptHost cut words", () => {
     act(() => lastProps.current?.onSeek?.(1));
     act(() => lastProps.current?.onSeek?.(2));
     expect(seekTransport).not.toHaveBeenCalled();
-    await userEvent.click(word("friends"));
+    await selectWord(userEvent, word("friends"));
     expect(seekTransport).toHaveBeenCalledWith(12.5, { shownOn: ["script"] });
   });
 

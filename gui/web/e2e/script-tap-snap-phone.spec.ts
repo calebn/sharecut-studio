@@ -228,11 +228,6 @@ function plan(geometry: Geometry, root: number, kind: Kind): Plan {
   return found;
 }
 
-async function clearSelection(page: Page) {
-  await page.keyboard.press("Escape");
-  await expect(page.locator(SCRIPT_SELECTED)).toHaveCount(0);
-}
-
 async function settled<T>(
   page: Page,
   read: (geometry: Geometry) => T,
@@ -252,34 +247,35 @@ async function settled<T>(
   throw new Error(`no turn gave a tap point:\n${reasons.join("\n")}`);
 }
 
-async function watchSelected(page: Page) {
-  await page.evaluate(() => {
+const CARET = ".sys-script-caret[data-own]";
+
+async function watchCaret(page: Page) {
+  await page.evaluate((caret) => {
     const seen: string[] = [];
     (window as unknown as { __tapSeen: string[] }).__tapSeen = seen;
     new MutationObserver((records) => {
       for (const record of records) {
-        const el = record.target as Element;
-        if (el.hasAttribute("data-selected")) {
-          seen.push(el.getAttribute("data-word-key") ?? "");
+        for (const node of record.addedNodes) {
+          if (!(node instanceof Element) || !node.matches(caret)) continue;
+          seen.push(
+            node.nextElementSibling?.getAttribute("data-word-key") ?? "",
+          );
         }
       }
-    }).observe(document.body, {
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["data-selected"],
-    });
-  });
+    }).observe(document.body, { subtree: true, childList: true });
+  }, CARET);
 }
 
-const seenSelected = (page: Page) =>
+const seenCarets = (page: Page) =>
   page.evaluate(() => (window as unknown as { __tapSeen: string[] }).__tapSeen);
 
-async function expectSelected(page: Page, key: string) {
-  await expect(page.locator(SCRIPT_SELECTED)).toHaveCount(1);
-  await expect(page.locator(SCRIPT_SELECTED)).toHaveAttribute(
+async function expectCaretBefore(page: Page, key: string) {
+  await expect(page.locator(CARET)).toHaveCount(1);
+  await expect(page.locator(`${CARET} + [data-word-key]`)).toHaveAttribute(
     "data-word-key",
     key,
   );
+  await expect(page.locator(SCRIPT_SELECTED)).toHaveCount(0);
 }
 
 function shortNeighbours(lines: Line[], root: number) {
@@ -326,16 +322,15 @@ for (const { width, height } of PHONES) {
         page,
       }) => {
         await openPhoneScript(page, root);
-        await watchSelected(page);
+        await watchCaret(page);
         for (const kind of ["gutter", "lineEnd", "below"] as const) {
-          await clearSelection(page);
           await page.evaluate(() => {
             (window as unknown as { __tapSeen: string[] }).__tapSeen.length = 0;
           });
           const { at, key } = await settled(page, (g) => plan(g, root, kind));
           await page.touchscreen.tap(at.x, at.y);
-          await expectSelected(page, key);
-          expect(await seenSelected(page)).toEqual([key]);
+          await expectCaretBefore(page, key);
+          expect(await seenCarets(page)).toEqual([key]);
           await expect(page.getByRole("dialog")).toHaveCount(0);
         }
       });
@@ -360,11 +355,11 @@ for (const { width, height } of PHONES) {
           return { farEnd, beside, next: pair.next };
         });
 
-        await watchSelected(page);
+        await watchCaret(page);
         await page.touchscreen.tap(farEnd.x, farEnd.y);
         await page.touchscreen.tap(beside.x, beside.y);
-        await expectSelected(page, next.key);
-        expect(await seenSelected(page)).toEqual([next.key]);
+        await expectCaretBefore(page, next.key);
+        expect(await seenCarets(page)).toEqual([next.key]);
       });
     });
   }
@@ -395,13 +390,13 @@ test.describe("Script tap snap with a mouse at 1280", () => {
     };
     expect(clearProblems(g, lineEnd)).toEqual([]);
     const fence = end.words[0];
-    await watchSelected(page);
+    await watchCaret(page);
     await page.mouse.click(lineEnd.x, lineEnd.y);
     await page.mouse.click(
       (fence.left + fence.right) / 2,
       (fence.top + fence.bottom) / 2,
     );
-    await expectSelected(page, fence.key);
-    expect(await seenSelected(page)).toEqual([fence.key]);
+    await expectCaretBefore(page, fence.key);
+    expect(await seenCarets(page)).toEqual([fence.key]);
   });
 });

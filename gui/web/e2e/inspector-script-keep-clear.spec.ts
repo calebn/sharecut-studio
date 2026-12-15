@@ -2,6 +2,7 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import { e2eProjectPath } from "./env";
 import { setRootFontSize } from "./rootFontSize";
 import { inspectSelection, openProject, phone } from "./stageNav";
+import { longPressAt, selectWord } from "./transcriptEdit";
 
 const WORDS = '.sys-script-body .sys-script-word[data-word-key^="reference:"]';
 
@@ -60,7 +61,7 @@ async function selectedWordWithSheet(
   await setRootFontSize(page, fontPx);
   await phone.showText(page);
   const word = await lowerWord(page);
-  await word.tap();
+  await selectWord(page, word);
   await expect(word).toHaveAttribute("data-selected");
   await inspectSelection(page);
   await expect(sheetOf(page)).toBeVisible();
@@ -130,7 +131,7 @@ test.describe("the phone Inspector sheet over the Script", () => {
       await openProject(page, e2eProjectPath);
       await phone.showText(page);
       const word = page.locator(WORDS).first();
-      await word.tap();
+      await selectWord(page, word);
       await expect(word).toHaveAttribute("data-selected");
       await inspectSelection(page);
       await stableSheetTop(page);
@@ -151,14 +152,24 @@ test.describe("the phone Inspector sheet over the Script", () => {
         if (box && box.y > top - 8 - 28 && box.y < top - 4) {
           const r = await rect(word);
           if (r.bottom > top - 8) {
-            next = word;
-            at = { x: box.x + box.width / 2, y: box.y + 2 };
+            const y = Math.min(box.y + box.height / 2, top - 2);
+            for (const f of [0.5, 0.85, 0.15]) {
+              if (next) break;
+              const x = box.x + box.width * f;
+              const hit = await word.evaluate(
+                (el, p) => document.elementFromPoint(p.x, p.y) === el,
+                { x, y },
+              );
+              if (hit) {
+                next = word;
+                at = { x, y };
+              }
+            }
           }
         }
       }
       if (!next) throw new Error("no word straddling the sheet top");
-      await page.touchscreen.tap(at.x, at.y);
-      await expect(next).toHaveAttribute("data-selected");
+      await longPressAt(page, at, next);
       await expect
         .poll(async () => (await rect(next as Locator)).bottom)
         .toBeLessThanOrEqual(top);
@@ -172,7 +183,7 @@ test.describe("the phone Inspector sheet over the Script", () => {
       const count = await page.locator(WORDS).count();
       const last = page.locator(WORDS).nth(count - 1);
       await last.scrollIntoViewIfNeeded();
-      await last.tap();
+      await selectWord(page, last);
       await expect(last).toHaveAttribute("data-selected");
       await inspectSelection(page);
       await stableSheetTop(page);
@@ -210,7 +221,7 @@ test.describe("the phone Inspector sheet over the Script", () => {
     test("selecting a word scrolls nothing", async ({ page }) => {
       await openProject(page, e2eProjectPath);
       const word = page.locator(WORDS).nth(3);
-      await word.click();
+      await selectWord(page, word);
       await expect(word).toHaveAttribute("data-selected");
       await nextFrames(page);
       expect(await scrollTop(page)).toBe(0);
