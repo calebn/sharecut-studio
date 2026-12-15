@@ -93,8 +93,8 @@ def drift_line(
 def drift_placement(clip: Clip, line: DriftLine) -> tuple[float, ClipTiming | None, str]:
     """``(shift at source_start, timing, detail suffix)`` for the clip on its lane's line.
 
-    Source second ``s`` sits at ``tl(s) = timeline_start + (s - source_start) * scale`` and
-    moves to ``tl(s) - (at_zero + rate * tl(s))``, again a line: the clip starts at
+    Source second ``s`` sits at ``tl(s)`` (``Clip.source_to_timeline``, a line of slope
+    ``scale`` through the clip's start) and moves to ``tl(s) - (at_zero + rate * tl(s))``, again a line: the clip starts at
     ``timeline_start * (1 - rate) - at_zero`` and plays at ``scale * (1 - rate)``. The rate
     is stored to 0.1 ppm, under 0.1 ms across an hour. A slip of the source start (the clip
     keeps its timeline window) moves the line by the slip times the rate, microseconds for
