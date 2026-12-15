@@ -1,19 +1,15 @@
 """An opt-in log of how each Approve check was served its timeline audio (#2884).
 
 ``PODCAST_APPROVE_WINDOW_LOG=1`` appends one JSON line per ``approve_edits`` call to
-``approve-windows.jsonl`` in the first log directory. The line holds the totals (cuts by outcome,
-passes, and checks by route), the held rate, and for each cut its outcome and the route of each
-check that decided it: ``carried`` (the carried stems), ``windowed`` (the stretch around the cut
-rebuilt from the project as earlier cuts left it, with its window, reach and the state key a
-prebuilt window would have to equal), ``rebuilt`` (every track built whole) or ``whole`` (the
-fallback after a ``WindowMiss``). A cut answered from the verdict cache has no routes. Only track
-and edit ids and digests are written: no path, transcript text or track name. Off, nothing is
-computed or written. A write failure is logged and never reaches Approve.
+``approve-windows.jsonl`` in the first log directory: totals, the held rate, and for each cut its
+outcome and the route of each check that decided it (``carried``, ``windowed`` with its window,
+reach and state key, ``rebuilt``, or ``whole`` after a ``WindowMiss``). A cut answered from the
+verdict cache has no routes. Only ids and digests are written. Off, nothing is computed or
+written. A write failure is logged and never reaches Approve.
 
 ``held_rate`` is the share of cuts the check itself stopped (held or asked); a cut left waiting
-beside a held one counts as ``demoted``. Totals count every check, so a replayed pass counts
-again. A call that raises writes its line too, with ``error``; its outcomes are then what each
-check decided, not what was kept, and a cut held without a report channel reads ``unresolved``.
+beside a held one counts as ``demoted``. A call that raises writes its line too, with ``error``;
+a cut held without a report channel reads ``unresolved``.
 """
 
 from __future__ import annotations
@@ -131,7 +127,7 @@ def write(line: dict[str, Any]) -> None:
     """Append ``line`` to the log; a failure is logged and swallowed."""
     try:
         path = log_path()
-        text = json.dumps(line, separators=(",", ":"), sort_keys=False)
+        text = json.dumps(line, separators=(",", ":"))
         with _WRITE_LOCK:
             path.parent.mkdir(parents=True, exist_ok=True)
             with path.open("a", encoding="utf-8") as handle:
