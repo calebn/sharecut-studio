@@ -150,8 +150,7 @@ function captureLimits(clip: ClipRow): EdgeLimits | null {
  * so a target there is the place the saved end lands on, which the landing
  * outline shows. An out edge, and a gap trim's in edge, land the edge itself
  * on the target. A clip with a timing map cannot cross a correction at either
- * edge, so a source second moves its edge by `clipTimeScale` timeline
- * seconds (1 unless the recorder's clock drifted). Only
+ * edge, so a source second moves its edge by `clipTimeScale` timeline seconds. Only
  * targets inside the edge's limits are offered, so none pulls a drag against
  * a limit.
  */
@@ -179,8 +178,7 @@ function clipEdgeTicks(
       }
     }
   }
-  // Timeline seconds on a drifting clip are `scale` times its source seconds.
-  const scale = clipTimeScale(clip);
+  const scale = clipTimeScale(clip); // timeline seconds per source second
   const toSource = (t: number) =>
     edge === "out"
       ? clip.source_end + (t - clip.timeline_end) / scale

@@ -219,6 +219,14 @@ function timedSplitBoundary(clip: ClipRow, timelineSec: number) {
   return { source: clip.source_end, timeline: clip.timeline_end };
 }
 
+/** Python's `f"{x:.0f}"`: the nearest integer, a tie to the even one. */
+function roundHalfEven(x: number): number {
+  const floor = Math.floor(x);
+  const diff = x - floor;
+  if (diff !== 0.5) return Math.round(x);
+  return floor % 2 === 0 ? floor : floor + 1;
+}
+
 /** `clip`'s audio between timeline seconds `start` and `end`, moved by `shift`. */
 function piece(
   clip: ClipRow,
@@ -252,7 +260,7 @@ function piece(
               ? "1 correction"
               : "",
           drift
-            ? `clock drift ${drift > 0 ? "+" : ""}${drift.toFixed(0)} ppm`
+            ? `clock drift ${drift > 0 ? "+" : ""}${roundHalfEven(drift)} ppm`
             : "",
         ]
           .filter(Boolean)

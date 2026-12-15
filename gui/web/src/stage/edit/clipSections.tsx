@@ -325,12 +325,16 @@ export function useClipSections(
       skipUnchanged
       min={
         outLimits && outRange
-          ? offset + (outLimits.lo - clip.source_start) * scale
+          ? scale === 1
+            ? offset + outLimits.lo - clip.source_start
+            : offset + (outLimits.lo - clip.source_start) * scale
           : undefined
       }
       max={
         outLimits && outRange
-          ? offset + (outLimits.hi - clip.source_start) * scale
+          ? scale === 1
+            ? offset + outLimits.hi - clip.source_start
+            : offset + (outLimits.hi - clip.source_start) * scale
           : undefined
       }
       readOnly={locked || timed || !outRange}
