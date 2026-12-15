@@ -372,12 +372,10 @@ function entryOf(
     ? undefined
     : (SUGGESTED.find((a) => a === action) ?? ("leave" as const));
   const isProposal = edit.kind === "proposal" || isPendingProposalOp(edit.type);
-  // Mirrors the server's `edit_time_behavior`: a mute, a track-scope cut, an
-  // exact-range cut, or a proposal leaves the timeline length alone, so it saves nothing.
   const inPlace =
     edit.type === "mute" ||
     edit.scope === "track" ||
-    !!edit.exact_range ||
+    (!!edit.exact_range && edit.scope !== "session") ||
     isProposal;
   const spans =
     suggested === "lower" || suggested === "leave" || inPlace

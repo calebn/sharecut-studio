@@ -147,6 +147,10 @@ describe("reviewEntriesOf", () => {
     ["a mute", { type: "mute" }],
     ["a track-scope cut", { scope: "track" }],
     ["an exact-range cut", { exact_range: { start: 1, end: 2 } }],
+    [
+      "a selected-tracks exact cut",
+      { exact_range: { start: 1, end: 2 }, scope: "selected_tracks" },
+    ],
   ] as const)(
     "saves nothing for %s, which leaves the timeline length alone",
     (_n, patch) => {
@@ -158,6 +162,16 @@ describe("reviewEntriesOf", () => {
       expect(item.spans).toBeUndefined();
     },
   );
+
+  it("shows the time a session-ripple exact cut saves", () => {
+    const item = itemOf({
+      exact_range: { start: 1, end: 2 },
+      scope: "session",
+      timeline_spans: [{ start: 1, end: 2.5 }],
+    } as never);
+    expect(item.savedSeconds).toBe(1.5);
+    expect(item.spans).toEqual([[1, 2.5]]);
+  });
 
   it("sums every span for savedSeconds", () => {
     const item = itemOf({

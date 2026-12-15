@@ -86,7 +86,7 @@ export async function cutHits(
       if (queued.has(key))
         throw new Error("Cut all is already queued. Wait for it to send.");
     }
-    const result = await submitRangeEdit("cut", plan.targets).catch(
+    const result = await submitRangeEdit("cut", plan.targets, "ripple").catch(
       (error: unknown) => {
         throw cutAllFailure(error, projectPath);
       },

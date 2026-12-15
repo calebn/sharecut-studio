@@ -229,7 +229,7 @@ describe("shared range action policy and commands", () => {
       expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
         "/tmp/ep",
         "EditSelectedRange",
-        { action, targets: [target] },
+        { action, targets: [target], mode: "gap" },
       );
       expect(useDawStore.getState().selection).toBeNull();
       if (action === "cut")

@@ -317,7 +317,7 @@ describe("GuestScriptHost range selection", () => {
     expect(submitDocumentCommand).toHaveBeenCalledExactlyOnceWith(
       "share:abc",
       "EditSelectedRange",
-      { action: "cut", targets: [target] },
+      { action: "cut", targets: [target], mode: "ripple" },
     );
     expect(getClipboard()).toBeNull();
     expect(useDawStore.getState().selection).toBeNull();
