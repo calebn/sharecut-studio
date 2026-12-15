@@ -774,6 +774,13 @@ class RecordLandingService:
                 )
         return conflicts
 
+    def room_tone_waits_for_first_take(self) -> bool:
+        """An insert or replace session has nowhere to hold a bed until a take is staged."""
+        return (
+            self._snapshot().target.kind in STAGED_TARGET_KINDS
+            and session_suggestion_for(self.workspace.project, self.session_id) is None
+        )
+
     def _mark_pending_land_failed(self) -> None:
         status = self._upload.status(session_id=self.session_id)
         for row in status["segments"] + self._upload.room_tone_status(session_id=self.session_id):

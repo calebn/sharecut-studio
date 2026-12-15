@@ -293,7 +293,9 @@ flowchart TD
    **Record 1 minute of room tone** in the Devices sheet. A late guest who reloads
    gets the usual prompt again while the host still reports the failed save; a
    guest in the host's countdown round sees the message only in the Devices sheet
-   and is not asked again after a reload. Producers never record it.
+   and is not asked again after a reload. A bed recorded before the first take of
+   an insert or replace session waits for that take; that is not a failed save.
+   Producers never record it.
    While this device is not yet in the session or cannot store audio, Record room
    tone stays focusable and says so: "Room tone starts once this device has joined
    the session and can store audio. Wait a moment, then try again; if it stays like this, reload the page."
