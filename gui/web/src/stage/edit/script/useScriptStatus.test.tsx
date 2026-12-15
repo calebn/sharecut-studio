@@ -33,6 +33,25 @@ describe("useScriptStatus", () => {
     expect(status(true).result.current).toEqual({ kind: "transcribing" });
   });
 
+  it("carries the fraction of the tracks transcribed so far", () => {
+    useDawStore.setState({
+      pipelineJob: transcribeRun({
+        step_progress: {
+          step: "transcribe_tracks",
+          unit: "tracks",
+          current: 1,
+          total: 2,
+          fraction: 0.5,
+          eta_sec: null,
+        },
+      }),
+    });
+    expect(status(true).result.current).toEqual({
+      kind: "transcribing",
+      progress: 0.5,
+    });
+  });
+
   it("is ready once transcribe_tracks is ok although later steps still run", () => {
     useDawStore.setState({
       pipelineJob: transcribeRun({

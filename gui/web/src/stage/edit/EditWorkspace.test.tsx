@@ -1,6 +1,14 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { startPipelineRun } from "../../api";
 import {
   clearRegisteredCommands,
   execute,
@@ -15,18 +23,37 @@ import {
   sampleComment,
   sampleTrack,
 } from "../../test/fixtures";
+import { pipelineConfig } from "../../test/pipelineConfigFixture";
 import {
   seedScript,
   TWO_LANE_CLIPS,
   transcribeRun,
 } from "../../test/scriptHostKit";
 import { stubViewportShell } from "../../test/viewportShell";
+import { ApiError } from "../../utils/apiError";
 import {
   takeAutoRoom,
   takeAutoRun,
   writeOpenIntent,
 } from "../../utils/openIntent";
 import { EditWorkspace } from "./EditWorkspace";
+
+vi.mock("../../api", async (original) => ({
+  ...(await original<typeof import("../../api")>()),
+  loadPipelineConfig: vi.fn(() => Promise.resolve(pipelineConfig())),
+  startPipelineRun: vi.fn(),
+}));
+
+const start = vi.mocked(startPipelineRun);
+const WHISPER_NEEDED = new ApiError("model needed", "model_needed", 409, {
+  id: "whisper",
+  variant: "large-v3-turbo",
+  label: "Whisper",
+  purpose: "transcription",
+  size: "~1.6 GB",
+  sizeBytes: 1_600_000_000,
+  state: "missing",
+});
 
 const PROJECT_PATH = "/tmp/edit-workspace/episode.sharecut";
 
@@ -476,17 +503,70 @@ describe("EditWorkspace Transcribe", () => {
     useDawStore.getState().hydrate(PROJECT_PATH, minimalProject({ tracks }));
     useDawStore.setState({ stage: "edit", pipelineJob: null });
     sessionStorage.clear();
+    start.mockReset().mockResolvedValue(transcribeRun());
     render(<EditWorkspace />);
   };
   const transcribeButton = () =>
     screen.queryByRole("button", { name: "Transcribe this episode" });
 
-  it("hands the empty Script to Prepare, which starts the run", async () => {
+  it("starts the run in place, staying in Edit with Transcribing in the Script", async () => {
     open();
+    await userEvent.setup().click(transcribeButton()!);
+    expect(start).toHaveBeenCalledOnce();
+    expect(start).toHaveBeenCalledWith(
+      PROJECT_PATH,
+      expect.objectContaining({ useWorkingSet: true }),
+    );
+    expect(useDawStore.getState().stage).toBe("edit");
+    expect(useDawStore.getState().pipelineJob?.id).toBe("run-1");
+    expect(takeAutoRun(PROJECT_PATH)).toBe(false);
+    expect(transcribeButton()).toBeNull();
+    expect(screen.getByText("Transcribing")).toBeInTheDocument();
+  });
+
+  it("sends one run when the button is pressed twice before the first answer", async () => {
+    open();
+    const button = transcribeButton()!;
+    fireEvent.click(button);
+    fireEvent.click(button);
+    await waitFor(() => expect(start).toHaveBeenCalledOnce());
+    expect(useDawStore.getState().statusAnnouncement).not.toBe(
+      "Another job is running. Try again when it finishes.",
+    );
+  });
+
+  it("falls back to Prepare, which offers the model, when whisper is not installed", async () => {
+    open();
+    start.mockRejectedValueOnce(WHISPER_NEEDED);
+    registerCommand("stage.prepare", () => {
+      useDawStore.setState({ stage: "prepare" });
+      return { status: "ok" };
+    });
     await userEvent.setup().click(transcribeButton()!);
     expect(useDawStore.getState().stage).toBe("prepare");
     expect(takeAutoRun(PROJECT_PATH)).toBe(true);
+  });
+
+  it("says the run could not start and stays in Edit", async () => {
+    open();
+    start.mockRejectedValueOnce(new Error("disk full"));
+    await userEvent.setup().click(transcribeButton()!);
+    expect(useDawStore.getState().stage).toBe("edit");
     expect(takeAutoRun(PROJECT_PATH)).toBe(false);
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Could not start: disk full",
+    );
+  });
+
+  it("says another job is running when the server refuses the slot", async () => {
+    open();
+    start.mockRejectedValueOnce(
+      new ApiError("busy", "pipeline_busy", 409, null),
+    );
+    await userEvent.setup().click(transcribeButton()!);
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Another job is running. Try again when it finishes.",
+    );
   });
 
   it("stays in Edit and says so when another job holds the slot", async () => {
@@ -508,8 +588,8 @@ describe("EditWorkspace Transcribe", () => {
       },
     });
     await userEvent.setup().click(transcribeButton()!);
+    expect(start).not.toHaveBeenCalled();
     expect(useDawStore.getState().stage).toBe("edit");
-    expect(takeAutoRun(PROJECT_PATH)).toBe(false);
     expect(useDawStore.getState().statusAnnouncement).toBe(
       "Another job is running. Try again when it finishes.",
     );
@@ -517,6 +597,7 @@ describe("EditWorkspace Transcribe", () => {
 
   it("drops only the run when Prepare refuses, keeping the room request", async () => {
     open();
+    start.mockRejectedValueOnce(WHISPER_NEEDED);
     writeOpenIntent(PROJECT_PATH, { autoRoom: true });
     registerCommand("stage.prepare", () => ({
       status: "disabled",
@@ -530,6 +611,7 @@ describe("EditWorkspace Transcribe", () => {
 
   it("drops the run request when Prepare says ok but the stage never switches", async () => {
     open();
+    start.mockRejectedValueOnce(WHISPER_NEEDED);
     writeOpenIntent(PROJECT_PATH, { autoRoom: true });
     registerCommand("stage.prepare", () => ({ status: "ok" }));
     await userEvent.setup().click(transcribeButton()!);
@@ -540,6 +622,7 @@ describe("EditWorkspace Transcribe", () => {
 
   it("drops the run request when the switch to Prepare throws", async () => {
     open();
+    start.mockRejectedValueOnce(WHISPER_NEEDED);
     const unhandled = vi.fn();
     process.on("unhandledRejection", unhandled);
     registerCommand("stage.prepare", () => {

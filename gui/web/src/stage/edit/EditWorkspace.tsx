@@ -15,6 +15,7 @@ import { mediaKeyOf } from "../../state/jobMedia";
 import { Skeleton } from "../../system/Skeleton";
 import { RangeFields } from "../../timeline/RangeFields";
 import { TimelineView } from "../../timeline/TimelineView";
+import { ApiError, errorMessage } from "../../utils/apiError";
 import { requestAutoRun, takeAutoRun } from "../../utils/openIntent";
 import { isPipelineSlotBusy } from "../../utils/pipeline";
 import { toastCopy } from "../../utils/toastCatalog";
@@ -32,6 +33,7 @@ import { PhoneEditSurfaceView } from "./PhoneEditSurfaceView";
 import { PlusMenu } from "./PlusMenu";
 import { ScriptDivider } from "./ScriptDivider";
 import { ScriptHost } from "./script/ScriptHost";
+import { startTranscription } from "./script/startTranscription";
 import { TrackColumn } from "./TrackColumn";
 import { useAudioDrop } from "./useAudioDrop";
 import { useIngestTransitions } from "./useIngestTransitions";
@@ -210,14 +212,7 @@ function EditWorkspaceAdapter({
   );
 
   const hasAudio = project != null && mediaKeyOf(project.tracks) !== "";
-  const startTranscribe = async () => {
-    const { pipelineJob, activityJob, announceStatus } = useDawStore.getState();
-    if (isPipelineSlotBusy(pipelineJob) || isPipelineSlotBusy(activityJob)) {
-      announceStatus(toastCopy("prepare.jobBusyOther"), {
-        tone: "error",
-      });
-      return;
-    }
+  const openPrepareRun = async () => {
     requestAutoRun(projectPath);
     let landed = false;
     try {
@@ -225,6 +220,33 @@ function EditWorkspaceAdapter({
       landed = useDawStore.getState().stage === "prepare";
     } finally {
       if (!landed) takeAutoRun(projectPath);
+    }
+  };
+  const transcribeStarting = useRef(false);
+  const startTranscribe = async () => {
+    if (transcribeStarting.current) return;
+    const { pipelineJob, activityJob, announceStatus } = useDawStore.getState();
+    if (isPipelineSlotBusy(pipelineJob) || isPipelineSlotBusy(activityJob)) {
+      announceStatus(toastCopy("prepare.jobBusyOther"), {
+        tone: "error",
+      });
+      return;
+    }
+    transcribeStarting.current = true;
+    try {
+      if ((await startTranscription(projectPath)) === "needsModel") {
+        await openPrepareRun();
+      }
+    } catch (error) {
+      const busy = error instanceof ApiError && error.code === "pipeline_busy";
+      announceStatus(
+        busy
+          ? toastCopy("prepare.jobBusyOther")
+          : toastCopy("prepare.startRunFailed", errorMessage(error)),
+        { tone: "error" },
+      );
+    } finally {
+      transcribeStarting.current = false;
     }
   };
   const transcribe = hasAudio ? () => void startTranscribe() : undefined;
