@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.edits import approve_window_log, cut_proof, cut_safety, verdict_cache
+from podcast_mcp.util.hashing import short_digest
 from test_windowed_approve import CUTS, _approve, _approve_with_fade, _project
 
 
@@ -68,7 +69,9 @@ def test_one_approve_writes_one_line_with_the_totals_and_each_cuts_routes(
         lo, hi = route["window"]
         assert route["route"] == "windowed" and 0.0 <= lo < hi
         assert route["reach"] > 0 and isinstance(route["key"], str) and route["key"]
-        assert by_edit[edit_id]["outcome"] == "applied" and by_edit[edit_id]["track"] == "host"
+        assert by_edit[edit_id]["outcome"] == "applied" and by_edit[edit_id][
+            "track"
+        ] == short_digest("host", 8)
 
 
 @pytest.mark.usefixtures("log_on")
@@ -91,6 +94,7 @@ def test_the_line_carries_no_path_transcript_text_or_track_label(
     text = log_file.read_text(encoding="utf-8")
     assert "private-episode" not in text and str(tmp_path) not in text
     assert "Secret Host Name" not in text and "filler:um" not in text
+    assert '"track":"host"' not in text
 
 
 def test_with_the_flag_off_nothing_is_written_and_no_key_is_computed(
@@ -189,3 +193,39 @@ def test_a_call_that_raises_still_writes_its_line(
     assert line["error"] == "RuntimeError"
     assert line["totals"]["cuts"] == 1 and line["totals"]["rebuilt"] == 1
     assert line["cuts"][0]["outcome"] == "unresolved"
+
+
+@pytest.mark.usefixtures("log_on")
+def test_a_state_key_that_cannot_be_built_leaves_the_key_empty_and_approve_succeeds(
+    tmp_path: Path, log_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(*args: object, **kwargs: object) -> str:
+        raise RuntimeError("probe failed")
+
+    monkeypatch.setattr(cut_proof, "render_state_digest", boom)
+
+    outcome = _approve(_project(tmp_path / "project"))
+
+    assert outcome["count"] == len(CUTS)
+    [line] = _lines(log_file)
+    windowed = [r for cut in line["cuts"] for r in cut["routes"] if r["route"] == "windowed"]
+    assert windowed and all(r["key"] is None for r in windowed)
+
+
+@pytest.mark.usefixtures("log_on")
+def test_a_line_that_cannot_be_built_never_masks_the_approve_error(
+    tmp_path: Path, log_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("observe failed")
+
+    def broken(self: object, **kwargs: object) -> dict[str, object]:
+        raise ValueError("cannot build the line")
+
+    monkeypatch.setattr(cut_safety, "observe_source_cut", boom)
+    monkeypatch.setattr(approve_window_log.ApproveTrace, "line", broken)
+
+    with pytest.raises(RuntimeError, match="observe failed"):
+        _approve(_project(tmp_path / "project"))
+
+    assert not log_file.exists()

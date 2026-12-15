@@ -4,7 +4,7 @@
 ``approve-windows.jsonl`` in the first log directory: totals, the held rate, and for each cut its
 outcome and the route of each check that decided it (``carried``, ``windowed`` with its window,
 reach and state key, ``rebuilt``, or ``whole`` after a ``WindowMiss``). A cut answered from the
-verdict cache has no routes. Only ids and digests are written. Off, nothing is computed or
+verdict cache has no routes. Only edit ids and digests are written (a track appears as a short digest of its id). Off, nothing is computed or
 written. A write failure is logged and never reaches Approve.
 
 ``held_rate`` is the share of cuts the check itself stopped (held or asked); a cut left waiting
@@ -26,6 +26,7 @@ from typing import Any, ParamSpec, TypeVar
 
 from podcast_mcp import settings
 from podcast_mcp.util import host_platform
+from podcast_mcp.util.hashing import short_digest
 
 _LOG = logging.getLogger(__name__)
 
@@ -67,7 +68,13 @@ class ApproveTrace:
     def check(self, edit_id: str, track_id: str | None) -> None:
         """The cut the next routes belong to."""
         self._current = self._cuts.setdefault(
-            edit_id, {"edit": edit_id, "track": track_id, "outcome": "unresolved", "routes": []}
+            edit_id,
+            {
+                "edit": edit_id,
+                "track": short_digest(track_id, 8) if track_id else None,
+                "outcome": "unresolved",
+                "routes": [],
+            },
         )
 
     def route(
@@ -163,7 +170,10 @@ def logged(approve: Callable[_P, _R]) -> Callable[_P, _R]:
             raise
         finally:
             _ACTIVE.reset(token)
-            trace.settle(_added(held_out, held_before), _added(asked_out, asked_before))
-            write(trace.line(error=error))
+            try:
+                trace.settle(_added(held_out, held_before), _added(asked_out, asked_before))
+                write(trace.line(error=error))
+            except Exception as exc:
+                _LOG.warning("Could not build the approve window log line: %s", exc)
 
     return run
