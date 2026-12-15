@@ -28,6 +28,14 @@ updates:
       - dependency-name: stylelint-config-standard
         update-types:
           - version-update:semver-major
+      # Hold @playwright/test at 1.65. Chromium 160 (Playwright 1.66) places a sticky
+      # Inspector row 0.125 px past its scroll port, which fails the "fully in view"
+      # check in e2e/track-inspector-a11y.spec.ts at 320 px. The browser shards that
+      # hit it run only on promotion, so PR CI would not catch the bump. To move on,
+      # run that spec on the newer Playwright, then delete this entry.
+      - dependency-name: "@playwright/test"
+        update-types:
+          - version-update:semver-minor
     groups:
       npm-minor-patch:
         applies-to: version-updates

@@ -200,7 +200,7 @@ exact pin in `deploy/relay/Dockerfile` in the same PR. Run
 `uv run pytest -q --no-cov tests/test_relay_dockerfile.py` to check that the
 image pins match `uv.lock`.
 
-The `/gui/web` npm entry ignores the `stylelint` and `stylelint-config-standard` majors until `stylelint-declaration-strict-value` allows stylelint 18. The reason and the removal check are in the comment above that `ignore` block in `.github/dependabot.yml`.
+The `/gui/web` npm entry ignores the `stylelint` and `stylelint-config-standard` majors until `stylelint-declaration-strict-value` allows stylelint 18. The reason and the removal check are in the comment above that `ignore` block in `.github/dependabot.yml`. It also holds `@playwright/test` minor updates, with the reason beside that entry.
 
 The `frontend` CI job also runs `npm audit --omit=dev --audit-level=high` as an
 advisory, non-blocking step; ignoring a real finding it surfaces still needs
