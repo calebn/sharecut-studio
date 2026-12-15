@@ -24,9 +24,20 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any, get_args
 
+from podcast_mcp.models.agent_policy import Allow, Propose
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import ReviewRole
 from podcast_mcp.services.document_sync import payloads as p
+from podcast_mcp.services.document_sync.command_spec import (
+    ALREADY_A_PROPOSAL,
+    HOLD,
+    HOST_DECIDES,
+    NOTE_ONLY,
+    OWN_COMMENT,
+    OWN_PROPOSAL,
+    check_registry_complete,
+    project_edit_surface_commands,
+)
 from podcast_mcp.services.document_sync.command_spec import (
     GENERIC_CLI as GENERIC_CLI,
 )
@@ -64,10 +75,6 @@ from podcast_mcp.services.document_sync.command_spec import (
     PreviewHandler as PreviewHandler,
 )
 from podcast_mcp.services.document_sync.command_spec import (
-    check_registry_complete,
-    project_edit_surface_commands,
-)
-from podcast_mcp.services.document_sync.command_spec import (
     exempt as exempt,
 )
 from podcast_mcp.services.document_sync.command_spec import (
@@ -75,6 +82,13 @@ from podcast_mcp.services.document_sync.command_spec import (
 )
 from podcast_mcp.services.document_sync.command_spec import (
     named as named,
+)
+from podcast_mcp.services.document_sync.command_summary import (
+    describe_add_chapter,
+    describe_rename_project,
+    describe_restore_clip_bleed,
+    describe_set_feed_show,
+    describe_split_at_time,
 )
 from podcast_mcp.services.document_sync.commands import DocumentCommandType
 from podcast_mcp.services.document_sync.handlers import (
@@ -99,6 +113,8 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("add_comment_tool", GENERIC_MCP),
             cli=named("podcast comment add", GENERIC_CLI),
+            agent=NOTE_ONLY,
+            guest_capability="comment",
         ),
         "UpdateComment": CommandSpec(
             payload=p.UpdateCommentPayload,
@@ -107,6 +123,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("update_comment_tool"),
             cli=named("podcast comment update"),
+            agent=OWN_COMMENT,
         ),
         "ResolveComment": CommandSpec(
             payload=p.ResolveCommentPayload,
@@ -115,6 +132,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("resolve_comment_tool"),
             cli=named("podcast comment resolve"),
+            agent=HOLD,
         ),
         "DeleteComment": CommandSpec(
             payload=p.DeleteCommentPayload,
@@ -123,6 +141,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("delete_comment_tool", GENERIC_MCP),
             cli=named("podcast comment delete"),
+            agent=OWN_COMMENT,
         ),
         "AddReply": CommandSpec(
             payload=p.AddReplyPayload,
@@ -131,6 +150,8 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("add_comment_reply_tool"),
             cli=named("podcast comment reply"),
+            agent=NOTE_ONLY,
+            guest_capability="reply",
         ),
         "SetActionDone": CommandSpec(
             payload=p.SetActionDonePayload,
@@ -139,6 +160,8 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("set_comment_action_done_tool"),
             cli=named("podcast comment done"),
+            agent=HOLD,
+            guest_capability="action",
         ),
         "AddAction": CommandSpec(
             payload=p.AddActionPayload,
@@ -147,6 +170,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("add_comment_action_tool", GENERIC_MCP),
             cli=named("podcast comment add-action"),
+            agent=NOTE_ONLY,
         ),
         **HISTORY_COMMAND_SPECS,
         "ApproveEdits": CommandSpec(
@@ -156,6 +180,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("approve_edits_tool"),
             cli=named("podcast edit approve"),
+            agent=HOST_DECIDES,
         ),
         "RejectEdits": CommandSpec(
             payload=p.RejectEditsPayload,
@@ -164,6 +189,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("reject_edits_tool"),
             cli=named("podcast edit reject"),
+            agent=OWN_PROPOSAL,
         ),
         "ApplySuggestedActions": CommandSpec(
             payload=p.ApplySuggestedActionsPayload,
@@ -172,6 +198,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("apply_suggested_actions_tool"),
             cli=named("podcast edit apply-suggested"),
+            agent=HOST_DECIDES,
         ),
         "UpdatePendingEdit": CommandSpec(
             payload=p.UpdatePendingEditPayload,
@@ -180,6 +207,8 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("update_pending_edit_tool", GENERIC_MCP),
             cli=named(GENERIC_CLI),
+            agent=HOLD,
+            commenter_own_only=True,
         ),
         "RestoreAppliedEdit": CommandSpec(
             payload=p.RestoreAppliedEditPayload,
@@ -189,6 +218,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("revert_applied_edit_tool"),
             cli=named("podcast edit restore-edit"),
+            agent=HOLD,
         ),
         "RestoreClipBleed": CommandSpec(
             payload=p.RestoreClipBleedPayload,
@@ -197,6 +227,8 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("restore_clip_bleed_tool"),
             cli=named("podcast edit restore-clip-bleed"),
+            agent=HOLD,
+            describe=describe_restore_clip_bleed,
         ),
         "SetClipFade": CommandSpec(
             payload=p.SetClipFadePayload,
@@ -205,6 +237,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("set_clip_fade_tool"),
             cli=named("podcast edit set-clip-fade"),
+            agent=HOLD,
         ),
         "SetClipsFade": CommandSpec(
             payload=p.SetClipsFadePayload,
@@ -213,6 +246,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("set_clips_fade_tool"),
             cli=named(GENERIC_CLI),
+            agent=HOLD,
         ),
         "SetClipGain": CommandSpec(
             payload=p.SetClipGainPayload,
@@ -221,6 +255,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("set_clip_gain_tool"),
             cli=named(GENERIC_CLI),
+            agent=HOLD,
         ),
         "SetClipsGain": CommandSpec(
             payload=p.SetClipsGainPayload,
@@ -229,6 +264,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("set_clips_gain_tool"),
             cli=named(GENERIC_CLI),
+            agent=HOLD,
         ),
         "SetJoinFadeLimit": CommandSpec(
             payload=p.SetJoinFadeLimitPayload,
@@ -237,6 +273,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("set_join_fade_limit_tool"),
             cli=named("podcast episode set-join-fade-limit"),
+            agent=HOLD,
         ),
         "TrimClipEdge": CommandSpec(
             payload=p.TrimClipEdgePayload,
@@ -245,6 +282,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("trim_clip_edge_tool"),
             cli=named("podcast edit trim-clip"),
+            agent=HOLD,
         ),
         "RollClipJoin": CommandSpec(
             payload=p.RollClipJoinPayload,
@@ -253,6 +291,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("roll_clip_join_tool"),
             cli=named("podcast edit roll-join"),
+            agent=HOLD,
         ),
         "SetJoinMode": CommandSpec(
             payload=p.SetJoinModePayload,
@@ -261,6 +300,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("set_join_mode_tool"),
             cli=named(GENERIC_CLI),
+            agent=HOLD,
         ),
         "SetClipJoin": CommandSpec(
             payload=p.SetClipJoinPayload,
@@ -269,6 +309,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("set_clip_join_tool"),
             cli=named("podcast edit set-clip-join"),
+            agent=HOLD,
         ),
         "ApplyFadeRecommendations": CommandSpec(
             payload=p.ApplyFadeRecommendationsPayload,
@@ -277,6 +318,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named(GENERIC_MCP),
             cli=named(GENERIC_CLI),
+            agent=HOLD,
         ),
         "ApplyFadeRecommendationList": CommandSpec(
             payload=p.ApplyFadeRecommendationListPayload,
@@ -285,6 +327,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("apply_fade_recommendations_tool"),
             cli=named(GENERIC_CLI),
+            agent=HOLD,
         ),
         "SetEffectBypass": CommandSpec(
             payload=p.SetEffectBypassPayload,
@@ -293,6 +336,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("set_effect_bypass_tool"),
             cli=named(GENERIC_CLI),
+            agent=HOLD,
         ),
         "AddEffect": CommandSpec(
             payload=p.AddEffectPayload,
@@ -301,6 +345,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("add_effect_tool"),
             cli=named(GENERIC_CLI),
+            agent=HOLD,
         ),
         "ReconcileTranscript": CommandSpec(
             payload=p.ReconcileTranscriptPayload,
@@ -309,6 +354,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("reconcile_transcript_tool"),
             cli=named("podcast edit reconcile-transcript"),
+            agent=HOLD,
         ),
         "SuppressBleed": CommandSpec(
             payload=p.SuppressBleedPayload,
@@ -317,6 +363,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("apply_bleed_suppression_tool"),
             cli=named("podcast edit suppress-bleed"),
+            agent=HOLD,
         ),
         "SuppressLowAudibility": CommandSpec(
             payload=p.SuppressLowAudibilityPayload,
@@ -325,6 +372,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("apply_low_audibility_suppression_tool"),
             cli=named("podcast edit suppress-low-audibility"),
+            agent=HOLD,
         ),
         "RemoveEffect": CommandSpec(
             payload=p.RemoveEffectPayload,
@@ -333,6 +381,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("remove_effect_tool"),
             cli=named(GENERIC_CLI),
+            agent=HOLD,
         ),
         "ReplaceTranscriptMatches": CommandSpec(
             payload=p.ReplaceTranscriptMatchesPayload,
@@ -342,6 +391,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("find_replace_transcript_tool"),
             cli=named("podcast transcript find-replace"),
+            agent=HOLD,
         ),
         "CorrectTranscriptWord": CommandSpec(
             payload=p.CorrectTranscriptWordPayload,
@@ -351,6 +401,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("correct_transcript_tool"),
             cli=named("podcast transcript correct"),
+            agent=HOLD,
         ),
         "ApplyTranscriptCleanup": CommandSpec(
             payload=p.ApplyTranscriptCleanupPayload,
@@ -360,6 +411,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("apply_transcript_cleanup_tool"),
             cli=named("podcast transcript cleanup-batch"),
+            agent=HOLD,
         ),
         "PrecorrectTranscript": CommandSpec(
             payload=p.PrecorrectTranscriptPayload,
@@ -370,6 +422,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             mcp=named("precorrect_transcript_tool"),
             cli=named("podcast transcript precorrect --apply"),
             generic_refusal="Use precorrect_transcript_tool or podcast transcript precorrect --apply to receive the detailed report.",
+            agent=HOLD,
         ),
         "VerifyTranscript": CommandSpec(
             payload=p.VerifyTranscriptPayload,
@@ -379,6 +432,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("verify_transcript_tool"),
             cli=named(GENERIC_CLI),
+            agent=HOLD,
         ),
         "CorrectTranscriptPhrase": CommandSpec(
             payload=p.CorrectTranscriptPhrasePayload,
@@ -388,6 +442,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("correct_transcript_phrase_tool"),
             cli=named("podcast transcript correct-phrase"),
+            agent=HOLD,
         ),
         "SetTranscriptWordSuppressed": CommandSpec(
             payload=p.SetTranscriptWordSuppressedPayload,
@@ -397,6 +452,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("set_word_suppressed_tool"),
             cli=named("podcast transcript suppress-word"),
+            agent=HOLD,
         ),
         "SetTranscriptWordAutomatic": CommandSpec(
             payload=p.SetTranscriptWordAutomaticPayload,
@@ -406,6 +462,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("set_word_automatic_tool"),
             cli=named("podcast transcript suppress-word --automatic"),
+            agent=HOLD,
         ),
         "SetTranscriptWordsIgnored": CommandSpec(
             payload=p.SetTranscriptWordsIgnoredPayload,
@@ -415,6 +472,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("set_words_ignored_tool"),
             cli=named(GENERIC_CLI),
+            agent=HOLD,
         ),
         "SetTranscriptWordTiming": CommandSpec(
             payload=p.SetTranscriptWordTimingPayload,
@@ -424,6 +482,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("set_word_timing_tool"),
             cli=named("podcast transcript set-word-timing"),
+            agent=HOLD,
         ),
         "LabelSpeakerWindow": CommandSpec(
             payload=p.LabelSpeakerWindowPayload,
@@ -433,6 +492,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("speaker_label_tool"),
             cli=named("podcast speaker label"),
+            agent=HOLD,
         ),
         "AddChapter": CommandSpec(
             payload=p.AddChapterPayload,
@@ -441,6 +501,8 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("add_chapter_tool"),
             cli=named("podcast edit add-chapter"),
+            agent=HOLD,
+            describe=describe_add_chapter,
         ),
         "ProposeChapter": CommandSpec(
             payload=p.ProposeChapterPayload,
@@ -450,6 +512,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("add_chapter_tool"),
             cli=named("podcast edit add-chapter", GENERIC_CLI),
+            agent=ALREADY_A_PROPOSAL,
         ),
         "UpdateChapter": CommandSpec(
             payload=p.UpdateChapterPayload,
@@ -458,6 +521,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("update_chapter_tool", GENERIC_MCP),
             cli=named("podcast edit update-chapter", GENERIC_CLI),
+            agent=HOLD,
         ),
         "DeleteChapter": CommandSpec(
             payload=p.DeleteChapterPayload,
@@ -466,6 +530,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("remove_chapter_tool", GENERIC_MCP),
             cli=named("podcast edit remove-chapter", GENERIC_CLI),
+            agent=HOLD,
         ),
         "SetFeedField": CommandSpec(
             payload=p.SetFeedFieldPayload,
@@ -474,6 +539,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("feed_set"),
             cli=named("podcast feed set"),
+            agent=HOLD,
         ),
         "ClearFeedField": CommandSpec(
             payload=p.ClearFeedFieldPayload,
@@ -482,6 +548,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("feed_unset"),
             cli=named("podcast feed unset"),
+            agent=HOLD,
         ),
         "SetFeedShow": CommandSpec(
             payload=p.SetFeedShowPayload,
@@ -494,6 +561,8 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("feed_set", "feed_unset"),
             cli=named("podcast feed set", "podcast feed unset"),
+            agent=HOLD,
+            describe=describe_set_feed_show,
         ),
         "AddSocialClip": CommandSpec(
             payload=p.AddSocialClipPayload,
@@ -502,6 +571,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named(GENERIC_MCP),
             cli=named(GENERIC_CLI),
+            agent=Allow("an unapproved candidate; approval and export are the host's"),
         ),
         "UpdateSocialClip": CommandSpec(
             payload=p.UpdateSocialClipPayload,
@@ -510,6 +580,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named(GENERIC_MCP),
             cli=named("podcast clips list", GENERIC_CLI),
+            agent=HOLD,
         ),
         "ProposeSocialClips": CommandSpec(
             payload=p.ProposeSocialClipsPayload,
@@ -518,6 +589,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("propose_social_clips_tool", GENERIC_MCP),
             cli=named("podcast clips propose", GENERIC_CLI),
+            agent=HOLD,
         ),
         "ApproveSocialClips": CommandSpec(
             payload=p.ApproveSocialClipsPayload,
@@ -526,6 +598,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("approve_social_clips_tool", GENERIC_MCP),
             cli=named("podcast clips approve", GENERIC_CLI),
+            agent=HOST_DECIDES,
         ),
         "RejectSocialClips": CommandSpec(
             payload=p.RejectSocialClipsPayload,
@@ -534,6 +607,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("reject_social_clips_tool", GENERIC_MCP),
             cli=named(GENERIC_CLI),
+            agent=HOLD,
         ),
         "UpdateSocialClipDetails": CommandSpec(
             payload=p.UpdateSocialClipDetailsPayload,
@@ -542,6 +616,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("approve_social_clips_tool", GENERIC_MCP),
             cli=named("podcast clips approve", "podcast clips list", GENERIC_CLI),
+            agent=HOLD,
         ),
         "DeleteSocialClip": CommandSpec(
             payload=p.DeleteSocialClipPayload,
@@ -550,6 +625,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("reject_social_clips_tool", GENERIC_MCP),
             cli=named("podcast clips list", GENERIC_CLI),
+            agent=HOLD,
         ),
         "SetEnvelope": CommandSpec(
             payload=p.SetEnvelopePayload,
@@ -558,6 +634,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("set_envelope"),
             cli=named("podcast edit list-envelope", GENERIC_CLI),
+            agent=HOLD,
         ),
         "ProposeEnvelope": CommandSpec(
             payload=p.ProposeEnvelopePayload,
@@ -567,6 +644,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("set_envelope"),
             cli=named(GENERIC_CLI),
+            agent=ALREADY_A_PROPOSAL,
         ),
         "ApplyDucking": CommandSpec(
             payload=p.ApplyDuckingPayload,
@@ -576,6 +654,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("apply_ducking_tool"),
             cli=named("podcast edit duck", GENERIC_CLI),
+            agent=HOLD,
         ),
         "ProposeDucking": CommandSpec(
             payload=p.ProposeDuckingPayload,
@@ -585,6 +664,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("apply_ducking_tool"),
             cli=named("podcast edit duck", GENERIC_CLI),
+            agent=ALREADY_A_PROPOSAL,
         ),
         "EditSelectedRange": CommandSpec(
             payload=p.EditSelectedRangePayload,
@@ -601,6 +681,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
                 GENERIC_CLI,
                 partial=True,
             ),
+            agent=Propose("range"),
         ),
         "SuggestPendingEdit": CommandSpec(
             payload=p.SuggestPendingEditPayload,
@@ -610,6 +691,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named(GENERIC_MCP),
             cli=named(GENERIC_CLI),
+            agent=ALREADY_A_PROPOSAL,
         ),
         "StageTimeRangeCut": CommandSpec(
             payload=p.StageTimeRangeCutPayload,
@@ -618,6 +700,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("cut_time_range_tool"),
             cli=named("podcast edit cut-range"),
+            agent=Propose("review_required"),
         ),
         "StageTextMatchCut": CommandSpec(
             payload=p.StageTextMatchCutPayload,
@@ -626,6 +709,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("cut_text_match_tool"),
             cli=named("podcast edit cut-text"),
+            agent=Propose("review_required"),
         ),
         "StageUtteranceCut": CommandSpec(
             payload=p.StageUtteranceCutPayload,
@@ -634,6 +718,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("cut_utterance_tool"),
             cli=named("podcast edit cut-utterance"),
+            agent=Propose("review_required"),
         ),
         "StageWordsCut": CommandSpec(
             payload=p.StageWordsCutPayload,
@@ -642,6 +727,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("cut_words_tool"),
             cli=named(GENERIC_CLI),
+            agent=Propose("review_required"),
         ),
         "SplitAtTime": CommandSpec(
             payload=p.SplitAtTimePayload,
@@ -651,6 +737,8 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("split_clip_tool"),
             cli=named(GENERIC_CLI),
+            agent=Propose("structural"),
+            describe=describe_split_at_time,
         ),
         "DeleteClip": CommandSpec(
             payload=p.DeleteClipPayload,
@@ -660,6 +748,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("delete_clips_tool"),
             cli=named("podcast edit delete-clips"),
+            agent=Propose("structural"),
         ),
         "DuplicateSegment": CommandSpec(
             payload=p.DuplicateSegmentPayload,
@@ -668,6 +757,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("duplicate_segment_tool"),
             cli=named(GENERIC_CLI),
+            agent=HOLD,
         ),
         "MoveSegment": CommandSpec(
             payload=p.MoveSegmentPayload,
@@ -676,6 +766,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("move_segment_tool"),
             cli=named("podcast edit move"),
+            agent=HOLD,
         ),
         "InsertGap": CommandSpec(
             payload=p.InsertGapPayload,
@@ -684,6 +775,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("insert_gap_tool"),
             cli=named("podcast edit insert-gap"),
+            agent=HOLD,
         ),
         "InsertSegment": CommandSpec(
             payload=p.InsertSegmentPayload,
@@ -696,6 +788,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("segment_insert_tool"),
             cli=named("podcast segment insert"),
+            agent=HOLD,
         ),
         "UpdateSegment": CommandSpec(
             payload=p.UpdateSegmentPayload,
@@ -705,6 +798,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("segment_update_tool"),
             cli=named("podcast segment update"),
+            agent=HOLD,
         ),
         "FillRoomTone": CommandSpec(
             payload=p.FillRoomTonePayload,
@@ -713,6 +807,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("fill_with_room_tone_tool"),
             cli=named(GENERIC_CLI),
+            agent=HOLD,
         ),
         "ExtractRoomToneBed": CommandSpec(
             payload=p.ExtractRoomToneBedPayload,
@@ -721,6 +816,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("extract_room_tone_bed_tool"),
             cli=named("podcast track room-tone extract"),
+            agent=HOLD,
         ),
         "ClearExtractedRoomToneBed": CommandSpec(
             payload=p.ClearExtractedRoomToneBedPayload,
@@ -729,6 +825,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("clear_extracted_room_tone_bed_tool"),
             cli=named("podcast track room-tone clear"),
+            agent=HOLD,
         ),
         "ApplyAutoEdits": CommandSpec(
             payload=p.ApplyAutoEditsPayload,
@@ -737,6 +834,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("apply_edits"),
             cli=named("podcast apply-edits"),
+            agent=HOLD,
         ),
         "ProposeTighten": CommandSpec(
             payload=p.ProposeTightenPayload,
@@ -745,6 +843,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("propose_edits"),
             cli=named("podcast propose-edits"),
+            agent=HOLD,
         ),
         "ApplyEditPlan": CommandSpec(
             payload=p.ApplyEditPlanPayload,
@@ -753,6 +852,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("apply_edit_plan_tool"),
             cli=named(GENERIC_CLI),
+            agent=Propose("review_required"),
         ),
         "ShortenWordGaps": CommandSpec(
             payload=p.ShortenWordGapsPayload,
@@ -761,6 +861,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("shorten_gaps_tool"),
             cli=named("podcast edit shorten-gaps"),
+            agent=HOLD,
         ),
         "StripSilence": CommandSpec(
             payload=p.StripSilencePayload,
@@ -769,6 +870,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("strip_silence_tool"),
             cli=named("podcast edit strip-silence"),
+            agent=HOLD,
         ),
         "FadeJoins": CommandSpec(
             payload=p.FadeJoinsPayload,
@@ -777,6 +879,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("fade_joins_tool"),
             cli=named("podcast edit fade-joins"),
+            agent=HOLD,
         ),
         "CrossfadeJoins": CommandSpec(
             payload=p.CrossfadeJoinsPayload,
@@ -785,6 +888,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("crossfade_joins_tool"),
             cli=named("podcast edit crossfade-joins"),
+            agent=HOLD,
         ),
         "MoveByText": CommandSpec(
             payload=p.MoveByTextPayload,
@@ -793,6 +897,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("move_by_text_tool"),
             cli=named("podcast edit move"),
+            agent=HOLD,
         ),
         "MoveClips": CommandSpec(
             payload=p.MoveClipsPayload,
@@ -801,6 +906,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("move_clips_tool"),
             cli=named("podcast edit move-clips"),
+            agent=HOLD,
         ),
         "PasteSegment": CommandSpec(
             payload=p.PasteSegmentPayload,
@@ -809,6 +915,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("paste_segment_tool"),
             cli=named("podcast edit paste-segment"),
+            agent=HOLD,
         ),
         "CutRange": CommandSpec(
             payload=p.CutRangePayload,
@@ -817,6 +924,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("ripple_delete_tool"),
             cli=named("podcast edit ripple-delete"),
+            agent=HOLD,
         ),
         "RippleDeleteText": CommandSpec(
             payload=p.RippleDeleteTextPayload,
@@ -825,6 +933,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("ripple_delete_text_tool"),
             cli=named("podcast edit ripple-delete"),
+            agent=HOLD,
         ),
         "RenameProject": CommandSpec(
             payload=p.RenameProjectPayload,
@@ -833,6 +942,8 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named(GENERIC_MCP),
             cli=named(GENERIC_CLI),
+            agent=HOLD,
+            describe=describe_rename_project,
         ),
         "SetRecordSessionName": CommandSpec(
             payload=p.SetRecordSessionNamePayload,
@@ -841,6 +952,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named(GENERIC_MCP),
             cli=named(GENERIC_CLI),
+            agent=HOLD,
         ),
         "AcceptSessionSuggestion": CommandSpec(
             payload=p.AcceptSessionSuggestionPayload,
@@ -849,6 +961,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("accept_session_suggestion_tool"),
             cli=named("podcast review accept-session-suggestion"),
+            agent=HOST_DECIDES,
         ),
         "SkipSessionSuggestion": CommandSpec(
             payload=p.SkipSessionSuggestionPayload,
@@ -857,6 +970,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("skip_session_suggestion_tool"),
             cli=named("podcast review skip-session-suggestion"),
+            agent=HOST_DECIDES,
         ),
         "SelectSessionTake": CommandSpec(
             payload=p.SelectSessionTakePayload,
@@ -865,6 +979,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("select_session_take_tool"),
             cli=named("podcast review select-session-take"),
+            agent=HOLD,
         ),
         "AddTrack": CommandSpec(
             payload=p.AddTrackPayload,
@@ -873,6 +988,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("track_add_empty_tool", GENERIC_MCP),
             cli=named(GENERIC_CLI),
+            agent=HOLD,
         ),
         "ImportMediaBatch": CommandSpec(
             payload=p.ImportMediaBatchPayload,
@@ -881,6 +997,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named(GENERIC_MCP),
             cli=named(GENERIC_CLI),
+            agent=HOLD,
         ),
         "SetTrackMedia": CommandSpec(
             payload=p.SetTrackMediaPayload,
@@ -894,6 +1011,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
                 GENERIC_CLI,
                 partial=True,
             ),
+            agent=HOLD,
         ),
         "SetTrackMeta": CommandSpec(
             payload=p.SetTrackMetaPayload,
@@ -902,6 +1020,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("track_set_meta_tool", GENERIC_MCP),
             cli=named(GENERIC_CLI),
+            agent=HOLD,
         ),
         "SetTrackFader": CommandSpec(
             payload=p.SetTrackFaderPayload,
@@ -910,6 +1029,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("track_set_volume_tool"),
             cli=named("podcast episode set-track-volume"),
+            agent=HOLD,
         ),
         "SetTrackMute": CommandSpec(
             payload=p.SetTrackMutePayload,
@@ -918,6 +1038,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("track_set_mute_tool"),
             cli=named("podcast episode set-track-mute"),
+            agent=HOLD,
         ),
         "RemoveTrack": CommandSpec(
             payload=p.RemoveTrackPayload,
@@ -926,6 +1047,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("track_remove_tool", GENERIC_MCP),
             cli=named(GENERIC_CLI),
+            agent=HOLD,
         ),
         "ReorderTrack": CommandSpec(
             payload=p.ReorderTrackPayload,
@@ -934,6 +1056,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("track_reorder_tool"),
             cli=named("podcast episode reorder-track"),
+            agent=HOLD,
         ),
     }
 )

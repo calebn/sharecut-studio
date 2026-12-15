@@ -1,0 +1,62 @@
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import asdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "contracts" / "actor-policy.json"
+
+_SRC = str(ROOT / "src")
+if _SRC not in sys.path:
+    sys.path.insert(0, _SRC)
+
+
+RULE_NAMES = {
+    "Hold": "hold",
+    "Propose": "propose",
+    "Allow": "allow",
+    "AllowOwn": "allow_own",
+    "Refuse": "refuse",
+}
+AGENT_REVIEW_OFF = "hold and propose read as allow; refuse and allow_own unchanged"
+
+
+def generate() -> str:
+    from podcast_mcp.services.document_sync.actor_policy import policy_matrix
+    from podcast_mcp.services.document_sync.registry import COMMANDS
+
+    required = policy_matrix("required")
+    commands: dict[str, dict[str, object]] = {}
+    for command_type, spec in COMMANDS.items():
+        commands[command_type] = {
+            "agent": {"rule": RULE_NAMES[type(spec.agent).__name__], **asdict(spec.agent)},
+            "verdicts": {
+                cls: verdict.value for (t, cls), verdict in required.items() if t == command_type
+            },
+        }
+    model = {"agent_review_off": AGENT_REVIEW_OFF, "commands": commands}
+    return json.dumps(model, indent=2, sort_keys=True) + "\n"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    text = generate()
+    if args.check:
+        if not OUT.exists() or OUT.read_text(encoding="utf-8") != text:
+            print(f"actor policy contract out of date: {OUT}", flush=True)
+            print("Run: uv run python scripts/export_actor_policy.py", flush=True)
+            return 1
+        print("actor policy contract up to date")
+        return 0
+    OUT.write_text(text, encoding="utf-8")
+    print(f"wrote {OUT}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

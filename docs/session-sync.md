@@ -571,8 +571,12 @@ Every command type has one `CommandSpec` in `services/document_sync/registry.py`
 model, handler, optional read-only `preview` hook (`PreviewHandler`, used by `dry_run_result`
 for non-mutating, non-journaling dry-run and conflict previews on `RestoreAppliedEdit` and
 `ApplyDucking`), least guest role (`guest`, `editor_applies`, `host_only_reason`), projection
-`family`, and a required decision for each of the GUI, MCP and CLI surfaces (`named(...)`,
-`exempt(reason)` or `gap(reason)`). Handlers live in `services/document_sync/handlers/`.
+`family`, a required decision for each of the GUI, MCP and CLI surfaces (`named(...)`,
+`exempt(reason)` or `gap(reason)`), a required rule for the host's MCP agent (`agent`: `Allow`,
+`AllowOwn`, `Propose`, `Hold` or `Refuse`), the capability a guest comment needs
+(`guest_capability`), `commenter_own_only` for the one command a Commenter runs on its own
+suggestions only, and a `describe` hook that summarises a payload for the host (the generic
+one lists counts, hides internal tokens and puts an audio-check override first). Handlers live in `services/document_sync/handlers/`.
 `registry.apply_command` dispatches by it, `payloads.validate_payload` reads the models
 `payloads.py` owns, and the role sets in `capabilities.py` are derived from it. A type without an
 entry, or an entry whose payload differs from `payloads.py`, fails at import
@@ -593,7 +597,8 @@ models before `DocumentSyncService.submit`.
 | Layer | Where it lives | How it stays in sync |
 |-------|----------------|----------------------|
 | Code models | `services/document_sync/payloads.py` | Edit here first |
-| Command registry | `services/document_sync/registry.py` | One `CommandSpec` per type; import fails when it and `DocumentCommandType` or `payloads.py` disagree; `tests/test_command_registry.py` pins payload, handler and guest role per type |
+| Command registry | `services/document_sync/registry.py` | One `CommandSpec` per type; import fails when it and `DocumentCommandType` or `payloads.py` disagree; `tests/test_command_registry.py` pins payload, handler, guest role and agent rule per type |
+| Actor policy | `models/agent_policy.py` (rule, verdict and review types), `services/document_sync/actor_policy.py`, `contracts/actor-policy.json` | One verdict per command and actor class, derived from the registry. A guest verdict is keyed on the share's capabilities (`guest_verdict(capabilities, type)`; comments check their own capability, every other command goes through the review role), and the agent column never changes the host or guest columns. The agent column is 9 `Allow`, 3 `AllowOwn`, 8 `Propose`, 8 `Refuse` and 79 `Hold`; a command that replaces candidates, closes another person's request or carries `override_audio_checks` is never `Allow`. `make schema-export` writes the contract (the rule, its form and reason, and the verdict per class) and `make generated-check` checks it. `tests/test_actor_policy_matrix.py` drives the host and guest columns through the real `submit` and pins each cell's outcome in `tests/fixtures/actor_policy_outcomes.json` (regenerate with `PODCAST_UPDATE_GOLDEN=1` on the pinned FFmpeg). It also pins the role sets in `document_sync/capabilities.py` to the table and runs every `Allow` row against a project holding approved clips, a retimed pending hit and an open guest request. Nothing in `service.py` reads the table yet (#3125), so the agent column is not enforced |
 | Checked-in schema | `schemas/document-commands.schema.json` | `make schema-export`; stale → `make generated-check` / pre-commit `document-command-schema` / `make ci` fail |
 | Public docs catalog | `docs-site/pages/document-commands.md` + `docs-site/schemas/` | Same `make schema-export` / `make generated-check`; operators publish the generated pack from their deployment repository. |
 | Live OpenAPI | Host GUI `GET /openapi.json` (`POST /api/document/command`); disable with `PODCAST_GUI_OPENAPI=0` | Generated from the same Pydantic models; `tests/test_document_command_boundary.py` asserts `oneOf` command set matches the published schema |

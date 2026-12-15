@@ -12,10 +12,12 @@ from typing import Any, get_args
 import pytest
 from pydantic import BaseModel
 
+from podcast_mcp.models.agent_policy import AgentRule, Allow, AllowOwn, Hold, Propose, Refuse
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import ReviewRole
 from podcast_mcp.services.document_sync import capabilities as caps
 from podcast_mcp.services.document_sync import registry
+from podcast_mcp.services.document_sync.command_spec import HOLD
 from podcast_mcp.services.document_sync.commands import DocumentCommandType
 from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.services.document_sync.registry import (
@@ -38,218 +40,324 @@ from script_loader import load_script
 # type: (payload model, handler as module.function, guest access)
 # guest access: host (host-only), comment (comment path, in no role set), commenter (proposes
 # only), commenter+apply (proposes as Commenter, applies as Editor), editor (Editor applies).
-SNAPSHOT: dict[str, tuple[str, str, str]] = {
-    "AddComment": ("AddCommentPayload", "comments.add_comment", "comment"),
-    "UpdateComment": ("UpdateCommentPayload", "comments.update_comment", "comment"),
-    "ResolveComment": ("ResolveCommentPayload", "comments.resolve_comment", "comment"),
-    "DeleteComment": ("DeleteCommentPayload", "comments.delete_comment", "comment"),
-    "AddReply": ("AddReplyPayload", "comments.add_reply", "comment"),
-    "SetActionDone": ("SetActionDonePayload", "comments.set_action_done", "comment"),
-    "AddAction": ("AddActionPayload", "comments.add_action", "comment"),
-    "UndoHistory": ("UndoHistoryPayload", "history.undo_history", "editor"),
-    "RedoHistory": ("RedoHistoryPayload", "history.redo_history", "editor"),
-    "RestoreHistory": ("RestoreHistoryPayload", "history.restore_history", "host"),
-    "SaveSnapshot": ("SaveSnapshotPayload", "history.save_snapshot", "host"),
-    "RenameSnapshot": ("RenameSnapshotPayload", "history.rename_snapshot", "host"),
-    "DeleteSnapshot": ("DeleteSnapshotPayload", "history.delete_snapshot", "host"),
-    "UndeleteSnapshot": ("UndeleteSnapshotPayload", "history.undelete_snapshot", "host"),
-    "ApproveEdits": ("ApproveEditsPayload", "edits.approve_edits", "editor"),
-    "RejectEdits": ("RejectEditsPayload", "edits.reject_edits", "editor"),
+SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
+    "AddComment": ("AddCommentPayload", "comments.add_comment", "comment", "allow"),
+    "UpdateComment": ("UpdateCommentPayload", "comments.update_comment", "comment", "allow_own"),
+    "ResolveComment": ("ResolveCommentPayload", "comments.resolve_comment", "comment", "hold"),
+    "DeleteComment": ("DeleteCommentPayload", "comments.delete_comment", "comment", "allow_own"),
+    "AddReply": ("AddReplyPayload", "comments.add_reply", "comment", "allow"),
+    "SetActionDone": ("SetActionDonePayload", "comments.set_action_done", "comment", "hold"),
+    "AddAction": ("AddActionPayload", "comments.add_action", "comment", "allow"),
+    "UndoHistory": ("UndoHistoryPayload", "history.undo_history", "editor", "refuse"),
+    "RedoHistory": ("RedoHistoryPayload", "history.redo_history", "editor", "refuse"),
+    "RestoreHistory": ("RestoreHistoryPayload", "history.restore_history", "host", "refuse"),
+    "SaveSnapshot": ("SaveSnapshotPayload", "history.save_snapshot", "host", "allow"),
+    "RenameSnapshot": ("RenameSnapshotPayload", "history.rename_snapshot", "host", "hold"),
+    "DeleteSnapshot": ("DeleteSnapshotPayload", "history.delete_snapshot", "host", "hold"),
+    "UndeleteSnapshot": ("UndeleteSnapshotPayload", "history.undelete_snapshot", "host", "hold"),
+    "ApproveEdits": ("ApproveEditsPayload", "edits.approve_edits", "editor", "refuse"),
+    "RejectEdits": ("RejectEditsPayload", "edits.reject_edits", "editor", "allow_own"),
     "ApplySuggestedActions": (
         "ApplySuggestedActionsPayload",
         "edits.apply_suggested_actions",
         "editor",
+        "refuse",
     ),
     "UpdatePendingEdit": (
         "UpdatePendingEditPayload",
         "edits.update_pending_edit",
         "commenter+apply",
+        "hold",
     ),
-    "RestoreAppliedEdit": ("RestoreAppliedEditPayload", "edits.restore_applied_edit", "editor"),
-    "RestoreClipBleed": ("RestoreClipBleedPayload", "edits.restore_clip_bleed", "editor"),
-    "SetClipFade": ("SetClipFadePayload", "edits.set_clip_fade", "editor"),
-    "SetClipsFade": ("SetClipsFadePayload", "edits.set_clips_fade", "editor"),
-    "SetClipGain": ("SetClipGainPayload", "edits.set_clip_gain", "editor"),
-    "SetClipsGain": ("SetClipsGainPayload", "edits.set_clips_gain", "editor"),
-    "SetJoinFadeLimit": ("SetJoinFadeLimitPayload", "edits.set_join_fade_limit", "editor"),
-    "TrimClipEdge": ("TrimClipEdgePayload", "edits.trim_clip_edge", "editor"),
-    "RollClipJoin": ("RollClipJoinPayload", "edits.roll_clip_join", "editor"),
-    "SetJoinMode": ("SetJoinModePayload", "edits.set_join_mode", "editor"),
-    "SetClipJoin": ("SetClipJoinPayload", "edits.set_clip_join", "editor"),
+    "RestoreAppliedEdit": (
+        "RestoreAppliedEditPayload",
+        "edits.restore_applied_edit",
+        "editor",
+        "hold",
+    ),
+    "RestoreClipBleed": ("RestoreClipBleedPayload", "edits.restore_clip_bleed", "editor", "hold"),
+    "SetClipFade": ("SetClipFadePayload", "edits.set_clip_fade", "editor", "hold"),
+    "SetClipsFade": ("SetClipsFadePayload", "edits.set_clips_fade", "editor", "hold"),
+    "SetClipGain": ("SetClipGainPayload", "edits.set_clip_gain", "editor", "hold"),
+    "SetClipsGain": ("SetClipsGainPayload", "edits.set_clips_gain", "editor", "hold"),
+    "SetJoinFadeLimit": ("SetJoinFadeLimitPayload", "edits.set_join_fade_limit", "editor", "hold"),
+    "TrimClipEdge": ("TrimClipEdgePayload", "edits.trim_clip_edge", "editor", "hold"),
+    "RollClipJoin": ("RollClipJoinPayload", "edits.roll_clip_join", "editor", "hold"),
+    "SetJoinMode": ("SetJoinModePayload", "edits.set_join_mode", "editor", "hold"),
+    "SetClipJoin": ("SetClipJoinPayload", "edits.set_clip_join", "editor", "hold"),
     "ApplyFadeRecommendations": (
         "ApplyFadeRecommendationsPayload",
         "edits.apply_fade_recommendations",
         "editor",
+        "hold",
     ),
     "ApplyFadeRecommendationList": (
         "ApplyFadeRecommendationListPayload",
         "edits.apply_fade_recommendation_list",
         "editor",
+        "hold",
     ),
-    "SetEffectBypass": ("SetEffectBypassPayload", "edits.set_effect_bypass", "editor"),
-    "AddEffect": ("AddEffectPayload", "edits.add_effect", "editor"),
-    "ReconcileTranscript": ("ReconcileTranscriptPayload", "edits.reconcile_transcript", "editor"),
-    "SuppressBleed": ("SuppressBleedPayload", "edits.suppress_bleed", "editor"),
+    "SetEffectBypass": ("SetEffectBypassPayload", "edits.set_effect_bypass", "editor", "hold"),
+    "AddEffect": ("AddEffectPayload", "edits.add_effect", "editor", "hold"),
+    "ReconcileTranscript": (
+        "ReconcileTranscriptPayload",
+        "edits.reconcile_transcript",
+        "editor",
+        "hold",
+    ),
+    "SuppressBleed": ("SuppressBleedPayload", "edits.suppress_bleed", "editor", "hold"),
     "SuppressLowAudibility": (
         "SuppressLowAudibilityPayload",
         "edits.suppress_low_audibility",
         "editor",
+        "hold",
     ),
-    "RemoveEffect": ("RemoveEffectPayload", "edits.remove_effect", "editor"),
+    "RemoveEffect": ("RemoveEffectPayload", "edits.remove_effect", "editor", "hold"),
     "ReplaceTranscriptMatches": (
         "ReplaceTranscriptMatchesPayload",
         "transcript.replace_transcript_matches",
         "editor",
+        "hold",
     ),
     "CorrectTranscriptWord": (
         "CorrectTranscriptWordPayload",
         "transcript.correct_transcript_word",
         "editor",
+        "hold",
     ),
     "ApplyTranscriptCleanup": (
         "ApplyTranscriptCleanupPayload",
         "transcript.apply_transcript_cleanup",
         "editor",
+        "hold",
     ),
-    "VerifyTranscript": ("VerifyTranscriptPayload", "transcript.verify_transcript", "editor"),
+    "VerifyTranscript": (
+        "VerifyTranscriptPayload",
+        "transcript.verify_transcript",
+        "editor",
+        "hold",
+    ),
     "CorrectTranscriptPhrase": (
         "CorrectTranscriptPhrasePayload",
         "transcript.correct_transcript_phrase",
         "editor",
+        "hold",
     ),
     "SetTranscriptWordSuppressed": (
         "SetTranscriptWordSuppressedPayload",
         "transcript.set_transcript_word_suppressed",
         "editor",
+        "hold",
     ),
     "SetTranscriptWordAutomatic": (
         "SetTranscriptWordAutomaticPayload",
         "transcript.set_transcript_word_automatic",
         "editor",
+        "hold",
     ),
     "SetTranscriptWordsIgnored": (
         "SetTranscriptWordsIgnoredPayload",
         "transcript.set_transcript_words_ignored",
         "editor",
+        "hold",
     ),
     "SetTranscriptWordTiming": (
         "SetTranscriptWordTimingPayload",
         "transcript.set_transcript_word_timing",
         "editor",
+        "hold",
     ),
     "LabelSpeakerWindow": (
         "LabelSpeakerWindowPayload",
         "speaker.label_speaker_window",
         "host",
+        "hold",
     ),
-    "AddChapter": ("AddChapterPayload", "markers.add_chapter", "editor"),
-    "ProposeChapter": ("ProposeChapterPayload", "markers.handle_propose_chapter", "commenter"),
-    "UpdateChapter": ("UpdateChapterPayload", "markers.update_chapter", "editor"),
-    "DeleteChapter": ("DeleteChapterPayload", "markers.delete_chapter", "editor"),
-    "SetFeedField": ("SetFeedFieldPayload", "feed.set_feed_field", "editor"),
-    "ClearFeedField": ("ClearFeedFieldPayload", "feed.clear_feed_field", "editor"),
-    "SetFeedShow": ("SetFeedShowPayload", "feed.set_feed_show", "host"),
+    "AddChapter": ("AddChapterPayload", "markers.add_chapter", "editor", "hold"),
+    "ProposeChapter": (
+        "ProposeChapterPayload",
+        "markers.handle_propose_chapter",
+        "commenter",
+        "allow",
+    ),
+    "UpdateChapter": ("UpdateChapterPayload", "markers.update_chapter", "editor", "hold"),
+    "DeleteChapter": ("DeleteChapterPayload", "markers.delete_chapter", "editor", "hold"),
+    "SetFeedField": ("SetFeedFieldPayload", "feed.set_feed_field", "editor", "hold"),
+    "ClearFeedField": ("ClearFeedFieldPayload", "feed.clear_feed_field", "editor", "hold"),
+    "SetFeedShow": ("SetFeedShowPayload", "feed.set_feed_show", "host", "hold"),
     "PrecorrectTranscript": (
         "PrecorrectTranscriptPayload",
         "transcript.precorrect_transcript",
         "host",
+        "hold",
     ),
-    "AddSocialClip": ("AddSocialClipPayload", "markers.add_social_clip", "editor"),
-    "UpdateSocialClip": ("UpdateSocialClipPayload", "markers.update_social_clip", "editor"),
+    "AddSocialClip": ("AddSocialClipPayload", "markers.add_social_clip", "editor", "allow"),
+    "UpdateSocialClip": (
+        "UpdateSocialClipPayload",
+        "markers.update_social_clip",
+        "editor",
+        "hold",
+    ),
     "ProposeSocialClips": (
         "ProposeSocialClipsPayload",
         "markers.propose_social_clips",
         "host",
+        "hold",
     ),
     "ApproveSocialClips": (
         "ApproveSocialClipsPayload",
         "markers.approve_social_clips",
         "host",
+        "refuse",
     ),
     "RejectSocialClips": (
         "RejectSocialClipsPayload",
         "markers.reject_social_clips",
         "editor",
+        "hold",
     ),
     "UpdateSocialClipDetails": (
         "UpdateSocialClipDetailsPayload",
         "markers.update_social_clip_details",
         "host",
+        "hold",
     ),
-    "DeleteSocialClip": ("DeleteSocialClipPayload", "markers.delete_social_clip", "editor"),
-    "SetEnvelope": ("SetEnvelopePayload", "markers.set_envelope", "editor"),
-    "ProposeEnvelope": ("ProposeEnvelopePayload", "markers.handle_propose_envelope", "commenter"),
-    "ApplyDucking": ("ApplyDuckingPayload", "markers.apply_ducking", "host"),
-    "ProposeDucking": ("ProposeDuckingPayload", "markers.handle_propose_ducking", "commenter"),
+    "DeleteSocialClip": (
+        "DeleteSocialClipPayload",
+        "markers.delete_social_clip",
+        "editor",
+        "hold",
+    ),
+    "SetEnvelope": ("SetEnvelopePayload", "markers.set_envelope", "editor", "hold"),
+    "ProposeEnvelope": (
+        "ProposeEnvelopePayload",
+        "markers.handle_propose_envelope",
+        "commenter",
+        "allow",
+    ),
+    "ApplyDucking": ("ApplyDuckingPayload", "markers.apply_ducking", "host", "hold"),
+    "ProposeDucking": (
+        "ProposeDuckingPayload",
+        "markers.handle_propose_ducking",
+        "commenter",
+        "allow",
+    ),
     "EditSelectedRange": (
         "EditSelectedRangePayload",
         "edits.edit_selected_range",
         "commenter+apply",
+        "propose:range",
     ),
     "SuggestPendingEdit": (
         "SuggestPendingEditPayload",
         "markers.suggest_pending_edit",
         "commenter",
+        "allow",
     ),
-    "StageTimeRangeCut": ("StageTimeRangeCutPayload", "edits.stage_time_range_cut", "editor"),
-    "StageTextMatchCut": ("StageTextMatchCutPayload", "edits.stage_text_match_cut", "editor"),
-    "StageUtteranceCut": ("StageUtteranceCutPayload", "edits.stage_utterance_cut", "editor"),
-    "StageWordsCut": ("StageWordsCutPayload", "edits.stage_words_cut", "editor"),
-    "SplitAtTime": ("SplitAtTimePayload", "edits.split_at_time", "commenter+apply"),
-    "DeleteClip": ("DeleteClipPayload", "edits.delete_clip", "commenter+apply"),
-    "DuplicateSegment": ("DuplicateSegmentPayload", "edits.duplicate_segment", "editor"),
-    "MoveSegment": ("MoveSegmentPayload", "edits.move_segment", "editor"),
-    "InsertGap": ("InsertGapPayload", "edits.insert_gap", "editor"),
-    "InsertSegment": ("InsertSegmentPayload", "edits.insert_segment", "host"),
-    "UpdateSegment": ("UpdateSegmentPayload", "edits.update_segment", "host"),
-    "FillRoomTone": ("FillRoomTonePayload", "edits.fill_room_tone", "editor"),
-    "ExtractRoomToneBed": ("ExtractRoomToneBedPayload", "edits.extract_room_tone_bed", "host"),
+    "StageTimeRangeCut": (
+        "StageTimeRangeCutPayload",
+        "edits.stage_time_range_cut",
+        "editor",
+        "propose:review_required",
+    ),
+    "StageTextMatchCut": (
+        "StageTextMatchCutPayload",
+        "edits.stage_text_match_cut",
+        "editor",
+        "propose:review_required",
+    ),
+    "StageUtteranceCut": (
+        "StageUtteranceCutPayload",
+        "edits.stage_utterance_cut",
+        "editor",
+        "propose:review_required",
+    ),
+    "StageWordsCut": (
+        "StageWordsCutPayload",
+        "edits.stage_words_cut",
+        "editor",
+        "propose:review_required",
+    ),
+    "SplitAtTime": (
+        "SplitAtTimePayload",
+        "edits.split_at_time",
+        "commenter+apply",
+        "propose:structural",
+    ),
+    "DeleteClip": (
+        "DeleteClipPayload",
+        "edits.delete_clip",
+        "commenter+apply",
+        "propose:structural",
+    ),
+    "DuplicateSegment": ("DuplicateSegmentPayload", "edits.duplicate_segment", "editor", "hold"),
+    "MoveSegment": ("MoveSegmentPayload", "edits.move_segment", "editor", "hold"),
+    "InsertGap": ("InsertGapPayload", "edits.insert_gap", "editor", "hold"),
+    "InsertSegment": ("InsertSegmentPayload", "edits.insert_segment", "host", "hold"),
+    "UpdateSegment": ("UpdateSegmentPayload", "edits.update_segment", "host", "hold"),
+    "FillRoomTone": ("FillRoomTonePayload", "edits.fill_room_tone", "editor", "hold"),
+    "ExtractRoomToneBed": (
+        "ExtractRoomToneBedPayload",
+        "edits.extract_room_tone_bed",
+        "host",
+        "hold",
+    ),
     "ClearExtractedRoomToneBed": (
         "ClearExtractedRoomToneBedPayload",
         "edits.clear_extracted_room_tone_bed",
         "host",
+        "hold",
     ),
-    "ApplyAutoEdits": ("ApplyAutoEditsPayload", "edits.apply_auto_edits", "editor"),
-    "ProposeTighten": ("ProposeTightenPayload", "edits.propose_tighten", "editor"),
-    "ApplyEditPlan": ("ApplyEditPlanPayload", "edits.apply_edit_plan", "editor"),
-    "ShortenWordGaps": ("ShortenWordGapsPayload", "edits.shorten_word_gaps", "editor"),
-    "StripSilence": ("StripSilencePayload", "edits.strip_silence", "editor"),
-    "FadeJoins": ("FadeJoinsPayload", "edits.fade_joins", "editor"),
-    "CrossfadeJoins": ("CrossfadeJoinsPayload", "edits.crossfade_joins", "editor"),
-    "MoveByText": ("MoveByTextPayload", "edits.move_by_text", "editor"),
-    "MoveClips": ("MoveClipsPayload", "edits.move_clips", "editor"),
-    "PasteSegment": ("PasteSegmentPayload", "edits.paste_segment", "editor"),
-    "CutRange": ("CutRangePayload", "edits.cut_range", "editor"),
-    "RippleDeleteText": ("RippleDeleteTextPayload", "edits.ripple_delete_text", "editor"),
-    "RenameProject": ("RenameProjectPayload", "episode.rename_project", "editor"),
+    "ApplyAutoEdits": ("ApplyAutoEditsPayload", "edits.apply_auto_edits", "editor", "hold"),
+    "ProposeTighten": ("ProposeTightenPayload", "edits.propose_tighten", "editor", "hold"),
+    "ApplyEditPlan": (
+        "ApplyEditPlanPayload",
+        "edits.apply_edit_plan",
+        "editor",
+        "propose:review_required",
+    ),
+    "ShortenWordGaps": ("ShortenWordGapsPayload", "edits.shorten_word_gaps", "editor", "hold"),
+    "StripSilence": ("StripSilencePayload", "edits.strip_silence", "editor", "hold"),
+    "FadeJoins": ("FadeJoinsPayload", "edits.fade_joins", "editor", "hold"),
+    "CrossfadeJoins": ("CrossfadeJoinsPayload", "edits.crossfade_joins", "editor", "hold"),
+    "MoveByText": ("MoveByTextPayload", "edits.move_by_text", "editor", "hold"),
+    "MoveClips": ("MoveClipsPayload", "edits.move_clips", "editor", "hold"),
+    "PasteSegment": ("PasteSegmentPayload", "edits.paste_segment", "editor", "hold"),
+    "CutRange": ("CutRangePayload", "edits.cut_range", "editor", "hold"),
+    "RippleDeleteText": ("RippleDeleteTextPayload", "edits.ripple_delete_text", "editor", "hold"),
+    "RenameProject": ("RenameProjectPayload", "episode.rename_project", "editor", "hold"),
     "SetRecordSessionName": (
         "SetRecordSessionNamePayload",
         "episode.set_record_session_name",
         "host",
+        "hold",
     ),
     "AcceptSessionSuggestion": (
         "AcceptSessionSuggestionPayload",
         "session_suggestion.accept_session_suggestion",
         "host",
+        "refuse",
     ),
     "SkipSessionSuggestion": (
         "SkipSessionSuggestionPayload",
         "session_suggestion.skip_session_suggestion",
         "host",
+        "refuse",
     ),
     "SelectSessionTake": (
         "SelectSessionTakePayload",
         "session_suggestion.select_session_take",
         "host",
+        "hold",
     ),
-    "AddTrack": ("AddTrackPayload", "episode.add_track", "editor"),
-    "ImportMediaBatch": ("ImportMediaBatchPayload", "episode.import_media_batch", "editor"),
-    "SetTrackMedia": ("SetTrackMediaPayload", "episode.set_track_media", "editor"),
-    "SetTrackMeta": ("SetTrackMetaPayload", "episode.set_track_meta", "editor"),
-    "SetTrackFader": ("SetTrackFaderPayload", "episode.set_track_volume", "editor"),
-    "SetTrackMute": ("SetTrackMutePayload", "episode.set_track_mute", "editor"),
-    "RemoveTrack": ("RemoveTrackPayload", "episode.remove_track", "editor"),
-    "ReorderTrack": ("ReorderTrackPayload", "episode.reorder_track", "editor"),
+    "AddTrack": ("AddTrackPayload", "episode.add_track", "editor", "hold"),
+    "ImportMediaBatch": ("ImportMediaBatchPayload", "episode.import_media_batch", "editor", "hold"),
+    "SetTrackMedia": ("SetTrackMediaPayload", "episode.set_track_media", "editor", "hold"),
+    "SetTrackMeta": ("SetTrackMetaPayload", "episode.set_track_meta", "editor", "hold"),
+    "SetTrackFader": ("SetTrackFaderPayload", "episode.set_track_volume", "editor", "hold"),
+    "SetTrackMute": ("SetTrackMutePayload", "episode.set_track_mute", "editor", "hold"),
+    "RemoveTrack": ("RemoveTrackPayload", "episode.remove_track", "editor", "hold"),
+    "ReorderTrack": ("ReorderTrackPayload", "episode.reorder_track", "editor", "hold"),
 }
 
 
@@ -269,6 +377,12 @@ def _access(command_type: str) -> str:
     return "editor" if apply else "none"
 
 
+def _agent_label(rule: AgentRule) -> str:
+    if isinstance(rule, Propose):
+        return f"propose:{rule.form}"
+    return {Hold: "hold", Allow: "allow", AllowOwn: "allow_own", Refuse: "refuse"}[type(rule)]
+
+
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
     assert len(SNAPSHOT) == 107
@@ -276,15 +390,16 @@ def test_snapshot_covers_every_command_type() -> None:
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))
 def test_command_type_payload_handler_and_access(command_type: str) -> None:
-    payload, handler, access = SNAPSHOT[command_type]
+    payload, handler, access, agent = SNAPSHOT[command_type]
     assert COMMANDS[command_type].payload.__name__ == payload
     assert _handler_name(COMMANDS[command_type].handler) == handler
     assert _access(command_type) == access
+    assert _agent_label(COMMANDS[command_type].agent) == agent
 
 
 def test_role_sets_are_exactly_the_snapshot() -> None:
     by_access = {
-        a: {t for t, (_, _, acc) in SNAPSHOT.items() if acc == a}
+        a: {t for t, (_, _, acc, _) in SNAPSHOT.items() if acc == a}
         for a in ("host", "comment", "commenter", "commenter+apply", "editor")
     }
     assert by_access["host"] == caps.HOST_ONLY_DOCUMENT_COMMANDS
@@ -312,7 +427,9 @@ def test_every_spec_decides_gui_mcp_and_cli() -> None:
 def test_a_spec_without_a_surface_decision_does_not_construct() -> None:
     base = COMMANDS["DeleteChapter"]
     with pytest.raises(TypeError):
-        CommandSpec(payload=base.payload, handler=base.handler, gui=GUI_SENT, mcp=named("x"))  # type: ignore[call-arg]
+        CommandSpec(
+            payload=base.payload, handler=base.handler, gui=GUI_SENT, mcp=named("x"), agent=HOLD
+        )  # type: ignore[call-arg]
     with pytest.raises(CodedValueError):
         named()
     with pytest.raises(CodedValueError):
@@ -333,6 +450,7 @@ def test_a_host_only_spec_has_no_guest_role_and_a_propose_only_one_is_a_commente
             gui=GUI_SENT,
             mcp=GUI_SENT,
             cli=GUI_SENT,
+            agent=HOLD,
             **role,
         )
 
@@ -356,6 +474,7 @@ def test_a_spec_needs_exactly_one_of_a_guest_role_a_host_only_reason_or_the_comm
             gui=GUI_SENT,
             mcp=GUI_SENT,
             cli=GUI_SENT,
+            agent=HOLD,
             **role,
         )
 
@@ -708,3 +827,50 @@ def test_dry_run_result_dispatches_exclusively_through_command_spec_preview(
     )
     assert result == {"previewed": True}
     assert seen == [(ws, {"body": "x", "author": "a", "timeline_start": 1.0})]
+
+
+def test_a_spec_without_an_agent_rule_does_not_construct() -> None:
+    base = COMMANDS["DeleteChapter"]
+    with pytest.raises(TypeError, match="agent"):
+        CommandSpec(  # type: ignore[call-arg]
+            payload=base.payload,
+            handler=base.handler,
+            gui=GUI_SENT,
+            mcp=GUI_SENT,
+            cli=GUI_SENT,
+            guest=ReviewRole.EDITOR,
+        )
+
+
+@pytest.mark.parametrize("rule", [Allow, AllowOwn, Refuse])
+def test_an_agent_rule_that_lets_or_refuses_needs_a_reason(rule: type[Any]) -> None:
+    with pytest.raises(CodedValueError, match="needs a reason"):
+        rule(" ")
+
+
+def test_a_guest_capability_belongs_to_the_comments_family_only() -> None:
+    base = COMMANDS["DeleteChapter"]
+    with pytest.raises(CodedValueError, match="comments-family"):
+        replace(base, guest_capability="comment")
+    assert COMMANDS["AddReply"].guest_capability == "reply"
+    assert {t for t, s in COMMANDS.items() if s.guest_capability} == {
+        "AddComment",
+        "AddReply",
+        "SetActionDone",
+    }
+
+
+def test_commenter_own_only_is_set_only_where_a_commenter_proposes_and_an_editor_applies() -> None:
+    assert {t for t, s in COMMANDS.items() if s.commenter_own_only} == {"UpdatePendingEdit"}
+    for command_type in ("DeleteChapter", "SuggestPendingEdit", "AddComment"):
+        with pytest.raises(CodedValueError, match="own-only"):
+            replace(COMMANDS[command_type], commenter_own_only=True)
+
+
+def test_every_command_describes_its_payload_for_the_host() -> None:
+    assert COMMANDS["AddChapter"].describe({"time": 12.0, "title": "Intro"}).text == (
+        "Add chapter 'Intro' at 12.0s"
+    )
+    summary = COMMANDS["CutRange"].describe({"start": 1.0, "end": 2.0, "mode": "ripple"})
+    assert summary.span == (1.0, 2.0)
+    assert summary.text.startswith("Cut range (")
