@@ -34,6 +34,7 @@ import {
   CLIP_GAIN_STEP_DB,
   clipGainDb,
 } from "../../utils/audio";
+import { clipTimeScale } from "../../utils/clipTiming";
 import { clipEdgeCurve, type FadeEdge } from "../../utils/fadeCurves";
 import { hasTrimRange, trimEdgeLimits } from "../../utils/trimLimits";
 import {
@@ -307,6 +308,8 @@ export function useClipSections(
   const outRange = outLimits == null || hasTrimRange(outLimits);
   const timed = (clip.timing?.steps.length ?? 0) > 0;
   const timelineLength = clip.timeline_end - clip.timeline_start;
+  // A drifting clip's timeline seconds are `scale` times its source seconds.
+  const scale = clipTimeScale(clip);
   const outEdgeField = (
     label: string,
     value: number,
@@ -322,17 +325,19 @@ export function useClipSections(
       skipUnchanged
       min={
         outLimits && outRange
-          ? offset + outLimits.lo - clip.source_start
+          ? offset + (outLimits.lo - clip.source_start) * scale
           : undefined
       }
       max={
         outLimits && outRange
-          ? offset + outLimits.hi - clip.source_start
+          ? offset + (outLimits.hi - clip.source_start) * scale
           : undefined
       }
       readOnly={locked || timed || !outRange}
       describedBy={timed || !outRange ? undefined : waitDescription}
-      onCommit={(next) => void trim("out", clip.source_start + toLength(next))}
+      onCommit={(next) =>
+        void trim("out", clip.source_start + toLength(next) / scale)
+      }
     />
   );
   const endField = outEdgeField(

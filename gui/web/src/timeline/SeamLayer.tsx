@@ -7,6 +7,7 @@ import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import { Seam as SeamMark, type SeamRoll } from "../system/Seam";
 import type { RollPreview } from "../utils/clipEdgePreview";
+import { clipTimeScale } from "../utils/clipTiming";
 import { joinKind, markerLabel } from "../utils/editMarkerRegistry";
 import { formatRulerTime } from "../utils/time";
 import { dragMayStart } from "./hitRouting";
@@ -59,9 +60,11 @@ function SeamDiamond({
   const say = useCallback((message: string) => {
     useDawStore.getState().announceStatus(message, { tone: "error" });
   }, []);
+  // A roll moves source time; the left clip's rate turns it into timeline time.
+  const leftScale = clipTimeScale(seam.left);
   const roll = useMemo<SeamRoll>(
     () => ({
-      pxPerSec: zoomPxPerSec,
+      pxPerSec: zoomPxPerSec * leftScale,
       acceptsPointer: dragMayStart,
       limits: () => seamRollLimits(seam.id),
       onCommit: (deltaMs) => commitSeamRoll(seam.id, deltaMs, say),
@@ -73,16 +76,25 @@ function SeamDiamond({
                 leftClipId: seam.left.id,
                 rightClipId: seam.right.id,
                 deltaSec: deltaMs / 1000,
+                ...(leftScale !== 1 && { leftScale }),
               },
         ),
     }),
-    [seam.id, seam.left.id, seam.right.id, zoomPxPerSec, say, onRollPreview],
+    [
+      seam.id,
+      seam.left.id,
+      seam.right.id,
+      zoomPxPerSec,
+      leftScale,
+      say,
+      onRollPreview,
+    ],
   );
   return (
     <span
       className="seam-mark"
       data-lane-seam-id={seam.id}
-      style={{ left: (seam.joinSec + rolledSec) * zoomPxPerSec }}
+      style={{ left: (seam.joinSec + rolledSec * leftScale) * zoomPxPerSec }}
     >
       <SeamMark
         form="diamond"

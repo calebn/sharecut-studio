@@ -231,6 +231,7 @@ function piece(
     const first = timedSplitBoundary(clip, start);
     const last = timedSplitBoundary(clip, end);
     const steps = stepsWithin(clip.timing, first.source, last.source);
+    const drift = clip.timing.drift_ppm ?? 0;
     const largestMs = Math.round(
       Math.max(0, ...steps.map((step) => Math.abs(step.delta_sec))) * 1000,
     );
@@ -240,17 +241,22 @@ function piece(
       source_start: first.source,
       source_end: last.source,
       timeline_start: first.timeline + shift,
-      timing:
-        steps.length || clip.timing.drift_ppm
-          ? { ...clip.timing, steps }
-          : undefined,
-      timing_steps: steps.length || undefined,
+      timing: steps.length || drift ? { ...clip.timing, steps } : undefined,
+      timing_steps: steps.length || (drift ? 0 : undefined),
+      // `ClipTiming.summary`: the corrections, then the clock drift.
       timing_summary:
-        steps.length > 1
-          ? `${steps.length} corrections, largest ${Math.max(1, largestMs)} ms`
-          : steps.length === 1
-            ? "1 correction"
-            : undefined,
+        [
+          steps.length > 1
+            ? `${steps.length} corrections, largest ${Math.max(1, largestMs)} ms`
+            : steps.length === 1
+              ? "1 correction"
+              : "",
+          drift
+            ? `clock drift ${drift > 0 ? "+" : ""}${drift.toFixed(0)} ppm`
+            : "",
+        ]
+          .filter(Boolean)
+          .join(", ") || undefined,
     };
     return { ...slice, timeline_end: clipTimelineEnd(slice) };
   }

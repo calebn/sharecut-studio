@@ -77,7 +77,8 @@ export function clipTimingDelta(
   if (clip.timing) {
     return clipTotalDelta(clip);
   }
-  if ((clip.timing_steps ?? 0) > 0) {
+  // A drift-only clip names 0 steps but still has its own timeline length.
+  if (clip.timing_steps != null) {
     return (
       clip.timeline_end -
       clip.timeline_start -

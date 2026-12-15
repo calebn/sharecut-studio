@@ -49,7 +49,10 @@ export function sourceSecFromTimelineDelta(
 export type RollPreview = {
   leftClipId: string;
   rightClipId: string;
+  /** Source seconds the join moves. */
   deltaSec: number;
+  /** Timeline seconds per source second of the left clip (its drift rate); 1 when absent. */
+  leftScale?: number;
 };
 
 /** Live geometry for one clip while a join roll is previewed (both sides stay flush). */
@@ -80,7 +83,9 @@ export function clipGeometryDuringRoll(
     return {
       sourceStart: clip.source_start + preview.deltaSec,
       sourceEnd: clip.source_end,
-      timelineStart: clip.timeline_start + preview.deltaSec,
+      // `roll_clip_join`: the right clip starts where the left one now ends.
+      timelineStart:
+        clip.timeline_start + preview.deltaSec * (preview.leftScale ?? 1),
     };
   }
   return {
@@ -118,7 +123,7 @@ export function clipRowDuringRoll<
     timeline_start: geom.timelineStart,
     timeline_end:
       preview.leftClipId === clip.id
-        ? clip.timeline_end + preview.deltaSec
+        ? clip.timeline_end + preview.deltaSec * (preview.leftScale ?? 1)
         : clip.timeline_end,
   };
 }

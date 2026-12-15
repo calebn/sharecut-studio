@@ -69,7 +69,8 @@ export function PieceWaveforms({
               mediaStartSec={piece.srcA}
               clipLeftCss={leftCss + piece.tlA * zoom}
               clipWidthCss={(piece.srcB - piece.srcA) * piece.scale * zoom}
-              zoom={zoom}
+              // Source media: a drifting piece stretches by its rate.
+              zoom={zoom * piece.scale}
               colorVar={colorVar}
               role={role}
               gainDb={gainDb}
