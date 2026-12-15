@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { useDawStore } from "../../state/dawStore";
 import { inspectKeyOf } from "../../state/selection";
+import { largeText } from "../../storybook/largeText";
 import {
   portaledOverlayParameters,
   studioViewports,
@@ -88,6 +89,12 @@ export const Desktop: Story = {
       canvas.getByRole("group", { name: "Timeline view" }),
     ).toBeVisible();
   },
+};
+
+export const LargeTextCornerBelowLanes: Story = {
+  tags: ["wide-only"],
+  parameters: { wideOnlyReason: WIDE_ONLY_REASON },
+  beforeEach: largeText,
 };
 
 export const SwitchAndReturn: Story = {

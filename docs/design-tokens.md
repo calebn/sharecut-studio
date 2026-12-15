@@ -71,7 +71,7 @@ state**, most significant first.
   twin, with a documented contrast target (≥4.5:1, noted in a comment).
 
 **Space** — `--space-<step>` (`--space-0…--space-6`) on a 4px rhythm: 2, 4, 8, 12, 16, and 24px. The legacy `--space-2` / `--space-05` / `--space-45` names are gone (they duplicated space-3/4/5); use `--space-0/1/3/4/5/6`. Chrome geometry that
-repeats becomes a layout token (`--header-width`); one-off element sizes stay
+repeats becomes a layout token (`--header-width`, which the Edit workspace redeclares as a 200 px cap from a 24 px root in a timeline pane under 30rem only); one-off element sizes stay
 literals. The Studio-only `--editor-main-min-height` supplied the desktop grid
 floor for the removed bottom-dock splitter (#2292); the stage frame sizes the
 Edit body from `--frame-bottom-chrome` and the header and Player heights instead.
@@ -437,7 +437,8 @@ solo chip, which stay inside the 48 px corner cell, and the Player pill's x
 header save light is another (44 px, so it adds no row at any text size). So is
 the compact app toast's Dismiss, whose floor is `--touch-fixed` and which grows
 toward `--touch-min` only as far as the 25svh cap leaves room for one message
-line.
+line. At 150% text and up the Edit stage also gives the Script header buttons
+this floor, so they stay 44 px.
 
 ### Stage layout tokens
 

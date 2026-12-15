@@ -148,9 +148,10 @@ held sideways) compact the editor:
   or closing never resizes lanes under a finger; **Fit tracks to window
   height** (Commands and shortcuts) still fills the stage. With large text the lane is 3.25rem
   (`shortTouchFloorPx`), so the 2.75rem identity chip and its meter stay whole
-  (104px at a 32px root). Track headers switch to the 56px avatar-only form,
-  and a sideways pane at least 50rem wide keeps the full 10.5rem header so
-  the name still reads beside M and S.
+  (104px at a 32px root). On the phone, track headers switch to the 56px avatar-only form;
+  off the phone, from 150% text the Edit stage keeps the default header
+  (see Large text in the Edit stage below), and a sideways pane at least 50rem
+  wide keeps the full 10.5rem header so the name still reads beside M and S.
 - The marker lane keeps its 24px row when nothing is marked, so the corner
   cell above the track headers (the Snap magnet) stays 48px; the clipping row
   is added when there are clip flags.
@@ -759,14 +760,16 @@ Lane identity is a sticky gutter beside the waveforms (same scroller; `headerSlo
 
 | Pane inline-size | `--header-width` | Header chrome |
 |------------------|------------------|---------------|
-| Phone shell, or pane `< 30rem` | `3.5rem` | Avatar-only header: the 28 px avatar with its level ring and the lane color; the name stays the select button's accessible name; speaker or track identity moves onto clip labels; no grip (Menu → Move track up/down) |
+| Phone shell, or pane `< 30rem` | `3.5rem` (a pane under 30rem in the Edit stage at 150% text and up takes the compact form below) | Avatar-only header: the 28 px avatar with its level ring and the lane color; the name stays the select button's accessible name; speaker or track identity moves onto clip labels; no grip (Menu → Move track up/down) |
 | else | `10.5rem` (root token) | Default header: avatar, name, Mute and Solo icons and the Scrub field for the saved level (hidden under a coarse pointer and in a lane shorter than 4rem) |
 
 In either form, select one track and choose **More** → **Level** to open its details with focus on the Level field.
 
 Headers stay `flex-wrap: nowrap` beside the time Reel — Sidebar’s wrap-when-narrow would stack identity above lanes (the bug we avoid). Shell mount (phone four-mode vs tablet/desktop) still uses `useViewportClass`; only rail width and mixer chrome follow the container.
 
-On tablet and desktop, a timeline pane below 30rem keeps the avatar visible and hides the track name and mixer controls. The track name remains available to assistive technology.
+On tablet and desktop, a timeline pane below 30rem keeps the avatar visible and hides the track name and mixer controls; the Edit stage at 150% text and up shows the name beside the avatar there (below). The track name remains available to assistive technology.
+
+**Large text in the Edit stage (#5061, finding 9-A).** From a 24 px root (150% text) `useLargeTextLayout` (`stage/edit/useLargeTextLayout.ts`) marks the Edit workspace `data-text="large"`; a rem container query cannot tell that text from default text in a narrow pane. The hook re-reads the root size when the workspace, the corner, a lane or a one-rem probe resizes, so a text-size change drops the marks even when nothing else moves. In a pane of 30rem or more (a 2560 px wide screen at 24 px, for example) the header is the default one at its full 10.5rem, with Mute and Solo, as at 100% text. Only in a pane under 30rem, which was the avatar-only form with Mute and Solo already hidden (a 1280x800 laptop at 32 px is about 22-25rem), the mark instead keeps the default header form and caps the column at 200 px (168 px at a 16 px root, unchanged), all inside `@container timeline (inline-size < 30rem)`. Each header there is one row, the avatar (1.25rem) beside a name that shows at least 8 characters (`min-inline-size: 8ch`), in the 72 px lane. Mute and Solo stay hidden in that compact form, so a muted, soloed or clipped track keeps its state as the badge on its avatar, and the Track inspector carries the controls. The Edit corner's and the Script header's icons scale with their buttons (1.25rem and 0.875rem); the Script header buttons stay at the 44 px floor (`--touch-fixed`) and no longer grow to 88 px on a coarse pointer (64 px on a fine one). The corner is measured: while it would cover a lane the workspace is marked `data-corner="below"` and the corner joins the column under the lanes (`position: static`), and the lanes shrink to leave it room. It returns to floating only once the lanes stop short of it by its own height, since the lanes stretch to fill whatever room it gives back. Nothing changes below 24 px. `e2e/timeline-large-text.spec.ts` checks the narrow panes (1280x800 at 16, 24 and 32 px; 820x1180 at 16 and 32 px) with two tracks and with seven, the wide pane (2560x1440 at 24 and 32 px, 820x1180 at 24 px) for Mute and Solo in the develop-width header, and a coarse-pointer 44 px check of the Script header buttons.
 
 Timeline z-index roles preserve the mixer layer order across desktop, tablet,
 and phone shells; see [design tokens](design-tokens.md#elevation).
