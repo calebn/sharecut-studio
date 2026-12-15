@@ -42,7 +42,6 @@ export type DeviceSheetProps = {
   onOutputRefresh?: () => void;
   tone: DeviceTone;
   onRecordRoomTone: () => void;
-  /** With `tone.canResend`: send the bed kept on this device again. */
   onResendRoomTone?: () => void;
   /** While the take runs: keep what was captured so far. */
   onEndRoomToneEarly?: () => void;

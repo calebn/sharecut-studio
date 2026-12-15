@@ -24,9 +24,8 @@ export type DeviceTone = {
     | "sending"
     | "recorded"
     | "error";
-  /** The record button's label: "Record 1 minute of room tone". */
+  /** The button's label: "Record 1 minute of room tone". */
   label: string;
-  /** The bed is still on this device: offer Send again beside the record button. */
   canResend?: boolean;
   /** The line under the title: where the bed went, or why it failed. */
   message?: string;

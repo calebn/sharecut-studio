@@ -62,11 +62,9 @@ export function useRoomToneCapture(args: {
 }): {
   status: RoomToneStatus;
   delivery: RoomToneDelivery;
-  /** What the host said about a sent bed that is not saved yet. */
   sent: RoomToneSent | null;
   error: string | null;
   errorKind: RoomToneErrorKind | null;
-  /** The bed is still on this device and the host did not save it: send it again. */
   canResend: boolean;
   ready: boolean;
   captureReady: boolean;
@@ -81,7 +79,6 @@ export function useRoomToneCapture(args: {
   cancel: () => void;
   skip: () => void;
   retry: () => void;
-  /** Sends the same bed again; never revokes it, deletes it or starts a take. */
   resend: () => void;
 } {
   const [status, setStatus] = useState<RoomToneStatus>("idle");
