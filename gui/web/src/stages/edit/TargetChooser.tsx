@@ -64,9 +64,6 @@ export type TargetChooserProps = {
 /** The caption after a lift that picks nothing (#4947 F10); the host also speaks it once. */
 export const CHOOSER_LIFTED_HINT = "Tap an item, or tap away";
 
-const chooserCountCaption = (count: number) =>
-  `${count} ${count === 1 ? "target" : "targets"} here`;
-
 type FanProps = Omit<TargetChooserProps, "over" | "lifted"> & {
   over: string | null;
   lifted: boolean;
@@ -194,7 +191,7 @@ function Fan({
     ? overLabel || null
     : lifted
       ? CHOOSER_LIFTED_HINT
-      : chooserCountCaption(targets.length);
+      : `${targets.length} targets here`;
   const hinting = !overTarget && lifted;
   const counting = !overTarget && !lifted;
   const panelStyle: CSSProperties &

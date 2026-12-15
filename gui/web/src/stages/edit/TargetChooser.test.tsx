@@ -497,7 +497,6 @@ describe("TargetChooser lifted hint", () => {
 
   it("shows no hint unless lifted", () => {
     const { container } = render(<TargetChooser {...props()} />);
-    expect(caption(container)).not.toHaveAttribute("data-hint");
     expect(container.querySelector("[data-hint]")).toBeNull();
   });
 
