@@ -532,7 +532,12 @@ describe("clipGainDips on a drifting clip (#5589)", () => {
           source_start: 10,
           source_end: 400,
           timeline_end: 100 + 390 * scale,
-          timing: { steps: [], drift_ppm: 1000 },
+          timing: {
+            steps: [],
+            method: "bleed_lag",
+            micro_fade_ms: 0,
+            drift_ppm: 1000,
+          },
           timing_steps: 0,
           mute_regions: [{ start_s: 300, end_s: 301 }] as never,
         }),
