@@ -895,7 +895,7 @@ read pipeline settings.
 | `PODCAST_GUI_DIST` |  | Built web UI directory (frozen sidecars point it at web-dist). |
 | `PODCAST_ENGINE_DEBUG_BUILD` |  | Set to 1 by a debug build of the iOS app; the request audit refuses to run without it. |
 | `PODCAST_ENGINE_REQUEST_AUDIT` |  | Set to 1 by a debug build of the iOS app: log each request's method, path without query, status and whether the query was empty. |
-| `PODCAST_APPROVE_WINDOW_LOG` |  | Set to 1 to append one JSON line per approval call to `approve-windows.jsonl` in the first log folder (`~/Library/Logs/ShareCut Studio` on a desktop host): how each cut's audio check was served (carried, windowed with its window, reach and state key, rebuilt, or whole), each cut's outcome and the held rate. It holds edit ids and digests only, no paths, text or names, and changes nothing Approve decides. |
+| `PODCAST_APPROVE_WINDOW_LOG` |  | Set to 1 to append one JSON line per approval call to `approve-windows.jsonl` in the first log folder (`~/Library/Logs/ShareCut Studio` on a desktop host): how each cut's audio check was served (carried, windowed with its window, reach and state key, rebuilt, or whole), each cut's outcome and the held rate. It holds edit ids and digests only (a track as a short unsalted digest of its id), no paths or text, and changes nothing Approve decides. |
 | `PODCAST_IOS_INBOX_DIR` |  | Set by the iOS app: the folder holding files opened with Open in ShareCut until the page imports them. |
 | `PODCAST_GUI_OPENAPI` | `1` | Serve OpenAPI/Swagger; 0, false or no turns it off. |
 | `PODCAST_REVIEW_CORS_ORIGINS` |  | Extra exact CORS origins, comma-separated. |
