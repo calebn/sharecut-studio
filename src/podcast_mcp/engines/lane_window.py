@@ -17,7 +17,7 @@ from podcast_mcp.engines.mute_regions import (
     mute_spans_for_source_window,
     sample_mute_envelopes,
 )
-from podcast_mcp.engines.sample_grid import Piece, lay_out
+from podcast_mcp.engines.sample_grid import Piece, lay_out, stretch
 from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
 from podcast_mcp.models import Clip, ClipMuteRegion, EpisodeProject, Track
 from podcast_mcp.models.words_revision import words_revision
@@ -42,16 +42,17 @@ class Placement:
     tl_end: float
     src_start: float
     excluded_word_spans: tuple[tuple[float, float], ...] = ()
+    scale: float = 1.0  # session seconds per source second (clock drift, #5589)
 
     @property
     def src_end(self) -> float:
-        return self.src_start + (self.tl_end - self.tl_start)
+        return self.src_start + (self.tl_end - self.tl_start) / self.scale
 
     def to_session(self, source_sec: float) -> float:
-        return self.tl_start + (source_sec - self.src_start)
+        return self.tl_start + (source_sec - self.src_start) * self.scale
 
     def to_source(self, session_sec: float) -> float:
-        return self.src_start + (session_sec - self.tl_start)
+        return self.src_start + (session_sec - self.tl_start) / self.scale
 
     def abuts(self, other: Placement) -> bool:
         """Whether ``other`` plays on from where this ends, in both clocks."""
@@ -61,6 +62,7 @@ class Placement:
             and self.media is not None
             and other.media is not None
             and same_recording(self.media, other.media)
+            and self.scale == other.scale
             and abs(self.tl_end - other.tl_start) < CLOCK_EPS_SEC
             and abs(self.src_end - other.src_start) < CLOCK_EPS_SEC
         )
@@ -100,7 +102,7 @@ def _ignored_word_regions(project: EpisodeProject) -> IgnoredWordRegions:
 def lane_clip_placements(project: EpisodeProject, track: Track) -> list[tuple[Clip, Placement]]:
     """Each placement a lane plays with the clip it belongs to, in timeline order.
 
-    A timed clip yields one pair per constant-shift piece, all with the same clip.
+    A timed clip yields one pair per step-free piece, all with the same clip.
 
     A lane with no clips plays its media from the start of the session, as ingest places
     an un-clipped track. The media a clip plays is resolved as the render resolves it.
@@ -146,6 +148,7 @@ def lane_placements(project: EpisodeProject, track: Track) -> list[Placement]:
                 placement.tl_end,
                 last.src_start,
                 tuple(merge_intervals((*last.excluded_word_spans, *placement.excluded_word_spans))),
+                last.scale,
             )
         else:
             placements.append(placement)
@@ -171,7 +174,7 @@ def _clip_placements(
     sample_rates: dict[Path, int | None],
     resolved_media: dict[str | None, Path | None] | None = None,
 ) -> list[Placement]:
-    """One placement per constant-shift piece the clip plays as (one for an untimed clip)."""
+    """One placement per step-free piece the clip plays as (one for an untimed clip)."""
     if resolved_media is not None and clip.source_id in resolved_media:
         media = resolved_media[clip.source_id]
     else:
@@ -231,20 +234,22 @@ def _piece_placement(
         clip.source_id,
         media,
         tl_start,
-        tl_start + (src_end - src_start),
+        tl_start + (src_end - src_start) * clip.time_scale,
         src_start,
         bounded,
+        clip.time_scale,
     )
 
 
 class SampleRun(NamedTuple):
-    """``length`` samples of ``media`` from source sample ``first``, played from timeline
-    sample ``dest``. ``media`` is ``None`` when the file cannot be named."""
+    """``length`` timeline samples from ``dest`` that ``media`` plays from source sample
+    ``first``, stretched by ``scale``. ``media`` is ``None`` when the file cannot be named."""
 
     media: Path | None
     dest: int
     first: int
     length: int
+    scale: float = 1.0
 
 
 def read_samples(runs: Sequence[SampleRun], first: int, size: int, sample_rate: int) -> np.ndarray:
@@ -262,11 +267,13 @@ def read_samples(runs: Sequence[SampleRun], first: int, size: int, sample_rate: 
             raise FileNotFoundError("a lane plays a recording that cannot be named")
         chunk = load_mono_window(
             run.media,
-            start_sec=(run.first + k0 - run.dest) / sample_rate,
-            duration_sec=(k1 - k0) / sample_rate,
+            start_sec=(run.first + (k0 - run.dest) / run.scale) / sample_rate,
+            duration_sec=(k1 - k0) / run.scale / sample_rate,
             sample_rate=sample_rate,
             antialias=True,
         )
+        if run.scale != 1:
+            chunk = stretch(chunk, k1 - k0)
         at = k0 - first
         out[at : at + chunk.size] += chunk[: out.size - at]
     return out
@@ -289,13 +296,14 @@ def lane_window(
                 p.src_end if math.isfinite(p.tl_end) else p.src_start + max(0.0, hi - p.tl_start),
                 p.tl_start,
                 p.tl_end,
+                p.scale,
             )
             for _, p in pairs
         ],
         sample_rate,
     )
     runs = [
-        SampleRun(p.media, cell.dest, cell.first, cell.count)
+        SampleRun(p.media, cell.dest, cell.first, cell.count, cell.scale)
         for (_, p), cell in zip(pairs, cells, strict=True)
     ]
     return read_samples(runs, round(lo * sample_rate), round((hi - lo) * sample_rate), sample_rate)

@@ -36,7 +36,7 @@ _EPS = 1e-9
 _MERGE_EPS = 1e-6
 _REL_DRIFT_MIN_PIECE_SEC = 1.0  # ignore reference-edit slivers shorter than this
 
-_ClipKey = tuple[float, float, float]  # (timeline_start, source_start, source_end)
+_ClipKey = tuple[float, float, float, float]  # (timeline_start, source_start, source_end, scale)
 SourceSpanMapper = Callable[[SourceSec, SourceSec], list[tuple[TimelineSec, TimelineSec]]]
 
 ZERO_LENGTH_WORD_PAD_SEC = 0.001
@@ -129,14 +129,21 @@ class _Span:
     timeline_start: float
     source_start: float
     source_end: float
-
-    @property
-    def duration(self) -> float:
-        return self.source_end - self.source_start
+    scale: float = 1.0  # timeline seconds per source second (clock drift, #5589)
 
     @property
     def timeline_end(self) -> float:
-        return self.timeline_start + self.duration
+        return self.timeline_at(self.source_end)
+
+    def timeline_at(self, source_s: float) -> float:
+        return self.timeline_start + (source_s - self.source_start) * self.scale
+
+    def source_at(self, timeline_s: float) -> float:
+        return self.source_start + (timeline_s - self.timeline_start) / self.scale
+
+    def shift_at(self, timeline_s: float) -> float:  # exactly the start shift when unscaled
+        tl = self.timeline_start
+        return (tl - self.source_start) + (timeline_s - tl) * (1.0 - 1.0 / self.scale)
 
 
 @dataclass(frozen=True)
@@ -179,7 +186,7 @@ class _TrackIndex:
 
 def _clip_keys(clips: Iterable[Clip]) -> tuple[_ClipKey, ...]:
     """Index keys: one per virtual piece (a clip without ``timing`` is one piece)."""
-    return tuple((tl_a, src_a, src_b) for c in clips for src_a, src_b, tl_a in c.virtual_pieces())
+    return tuple((tl, a, b, c.time_scale) for c in clips for a, b, tl in c.virtual_pieces())
 
 
 def _is_monotonic(spans: tuple[_Span, ...], *, axis: str) -> bool:
@@ -193,7 +200,7 @@ def _is_monotonic(spans: tuple[_Span, ...], *, axis: str) -> bool:
 
 @lru_cache(maxsize=128)
 def _build_index(clip_keys: tuple[_ClipKey, ...]) -> _TrackIndex:
-    spans = [_Span(tl, ss, se) for tl, ss, se in clip_keys if se > ss + _EPS]
+    spans = [_Span(tl, ss, se, sc) for tl, ss, se, sc in clip_keys if se > ss + _EPS]
     by_timeline = tuple(sorted(spans, key=lambda s: s.timeline_start))
     by_source = tuple(sorted(spans, key=lambda s: s.source_start))
     return _TrackIndex(
@@ -236,13 +243,7 @@ def _gap_neighbor_drifts(idx: _TrackIndex, tl_sec: float) -> list[float]:
     one side, that's the only reference data available.
     """
     prior = bisect_right(idx.timeline_starts, tl_sec) - 1
-    out: list[float] = []
-    if prior >= 0:
-        out.append(-clip_source_to_timeline_shift(idx.by_timeline[prior]))
-    nxt = prior + 1
-    if 0 <= nxt < len(idx.by_timeline):
-        out.append(-clip_source_to_timeline_shift(idx.by_timeline[nxt]))
-    return out
+    return [-s.shift_at(tl_sec) for s in idx.by_timeline[max(prior, 0) : prior + 2]]
 
 
 def map_timeline_spans_over_clips(
@@ -270,8 +271,8 @@ def map_timeline_spans_over_clips(
             ov_end = min(float(tl_end), span.timeline_end)
             if ov_end <= ov_start + _EPS:
                 continue
-            src_start = span.source_start + (ov_start - span.timeline_start)
-            out.append((src_start, src_start + (ov_end - ov_start)))
+            src_start = span.source_at(ov_start)
+            out.append((src_start, src_start + (ov_end - ov_start) / span.scale))
     return [(SourceSec(s), SourceSec(e)) for s, e in merge_intervals(out, gap=merge_gap)]
 
 
@@ -340,7 +341,7 @@ def shift_at(clip: SourcePlacement, source_s: float) -> float:
     base = clip.timeline_start - clip.source_start
     if timing is None:
         return base
-    return base + timing.delta_before(source_s) - timing.delta_before(clip.source_start)
+    return base + timing.shift_change(clip.source_start, source_s)
 
 
 def clip_source_at_timeline(clip: SourcePlacement, timeline_sec: float) -> float:
@@ -355,32 +356,29 @@ def clip_source_at_timeline(clip: SourcePlacement, timeline_sec: float) -> float
     """
     if not isinstance(clip, Clip) or clip.timing is None:
         return timeline_sec - clip_source_to_timeline_shift(clip)
-    previous: tuple[float, float, float] | None = None
+    prev: _Span | None = None
     for piece in _timeline_pieces(clip):
-        tl_a, tl_b, shift = piece
-        if timeline_sec < tl_a:
-            if previous is None:
-                return timeline_sec - shift
-            before_edge = previous[1] - previous[2]
-            after_edge = tl_a - shift
-            return before_edge if timeline_sec - previous[1] <= tl_a - timeline_sec else after_edge
-        if timeline_sec <= tl_b:
-            return timeline_sec - shift
-        previous = piece
-    assert previous is not None
-    return timeline_sec - previous[2]
+        if timeline_sec < piece.timeline_start:
+            if prev is None:
+                return timeline_sec - piece.shift_at(timeline_sec)
+            end, start = prev.timeline_end, piece.timeline_start
+            near, at = (prev, end) if timeline_sec - end <= start - timeline_sec else (piece, start)
+            return at - near.shift_at(at)
+        if timeline_sec <= piece.timeline_end:
+            return timeline_sec - piece.shift_at(timeline_sec)
+        prev = piece
+    assert prev is not None
+    return timeline_sec - prev.shift_at(timeline_sec)
 
 
-def _piece_shift_at(pieces: list[tuple[float, float, float]], timeline_sec: float) -> float:
-    """Shift of the piece playing at ``timeline_sec`` (the nearer piece inside a hole)."""
-    return min(pieces, key=lambda p: max(p[0] - timeline_sec, timeline_sec - p[1], 0.0))[2]
+def _piece_shift_at(pieces: list[_Span], t: float) -> float:
+    """Shift (timeline - source) at timeline ``t`` (the nearer piece inside a hole)."""
+    return min(pieces, key=lambda p: max(p.timeline_start - t, t - p.timeline_end, 0.0)).shift_at(t)
 
 
-def _timeline_pieces(clip: Clip) -> list[tuple[float, float, float]]:
-    """``(timeline_start, timeline_end, shift)`` of each stretch a timed clip plays."""
-    return [
-        (tl_a, tl_a + (src_b - src_a), tl_a - src_a) for src_a, src_b, tl_a in clip.virtual_pieces()
-    ]
+def _timeline_pieces(clip: Clip) -> list[_Span]:
+    """Each stretch a timed clip plays, as an index span."""
+    return [_Span(tl, a, b, clip.time_scale) for a, b, tl in clip.virtual_pieces()]
 
 
 def seam_source_clocks_over_clips(
@@ -452,7 +450,7 @@ def slip_clip_to_shift(
     src_end = clip.source_end - delta
     tl_start = clip.timeline_start
     if src_start < 0:
-        tl_start -= src_start
+        tl_start -= src_start * clip.time_scale
         src_start = 0.0
     if media_duration > 0:
         src_end = min(src_end, media_duration)
@@ -488,10 +486,10 @@ def source_span_on_timeline(clip: Clip, start_s: float, end_s: float) -> list[tu
         shift = shift_at(clip, start_s)
         return [(start_s + shift, end_s + shift_at(clip, max(start_s, end_s - _EPS)))]
     spans: list[tuple[float, float]] = []
-    for src_a, src_b, tl_a in clip.virtual_pieces():
-        lo, hi = max(start_s, src_a), min(end_s, src_b)
+    for piece in _timeline_pieces(clip):
+        lo, hi = max(start_s, piece.source_start), min(end_s, piece.source_end)
         if hi > lo:
-            spans.append((tl_a + (lo - src_a), tl_a + (hi - src_a)))
+            spans.append((piece.timeline_at(lo), piece.timeline_at(hi)))
     return spans
 
 
@@ -739,7 +737,7 @@ class SessionTimeline:
         best: tuple[float, _Span] | None = None
         for span in _candidates_source(idx, sec, sec):
             if span.source_start - _EPS <= sec < span.source_end + _EPS:
-                tl = span.timeline_start + (sec - span.source_start)
+                tl = span.timeline_at(sec)
                 if best is None or tl < best[0]:
                     best = tl, span
         return best
@@ -762,7 +760,7 @@ class SessionTimeline:
                     continue
                 t_start, span = match
                 if start >= span.source_start:
-                    t_end = span.timeline_start + (min(end, span.source_end) - span.source_start)
+                    t_end = span.timeline_at(min(end, span.source_end))
                 else:
                     t_end = t_start
             extent = (
@@ -780,7 +778,7 @@ class SessionTimeline:
             return SourceSec(float(sec))
         for span in _candidates_timeline(idx, float(sec), float(sec)):
             if span.timeline_start - _EPS <= sec < span.timeline_end + _EPS:
-                return SourceSec(span.source_start + (float(sec) - span.timeline_start))
+                return SourceSec(span.source_at(float(sec)))
         return None
 
     # --- Range mapping ---
@@ -846,12 +844,12 @@ class SessionTimeline:
                 continue
             if abs(lo - source_cursor) > _EPS:
                 return None
-            tl_start = span.timeline_start + (lo - span.source_start)
+            tl_start = span.timeline_at(lo)
             if timeline_cursor is not None and abs(tl_start - timeline_cursor) > _EPS:
                 return None
             if timeline_start is None:
                 timeline_start = tl_start
-            source_cursor, timeline_cursor = hi, tl_start + (hi - lo)
+            source_cursor, timeline_cursor = hi, tl_start + (hi - lo) * span.scale
         if (
             abs(source_cursor - float(end)) > _EPS
             or timeline_start is None
@@ -913,12 +911,12 @@ class SessionTimeline:
                     continue
                 if abs(lo - cursor) > _EPS:
                     return None
-                at_lo = span.source_start + (lo - span.timeline_start)
+                at_lo = span.source_at(lo)
                 if source_end is not None and abs(at_lo - source_end) > _EPS:
                     return None
                 if source_start is None:
                     source_start = at_lo
-                source_end = at_lo + (hi - lo)
+                source_end = at_lo + (hi - lo) / span.scale
                 cursor = hi
             if source_start is None or source_end is None or abs(cursor - float(end)) > _EPS:
                 return None
@@ -1050,8 +1048,8 @@ class SessionTimeline:
             ov_start = s0 if s0 >= span.source_start else span.source_start
             ov_end = e0 if e0 <= span.source_end else span.source_end
             if ov_end > ov_start + _EPS:
-                tl_start = span.timeline_start + (ov_start - span.source_start)
-                out.append((tl_start, tl_start + (ov_end - ov_start)))
+                tl_start = span.timeline_at(ov_start)
+                out.append((tl_start, tl_start + (ov_end - ov_start) * span.scale))
         if len(out) <= 1:
             return [(TimelineSec(s), TimelineSec(e)) for s, e in out]
         return [(TimelineSec(s), TimelineSec(e)) for s, e in merge_intervals(out, gap=_MERGE_EPS)]
@@ -1089,13 +1087,12 @@ class SessionTimeline:
             )
             if ov_end <= ov_start + _EPS:
                 continue
-            src_start = span.source_start + (ov_start - span.timeline_start)
             out.append(
                 TimelineSourceSpan(
                     TimelineSec(ov_start),
                     TimelineSec(ov_end),
-                    SourceSec(src_start),
-                    SourceSec(src_start + (ov_end - ov_start)),
+                    SourceSec(src_start := span.source_at(ov_start)),
+                    SourceSec(src_start + (ov_end - ov_start) / span.scale),
                 )
             )
         return out
@@ -1105,7 +1102,7 @@ class SessionTimeline:
         return [
             TimelineClipSpan(
                 TimelineSec(tl_a),
-                TimelineSec(tl_a + (src_b - src_a)),
+                TimelineSec(tl_a + (src_b - src_a) * clip.time_scale),
                 SourceSec(src_a),
                 SourceSec(src_b),
                 clip,
@@ -1232,7 +1229,9 @@ class SessionTimeline:
         own_pieces = _timeline_pieces(clip) if clip.timing is not None else []
         own_constant = 0.0 if own_pieces else -clip_source_to_timeline_shift(clip)
         edges = {start, end}
-        edges.update(b for tl_a, tl_b, _ in own_pieces for b in (tl_a, tl_b) if start < b < end)
+        edges.update(
+            b for p in own_pieces for b in (p.timeline_start, p.timeline_end) if start < b < end
+        )
         ref_idx = self._index(reference_track_id)
         if ref_idx is not None:
             edges.update(

@@ -23,6 +23,7 @@ from pydantic import (
     model_validator,
 )
 
+from podcast_mcp.models import clip_timing
 from podcast_mcp.models.clip_timing import ClipTiming, VirtualPiece
 from podcast_mcp.models.edit_inverses import (
     BalanceBasis,
@@ -399,7 +400,7 @@ class Clip(BaseModel):
     # Source-media mute holes honoured at render (tighten.edit_mode=mute).
     mute_regions: list[ClipMuteRegion] = Field(default_factory=list)
     bleed_restore: ClipBleedRestore | None = None
-    # Piecewise-constant shift over source time; None = one linear shift (the default).
+    # Steps and clock drift over source time; None = one constant shift (the default).
     # Validated against source_start/source_end when the Clip is built only: code that assigns
     # those fields afterwards must re-run timing.validate_within(source_start, source_end).
     timing: ClipTiming | None = None
@@ -419,11 +420,15 @@ class Clip(BaseModel):
 
     @property
     def timeline_end(self) -> float:
-        end = self.timeline_start + (self.source_end - self.source_start)
-        return end if self.timing is None else end + self.timing.total_delta()
+        tl, a, b = self.timeline_start, self.source_start, self.source_end
+        return tl + (b - a) if self.timing is None else self.timing.timeline_end(tl, a, b)
+
+    @property
+    def time_scale(self) -> float:  # timeline seconds per source second (1 without drift)
+        return 1.0 if self.timing is None else self.timing.scale
 
     def virtual_pieces(self) -> list[VirtualPiece]:
-        """``[(src_a, src_b, tl_a)]``: the constant-shift pieces this clip plays as."""
+        """``[(src_a, src_b, tl_a)]``: the step-free pieces this clip plays as."""
         if self.timing is None:
             return [(self.source_start, self.source_end, self.timeline_start)]
         return self.timing.pieces(self.source_start, self.source_end, self.timeline_start)
@@ -433,17 +438,12 @@ class Clip(BaseModel):
 
         A step exactly at ``source_s`` belongs to the later piece; ``source_end`` maps to the end.
         """
-        for src_a, src_b, tl_a in self.virtual_pieces():
-            if src_a <= source_s < src_b:
-                return tl_a + (source_s - src_a)
-        return self.timeline_end if source_s == self.source_end else None
+        found = clip_timing.source_in_pieces(self.virtual_pieces(), self.time_scale, source_s)
+        return self.timeline_end if found is None and source_s == self.source_end else found
 
     def timeline_to_source(self, timeline_s: float) -> float | None:
         """Source second at a timeline second; None inside an inserted hole or outside the clip."""
-        for src_a, src_b, tl_a in self.virtual_pieces():
-            if tl_a <= timeline_s < tl_a + (src_b - src_a):
-                return src_a + (timeline_s - tl_a)
-        return None
+        return clip_timing.timeline_in_pieces(self.virtual_pieces(), self.time_scale, timeline_s)
 
 
 class ChapterMarker(BaseModel):

@@ -53,7 +53,8 @@ _clock: Callable[[], float] = time.monotonic
 class PeakPlan:
     duration_sec: float
     refs: tuple[tuple[str, MediaEntry], ...]
-    pieces: tuple[tuple[str, float, float, float], ...]
+    # (media ref, source start, source end, timeline start, timeline seconds per source second)
+    pieces: tuple[tuple[str, float, float, float, float], ...]
     artifacts_dir: Path
 
 
@@ -70,7 +71,7 @@ def _plan(project_file: Path) -> PeakPlan | None:
     duration = project.timeline.duration_sec
     if duration is None or not math.isfinite(duration) or duration <= 0:
         return None
-    pieces: list[tuple[str, float, float, float]] = []
+    pieces: list[tuple[str, float, float, float, float]] = []
     for clip in project.clips:
         if project.track_by_id(clip.track_id) is None:
             return None
@@ -79,7 +80,7 @@ def _plan(project_file: Path) -> PeakPlan | None:
             if not all(math.isfinite(v) for v in (src_a, src_b, tl_a)):
                 return None
             if src_b > src_a:
-                pieces.append((ref, src_a, src_b, tl_a))
+                pieces.append((ref, src_a, src_b, tl_a, clip.time_scale))
     if not pieces:
         return None
     needed = sorted({piece[0] for piece in pieces})
@@ -175,7 +176,7 @@ def fold_peaks(plan: PeakPlan, ready: list[tuple[str, Path]]) -> list[float]:
         level = _level_for(meta, column_sec)
         amp = _amplitudes(path, meta, level)
         bin_sec = meta.levels[level].spp / meta.sample_rate
-        for piece_ref, src_a, src_b, tl_a in plan.pieces:
+        for piece_ref, src_a, src_b, tl_a, scale in plan.pieces:
             if piece_ref != ref:
                 continue
             first = max(0, math.floor(src_a / bin_sec))
@@ -183,7 +184,12 @@ def fold_peaks(plan: PeakPlan, ready: list[tuple[str, Path]]) -> list[float]:
             if last <= first:
                 continue
             idx = np.arange(first, last)
-            at = tl_a + (idx + 0.5) * bin_sec - src_a
+            at = (
+                tl_a
+                + (idx + 0.5) * bin_sec
+                - src_a
+                + ((idx + 0.5) * bin_sec - src_a) * (scale - 1.0)
+            )
             keep = (at >= -bin_sec) & (at <= plan.duration_sec + bin_sec)
             cols = np.clip((at[keep] / column_sec).astype(np.int64), 0, COLUMNS - 1)
             np.maximum.at(columns, cols, amp[idx][keep])

@@ -63,6 +63,7 @@ export interface ClipTiming {
   steps: Array<TimingStep>;
   method?: string;
   evidence?: string | null;
+  drift_ppm?: number;
 }
 
 export interface CommentActionDoneRequest {

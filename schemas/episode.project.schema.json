@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.14" },
+    "version": { "const": "2.15" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -1020,13 +1020,25 @@
     },
     "ClipTiming": {
       "type": "object",
+      "description": "Source-to-timeline timing map: jump steps and/or a linear clock drift rate. Needs at least one step or a nonzero drift_ppm.",
       "required": ["steps"],
       "properties": {
         "kind": { "const": "step", "default": "step" },
-        "steps": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/TimingStep" } },
+        "steps": { "type": "array", "items": { "$ref": "#/$defs/TimingStep" } },
+        "drift_ppm": {
+          "type": "number",
+          "minimum": -1000,
+          "maximum": 1000,
+          "default": 0,
+          "description": "Clock drift in parts per million: one source second plays as 1 + drift_ppm / 1e6 timeline seconds, measured from the clip's source_start. Absent means no drift (format 2.15)."
+        },
         "method": { "type": "string", "default": "bleed_lag" },
         "evidence": { "type": ["string", "null"], "default": null }
-      }
+      },
+      "anyOf": [
+        { "properties": { "steps": { "minItems": 1 } } },
+        { "required": ["drift_ppm"], "not": { "properties": { "drift_ppm": { "const": 0 } } } }
+      ]
     },
     "SplitClipPair": {
       "type": "object",

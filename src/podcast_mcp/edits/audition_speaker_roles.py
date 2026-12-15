@@ -43,10 +43,11 @@ def _window_pieces(
     for clip in project.clips:
         if not (origin(clip) == track_id or clip.source_id in taken):
             continue
+        stretch = 1.0 / clip.time_scale - 1.0
         for src_a, src_b, tl_a in clip.virtual_pieces():
             shift = tl_a - src_a
-            left = max(src_a, start - shift)
-            right = min(src_b, end - shift)
+            left = max(src_a, start - shift + (start - tl_a) * stretch)
+            right = min(src_b, end - shift + (end - tl_a) * stretch)
             if right > left + SPAN_EPS_S:
                 pieces.append(_Piece(clip.source_id, left, right))
     track = project.track_by_id(track_id)

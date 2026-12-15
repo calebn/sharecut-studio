@@ -3129,6 +3129,13 @@
     },
     "ClipTiming": {
       "properties": {
+        "drift_ppm": {
+          "default": 0.0,
+          "maximum": 1000.0,
+          "minimum": -1000.0,
+          "title": "Drift Ppm",
+          "type": "number"
+        },
         "evidence": {
           "anyOf": [
             {
@@ -3156,7 +3163,6 @@
           "items": {
             "$ref": "#/$defs/TimingStep"
           },
-          "minItems": 1,
           "title": "Steps",
           "type": "array"
         }

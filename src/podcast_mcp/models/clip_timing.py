@@ -1,8 +1,11 @@
-"""Per-clip timing map: a piecewise-constant shift over source time (#2857, umbrella #1089).
+"""Per-clip timing map: steps and a clock-drift rate over source time (#2857, #5589, #1089).
 
 A step is a discontinuity of the clip's source-to-timeline shift, placed in a quiet span.
 ``delta_sec > 0`` inserts a hole of that length at ``at``; ``delta_sec < 0`` skips source
 ``[at, at + |delta_sec|)``. Steps are in SOURCE seconds, so moving a clip never edits them.
+``drift_ppm`` corrects a recorder whose clock ran at another rate: each source second plays
+for ``1 + drift_ppm / 1e6`` timeline seconds (a varispeed, so pitch moves by the same tiny
+ratio). A skipped span is source time, so it removes its length times that scale.
 The renderer plays a mapped clip as its pieces (``engines/timed_pieces.py``); ``align_tracks``
 sets it for a lane whose bleed latency steps (``edits/conversation_align.py``).
 """
@@ -10,16 +13,26 @@ sets it for a lane whose bleed latency steps (``edits/conversation_align.py``).
 from __future__ import annotations
 
 import math
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 MIN_STEP_GAP_SEC = 1e-6
 # Most steps a render takes for one clip. FFmpeg 9.0.2 rendered 1500; the unsupported 6.1.1
 # failed near 60. Past this a clip is split, not rendered.
 MAX_TIMING_STEPS = 200
+# Largest clock drift a map corrects. Consumer recorders drift 50-100 ppm; bleed_latency fits
+# up to 300 ppm, and a file past 1000 ppm has the wrong sample rate, not drift.
+MAX_DRIFT_PPM = 1000.0
 
-# (source_a, source_b, timeline_a): source [a, b) plays at timeline_a with a constant shift.
+# (source_a, source_b, timeline_a): source [a, b) plays from timeline_a, with no step inside it.
+# It lasts ``(b - a) * scale`` timeline seconds (1 without drift).
 VirtualPiece = tuple[float, float, float]
 
 
@@ -51,14 +64,32 @@ class TimingStep(BaseModel):
         return self
 
 
+def _without_zero_drift(
+    timing: ClipTiming, handler: SerializerFunctionWrapHandler
+) -> dict[str, Any]:
+    data: dict[str, Any] = handler(timing)
+    if timing.drift_ppm == 0:
+        data.pop("drift_ppm", None)
+    return data
+
+
 class ClipTiming(BaseModel):
     kind: Literal["step"] = "step"
-    steps: list[TimingStep] = Field(min_length=1)
+    steps: list[TimingStep]
     method: str = "bleed_lag"
     evidence: str | None = None
+    drift_ppm: float = Field(default=0.0, ge=-MAX_DRIFT_PPM, le=MAX_DRIFT_PPM, allow_inf_nan=False)
+
+    # A map without drift saves as it did before drift existed. Keep the callable free of a
+    # return annotation so Pydantic preserves the schema (as Clip's serializer does).
+    _omit_zero_drift = model_serializer(mode="wrap")(
+        lambda self, handler: _without_zero_drift(self, handler)
+    )
 
     @model_validator(mode="after")
     def _sorted_and_apart(self) -> ClipTiming:
+        if not self.steps and self.drift_ppm == 0:
+            raise ValueError("a timing map needs a step or a drift rate")
         for prev, cur in zip(self.steps, self.steps[1:], strict=False):
             if cur.at - prev.at < MIN_STEP_GAP_SEC:
                 raise ValueError("steps must be sorted by `at` and more than 1e-6 s apart")
@@ -74,8 +105,13 @@ class ClipTiming(BaseModel):
             if step.at + max(0.0, -step.delta_sec) > source_end + MIN_STEP_GAP_SEC:
                 raise ValueError(f"step at {step.at} skips past source_end {source_end}")
 
+    @property
+    def scale(self) -> float:
+        """Timeline seconds one source second lasts."""
+        return 1.0 + self.drift_ppm * 1e-6
+
     def sliced(self, source_a: float, source_b: float) -> ClipTiming | None:
-        """The steps that stay strictly inside ``(source_a, source_b)``; None when none do.
+        """The steps strictly inside ``(source_a, source_b)`` and the drift; None if neither.
 
         A step at a bound is not kept: its shift is already part of where the neighbouring
         clip sits on the timeline.
@@ -86,39 +122,63 @@ class ClipTiming(BaseModel):
             if source_a < step.at < source_b
             and step.at + max(0.0, -step.delta_sec) <= source_b + MIN_STEP_GAP_SEC
         ]
-        return self.model_copy(update={"steps": keep}) if keep else None
+        return self.model_copy(update={"steps": keep}) if keep or self.drift_ppm else None
+
+    def drift_only(self) -> ClipTiming | None:
+        """The map without its steps: what one step-free piece of the clip keeps."""
+        return self.model_copy(update={"steps": []}) if self.drift_ppm else None
 
     def summary(self) -> str:
-        """``"N corrections, largest X ms"``; X is the biggest step rounded half up, at least 1."""
+        """``"N corrections, largest X ms"`` (X the biggest step rounded half up, at least 1),
+        then ``"clock drift P ppm"`` when the map has drift."""
         count = len(self.steps)
-        if count == 1:
-            return "1 correction"
-        largest = max(abs(step.delta_sec) for step in self.steps)
-        return f"{count} corrections, largest {max(1, math.floor(largest * 1000 + 0.5))} ms"
+        parts = ["1 correction"] if count == 1 else []
+        if count > 1:
+            largest = max(abs(step.delta_sec) for step in self.steps)
+            largest_ms = max(1, math.floor(largest * 1000 + 0.5))
+            parts.append(f"{count} corrections, largest {largest_ms} ms")
+        if self.drift_ppm:
+            parts.append(f"clock drift {self.drift_ppm:+.0f} ppm")
+        return ", ".join(parts)
 
     def row_payload(self, micro_fade_ms: int) -> dict[str, object]:
-        """The step list a clip row carries: no quiet spans, no evidence."""
+        """The step list a clip row carries: no quiet spans, no evidence; drift when set."""
         return {
             "steps": [{"at": step.at, "delta_sec": step.delta_sec} for step in self.steps],
             "method": self.method,
             "micro_fade_ms": micro_fade_ms,
+            **({"drift_ppm": self.drift_ppm} if self.drift_ppm else {}),
         }
 
-    def total_delta(self) -> float:
-        return math.fsum(step.delta_sec for step in self.steps)
+    def _step_timeline_delta(self, step: TimingStep) -> float:
+        # A hole is timeline time; a skip removes source time, which plays scaled.
+        return step.delta_sec if step.delta_sec > 0 else step.delta_sec * self.scale
 
-    def delta_before(self, source_s: float) -> float:
-        """``D(s)``: sum of ``delta_sec`` for steps with ``at <= source_s``."""
-        return math.fsum(step.delta_sec for step in self.steps if step.at <= source_s)
+    def timeline_end(self, at: float, src_a: float, src_b: float) -> float:
+        """Where the clip ``[src_a, src_b)`` placed at timeline ``at`` ends."""
+        steps = math.fsum(self._step_timeline_delta(step) for step in self.steps)
+        return (at + (src_b - src_a) * self.scale) + steps
+
+    def shift_change(self, source_a: float, source_b: float) -> float:
+        """How much the source-to-timeline shift grows from ``source_a`` to ``source_b``.
+
+        Steps with ``a < at <= b`` count; with ``b < a`` the sign flips.
+        """
+        if source_b < source_a:
+            return -self.shift_change(source_b, source_a)
+        steps = math.fsum(
+            self._step_timeline_delta(step) for step in self.steps if source_a < step.at <= source_b
+        )
+        return (source_b - source_a) * (self.scale - 1.0) + steps
 
     def pieces(
         self, source_start: float, source_end: float, timeline_start: float
     ) -> list[VirtualPiece]:
-        """Constant-shift pieces the clip plays as, in source order; empty pieces dropped."""
+        """Step-free pieces the clip plays as, in source order; empty pieces dropped."""
         out: list[VirtualPiece] = []
-        cur, tl = source_start, timeline_start
+        cur, tl, scale = source_start, timeline_start, self.scale
         for step in self.steps:
-            piece_end_tl = tl + (step.at - cur)
+            piece_end_tl = tl + (step.at - cur) * scale
             if step.at > cur:
                 out.append((cur, step.at, tl))
             if step.delta_sec > 0:
@@ -128,3 +188,19 @@ class ClipTiming(BaseModel):
         if source_end > cur:
             out.append((cur, source_end, tl))
         return out
+
+
+def source_in_pieces(pieces: list[VirtualPiece], scale: float, source_s: float) -> float | None:
+    """Timeline second of ``source_s`` in the piece that holds it; None outside every piece."""
+    for src_a, src_b, tl_a in pieces:
+        if src_a <= source_s < src_b:
+            return tl_a + (source_s - src_a) * scale
+    return None
+
+
+def timeline_in_pieces(pieces: list[VirtualPiece], scale: float, timeline_s: float) -> float | None:
+    """Source second playing at ``timeline_s``; None in a hole or outside every piece."""
+    for src_a, src_b, tl_a in pieces:
+        if tl_a <= timeline_s < tl_a + (src_b - src_a) * scale:
+            return src_a + (timeline_s - tl_a) / scale
+    return None

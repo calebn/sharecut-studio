@@ -669,12 +669,12 @@ def _base_shift(clip: Clip) -> float:
 
 
 def _lane_shift(clips: Iterable[Clip]) -> float:
-    """Length-weighted mean timeline-minus-source shift over the clips' virtual pieces."""
-    pieces = [piece for clip in clips for piece in clip.virtual_pieces()]
+    """Length-weighted mean shift of the clips' pieces (a drifting piece at its midpoint)."""
+    pieces = [(*piece, clip.time_scale) for clip in clips for piece in clip.virtual_pieces()]
     return float(
         np.average(
-            [timeline_a - source_a for source_a, _b, timeline_a in pieces],
-            weights=[source_b - source_a for source_a, source_b, _t in pieces],
+            [tl_a - a + (b - a) * (scale - 1.0) / 2 for a, b, tl_a, scale in pieces],
+            weights=[b - a for a, b, _t, _s in pieces],
         )
     )
 

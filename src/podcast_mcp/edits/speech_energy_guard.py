@@ -172,7 +172,7 @@ def _as_cells(spans: list[tuple[float, float]]) -> list[tuple[int, int]]:
 
 
 def _piece_clip(clip: Clip, placement: Placement) -> Clip:
-    """``clip`` as the one constant-shift stretch ``placement`` plays; an untimed clip is its own."""
+    """``clip`` as the one step-free stretch ``placement`` plays; an untimed clip is its own."""
     if clip.timing is None:
         return clip
     return clip.model_copy(
@@ -180,7 +180,7 @@ def _piece_clip(clip: Clip, placement: Placement) -> Clip:
             "source_start": placement.src_start,
             "source_end": placement.src_end,
             "timeline_start": placement.tl_start,
-            "timing": None,
+            "timing": clip.timing.drift_only(),
         }
     )
 
@@ -221,9 +221,7 @@ def _removal_cells(
         )
         for clip, placement in pairs
     ]
-    cells = lay_out(
-        [Piece(c.source_start, c.source_end, c.timeline_start, c.timeline_end) for c in clips], rate
-    )
+    cells = lay_out([Piece.of(c) for c in clips], rate)
     gone_cells: list[tuple[float, float]] = []
     kept_cells: list[tuple[float, float]] = []
     runs: list[SampleRun] = []
@@ -238,11 +236,12 @@ def _removal_cells(
                 )
             ]
         kept = [(round(a * rate), round(b * rate)) for a, b in bounds]
-        gone = subtract_intervals([(cell.first, cell.first + cell.count)], kept)
-        shift = cell.dest - cell.first
-        gone_cells.extend((a + shift, b + shift) for a, b in gone)
-        kept_cells.extend((a + shift, b + shift) for a, b in kept)
-        runs.extend(SampleRun(placement.media, int(a + shift), int(a), int(b - a)) for a, b in gone)
+        gone = subtract_intervals([(cell.first, cell.first + cell.source_count)], kept)
+        on_timeline = [(cell.timeline_of(int(a)), cell.timeline_of(int(b))) for a, b in gone]
+        gone_cells.extend(on_timeline)
+        kept_cells.extend((cell.timeline_of(a), cell.timeline_of(b)) for a, b in kept)
+        for (a, _), (t0, t1) in zip(gone, on_timeline, strict=True):
+            runs.append(SampleRun(placement.media, t0, int(a), t1 - t0, cell.scale))
     window = (
         -math.inf if start == removal_start else round((start - offset) * rate) + origin,
         math.inf if end == removal_end else round((end - offset) * rate) + origin,

@@ -141,34 +141,33 @@ def _timeline_vad_intervals(
         )
     out: list[tuple[float, float]] = []
     for clip in clips:
-        for src_a, src_b, shift in _window_pieces(clip, window_start_sec, window_end_sec):
+        for src_a, src_b, shift, drift in _window_pieces(clip, window_start_sec, window_end_sec):
             for a, b in vad_speech_intervals(
                 resolve_clip_audio_path(project, track, clip),
                 start_sec=src_a,
                 duration_sec=src_b - src_a,
             ):
-                out.append((a + shift, b + shift))
+                out.append((a + shift + a * drift, b + shift + b * drift))
     return out
 
 
 def _window_pieces(
     clip: Clip, window_start_sec: float, window_end_sec: float
-) -> Iterator[tuple[float, float, float]]:
-    """``(source_a, source_b, shift)`` for each stretch of ``clip`` inside the timeline window.
-
-    A clip with a timing map plays several stretches, each with its own shift.
-    """
+) -> Iterator[tuple[float, float, float, float]]:
+    """Stretches of ``clip`` in the window: source ``s`` plays at ``s + shift + s * drift``."""
     if clip.timing is None:
         mapped = clip_timeline_overlap_to_source(clip, window_start_sec, window_end_sec)
         if mapped is not None:
-            yield mapped[0], mapped[1], clip_source_to_timeline_shift(clip)
+            yield mapped[0], mapped[1], clip_source_to_timeline_shift(clip), 0.0
         return
+    scale = clip.time_scale
+    drift, back = scale - 1.0, 1.0 - 1.0 / scale  # both 0.0 without clock drift (#5589)
     for src_a, src_b, tl_a in clip.virtual_pieces():
         shift = tl_a - src_a
-        lo = max(window_start_sec, tl_a)
-        hi = min(window_end_sec, tl_a + (src_b - src_a))
+        lo, hi = max(window_start_sec, tl_a), min(window_end_sec, tl_a + (src_b - src_a) * scale)
         if hi - lo > 1e-6:
-            yield lo - shift, hi - shift, shift
+            a, b = lo - shift - (lo - tl_a) * back, hi - shift - (hi - tl_a) * back
+            yield a, b, shift - src_a * drift, drift
 
 
 def _waveform_file_start(project: EpisodeProject, track: Track) -> float:

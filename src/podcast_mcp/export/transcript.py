@@ -218,8 +218,8 @@ def _inserted_gap_starts(clip: Clip | None) -> list[float]:
     pieces = clip.virtual_pieces()
     return [
         start
-        for (source_start, source_end, previous_start), (_, _, start) in pairwise(pieces)
-        if start > previous_start + source_end - source_start + 1e-6
+        for (a, b, previous_start), (_, _, start) in pairwise(pieces)
+        if start > previous_start + b - a + (b - a) * (clip.time_scale - 1.0) + 1e-6
     ]
 
 
@@ -276,16 +276,16 @@ def _combined_readable_entries(project: EpisodeProject) -> list[ReadableEntry]:
                 )
                 if not spans:
                     continue
-                source_start, source_end = utterance.start, utterance.end
+                source_start, source_end, scale = utterance.start, utterance.end, 1.0
                 if clip is not None:
                     kept = [
                         (max(start, utterance.start), min(end, utterance.end))
                         for start, end, _ in clip.virtual_pieces()
                         if start < utterance.end and end > utterance.start
                     ]
-                    source_start, source_end = kept[0][0], kept[-1][1]
+                    source_start, source_end, scale = kept[0][0], kept[-1][1], clip.time_scale
                 retained = sum(float(end - start) for start, end in spans)
-                if retained + 1e-6 < source_end - source_start:
+                if retained + 1e-6 < (source_end - source_start) * scale:
                     raise ReadableTranscriptTimingError()
                 fragments.append((source_start, source_end, float(spans[0][0])))
             cursor = utterance.start

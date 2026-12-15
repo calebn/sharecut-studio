@@ -13,7 +13,7 @@ from podcast_mcp.engines.align import load_whole_mono_window
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.media_probe import probe_media
 from podcast_mcp.engines.mono_downmix import ffmpeg_mono_mean_layout
-from podcast_mcp.engines.sample_grid import Piece, lay_out
+from podcast_mcp.engines.sample_grid import Piece, cell_samples, lay_out, stretch
 from podcast_mcp.engines.session_timeline import (
     SessionTimeline,
     TimelineClipSpan,
@@ -319,6 +319,7 @@ def raw_samples_on_timeline(
                 float(span.source_end),
                 float(span.timeline_start),
                 float(span.timeline_end),
+                span.clip.time_scale,
             )
             for span, path in zip(spans, paths, strict=True)
         ],
@@ -328,12 +329,12 @@ def raw_samples_on_timeline(
     placed = np.zeros((max(0, *(cell.stop for cell in cells)), *layout), dtype=np.float32)
     for span, path, cell in zip(spans, paths, cells, strict=True):
         source = sources[path]
-        if cell.dest < 0 or cell.first < 0 or cell.first + cell.count > source.shape[0]:
+        if cell.dest < 0 or cell.first < 0 or cell.first + cell.source_count > source.shape[0]:
             raise CodedValueError(
                 f"clip {span.clip.id} source samples are unavailable. Re-render the track and try again.",
                 code="source_samples_unavailable",
             )
-        placed[cell.dest : cell.stop] += source[cell.first : cell.first + cell.count]
+        placed[cell.dest : cell.stop] += cell_samples(source, cell)
     return placed
 
 
@@ -408,8 +409,10 @@ def raw_timeline_window(
         if span.clip.timing is None:
             mapped = clip_timeline_overlap_to_source(span.clip, start, end)
         else:
-            first = float(span.source_start) + lo - float(span.timeline_start)
-            mapped = (first, first + hi - lo) if hi - lo > 1e-9 else None
+            back = 1.0 / span.clip.time_scale - 1.0  # 0.0 without clock drift
+            into = lo - float(span.timeline_start)
+            first = float(span.source_start) + lo - float(span.timeline_start) + into * back
+            mapped = (first, first + hi - lo + (hi - lo) * back) if hi - lo > 1e-9 else None
         if mapped is None:
             continue
         src = resolve_clip_audio_path(project, track, span.clip)
@@ -424,11 +427,14 @@ def raw_timeline_window(
         )
         offset = round((lo - start) * sample_rate)
         count = round((hi - lo) * sample_rate)
-        if window.shape[0] < count:
+        need = count if span.clip.time_scale == 1 else round(count / span.clip.time_scale)
+        if window.shape[0] < need:
             raise CodedValueError(
                 f"clip {span.clip.id} source samples are unavailable. Re-render the track and try again.",
                 code="source_samples_unavailable",
             )
+        if need != count:
+            window = stretch(window[:need], count)
         if samples is None:
             samples = np.zeros(
                 (round((end - start) * sample_rate), *window.shape[1:]), dtype=np.float32

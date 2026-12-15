@@ -55,7 +55,8 @@ class _Piece(NamedTuple):
 
     def source_at(self, timeline_sec: float) -> float:
         span = self.timeline_end - self.timeline_start
-        return self.source_start + min(max(timeline_sec - self.timeline_start, 0.0), span)
+        played = min(max(timeline_sec - self.timeline_start, 0.0), span)
+        return self.source_start + played / self.clip.time_scale
 
 
 class _Lane:
@@ -72,7 +73,7 @@ class _Lane:
         self.track = project.track_by_id(track_id)
         self.pieces = sorted(
             (
-                _Piece(tl_a, tl_a + (src_b - src_a), src_a, clip)
+                _Piece(tl_a, tl_a + (src_b - src_a) * clip.time_scale, src_a, clip)
                 for clip in clips_for_track(project, track_id)
                 for src_a, src_b, tl_a in clip.virtual_pieces()
             ),

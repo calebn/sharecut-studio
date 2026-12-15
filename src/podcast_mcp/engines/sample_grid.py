@@ -11,6 +11,10 @@ meets the previous piece's end is laid straight after it when that is within two
 its own rounded start (rounding a piece's length can move its end by one, and its start by one
 more): pieces the render joins back to back (a ripple closed the gap) leave no overlap and no
 hole, and no piece lies more than two samples from the timeline.
+
+A piece of a clip with clock drift (#5589) plays its source samples stretched by ``scale``:
+``count`` is the timeline samples it fills, ``source_count`` the source samples behind them,
+and :func:`cell_samples` resamples one into the other.
 """
 
 from __future__ import annotations
@@ -18,6 +22,12 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+import numpy as np
+
+if TYPE_CHECKING:
+    from podcast_mcp.models.episode import Clip
 
 _CLOCK_EPS_SEC = 1e-6
 _SNAP_SAMPLES = 2
@@ -31,16 +41,33 @@ class Piece:
     source_end: float
     timeline_start: float
     timeline_end: float
+    scale: float = 1.0  # timeline seconds per source second
+
+    @classmethod
+    def of(cls, clip: Clip) -> Piece:
+        """A step-free clip (or one piece of a timed clip) as a piece."""
+        return cls(
+            clip.source_start,
+            clip.source_end,
+            clip.timeline_start,
+            clip.timeline_end,
+            clip.time_scale,
+        )
 
 
 @dataclass(frozen=True)
 class PieceCells:
-    """Where a piece's samples play: ``count`` samples from source sample ``first`` on
-    timeline samples ``dest`` onward."""
+    """Where a piece's samples play: ``source_count`` samples from source sample ``first``
+    fill ``count`` timeline samples from ``dest`` onward (the same number without drift)."""
 
     dest: int
     first: int
     count: int
+    scale: float = 1.0
+
+    @property
+    def source_count(self) -> int:
+        return self.count if self.scale == 1 else round(self.count / self.scale)
 
     @property
     def stop(self) -> int:
@@ -52,7 +79,14 @@ class PieceCells:
         return (k0, k1) if k1 > k0 else None
 
     def source_of(self, timeline_sample: int) -> int:
-        return self.first + timeline_sample - self.dest
+        if self.scale == 1:
+            return self.first + timeline_sample - self.dest
+        return self.first + round((timeline_sample - self.dest) / self.scale)
+
+    def timeline_of(self, source_sample: int) -> int:
+        if self.scale == 1:
+            return self.dest + source_sample - self.first
+        return self.dest + round((source_sample - self.first) * self.scale)
 
 
 def lay_out(pieces: Sequence[Piece], rate: int) -> list[PieceCells]:
@@ -62,11 +96,13 @@ def lay_out(pieces: Sequence[Piece], rate: int) -> list[PieceCells]:
     for piece in pieces:
         first = round(piece.source_start * rate)
         count = max(0, round(piece.source_end * rate) - first)
+        if piece.scale != 1:
+            count = round(count * piece.scale)
         dest = round(piece.timeline_start * rate)
         joined = _stop_meeting(stops, piece.timeline_start)
         if joined is not None and abs(joined - dest) <= _SNAP_SAMPLES:
             dest = joined
-        cells.append(PieceCells(dest, first, count))
+        cells.append(PieceCells(dest, first, count, piece.scale))
         if math.isfinite(piece.timeline_end):
             stops[_tick(piece.timeline_end)] = dest + count
     return cells
@@ -80,3 +116,26 @@ def _stop_meeting(stops: dict[int, int], timeline_start: float) -> int | None:
     """The timeline sample where the latest piece ending at ``timeline_start`` stops."""
     tick = _tick(timeline_start)
     return next((stops[t] for t in (tick, tick - 1, tick + 1) if t in stops), None)
+
+
+def stretch(samples: np.ndarray, count: int) -> np.ndarray:
+    """``samples`` resampled along their first axis to ``count`` by linear interpolation.
+
+    For analysis reads of a drifting clip: the ratio is within 0.1 %, so linear
+    interpolation keeps every sample on its source instant.
+    """
+    if samples.shape[0] == count:
+        return samples
+    if samples.shape[0] == 0 or count <= 0:
+        return np.zeros((max(0, count), *samples.shape[1:]), dtype=samples.dtype)
+    at = np.linspace(0.0, samples.shape[0] - 1, count) if count > 1 else np.zeros(1)
+    grid = np.arange(samples.shape[0])
+    if samples.ndim == 1:
+        return np.interp(at, grid, samples).astype(samples.dtype)
+    columns = [np.interp(at, grid, samples[:, k]) for k in range(samples.shape[1])]
+    return np.stack(columns, axis=1).astype(samples.dtype)
+
+
+def cell_samples(source: np.ndarray, cell: PieceCells) -> np.ndarray:
+    """The ``cell.count`` timeline samples a cell plays from its recording's ``source``."""
+    return stretch(source[cell.first : cell.first + cell.source_count], cell.count)
