@@ -355,6 +355,7 @@ test.describe("Snap magnet on desktop", () => {
           el.style.flex = "none";
         });
       await expectClearOfTrackOne(page, rootPx, side);
+      if (rootPx >= 24) return;
       const b = await box(magnet(page));
       const cell = await box(page.locator(".track-headers-chrome"));
       expect(

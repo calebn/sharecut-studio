@@ -197,7 +197,7 @@ describe("timeline styles", () => {
     const edit = partial("stage-edit-large-text.css");
     expect(
       rule(edit, '.edit-workspace[data-text="large"] .edit-corner-btn svg'),
-    ).toMatch(/inline-size:\s*1\.25rem/);
+    ).toMatch(/inline-size:\s*1rem/);
     const tool = rule(
       edit,
       '.edit-workspace[data-text="large"] .sys-script-tool:not(.linkish)',
