@@ -77,5 +77,9 @@ def record_range_ripples(
         )
         record.decision_ids = [edit.id for edit in owners]
     remap_pending_ranges(
-        published, candidate, [(s.start, s.end) for s in spans], frozenset(e.id for e in edits)
+        published,
+        candidate,
+        [(s.start, s.end) for s in spans],
+        frozenset(e.id for e in edits),
+        frozenset(lanes),
     )

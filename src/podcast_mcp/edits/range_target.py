@@ -135,14 +135,19 @@ def remap_pending_ranges(
     candidate: EpisodeProject,
     spans: list[tuple[float, float]],
     skip_ids: frozenset[str],
+    moved_track_ids: frozenset[str],
 ) -> None:
     for edit in candidate.edit_decisions:
         target = edit.exact_range
         if target is None or edit.applied or edit.id in skip_ids:
             continue
-        if any(
-            iv.start < end and iv.end > start for iv in target.intervals for start, end in spans
-        ) or not range_is_current(published, target):
+        if (
+            not set(target.track_ids) <= moved_track_ids
+            or any(
+                iv.start < end and iv.end > start for iv in target.intervals for start, end in spans
+            )
+            or not range_is_current(published, target)
+        ):
             continue
         intervals = [
             RangeInterval(start=_shifted(iv.start, spans), end=_shifted(iv.end, spans))
