@@ -1107,3 +1107,136 @@ def test_recorded_bed_does_not_reset_removal_intent(tmp_path: Path) -> None:
     before = track.model_dump_json()
     assert "host: has_bed" in (_step(loaded, ON) or "")
     assert track.model_dump_json() == before
+
+
+def _fail_on(monkeypatch: pytest.MonkeyPatch, failing: str, error: Exception) -> None:
+    real = room_tone_extract.plan_extracted_bed
+
+    def plan(project: EpisodeProject, track_id: str) -> ExtractedBed | SampleAbsent:
+        if track_id == failing:
+            raise error
+        return real(project, track_id)
+
+    monkeypatch.setattr(room_tone_extract, "plan_extracted_bed", plan)
+
+
+@pytest.mark.parametrize("failing", ["host", "guest"])
+def test_one_track_raising_does_not_stop_the_run_or_leave_a_bed_without_its_inverse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failing: str
+) -> None:
+    from podcast_mcp.models import load_project
+    from podcast_mcp.models.edit_inverses import ClearExtractedBed
+    from podcast_mcp.services.pipeline import PipelineService
+
+    other = "guest" if failing == "host" else "host"
+    project = _episode(tmp_path)
+    project.ensure_dirs()
+    project_file = save_project(project)
+    ws = ProjectWorkspace.open(project_file)
+    _fail_on(monkeypatch, failing, RuntimeError("unexpected"))
+
+    result = PipelineService(ws).run(only_step=STEP, config=ON)
+
+    log = result.steps[-1]
+    assert (log.step, log.status) == (STEP, "ok")
+    assert f"{failing}: step_error" in (log.message or "")
+    assert (log.message or "").startswith("1 beds extracted")
+    done = load_project(project_file)
+    assert done.track_by_id(failing).room_tone is None
+    assert done.track_by_id(other).room_tone_origin is not None
+    inverses = [
+        r.inverse for r in done.editorial.edit_log if r.operation == STEP and r.inverse is not None
+    ]
+    assert [type(i) for i in inverses] == [ClearExtractedBed]
+    assert [e.track_id for e in inverses[0].tracks] == [other]
+
+
+def _reason(tmp_path: Path) -> str:
+    service, ws = _service(tmp_path, _host_audio(SPEECH_THEN_ROOM))
+    before = ws.project.model_dump_json()
+    result = service.extract_room_tone_bed(track_id="host")
+    assert result["extracted"] is False
+    assert ws.project.model_dump_json() == before
+    folder = tmp_path / EXTRACT_DIR
+    assert not folder.exists() or not any(folder.iterdir())
+    return str(result["reason"])
+
+
+def test_a_symlinked_raw_folder_is_reported_as_an_unsafe_path(
+    tmp_path: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    outside = tmp_path_factory.mktemp("outside") / "raw"
+    service, ws = _service(tmp_path, _host_audio(SPEECH_THEN_ROOM))
+    shutil.move(tmp_path / "raw", outside)
+    (tmp_path / "raw").symlink_to(outside, target_is_directory=True)
+
+    result = service.extract_room_tone_bed(track_id="host")
+
+    assert result["reason"] == "unsafe_path"
+    assert ws.project.track_by_id("host").room_tone is None
+    assert not any(outside.glob("room-tone-extracted/*"))
+
+
+def _ffmpeg_failed(stderr: str) -> Exception:
+    import subprocess
+
+    return subprocess.CalledProcessError(228, ["ffmpeg"], stderr=stderr)
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (PermissionError(13, "Permission denied"), "access_denied"),
+        (_ffmpeg_failed("Error opening output file x.wav: Permission denied"), "access_denied"),
+        (OSError(28, "No space left on device"), "disk_full"),
+        (_ffmpeg_failed("Error writing trailer: No space left on device"), "disk_full"),
+        (OSError(122, "Disk quota exceeded"), "disk_full"),
+        (RuntimeError("ffmpeg died"), "unreadable_file"),
+        (OSError("filesystem does not support hard links"), "unreadable_file"),
+    ],
+)
+def test_a_failed_write_gets_the_reason_for_what_went_wrong(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception, reason: str
+) -> None:
+    from podcast_mcp.engines.ffmpeg import FFmpegEngine
+
+    def fail(*_a: object, **_k: object) -> None:
+        raise error
+
+    monkeypatch.setattr(FFmpegEngine, "extract_segment", fail)
+
+    assert _reason(tmp_path) == reason
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (PermissionError(13, "Permission denied"), "access_denied"),
+        (OSError(28, "No space left on device"), "disk_full"),
+    ],
+)
+def test_a_failed_publish_gets_the_reason_for_what_went_wrong(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: OSError, reason: str
+) -> None:
+    def fail(_source: Path, _destination: Path) -> None:
+        raise error
+
+    monkeypatch.setattr(room_tone_extract.os, "link", fail)
+
+    assert _reason(tmp_path) == reason
+
+
+def test_a_symlinked_raw_folder_keeps_an_extracted_bed_from_being_called_current(
+    tmp_path: Path, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    from podcast_mcp.edits.extracted_bed import bedless_reason
+
+    outside = tmp_path_factory.mktemp("outside") / "raw"
+    project = _episode(tmp_path)
+    plan = plan_extracted_bed(project, "host")
+    assert isinstance(plan, ExtractedBed)
+    assert register_extracted_bed(project, "host", plan)["extracted"]
+    shutil.move(tmp_path / "raw", outside)
+    (tmp_path / "raw").symlink_to(outside, target_is_directory=True)
+
+    assert bedless_reason(project, "host") == "unsafe_path"
