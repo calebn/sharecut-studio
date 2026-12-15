@@ -673,7 +673,10 @@ Locked by a test or a check today:
   each row's `gates` equal the catalog `when`
   (`commands/manifestSurfaces.test.ts`).
 - Keymap order per shared key (`keymap/sharedKeys.test.ts`, and the Backspace
-  and M cases in `keymap/listener.test.tsx`).
+  and M cases in `keymap/listener.test.tsx`). With only a caret in the Script,
+  the focused pane takes Backspace before the window keymap and cuts the word
+  before it (`system/ScriptPane.test.tsx`,
+  `stage/edit/script/ScriptHost.caret.test.tsx`).
 - Every file outside `timeline/` that owns a pointer press, touch, slider or
   drag handle is a declared surface with its decision
   (`timeline/gestureGovernance.test.ts`).
@@ -701,7 +704,7 @@ The setter scan reads `.tsx` controls only; hooks such as `useFixedPlayheadScrol
 | Suite | Protects | Recurring cost |
 | --- | --- | --- |
 | `commands/manifestSurfaces.test.ts` | Every control that renders a command (a `CommandButton` or `CommandMenuItem` with a literal `commandId`, a literal `commandLabel`) has its surface in the manifest `gui` row, and `gates` equal the catalog `when`. | A new file that renders a command adds its surface ids to `FILE_SURFACES`, and a new surface id to the manifest row. |
-| `keymap/sharedKeys.test.ts` | A key two rows can match runs them in `SHARED_KEY_ORDER`: Backspace tries the inspector track, then the clip; M mutes your mic while a room is open and otherwise mutes the selection. | A new row on a taken key, or a new shared key, adds one `SHARED_KEY_ORDER` entry with its reason. |
+| `keymap/sharedKeys.test.ts` | A key two rows can match runs them in `SHARED_KEY_ORDER`: Backspace tries the inspector track, then the clip; M mutes your mic while a room is open and otherwise mutes the selection. A focused Script word with only a caret takes Backspace first (`ScriptPane.onDeleteBefore`), and the key reaches this order only when the host declines it, as while playing. | A new row on a taken key, or a new shared key, adds one `SHARED_KEY_ORDER` entry with its reason. |
 | `timeline/gestureGovernance.test.ts` (src scan) | A file outside `timeline/` that owns a pointer press, touch, slider or drag handle is a surface that keeps its own gesture, with the decision it keeps. | A new such file adds a `SURFACE_GESTURES` line, or its gesture goes through the router and `commands/gestures.ts`. |
 | `commands/controlSetters.test.ts` | A `.tsx` control changes the tab, phone mode, More destination, playhead, zoom or fit through `execute`, so the follow break, gate and argument checks run. | A control needing a follow-breaking setter for a non-user action adds a waiver with its reason; a new follow-breaking setter adds one entry to `COMMAND_OWNED_SETTERS`. |
 | `ui/dialogSheet.test.ts` | A `Dialog` that stays a panel instead of a sheet on phone and tablet writes `anchor.reason` as a literal at the call site. | Each anchored Dialog writes one sentence. |
@@ -719,3 +722,4 @@ consistency epic tracks them.
 | A selection that scrolls away keeps its bar | A multi-selected clip answers to the first of its clips that is drawn. The floating bar's Show control reveals the selection on the Timeline and the Script and has no key (the command is `view.revealSelection`, Commands and shortcuts only, by the `view.followPlayhead` precedent), and MCP and CLI have no twin because the command only moves the local view and, on the phone, seeks the local playhead. |
 | Confirms: one primitive | The model download is a Model need row (`stages/prepare/ReadyList.tsx`, the Deliver Episode file section, the Review Queue's job slot, `JobModelBanner`), not an `askConfirm`; hand fixes are asked on the Re-transcribe row. |
 | Confirms: model not downloaded | No modal. `ModelNeedRow` (`models/ModelNeedRow.tsx`) shows in place inside the job that needs the model: "Needs {what} · {size}" with **Get**, a progress bar with **Cancel**, a plain failure with **Try again**, and **Manage** for the Models sheet. It appears in the Review Queue's job slot (Find more), the Deliver Episode file section, and under the header for a job that failed for a model (`JobModelBanner`). `useModelResume` runs the stopped step again once, by itself, when the model lands; a model refused again after it landed fails the step instead of looping. In the Models sheet the same row is the 64 px list row. Focus moves to the row's Get when it appears on Deliver and stays on the row's control as Get gives way to Cancel. |
+| Backspace with only a caret | The Script cuts the word before the caret (one undoable cut), on desktop and keyboard only. Touch has no Backspace; the visible equivalent is a long press on the word, then Cut in the dock. |
