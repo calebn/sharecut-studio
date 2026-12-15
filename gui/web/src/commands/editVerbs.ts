@@ -62,7 +62,11 @@ import {
   capturePendingReview,
   finishPendingReview,
 } from "../utils/pendingReviewPass";
-import { oneWordOf, wordSelection } from "../utils/rangeSelect";
+import {
+  oneWordOf,
+  wordSelection,
+  wordSelectionOf,
+} from "../utils/rangeSelect";
 import {
   siblingSplitLanes,
   speakerLaneMoveTarget,
@@ -113,9 +117,9 @@ import {
   setSeamJoin,
 } from "./seamCommands";
 import { seekTransport } from "./seek";
-import { ignoreWouldRestore } from "./transcriptIgnore";
 import { requestInlineEdit } from "./transcriptWord";
 import type { ExecuteResult } from "./types";
+import { wordsRestoreAvailability } from "./wordsRestoreAvailability";
 import { wordUnderPlayhead } from "./wordUnderPlayhead";
 
 type VerbArg = string | undefined;
@@ -490,6 +494,11 @@ async function runCutSelection(
   const selection = s.selection;
   if (typeof args.clipId === "string" && args.clipId)
     return runDeleteClips([args.clipId], false);
+  const word = wordSelectionOf(args.word);
+  if (word) {
+    s.setSelection(word, null);
+    return runRangeAction("cut");
+  }
   switch (selection?.kind) {
     case "clip":
       return runDeleteClips([...selectedClipIdsOf(selection)], false);
@@ -1060,29 +1069,6 @@ const RESTORE_IGNORED_LABEL = "Restore ignored words";
 const SPEAKER_HOST_ONLY =
   "Only the host can move a reply between speaker tracks";
 const STALE_RANGE = "Selected audio changed. Select the range again.";
-
-function wordsRestoreAvailability(
-  s: DawState,
-): { reason: string | null } | null {
-  if (
-    s.stage !== "edit" ||
-    !canManageProjects(s.projectPath) ||
-    s.selection?.kind !== "transcriptRange" ||
-    !s.project ||
-    !ignoreWouldRestore(s.project, s.selection)
-  )
-    return null;
-  return {
-    reason:
-      s.project.meta.hydration?.transcript_words === false
-        ? "Transcript words not loaded"
-        : s.rangeBusy
-          ? "Range action in progress"
-          : s.joinMutationInFlight
-            ? "Wait for the join edit"
-            : null,
-  };
-}
 
 function pendingVerbReason(facts: EditFacts, s: DawState): string | undefined {
   if (!canReviewPendingEdit(s.projectPath, s.shareCapabilities))
