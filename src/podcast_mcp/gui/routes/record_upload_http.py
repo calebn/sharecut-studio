@@ -345,7 +345,7 @@ async def complete_record_upload_part(
         clipping_truncated=meta.clipping_truncated,
     )
     result: dict[str, Any] = dict(ack)
-    if result.get("newly_acked") and meta.workspace is not None:
+    if (result.get("newly_acked") or result.get("rearmed")) and meta.workspace is not None:
         await _land_after_ack(uploader, meta=meta, parsed_kind=parsed_kind, result=result)
     return result
 

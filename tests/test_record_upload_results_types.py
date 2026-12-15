@@ -65,6 +65,7 @@ ACK: dict[str, Any] = {
     "landed": False,
     "land_failed": False,
     "newly_acked": True,
+    "rearmed": False,
     "kind": "keeper",
 }
 
@@ -153,6 +154,7 @@ def test_hints_are_pinned():
         "landed": bool,
         "land_failed": bool,
         "newly_acked": bool,
+        "rearmed": bool,
         "kind": str,
     }
 
