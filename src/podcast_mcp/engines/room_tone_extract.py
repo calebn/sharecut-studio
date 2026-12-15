@@ -27,7 +27,6 @@ import hashlib
 import logging
 import os
 import re
-import subprocess
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -54,6 +53,7 @@ from podcast_mcp.models import EpisodeProject, RoomToneOrigin
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, rms_db
 from podcast_mcp.util.hashing import sha256_file
+from podcast_mcp.util.process import CalledProcessError
 from podcast_mcp.util.project_state import file_stamp
 from podcast_mcp.util.tracks import track_audio_path
 from podcast_mcp.util.workspace_paths import resolve_under_workspace, workspace_relpath
@@ -101,7 +101,7 @@ def source_matches(project: EpisodeProject, track_id: str, origin: RoomToneOrigi
 
 
 def failure_cause(exc: Exception) -> Literal["access_denied", "disk_full", "unreadable_file"]:
-    if isinstance(exc, subprocess.CalledProcessError):
+    if isinstance(exc, CalledProcessError):
         stderr = exc.stderr
         text = (
             stderr.decode(errors="replace") if isinstance(stderr, bytes) else stderr or ""
