@@ -27,6 +27,7 @@ import { RIPPLE_EDGE_EPS_SEC, TIME_EPS_SEC } from "../types/limits.generated";
 import type { ClipRow } from "../types/project";
 import { errorMessage } from "../utils/apiError";
 import { clampTrimSourceSec, type TrimEdge } from "../utils/clipEdgePreview";
+import { clipTimeScale } from "../utils/clipTiming";
 import {
   assertTrimWithinTimeline,
   rippleTrackIds,
@@ -177,12 +178,14 @@ function clipEdgeTicks(
       }
     }
   }
+  // Timeline seconds on a drifting clip are `scale` times its source seconds.
+  const scale = clipTimeScale(clip);
   const toSource = (t: number) =>
     edge === "out"
-      ? clip.source_end + (t - clip.timeline_end)
+      ? clip.source_end + (t - clip.timeline_end) / scale
       : TRIM_MODE === "ripple"
-        ? clip.source_start - (t - clip.timeline_end)
-        : clip.source_start + (t - clip.timeline_start);
+        ? clip.source_start - (t - clip.timeline_end) / scale
+        : clip.source_start + (t - clip.timeline_start) / scale;
   const out: number[] = [];
   for (const sec of times.map(toSource).sort((a, b) => a - b)) {
     if (sec < limits.lo - TIME_EPS_SEC || sec > limits.hi + TIME_EPS_SEC)
@@ -256,7 +259,8 @@ function pointerCandidate(
       ? clip.fade_in_ms + delta * 1000
       : clip.fade_out_ms - delta * 1000
     : magnetSec(
-        (d.edge === "in" ? clip.source_start : clip.source_end) + delta,
+        (d.edge === "in" ? clip.source_start : clip.source_end) +
+          delta / clipTimeScale(clip),
         snapActive(useDawStore.getState().snapEnabled, event.altKey)
           ? d.capture.ticks
           : [],

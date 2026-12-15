@@ -6,6 +6,7 @@ import {
   type TrimEdge,
 } from "../utils/clipEdgePreview";
 import {
+  clipTimeScale,
   clipTimingDelta,
   livePieces,
   stepsWithin,
@@ -86,6 +87,8 @@ export function clipBlockGeometry(input: {
     ? rollGeom.sourceEnd
     : (trimPreview?.sourceEnd ?? clip.source_end);
   const durationSec = sourceEnd - sourceStart;
+  // Source seconds on a drifting clip span `scale` timeline seconds.
+  const scale = clipTimeScale(clip);
   // Trim mode Option A (#1135): the grabbed start follows the finger, the
   // audio staying where it is, and the landing outline shows where the
   // ripple puts it.
@@ -96,18 +99,20 @@ export function clipBlockGeometry(input: {
   const timelineStart =
     input.previewTimelineStart != null && !rollActive
       ? input.previewTimelineStart
-      : rollGeom.timelineStart + headShift;
+      : rollGeom.timelineStart + headShift * scale;
   const left = timelineStart * zoomPxPerSec;
   const liveDelta = clip.timing
-    ? stepsWithin(clip.timing, sourceStart, sourceEnd).reduce(
-        (sum, step) => sum + step.delta_sec,
+    ? (sourceEnd - sourceStart) * (scale - 1) +
+      stepsWithin(clip.timing, sourceStart, sourceEnd).reduce(
+        (sum, step) =>
+          sum + (step.delta_sec > 0 ? step.delta_sec : step.delta_sec * scale),
         0,
       )
     : clipTimingDelta(clip);
   const spanSec = durationSec + liveDelta;
   const pieces = clip.timing
     ? livePieces(clip, sourceStart, sourceEnd, 0)
-    : [{ srcA: sourceStart, srcB: sourceEnd, tlA: 0 }];
+    : [{ srcA: sourceStart, srcB: sourceEnd, tlA: 0, scale: 1 }];
   const width = Math.max(4, spanSec * zoomPxPerSec);
   const committedWidth = Math.max(
     4,
@@ -127,7 +132,7 @@ export function clipBlockGeometry(input: {
   // grown end needs a ghost.
   const ghostSourceStart = clip.source_end;
   const ghostExtraPx = growingOut
-    ? (trimPreview.sourceEnd - clip.source_end) * zoomPxPerSec
+    ? (trimPreview.sourceEnd - clip.source_end) * scale * zoomPxPerSec
     : 0;
   const gapMode = trimPreview?.mode === "gap";
   const rippleSec =
@@ -137,7 +142,7 @@ export function clipBlockGeometry(input: {
   const landing =
     Math.abs(headShift) > 1e-9 && !gapMode
       ? {
-          left: -headShift * zoomPxPerSec,
+          left: -headShift * scale * zoomPxPerSec,
           width: Math.max(4, spanSec * zoomPxPerSec),
         }
       : null;
@@ -146,9 +151,15 @@ export function clipBlockGeometry(input: {
   const gap = !gapMode
     ? null
     : headShift > 1e-9
-      ? { left: -headShift * zoomPxPerSec, width: headShift * zoomPxPerSec }
+      ? {
+          left: -headShift * scale * zoomPxPerSec,
+          width: headShift * scale * zoomPxPerSec,
+        }
       : tailCut > 1e-9
-        ? { left: spanSec * zoomPxPerSec, width: tailCut * zoomPxPerSec }
+        ? {
+            left: spanSec * zoomPxPerSec,
+            width: tailCut * scale * zoomPxPerSec,
+          }
         : null;
 
   return {

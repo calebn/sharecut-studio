@@ -1,5 +1,5 @@
 {
-  "comment": "Hand-computed oracle for Clip.timing (#2857). Steps are in source seconds; delta>0 is a hole, delta<0 skips source [at, at+|delta|). source_to_timeline / timeline_to_source: null = no audio there. The TS port (stage 6) reads this file too. `shells` overlays fade_in_ms/fade_out_ms (and optional fade_in_curve/fade_out_curve, default linear) on `clip` and the lane micro_fade_ms, and pins `expand_timed_pieces` as [src_a, src_b, tl_a, fade_in_ms, fade_out_ms, in_curve, out_curve, join_in_mode]; `holes` are the [start, end] timeline spans it leaves between shells.",
+  "comment": "Hand-computed oracle for Clip.timing (#2857). Steps are in source seconds; delta>0 is a hole, delta<0 skips source [at, at+|delta|). drift_ppm (#5589) plays each source second for 1 + drift_ppm/1e6 timeline seconds: a hole stays timeline time, a skip removes scaled source time. source_to_timeline / timeline_to_source: null = no audio there. The TS port (stage 6) reads this file too. `shells` overlays fade_in_ms/fade_out_ms (and optional fade_in_curve/fade_out_curve, default linear) on `clip` and the lane micro_fade_ms, and pins `expand_timed_pieces` as [src_a, src_b, tl_a, fade_in_ms, fade_out_ms, in_curve, out_curve, join_in_mode]; `holes` are the [start, end] timeline spans it leaves between shells.",
   "summary_cases": {
     "comment": "Step i sits at 12 + 5 * i source seconds; a negative delta gets a quiet span of 1 s either side. summary() rounds the largest |delta| half up to ms, at least 1 ms.",
     "cases": [
@@ -135,6 +135,39 @@
         [39.75, 40, 131.75, 10, 240, "linear", "s", "fade"]
       ]},
       "holes": [[100.25, 101.25], [130.75, 131.75]]
+    },
+    {
+      "name": "drift_only",
+      "summary": "clock drift +500 ppm",
+      "clip": {"id": "a", "track_id": "host", "source_start": 10, "source_end": 40, "timeline_start": 100,
+               "timing": {"steps": [], "drift_ppm": 500}},
+      "timeline_end": 130.015,
+      "pieces": [[10, 40, 100]],
+      "source_to_timeline": [[10, 100], [25, 115.0075], [40, 130.015], [9, null], [41, null]],
+      "timeline_to_source": [[100, 10], [115.0075, 25], [130.015, null], [99, null]],
+      "shift_at": [[10, 90], [25, 90.0075], [40, 90.015]]
+    },
+    {
+      "name": "drift_hole",
+      "summary": "1 correction, clock drift -800 ppm",
+      "clip": {"id": "a", "track_id": "host", "source_start": 10, "source_end": 40, "timeline_start": 100,
+               "timing": {"steps": [{"at": 20, "delta_sec": 2, "quiet": {"start_s": 19, "end_s": 21}}], "drift_ppm": -800}},
+      "timeline_end": 131.976,
+      "pieces": [[10, 20, 100], [20, 40, 111.992]],
+      "source_to_timeline": [[15, 104.996], [20, 111.992], [40, 131.976]],
+      "timeline_to_source": [[104.996, 15], [110.5, null], [111.992, 20], [131.976, null]],
+      "shift_at": [[15, 89.996], [20, 91.992], [40, 91.976]]
+    },
+    {
+      "name": "drift_skip",
+      "summary": "1 correction, clock drift +1000 ppm",
+      "clip": {"id": "a", "track_id": "host", "source_start": 10, "source_end": 40, "timeline_start": 100,
+               "timing": {"steps": [{"at": 30, "delta_sec": -3, "quiet": {"start_s": 29, "end_s": 34}}], "drift_ppm": 1000}},
+      "timeline_end": 127.027,
+      "pieces": [[10, 30, 100], [33, 40, 120.02]],
+      "source_to_timeline": [[20, 110.01], [31, null], [33, 120.02], [40, 127.027]],
+      "timeline_to_source": [[110.01, 20], [120.02, 33], [127.027, null], [99, null]],
+      "shift_at": [[20, 90.01], [33, 87.02], [40, 87.027]]
     }
   ]
 }

@@ -16,7 +16,7 @@ export function visiblePieceRange(opts: {
   let hi = -1;
   pieces.forEach((piece, i) => {
     const l = leftCss + piece.tlA * zoom;
-    const r = l + (piece.srcB - piece.srcA) * zoom;
+    const r = l + (piece.srcB - piece.srcA) * piece.scale * zoom;
     if (r >= viewL && l <= viewR) {
       lo = Math.min(lo, i);
       hi = i;

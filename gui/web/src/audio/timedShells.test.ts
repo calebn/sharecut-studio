@@ -35,6 +35,28 @@ describe("expandTimedRows pinned to expand_timed_pieces (#3062)", () => {
     }
   });
 
+  it.each(CASES.filter((c) => c.clip.timing?.drift_ppm))(
+    "drifting shells keep the clock drift: $name",
+    (c) => {
+      const { rows } = expandTimedRows([timedRow(c)]);
+      expect(
+        rows.map((r) => [r.source_start, r.source_end, r.timeline_start]),
+      ).toEqual(c.pieces.map(([a, b, t]) => [a, b, expect.closeTo(t, 9)]));
+      for (const r of rows) {
+        // `ClipTiming.drift_only`: no steps, the same rate.
+        expect(r.timing?.steps).toEqual([]);
+        expect(r.timing?.drift_ppm).toBe(c.clip.timing?.drift_ppm);
+        expect(r.timeline_end).toBeCloseTo(
+          r.timeline_start +
+            (r.source_end - r.source_start) *
+              (1 + (c.clip.timing?.drift_ppm ?? 0) * 1e-6),
+          9,
+        );
+      }
+      expect(rows.at(-1)?.timeline_end).toBeCloseTo(c.timeline_end, 9);
+    },
+  );
+
   it("returns the same array when no row has timing", () => {
     const plain = [timedRow(CASES[0] as ShellCase)];
     const out = expandTimedRows(plain);

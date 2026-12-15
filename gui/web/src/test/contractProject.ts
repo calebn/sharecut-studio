@@ -1,4 +1,5 @@
 import type { ClipRow, TrackView } from "../types/project";
+import { clipTimelineEnd } from "../utils/clipTiming";
 import { clipRow, sampleTrack } from "./fixtures";
 
 /**
@@ -20,14 +21,15 @@ export interface ContractSource {
   duration_sec: number | null;
 }
 
-/** `[id, timeline_start, source_start, source_end, source_id?, timing_steps?]`, each step `[at, delta_sec]`. */
+/** `[id, timeline_start, source_start, source_end, source_id?, timing_steps?, drift_ppm?]`, each step `[at, delta_sec]`. */
 export type ContractClip = [
   string,
   number,
   number,
   number,
   (string | null)?,
-  [number, number][]?,
+  ([number, number][] | null)?,
+  number?,
 ];
 
 export function contractTrack(track: ContractTrack): TrackView {
@@ -54,29 +56,37 @@ export function contractClipRow(
     sourceEnd,
     sourceId = null,
     steps,
+    driftPpm = 0,
   ]: ContractClip,
 ): ClipRow {
   const source = sourceId ? sources.find((s) => s.id === sourceId) : undefined;
   const media = contractTrack(track);
+  const timing =
+    steps || driftPpm
+      ? {
+          steps: (steps ?? []).map(([at, delta_sec]) => ({ at, delta_sec })),
+          method: "bleed_lag",
+          micro_fade_ms: 0,
+          ...(driftPpm ? { drift_ppm: driftPpm } : {}),
+        }
+      : undefined;
   return clipRow({
     id,
     track_id: track.id,
     source_id: sourceId,
     timeline_start: timelineStart,
-    timeline_end:
-      timelineStart +
-      (sourceEnd - sourceStart) +
-      (steps ?? []).reduce((sum, [, delta]) => sum + delta, 0),
+    timeline_end: timing
+      ? clipTimelineEnd({
+          source_start: sourceStart,
+          source_end: sourceEnd,
+          timeline_start: timelineStart,
+          timing,
+        })
+      : timelineStart + (sourceEnd - sourceStart),
     source_start: sourceStart,
     source_end: sourceEnd,
     source_duration_sec: source ? source.duration_sec : media.duration_sec,
     recording_key: `rec_${source ? source.path : media.media_path}`,
-    ...(steps && {
-      timing: {
-        steps: steps.map(([at, delta_sec]) => ({ at, delta_sec })),
-        method: "bleed_lag",
-        micro_fade_ms: 0,
-      },
-    }),
+    ...(timing && { timing }),
   });
 }

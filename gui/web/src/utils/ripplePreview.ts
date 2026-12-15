@@ -19,6 +19,7 @@ import type { ClipRow, ProjectView, TrackView } from "../types/project";
 import type { EditMode, TrimEdge } from "./clipEdgePreview";
 import {
   clipTimelineEnd,
+  clipTimeScale,
   clipTimingDelta,
   clipVirtualPieces,
   pieceTimelineEnd,
@@ -75,10 +76,12 @@ export function rippleTrimOf(
   trimmed: { edge: TrimEdge; sourceStart: number; sourceEnd: number },
   mode: EditMode,
 ): RippleTrim | null {
+  // `plan_trim`: the timeline moves by the source change at the clip's rate.
   const deltaSec =
-    trimmed.sourceEnd -
-    trimmed.sourceStart -
-    (clip.source_end - clip.source_start);
+    (trimmed.sourceEnd -
+      trimmed.sourceStart -
+      (clip.source_end - clip.source_start)) *
+    clipTimeScale(clip);
   if (mode === "gap" || Math.abs(deltaSec) < EPS) return null;
   return {
     clipId: clip.id,
@@ -109,8 +112,11 @@ function movingPeer(
   );
   const peer = lane[i];
   if (!peer) return null;
+  const sourceDelta = deltaSec / clipTimeScale(peer);
   const target =
-    edge === "in" ? peer.source_start - deltaSec : peer.source_end + deltaSec;
+    edge === "in"
+      ? peer.source_start - sourceDelta
+      : peer.source_end + sourceDelta;
   // An inverted pair (no legal range) holds no target, so no peer moves.
   const { lo, hi } = trimEdgeLimits(lane, i, edge, "ripple");
   return target >= lo - EPS && target <= hi + EPS ? peer : null;
@@ -205,7 +211,7 @@ function timedSplitBoundary(clip: ClipRow, timelineSec: number) {
     }
     if (timelineSec < pieceTimelineEnd(part)) {
       return {
-        source: part.srcA + (timelineSec - part.tlA),
+        source: part.srcA + (timelineSec - part.tlA) / part.scale,
         timeline: timelineSec,
       };
     }
@@ -221,7 +227,7 @@ function piece(
   end: number,
   shift = 0,
 ): ClipRow {
-  if (clip.timing?.steps.length) {
+  if (clip.timing?.steps.length || clip.timing?.drift_ppm) {
     const first = timedSplitBoundary(clip, start);
     const last = timedSplitBoundary(clip, end);
     const steps = stepsWithin(clip.timing, first.source, last.source);
@@ -234,7 +240,10 @@ function piece(
       source_start: first.source,
       source_end: last.source,
       timeline_start: first.timeline + shift,
-      timing: steps.length ? { ...clip.timing, steps } : undefined,
+      timing:
+        steps.length || clip.timing.drift_ppm
+          ? { ...clip.timing, steps }
+          : undefined,
       timing_steps: steps.length || undefined,
       timing_summary:
         steps.length > 1
@@ -269,12 +278,14 @@ function rippledLane(lane: readonly ClipRow[], ripple: LaneRipple): ClipRow[] {
           return ripple.anchor.edge === "in"
             ? {
                 ...clip,
-                source_start: clip.source_start - ripple.deltaSec,
+                source_start:
+                  clip.source_start - ripple.deltaSec / clipTimeScale(clip),
                 timeline_end: clip.timeline_end + ripple.deltaSec,
               }
             : {
                 ...clip,
-                source_end: clip.source_end + ripple.deltaSec,
+                source_end:
+                  clip.source_end + ripple.deltaSec / clipTimeScale(clip),
                 timeline_end: clip.timeline_end + ripple.deltaSec,
               };
         }
@@ -375,15 +386,21 @@ export function trimDraft(
   const sourceEnd = edge === "out" ? sourceSec : clip.source_end;
   const timelineStart =
     mode === "gap" && edge === "in"
-      ? clip.timeline_start + (sourceStart - clip.source_start)
+      ? clip.timeline_start +
+        (sourceStart - clip.source_start) * clipTimeScale(clip)
       : clip.timeline_start;
-  const trimmed: ClipRow = {
+  const placed = {
     ...clip,
     source_start: sourceStart,
     source_end: sourceEnd,
     timeline_start: timelineStart,
-    timeline_end:
-      timelineStart + (sourceEnd - sourceStart) + clipTimingDelta(clip),
+  };
+  // A row that names steps it does not carry keeps its own extra length.
+  const trimmed: ClipRow = {
+    ...placed,
+    timeline_end: clip.timing
+      ? clipTimelineEnd(placed)
+      : timelineStart + (sourceEnd - sourceStart) + clipTimingDelta(clip),
   };
   const tracks = { ...project.clips.tracks };
   const trim = rippleTrimOf(clip, { edge, sourceStart, sourceEnd }, mode);

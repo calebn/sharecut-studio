@@ -96,6 +96,8 @@ export interface ClipRow {
     steps: Array<Pick<TimingStep, "at" | "delta_sec">>;
     method: string;
     micro_fade_ms: number;
+    /** Recorder clock drift: one source second plays `1 + drift_ppm / 1e6` timeline seconds (#5589). Absent at zero. */
+    drift_ppm?: number;
   };
 }
 

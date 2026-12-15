@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clipRow } from "../test/fixtures";
-import { clipBlockGeometry } from "./clipBlockGeometry";
+import { type ClipTrimPreview, clipBlockGeometry } from "./clipBlockGeometry";
 
 const ZOOM = 40;
 const geometry = clipBlockGeometry;
@@ -244,8 +244,8 @@ describe("clipBlockGeometry for a timed clip", () => {
     expect(g.committedWidth).toBe(32 * ZOOM);
     expect(g.spanSec).toBe(32);
     expect(g.pieces).toEqual([
-      { srcA: 10, srcB: 20, tlA: 0 },
-      { srcA: 20, srcB: 40, tlA: 12 },
+      { srcA: 10, srcB: 20, tlA: 0, scale: 1 },
+      { srcA: 20, srcB: 40, tlA: 12, scale: 1 },
     ]);
   });
 
@@ -259,7 +259,7 @@ describe("clipBlockGeometry for a timed clip", () => {
       },
     });
     expect(g.spanSec).toBe(15);
-    expect(g.pieces).toEqual([{ srcA: 25, srcB: 40, tlA: 0 }]);
+    expect(g.pieces).toEqual([{ srcA: 25, srcB: 40, tlA: 0, scale: 1 }]);
   });
 
   it("keeps an untimed clip as one piece from its left edge", () => {
@@ -271,8 +271,51 @@ describe("clipBlockGeometry for a timed clip", () => {
       fadePreview: null,
       previewTimelineStart: null,
     });
-    expect(g.pieces).toEqual([{ srcA: 5, srcB: 12, tlA: 0 }]);
+    expect(g.pieces).toEqual([{ srcA: 5, srcB: 12, tlA: 0, scale: 1 }]);
     expect(g.spanSec).toBe(7);
+  });
+});
+
+describe("clipBlockGeometry for a drifting clip (#5589)", () => {
+  // 1000 ppm: each source second spans 1.001 timeline seconds.
+  const drifting = clipRow({
+    source_start: 10,
+    source_end: 40,
+    timeline_start: 100,
+    timeline_end: 127.027,
+    timing: {
+      steps: [{ at: 30, delta_sec: -3 }],
+      method: "bleed_lag",
+      micro_fade_ms: 10,
+      drift_ppm: 1000,
+    },
+  });
+  const at = (trimPreview: ClipTrimPreview | null) =>
+    geometry({
+      clip: drifting,
+      zoomPxPerSec: ZOOM,
+      rollPreview: null,
+      trimPreview,
+      fadePreview: null,
+      previewTimelineStart: null,
+    });
+
+  it("spans the scaled timeline length, skip included", () => {
+    const g = at(null);
+    expect(g.spanSec).toBeCloseTo(27.027, 9);
+    expect(g.width).toBeCloseTo(27.027 * ZOOM, 6);
+    expect(g.committedWidth).toBeCloseTo(27.027 * ZOOM, 6);
+    expect(g.pieces.map((p) => [p.srcA, p.srcB, p.scale])).toEqual([
+      [10, 30, 1.001],
+      [33, 40, 1.001],
+    ]);
+    expect(g.pieces[1]?.tlA).toBeCloseTo(20.02, 9);
+  });
+
+  it("moves a gap-trimmed start by the source cut at the clip's rate", () => {
+    const g = at({ edge: "in", mode: "gap", sourceStart: 20, sourceEnd: 40 });
+    expect(g.left).toBeCloseTo((100 + 10 * 1.001) * ZOOM, 6);
+    expect(g.gap?.width).toBeCloseTo(10 * 1.001 * ZOOM, 6);
   });
 });
 
@@ -302,7 +345,7 @@ describe("clipBlockGeometry for a row with timing_steps but no timing", () => {
     const g = at(rowWith(end));
     expect(g.left + g.width).toBe(end * ZOOM);
     expect(g.committedWidth).toBe((end - 100) * ZOOM);
-    expect(g.pieces).toEqual([{ srcA: 10, srcB: 40, tlA: 0 }]);
+    expect(g.pieces).toEqual([{ srcA: 10, srcB: 40, tlA: 0, scale: 1 }]);
   });
 
   it("does not overlap or leave a gap before the next clip", () => {

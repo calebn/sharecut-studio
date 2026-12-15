@@ -516,6 +516,38 @@
       },
       "arrows": {},
       "cuts": {}
+    },
+    {
+      "name": "shortening a drifting clip's end ripples by the source cut at its rate (#5589)",
+      "clips": {
+        "host": [["h1", 0, 0, 10, null, null, 1000], ["h2", 12, 12, 20]],
+        "guest": [["g1", 0, 0, 20], ["g2", 25, 30, 35]],
+        "music": []
+      },
+      "trim": { "clip_id": "h1", "edge": "out", "source_sec": 8, "mode": "ripple" },
+      "lanes": {
+        "host": [[0, 8.008, 0, 8], [9.998, 17.998, 12, 20]],
+        "guest": [[0, 8.008, 0, 8.008], [8.008, 17.998, 10.01, 20], [22.998, 27.998, 30, 35]],
+        "music": []
+      },
+      "arrows": {"host": [[12, 9.998]], "guest": [[10.01, 8.008], [25, 22.998]]},
+      "cuts": {"guest": [8.008, 10.01]}
+    },
+    {
+      "name": "a gap trim of a drifting clip's start moves it by the source cut at its rate (#5589)",
+      "clips": {
+        "host": [["h1", 0, 0, 10, null, null, 1000], ["h2", 12, 12, 20]],
+        "guest": [["g1", 0, 0, 20]],
+        "music": []
+      },
+      "trim": { "clip_id": "h1", "edge": "in", "source_sec": 2, "mode": "gap" },
+      "lanes": {
+        "host": [[2.002, 10.01, 2, 10], [12, 20, 12, 20]],
+        "guest": [[0, 20, 0, 20]],
+        "music": []
+      },
+      "arrows": {},
+      "cuts": {}
     }
   ]
 }
