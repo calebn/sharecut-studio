@@ -256,7 +256,6 @@ def _peer_window_mask(
     pad_frames: int,
     *,
     min_frames: int,
-    heavy_crosstalk_fallback: bool = False,
 ) -> np.ndarray | None:
     """Frames where the peer speaks within the lag window and the victim is not louder.
 
@@ -271,7 +270,6 @@ def _peer_window_mask(
     mask = peer_active & (p_near_max >= v_db + _CANDIDATE_DOMINANCE_MARGIN_DB)
     if (
         int(np.count_nonzero(mask)) < min_frames
-        and heavy_crosstalk_fallback
         and int(np.count_nonzero(peer_active)) >= min_frames
     ):
         diff = v_db[peer_active] - p_near_max[peer_active]
@@ -336,6 +334,12 @@ def _ncc_peak_and_z(
     return lag_ms, peak, z
 
 
+def _envelope_passes(lag_ms: float | None, ncc: float, z: float) -> bool:
+    return lag_ms is not None and (
+        (ncc >= _ENV_COUPLE_NCC_MIN and z >= _ENV_COUPLE_Z_MIN) or (ncc >= 0.55 and z >= 1.2)
+    )
+
+
 def _estimate_envelope_coupling(
     v_ds: np.ndarray,
     p_ds: np.ndarray,
@@ -344,13 +348,12 @@ def _estimate_envelope_coupling(
     peer_profile: LevelProfile,
     *,
     max_lag_sec: float,
-    log_envelope: bool = False,
 ) -> tuple[float | None, float, float]:
-    """Gain-invariant 10 ms RMS envelope NCC fallback for codec-distorted calls (Zoom/Opus).
+    """Gain-invariant 10 ms RMS/log envelope NCC fallback for codec-distorted calls (Zoom/Opus).
 
     Measured only over frames where the peer speaks (#5695): a codec copy 10 to 24 dB under
-    the peer keeps the peer's envelope shape, but the victim's own turns dominate a
-    whole-track envelope and hid it, so ordinary remote bleed went undetected.
+    the peer keeps the peer's envelope shape, and trimmed log-dB scoring catches quiet bleed
+    even under heavy crosstalk while keeping sign so floor ducking does not pass as bleed.
     """
     v_env, _ = normalized_frame_envelope(
         v_ds, ds_sr, victim_profile, hop_sec=_ENV_COUPLE_HOP_SEC, win_sec=0.02
@@ -371,16 +374,14 @@ def _estimate_envelope_coupling(
         _peer_floor_offset_db(peer_profile),
         max_lag_f,
         min_frames=20,
-        heavy_crosstalk_fallback=log_envelope,
     )
     if mask is None:
         return None, 0.0, 0.0
     lin_lag, lin_peak, lin_z = _ncc_peak_and_z(v_env, p_env, mask, max_lag_f)
-    if not log_envelope:
+    if _envelope_passes(lin_lag, lin_peak, lin_z):
         return lin_lag, lin_peak, lin_z
 
-    # Log-dB envelope over low-percentile floor prevents loud overlapping victim syllables from
-    # getting ~64x power weight over quiet -18..-24 dB codec bleed during heavy crosstalk (#5695).
+    # Log-dB envelope fallback when linear envelope fails under heavy crosstalk (#5695).
     v_base = float(np.percentile(v_db[mask], 5.0))
     p_base = float(np.percentile(p_db[mask], 5.0))
     v_log = np.maximum(v_db - v_base, 0.0)
@@ -392,14 +393,10 @@ def _estimate_envelope_coupling(
     if int(np.count_nonzero(trimmed)) >= 20:
         eval_mask = trimmed
     log_lag, log_peak, log_z = _ncc_peak_and_z(v_log, p_log, eval_mask, max_lag_f)
-    if (
-        log_lag is not None
-        and (log_peak, log_z) > (lin_peak, lin_z)
-        and (
-            (log_peak >= _ENV_COUPLE_NCC_MIN and (log_z >= _ENV_COUPLE_Z_MIN or log_peak >= 0.50))
-            or lin_lag is None
-            or lin_peak < _ENV_COUPLE_NCC_MIN
-        )
+    if log_lag is not None and (
+        _envelope_passes(log_lag, log_peak, log_z)
+        or lin_lag is None
+        or (log_peak, log_z) > (lin_peak, lin_z)
     ):
         return log_lag, log_peak, log_z
     return lin_lag, lin_peak, lin_z
@@ -415,7 +412,6 @@ def estimate_pair_coupling(
     victim_id: str = "victim",
     peer_id: str = "peer",
     max_lag_sec: float = DEBLEED_MAX_LAG_SEC,
-    log_envelope: bool = False,
 ) -> PairBleedCoupling:
     """Estimate acoustic lag and coherence from ``peer`` into ``victim`` without transcripts."""
     if not victim_profile.live or not peer_profile.live:
@@ -451,12 +447,8 @@ def estimate_pair_coupling(
         victim_profile,
         peer_profile,
         max_lag_sec=max_lag_sec,
-        log_envelope=log_envelope,
     )
-    env_ok = env_lag is not None and (
-        (env_ncc >= _ENV_COUPLE_NCC_MIN and env_z >= _ENV_COUPLE_Z_MIN)
-        or (env_ncc >= 0.55 and env_z >= 1.2)
-    )
+    env_ok = _envelope_passes(env_lag, env_ncc, env_z)
     if wf_ok:
         lag_ms: float | None = res.lag_ms
     elif env_ok:
@@ -484,7 +476,6 @@ def resolve_pair_couplings(
     pair_lags_ms: Mapping[tuple[str, str], float] | None = None,
     couplings: Mapping[tuple[str, str], PairBleedCoupling] | None = None,
     max_lag_sec: float = DEBLEED_MAX_LAG_SEC,
-    log_envelope: bool = False,
 ) -> dict[tuple[str, str], PairBleedCoupling]:
     """Resolve pairwise acoustic couplings for every ordered ``(victim, peer)`` track pair."""
     track_ids = list(tracks.keys())
@@ -517,7 +508,6 @@ def resolve_pair_couplings(
                     victim_id=victim_id,
                     peer_id=peer_id,
                     max_lag_sec=max_lag_sec,
-                    log_envelope=log_envelope,
                 )
     return resolved
 

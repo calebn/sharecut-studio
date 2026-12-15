@@ -10,7 +10,7 @@ description: >-
 
 # Acoustic de-bleed (pre-compression)
 
-Pre-compression acoustic de-bleed (`debleed_tracks`, #5631) runs automatically in the default pipeline right after `require_align_accept` and strictly before `extract_room_tone_beds`, `fill_gate_holes`, `clean_audio`, `compress_tracks`, `balance_tracks`, and stem rendering. It operates purely on aligned dialogue waveforms (zero transcript dependency) so compressors and levelers never lift off-mic bleed into the mix.
+Pre-compression acoustic de-bleed (`debleed_tracks`, #5631, #5695) runs automatically in the default pipeline: Pass 1 runs right after `require_align_accept` (waveform-only Stage 1+2 before `extract_room_tone_beds`, `fill_gate_holes`, `render_dialogue_stems`, and `reconcile_transcript`), and Pass 2 runs after transcript reconciliation/refinement right before `clean_audio`, `compress_tracks`, `balance_tracks`, and final stem rendering to layer J1-invariant off-speaker room-tone replacement (`debleed_roomtone.py`) while preserving laughs, breaths, and un-transcribed backchannels. Direct `debleed_tracks_tool` / `podcast edit debleed` calls also apply Stage 3 automatically whenever reconciled transcripts already exist.
 
 ## When to use
 
@@ -22,7 +22,7 @@ Pre-compression acoustic de-bleed (`debleed_tracks`, #5631) runs automatically i
 
 | Tool | Use |
 |------|-----|
-| `debleed_tracks_tool` | Run pre-compression hybrid Dugan + lag-compensated expander + spectral de-bleed across aligned dialogue tracks, writing `artifacts/debleed/<track_id>.wav` and recording `Track.debleed` + `RestoreDebleed` undo inverse |
+| `debleed_tracks_tool` | Run pre-compression hybrid Dugan + lag-compensated expander + spectral de-bleed across aligned dialogue tracks, writing `artifacts/debleed/<track_id>_<hash>.wav` and recording `Track.debleed` + `RestoreDebleed` undo inverse |
 | `set_track_debleed_tool` | Enable or bypass (`disabled=true`) pre-compression de-bleed on one track without touching raw media |
 | `track_topology_tool` | Host-only, read-only: finds a dialogue track that carries its peer's voice at full level (a combined call recording) or two copies of one mix, with the fix (`track_set_media_tool` to swap in a solo file, recommended; `debleed_tracks_tool` to extract using the peer) and a 10 s listen span. Clean mics and bleed need nothing. CLI: `podcast bleed topology <project>` |
 | `diagnose_bleed_tool` | Host-only before-vs-after acoustic bleed verification: peer-only residual bleed, ±500 ms overlap-normalized NCC (`comb_filter_risk`, `echo_risk`, `clean`), room-floor continuity / pumping / dropout scores, own-speech preservation, worst-first residual windows, and opt-in raw-vs-processed A/B audio (`include_audio=true`, `boost_db`). CLI: `podcast bleed diagnose <project>` |
@@ -42,7 +42,7 @@ Pre-compression acoustic de-bleed (`debleed_tracks`, #5631) runs automatically i
 ## Design
 
 - **Pre-compression order:** runs before `extract_room_tone_beds`, `fill_gate_holes`, `clean_audio`, `compress_tracks`, and `balance_tracks` so downstream dynamics never amplify bleed.
-- **Zero transcript coupling:** detects peer coupling, inter-track lag (±500 ms), and bleed vs own-speech purely from aligned waveforms (gain-invariant per-track level profiling). Clean tracks with no measurable bleed path stay untouched (`track.debleed = None`).
-- **Non-destructive & undoable:** untouched raw files in `raw/` are never modified; `debleed_tracks` writes `artifacts/debleed/<track_id>.wav`, snapshots `Track.debleed`, and records a `RestoreDebleed` inverse in `editorial.edit_log`.
+- **Two-pass pipeline order:** Pass 1 runs purely from aligned waveforms (zero transcript dependency) before `extract_room_tone_beds`, `fill_gate_holes`, and pass-1 reconciliation; Pass 2 runs once reconciled transcripts and extracted room-tone beds exist right before `clean_audio`, `compress_tracks`, and `balance_tracks` so downstream dynamics never amplify bleed. Clean tracks with no measurable bleed path stay untouched (`track.debleed = None`).
+- **Non-destructive & undoable:** untouched raw files in `raw/` are never modified; `debleed_tracks` writes hash-addressed `artifacts/debleed/<track_id>_<hash>.wav`, snapshots `Track.debleed`, and records a `RestoreDebleed` inverse in `editorial.edit_log`.
 
 See [docs/audio-engineering.md](../../../docs/audio-engineering.md#decision-pre-compression-hybrid-acoustic-de-bleed).

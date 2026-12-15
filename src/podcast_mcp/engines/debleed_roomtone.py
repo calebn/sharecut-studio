@@ -33,7 +33,6 @@ from podcast_mcp.engines.debleed_envelope import (
     resolve_profiles,
 )
 from podcast_mcp.engines.debleed_similarity import (
-    SimilarityOptions,
     compute_pair_similarity,
     resample_frame_curve,
 )
@@ -230,26 +229,29 @@ def _crossfade_replace(
 def _resolve_victim_bed(
     victim_id: str,
     arr: np.ndarray,
+    v_db: np.ndarray,
     v_prof: LevelProfile,
-    elevated: np.ndarray,
-    words: Sequence[WordLike],
-    room_tone_beds: Mapping[str, np.ndarray] | None,
-    sample_rate: int,
-    cfg: OffSpeakerRoomToneConfig,
+    in_media: np.ndarray,
+    excluded: np.ndarray,
+    ctx: _RoomToneContext,
 ) -> tuple[str, np.ndarray | None]:
+    cfg = ctx.cfg
     if v_prof.room_db <= float(DIGITAL_SILENCE_DB) + 1.0:
         return "silence", None
-    ext_bed = room_tone_beds.get(victim_id) if room_tone_beds is not None else None
+    ext_bed = ctx.room_tone_beds.get(victim_id) if ctx.room_tone_beds is not None else None
     if ext_bed is not None and np.asarray(ext_bed).size > 0:
         return "room_tone", np.asarray(ext_bed, dtype=np.float64).reshape(-1)
-    quiet = (~elevated) & (~_word_block_mask(words, elevated.size, cfg.hop_sec, 0.2))
+    quiet = in_media & (~excluded) & (v_db > float(DIGITAL_SILENCE_DB) + 1.0)
     q_edges = np.flatnonzero(np.diff(np.concatenate(([0], quiet.astype(np.int8), [0]))))
     q_runs = [(int(s), int(e)) for s, e in zip(q_edges[0::2], q_edges[1::2], strict=True) if e > s]
     if not q_runs:
         return "silence", None
     best_s, best_e = max(q_runs, key=lambda r: r[1] - r[0])
-    s0 = max(0, round(best_s * cfg.hop_sec * sample_rate))
-    s1 = min(arr.size, round(best_e * cfg.hop_sec * sample_rate))
+    s0 = max(0, round(best_s * cfg.hop_sec * ctx.sample_rate))
+    s1 = min(arr.size, round(best_e * cfg.hop_sec * ctx.sample_rate))
+    if ctx.active_ranges_samples is not None and victim_id in ctx.active_ranges_samples:
+        lo, hi = ctx.active_ranges_samples[victim_id]
+        s0, s1 = max(s0, lo), min(s1, min(arr.size, hi))
     if s1 <= s0:
         return "silence", None
     return "room_tone", arr[s0:s1].copy()
@@ -264,6 +266,7 @@ class _RoomToneContext:
     prof_map: Mapping[str, LevelProfile]
     couplings: Mapping[tuple[str, str], PairBleedCoupling]
     room_tone_beds: Mapping[str, np.ndarray] | None
+    active_ranges_samples: Mapping[str, tuple[int, int]] | None
     total_samples: int
     sample_rate: int
     cfg: OffSpeakerRoomToneConfig
@@ -275,7 +278,7 @@ def _collect_peer_bleed_signals(
     n_frames: int,
     ctx: _RoomToneContext,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, np.ndarray]]:
-    """Aggregate peer active turns, matched bleed confirmation, and own-speech flags."""
+    """Aggregate coherent directional peer active turns, bleed confirmation, and own-speech."""
     cfg = ctx.cfg
     peer_turn_frames = np.zeros(n_frames, dtype=bool)
     matched_bleed = np.zeros(n_frames, dtype=bool)
@@ -284,28 +287,28 @@ def _collect_peer_bleed_signals(
     for peer_id in ctx.track_ids:
         if peer_id == victim_id or not ctx.prof_map[peer_id].live:
             continue
+        coupling = ctx.couplings.get((victim_id, peer_id))
+        if coupling is None or not coupling.coherent:
+            continue
         p_mask = _peer_turn_mask(
             ctx.words_by_track.get(peer_id, ()), n_frames, cfg.hop_sec, cfg.max_peer_word_gap_sec
         )
         if not np.any(p_mask):
             continue
-        per_peer_masks[peer_id] = p_mask
-        peer_turn_frames |= p_mask
         sim = compute_pair_similarity(
             ctx.detect_src[victim_id][: ctx.total_samples],
             ctx.detect_src[peer_id][: ctx.total_samples],
             ctx.sample_rate,
             v_prof,
             ctx.prof_map[peer_id],
-            lag_ms=ctx.couplings[(victim_id, peer_id)].lag_ms,
+            lag_ms=coupling.lag_ms,
             hop_sec=cfg.hop_sec,
             win_sec=cfg.win_sec,
-            options=SimilarityOptions(
-                two_timescale_agc=True,
-                overlap_power_protect=True,
-                broadband_mod_cue=True,
-            ),
         )
+        if not sim.direction.allow_bleed:
+            continue
+        per_peer_masks[peer_id] = p_mask
+        peer_turn_frames |= p_mask
         own_p = resample_frame_curve(sim.own_speech_prob, n_frames)
         sim_p = resample_frame_curve(sim.sim_bleed_prob, n_frames)
         corr_c = resample_frame_curve(sim.band_corr, n_frames)
@@ -318,6 +321,22 @@ def _collect_peer_bleed_signals(
         strong_bleed = (sim_p >= 0.70) & (corr_c >= 0.85)
         uncorr_own |= p_mask & (own_p >= cfg.own_prob_protect_thresh) & (~strong_bleed)
     return peer_turn_frames, matched_bleed, uncorr_own, per_peer_masks
+
+
+def _in_media_mask(
+    victim_id: str,
+    n_frames: int,
+    hop_sec: float,
+    sample_rate: int,
+    active_ranges_samples: Mapping[str, tuple[int, int]] | None,
+) -> np.ndarray:
+    """Boolean mask of frames strictly within ``victim_id``'s live unpadded media."""
+    if active_ranges_samples is None or victim_id not in active_ranges_samples:
+        return np.ones(n_frames, dtype=bool)
+    lo_s, hi_s = active_ranges_samples[victim_id]
+    hop_samples = max(1, round(sample_rate * hop_sec))
+    starts = np.arange(n_frames) * hop_samples
+    return (starts >= max(0, lo_s)) & ((starts + hop_samples) <= max(0, hi_s))
 
 
 def _process_victim_track(
@@ -334,11 +353,14 @@ def _process_victim_track(
     )
     n_frames = v_env.size
     v_db = envelope_to_db(v_env)
+    in_media = _in_media_mask(
+        victim_id, n_frames, cfg.hop_sec, ctx.sample_rate, ctx.active_ranges_samples
+    )
     elevated = v_db >= _victim_room_offset_db(v_prof, v_db) + cfg.acoustic_over_room_margin_db
     peer_turn_frames, matched_bleed, uncorr_own, per_peer_masks = _collect_peer_bleed_signals(
         victim_id, v_prof, n_frames, ctx
     )
-    if not np.any(peer_turn_frames):
+    if not np.any(peer_turn_frames & in_media & matched_bleed):
         return arr.astype(np.float32), []
 
     min_event_frames = max(1, round(cfg.min_acoustic_event_sec / max(cfg.hop_sec, _NUM_GUARD)))
@@ -348,23 +370,21 @@ def _process_victim_track(
         elevated & (uncorr_own | (~matched_bleed)), min_event_frames
     )
     v_words = ctx.words_by_track.get(victim_id, ())
-    candidate = ~(
-        _word_block_mask(v_words, n_frames, cfg.hop_sec, cfg.word_pad_sec)
-        | (~peer_turn_frames)
-        | _dilate_mask(victim_uncorr, pad_frames)
+    word_block = _word_block_mask(v_words, n_frames, cfg.hop_sec, cfg.word_pad_sec)
+    candidate = (
+        in_media & peer_turn_frames & (~word_block) & (~_dilate_mask(victim_uncorr, pad_frames))
     )
     edges = np.flatnonzero(np.diff(np.concatenate(([0], candidate.astype(np.int8), [0]))))
     spans_idx = [
         (int(s), int(e))
         for s, e in zip(edges[0::2], edges[1::2], strict=True)
-        if e - s >= min_frames
+        if e - s >= min_frames and int(np.count_nonzero(matched_bleed[s:e])) >= min_event_frames
     ]
     if not spans_idx:
         return arr.astype(np.float32), []
 
-    mode, bed_arr = _resolve_victim_bed(
-        victim_id, arr, v_prof, elevated, v_words, ctx.room_tone_beds, ctx.sample_rate, cfg
-    )
+    excluded = elevated | peer_turn_frames | _word_block_mask(v_words, n_frames, cfg.hop_sec, 0.2)
+    mode, bed_arr = _resolve_victim_bed(victim_id, arr, v_db, v_prof, in_media, excluded, ctx)
     fade_samples = max(1, round(cfg.fade_sec * ctx.sample_rate))
     applied: list[OffSpeakerRoomToneSpan] = []
     for f0, f1 in spans_idx:
@@ -406,6 +426,7 @@ def apply_off_speaker_room_tone_replacement(
     profiles: Mapping[str, LevelProfile] | None = None,
     room_tone_beds: Mapping[str, np.ndarray] | None = None,
     couplings: Mapping[tuple[str, str], PairBleedCoupling] | None = None,
+    active_ranges_samples: Mapping[str, tuple[int, int]] | None = None,
     config: OffSpeakerRoomToneConfig | None = None,
 ) -> OffSpeakerRoomToneResult:
     """Apply post-ASR off-speaker room-tone replacement across de-bled dialogue tracks.
@@ -431,7 +452,7 @@ def apply_off_speaker_room_tone_replacement(
     detect_src = raw_tracks if raw_tracks is not None else tracks
     prof_map = resolve_profiles(detect_src, sample_rate, profiles)
     resolved_cpls = resolve_pair_couplings(
-        detect_src, sample_rate, prof_map, total_samples, couplings=couplings, log_envelope=True
+        detect_src, sample_rate, prof_map, total_samples, couplings=couplings
     )
     ctx = _RoomToneContext(
         track_ids=track_ids,
@@ -441,6 +462,7 @@ def apply_off_speaker_room_tone_replacement(
         prof_map=prof_map,
         couplings=resolved_cpls,
         room_tone_beds=room_tone_beds,
+        active_ranges_samples=active_ranges_samples,
         total_samples=total_samples,
         sample_rate=sample_rate,
         cfg=cfg,

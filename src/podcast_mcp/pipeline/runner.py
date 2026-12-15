@@ -185,6 +185,7 @@ ORDERED_STEP_NAMES: list[str] = [
     "analyze_fillers_pauses",
     "tighten_from_transcript",
     "apply_sound_actions",
+    "debleed_tracks",
     "clean_audio",
     "compress_tracks",
     "balance_tracks",
