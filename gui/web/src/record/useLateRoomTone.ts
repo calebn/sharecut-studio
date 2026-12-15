@@ -6,10 +6,17 @@ import {
   roomToneMarkKey,
   writeRoomToneMark,
 } from "./lateRoomTone";
-import type { RoomToneStatus } from "./roomTone";
+import {
+  ROOM_TONE_HELD_REASON,
+  ROOM_TONE_KEPT_REASON,
+  type RoomToneStatus,
+} from "./roomTone";
 import {
   type RecordParticipant,
   type RecordSnapshot,
+  ROOM_TONE_LAND_FAILED_COPY,
+  ROOM_TONE_RECORD_AGAIN_LABEL,
+  ROOM_TONE_SEND_AGAIN_LABEL,
   ROOM_TONE_TOO_LOUD_COPY,
   ROOM_TONE_TOO_SHORT_COPY,
 } from "./types";
@@ -19,11 +26,30 @@ type RoomToneControls = {
   status: RoomToneStatus;
   error: string | null;
   captureReady: boolean;
+  canResend?: boolean;
   record: () => void;
+  resend?: () => void;
   skip: () => void;
 };
 
-type ToneResolution = Readonly<{ key: string; done: boolean }> | null;
+type ToneResolution = Readonly<{
+  key: string;
+  done: boolean;
+  landFailed?: boolean;
+}> | null;
+
+type ToneRow = NonNullable<
+  Awaited<ReturnType<RecordUploadTransport["status"]>>["room_tone_status"]
+>[number];
+
+function rowLandFailed(row: ToneRow): boolean {
+  return (
+    row.file_ack === true &&
+    row.land_failed === true &&
+    row.land_conflict_reason !== ROOM_TONE_HELD_REASON &&
+    row.land_conflict_reason !== ROOM_TONE_KEPT_REASON
+  );
+}
 
 type ToneResolutionBasis = {
   key: string | null;
@@ -73,12 +99,13 @@ function createRoomToneResolution() {
           const rows = (remote.room_tone_status ?? []).filter(
             (row) => row.participant_id === participantId,
           );
+          const landFailed = rows.some(rowLandFailed);
           const done =
             mark === "recorded"
-              ? !rows.some((row) => row.file_ack && row.land_failed)
-              : rows.some((row) => row.file_ack && !row.land_failed);
+              ? !landFailed
+              : rows.some((row) => row.file_ack && !rowLandFailed(row));
           if (live) {
-            publish({ key, done });
+            publish({ key, done, landFailed });
           }
         })
         .catch(() => {
@@ -172,6 +199,24 @@ export function useLateRoomTone({
     resolved.done
   ) {
     return null;
+  }
+  const sendAgain =
+    roomTone.resend !== undefined &&
+    (status === "error"
+      ? roomTone.canResend === true
+      : status === "idle" && resolved.landFailed === true);
+  if (sendAgain) {
+    return {
+      kind: "room-tone",
+      message:
+        status === "error"
+          ? (roomTone.error ?? ROOM_TONE_LAND_FAILED_COPY)
+          : ROOM_TONE_LAND_FAILED_COPY,
+      actionLabel: ROOM_TONE_SEND_AGAIN_LABEL,
+      onAction: roomTone.resend,
+      secondaryLabel: ROOM_TONE_RECORD_AGAIN_LABEL,
+      onSecondaryAction: roomTone.record,
+    };
   }
   return {
     kind: "room-tone",

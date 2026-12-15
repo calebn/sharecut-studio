@@ -4,16 +4,23 @@ import type { MicPermissionStatus } from "./micPermission";
 import {
   type RoomToneClock,
   type RoomToneDelivery,
+  type RoomToneErrorKind,
+  type RoomToneSent,
   type RoomToneStatus,
   roomToneCapturingText,
 } from "./roomTone";
 import {
   ROOM_TONE_DEVICE_COPY,
-  ROOM_TONE_HOST_COPY,
+  ROOM_TONE_HELD_COPY,
+  ROOM_TONE_KEPT_COPY,
   ROOM_TONE_NOT_READY_COPY,
   ROOM_TONE_PROMPT_COPY,
+  ROOM_TONE_RECORD_AGAIN_LABEL,
+  ROOM_TONE_SAVED_COPY,
+  ROOM_TONE_SENDING_COPY,
   ROOM_TONE_TOO_LOUD_COPY,
   ROOM_TONE_TOO_SHORT_COPY,
+  ROOM_TONE_WAITING_COPY,
 } from "./types";
 import { useInputSwitching } from "./useInputSwitching";
 
@@ -58,11 +65,31 @@ export function hostMicStatus(
   return lost ? "lost" : (status ?? "idle");
 }
 
+function recordedMessage(
+  delivery: RoomToneDelivery,
+  sent: RoomToneSent | null,
+): string {
+  if (delivery === "saved") {
+    return ROOM_TONE_SAVED_COPY;
+  }
+  if (delivery === "sent") {
+    return sent === "held"
+      ? ROOM_TONE_HELD_COPY
+      : sent === "kept"
+        ? ROOM_TONE_KEPT_COPY
+        : ROOM_TONE_WAITING_COPY;
+  }
+  return ROOM_TONE_DEVICE_COPY;
+}
+
 /** The room tone row: why the button waits, and what the last try did. */
 export function deviceTone(args: {
   status: RoomToneStatus;
   delivery: RoomToneDelivery;
+  sent?: RoomToneSent | null;
   error: string | null;
+  errorKind?: RoomToneErrorKind | null;
+  canResend?: boolean;
   /** The running take's time left; only read while capturing. */
   clock: RoomToneClock;
   micReady: boolean;
@@ -96,19 +123,31 @@ export function deviceTone(args: {
     };
   }
   if (status === "recorded") {
+    if (args.delivery === "sending") {
+      return {
+        state: "sending",
+        label,
+        message: ROOM_TONE_SENDING_COPY,
+        disabledReason,
+      };
+    }
     return {
       state: "recorded",
       label,
-      message:
-        args.delivery === "host" ? ROOM_TONE_HOST_COPY : ROOM_TONE_DEVICE_COPY,
+      message: recordedMessage(args.delivery, args.sent ?? null),
       disabledReason,
     };
   }
   if (status === "error") {
+    const retake =
+      args.errorKind === "land_failed" ||
+      args.errorKind === "upload_failed" ||
+      args.errorKind === "gone";
     return {
       state: "error",
-      label,
+      label: retake ? ROOM_TONE_RECORD_AGAIN_LABEL : label,
       message: args.error ?? undefined,
+      canResend: args.canResend === true || undefined,
       disabledReason,
     };
   }

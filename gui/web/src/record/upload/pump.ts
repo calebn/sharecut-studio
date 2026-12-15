@@ -33,6 +33,7 @@ export async function uploadKeeperWav(args: {
   fileAck: boolean;
   landed: boolean;
   landFailed: boolean;
+  landConflictReason: string | null;
 }> {
   if (args.fileAck) {
     const total = Math.max(args.ackedParts.length, 1);
@@ -42,6 +43,7 @@ export async function uploadKeeperWav(args: {
       fileAck: true,
       landed: args.landed === true,
       landFailed: args.landFailed === true,
+      landConflictReason: null,
     };
   }
   const parts = keeperPcmParts(args.wav);
@@ -62,6 +64,7 @@ export async function uploadKeeperWav(args: {
   let fileAck = false;
   let landed = false;
   let landFailed = false;
+  let landConflictReason: string | null = null;
   const fileSha = await sha256Hex(args.wav);
   args.onProgress?.({
     acked: acked.size,
@@ -107,6 +110,7 @@ export async function uploadKeeperWav(args: {
     fileAck = result.file_ack;
     landed = Boolean(result.landed);
     landFailed = Boolean(result.land_failed);
+    landConflictReason = result.land_conflict_reason ?? null;
   }
   return {
     acked: acked.size,
@@ -114,5 +118,6 @@ export async function uploadKeeperWav(args: {
     fileAck,
     landed,
     landFailed,
+    landConflictReason,
   };
 }

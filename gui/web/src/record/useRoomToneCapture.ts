@@ -12,19 +12,42 @@ import { removeBestEffort, roomToneWavPath } from "./keeper/store";
 import {
   type RoomToneClock,
   type RoomToneDelivery,
+  type RoomToneErrorKind,
+  type RoomToneSent,
   type RoomToneStatus,
   roomToneClock,
   roomToneReady,
+  roomToneSentOf,
   roomToneTooLoud,
 } from "./roomTone";
 import {
   ROOM_TONE_DURATION_SEC,
+  ROOM_TONE_GONE_COPY,
   ROOM_TONE_LAND_FAILED_COPY,
   ROOM_TONE_MIN_SEC,
   ROOM_TONE_NOT_READY_COPY,
+  ROOM_TONE_UPLOAD_FAILED_COPY,
 } from "./types";
+import { sha256Hex } from "./upload/chunker";
 import { uploadRoomToneWav } from "./upload/roomTone";
 import type { RecordUploadTransport } from "./upload/transport";
+import {
+  type RoomToneConfirmOutcome,
+  useRoomToneConfirm,
+} from "./useRoomToneConfirm";
+
+class RoomToneDeliveryError extends Error {
+  readonly kind: "land_failed" | "upload_failed";
+
+  constructor(kind: "land_failed" | "upload_failed") {
+    super(
+      kind === "land_failed"
+        ? ROOM_TONE_LAND_FAILED_COPY
+        : ROOM_TONE_UPLOAD_FAILED_COPY,
+    );
+    this.kind = kind;
+  }
+}
 
 export function useRoomToneCapture(args: {
   enabled: boolean;
@@ -39,7 +62,12 @@ export function useRoomToneCapture(args: {
 }): {
   status: RoomToneStatus;
   delivery: RoomToneDelivery;
+  /** What the host said about a sent bed that is not saved yet. */
+  sent: RoomToneSent | null;
   error: string | null;
+  errorKind: RoomToneErrorKind | null;
+  /** The bed is still on this device and the host did not save it: send it again. */
+  canResend: boolean;
   ready: boolean;
   captureReady: boolean;
   /** Seconds left of the take and how much of it is used; full while idle. */
@@ -53,10 +81,15 @@ export function useRoomToneCapture(args: {
   cancel: () => void;
   skip: () => void;
   retry: () => void;
+  /** Sends the same bed again; never revokes it, deletes it or starts a take. */
+  resend: () => void;
 } {
   const [status, setStatus] = useState<RoomToneStatus>("idle");
   const [delivery, setDelivery] = useState<RoomToneDelivery>("device");
+  const [sent, setSent] = useState<RoomToneSent | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorKind, setErrorKind] = useState<RoomToneErrorKind | null>(null);
+  const [confirmSha, setConfirmSha] = useState<string | null>(null);
   const inflight = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const stopRef = useRef<AbortController | null>(null);
@@ -77,6 +110,28 @@ export function useRoomToneCapture(args: {
       args.participantId &&
       args.sink,
   );
+
+  const onConfirm = useCallback((outcome: RoomToneConfirmOutcome) => {
+    if (outcome.kind === "saved") {
+      setSent(null);
+      setDelivery("saved");
+    } else if (outcome.kind === "failed") {
+      setConfirmSha(null);
+      setDelivery("device");
+      setStatus("error");
+      setError(ROOM_TONE_LAND_FAILED_COPY);
+      setErrorKind("land_failed");
+    } else {
+      setSent(outcome.sent);
+    }
+  }, []);
+
+  useRoomToneConfirm({
+    sha256: args.enabled ? confirmSha : null,
+    transport,
+    participantId,
+    onOutcome: onConfirm,
+  });
 
   // Invalidate the pending check at commit before its promises can settle.
   useInsertionEffect(
@@ -140,9 +195,14 @@ export function useRoomToneCapture(args: {
   }, [status]);
 
   useEffect(() => {
+    setConfirmSha(null);
+  }, [args.transport, participantId, sessionId]);
+
+  useEffect(() => {
     if (args.enabled) {
       return;
     }
+    setConfirmSha(null);
     abortRef.current?.abort();
     const settling = runRef.current;
     void (async () => {
@@ -154,29 +214,62 @@ export function useRoomToneCapture(args: {
     })();
   }, [args.enabled, discardLocal]);
 
-  const flushUpload = useCallback(
+  const deliver = useCallback(
     async (controller: AbortController, wav: Uint8Array) => {
       if (!args.canUpload || !args.transport) {
         return;
       }
       uploaded.current = true;
-      const ack = await uploadRoomToneWav({
-        wav,
-        transport: args.transport,
-        signal: controller.signal,
-      });
+      setDelivery("sending");
+      setSent(null);
+      setConfirmSha(null);
+      let ack: Awaited<ReturnType<typeof uploadRoomToneWav>>;
+      let sha: string;
+      try {
+        ack = await uploadRoomToneWav({
+          wav,
+          transport: args.transport,
+          signal: controller.signal,
+        });
+        sha = await sha256Hex(wav);
+      } catch (err) {
+        if (controller.signal.aborted) {
+          throw err;
+        }
+        throw new RoomToneDeliveryError("upload_failed");
+      }
       controller.signal.throwIfAborted();
-      // A bed the host received but could not register is not sent: say so and offer a retake.
       if (ack.landFailed) {
-        throw new Error(ROOM_TONE_LAND_FAILED_COPY);
+        throw new RoomToneDeliveryError("land_failed");
       }
-      // "Sent" waits for the host's file ack.
-      if (ack.fileAck) {
-        setDelivery("host");
+      if (!ack.fileAck) {
+        setDelivery("device");
+        return;
       }
+      if (ack.landed) {
+        setDelivery("saved");
+        return;
+      }
+      setDelivery("sent");
+      setSent(roomToneSentOf(ack.landConflictReason));
+      setConfirmSha(sha);
     },
     [args.canUpload, args.transport],
   );
+
+  const failDelivery = useCallback((err: unknown) => {
+    setConfirmSha(null);
+    if (err instanceof RoomToneDeliveryError) {
+      setDelivery("device");
+      setStatus("error");
+      setError(err.message);
+      setErrorKind(err.kind);
+      return;
+    }
+    setStatus("error");
+    setError(errorMessage(err));
+    setErrorKind(null);
+  }, []);
 
   useEffect(() => {
     if (
@@ -196,7 +289,7 @@ export function useRoomToneCapture(args: {
     const wav = pendingWav.current;
     runRef.current = (async () => {
       try {
-        await flushUpload(controller, wav);
+        await deliver(controller, wav);
         if (abortRef.current !== controller) {
           return;
         }
@@ -204,15 +297,14 @@ export function useRoomToneCapture(args: {
         if (controller.signal.aborted || abortRef.current !== controller) {
           return;
         }
-        setStatus("error");
-        setError(errorMessage(err));
+        failDelivery(err);
       } finally {
         if (abortRef.current === controller) {
           inflight.current = false;
         }
       }
     })();
-  }, [args.canUpload, args.transport, flushUpload, status]);
+  }, [args.canUpload, args.transport, deliver, failDelivery, status]);
 
   const startCapture = useCallback(
     (replaceExisting: boolean) => {
@@ -229,6 +321,7 @@ export function useRoomToneCapture(args: {
         if (args.enabled && args.stream) {
           setStatus("error");
           setError(ROOM_TONE_NOT_READY_COPY);
+          setErrorKind(null);
         }
         return;
       }
@@ -242,6 +335,9 @@ export function useRoomToneCapture(args: {
       setClock(roomToneClock(0));
       setStatus("capturing");
       setError(null);
+      setErrorKind(null);
+      setSent(null);
+      setConfirmSha(null);
       setDelivery("device");
       generation.current += 1;
       // Explicit retakes clear the old bed. A round that checked for a missing
@@ -293,7 +389,7 @@ export function useRoomToneCapture(args: {
           }
           pendingWav.current = encoded.wav;
           if (args.canUpload) {
-            await flushUpload(controller, encoded.wav);
+            await deliver(controller, encoded.wav);
           }
           controller.signal.throwIfAborted();
           if (abortRef.current !== controller) {
@@ -308,8 +404,7 @@ export function useRoomToneCapture(args: {
             }
             return;
           }
-          setStatus("error");
-          setError(errorMessage(err));
+          failDelivery(err);
         } finally {
           if (abortRef.current === controller) {
             inflight.current = false;
@@ -325,7 +420,8 @@ export function useRoomToneCapture(args: {
       args.sink,
       args.stream,
       args.transport,
-      flushUpload,
+      deliver,
+      failDelivery,
     ],
   );
 
@@ -406,7 +502,10 @@ export function useRoomToneCapture(args: {
       inflight.current = false;
       const dropped = generation.current;
       const settling = runRef.current;
+      setConfirmSha(null);
+      setSent(null);
       setError(null);
+      setErrorKind(null);
       setStatus(next);
       void (async () => {
         // Wait out a write or part in flight, or it would land after the delete or revoke.
@@ -443,14 +542,82 @@ export function useRoomToneCapture(args: {
     }
     abortRef.current?.abort();
     pendingWav.current = null;
+    setConfirmSha(null);
+    setSent(null);
     setError(null);
+    setErrorKind(null);
     setStatus("idle");
   }, []);
+
+  const resend = useCallback(() => {
+    if (
+      inflight.current ||
+      !args.enabled ||
+      !args.canUpload ||
+      !transport ||
+      !sink ||
+      !sessionId ||
+      !participantId
+    ) {
+      return;
+    }
+    missingBedCheck.current?.abort();
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    inflight.current = true;
+    uploaded.current = true;
+    setConfirmSha(null);
+    setSent(null);
+    setError(null);
+    setErrorKind(null);
+    setStatus("recorded");
+    const path = roomToneWavPath(sessionId, participantId);
+    runRef.current = (async () => {
+      try {
+        const wav =
+          pendingWav.current ?? (await sink.read(path).catch(() => null));
+        controller.signal.throwIfAborted();
+        if (!wav) {
+          setDelivery("device");
+          setStatus("error");
+          setError(ROOM_TONE_GONE_COPY);
+          setErrorKind("gone");
+          return;
+        }
+        pendingWav.current = wav;
+        await deliver(controller, wav);
+      } catch (err) {
+        if (controller.signal.aborted || abortRef.current !== controller) {
+          return;
+        }
+        failDelivery(err);
+      } finally {
+        if (abortRef.current === controller) {
+          inflight.current = false;
+        }
+      }
+    })();
+  }, [
+    args.canUpload,
+    args.enabled,
+    deliver,
+    failDelivery,
+    participantId,
+    sessionId,
+    sink,
+    transport,
+  ]);
 
   return {
     status,
     delivery,
+    sent,
     error,
+    errorKind,
+    canResend:
+      status === "error" &&
+      (errorKind === "land_failed" || errorKind === "upload_failed"),
     ready: roomToneReady(status),
     captureReady,
     clock,
@@ -460,5 +627,6 @@ export function useRoomToneCapture(args: {
     cancel,
     skip,
     retry,
+    resend,
   };
 }
