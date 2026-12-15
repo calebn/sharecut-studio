@@ -189,6 +189,14 @@ describe("chooserTargetsOf", () => {
     ]);
   });
 
+  it("flags the selected target for the chip's mark and no other", () => {
+    const targets = chooserTargetsOf([
+      hit("trim-in", { selected: true, x: 10 }),
+      hit("fade-in", { x: 20 }),
+    ]);
+    expect(targets.map((t) => Boolean(t.selected))).toEqual([true, false]);
+  });
+
   it("rings a target in its track's colour and a marker-lane target in colour 0", () => {
     const targets = chooserTargetsOf([
       hit("trim-in", { x: 1, track: "a" }),

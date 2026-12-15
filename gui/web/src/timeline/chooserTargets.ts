@@ -181,6 +181,7 @@ export function chooserTargetsOf(
       label: labelOf(hit),
       accessibleLabel: tag?.includes(":") ? labelOf(hit, tag) : undefined,
       tag,
+      selected: hit.candidate.selected,
     };
   });
 }

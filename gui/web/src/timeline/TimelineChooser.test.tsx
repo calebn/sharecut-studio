@@ -178,14 +178,14 @@ describe("TimelineChooser", () => {
     ]);
   });
 
-  it("captions the chip under the finger, and the focused chip when none is", async () => {
+  it("captions the chip under the finger, the count while none is, and the focused chip once a key moves focus", async () => {
     const { rerender } = show();
     await waitFor(() => expect(chips()[0]).toHaveFocus());
-    expect(caption()).toBe("0.80× at 00:02.000, selected");
+    expect(caption()).toBe("2 targets here");
     rerender(tree({ over: 0 }));
     expect(caption()).toBe("Trim start at 00:02.000");
     rerender(tree({ over: null }));
-    expect(caption()).toBe("0.80× at 00:02.000, selected");
+    expect(caption()).toBe("2 targets here");
     fireEvent.keyDown(window, { key: "ArrowRight" });
     expect(caption()).toBe("Trim start at 00:02.000");
   });
@@ -230,10 +230,10 @@ describe("TimelineChooser", () => {
       expect(spoken()).toHaveLength(1);
     });
 
-    it("shows no hint while the finger is held, and the first chip keeps its caption", async () => {
+    it("shows no hint while the finger is held, and counts the targets", async () => {
       show();
       await waitFor(() => expect(chips()[0]).toHaveFocus());
-      expect(caption()).toBe("0.80× at 00:02.000, selected");
+      expect(caption()).toBe("2 targets here");
       expect(document.querySelector("[data-hint]")).toBeNull();
       expect(announce.mock.calls.map(([message]) => message)).toEqual([
         "2 targets here",

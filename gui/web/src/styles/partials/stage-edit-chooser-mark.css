@@ -1,0 +1,49 @@
+.edit-target-chooser-chip[data-selected] {
+  --edit-chooser-ring-width: 0.3125rem;
+}
+
+.edit-target-chooser {
+  --edit-chooser-mark-gap: 0.125rem;
+}
+
+.edit-target-chooser-mark {
+  position: absolute;
+  inset-block-end: calc(-1 * var(--edit-chooser-mark-gap));
+  inset-inline-end: calc(-1 * var(--edit-chooser-mark-gap));
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  border: var(--edit-chooser-mark-gap) solid var(--color-bg-overlay);
+  border-radius: 50%;
+  background: var(--color-text-on-overlay);
+  color: var(--color-bg-overlay);
+  pointer-events: none;
+}
+
+.edit-target-chooser-mark svg {
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+}
+
+.edit-target-chooser[data-placement="below"] .edit-target-chooser-mark {
+  inset-block: calc(-1 * var(--edit-chooser-mark-gap)) auto;
+}
+
+.edit-target-chooser-caption[data-count] {
+  inline-size: max-content;
+}
+
+@media (forced-colors: active) {
+  .edit-target-chooser {
+    --edit-chooser-mark-ink: CanvasText;
+    --edit-chooser-mark-ground: Canvas;
+  }
+
+  .edit-target-chooser-mark {
+    border-color: var(--edit-chooser-mark-ground);
+    background: var(--edit-chooser-mark-ink);
+    color: var(--edit-chooser-mark-ground);
+  }
+}

@@ -172,7 +172,12 @@ export function TimelineChooser({
   // A finger never moves focus in the fan; only keys or assistive technology do,
   // and then the focused chip is the active one.
   const lifted = !view.fingerDown && view.over === null && !focusMoved;
-  const over = view.over !== null ? String(view.over) : lifted ? null : focused;
+  const over =
+    view.over !== null
+      ? String(view.over)
+      : lifted || !focusMoved
+        ? null
+        : focused;
   const spoke = useRef(false);
   useEffect(() => {
     if (!lifted || spoke.current) return;

@@ -850,14 +850,20 @@ and a 10 px slop, after the iOS and Android long-press defaults it cites.
   every ranked hit keeps its original identity (#4947, Caleb's approved
   overflow route). A slide onto a navigation chip does not change page or
   commit a target. One caption names
-  the chip under the finger, else the focused chip (the first chip when the fan
-  opens); after a lift that picks nothing it reads "Tap an item, or tap away"
-  instead, and no chip is ringed. It gives way to a chip's label while a finger
+  the chip under the finger, else the focused chip once a key or assistive
+  technology has moved focus there; until then it counts the targets; after a lift that picks nothing it reads "Tap an item, or tap away"
+  instead, and no chip is ringed. With no chip under the finger and no lift
+  yet, the caption counts the targets in the fan ("5 targets here", the whole
+  list, not the page), aria-hidden because the menu's name already carries the
+  count (#2294, Caleb's 12-15 Owner call, comment 7740078273). It gives way to a chip's label while a finger
   is on that chip (and returns if the finger slides off and lifts), and is gone
   for the rest of the open once a key or assistive technology moves focus to
   another chip. An envelope point's caption includes its gain, a
   comment's its author (cut to 16 characters), and the selected target's ends
-  ", selected".
+  ", selected". The selected target's chip also draws a heavier ring and a
+  small check badge at its inner edge (the side nearer the finger), hidden from
+  assistive technology because the label already says "selected"; the badge
+  meets 3:1 against the chip in light and dark, and the chip keeps its size.
 - **Commit.** Lifting on a chip replays a tap on its target at the target's own
   position and focuses it. A slide along the target's drag axis grabs it at
   once (see [Drag from a chip](#drag-from-a-chip-1051-round-3)). Resting on a
@@ -891,14 +897,15 @@ the lanes alone.
 
 The chooser is a `role="menu"` of `menuitem` chips named "<Kind>, <label>", or
 by the label alone when it starts with "<Kind> at", for example "Trim start at
-00:03.000". The selected target is no longer
-marked on its chip; its label ends ", selected" instead. It announces "N
+00:03.000". The selected target's chip draws a
+heavier ring and a check badge, and its label also ends ", selected". It announces "N
 targets here" ("N targets here, use More targets for the rest" past five), gives
 the overflow menu its page number, and, once per open,
 "Tap an item, or tap away" after a lift that picks nothing; `pointercancel` and
 a second finger close it without that line. The polite region is single and
 atomic, so a lift right after the open can replace the count before it is read;
-the menu's name still carries it. It moves with Left/Right/Home/End, and Escape
+the menu's name still carries it. While nothing is under the finger and no lift
+has happened, the caption counts the targets ("5 targets here"). It moves with Left/Right/Home/End, and Escape
 or Tab out closes it.
 `ui/useMenuKeyboard.ts` owns that keyboard and focus contract for every popup
 menu, so the chooser adds no keydown listener.
