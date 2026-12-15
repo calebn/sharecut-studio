@@ -618,7 +618,12 @@ describe("a drifting clip's segment (#5589)", () => {
               id: "c",
               source_end: 1,
               timeline_end: 1 + ppm * 1e-6,
-              timing: { steps: [], drift_ppm: ppm },
+              timing: {
+                steps: [],
+                method: "bleed_lag",
+                micro_fade_ms: 0,
+                drift_ppm: ppm,
+              },
               timing_steps: 0,
             }),
           ],

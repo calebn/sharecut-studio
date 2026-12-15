@@ -1489,7 +1489,12 @@ describe("buildSchedule plays a drifting clip at its rate (#5589)", () => {
   const SCALE = 1 + PPM * 1e-6;
   const drifting = (partial: Partial<ClipRow> & Pick<ClipRow, "id">) =>
     clip({
-      timing: { steps: [], drift_ppm: PPM },
+      timing: {
+        steps: [],
+        method: "bleed_lag",
+        micro_fade_ms: 0,
+        drift_ppm: PPM,
+      },
       timing_steps: 0,
       source_duration_sec: 120,
       ...partial,

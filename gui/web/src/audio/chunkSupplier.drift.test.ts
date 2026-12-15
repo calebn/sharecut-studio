@@ -48,7 +48,12 @@ function rig(timers: (() => void)[] = [], cutLastChunk = 0) {
             id: "c",
             source_end: 8,
             timeline_end: 8 * DRIFT_SCALE,
-            timing: { steps: [], drift_ppm: DRIFT_PPM },
+            timing: {
+              steps: [],
+              method: "bleed_lag",
+              micro_fade_ms: 0,
+              drift_ppm: DRIFT_PPM,
+            },
             timing_steps: 0,
           }),
         ],
