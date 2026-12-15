@@ -115,11 +115,16 @@ CLIENT_VISIBLE_AUTHZ_CODES: frozenset[str] = frozenset(
 """``RecordAuthzError`` messages the guest record WebSocket forwards verbatim; others become ``forbidden``."""
 
 
+_STAND_IN: dict[str, str] = {"producer": "Producer"}
+
+
 class JoinPayload(BaseModel):
     model_config = ConfigDict(extra="ignore")
     display_name: str
     participant_id: str | None = None
     lease: str | None = None
+    placeholder: bool = False
+    """``display_name`` is a stand-in ("Guest"): a returning participant keeps the name the room has."""
 
     @field_validator("display_name", mode="before")
     @classmethod
@@ -308,7 +313,11 @@ class RecordCommand:
     ) -> RecordCommand:
         if not _is_record_command_type(command_type):
             raise CodedValueError("unknown record command type", code="invalid_record_request")
-        cleaned = dict(validate_record_payload(command_type, payload or {}))
+        payload = dict(payload or {})
+        if command_type == "Join" and role != "host" and payload.get("display_name") is None:
+            # No name chosen yet: join under a stand-in that a returning person's name outranks.
+            payload |= {"display_name": _STAND_IN.get(role, "Guest"), "placeholder": True}
+        cleaned = dict(validate_record_payload(command_type, payload))
         if command_type in {"Join", "UpdateName"} and role != "host":
             renamed = sanitize_display_name(cleaned.get("display_name"), guest=True)
             if not renamed:

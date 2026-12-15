@@ -195,9 +195,9 @@ export function useGuestRoom(
 
   const [heldAsJoined, setHeldAsJoined] = useState(false);
   const syncName =
-    (nameTyped || producerJoined || heldAsJoined || carried !== null
+    nameTyped || producerJoined || heldAsJoined || carried !== null
       ? name.trim()
-      : "") || (producer ? "Producer" : "Guest");
+      : "";
   const requestedMode = requestedRecordMode({
     bootstrapped: !!bootstrap,
     producer,
@@ -217,7 +217,12 @@ export function useGuestRoom(
     lease,
     counted,
     socketMode,
-  } = useRecordSync(token, syncName, requestedMode);
+  } = useRecordSync(
+    token,
+    syncName,
+    requestedMode,
+    producer ? "Producer" : "Guest",
+  );
   const roomConsent = me?.consented ?? null;
   const consented = declineIntent ? false : roomConsent;
   const { leaseFresh, leaseStillFresh } = useLeaseFreshWhileLeft(token, left);
