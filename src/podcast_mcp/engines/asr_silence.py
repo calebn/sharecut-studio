@@ -117,6 +117,7 @@ def placement_digest(project: EpisodeProject) -> str:
     rows = sorted(
         (c.track_id, c.source_id or "", c.source_start, c.source_end, c.timeline_start)
         + (() if c.timing is None else (tuple((s.at, s.delta_sec) for s in c.timing.steps),))
+        + ((c.timing.drift_ppm,) if c.timing is not None and c.timing.drift_ppm else ())
         for c in project.clips
         if c.track_id in dialogue
     )

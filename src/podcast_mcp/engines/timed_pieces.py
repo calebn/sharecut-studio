@@ -70,7 +70,7 @@ def expand_timed_pieces(
             )
             shell = clip.model_copy(
                 update={
-                    "timing": None,
+                    "timing": clip.timing.drift_only(),
                     "source_start": src_a,
                     "source_end": src_b,
                     "timeline_start": tl_a,

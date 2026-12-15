@@ -324,6 +324,7 @@ export interface ClipTiming {
   steps: Array<TimingStep>;
   method?: string;
   evidence?: string | null;
+  drift_ppm?: number;
 }
 
 /** JSON-serializable representation of a persisted ``CommandAudit`` stamp. */

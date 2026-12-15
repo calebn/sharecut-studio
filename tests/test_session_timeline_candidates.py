@@ -14,14 +14,14 @@ from podcast_mcp.engines.session_timeline import (
 from podcast_mcp.models import Clip, EpisodeProject, Track, TrackRole
 
 
-def _overlapping_keys(seed: int) -> tuple[tuple[float, float, float], ...]:
+def _overlapping_keys(seed: int) -> tuple[tuple[float, float, float, float], ...]:
     rng = np.random.default_rng(seed)
     keys = []
     at = 0.0
     for _ in range(60):
         length = float(rng.uniform(0.1, 8.0))
         source = float(rng.uniform(0.0, 120.0))
-        keys.append((at, source, source + length))
+        keys.append((at, source, source + length, 1.0))
         at += float(rng.uniform(-1.0, length))
         at = max(at, 0.0)
     return tuple(keys)
@@ -73,7 +73,7 @@ def test_a_clip_end_still_looks_up_when_segments_repeat():
         Clip(id="c", track_id="t", source_start=30.0, source_end=35.0, timeline_start=12.0),
     ]
     idx = _build_index(
-        tuple((c.timeline_start, c.source_start, c.source_end) for c in project.clips)
+        tuple((c.timeline_start, c.source_start, c.source_end, 1.0) for c in project.clips)
     )
     assert not idx.source_monotonic
     assert SessionTimeline._source_point(idx, 20.0) == 10.0

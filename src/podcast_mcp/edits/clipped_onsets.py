@@ -476,8 +476,10 @@ class _Lanes:
         transcript = dict(self.transcripts.get(lead.track_id, [])).get(span.clip.source_id)
         if transcript is None:
             return None
+        scale, into = span.clip.time_scale, lead.open_sec - float(span.timeline_start)
         opens = float(span.source_start) + lead.open_sec - float(span.timeline_start)
-        word = _word_at(transcript.words, opens - (lead.open_sec - lead.closed_sec), opens)
+        opens += into * (1.0 / scale - 1.0)  # clock drift (#5589); adds 0.0 without
+        word = _word_at(transcript.words, opens - (lead.open_sec - lead.closed_sec) / scale, opens)
         return None if word is None else (span.clip.source_id, word, opens)
 
 

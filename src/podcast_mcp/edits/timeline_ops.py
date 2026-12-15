@@ -129,9 +129,9 @@ def _edge_on_timeline(
         return source_edge + shift_at(original, source_edge)
     for src_a, src_b, tl_a in original.virtual_pieces():
         if side == "left" and src_a + 1e-6 < source_edge <= src_b + 1e-6:
-            return tl_a + (source_edge - src_a)
+            return tl_a + (source_edge - src_a) * original.time_scale
         if side == "right" and src_a - 1e-6 <= source_edge < src_b - 1e-6:
-            return tl_a + (source_edge - src_a)
+            return tl_a + (source_edge - src_a) * original.time_scale
     return None
 
 

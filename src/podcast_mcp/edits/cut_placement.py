@@ -514,10 +514,7 @@ def original_pause_support(
         ]
         excluded = [
             (region.start_s, region.end_s)
-            for region in [
-                *clip.mute_regions,
-                *ignored.for_clip(clip),
-            ]
+            for region in [*clip.mute_regions, *ignored.for_clip(clip)]
         ] + duplicated
         for lo, hi in subtract_intervals(
             [
@@ -528,17 +525,19 @@ def original_pause_support(
             ],
             excluded,
         ):
-            shift = float(placement.timeline_start) - float(placement.source_start)
+            tl_a, src_a = float(placement.timeline_start), float(placement.source_start)
+            shift, scale = tl_a - src_a, clip.time_scale
+            on, off = (scale - 1.0), (1.0 - 1.0 / scale)  # both 0.0 without clock drift
             for quiet_lo, quiet_hi in subtract_intervals(
-                [(lo + shift, hi + shift)],
+                [(lo + shift + (lo - src_a) * on, hi + shift + (hi - src_a) * on)],
                 [(sound.lo, sound.hi) for sound in observation.activity],
             ):
                 pieces.append(
                     TimelineClipSpan(
                         TimelineSec(quiet_lo),
                         TimelineSec(quiet_hi),
-                        SourceSec(quiet_lo - shift),
-                        SourceSec(quiet_hi - shift),
+                        SourceSec(quiet_lo - shift - (quiet_lo - tl_a) * off),
+                        SourceSec(quiet_hi - shift - (quiet_hi - tl_a) * off),
                         clip,
                     )
                 )

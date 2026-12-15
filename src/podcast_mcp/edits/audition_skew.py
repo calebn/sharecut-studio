@@ -185,15 +185,12 @@ def _piece_shift(piece: TimelineClipSpan) -> float:
 
 
 def _piece_edit_shift(piece: TimelineClipSpan) -> float:
-    """Piece shift with its own clip's internal ``ClipTiming`` steps removed."""
+    """Piece shift with its own clip's internal ``ClipTiming`` steps and drift removed."""
     raw = _piece_shift(piece)
     timing = piece.clip.timing
     if timing is None:
         return raw
-    return raw - (
-        timing.delta_before(float(piece.source_start))
-        - timing.delta_before(float(piece.clip.source_start))
-    )
+    return raw - timing.shift_change(float(piece.clip.source_start), float(piece.source_start))
 
 
 def _edit_shift_delta(before: Clip, after: Clip) -> float:

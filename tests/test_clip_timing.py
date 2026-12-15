@@ -173,7 +173,7 @@ def _q(start: float, end: float) -> dict:
         ([{"at": float("nan"), "delta_sec": 1}], "finite|nan"),
         ([{"at": 20, "delta_sec": float("nan")}], "finite|nan"),
         ([{"at": 20, "delta_sec": float("inf")}], "finite|inf"),
-        ([], "at least 1"),
+        ([], "needs a step or a drift rate"),
     ],
 )
 def test_invalid_timing_is_rejected(steps: list[dict], match: str) -> None:

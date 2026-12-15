@@ -245,15 +245,15 @@ def set_track_clips(project: EpisodeProject, track_id: str, clips: list[Clip]) -
 def _timed_split_point(clip: Clip, timeline_time: float) -> tuple[float, float]:
     """``(source_split, right_timeline_start)`` for a split of a clip with a timing map.
 
-    A time inside an inserted hole splits at the hole's source point, and the hole stays
-    as the gap between the two clips.
+    A time in an inserted hole splits at the hole's source point; the hole stays as the gap.
     """
-    pieces = clip.virtual_pieces()
+    pieces, scale = clip.virtual_pieces(), clip.time_scale
     for index, (src_a, src_b, tl_a) in enumerate(pieces):
-        if tl_a <= timeline_time < tl_a + (src_b - src_a):
-            return src_a + (timeline_time - tl_a), timeline_time
+        tl_b = tl_a + (src_b - src_a) * scale
+        if tl_a <= timeline_time < tl_b:
+            return src_a + (timeline_time - tl_a) / scale, timeline_time
         following = pieces[index + 1] if index + 1 < len(pieces) else None
-        if following is not None and tl_a + (src_b - src_a) <= timeline_time < following[2]:
+        if following is not None and tl_b <= timeline_time < following[2]:
             return following[0], following[2]
     raise CodedValueError(
         "split time must be strictly inside clip timeline bounds. Pick a time between the clip's start and end.",
@@ -476,7 +476,7 @@ def extract_clips_in_timeline_range(
         if clip.timing is not None:
             for piece_a, piece_b, piece_tl in clip.virtual_pieces():
                 if piece_b > src_start:
-                    placed_at = piece_tl + max(0.0, src_start - piece_a)
+                    placed_at = piece_tl + max(0.0, src_start - piece_a) * clip.time_scale
                     break
         extracted.append(
             Clip(
@@ -570,14 +570,14 @@ def _same_recording(project: EpisodeProject, first: Clip, second: Clip) -> bool:
 
 def _first_step_clearance(clip: Clip) -> float:
     """Latest source second the in edge may take without reaching the first timing step."""
-    if clip.timing is None:
+    if clip.timing is None or not clip.timing.steps:
         return math.inf
     return max(clip.source_start, clip.timing.steps[0].at - MIN_STEP_GAP_SEC)
 
 
 def _last_step_clearance(clip: Clip) -> float:
     """Earliest source second the out edge may take after the last timing step and its skip."""
-    if clip.timing is None:
+    if clip.timing is None or not clip.timing.steps:
         return -math.inf
     last = clip.timing.steps[-1]
     return min(clip.source_end, last.at + max(0.0, -last.delta_sec) + MIN_STEP_GAP_SEC)
@@ -602,7 +602,7 @@ def step_limit_stop(
     to, and that limit is the correction's clearance. A tie with another bound reports
     the correction, which does bind.
     """
-    if clip.timing is None:
+    if clip.timing is None or not clip.timing.steps:
         return None
     if edge == "in":
         if requested > applied_limit + SPAN_EPS_S and (

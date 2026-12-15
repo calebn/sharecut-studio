@@ -21,7 +21,7 @@ if TYPE_CHECKING:
         TranscriptWord,
     )
 
-SUPPORTED_PROJECT_VERSION = "2.14"
+SUPPORTED_PROJECT_VERSION = "2.15"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -112,6 +112,10 @@ def _add_saved_snapshots(data: dict[str, Any]) -> None:
     del data
 
 
+def _add_clip_timing_drift(data: dict[str, Any]) -> None:
+    """2.14 to 2.15: ``ClipTiming.drift_ppm`` is new and absent means no clock drift (#5589)."""
+
+
 # One entry per released format: the version it moves to, and the edit that moves a document
 # there. Shared by `podcast episode upgrade` and the in-memory migration in `load_project`.
 STEPS: dict[str, tuple[str, Step]] = {
@@ -129,6 +133,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.11": ("2.12", _add_chapter_anchor_audio),
     "2.12": ("2.13", _replace_legacy_bleed_with_precompression_debleed),
     "2.13": ("2.14", _add_saved_snapshots),
+    "2.14": ("2.15", _add_clip_timing_drift),
 }
 
 

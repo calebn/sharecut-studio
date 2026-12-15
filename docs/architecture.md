@@ -175,6 +175,7 @@ The renderer and placement masks share source sample rounding and short-fade beh
 A timing map (#1089) gives each `Clip.virtual_pieces` piece its own `shift_at` offset. A point in a hole
 maps to the nearer edge. Skipped source plays nothing, and spans crossing a step split by piece.
 `clip_source_at_timeline`, drift, mute and gate spans, room-tone placement and ingest VAD use these clocks.
+A map's `drift_ppm` (#5589) plays every piece at `1 + drift_ppm / 1e6` timeline seconds per source second, counted from the clip's `source_start`, so a split or slice keeps the same mapping; the shift then grows inside a piece, and `_Span.timeline_at` / `source_at` carry the rate. Analysis readers stretch a drifting piece's samples by linear interpolation; the render's varispeed comes with the renderer work.
 Untimed clips have one shift. `align_tracks` keeps established held placements and preserves the physical end of a whole-file timing map at a positive base shift.
 [Original playback](gui-viewer.md#audio-transport) seeks past a following track's own skipped source.
 A lead-only skip can realign a following track's continuous source within the rate adjustment budget.

@@ -166,7 +166,7 @@ class EdgeMove:
 class TrimPlan:
     """What one trim does, computed before anything changes.
 
-    ``delta`` is the clip's duration change (negative shortens). A ripple moves the
+    ``delta`` is the clip's timeline duration change (negative shortens). A ripple moves the
     trimmed clip's edge and the same edge of any scope track's clip at that instant
     (``moves``), shifts what follows on those tracks by ``delta``, and on the other
     scope tracks removes the shortened span (``removal``) or opens ``delta`` of
@@ -204,8 +204,13 @@ def _timeline_edge(clip: Clip, edge: TrimEdge) -> float:
 
 
 def _shifted_edge(clip: Clip, edge: TrimEdge, delta: float) -> float:
-    """Source position of ``clip``'s edge after its duration changes by ``delta``."""
-    return _edge_sec(clip, edge) - delta if edge == "in" else _edge_sec(clip, edge) + delta
+    """Source position of ``clip``'s edge after its timeline duration changes by ``delta``."""
+    source_delta = delta / clip.time_scale
+    return (
+        _edge_sec(clip, edge) - source_delta
+        if edge == "in"
+        else _edge_sec(clip, edge) + source_delta
+    )
 
 
 def _follows_edge(anchor: Clip, other: Clip) -> bool:
@@ -228,9 +233,10 @@ def _trim_edge_lane(
             else:
                 changes["source_start"] = move.source_sec
                 if mode is EditMode.GAP:
+                    moved = move.source_sec - clip.source_start
                     changes["timeline_start"] = (
                         clip.timeline_start + move.source_sec - clip.source_start
-                    )
+                    ) + moved * (clip.time_scale - 1.0)
         elif mode is EditMode.RIPPLE and _follows_edge(anchor, clip):
             start = clip.timeline_start + delta
             if clip.timeline_start >= -_EPS and start < -_EPS:
@@ -274,7 +280,7 @@ def plan_trim(
     target = min(max(float(source_sec), lo), hi)
     stop = step_limit_stop(clip, edge, float(source_sec), hi if edge == "in" else lo)
     old = _edge_sec(clip, edge)
-    delta = old - target if edge == "in" else target - old
+    delta = (old - target if edge == "in" else target - old) * clip.time_scale
     instant = _timeline_edge(clip, edge)
     moves = [EdgeMove(clip.id, clip.track_id, target)]
     if mode is EditMode.GAP or abs(delta) < 1e-12:

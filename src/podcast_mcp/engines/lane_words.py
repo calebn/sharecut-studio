@@ -35,9 +35,10 @@ def transcript_word_key(transcript: Transcript, index: int) -> WordKey:
 class _Placement:
     source_start: float
     source_end: float
-    offset: float
+    offset: float  # timeline - source at ``source_start``
     clip_start: float
     clip_end: float
+    scale: float = 1.0  # timeline seconds per source second (clock drift)
 
     @property
     def length(self) -> float:
@@ -88,7 +89,9 @@ class LaneTranscript:
         if not playing:
             return None
         clip = max(playing, key=lambda p: p.length)
-        return max(start, clip.clip_start) + clip.offset, min(end, clip.clip_end) + clip.offset
+        head, tail, drift = max(start, clip.clip_start), min(end, clip.clip_end), clip.scale - 1.0
+        at_head = clip.offset + (head - clip.source_start) * drift
+        return head + at_head, tail + clip.offset + (tail - clip.source_start) * drift
 
 
 def lane_transcripts(project: EpisodeProject, track_id: str) -> list[LaneTranscript]:
@@ -104,7 +107,7 @@ def lane_transcripts(project: EpisodeProject, track_id: str) -> list[LaneTranscr
     for key, transcript in transcripts.items():
         placed_ids = tuple(source_ids[key])
         placements = tuple(
-            _Placement(src_a, src_b, tl_a - src_a, c.source_start, c.source_end)
+            _Placement(src_a, src_b, tl_a - src_a, c.source_start, c.source_end, c.time_scale)
             for c in project.clips
             if c.track_id == track_id and c.source_id in placed_ids
             for src_a, src_b, tl_a in c.virtual_pieces()
