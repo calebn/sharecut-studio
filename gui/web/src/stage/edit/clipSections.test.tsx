@@ -217,6 +217,38 @@ describe("clip content", () => {
     );
   });
 
+  it("converts End and Length by the clip's rate when its clock drifts (#5589)", async () => {
+    // 1000 ppm: a timeline second is 1/1.001 source seconds.
+    open([
+      {
+        ...clip,
+        timeline_start: 4,
+        timeline_end: 6.002,
+        timing: {
+          steps: [],
+          method: "bleed_lag",
+          micro_fade_ms: 5,
+          drift_ppm: 1000,
+        },
+      },
+    ]);
+    expect(screen.getByRole("spinbutton", { name: "End" })).not.toHaveAttribute(
+      "aria-readonly",
+    );
+    await type("End", "5.001");
+    expect(saveClipEdge).toHaveBeenLastCalledWith(
+      "/tmp/ep.json",
+      expect.objectContaining({ id: clip.id }),
+      {
+        kind: "trim",
+        edge: "out",
+        mode: TRIM_MODE,
+        sourceSec: expect.closeTo(2, 9),
+      },
+      expect.any(Function),
+    );
+  });
+
   it("lists the clip rows in the spec order", () => {
     open();
     const names = screen

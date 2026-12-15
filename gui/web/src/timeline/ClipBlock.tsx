@@ -22,6 +22,7 @@ import { useDawStore } from "../state/dawStore";
 import { useCoachTip } from "../system/useCoachTip";
 import type { ClipRow } from "../types/project";
 import { type RollPreview } from "../utils/clipEdgePreview";
+import { clipTimeScale } from "../utils/clipTiming";
 import { EMPTY_ARR } from "../utils/empty";
 import { rippleTrimOf } from "../utils/ripplePreview";
 import { toastCopy } from "../utils/toastCatalog";
@@ -553,7 +554,11 @@ export function ClipBlockLive({
             )}
             clipLeftCss={geometry.left + geometry.committedWidth}
             clipWidthCss={geometry.ghostExtraPx}
-            zoom={zoomPxPerSec}
+            zoom={
+              mediaRef.startsWith("stem:")
+                ? zoomPxPerSec
+                : zoomPxPerSec * clipTimeScale(clip)
+            }
             colorVar={color}
             role={role}
             gainDb={gainDb}

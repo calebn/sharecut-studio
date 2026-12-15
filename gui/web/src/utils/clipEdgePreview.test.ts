@@ -96,4 +96,37 @@ describe("clipEdgePreview", () => {
     expect(clipRowDuringRoll(other, preview)).toBe(other);
     expect(clipRowDuringRoll(left, null)).toBe(left);
   });
+
+  it("moves the join by the left clip's rate when it drifts (#5589)", () => {
+    const left = {
+      id: "L",
+      source_start: 0,
+      source_end: 10,
+      timeline_start: 0,
+      timeline_end: 10.01,
+    };
+    const right = {
+      id: "R",
+      source_start: 20,
+      source_end: 30,
+      timeline_start: 10.01,
+      timeline_end: 20.01,
+    };
+    // `roll_clip_join`: the right clip starts where the left one now ends.
+    const preview = {
+      leftClipId: "L",
+      rightClipId: "R",
+      deltaSec: 2,
+      leftScale: 1.001,
+    };
+    expect(clipRowDuringRoll(left, preview).timeline_end).toBeCloseTo(
+      12.012,
+      9,
+    );
+    expect(clipRowDuringRoll(right, preview).timeline_start).toBeCloseTo(
+      12.012,
+      9,
+    );
+    expect(clipRowDuringRoll(right, preview).source_start).toBe(22);
+  });
 });

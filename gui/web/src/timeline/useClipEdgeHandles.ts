@@ -150,7 +150,8 @@ function captureLimits(clip: ClipRow): EdgeLimits | null {
  * so a target there is the place the saved end lands on, which the landing
  * outline shows. An out edge, and a gap trim's in edge, land the edge itself
  * on the target. A clip with a timing map cannot cross a correction at either
- * edge, so a source second moves its edge by the same timeline second. Only
+ * edge, so a source second moves its edge by `clipTimeScale` timeline
+ * seconds (1 unless the recorder's clock drifted). Only
  * targets inside the edge's limits are offered, so none pulls a drag against
  * a limit.
  */

@@ -50,7 +50,7 @@ export function clipLabels({
   const start = formatTime(clip.timeline_start);
   const end = formatTime(clip.timeline_end);
   const duration = formatDurationLabel(
-    clip.timing || (clip.timing_steps ?? 0) > 0
+    clip.timing || clip.timing_steps != null
       ? clip.timeline_end - clip.timeline_start
       : clip.source_end - clip.source_start,
   );
