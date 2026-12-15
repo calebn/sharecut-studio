@@ -2690,6 +2690,24 @@ def test_unnamed_record_guests_are_called_guest(
     assert token not in str(snap)
 
 
+def test_a_guest_who_reopens_the_link_keeps_their_name_in_the_room(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    _ws, room, client = _room(minimal_project, sample_wav, tmp_workspace, monkeypatch)
+    token = room["guest"]["token"]
+    with client.websocket_connect(f"/api/rec/{token}/ws") as sock:
+        _join(sock, name="Tess")
+        echo = _drain_until(sock, lambda m: m.get("type") == "Echo")
+    pid, lease = echo["participant_id"], echo["lease"]
+    with client.websocket_connect(f"/api/rec/{token}/ws") as sock:
+        stand_in = {"display_name": "Guest", "placeholder": True}
+        stand_in |= {"participant_id": pid, "lease": lease}
+        sock.send_json({"type": "Record", "command_type": "Join", "payload": stand_in})
+        snap = _drain_until(sock, lambda m: m.get("type") == "Snapshot")
+    me = next(p for p in snap["snapshot"]["participants"] if p["participant_id"] == pid)
+    assert me["display_name"] == "Tess"
+
+
 # --- producer look-in (observe=1) -------------------------------------------------------------
 
 

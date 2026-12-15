@@ -1581,9 +1581,11 @@ It stays off the wire until the person acts in this room. For a guest the socket
 the Join hello carry "Guest" until one of these is true: the guest has edited the field,
 pressed **Join and record** (which sends the name as `UpdateName` just before `Consent`,
 even before the first reply from the room), or the room already holds the guest as joined.
-The last case covers a reconnect after joining, including after a reload; the first hello
-right after a reload still says "Guest", because the room's record of the guest is not
-known yet, and the name follows in `UpdateName` once it is. A producer's socket opens as
+The last case covers a reconnect after joining. Until one of these is true the Join hello
+marks "Guest" as a stand-in (`placeholder: true`), and the room keeps a returning
+participant's stored name over a stand-in, so a guest who reopens the link (a reload, or a
+browser that was closed) still shows under their name, even in the lobby, where the rejoin
+clears their consent. A new participant joining with a stand-in is shown as "Guest". A producer's socket opens as
 soon as the room code is loaded, with `observe=1` and no name, so the name stays off the wire
 until the press, and it sends nothing: no Join, no Heartbeat and no queued comment. **Join to
 listen** sends Join on that socket while it is open, with the name and the lease kept on this device,

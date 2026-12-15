@@ -169,6 +169,13 @@ def _parse_record_role(raw: object) -> RecordRole | None:
     return None
 
 
+def _join_name(payload: dict[str, Any], name: str) -> str | None:
+    """The Join's name, or None for a stand-in, which a returning person's stored name outranks."""
+    if payload.get("placeholder") is True:
+        return None
+    return guest_display_name(payload.get("display_name") or name)
+
+
 @router.websocket("/api/rec/{token}/ws")
 async def record_ws(
     websocket: WebSocket,
@@ -447,9 +454,7 @@ async def record_ws(
                                 svc.join,
                                 share_id=share_id,
                                 role=role,
-                                display_name=guest_display_name(
-                                    payload.get("display_name") or name
-                                ),
+                                display_name=_join_name(payload, name),
                                 participant_id=payload.get("participant_id"),
                                 lease=payload.get("lease"),
                                 client_id=guest_client_id,

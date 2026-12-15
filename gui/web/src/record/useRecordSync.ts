@@ -123,10 +123,16 @@ export function recordSyncErrorCopy(error: string | null): string | null {
   return RECORD_SYNC_ERROR_COPY.get(error) ?? RECORD_SYNC_ERROR_FALLBACK_COPY;
 }
 
+/**
+ * `displayName` is the name the person chose, or "" before they choose one; until then
+ * the room hears `standIn` marked as a placeholder, so a returning person keeps the
+ * name the room already holds for them.
+ */
 export function useRecordSync(
   token: string,
   displayName: string,
   requestedMode: RecordSocketMode = "join",
+  standIn = "Guest",
 ) {
   const [snapshot, setSnapshot] = useState<RecordSnapshot | null>(null);
   const [failure, setFailure] = useState<RecordFailure | null>(null);
@@ -138,7 +144,8 @@ export function useRecordSync(
   const [counted, setCounted] = useState(false);
   const sendRef = useRef<WsSender | null>(null);
   const clientIdRef = useRef(documentClientId());
-  const currentName = useStableCallback(() => displayName);
+  const currentName = useStableCallback(() => displayName.trim());
+  const helloName = useStableCallback(() => currentName() || standIn);
   const skipLeaseRef = useRef(false);
   const cachedRef = useRef<
     Awaited<ReturnType<typeof loadRecordParticipant>> | undefined
@@ -186,9 +193,10 @@ export function useRecordSync(
     }
     joinSentRef.current = true;
     const cached = cachedRef.current;
-    const payload: Record<string, unknown> = {
-      display_name: currentName() || "Guest",
-    };
+    const payload: Record<string, unknown> = { display_name: helloName() };
+    if (!currentName()) {
+      payload.placeholder = true;
+    }
     if (cached?.participant_id && cached.lease) {
       payload.participant_id = cached.participant_id;
       payload.lease = cached.lease;
@@ -199,7 +207,7 @@ export function useRecordSync(
       payload,
       client_seq: nextRecordClientSeq(token),
     });
-  }, [token, currentName]);
+  }, [token, currentName, helloName]);
 
   const active = mode !== "off";
   useEffect(() => {
@@ -251,7 +259,7 @@ export function useRecordSync(
         return recordWsUrl(
           token,
           clientIdRef.current,
-          currentName(),
+          helloName(),
           modeRef.current,
         );
       },
@@ -402,7 +410,7 @@ export function useRecordSync(
         setSnapshot(null);
       }
     };
-  }, [token, active, currentName, sendJoin, restart]);
+  }, [token, active, helloName, sendJoin, restart]);
 
   useEffect(() => {
     if (mode !== "join") {

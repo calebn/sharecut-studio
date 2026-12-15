@@ -871,6 +871,24 @@ describe("useGuestRoom", () => {
     expect(sockets[1]?.commands("UpdateName")).toHaveLength(0);
   });
 
+  it("marks the stand-in so a returning guest keeps the name the room holds", async () => {
+    stubFetch(guestBootstrap);
+    const { result } = renderHook(() => useGuestRoom("guest-tok"));
+    await waitFor(() => expect(result.current.me).not.toBeNull());
+    expect(sockets[0]?.commands("Join")[0]).toMatchObject({
+      payload: { display_name: "Guest", placeholder: true },
+    });
+    act(() => result.current.setName("Bea"));
+    act(() => sockets[0]?.onclose?.({ code: 1006 }));
+    await waitFor(() => expect(sockets[1]?.commands("Join")).toHaveLength(1));
+    expect(sockets[1]?.commands("Join")[0]).toMatchObject({
+      payload: { display_name: "Bea" },
+    });
+    expect(JSON.stringify(sockets[1]?.commands("Join"))).not.toContain(
+      "placeholder",
+    );
+  });
+
   it("sends the remembered name once the room already holds this guest as joined", async () => {
     localStorage.setItem("sharecut.recordName", "Ava Okafor");
     stubFetch(guestBootstrap);

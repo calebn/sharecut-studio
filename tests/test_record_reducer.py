@@ -177,6 +177,26 @@ def test_rejoined_guest_must_consent_again_before_start() -> None:
     assert start_blockers(snap) == []
 
 
+def test_a_returning_guest_keeps_their_name_over_a_stand_in() -> None:
+    snap = empty_record_snapshot("sess")
+    snap = _join(snap, pid="p_host", role="host", name="Host", now=0)
+    snap = _join(snap, pid="p_g", role="guest", name="Tess", now=1, seq=2)
+    snap = apply_record_command(snap, _cmd("Leave", pid="p_g", seq=3), now_wall_ms=2)
+    snap = apply_record_command(snap, _cmd("Join", pid="p_g", seq=4), now_wall_ms=3)
+    guest = find_participant(snap, "p_g")
+    assert guest is not None
+    assert (guest.display_name, guest.consented) == ("Tess", None)
+    snap = _join(snap, pid="p_g", role="guest", name="Tessa", now=4, seq=5)
+    assert find_participant(snap, "p_g").display_name == "Tessa"  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize(("role", "shown"), [("guest", "Guest"), ("producer", "Producer")])
+def test_a_join_with_no_name_is_a_stand_in_shown_by_role(role: str, shown: str) -> None:
+    snap = empty_record_snapshot("sess")
+    snap = apply_record_command(snap, _cmd("Join", role=role, pid="p_x"), now_wall_ms=1)
+    assert find_participant(snap, "p_x").display_name == shown  # type: ignore[union-attr]
+
+
 def test_join_requires_fresh_consent_even_before_disconnect_is_observed() -> None:
     snap = empty_record_snapshot("sess")
     snap = _join(snap, pid="p_host", role="host", name="Host", now=0)
