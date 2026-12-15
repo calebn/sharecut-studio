@@ -29,7 +29,7 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
-from podcast_mcp.models.episode import ExactRangeTarget, RangeInterval
+from podcast_mcp.models.episode import ExactRangeTarget, RangeInterval, TrackRole
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document import HistoryService
@@ -1719,6 +1719,44 @@ def test_an_old_gap_proposal_survives_a_ripple_later_on_another_lane(tmp_path):
     approve_one(project, "old")
     assert spans(project, "b") == [(0, 10, 0), (11, 50, 11), (51, 60, 50)]
     assert spans(project, "a") == [(0, 50, 0), (51, 60, 50)]
+
+
+def with_music_lane(project):
+    project.tracks.append(Track(id="m", label="m", role=TrackRole.MUSIC))
+    project.clips.append(
+        Clip(id="bed", track_id="m", source_start=0, source_end=60, timeline_start=0)
+    )
+    return project
+
+
+def test_a_ripple_leaves_a_pending_cut_on_a_lane_it_does_not_move(tmp_path):
+    project = with_music_lane(one_speaker_project(tmp_path))
+    propose_cut(project, ((30, 31),), "m", "bed_cut", EditMode.GAP)
+    ripple_cut(project, [target(project, ((10, 11),), ("a",))])
+    [pending] = project.edit_decisions
+    assert (pending.start, pending.end) == (30, 31)
+    assert pending.exact_range.intervals == [RangeInterval(start=30, end=31)]
+    approve_one(project, "bed_cut")
+    assert spans(project, "m") == [(0, 30, 0), (31, 60, 31)]
+
+
+def test_a_ripple_leaves_a_pending_cut_across_moving_and_fixed_lanes_stale(tmp_path):
+    project = with_music_lane(one_speaker_project(tmp_path))
+    edit_selected_range(
+        project,
+        [target(project, ((30, 31),), ("a", "m"))],
+        "cut",
+        mode=EditMode.GAP,
+        propose=True,
+        reason="agent:range",
+        action_id="mixed",
+        defaults=load_defaults(),
+    )
+    ripple_cut(project, [target(project, ((10, 11),), ("a",))])
+    [pending] = project.edit_decisions
+    assert (pending.start, pending.end) == (30, 31)
+    with pytest.raises(RangeChangedError):
+        approve_one(project, "mixed")
 
 
 def test_a_pending_range_over_a_removed_span_or_changed_audio_stays_stale(tmp_path):
