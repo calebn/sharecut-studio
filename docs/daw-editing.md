@@ -785,7 +785,9 @@ destination. The saved Sharecut project is read-only during export.
 The editable package omits transcripts, comments, undo history, plugin and
 effect settings, and render-only features such as room tone, mute-region
 processing, and automatic join borrowing. Timing-mapped clips export as their
-separate source pieces. The exporter carries fade lengths using linear curves. Nonlinear fade shapes
+separate source pieces. A clip whose recorder's clock drifted (`drift_ppm` on its
+timing map) keeps its rate as the item's `PLAYRATE`, with pitch preservation off,
+as Sharecut renders it; its fades are stretched by the same rate. The exporter carries fade lengths using linear curves. Nonlinear fade shapes
 and rendered mix parity are outside this experimental export. Use Sharecut's rendered WAV
 exports when you need the rendered sound.
 
@@ -821,6 +823,10 @@ outside the 24-bit integer range. Truncated, unsupported, and over-4-GB WAV
 media are refused. RF64 source WAVs are converted to RIFF PCM when they fit the
 writer's size limit. A failed export leaves no destination package and does
 not change the saved episode.
+
+A clip with a clock-drift rate is refused (`aaf_export_drift`), because this
+writer has no clip speed yet; export a REAPER session for such an episode. The
+SESX export refuses it the same way (`sesx_export_drift`).
 
 The AAF omits clip fades and gains, track gain and mute, effects, transcripts,
 comments, history, and rendered-only processing. Fades are not baked into the
