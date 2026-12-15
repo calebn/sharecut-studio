@@ -246,9 +246,8 @@ async def _land_after_ack(
         ROOM_TONE_SEGMENT_INDEX if parsed_kind == UPLOAD_KIND_ROOM_TONE else meta.segment_index
     )
     try:
-        landed = await asyncio.to_thread(
-            RecordLandingService(workspace, session_id=meta.session_id).land
-        )
+        landing = RecordLandingService(workspace, session_id=meta.session_id)
+        landed = await asyncio.to_thread(landing.land)
         status_rows = (
             uploader.room_tone_status(session_id=meta.session_id)
             if parsed_kind == UPLOAD_KIND_ROOM_TONE
@@ -266,7 +265,15 @@ async def _land_after_ack(
         )
         current_generation = bool(current and current.get("file_sha256") == meta.file_sha256)
         confirmed = bool(current_generation and current and current.get("landed"))
-        if not confirmed and current_generation and not (current and current.get("land_failed")):
+        marked = bool(current and current.get("land_failed"))
+        waits = (
+            not confirmed
+            and current_generation
+            and not marked
+            and parsed_kind == UPLOAD_KIND_ROOM_TONE
+            and landing.room_tone_waits_for_first_take()
+        )
+        if not confirmed and current_generation and not marked and not waits:
             uploader.mark_land_failed(
                 session_id=meta.session_id,
                 take_index=status_take,
@@ -275,7 +282,7 @@ async def _land_after_ack(
                 expected_sha256=meta.file_sha256,
             )
         result["landed"] = confirmed
-        result["land_failed"] = not confirmed
+        result["land_failed"] = not confirmed and not waits
         if not confirmed and current and current.get("land_conflict_reason"):
             result["land_conflict_reason"] = str(current["land_conflict_reason"])
         clips = list(landed.get("clips") or [])
