@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -11,9 +12,17 @@ import pytest
 from fastapi.testclient import TestClient
 
 import podcast_mcp.gui.routes.record_upload_http as upload_http
+import podcast_mcp.services.record.landing as landing_module
 from podcast_mcp.edits.record_placement import upsert_source
 from podcast_mcp.gui.server import create_app
-from podcast_mcp.models import Clip, Track, TrackRole, load_project, save_project
+from podcast_mcp.models import (
+    Clip,
+    Track,
+    TrackRole,
+    load_project,
+    record_artifacts_dir,
+    save_project,
+)
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.record.commands import RecordCommand
@@ -1200,6 +1209,161 @@ def test_room_tone_replaced_during_its_land_is_not_reported_waiting(
 
     _land_does_not_complete(monkeypatch, during=replace_the_bed)
     assert _answer(room.upload("room_tone")) == (True, False, True)
+
+
+class _SentBed:
+    def __init__(self, room: _HostRoom, monkeypatch, *, fail: bool = True) -> None:
+        self.room = room
+        self.sid = room.svc.session_id
+        self.lands = 0
+        self.clears = 0
+        self.copies = 0
+        room.take()
+        if fail:
+            with monkeypatch.context() as failing:
+                _land_does_not_complete(failing)
+                first = room.upload("room_tone")
+            assert _answer(first) == (True, False, True)
+        else:
+            assert room.upload("keeper", 200)["landed"] is True
+            assert _answer(room.upload("room_tone")) == (True, True, False)
+        self.sha = room.bed()["file_sha256"]
+        real_land = RecordLandingService.land
+        real_clear = RecordUploadService._clear_room_tone
+        real_copy = landing_module.copy_room_tone
+
+        def land(service, **kwargs):
+            self.lands += 1
+            return real_land(service, **kwargs)
+
+        def clear(service, session_id, participant_id):
+            self.clears += 1
+            return real_clear(service, session_id, participant_id)
+
+        def copy(*args, **kwargs):
+            self.copies += 1
+            return real_copy(*args, **kwargs)
+
+        monkeypatch.setattr(RecordLandingService, "land", land)
+        monkeypatch.setattr(landing_module, "copy_room_tone", copy)
+        monkeypatch.setattr(RecordUploadService, "_clear_room_tone", clear)
+
+    def acked(self) -> Path:
+        root = record_artifacts_dir(self.room.ws.project.workspace_dir)
+        return root / "acked" / self.sid / "room_tone" / "p_host.wav"
+
+    def part_files(self) -> list[Path]:
+        root = record_artifacts_dir(self.room.ws.project.workspace_dir) / "uploads"
+        return [path for path in root.rglob("*") if path.is_file()]
+
+
+def test_the_same_room_tone_sent_again_after_a_failed_land_lands_once(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    failed = _SentBed(_HostRoom(minimal_project, sample_wav, None), monkeypatch)
+
+    again = failed.room.upload("room_tone")
+
+    assert _answer(again) == (True, True, False)
+    assert failed.lands == 1
+    assert failed.clears == 0
+    assert failed.copies == 1
+    bed = failed.room.bed()
+    assert (bed["file_sha256"], bed["landed"], bed["land_failed"]) == (failed.sha, True, False)
+    assert failed.acked().is_file()
+    assert failed.part_files() == []
+
+
+def test_the_same_room_tone_sent_again_rebuilds_a_missing_acked_file_and_lands(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    failed = _SentBed(_HostRoom(minimal_project, sample_wav, None), monkeypatch)
+    failed.acked().unlink()
+
+    again = failed.room.upload("room_tone")
+
+    assert _answer(again) == (True, True, False)
+    assert failed.lands == 1
+    assert failed.clears == 0
+    assert failed.acked().is_file()
+    assert sha256_hex(failed.acked().read_bytes()) == failed.sha
+    assert failed.part_files() == []
+
+
+def test_the_same_room_tone_sent_again_after_it_landed_does_not_land_again(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    failed = _SentBed(_HostRoom(minimal_project, sample_wav, None), monkeypatch, fail=False)
+    lands, copies = failed.lands, failed.copies
+
+    again = failed.room.upload("room_tone")
+
+    assert (again["file_ack"], again["landed"], again["land_failed"]) == (True, True, False)
+    assert failed.lands == lands
+    assert failed.copies == copies
+    assert failed.room.bed()["file_sha256"] == failed.sha
+    assert failed.part_files() == []
+
+
+def test_different_room_tone_after_a_failed_land_still_replaces_the_bed(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    failed = _SentBed(_HostRoom(minimal_project, sample_wav, None), monkeypatch)
+
+    other = failed.room.upload("room_tone", 96)
+
+    assert _answer(other) == (True, True, False)
+    assert failed.clears == 1
+    bed = failed.room.bed()
+    assert bed["file_sha256"] != failed.sha and bed["landed"] is True
+    assert failed.part_files() == []
+
+
+def test_room_tone_sent_again_while_a_land_runs_lands_once(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    failed = _SentBed(_HostRoom(minimal_project, sample_wav, None), monkeypatch)
+    inside, resent, release = threading.Event(), threading.Event(), threading.Event()
+    real_locked = RecordLandingService._land_locked
+    real_rearm = RecordUploadStore.rearm_room_tone
+    holder: dict[str, int] = {}
+
+    def locked(service, **kwargs):
+        if holder.get("thread") == threading.get_ident():
+            inside.set()
+            assert release.wait(timeout=30)
+        return real_locked(service, **kwargs)
+
+    def rearm(store, *args, **kwargs):
+        done = real_rearm(store, *args, **kwargs)
+        resent.set()
+        return done
+
+    monkeypatch.setattr(RecordLandingService, "_land_locked", locked)
+    monkeypatch.setattr(RecordUploadStore, "rearm_room_tone", rearm)
+    results: dict[str, Any] = {}
+
+    def holding_land() -> None:
+        holder["thread"] = threading.get_ident()
+        results["held"] = RecordLandingService(failed.room.ws, session_id=failed.sid).land()
+
+    def resend() -> None:
+        results["again"] = failed.room.upload("room_tone")
+
+    holder_thread = threading.Thread(target=holding_land)
+    holder_thread.start()
+    assert inside.wait(timeout=30)
+    resender = threading.Thread(target=resend)
+    resender.start()
+    assert resent.wait(timeout=30)
+    release.set()
+    holder_thread.join(timeout=60)
+    resender.join(timeout=60)
+
+    assert _answer(results["again"]) == (True, True, False)
+    assert failed.copies == 1
+    assert failed.room.bed()["landed"] is True
+    assert failed.part_files() == []
 
 
 def test_room_tone_replace_supersedes_acked_bed(minimal_project, sample_wav):
