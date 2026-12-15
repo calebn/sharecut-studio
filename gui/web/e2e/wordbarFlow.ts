@@ -32,6 +32,13 @@ async function openWordbar(page: Page) {
 export async function checkWordbarOutsideRelease(page: Page): Promise<void> {
   await openWordbar(page);
   await expectPageAxeClean(page, ".transcript-wordbar");
+  const sectionTexts = await page
+    .locator(".sys-inspector .sys-inspector-section")
+    .allInnerTexts();
+  expect(sectionTexts.length).toBeGreaterThanOrEqual(2);
+  for (const text of sectionTexts) {
+    expect(text.trim().length).toBeGreaterThan(0);
+  }
   const before = transcripts();
   await withDocumentCommandTypes(page, async (commands) => {
     const handle = page.locator('[data-boundary="end"] .wordbar-handle');

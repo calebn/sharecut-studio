@@ -1,4 +1,5 @@
 import type { InspectorSection } from "../../system/InspectorSheet";
+import { useRangeFieldsVisible } from "../../timeline/rangeFieldPlan";
 import type { Selection } from "../../types/project";
 import { useAppliedMuteSections } from "./appliedMuteSections";
 import { useBleedSections } from "./bleedSections";
@@ -17,6 +18,7 @@ export function useSelectionSections(
   rangeActionsInSheet = false,
   barShown = false,
 ): readonly InspectorSection[] | null {
+  const showRange = useRangeFieldsVisible({ sheet: true }, selection);
   const word = useWordSections(selection);
   const seam = useSeamSections(selection);
   const appliedMute = useAppliedMuteSections(selection);
@@ -39,5 +41,5 @@ export function useSelectionSections(
     chapter ??
     social;
   if (!rest) return null;
-  return rangeActionsInSheet ? [rangeSection, ...rest] : rest;
+  return rangeActionsInSheet && showRange ? [rangeSection, ...rest] : rest;
 }

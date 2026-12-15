@@ -1221,6 +1221,28 @@ describe("shortcuts after the card opens", () => {
     },
   );
 
+  it("renders no empty inspector section when inspecting a single resolved word", async () => {
+    useDawStore.setState({
+      selection: {
+        kind: "transcriptRange",
+        trackId: "host",
+        startWordIndex: 0,
+        endWordIndex: 0,
+      },
+    });
+    stubViewportShell("desktop");
+    render(<EditWorkspace />);
+    await inspect();
+    const card = screen.getByRole("dialog", { name: "Inspector" });
+    const sections = [
+      ...card.querySelectorAll<HTMLElement>(".sys-inspector-section"),
+    ];
+    expect(sections.length).toBeGreaterThanOrEqual(2);
+    for (const section of sections) {
+      expect(section.textContent?.trim().length).toBeGreaterThan(0);
+    }
+  });
+
   it("Escape on the focused anchor closes the card", async () => {
     stubViewportShell("desktop");
     render(<EditWorkspace />);

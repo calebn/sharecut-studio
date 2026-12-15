@@ -1,7 +1,19 @@
 import { memo, useCallback, useMemo, useRef } from "react";
+import { useShallow } from "zustand/react/shallow";
+import {
+  clampSpan,
+  defaultScope,
+  makeRangeTarget,
+  resolveSelectionRange,
+} from "../edit/rangeSelection";
 import { presenceAnchor, presenceAnchorProps } from "../presence/anchors";
 import { useDawStore } from "../state/dawStore";
-import { Ruler } from "../system/Ruler";
+import { isRangeSelection } from "../state/selection";
+import type { RangeDraft } from "../state/types";
+import { edgeBounds, within } from "../system/dragBounds";
+import { RULER_MIN_SELECTION, Ruler, type RulerEdge } from "../system/Ruler";
+import { round3 } from "../system/rulerMath";
+import type { ProjectView, Selection } from "../types/project";
 import { Playhead } from "./Playhead";
 import { SessionBandLayer } from "./SessionBandLayer";
 import { timelineTestIds } from "./selectors";
@@ -39,6 +51,43 @@ function selectRulerValueSec(s: {
   return s.isPlaying ? Math.round(s.playheadSec * 4) / 4 : s.playheadSec;
 }
 
+function resolveRulerRange(
+  project: ProjectView | null,
+  selection: Selection,
+  rangeArmed: boolean,
+  rangeDraft: RangeDraft | null,
+  sessionSec: number,
+): { start: number; end: number; trackIds: readonly string[] } | null {
+  if (!project) return null;
+  if (selection?.kind === "range") {
+    const intervals = selection.target.intervals;
+    if (intervals.length !== 1) return null;
+    const iv = intervals[0]!;
+    return {
+      start: iv.start,
+      end: iv.end,
+      trackIds: selection.target.track_ids,
+    };
+  }
+  if (selection?.kind === "transcriptRange") {
+    const res = resolveSelectionRange(project, selection);
+    if (res.targets.length !== 1) return null;
+    const target = res.targets[0]!;
+    if (target.intervals.length !== 1) return null;
+    const iv = target.intervals[0]!;
+    return { start: iv.start, end: iv.end, trackIds: target.track_ids };
+  }
+  if (rangeArmed && rangeDraft != null && !isRangeSelection(selection)) {
+    const span = clampSpan(rangeDraft, sessionSec);
+    if (!span) return null;
+    const live = new Set(project.tracks.map((t) => t.id));
+    const scoped = rangeDraft.trackIds.filter((id) => live.has(id));
+    const trackIds = scoped.length ? scoped : defaultScope(project, selection);
+    return { start: span.start, end: span.end, trackIds };
+  }
+  return null;
+}
+
 /**
  * The live ruler: the system Ruler over the DAW store. It is a window of the
  * canvas around the time viewport, so a deep zoom draws a few screenfuls of
@@ -56,8 +105,23 @@ export const TimelineRuler = memo(function TimelineRuler({
 }: TimelineRulerProps) {
   const playhead = useDawStore(selectRulerValueSec);
   const covered = useDawStore((s) => s.rulerCovered);
+  const { project, selection, rangeArmed, rangeDraft } = useDawStore(
+    useShallow((s) => ({
+      project: s.project,
+      selection: s.selection,
+      rangeArmed: s.rangeArmed,
+      rangeDraft: s.rangeDraft,
+    })),
+  );
   const { left, width } = useRulerWindow(canvasWidthPx, viewportPx);
   const scrubFrom = useRef(0);
+  const rangeDragRestore = useRef<{
+    selection: Selection;
+    rangeDraft: RangeDraft | null;
+    start: number;
+    end: number;
+    trackIds: readonly string[];
+  } | null>(null);
   const scrubStart = useCallback(() => {
     scrubFrom.current = useDawStore.getState().playheadSec;
     return true;
@@ -68,6 +132,100 @@ export const TimelineRuler = memo(function TimelineRuler({
       if (!committed) onSeek(scrubFrom.current);
     },
     [onSeek],
+  );
+  const rulerRange = useMemo(
+    () =>
+      resolveRulerRange(project, selection, rangeArmed, rangeDraft, sessionSec),
+    [project, selection, rangeArmed, rangeDraft, sessionSec],
+  );
+  const rangeSelection = useMemo(
+    () =>
+      rulerRange ? { start: rulerRange.start, end: rulerRange.end } : undefined,
+    [rulerRange],
+  );
+  const applyRulerRange = useCallback(
+    (nextStart: number, nextEnd: number, trackIds: readonly string[]) => {
+      const liveProject = useDawStore.getState().project;
+      if (!liveProject || trackIds.length === 0) return;
+      const s = round3(nextStart);
+      const e = round3(nextEnd);
+      if (e - s < RULER_MIN_SELECTION) return;
+      const target = makeRangeTarget(
+        liveProject,
+        [{ start: s, end: e }],
+        trackIds,
+      );
+      if (target) {
+        useDawStore
+          .getState()
+          .setSelection({ kind: "range", target }, { shownOn: ["timeline"] });
+      }
+    },
+    [],
+  );
+  const rangeDragStart = useCallback(
+    (_edge: RulerEdge) => {
+      const state = useDawStore.getState();
+      const current = resolveRulerRange(
+        state.project,
+        state.selection,
+        state.rangeArmed,
+        state.rangeDraft,
+        sessionSec,
+      );
+      if (!current || current.trackIds.length === 0) return false;
+      rangeDragRestore.current = {
+        selection: state.selection,
+        rangeDraft: state.rangeDraft,
+        start: current.start,
+        end: current.end,
+        trackIds: current.trackIds,
+      };
+      return true;
+    },
+    [sessionSec],
+  );
+  const rangeDrag = useCallback(
+    (edge: RulerEdge, drag: { seconds: number }) => {
+      const snap = rangeDragRestore.current;
+      if (!snap) return;
+      const nextStart = edge === "start" ? drag.seconds : snap.start;
+      const nextEnd = edge === "end" ? drag.seconds : snap.end;
+      applyRulerRange(nextStart, nextEnd, snap.trackIds);
+    },
+    [applyRulerRange],
+  );
+  const rangeDragEnd = useCallback((_edge: RulerEdge, committed: boolean) => {
+    const snap = rangeDragRestore.current;
+    rangeDragRestore.current = null;
+    if (committed || !snap) return;
+    const store = useDawStore.getState();
+    store.setSelection(snap.selection, { shownOn: ["timeline"] });
+    if (snap.rangeDraft) store.armRange(snap.rangeDraft);
+  }, []);
+  const rangeNudge = useCallback(
+    (edge: RulerEdge, deltaSec: number) => {
+      const state = useDawStore.getState();
+      const current = resolveRulerRange(
+        state.project,
+        state.selection,
+        state.rangeArmed,
+        state.rangeDraft,
+        sessionSec,
+      );
+      if (!current || current.trackIds.length === 0) return;
+      const bounds = edgeBounds(
+        edge,
+        { start: current.start, end: current.end },
+        sessionSec,
+        RULER_MIN_SELECTION,
+      );
+      const nextVal = within(bounds, current[edge] + deltaSec);
+      const nextStart = edge === "start" ? nextVal : current.start;
+      const nextEnd = edge === "end" ? nextVal : current.end;
+      applyRulerRange(nextStart, nextEnd, current.trackIds);
+    },
+    [sessionSec, applyRulerRange],
   );
   const bands = useSessionBands();
   const tints = useMemo(
@@ -96,6 +254,8 @@ export const TimelineRuler = memo(function TimelineRuler({
           duration={sessionSec}
           playhead={playhead}
           hidePlayhead
+          selection={rangeSelection}
+          readOnly={!rulerRange || rulerRange.trackIds.length === 0}
           sessions={tints}
           covered={covered}
           anchorProps={ANCHOR}
@@ -103,6 +263,10 @@ export const TimelineRuler = memo(function TimelineRuler({
           onScrubStart={scrubStart}
           onScrub={scrub}
           onScrubEnd={scrubEnd}
+          onSelectionDragStart={rangeDragStart}
+          onSelectionDrag={rangeDrag}
+          onSelectionDragEnd={rangeDragEnd}
+          onSelectionNudge={rangeNudge}
         />
         {bands.length > 0 ? (
           <SessionBandLayer

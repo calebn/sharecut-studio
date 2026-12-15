@@ -2,6 +2,7 @@ import { canHostMutate } from "../../shareMode";
 import { useDaw } from "../../state/useDaw";
 import { DotMeter } from "../../system/DotMeter";
 import type { InspectorSection } from "../../system/InspectorSheet";
+import { useRangeFieldsVisible } from "../../timeline/rangeFieldPlan";
 import { isSuspectHallucinationWord } from "../../transcript/lowConfidence";
 import {
   TRANSCRIPT_AUDIBILITY_LOCKED_TIP,
@@ -26,10 +27,12 @@ export function useWordSections(
     projectPath: s.projectPath,
     hydrated: s.project?.meta.hydration?.transcript_words !== false,
   }));
+  const showRange = useRangeFieldsVisible({ sheet: true }, selection);
   if (selection?.kind !== "transcriptRange") return null;
   const word = oneWordOf(selection);
   if (!word) return [passageRangeSection];
-  if (!hydrated || !canHostMutate(projectPath)) return [rangeSection];
+  const prefix = showRange ? [rangeSection] : [];
+  if (!hydrated || !canHostMutate(projectPath)) return prefix;
   const shown = findTranscriptWord(
     project,
     word.trackId,
@@ -38,7 +41,7 @@ export function useWordSections(
   );
   if (!shown)
     return [
-      rangeSection,
+      ...prefix,
       {
         id: "gone",
         rows: [
@@ -87,5 +90,5 @@ export function useWordSections(
       { id: "actions", control: <WordActions key={key} {...ref} /> },
     ],
   };
-  return [rangeSection, facts, rest];
+  return [...prefix, facts, rest];
 }

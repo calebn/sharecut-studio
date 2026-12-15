@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
-import { minimalProject } from "../../test/fixtures";
+import { minimalProject, sampleTrack } from "../../test/fixtures";
 import type { TranscriptWordView } from "../../types/project";
 import { wordSelection } from "../../utils/rangeSelect";
 import { useWordSections } from "./wordSections";
@@ -11,6 +11,29 @@ const TIP = "Possible transcription with no matching speech";
 
 function projectWith(extra: Partial<TranscriptWordView>) {
   return minimalProject({
+    tracks: [sampleTrack({ id: "host", duration_sec: 10 })],
+    clips: {
+      tracks: {
+        host: [
+          {
+            id: "c-host",
+            track_id: "host",
+            source_id: null,
+            source_duration_sec: 10,
+            recording_key: null,
+            source_start: 0,
+            source_end: 10,
+            timeline_start: 0,
+            timeline_end: 10,
+            fade_in_ms: 0,
+            fade_out_ms: 0,
+            join_in_mode: "fade",
+            mute_regions: [],
+          },
+        ],
+      },
+      clip_count: 1,
+    },
     transcript: {
       utterances: [
         {
@@ -80,5 +103,24 @@ describe("word sheet hallucination line", () => {
     useDawStore.setState({ project: projectWith(extra) });
     render(<Sheet />);
     expect(screen.queryByText(TIP)).not.toBeInTheDocument();
+  });
+
+  it("omits the range section for a resolved single word unless range state needs it", () => {
+    let ids: string[] = [];
+    function Probe() {
+      const sections = useWordSections(
+        wordSelection({ trackId: "host", sourceId: null, wordIndex: 0 }),
+      );
+      ids = sections?.map((s) => s.id) ?? [];
+      return null;
+    }
+    useDawStore.setState({ project: projectWith({}), rangeBusy: false });
+    render(<Probe />);
+    expect(ids).toEqual(["word", "actions"]);
+
+    useDawStore.setState({ rangeBusy: true });
+    render(<Probe />);
+    expect(ids).toEqual(["range", "word", "actions"]);
+    useDawStore.setState({ rangeBusy: false });
   });
 });
