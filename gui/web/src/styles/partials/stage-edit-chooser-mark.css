@@ -13,8 +13,8 @@
   display: grid;
   place-items: center;
   box-sizing: border-box;
-  inline-size: 1.25rem;
-  block-size: 1.25rem;
+  inline-size: calc(var(--edit-chooser-chip) * 0.4);
+  block-size: calc(var(--edit-chooser-chip) * 0.4);
   border: var(--edit-chooser-mark-gap) solid var(--color-bg-overlay);
   border-radius: 50%;
   background: var(--color-text-on-overlay);
@@ -23,8 +23,8 @@
 }
 
 .edit-target-chooser-mark svg {
-  inline-size: 0.75rem;
-  block-size: 0.75rem;
+  inline-size: calc(var(--edit-chooser-chip) * 0.24);
+  block-size: calc(var(--edit-chooser-chip) * 0.24);
 }
 
 .edit-target-chooser[data-placement="below"] .edit-target-chooser-mark {
