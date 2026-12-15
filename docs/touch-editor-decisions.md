@@ -853,7 +853,7 @@ and a 10 px slop, after the iOS and Android long-press defaults it cites.
   the chip under the finger, else the focused chip once a key or assistive
   technology has moved focus there; until then it counts the targets; after a lift that picks nothing it reads "Tap an item, or tap away"
   instead, and no chip is ringed. With no chip under the finger and no lift
-  yet, the caption counts the targets in the fan ("5 targets here", the whole
+  yet (or focus on a page control), the caption counts the targets in the fan ("5 targets here", the whole
   list, not the page), aria-hidden because the menu's name already carries the
   count (#2294, Caleb's 12-15 Owner call, comment 7740078273). It gives way to a chip's label while a finger
   is on that chip (and returns if the finger slides off and lifts), and is gone
@@ -905,7 +905,7 @@ the overflow menu its page number, and, once per open,
 a second finger close it without that line. The polite region is single and
 atomic, so a lift right after the open can replace the count before it is read;
 the menu's name still carries it. While nothing is under the finger and no lift
-has happened, the caption counts the targets ("5 targets here"). It moves with Left/Right/Home/End, and Escape
+has happened (or focus is on a page control), the caption counts the targets ("5 targets here"). It moves with Left/Right/Home/End, and Escape
 or Tab out closes it.
 `ui/useMenuKeyboard.ts` owns that keyboard and focus contract for every popup
 menu, so the chooser adds no keydown listener.
