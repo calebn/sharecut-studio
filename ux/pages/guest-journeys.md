@@ -287,14 +287,23 @@ flowchart TD
    tone." with **Record room tone** and **Skip** (#2490); it records the same bed
    through the same path, and it does not show during a take, after a skip, or
    after it recorded, including after a reload, unless the host reports it could
-   not save the bed. If the host received the bed but could not save it, the
-   guest sees "Your room tone could not be saved. Record it again." instead of a
-   sent line and can record again: **Record room tone** in the alert row, or
-   **Record 1 minute of room tone** in the Devices sheet. A late guest who reloads
-   gets the usual prompt again while the host still reports the failed save; a
-   guest in the host's countdown round sees the message only in the Devices sheet
-   and is not asked again after a reload. A bed recorded before the first take of
-   an insert or replace session waits for that take; that is not a failed save.
+   not save the bed. The Devices sheet row tells the guest where the bed has got to:
+   "Room tone saved on this device", "Sending room tone to the host…", then "Room tone
+   saved to the project" only once the host's project holds it. Until then it reads "Room
+   tone sent to the host. It is saved to the project with your first take." (the bed
+   waits for the first take of an insert or replace session; that is not a failed save),
+   "Room tone sent to the host. The host will choose whether to use it." or "Room tone
+   sent. The host kept the earlier room tone.". The page never says "uploaded". If the
+   host received the bed but could not save it, the guest sees "Your room tone reached the
+   host but was not saved to the project."; if it could not be sent at all, "Your room tone
+   could not be sent. It is still saved on this device." Both offer **Send again**
+   (primary), which sends the same recording again from this device without recording
+   anything new, and **Record again** (the alert row and the Devices sheet carry the
+   same two actions). If the saved recording is no longer on the device the guest sees
+   "The saved room tone is no longer on this device. Record it again." with **Record
+   again** only. A late guest who reloads gets the prompt again while the host still
+   reports the failed save; a guest in the host's countdown round sees the message only
+   in the Devices sheet and is not asked again after a reload.
    Producers never record it.
    While this device is not yet in the session or cannot store audio, Record room
    tone stays focusable and says so: "Room tone starts once this device has joined
