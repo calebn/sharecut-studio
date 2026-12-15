@@ -397,15 +397,18 @@ describe("Reveal in folder", () => {
 
 describe("Move…", () => {
   const assign = vi.fn();
+  const reload = vi.fn();
   let episode = 0;
   let projectPath: string;
   beforeEach(() => {
     projectPath = `/Users/ada/Episodes/move-test-${++episode}/episode.sharecut`;
     queued.count = 0;
     assign.mockReset();
+    reload.mockReset();
     vi.stubGlobal("location", {
       href: `http://127.0.0.1:8765/?project=${encodeURIComponent(projectPath)}`,
       assign,
+      reload,
     });
   });
   afterEach(() => vi.unstubAllGlobals());
@@ -933,8 +936,10 @@ describe("Move…", () => {
       );
       expect(save).not.toHaveBeenCalled();
       expect(within(sheet).queryByRole("button", { name: "Move…" })).toBeNull();
-      expect(sheet).toHaveTextContent("/Volumes/Archive");
-      expect(sheet).toHaveTextContent("The move may have finished");
+      expect(sheet).toHaveTextContent(
+        "The move may have finished. The episode is in /Users/ada/Episodes/move-test-",
+      );
+      expect(sheet).toHaveTextContent("or a subfolder of /Volumes/Archive.");
       await user.click(
         within(sheet).getByRole("button", { name: "Reload and check" }),
       );
@@ -962,6 +967,26 @@ describe("Move…", () => {
     expect(
       within(reopened).getByRole("button", { name: "Reload and check" }),
     ).toBeVisible();
+  });
+
+  it("reloads instead of assigning when Reload and check keeps a hash fragment on the same URL", async () => {
+    tauri.on = true;
+    inProject(projectPath);
+    window.location.href = `http://127.0.0.1:8765/?project=${encodeURIComponent(projectPath)}#section`;
+    vi.mocked(pickFolder).mockResolvedValue({ folder: "/Volumes/Archive" });
+    vi.mocked(moveProject).mockRejectedValueOnce(
+      new TypeError("Failed to fetch"),
+    );
+    const user = userEvent.setup();
+    render(<Harness />);
+    const sheet = await openSettings();
+    await user.click(within(sheet).getByRole("button", { name: "Move…" }));
+    const button = await within(sheet).findByRole("button", {
+      name: "Reload and check",
+    });
+    await user.click(button);
+    expect(reload).toHaveBeenCalledOnce();
+    expect(assign).not.toHaveBeenCalled();
   });
 
   it("releases the fence after a definite server refusal", async () => {

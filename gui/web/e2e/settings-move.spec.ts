@@ -2,9 +2,36 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { registerE2eCleanupWorkspace } from "./cleanupManifest";
+import { removeRelocatedE2eProject } from "./liveProject";
 import { withShareableProject } from "./shareableProject";
 import { openHostShare } from "./shareNavigation";
 import { openProjectMenuItem } from "./stageNav";
+
+async function withMoveDestination(
+  run: (destination: string) => Promise<void>,
+): Promise<void> {
+  const rawDestination = fs.mkdtempSync(
+    path.join(os.tmpdir(), "sharecut-e2e-move-"),
+  );
+  registerE2eCleanupWorkspace(rawDestination);
+  const destination = fs.realpathSync(rawDestination);
+  try {
+    await run(destination);
+  } finally {
+    removeRelocatedE2eProject(rawDestination);
+  }
+}
+
+function trackServerErrors(page: Page): number[] {
+  const statuses: number[] = [];
+  page.on("response", (response) => {
+    if (response.status() >= 500) {
+      statuses.push(response.status());
+    }
+  });
+  return statuses;
+}
 
 async function openMoveSettings(page: Page, projectPath: string) {
   await openHostShare(page, projectPath);
@@ -42,10 +69,8 @@ test("Settings explains a bad folder picker response before attempting a move", 
 test("Settings asks the host to check the destination after a move response is lost", async ({
   page,
 }) => {
-  const destination = fs.mkdtempSync(
-    path.join(os.tmpdir(), "sharecut-e2e-move-"),
-  );
-  try {
+  await withMoveDestination(async (destination) => {
+    const serverErrors = trackServerErrors(page);
     await withShareableProject(async (projectPath) => {
       await page.route("**/api/project/pick-folder", (route) =>
         route.fulfill({ json: { folder: destination } }),
@@ -75,7 +100,9 @@ test("Settings asks the host to check the destination after a move response is l
       const reload = sheet.getByRole("button", { name: "Reload and check" });
       await expect(reload).toBeVisible();
       await expect(sheet.getByText(/The move may have finished/)).toBeVisible();
-      await expect(sheet.getByText(destination)).toBeVisible();
+      await expect(
+        sheet.getByText(`a subfolder of ${destination}`),
+      ).toBeVisible();
       await expect(move).toHaveCount(0);
       await expect(reveal).toHaveCount(0);
       const field = sheet.getByRole("spinbutton", {
@@ -106,19 +133,16 @@ test("Settings asks the host to check the destination after a move response is l
         (url) => url.searchParams.get("project") === moved,
       );
       await expect(page.locator(".stage-frame")).toBeVisible();
+      expect(serverErrors).toEqual([]);
     });
-  } finally {
-    fs.rmSync(destination, { recursive: true, force: true });
-  }
+  });
 });
 
 test("Settings opens the confirmed destination after the browser stays on the old page", async ({
   page,
 }) => {
-  const destination = fs.mkdtempSync(
-    path.join(os.tmpdir(), "sharecut-e2e-move-"),
-  );
-  try {
+  await withMoveDestination(async (destination) => {
+    const serverErrors = trackServerErrors(page);
     await withShareableProject(async (projectPath) => {
       const movedPath = path.join(
         destination,
@@ -205,8 +229,7 @@ test("Settings opens the confirmed destination after the browser stays on the ol
       );
       await expect(page.locator(".stage-frame")).toBeVisible();
       expect(moves).toBe(1);
+      expect(serverErrors).toEqual([]);
     });
-  } finally {
-    fs.rmSync(destination, { recursive: true, force: true });
-  }
+  });
 });

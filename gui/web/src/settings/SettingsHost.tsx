@@ -38,6 +38,22 @@ function openEpisode(projectPath: string): void {
   window.location.assign(projectUrl(window.location.href, projectPath));
 }
 
+function reloadEpisode(projectPath: string): void {
+  const target = projectUrl(window.location.href, projectPath);
+  const current = new URL(window.location.href);
+  const next = new URL(target);
+  if (
+    next.origin === current.origin &&
+    next.pathname === current.pathname &&
+    next.search === current.search &&
+    (next.hash !== "" || current.href.includes("#"))
+  ) {
+    window.location.reload();
+    return;
+  }
+  window.location.assign(target);
+}
+
 const PARTIAL_MOVE_CODE = "project_moved_partial";
 const MOVE_REFUSAL_CODES = new Set<string | null>([
   "move_busy_jobs",
@@ -269,7 +285,7 @@ export function SettingsHost() {
                 movedTo === null && unconfirmed !== null
                   ? {
                       chosenFolder: unconfirmed.chosen,
-                      onReloadAndCheck: () => openEpisode(projectPath),
+                      onReloadAndCheck: () => reloadEpisode(projectPath),
                     }
                   : undefined,
               onOpenMovedEpisode:
