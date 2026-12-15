@@ -108,6 +108,36 @@ describe("searchPaletteCommands", () => {
     ]);
   });
 
+  it("ranks a description-only match below title and keyword matches", () => {
+    const list = [
+      cmd("a.described", "Alpha", "view", { description: "Reverses it" }),
+      cmd("b.keyword", "Beta", "view", { keywords: ["reverse"] }),
+      cmd("c.title", "Reverse gamma", "view"),
+    ];
+    expect(ids(searchPaletteCommands(list, "reverse"))).toEqual([
+      "c.title",
+      "b.keyword",
+      "a.described",
+    ]);
+  });
+
+  it("keeps a query whose words are split between title and description in its title tier", () => {
+    const list = [
+      cmd("a.described", "Alpha", "view", {
+        description: "Sends the export range elsewhere",
+      }),
+      cmd("b.title", "Export selected range", "view"),
+      cmd("c.partial", "Export deliverables", "view", {
+        description: "Sends the range",
+      }),
+    ];
+    expect(ids(searchPaletteCommands(list, "export range"))).toEqual([
+      "b.title",
+      "c.partial",
+      "a.described",
+    ]);
+  });
+
   it("finds nothing for a word no command has", () => {
     expect(searchPaletteCommands(COMMANDS, "xylophone")).toEqual([]);
   });

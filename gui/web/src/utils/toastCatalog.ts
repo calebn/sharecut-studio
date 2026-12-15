@@ -47,6 +47,11 @@ export const TOAST_COPY = {
   "deliver.exportCopyNoPicker":
     "This computer couldn't open a save dialog. Use Download in your browser.",
   "deliver.exportCopySaved": "Export copy saved.",
+  "deliver.exportFormatsFailed": (detail: string) =>
+    detail
+      ? `Export formats did not load. ${detail}`
+      : "Export formats did not load.",
+  "deliver.exportFormatsLoading": "Loading export formats…",
   "deliver.exportFailed": (detail: string) => `Export failed. ${detail}`,
   "deliver.exportLostTrack":
     "Lost track of the export. It may still finish; check Deliver.",

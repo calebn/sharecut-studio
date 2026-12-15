@@ -502,6 +502,7 @@ export function ExportFlowProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const reload = useCallback(() => {
+    setSettingsError(null);
     invalidateRead();
     generation.current += 1;
     setReloads(generation.current);
