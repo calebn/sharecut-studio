@@ -173,11 +173,7 @@ export function TimelineChooser({
   // and then the focused chip is the active one.
   const lifted = !view.fingerDown && view.over === null && !focusMoved;
   const over =
-    view.over !== null
-      ? String(view.over)
-      : lifted || !focusMoved
-        ? null
-        : focused;
+    view.over !== null ? String(view.over) : focusMoved ? focused : null;
   const spoke = useRef(false);
   useEffect(() => {
     if (!lifted || spoke.current) return;
