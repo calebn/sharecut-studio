@@ -443,11 +443,16 @@ describe("ScriptHost Find", () => {
     await userEvent.click(screen.getByRole("button", { name: "Cut all 4" }));
     await waitFor(() => expect(submitDocumentCommand).toHaveBeenCalledTimes(1));
     const [path, type, payload] = vi.mocked(submitDocumentCommand).mock
-      .calls[0] as [string, string, { action: string; targets: unknown[] }];
-    expect([path, type, payload.action]).toEqual([
+      .calls[0] as [
+      string,
+      string,
+      { action: string; mode: string; targets: unknown[] },
+    ];
+    expect([path, type, payload.action, payload.mode]).toEqual([
       "/tmp/ep",
       "EditSelectedRange",
       "cut",
+      "ripple",
     ]);
     expect(
       payload.targets.map((target) => {

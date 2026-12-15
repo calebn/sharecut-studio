@@ -101,6 +101,9 @@ export type ProjectJson = {
     >;
   };
   pending_edits: { id: string; source_start: number }[];
+  timeline_duration_sec: number;
+  edit_impact: { total_removed_sec: number };
+  applied_edits: { records: { params: Record<string, unknown> }[] };
 };
 
 export function selectedClipHit(page: Page, id: string) {

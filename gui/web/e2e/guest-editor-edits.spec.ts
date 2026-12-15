@@ -35,8 +35,6 @@ const PROOF_DIR = process.env.UI_PROOF_DIR;
 const COUNT_ERROR = "The review reply is missing its affected edit count.";
 const HELD_REASON =
   "that part of the recording is no longer in one piece on the timeline";
-const CUT_SEAM_SENTENCE =
-  "This cut can't be put back on its own. Undo takes back your own latest change; for anything else, ask the host.";
 
 type Served = {
   clips: {
@@ -408,7 +406,7 @@ test("an Editor keeps a Commenter's suggestion without a false error and the hos
   );
 });
 
-test("an Editor puts back the host's approved cut, and reads why their own range cut can't be put back", async ({
+test("an Editor puts back the host's approved cut and their own Script cut", async ({
   browser,
 }) => {
   await withSharedProject(
@@ -455,13 +453,18 @@ test("an Editor puts back the host's approved cut, and reads why their own range
       await selectWord(guest!, word(guest!, "moody").first());
       await pressCut(guest!, "EditSelectedRange");
       await expect(seam).toHaveCount(3);
+      const lengths = async () =>
+        (await spans(host!, projectPath, "reference")).length;
+      const cutLength = await lengths();
       await seam.last().click();
       const keep = bar(guest!).getByRole("button", {
         name: "Keep",
         exact: true,
       });
-      await expect(keep).toBeDisabled();
-      await expect(bar(guest!)).toContainText(CUT_SEAM_SENTENCE);
+      await expect(keep).toBeEnabled();
+      await keep.click();
+      await expect(seam).toHaveCount(4);
+      await expect.poll(lengths).toBeGreaterThan(cutLength);
       await expect(guest!.getByRole("dialog")).toHaveCount(0);
     },
   );

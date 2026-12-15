@@ -79,6 +79,7 @@ describe.each([
         "EditSelectedRange",
         {
           action: "cut",
+          mode: "ripple",
           targets: [expect.objectContaining({ track_ids: ["host"] })],
         },
       );

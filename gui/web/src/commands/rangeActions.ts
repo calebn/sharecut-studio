@@ -38,6 +38,7 @@ import { openCommentDraft } from "./comments";
 import { cutToastOf, selectedWordsOf } from "./cutToastHost";
 import { registerCommand } from "./execute";
 import { commandLabel } from "./labels";
+import { peerSpeechCutLine } from "./peerSpeechCut";
 import { rememberConsumedRange } from "./rangeUndo";
 import { submitRangeEdit } from "./submitRangeEdit";
 import type { ExecuteResult } from "./types";
@@ -264,7 +265,16 @@ export async function runRangeAction(
         state.setAfterCut(pendingAfterCut);
       }
       const offlineAtSend = navigator.onLine === false;
-      const result = await submitRangeEdit(action, [target]);
+      const knownRecords = new Set(
+        state.project.applied_edits.records.map((record) => record.id),
+      );
+      const result = await submitRangeEdit(
+        action,
+        [target],
+        action === "cut" && selection?.kind === "transcriptRange"
+          ? "ripple"
+          : "gap",
+      );
       const live = useDawStore.getState();
       if (live.projectEpoch !== epoch) return { status: "ok" };
       if (action === "cut" && applies && result.type === "Applied") {
@@ -331,7 +341,19 @@ export async function runRangeAction(
           result.type === "Applied"
         )
           rememberConsumedRange(replyHistoryHead(result), selection);
-        const shown = result.type === "Applied" ? cutToast : null;
+        const peerLine =
+          result.type === "Applied" && cutToast
+            ? peerSpeechCutLine(
+                useDawStore.getState().project?.applied_edits.records ?? [],
+                knownRecords,
+              )
+            : null;
+        const shown =
+          result.type === "Applied" && cutToast
+            ? peerLine
+              ? { ...cutToast, message: `${cutToast.message} · ${peerLine}` }
+              : cutToast
+            : null;
         const current = useDawStore.getState();
         if (
           editVisit !== null &&

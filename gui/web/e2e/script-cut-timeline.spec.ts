@@ -6,11 +6,13 @@ import {
 } from "./liveProject";
 import { switchE2eProject } from "./shareableProject";
 import { openPanel, openProject } from "./stageNav";
-import { projectJson } from "./touchTimeline";
+import { type ProjectJson, projectJson } from "./touchTimeline";
+
+type Clip = ProjectJson["clips"]["tracks"][string][number];
 
 test.use({ viewport: { width: 1024, height: 576 }, deviceScaleFactor: 2 });
 
-test("a Script cut keeps the timeline geometry and waveforms through the edit", async ({
+test("a Script cut closes every lane and keeps the timeline geometry and waveforms through the edit", async ({
   page,
 }) => {
   const fixture = createRelocatedE2eProject("sharecut-e2e-script-cut-");
@@ -117,9 +119,42 @@ test("a Script cut keeps the timeline geometry and waveforms through the edit", 
     expect(frames.length).toBeGreaterThan(2);
     for (const frame of frames) expect(frame).toEqual(baseline);
     const after = await projectJson(page, fixture.projectPath);
-    expect(after.clips.tracks.reference?.length).toBeGreaterThan(
-      before.clips.tracks.reference?.length ?? 0,
+    const removed = 60 - after.timeline_duration_sec;
+    expect(removed).toBeGreaterThan(0);
+    for (const lane of ["reference", "guest"]) {
+      const clips = after.clips.tracks[lane] ?? [];
+      expect(clips).toHaveLength(2);
+      const [head, tail] = clips as [Clip, Clip];
+      expect(head.timeline_start).toBe(0);
+      expect(tail.timeline_start).toBeCloseTo(head.source_end, 3);
+      expect(tail.source_start - head.source_end).toBeCloseTo(removed, 3);
+      expect(
+        tail.timeline_start + (tail.source_end - tail.source_start),
+      ).toBeCloseTo(after.timeline_duration_sec, 3);
+    }
+    expect(after.edit_impact.total_removed_sec).toBeCloseTo(removed, 3);
+    expect(after.applied_edits.records).toHaveLength(1);
+    expect(after.applied_edits.records[0]?.params).not.toHaveProperty(
+      "exact_range",
     );
+    await page
+      .getByRole("button", { name: "Undo", exact: true })
+      .first()
+      .click();
+    await expect
+      .poll(async () => {
+        const undone = await projectJson(page, fixture.projectPath);
+        return [
+          undone.timeline_duration_sec,
+          undone.clips.tracks.reference?.length,
+          undone.clips.tracks.guest?.length,
+        ];
+      })
+      .toEqual([
+        60,
+        before.clips.tracks.reference?.length,
+        before.clips.tracks.guest?.length,
+      ]);
   } finally {
     await switchE2eProject(e2eProjectPath);
     removeRelocatedE2eProject(fixture.workspaceDir);
