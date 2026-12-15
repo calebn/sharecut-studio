@@ -12,8 +12,8 @@ import pytest
 
 import bleed_helpers as bh
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.align_lag_steps import lane_shift
 from podcast_mcp.edits.conversation_align import (
-    _lane_shift,
     _timing_for,
     align_artifact_path,
     apply_alignment_plans,
@@ -672,7 +672,7 @@ def _audra(ws: ProjectWorkspace) -> Clip:
 
 
 def _rerun_without_steps(ws: ProjectWorkspace) -> None:
-    with patch("podcast_mcp.edits.conversation_align._stepped_lanes", return_value={}):
+    with patch("podcast_mcp.edits.align_lag_steps.stepped_lanes", return_value={}):
         result = plan_conversation_alignment(ws.project, defaults=load_defaults())
     apply_alignment_plans(ws.project, result, defaults=load_defaults())
 
@@ -693,7 +693,7 @@ def test_a_rerun_with_no_steps_clears_the_timing_of_a_lane_it_moves(
 ) -> None:
     PipelineService(stepped).run(only_step="align_tracks", unattended=True)
     clip = _audra(stepped)
-    mean = _lane_shift([clip])
+    mean = lane_shift([clip])
     clip.timeline_start += 0.15
 
     _rerun_without_steps(stepped)

@@ -106,7 +106,9 @@ def write_wav(path: Path, samples: np.ndarray) -> None:
         out.writeframes(pcm.tobytes())
 
 
-def workspace(tmp_path: Path, audio: dict[str, np.ndarray]) -> ProjectWorkspace:
+def workspace(
+    tmp_path: Path, audio: dict[str, np.ndarray], *, duration_sec: float = DURATION_SEC
+) -> ProjectWorkspace:
     ws = ProjectWorkspace.create(tmp_path / "ep")
     project = ws.project
     for name in SPEAKERS:
@@ -117,7 +119,7 @@ def workspace(tmp_path: Path, audio: dict[str, np.ndarray]) -> ProjectWorkspace:
                 label=name.title(),
                 role=TrackRole.DIALOGUE,
                 speaker=name.title(),
-                media=MediaAsset(path=f"raw/{name}.wav", duration_sec=DURATION_SEC),
+                media=MediaAsset(path=f"raw/{name}.wav", duration_sec=duration_sec),
             )
         )
         project.clips.append(
@@ -125,7 +127,7 @@ def workspace(tmp_path: Path, audio: dict[str, np.ndarray]) -> ProjectWorkspace:
                 id=f"clip_{name}",
                 track_id=name,
                 source_start=0.0,
-                source_end=DURATION_SEC,
+                source_end=duration_sec,
                 timeline_start=0.0,
             )
         )
