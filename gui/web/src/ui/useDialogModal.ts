@@ -114,12 +114,13 @@ export function useDialogModal({
         return;
       }
       if (mode === "sheet" && focusHeld(panel.ownerDocument)) return;
-      const preferred = initialFocusRef?.current ?? fallbackFocusRef?.current;
-      if (preferred) {
-        preferred.focus();
-        return;
+      const target =
+        initialFocusRef?.current ??
+        fallbackFocusRef?.current ??
+        listFocusable(panel)[0];
+      if (target && panel.ownerDocument.activeElement !== target) {
+        target.focus();
       }
-      listFocusable(panel)[0]?.focus();
     };
     const layer = openOverlay(
       mode === "modal",
