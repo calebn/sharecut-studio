@@ -63,9 +63,9 @@ STEP_DEFS: dict[str, StepMeta] = {
         group="mix",
         title="De-bleed dialogue tracks",
         summary=(
-            "Pre-compression transcript-free acoustic de-bleed across aligned dialogue mics "
-            "(spectral cancellation + phase-invariant power-domain fallback + similarity-protected "
-            "residual expansion)."
+            "Pre-compression acoustic de-bleed across aligned dialogue mics (pass 1 spectral "
+            "cancellation + phase-invariant power-domain fallback + double-talk-protected "
+            "residual expansion; pass 2 post-ASR off-speaker room-tone replacement)."
         ),
         depends_on=("require_align_accept",),
         requires_components=("ffmpeg",),

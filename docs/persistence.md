@@ -184,9 +184,9 @@ Each `timeline.tracks[]` entry may store `balance_basis` beside `gain_db`. The r
 
 ## Inventory
 
-Pre-compression acoustic de-bleed (`debleed_tracks`, format `2.13`) writes per-track
-de-bleeded source WAVs under `artifacts/debleed/<track_id>.wav` (plus restored blends
-under `artifacts/debleed/restore_*.wav` when a clip carries active `bleed_restore` spans)
+Pre-compression acoustic de-bleed (`debleed_tracks`, format `2.13`) writes hash-addressed
+per-track de-bleeded source WAVs under `artifacts/debleed/<track_id>_<hash>.wav` (plus restored blends
+under `artifacts/debleed/restored/<track_id>_<hash>.wav` when a clip carries active `bleed_restore` spans)
 and records metadata in `timeline.tracks[].debleed` (`TrackDebleed`) and
 `timeline.tracks[].debleed_disabled` in the existing episode project and history
 snapshots. Loading a pre-`2.13` project strips retired `transcript_gate`,

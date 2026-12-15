@@ -37,11 +37,11 @@ class DoubleTalkConfig:
     """Tuning for run-level double-talk protection in the Stage 2 expander."""
 
     enabled: bool = True
-    retention_mid_gain_db: float = -3.0
-    retention_span_db: float = 1.0
+    retention_mid_gain_db: float = -3.5
+    retention_span_db: float = 1.5
     min_over_room_db: float = 12.0
     retention_engage_gain_db: float = -4.5
-    retention_engage_percentile: float = 25.0
+    retention_engage_percentile: float = 20.0
     retention_min_frames: int = 20
     retention_min_stage1_db: float = 3.0
     smooth_ms: float = 80.0

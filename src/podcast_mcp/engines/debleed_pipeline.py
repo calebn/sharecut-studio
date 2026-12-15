@@ -1,26 +1,26 @@
-"""Pre-compression multitrack acoustic de-bleed pipeline engine (#5631).
+"""Pre-compression multitrack acoustic de-bleed pipeline engine (#5631, #5695).
 
-Runs the shipped phase-invariant two-stage hybrid de-bleed engine
+Runs the shipped phase-invariant two-stage hybrid waveform engine
 (``debleed_hybrid.apply_hybrid_debleed``) across aligned dialogue tracks after
-``align_tracks`` and before ``extract_room_tone_beds`` / ``fill_gate_holes`` /
-``clean_audio`` / ``compress_tracks`` / ``balance_tracks``:
+``require_align_accept``, and layers post-ASR off-speaker room-tone replacement
+(``debleed_roomtone.apply_off_speaker_room_tone_replacement``) once reconciled
+transcripts exist (pass 2 before ``clean_audio`` / ``assemble_timeline`` or on direct
+``debleed_tracks`` invocation):
 
 - Places each dialogue track's raw audio onto the shared conversation clock
-  (honoring ``align_tracks`` clip placement), processes all tracks together without
-  transcripts, maps each de-bled track back to its source-media clock, and writes
-  ``artifacts/debleed/<track_id>.wav`` atomically.
+  (honoring ``align_tracks`` clip placement), maps each de-bled track back to its
+  source-media clock, and writes ``artifacts/debleed/<track_id>_<hash>.wav`` atomically.
 - Extracts contiguous attenuated source-clock spans (``depth_db >= 6 dB``) so the GUI
   inspector / overlay and ``restore_clip_bleed`` can inspect and selectively bypass
   de-bleed on any passage cleanly.
 - Keeps strict J1 gain invariance and deterministic caching via ``source_sha256`` +
-  ``config_hash`` + peer digests.
+  ``config_hash`` + peer/transcript/room-tone digests.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,30 +28,46 @@ from typing import Any, Literal
 
 import numpy as np
 
+from podcast_mcp.engines.align import load_mono_window
 from podcast_mcp.engines.bleed_restore import active_restore_regions
+from podcast_mcp.engines.debleed_audio_io import (
+    extract_attenuated_spans as extract_attenuated_spans,
+)
+from podcast_mcp.engines.debleed_audio_io import (
+    write_pcm16_mono_wav,
+)
+from podcast_mcp.engines.debleed_audio_io import (
+    write_restored_debleed_wav as write_restored_debleed_wav,
+)
+from podcast_mcp.engines.debleed_envelope import resolve_profiles
 from podcast_mcp.engines.debleed_expander import LagExpanderConfig
 from podcast_mcp.engines.debleed_hybrid import HybridDebleedConfig, apply_hybrid_debleed
+from podcast_mcp.engines.debleed_roomtone import (
+    WordTiming,
+    apply_off_speaker_room_tone_replacement,
+)
 from podcast_mcp.engines.debleed_spectral import SpectralDebleedConfig
 from podcast_mcp.engines.media_probe import probe_media
+from podcast_mcp.engines.room_tone import BedUnavailable, RecordedBedSample, room_tone_bed
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.ungated_audio import load_mono_full
-from podcast_mcp.models import Clip, DebleedSpan, EpisodeProject, Track, TrackDebleed, TrackRole
+from podcast_mcp.models import (
+    Clip,
+    EpisodeProject,
+    Track,
+    TrackDebleed,
+    TrackRole,
+    Transcript,
+)
 from podcast_mcp.models.episode import same_recording
-from podcast_mcp.util.atomic_file import atomic_write
+from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, rms_db
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.hashing import sha256_file
 from podcast_mcp.util.timebase import SourceSec
-from podcast_mcp.util.wav import open_wav, pcm_wav_header
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
-DEBLEED_ENGINE_REV = 2
+DEBLEED_ENGINE_REV = 3
 _DEFAULT_SAMPLE_RATE = 48000
-_SPAN_FRAME_SEC = 0.02
-_SPAN_MIN_DEPTH_DB = 6.0
-_SPAN_MERGE_GAP_SEC = 0.16
-_SPAN_MIN_DURATION_SEC = 0.10
-_RESTORE_FADE_SEC = 0.02
-_NUM_GUARD = 1e-12
 
 
 @dataclass(frozen=True)
@@ -157,187 +173,6 @@ def debleed_payload(project: EpisodeProject, track: Track) -> dict[str, Any]:
     }
 
 
-def extract_attenuated_spans(
-    raw: np.ndarray,
-    processed: np.ndarray,
-    sample_rate: int,
-    *,
-    min_depth_db: float = _SPAN_MIN_DEPTH_DB,
-    merge_gap_sec: float = _SPAN_MERGE_GAP_SEC,
-    min_duration_sec: float = _SPAN_MIN_DURATION_SEC,
-) -> tuple[list[DebleedSpan], float]:
-    """Detect source-clock spans attenuated by at least ``min_depth_db`` and median depth."""
-    n = min(raw.size, processed.size)
-    hop = max(1, round(sample_rate * _SPAN_FRAME_SEC))
-    if n < hop or sample_rate <= 0:
-        return [], 0.0
-    n_frames = n // hop
-    raw_f = raw[: n_frames * hop].astype(np.float64).reshape(n_frames, hop)
-    proc_f = processed[: n_frames * hop].astype(np.float64).reshape(n_frames, hop)
-    raw_rms = np.sqrt(np.mean(raw_f * raw_f, axis=1))
-    proc_rms = np.sqrt(np.mean(proc_f * proc_f, axis=1))
-    peak_rms = float(np.percentile(raw_rms, 95.0)) if raw_rms.size else 0.0
-    if peak_rms <= _NUM_GUARD:
-        return [], 0.0
-    # Ignore pure silence frames far below active audio.
-    audible = raw_rms >= peak_rms * 0.005
-    drop_db = np.zeros(n_frames, dtype=np.float64)
-    drop_db[audible] = 20.0 * np.log10(
-        np.maximum(raw_rms[audible], _NUM_GUARD) / np.maximum(proc_rms[audible], _NUM_GUARD)
-    )
-    active = audible & (drop_db >= min_depth_db)
-    if not np.any(active):
-        return [], 0.0
-
-    raw_runs: list[tuple[int, int]] = []
-    in_run = False
-    start_idx = 0
-    for idx, flag in enumerate(active):
-        if flag and not in_run:
-            start_idx = idx
-            in_run = True
-        elif not flag and in_run:
-            raw_runs.append((start_idx, idx))
-            in_run = False
-    if in_run:
-        raw_runs.append((start_idx, n_frames))
-
-    gap_frames = max(0, round(merge_gap_sec / _SPAN_FRAME_SEC))
-    merged: list[tuple[int, int]] = []
-    for a, b in raw_runs:
-        if merged and a - merged[-1][1] <= gap_frames:
-            merged[-1] = (merged[-1][0], b)
-        else:
-            merged.append((a, b))
-
-    spans: list[DebleedSpan] = []
-    depths: list[float] = []
-    for a, b in merged:
-        start_s = round(a * _SPAN_FRAME_SEC, 4)
-        end_s = round(min(b * _SPAN_FRAME_SEC, n / sample_rate), 4)
-        if end_s - start_s < min_duration_sec:
-            continue
-        depth = float(np.median(drop_db[a:b]))
-        if depth >= min_depth_db:
-            spans.append(DebleedSpan(start_s=start_s, end_s=end_s, depth_db=round(depth, 2)))
-            depths.append(depth)
-    median_depth = round(float(np.median(depths)), 2) if depths else 0.0
-    return spans, median_depth
-
-
-def _write_pcm16_wav(
-    path: Path, samples: np.ndarray, sample_rate: int, *, channels: int = 1
-) -> None:
-    arr = np.asarray(samples)
-    if arr.dtype == np.int16:
-        pcm = arr.astype("<i2", copy=False).tobytes()
-    else:
-        clipped = np.clip(np.asarray(arr, dtype=np.float64), -1.0, 1.0)
-        pcm = np.round(clipped * 32767.0).astype("<i2").tobytes()
-    header = pcm_wav_header(len(pcm), sample_rate=sample_rate, channels=channels)
-
-    def _write(handle: Any) -> None:
-        handle.write(header)
-        handle.write(pcm)
-
-    atomic_write(path, _write)
-
-
-def _write_pcm16_mono_wav(path: Path, samples: np.ndarray, sample_rate: int) -> None:
-    _write_pcm16_wav(
-        path, np.asarray(samples, dtype=np.float64).reshape(-1), sample_rate, channels=1
-    )
-
-
-def _try_read_pcm16_wav(path: Path) -> tuple[int, int, np.ndarray] | None:
-    import wave
-
-    try:
-        with open_wav(path) as handle:
-            if handle.getsampwidth() != 2 or handle.getcomptype() != "NONE":
-                return None
-            sr = handle.getframerate()
-            ch = handle.getnchannels()
-            raw = np.frombuffer(handle.readframes(handle.getnframes()), dtype="<i2")
-            return sr, ch, raw.reshape(-1, ch)
-    except (OSError, wave.Error, EOFError, ValueError):
-        return None
-
-
-def _restore_mask(
-    n: int,
-    sample_rate: int,
-    restore_regions: Sequence[tuple[float, float]],
-    fade_sec: float,
-) -> np.ndarray:
-    mask = np.zeros(n, dtype=np.float64)
-    fade_n = max(0, round(fade_sec * sample_rate))
-    for start_s, end_s in restore_regions:
-        lo = max(0, min(n, round(start_s * sample_rate)))
-        hi = max(lo, min(n, round(end_s * sample_rate)))
-        if hi <= lo:
-            continue
-        w = min(fade_n, (hi - lo) // 2)
-        region_w = np.ones(hi - lo, dtype=np.float64)
-        if w > 0:
-            ramp = 0.5 - 0.5 * np.cos(np.linspace(0.0, math.pi, w))
-            region_w[:w] = ramp
-            region_w[-w:] = ramp[::-1]
-        mask[lo:hi] = np.maximum(mask[lo:hi], region_w)
-    return mask
-
-
-def write_restored_debleed_wav(
-    debleed_path: Path,
-    raw_path: Path,
-    restore_regions: Sequence[tuple[float, float]],
-    out_path: Path,
-    *,
-    fade_sec: float = _RESTORE_FADE_SEC,
-) -> Path:
-    """Blend raw source audio back over ``restore_regions`` on top of ``debleed_path``."""
-    wav_debleed = _try_read_pcm16_wav(debleed_path)
-    wav_raw = _try_read_pcm16_wav(raw_path)
-    if (
-        wav_debleed is not None
-        and wav_raw is not None
-        and wav_debleed[0] == wav_raw[0]
-        and wav_debleed[1] == wav_raw[1]
-    ):
-        sr, ch, deb_i16 = wav_debleed
-        _, _, raw_i16 = wav_raw
-        n = min(deb_i16.shape[0], raw_i16.shape[0])
-        if n == 0:
-            _write_pcm16_wav(out_path, deb_i16, sr, channels=ch)
-            return out_path
-        mask = _restore_mask(n, sr, restore_regions, fade_sec)
-        blended_i16 = deb_i16[:n].copy()
-        nz = mask > 0.0
-        if np.any(nz):
-            m = mask[nz, None]
-            mixed = deb_i16[:n][nz].astype(np.float64) * (1.0 - m) + (
-                raw_i16[:n][nz].astype(np.float64) * m
-            )
-            blended_i16[nz] = np.clip(np.rint(mixed), -32768, 32767).astype("<i2")
-        _write_pcm16_wav(out_path, blended_i16, sr, channels=ch)
-        return out_path
-
-    info = probe_media(debleed_path)
-    sr = info.sample_rate if info is not None and info.sample_rate else _DEFAULT_SAMPLE_RATE
-    debleed_arr = load_mono_full(debleed_path, sample_rate=sr)
-    raw_arr = load_mono_full(raw_path, sample_rate=sr)
-    n = min(debleed_arr.size, raw_arr.size)
-    if n == 0:
-        _write_pcm16_mono_wav(out_path, debleed_arr, sr)
-        return out_path
-    out = debleed_arr[:n].astype(np.float64).copy()
-    raw_f = raw_arr[:n].astype(np.float64)
-    mask = _restore_mask(n, sr, restore_regions, fade_sec)
-    blended = out * (1.0 - mask) + raw_f * mask
-    _write_pcm16_mono_wav(out_path, blended, sr)
-    return out_path
-
-
 def is_primary_track_clip(project: EpisodeProject, track_id: str, clip: Clip) -> bool:
     """Whether ``clip`` reads ``track_id``'s primary recording (``source_id`` None or equivalent)."""
     return None in project.equivalent_source_ids(track_id, clip.source_id)
@@ -435,11 +270,198 @@ def _track_timeline_offset_sec(project: EpisodeProject, track: Track) -> float:
     return float(mapped) if mapped is not None else 0.0
 
 
+def _resolve_track_offsets(
+    project: EpisodeProject, live_tracks: Sequence[tuple[Track, Path]]
+) -> dict[str, float]:
+    """Resolve raw-recording conversation-clock offsets across tracks cleanly.
+
+    Ripple/trim edits shift subsequent clips uniformly on all tracks, so the true raw
+    inter-recording offset ``offset_b - offset_a`` equals ``(tl_b - src_b) - (tl_a - src_a)``
+    over overlapping timeline intervals of primary clips even when ``min(clips)`` sits on
+    opposite sides of an earlier edit. Falls back to per-track first primary clip offset
+    for tracks with no timeline overlap.
+    """
+    primary_clips = {
+        t.id: [
+            c
+            for c in project.clips
+            if c.track_id == t.id and is_primary_track_clip(project, t.id, c)
+        ]
+        for t, _ in live_tracks
+    }
+    base_offsets = {t.id: _track_timeline_offset_sec(project, t) for t, _ in live_tracks}
+    track_ids = [t.id for t, _ in live_tracks]
+    if len(track_ids) < 2:
+        return base_offsets
+
+    # Accumulate overlap-weighted pairwise relative shifts delta(u -> v) = true_v - true_u.
+    adj: dict[str, dict[str, tuple[float, float]]] = {tid: {} for tid in track_ids}
+    for i, tid_a in enumerate(track_ids):
+        for tid_b in track_ids[i + 1 :]:
+            weight_sum = 0.0
+            weighted_delta = 0.0
+            for ca in primary_clips[tid_a]:
+                shift_a = float(ca.timeline_start - ca.source_start)
+                a_end = float(ca.timeline_end)
+                for cb in primary_clips[tid_b]:
+                    ov = min(a_end, float(cb.timeline_end)) - max(
+                        float(ca.timeline_start), float(cb.timeline_start)
+                    )
+                    if ov <= 0.05:
+                        continue
+                    shift_b = float(cb.timeline_start - cb.source_start)
+                    weight_sum += ov
+                    weighted_delta += ov * (shift_b - shift_a)
+            if weight_sum > 0.0:
+                delta = weighted_delta / weight_sum
+                adj[tid_a][tid_b] = (weight_sum, delta)
+                adj[tid_b][tid_a] = (weight_sum, -delta)
+
+    resolved: dict[str, float] = {track_ids[0]: base_offsets[track_ids[0]]}
+    frontier = [track_ids[0]]
+    while frontier:
+        cur = frontier.pop(0)
+        for nxt, (_, delta) in sorted(adj[cur].items(), key=lambda kv: kv[1][0], reverse=True):
+            if nxt in resolved:
+                continue
+            resolved[nxt] = resolved[cur] + delta
+            frontier.append(nxt)
+    for tid in track_ids:
+        resolved.setdefault(tid, base_offsets[tid])
+    return resolved
+
+
+def _primary_transcript(project: EpisodeProject, track_id: str) -> Transcript | None:
+    """Return the primary recording transcript for ``track_id`` if present."""
+    for clip in project.clips:
+        if clip.track_id == track_id and is_primary_track_clip(project, track_id, clip):
+            tr = project.transcript_for_source(track_id, clip.source_id)
+            if tr is not None:
+                return tr
+    return project.transcript_for_source(track_id, None)
+
+
+def _reconciled_transcripts(
+    project: EpisodeProject,
+    live_tracks: Sequence[tuple[Track, Path]],
+    shas: Mapping[str, str],
+) -> dict[str, Transcript] | None:
+    """Return primary transcripts when reconciliation has settled on current media."""
+    if len(live_tracks) < 2 or not project.transcripts or project.last_reconciliation_hash is None:
+        return None
+    by_tid: dict[str, Transcript] = {}
+    for track, _ in live_tracks:
+        tr = _primary_transcript(project, track.id)
+        if tr is None:
+            continue
+        if tr.audio_sha256 is not None and tr.audio_sha256 != shas.get(track.id):
+            continue
+        by_tid[track.id] = tr
+    return by_tid if len(by_tid) >= 2 else None
+
+
+def _v2_state_digest(
+    project: EpisodeProject,
+    live_tracks: Sequence[tuple[Track, Path]],
+    reconciled_trs: Mapping[str, Transcript] | None,
+) -> dict[str, Any] | None:
+    """Compact deterministic digest of reconciled word timing/suppression and room beds."""
+    if reconciled_trs is None:
+        return None
+    word_sig: dict[str, list[tuple[float, float, bool]]] = {}
+    for tid, tr in sorted(reconciled_trs.items()):
+        word_sig[tid] = [
+            (
+                round(float(w.start), 4),
+                round(float(w.end), 4),
+                bool(w.suppressed or w.suspect_hallucination or w.ignored),
+            )
+            for w in tr.words
+            if float(w.end) > float(w.start)
+        ]
+    bed_sig: dict[str, tuple[str, str | None]] = {}
+    for track, _ in live_tracks:
+        if track.room_tone is None or not track.room_tone.path:
+            continue
+        try:
+            bed_path = resolve_under_workspace(project, track.room_tone.path)
+            bed_sha = sha256_file(bed_path) if bed_path.is_file() else None
+        except (OSError, ValueError):
+            bed_sha = None
+        bed_sig[track.id] = (track.room_tone.path, bed_sha)
+    words_sha = hashlib.sha256(json.dumps(word_sig, sort_keys=True).encode()).hexdigest()
+    return {"words": words_sha, "beds": dict(sorted(bed_sig.items()))}
+
+
+def _load_track_room_tone_beds(
+    project: EpisodeProject,
+    live_tracks: Sequence[tuple[Track, Path]],
+    sample_rate: int,
+) -> dict[str, np.ndarray]:
+    """Load verified room-tone beds for live dialogue tracks."""
+    beds: dict[str, np.ndarray] = {}
+    for track, _ in live_tracks:
+        if track.room_tone is None:
+            continue
+        bed_res = room_tone_bed(project, track.id)
+        if isinstance(bed_res, RecordedBedSample):
+            dur = max(0.0, bed_res.end - bed_res.start)
+            if dur > 0.0:
+                arr = load_mono_window(
+                    bed_res.path,
+                    start_sec=bed_res.start,
+                    duration_sec=dur,
+                    sample_rate=sample_rate,
+                )
+                if arr.size > 0:
+                    beds[track.id] = arr
+            continue
+        if isinstance(bed_res, BedUnavailable) and bed_res.cause in {
+            "contaminated_bed",
+            "digital_silence",
+            "unreadable_file",
+            "missing_file",
+        }:
+            continue
+        try:
+            bed_path = resolve_under_workspace(project, track.room_tone.path)
+        except (OSError, ValueError):
+            bed_path = None
+        if bed_path is not None and bed_path.is_file():
+            arr = load_mono_full(bed_path, sample_rate=sample_rate)
+            if arr.size > 0 and rms_db(arr, floor_db=DIGITAL_SILENCE_DB) > DIGITAL_SILENCE_DB + 1.0:
+                beds[track.id] = arr
+    return beds
+
+
+def _aligned_words_by_track(
+    reconciled_trs: Mapping[str, Transcript],
+    starts_samples: Mapping[str, int],
+    sample_rate: int,
+) -> dict[str, list[WordTiming]]:
+    """Map source-clock transcript words onto the shared conversation-clock buffer."""
+    out: dict[str, list[WordTiming]] = {}
+    for tid, tr in reconciled_trs.items():
+        shift_sec = starts_samples.get(tid, 0) / sample_rate
+        out[tid] = [
+            WordTiming(
+                start=float(w.start) + shift_sec,
+                end=float(w.end) + shift_sec,
+                suppressed=bool(w.suppressed or w.suspect_hallucination or w.ignored),
+            )
+            for w in tr.words
+            if float(w.end) > float(w.start)
+        ]
+    return out
+
+
 def _config_digest(
     cfg: HybridDebleedConfig,
     shas: Mapping[str, str],
     offsets: Mapping[str, float],
     sample_rate: int,
+    *,
+    v2_digest: Mapping[str, Any] | None = None,
 ) -> str:
     payload = {
         "rev": DEBLEED_ENGINE_REV,
@@ -452,8 +474,51 @@ def _config_digest(
         "preserve_floor": cfg.residual_expander.preserve_room_floor,
         "sources": dict(sorted(shas.items())),
         "offsets": {k: round(v, 4) for k, v in sorted(offsets.items())},
+        "v2": v2_digest,
     }
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
+
+def _write_debleed_outputs(
+    project: EpisodeProject,
+    live_tracks: Sequence[tuple[Track, Path]],
+    raw_arrays: Mapping[str, np.ndarray],
+    final_aligned: Mapping[str, np.ndarray],
+    starts_samples: Mapping[str, int],
+    shas: Mapping[str, str],
+    cfg_hash: str,
+    regime: str,
+    sample_rate: int,
+    outcomes: list[DebleedTrackOutcome],
+) -> None:
+    """Persist attenuated source-clock WAVs and ``TrackDebleed`` metadata per track."""
+    out_dir = project.artifacts_dir() / "debleed"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ws_root = project.workspace_path().resolve()
+    for track, _ in live_tracks:
+        tid = track.id
+        s0 = starts_samples[tid]
+        raw_arr = raw_arrays[tid]
+        proc_arr = final_aligned[tid][s0 : s0 + raw_arr.size]
+        max_change = float(np.max(np.abs(proc_arr.astype(np.float64) - raw_arr.astype(np.float64))))
+        if max_change <= 1e-6:
+            track.debleed = None
+            outcomes.append(DebleedTrackOutcome(tid, "unchanged", "clean track untouched"))
+            continue
+        out_path = out_dir / f"{tid}_{cfg_hash[:16]}.wav"
+        write_pcm16_mono_wav(out_path, proc_arr, sample_rate)
+        spans, reduction_db = extract_attenuated_spans(raw_arr, proc_arr, sample_rate)
+        rel_path = str(out_path.resolve().relative_to(ws_root))
+        meta = TrackDebleed(
+            path=rel_path,
+            source_sha256=shas[tid],
+            config_hash=cfg_hash,
+            regime=regime,
+            reduction_db=reduction_db,
+            spans=spans,
+        )
+        track.debleed = meta
+        outcomes.append(DebleedTrackOutcome(tid, "applied", None, meta))
 
 
 def run_project_debleed(
@@ -497,8 +562,10 @@ def run_project_debleed(
     ]
     sr = max(sample_rates) if sample_rates else _DEFAULT_SAMPLE_RATE
     shas = {t.id: sha256_file(p) for t, p in live_tracks}
-    offsets = {t.id: _track_timeline_offset_sec(project, t) for t, _ in live_tracks}
-    cfg_hash = _config_digest(cfg, shas, offsets, sr)
+    offsets = _resolve_track_offsets(project, live_tracks)
+    reconciled_trs = _reconciled_transcripts(project, live_tracks, shas)
+    v2_digest = _v2_state_digest(project, live_tracks, reconciled_trs)
+    cfg_hash = _config_digest(cfg, shas, offsets, sr, v2_digest=v2_digest)
 
     if (
         not force
@@ -519,11 +586,15 @@ def run_project_debleed(
     raw_arrays: dict[str, np.ndarray] = {}
     for track, raw_path in live_tracks:
         raw_arrays[track.id] = load_mono_full(raw_path, sample_rate=sr)
+    raw_profiles = resolve_profiles(raw_arrays, sr)
 
     # Place tracks onto a common nonnegative conversation-clock grid.
     min_offset = min(offsets.values())
     starts_samples = {tid: max(0, round((offsets[tid] - min_offset) * sr)) for tid in raw_arrays}
-    total_samples = max(starts_samples[tid] + raw_arrays[tid].size for tid in raw_arrays)
+    active_ranges = {
+        tid: (starts_samples[tid], starts_samples[tid] + raw_arrays[tid].size) for tid in raw_arrays
+    }
+    total_samples = max(end for _, end in active_ranges.values())
     aligned_bufs: dict[str, np.ndarray] = {}
     for tid, arr in raw_arrays.items():
         buf = np.zeros(total_samples, dtype=np.float32)
@@ -531,34 +602,33 @@ def run_project_debleed(
         buf[s0 : s0 + arr.size] = arr
         aligned_bufs[tid] = buf
 
-    result = apply_hybrid_debleed(aligned_bufs, sr, config=cfg)
-
-    out_dir = project.artifacts_dir() / "debleed"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    ws_root = project.workspace_path().resolve()
-    for track, _ in live_tracks:
-        tid = track.id
-        s0 = starts_samples[tid]
-        raw_arr = raw_arrays[tid]
-        proc_arr = result.tracks[tid][s0 : s0 + raw_arr.size]
-        max_change = float(np.max(np.abs(proc_arr.astype(np.float64) - raw_arr.astype(np.float64))))
-        if max_change <= 1e-6:
-            track.debleed = None
-            outcomes.append(DebleedTrackOutcome(tid, "unchanged", "clean track untouched"))
-            continue
-        out_path = out_dir / f"{tid}.wav"
-        _write_pcm16_mono_wav(out_path, proc_arr, sr)
-        spans, reduction_db = extract_attenuated_spans(raw_arr, proc_arr, sr)
-        rel_path = str(out_path.resolve().relative_to(ws_root))
-        meta = TrackDebleed(
-            path=rel_path,
-            source_sha256=shas[tid],
-            config_hash=cfg_hash,
-            regime=result.stage2_regime,
-            reduction_db=reduction_db,
-            spans=spans,
+    result = apply_hybrid_debleed(aligned_bufs, sr, profiles=raw_profiles, config=cfg)
+    final_aligned = result.tracks
+    if reconciled_trs is not None:
+        beds = _load_track_room_tone_beds(project, live_tracks, sr)
+        words_by_track = _aligned_words_by_track(reconciled_trs, starts_samples, sr)
+        v2_res = apply_off_speaker_room_tone_replacement(
+            final_aligned,
+            words_by_track,
+            sr,
+            raw_tracks=aligned_bufs,
+            profiles=raw_profiles,
+            room_tone_beds=beds or None,
+            couplings=result.couplings,
+            active_ranges_samples=active_ranges,
         )
-        track.debleed = meta
-        outcomes.append(DebleedTrackOutcome(tid, "applied", None, meta))
+        final_aligned = v2_res.tracks
 
+    _write_debleed_outputs(
+        project,
+        live_tracks,
+        raw_arrays,
+        final_aligned,
+        starts_samples,
+        shas,
+        cfg_hash,
+        result.stage2_regime,
+        sr,
+        outcomes,
+    )
     return outcomes

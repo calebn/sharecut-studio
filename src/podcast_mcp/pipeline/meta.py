@@ -989,7 +989,7 @@ def step_noop_reason(step_id: str, config: dict[str, Any]) -> str | None:
 
 
 def ordered_step_metas() -> list[dict[str, Any]]:
-    """One entry per occurrence in ORDERED_STEP_NAMES (reconcile appears twice)."""
+    """One entry per occurrence in ORDERED_STEP_NAMES (reconcile and debleed appear twice)."""
     out: list[dict[str, Any]] = []
     for i, name in enumerate(ORDERED_STEP_NAMES):
         meta = _STEP_DEFS[name]

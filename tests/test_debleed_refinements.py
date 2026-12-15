@@ -1,4 +1,4 @@
-"""Unit, synthetic, and J1 gain-invariance tests for #5695 Phase 1 refinements (Variants 1 & 2)."""
+"""Unit, synthetic, and J1 gain-invariance tests for #5695 default V1 + V2 de-bleed refinements."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from tests.test_debleed_candidates import (
 from podcast_mcp.engines.align import load_mono_window
 from podcast_mcp.engines.bleed_diagnose import diagnose_bleed_pair
 from podcast_mcp.engines.debleed_envelope import downsample_for_coupling
-from podcast_mcp.engines.debleed_hybrid import apply_hybrid_debleed, refined_hybrid_config
+from podcast_mcp.engines.debleed_hybrid import HybridDebleedConfig, apply_hybrid_debleed
 from podcast_mcp.engines.debleed_roomtone import (
     OffSpeakerRoomToneConfig,
     WordTiming,
@@ -41,15 +41,13 @@ def _load_speech_pair() -> tuple[np.ndarray, np.ndarray]:
     return ref_full[round(2.0 * SR) : round(8.0 * SR)], gst_full[round(8.0 * SR) : round(14.0 * SR)]
 
 
-def test_default_hybrid_config_stays_baseline_in_phase_one() -> None:
-    """Phase 1 leaves default ``HybridDebleedConfig`` untouched until owner listening sign-off."""
-    cfg_v1 = refined_hybrid_config()
-    assert cfg_v1.spectral.two_timescale_agc is True
-    assert cfg_v1.spectral.overlap_power_protect is True
-    assert cfg_v1.spectral.broadband_mod_cue is True
-    assert cfg_v1.spectral.log_envelope_coupling is True
-    assert cfg_v1.spectral.fast_agc_track is True
-    assert cfg_v1.residual_expander.adaptive_local_ratio is True
+def test_default_hybrid_config_uses_promoted_double_talk_tuning() -> None:
+    """Default ``HybridDebleedConfig`` carries the promoted #5695 double-talk parameters."""
+    cfg = HybridDebleedConfig()
+    assert cfg.residual_expander.double_talk.retention_engage_percentile == 20.0
+    assert cfg.residual_expander.double_talk.retention_mid_gain_db == -3.5
+    assert cfg.residual_expander.double_talk.retention_span_db == 1.5
+    assert cfg.remote_expander.double_talk.retention_engage_percentile == 20.0
 
 
 def test_refined_agc_surge_eliminates_brief_breakthroughs() -> None:
@@ -75,7 +73,7 @@ def test_refined_agc_surge_eliminates_brief_breakthroughs() -> None:
         ).astype(np.float32),
     }
 
-    out_v1 = apply_hybrid_debleed(tracks, SR, config=refined_hybrid_config()).tracks["victim"]
+    out_v1 = apply_hybrid_debleed(tracks, SR).tracks["victim"]
     for label, t0, t1, min_drop_db in (
         ("base", 1.0, 2.8, 22.0),
         ("surge1", 3.0, 3.45, 16.0),
@@ -92,8 +90,8 @@ def test_refined_agc_surge_eliminates_brief_breakthroughs() -> None:
     assert abs(solo_delta) <= 0.5
 
 
-def test_refined_zero_db_combined_overlap_reduces_word_dips() -> None:
-    """Variant 1 limits worst overlap word dip on 0 dB combined calls relative to baseline."""
+def test_zero_db_combined_overlap_preserves_host_words_and_cleans_peer() -> None:
+    """Promoted default hybrid preserves overlapping host speech on 0 dB combined calls."""
     ref_utt, gst_utt = _load_speech_pair()
     total_n = round(20.0 * SR)
     clean_peer = np.zeros(total_n, dtype=np.float32)
@@ -112,28 +110,24 @@ def test_refined_zero_db_combined_overlap_reduces_word_dips() -> None:
         "clean_mic": (clean_peer + _room_noise(total_n, rms=0.0012, seed=112)).astype(np.float32),
     }
 
-    out_v0 = apply_hybrid_debleed(tracks, SR).tracks["combined"]
-    out_v1 = apply_hybrid_debleed(tracks, SR, config=refined_hybrid_config()).tracks["combined"]
+    out = apply_hybrid_debleed(tracks, SR).tracks["combined"]
     step = round(0.1 * SR)
     win_indices = [
         s
         for s in range(round(7.5 * SR), round(12.8 * SR), step)
         if _rms(clean_host[s : s + step]) > 0.01
     ]
-    ch_v0 = [
-        20.0 * math.log10(max(_rms(out_v0[s : s + step]), 1e-12) / _rms(clean_host[s : s + step]))
+    deltas = [
+        20.0 * math.log10(max(_rms(out[s : s + step]), 1e-12) / _rms(clean_host[s : s + step]))
         for s in win_indices
     ]
-    ch_v1 = [
-        20.0 * math.log10(max(_rms(out_v1[s : s + step]), 1e-12) / _rms(clean_host[s : s + step]))
-        for s in win_indices
-    ]
-    assert float(np.mean(ch_v1)) > float(np.mean(ch_v0)) + 1.0
-    assert float(np.min(ch_v1)) >= float(np.min(ch_v0)) + 10.0
+    assert float(np.mean(deltas)) >= -4.5
+    assert float(np.percentile(deltas, 10)) >= -8.5
+    assert float(np.min(deltas)) >= -21.0
 
     peer_sl = slice(round(1.0 * SR), round(6.0 * SR))
     peer_drop = 20.0 * math.log10(
-        _rms(tracks["combined"][peer_sl]) / max(_rms(out_v1[peer_sl]), 1e-12)
+        _rms(tracks["combined"][peer_sl]) / max(_rms(out[peer_sl]), 1e-12)
     )
     assert peer_drop >= 24.0
 
@@ -158,7 +152,7 @@ def test_refined_quiet_codec_bleed_under_heavy_crosstalk_is_detected_and_removed
         "victim": (clean_guest + bleed).astype(np.float32),
     }
 
-    res = apply_hybrid_debleed(tracks, SR, config=refined_hybrid_config())
+    res = apply_hybrid_debleed(tracks, SR)
     cpl = res.couplings[("victim", "peer")]
     assert cpl.coherent
     assert cpl.envelope_ncc >= 0.55
@@ -205,7 +199,7 @@ def test_refined_peer_laughter_suppressed_while_victim_laughter_preserved() -> N
         ),
     }
 
-    out = apply_hybrid_debleed(tracks, SR, config=refined_hybrid_config()).tracks["victim"]
+    out = apply_hybrid_debleed(tracks, SR).tracks["victim"]
     p_laugh_sl = slice(round(7.5 * SR), round(10.3 * SR))
     v_laugh_sl = slice(round(14.2 * SR), round(15.5 * SR))
     peer_laugh_drop = 20.0 * math.log10(
@@ -238,9 +232,8 @@ def test_refined_hybrid_debleed_is_j1_gain_invariant(gain_db: float) -> None:
         "peer": tracks_0["peer"].copy(),
         "victim": (tracks_0["victim"] * scale).astype(np.float32),
     }
-    cfg = refined_hybrid_config()
-    out_0 = apply_hybrid_debleed(tracks_0, SR, config=cfg).tracks["victim"]
-    out_s = apply_hybrid_debleed(tracks_s, SR, config=cfg).tracks["victim"]
+    out_0 = apply_hybrid_debleed(tracks_0, SR).tracks["victim"]
+    out_s = apply_hybrid_debleed(tracks_s, SR).tracks["victim"]
     expected = out_0 * scale
     diff_rms = _rms(expected - out_s)
     rel_err_db = 20.0 * math.log10(max(diff_rms, 1e-12) / max(_rms(expected), 1e-12))
@@ -364,9 +357,7 @@ def test_refined_avoids_false_double_talk_lock_on_real_lab_bleed_session() -> No
     v_sess = np.concatenate([v[:m] for v, m in zip(v_parts, lens, strict=True)])
     p_sess = np.concatenate([p[:m] for p, m in zip(p_parts, lens, strict=True)])
 
-    res_v1 = apply_hybrid_debleed(
-        {"caleb": v_sess, "audra": p_sess}, SR, config=refined_hybrid_config()
-    )
+    res_v1 = apply_hybrid_debleed({"caleb": v_sess, "audra": p_sess}, SR)
     rv, sr8 = downsample_for_coupling(v_sess, SR)
     pv, _ = downsample_for_coupling(res_v1.tracks["caleb"], SR)
     rp, _ = downsample_for_coupling(p_sess, SR)
@@ -375,3 +366,96 @@ def test_refined_avoids_false_double_talk_lock_on_real_lab_bleed_session() -> No
     )
     assert diag.reduction_db is not None and diag.reduction_db >= 10.0
     assert diag.own_speech_preservation_score >= 0.88
+
+
+def test_post_asr_room_tone_leaves_clean_isolated_and_reverse_mics_untouched() -> None:
+    """Isolated tracks and clean mics paired with a combined track keep zero V2 spans."""
+    ref_utt, gst_utt = _load_speech_pair()
+    n = round(14.0 * SR)
+    host = np.zeros(n, dtype=np.float32)
+    guest = np.zeros(n, dtype=np.float32)
+    host[round(0.5 * SR) : round(0.5 * SR) + ref_utt.size] += ref_utt
+    guest[round(7.5 * SR) : round(7.5 * SR) + gst_utt.size] += gst_utt
+    isolated = {
+        "host": (host + _room_noise(n, rms=0.0018, seed=501)).astype(np.float32),
+        "guest": (guest + _room_noise(n, rms=0.0018, seed=502)).astype(np.float32),
+    }
+    words = {
+        "host": [WordTiming(0.6 + 0.4 * k, 0.95 + 0.4 * k) for k in range(14)],
+        "guest": [WordTiming(7.6 + 0.4 * k, 7.95 + 0.4 * k) for k in range(14)],
+    }
+    iso_res = apply_off_speaker_room_tone_replacement(
+        isolated, words, SR, raw_tracks=isolated, config=OffSpeakerRoomToneConfig(min_span_sec=1.5)
+    )
+    assert iso_res.spans == ()
+    assert np.allclose(iso_res.tracks["host"], isolated["host"])
+    assert np.allclose(iso_res.tracks["guest"], isolated["guest"])
+
+    # Clean mic paired with a combined call track keeps clean_mic 100% untouched.
+    combined_pair = {
+        "clean_mic": isolated["host"],
+        "combined": (
+            isolated["guest"]
+            + _delayed(
+                _phase_scramble_codec_copy(host, SR, rolloff_hz=4500.0, seed=503), 3.0, 0.0, SR
+            )
+        ).astype(np.float32),
+    }
+    rev_res = apply_off_speaker_room_tone_replacement(
+        combined_pair,
+        {"clean_mic": words["host"], "combined": words["guest"]},
+        SR,
+        raw_tracks=combined_pair,
+        config=OffSpeakerRoomToneConfig(min_span_sec=1.5),
+    )
+    assert all(s.track_id == "combined" for s in rev_res.spans)
+    assert np.allclose(rev_res.tracks["clean_mic"], combined_pair["clean_mic"])
+
+
+def test_post_asr_room_tone_ignores_out_of_media_zero_padding() -> None:
+    """Out-of-media zero padding on offset tracks must never become V2 replacement room tone."""
+    ref_utt, gst_utt = _load_speech_pair()
+    pad_sec = 8.0
+    pad_n = round(pad_sec * SR)
+    total_n = round(22.0 * SR)
+    peer = np.zeros(total_n, dtype=np.float32)
+    peer[pad_n + round(0.5 * SR) : pad_n + round(0.5 * SR) + ref_utt.size] += ref_utt
+    victim_live = np.zeros(total_n - pad_n, dtype=np.float32)
+    victim_live[round(8.0 * SR) : round(8.0 * SR) + round(4.5 * SR)] += gst_utt[: round(4.5 * SR)]
+    victim_live = (
+        victim_live
+        + _room_noise(victim_live.size, rms=0.0020, seed=601)
+        + _delayed(
+            _phase_scramble_codec_copy(peer[pad_n:], SR, rolloff_hz=4500.0, seed=602),
+            4.0,
+            -10.0,
+            SR,
+        )
+    ).astype(np.float32)
+    victim_padded = np.r_[np.zeros(pad_n, dtype=np.float32), victim_live]
+    tracks = {
+        "peer": (peer + _room_noise(total_n, rms=0.0015, seed=603)).astype(np.float32),
+        "victim": victim_padded,
+    }
+    words = {
+        "peer": [WordTiming(pad_sec + 0.6 + 0.4 * k, pad_sec + 0.95 + 0.4 * k) for k in range(14)],
+        "victim": [WordTiming(pad_sec + 8.1, pad_sec + 12.3, suppressed=False)],
+    }
+    from podcast_mcp.engines.debleed_envelope import resolve_profiles
+
+    live_profs = resolve_profiles({"peer": tracks["peer"], "victim": victim_live}, SR)
+    res = apply_off_speaker_room_tone_replacement(
+        tracks,
+        words,
+        SR,
+        raw_tracks=tracks,
+        profiles=live_profs,
+        active_ranges_samples={"peer": (0, total_n), "victim": (pad_n, total_n)},
+        config=OffSpeakerRoomToneConfig(min_span_sec=1.5),
+    )
+    assert np.allclose(res.tracks["victim"][:pad_n], 0.0)
+    for span in res.spans:
+        assert span.track_id == "victim"
+        assert span.start_sec >= pad_sec - 1e-6
+        sl = slice(round((span.start_sec + 0.08) * SR), round((span.end_sec - 0.08) * SR))
+        assert _rms(res.tracks["victim"][sl]) >= 0.0008

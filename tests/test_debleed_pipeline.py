@@ -75,10 +75,20 @@ def test_debleed_tracks_step_runs_pre_compression_after_align() -> None:
     idx_align = STEP_NAMES.index("require_align_accept")
     idx_debleed = STEP_NAMES.index("debleed_tracks")
     idx_room_tone = STEP_NAMES.index("extract_room_tone_beds")
+    idx_reconcile = STEP_NAMES.index("reconcile_transcript")
     idx_clean = STEP_NAMES.index("clean_audio")
     idx_compress = STEP_NAMES.index("compress_tracks")
     idx_balance = STEP_NAMES.index("balance_tracks")
-    assert idx_align < idx_debleed < idx_room_tone < idx_clean < idx_compress < idx_balance
+    assert (
+        idx_align
+        < idx_debleed
+        < idx_room_tone
+        < idx_reconcile
+        < idx_clean
+        < idx_compress
+        < idx_balance
+    )
+    assert STEP_NAMES[idx_clean - 1] == "debleed_tracks"
 
 
 def test_debleed_pipeline_caches_and_supports_undo_redo_and_track_bypass(tmp_path: Path) -> None:
@@ -469,3 +479,307 @@ def test_placement_path_cache_and_early_debleed_exit(tmp_path: Path, monkeypatch
     assert srcs[1] == debleed_path.resolve()
     assert srcs[3] == debleed_path.resolve()
     assert srcs[2] != debleed_path.resolve() and srcs[2] != raw_host and srcs[2].is_file()
+
+
+def _write_mono_pcm16_wav(path: Path, samples: np.ndarray, sample_rate: int) -> None:
+    import wave
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pcm = np.clip(np.rint(np.asarray(samples, dtype=np.float64) * 32767.0), -32768, 32767).astype(
+        "<i2"
+    )
+    with wave.open(str(path), "wb") as wf:
+        wf.setparams((1, 2, sample_rate, 0, "NONE", "not compressed"))
+        wf.writeframes(pcm.tobytes())
+
+
+def _build_v2_pipeline_project(
+    ws_dir: Path, *, gain_shift_db: float = 0.0
+) -> tuple[Path, np.ndarray, np.ndarray, tuple[int, int]]:
+    from tests.test_debleed_candidates import (
+        ALIGNED_DIR,
+        SR,
+        _delayed,
+        _phase_scramble_codec_copy,
+        _room_noise,
+    )
+
+    from podcast_mcp.models import Transcript, TranscriptWord
+    from podcast_mcp.util.dsp import db_to_amplitude
+
+    ref_full = load_mono_window(
+        ALIGNED_DIR / "raw" / "reference.wav", start_sec=0.0, duration_sec=14.0, sample_rate=SR
+    )
+    gst_full = load_mono_window(
+        ALIGNED_DIR / "raw" / "guest.wav", start_sec=0.0, duration_sec=14.0, sample_rate=SR
+    )
+    ref_utt = ref_full[round(2.0 * SR) : round(8.0 * SR)]
+    gst_utt = gst_full[round(8.0 * SR) : round(14.0 * SR)]
+
+    n = round(16.0 * SR)
+    peer = np.zeros(n, dtype=np.float32)
+    peer[round(0.5 * SR) : round(0.5 * SR) + ref_utt.size] += ref_utt
+    peer[round(6.0 * SR) : round(6.0 * SR) + round(3.0 * SR)] += ref_utt[: round(3.0 * SR)]
+
+    victim_own = np.zeros(n, dtype=np.float32)
+    victim_own[round(10.0 * SR) : round(10.0 * SR) + round(4.5 * SR)] += gst_utt[: round(4.5 * SR)]
+    rng = np.random.default_rng(404)
+    laugh_i0, laugh_i1 = round(4.3 * SR), round(4.8 * SR)
+    victim_own[laugh_i0:laugh_i1] += (
+        rng.standard_normal(laugh_i1 - laugh_i0) * np.hanning(laugh_i1 - laugh_i0) * 0.04
+    ).astype(np.float32)
+
+    room_bed = _room_noise(round(3.0 * SR), rms=0.0018, seed=405)
+    v_floor = _room_noise(n, rms=0.0018, seed=406)
+    bleed = _delayed(
+        _phase_scramble_codec_copy(peer, SR, rolloff_hz=4500.0, seed=407), 4.0, -10.0, SR
+    )
+    scale = float(db_to_amplitude(gain_shift_db))
+    peer_wav = (peer + _room_noise(n, rms=0.0015, seed=408)).astype(np.float32)
+    victim_wav = ((victim_own + v_floor + bleed) * scale).astype(np.float32)
+    scaled_bed = (room_bed * scale).astype(np.float32)
+
+    raw_dir = ws_dir / "raw"
+    _write_mono_pcm16_wav(raw_dir / "host.wav", peer_wav, SR)
+    _write_mono_pcm16_wav(raw_dir / "guest.wav", victim_wav, SR)
+    _write_mono_pcm16_wav(raw_dir / "guest_bed.wav", scaled_bed, SR)
+
+    project = EpisodeProject.create("v2_ep", str(ws_dir))
+    for tid, fname in (("host", "raw/host.wav"), ("guest", "raw/guest.wav")):
+        project.timeline.tracks.append(
+            Track(
+                id=tid,
+                label=tid.title(),
+                role=TrackRole.DIALOGUE,
+                speaker=tid.title(),
+                media=MediaAsset(path=fname, duration_sec=16.0, sample_rate=SR, channels=1),
+                room_tone=(
+                    MediaAsset(
+                        path="raw/guest_bed.wav", duration_sec=3.0, sample_rate=SR, channels=1
+                    )
+                    if tid == "guest"
+                    else None
+                ),
+            )
+        )
+        project.timeline.clips.append(
+            Clip(
+                id=f"clip_{tid}",
+                track_id=tid,
+                source_start=0.0,
+                source_end=16.0,
+                timeline_start=0.0,
+            )
+        )
+    project.transcripts.extend(
+        [
+            Transcript(
+                track_id="host",
+                words=[
+                    TranscriptWord(text="hello", start=0.6 + 0.4 * k, end=0.95 + 0.4 * k)
+                    for k in range(20)
+                ],
+            ),
+            Transcript(
+                track_id="guest",
+                words=[
+                    TranscriptWord(text="bleed", start=1.2, end=1.8, suppressed=False),
+                    TranscriptWord(text="reply", start=10.1, end=14.3, suppressed=False),
+                ],
+            ),
+        ]
+    )
+    proj_file = ws_dir / EPISODE_PROJECT_FILENAME
+    save_project(project, proj_file)
+    return proj_file, victim_wav, scaled_bed, (laugh_i0, laugh_i1)
+
+
+def test_debleed_pipeline_runs_v2_post_reconcile_room_tone_replacement(tmp_path: Path) -> None:
+    """Pass 1 skips unreconciled V2, Pass 2 replaces off-speaker spans and protects laughs."""
+    import math
+
+    from tests.test_debleed_candidates import SR
+
+    proj_file, victim_raw, room_bed, (laugh_i0, laugh_i1) = _build_v2_pipeline_project(
+        tmp_path / "ep"
+    )
+    ws = ProjectWorkspace.open(proj_file)
+    svc = AnalysisService(ws)
+
+    # Pass 1 before reconcile_transcript: runs V1 only (unreconciled bleed word stays safe).
+    with write_grant(WriteGrantKind.DISPATCHER):
+        pass1 = svc.debleed_tracks()
+    assert pass1["applied_count"] >= 1
+    guest = ws.project.track_by_id("guest")
+    assert guest is not None and guest.debleed is not None
+    v1_hash = guest.debleed.config_hash
+    v1_wav = load_mono_window(
+        current_debleed_path(ws.project, guest), start_sec=0.0, duration_sec=16.0, sample_rate=SR
+    )
+
+    # Simulate reconcile_transcript suppressing the bleed hallucination and recording hash.
+    guest_tr = ws.project.transcript_for_source("guest", None)
+    assert guest_tr is not None
+    guest_tr.words[0].suppressed = True
+    ws.project.last_reconciliation_hash = "reconciled-v2-hash"
+    ws.project.reconciliation_stale = False
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.save()
+
+    # Pass 2 detects reconciled state + room bed and applies V2 replacement cleanly.
+    with write_grant(WriteGrantKind.DISPATCHER):
+        pass2 = svc.debleed_tracks()
+    assert pass2["applied_count"] >= 1
+    guest2 = ws.project.track_by_id("guest")
+    assert guest2 is not None and guest2.debleed is not None
+    assert guest2.debleed.config_hash != v1_hash
+    v2_wav = load_mono_window(
+        current_debleed_path(ws.project, guest2), start_sec=0.0, duration_sec=16.0, sample_rate=SR
+    )
+
+    # Off-speaker turn (0.8..3.8s) settles smoothly onto the guest room floor without dropouts.
+    off_sl = slice(round(1.0 * SR), round(3.8 * SR))
+    bed_rms = math.sqrt(float(np.mean(room_bed.astype(np.float64) ** 2)))
+    v2_off_rms = math.sqrt(float(np.mean(v2_wav[off_sl].astype(np.float64) ** 2)))
+    assert v2_off_rms <= bed_rms * 1.4
+    assert np.allclose(v1_wav[off_sl], v2_wav[off_sl], atol=1e-4) is False
+
+    # Untranscribed victim laugh (4.3..4.8s) and recognized speech (10.1..14.3s) stay intact
+    # across V2 room-tone replacement.
+    v1_laugh_rms = math.sqrt(float(np.mean(v1_wav[laugh_i0:laugh_i1].astype(np.float64) ** 2)))
+    v2_laugh_rms = math.sqrt(float(np.mean(v2_wav[laugh_i0:laugh_i1].astype(np.float64) ** 2)))
+    assert abs(20.0 * math.log10(v2_laugh_rms / v1_laugh_rms)) <= 0.15
+
+    own_sl = slice(round(10.1 * SR), round(14.3 * SR))
+    raw_own_rms = math.sqrt(float(np.mean(victim_raw[own_sl].astype(np.float64) ** 2)))
+    v2_own_rms = math.sqrt(float(np.mean(v2_wav[own_sl].astype(np.float64) ** 2)))
+    assert abs(20.0 * math.log10(v2_own_rms / raw_own_rms)) <= 0.25
+
+    # Re-running hits cache immediately when reconciled transcripts and beds are unchanged.
+    with write_grant(WriteGrantKind.DISPATCHER):
+        pass3 = svc.debleed_tracks()
+    assert pass3["applied_count"] == 0
+    assert pass3["cached_count"] >= 1
+
+
+def test_run_project_debleed_v2_is_j1_gain_invariant(tmp_path: Path) -> None:
+    """Full V1+V2 ``run_project_debleed`` keeps identical spans and scaling at -12 dB."""
+    import math
+
+    from tests.test_debleed_candidates import SR
+
+    from podcast_mcp.util.dsp import db_to_amplitude
+
+    p0_file, _, _, _ = _build_v2_pipeline_project(tmp_path / "ep0", gain_shift_db=0.0)
+    p12_file, _, _, _ = _build_v2_pipeline_project(tmp_path / "ep12", gain_shift_db=-12.0)
+    defaults = load_defaults()
+
+    proj0 = load_project(p0_file)
+    proj12 = load_project(p12_file)
+    for proj in (proj0, proj12):
+        tr = proj.transcript_for_source("guest", None)
+        assert tr is not None
+        tr.words[0].suppressed = True
+        proj.last_reconciliation_hash = "reconciled-j1"
+
+    run_project_debleed(proj0, defaults)
+    run_project_debleed(proj12, defaults)
+    g0 = proj0.track_by_id("guest")
+    g12 = proj12.track_by_id("guest")
+    assert g0 is not None and g0.debleed is not None
+    assert g12 is not None and g12.debleed is not None
+
+    out0 = load_mono_window(
+        current_debleed_path(proj0, g0), start_sec=0.0, duration_sec=16.0, sample_rate=SR
+    )
+    out12 = load_mono_window(
+        current_debleed_path(proj12, g12), start_sec=0.0, duration_sec=16.0, sample_rate=SR
+    )
+    expected = out0.astype(np.float64) * db_to_amplitude(-12.0)
+    diff_rms = math.sqrt(float(np.mean((expected - out12.astype(np.float64)) ** 2)))
+    exp_rms = math.sqrt(float(np.mean(expected**2)))
+    # Artifacts are PCM16-quantized, bounding residual floor by <1 LSB at -12 dB (~-57 dB).
+    assert 20.0 * math.log10(max(diff_rms, 1e-12) / max(exp_rms, 1e-12)) <= -52.0
+    assert abs(g0.debleed.reduction_db - g12.debleed.reduction_db) <= 0.2
+    assert len(g0.debleed.spans) == len(g12.debleed.spans)
+
+
+def test_debleed_offsets_survive_ripple_cut_and_undo_keeps_distinct_pass1_wav(
+    tmp_path: Path,
+) -> None:
+    """Ripple cuts recover exact raw offsets and Undo keeps Pass 1 hash-addressed WAV intact."""
+    from podcast_mcp.engines.debleed_pipeline import _resolve_track_offsets
+
+    proj_file, _, _, _ = _build_v2_pipeline_project(tmp_path / "ep")
+    ws = ProjectWorkspace.open(proj_file)
+    # Simulate guest starting 5 s later than host followed by a [2.0, 6.0] s ripple cut.
+    ws.project.clips = [
+        Clip(id="h1", track_id="host", source_start=0.0, source_end=2.0, timeline_start=0.0),
+        Clip(id="h2", track_id="host", source_start=6.0, source_end=16.0, timeline_start=2.0),
+        Clip(id="g1", track_id="guest", source_start=1.0, source_end=11.0, timeline_start=2.0),
+    ]
+    live = [
+        (ws.project.track_by_id("host"), Path("h")),
+        (ws.project.track_by_id("guest"), Path("g")),
+    ]
+    offsets = _resolve_track_offsets(ws.project, live)  # type: ignore[arg-type]
+    assert offsets["guest"] - offsets["host"] == pytest.approx(5.0)
+
+    # Restore aligned full clips and verify hash-addressed Pass 1 vs Pass 2 Undo integrity.
+    ws.project.clips = [
+        Clip(id="h", track_id="host", source_start=0.0, source_end=16.0, timeline_start=0.0),
+        Clip(id="g", track_id="guest", source_start=0.0, source_end=16.0, timeline_start=0.0),
+    ]
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.save()
+
+    svc = AnalysisService(ws)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        svc.debleed_tracks()
+    guest1 = ws.project.track_by_id("guest")
+    assert guest1 is not None and guest1.debleed is not None
+    p1_path = current_debleed_path(ws.project, guest1)
+    assert p1_path is not None
+    p1_bytes = p1_path.read_bytes()
+
+    ws.project.last_reconciliation_hash = "reconciled-undo"
+    guest_tr = ws.project.transcript_for_source("guest", None)
+    assert guest_tr is not None
+    guest_tr.words[0].suppressed = True
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.save()
+
+    with write_grant(WriteGrantKind.DISPATCHER):
+        svc.debleed_tracks()
+    guest2 = ws.project.track_by_id("guest")
+    assert guest2 is not None and guest2.debleed is not None
+    p2_path = current_debleed_path(ws.project, guest2)
+    assert p2_path is not None and p2_path != p1_path
+
+    # Undo reverts guest.debleed back to Pass 1 whose distinct WAV bytes stay untouched!
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.undo()
+    guest_undone = ws.project.track_by_id("guest")
+    assert guest_undone is not None and guest_undone.debleed is not None
+    assert current_debleed_path(ws.project, guest_undone) == p1_path
+    assert p1_path.read_bytes() == p1_bytes
+
+
+def test_pass1_ignores_unreconciled_suspect_hallucination_words(tmp_path: Path) -> None:
+    """Step-2 ``suspect_hallucination`` flags must not trigger V2 before reconcile runs."""
+    proj_file, _, _, _ = _build_v2_pipeline_project(tmp_path / "ep")
+    proj = load_project(proj_file)
+    guest_tr = proj.transcript_for_source("guest", None)
+    assert guest_tr is not None
+    guest_tr.words[0].suspect_hallucination = True
+    assert proj.last_reconciliation_hash is None
+
+    outcomes_pre = run_project_debleed(proj, load_defaults())
+    guest_pre = next(o for o in outcomes_pre if o.track_id == "guest")
+    assert guest_pre.debleed is not None
+
+    proj.last_reconciliation_hash = "reconciled-after"
+    outcomes_post = run_project_debleed(proj, load_defaults())
+    guest_post = next(o for o in outcomes_post if o.track_id == "guest")
+    assert guest_post.debleed is not None
+    assert guest_post.debleed.config_hash != guest_pre.debleed.config_hash

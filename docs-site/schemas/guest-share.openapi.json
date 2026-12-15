@@ -8038,7 +8038,7 @@
                   "maxLength": 64,
                   "type": "string"
                 },
-                "maxItems": 26,
+                "maxItems": 27,
                 "type": "array"
               },
               {

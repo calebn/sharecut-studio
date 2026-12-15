@@ -41,7 +41,6 @@ from podcast_mcp.engines.debleed_envelope import (
 )
 from podcast_mcp.engines.debleed_similarity import (
     PairDirectionAssessment,
-    SimilarityOptions,
     compute_pair_similarity,
     resample_frame_curve,
     resolve_pair_directions,
@@ -74,11 +73,6 @@ class LagExpanderConfig:
     require_coherent_coupling: bool = True
     use_similarity_own_protect: bool = True
     sim_agc_boost_db: float = 8.0
-    two_timescale_agc: bool = False
-    overlap_power_protect: bool = False
-    broadband_mod_cue: bool = False
-    log_envelope_coupling: bool = False
-    adaptive_local_ratio: bool = False
     double_talk: DoubleTalkConfig = field(default_factory=DoubleTalkConfig)
     hop_sec: float = DEFAULT_HOP_SEC
     win_sec: float = DEFAULT_WIN_SEC
@@ -215,17 +209,15 @@ def _pair_attenuation_db(
     if bleed_ratio_db is None:
         return np.zeros_like(v_det_db, dtype=np.float64)
 
-    ratio_curve_db: float | np.ndarray = bleed_ratio_db
-    if cfg.adaptive_local_ratio:
-        ratio_curve_db = _estimate_local_bleed_ratio_curve_db(
-            v_apply_db,
-            p_shifted_db,
-            peer_profile,
-            bleed_ratio_db,
-            cfg.hop_sec,
-            sim_prob=sim_prob,
-            own_prob=own_prob,
-        )
+    ratio_curve_db = _estimate_local_bleed_ratio_curve_db(
+        v_apply_db,
+        p_shifted_db,
+        peer_profile,
+        bleed_ratio_db,
+        cfg.hop_sec,
+        sim_prob=sim_prob,
+        own_prob=own_prob,
+    )
 
     hold_frames = max(0, round((cfg.peer_hold_ms / 1000.0) / max(cfg.hop_sec, _NUM_GUARD)))
     own_hold_frames = max(0, round((cfg.own_hold_ms / 1000.0) / max(cfg.hop_sec, _NUM_GUARD)))
@@ -248,7 +240,7 @@ def _pair_attenuation_db(
         if direction.allow_high_level_copy:
             sim_gate = peer_weight * sim_prob
         else:
-            boost_db = cfg.sim_agc_boost_db + (6.0 if cfg.adaptive_local_ratio else 0.0)
+            boost_db = cfg.sim_agc_boost_db + 6.0
             agc_ceiling = bleed_ceiling_db + boost_db
             agc_margin = (v_apply_held_db - agc_ceiling) / (0.5 * knee)
             agc_ok = 1.0 / (1.0 + np.exp(2.0 * np.clip(agc_margin, -_SIGMOID_CLIP, _SIGMOID_CLIP)))
@@ -283,20 +275,14 @@ def _pair_own_evidence(
         # Stage 1 leaves room tone and faint bleed tails alone, so only frames where the
         # victim stands well clear of its room floor while the peer talks can vote.
         room_offset_db = _target_room_offset_db(victim_profile, v_det_db)
+        # Bleed-only frames cut down near room tone stay in ``voiced`` so retention_evidence's
+        # low-percentile gate can still verify that Stage 1 reduced peer bleed (#5695).
         voiced = v_det_db >= room_offset_db + cfg.double_talk.min_over_room_db
-        if cfg.overlap_power_protect:
-            # Frames Stage 1 already pulled near room tone are bleed troughs, not victim words.
-            voiced = voiced & (v_apply_db >= room_offset_db + cfg.double_talk.min_over_room_db)
         peer_on = _peer_activity_weight(
             p_shifted_db, peer_profile, knee_db=cfg.peer_activity_knee_db
         )
         ret = retention_evidence(v_det_db, v_apply_db, voiced & (peer_on > 0.5), cfg.double_talk)
-        if (
-            cfg.overlap_power_protect
-            and sim_prob is not None
-            and own_prob is not None
-            and uncorr_ratio is not None
-        ):
+        if sim_prob is not None and own_prob is not None and uncorr_ratio is not None:
             # When sub-band similarity confirms peer bleed or uncorrelated spectral excess is low,
             # modest Stage-1 attenuation reflects nonlinear/reverb residual rather than own speech.
             bleed_gate = np.maximum(
@@ -410,11 +396,6 @@ def _combine_victim_peer_curves(
                 lag_ms=lag_ms,
                 hop_sec=cfg.hop_sec,
                 win_sec=cfg.win_sec,
-                options=SimilarityOptions(
-                    two_timescale_agc=cfg.two_timescale_agc,
-                    overlap_power_protect=cfg.overlap_power_protect,
-                    broadband_mod_cue=cfg.broadband_mod_cue,
-                ),
             )
             direction = (
                 ctx.pair_directions[(victim_id, peer_id)]
@@ -496,7 +477,6 @@ def _apply_expander_block(
         pair_lags_ms=pair_lags_ms,
         couplings=couplings,
         max_lag_sec=cfg.max_lag_sec,
-        log_envelope=cfg.log_envelope_coupling,
     )
     ctx = _ExpanderBlockContext(
         track_ids=track_ids,
@@ -601,18 +581,12 @@ def apply_lag_compensated_expander(
             total_samples,
             pair_lags_ms=pair_lags_ms,
             max_lag_sec=cfg.max_lag_sec,
-            log_envelope=cfg.log_envelope_coupling,
         )
         global_dirs = resolve_pair_directions(
             detect_src,
             sample_rate,
             prof_map,
             global_cpls,
-            options=SimilarityOptions(
-                two_timescale_agc=cfg.two_timescale_agc,
-                overlap_power_protect=cfg.overlap_power_protect,
-                broadband_mod_cue=cfg.broadband_mod_cue,
-            ),
         )
 
     best_couplings: dict[tuple[str, str], PairBleedCoupling] = {}

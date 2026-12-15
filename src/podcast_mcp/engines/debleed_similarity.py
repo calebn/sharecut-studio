@@ -74,15 +74,6 @@ class PairDirectionAssessment:
 
 
 @dataclass(frozen=True)
-class SimilarityOptions:
-    """Opt-in #5695 Phase 1 similarity refinements (all disabled by default)."""
-
-    two_timescale_agc: bool = False
-    overlap_power_protect: bool = False
-    broadband_mod_cue: bool = False
-
-
-@dataclass(frozen=True)
 class PairSimilarityProfile:
     """Frame-aligned sub-band spectral similarity and directionality for one pair."""
 
@@ -176,8 +167,8 @@ def _agc_uncorrelated_ratio(
     band_corr: np.ndarray,
     peer_active: np.ndarray,
     *,
-    alpha_min: float = 0.25,
-    alpha_max: float = 4.0,
+    alpha_min: float = 0.15,
+    alpha_max: float = 6.5,
 ) -> np.ndarray:
     """Compute AGC-invariant uncorrelated victim spectral energy ratio in ``[0, 1]``."""
     n_frames = v_band.shape[0]
@@ -250,24 +241,22 @@ def _own_speech_prob(
     peer_active: np.ndarray,
     hop_sec: float,
     *,
-    overlap_power_protect: bool = False,
-    surge_guard: bool = False,
     uncorr_ratio: np.ndarray | None = None,
 ) -> np.ndarray:
     """Probability that the victim speaks over the peer's bleed (double-talk), per frame.
 
     Predicts the bleed spectrum from the peer's bands through a static per-band transfer
-    and a slow (~0.6 s) broadband AGC gain, then measures how much victim energy sits
-    above that prediction and the victim's own band floor. Unlike ``uncorr_ratio`` it
-    does not refit the gain every frame, which absorbed the victim's own words during
-    crosstalk (#5695). Smoothed over ~50 ms because words last longer than codec noise.
+    and a slow (~0.6 s) broadband AGC gain, then measures how much victim power sits above
+    that prediction and the victim's own band floor. Unlike ``uncorr_ratio`` it does not
+    refit the gain every frame, which absorbed the victim's own words during crosstalk
+    (#5695). Smoothed over ~50 ms because words last longer than codec noise.
     """
     n_frames = v_band.shape[0]
     if n_frames == 0:
         return np.zeros(0, dtype=np.float64)
     fit_mask = peer_active & (band_corr >= 0.65)
     if int(np.count_nonzero(fit_mask)) < 6:
-        fit_mask = peer_active & (band_corr >= (0.72 if overlap_power_protect else 0.45))
+        fit_mask = peer_active & (band_corr >= 0.72)
     if int(np.count_nonzero(fit_mask)) < 4:
         return np.zeros(n_frames, dtype=np.float64)
     vp_dot = np.sum(v_band[fit_mask] * p_band[fit_mask], axis=0)
@@ -276,65 +265,46 @@ def _own_speech_prob(
     frame_alpha = np.sum(v_band * pred, axis=1) / np.maximum(
         np.sum(pred * pred, axis=1), _NUM_GUARD
     )
-    if overlap_power_protect:
-        # Median log-alpha filled at non-fit frames prevents double-talk frames from dragging
-        # expected peer gain below actual bleed during continuous overlap (#5695).
-        fill_log = float(np.median(np.log(np.clip(frame_alpha[fit_mask], 0.1, 10.0))))
-        log_alpha = np.where(fit_mask, np.log(np.clip(frame_alpha, 0.1, 10.0)), fill_log)
-        slow_win = max(5, round(_OWN_AGC_WINDOW_SEC / max(hop_sec, _NUM_GUARD)) | 1)
-        pad = slow_win // 2
-        padded = np.pad(log_alpha, (pad, pad), mode="edge")
-        slow_log = np.median(
-            np.lib.stride_tricks.sliding_window_view(padded, slow_win)[:n_frames], axis=1
-        )
-    else:
-        log_alpha = np.where(
-            fit_mask, np.log(np.clip(frame_alpha, _OWN_ALPHA_MIN, _OWN_ALPHA_MAX)), 0.0
-        )
-        slow_frames = max(1, round(_OWN_AGC_WINDOW_SEC / max(hop_sec, _NUM_GUARD)))
-        weight = _moving_mean(fit_mask.astype(np.float64), slow_frames)
-        slow_log = np.where(
-            weight > 0.0, _moving_mean(log_alpha, slow_frames) / np.maximum(weight, _NUM_GUARD), 0.0
-        )
+    # Median log-alpha filled at non-fit frames prevents double-talk frames from dragging
+    # expected peer gain below actual bleed during continuous overlap (#5695).
+    fill_log = float(np.median(np.log(np.clip(frame_alpha[fit_mask], 0.1, 10.0))))
+    log_alpha = np.where(fit_mask, np.log(np.clip(frame_alpha, 0.1, 10.0)), fill_log)
+    slow_win = max(5, round(_OWN_AGC_WINDOW_SEC / max(hop_sec, _NUM_GUARD)) | 1)
+    pad = slow_win // 2
+    padded = np.pad(log_alpha, (pad, pad), mode="edge")
+    slow_log = np.median(
+        np.lib.stride_tricks.sliding_window_view(padded, slow_win)[:n_frames], axis=1
+    )
     floor = np.percentile(v_band, 10.0, axis=0) * _OWN_FLOOR_MULT
     expected = np.maximum(pred * np.exp(slow_log)[:, None], floor[None, :])
     v_pow = np.sum(v_band * v_band, axis=1)
-    if overlap_power_protect:
-        # Uncorrelated additions add in power (V^2 ~= S^2 + B^2), whereas amplitude subtraction
-        # (sqrt(2)-1)^2/2 ~= 0.085 under-detects 0 dB simultaneous overlap (#5695).
-        v_pow_band = v_band * v_band
-        exp_pow_band = expected * expected
-        uncorr_pow = np.maximum(v_pow_band - exp_pow_band, 0.0)
-        power_ratio = np.where(
-            v_pow > _NUM_GUARD, np.sum(uncorr_pow, axis=1) / np.maximum(v_pow, _NUM_GUARD), 0.0
-        )
-        distinct_band = np.where(
-            v_pow > _NUM_GUARD,
-            np.sum(np.where(v_pow_band > 2.25 * exp_pow_band, uncorr_pow, 0.0), axis=1)
-            / np.maximum(v_pow, _NUM_GUARD),
-            0.0,
-        )
-        ratio = np.maximum(power_ratio, distinct_band)
-        # When >=80% of speech bands correlate cleanly with the peer, EQ/room coloration
-        # still mirrors peer speech rather than simultaneous uncorrelated victim speech.
-        z_hi_bc = np.clip((band_corr - 0.80) / 0.05, -_SIGMOID_CLIP, _SIGMOID_CLIP)
-        ratio = ratio * (1.0 - 0.85 / (1.0 + np.exp(-2.0 * z_hi_bc)))
-        if surge_guard and uncorr_ratio is not None:
-            # Pure Zoom AGC surges scale all peer bands proportionally (low spectral-shape
-            # mismatch uncorr_ratio <= 0.16), even at step edges where band_corr dips to ~0.55.
-            z_sc = np.clip((band_corr - 0.50) / 0.08, -_SIGMOID_CLIP, _SIGMOID_CLIP)
-            surge_corr = 1.0 / (1.0 + np.exp(-2.0 * z_sc))
-            z_ss = np.clip((uncorr_ratio - 0.16) / 0.04, -_SIGMOID_CLIP, _SIGMOID_CLIP)
-            surge_shape = 1.0 / (1.0 + np.exp(2.0 * z_ss))
-            ratio = ratio * (1.0 - 0.95 * surge_corr * surge_shape)
-        smooth = _moving_mean(ratio, max(1, round(_OWN_SMOOTH_SEC / max(hop_sec, _NUM_GUARD))))
-        z = np.clip((smooth - 0.45) / 0.08, -_SIGMOID_CLIP, _SIGMOID_CLIP)
-        return np.where(peer_active, 1.0 / (1.0 + np.exp(-2.0 * z)), 0.0)
-
-    excess = np.maximum(v_band - expected, 0.0)
-    ratio = np.where(
-        v_pow > _NUM_GUARD, np.sum(excess * excess, axis=1) / np.maximum(v_pow, _NUM_GUARD), 0.0
+    # Uncorrelated additions add in power (V^2 ~= S^2 + B^2), whereas amplitude subtraction
+    # under-detects 0 dB simultaneous overlap (#5695).
+    v_pow_band = v_band * v_band
+    exp_pow_band = expected * expected
+    uncorr_pow = np.maximum(v_pow_band - exp_pow_band, 0.0)
+    power_ratio = np.where(
+        v_pow > _NUM_GUARD, np.sum(uncorr_pow, axis=1) / np.maximum(v_pow, _NUM_GUARD), 0.0
     )
+    distinct_band = np.where(
+        v_pow > _NUM_GUARD,
+        np.sum(np.where(v_pow_band > 2.25 * exp_pow_band, uncorr_pow, 0.0), axis=1)
+        / np.maximum(v_pow, _NUM_GUARD),
+        0.0,
+    )
+    ratio = np.maximum(power_ratio, distinct_band)
+    # When >=80% of speech bands correlate cleanly with the peer, EQ/room coloration
+    # still mirrors peer speech rather than simultaneous uncorrelated victim speech.
+    z_hi_bc = np.clip((band_corr - 0.80) / 0.05, -_SIGMOID_CLIP, _SIGMOID_CLIP)
+    ratio = ratio * (1.0 - 0.85 / (1.0 + np.exp(-2.0 * z_hi_bc)))
+    if uncorr_ratio is not None:
+        # Pure Zoom AGC surges scale all peer bands proportionally (low spectral-shape
+        # mismatch uncorr_ratio <= 0.16), even at step edges where band_corr dips to ~0.55.
+        z_sc = np.clip((band_corr - 0.50) / 0.08, -_SIGMOID_CLIP, _SIGMOID_CLIP)
+        surge_corr = 1.0 / (1.0 + np.exp(-2.0 * z_sc))
+        z_ss = np.clip((uncorr_ratio - 0.16) / 0.04, -_SIGMOID_CLIP, _SIGMOID_CLIP)
+        surge_shape = 1.0 / (1.0 + np.exp(2.0 * z_ss))
+        ratio = ratio * (1.0 - 0.95 * surge_corr * surge_shape)
     smooth = _moving_mean(ratio, max(1, round(_OWN_SMOOTH_SEC / max(hop_sec, _NUM_GUARD))))
     z = np.clip((smooth - _OWN_RATIO_MID) / _OWN_RATIO_SPAN, -_SIGMOID_CLIP, _SIGMOID_CLIP)
     return np.where(peer_active, 1.0 / (1.0 + np.exp(-2.0 * z)), 0.0)
@@ -486,28 +456,21 @@ def _sim_bleed_probability(
     uncorr_ratio: np.ndarray,
     peer_active: np.ndarray,
     hop_sec: float,
-    opt: SimilarityOptions,
 ) -> np.ndarray:
     """Smooth probability that a frame is pure peer bleed (with #5695 burst & hangover cues)."""
-    eff_corr = band_corr
-    if opt.broadband_mod_cue:
-        mod_frames = max(5, round(0.13 / max(hop_sec, _NUM_GUARD)) | 1)
-        env_mod = _wideband_envelope_corr(v_db, p_db, window_frames=mod_frames)
-        eff_corr = np.maximum(band_corr, np.where(uncorr_ratio <= 0.35, 0.92 * env_mod, band_corr))
+    mod_frames = max(5, round(0.13 / max(hop_sec, _NUM_GUARD)) | 1)
+    env_mod = _wideband_envelope_corr(v_db, p_db, window_frames=mod_frames)
+    eff_corr = np.maximum(band_corr, np.where(uncorr_ratio <= 0.35, 0.92 * env_mod, band_corr))
 
-    corr_mid = np.where(uncorr_ratio <= 0.14, 0.56, 0.65) if opt.two_timescale_agc else 0.65
+    corr_mid = np.where(uncorr_ratio <= 0.14, 0.56, 0.65)
     z_corr = np.clip((eff_corr - corr_mid) / 0.10, -_SIGMOID_CLIP, _SIGMOID_CLIP)
     corr_prob = 1.0 / (1.0 + np.exp(-2.0 * z_corr))
     z_uncorr = np.clip((uncorr_ratio - 0.25) / 0.08, -_SIGMOID_CLIP, _SIGMOID_CLIP)
     low_uncorr_prob = 1.0 / (1.0 + np.exp(2.0 * z_uncorr))
     raw_sim_prob = np.where(peer_active, corr_prob * low_uncorr_prob, 0.0)
-    if opt.two_timescale_agc:
-        hang_sim = smooth_attack_release(raw_sim_prob, hop_sec, attack_ms=22.0, release_ms=65.0)
-        fast_drop = smooth_attack_release(raw_sim_prob, hop_sec, attack_ms=22.0, release_ms=14.0)
-        return np.clip(np.where(uncorr_ratio > 0.32, fast_drop, hang_sim), 0.0, 1.0)
-    return np.clip(
-        smooth_attack_release(raw_sim_prob, hop_sec, attack_ms=40.0, release_ms=18.0), 0.0, 1.0
-    )
+    hang_sim = smooth_attack_release(raw_sim_prob, hop_sec, attack_ms=22.0, release_ms=65.0)
+    fast_drop = smooth_attack_release(raw_sim_prob, hop_sec, attack_ms=22.0, release_ms=14.0)
+    return np.clip(np.where(uncorr_ratio > 0.32, fast_drop, hang_sim), 0.0, 1.0)
 
 
 def compute_pair_similarity(
@@ -520,10 +483,8 @@ def compute_pair_similarity(
     lag_ms: float | None = None,
     hop_sec: float = DEFAULT_HOP_SEC,
     win_sec: float = DEFAULT_WIN_SEC,
-    options: SimilarityOptions | None = None,
 ) -> PairSimilarityProfile:
     """Compute gain-invariant sub-band similarity and directionality for ``(victim, peer)``."""
-    opt = options or SimilarityOptions()
     n = min(victim.size, peer.size)
     v_arr = np.asarray(victim[:n], dtype=np.float64)
     p_arr = np.asarray(peer[:n], dtype=np.float64)
@@ -548,24 +509,18 @@ def compute_pair_similarity(
     edge_fill = float(p_db_raw[-1]) if lag_frames < 0 else float(p_db_raw[0])
     p_db = shift_frames(p_db_raw, lag_frames, fill=edge_fill)
 
-    if opt.two_timescale_agc:
-        fast_f = max(5, round(0.06 / max(hop_sec, _NUM_GUARD)) | 1)
-        slow_f = max(11, round(0.20 / max(hop_sec, _NUM_GUARD)) | 1)
-        corr_fast = _local_band_correlation(v_band, p_band, window_frames=fast_f)
-        corr_slow = _local_band_correlation(v_band, p_band, window_frames=slow_f)
-        band_corr = np.maximum(corr_slow, 0.85 * corr_fast + 0.15 * corr_slow)
-    else:
-        band_corr = _local_band_correlation(v_band, p_band)
+    fast_f = max(5, round(0.06 / max(hop_sec, _NUM_GUARD)) | 1)
+    slow_f = max(11, round(0.20 / max(hop_sec, _NUM_GUARD)) | 1)
+    corr_fast = _local_band_correlation(v_band, p_band, window_frames=fast_f)
+    corr_slow = _local_band_correlation(v_band, p_band, window_frames=slow_f)
+    band_corr = np.maximum(corr_slow, 0.85 * corr_fast + 0.15 * corr_slow)
     p_floor = (
         peer_profile.voice_floor_db - peer_profile.live_reference_db
         if math.isfinite(peer_profile.voice_floor_db)
         else -VOICE_FLOOR_UNDER_SPEECH_DB
     )
     peer_active = p_db >= p_floor + 2.0
-    a_min, a_max = (0.15, 6.5) if opt.two_timescale_agc else (0.25, 4.0)
-    uncorr_ratio = _agc_uncorrelated_ratio(
-        v_band, p_band, band_corr, peer_active, alpha_min=a_min, alpha_max=a_max
-    )
+    uncorr_ratio = _agc_uncorrelated_ratio(v_band, p_band, band_corr, peer_active)
     env_lag_ms = _fine_envelope_lag_ms(v_arr, p_arr, sample_rate)
     v_floor = (
         victim_profile.voice_floor_db - victim_profile.live_reference_db
@@ -598,7 +553,7 @@ def compute_pair_similarity(
         band_corr=band_corr,
         uncorr_ratio=uncorr_ratio,
         sim_bleed_prob=_sim_bleed_probability(
-            band_corr, v_db, p_db, uncorr_ratio, peer_active, hop_sec, opt
+            band_corr, v_db, p_db, uncorr_ratio, peer_active, hop_sec
         ),
         own_speech_prob=_own_speech_prob(
             v_band,
@@ -606,8 +561,6 @@ def compute_pair_similarity(
             band_corr,
             peer_active,
             hop_sec,
-            overlap_power_protect=opt.overlap_power_protect,
-            surge_guard=opt.two_timescale_agc,
             uncorr_ratio=uncorr_ratio,
         ),
         hop_sec=hop_sec,
@@ -635,8 +588,6 @@ def resolve_pair_directions(
     sample_rate: int,
     profiles: Mapping[str, LevelProfile],
     couplings: Mapping[tuple[str, str], PairBleedCoupling],
-    *,
-    options: SimilarityOptions | None = None,
 ) -> dict[tuple[str, str], PairDirectionAssessment]:
     """Compute global anti-symmetric directionality across full tracks for every pair."""
     track_ids = list(tracks.keys())
@@ -654,7 +605,6 @@ def resolve_pair_directions(
                 profiles[victim_id],
                 profiles[peer_id],
                 lag_ms=lag_ms,
-                options=options,
             )
             out[(victim_id, peer_id)] = sim.direction
     return out
@@ -670,7 +620,6 @@ def apply_power_domain_stft_debleed(
     dd_alpha: float = 0.88,
     over_subtraction: float = 1.15,
     preserve_room_floor: bool = True,
-    fast_agc_track: bool = False,
 ) -> tuple[np.ndarray, int, float, bool]:
     """Phase-invariant power-domain STFT Wiener/MMSE de-bleed for codec/non-coherent bleed.
 
@@ -700,22 +649,18 @@ def apply_power_domain_stft_debleed(
             + _FREQ_SMOOTH_KERNEL[2] * padded[2:]
         )
 
-    # Track broadband AGC gain alpha(t)^2 strictly on high-similarity frames.
+    # Track broadband AGC gain alpha(t)^2 across high-similarity frames (asymmetric fast rise).
     pred_base = x_pow * h_pow[None, :]
     alpha_sq = np.ones(n_frames, dtype=np.float64)
     cur_alpha = 1.0
-    a_min, a_max = (0.12, 8.0) if fast_agc_track else (0.25, 4.0)
-    track_mask = peer_active_stft & (sim_bleed_prob_stft >= 0.45) if fast_agc_track else adapt_mask
+    track_mask = peer_active_stft & (sim_bleed_prob_stft >= 0.45)
     for t in range(n_frames):
         if track_mask[t]:
             bp = float(np.sum(pred_base[t]))
             if bp > _NUM_GUARD:
-                inst = float(np.clip(np.sum(y_pow[t]) / bp, a_min, a_max))
-                if fast_agc_track:
-                    rate = 0.55 if inst > cur_alpha else 0.20
-                    cur_alpha = (1.0 - rate) * cur_alpha + rate * inst
-                else:
-                    cur_alpha = 0.85 * cur_alpha + 0.15 * inst
+                inst = float(np.clip(np.sum(y_pow[t]) / bp, 0.12, 8.0))
+                rate = 0.55 if inst > cur_alpha else 0.20
+                cur_alpha = (1.0 - rate) * cur_alpha + rate * inst
         alpha_sq[t] = cur_alpha
 
     over_sub_t = 0.80 + max(over_subtraction - 0.80, 0.0) * np.clip(sim_bleed_prob_stft, 0.0, 1.0)
