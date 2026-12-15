@@ -3,7 +3,8 @@
 The WavLM / NISQA-named layer only ran with ``torch`` + ``librosa`` installed, so a default
 install scored with the numpy detector fusion alone. The golden values below were captured on
 ``main`` at 85e295e (neural layer present, torch absent; the file is unchanged on both sides) and must still hold with the layer
-gone. An old ``join_ranker.json`` that names dropped ``neural:*`` features keeps loading: those
+gone. The values were re-pinned since for detector fixes (#5584) and for the LSF fix
+that ended a CPU-dependent swing (#1449). An old ``join_ranker.json`` that names dropped ``neural:*`` features keeps loading: those
 features read 0, exactly as they did when the layer was unavailable.
 """
 
