@@ -993,6 +993,15 @@ already stored take the whole-track build, with no speed-up. The auto-apply of t
 (`RebuiltTimelineRms`) rebuilds whole tracks on every check and gets only the profile definition
 below, no speed-up.
 
+With `PODCAST_APPROVE_WINDOW_LOG=1`, each Approve appends one JSON line to `approve-windows.jsonl` in
+the log directory (`edits/approve_window_log.py`, #2884). It records, for each cut, the route of
+every check that decided it (`carried`, `windowed`, `rebuilt`, or `whole` after a `WindowMiss`;
+none when the verdict cache answered), for a windowed check its window, reach and a state key (the
+digest of `BatchBase.stamp`'s inputs, read from the project the window is built from), the cut's
+outcome (applied, held, asked or demoted), the pass count and the held rate. It is off by default:
+nothing is computed or written, and what Approve decides and produces is the same either way. The
+line holds ids and digests, no paths or text.
+
 Whichever way the audio is built, every check of a batch reads each track's level profile as it
 stood before the batch's cuts (the batch-base profile, `BatchBase`), for approve, the idle warm and
 the auto-apply alike. A verdict therefore does not depend on which other cuts of the batch were
