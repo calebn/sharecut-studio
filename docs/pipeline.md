@@ -78,7 +78,7 @@ A per-track Clear (`ClearExtractedRoomToneBed`) removes the current extracted be
 |---|---|---|
 | `room_tone.extract_bed` | `true` | Cut a bed for every eligible dialogue track that has none (except tracks explicitly cleared). A recorded or assigned bed is never replaced; a bed extracted from audio that has since changed is cut again. |
 
-The summary reads `2 beds extracted (host 8.0 s, guest 5.5 s); 1 kept (recorded: has_bed); 0 none (...)`, with each track that kept its bed or stayed bedless and the reason.
+The summary reads `2 beds extracted (host 8.0 s, guest 5.5 s); 1 kept (recorded: has_bed); 0 none (...)`, with each track that kept its bed or stayed bedless and the reason. One track's failure never stops the run: an unexpected exception while extracting a track is logged, reported as `step_error` for that track, and the other tracks still extract and register. A bed that cannot be written says why: `unsafe_path` (a symlinked `raw/` that leaves the project), `access_denied` or `disk_full`; `unreadable_file` stays for audio that cannot be decoded or any other write failure.
 
 ## Gate fill
 
