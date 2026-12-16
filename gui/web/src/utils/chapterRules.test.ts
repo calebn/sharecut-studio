@@ -10,6 +10,7 @@ import {
   chapterTitle,
   nextChapterTitle,
   retimeBlocker,
+  snapChapterTime,
   timedChapters,
 } from "./chapterRules";
 
@@ -210,5 +211,86 @@ describe("chapterTitle", () => {
       chapterTitle("\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"),
     ).toBe("\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645");
     expect(chapterTitle("\u2764\ufe0f")).toBe("\u2764\ufe0f");
+  });
+});
+
+describe("snapChapterTime", () => {
+  const chapters = [
+    { id: "0", at: 2, title: "Intro" },
+    { id: "1", at: 5.4, title: "Topic" },
+    { id: "2", at: 6.1, title: "Break" },
+  ];
+
+  it("keeps free 0.1 s grid steps inside [0, duration]", () => {
+    expect(snapChapterTime(chapters, "0", 3.34, 40)).toBe(3.3);
+    expect(snapChapterTime(chapters, "0", 40.06, 40.06)).toBe(40);
+    expect(snapChapterTime(chapters, "0", -1.2, 40)).toBe(0);
+  });
+
+  it("skips a single held second toward the closer side", () => {
+    const single = [
+      { id: "0", at: 2, title: "Intro" },
+      { id: "1", at: 5.4, title: "Topic" },
+    ];
+    expect(snapChapterTime(single, "0", 5.2, 40)).toBe(4.9);
+    expect(snapChapterTime(single, "0", 5.4, 40)).toBe(4.9);
+    expect(snapChapterTime(single, "0", 5.5, 40)).toBe(6);
+  });
+
+  it("skips consecutive held seconds across boundaries", () => {
+    expect(snapChapterTime(chapters, "0", 5.8, 40)).toBe(4.9);
+    expect(snapChapterTime(chapters, "0", 6, 40)).toBe(7);
+  });
+
+  it("skips forward when second 0 is held and backward at episode end", () => {
+    const edge = [
+      { id: "0", at: 0.4, title: "Start" },
+      { id: "1", at: 2, title: "Intro" },
+      { id: "2", at: 5.3, title: "End" },
+    ];
+    expect(snapChapterTime(edge, "1", 0.3, 5.9)).toBe(1);
+    expect(snapChapterTime(edge, "1", -2, 5.9)).toBe(1);
+    expect(snapChapterTime(edge, "1", 5.8, 5.9)).toBe(4.9);
+  });
+
+  it("allows moving within a second shared with a legacy chapter and preserves own time when every in-bounds second is held", () => {
+    const legacy = [
+      { id: "0", at: 1.1, title: "One" },
+      { id: "1", at: 1.8, title: "Two" },
+    ];
+    expect(snapChapterTime(legacy, "0", 1.4, 10)).toBe(1.4);
+    const full = [
+      { id: "0", at: 0.2, title: "A" },
+      { id: "1", at: 1.4, title: "B" },
+    ];
+    expect(snapChapterTime(full, "1", 0.3, 1.9)).toBe(1);
+    const crowded = [
+      { id: "0", at: 0.2, title: "A" },
+      { id: "1", at: 0.96, title: "B" },
+    ];
+    expect(snapChapterTime(crowded, "1", 0.3, 0.98)).toBe(0.96);
+    expect(snapChapterTime(crowded, "1", 0.96, 0.98)).toBe(0.96);
+    const outOfRange = [
+      { id: "0", at: 0.2, title: "A" },
+      { id: "1", at: 2, title: "B" },
+    ];
+    expect(snapChapterTime(outOfRange, "1", 0.3, 0.9)).toBe(2);
+  });
+
+  it("caps infinite or oversized bounds at MAX_CHAPTER_SEC and handles NaN and +/-Infinity targets", () => {
+    const pair = [
+      { id: "0", at: 0.2, title: "A" },
+      { id: "1", at: 2, title: "B" },
+    ];
+    expect(snapChapterTime(pair, "1", 5, Number.POSITIVE_INFINITY)).toBe(5);
+    expect(snapChapterTime(pair, "1", Number.POSITIVE_INFINITY, 40)).toBe(40);
+    expect(snapChapterTime(pair, "1", Number.NEGATIVE_INFINITY, 40)).toBe(1);
+    expect(snapChapterTime(pair, "1", Number.NaN, 40)).toBe(2);
+    expect(snapChapterTime(pair, "1", 5, Number.NaN)).toBe(2);
+    const maxEdge = [
+      { id: "0", at: 2, title: "A" },
+      { id: "1", at: 1e12, title: "B" },
+    ];
+    expect(snapChapterTime(maxEdge, "0", 1.5e12, 2e12)).toBe(999999999999.9);
   });
 });

@@ -16,7 +16,11 @@ import type {
   TimelineComment,
 } from "../types/project";
 import { isChapterRefusal } from "../utils/apiError";
-import { chapterEditRefusal, timedChapters } from "../utils/chapterRules";
+import {
+  chapterEditRefusal,
+  snapChapterTime,
+  timedChapters,
+} from "../utils/chapterRules";
 import { MARKER_ROW_HEIGHT } from "../utils/layout";
 import { formatTimeShort } from "../utils/time";
 import { useStableCallback } from "../utils/useStableCallback";
@@ -116,6 +120,7 @@ export function MarkerLaneHost({
     },
     [onAddChapter],
   );
+  const timed = useMemo(() => timedChapters(chapters), [chapters]);
   const authoritativeMarkers = useMemo(
     () =>
       laneMarkers({
@@ -226,21 +231,26 @@ export function MarkerLaneHost({
     (_id: string, _grip: MarkerGrip, drag: { delta: number }) => {
       const move = held.current;
       if (!move) return;
-      const delta =
-        move.origin.kind === "chapter"
-          ? Math.min(
-              Math.max(
-                0,
-                Math.round((move.origin.start + drag.delta) * 10) / 10,
-              ),
-              Math.max(0, Math.floor(move.duration * 10) / 10),
-            ) - move.origin.start
-          : drag.delta;
+      let delta = drag.delta;
+      if (move.origin.kind === "chapter") {
+        const index = chapters.findIndex(
+          (c) =>
+            c.title === move.origin.title &&
+            Math.abs(c.time - move.origin.start) < 1e-6,
+        );
+        delta =
+          snapChapterTime(
+            timed,
+            index >= 0 ? String(index) : "",
+            move.origin.start + drag.delta,
+            move.duration,
+          ) - move.origin.start;
+      }
       const next = { ...move, delta };
       held.current = next;
       setPreview(next);
     },
-    [],
+    [chapters, timed],
   );
   const finish = useCallback(
     (_id: string, _grip: MarkerGrip, committed: boolean) => {
