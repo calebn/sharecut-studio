@@ -31,7 +31,7 @@ from podcast_mcp.edits.audio_cache import (
     TrackAudioCache,
     build_track_audio_caches,
     composite_rms_cache,
-    source_gate_fill_path,
+    primary_track_recording,
     track_level_profile,
 )
 from podcast_mcp.edits.join_cost_spectral import (
@@ -73,7 +73,7 @@ from podcast_mcp.util.dsp import (
     rms_db,
 )
 from podcast_mcp.util.process import DEVNULL, run
-from podcast_mcp.util.tracks import dialogue_track_ids, track_audio_path
+from podcast_mcp.util.tracks import dialogue_track_ids
 from podcast_mcp.util.wav import open_wav
 
 Verdict = Literal["pass", "review", "fail"]
@@ -575,10 +575,8 @@ def _resolve_source_samples(
     cache = caches.get(track_id)
     if cache is not None and cache.waveform.sample_rate == sr:
         return cache.waveform.samples
-    path = track_audio_path(project, track_id)
-    return composite_rms_cache(
-        path, source_gate_fill_path(project, track_id, None), sample_rate=sr
-    ).samples
+    path, fill_path = primary_track_recording(project, track_id)
+    return composite_rms_cache(path, fill_path, sample_rate=sr).samples
 
 
 def _splice_indices(points: SplicePoints, sr: int) -> tuple[int, int]:
@@ -597,11 +595,9 @@ def _click_check_hires(
     blend: JoinBlendSpec | None = None,
     paths: tuple[Path, Path] | None = None,
 ) -> float | None:
-    primary = track_audio_path(project, track_id)
+    primary, primary_fill = primary_track_recording(project, track_id)
     left_path, right_path = paths if paths is not None else (primary, primary)
-    kw = hires_pair_kwargs(
-        primary, source_gate_fill_path(project, track_id, None), left_path, right_path
-    )
+    kw = hires_pair_kwargs(primary, primary_fill, left_path, right_path)
     return _score_single_highrate_window(left_path, points, side_sec=side_sec, blend=blend, **kw)
 
 
@@ -982,12 +978,13 @@ def assess_project_joins(
             sample_rate=cfg.sample_rate,
             voice_floor_db=track_cfg.voice_floor_db,
         )
+        audio_path, primary_fill = primary_track_recording(project, tid)
         with _highrate_click_scorer(
-            track_audio_path(project, tid),
+            audio_path,
             source_joins=[r.points for r in resolved_joins],
             join_blends=[r.blend for r in resolved_joins],
             join_paths=[r.paths for r in resolved_joins],
-            fill_path=source_gate_fill_path(project, tid, None),
+            fill_path=primary_fill,
         ) as click_score:
             for (prev, cur), info in zip(joins, resolved_joins, strict=True):
                 join_t = float(cur.timeline_start)

@@ -23,6 +23,7 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
+from podcast_mcp.models.episode import SegmentRef
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.share import ShareService, share_audition_context_info
@@ -417,3 +418,51 @@ def test_compare_edit_id_surfaces_suggested_join_continuity(
     suggested_joins = report["comparison"]["suggested"]["join_continuity"]
     assert len(suggested_joins) >= 1
     assert suggested_joins[0]["track_id"] == "host"
+
+
+def test_audition_context_full_surfaces_join_qa_for_dialogue_segment_lane(
+    minimal_project: Path,
+) -> None:
+    sr = 16_000
+    t = np.arange(sr, dtype=np.float64) / sr
+    audio = np.concatenate(
+        [0.02 * np.sin(2.0 * np.pi * 220.0 * t), 0.5 * np.sin(2.0 * np.pi * 440.0 * t)]
+    )
+    project = load_project(minimal_project)
+    seg_wav = project.workspace_path() / "raw" / "segments" / "sponsor.wav"
+    _write_wav(seg_wav, audio, sr=sr)
+    project.tracks = [
+        Track(id="sponsor", label="Sponsor", role=TrackRole.DIALOGUE, speaker="Sponsor"),
+    ]
+    project.sources = [SourceRecording(id="seg_s1", path="raw/segments/sponsor.wav")]
+    ref = SegmentRef(segment_id="sponsor", version=1, content_sha256="d" * 64)
+    project.clips = [
+        Clip(
+            id="s1",
+            track_id="sponsor",
+            source_id="seg_s1",
+            source_start=0.0,
+            source_end=0.8,
+            timeline_start=0.0,
+            segment_ref=ref,
+        ),
+        Clip(
+            id="s2",
+            track_id="sponsor",
+            source_id="seg_s1",
+            source_start=1.2,
+            source_end=2.0,
+            timeline_start=0.8,
+            segment_ref=ref,
+        ),
+    ]
+    save_project(project, minimal_project)
+
+    report = build_audition_context(
+        load_project(minimal_project), 0.2, 1.4, detail="full", defaults=load_defaults()
+    )
+    _REPORT_ADAPTER.validate_python(report)
+
+    assert len(report["join_continuity"]) == 1
+    assert report["join_continuity"][0]["track_id"] == "sponsor"
+    assert report["join_continuity"][0]["verdict"] in ("review", "fail")

@@ -11,21 +11,27 @@ import pytest
 
 import multistream_media as media
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.audio_cache import track_level_profile
 from podcast_mcp.edits.cut_safety import assess_proposed_cut
 from podcast_mcp.edits.join_continuity import (
     JoinContinuityConfig,
+    assess_existing_join,
     assess_project_joins,
     score_splice_samples,
 )
+from podcast_mcp.edits.join_speech import find_speech_crossings
 from podcast_mcp.engines.level_profile import LevelProfile
 from podcast_mcp.models import (
     Clip,
     MediaAsset,
+    SourceRecording,
     Track,
     TrackRole,
     load_project,
     save_project,
 )
+from podcast_mcp.models.episode import SegmentRef
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.dsp import linear_rms
 
 # The lab tape's levels: a -42 dBFS voice floor and a -15 dBFS voice level.
@@ -903,3 +909,90 @@ def test_spectral_shape_detectors_lose_weight_on_quiet_air() -> None:
     loud_ramped, hits_loud = score_splice_samples(*sides(-25.0), sample_rate=sr, config=ramped)
     assert loud_ramped == loud_full
     assert by_name(hits_loud, "mfcc_join_cost").weight == 1.25
+
+
+def test_dialogue_segment_lane_joins_and_profile_work_without_track_media(
+    minimal_project: Path,
+) -> None:
+    sr = 16000
+    t = np.arange(sr, dtype=np.float64) / sr
+    first_half = 0.02 * np.sin(2.0 * np.pi * 220.0 * t)
+    second_half = 0.5 * np.sin(2.0 * np.pi * 440.0 * t)
+    audio = np.concatenate([first_half, second_half])
+    project = load_project(minimal_project)
+    seg_wav = project.workspace_path() / "raw" / "segments" / "sponsor.wav"
+    seg_wav2 = project.workspace_path() / "raw" / "segments" / "sponsor2.wav"
+    seg_wav.parent.mkdir(parents=True, exist_ok=True)
+    quiet_tail = 0.01 * np.sin(2.0 * np.pi * 220.0 * t)
+    for path, samples in ((seg_wav, audio), (seg_wav2, quiet_tail)):
+        with wave.open(str(path), "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(sr)
+            wav.writeframes((samples * 32767.0).astype("<i2").tobytes())
+
+    project.timeline.tracks = [
+        Track(id="sponsor", label="Sponsor", role=TrackRole.DIALOGUE, speaker="Sponsor"),
+        Track(id="empty", label="Empty", role=TrackRole.DIALOGUE, speaker="Empty"),
+    ]
+    project.sources = [
+        SourceRecording(id="seg_s1", path="raw/segments/sponsor.wav"),
+        SourceRecording(id="seg_s2", path="raw/segments/sponsor2.wav"),
+    ]
+    ref = SegmentRef(segment_id="sponsor", version=1, content_sha256="b" * 64)
+    project.timeline.clips = [
+        Clip(
+            id="s1",
+            track_id="sponsor",
+            source_id="seg_s1",
+            source_start=0.0,
+            source_end=0.8,
+            timeline_start=0.0,
+            segment_ref=ref,
+        ),
+        Clip(
+            id="s2",
+            track_id="sponsor",
+            source_id="seg_s1",
+            source_start=1.2,
+            source_end=2.0,
+            timeline_start=0.8,
+            segment_ref=ref,
+        ),
+        Clip(
+            id="s3",
+            track_id="sponsor",
+            source_id="seg_s2",
+            source_start=0.0,
+            source_end=1.0,
+            timeline_start=1.6,
+            segment_ref=ref,
+        ),
+    ]
+    project = load_project(save_project(project, minimal_project))
+
+    profile = track_level_profile(project, "sponsor")
+    assert np.isfinite(profile.speech_db)
+
+    cfg = _cfg()
+    sweep = assess_project_joins(project, config=cfg, defaults=load_defaults())
+    assert len(sweep["joins"]) == 2
+    assert [j["track_id"] for j in sweep["joins"]] == ["sponsor", "sponsor"]
+    assert sweep["joins"][0]["source_gap_sec"] == pytest.approx(0.4)
+    assert sweep["joins"][1]["source_gap_sec"] is None
+    assert sweep["joins"][0]["verdict"] in ("review", "fail")
+    assert sweep["joins"][1]["verdict"] in ("review", "fail")
+
+    single = assess_existing_join(
+        project, "sponsor", 0.8, timebase="timeline", config=cfg, defaults=load_defaults()
+    )
+    assert single.verdict == sweep["joins"][0]["verdict"]
+    crossings = find_speech_crossings(project, "sponsor", [(project.clips[0], project.clips[1])])
+    assert len(crossings) == 1
+    assert crossings[0].track_id == "sponsor"
+    assert crossings[0].clip_id == "s2"
+    assert crossings[0].direction == "clipped_onset"
+
+    with pytest.raises(CodedValueError) as raised:
+        track_level_profile(project, "empty")
+    assert raised.value.code == "track_has_no_media"

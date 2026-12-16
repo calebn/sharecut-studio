@@ -2392,3 +2392,64 @@ def test_cache_window_length_rounds_apart_from_its_start():
     window = cache.window(t_start, t_end)
     assert window.size == round((t_end - t_start) * rate)
     assert window[0] == round(t_start * rate)
+
+
+def test_recommend_boundary_fades_dialogue_segment_lane_measures_source_jump(tmp_path: Path):
+    from podcast_mcp.models import SourceRecording
+    from podcast_mcp.models.episode import SegmentRef
+
+    rate = 16_000
+    seg_dir = tmp_path / "raw" / "segments"
+    seg_dir.mkdir(parents=True)
+    t = np.arange(rate, dtype=np.float64) / rate
+    quiet = (0.01 * np.sin(2.0 * np.pi * 220.0 * t) * 32767.0).astype("<i2")
+    loud = (0.5 * np.sin(2.0 * np.pi * 220.0 * t) * 32767.0).astype("<i2")
+    for name, samples in (("a.wav", quiet), ("b.wav", loud)):
+        with wave.open(str(seg_dir / name), "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(rate)
+            wav.writeframes(samples.tobytes())
+
+    project = EpisodeProject.create("ep", str(tmp_path))
+    project.timeline.tracks = [
+        Track(id="sponsor", label="Sponsor", role=TrackRole.DIALOGUE, speaker="Sponsor"),
+    ]
+    project.sources = [
+        SourceRecording(id="seg_a", path="raw/segments/a.wav"),
+        SourceRecording(id="seg_b", path="raw/segments/b.wav"),
+    ]
+    ref = SegmentRef(segment_id="sponsor", version=1, content_sha256="a" * 64)
+    project.timeline.clips = [
+        Clip(
+            id="s1",
+            track_id="sponsor",
+            source_id="seg_a",
+            source_start=0.0,
+            source_end=1.0,
+            timeline_start=0.0,
+            fade_out_ms=0,
+            segment_ref=ref,
+        ),
+        Clip(
+            id="s2",
+            track_id="sponsor",
+            source_id="seg_b",
+            source_start=0.0,
+            source_end=1.0,
+            timeline_start=1.0,
+            fade_in_ms=0,
+            segment_ref=ref,
+        ),
+    ]
+
+    recs = recommend_boundary_fades(
+        project,
+        policy=AnalysisPolicy(boundary_jump_db=10.0, recommended_fade_ms=20, harsh_fade_max_ms=80),
+        defaults=load_defaults(),
+    )
+    assert len(recs) == 1
+    assert recs[0]["track_id"] == "sponsor"
+    assert recs[0]["kind"] == "harsh_join"
+    assert recs[0]["level_jump_db"] is not None
+    assert recs[0]["level_jump_db"] >= 20.0

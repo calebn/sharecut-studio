@@ -1332,6 +1332,7 @@ def recommend_boundary_fades(
         proc = _processed_track_path(project, tid)
         audio_path = proc
         use_timeline = proc is not None
+        track = project.track_by_id(tid)
 
         # One join-audio source per track (the processed stem, or else the track's
         # raw media) -- decode it once instead of spawning an ffmpeg subprocess per
@@ -1340,7 +1341,7 @@ def recommend_boundary_fades(
         join_cache: TrackRmsCache | None = None
         if use_timeline and caches is not None:
             join_cache = caches.get(tid)
-        if join_cache is None:
+        if join_cache is None and (use_timeline or (track is not None and track.media is not None)):
             with contextlib.suppress(Exception):
                 join_cache = (
                     TrackRmsCache.from_timeline_stem(audio_path)
@@ -1378,29 +1379,27 @@ def recommend_boundary_fades(
                     audio_path, t_join, min(t_join + 0.05, t_join + 0.1), cache=join_cache
                 )
             else:
-                track = project.track_by_id(tid)
-                if track and track.media:
-                    t_join = left.timeline_end
+                if track:
+                    raw_pair: tuple[Path, float, Path, float] | None = None
                     try:
-                        raw_path, src_join = timeline_to_source(project, tid, t_join)
+                        raw_pair = (
+                            *timeline_to_source(project, tid, left.timeline_end, end=True),
+                            *timeline_to_source(project, tid, right.timeline_start),
+                        )
                     except Exception:
                         _LOG.debug(
                             "Timeline-to-source mapping failed for %s at %.3f",
                             tid,
-                            t_join,
+                            left.timeline_end,
                             exc_info=True,
                         )
-                        raw_path = None
-                    if raw_path:
-                        own = (
-                            join_cache
-                            if same_recording(raw_path, track_audio_path(project, tid))
-                            else None
-                        )
-                        pre = measure_window_rms_db(
-                            raw_path, max(0.0, src_join - 0.05), src_join, cache=own
-                        )
-                        post = measure_window_rms_db(raw_path, src_join, src_join + 0.05, cache=own)
+                    if raw_pair:
+                        lp, ls, rp, rs = raw_pair
+                        raw = track_audio_path(project, tid) if track.media is not None else None
+                        c_l = join_cache if raw and same_recording(lp, raw) else None
+                        c_r = join_cache if raw and same_recording(rp, raw) else None
+                        pre = measure_window_rms_db(lp, max(0.0, ls - 0.05), ls, cache=c_l)
+                        post = measure_window_rms_db(rp, rs, rs + 0.05, cache=c_r)
 
             jump = 0.0
             if pre is not None and post is not None:
