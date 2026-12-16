@@ -1,4 +1,8 @@
-/** tokens.css as it stood before the stage layout block: every value is frozen. */
+/**
+ * tokens.css as it stood before the stage layout block: every value is frozen.
+ * A token a stage spec later sized (--wordbar-waveform-height) moved into the
+ * stage layout block and is checked against the spec in tokens.test.ts.
+ */
 export const FROZEN: readonly (readonly [string, readonly string[]])[] = [
   ["--wordbar-handle-size", ["1rem"]],
   ["--wordbar-label-height", ["2rem"]],

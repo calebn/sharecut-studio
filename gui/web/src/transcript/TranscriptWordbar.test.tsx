@@ -82,8 +82,8 @@ function sizeWaveform() {
       width: 300,
       right: 300,
       top: 0,
-      bottom: 96,
-      height: 96,
+      bottom: 120,
+      height: 120,
     }) as DOMRect;
 }
 beforeEach(() => {

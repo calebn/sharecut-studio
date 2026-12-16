@@ -41,7 +41,7 @@ const SELECTION_FROM_SPEC: Readonly<Record<string, string>> = {
 /** The word timing waveform's height (spec-edit CMP-WORDBAR), read from the spec. */
 const WORDBAR_FROM_SPEC: Readonly<Record<string, string>> = {
   "--wordbar-waveform-height": specRem(
-    /CMP-WORDBAR[\s\S]*?shows a (\d+) px zoomed waveform/,
+    /CMP-WORDBAR[^#]*?shows a (\d+) px zoomed waveform/,
     editSpec,
     "spec-edit.md",
   ),
@@ -166,6 +166,7 @@ describe("theme tokens.css", () => {
     expect(WORDBAR_FROM_SPEC).toEqual({
       "--wordbar-waveform-height": "7.5rem",
     });
+    expect(current.get("--wordbar-waveform-height")).toEqual(["7.5rem"]);
   });
 
   it("declares each stage layout token once, in rem or percent", () => {
