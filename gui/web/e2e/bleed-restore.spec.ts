@@ -47,8 +47,10 @@ for (const viewport of [
         if (viewport.width === 390) await openPhoneTimeline(page);
         await page.locator(`[data-clip-id="${selected.id}"]`).click();
         await inspectSelection(page);
+        await page.getByRole("button", { name: "Show regions" }).click();
         await page
-          .getByRole("button", { name: "Inspect automatic audio reduction" })
+          .locator('[data-hit-kind="bleed-attenuation"]')
+          .first()
           .click();
         const regions = page.getByRole("group", {
           name: "Automatic regions in this clip",
@@ -61,8 +63,6 @@ for (const viewport of [
           name: "Keep",
           exact: true,
         });
-        await expect(restore).toBeDisabled();
-        await region.click();
         await expect(restore).toBeEnabled();
         await page.getByRole("button", { name: "Refresh regions" }).click();
         await expect(region).toHaveAttribute("aria-pressed", "false");
