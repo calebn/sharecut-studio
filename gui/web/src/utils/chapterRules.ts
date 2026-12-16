@@ -106,6 +106,12 @@ export function nextChapterTitle(
   chapters: readonly { title: string }[],
 ): string {
   const taken = new Set(chapters.map((c) => c.title));
+  chapters.forEach((chapter, index) => {
+    if (!chapterTitle(chapter.title)) {
+      taken.add(`Chapter ${index + 1}`);
+      taken.add(`Chapter ${index + 2}`);
+    }
+  });
   let number = chapters.length + 1;
   while (taken.has(`Chapter ${number}`)) number += 1;
   return `Chapter ${number}`;

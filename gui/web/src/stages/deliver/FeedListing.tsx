@@ -4,6 +4,7 @@ import { PersonAvatar } from "../../system/Person";
 import type { FeedEdit, FeedView } from "../../types/feedView";
 import { Button } from "../../ui";
 import { chapterClock } from "../../utils/chapterRules";
+import { chapterTitle } from "../../utils/chapterTitle";
 import { formatDurationLabel } from "../../utils/time";
 import {
   type EditControls,
@@ -234,14 +235,21 @@ export function FeedListing({ view, edit, onEdit, onOpenSource }: Props) {
               <FactView fact={sections.chapters}>
                 {(chapters) => (
                   <ol className="fd-chapters">
-                    {chapters.map((chapter, index) => (
-                      <li key={`${index}:${chapter.at}`}>
-                        <span className="fd-time">
-                          {chapterClock(chapter.at)}
-                        </span>
-                        {chapter.title}
-                      </li>
-                    ))}
+                    {chapters.map((chapter, index) => {
+                      const title = chapterTitle(chapter.title);
+                      return (
+                        <li key={`${index}:${chapter.at}`}>
+                          <span className="fd-time">
+                            {chapterClock(chapter.at)}
+                          </span>
+                          {title || (
+                            <span className="fd-chapter-untitled">
+                              Untitled chapter
+                            </span>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ol>
                 )}
               </FactView>

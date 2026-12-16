@@ -1269,4 +1269,36 @@ describe("chapter trouble leads the strip", () => {
     expect(keyWarnings).toHaveLength(0);
     error.mockRestore();
   });
+
+  it("labels untitled and invisible-only chapters in the podcast listing", async () => {
+    const view: FeedView = {
+      ...READY,
+      sections: {
+        ...READY.sections,
+        chapters: {
+          value: [
+            { at: 0, title: "Opening" },
+            { at: 15, title: "" },
+            { at: 30, title: "\u200b" },
+          ],
+          source: { kind: "derived", rule: "3 chapters" },
+        },
+      },
+    };
+    const { container } = setup(view);
+    expect(screen.getByText("Opening")).toBeInTheDocument();
+    expect(screen.getAllByText("Untitled chapter")).toHaveLength(2);
+    await expectNoA11yViolations(container);
+  });
+
+  it("separates heading and Auto badge text with whitespace for AT", async () => {
+    const { container } = setup(READY);
+    const heading = screen.getByRole("heading", {
+      level: 3,
+      name: /Nobody asked the river/,
+    });
+    expect(heading.textContent).toContain("Nobody asked the river Auto");
+    expect(heading.textContent).not.toContain("riverAuto");
+    await expectNoA11yViolations(container);
+  });
 });
