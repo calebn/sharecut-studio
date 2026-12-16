@@ -218,9 +218,14 @@ class SourceProxyInputs:
                 "Source proxy track is missing. Refresh the project and pick the track again.",
                 code="track_not_found",
             )
-        affected = (
-            clip is not None and clip.bleed_restore is not None and bool(clip.bleed_restore.regions)
+        has_restore = (
+            clip is not None
+            and clip.auto_reduction
+            and clip.bleed_restore is not None
+            and bool(clip.bleed_restore.regions)
         )
+        bypassed_auto_reduction = clip is not None and not clip.auto_reduction
+        affected = has_restore or bypassed_auto_reduction
 
         def recording_path(track: Track, source_id: str | None) -> Path:
             recording = snapshot.source_by_id(source_id) if source_id else track.media
@@ -246,7 +251,7 @@ class SourceProxyInputs:
                 "Source proxy context has no media. Add media to that track first.",
                 code="track_has_no_media",
             )
-        regions = active_restore_regions(clip, source) if affected and clip is not None else ()
+        regions = active_restore_regions(clip, source) if has_restore and clip is not None else ()
         bindings: tuple[tuple[Path, Path], ...] = (
             (
                 recording_path(destination if affected else context, recording_id),
@@ -358,7 +363,9 @@ class SourceProxyInputs:
             "recipe": engine.build_track_filter(semantic_chain, None),
             "debleed": debleed_identity,
         }
-        if affected and clip is not None:
+        if bypassed_auto_reduction:
+            payload["auto_reduction"] = False
+        if has_restore and clip is not None:
             payload["restore"] = {
                 "anchors": [(r.start_s, r.end_s) for r in clip.bleed_restore.regions]
                 if clip.bleed_restore

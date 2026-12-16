@@ -1,5 +1,5 @@
 {
-  "project_version": "2.15",
+  "project_version": "2.16",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -616,6 +616,10 @@
         },
         "Clip": {
           "properties": {
+            "auto_reduction": {
+              "default": true,
+              "type": "boolean"
+            },
             "bleed_restore": {
               "anyOf": [
                 {
@@ -1790,7 +1794,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.15",
+              "default": "2.16",
               "type": "string"
             }
           },
@@ -5644,6 +5648,10 @@
         },
         "Clip": {
           "properties": {
+            "auto_reduction": {
+              "default": true,
+              "type": "boolean"
+            },
             "bleed_restore": {
               "anyOf": [
                 {
@@ -6818,7 +6826,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.15",
+              "default": "2.16",
               "type": "string"
             }
           },

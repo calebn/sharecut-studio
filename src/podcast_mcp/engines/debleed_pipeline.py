@@ -182,6 +182,7 @@ def track_has_active_restore(project: EpisodeProject, track: Track) -> bool:
     """Whether ``track`` has active pre-compression de-bleed and a primary clip with restore regions."""
     return current_debleed_path(project, track) is not None and any(
         c.track_id == track.id
+        and c.auto_reduction
         and c.bleed_restore
         and c.bleed_restore.regions
         and is_primary_track_clip(project, track.id, c)
@@ -211,6 +212,8 @@ def resolve_effective_source_path(
     """Return pre-compression de-bleed WAV (with any clip ``bleed_restore`` blended), else raw."""
     debleed_path = current_debleed_path(project, track)
     if debleed_path is None:
+        return raw_path
+    if clip is not None and not clip.auto_reduction:
         return raw_path
     if clip is not None and not is_primary_track_clip(project, track.id, clip):
         return raw_path
@@ -243,15 +246,17 @@ def placement_source_path(
     paths: dict[Any, Any],
     resolve_raw: Callable[[], Path],
 ) -> Path:
-    """Resolve effective pre-compression source once per `(source_id)` unless clip carries restore."""
-    has_restore = bool(clip.bleed_restore and clip.bleed_restore.regions)
+    """Resolve effective pre-compression source once per `(source_id)` unless clip bypasses/restores."""
+    bypass_shared = not clip.auto_reduction or bool(
+        clip.bleed_restore and clip.bleed_restore.regions
+    )
     eff_key = ("eff", clip.source_id)
-    if not has_restore and eff_key in paths:
+    if not bypass_shared and eff_key in paths:
         return paths[eff_key]
     if (raw := paths.get(clip.source_id)) is None:
         raw = paths[clip.source_id] = resolve_raw()
     resolved = resolve_effective_source_path(project, track, clip, raw)
-    if not has_restore:
+    if not bypass_shared:
         paths[eff_key] = resolved
     return resolved
 

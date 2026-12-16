@@ -369,6 +369,8 @@ def _serialize_clip_presence(clip: Clip, handler: SerializerFunctionWrapHandler)
     fields_set = clip.__pydantic_fields_set__
     if clip.bleed_restore is None and "bleed_restore" not in fields_set:
         data.pop("bleed_restore", None)
+    if clip.auto_reduction:
+        data.pop("auto_reduction", None)
     if clip.gain_db == 0.0:
         data.pop("gain_db", None)
     if clip.fade_in_curve is _FADE_CURVE_LINEAR:
@@ -399,6 +401,8 @@ class Clip(BaseModel):
     join_in_mode: ClipJoinMode = ClipJoinMode.FADE
     # Source-media mute holes honoured at render (tighten.edit_mode=mute).
     mute_regions: list[ClipMuteRegion] = Field(default_factory=list)
+    # Whether automatic track-level bleed reduction applies to this clip (#5910).
+    auto_reduction: bool = True
     bleed_restore: ClipBleedRestore | None = None
     # Steps and clock drift over source time; None = one constant shift (the default).
     # Validated against source_start/source_end when the Clip is built only: code that assigns

@@ -10,6 +10,7 @@ from pydantic import TypeAdapter
 
 from podcast_mcp.edits.audio_check_override import active_override, mcp_host_override
 from podcast_mcp.edits.bleed_restore_targets import BleedRestoreTarget
+from podcast_mcp.edits.clip_auto_reduction import ClipAutoReductionBaseline
 from podcast_mcp.edits.clip_fades import ClipFadeBaseline, ClipFadeEdit
 from podcast_mcp.edits.clip_gain import ClipGainBaseline
 from podcast_mcp.edits.cut_speech import CutSpeechConfirmation
@@ -211,6 +212,14 @@ def set_join_fade_limit(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str,
 def set_clips_gain(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     return TimelineService(ws).set_clips_gain(
         [(g["clip_id"], float(g["gain_db"]), ClipGainBaseline(**g["expected"])) for g in p["gains"]]
+    )
+
+
+def set_clip_auto_reduction(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
+    return TimelineService(ws).set_clip_auto_reduction(
+        p["clip_id"],
+        bool(p["auto_reduction"]),
+        expected=ClipAutoReductionBaseline(**p["expected"]),
     )
 
 

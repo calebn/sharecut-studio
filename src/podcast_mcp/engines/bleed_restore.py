@@ -16,6 +16,8 @@ RESTORE_RENDER_REV = 1
 
 
 def active_restore_regions(clip: Clip, path: Path) -> tuple[tuple[float, float], ...]:
+    if not clip.auto_reduction:
+        return ()
     restore = clip.bleed_restore
     if restore is None or not restore.regions:
         return ()

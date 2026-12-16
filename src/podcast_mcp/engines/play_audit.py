@@ -122,6 +122,8 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
             clip_payload["micro_fade_ms"] = shell_micro_fade_ms([c], defaults)
         if c.bleed_restore is not None:
             clip_payload["bleed_restore"] = c.bleed_restore.model_dump(mode="json")
+        if not c.auto_reduction:
+            clip_payload["auto_reduction"] = False
         ignored_regions = mute_regions_payload(ignored_lookup.for_clip(c))
         if ignored_regions:
             clip_payload["ignored_words"] = ignored_regions
@@ -166,7 +168,10 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
         from podcast_mcp.engines.debleed_pipeline import debleed_payload
 
         payload["debleed"] = debleed_payload(project, track)
-    if any(clip.bleed_restore is not None for clip in clips_for_track(project, track_id)):
+    if any(
+        clip.auto_reduction and clip.bleed_restore is not None
+        for clip in clips_for_track(project, track_id)
+    ):
         payload["bleed_restore_policy"] = {
             "revision": RESTORE_RENDER_REV,
             "media": {

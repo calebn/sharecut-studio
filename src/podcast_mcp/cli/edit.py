@@ -1430,6 +1430,34 @@ def edit_set_debleed_cmd(
     typer.echo(json.dumps(result, indent=2))
 
 
+@edit_app.command("set-clip-auto-reduction")
+def edit_set_clip_auto_reduction_cmd(
+    project: Path = typer.Option(..., "--project"),
+    clip: str = typer.Option(..., "--clip", help="Clip id"),
+    enabled: bool = typer.Option(
+        ...,
+        "--enabled/--disabled",
+        help="Enable or bypass automatic track bleed reduction on this clip",
+    ),
+) -> None:
+    """Enable or bypass automatic track bleed reduction on one clip."""
+    ws = ProjectWorkspace.open(project)
+    current = next((c for c in ws.project.clips if c.id == clip), None)
+    if current is None:
+        raise CodedValueError(f"unknown clip_id: {clip!r}", code="clip_not_found")
+    result = document_sync.submit_host_command_result(
+        project,
+        "SetClipAutoReduction",
+        {
+            "clip_id": clip,
+            "auto_reduction": enabled,
+            "expected": {"auto_reduction": current.auto_reduction},
+        },
+        client_id="cli",
+    )
+    typer.echo(json.dumps(result, indent=2))
+
+
 @edit_app.command("overlap-duplicates")
 def edit_overlap_duplicates_cmd(
     project: Path = typer.Option(..., "--project"),

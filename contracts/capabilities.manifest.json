@@ -3952,6 +3952,30 @@
       }
     },
     {
+      "id": "daw.edit.setClipAutoReduction",
+      "label": "Set clip auto reduction",
+      "effect": "project",
+      "tooltip": "Turn automatic audio reduction on or off for one clip",
+      "service": "ShareCut Studio \u2192 SetClipAutoReduction document command",
+      "industry_standard_key": false,
+      "gates": [
+        "canApplyPass12"
+      ],
+      "surfaces": {
+        "mcp": [
+          "set_clip_auto_reduction_tool"
+        ],
+        "cli": "podcast edit set-clip-auto-reduction"
+      },
+      "omit": {
+        "keyboard_reason": "per-clip toggle, set from the agent, CLI, or inspector"
+      },
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.edit.setClipJoin",
       "label": "Set clip join",
       "effect": "project",

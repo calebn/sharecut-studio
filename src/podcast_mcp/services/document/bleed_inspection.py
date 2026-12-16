@@ -48,6 +48,7 @@ class ClipBleedInspection(BaseModel):
 
     clip_id: str
     track_id: str
+    auto_reduction: bool = True
     plan_state: Literal["disabled", "ready", "unavailable_evidence"]
     artifact_state: Literal["missing", "stale", "current"]
     restore_state: Literal["none", "current", "changed_content", "unverified"]
@@ -236,6 +237,7 @@ def _inspect_locked(
     return ClipBleedInspection(
         clip_id=clip_id,
         track_id=track_id,
+        auto_reduction=clip.auto_reduction,
         plan_state=plan_state,
         artifact_state=artifact_state,
         restore_state=restore_state,

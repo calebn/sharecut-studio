@@ -15,6 +15,7 @@ from podcast_mcp.edits.chapters import (
     remove_chapter,
     update_chapter,
 )
+from podcast_mcp.edits.clip_auto_reduction import ClipAutoReductionBaseline
 from podcast_mcp.edits.clip_fades import ClipFadeBaseline, ClipFadeEdit
 from podcast_mcp.edits.clip_gain import ClipGainBaseline
 from podcast_mcp.edits.cut_speech import assess_cut_speech
@@ -352,6 +353,19 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
 
     def set_clips_gain(self, gains: list[tuple[str, float, ClipGainBaseline]]) -> Mapping[str, Any]:
         return apply_clips_gain(self.ws, self._mutate_clips, gains)
+
+    def set_clip_auto_reduction(
+        self,
+        clip_id: str,
+        auto_reduction: bool,
+        *,
+        expected: ClipAutoReductionBaseline | None = None,
+    ) -> Mapping[str, Any]:
+        from podcast_mcp.services.document.clip_auto_reduction import apply_clip_auto_reduction
+
+        return apply_clip_auto_reduction(
+            self.ws, self._mutate_clips, clip_id, auto_reduction, expected
+        )
 
     def set_join_fade_limit(self, ms: int | None) -> Mapping[str, Any]:
         return self._mutate_clips(

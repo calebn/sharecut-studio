@@ -147,6 +147,7 @@ def _pair_exact(project: EpisodeProject, pair: SplitClipPair, left: Clip, right:
         return False
     if (
         left.gain_db != right.gain_db
+        or left.auto_reduction != right.auto_reduction
         or left.bleed_restore != right.bleed_restore
         or left.segment_ref != right.segment_ref
     ):
@@ -231,6 +232,7 @@ def _merge_split_pair(pair: SplitClipPair, left: Clip, right: Clip) -> Clip:
         fade_out_ms=right.fade_out_ms,
         fade_out_curve=right.fade_out_curve,
         join_in_mode=left.join_in_mode,
+        auto_reduction=left.auto_reduction,
         mute_regions=merge_mute_regions(
             [r.model_copy(deep=True) for r in left.mute_regions]
             + [r.model_copy(deep=True) for r in right.mute_regions]

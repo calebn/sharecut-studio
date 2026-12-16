@@ -16,6 +16,7 @@ from pydantic import (
     ConfigDict,
     Field,
     SerializerFunctionWrapHandler,
+    StrictBool,
     StrictInt,
     TypeAdapter,
     ValidationError,
@@ -25,6 +26,7 @@ from pydantic import (
 )
 
 from podcast_mcp.edits.bleed_restore_targets import BleedRestoreTarget
+from podcast_mcp.edits.clip_auto_reduction import ClipAutoReductionBaseline
 from podcast_mcp.edits.clip_fades import ClipFadeBaseline
 from podcast_mcp.edits.clip_gain import ClipGainBaseline
 from podcast_mcp.edits.comments import COMMENT_BODY_MAX
@@ -375,6 +377,17 @@ class SetClipsGainPayload(BaseModel):
         if len({g.clip_id for g in gains}) != len(gains):
             raise ValueError("gains must name each clip once")
         return gains
+
+
+class SetClipAutoReductionPayload(BaseModel):
+    clip_id: str
+    auto_reduction: StrictBool
+    expected: ClipAutoReductionBaseline = Field(
+        description="The saved auto_reduction flag captured when the edit began. A changed value "
+        "returns clip_auto_reduction_changed without changing the clip, history, or the journal. "
+        "Read the clip's current state with podcast edit list-clips; a clip row without "
+        "auto_reduction is at true."
+    )
 
 
 class SetJoinFadeLimitPayload(BaseModel):
@@ -1263,6 +1276,11 @@ class SetClipsGainCommand(DocumentCommandEnvelope):
     payload: SetClipsGainPayload
 
 
+class SetClipAutoReductionCommand(DocumentCommandEnvelope):
+    type: Literal["SetClipAutoReduction"] = "SetClipAutoReduction"
+    payload: SetClipAutoReductionPayload
+
+
 class SetJoinFadeLimitCommand(DocumentCommandEnvelope):
     type: Literal["SetJoinFadeLimit"] = "SetJoinFadeLimit"
     payload: SetJoinFadeLimitPayload
@@ -1679,6 +1697,7 @@ DocumentCommandBody = Annotated[
     | SetClipsFadeCommand
     | SetClipGainCommand
     | SetClipsGainCommand
+    | SetClipAutoReductionCommand
     | SetJoinFadeLimitCommand
     | TrimClipEdgeCommand
     | RollClipJoinCommand

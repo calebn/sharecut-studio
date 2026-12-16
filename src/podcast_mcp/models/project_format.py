@@ -21,7 +21,7 @@ if TYPE_CHECKING:
         TranscriptWord,
     )
 
-SUPPORTED_PROJECT_VERSION = "2.15"
+SUPPORTED_PROJECT_VERSION = "2.16"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -116,6 +116,10 @@ def _add_clip_timing_drift(data: dict[str, Any]) -> None:
     """2.14 to 2.15: ``ClipTiming.drift_ppm`` is new and absent means no clock drift (#5589)."""
 
 
+def _add_clip_auto_reduction(data: dict[str, Any]) -> None:
+    """2.15 to 2.16: ``Clip.auto_reduction`` is new and absent means True (#5910)."""
+
+
 # One entry per released format: the version it moves to, and the edit that moves a document
 # there. Shared by `podcast episode upgrade` and the in-memory migration in `load_project`.
 STEPS: dict[str, tuple[str, Step]] = {
@@ -134,6 +138,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.12": ("2.13", _replace_legacy_bleed_with_precompression_debleed),
     "2.13": ("2.14", _add_saved_snapshots),
     "2.14": ("2.15", _add_clip_timing_drift),
+    "2.15": ("2.16", _add_clip_auto_reduction),
 }
 
 
@@ -400,6 +405,8 @@ def clip_json_dict(clip: Any) -> dict[str, Any]:
         data["gain_db"] = float(clip.gain_db)
     data["join_in_mode"] = str(clip.join_in_mode)
     data["mute_regions"] = [m.model_dump(mode="json") for m in mutes] if mutes else []
+    if not clip.auto_reduction:
+        data["auto_reduction"] = False
     fields_set = clip.__pydantic_fields_set__
     bleed_restore = clip.bleed_restore
     if bleed_restore is not None or "bleed_restore" in fields_set:

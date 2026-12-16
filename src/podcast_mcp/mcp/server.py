@@ -233,6 +233,7 @@ from podcast_mcp.mcp.tools.timeline import (  # noqa: E402, F401
     render_status_tool,
     ripple_delete_text_tool,
     ripple_delete_tool,
+    set_clip_auto_reduction_tool,
     set_clip_fade_tool,
     set_clip_gain_tool,
     set_clip_join_tool,
