@@ -65,6 +65,11 @@ export type MixRefreshFailure = {
 
 export type RangeDraft = TimelineSpan & { trackIds: readonly string[] };
 
+export type GuestExportGate = Readonly<{
+  canStart: boolean;
+  reason: string;
+}>;
+
 /** Open/closed state of the app's dialogs, sheets and inline panels. */
 export interface ChromeFlags {
   /** Command palette (Commands and shortcuts) open. */
@@ -495,6 +500,8 @@ export interface DawState extends HistoryPreviewSliceState {
   statusAnnouncementSeq: number;
   /** Visible twin of the last announcement that has one; null once dismissed. */
   feedbackToast: FeedbackToast | null;
+  /** Whether an Editor share link can currently start a guest export from Deliver (`Mod+E` gate). */
+  guestExportGate: GuestExportGate | null;
   /**
    * People the Person picker keeps after a track was switched away from them,
    * so one can be picked again. Reset with the project.
@@ -669,6 +676,7 @@ export interface DawState extends HistoryPreviewSliceState {
   setExportRequested: (on: boolean) => void;
   setPrepareFocusTrackId: (trackId: string | null) => void;
   setTranscriptRequested: (on: boolean) => void;
+  setGuestExportGate: (gate: GuestExportGate | null) => void;
   setHostMcpDialogOpen: (on: boolean) => void;
   setHelpDialogOpen: (on: boolean, step?: HelpStep) => void;
   setModelsSheetOpen: (on: boolean) => void;

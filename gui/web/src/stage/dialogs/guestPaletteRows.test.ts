@@ -86,9 +86,8 @@ function rows(
 }
 
 const HOST_ONLY_AND_RECORD = [
-  "edit.addChapter",
   "export.bounce",
-  "export.deliverables",
+  "export.dawSession",
   "export.transcript",
   "help.diagnosticsBundle",
   "history.goBack",
@@ -119,6 +118,8 @@ const HOST_ONLY_AND_RECORD = [
   "segment.save",
   "settings.open",
   "share.manage",
+  "stage.deliverClips",
+  "stage.deliverListen",
   "stage.handoff",
   "stage.prepare",
   "stage.record",
@@ -257,6 +258,30 @@ describe("a guest link's palette", () => {
         hostIds.filter((id) => id !== undefined && !ids.includes(id)).sort(),
       ).toEqual(HOST_ONLY_AND_RECORD);
     }
+  });
+
+  it("exposes Editor Deliver palette commands (without Listen link or Clips) plus Shift+C and Mod+E", () => {
+    const editor = new Map(rows("editor", "edit"));
+    expect(editor.get("stage.deliverEpisode")).toBeNull();
+    expect(editor.get("stage.deliverChapters")).toBeNull();
+    expect(editor.get("stage.deliverFeed")).toBeNull();
+    expect(editor.has("stage.deliverListen")).toBe(false);
+    expect(editor.has("stage.deliverClips")).toBe(false);
+    expect(editor.get("edit.addChapter")).toBeNull();
+    expect(editor.get("export.deliverables")).toBeNull();
+    useDawStore.getState().setGuestExportGate({
+      canStart: false,
+      reason: "The host has not turned on exports from share links.",
+    });
+    expect(
+      new Map(
+        paletteCommands(buildCommandContext()).map((r) => [
+          r.id,
+          r.disabledReason,
+        ]),
+      ).get("export.deliverables"),
+    ).toBe("The host has not turned on exports from share links.");
+    useDawStore.getState().setGuestExportGate(null);
   });
 
   it("greys an Editor's range rows with the reason the press would give", () => {

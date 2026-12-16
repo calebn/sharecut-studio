@@ -585,4 +585,37 @@ describe("chapter content", () => {
     const time = screen.getByRole("spinbutton", { name: "Time" });
     expect(time).toHaveAttribute("aria-valuetext", "0:12.3");
   });
+
+  it("shows Open in Deliver for host and Editor links and hides it for Viewer/Commenter", () => {
+    const hostView = open("host");
+    expect(
+      screen.getByRole("button", { name: "Open in Deliver" }),
+    ).toBeInTheDocument();
+    hostView.unmount();
+
+    const shareView = open("share");
+    expect(
+      screen.getByRole("button", { name: "Open in Deliver" }),
+    ).toBeInTheDocument();
+    shareView.unmount();
+
+    for (const mode of ["view", "comment"] as const) {
+      useDawStore
+        .getState()
+        .hydrate(
+          shareProjectKey("tok"),
+          { ...minimalProject(), chapters: [{ time: 5, title: "Opening" }] },
+          mode,
+          [mode],
+        );
+      useDawStore.setState({
+        selection: { kind: "chapter", id: "Opening", time: 5 },
+      });
+      const view = render(<SectionsBody withRange={false} />);
+      expect(
+        screen.queryByRole("button", { name: "Open in Deliver" }),
+      ).toBeNull();
+      view.unmount();
+    }
+  });
 });

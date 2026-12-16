@@ -75,6 +75,8 @@ type Props = {
   onOpenSource: OpenSource;
   /** The feed file's row, when the export folder holds one. */
   files?: FileListProps;
+  focusField?: { key: FieldKey; seq: number } | null;
+  onFocusFieldHandled?: () => void;
 };
 
 type Pane = "listing" | "xml";
@@ -98,6 +100,8 @@ export function FeedSection({
   exportBlockedReason,
   onOpenSource,
   files,
+  focusField = null,
+  onFocusFieldHandled,
 }: Props) {
   const [pane, setPane] = useState<Pane>("listing");
   const [editing, setEditing] = useState<FieldKey | null>(null);
@@ -110,6 +114,28 @@ export function FeedSection({
   const refocus = useRef<string | null>(null);
   const reviewFromXml = useRef(false);
   const back = useRef<HTMLElement | null>(null);
+  const seenFocusFieldSeq = useRef(0);
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el || !focusField || focusField.seq <= 0) return;
+    if (focusField.seq === seenFocusFieldSeq.current || state !== "ready") {
+      return;
+    }
+    if (pane !== "listing") {
+      setPane("listing");
+      return;
+    }
+    const target =
+      el.querySelector<HTMLElement>(
+        `[data-field="${focusField.key}"] .fd-value`,
+      ) ?? el.querySelector<HTMLElement>(".fd-notes .fd-value");
+    seenFocusFieldSeq.current = focusField.seq;
+    onFocusFieldHandled?.();
+    if (target) {
+      target.focus();
+      target.scrollIntoView?.({ block: "nearest" });
+    }
+  }, [focusField, onFocusFieldHandled, pane, state]);
   useLayoutEffect(() => {
     const el = root.current;
     if (!el) return;

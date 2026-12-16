@@ -214,6 +214,15 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
       "After the selection and Follow: Esc dismisses the newest message when focus is not in a field",
   },
   {
+    id: "feedback.focusToast",
+    category: "ui",
+    label: "Focus message",
+    keys: ["F8"],
+    bareKey: true,
+    when: "toastShown",
+    notes: "F8: moves keyboard focus to the newest message",
+  },
+  {
     id: "stage.record",
     category: "navigation",
     label: "Go to Record",
@@ -738,7 +747,7 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     bareKey: true,
     requireShift: true,
     noRepeat: true,
-    when: "hostProjectLoaded",
+    when: "canEditChapters",
     notes: "Shift+C: add a chapter at the playhead",
   },
   {
@@ -879,10 +888,10 @@ export const KEYMAP_COMMANDS: readonly KeymapCommand[] = [
     bareKey: false,
     requireMod: true,
     requireShift: false,
-    when: "hostProjectLoaded",
+    when: "canExportDeliverables",
     noRepeat: true,
     notes:
-      "Mod+E: with one range or words selected, exports that range unmastered in place (export/bounces/) and keeps the stage; otherwise opens Deliver for the mastered export/ via PipelineService. The Edit action bar Export verb also exports the tracks or the whole episode unmastered in place",
+      "Mod+E: with one range or words selected, exports that range unmastered in place (export/bounces/) and keeps the stage; otherwise opens Deliver for the mastered export/ via PipelineService (or starts Editor export when offered). The Edit action bar Export verb also exports the tracks or the whole episode unmastered in place",
   },
   {
     id: "project.new",

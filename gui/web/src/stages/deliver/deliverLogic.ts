@@ -115,13 +115,16 @@ const fixOf = (
   target: string,
 ): ReadinessFix => ({ label, name, stage, target });
 
-export function readinessRows(facts: ReadinessFacts): ReadinessRow[] {
+export function readinessRows(
+  facts: ReadinessFacts,
+  options?: { editorOnly?: boolean },
+): ReadinessRow[] {
   const target = LOUDNESS.find((l) => l.id === facts.loudness)?.lufs ?? -16;
   const lufs = (n: number) => `${n.toFixed(1).replace("-", "−")} LUFS`;
   const dbtp = (n: number) => `${n.toFixed(1).replace("-", "−")} dBTP`;
   const openSuggestions = facts.suggestions.total - facts.suggestions.decided;
   const openComments = facts.comments.total - facts.comments.resolved;
-  return [
+  const core: ReadinessRow[] = [
     {
       id: "suggestions",
       state: openSuggestions === 0 ? "done" : "needs-you",
@@ -170,6 +173,10 @@ export function readinessRows(facts: ReadinessFacts): ReadinessRow[] {
         ? undefined
         : { label: "Refresh mix", stage: "edit", target: "mix" },
     },
+  ];
+  if (options?.editorOnly) return core;
+  return [
+    ...core,
     ...(facts.loudness === undefined && facts.measuredLufs === undefined
       ? []
       : [
@@ -709,6 +716,7 @@ export function itemNames(titles: readonly string[], noun: string): string[] {
 }
 
 export type ExportOptions = {
+  hideSettings?: boolean;
   formats?: readonly FormatOption[];
   wavAlwaysWritten?: boolean;
   selected?: readonly FormatId[];

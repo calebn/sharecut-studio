@@ -75,11 +75,13 @@ export type OutputFacts = {
   filesLoad: ExportedFilesLoad;
   nowMs: number;
   chapters: number;
-  clips: { total: number; approved: number; finding: boolean };
+  clips: { total: number; approved: number; finding: boolean } | null;
   listen: ListenFacts | null;
   feed: FeedSummary | null;
   /** True when the system URL share sheet (`navigator.share` + coarse primary pointer) is available. */
   shareLink?: boolean;
+  /** Editor view: when exports are disabled or omitted, Episode file never shows Next. */
+  episodeNeverNextWithoutExport?: boolean;
 };
 
 type RowBody = Omit<OutputRow, "id" | "title" | "need">;
@@ -138,6 +140,7 @@ const exportingLine = (progress: number | null) =>
 
 function episodeRow(facts: OutputFacts): RowBody {
   const state = facts.exportState;
+  let result: RowBody;
   switch (state.phase) {
     case "running":
       return {
@@ -145,9 +148,10 @@ function episodeRow(facts: OutputFacts): RowBody {
         ...(state.progress === null ? {} : { progress: state.progress }),
       };
     case "confirming":
-      return body("needs-you", "Answer the replacement question", "act");
+      result = body("needs-you", "Answer the replacement question", "act");
+      break;
     case "needs-model":
-      return body(
+      result = body(
         "needs-you",
         dropStop(
           facts.exportBlocker ??
@@ -155,31 +159,42 @@ function episodeRow(facts: OutputFacts): RowBody {
         ),
         "act",
       );
+      break;
     case "failed":
-      return body("failed", "Export failed · try Export again", "act");
+      result = body("failed", "Export failed · try Export again", "act");
+      break;
     case "stale": {
       const title = staleTitle(state, facts.staleContext);
       const detail =
         title === "Edited since export"
           ? changedDetail(staleCauses(state.exported, facts.request))
           : "";
-      return body("needs-you", `${title}${detail}`, "act");
+      result = body("needs-you", `${title}${detail}`, "act");
+      break;
     }
     case "done":
-      return body("done", `Exported ${state.when}`, "none");
+      result = body("done", `Exported ${state.when}`, "none");
+      break;
     case "unconfirmed":
-      return body(
+      result = body(
         "done",
         "Current export settings could not be checked",
         "wait",
       );
+      break;
     case "cancelled":
-      return state.when
+      result = state.when
         ? body("done", `Exported ${state.when} · last run cancelled`, "none")
         : persistedEpisode(facts);
+      break;
     default:
-      return persistedEpisode(facts);
+      result = persistedEpisode(facts);
+      break;
   }
+  if (facts.episodeNeverNextWithoutExport && result.attention === "act") {
+    return { ...result, attention: "none" };
+  }
+  return result;
 }
 
 function chaptersRow(count: number): RowBody {
@@ -294,7 +309,7 @@ const FIND_CLIPS: OutputVerb = {
   name: "Find clips",
 };
 
-function clipsRow(clips: OutputFacts["clips"]): RowBody {
+function clipsRow(clips: NonNullable<OutputFacts["clips"]>): RowBody {
   if (clips.finding) return body("running", "Finding clips", "none");
   if (clips.total === 0)
     return body(
@@ -319,13 +334,14 @@ function bodyOf(
 ): RowBody | null {
   if (id === "listen" && facts.listen === null) return null;
   if (id === "feed" && facts.feed === null) return null;
+  if (id === "clips" && facts.clips === null) return null;
   if (facts.loading) return body("queued", LOADING_STATUS[id], "wait");
   if (id === "episode") return episodeRow(facts);
   if (id === "chapters") return chaptersRow(facts.chapters);
   if (id === "listen" && facts.listen)
     return listenRow(facts.listen, exported, facts.shareLink);
   if (id === "feed" && facts.feed) return feedRow(facts.feed);
-  return clipsRow(facts.clips);
+  return facts.clips ? clipsRow(facts.clips) : null;
 }
 
 export function outputRows(facts: OutputFacts): OutputRow[] {

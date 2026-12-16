@@ -95,6 +95,7 @@ export function outputFactsOf({
   listen,
   shareLink,
   feed,
+  episodeNeverNextWithoutExport,
 }: {
   loading: boolean;
   whole: Pick<OutputFacts, "exportState" | "request" | "staleContext">;
@@ -103,11 +104,12 @@ export function outputFactsOf({
   filesLoad: ExportedFilesLoad;
   nowMs: number;
   chapters: number;
-  clips: readonly Clip[];
+  clips: readonly Clip[] | null;
   findingClips: boolean;
   listen: ListenFacts | null;
   shareLink?: boolean;
   feed: FeedSummary | null;
+  episodeNeverNextWithoutExport?: boolean;
 }): OutputFacts {
   return {
     loading,
@@ -117,14 +119,20 @@ export function outputFactsOf({
     filesLoad,
     nowMs,
     chapters,
-    clips: {
-      total: clips.length,
-      approved: clips.filter((c) => c.approved).length,
-      finding: findingClips,
-    },
+    clips:
+      clips === null
+        ? null
+        : {
+            total: clips.length,
+            approved: clips.filter((c) => c.approved).length,
+            finding: findingClips,
+          },
     listen,
     ...(shareLink === undefined ? {} : { shareLink }),
     feed,
+    ...(episodeNeverNextWithoutExport
+      ? { episodeNeverNextWithoutExport: true }
+      : {}),
   };
 }
 

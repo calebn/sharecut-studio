@@ -13,9 +13,9 @@ import {
   timedChapters,
 } from "../utils/chapterRules";
 import { toastCopy } from "../utils/toastCatalog";
+import { evaluateWhen } from "./context";
 import { deliverChapterAdd } from "./deliverChapterAdd";
 import { registerCommand } from "./execute";
-import { hostProjectGate } from "./host";
 import type { ExecuteResult } from "./types";
 
 export function chapterListSettled(projectPath: string): boolean {
@@ -34,9 +34,9 @@ export function registerChapterCommands(): void {
   registerCommand(
     "edit.addChapter",
     async (args, ctx): Promise<ExecuteResult> => {
-      const blocked = hostProjectGate(ctx);
-      if (blocked) {
-        return blocked;
+      const gate = evaluateWhen("canEditChapters", ctx);
+      if (!gate.ok) {
+        return { status: "disabled", reason: gate.reason };
       }
       const store = useDawStore.getState();
       const adder = deliverChapterAdd();

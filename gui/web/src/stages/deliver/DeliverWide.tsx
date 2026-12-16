@@ -10,7 +10,8 @@ import {
 import { useStageScroll } from "../../stage/useStageScroll";
 import { useDawStore } from "../../state/dawStore";
 import { Skeleton } from "../../system/Skeleton";
-import type { OutputId } from "../../types/stage";
+import { stageLabel } from "../../system/verbs";
+import type { OutputId, StageId } from "../../types/stage";
 import { useKeepFocusInView } from "../../ui/useKeepFocusInView";
 import { useResizeObserver } from "../../ui/useResizeObserver";
 import {
@@ -26,6 +27,8 @@ type Props = {
   foot: ReactNode;
   bench: ReactNode;
   benchTitle?: string;
+  origin?: StageId | null;
+  onBackToOrigin?: () => void;
   busy?: boolean;
 };
 
@@ -43,6 +46,8 @@ export function DeliverWide({
   foot,
   bench,
   benchTitle,
+  origin = null,
+  onBackToOrigin,
   busy,
 }: Props) {
   const titleId = useId();
@@ -128,6 +133,16 @@ export function DeliverWide({
         className="dv-bench"
       >
         <div role="presentation" className="dv-bench-body" onKeyDown={keyDown}>
+          {origin && onBackToOrigin ? (
+            <button
+              type="button"
+              className="dv-back-chip"
+              aria-label={`Back to ${stageLabel(origin)}`}
+              onClick={onBackToOrigin}
+            >
+              ‹ Back to {stageLabel(origin)}
+            </button>
+          ) : null}
           {open === null ? (
             <Skeleton layout="list" rows={4} />
           ) : (

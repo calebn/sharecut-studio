@@ -498,11 +498,10 @@ describe("command governance", () => {
   it("gates host project commands on a loaded host project", async () => {
     const hostProjectCommands = [
       "export.bounce",
-      "export.deliverables",
+      "export.dawSession",
       "export.transcript",
       "share.manage",
       "record.createRoom",
-      "edit.addChapter",
     ];
     for (const id of hostProjectCommands) {
       expect(recordAt(COMMANDS, id).when, id).toBe("hostProjectLoaded");

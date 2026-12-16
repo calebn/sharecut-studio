@@ -105,6 +105,7 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
     project,
     projectPath,
     projectEpoch,
+    selection,
     exportRequested,
     setExportRequested,
     transcriptRequested,
@@ -114,6 +115,7 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
       project: s.project,
       projectPath: s.projectPath,
       projectEpoch: s.projectEpoch,
+      selection: s.selection,
       exportRequested: s.chrome.exportRequested,
       setExportRequested: s.setExportRequested,
       transcriptRequested: s.chrome.transcriptRequested,
@@ -512,6 +514,14 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
     const clip = page.clips.find((c) => c.id === id);
     if (clip) playFrom(clip.start);
   };
+  const selectedChapterId =
+    selection?.kind === "chapter"
+      ? (page.chapters.find(
+          (c) =>
+            c.title === selection.id && Math.abs(c.at - selection.time) < 1e-6,
+        )?.id ?? null)
+      : null;
+  const selectedClipId = selection?.kind === "social" ? selection.id : null;
   return (
     <HostBody stage="deliver" shell={shell} state={state} failure={loadFailure}>
       <div className="stage-host-deliver">
@@ -662,8 +672,22 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
           onPlayClip={playClip}
           findingClips={findingClips}
           onFindClips={onFindClips}
+          selectedChapterId={selectedChapterId}
+          selectedClipId={selectedClipId}
+          onSelectChapter={(chapter) =>
+            useDawStore
+              .getState()
+              .setSelection(
+                { kind: "chapter", id: chapter.title, time: chapter.at },
+                null,
+              )
+          }
+          onSelectClip={(id) =>
+            useDawStore.getState().setSelection({ kind: "social", id }, null)
+          }
           onOpenClipInEdit={(id) => {
             playClip(id);
+            useDawStore.getState().setSelection({ kind: "social", id }, null);
             runPointerCommand("stage.edit");
           }}
         />

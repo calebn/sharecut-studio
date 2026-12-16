@@ -96,6 +96,8 @@ export function CommandPalette({
   useDawStore((s) => s.rangeBusy);
   useDawStore((s) => s.joinMutationInFlight);
   useDawStore((s) => (s.chrome.commandPaletteOpen ? s.selection : null));
+  useDawStore((s) => (s.chrome.commandPaletteOpen ? s.feedbackToast : null));
+  useDawStore((s) => (s.chrome.commandPaletteOpen ? s.guestExportGate : null));
   useRecordHostStore(recordRoomStatus);
   useSyncExternalStore(subscribeStageHandoff, stageHandoffAction, () => null);
   const { others } = useLivePresenceClients(sessionClients, localClientId);

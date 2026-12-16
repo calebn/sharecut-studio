@@ -4,6 +4,7 @@ import {
   DeliverBenchHeading,
   NESTED_HEADING,
 } from "./deliverBenchHeading";
+import { DeliverBenchStatus } from "./deliverBenchStatus";
 
 type Props = {
   title: string;
@@ -36,8 +37,10 @@ function headingRefOf(
 export function DeliverSection({ title, action, children, headingRef }: Props) {
   const id = useId();
   const bench = useContext(DeliverBenchHeading);
+  const benchStatus = useContext(DeliverBenchStatus);
   const ref = headingRefOf(bench, headingRef);
   const Heading = bench?.level === 3 ? "h3" : "h2";
+  const topLevelBench = bench !== null && bench !== NESTED_HEADING;
   return (
     <section className="dv-section" aria-labelledby={id}>
       <header className="dv-section-head">
@@ -51,6 +54,11 @@ export function DeliverSection({ title, action, children, headingRef }: Props) {
         </Heading>
         {action}
       </header>
+      {topLevelBench && benchStatus ? (
+        <p className="dv-bench-status dv-note" role="status">
+          {benchStatus}
+        </p>
+      ) : null}
       {bench ? (
         <DeliverBenchHeading.Provider value={NESTED_HEADING}>
           {children}

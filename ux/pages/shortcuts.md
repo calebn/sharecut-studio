@@ -93,7 +93,7 @@ A stage shortcut announces the new stage and moves focus into its content, inclu
 | `I` | Inspect (`edit.inspect`) | editStage | I: open or close the Inspector for the selection; Mod+I is Import |
 | `.` | More (`edit.more`) | editStage | .: open the Action bar's More menu; Shift+. is Playback speed |
 | `C` | Add comment (`comment.draftAt`) | Host or a link that can comment | C: comment on the selection, else at the playhead; Mod+C is Copy |
-| `Shift+C` | Add chapter at playhead (`edit.addChapter`) | Loaded host project | Shift+C: add a chapter at the playhead |
+| `Shift+C` | Add chapter at playhead (`edit.addChapter`) | canEditChapters | Shift+C: add a chapter at the playhead |
 | No key | New track (`track.add`) | editStageIngest | Commands and shortcuts only |
 | `Mod+I` | Import audio… (`media.import`) | Media ingest allowed | Mod+I: Menu or drop on arrange |
 
@@ -117,6 +117,7 @@ A stage shortcut announces the new stage and moves focus into its content, inclu
 | Shortcut | Command | When | Notes |
 |----------|---------|------|-------|
 | `Escape` | Dismiss message (`feedback.dismiss`) | A message is showing | After the selection and Follow: Esc dismisses the newest message when focus is not in a field |
+| `F8` | Focus message (`feedback.focusToast`) | A message is showing | F8: moves keyboard focus to the newest message |
 | `C` | Record marker (`record.marker`) | recordStageActive | C on the Record stage: live marker; elsewhere C comments — C drops a marker only on the Record stage; otherwise C comments |
 | `M` | Mute your mic in the room (`room.mute`) | roomKeysActive | M mutes your mic while a room is open; otherwise M mutes |
 | `R` | Record (`room.take`) | roomTakeIdle | R starts a take; hold R to stop it |
@@ -124,7 +125,7 @@ A stage shortcut announces the new stage and moves focus into its content, inclu
 | `P` | Pause or resume take (`room.pause`) | roomTakeLive |  |
 | `/` | Commands and shortcuts (`ui.toggleCommandPalette`) | Always (when not typing in a field or on a focused Scrub field) | Also Shift+/ |
 | No key | Export full mix (`export.bounce`) | Loaded host project | Commands and shortcuts only: exports the whole episode's audible tracks in place (export/bounces/) |
-| `Mod+E` | Export deliverables… (`export.deliverables`) | Loaded host project | Mod+E: with one range or words selected, exports that range unmastered in place (export/bounces/) and keeps the stage; otherwise opens Deliver for the mastered export/ via PipelineService. The Edit action bar Export verb also exports the tracks or the whole episode unmastered in place |
+| `Mod+E` | Export deliverables… (`export.deliverables`) | canExportDeliverables | Mod+E: with one range or words selected, exports that range unmastered in place (export/bounces/) and keeps the stage; otherwise opens Deliver for the mastered export/ via PipelineService (or starts Editor export when offered). The Edit action bar Export verb also exports the tracks or the whole episode unmastered in place |
 | No key | New project… (`project.new`) | Host project management | Commands and shortcuts only |
 | `Mod+O` | All projects (`project.home`) | Host project management | Mod+O: Home. Open project… is in Commands and shortcuts |
 
@@ -150,7 +151,13 @@ Available via toolbar / `execute`; some also appear in Commands and shortcuts (`
 | Audition Full mix / Edited stems / Original | `transport.audition` | Project loaded | Args: { mode: mix \| fx \| raw } |
 | Follow | `presence.follow` | Always (when not typing in a field or on a focused Scrub field) | Args: { clientId: string } |
 | Go to where they are | `presence.goTo` | Always (when not typing in a field or on a focused Scrub field) | Args: { clientId: string }. Opens their stage and moves the playhead to theirs once; it does not follow |
+| Undo message | `feedback.undoToast` | A message is showing | Runs Undo on the shown toast when available |
 | Resolve comment | `comment.resolve` | Loaded host project | Args: { commentId: string, resolved: boolean, by: string } — host only; use a comment's Resolve/Reopen control |
+| Deliver: Episode file | `stage.deliverEpisode` | Project loaded, host or editor link | Deep link to deliver/episode |
+| Deliver: Chapters | `stage.deliverChapters` | Project loaded, host or editor link | Deep link to deliver/chapters |
+| Deliver: Listen link | `stage.deliverListen` | Loaded host project | Deep link to deliver/listen (host only) |
+| Deliver: Show notes and feed | `stage.deliverFeed` | Project loaded, host or editor link | Deep link to deliver/feed |
+| Deliver: Clips | `stage.deliverClips` | Loaded host project | Deep link to deliver/clips (host only) |
 | Open history | `edit.history` | Host or shared edit mode | Opens the History sheet, which stays reachable when Undo and Redo are both empty. Host or Editor. |
 | View this point | `history.preview` | Loaded host project | Shows an earlier step or a snapshot in the banner without changing the project. Host only. |
 | Go back to this | `history.goBack` | Viewing an earlier point from History (host) | Makes the point you are viewing the project again, as one new step that Undo reverses. Host only. |
@@ -172,7 +179,8 @@ Available via toolbar / `execute`; some also appear in Commands and shortcuts (`
 | Show selection | `view.revealSelection` | hasInspectorSelection | Scroll the timeline and the Script back to the selection when the Action bar is pinned away from it, even just after a scroll of your own, and unpin both while playing; a view move on desktop and tablet, a seek of the playhead to the selection's start on the phone (fixed playhead), no key |
 | Fit tracks to window height | `view.fitTracksHeight` | Project loaded, on a link with a timeline | Toggle: fill the stage height, or a fixed track height |
 | Snap to cut points | `view.toggleSnap` | Project loaded, on a link with a timeline | The Snap magnet above the track headers: moves, trims and the suggestion Start/End pull to nearby cut points. Alt inverts it for one gesture |
-| Export transcript… | `export.transcript` | Loaded host project | Go to Deliver and focus the Transcript Export → export/ |
+| Export transcript… | `export.transcript` | Loaded host project | Go to deliver/episode/transcript and focus the transcript Export |
+| Export DAW session | `export.dawSession` | Loaded host project | Go to deliver/episode/daw and focus the DAW format |
 | Share… | `share.manage` | Loaded host project | Open the Invite sheet on any stage: review, record and listen links. Args: at = record to open at the Record links |
 | Create record room | `record.createRoom` | Loaded host project | Mint guest + producer links in place; copyLink false skips copying |
 | Copy guest link | `record.copyGuestLink` | Host, with a record room open | Copy the open record room's guest link |

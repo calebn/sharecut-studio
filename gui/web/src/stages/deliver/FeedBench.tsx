@@ -1,3 +1,4 @@
+import type { FieldKey } from "../../types/feedView";
 import { type DeliverFiles, filesOfKinds } from "./deliverFiles";
 import { FeedSection } from "./FeedSection";
 import { EMPTY_VIEW, type FeedAccess, type OpenSource } from "./feedLogic";
@@ -10,6 +11,8 @@ export type FeedBenchProps = {
   files?: DeliverFiles;
   filesRunning?: boolean;
   exportBlockedReason?: string;
+  focusField?: { key: FieldKey; seq: number } | null;
+  onFocusFieldHandled?: () => void;
 };
 
 export function FeedBench({
@@ -19,6 +22,8 @@ export function FeedBench({
   files,
   filesRunning = false,
   exportBlockedReason,
+  focusField,
+  onFocusFieldHandled,
 }: FeedBenchProps) {
   return (
     <FeedSection
@@ -36,6 +41,8 @@ export function FeedBench({
       onDismissProblem={data.dismissProblem}
       onOpenSource={onOpenSource}
       files={files && filesOfKinds(files, ["feed"], filesRunning)}
+      focusField={focusField}
+      onFocusFieldHandled={onFocusFieldHandled}
     />
   );
 }

@@ -209,6 +209,8 @@ type UiSlice = Pick<
   | "prepareFocusTrackId"
   | "setPrepareFocusTrackId"
   | "setTranscriptRequested"
+  | "guestExportGate"
+  | "setGuestExportGate"
   | "setHostMcpDialogOpen"
   | "setHelpDialogOpen"
   | "setModelsSheetOpen"
@@ -764,6 +766,7 @@ export const createUiSlice: StateCreator<DawStore, [], [], UiSlice> = (
     setPrepareFocusTrackId: (prepareFocusTrackId) =>
       set({ prepareFocusTrackId }),
     setTranscriptRequested: (on) => setChrome({ transcriptRequested: on }),
+    setGuestExportGate: (guestExportGate) => set({ guestExportGate }),
     setHostMcpDialogOpen: (on) => setChrome({ hostMcpDialogOpen: on }),
     setHelpDialogOpen: (on, step = "menu") =>
       setChrome({ helpDialogOpen: on, helpDialogStep: step }),

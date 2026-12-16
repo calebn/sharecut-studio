@@ -45,6 +45,7 @@ export function uiProjectInitial() {
     inspectorKey: null as string | null,
     prepareFocusTrackId: null,
     feedbackToast: null,
+    guestExportGate: null,
     knownPeople: [] as readonly KnownPerson[],
     jobFeedback: new Map<string, JobFeedback>(),
     jobResultStarts: new Map<JobStartToken, AnnouncedJobKind>(),

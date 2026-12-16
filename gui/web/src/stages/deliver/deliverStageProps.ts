@@ -45,7 +45,11 @@ export type DeliverStageProps = {
   onChapters?: (chapters: readonly Chapter[]) => void;
   onClips?: (clips: readonly Clip[]) => void;
   showLink?: boolean;
+  showClips?: boolean;
   showPlayer?: boolean;
+  editorReadiness?: boolean;
+  episodeNeverNextWithoutExport?: boolean;
+  customFoot?: ReactNode;
   exportOptions?: ExportOptions;
   transcript?: TranscriptOptions;
   listen?: (state: {
@@ -67,5 +71,10 @@ export type DeliverStageProps = {
   onFindClips: () => void;
   findingClips?: boolean;
   onOpenClipInEdit: (id: string) => void;
+  onSelectChapter?: (chapter: Chapter) => void;
+  onSelectClip?: (clipId: string) => void;
+  selectedChapterId?: string | null;
+  selectedClipId?: string | null;
+  onBackToOrigin?: () => void;
   onRetry?: () => void;
 };

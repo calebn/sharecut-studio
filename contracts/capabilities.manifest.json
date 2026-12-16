@@ -331,6 +331,51 @@
       "tooltip": "Dismiss the newest message"
     },
     {
+      "id": "daw.feedback.focusToast",
+      "label": "Focus message",
+      "effect": "view",
+      "service": "ShareCut Studio command bus",
+      "industry_standard_key": true,
+      "gates": [
+        "toastShown"
+      ],
+      "surfaces": {
+        "command": "feedback.focusToast",
+        "keyboard": "F8"
+      },
+      "omit": {},
+      "tooltip": "Move focus to the newest message",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.feedback.undoToast",
+      "label": "Undo message",
+      "effect": "project",
+      "service": "ShareCut Studio command bus \u2192 services/document",
+      "industry_standard_key": false,
+      "gates": [
+        "toastShown"
+      ],
+      "surfaces": {
+        "command": "feedback.undoToast",
+        "mcp": [
+          "history_undo"
+        ],
+        "cli": "podcast undo"
+      },
+      "omit": {
+        "keyboard_reason": "Toast Undo button or Mod+Z; Palette offers Undo while a toast with Undo shows"
+      },
+      "tooltip": "Undo the change shown in the newest message",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.edit.nextOccurrence",
       "label": "Next occurrence",
       "effect": "session",
@@ -1298,7 +1343,114 @@
       "tooltip": "Go to Deliver",
       "presence": {
         "cursor": "none",
-        "follow": "look"
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.stage.deliverEpisode",
+      "label": "Deliver: Episode file",
+      "effect": "view",
+      "service": "ShareCut Studio command bus",
+      "industry_standard_key": false,
+      "gates": [
+        "stageAllowed:deliver"
+      ],
+      "surfaces": {
+        "command": "stage.deliverEpisode"
+      },
+      "omit": {
+        "keyboard_reason": "Palette deep link to deliver/episode"
+      },
+      "tooltip": "Open Deliver at Episode file",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.stage.deliverChapters",
+      "label": "Deliver: Chapters",
+      "effect": "view",
+      "service": "ShareCut Studio command bus",
+      "industry_standard_key": false,
+      "gates": [
+        "stageAllowed:deliver"
+      ],
+      "surfaces": {
+        "command": "stage.deliverChapters"
+      },
+      "omit": {
+        "keyboard_reason": "Palette deep link to deliver/chapters"
+      },
+      "tooltip": "Open Deliver at Chapters",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.stage.deliverListen",
+      "label": "Deliver: Listen link",
+      "effect": "view",
+      "service": "ShareCut Studio command bus",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "command": "stage.deliverListen"
+      },
+      "omit": {
+        "keyboard_reason": "Palette deep link to deliver/listen",
+        "guest": true
+      },
+      "tooltip": "Open Deliver at Listen link",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.stage.deliverFeed",
+      "label": "Deliver: Show notes and feed",
+      "effect": "view",
+      "service": "ShareCut Studio command bus",
+      "industry_standard_key": false,
+      "gates": [
+        "stageAllowed:deliver"
+      ],
+      "surfaces": {
+        "command": "stage.deliverFeed"
+      },
+      "omit": {
+        "keyboard_reason": "Palette deep link to deliver/feed"
+      },
+      "tooltip": "Open Deliver at Show notes and feed",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.stage.deliverClips",
+      "label": "Deliver: Clips",
+      "effect": "view",
+      "service": "ShareCut Studio command bus",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "command": "stage.deliverClips"
+      },
+      "omit": {
+        "keyboard_reason": "Palette deep link to deliver/clips",
+        "guest": true
+      },
+      "tooltip": "Open Deliver at Clips",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
       }
     },
     {
@@ -2651,7 +2803,7 @@
       "service": "ShareCut Studio command bus \u2192 services/document",
       "industry_standard_key": true,
       "gates": [
-        "hostProjectLoaded"
+        "canExportDeliverables"
       ],
       "surfaces": {
         "command": "export.deliverables",
@@ -2666,9 +2818,7 @@
         "cli": "podcast pipeline export-audio",
         "skill": "podcast-master-export"
       },
-      "omit": {
-        "guest": true
-      },
+      "omit": {},
       "tooltip": "Export deliverables\u2026",
       "presence": {
         "cursor": "none",
@@ -2717,10 +2867,32 @@
         "skill": "podcast-transcript-workflow"
       },
       "omit": {
-        "keyboard_reason": "Deliver page action, reached from Commands and shortcuts",
+        "keyboard_reason": "Deliver page action (deliver/episode/transcript), reached from Commands and shortcuts",
         "guest": true
       },
       "tooltip": "Export transcript\u2026",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.export.dawSession",
+      "label": "Export DAW session",
+      "effect": "view",
+      "service": "ShareCut Studio command bus",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "command": "export.dawSession"
+      },
+      "omit": {
+        "keyboard_reason": "Deliver page action (deliver/episode/daw), reached from Commands and shortcuts",
+        "guest": true
+      },
+      "tooltip": "Opens Deliver at Editable DAW session",
       "presence": {
         "cursor": "none",
         "follow": "none"
@@ -3625,7 +3797,7 @@
       "service": "ShareCut Studio \u2192 AddChapter document command",
       "industry_standard_key": false,
       "gates": [
-        "hostProjectLoaded"
+        "canEditChapters"
       ],
       "surfaces": {
         "command": "edit.addChapter",
@@ -3643,9 +3815,7 @@
         ],
         "keyboard": "Shift+C"
       },
-      "omit": {
-        "guest": true
-      },
+      "omit": {},
       "presence": {
         "cursor": "none",
         "follow": "none"

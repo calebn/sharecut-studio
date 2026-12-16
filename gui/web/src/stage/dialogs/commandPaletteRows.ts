@@ -131,9 +131,19 @@ export function paletteCommands(
         ...(icon ? { icon } : {}),
       };
     });
-  return KEYMAP_CATEGORY_ORDER.flatMap((category) =>
+  const sorted = KEYMAP_CATEGORY_ORDER.flatMap((category) =>
     rows.filter((row) => row.category === category),
   );
+  if (ctx.toastUndoMessage) {
+    sorted.unshift({
+      id: "feedback.undoToast",
+      label: `Undo: ${ctx.toastUndoMessage}`,
+      category: "history",
+      shortcut: null,
+      disabledReason: null,
+    });
+  }
+  return sorted;
 }
 
 export type PalettePerson = {

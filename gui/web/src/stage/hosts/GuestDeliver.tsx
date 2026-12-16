@@ -1,21 +1,43 @@
+import { useEffect, useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
+import { useTranscriptDetail } from "../../document/useTranscriptDetail";
 import { useEditorCutTotal } from "../../hooks/useEditorCutTotal";
+import { useStaleRenderBreakdown } from "../../hooks/useStaleRenderBreakdown";
 import { useViewportClass } from "../../hooks/useViewportClass";
 import { ArchiveLink } from "../../stages/deliver/ArchiveLink";
-import { DeliverSection } from "../../stages/deliver/DeliverSection";
-import { ExportedFiles } from "../../stages/deliver/ExportedFiles";
+import { DeliverStage as DeliverStageBody } from "../../stages/deliver/DeliverStage";
+import {
+  type Chapter,
+  type ExportState,
+  exportRequest,
+} from "../../stages/deliver/deliverLogic";
 import { RUNNING_REASON } from "../../stages/deliver/exportedFileModel";
-import { FeedPanel } from "../../stages/deliver/FeedPanel";
 import { feedAccessOf } from "../../stages/deliver/feedLogic";
+import { useFeed } from "../../stages/deliver/useFeed";
 import { useDawStore } from "../../state/dawStore";
 import { stageRoleOf } from "../../state/stageRoutes";
+import { StatusRow } from "../../system/StatusRow";
 import { SystemIcon } from "../../system/SystemIcon";
-import { formatCutsSaved, hasCutsSaved } from "../../system/seconds";
 import { iconOf, verbOf } from "../../system/verbDisplay";
+import { lowConfidenceStops } from "../../transcript/lowConfidence";
 import { Button, InlineError } from "../../ui";
-import { useDisabledReasonNote } from "../../ui/disabledReason";
+import { isChapterRefusal } from "../../utils/apiError";
 import { canEditStage } from "../../utils/can";
 import { useStageScroll } from "../useStageScroll";
+import {
+  type DeliverPage,
+  patchDeliverDraft,
+  sendDeliverEdit,
+  useDeliverDraft,
+} from "./deliverDraft";
+import { playFrom, runFix, saveChapterOp } from "./deliverHostOps";
+import {
+  chapterOps,
+  chaptersOf,
+  deliverFacts,
+  fixRoute,
+  sameChapters,
+} from "./deliverModel";
 import { openFeedSource } from "./feedSource";
 import { HostBody } from "./HostBody";
 import { hostStateOf, type LoadFailure } from "./hostModels";
@@ -31,17 +53,35 @@ const EXPORT_STARTING = "Starting export.";
 const EXPORT_REPLACES =
   "Export replaces files with the same name, including the feed.";
 
+const EDITOR_SETTINGS = {
+  formats: ["mp3", "wav"],
+  loudness: "podcast" as const,
+  part: { mode: "whole" as const },
+};
+
 /**
- * What a share link sees of Deliver: the Podcast listing, and for an Editor link the files the
- * host exported, to download. Bouncing and sharing stay with the host. An Editor link edits the
- * listing; a link that cannot edit only reads it, and a Viewer or Commenter link sees no files.
+ * What a share link sees of Deliver: an Editor adopts the Deliver rail/page
+ * layout with Episode file, editable Chapters, Show notes and feed, and the
+ * 4-check Readiness summary; Viewer and Commenter links cannot deliver.
  */
 export function GuestDeliver({ loadFailure }: Props) {
-  const { project, projectPath, guestMode } = useDawStore(
+  const {
+    project,
+    projectPath,
+    guestMode,
+    selection,
+    exportRequested,
+    setExportRequested,
+    setGuestExportGate,
+  } = useDawStore(
     useShallow((s) => ({
       project: s.project,
       projectPath: s.projectPath,
       guestMode: s.guestMode,
+      selection: s.selection,
+      exportRequested: s.chrome.exportRequested,
+      setExportRequested: s.setExportRequested,
+      setGuestExportGate: s.setGuestExportGate,
     })),
   );
   const removedSeconds = useEditorCutTotal();
@@ -50,22 +90,230 @@ export function GuestDeliver({ loadFailure }: Props) {
   const state = hostStateOf(project, loadFailure);
   const role = stageRoleOf(guestMode);
   const canDownload = canEditStage(role);
+  const wordDetail = useTranscriptDetail();
+  const breakdown = useStaleRenderBreakdown(project);
   const files = useDeliverFiles(canDownload ? projectPath : null, {
     access: "download",
     refreshKey: project?.history.head_id,
     watchGuestPublication: state === "ready" && canDownload,
   });
   const guestExport = useGuestExport(canDownload ? projectPath : null, files);
+  const feedData = useFeed(canDownload ? projectPath : null, {
+    access: feedAccessOf(role),
+    refreshKey: project?.history.head_id,
+  });
+  const draft = useDeliverDraft(canDownload ? projectPath : null);
+  const seedKey = `${state === "ready"}|${draft.epoch}`;
+  const docChapters = project?.chapters;
+  const seed = useMemo<DeliverPage>(
+    () => ({
+      key: seedKey,
+      chapters: chaptersOf(docChapters ?? []),
+      clips: [],
+    }),
+    [seedKey, docChapters],
+  );
+  const page = draft.page?.key === seedKey ? draft.page : seed;
+
+  useEffect(() => {
+    if (!projectPath || state !== "ready" || draft.page?.key === seedKey)
+      return;
+    patchDeliverDraft(projectPath, () => ({ page: seed }));
+  }, [projectPath, state, draft.page, seedKey, seed]);
+  useEffect(() => {
+    if (!projectPath || draft.pending > 0 || state !== "ready") return;
+    if (!sameChapters(page.chapters, chaptersOf(docChapters ?? []))) {
+      patchDeliverDraft(projectPath, (d) => ({ epoch: d.epoch + 1 }));
+    }
+  }, [projectPath, page.chapters, docChapters, draft.pending, state]);
+
   const exportOff = files.guestRender === false;
-  const exportReason = exportOff
-    ? EXPORT_OFF
-    : files.exporting
-      ? RUNNING_REASON
-      : guestExport.starting
-        ? EXPORT_STARTING
-        : undefined;
-  const exportNote = useDisabledReasonNote(exportReason, "dv-note");
+  const running = Boolean(files.exporting || guestExport.starting);
+  const canStartExport = canDownload && !exportOff && !running;
+  useEffect(() => {
+    if (!canDownload) {
+      setGuestExportGate(null);
+      return;
+    }
+    setGuestExportGate({
+      canStart: canStartExport,
+      reason: exportOff ? EXPORT_OFF : RUNNING_REASON,
+    });
+  }, [canDownload, canStartExport, exportOff, setGuestExportGate]);
+
+  const startGuest = guestExport.start;
+  useEffect(() => {
+    if (!exportRequested || !canDownload || state !== "ready") return;
+    setExportRequested(false);
+    if (canStartExport) startGuest();
+  }, [
+    exportRequested,
+    canDownload,
+    canStartExport,
+    state,
+    setExportRequested,
+    startGuest,
+  ]);
+
+  if (!canDownload) {
+    return (
+      <HostBody
+        stage="deliver"
+        shell={shell}
+        state={state}
+        failure={loadFailure}
+        scrollRef={scrollRef}
+      >
+        {state === "ready" && projectPath ? (
+          <DeliverStageBody
+            guest
+            facts={deliverFacts({
+              pendingReviewCount: 0,
+              appliedEditCount: 0,
+              comments: [],
+              unsureWordsLeft: 0,
+              mixUpToDate: true,
+              chapterCount: 0,
+              removedSeconds: 0,
+            })}
+            total={project?.timeline_duration_sec ?? 0}
+            initialSettings={EDITOR_SETTINGS}
+            initialChapters={[]}
+            initialClips={[]}
+            exportState={{ phase: "never" }}
+            layout={shell === "phone" ? "phone" : "wide"}
+            getPlayheadSec={() => useDawStore.getState().playheadSec}
+            showPlayer={false}
+            onFix={(stage, target) => runFix(fixRoute(stage, target))}
+            onExport={() => undefined}
+            onPlayFrom={playFrom}
+            onPlayClip={() => undefined}
+            onFindClips={() => undefined}
+            onOpenClipInEdit={() => undefined}
+          />
+        ) : null}
+      </HostBody>
+    );
+  }
+
   const exportVerb = verbOf("export");
+  const currentEditorRequest = exportRequest(
+    EDITOR_SETTINGS,
+    [],
+    page.chapters,
+  );
+  const exportState: ExportState = running
+    ? {
+        phase: "running",
+        detail: guestExport.starting ? EXPORT_STARTING : RUNNING_REASON,
+        progress: null,
+      }
+    : files.files.length > 0
+      ? { phase: "done", when: "ready", exported: currentEditorRequest }
+      : { phase: "never" };
+  const selectedChapterId =
+    selection?.kind === "chapter"
+      ? (page.chapters.find(
+          (c) =>
+            c.title === selection.id && Math.abs(c.at - selection.time) < 1e-6,
+        )?.id ?? null)
+      : null;
+
+  const onChapters = (next: readonly Chapter[]) => {
+    if (!projectPath) return;
+    const ops = chapterOps(page.chapters, next);
+    patchDeliverDraft(projectPath, () => ({
+      page: { ...page, chapters: [...next] },
+    }));
+    sendDeliverEdit(projectPath, async (path) => {
+      try {
+        for (const op of ops) await saveChapterOp(path, op);
+      } catch (err) {
+        if (!isChapterRefusal(err)) throw err;
+        useDawStore.getState().announceStatus(err.message);
+        patchDeliverDraft(path, (d) => ({ epoch: d.epoch + 1 }));
+      }
+    });
+  };
+
+  const facts = deliverFacts({
+    pendingReviewCount: project?.edit_impact.pending_review_count ?? 0,
+    appliedEditCount: project?.applied_edits.count ?? 0,
+    comments: project?.comments ?? [],
+    unsureWordsLeft:
+      wordDetail.kind === "ready" && !wordDetail.shown.refreshing
+        ? lowConfidenceStops(project?.transcript?.utterances ?? []).length
+        : wordDetail.kind === "failed"
+          ? "failed"
+          : "pending",
+    mixUpToDate: !breakdown.stale && !breakdown.premixMissing,
+    transcriptOutOfDate: breakdown.reconcileStale,
+    chapterCount: page.chapters.length,
+    removedSeconds: removedSeconds ?? 0,
+  });
+
+  const editorFoot = (
+    <section className="dv-rail-foot" aria-label="Export">
+      {running ? (
+        <StatusRow
+          state="running"
+          title={guestExport.starting ? EXPORT_STARTING : "Exporting"}
+          detail={guestExport.starting ? undefined : RUNNING_REASON}
+        />
+      ) : null}
+      <div className="dv-primary">
+        {files.archive ? (
+          <ArchiveLink
+            archive={files.archive}
+            className="primary dv-export"
+            iconSize={18}
+            running={running}
+            onStarted={files.onStarted}
+          />
+        ) : null}
+        {!exportOff && !running ? (
+          <Button
+            variant={files.archive ? "default" : "primary"}
+            className="dv-export"
+            onClick={guestExport.start}
+          >
+            <SystemIcon name={iconOf("export")} size={18} />
+            {exportVerb.label}
+          </Button>
+        ) : null}
+      </div>
+      {running && files.currentLoad !== "loading" ? null : (
+        <p className="dv-note">
+          {files.currentLoad === "loading"
+            ? "Loading exported files…"
+            : exportOff
+              ? files.files.length === 0
+                ? NO_FILES_ASK
+                : EXPORT_OFF
+              : files.files.length === 0
+                ? NO_FILES_EXPORT
+                : EXPORT_REPLACES}
+        </p>
+      )}
+      <InlineError origin="state" message={guestExport.error} />
+      {files.currentLoad === "error" ? (
+        <>
+          <InlineError
+            origin="state"
+            message="Exported files could not be loaded."
+          />
+          <Button
+            variant="link"
+            aria-label="Retry loading exported files"
+            onClick={files.reload}
+          >
+            Retry
+          </Button>
+        </>
+      ) : null}
+    </section>
+  );
+
   return (
     <HostBody
       stage="deliver"
@@ -76,95 +324,54 @@ export function GuestDeliver({ loadFailure }: Props) {
     >
       {state === "ready" && projectPath ? (
         <div className="stage-host-deliver">
-          <div
-            className="dv-stage"
-            data-layout={shell === "phone" ? "phone" : "desktop"}
-          >
-            <section className="dv-page" aria-label="Deliver">
-              {canDownload ? (
-                <DeliverSection
-                  title="Files"
-                  action={
-                    <div className="dv-section-actions">
-                      {files.archive ? (
-                        <ArchiveLink
-                          archive={files.archive}
-                          className="dv-file-action"
-                          iconSize={16}
-                          running={files.exporting}
-                          onStarted={files.onStarted}
-                        />
-                      ) : null}
-                      <Button
-                        className="dv-file-action"
-                        disabledReason={exportReason}
-                        {...exportNote.describedBy}
-                        onClick={guestExport.start}
-                      >
-                        <SystemIcon name={iconOf("export")} size={16} />
-                        {exportVerb.label}
-                      </Button>
-                    </div>
-                  }
-                >
-                  {exportNote.note}
-                  <p className="dv-note">{EXPORT_REPLACES}</p>
-                  <InlineError origin="state" message={guestExport.error} />
-                  {removedSeconds != null ? (
-                    <p className="dv-note">
-                      {hasCutsSaved(removedSeconds)
-                        ? `Edits saved ${formatCutsSaved(removedSeconds)}`
-                        : formatCutsSaved(removedSeconds)}
-                    </p>
-                  ) : null}
-                  {files.currentLoad === "loading" ? (
-                    <p className="dv-note" role="status">
-                      Loading exported files…
-                    </p>
-                  ) : null}
-                  <InlineError
-                    origin="state"
-                    message={
-                      files.currentLoad === "error"
-                        ? "Exported files could not be loaded."
-                        : null
-                    }
-                  />
-                  {files.currentLoad === "error" ? (
-                    <Button
-                      variant="link"
-                      aria-label="Retry loading exported files"
-                      onClick={files.reload}
-                    >
-                      Retry
-                    </Button>
-                  ) : null}
-                  {files.currentLoad === "ready" &&
-                  files.files.length === 0 &&
-                  (exportOff || (!files.exporting && !guestExport.starting)) ? (
-                    <p className="dv-note">
-                      {exportOff ? NO_FILES_ASK : NO_FILES_EXPORT}
-                    </p>
-                  ) : null}
-                  {files.files.length > 0 ? (
-                    <ExportedFiles
-                      files={files.files}
-                      access="download"
-                      grouped
-                      running={files.exporting}
-                      onStarted={files.onStarted}
-                    />
-                  ) : null}
-                </DeliverSection>
-              ) : null}
-              <FeedPanel
-                projectPath={projectPath}
-                access={feedAccessOf(role)}
-                refreshKey={project?.history.head_id}
-                onOpenSource={openFeedSource}
-              />
-            </section>
-          </div>
+          <DeliverStageBody
+            key={`${projectPath}|${page.key}`}
+            projectPath={projectPath}
+            editorReadiness
+            episodeNeverNextWithoutExport={exportOff}
+            showLink={false}
+            showClips={false}
+            showPlayer={false}
+            facts={facts}
+            total={project?.timeline_duration_sec ?? 0}
+            initialSettings={EDITOR_SETTINGS}
+            initialChapters={page.chapters}
+            initialClips={[]}
+            exportState={exportState}
+            files={files}
+            filesLoad={files.currentLoad}
+            exportOptions={{
+              hideSettings: true,
+              loudness: false,
+              range: false,
+            }}
+            feed={{
+              data: feedData,
+              access: feedAccessOf(role),
+              onOpenSource: openFeedSource,
+            }}
+            customFoot={editorFoot}
+            layout={shell === "phone" ? "phone" : "wide"}
+            getPlayheadSec={() => useDawStore.getState().playheadSec}
+            onChapters={onChapters}
+            selectedChapterId={selectedChapterId}
+            onSelectChapter={(chapter) =>
+              useDawStore
+                .getState()
+                .setSelection(
+                  { kind: "chapter", id: chapter.title, time: chapter.at },
+                  null,
+                )
+            }
+            onFix={(targetStage, target) =>
+              runFix(fixRoute(targetStage, target))
+            }
+            onExport={guestExport.start}
+            onPlayFrom={playFrom}
+            onPlayClip={() => undefined}
+            onFindClips={() => undefined}
+            onOpenClipInEdit={() => undefined}
+          />
         </div>
       ) : null}
     </HostBody>
