@@ -361,3 +361,46 @@ for (const {
     });
   });
 }
+
+test("Find bar keeps Close find paired on two rows at 200% text on desktop", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await withShareableProject(async (projectPath) => {
+    await openProject(page, projectPath);
+    await openScript(page);
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "32px";
+    });
+    await page.getByRole("button", { name: "Find in transcript" }).click();
+    const bar = page.getByRole("search", { name: "Find in transcript" });
+    await bar.getByRole("searchbox", { name: "Find", exact: true }).fill("a");
+    await expect(bar.getByRole("button", { name: /^Cut all / })).toBeVisible();
+    const rowBoxes = await page.evaluate(() => {
+      const row = document.querySelector(".sys-edit-find-row");
+      const kids = row ? [...row.children] : [];
+      const rowTops: number[] = [];
+      for (const kid of kids) {
+        const top = Math.round(kid.getBoundingClientRect().top);
+        if (!rowTops.some((seen) => Math.abs(seen - top) < 16)) {
+          rowTops.push(top);
+        }
+      }
+      const cut = document
+        .querySelector(".sys-edit-find-row button[aria-keyshortcuts]")
+        ?.getBoundingClientRect();
+      const close = document
+        .querySelector('.sys-edit-find-row button[aria-label="Close find"]')
+        ?.getBoundingClientRect();
+      return {
+        rowCount: rowTops.length,
+        cutTop: cut ? Math.round(cut.top) : null,
+        closeTop: close ? Math.round(close.top) : null,
+      };
+    });
+    expect(rowBoxes.rowCount).toBeLessThanOrEqual(2);
+    expect(rowBoxes.cutTop).not.toBeNull();
+    expect(rowBoxes.closeTop).toBe(rowBoxes.cutTop);
+    await expectPageAxeClean(page, ".sys-script");
+  });
+});

@@ -914,8 +914,8 @@ describe("CommandPaletteView", () => {
       expect(groupNames()).toEqual(["Help", "Transport", "Gestures"]);
     });
 
-    it("keeps a greyed row's description and shows the reason beside it, the reason in its name and the description as its description", () => {
-      renderPalette({
+    it("keeps a greyed row's description, note, and reason ordered in its accessible name for WCAG 2.5.3", async () => {
+      const { container } = renderPalette({
         commands: [
           first(COMMANDS),
           {
@@ -935,7 +935,7 @@ describe("CommandPaletteView", () => {
       );
       expect(note?.textContent).toBe("Zoom the timeline to the selection");
       expect(reason?.textContent).toBe("Nothing selected");
-      expect(option.getAttribute("aria-describedby")).toBe(note!.id);
+      expect(option).not.toHaveAttribute("aria-describedby");
       const shared = option.querySelector<HTMLElement>(
         ".command-palette-note:not(.command-palette-description):not(.command-palette-reason)",
       );
@@ -945,7 +945,15 @@ describe("CommandPaletteView", () => {
         );
       expect(follows(note!, shared!)).toBe(true);
       expect(follows(shared!, reason!)).toBe(true);
-      expect(option.getAttribute("aria-labelledby")).toContain(reason!.id);
+      const labelled = option.getAttribute("aria-labelledby") ?? "";
+      expect(labelled).toContain(note!.id);
+      expect(labelled).toContain(shared!.id);
+      expect(labelled).toContain(reason!.id);
+      expect(option).toHaveAccessibleName(/Zoom the timeline to the selection/);
+      expect(option).toHaveAccessibleName(/Nothing selected/);
+      await expectNoA11yViolations(container, [
+        { id: "label-content-name-mismatch", enabled: true },
+      ]);
     });
 
     it.each(["", "   "])(

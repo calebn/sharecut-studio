@@ -147,9 +147,9 @@ describe("CommandPalette", () => {
       screen.getByRole("dialog", { name: "Commands and shortcuts" }),
     ).toBeTruthy();
     expect(
-      screen.getByRole("option", { name: "Fit session width \\" }),
+      screen.getByRole("option", { name: /^Fit session width \\/ }),
     ).toBeTruthy();
-    expect(screen.getByRole("option", { name: "Show cut away" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: /^Show cut away/ })).toBeTruthy();
   });
 
   it("omits argument-only and context-only commands", () => {
@@ -263,7 +263,7 @@ describe("CommandPalette", () => {
     renderPalette();
     await userEvent
       .setup()
-      .click(screen.getByRole("option", { name: "Fit session width \\" }));
+      .click(screen.getByRole("option", { name: /^Fit session width \\/ }));
     await waitFor(() =>
       expect(useDawStore.getState().statusAnnouncementSeq).toBe(before + 1),
     );
@@ -284,7 +284,7 @@ describe("CommandPalette", () => {
     renderPalette();
     await userEvent
       .setup()
-      .click(screen.getByRole("option", { name: "Fit session width \\" }));
+      .click(screen.getByRole("option", { name: /^Fit session width \\/ }));
     await new Promise((r) => setTimeout(r, 20));
   }
 
@@ -295,7 +295,7 @@ describe("CommandPalette", () => {
     renderPalette();
     await userEvent
       .setup()
-      .click(screen.getByRole("option", { name: "Fit session width \\" }));
+      .click(screen.getByRole("option", { name: /^Fit session width \\/ }));
     await waitFor(() =>
       expect(useDawStore.getState().statusAnnouncement).toBe(
         "Fit session width failed: server is down",
@@ -559,7 +559,7 @@ describe("CommandPalette", () => {
     const user = userEvent.setup();
     renderPalette();
     await user.click(
-      screen.getByRole("option", { name: "Fit session width \\" }),
+      screen.getByRole("option", { name: /^Fit session width \\/ }),
     );
     expect(
       JSON.parse(localStorage.getItem("sharecut.palette.recent.v1") ?? "[]"),
@@ -567,7 +567,7 @@ describe("CommandPalette", () => {
     useDawStore.getState().setCommandPaletteOpen(true);
     const recent = await screen.findByRole("group", { name: "Recent" });
     expect(
-      within(recent).getByRole("option", { name: "Fit session width \\" }),
+      within(recent).getByRole("option", { name: /^Fit session width \\/ }),
     ).toBeTruthy();
   });
 
@@ -701,7 +701,7 @@ describe("CommandPalette", () => {
     await waitFor(() => expect(listRecentProjects).toHaveBeenCalled());
     await act(async () => {});
     expect(screen.queryByRole("group", { name: "Projects" })).toBeNull();
-    expect(screen.getByRole("option", { name: "Show cut away" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: /^Show cut away/ })).toBeTruthy();
   });
 
   it("never fetches projects on a guest link", async () => {
