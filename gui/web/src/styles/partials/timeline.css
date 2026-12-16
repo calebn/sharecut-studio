@@ -76,6 +76,12 @@
   pointer-events: auto;
 }
 
+/* The range overlay only draws (its tabs take their own presses); without
+   this, the rule above would let it catch presses over the clips it tints. */
+.lane-inner > .range-overlay {
+  pointer-events: none;
+}
+
 .clip-block {
   position: absolute;
   /* The top inset is the lane's top gutter; .seam-mark fills it (same token). */
