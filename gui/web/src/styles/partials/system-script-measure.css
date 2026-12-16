@@ -34,9 +34,9 @@
   }
 
   .sys-script-margin {
-    flex-direction: row;
+    flex-flow: row wrap;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--space-1) var(--space-3);
     padding-inline-end: 0;
     padding-block-end: var(--space-1);
   }
@@ -45,8 +45,16 @@
     display: none;
   }
 
+  .sys-script-speaker {
+    max-inline-size: 100%;
+  }
+
+  .sys-script-speaker:has(+ .sys-script-track-muted) {
+    margin-inline-end: calc(var(--space-1) - var(--space-3));
+  }
+
   .sys-script-track-muted {
-    margin-inline-start: calc(var(--space-1) - var(--space-3));
+    margin-inline-start: 0;
   }
 
   @media (pointer: coarse) {
