@@ -617,8 +617,11 @@ html[data-shell] body {
 }
 
 .range-overlay {
+  box-sizing: border-box;
   block-size: 100%;
+  min-inline-size: var(--space-1);
   background: var(--color-selection-subtle);
+  border-inline-width: 0.125rem;
   border-inline-color: var(--color-selection);
 }
 
