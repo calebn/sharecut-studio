@@ -92,8 +92,9 @@ def _ref_lpc_to_lsf(a: np.ndarray) -> np.ndarray:
         q_poly[p + 1 - i] -= aa[i]
     w = np.linspace(0, np.pi, 512, endpoint=False)
     z = np.exp(1j * w)
-    pz = np.real(np.polyval(p_poly[::-1], z))
-    qz = np.real(np.polyval(q_poly[::-1], z))
+    rot = np.exp(-0.5j * (p + 1) * w)
+    pz = np.real(np.polyval(p_poly[::-1], z) * rot)
+    qz = np.imag(np.polyval(q_poly[::-1], z) * rot)
     qz[0] = 0.0  # Q's trivial root at w = 0 is never an LSF (#1449)
     lsfs: list[float] = []
     for arr in (pz, qz):

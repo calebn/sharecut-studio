@@ -146,8 +146,11 @@ def lpc_to_lsf(a: np.ndarray) -> np.ndarray:
     q_poly[p + 1] = 0.0
     q_poly[1:] -= aa[::-1]
     w, z = _lsf_unit_grid(512)
-    pz = np.real(np.polyval(p_poly[::-1], z))
-    qz = np.real(np.polyval(q_poly[::-1], z))
+    # P(z) and Q(z) carry a linear phase factor e^{j(p+1)w/2}; unrotate it so
+    # Re(rot * P) and Im(rot * Q) have only the true LSF roots (not k*pi/(p+1)).
+    rot = np.exp(-0.5j * (p + 1) * w)
+    pz = np.real(np.polyval(p_poly[::-1], z) * rot)
+    qz = np.imag(np.polyval(q_poly[::-1], z) * rot)
     # Q(z) always has its trivial root at z = 1 (w = 0); its evaluated value is rounding
     # noise, whose sign would add a spurious near-zero LSF and shift every later one.
     qz[0] = 0.0
