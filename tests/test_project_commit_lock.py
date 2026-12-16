@@ -1488,6 +1488,7 @@ def test_quiesced_workspace_external_uncooperative_handle_refuses_rename_and_res
                     release.set()
                     if holder.pid is not None:
                         reap(holder, 15)
+            if holder is not None:
                 assert holder.exitcode == 0
                 holder = None
 
