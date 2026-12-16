@@ -33,7 +33,7 @@ from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.media_identity import same_recording
 from podcast_mcp.util.parallel import run_parallel
 from podcast_mcp.util.process import CalledProcessError, SpawnUnavailableError
-from podcast_mcp.util.tracks import dialogue_track_ids, track_audio_path
+from podcast_mcp.util.tracks import dialogue_track_ids, recording_audio_path, track_audio_path
 
 log = logging.getLogger(__name__)
 
@@ -517,6 +517,25 @@ def composited_window_reader(
     )
 
 
+def primary_track_recording(
+    project: EpisodeProject,
+    track_id: str,
+) -> tuple[Path, Path | None]:
+    """Resolve a track's baseline ``(path, fill_path)`` from its media or first sourced clip."""
+    track = project.track_by_id(track_id)
+    source_id: str | None = None
+    if track is not None and track.media is None:
+        sourced = sorted(
+            (c for c in project.clips if c.track_id == track_id and c.source_id is not None),
+            key=lambda c: c.timeline_start,
+        )
+        if sourced:
+            source_id = sourced[0].source_id
+            path = recording_audio_path(project, track_id, source_id, from_project=True)
+            return path, source_gate_fill_path(project, track_id, source_id)
+    return track_audio_path(project, track_id), _track_gate_fill_path(project, track_id)
+
+
 def track_level_profile(
     project: EpisodeProject,
     track_id: str,
@@ -537,8 +556,7 @@ def track_level_profile(
     """
     if audio_cache is not None:
         return audio_cache.jump.profile if sample_rate == JUMP_SAMPLE_RATE else audio_cache.profile
-    path = track_audio_path(project, track_id)
-    fill_path = _track_gate_fill_path(project, track_id)
+    path, fill_path = primary_track_recording(project, track_id)
     if fill_path is not None:
         return scoped_by_file(
             "track_level_profile",

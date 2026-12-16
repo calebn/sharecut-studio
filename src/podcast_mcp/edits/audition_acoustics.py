@@ -13,6 +13,7 @@ import numpy as np
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.audio_cache import (
     WAVEFORM_SAMPLE_RATE,
+    primary_track_recording,
     source_gate_fill_path,
     track_level_profile,
 )
@@ -35,7 +36,7 @@ from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
 from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, frame_rms_db, rms_db
 from podcast_mcp.util.process import SubprocessError
-from podcast_mcp.util.tracks import recording_audio_path, track_audio_path
+from podcast_mcp.util.tracks import recording_audio_path
 from podcast_mcp.util.wav import open_wav
 
 log = logging.getLogger(__name__)
@@ -311,8 +312,7 @@ def _window_join_continuity(
             resolved_joins = build_track_resolved_joins(
                 project, tid, in_window, samples, cfg.sample_rate
             )
-            audio_path = track_audio_path(project, tid)
-            primary_fill = source_gate_fill_path(project, tid, None)
+            audio_path, primary_fill = primary_track_recording(project, tid)
             with _highrate_click_scorer(
                 audio_path,
                 source_joins=[r.points for r in resolved_joins],

@@ -249,8 +249,10 @@ class _SourceReader:
         self._paths: dict[str | None, Path] = {}
         self._fill_paths: dict[str | None, Path | None] = {}
         if samples is None:
-            self._paths[None] = track_audio_path(project, track_id)
-            self._fill_paths[None] = source_gate_fill_path(project, track_id, None)
+            track = project.track_by_id(track_id)
+            if track is not None and track.media is not None:
+                self._paths[None] = track_audio_path(project, track_id)
+                self._fill_paths[None] = source_gate_fill_path(project, track_id, None)
 
     def window(
         self, start_sec: float, end_sec: float, *, source_id: str | None = None
@@ -375,15 +377,15 @@ def find_speech_crossings(
     rate = sample_rate or cfg.sample_rate
     try:
         reader = _SourceReader(project, track_id, sample_rate=rate, samples=samples)
-    except ValueError:
+        floor = (
+            voice_floor_db
+            if voice_floor_db is not None
+            else track_level_profile(project, track_id).voice_floor_db
+        )
+    except (AudioWindowUnavailableError, CalledProcessError, CodedError, ValueError, OSError):
         return []
     words_by_source: dict[str | None, list[TranscriptWord]] = {}
     pad_spans = logged_pad_spans(project, track_id)
-    floor = (
-        voice_floor_db
-        if voice_floor_db is not None
-        else track_level_profile(project, track_id).voice_floor_db
-    )
     out: list[SpeechCrossing] = []
     for prev, cur in joins:
         join_t = float(cur.timeline_start)
