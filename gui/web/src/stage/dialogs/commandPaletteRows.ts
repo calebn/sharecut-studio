@@ -53,8 +53,17 @@ for (const verb of VERBS as readonly VerbDef[]) {
 }
 const STAGE_ICONS = new Map(STAGES.map((s) => [`stage.${s.id}`, s.icon]));
 
+const STAGE_ROW_IDS = new Set([
+  "stage.record",
+  "stage.prepare",
+  "stage.edit",
+  "stage.review",
+  "stage.deliver",
+  "stage.handoff",
+]);
+
 function groupOf(id: string): PaletteCommandGroup | undefined {
-  return id.startsWith("stage.")
+  return STAGE_ROW_IDS.has(id)
     ? "stages"
     : id.startsWith("help.")
       ? "help"

@@ -10,6 +10,7 @@ describe("export.transcript", () => {
     clearRegisteredCommands();
     registerDawCommands();
     setChrome({ transcriptRequested: false });
+    useDawStore.getState().setPendingDeliverItem(null);
     useDawStore.setState({
       projectPath: "/tmp/test/episode.sharecut",
       project: minimalProject(),
@@ -22,8 +23,13 @@ describe("export.transcript", () => {
     expect(await execute("export.transcript", {}, { skipWhen: true })).toEqual({
       status: "ok",
     });
-    expect(useDawStore.getState().chrome.transcriptRequested).toBe(true);
     expect(useDawStore.getState().stage).toBe("deliver");
+    expect(useDawStore.getState().deliverView.open).toBe("episode");
+    expect(useDawStore.getState().deliverView.expanded.transcript).toBe(true);
+    expect(useDawStore.getState().pendingDeliverItem).toMatchObject({
+      output: "episode",
+      item: "transcript",
+    });
   });
 
   it("does nothing without a loaded host project", async () => {
@@ -32,7 +38,7 @@ describe("export.transcript", () => {
       status: "disabled",
       reason: "No project loaded",
     });
-    expect(useDawStore.getState().chrome.transcriptRequested).toBe(false);
+    expect(useDawStore.getState().pendingDeliverItem).toBeNull();
     expect(useDawStore.getState().stage).toBe("edit");
   });
 });

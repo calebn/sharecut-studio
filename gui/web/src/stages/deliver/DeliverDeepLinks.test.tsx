@@ -5,12 +5,12 @@ import { clearRegisteredCommands, execute } from "../../commands/execute";
 import { runPointerCommand } from "../../commands/pointer";
 import { registerDawCommands } from "../../commands/register";
 import { useDawStore } from "../../state/dawStore";
+import { chapterTargetId } from "../../state/deliverLinks";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
 import { stubViewportShell } from "../../test/viewportShell";
 import { DawSession } from "./DawSession";
 import { DeliverStage } from "./DeliverStage";
 import { CHAPTERS, CLIPS, TOTAL } from "./deliverFixture";
-import { chapterTargetId } from "./deliverLinks";
 import {
   feedDataOf,
   resetDeliverView,

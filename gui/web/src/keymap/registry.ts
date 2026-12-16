@@ -29,6 +29,11 @@ export const KEYMAP_CATEGORY_ORDER = [
   "presence",
 ] as const;
 
+import {
+  formatAriaShortcutParts,
+  formatDisplayShortcutParts,
+} from "./shortcutDisplay";
+
 export type KeymapCategory = (typeof KEYMAP_CATEGORY_ORDER)[number];
 
 export type KeymapCommand = {
@@ -982,21 +987,6 @@ export function formatShortcutKeys(cmd: KeymapCommand): string {
   return shortcutParts(cmd).join("+");
 }
 
-const APPLE_MODIFIERS: Record<string, string> = {
-  Mod: "⌘",
-  Shift: "⇧",
-  Alt: "⌥",
-  Ctrl: "⌃",
-};
-const OTHER_MODIFIERS: Record<string, string> = { Mod: "Ctrl" };
-const KEY_GLYPHS: Record<string, string> = {
-  ArrowLeft: "←",
-  ArrowRight: "→",
-  ArrowUp: "↑",
-  ArrowDown: "↓",
-  Escape: "Esc",
-};
-
 /**
  * Menu form: platform modifiers instead of `Mod` (⌘⇧B on Apple platforms,
  * Ctrl+Shift+B elsewhere).
@@ -1005,13 +995,7 @@ export function displayShortcutKeys(
   cmd: KeymapCommand,
   apple: boolean,
 ): string {
-  const parts = shortcutParts(cmd).map((part) => {
-    const modifier = apple ? APPLE_MODIFIERS[part] : OTHER_MODIFIERS[part];
-    const key =
-      KEY_GLYPHS[part] ?? (part.length === 1 ? part.toUpperCase() : part);
-    return modifier ?? key;
-  });
-  return apple ? parts.join("") : parts.join("+");
+  return formatDisplayShortcutParts(shortcutParts(cmd), apple);
 }
 
 /** Menu-form shortcut for a command id, or undefined when it has no binding. */
@@ -1033,29 +1017,13 @@ export function titleWithShortcut(
   return shortcut ? `${label} (${shortcut})` : label;
 }
 
-const ARIA_MODIFIERS_APPLE: Record<string, string> = { Mod: "Meta" };
-const ARIA_MODIFIERS_OTHER: Record<string, string> = { Mod: "Control" };
-
 /** `aria-keyshortcuts` value (e.g. `Meta+Shift+B`) for a command id. */
 export function ariaKeyShortcutsFor(
   commandId: string,
   apple: boolean = isApplePlatform(),
 ): string | undefined {
   const cmd = keymapCommandById(commandId);
-  if (!cmd) {
-    return undefined;
-  }
-  const modifiers = apple ? ARIA_MODIFIERS_APPLE : ARIA_MODIFIERS_OTHER;
-  const parts = shortcutParts(cmd);
-  if (!parts.length) {
-    return undefined;
-  }
-  return parts
-    .map(
-      (part) =>
-        modifiers[part] ?? (part.length === 1 ? part.toUpperCase() : part),
-    )
-    .join("+");
+  return cmd ? formatAriaShortcutParts(shortcutParts(cmd), apple) : undefined;
 }
 
 export function keymapCommandById(id: string): KeymapCommand | undefined {

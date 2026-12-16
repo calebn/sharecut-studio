@@ -23,6 +23,7 @@ if str(ROOT) not in sys.path:
 
 CATALOG_SOURCES = (
     "catalog.ts",
+    "catalogDeliver.ts",
     "catalogEditClips.ts",
     "catalogHistory.ts",
     "catalogTimelineKeys.ts",

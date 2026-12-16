@@ -166,15 +166,19 @@ describe("StageHost gating", () => {
     vi.stubGlobal("fetch", fetchMock);
     asGuest("deliver", "edit");
     mount(true);
-    expect(
-      await screen.findByRole("button", { name: "Nobody asked the river" }),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Podcast listing")).toBeInTheDocument();
+    expect(await screen.findByText("Episode file")).toBeInTheDocument();
+    expect(screen.getByText("Chapters")).toBeInTheDocument();
+    expect(screen.getByText("Show notes and feed")).toBeInTheDocument();
     expect(
       await screen.findByRole("link", { name: /^Download ep\.mp3/ }),
     ).toHaveAttribute("href", "/api/review/abc/daw/export/files/ep.mp3");
-    expect(screen.queryByText("Episode file")).toBeNull();
     expect(screen.getByRole("button", { name: "Export" })).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: /^Show notes and feed/ }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Nobody asked the river" }),
+    ).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
       "/api/review/abc/feed",
       expect.anything(),

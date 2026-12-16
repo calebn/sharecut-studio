@@ -4,8 +4,8 @@ import {
   canIngestMedia,
   canManageProjects,
 } from "../shareMode";
-import { resolveDeliverDeepLink } from "../stages/deliver/deliverLinks";
 import { useDawStore } from "../state/dawStore";
+import { resolveDeliverDeepLink } from "../state/deliverLinks";
 import { playheadScrollRegistry } from "../state/playheadScrollRegistry";
 import { stageRoleOf, stagesForRole } from "../state/stageRoutes";
 import {

@@ -1,0 +1,92 @@
+import type { CommandDef } from "./types";
+
+export const DELIVER_NAV_CATALOG: Record<string, CommandDef> = {
+  "feedback.dismiss": {
+    id: "feedback.dismiss",
+    category: "ui",
+    label: "Dismiss message",
+    when: "toastShown",
+    paletteRunnable: false,
+  },
+  "feedback.focusToast": {
+    id: "feedback.focusToast",
+    category: "ui",
+    label: "Focus message",
+    keywords: ["toast", "notification", "alert", "status"],
+    when: "toastShown",
+    paletteRunnable: false,
+    notes: "F8: focus the newest toast",
+  },
+  "feedback.undoToast": {
+    id: "feedback.undoToast",
+    category: "history",
+    label: "Undo message",
+    when: "toastShown",
+    paletteRunnable: false,
+    notes: "Runs Undo on the shown toast when available",
+  },
+  "stage.deliverEpisode": {
+    id: "stage.deliverEpisode",
+    category: "navigation",
+    label: "Deliver: Episode file",
+    keywords: ["deliver", "export", "episode", "mp3", "wav"],
+    when: "stageAllowed:deliver",
+    breaksFollow: true,
+    notes: "Deep link to deliver/episode",
+  },
+  "stage.deliverChapters": {
+    id: "stage.deliverChapters",
+    category: "navigation",
+    label: "Deliver: Chapters",
+    keywords: ["deliver", "chapters", "markers"],
+    when: "stageAllowed:deliver",
+    breaksFollow: true,
+    notes: "Deep link to deliver/chapters",
+  },
+  "stage.deliverListen": {
+    id: "stage.deliverListen",
+    category: "navigation",
+    label: "Deliver: Listen link",
+    keywords: ["deliver", "listen", "share", "link"],
+    when: "hostProjectLoaded",
+    breaksFollow: true,
+    notes: "Deep link to deliver/listen (host only)",
+  },
+  "stage.deliverFeed": {
+    id: "stage.deliverFeed",
+    category: "navigation",
+    label: "Deliver: Show notes and feed",
+    keywords: ["deliver", "rss", "feed", "show notes", "podcast"],
+    when: "stageAllowed:deliver",
+    breaksFollow: true,
+    notes: "Deep link to deliver/feed",
+  },
+  "stage.deliverClips": {
+    id: "stage.deliverClips",
+    category: "navigation",
+    label: "Deliver: Clips",
+    keywords: ["deliver", "social", "clips"],
+    when: "hostProjectLoaded",
+    breaksFollow: true,
+    notes: "Deep link to deliver/clips (host only)",
+  },
+};
+
+export const EXPORT_DELIVER_CATALOG: Record<string, CommandDef> = {
+  "export.transcript": {
+    id: "export.transcript",
+    category: "ui",
+    label: "Export transcript…",
+    keywords: ["captions", "subtitles", "srt", "vtt", "text", "markdown"],
+    when: "hostProjectLoaded",
+    notes: "Go to deliver/episode/transcript and focus the transcript Export",
+  },
+  "export.dawSession": {
+    id: "export.dawSession",
+    category: "ui",
+    label: "Export DAW session",
+    keywords: ["reaper", "rpp", "aaf", "audition", "sesx", "daw", "stems"],
+    when: "hostProjectLoaded",
+    notes: "Go to deliver/episode/daw and focus the DAW format",
+  },
+};

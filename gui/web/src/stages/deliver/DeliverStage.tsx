@@ -17,6 +17,7 @@ import {
   useShellHistory,
 } from "../../stage/frame/useShellHistory";
 import { useDawStore } from "../../state/dawStore";
+import { findChapterByTarget } from "../../state/deliverLinks";
 import { Cover } from "../../system/Cover";
 import { Player } from "../../system/Player";
 import { Skeleton } from "../../system/Skeleton";
@@ -33,7 +34,6 @@ import { DeliverWide } from "./DeliverWide";
 import { dismissOpenOverlay, hasOpenOverlay } from "./deliverBenchHeading";
 import { DeliverBenchStatus } from "./deliverBenchStatus";
 import { afterExportOf } from "./deliverFiles";
-import { findChapterByTarget } from "./deliverLinks";
 import {
   currentExportState,
   exportBlocker,

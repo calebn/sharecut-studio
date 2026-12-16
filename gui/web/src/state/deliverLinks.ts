@@ -1,10 +1,11 @@
-import { stagesForRole } from "../../state/stageRoutes";
 import {
   OUTPUT_IDS,
   type OutputId,
   type StageId,
   type StageRole,
-} from "../../types/stage";
+} from "../types/stage";
+import { canEditStage, isHostRole } from "../utils/can";
+import { stagesForRole } from "./stageRoutes";
 
 type ChapterTarget = Readonly<{ id: string; at: number; title: string }>;
 
@@ -22,14 +23,9 @@ const EMPTY_OUTPUTS: readonly OutputId[] = [];
 
 /** Outputs visible on Deliver for each role; Viewer/Commenter have none. */
 export function deliverVisibleOutputs(role: StageRole): readonly OutputId[] {
-  switch (role) {
-    case "host":
-      return OUTPUT_IDS;
-    case "editor":
-      return EDITOR_OUTPUTS;
-    default:
-      return EMPTY_OUTPUTS;
-  }
+  if (isHostRole(role)) return OUTPUT_IDS;
+  if (canEditStage(role)) return EDITOR_OUTPUTS;
+  return EMPTY_OUTPUTS;
 }
 
 function decodeSegment(raw: string): string {

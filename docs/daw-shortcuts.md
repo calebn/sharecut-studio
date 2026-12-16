@@ -149,8 +149,8 @@ Available via toolbar / `execute`; some also appear in Commands and shortcuts (`
 | Audition Full mix / Edited stems / Original | `transport.audition` | Project loaded | Args: { mode: mix \| fx \| raw } |
 | Follow | `presence.follow` | Always (when not typing in a field or on a focused Scrub field) | Args: { clientId: string } |
 | Go to where they are | `presence.goTo` | Always (when not typing in a field or on a focused Scrub field) | Args: { clientId: string }. Opens their stage and moves the playhead to theirs once; it does not follow |
-| Undo message | `feedback.undoToast` | A message is showing | Runs Undo on the shown toast when available |
 | Resolve comment | `comment.resolve` | Loaded host project | Args: { commentId: string, resolved: boolean, by: string } — host only; use a comment's Resolve/Reopen control |
+| Undo message | `feedback.undoToast` | A message is showing | Runs Undo on the shown toast when available |
 | Deliver: Episode file | `stage.deliverEpisode` | Project loaded, host or editor link | Deep link to deliver/episode |
 | Deliver: Chapters | `stage.deliverChapters` | Project loaded, host or editor link | Deep link to deliver/chapters |
 | Deliver: Listen link | `stage.deliverListen` | Loaded host project | Deep link to deliver/listen (host only) |

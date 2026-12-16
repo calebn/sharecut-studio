@@ -1,3 +1,4 @@
+import { DELIVER_NAV_CATALOG, EXPORT_DELIVER_CATALOG } from "./catalogDeliver";
 import { EDIT_CLIP_COMMANDS } from "./catalogEditClips";
 import { HISTORY_COMMANDS } from "./catalogHistory";
 import { TIMELINE_KEY_COMMANDS } from "./catalogTimelineKeys";
@@ -110,30 +111,6 @@ export const COMMANDS: Record<string, CommandDef> = {
     label: "Stop following",
     when: "following",
   },
-  "feedback.dismiss": {
-    id: "feedback.dismiss",
-    category: "ui",
-    label: "Dismiss message",
-    when: "toastShown",
-    paletteRunnable: false,
-  },
-  "feedback.focusToast": {
-    id: "feedback.focusToast",
-    category: "ui",
-    label: "Focus message",
-    keywords: ["toast", "notification", "alert", "status"],
-    when: "toastShown",
-    paletteRunnable: false,
-    notes: "F8: focus the newest toast",
-  },
-  "feedback.undoToast": {
-    id: "feedback.undoToast",
-    category: "history",
-    label: "Undo message",
-    when: "toastShown",
-    paletteRunnable: false,
-    notes: "Runs Undo on the shown toast when available",
-  },
   "comment.resolve": {
     id: "comment.resolve",
     mutates: true,
@@ -198,51 +175,6 @@ export const COMMANDS: Record<string, CommandDef> = {
     breaksFollow: true,
     notes: "Mod+5: the Deliver stage",
   },
-  "stage.deliverEpisode": {
-    id: "stage.deliverEpisode",
-    category: "navigation",
-    label: "Deliver: Episode file",
-    keywords: ["deliver", "export", "episode", "mp3", "wav"],
-    when: "stageAllowed:deliver",
-    breaksFollow: true,
-    notes: "Deep link to deliver/episode",
-  },
-  "stage.deliverChapters": {
-    id: "stage.deliverChapters",
-    category: "navigation",
-    label: "Deliver: Chapters",
-    keywords: ["deliver", "chapters", "markers"],
-    when: "stageAllowed:deliver",
-    breaksFollow: true,
-    notes: "Deep link to deliver/chapters",
-  },
-  "stage.deliverListen": {
-    id: "stage.deliverListen",
-    category: "navigation",
-    label: "Deliver: Listen link",
-    keywords: ["deliver", "listen", "share", "link"],
-    when: "hostProjectLoaded",
-    breaksFollow: true,
-    notes: "Deep link to deliver/listen (host only)",
-  },
-  "stage.deliverFeed": {
-    id: "stage.deliverFeed",
-    category: "navigation",
-    label: "Deliver: Show notes and feed",
-    keywords: ["deliver", "rss", "feed", "show notes", "podcast"],
-    when: "stageAllowed:deliver",
-    breaksFollow: true,
-    notes: "Deep link to deliver/feed",
-  },
-  "stage.deliverClips": {
-    id: "stage.deliverClips",
-    category: "navigation",
-    label: "Deliver: Clips",
-    keywords: ["deliver", "social", "clips"],
-    when: "hostProjectLoaded",
-    breaksFollow: true,
-    notes: "Deep link to deliver/clips (host only)",
-  },
   "view.toggleScript": {
     id: "view.toggleScript",
     category: "view",
@@ -259,6 +191,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     when: "timelineSurface",
     notes: "Shift+T: collapses the timeline to its strip so Script fills Edit",
   },
+  ...DELIVER_NAV_CATALOG,
   ...HISTORY_COMMANDS,
   ...TIMELINE_KEY_COMMANDS,
   "project.home": {
@@ -718,22 +651,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     notes:
       "Exports the whole episode's audible tracks as WAV (and MP3 when Also MP3 is on) to export/bounces/ in place, without leaving the stage. Commands and shortcuts only",
   },
-  "export.transcript": {
-    id: "export.transcript",
-    category: "ui",
-    label: "Export transcript…",
-    keywords: ["captions", "subtitles", "srt", "vtt", "text", "markdown"],
-    when: "hostProjectLoaded",
-    notes: "Go to deliver/episode/transcript and focus the transcript Export",
-  },
-  "export.dawSession": {
-    id: "export.dawSession",
-    category: "ui",
-    label: "Export DAW session",
-    keywords: ["reaper", "rpp", "aaf", "audition", "sesx", "daw", "stems"],
-    when: "hostProjectLoaded",
-    notes: "Go to deliver/episode/daw and focus the DAW format",
-  },
+  ...EXPORT_DELIVER_CATALOG,
   "share.manage": {
     id: "share.manage",
     category: "ui",
