@@ -745,8 +745,8 @@ Safari's select painting or stand for a physical iPhone. `gui/web/e2e/reachabili
 leaves out only the canvas dense targets (fade corners, trim handles, clip
 bodies, the ruler, the deselect strip, the track row's open overlay), which meet
 the floor through the dense-target pattern, the track grip, which has Move
-track up and down in the track sheet, the transcript words and their timestamps
-(inline text, #1602), and the Stage bar badges, whose floor the header's fixed height
+track up and down in the track sheet, the inline transcript words
+(#1602; the speaker and timestamp buttons keep their 44 px targets), and the Stage bar badges, whose floor the header's fixed height
 waives by decision. Findings outside the swept surfaces are lines on
 #1445's Ledger. A new control that fails the sweep is
 fixed, or its class is named in that list with the equivalent control that
