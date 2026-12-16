@@ -12,22 +12,80 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
 OWNER = SRC / "podcast_mcp" / "util" / "process.py"
 
-OS_SPAWNERS = ("system", "popen", "exec", "spawn", "posix_spawn")
+OS_SPAWNERS = ("system", "popen", "exec", "spawn", "posix_spawn", "fork", "vfork")
 ASYNCIO_SPAWNERS = ("create_subprocess_exec", "create_subprocess_shell")
+PTY_SPAWNERS = ("spawn",)
+MULTIPROCESSING_SPAWNERS = ("Process", "Pool", "get_context")
 LOADERS = ("import_module", "__import__")
+LOADER_MODULES = {"subprocess", "pty", "multiprocessing"}
 
 
 def _os_spawner(name: str) -> bool:
     return name.startswith(OS_SPAWNERS)
 
 
-def _loads_subprocess(node: ast.Call) -> bool:
-    return (
-        bool(node.args)
-        and isinstance(node.args[0], ast.Constant)
-        and isinstance(node.args[0].value, str)
-        and node.args[0].value.split(".")[0] == "subprocess"
+def _loader_module(node: ast.Call, aliases: dict[str, set[str]]) -> str | None:
+    func = node.func
+    name = (
+        func.attr
+        if isinstance(func, ast.Attribute)
+        and isinstance(func.value, ast.Name)
+        and func.value.id in aliases["importlib"]
+        else func.id
+        if isinstance(func, ast.Name)
+        else ""
     )
+    if name not in LOADERS:
+        return None
+    target_node = node.args[0] if node.args else None
+    if target_node is None:
+        for kw in node.keywords:
+            if kw.arg == "name":
+                target_node = kw.value
+                break
+    if isinstance(target_node, ast.Constant) and isinstance(target_node.value, str):
+        return target_node.value.split(".")[0]
+    return None
+
+
+def _loader_call_name(node: ast.Call, aliases: dict[str, set[str]]) -> str:
+    func = node.func
+    if (
+        isinstance(func, ast.Attribute)
+        and isinstance(func.value, ast.Name)
+        and func.value.id in aliases["importlib"]
+    ):
+        return func.attr
+    return func.id if isinstance(func, ast.Name) else ""
+
+
+def _direct_module_alias(aliases: dict[str, set[str]], node: ast.expr) -> str | None:
+    if isinstance(node, ast.Name):
+        for canonical in ("os", "posix", "asyncio", "pty", "multiprocessing", "concurrent.futures"):
+            if node.id in aliases[canonical]:
+                return canonical
+    elif (
+        isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and node.value.id in aliases["concurrent"]
+        and node.attr == "futures"
+    ):
+        return "concurrent.futures"
+    return None
+
+
+def _is_spawning_attr(canonical: str | None, attr: str) -> bool:
+    if canonical in {"os", "posix"}:
+        return _os_spawner(attr)
+    if canonical == "asyncio":
+        return attr in ASYNCIO_SPAWNERS
+    if canonical == "pty":
+        return attr in PTY_SPAWNERS
+    if canonical == "multiprocessing":
+        return attr in MULTIPROCESSING_SPAWNERS
+    if canonical in {"concurrent", "concurrent.futures"}:
+        return attr == "ProcessPoolExecutor"
+    return False
 
 
 def _offences(source: str) -> list[tuple[int, str]]:
@@ -36,10 +94,23 @@ def _offences(source: str) -> list[tuple[int, str]]:
     A name computed at run time is an accepted limit: this is a tripwire, not a sandbox.
     """
     tree = ast.parse(source)
-    aliases: dict[str, set[str]] = {"os": set(), "asyncio": set(), "importlib": set()}
+    aliases: dict[str, set[str]] = {
+        "os": set(),
+        "posix": set(),
+        "asyncio": set(),
+        "importlib": set(),
+        "pty": set(),
+        "multiprocessing": set(),
+        "concurrent": set(),
+        "concurrent.futures": set(),
+    }
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:
+                if alias.asname is None:
+                    top = alias.name.split(".")[0]
+                    if top in aliases:
+                        aliases[top].add(top)
                 if alias.name in aliases:
                     aliases[alias.name].add(alias.asname or alias.name)
     found = []
@@ -55,32 +126,24 @@ def _offences(source: str) -> list[tuple[int, str]]:
             if module.split(".")[0] == "subprocess":
                 found.append((node.lineno, f"from {module} import ..."))
             for alias in node.names:
-                if (module == "os" and (alias.name == "*" or _os_spawner(alias.name))) or (
-                    module == "asyncio" and alias.name in ASYNCIO_SPAWNERS
+                if _is_spawning_attr(module, alias.name) or (
+                    module in {"os", "posix", "pty", "multiprocessing"} and alias.name == "*"
                 ):
                     found.append((node.lineno, f"from {module} import {alias.name}"))
         elif isinstance(node, ast.Call):
             func = node.func
-            if (
-                isinstance(func, ast.Attribute)
-                and isinstance(func.value, ast.Name)
-                and (
-                    (func.value.id in aliases["os"] and _os_spawner(func.attr))
-                    or (func.value.id in aliases["asyncio"] and func.attr in ASYNCIO_SPAWNERS)
-                )
-            ):
-                found.append((node.lineno, f"{func.value.id}.{func.attr}(...)"))
-            name = (
-                func.attr
-                if isinstance(func, ast.Attribute)
-                and isinstance(func.value, ast.Name)
-                and func.value.id in aliases["importlib"]
-                else func.id
-                if isinstance(func, ast.Name)
-                else ""
-            )
-            if name in LOADERS and _loads_subprocess(node):
-                found.append((node.lineno, f"{name}('subprocess')"))
+            if isinstance(func, ast.Attribute):
+                canonical = _direct_module_alias(aliases, func.value)
+                if _is_spawning_attr(canonical, func.attr):
+                    found.append((node.lineno, f"{ast.unparse(func.value)}.{func.attr}(...)"))
+                elif isinstance(func.value, ast.Call):
+                    loaded = _loader_module(func.value, aliases)
+                    if _is_spawning_attr(loaded, func.attr):
+                        found.append((node.lineno, f"{loaded}.{func.attr}(...)"))
+            loaded_mod = _loader_module(node, aliases)
+            if loaded_mod in LOADER_MODULES:
+                loader_name = _loader_call_name(node, aliases)
+                found.append((node.lineno, f"{loader_name}('{loaded_mod}')"))
     return sorted(found)
 
 
@@ -133,6 +196,26 @@ def _offences(source: str) -> list[tuple[int, str]]:
             "import os\nos.system('a')\nimport subprocess\n__import__('subprocess')\n",
             [(2, "os.system(...)"), (3, "import subprocess"), (4, "__import__('subprocess')")],
         ),
+        ("import os\nos.fork()\n", [(2, "os.fork(...)")]),
+        ("import os\nos.forkpty()\n", [(2, "os.forkpty(...)")]),
+        ("import os.path\nos.system('x')\n", [(2, "os.system(...)")]),
+        ("import posix\nposix.system('x')\n", [(2, "posix.system(...)")]),
+        ("from posix import system\n", [(1, "from posix import system")]),
+        ("import pty\npty.spawn('sh')\n", [(2, "pty.spawn(...)")]),
+        (
+            "import multiprocessing\nmultiprocessing.Process()\n",
+            [(2, "multiprocessing.Process(...)")],
+        ),
+        (
+            "import concurrent.futures\nconcurrent.futures.ProcessPoolExecutor()\n",
+            [(2, "concurrent.futures.ProcessPoolExecutor(...)")],
+        ),
+        (
+            "import concurrent.futures\nconcurrent.futures.ThreadPoolExecutor()\n",
+            [],
+        ),
+        ("__import__('os').system('x')\n", [(1, "os.system(...)")]),
+        ("__import__(name='subprocess')\n", [(1, "__import__('subprocess')")]),
     ],
 )
 def test_the_detector_finds_every_way_to_spawn(
@@ -141,16 +224,19 @@ def test_the_detector_finds_every_way_to_spawn(
     assert _offences(source) == expected
 
 
-def _scan(root: Path, exempt: Path) -> tuple[list[str], int]:
-    """Offences under ``root`` outside ``exempt``, and how many files were read."""
+def _scan(root: Path, exempt: Path) -> tuple[list[str], set[str]]:
+    """Offences under ``root`` outside ``exempt``, and relative paths that were read."""
     found = []
-    paths = [path for path in sorted(root.rglob("*.py")) if path != exempt]
-    for path in paths:
+    scanned: set[str] = set()
+    for path in sorted(root.rglob("*.py")):
+        if path == exempt:
+            continue
+        scanned.add(path.relative_to(root).as_posix())
         found += [
             f"{path.relative_to(root)}:{line}: {what}"
             for line, what in _offences(path.read_text(encoding="utf-8"))
         ]
-    return found, len(paths)
+    return found, scanned
 
 
 def test_the_scan_reports_a_planted_offender_and_passes_a_clean_tree(tmp_path: Path) -> None:
@@ -158,16 +244,18 @@ def test_the_scan_reports_a_planted_offender_and_passes_a_clean_tree(tmp_path: P
     owner.parent.mkdir()
     owner.write_text("import subprocess\n", encoding="utf-8")
     (tmp_path / "pkg" / "clean.py").write_text("import os\nos.getpid()\n", encoding="utf-8")
-    assert _scan(tmp_path, owner) == ([], 1)
+    assert _scan(tmp_path, owner) == ([], {"pkg/clean.py"})
     deep = tmp_path / "pkg" / "deep" / "bad.py"
     deep.parent.mkdir()
     deep.write_text("import os\n\nos.system('x')\n", encoding="utf-8")
-    assert _scan(tmp_path, owner) == (["pkg/deep/bad.py:3: os.system(...)"], 2)
+    assert _scan(tmp_path, owner) == (
+        ["pkg/deep/bad.py:3: os.system(...)"],
+        {"pkg/clean.py", "pkg/deep/bad.py"},
+    )
 
 
 def test_the_real_scan_reaches_every_package_under_src() -> None:
-    found, count = _scan(SRC, OWNER)
-    scanned = {path.relative_to(SRC).as_posix() for path in SRC.rglob("*.py") if path != OWNER}
+    found, scanned = _scan(SRC, OWNER)
     assert {
         "podcast_mcp/util/hardware.py",
         "podcast_mcp/edits/cut_safety.py",
@@ -175,7 +263,7 @@ def test_the_real_scan_reaches_every_package_under_src() -> None:
         "podcast_relay/app.py",
     } <= scanned
     assert "podcast_mcp/util/process.py" not in scanned
-    assert count > 500
+    assert len(scanned) > 500
     assert found == [], "only src/podcast_mcp/util/process.py may spawn; offenders:\n" + "\n".join(
         found
     )

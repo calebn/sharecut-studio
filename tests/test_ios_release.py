@@ -231,6 +231,29 @@ def test_the_environment_overrides_the_file_and_the_key_file_is_checked_by_metad
     ]
 
 
+@pytest.mark.parametrize("mode", [0o604, 0o640])
+def test_key_file_rejects_world_and_group_readable_modes(tmp_path: Path, mode: int) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    key = tmp_path / f"AuthKey_{KEY_ID}.p8"
+    key.write_text("not read")
+    key.chmod(mode)
+    found = release_inputs.key_file_problems(key, repo)
+    assert [p.why for p in found] == ["is readable by others; run chmod 600 on it"]
+
+
+def test_key_file_uses_lstat_so_a_symlink_to_a_0600_file_is_still_refused(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    real = tmp_path / "real.p8"
+    real.write_text("not read")
+    real.chmod(0o600)
+    link = tmp_path / f"AuthKey_{KEY_ID}.p8"
+    link.symlink_to(real)
+    found = release_inputs.key_file_problems(link, repo)
+    assert "is not a regular file" in [p.why for p in found]
+
+
 NOISY = {
     "HOME": "/Users/someone",
     "PATH": "/caller/bin",
