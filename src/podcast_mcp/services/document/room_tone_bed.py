@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from pathlib import Path
 from typing import Any, cast
 
 from typing_extensions import TypedDict
@@ -16,14 +15,11 @@ from podcast_mcp.edits.extracted_bed import (
 )
 from podcast_mcp.edits.record_placement import place_room_tone
 from podcast_mcp.engines.render_invalidations import record_invalidation
-from podcast_mcp.engines.room_tone import SampleAbsent, room_tone_source_id
+from podcast_mcp.engines.room_tone import SampleAbsent
 from podcast_mcp.engines.room_tone_extract import plan_extracted_bed
 from podcast_mcp.models import EpisodeProject, Track, TrackRole
 from podcast_mcp.services.document.service_base import WorkspaceService
-from podcast_mcp.util.atomic_json import copy_file_atomic
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.hashing import sha256_file
-from podcast_mcp.util.workspace_admission import operation, project_ref
 
 
 class RoomToneBedReply(TypedDict, total=False):
@@ -128,18 +124,10 @@ class RoomToneBedService(WorkspaceService):
         Refusals: ``no_bed``, ``bed_missing``, ``bed_changed``, ``already_current``, ``no_track``,
         ``missing_track``, ``not_dialogue_track``.
         """
-        from podcast_mcp.services.record.landing import room_land_lock
-        from podcast_mcp.services.record.landing_room_tone import (
-            is_session_bed,
-            room_tone_bed_rel,
-            room_tone_raw_rel,
-        )
-        from podcast_mcp.services.record.upload import (
-            ROOM_TONE_SEGMENT_INDEX,
-            ROOM_TONE_TAKE_INDEX,
-            RecordUploadService,
+        from podcast_mcp.services.record import (
             parse_participant_id,
             parse_session_id,
+            replace_session_bed,
         )
 
         sid = parse_session_id(session_id)
@@ -155,93 +143,34 @@ class RoomToneBedService(WorkspaceService):
         if why is not None or track is None:
             return refuse(why or "no_track")
         tid = track.id
-        project = self.ws.project
-        ws_dir = Path(project.workspace_dir)
-        with operation(project_ref(project)), room_land_lock(project.workspace_path(), sid):
-            uploads = RecordUploadService(project)
-            row = next(
-                (r for r in uploads.room_tone_status(session_id=sid, participant_id=pid)),
-                None,
-            )
-            if row is None or not row.get("file_ack") or not row.get("file_sha256"):
-                return refuse("no_bed")
-            expected = str(row["file_sha256"])
-            rel = room_tone_bed_rel(sid, pid, expected)
-
-            def landed() -> None:
-                uploads.mark_landed(
-                    session_id=sid,
-                    take_index=ROOM_TONE_TAKE_INDEX,
-                    participant_id=pid,
-                    segment_index=ROOM_TONE_SEGMENT_INDEX,
-                    expected_sha256=expected,
-                )
-
-            acked = uploads.acked_wav(sid, ROOM_TONE_TAKE_INDEX, pid, ROOM_TONE_SEGMENT_INDEX)
-            candidates = (acked, ws_dir / rel, ws_dir / room_tone_raw_rel(sid, pid))
-            source = next((c for c in candidates if c.is_file()), None)
-            if source is None:
-                return refuse("bed_missing")
-            if sha256_file(source) != expected:
-                return refuse("bed_changed")
-            held = track.room_tone
-            if (
-                held is not None
-                and track.room_tone_origin is None
-                and is_session_bed(held.path, sid, pid)
-                and (ws_dir / held.path).is_file()
-                and sha256_file(ws_dir / held.path) == expected
-            ):
-                landed()
-                return refuse("already_current")
-            created = not (ws_dir / rel).is_file()
-            try:
-                if created:
-                    copy_file_atomic(source, ws_dir / rel)
-                copied = sha256_file(ws_dir / rel)
-            except FileNotFoundError:
-                return refuse("bed_missing")
-            if copied != expected:
-                if created:
-                    (ws_dir / rel).unlink(missing_ok=True)
-                return refuse("bed_changed")
-            try:
-                reply = self._commit(
-                    "replacing room tone",
-                    "replace_room_tone_bed",
-                    tid,
-                    lambda p: _place_session_bed(p, rel=rel, tid=tid, label=label),
-                    extra={"session_id": sid, "participant_id": pid},
-                )
-            except BaseException:
-                if created and not _references(self.ws.project, rel):
-                    (ws_dir / rel).unlink(missing_ok=True)
-                raise
-            landed()
-            return {**base, **reply}
+        outcome = replace_session_bed(
+            self.ws.project,
+            session_id=sid,
+            participant_id=pid,
+            track=track,
+            commit=lambda rel: self._commit(
+                "replacing room tone",
+                "replace_room_tone_bed",
+                tid,
+                lambda p: _place_session_bed(p, rel=rel, tid=tid, label=label),
+                extra={"session_id": sid, "participant_id": pid},
+            ),
+            current_project=lambda: self.ws.project,
+        )
+        if outcome.reason is not None or outcome.committed is None:
+            return refuse(outcome.reason or "no_track")
+        return {**base, **outcome.committed}
 
     def _bed_target(
         self, sid: str, pid: str, track_id: str | None
     ) -> tuple[Track | None, str, str | None]:
-        from podcast_mcp.services.record.sessions import load_session_recovery_state
-        from podcast_mcp.services.record.track_match import resolve_session_tracks
+        from podcast_mcp.services.record import session_bed_target
 
-        project = self.ws.project
-        state = load_session_recovery_state(project, sid)
-        people = state[0].participants if state is not None else []
-        person = next((p for p in people if p.participant_id == pid), None)
-        tid = track_id
-        if tid is None and state is not None:
-            match = resolve_session_tracks(project, sid, people, state[1]).get(pid)
-            tid = match.track_id if match is not None else None
-        if tid is None:
+        target = session_bed_target(self.ws.project, sid, pid, track_id)
+        if target.track_id is None:
             return None, pid, "no_track"
-        track = project.track_by_id(tid)
-        why = _blocked_bed_target(track)
-        label = (track.label if track is not None else None) or (
-            person.display_name if person is not None else None
-        )
-        return track, label or pid, why
+        track = self.ws.project.track_by_id(target.track_id)
+        return track, target.label, _blocked_bed_target(track)
 
 
 def _blocked_bed_target(track: Track | None) -> str | None:
@@ -252,32 +181,22 @@ def _blocked_bed_target(track: Track | None) -> str | None:
     return None
 
 
-def _references(project: EpisodeProject, rel: str) -> bool:
-    return any(src.path == rel for src in project.sources) or any(
-        t.room_tone is not None and t.room_tone.path == rel for t in project.tracks
-    )
-
-
 def _place_session_bed(
     project: EpisodeProject, *, rel: str, tid: str, label: str
 ) -> RoomToneBedReply:
-    from podcast_mcp.services.record.landing import wav_pcm_info
-    from podcast_mcp.services.record.landing_math import duration_s
-    from podcast_mcp.services.record.landing_rollback import capture_prior
+    from podcast_mcp.services.record import prior_bed_path, session_bed_audio
 
     why = _blocked_bed_target(project.track_by_id(tid))
     if why is not None:
         raise CodedValueError(f"cannot place a room-tone bed: {why}", code=why)
-    prior = capture_prior(
-        project, track_id=tid, source_id=room_tone_source_id(tid), rel=rel, room_tone=True
-    )
-    sample_rate, channels, samples = wav_pcm_info(Path(project.workspace_dir) / rel)
+    previous = prior_bed_path(project, track_id=tid, rel=rel)
+    duration, sample_rate, channels = session_bed_audio(project, rel)
     place_room_tone(
         project,
         track_id=tid,
         label=label,
         rel=rel,
-        duration_s=duration_s(samples, sample_rate),
+        duration_s=duration,
         sample_rate=sample_rate,
         channels=channels,
     )
@@ -285,5 +204,5 @@ def _place_session_bed(
     return {
         "replaced": True,
         "path": rel,
-        "previous_path": prior.media.path if prior.media is not None else None,
+        "previous_path": previous,
     }
