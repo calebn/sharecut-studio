@@ -51,6 +51,22 @@ function repeatedProject(prefix: string) {
 async function selectRange(page: Page) {
   const range = await selectRangeSec(page, "11", "12");
   await expect(page.locator(".range-overlay")).toHaveCount(1);
+  const overlayStyle = await page
+    .locator(".range-overlay")
+    .first()
+    .evaluate((el) => {
+      const s = getComputedStyle(el);
+      return {
+        boxSizing: s.boxSizing,
+        borderLeftWidth: s.borderLeftWidth,
+        borderRightWidth: s.borderRightWidth,
+      };
+    });
+  expect(overlayStyle).toEqual({
+    boxSizing: "border-box",
+    borderLeftWidth: "2px",
+    borderRightWidth: "2px",
+  });
   await expect(page.locator(".sys-ruler-selection")).toBeVisible();
   await expect(
     page.getByRole("slider", { name: "Selection start" }),

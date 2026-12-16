@@ -13,6 +13,14 @@ describe("timeline range overlays", () => {
       /color:\s*var\(--color-text-secondary\)/,
     );
   });
+
+  it("draws .range-overlay with border-box sizing, 2 px edges, and selection fill", () => {
+    const css = rule(partial("layout.css"), ".range-overlay");
+    expect(css).toMatch(/box-sizing:\s*border-box/);
+    expect(css).toMatch(/background:\s*var\(--color-selection-subtle\)/);
+    expect(css).toMatch(/border-inline-width:\s*0\.125rem/);
+    expect(css).toMatch(/border-inline-color:\s*var\(--color-selection\)/);
+  });
   it("positions an audition range and keeps a short range visible", async () => {
     const { container } = render(
       <main>
