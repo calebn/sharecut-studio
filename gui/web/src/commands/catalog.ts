@@ -2,6 +2,7 @@ import { DELIVER_NAV_CATALOG, EXPORT_DELIVER_CATALOG } from "./catalogDeliver";
 import { EDIT_CLIP_COMMANDS } from "./catalogEditClips";
 import { HISTORY_COMMANDS } from "./catalogHistory";
 import { TIMELINE_KEY_COMMANDS } from "./catalogTimelineKeys";
+import { ROOM_TONE_COMMANDS } from "./roomToneCatalog";
 import { SEGMENT_COMMAND_DETAILS } from "./segmentCatalog";
 import type { CommandDef } from "./types";
 
@@ -930,26 +931,7 @@ export const COMMANDS: Record<string, CommandDef> = {
     notes:
       "Separates strong bleed from mixed tracks on the host; undoable from History",
   },
-  "track.extractRoomTone": {
-    id: "track.extractRoomTone",
-    mutates: true,
-    category: "edit",
-    label: "Extract room tone",
-    keywords: ["ambience", "noise floor", "silence", "fill", "bed"],
-    when: "editStageTrackInspector",
-    notes:
-      "Cuts a room-tone bed from the inspector track's own quiet stretch (args { trackId? }); later fills use it. ExtractRoomToneBed, one undo step; a recorded bed is left alone",
-  },
-  "track.clearRoomTone": {
-    id: "track.clearRoomTone",
-    mutates: true,
-    category: "edit",
-    label: "Remove extracted room tone",
-    keywords: ["ambience", "noise floor", "bed"],
-    when: "editStageTrackInspector",
-    notes:
-      "Takes the cut room-tone bed off the inspector track (args { trackId? }); a recorded bed is never removed. ClearExtractedRoomToneBed, one undo step",
-  },
+  ...ROOM_TONE_COMMANDS,
   "track.duckUnderSpeech": {
     id: "track.duckUnderSpeech",
     mutates: true,

@@ -322,6 +322,9 @@ export const TOAST_COPY = {
   "roomTone.cutting": (label: string) => `Cutting room tone from ${label}…`,
   "roomTone.removed": (label: string) => `Removed room tone from ${label}`,
   "roomTone.removing": (label: string) => `Removing room tone from ${label}…`,
+  "roomTone.replaced": (label: string) =>
+    `${label} now uses that session's room tone`,
+  "roomTone.replacing": (label: string) => `Changing room tone on ${label}…`,
   "script.cutAllNotApplied": "Nothing was cut. The edit was not applied.",
   "script.cutAllQueued": "Cut all queued. Still sending.",
   "script.cutAllSuggested":

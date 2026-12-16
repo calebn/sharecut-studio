@@ -212,6 +212,7 @@ def test_list_record_sessions_reads_saved_summaries(minimal_project, monkeypatch
             "not_recorded_takes": [],
             "conflict_reason": None,
             "recovery_link": None,
+            "room_tone": None,
         }
     ]
     assert by_id[ID_B]["takes"] == []

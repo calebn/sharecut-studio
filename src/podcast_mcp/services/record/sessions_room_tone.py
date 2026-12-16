@@ -1,0 +1,49 @@
+"""What a record session's list says about each participant's room-tone bed."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+from podcast_mcp.services.record.upload import RecordUploadService
+
+log = logging.getLogger(__name__)
+
+
+def session_upload_facts(
+    uploader: RecordUploadService, session_id: str
+) -> tuple[set[int], list[dict[str, Any]], list[dict[str, Any]]]:
+    """The session's tombstoned takes, keeper segments and room-tone rows; empty when unreadable."""
+    try:
+        return (
+            uploader.tombstoned_takes(session_id),
+            uploader.status(session_id=session_id)["segments"],
+            uploader.room_tone_status(session_id=session_id),
+        )
+    except Exception:
+        log.debug("Could not read upload status for record session %s", session_id, exc_info=True)
+        return set(), [], []
+
+
+def room_tone_summary(row: Mapping[str, Any], track_id: str | None) -> dict[str, Any] | None:
+    """A kept bed's state for the host: ``saved`` once landed, ``failed``, else ``sending``."""
+    if not row.get("file_ack"):
+        return None
+    state = "saved" if row.get("landed") else "failed" if row.get("land_failed") else "sending"
+    return {"state": state, "track_id": track_id}
+
+
+def with_room_tone(
+    people: Sequence[dict[str, Any]], rows: Sequence[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    by_person = {str(row["participant_id"]): row for row in rows}
+    return [
+        dict(
+            person,
+            room_tone=room_tone_summary(by_person[person["participant_id"]], person["track_id"])
+            if person["participant_id"] in by_person
+            else None,
+        )
+        for person in people
+    ]

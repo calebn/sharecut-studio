@@ -314,6 +314,12 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
         "host",
         "hold",
     ),
+    "ReplaceRoomToneBed": (
+        "ReplaceRoomToneBedPayload",
+        "edits.replace_room_tone_bed",
+        "host",
+        "hold",
+    ),
     "ApplyAutoEdits": ("ApplyAutoEditsPayload", "edits.apply_auto_edits", "editor", "hold"),
     "ProposeTighten": ("ProposeTightenPayload", "edits.propose_tighten", "editor", "hold"),
     "ApplyEditPlan": (

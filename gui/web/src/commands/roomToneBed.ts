@@ -1,6 +1,7 @@
 import {
   clearExtractedRoomToneBedCommand,
   extractRoomToneBedCommand,
+  replaceRoomToneBedCommand,
 } from "../api";
 import { canManageProjects } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
@@ -38,15 +39,31 @@ const REASONS: Record<string, string> = {
   gated_live: "is still being recorded, so try again when it has finished",
 };
 
-export function roomToneBedReason(label: string, reason: string): string {
-  const why = REASONS[reason] ?? "could not be changed";
+const REPLACE_REASONS: Record<string, string> = {
+  no_bed: "has no saved room tone from that session to use",
+  bed_missing:
+    "cannot use that session's room tone because its file could not be found",
+  bed_changed:
+    "cannot use that session's room tone because its file changed on disk",
+  already_current: "already uses that session's room tone",
+};
+
+export function roomToneBedReason(
+  label: string,
+  reason: string,
+  wanted: "extract" | "clear" | "replace" = "extract",
+): string {
+  const why =
+    (wanted === "replace" ? REPLACE_REASONS[reason] : undefined) ??
+    REASONS[reason] ??
+    "could not be changed";
   return `${label} ${why}`;
 }
 
 export function roomToneBedBlocker(
   track: { media_path?: string | null } | undefined,
   host: boolean,
-  wanted: "extract" | "clear" = "extract",
+  wanted: "extract" | "clear" | "replace" = "extract",
 ): string | null {
   if (!host) return "Only the host can change room tone";
   if (!track) return "Select a track";
@@ -68,21 +85,32 @@ function target(args: Record<string, unknown>) {
   return { s, track };
 }
 
+function sessionBed(args: Record<string, unknown>) {
+  const { sessionId, participantId } = args;
+  return typeof sessionId === "string" &&
+    sessionId &&
+    typeof participantId === "string" &&
+    participantId
+    ? { sessionId, participantId }
+    : null;
+}
+
 async function change(
   args: Record<string, unknown>,
   verb: {
-    busyKey: "roomTone.cutting" | "roomTone.removing";
-    doneKey: "roomTone.cut" | "roomTone.removed";
+    busyKey: "roomTone.cutting" | "roomTone.removing" | "roomTone.replacing";
+    doneKey: "roomTone.cut" | "roomTone.removed" | "roomTone.replaced";
     failAction: string;
-    wanted: "extract" | "clear";
+    wanted: "extract" | "clear" | "replace";
   },
 ): Promise<ExecuteResult> {
   const { s, track } = target(args);
-  const blocker = roomToneBedBlocker(
-    track,
-    canManageProjects(s.projectPath),
-    verb.wanted,
-  );
+  const session = sessionBed(args);
+  const blocker =
+    roomToneBedBlocker(track, canManageProjects(s.projectPath), verb.wanted) ??
+    (verb.wanted === "replace" && !session
+      ? "Choose a session's room tone"
+      : null);
   if (blocker || !track) return { status: "disabled", reason: blocker! };
   const label = track.label || track.id;
   const projectPath = s.projectPath;
@@ -90,9 +118,14 @@ async function change(
     s.announceStatus(toastCopy(verb.busyKey, label));
     try {
       const outcome =
-        verb.wanted === "extract"
-          ? await extractRoomToneBedCommand(projectPath, track.id)
-          : await clearExtractedRoomToneBedCommand(projectPath, track.id);
+        verb.wanted === "replace" && session
+          ? await replaceRoomToneBedCommand(projectPath, {
+              ...session,
+              trackId: track.id,
+            })
+          : verb.wanted === "extract"
+            ? await extractRoomToneBedCommand(projectPath, track.id)
+            : await clearExtractedRoomToneBedCommand(projectPath, track.id);
       const live = useDawStore.getState();
       if (outcome.done) {
         live.announceStatus(toastCopy(verb.doneKey, label), {
@@ -100,7 +133,7 @@ async function change(
         });
         return { status: "ok" };
       }
-      const reason = roomToneBedReason(label, outcome.reason);
+      const reason = roomToneBedReason(label, outcome.reason, verb.wanted);
       live.announceStatus(reason, { tone: "error" });
       return { status: "disabled", reason, told: true };
     } catch (e) {
@@ -118,7 +151,6 @@ async function change(
     : { status: "disabled", reason: "Room tone is already changing" };
 }
 
-/** Extract and Remove room tone on a track; each is one undo step on the host. */
 export function registerRoomToneBedCommands(): void {
   registerCommand("track.extractRoomTone", (args) =>
     change(args, {
@@ -134,6 +166,14 @@ export function registerRoomToneBedCommands(): void {
       busyKey: "roomTone.removing",
       doneKey: "roomTone.removed",
       failAction: "Remove room tone",
+    }),
+  );
+  registerCommand("track.replaceRoomTone", (args) =>
+    change(args, {
+      wanted: "replace",
+      busyKey: "roomTone.replacing",
+      doneKey: "roomTone.replaced",
+      failAction: "Use room tone from a session",
     }),
   );
 }

@@ -295,3 +295,251 @@ def test_failed_explicit_extract_preserves_opt_out_and_saved_project(tmp_path: P
     assert reply["reason"] in NO_CLEAN_STRETCH
     assert path.read_bytes() == before
     assert load_project(path).track_by_id("host").room_tone_auto_extract_disabled
+
+
+def _sha(path: Path) -> str:
+    from podcast_mcp.util.hashing import sha256_file
+
+    return sha256_file(path)
+
+
+class _Beds:
+    def __init__(self, tmp_path: Path) -> None:
+        from podcast_mcp.services.collaboration.share import ShareService
+        from podcast_mcp.services.record.service import (
+            RecordSessionService,
+            reset_record_runtime_for_tests,
+        )
+        from podcast_mcp.services.record.upload import RecordUploadService
+        from test_record_late_room_tone import _bed_pcm, _join, _upload_bed
+
+        reset_record_runtime_for_tests()
+        project = _project(tmp_path, _host_audio(SPEECH_THEN_ROOM))
+        project.ensure_dirs()
+        _write_wav(tmp_path / "raw" / "room-tone" / "host.wav", _noise(-62.0, seed=7)[: 2 * SR])
+        place_room_tone(
+            project,
+            track_id="host",
+            label="Host",
+            rel="raw/room-tone/host.wav",
+            duration_s=2.0,
+            sample_rate=SR,
+            channels=1,
+        )
+        self.path = save_project(project)
+        self.ws = ProjectWorkspace.open(str(self.path))
+        room = ShareService(self.ws).create_record_room()
+        self.sid = str(room["session_id"])
+        svc = RecordSessionService(self.ws.project, session_id=self.sid)
+        self.guest = _join(svc, room, "Ava", "rec-ava", 1)
+        self.silent = _join(svc, room, "Bo", "rec-bo", 10)
+        _upload_bed(self.ws, self.sid, self.guest, _bed_pcm())
+        self.uploads = RecordUploadService(self.ws.project)
+        self.rel = f"raw/room-tone/{self.sid}/{self.guest}.wav"
+        self.original = (tmp_path / "raw" / "room-tone" / "host.wav").read_bytes()
+
+    def payload(self, **extra: str) -> dict:
+        return {"session_id": self.sid, "participant_id": self.guest, "track_id": "host", **extra}
+
+    def acked(self) -> Path:
+        from podcast_mcp.services.record.upload import (
+            ROOM_TONE_SEGMENT_INDEX,
+            ROOM_TONE_TAKE_INDEX,
+        )
+
+        return self.uploads.acked_wav(
+            self.sid, ROOM_TONE_TAKE_INDEX, self.guest, ROOM_TONE_SEGMENT_INDEX
+        )
+
+    def row(self) -> dict:
+        return self.uploads.room_tone_status(session_id=self.sid, participant_id=self.guest)[0]
+
+    def replace(self, **overrides) -> dict:
+        payload = {**self.payload(), **overrides}
+        payload = {k: v for k, v in payload.items() if v is not None}
+        return json.loads(
+            mcp_timeline.replace_room_tone_bed_tool(
+                str(self.path),
+                payload["session_id"],
+                payload["participant_id"],
+                payload.get("track_id"),
+            )
+        )
+
+    def bed_path(self) -> str:
+        return load_project(self.path).track_by_id("host").room_tone.path
+
+
+@pytest.fixture
+def beds(tmp_path: Path, minimal_project, sample_wav) -> _Beds:
+    return _Beds(tmp_path)
+
+
+def test_replace_gives_the_track_the_session_bed_and_undo_restores_the_earlier_one(
+    beds: _Beds,
+) -> None:
+    assert beds.bed_path() == "raw/room-tone/host.wav"
+
+    reply = beds.replace()
+
+    assert reply == {
+        "track_id": "host",
+        "session_id": beds.sid,
+        "participant_id": beds.guest,
+        "replaced": True,
+        "path": beds.rel,
+        "previous_path": "raw/room-tone/host.wav",
+    }
+    project = load_project(beds.path)
+    assert project.track_by_id("host").room_tone.path == beds.rel
+    assert project.track_by_id("host").room_tone_origin is None
+    assert project.source_by_id("room-tone-host").path == beds.rel
+    assert _sha(Path(project.workspace_dir) / beds.rel) == beds.row()["file_sha256"]
+    assert beds.row()["landed"] is True
+    assert _types(beds.path) == ["ReplaceRoomToneBed"]
+
+    _undo(beds.path)
+
+    restored = load_project(beds.path)
+    assert restored.track_by_id("host").room_tone.path == "raw/room-tone/host.wav"
+    assert restored.source_by_id("room-tone-host").path == "raw/room-tone/host.wav"
+    assert (Path(restored.workspace_dir) / "raw/room-tone/host.wav").read_bytes() == beds.original
+
+
+def test_mcp_cli_and_the_document_reply_agree(beds: _Beds) -> None:
+    from_mcp = beds.replace()
+    _undo(beds.path)
+
+    out = CliRunner().invoke(
+        app,
+        [
+            "track",
+            "room-tone",
+            "replace",
+            "--project",
+            str(beds.path),
+            "--session",
+            beds.sid,
+            "--participant",
+            beds.guest,
+            "--track",
+            "host",
+        ],
+    )
+    assert out.exit_code == 0, out.output
+    from_cli = json.loads(out.output)
+    _undo(beds.path)
+
+    from podcast_mcp.services.document_sync import host_command_result
+
+    from_document = dict(
+        host_command_result(
+            submit_host_document_command(beds.path, "ReplaceRoomToneBed", beds.payload())
+        )
+    )
+
+    assert from_mcp["replaced"] is True
+    assert from_mcp == from_cli == from_document
+
+
+def test_replace_without_a_track_uses_the_track_the_session_matched(beds: _Beds) -> None:
+    reply = beds.replace(track_id=None)
+
+    assert reply["replaced"] is True
+    track_id = reply["track_id"]
+    assert load_project(beds.path).track_by_id(track_id).room_tone.path == beds.rel
+
+
+def test_replace_refuses_a_participant_with_no_recorded_bed(beds: _Beds) -> None:
+    before = load_project(beds.path).model_dump_json()
+
+    reply = beds.replace(participant_id=beds.silent)
+
+    assert reply["replaced"] is False and reply["reason"] == "no_bed"
+    assert load_project(beds.path).model_dump_json() == before
+
+
+def test_replace_refuses_when_the_bed_file_is_gone(beds: _Beds) -> None:
+    beds.acked().unlink()
+
+    reply = beds.replace()
+
+    assert reply["replaced"] is False and reply["reason"] == "bed_missing"
+    assert load_project(beds.path).track_by_id("host").room_tone.path == "raw/room-tone/host.wav"
+    assert beds.row()["landed"] is False
+
+
+def test_replace_refuses_a_bed_that_changed_on_disk_and_copies_nothing(beds: _Beds) -> None:
+    beds.acked().write_bytes(beds.acked().read_bytes()[:-2] + b"\x01\x01")
+
+    reply = beds.replace()
+
+    assert reply["replaced"] is False and reply["reason"] == "bed_changed"
+    assert not (beds.path.parent / beds.rel).exists()
+    assert load_project(beds.path).track_by_id("host").room_tone.path == "raw/room-tone/host.wav"
+
+
+def test_replace_again_while_the_same_bed_is_current_changes_nothing(beds: _Beds) -> None:
+    assert beds.replace()["replaced"] is True
+    before = load_project(beds.path).model_dump_json()
+
+    reply = beds.replace()
+
+    assert reply["replaced"] is False and reply["reason"] == "already_current"
+    assert load_project(beds.path).model_dump_json() == before
+
+
+def test_replace_after_undo_uses_the_raw_copy_when_the_acked_file_is_gone(beds: _Beds) -> None:
+    assert beds.replace()["replaced"] is True
+    _undo(beds.path)
+    beds.acked().unlink()
+
+    reply = beds.replace()
+
+    assert reply["replaced"] is True
+    assert beds.bed_path() == beds.rel
+
+
+def test_replace_marks_a_failed_row_landed(beds: _Beds) -> None:
+    from podcast_mcp.services.record.upload import (
+        ROOM_TONE_SEGMENT_INDEX,
+        ROOM_TONE_TAKE_INDEX,
+    )
+
+    beds.uploads.mark_land_failed(
+        session_id=beds.sid,
+        take_index=ROOM_TONE_TAKE_INDEX,
+        participant_id=beds.guest,
+        segment_index=ROOM_TONE_SEGMENT_INDEX,
+    )
+    assert beds.row()["land_failed"] is True
+
+    assert beds.replace()["replaced"] is True
+
+    assert beds.row()["landed"] is True and not beds.row()["land_failed"]
+
+
+def test_replace_on_an_unknown_track_is_refused(beds: _Beds) -> None:
+    with pytest.raises(DocumentConflictError, match="unknown track_id"):
+        beds.replace(track_id="ghost")
+
+
+def test_replace_refreshes_tracks_with_render_freshness() -> None:
+    assert projection_for_command("ReplaceRoomToneBed") is ViewProjection.MIX
+
+
+def test_the_session_list_names_each_kept_bed_and_where_it_stands(beds: _Beds) -> None:
+    from podcast_mcp.services.record.sessions import list_record_sessions
+
+    def room_tone() -> dict:
+        session = next(
+            s for s in list_record_sessions(load_project(beds.path)) if s["session_id"] == beds.sid
+        )
+        return {p["participant_id"]: p["room_tone"] for p in session["participants"]}
+
+    assert room_tone()[beds.silent] is None
+    assert room_tone()[beds.guest]["state"] == "sending"
+
+    beds.replace()
+
+    assert room_tone()[beds.guest]["state"] == "saved"

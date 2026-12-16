@@ -725,6 +725,35 @@
       }
     },
     {
+      "id": "daw.track.replaceRoomTone",
+      "label": "Use room tone from a session",
+      "effect": "project",
+      "service": "RoomToneBedService (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "editStageTrackInspector"
+      ],
+      "surfaces": {
+        "command": "track.replaceRoomTone",
+        "gui": [
+          "trackInspector"
+        ],
+        "mcp": [
+          "replace_room_tone_bed_tool"
+        ],
+        "cli": "podcast track room-tone replace",
+        "skill": "podcast-record-session"
+      },
+      "omit": {
+        "keyboard_reason": "Host action in the track inspector; also Commands and shortcuts, MCP and CLI"
+      },
+      "tooltip": "Give this track the room tone a recording session kept",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.track.duckUnderSpeech",
       "label": "Duck music under speech",
       "effect": "project",

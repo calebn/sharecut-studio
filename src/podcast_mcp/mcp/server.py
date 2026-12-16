@@ -234,6 +234,7 @@ from podcast_mcp.mcp.tools.timeline import (  # noqa: E402, F401
     remove_chapter_tool,
     remove_effect_tool,
     render_status_tool,
+    replace_room_tone_bed_tool,
     ripple_delete_text_tool,
     ripple_delete_tool,
     set_clip_fade_tool,

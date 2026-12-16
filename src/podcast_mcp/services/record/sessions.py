@@ -28,6 +28,7 @@ from podcast_mcp.services.record.landing_math import (
 )
 from podcast_mcp.services.record.recovery_results import RecoveryLinkSummary, RecoveryStatus
 from podcast_mcp.services.record.service import RecordSessionService
+from podcast_mcp.services.record.sessions_room_tone import session_upload_facts, with_room_tone
 from podcast_mcp.services.record.state import (
     RECORDED_ROLES,
     ParticipantState,
@@ -749,13 +750,7 @@ def list_record_sessions(
         share_rows = rows.get(sid, [])
         live_rows = [row for row in share_rows if is_live_record_role(row.get("role"))]
         recovery_rows = [row for row in share_rows if is_recovery_record_role(row.get("role"))]
-        try:
-            tombstoned = uploader.tombstoned_takes(sid)
-            upload_segments = uploader.status(session_id=sid)["segments"]
-        except Exception:
-            log.debug("Could not read upload status for record session %s", sid, exc_info=True)
-            tombstoned = set()
-            upload_segments = []
+        tombstoned, upload_segments, room_tone_rows = session_upload_facts(uploader, sid)
         typed_snap: RecordSnapshot | None = None
         if snap:
             typed_snap = RecordSnapshot.model_validate(
@@ -764,16 +759,19 @@ def list_record_sessions(
         elif saved:
             typed_snap, _ = _snapshot_from_summary(sid, saved)
         consented_by_pid = _consented_takes_by_participant(snap, saved, tombstoned)
-        people = _attach_recovery_fields(
-            project,
-            sid,
-            base_people,
-            typed_snap=typed_snap,
-            consented_by_pid=consented_by_pid,
-            upload_segments=upload_segments,
-            recovery_rows=recovery_rows,
-            tombstoned=tombstoned,
-            public_base_url=public_base_url,
+        people = with_room_tone(
+            _attach_recovery_fields(
+                project,
+                sid,
+                base_people,
+                typed_snap=typed_snap,
+                consented_by_pid=consented_by_pid,
+                upload_segments=upload_segments,
+                recovery_rows=recovery_rows,
+                tombstoned=tombstoned,
+                public_base_url=public_base_url,
+            ),
+            room_tone_rows,
         )
         target = (
             stored.target_kind

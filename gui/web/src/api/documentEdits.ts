@@ -1078,6 +1078,30 @@ export async function clearExtractedRoomToneBedCommand(
   );
 }
 
+export type ReplaceRoomToneBedArgs = {
+  sessionId: string;
+  participantId: string;
+  trackId?: string;
+};
+
+export async function replaceRoomToneBedCommand(
+  projectPath: string,
+  args: ReplaceRoomToneBedArgs,
+): Promise<RoomToneBedOutcome> {
+  return roomToneBedOutcome(
+    await submitDocumentCommand(
+      projectPath,
+      DocumentCommand.ReplaceRoomToneBed,
+      {
+        session_id: args.sessionId,
+        participant_id: args.participantId,
+        ...(args.trackId ? { track_id: args.trackId } : {}),
+      },
+    ),
+    "replaced",
+  );
+}
+
 export async function reorderTrackCommand(
   projectPath: string,
   trackId: string,

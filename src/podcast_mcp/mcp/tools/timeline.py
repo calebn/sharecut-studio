@@ -7,6 +7,11 @@ from mcp.server import MCPServer
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.mcp.tools._chapter_tools import add_chapter_tool, update_chapter_tool
+from podcast_mcp.mcp.tools._room_tone_tools import (
+    clear_extracted_room_tone_bed_tool,
+    extract_room_tone_bed_tool,
+    replace_room_tone_bed_tool,
+)
 from podcast_mcp.models import Clip, EditMode, FadeCurve
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
@@ -789,36 +794,6 @@ def fill_with_room_tone_tool(
     return to_json(submit_host_command_result(project_path, "FillRoomTone", payload))
 
 
-def extract_room_tone_bed_tool(project_path: str, track_id: str) -> str:
-    """Cut a room-tone bed for ``track_id`` from its own quiet stretch, in one undo step.
-
-    The bed is what later fills (tighten pads, gap fills, bleed mutes) use in place of comfort
-    noise. A track with a recorded or assigned bed, or whose audio is unchanged since the last
-    extraction, is left as it is. With no clean stretch the reply says why
-    (``extracted: false`` plus ``reason``). Undo restores the earlier bed state. A later
-    ``clear_extracted_room_tone_bed_tool`` keeps automatic extraction off for the track
-    until a successful explicit Extract.
-    """
-    return to_json(
-        submit_host_command_result(project_path, "ExtractRoomToneBed", {"track_id": track_id})
-    )
-
-
-def clear_extracted_room_tone_bed_tool(project_path: str, track_id: str) -> str:
-    """Take the extracted room-tone bed off ``track_id``, in one undo step.
-
-    Only a bed cut from the track's own audio goes; a recorded or assigned bed is never
-    removed (``cleared: false``, ``reason: recorded_bed``). Fills baked into mutes keep their
-    own copy of the bed; fills under timing holes follow the track's bed. Undo brings the bed
-    back. Automatic extraction leaves the bed off until a successful explicit Extract.
-    """
-    return to_json(
-        submit_host_command_result(
-            project_path, "ClearExtractedRoomToneBed", {"track_id": track_id}
-        )
-    )
-
-
 def remove_chapter_tool(project_path: str, title: str) -> str:
     """Remove a chapter marker by title."""
     ws = ProjectWorkspace.open(project_path)
@@ -1006,6 +981,7 @@ def register(mcp: MCPServer) -> None:
         fill_with_room_tone_tool,
         extract_room_tone_bed_tool,
         clear_extracted_room_tone_bed_tool,
+        replace_room_tone_bed_tool,
         add_chapter_tool,
         update_chapter_tool,
         remove_chapter_tool,

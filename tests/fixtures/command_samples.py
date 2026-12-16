@@ -312,6 +312,9 @@ SAMPLES: dict[str, Sample] = {
     "SetTrackMeta": _static(track_id="a", label="Alpha"),
     "ExtractRoomToneBed": _static(track_id="a"),
     "ClearExtractedRoomToneBed": _static(track_id="a"),
+    "ReplaceRoomToneBed": _static(
+        session_id="rec-aaaaaaaaaaaa-0001", participant_id="p_host", track_id="a"
+    ),
     "SetTrackMedia": _static(track_id="a", rel_path="raw/b.wav"),
     "ImportMediaBatch": _static(batch_id="00000000", items=[{"stage_id": "00000000/00000001"}]),
     "InsertSegment": _static(segment_id="missing", at="end"),

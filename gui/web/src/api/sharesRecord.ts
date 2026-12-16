@@ -242,6 +242,7 @@ type RawRecordSessionParticipant = Omit<
   | "not_recorded_takes"
   | "conflict_reason"
   | "recovery_link"
+  | "room_tone"
 > &
   Partial<
     Pick<
@@ -253,6 +254,7 @@ type RawRecordSessionParticipant = Omit<
       | "not_recorded_takes"
       | "conflict_reason"
       | "recovery_link"
+      | "room_tone"
     >
   >;
 
@@ -268,6 +270,7 @@ function normalizeSessionParticipant(
     not_recorded_takes: participant.not_recorded_takes ?? [],
     conflict_reason: participant.conflict_reason ?? null,
     recovery_link: participant.recovery_link ?? null,
+    room_tone: participant.room_tone ?? null,
   };
 }
 

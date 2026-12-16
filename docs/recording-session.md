@@ -1354,6 +1354,21 @@ A `start` session lands directly, like `end`, but its clips take time 0 and ever
 | Several | A second `start` session lands at 0 and moves the first one (and the episode) later by its own length. |
 | Not done | Join offsets stay: if nobody is in the room for the first seconds of a take, the session opens with that silence (as an `end` session does). A room created for `insert` or `replace` before a `start` session landed holds seconds of the older timeline until it first stages (the same as for any edit between mint and first land). |
 
+### Use a session's room tone on request
+
+A bed a session recorded stays in the room's upload store after it lands, so the host can give a track that bed later. **Use room tone from…** in the track Inspector (a voice track, host only) lists the beds the sessions kept, the ones matched to the track first, with **Use this room tone**. The same step is `ReplaceRoomToneBed` (`replace_room_tone_bed_tool`, `podcast track room-tone replace --session S --participant P [--track T]`, GUI `track.replaceRoomTone`). Nothing swaps a recorded bed on its own through this path: it runs only when the host asks, and it is one undo step.
+
+| Case | Result |
+|------|--------|
+| Source | The row's acknowledged WAV once its SHA-256 matches the row, else the copy already in `raw/room-tone/{session}/{participant}.wav` when it matches. |
+| Done | The copy, the registration on the track and its bed source, and the History step commit together. Undo restores the earlier bed and source. The upload row is marked `landed` afterwards, which also clears a failed land. |
+| `no_bed` | The person recorded no acknowledged bed in that session. |
+| `bed_missing` | Neither the acknowledged WAV nor the raw copy is on disk. |
+| `bed_changed` | The file on disk no longer matches the SHA-256 the room recorded; nothing is copied. |
+| `already_current` | The track already holds that exact bed. |
+
+The host's session list (`GET /api/record/sessions`) names each person's kept bed as `room_tone: {state, track_id}` (`sending` before it lands, `saved` once landed, `failed` when its land failed) so the picker has something to list.
+
 ### Staged sessions (insert and replace)
 
 A session whose target is `insert` or `replace` does not land on the timeline. Land copies each keeper into `raw/`, registers its source and stages it on `editorial.session_suggestions[]`

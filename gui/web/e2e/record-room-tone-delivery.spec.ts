@@ -1,5 +1,6 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { KEEPER_OPFS_ROOT } from "../src/record/keeper/opfsPath";
+import { expectFeedback } from "./feedback";
 import { CHROMIUM_FAKE_MEDIA_ARGS } from "./launchOptions";
 import {
   createRecordRoom,
@@ -9,7 +10,9 @@ import {
   recordParticipantId,
 } from "./recordRoom";
 import { withShareableProject } from "./shareableProject";
-import { openProject } from "./stageNav";
+import { goToStage, openProject } from "./stageNav";
+import { projectJson } from "./touchTimeline";
+import { inspectTrack } from "./trackHeader";
 import { withBrowserPages } from "./twoBrowserPages";
 
 test.use({
@@ -143,6 +146,55 @@ test("a room tone that could not be sent is sent again from the device and shows
       expect(row).toMatchObject({ file_ack: true, landed: true });
       expect(row?.file_sha256).toBe(await opfsRoomToneSha(guest));
       expect(toneWrites).not.toContain("DELETE");
+    });
+  });
+});
+
+test("the host gives a track the room tone a session kept from the picker, and Undo takes it back", async ({
+  browser,
+}: {
+  browser: Browser;
+}) => {
+  await withShareableProject(async (projectPath) => {
+    await withBrowserPages(browser, [{}, {}], async ([host, guest]) => {
+      await markSharecutE2e(host);
+      await enableRoomTonePcmHarness(host);
+      await openProject(host, projectPath, { query: "&e2e=1" });
+      const room = await createRecordRoom(host, projectPath);
+      await openHostRecordRoom(host);
+
+      await markSharecutE2e(guest);
+      await enableRoomTonePcmHarness(guest);
+      await joinAsGuest(guest, room.guest.token, "Ava");
+      await guest.getByRole("button", { name: "Devices", exact: true }).click();
+      const devices = guest.getByRole("dialog", { name: "Devices" });
+      await devices.getByRole("button", { name: RECORD_TONE }).click();
+      await expect(devices.getByText(SAVED)).toBeVisible();
+
+      const bedKind = async () => {
+        const project = (await projectJson(host, projectPath)) as unknown as {
+          tracks: Array<{ id: string; room_tone_kind?: string }>;
+        };
+        return project.tracks.find((t) => t.id === "reference")?.room_tone_kind;
+      };
+      expect(await bedKind()).toBe("none");
+
+      await goToStage(host, "edit");
+      await inspectTrack(host, "reference");
+      const picker = host.getByRole("combobox", {
+        name: "Use room tone from…",
+      });
+      await picker.selectOption({ label: "Session 1: Ava" });
+      await host.getByRole("button", { name: "Use this room tone" }).click();
+
+      await expectFeedback(host, "reference now uses that session's room tone");
+      await expect.poll(bedKind).toBe("recorded");
+
+      await host
+        .locator(".ui-toast-region--app")
+        .getByRole("button", { name: "Undo" })
+        .click();
+      await expect.poll(bedKind).toBe("none");
     });
   });
 });

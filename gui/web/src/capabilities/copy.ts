@@ -122,6 +122,10 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Remove extracted room tone",
     tooltip: "Take the cut room-tone bed off this track",
   },
+  "daw.track.replaceRoomTone": {
+    label: "Use room tone from a session",
+    tooltip: "Give this track the room tone a recording session kept",
+  },
   "daw.track.duckUnderSpeech": {
     label: "Duck music under speech",
     tooltip: "Lower every music track while people speak",

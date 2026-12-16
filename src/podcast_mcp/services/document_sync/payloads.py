@@ -85,6 +85,24 @@ from podcast_mcp.services.document_sync.payloads_media import (
 from podcast_mcp.services.document_sync.payloads_media import (
     ImportMediaBatchPayload as ImportMediaBatchPayload,
 )
+from podcast_mcp.services.document_sync.payloads_room_tone import (
+    ClearExtractedRoomToneBedCommand as ClearExtractedRoomToneBedCommand,
+)
+from podcast_mcp.services.document_sync.payloads_room_tone import (
+    ClearExtractedRoomToneBedPayload as ClearExtractedRoomToneBedPayload,
+)
+from podcast_mcp.services.document_sync.payloads_room_tone import (
+    ExtractRoomToneBedCommand as ExtractRoomToneBedCommand,
+)
+from podcast_mcp.services.document_sync.payloads_room_tone import (
+    ExtractRoomToneBedPayload as ExtractRoomToneBedPayload,
+)
+from podcast_mcp.services.document_sync.payloads_room_tone import (
+    ReplaceRoomToneBedCommand as ReplaceRoomToneBedCommand,
+)
+from podcast_mcp.services.document_sync.payloads_room_tone import (
+    ReplaceRoomToneBedPayload as ReplaceRoomToneBedPayload,
+)
 from podcast_mcp.services.document_sync.proposal_payloads import (
     DocumentCommandEnvelope as DocumentCommandEnvelope,
 )
@@ -970,20 +988,6 @@ class FillRoomTonePayload(BaseModel):
         return self
 
 
-class ExtractRoomToneBedPayload(BaseModel):
-    track_id: str = Field(
-        description="The track to cut a room-tone bed for from its own audio. A recorded or "
-        "assigned bed, or unchanged audio, leaves it as it is and the reply says why."
-    )
-
-
-class ClearExtractedRoomToneBedPayload(BaseModel):
-    track_id: str = Field(
-        description="The track to take its extracted room-tone bed off. A recorded or "
-        "assigned bed is never removed."
-    )
-
-
 class ApplyAutoEditsPayload(BaseModel):
     pass
 
@@ -1522,16 +1526,6 @@ class UpdateSegmentCommand(DocumentCommandEnvelope):
     payload: UpdateSegmentPayload
 
 
-class ExtractRoomToneBedCommand(DocumentCommandEnvelope):
-    type: Literal["ExtractRoomToneBed"] = "ExtractRoomToneBed"
-    payload: ExtractRoomToneBedPayload
-
-
-class ClearExtractedRoomToneBedCommand(DocumentCommandEnvelope):
-    type: Literal["ClearExtractedRoomToneBed"] = "ClearExtractedRoomToneBed"
-    payload: ClearExtractedRoomToneBedPayload
-
-
 class FillRoomToneCommand(DocumentCommandEnvelope):
     type: Literal["FillRoomTone"] = "FillRoomTone"
     payload: FillRoomTonePayload
@@ -1725,6 +1719,7 @@ DocumentCommandBody = Annotated[
     | FillRoomToneCommand
     | ExtractRoomToneBedCommand
     | ClearExtractedRoomToneBedCommand
+    | ReplaceRoomToneBedCommand
     | ApplyAutoEditsCommand
     | ProposeTightenCommand
     | ApplyEditPlanCommand

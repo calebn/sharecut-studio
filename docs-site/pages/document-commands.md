@@ -87,6 +87,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `RenameProject` | `name` (string) | — |
 | `RenameSnapshot` | `name` (string), `snapshot_id` (string) | — |
 | `ReorderTrack` | `index` (integer), `track_id` (string) | — |
+| `ReplaceRoomToneBed` | `participant_id` (string), `session_id` (string) | `track_id` (string \| null) |
 | `ReplaceTranscriptMatches` | `preview_token` (string), `replacement` (string), `search` (string) | `match_case` (boolean), `only` (integer \| null) |
 | `ResolveComment` | `by` (string), `comment_id` (string) | `resolved` (boolean) |
 | `RestoreAppliedEdit` | `ids` (array[string]) | `dry_run` (boolean) |
