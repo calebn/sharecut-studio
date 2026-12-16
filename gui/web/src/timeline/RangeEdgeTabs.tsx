@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
+import { HANDLE_DRAG_MIN_PX, TOUCH_SLOP_PX } from "../hooks/gestureConstants";
 import { useDawStore } from "../state/dawStore";
 import { edgeBounds, within } from "../system/dragBounds";
 import { RULER_MIN_SELECTION, type RulerEdge } from "../system/Ruler";
@@ -26,28 +27,29 @@ export function RangeEdgeTabs({
 }) {
   const sessionSec = useDawStore((s) => s.project?.timeline_duration_sec ?? 0);
   const edgeDrag = useRangeEdgeDrag(sessionSec);
-  const laneLeft = useRef(0);
+  // The lane, not its left: the lanes can scroll mid-drag (a fixed playhead,
+  // a trackpad), so each move measures it again, as the ruler does.
+  const lane = useRef<Element | null>(null);
   const offset = useRef(0);
-  const [dragging, setDragging] = useState<RulerEdge | null>(null);
+  const laneLeft = () => lane.current?.getBoundingClientRect().left ?? 0;
 
   const grab = useGrab<RulerEdge>({
     canGrab: (_edge, event) => {
       if (event.pointerType === "touch" || zoomPxPerSec <= 0) return false;
-      const lane = event.currentTarget.closest(".lane-inner");
-      if (!lane) return false;
-      laneLeft.current = lane.getBoundingClientRect().left;
-      return true;
+      lane.current = event.currentTarget.closest(".lane-inner");
+      return lane.current != null;
     },
+    slop: (_edge, event) =>
+      event.pointerType === "pen" ? TOUCH_SLOP_PX : HANDLE_DRAG_MIN_PX,
     onStart: (edge, _pointer, press) => {
       if (!edgeDrag.start(edge)) return false;
       const at = edge === "start" ? start : end;
-      offset.current = press.clientX - (laneLeft.current + at * zoomPxPerSec);
-      setDragging(edge);
+      offset.current = press.clientX - (laneLeft() + at * zoomPxPerSec);
       return true;
     },
     onMove: (edge, move) => {
       const seconds = clamp(
-        (move.clientX - offset.current - laneLeft.current) / zoomPxPerSec,
+        (move.clientX - offset.current - laneLeft()) / zoomPxPerSec,
         0,
         sessionSec,
       );
@@ -59,7 +61,6 @@ export function RangeEdgeTabs({
       });
     },
     onEnd: (edge, committed) => {
-      setDragging(null);
       edgeDrag.end(edge, committed);
     },
   });
@@ -71,7 +72,6 @@ export function RangeEdgeTabs({
         key={edge}
         className="range-tab"
         data-edge={edge}
-        data-dragging={dragging === edge || undefined}
         aria-hidden
         {...handlers}
         onPointerDown={(event) => {

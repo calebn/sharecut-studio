@@ -91,7 +91,6 @@ describe("RangeEdgeTabs", () => {
       clientX: 5 * ZOOM,
     });
     expect(interval()).toEqual([{ start: 1, end: 5 }]);
-    expect(end.hasAttribute("data-dragging")).toBe(true);
     fireEvent.pointerUp(end, {
       pointerId: 1,
       pointerType: "mouse",
@@ -172,12 +171,46 @@ describe("RangeEdgeTabs", () => {
     expect(interval()).toEqual([{ start: 1, end: 3 }]);
   });
 
-  it("hides the tabs from a coarse pointer, which uses the ruler handles", () => {
-    expect(rule(partial("layout.css"), ".range-tab")).toMatch(
-      /cursor:\s*ew-resize/,
-    );
+  it("keeps the edge under the pointer when the lanes scroll mid-drag", () => {
+    const { container } = render(<Lane />);
+    const lane = container.querySelector<HTMLElement>(".lane-inner")!;
+    let left = 0;
+    lane.getBoundingClientRect = () => ({ left }) as DOMRect;
+    const end = tab(container, "end");
+    fireEvent.pointerDown(end, {
+      pointerId: 1,
+      pointerType: "mouse",
+      button: 0,
+      clientX: 3 * ZOOM,
+    });
+    fireEvent.pointerMove(end, {
+      pointerId: 1,
+      pointerType: "mouse",
+      clientX: 4 * ZOOM,
+    });
+    expect(interval()).toEqual([{ start: 1, end: 4 }]);
+    // The lanes scroll 2 s to the left under a still pointer: the edge moves on.
+    left = -2 * ZOOM;
+    fireEvent.pointerMove(end, {
+      pointerId: 1,
+      pointerType: "mouse",
+      clientX: 4 * ZOOM,
+    });
+    expect(interval()).toEqual([{ start: 1, end: 6 }]);
+  });
+
+  it("gives the tabs only the grip's height, and none to a device with no fine pointer", () => {
+    const css = rule(partial("layout.css"), ".range-tab");
+    expect(css).toMatch(/cursor:\s*ew-resize/);
+    expect(css).toMatch(/block-size:\s*var\(--handle-visual-height\)/);
     expect(partial("layout.css")).toMatch(
-      /@media \(pointer: coarse\) \{\s*\.range-tab \{\s*pointer-events: none;/,
+      /@media not \(any-pointer: fine\) \{\s*\.range-tab \{\s*display: none;/,
     );
+  });
+
+  it("lets presses through the range overlay to the clips it tints", () => {
+    expect(
+      rule(partial("timeline.css"), ".lane-inner > .range-overlay"),
+    ).toMatch(/pointer-events:\s*none/);
   });
 });

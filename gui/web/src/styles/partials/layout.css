@@ -669,41 +669,44 @@ html[data-shell] body {
   }
 }
 
-/* OVL-RANGE drag tabs: a mouse or pen drags a range edge in the lanes. A
-   finger drags the ruler band's handles, so a coarse pointer gets no tabs. */
+/* OVL-RANGE drag tabs: a mouse or pen drags a range edge in the lanes. The
+   hit area is the visible grip at the top, so a trim handle or fade corner at
+   the same edge stays reachable below it. A device with no fine pointer (a
+   phone) gets no tabs: a finger drags the ruler band's handles. */
 .range-tab {
   position: absolute;
-  inset-block: 0;
+  inset-block-start: 0;
+  block-size: var(--handle-visual-height);
   inline-size: 0.5rem;
   pointer-events: auto;
   cursor: ew-resize;
   touch-action: none;
 }
 
+/* Centered on the 2 px edge, which sits outside the overlay's padding box. */
 .range-tab[data-edge="start"] {
-  inset-inline-start: 0;
+  inset-inline-start: -0.0625rem;
   translate: -50% 0;
 }
 
 .range-tab[data-edge="end"] {
-  inset-inline-end: 0;
+  inset-inline-end: -0.0625rem;
   translate: 50% 0;
 }
 
 .range-tab::before {
   content: "";
   position: absolute;
-  inset-block-start: 0;
+  inset-block: 0;
   inset-inline-start: 50%;
   translate: -50% 0;
   inline-size: var(--handle-visual-width);
-  block-size: var(--handle-visual-height);
   border-radius: var(--radius-sm);
   background: var(--color-selection);
 }
 
-@media (pointer: coarse) {
+@media not (any-pointer: fine) {
   .range-tab {
-    pointer-events: none;
+    display: none;
   }
 }
