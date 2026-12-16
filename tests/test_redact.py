@@ -502,6 +502,21 @@ def test_secret_redactors_match_the_one_span_at_a_time_reference(
     assert compile_secret_redactor(secrets, min_prefix=min_prefix)(text) == expected
 
 
+@pytest.mark.parametrize(
+    ("text", "secrets", "expected"),
+    [
+        ("abcdefghijkl", ("abcdefghij", "cdef"), "<redacted>kl"),
+        ("abcdefghijk", ("abcdefghij", "cde", "hijk"), "<redacted>"),
+        ("a TOK1 b TOK1 c", ("TOK1",), "a <redacted> b <redacted> c"),
+        ("host a.b+c ok axbyc", ("a.b+c",), "host <redacted> ok axbyc"),
+    ],
+)
+def test_redact_secrets_merges_overlaps_repeats_and_literal_metacharacters(
+    text: str, secrets: tuple[str, ...], expected: str
+) -> None:
+    assert redact_secrets(text, secrets) == expected
+
+
 def test_redact_secrets_masks_dense_hits_in_linear_time() -> None:
     secrets = [f"tok{i}-alpha-beta-gamma" for i in range(10)]
     chunk = " ".join(secrets) + " plain words between the hits "

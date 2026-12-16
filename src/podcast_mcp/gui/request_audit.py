@@ -4,14 +4,15 @@ One line per request: the method, the path without its query string and with any
 token replaced, the response status and whether the query string was empty. A WebSocket accept
 is one line with the method ``WEBSOCKET`` and status 101. No query string, header, cookie or
 body is read, so the single-use exchange code never reaches the file. It runs only when
-``PODCAST_ENGINE_DEBUG_BUILD`` and ``PODCAST_ENGINE_REQUEST_AUDIT`` are both ``1``, which the iOS host sets only in a debug build
-(docs/desktop-packaging.md § iOS app).
+``PODCAST_ENGINE_DEBUG_BUILD`` and ``PODCAST_ENGINE_REQUEST_AUDIT`` are both ``1``, which the iOS
+host sets only in a debug build (docs/desktop-packaging.md § iOS app).
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +55,9 @@ class RequestAudit:
         for old in list(self._out.handlers):
             self._out.removeHandler(old)
             old.close()
+        no_follow = getattr(os, "O_NOFOLLOW", 0)
+        os.close(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | no_follow, 0o600))
+        path.chmod(0o600)
         handler = logging.FileHandler(path, mode="w", encoding="utf-8")
         handler.setFormatter(logging.Formatter("%(message)s"))
         self._out.addHandler(handler)
