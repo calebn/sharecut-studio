@@ -57,6 +57,18 @@ async function suggestCut(page: Page, start: number, end: number) {
   );
 }
 
+async function dialogueLaneCount(page: Page): Promise<number> {
+  return page.evaluate(async (path) => {
+    const response = await fetch(
+      `/api/project?path=${encodeURIComponent(path)}&phase=shell`,
+    );
+    const project = (await response.json()) as {
+      tracks: { role?: string }[];
+    };
+    return project.tracks.filter((track) => track.role === "dialogue").length;
+  }, projectPath);
+}
+
 async function openScene(page: Page): Promise<void> {
   await openProject(page, projectPath);
   await suggestCut(page, 38, 40);
@@ -73,7 +85,9 @@ async function openScene(page: Page): Promise<void> {
     .getByRole("button", { name: "Cut", exact: true })
     .click();
   await expect(page.locator(".sys-script-pill .sys-seam-hit")).toHaveCount(1);
-  await expect(page.locator(".timeline-area .sys-seam-hit")).toHaveCount(1);
+  await expect(page.locator(".timeline-area .sys-seam-hit")).toHaveCount(
+    await dialogueLaneCount(page),
+  );
   await expect(page.locator(".sys-script-run").first()).toBeVisible();
   await expect(page.locator(".pending-hit").first()).toBeVisible();
 }
