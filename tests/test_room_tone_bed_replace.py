@@ -95,14 +95,14 @@ def test_replace_leaves_landed_canonical_bed_untouched(beds: _Beds) -> None:
 def test_replace_new_take_between_check_and_copy_refuses(
     beds: _Beds, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.services.document import room_tone_bed
+    from podcast_mcp.services.record import room_tone_replace
     from podcast_mcp.util.atomic_json import copy_file_atomic
 
     def swap(source: Path, dest: Path) -> None:
         source.write_bytes(source.read_bytes()[:-2] + b"\x01\x01")
         copy_file_atomic(source, dest)
 
-    monkeypatch.setattr(room_tone_bed, "copy_file_atomic", swap)
+    monkeypatch.setattr(room_tone_replace, "copy_file_atomic", swap)
     steps = _steps(beds.path)
     before = load_project(beds.path).model_dump_json()
 
@@ -118,14 +118,14 @@ def test_replace_new_take_between_check_and_copy_refuses(
 def test_replace_revoked_between_check_and_copy_says_bed_missing(
     beds: _Beds, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.services.document import room_tone_bed
+    from podcast_mcp.services.record import room_tone_replace
     from podcast_mcp.util.atomic_json import copy_file_atomic
 
     def revoke(source: Path, dest: Path) -> None:
         source.unlink()
         copy_file_atomic(source, dest)
 
-    monkeypatch.setattr(room_tone_bed, "copy_file_atomic", revoke)
+    monkeypatch.setattr(room_tone_replace, "copy_file_atomic", revoke)
 
     steps = _steps(beds.path)
     reply = beds.replace()
@@ -180,9 +180,9 @@ def test_is_session_bed_names_only_this_persons_beds() -> None:
 def test_replace_with_no_matched_track_and_none_named_refuses(
     beds: _Beds, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.services.record import track_match
+    from podcast_mcp.services.record import room_tone_replace
 
-    monkeypatch.setattr(track_match, "resolve_session_tracks", lambda *a, **k: {})
+    monkeypatch.setattr(room_tone_replace, "resolve_session_tracks", lambda *a, **k: {})
     count = len(load_project(beds.path).tracks)
 
     steps = _steps(beds.path)
