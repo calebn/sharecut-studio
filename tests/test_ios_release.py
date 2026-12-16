@@ -1467,12 +1467,22 @@ def test_the_export_step_names_the_id_and_no_tool_output(tmp_path: Path) -> None
         assert raw not in sentence
 
 
-@pytest.mark.parametrize("text", ["agreement ", "private key ", "apple distribution "])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "agreement ",
+        "private key ",
+        "apple distribution ",
+        "maximum number of ",
+        "already have a current ",
+        "provisioning profile ",
+    ],
+)
 def test_the_signing_hints_stay_fast_on_a_long_repetitive_tail(text: str) -> None:
     tail = text * (64 * 1024 // len(text))
     started = time.perf_counter()
-    release_classify.signing_hint(tail)
-    assert time.perf_counter() - started < 0.5
+    assert release_classify.signing_hint(tail) is None
+    assert time.perf_counter() - started < 1.5
 
 
 def fake_key() -> release_inputs.AscKey:

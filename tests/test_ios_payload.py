@@ -9,6 +9,7 @@ import os
 import re
 import struct
 import sys
+import threading
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -771,4 +772,101 @@ def test_a_wheel_from_a_concurrent_build_is_replaced_only_after_ours_succeeds(
     assert wheel.name == "podcast_mcp-0.1.5-py3-none-any.whl"
     assert wheel.read_bytes() == b"ours"
     assert [path.name for path in tmp_path.glob("podcast_mcp-*.whl")] == [wheel.name]
+    assert not _build_dirs(tmp_path)
+
+
+def test_a_build_with_two_wheels_in_staging_raises_and_keeps_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_sidecar(monkeypatch)
+    old = tmp_path / "podcast_mcp-0.1.4-py3-none-any.whl"
+    old.write_bytes(b"old")
+
+    def two_wheels(command, **_kwargs):
+        target = Path(command[command.index("--out-dir") + 1])
+        (target / "podcast_mcp-0.1.5-py3-none-any.whl").write_bytes(b"first")
+        (target / "podcast_mcp-0.1.6-py3-none-any.whl").write_bytes(b"second")
+        return ""
+
+    monkeypatch.setattr(payload, "run", two_wheels)
+
+    with pytest.raises(payload.PayloadError, match=r"expected one engine wheel.*found 2"):
+        payload.build_engine_wheel(tmp_path)
+    assert old.read_bytes() == b"old"
+    assert [path.name for path in tmp_path.glob("podcast_mcp-*.whl")] == [old.name]
+    assert not _build_dirs(tmp_path)
+
+
+def test_orphan_engine_build_dirs_are_reaped_on_next_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_sidecar(monkeypatch)
+    orphan = tmp_path / ".engine-build-killed"
+    orphan.mkdir()
+    (orphan / "partial.whl").write_bytes(b"partial")
+
+    def fake_run(command, **_kwargs):
+        assert not orphan.exists()
+        target = Path(command[command.index("--out-dir") + 1])
+        (target / "podcast_mcp-0.1.5-py3-none-any.whl").write_bytes(b"fresh")
+        return ""
+
+    monkeypatch.setattr(payload, "run", fake_run)
+
+    wheel = payload.build_engine_wheel(tmp_path)
+
+    assert wheel.read_bytes() == b"fresh"
+    assert not _build_dirs(tmp_path)
+
+
+def test_concurrent_engine_wheel_builds_serialize_under_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_sidecar(monkeypatch)
+    first_entered = threading.Event()
+    second_entered = threading.Event()
+    release_first = threading.Event()
+    active = 0
+    max_active = 0
+    calls = 0
+    guard = threading.Lock()
+
+    def gated_run(command, **_kwargs):
+        nonlocal active, max_active, calls
+        with guard:
+            calls += 1
+            call_num = calls
+            active += 1
+            max_active = max(max_active, active)
+        try:
+            if call_num == 1:
+                first_entered.set()
+                assert release_first.wait(timeout=5.0)
+            else:
+                second_entered.set()
+            target = Path(command[command.index("--out-dir") + 1])
+            (target / "podcast_mcp-0.1.5-py3-none-any.whl").write_bytes(b"built")
+            return ""
+        finally:
+            with guard:
+                active -= 1
+
+    monkeypatch.setattr(payload, "run", gated_run)
+
+    results: list[Path] = []
+    t1 = threading.Thread(target=lambda: results.append(payload.build_engine_wheel(tmp_path)))
+    t2 = threading.Thread(target=lambda: results.append(payload.build_engine_wheel(tmp_path)))
+    t1.start()
+    assert first_entered.wait(timeout=5.0)
+    t2.start()
+    assert not second_entered.wait(timeout=0.05)
+    release_first.set()
+    t1.join(timeout=5.0)
+    t2.join(timeout=5.0)
+    assert not t1.is_alive() and not t2.is_alive()
+    assert max_active == 1
+    assert len(results) == 2
+    assert [path.name for path in tmp_path.glob("podcast_mcp-*.whl")] == [
+        "podcast_mcp-0.1.5-py3-none-any.whl"
+    ]
     assert not _build_dirs(tmp_path)

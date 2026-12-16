@@ -35,7 +35,9 @@ tests/test_ios_payload.py runs them anywhere; the rest needs macOS, Xcode and th
 from __future__ import annotations
 
 import argparse
+import contextlib
 import enum
+import fcntl
 import hashlib
 import json
 import os
@@ -48,7 +50,7 @@ import tempfile
 import tomllib
 import urllib.request
 import zipfile
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -652,20 +654,38 @@ def ensure_support(contract: Contract, cache: Path) -> Path:
     return framework
 
 
+@contextlib.contextmanager
+def _engine_build_lock(out_dir: Path) -> Iterator[None]:
+    """Serialize concurrent same-SDK engine wheel builds under one lockfile."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with (out_dir / ".engine-build.lock").open("w", encoding="utf-8") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
 def build_engine_wheel(out_dir: Path) -> Path:
     """The real engine wheel; hatch puts the web build, contracts and defaults into it."""
     from scripts import build_sidecar
 
     build_sidecar.ensure_web_dist(rebuild=False)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=out_dir, prefix=".engine-build-") as work:
-        run(["uv", "build", "--wheel", "--out-dir", work], cwd=ROOT)
-        built = sorted(Path(work).glob("podcast_mcp-*.whl"))
-        if len(built) != 1:
-            raise PayloadError(f"expected one engine wheel in {work}, found {len(built)}")
-        for stale in out_dir.glob("podcast_mcp-*.whl"):
-            stale.unlink(missing_ok=True)
-        return Path(shutil.move(built[0], out_dir / built[0].name))
+    with _engine_build_lock(out_dir):
+        for orphan in out_dir.glob(".engine-build-*"):
+            if orphan.is_dir():
+                shutil.rmtree(orphan, ignore_errors=True)
+        with tempfile.TemporaryDirectory(dir=out_dir, prefix=".engine-build-") as work:
+            run(["uv", "build", "--wheel", "--out-dir", work], cwd=ROOT)
+            built = sorted(Path(work).glob("podcast_mcp-*.whl"))
+            if len(built) != 1:
+                raise PayloadError(f"expected one engine wheel in {work}, found {len(built)}")
+            dest = out_dir / built[0].name
+            os.replace(built[0], dest)
+            for stale in out_dir.glob("podcast_mcp-*.whl"):
+                if stale != dest:
+                    stale.unlink(missing_ok=True)
+            return dest
 
 
 def scrub_binary(path: Path) -> None:
