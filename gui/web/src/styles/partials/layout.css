@@ -625,6 +625,13 @@ html[data-shell] body {
   border-inline-color: var(--color-selection);
 }
 
+/* The range overlay only draws (its tabs take their own presses). Two
+   classes beat timeline.css's .lane-inner > *, which would let it catch
+   presses over the clips it tints. */
+.lane-inner > .range-overlay {
+  pointer-events: none;
+}
+
 [data-range-armed] .lane-seek,
 [data-range-armed] .clip-block {
   cursor: crosshair;

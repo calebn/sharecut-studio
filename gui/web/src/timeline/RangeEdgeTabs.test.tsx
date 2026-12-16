@@ -209,8 +209,8 @@ describe("RangeEdgeTabs", () => {
   });
 
   it("lets presses through the range overlay to the clips it tints", () => {
-    expect(
-      rule(partial("timeline.css"), ".lane-inner > .range-overlay"),
-    ).toMatch(/pointer-events:\s*none/);
+    expect(rule(partial("layout.css"), ".lane-inner > .range-overlay")).toMatch(
+      /pointer-events:\s*none/,
+    );
   });
 });
