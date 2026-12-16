@@ -58,7 +58,7 @@ webview2-com = "0.39"
 # .github/dependabot.yml holds windows-core at 0.62 for this reason. When a
 # webview2-com release moves to a newer windows-core, bump both here together
 # and delete that Dependabot entry.
-windows-core = "0.62"
+windows-core = "0.101"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
