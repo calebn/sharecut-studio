@@ -6,9 +6,16 @@ import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from typing_extensions import TypedDict
+
 from podcast_mcp.services.record.upload import RecordUploadService
 
 log = logging.getLogger(__name__)
+
+
+class RoomToneSummary(TypedDict):
+    state: str
+    track_id: str | None
 
 
 def session_upload_facts(
@@ -29,7 +36,7 @@ def session_upload_facts(
     return tombstones, segments, room_tone
 
 
-def room_tone_summary(row: Mapping[str, Any], track_id: str | None) -> dict[str, Any] | None:
+def room_tone_summary(row: Mapping[str, Any], track_id: str | None) -> RoomToneSummary | None:
     """A kept bed's state for the host: ``saved`` once landed, ``failed``, else ``sending``."""
     if not row.get("file_ack"):
         return None
