@@ -469,4 +469,74 @@ describe("a word run", () => {
       4,
     );
   });
+  it("moves the end of a run whose first word has no length", async () => {
+    vi.mocked(loadWordTimingContext).mockImplementation(
+      async (_path, shownTarget, shown) => ({
+        ...context(),
+        target: shownTarget,
+        word: { ...shown, ignored: false },
+        neighbors: [
+          { word_index: 0, text: "before", start: 1, end: 1 },
+          { word_index: 1, text: "hello", start: 2, end: 2.5 },
+          { word_index: 2, text: "after", start: 3, end: 4 },
+        ],
+        window: { start: 0, end: 5 },
+      }),
+    );
+    await runReady();
+    const frame = document.querySelector<HTMLElement>(".wordbar-waveform")!;
+    frame.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        width: 300,
+        right: 300,
+        top: 0,
+        bottom: 120,
+        height: 120,
+      }) as DOMRect;
+    fireEvent.pointerDown(handle("end"), { pointerId: 1 });
+    fireEvent.pointerMove(handle("end"), { pointerId: 1, clientX: 270 });
+    fireEvent.pointerUp(handle("end"), { pointerId: 1 });
+    await waitFor(() => expect(saveWordTiming).toHaveBeenCalledTimes(1));
+    expect(saveWordTiming).toHaveBeenCalledWith(
+      "/tmp/timing",
+      expect.anything(),
+      1,
+      4.5,
+    );
+  });
+
+  it("keeps a dragged run within the length the Wordbar times", async () => {
+    vi.mocked(loadWordTimingContext).mockImplementation(
+      async (_path, shownTarget, shown) => ({
+        ...context(),
+        target: shownTarget,
+        word: { ...shown, ignored: false },
+        window: { start: 0, end: 15 },
+        media: { ...context().media, duration_sec: 20 },
+      }),
+    );
+    await runReady();
+    const frame = document.querySelector<HTMLElement>(".wordbar-waveform")!;
+    frame.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        width: 300,
+        right: 300,
+        top: 0,
+        bottom: 120,
+        height: 120,
+      }) as DOMRect;
+    // 20 px a second: 280 px is 14 s, past the 1 s start plus 10 s.
+    fireEvent.pointerDown(handle("end"), { pointerId: 1 });
+    fireEvent.pointerMove(handle("end"), { pointerId: 1, clientX: 280 });
+    fireEvent.pointerUp(handle("end"), { pointerId: 1 });
+    await waitFor(() => expect(saveWordTiming).toHaveBeenCalledTimes(1));
+    expect(saveWordTiming).toHaveBeenCalledWith(
+      "/tmp/timing",
+      expect.anything(),
+      1,
+      11,
+    );
+  });
 });
