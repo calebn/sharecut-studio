@@ -674,6 +674,35 @@ def test_tool_call_runs_in_the_studio_serving_the_project(studio: Path) -> None:
     assert json.loads(result.content[0].text) is not None  # type: ignore[union-attr]
 
 
+def test_the_handoff_forwards_the_agent_slug_to_the_studio(studio: Path) -> None:
+    from types import SimpleNamespace
+
+    from podcast_mcp.models import load_project
+    from podcast_mcp.services.document_sync import DocumentSyncService
+
+    server = _wrapped()
+    context = SimpleNamespace(
+        headers=None,
+        session=SimpleNamespace(
+            client_params=SimpleNamespace(client_info=SimpleNamespace(name="cursor"))
+        ),
+    )
+    result = asyncio.run(
+        server.call_tool(
+            "add_comment_tool",
+            {"project_path": str(studio), "body": "b", "author": "host", "timeline_start": 1},
+            context,
+        )
+    )
+    assert isinstance(result, CallToolResult)
+    assert not result.is_error
+    assert server.calls == []
+    (comment,) = load_project(studio).review.comments
+    assert comment.author == "agent:cursor"
+    rows = DocumentSyncService.open(studio).store.commands_after(0)
+    assert [r["audit"]["actor_author"] for r in rows if "audit" in r] == ["agent:cursor"]
+
+
 def test_a_live_studio_answers_the_mcp_ping_the_heartbeat_sends(studio: Path) -> None:
     from mcp import ClientSession
     from mcp.client.streamable_http import streamable_http_client

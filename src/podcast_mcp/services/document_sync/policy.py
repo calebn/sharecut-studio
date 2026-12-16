@@ -37,6 +37,12 @@ AUTHORED_COMMANDS: frozenset[str] = frozenset(
         "ProposeEnvelope",
         "EditSelectedRange",
         "ShortenWordGaps",
+        "StageTimeRangeCut",
+        "StageTextMatchCut",
+        "StageUtteranceCut",
+        "StageWordsCut",
+        "ProposeTighten",
+        "ApplyEditPlan",
         *STRUCTURAL_COMMANDS,
     }
 )
@@ -155,7 +161,7 @@ def refuse_unchecked_own(gate: Gate, command_type: str) -> None:
 def range_reason(gate: Gate, mode: StructuralMutationMode) -> str:
     if gate.guest:
         return "guest:range" if mode is StructuralMutationMode.APPLY else GUEST_SUGGEST_REASON
-    return "host:range" if gate.intent is not None else "agent:range"
+    return "host:range" if may_decide_exact_range(gate) else "agent:range"
 
 
 def structural_mode_from_payload(payload: Mapping[str, Any]) -> StructuralMutationMode:

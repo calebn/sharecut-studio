@@ -12,6 +12,7 @@ from podcast_mcp.edits.acoustic_gap import (
 from podcast_mcp.edits.audio_cache import build_track_audio_caches
 from podcast_mcp.edits.cut_application import record_suggested_cut_speech
 from podcast_mcp.edits.cut_placement import CutRejected
+from podcast_mcp.edits.edit_author import current_edit_author
 from podcast_mcp.edits.filler_pacing import (
     pause_trim_is_imperceptible,
 )
@@ -279,6 +280,7 @@ def _decision_for_analyzed(result: _AnalyzedCut) -> EditDecision:
         replace_gap_sec=result.replace_gap_sec,
         next_burst_sec=result.next_burst_sec,
         scope=result.scope,
+        author=current_edit_author(),
     )
 
 

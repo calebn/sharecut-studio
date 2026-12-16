@@ -18,7 +18,7 @@ from podcast_mcp.models.actor import (
     DEFAULT_AGENT_SLUG,
     HostAgent,
     HostPerson,
-    actor_to_wire,
+    author_of,
     cli_actor_from_wire,
     peek_actor,
     without_actor,
@@ -112,8 +112,8 @@ def test_podcast_actor_cannot_name_anything_else(minimal_project: Path, value: s
 
 def test_host_actor_wire_names_round_trip() -> None:
     for actor in (HostPerson("cli", "c"), HostAgent(DEFAULT_AGENT_SLUG, "c")):
-        assert cli_actor_from_wire(actor_to_wire(actor), client_id="c") == actor
-    assert actor_to_wire(HostAgent(DEFAULT_AGENT_SLUG, "c")) == "agent:agent"
+        assert cli_actor_from_wire(author_of(actor), client_id="c") == actor
+    assert author_of(HostAgent(DEFAULT_AGENT_SLUG, "c")) == "agent:agent"
     with pytest.raises(CodedValueError) as refused:
         cli_actor_from_wire("system", client_id="c")
     assert refused.value.code == "actor_unknown"

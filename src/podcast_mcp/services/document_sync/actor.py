@@ -48,7 +48,9 @@ def audit_author(actor: Actor) -> str | None:
             return actor.display_name or author_of(actor)
         case System():
             return actor.author
-        case _:
+        case HostAgent():
+            return author_of(actor)
+        case HostPerson():
             return None
 
 

@@ -107,6 +107,31 @@ describe("HistoryPanel", () => {
   });
 });
 
+describe("HistoryPanel authors", () => {
+  beforeEach(() => {
+    useDawStore.getState().hydrate("/tmp/p.json", null);
+  });
+
+  it("names the agent that wrote a step and leaves a person's step unlabelled", () => {
+    const project = historyProject(3);
+    const groups = project.history.groups.map((g, i) => ({
+      ...g,
+      agent: ["claude-code", "windsurf", null][i],
+    }));
+    render(
+      <DawProvider
+        projectPath="/tmp/p.json"
+        initialProject={{ ...project, history: { ...project.history, groups } }}
+      >
+        <HistoryPanel />
+      </DawProvider>,
+    );
+    expect(screen.getByText("by Claude Code")).toBeTruthy();
+    expect(screen.getByText("by Agent")).toBeTruthy();
+    expect(screen.getAllByText(/^by /)).toHaveLength(2);
+  });
+});
+
 describe("HistoryPanel list", () => {
   beforeEach(() => {
     useDawStore.getState().hydrate("/tmp/p.json", null);

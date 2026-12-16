@@ -11,6 +11,7 @@ from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 
 HOST_AUTHOR = "host"
 AGENT_AUTHOR = "agent"
+AGENT_AUTHOR_PREFIX = "agent:"
 SYSTEM_AUTHOR = "system"
 SHARE_AUTHOR_PREFIX = "share:"
 ACTOR_ENV_VAR = "PODCAST_ACTOR"
@@ -20,7 +21,8 @@ Intent = Literal["apply", "propose"]
 AgentSlug = NewType("AgentSlug", str)
 DEFAULT_AGENT_SLUG = AgentSlug("agent")
 HTTP_AGENT_SLUG = AgentSlug("http")
-_SLUG = re.compile(r"[a-z0-9._-]{1,40}")
+_SLUG_JUNK = re.compile(r"[^a-z0-9._-]+")
+_SLUG_MAX = 40
 
 
 @dataclass(frozen=True)
@@ -62,12 +64,24 @@ Actor = SubmitActor | System
 _actor: ContextVar[Actor | None] = ContextVar("actor", default=None)
 
 
+def is_guest_author(author: str | None) -> bool:
+    return author is not None and author.startswith(SHARE_AUTHOR_PREFIX)
+
+
+def agent_slug_of(author: str | None) -> str | None:
+    if author == AGENT_AUTHOR:
+        return DEFAULT_AGENT_SLUG
+    if author is not None and author.startswith(AGENT_AUTHOR_PREFIX):
+        return author.removeprefix(AGENT_AUTHOR_PREFIX)
+    return None
+
+
 def author_of(actor: Actor) -> str:
     match actor:
         case HostPerson():
             return HOST_AUTHOR
         case HostAgent():
-            return AGENT_AUTHOR
+            return f"{AGENT_AUTHOR_PREFIX}{actor.slug}"
         case Guest():
             return f"{SHARE_AUTHOR_PREFIX}{actor.share_id}"
         case System():
@@ -117,12 +131,8 @@ def current_host_actor() -> HostPerson | HostAgent:
 
 
 def parse_agent_slug(raw: str | None) -> AgentSlug:
-    text = (raw or "").strip().lower()
-    return AgentSlug(text) if _SLUG.fullmatch(text) else DEFAULT_AGENT_SLUG
-
-
-def actor_to_wire(actor: HostPerson | HostAgent) -> str:
-    return HOST_AUTHOR if isinstance(actor, HostPerson) else f"{AGENT_AUTHOR}:{actor.slug}"
+    text = _SLUG_JUNK.sub("-", (raw or "").strip().lower())[:_SLUG_MAX].strip("-")
+    return AgentSlug(text) if text else DEFAULT_AGENT_SLUG
 
 
 def cli_actor_from_wire(raw: str, *, client_id: str) -> HostPerson | HostAgent:

@@ -20,6 +20,7 @@ from pydantic import (
     model_validator,
 )
 
+from podcast_mcp.models.actor import AGENT_AUTHOR_PREFIX
 from podcast_mcp.services.session_sync.results import (
     CommandType,
     PresenceMetaDict,
@@ -265,6 +266,8 @@ def sanitize_display_name(raw: Any, *, guest: bool = False) -> str | None:
     if guest and _reserved_key(text) in RESERVED_DISPLAY_NAMES:
         suffix = " (guest)"
         text = (text[: _MAX_DISPLAY_NAME - len(suffix)] + suffix)[:_MAX_DISPLAY_NAME]
+    elif guest and _reserved_key(text).startswith(AGENT_AUTHOR_PREFIX):
+        text = f"{GUEST_FALLBACK_NAME} {text}"[:_MAX_DISPLAY_NAME]
     return text
 
 

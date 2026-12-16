@@ -16,6 +16,7 @@ from podcast_mcp.edits.cut_application import (
 from podcast_mcp.edits.cut_placement import CutScopeHold
 from podcast_mcp.edits.cut_policy import decision_policy
 from podcast_mcp.edits.cut_safety import CutScopeUnavailable, resolve_cut_scope
+from podcast_mcp.edits.edit_author import current_edit_author
 from podcast_mcp.edits.edit_reasons import (
     GUEST_SUGGEST_SPLIT_REASON,
     NL_MANUAL_REASON,
@@ -26,6 +27,7 @@ from podcast_mcp.edits.edit_reasons import (
 )
 from podcast_mcp.edits.filler_pacing import paced_pad_for_span
 from podcast_mcp.edits.inaudible_cuts import CutWordIndex, optimize_source_cut_range
+from podcast_mcp.edits.placement_spans import placement_span_mapper
 from podcast_mcp.edits.session_air import SessionAir
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.edits.speech_energy_guard import PeerSpeechBlocked
@@ -200,22 +202,8 @@ def add_remove_decision(
             f"No transcript for track {track_id} source {source_id}. Transcribe that track first.",
             code="transcript_not_found",
         )
-    selected_source_ids = project.equivalent_source_ids(track_id, source_id)
-    selected_clips = any(
-        clip_plays_lane(project, clip, track_id) and clip.source_id in selected_source_ids
-        for clip in project.clips
-    )
-    has_lane_clips = any(clip_plays_lane(project, clip, track_id) for clip in project.clips)
-    timeline = SessionTimeline(project)
-    initial_spans = (
-        timeline.map_placements_source_span(
-            track_id, selected_source_ids, SourceSec(start), SourceSec(end)
-        )
-        if source_aware and selected_clips
-        else timeline.map_source_span(track_id, SourceSec(start), SourceSec(end))
-        if source_aware and None in selected_source_ids and not has_lane_clips
-        else []
-    )
+    map_spans = placement_span_mapper(project, track_id, source_id)
+    initial_spans = map_spans(start, end) if source_aware else []
     if source_aware and (
         len(initial_spans) != 1
         or abs(float(initial_spans[0][1] - initial_spans[0][0]) - (end - start)) > 1e-6
@@ -272,20 +260,7 @@ def add_remove_decision(
     if cut_end <= cut_start:
         cut_start, cut_end = paced.start, paced.end
 
-    if source_aware:
-        final_timeline = SessionTimeline(project)
-        if selected_clips:
-            final_spans = final_timeline.map_placements_source_span(
-                track_id, selected_source_ids, SourceSec(cut_start), SourceSec(cut_end)
-            )
-        elif None in selected_source_ids and not has_lane_clips:
-            final_spans = final_timeline.map_source_span(
-                track_id, SourceSec(cut_start), SourceSec(cut_end)
-            )
-        else:
-            final_spans = []
-    else:
-        final_spans = []
+    final_spans = map_spans(cut_start, cut_end) if source_aware else []
     if source_aware and (
         len(final_spans) != 1
         or abs(float(final_spans[0][1] - final_spans[0][0]) - (cut_end - cut_start)) > 1e-6
@@ -339,6 +314,7 @@ def add_remove_decision(
         replace_gap_sec=replace_gap,
         source_id=source_id if source_aware else None,
         source_timeline_span=placement_witness,
+        author=current_edit_author(),
     )
     require_source_remove(project, decision)
     if guard is not None and guard.blocked:

@@ -10,7 +10,7 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.engines.history_stale import AudioStateBefore, mark_history_move_stale
 from podcast_mcp.models import EpisodeProject, HistoryEntry, SavedSnapshot
-from podcast_mcp.project.history.author import is_guest_author
+from podcast_mcp.models.actor import agent_slug_of, is_guest_author
 from podcast_mcp.project.history.diff import diff_snapshots
 from podcast_mcp.project.history.manager import (
     START_TITLE,
@@ -105,6 +105,7 @@ def _group_history_entries(entries: list[HistoryEntry]) -> list[HistoryGroup]:
                     operation=after.operation,
                     params=after.params,
                     created_at=after.created_at,
+                    agent=agent_slug_of(after.author),
                     title=format_history_group_title(
                         kind="mutation",
                         label=label,
@@ -123,6 +124,7 @@ def _group_history_entries(entries: list[HistoryEntry]) -> list[HistoryGroup]:
                     operation=entry.operation,
                     params=entry.params,
                     created_at=entry.created_at,
+                    agent=agent_slug_of(entry.author),
                     title=format_history_group_title(
                         kind="snapshot",
                         label=entry.label,
@@ -405,6 +407,7 @@ class HistoryService:
                 created_at=e.created_at,
                 operation=e.operation,
                 params=e.params,
+                agent=agent_slug_of(e.author),
                 current=i == status.cursor,
             )
             for i, e in enumerate(entries)

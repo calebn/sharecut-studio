@@ -12,17 +12,12 @@ from contextlib import contextmanager
 
 from podcast_mcp.models.actor import (
     HOST_AUTHOR,
-    SHARE_AUTHOR_PREFIX,
     SYSTEM_AUTHOR,
     System,
     acting_as,
     author_of,
     peek_actor,
 )
-
-
-def is_guest_author(author: str | None) -> bool:
-    return author is not None and author.startswith(SHARE_AUTHOR_PREFIX)
 
 
 def current_history_author() -> str:

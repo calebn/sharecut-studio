@@ -228,7 +228,7 @@ def test_an_mcp_go_back_is_written_by_the_agent(minimal_project):
     )
     assert (last(minimal_project).operation, last(minimal_project).author) == (
         "restore_history",
-        "agent",
+        "agent:agent",
     )
 
 

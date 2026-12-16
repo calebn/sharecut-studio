@@ -21,11 +21,12 @@ from podcast_mcp.edits.clip_fades import ClipFadeChangedError
 from podcast_mcp.edits.clip_gain import ClipGainChangedError
 from podcast_mcp.edits.comments import comments_for_view
 from podcast_mcp.edits.decisions import PendingEditChangedError
+from podcast_mcp.edits.edit_author import authoring_edits
 from podcast_mcp.edits.range_target import RangeChangedError
 from podcast_mcp.edits.transcript_correct import TranscriptTextChangedError
 from podcast_mcp.edits.transcript_timing import TranscriptTimingChangedError
 from podcast_mcp.models import EpisodeProject, SavedDocumentCommand
-from podcast_mcp.models.actor import Guest, Intent, SubmitActor, acting_as
+from podcast_mcp.models.actor import Guest, HostAgent, Intent, SubmitActor, acting_as, author_of
 from podcast_mcp.models.history import StepOwners
 from podcast_mcp.project.history import StaleHistoryError
 from podcast_mcp.project.precorrect_report import precorrect_report_reference
@@ -869,6 +870,12 @@ class DocumentSyncService:
 
             authorize_document_payload(actor.capabilities, command.type, command.payload)
             command.payload = dict(stamp_guest_payload(command.type, command.payload))
+        elif isinstance(actor, HostAgent):
+            from podcast_mcp.services.document_sync.capabilities import stamp_agent_payload
+
+            command.payload = dict(
+                stamp_agent_payload(command.type, command.payload, author_of(actor))
+            )
         if command.type in _APPLIES_CUTS:
             from podcast_mcp.engines.room_tone import APPROVE_POOL_WAIT_SEC, await_room_tone_pools
 
@@ -1153,10 +1160,13 @@ class DocumentSyncService:
                 code="share_capability_required",
             )
         try:
-            with audio_check_override(
-                gate.audit_author or command.client_id,
-                command.role,
-                enabled=payload.get(OVERRIDE_FLAG) is True,
+            with (
+                audio_check_override(
+                    (gate.audit_author if gate.guest else None) or command.client_id,
+                    command.role,
+                    enabled=payload.get(OVERRIDE_FLAG) is True,
+                ),
+                authoring_edits(payload.get("_author")),
             ):
                 return dict(apply_command(self.ws, command.type, payload))
         except STALE_TARGET_ERRORS as exc:

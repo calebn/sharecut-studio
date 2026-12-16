@@ -116,7 +116,7 @@ def _share(
 
 def test_actor_types_are_immutable_and_name_their_author() -> None:
     assert author_of(HOST_PERSON) == "host"
-    assert author_of(HOST_AGENT) == "agent"
+    assert author_of(HOST_AGENT) == "agent:agent"
     assert author_of(CLI_PERSON) == "host"
     assert author_of(guest_actor({"view", "comment"}, "share:s1")) == "share:s1"
     assert author_of(System()) == "system"
@@ -430,7 +430,7 @@ def test_each_submit_entry_point_stamps_its_actor(
     ("actor", "kind", "author", "client_seq"),
     [
         (HOST_PERSON, "host_person", None, 1),
-        (HOST_AGENT, "host_agent", None, None),
+        (HOST_AGENT, "host_agent", "agent:agent", None),
         (CLI_PERSON, "host_person", None, None),
         (
             guest_actor(capabilities_for_role("commenter"), "share:s1"),
@@ -515,7 +515,7 @@ def test_document_submit_unchanged_outcome_preserves_file_revision(minimal_proje
     seq = int(reply["server_seq"])
     audit = reply["command"]["audit"]
     assert audit["actor_kind"] == "host_agent"
-    assert audit["actor_author"] is None
+    assert audit["actor_author"] == "agent:agent"
     assert audit["outcome"] == "unchanged"
     assert audit["file_before"] is not None
     assert audit["file_after"] == audit["file_before"]

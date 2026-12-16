@@ -37,7 +37,7 @@ from urllib.parse import quote
 
 from podcast_mcp import settings
 from podcast_mcp.models import workspace_artifacts_dir
-from podcast_mcp.models.actor import ACTOR_ENV_VAR, HostAgent, HostPerson, actor_to_wire
+from podcast_mcp.models.actor import ACTOR_ENV_VAR, HostAgent, HostPerson, author_of
 from podcast_mcp.project.io import resolve_project_path
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
 from podcast_mcp.util.process import pid_is_alive
@@ -521,7 +521,7 @@ def hand_off(
             "argv": argv,
             "project": project,
             "cwd": cwd,
-            "actor": actor_to_wire(actor),
+            "actor": author_of(actor),
             "env": handoff_env(settings.environ()),
             "client": {"pid": os.getpid(), "version": __version__},
         }

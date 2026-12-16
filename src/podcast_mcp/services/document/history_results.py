@@ -44,6 +44,7 @@ class HistoryEntryResult(_HistoryResult):
     created_at: str
     operation: str | None
     params: dict[str, Any] | None
+    agent: str | None
     current: bool
 
 
@@ -56,6 +57,7 @@ class SnapshotHistoryGroup(_HistoryResult):
     params: dict[str, Any] | None
     created_at: str
     title: str
+    agent: str | None
 
 
 class MutationHistoryGroup(_HistoryResult):
@@ -69,6 +71,7 @@ class MutationHistoryGroup(_HistoryResult):
     params: dict[str, Any] | None
     created_at: str
     title: str
+    agent: str | None
 
 
 HistoryGroup = Annotated[

@@ -10,13 +10,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from actors import HOST_AGENT, HOST_PERSON
+from podcast_mcp.edits.edit_author import authoring_edits
 from podcast_mcp.edits.tighten.propose import TightenProposal, with_audio_check
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.mcp.tools import edits as mcp_edits
 from podcast_mcp.mcp.tools.edits import propose_edits
 from podcast_mcp.models import load_project
-from podcast_mcp.models.actor import acting_as
+from podcast_mcp.models.actor import acting_as, author_of
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService
 from podcast_mcp.services.document import edit as document_edit
@@ -205,7 +206,8 @@ def test_the_reply_decodes_to_the_checked_payload_the_service_builds(tmp_path, m
     path = _path(tmp_path, monkeypatch, peer=peer)
     reply = _run(path)
     assert reply["summary"] == (_HELD_SUMMARY if peer else _CLEAN_SUMMARY)
-    proposal = EditService(ProjectWorkspace.open(path)).propose_tighten()
+    with authoring_edits(author_of(HOST_AGENT)):
+        proposal = EditService(ProjectWorkspace.open(path)).propose_tighten()
     assert reply == json.loads(to_json(proposal.to_payload()))
     (row,) = _rows(path)
     stored = row["payload"]["result"]

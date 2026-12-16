@@ -82,6 +82,7 @@ def test_history_read_results_keep_distinct_wire_shapes(minimal_project):
         "params",
         "created_at",
         "title",
+        "agent",
     }
     assert set(listing.groups[1].model_dump()) == {
         "kind",
@@ -94,6 +95,7 @@ def test_history_read_results_keep_distinct_wire_shapes(minimal_project):
         "params",
         "created_at",
         "title",
+        "agent",
     }
     assert set(listing.entries[0].model_dump()) == {
         "index",
@@ -102,6 +104,7 @@ def test_history_read_results_keep_distinct_wire_shapes(minimal_project):
         "created_at",
         "operation",
         "params",
+        "agent",
         "current",
     }
     assert listing.entries[0].operation is None
@@ -141,6 +144,7 @@ def test_history_group_models_reject_missing_or_mixed_fields():
         "params": None,
         "created_at": "2026-10-24T00:00:00+00:00",
         "title": "plain",
+        "agent": None,
     }
     group = TypeAdapter(HistoryGroup).validate_python(snapshot)
     assert group.model_dump() == snapshot
