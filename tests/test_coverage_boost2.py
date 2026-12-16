@@ -18,6 +18,7 @@ from podcast_mcp.services.app.gui_launch import (
 from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.document import CommentService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
+from podcast_mcp.services.document_sync.policy import HOST_GATE
 from podcast_mcp.services.document_sync.service import (
     DocumentSyncService,
     notify_document_changed,
@@ -274,20 +275,24 @@ def test_document_sync_apply_paths(minimal_project):
     comment = CommentService(ws).add(body="doc", author="a", timeline_start=1.0)
     svc = DocumentSyncService.open(minimal_project)
 
-    svc._apply(_cmd("UpdateComment", {"comment_id": comment.id, "body": "upd"}))
+    svc._apply(_cmd("UpdateComment", {"comment_id": comment.id, "body": "upd"}), gate=HOST_GATE)
     svc._apply(
         _cmd(
             "ResolveComment",
             {"comment_id": comment.id, "by": "a", "resolved": True},
-        )
+        ),
+        gate=HOST_GATE,
     )
     svc._apply(
         _cmd(
             "AddReply",
             {"comment_id": comment.id, "body": "r", "author": "b"},
-        )
+        ),
+        gate=HOST_GATE,
     )
-    action = svc._apply(_cmd("AddAction", {"comment_id": comment.id, "text": "todo"}))
+    action = svc._apply(
+        _cmd("AddAction", {"comment_id": comment.id, "text": "todo"}), gate=HOST_GATE
+    )
     # SetActionDone if action id available
     action_id = None
     if isinstance(action, dict):
@@ -306,7 +311,8 @@ def test_document_sync_apply_paths(minimal_project):
                     "done": True,
                     "by": "a",
                 },
-            )
+            ),
+            gate=HOST_GATE,
         )
     svc._apply(
         _cmd(
@@ -316,12 +322,13 @@ def test_document_sync_apply_paths(minimal_project):
                 "author": "a",
                 "timeline_start": 2.0,
             },
-        )
+        ),
+        gate=HOST_GATE,
     )
     # Delete last comment via DeleteComment
     snap = svc.comments_snapshot()
     last_id = snap["comments"][-1]["id"]
-    svc._apply(_cmd("DeleteComment", {"comment_id": last_id}))
+    svc._apply(_cmd("DeleteComment", {"comment_id": last_id}), gate=HOST_GATE)
 
     notify_document_changed(minimal_project)
     with patch(

@@ -243,7 +243,6 @@ def test_a_payload_without_an_id_or_a_change_is_invalid(payload):
 def test_only_the_host_retitles_and_approves():
     assert CMD in HOST_ONLY_DOCUMENT_COMMANDS
     assert CMD not in EDIT_COMMANDS
-    authorize_document_command(None, CMD)
     for role in ("editor", "commenter", "viewer"):
         caps = capabilities_for_role(role)
         assert CMD not in document_command_types_for_caps(caps)

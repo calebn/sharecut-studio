@@ -20,6 +20,8 @@ from podcast_mcp.models.agent_policy import ActorClass, Verdict
 from podcast_mcp.services.document_sync.actor import actor_class, audit_author
 from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.capabilities import (
+    COMMENT_COMMANDS,
+    SHARE_CHECKED_COMMENT_TYPES,
     STRUCTURAL_COMMANDS,
     authorize_document_command,
 )
@@ -50,7 +52,8 @@ class Gate:
     row: ActorClass
     verdict: Verdict
     intent: Intent | None
-    author: str | None
+    edit_author: str | None
+    audit_author: str | None
 
     @property
     def guest(self) -> bool:
@@ -61,12 +64,28 @@ class Gate:
         return self.row == "guest_editor"
 
 
-HOST_GATE = Gate("host_person", Verdict.ALLOW, None, None)
+HOST_GATE = Gate("host_person", Verdict.ALLOW, None, None, None)
 HOST_AGENT_GATE_ROW: ActorClass = "host_person"
 
 
-def open_gate(actor: SubmitActor, command_type: str, intent: Intent | None) -> Gate:
+def open_gate(
+    actor: SubmitActor,
+    command_type: str,
+    intent: Intent | None,
+    *,
+    share_checked_comment: bool = False,
+) -> Gate:
     if isinstance(actor, Guest):
+        if share_checked_comment and command_type not in SHARE_CHECKED_COMMENT_TYPES:
+            raise CodedPermissionError(
+                f"{command_type} is not a share-checked comment command",
+                code="share_capability_required",
+            )
+        if not share_checked_comment and command_type in COMMENT_COMMANDS:
+            raise CodedPermissionError(
+                f"share capabilities do not allow document command: {command_type}",
+                code="share_capability_required",
+            )
         found = authorize_document_command(actor.capabilities, command_type)
         row = actor_class(actor)
     else:
@@ -77,7 +96,11 @@ def open_gate(actor: SubmitActor, command_type: str, intent: Intent | None) -> G
                 f"{author_of(actor)} may not run document command: {command_type}",
                 code="actor_not_permitted",
             )
-    return Gate(row, found, intent, audit_author(actor))
+    if found is Verdict.HOLD:
+        raise CodedPermissionError(
+            "held commands are not yet supported", code="actor_not_permitted"
+        )
+    return Gate(row, found, intent, audit_author(actor), audit_author(actor))
 
 
 def structural_mode(gate: Gate) -> StructuralMutationMode:
@@ -108,11 +131,25 @@ def must_skip_unsure_suggested(gate: Gate, requested: bool) -> bool:
     return requested or gate.guest
 
 
+def refuse_not_own(gate: Gate) -> None:
+    raise CodedPermissionError(
+        "Commenters may retime only their own suggestions"
+        if gate.guest
+        else "this actor may change only its own items",
+        code="share_capability_required" if gate.guest else "actor_not_permitted",
+    )
+
+
 def authorize_own(gate: Gate, edit_author: str | None) -> None:
-    if gate.verdict is Verdict.ALLOW_OWN and (gate.author is None or edit_author != gate.author):
-        raise CodedPermissionError(
-            "Commenters may retime only their own suggestions", code="share_capability_required"
-        )
+    if gate.verdict is Verdict.ALLOW_OWN and (
+        gate.edit_author is None or edit_author != gate.edit_author
+    ):
+        refuse_not_own(gate)
+
+
+def refuse_unchecked_own(gate: Gate, command_type: str) -> None:
+    if gate.verdict is Verdict.ALLOW_OWN and command_type != "UpdatePendingEdit":
+        refuse_not_own(gate)
 
 
 def range_reason(gate: Gate, mode: StructuralMutationMode) -> str:

@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     )
     from podcast_mcp.services.document_sync.actor_policy import policy_matrix
     from podcast_mcp.services.document_sync.capabilities import (
+        authorize_document_command,
         document_command_types_for_caps,
         edit_commands_allowed,
     )
@@ -235,6 +236,7 @@ __all__ = [
     "WordTimingTargetPayload",
     "actor_class",
     "after_agent_mutation",
+    "authorize_document_command",
     "command_context_for_role",
     "command_context_for_share",
     "describe_document_commands",
@@ -359,6 +361,7 @@ _MODULE_BY_NAME = {
     "WordTimingTargetPayload": "payloads",
     "after_agent_mutation": "service",
     "actor_class": "actor",
+    "authorize_document_command": "capabilities",
     "guest_actor": "actor",
     "host_actor_for_role": "actor",
     "intent_from_wire": "actor",

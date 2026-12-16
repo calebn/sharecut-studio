@@ -168,7 +168,6 @@ def test_the_commands_validate_as_envelopes() -> None:
 def test_only_the_host_decides_a_staged_session(command: str) -> None:
     assert command in HOST_ONLY_DOCUMENT_COMMANDS
     assert command not in EDIT_COMMANDS
-    authorize_document_command(None, command)
     for role in ("editor", "commenter", "viewer"):
         caps = capabilities_for_role(role)
         assert command not in document_command_types_for_caps(caps)

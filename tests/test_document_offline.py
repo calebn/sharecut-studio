@@ -22,7 +22,7 @@ from podcast_mcp.services.document_sync.policy import (
 )
 
 
-def test_resolve_structural_mode_propose_override():
+def test_structural_mode_propose_override():
     editor = guest_actor(capabilities_for_role("editor"))
     commenter = guest_actor(capabilities_for_role("commenter"))
     assert (
@@ -165,7 +165,8 @@ def test_missing_target_refusal_becomes_conflict(minimal_project):
                 role="guest",
                 client_seq=1,
                 command_id="x",
-            )
+            ),
+            gate=HOST_GATE,
         )
 
 

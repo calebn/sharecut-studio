@@ -30,7 +30,12 @@ from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EditDecision, MediaAsset, load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
-from podcast_mcp.services.collaboration.share import ShareService
+from podcast_mcp.services.collaboration.share import (
+    ShareService,
+    share_add_comment,
+    share_add_reply,
+    share_set_action_done,
+)
 from podcast_mcp.services.collaboration.share_capabilities import (
     capabilities_for_role,
     share_author,
@@ -52,6 +57,7 @@ from podcast_mcp.services.document_sync.capabilities import (
 )
 from podcast_mcp.services.document_sync.commands import (
     DocumentCommandType,
+    TrustedCommandContext,
 )
 from podcast_mcp.services.remote_mcp.allowlist import tools_for_capabilities
 from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
@@ -927,8 +933,102 @@ def test_guest_comment_refused_in_the_service_with_the_same_code(
     assert journal_types(minimal_project) == before
 
 
+GENERIC_ROUTE_COMMENTS = {
+    "AddComment": ({"body": "b", "author": "Host", "timeline_start": 1.0}, "comment"),
+    "AddReply": ({"comment_id": "c", "body": "b", "author": "Host"}, "reply"),
+    "SetActionDone": (
+        {"comment_id": "c", "action_id": "a", "done": True, "by": "Host"},
+        "action",
+    ),
+}
+
+
+@pytest.mark.parametrize("caps_for", ["commenter", "editor", "custom"])
+@pytest.mark.parametrize("command_type", sorted(GENERIC_ROUTE_COMMENTS))
+def test_a_guest_holding_the_comment_capability_is_refused_without_the_share_path(
+    minimal_project, command_type, caps_for
+):
+    payload, capability = GENERIC_ROUTE_COMMENTS[command_type]
+    caps = ["view", "play", capability] if caps_for == "custom" else capabilities_for_role(caps_for)
+    assert capability in caps
+    svc = DocumentSyncService.open(minimal_project)
+    before = journal_types(minimal_project)
+    with pytest.raises(PermissionError) as raised:
+        svc.submit(
+            DocumentCommand(
+                type=command_type,
+                payload=payload,
+                client_id="guest-comment",
+                client_seq=None,
+                role="guest",
+            ),
+            actor=guest_actor(caps),
+        )
+    assert raised.value.code == "share_capability_required"
+    assert journal_types(minimal_project) == before
+
+
+@pytest.mark.usefixtures("live_review_view")
+def test_the_generic_guest_route_refuses_a_comment_with_a_spoofed_author(
+    minimal_project, sample_wav, monkeypatch
+):
+    token = _mcp_share(minimal_project, sample_wav, monkeypatch, COMMENTER)
+    response = TestClient(create_app()).post(
+        f"/api/review/{token}/daw/document/command",
+        json={
+            "type": "AddComment",
+            "payload": GENERIC_ROUTE_COMMENTS["AddComment"][0],
+            "client_id": "guest-http",
+            "client_seq": 1,
+            "role": "guest",
+        },
+    )
+    assert response.status_code == 403
+    assert load_project(minimal_project).review.comments == []
+
+
+@pytest.mark.usefixtures("live_review_view")
+def test_the_guest_mcp_refuses_a_comment_through_the_generic_tool(
+    minimal_project, sample_wav, monkeypatch
+):
+    token = _mcp_share(minimal_project, sample_wav, monkeypatch, [*COMMENTER, "mcp"])
+    reply = _mcp_call(
+        token,
+        "guest_submit_document_command",
+        {
+            "type": "AddComment",
+            "payload": GENERIC_ROUTE_COMMENTS["AddComment"][0],
+            "client_id": "guest-mcp",
+            "client_seq": 1,
+        },
+    )
+    assert reply["error"]["code"] == -32003
+    assert load_project(minimal_project).review.comments == []
+
+
+@pytest.mark.usefixtures("live_review_view")
+def test_a_link_without_the_capability_is_refused_before_its_input_is_read(
+    minimal_project, sample_wav, monkeypatch
+):
+    link = _mcp_share(minimal_project, sample_wav, monkeypatch, ["view", "play"])
+    with pytest.raises(PermissionError) as too_long:
+        share_add_comment(link, body="x" * 8001, author="g", timeline_start=1.0)
+    with pytest.raises(PermissionError) as bad_reply_id:
+        share_add_reply(link, "c", body="b", author="g", reply_id="bad id!!")
+    with pytest.raises(PermissionError) as bad_action_by:
+        share_set_action_done(link, "c", "a", by="x" * 500)
+    for raised in (too_long, bad_reply_id, bad_action_by):
+        assert raised.value.code == "share_capability_required"
+
+
+def test_an_unknown_command_type_is_refused_to_a_guest_like_a_forbidden_one():
+    with pytest.raises(PermissionError) as raised:
+        authorize_document_command(EDITOR, "NoSuchCommand")
+    assert raised.value.code == "share_capability_required"
+
+
 @pytest.mark.parametrize("command_type", ["SetEnvelope", "ApproveEdits", "AddTrack"])
-def test_a_guest_comment_capability_does_not_open_other_commands(minimal_project, command_type):
+def test_the_share_checked_comment_flag_only_covers_comment_commands(minimal_project, command_type):
     svc = DocumentSyncService.open(minimal_project)
     before = journal_types(minimal_project)
     with pytest.raises(PermissionError) as raised:
@@ -940,7 +1040,8 @@ def test_a_guest_comment_capability_does_not_open_other_commands(minimal_project
                 client_seq=None,
                 role="guest",
             ),
-            actor=guest_actor(["view", "play", "comment", "reply", "action"]),
+            actor=guest_actor(EDITOR),
+            trusted_context=TrustedCommandContext(share_checked_comment=True),
         )
     assert raised.value.code == "share_capability_required"
     assert journal_types(minimal_project) == before
@@ -1140,9 +1241,6 @@ def test_an_editor_effect_cannot_name_a_host_model_file(caps):
                 caps, "AddEffect", {"track_id": "host", "effect": "arnndn", "params": params}
             )
         assert raised.value.code == "share_capability_required"
-    authorize_document_payload(
-        None, "AddEffect", {"track_id": "host", "effect": "arnndn", "params": {"model": "/m"}}
-    )
 
 
 @pytest.mark.parametrize("params", [3, "x", ["a"]])

@@ -134,6 +134,8 @@ class CommandSpec:
     def __post_init__(self) -> None:
         if self.describe is default_describer:
             object.__setattr__(self, "describe", generic_describer(self.payload.__name__))
+        if self.guest is ReviewRole.VIEWER:
+            raise CodedValueError("a Viewer runs no document command", code="command_spec_invalid")
         if self.commenter_own_only and not (
             self.guest is ReviewRole.COMMENTER and self.editor_applies
         ):

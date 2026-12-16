@@ -103,7 +103,6 @@ def test_the_command_validates_as_an_envelope():
 def test_only_the_host_names_a_session():
     assert "SetRecordSessionName" in HOST_ONLY_DOCUMENT_COMMANDS
     assert "SetRecordSessionName" not in EDIT_COMMANDS
-    authorize_document_command(None, "SetRecordSessionName")
     for role in ("editor", "commenter", "viewer"):
         caps = capabilities_for_role(role)
         assert "SetRecordSessionName" not in document_command_types_for_caps(caps)

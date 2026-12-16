@@ -55,6 +55,7 @@ class TrustedCommandContext:
     review_version_id: str | None = None
     record_guest_receipt: bool = False
     allow_unguarded_history_move: bool = False
+    share_checked_comment: bool = False
 
 
 PROGRAMMATIC_COMMAND = TrustedCommandContext()

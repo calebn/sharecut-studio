@@ -302,7 +302,6 @@ def test_the_payload_gate_only_lets_a_guest_name_an_episode_value() -> None:
     editor = capabilities_for_role("editor")
 
     authorize_document_payload(editor, "SetFeedField", {"key": "item.intro", "value": "x"})
-    authorize_document_payload(None, "SetFeedField", {"key": "channel.title", "value": "x"})
     with pytest.raises(CodedPermissionError):
         authorize_document_payload(editor, "SetFeedField", {"key": "channel.title", "value": "x"})
     with pytest.raises(CodedPermissionError):

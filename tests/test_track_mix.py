@@ -1111,7 +1111,6 @@ def test_document_commands_apply_and_send_a_mix_delta(minimal_project: Path) -> 
 
 @pytest.mark.parametrize("command", ["SetTrackFader", "SetTrackMute"])
 def test_only_the_host_and_editors_may_change_the_mix(command: str) -> None:
-    authorize_document_command(None, command)
     authorize_document_command(capabilities_for_role("editor"), command)
     for caps in (["suggest"], ["view"], ["comment"], []):
         with pytest.raises(PermissionError):
