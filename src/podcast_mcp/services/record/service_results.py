@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Literal
 
 from typing_extensions import TypedDict
 
@@ -13,6 +13,7 @@ class RecordSnapshotComment(TypedDict):
     author: str
     body: str
     landed: bool
+    visibility: Literal["everyone", "hosts"] | None
 
 
 class RecordSnapshotWire(TypedDict):

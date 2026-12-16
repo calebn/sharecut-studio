@@ -139,6 +139,7 @@ class RecordLiveCommentResponse(BaseModel):
     body: str
     # True once the comment is on the timeline; the room keeps listing it (#5637).
     landed: bool = False
+    visibility: Literal["everyone", "hosts"] | None = None
 
 
 class RecordSnapshotResponse(BaseModel):

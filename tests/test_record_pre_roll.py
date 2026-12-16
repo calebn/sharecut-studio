@@ -270,7 +270,7 @@ def test_service_snapshot_carries_the_left_ms_and_guests_keep_pre_roll(
     snap = RecordControlService(ws).submit_host("PreRoll")
     assert 0 < snap["pre_roll_left_ms"] <= PRE_ROLL_MS
     assert snap["pre_roll"]["round"] == 1
-    from podcast_mcp.services.record.service import _strip_host_snapshot_keys
+    from podcast_mcp.services.record.event_filter import _strip_host_snapshot_keys
 
     fanned = _strip_host_snapshot_keys({"snapshot": snap})
     assert fanned["snapshot"]["pre_roll"]["round"] == 1

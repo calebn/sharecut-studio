@@ -37,6 +37,12 @@ from podcast_mcp.services.record.commands import (
     RecordCommand,
     authorize_record_command,
 )
+from podcast_mcp.services.record.event_filter import (
+    _MARKER_BODY as _MARKER_BODY,
+)
+from podcast_mcp.services.record.event_filter import (
+    filter_record_event_for_guest as filter_record_event_for_guest,
+)
 from podcast_mcp.services.record.landing_math import (
     check_target_for_project,
     session_end_origin_s,
@@ -413,71 +419,6 @@ def observer_view(event: dict[str, Any]) -> ObserverFrame | None:
     }
 
 
-def filter_record_event_for_guest(
-    event: Mapping[str, Any],
-    *,
-    participant_id: str,
-    role: str,
-) -> Mapping[str, Any] | None:
-    if event.get("type") == "Signal" and event.get("to") != participant_id:
-        return None
-    stripped = _strip_lease_keys(event)
-    if role != "guest":
-        return stripped
-    return _filter_live_comments_for_guest(_strip_host_snapshot_keys(stripped), participant_id)
-
-
-_MARKER_BODY = "Marker"
-
-
-def _is_marker_comment(row: dict[str, Any]) -> bool:
-    return row.get("body") == _MARKER_BODY
-
-
-def _filter_live_comments_for_guest(obj: Any, participant_id: str) -> Any:
-    if isinstance(obj, dict):
-        out = {
-            key: _filter_live_comments_for_guest(value, participant_id)
-            for key, value in obj.items()
-        }
-        comments = out.get("comments")
-        if isinstance(comments, list):
-            sees_notes = obj.get("guests_see_notes") is True
-            out["comments"] = [
-                row
-                for row in comments
-                if isinstance(row, dict)
-                and (
-                    sees_notes
-                    or str(row.get("author") or "") == participant_id
-                    or _is_marker_comment(row)
-                )
-            ]
-        return out
-    if isinstance(obj, list):
-        return [_filter_live_comments_for_guest(item, participant_id) for item in obj]
-    return obj
-
-
-def _strip_host_snapshot_keys(event: Mapping[str, Any]) -> Mapping[str, Any]:
-    """Drop what only the host needs from a snapshot: where the session lands."""
-    if not isinstance(snapshot := event.get("snapshot"), dict):
-        return event
-    return {**event, "snapshot": {k: v for k, v in snapshot.items() if k != "target"}}
-
-
-def _strip_lease_keys(obj: Any) -> Any:
-    if isinstance(obj, dict):
-        return {
-            key: _strip_lease_keys(value)
-            for key, value in obj.items()
-            if not str(key).lower().startswith("lease")
-        }
-    if isinstance(obj, list):
-        return [_strip_lease_keys(item) for item in obj]
-    return obj
-
-
 def _store_for(project: EpisodeProject) -> SyncStore:
     return cached_sync_store(
         sync_db_path(project), table_prefix="record_", workspace_ref=project_ref(project)
@@ -800,6 +741,7 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
                 "author": row["author"],
                 "body": row["body"],
                 "landed": row["landed_ns"] is not None,
+                "visibility": row.get("visibility"),
             }
             for row in self._comments.list_for_session(self.session_id)
         ]
@@ -1125,6 +1067,8 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
         cmd.payload["take_index"] = take.take_index
         cmd.payload["recording_ms"] = recording_ms_at(take, wall_ms=pressed)
         cmd.payload["author"] = cmd.participant_id or ""
+        if cmd.payload.get("body") == _MARKER_BODY or cmd.role == "guest":
+            cmd.payload["visibility"] = None
 
     def _upsert_comment(
         self, cmd: RecordCommand, *, conn: sqlite3.Connection | None = None
@@ -1137,6 +1081,7 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
             "pressed_wall_ms": int(cmd.payload["pressed_wall_ms"]),
             "author": str(cmd.payload.get("author") or cmd.participant_id or ""),
             "body": str(cmd.payload.get("body") or ""),
+            "visibility": cmd.payload.get("visibility"),
         }
         try:
             if conn is None:

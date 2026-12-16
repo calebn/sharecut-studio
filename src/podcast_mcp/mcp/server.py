@@ -166,7 +166,9 @@ from podcast_mcp.mcp.tools.play import (  # noqa: E402, F401
 from podcast_mcp.mcp.tools.record import (  # noqa: E402, F401
     record_assign_track_tool,
     record_discard_take_tool,
+    record_guests_see_notes_tool,
     record_land_tool,
+    record_marker_tool,
     record_pause_tool,
     record_pre_roll_tool,
     record_resume_tool,
