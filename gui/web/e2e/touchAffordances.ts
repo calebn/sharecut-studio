@@ -65,7 +65,101 @@ export async function exerciseInviteAffordances(run: TouchRun): Promise<void> {
     const dialog = page.getByRole("dialog", { name: "Invite", exact: true });
     await expect(dialog).toBeVisible();
 
-    if (viewport.width <= 767) {
+    if (viewport.width <= 767 && viewport.textScale) {
+      await expect(page.locator(".bottom-sheet")).toHaveCount(0);
+      await expect(
+        dialog.getByRole("slider", { name: "Sheet height" }),
+      ).toHaveCount(0);
+      const panel = dialog.locator(".sys-sheet-takeover");
+      await expect(panel).toBeVisible();
+      await settle(panel);
+      const close = panel.getByRole("button", { name: "Close", exact: true });
+      await expect(close).toBeFocused();
+      const titleBox = await panel
+        .locator(".command-palette-header h2")
+        .boundingBox();
+      const headerBox = await panel
+        .locator(".command-palette-header")
+        .boundingBox();
+      const panelBox = await panel.boundingBox();
+      const body = panel.locator(".command-palette-body");
+      const bodyBox = await body.boundingBox();
+      if (!panelBox || !headerBox || !titleBox || !bodyBox)
+        throw new Error("Takeover Invite sheet geometry is incomplete");
+      const inner = await page.evaluate(() => ({
+        width: window.innerWidth,
+        height: window.innerHeight,
+      }));
+      expect(panelBox.width).toBeCloseTo(inner.width, 0);
+      expect(panelBox.height).toBeCloseTo(inner.height, 0);
+      expect(bodyBox.y).toBeGreaterThanOrEqual(
+        headerBox.y + headerBox.height - 1,
+      );
+      const titleMetrics = await panel
+        .locator(".command-palette-header h2")
+        .evaluate((element) => ({
+          clientWidth: element.clientWidth,
+          scrollWidth: element.scrollWidth,
+        }));
+      expect(titleMetrics.scrollWidth).toBeLessThanOrEqual(
+        titleMetrics.clientWidth,
+      );
+      if (ownsStudioAxe(owner))
+        await expectPageAxeClean(page, ".sys-sheet-takeover");
+      const panelGeometry = await boxEvidence(panel);
+      const targets = await assertPaintedTargets([close]);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(expectedOpener).toBeFocused();
+      const focusAfterEscape = await activeElement(page);
+      await openProjectDialog(page, "share");
+      await expect(dialog).toBeVisible();
+      await settle(panel);
+      await expect(close).toBeFocused();
+      const scrollState = await body.evaluate((element) => ({
+        scrollHeight: element.scrollHeight,
+        clientHeight: element.clientHeight,
+        scrollTop: element.scrollTop,
+        overflowY: getComputedStyle(element).overflowY,
+      }));
+      if (viewport.requireBodyOverflow) {
+        expect(scrollState.clientHeight).toBeGreaterThan(0);
+        expect(scrollState.scrollHeight).toBeGreaterThan(
+          scrollState.clientHeight + 1,
+        );
+        expect(["auto", "scroll"]).toContain(scrollState.overflowY);
+        await expect(
+          body.locator("input, select, button").first(),
+        ).toBeVisible();
+      }
+      if (scrollState.scrollHeight > scrollState.clientHeight + 1) {
+        await nativeWheel(page, body);
+        await expect
+          .poll(() => body.evaluate((element) => element.scrollTop))
+          .toBeGreaterThan(scrollState.scrollTop);
+      }
+      const closeTarget = await admittedPointerClick(page, close);
+      await expect(dialog).toHaveCount(0);
+      await expect(expectedOpener).toBeFocused();
+      const focusAfterClose = await activeElement(page);
+      await verifyTouchPaletteGestures(page);
+      await assertBoundary(page, boundary);
+      await attachEvidence("invite-takeover", {
+        viewport,
+        theme,
+        reducedMotion,
+        textScale: textScaleEvidence(textScale),
+        opener: expectedOpenerBefore,
+        focusBefore,
+        panel: panelGeometry,
+        scrollState,
+        targets,
+        focusAfterEscape,
+        closeTarget,
+        focusAfterClose,
+        nonmutation: mutationEvidence(boundary),
+      });
+    } else if (viewport.width <= 767) {
       const sheet = page.locator(".bottom-sheet");
       await expect(sheet).toBeVisible();
       await expect(sheet.locator(".bottom-sheet-grab")).toHaveCount(0);
@@ -77,11 +171,7 @@ export async function exerciseInviteAffordances(run: TouchRun): Promise<void> {
         sheet.getByRole("button", { name: `Collapse to ${name}`, exact: true });
       await settle(sheet);
       await expect(close).toBeFocused();
-      const opensFull = viewport.textScale === true;
-      await expect(height).toHaveAttribute(
-        "aria-valuetext",
-        opensFull ? "Full height" : "Half height",
-      );
+      await expect(height).toHaveAttribute("aria-valuetext", "Half height");
       const inviteEvidence: Record<string, unknown> = {
         viewport,
         theme,
@@ -90,127 +180,96 @@ export async function exerciseInviteAffordances(run: TouchRun): Promise<void> {
         opener: expectedOpenerBefore,
         focusBefore,
       };
-      if (opensFull) {
-        inviteEvidence.fullInitial = await recordInviteGeometry(
-          page,
-          sheet,
-          "invite-full-initial",
-        );
-        await assertInviteGeometry(page, sheet, viewport, owner);
-        await expect(height).toHaveValue("1");
-        await expect(height).toHaveAttribute("max", "1");
-        await page.keyboard.press("Escape");
-        await expect(dialog).toHaveCount(0);
-        await expect(expectedOpener).toBeFocused();
-        await openProjectDialog(page, "share");
-        await expect(dialog).toBeVisible();
-        await settle(sheet);
-        await expect(close).toBeFocused();
-        await expect(height).toHaveAttribute("aria-valuetext", "Full height");
-        await height.focus();
-        await height.press("ArrowDown");
-        await settleDrawer(sheet);
-        await expect(height).toHaveAttribute("aria-valuetext", "Strip");
-        await height.press("ArrowUp");
-        await settleDrawer(sheet);
-        await expect(height).toHaveAttribute("aria-valuetext", "Full height");
-        inviteEvidence.fullRestored = await recordInviteGeometry(
-          page,
-          sheet,
-          "invite-full-restored",
-        );
-      } else {
-        inviteEvidence.halfInitial = await recordInviteGeometry(
-          page,
-          sheet,
-          "invite-half-initial",
-        );
-        await assertInviteGeometry(page, sheet, viewport, owner);
-        const initialHalf = await sheet.boundingBox();
-        if (!initialHalf)
-          throw new Error("The half Invite sheet has no geometry");
-        await expect(expand("full height")).toBeVisible();
-        await expect(collapse("strip")).toBeVisible();
-        inviteEvidence.initialTargets = await assertPaintedTargets([
-          close,
-          expand("full height"),
-          collapse("strip"),
-        ]);
+      inviteEvidence.halfInitial = await recordInviteGeometry(
+        page,
+        sheet,
+        "invite-half-initial",
+      );
+      await assertInviteGeometry(page, sheet, viewport, owner);
+      const initialHalf = await sheet.boundingBox();
+      if (!initialHalf)
+        throw new Error("The half Invite sheet has no geometry");
+      await expect(expand("full height")).toBeVisible();
+      await expect(collapse("strip")).toBeVisible();
+      inviteEvidence.initialTargets = await assertPaintedTargets([
+        close,
+        expand("full height"),
+        collapse("strip"),
+      ]);
 
-        await page.keyboard.press("Escape");
-        await expect(dialog).toHaveCount(0);
-        await expect(expectedOpener).toBeFocused();
-        inviteEvidence.focusAfterEscape = await activeElement(page);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(expectedOpener).toBeFocused();
+      inviteEvidence.focusAfterEscape = await activeElement(page);
 
-        await openProjectDialog(page, "share");
-        await expect(dialog).toBeVisible();
-        await settle(sheet);
-        await expect(close).toBeFocused();
-        await expect(height).toHaveValue("1");
-        await height.focus();
-        await expect(height).toBeFocused();
-        await height.press("ArrowUp");
-        await settleDrawer(sheet);
-        await expect(height).toHaveValue("2");
-        await expect(height).toHaveAttribute("aria-valuetext", "Full height");
-        await height.press("ArrowDown");
-        await settleDrawer(sheet);
-        await expect(height).toHaveValue("1");
-        await expect(height).toHaveAttribute("aria-valuetext", "Half height");
-        await admittedPointerClick(page, expand("full height"));
-        await settleDrawer(sheet);
-        await expect(height).toHaveAttribute("aria-valuetext", "Full height");
-        inviteEvidence.full = await recordInviteGeometry(
-          page,
-          sheet,
-          "invite-full",
-        );
-        await assertInviteGeometry(page, sheet, viewport, owner);
-        const fullBox = await sheet.boundingBox();
-        if (!fullBox) throw new Error("The full Invite sheet has no geometry");
-        await admittedPointerClick(page, collapse("strip"));
-        await settleDrawer(sheet);
-        await expect(height).toHaveAttribute("aria-valuetext", "Strip");
-        await expect(height).toHaveValue("0");
-        await expect(expand("half height")).toBeVisible();
-        const peekBox = await sheet.boundingBox();
-        if (!peekBox) throw new Error("The peek Invite sheet has no geometry");
-        const peekBounds = await invitePeekBounds(page, sheet);
-        expect(peekBox.height).toBeGreaterThanOrEqual(peekBounds.minimum - 1);
-        expect(peekBox.height).toBeLessThanOrEqual(peekBounds.maximum + 1);
-        if (peekBounds.slotHeight > peekBounds.maximum + 1)
-          expect(peekBox.height).toBeLessThan(fullBox.height);
-        await assertInviteGeometry(page, sheet, viewport, owner);
-        inviteEvidence.peek = await recordInviteGeometry(
-          page,
-          sheet,
-          "invite-peek",
-        );
-        await expect(collapse("strip")).toHaveCount(0);
-        await admittedPointerClick(page, expand("half height"));
-        await settleDrawer(sheet);
-        await expect(height).toHaveAttribute("aria-valuetext", "Half height");
-        await expect(height).toHaveValue("1");
-        await expect(expand("full height")).toBeVisible();
-        const restoredHalf = await sheet.boundingBox();
-        if (!restoredHalf)
-          throw new Error("The half Invite sheet has no geometry");
-        expect(restoredHalf.height).toBeCloseTo(initialHalf.height, 0);
-        inviteEvidence.halfRestored = await recordInviteGeometry(
-          page,
-          sheet,
-          "invite-half-restored",
-        );
-        await admittedPointerClick(page, expand("full height"));
-        await settleDrawer(sheet);
-        await expect(height).toHaveAttribute("aria-valuetext", "Full height");
-        await expect(height).toHaveValue("2");
-        inviteEvidence.fullRestored = await recordInviteGeometry(
-          page,
-          sheet,
-          "invite-full-restored",
-        );
-      }
+      await openProjectDialog(page, "share");
+      await expect(dialog).toBeVisible();
+      await settle(sheet);
+      await expect(close).toBeFocused();
+      await expect(height).toHaveValue("1");
+      await height.focus();
+      await expect(height).toBeFocused();
+      await height.press("ArrowUp");
+      await settleDrawer(sheet);
+      await expect(height).toHaveValue("2");
+      await expect(height).toHaveAttribute("aria-valuetext", "Full height");
+      await height.press("ArrowDown");
+      await settleDrawer(sheet);
+      await expect(height).toHaveValue("1");
+      await expect(height).toHaveAttribute("aria-valuetext", "Half height");
+      await admittedPointerClick(page, expand("full height"));
+      await settleDrawer(sheet);
+      await expect(height).toHaveAttribute("aria-valuetext", "Full height");
+      inviteEvidence.full = await recordInviteGeometry(
+        page,
+        sheet,
+        "invite-full",
+      );
+      await assertInviteGeometry(page, sheet, viewport, owner);
+      const fullBox = await sheet.boundingBox();
+      if (!fullBox) throw new Error("The full Invite sheet has no geometry");
+      await admittedPointerClick(page, collapse("strip"));
+      await settleDrawer(sheet);
+      await expect(height).toHaveAttribute("aria-valuetext", "Strip");
+      await expect(height).toHaveValue("0");
+      await expect(expand("half height")).toBeVisible();
+      const peekBox = await sheet.boundingBox();
+      if (!peekBox) throw new Error("The peek Invite sheet has no geometry");
+      const peekBounds = await invitePeekBounds(page, sheet);
+      expect(peekBox.height).toBeGreaterThanOrEqual(peekBounds.minimum - 1);
+      expect(peekBox.height).toBeLessThanOrEqual(peekBounds.maximum + 1);
+      if (peekBounds.slotHeight > peekBounds.maximum + 1)
+        expect(peekBox.height).toBeLessThan(fullBox.height);
+      await assertInviteGeometry(page, sheet, viewport, owner);
+      inviteEvidence.peek = await recordInviteGeometry(
+        page,
+        sheet,
+        "invite-peek",
+      );
+      await expect(collapse("strip")).toHaveCount(0);
+      await admittedPointerClick(page, expand("half height"));
+      await settleDrawer(sheet);
+      await expect(height).toHaveAttribute("aria-valuetext", "Half height");
+      await expect(height).toHaveValue("1");
+      await expect(expand("full height")).toBeVisible();
+      const restoredHalf = await sheet.boundingBox();
+      if (!restoredHalf)
+        throw new Error("The half Invite sheet has no geometry");
+      expect(restoredHalf.height).toBeCloseTo(initialHalf.height, 0);
+      inviteEvidence.halfRestored = await recordInviteGeometry(
+        page,
+        sheet,
+        "invite-half-restored",
+      );
+      await admittedPointerClick(page, expand("full height"));
+      await settleDrawer(sheet);
+      await expect(height).toHaveAttribute("aria-valuetext", "Full height");
+      await expect(height).toHaveValue("2");
+      inviteEvidence.fullRestored = await recordInviteGeometry(
+        page,
+        sheet,
+        "invite-full-restored",
+      );
       inviteEvidence.scroll = await qualifyInviteScroll(page, sheet, viewport);
       if (ownsStudioAxe(owner))
         await expectPageAxeClean(page, ".bottom-sheet-chrome");
@@ -218,18 +277,7 @@ export async function exerciseInviteAffordances(run: TouchRun): Promise<void> {
       await expect(dialog).toHaveCount(0);
       await expect(expectedOpener).toBeFocused();
       inviteEvidence.focusAfterClose = await activeElement(page);
-      await openPaletteAsTouch(page);
-      const palette = page.getByRole("dialog", {
-        name: "Commands and shortcuts",
-      });
-      await expect(
-        palette
-          .getByRole("group", { name: "Gestures" })
-          .getByRole("listitem")
-          .filter({ hasText: "Pinch: Zoom the timeline" }),
-      ).toBeVisible();
-      await page.keyboard.press("Escape");
-      await expect(palette).toHaveCount(0);
+      await verifyTouchPaletteGestures(page);
       await assertBoundary(page, boundary);
       inviteEvidence.nonmutation = mutationEvidence(boundary);
       await attachEvidence("invite", inviteEvidence);
@@ -292,6 +340,21 @@ export async function exerciseInviteAffordances(run: TouchRun): Promise<void> {
   } finally {
     boundary.stop();
   }
+}
+
+async function verifyTouchPaletteGestures(page: Page): Promise<void> {
+  await openPaletteAsTouch(page);
+  const palette = page.getByRole("dialog", {
+    name: "Commands and shortcuts",
+  });
+  await expect(
+    palette
+      .getByRole("group", { name: "Gestures" })
+      .getByRole("listitem")
+      .filter({ hasText: "Pinch: Zoom the timeline" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(palette).toHaveCount(0);
 }
 
 export async function exerciseClipInspectorAffordances(

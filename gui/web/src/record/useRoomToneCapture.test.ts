@@ -857,10 +857,24 @@ describe("useRoomToneCapture", () => {
         });
       }
     };
-    const until = async (done: () => boolean) => {
-      for (let i = 0; i < 2000 && !done(); i += 1) {
+    const realSetTimeout = globalThis.setTimeout.bind(globalThis);
+    const until = async (done: () => boolean, timeoutMs = 4000) => {
+      for (let i = 0; i < 20 && !done(); i += 1) {
         await act(async () => {
           await new Promise((resolve) => setImmediate(resolve));
+        });
+      }
+      const deadline = Date.now() + timeoutMs;
+      while (!done()) {
+        if (Date.now() >= deadline) {
+          throw new Error(
+            `Timed out waiting for hook condition within ${timeoutMs}ms`,
+          );
+        }
+        await act(async () => {
+          await new Promise<void>((resolve) => {
+            realSetTimeout(resolve, 2);
+          });
         });
       }
     };
@@ -1072,6 +1086,10 @@ describe("useRoomToneCapture", () => {
       act(() => result.current.record());
       await until(() => delivered(result.current));
       await settle();
+      expect(result.current.status).toBe("error");
+      expect(result.current.errorKind).toBe("land_failed");
+      expect(result.current.delivery).toBe("device");
+      expect(shas).toHaveLength(1);
       transport.landOutcome = "landed";
       act(() => result.current.resend());
       await until(() => result.current.delivery === "saved");
