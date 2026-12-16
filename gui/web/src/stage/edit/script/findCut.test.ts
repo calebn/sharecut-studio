@@ -54,7 +54,7 @@ const spans = (cut: ReturnType<typeof matchCutOf>) =>
   cut.targets.map((t) => [t.track_ids, t.intervals]);
 
 describe("matchCutOf", () => {
-  it("keeps a canonical primary cut as a Find barrier and targets another recording", () => {
+  it("matches across a canonical primary cut and still targets another recording", () => {
     const utterances = [
       scriptUtterance("host", "Maya", [
         scriptWord("one", 0, 1),
@@ -135,7 +135,9 @@ describe("matchCutOf", () => {
       },
       transcript: { utterances },
     });
-    expect(findMatches(model.turns, "one two", false)).toEqual([]);
+    expect(findMatches(model.turns, "one two", false)).toEqual([
+      { indices: [0, 2] },
+    ]);
     expect(findMatches(model.turns, "uh", false)).toEqual([]);
     const hits = findMatches(model.turns, "ordinary phrase", false);
     expect(hits).toHaveLength(1);

@@ -24,7 +24,9 @@ the word and read more context before reopening the field.
 
 Cut previews belong to their own recording. A cut does not hide an equal-index
 word from another recording, even when its text is identical. Find excludes cut
-previews and does not join a phrase across an applied cut.
+previews and matches phrases across applied cuts (just as Replace does), while
+skipping muted words—including muted words under a pending edit—and deduplicating
+words repeated across utterance boundaries.
 
 An applied cut seam shares the Timeline selection and highlight. Tapping it again closes the join and keeps the applied selection.
 

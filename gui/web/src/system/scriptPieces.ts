@@ -29,6 +29,8 @@ export type ScriptWord = {
   hallucination?: boolean;
   /** A person or agent set the word's suppression directly; the automatic pass leaves it alone. */
   locked?: boolean;
+  /** Ignored or suppressed in the transcript: unfindable even if a pending suggestion paints over `mark`. */
+  muted?: boolean;
   /** Just brought back: a static highlight that clears on the next action. */
   restored?: boolean;
   waiting?: "cut" | "mute";

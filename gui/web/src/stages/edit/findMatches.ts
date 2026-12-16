@@ -23,22 +23,32 @@ const edges = (text: string): [string, string, string] => {
   return [before, text.slice(before.length, text.length - after.length), after];
 };
 
-/** A muted word is skipped by the backend; a cut word is already cut. Neither can be found, and a phrase cannot run across one. */
-const unfindable = (word: ScriptWord) =>
-  word.mark?.kind === "muted" || word.mark?.kind === "cut";
+/** A muted word (including one under a pending suggestion) is skipped by the backend and breaks phrases. */
+const isMuted = (word: ScriptWord) =>
+  word.mark?.kind === "muted" || word.muted === true;
 
 /** The transcript a word belongs to ("trackId:sourceId" of its key). Words without a key share one. */
 const transcriptOf = (word: ScriptWord) =>
   word.key === undefined ? "" : word.key.slice(0, word.key.lastIndexOf(":"));
 
+/** Strip the `~N` repeat suffix scriptModel adds when one word straddles two utterances. */
+function canonicalWordKey(key: string | undefined): string | null {
+  if (key === undefined) return null;
+  const lastColon = key.lastIndexOf(":");
+  if (lastColon < 0) return key;
+  const suffix = key.slice(lastColon + 1).replace(/~\d+$/, "");
+  return `${key.slice(0, lastColon + 1)}${suffix}`;
+}
+
 /**
  * Where `query` occurs in the turns, as the word indices of each hit. It must
- * find what the backend replaces, which matches over each transcript's whole
- * word list, so a phrase can span another transcript's turn (A, B, A) and the
- * hit skips B's words. It never crosses two transcripts (tracks or sources),
- * and hits do not overlap. Muted and cut words, shown or not, are skipped, so
- * Cut all never cuts a cut again. The cost is the transcript's words (a query
- * of k tokens costs at most k comparisons per word).
+ * find what the backend replaces (`transcript_replace.py`), which matches over
+ * each transcript's live word list: a phrase can span another transcript's turn
+ * (A, B, A) or an applied cut (archived out of `transcript.words`), never
+ * crosses two transcripts (tracks or sources), breaks on muted words (even
+ * when overlaid by a pending edit), and ignores duplicate renders of a word
+ * straddling two utterances (`~2`). Hits do not overlap. The cost is the
+ * transcript's words (a query of k tokens costs at most k comparisons per word).
  */
 export function findMatches(
   turns: readonly ScriptTurn[],
@@ -54,9 +64,16 @@ export function findMatches(
     string,
     { index: number; key: string | null }[]
   >();
+  const seenKeys = new Set<string>();
   for (const word of turns.flatMap((turn) => turn.words)) {
+    if (word.mark?.kind === "cut") continue;
+    const canonical = canonicalWordKey(word.key);
+    if (canonical !== null) {
+      if (seenKeys.has(canonical)) continue;
+      seenKeys.add(canonical);
+    }
     const owner = transcriptOf(word);
-    const key = unfindable(word) ? null : matchKey(word.text, caseSensitive);
+    const key = isMuted(word) ? null : matchKey(word.text, caseSensitive);
     const group = byTranscript.get(owner) ?? [];
     group.push({ index: word.index, key });
     byTranscript.set(owner, group);
