@@ -9,6 +9,7 @@ from typing import Any
 from podcast_mcp.config.defaults import EffectiveConfig, mix_peak_ceiling_db
 from podcast_mcp.engines.bleed_restore import RESTORE_RENDER_REV
 from podcast_mcp.engines.clips_ops import MuteIndex, clips_for_track, crossfade_borrow_sec
+from podcast_mcp.engines.debleed_pipeline import debleed_payload
 from podcast_mcp.engines.ffmpeg import MASTER_SEMANTICS_REV, MIX_SEMANTICS_REV
 from podcast_mcp.engines.mastering import MasterTarget
 from podcast_mcp.engines.media_probe import has_several_audio_streams, probe_media
@@ -102,6 +103,7 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
             "fade_out_ms": c.fade_out_ms,
             "join_in_mode": c.join_in_mode.value,
             "mute_regions": mute_regions_payload(c.mute_regions),
+            **({} if c.auto_reduction else {"auto_reduction": False}),
             **nonzero_gain_payload(c),
             **nonlinear_fade_curves_payload(c),
         }
@@ -122,8 +124,6 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
             clip_payload["micro_fade_ms"] = shell_micro_fade_ms([c], defaults)
         if c.bleed_restore is not None:
             clip_payload["bleed_restore"] = c.bleed_restore.model_dump(mode="json")
-        if not c.auto_reduction:
-            clip_payload["auto_reduction"] = False
         ignored_regions = mute_regions_payload(ignored_lookup.for_clip(c))
         if ignored_regions:
             clip_payload["ignored_words"] = ignored_regions
@@ -165,13 +165,8 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
         # Only while set, so stems hashed before gate fill existed stay valid.
         payload["gate_fill"] = gate_fill_payload(project, track)
     if track is not None and (track.debleed is not None or track.debleed_disabled):
-        from podcast_mcp.engines.debleed_pipeline import debleed_payload
-
         payload["debleed"] = debleed_payload(project, track)
-    if any(
-        clip.auto_reduction and clip.bleed_restore is not None
-        for clip in clips_for_track(project, track_id)
-    ):
+    if any(c.auto_reduction and c.bleed_restore is not None for c in track_clips):
         payload["bleed_restore_policy"] = {
             "revision": RESTORE_RENDER_REV,
             "media": {
@@ -369,8 +364,6 @@ def proxy_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effec
         "stream": "0:a:0",
     }
     if track is not None and (track.debleed is not None or track.debleed_disabled):
-        from podcast_mcp.engines.debleed_pipeline import debleed_payload
-
         payload["debleed"] = debleed_payload(project, track)
     _ = defaults
     raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))

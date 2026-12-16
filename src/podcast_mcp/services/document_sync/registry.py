@@ -98,6 +98,7 @@ from podcast_mcp.services.document_sync.handlers import (
     speaker,
     transcript,
 )
+from podcast_mcp.services.document_sync.registry_bleed import BLEED_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_comments import COMMENT_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_history import HISTORY_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_social_clips import SOCIAL_CLIP_COMMAND_SPECS
@@ -107,6 +108,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
     {
         **COMMENT_COMMAND_SPECS,
         **HISTORY_COMMAND_SPECS,
+        **BLEED_COMMAND_SPECS,
         "ApproveEdits": CommandSpec(
             payload=p.ApproveEditsPayload,
             handler=edits.approve_edits,
@@ -198,15 +200,6 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("set_clips_gain_tool"),
             cli=named(GENERIC_CLI),
-            agent=HOLD,
-        ),
-        "SetClipAutoReduction": CommandSpec(
-            payload=p.SetClipAutoReductionPayload,
-            handler=edits.set_clip_auto_reduction,
-            guest=ReviewRole.EDITOR,
-            gui=NO_GUI_SENDER,
-            mcp=named("set_clip_auto_reduction_tool"),
-            cli=named("podcast edit set-clip-auto-reduction"),
             agent=HOLD,
         ),
         "SetJoinFadeLimit": CommandSpec(

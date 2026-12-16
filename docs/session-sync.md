@@ -381,6 +381,7 @@ The table covers all registered `podcast edit` commands. `Typed` means the comma
 | `fade-joins` | Typed `FadeJoins` | One command row; explicit `--dry-run` previews read-only and writes/journals nothing. |
 | `crossfade-joins` | Typed `CrossfadeJoins` | One command row; explicit `--dry-run` previews read-only and writes/journals nothing. |
 | `set-clip-fade` | Typed `SetClipFade` | One command row, the same command `set_clip_fade_tool` sends; the clip's current fades are the stale-edit baseline and a side left out keeps its length. |
+| `set-clip-auto-reduction` | Typed `SetClipAutoReduction` | One command row, the same command `set_clip_auto_reduction_tool` sends; reads the clip's current flag as baseline and returns `clip_auto_reduction_changed` if stale. |
 | `set-clip-join` | Typed `SetClipJoin` | One command row; validates mode and length in `SetClipJoinPayload`. |
 | `trim-clip` | Typed `TrimClipEdge` | One command row; mints `expected_token` before submit and preserves cut checks and CLI override. |
 | `roll-join` | Typed `RollClipJoin` | One command row; no external notification. |

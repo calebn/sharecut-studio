@@ -16,7 +16,6 @@ from pydantic import (
     ConfigDict,
     Field,
     SerializerFunctionWrapHandler,
-    StrictBool,
     StrictInt,
     TypeAdapter,
     ValidationError,
@@ -25,8 +24,6 @@ from pydantic import (
     model_validator,
 )
 
-from podcast_mcp.edits.bleed_restore_targets import BleedRestoreTarget
-from podcast_mcp.edits.clip_auto_reduction import ClipAutoReductionBaseline
 from podcast_mcp.edits.clip_fades import ClipFadeBaseline
 from podcast_mcp.edits.clip_gain import ClipGainBaseline
 from podcast_mcp.edits.comments import COMMENT_BODY_MAX
@@ -58,6 +55,24 @@ from podcast_mcp.services.document_sync.errors import (
     coded_payload_error as coded_payload_error,
 )
 from podcast_mcp.services.document_sync.expected_file import expected_file_wire
+from podcast_mcp.services.document_sync.payloads_bleed import (
+    ReconcileTranscriptCommand as ReconcileTranscriptCommand,
+)
+from podcast_mcp.services.document_sync.payloads_bleed import (
+    ReconcileTranscriptPayload as ReconcileTranscriptPayload,
+)
+from podcast_mcp.services.document_sync.payloads_bleed import (
+    RestoreClipBleedCommand as RestoreClipBleedCommand,
+)
+from podcast_mcp.services.document_sync.payloads_bleed import (
+    RestoreClipBleedPayload as RestoreClipBleedPayload,
+)
+from podcast_mcp.services.document_sync.payloads_bleed import (
+    SetClipAutoReductionCommand as SetClipAutoReductionCommand,
+)
+from podcast_mcp.services.document_sync.payloads_bleed import (
+    SetClipAutoReductionPayload as SetClipAutoReductionPayload,
+)
 from podcast_mcp.services.document_sync.payloads_history import (
     HistoryCommandBody as HistoryCommandBody,
 )
@@ -288,12 +303,6 @@ class RestoreAppliedEditPayload(BaseModel):
     dry_run: bool = False
 
 
-class RestoreClipBleedPayload(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    target: BleedRestoreTarget
-
-
 class SetClipFadePayload(BaseModel):
     clip_id: str
     fade_in_ms: int
@@ -379,17 +388,6 @@ class SetClipsGainPayload(BaseModel):
         return gains
 
 
-class SetClipAutoReductionPayload(BaseModel):
-    clip_id: str
-    auto_reduction: StrictBool
-    expected: ClipAutoReductionBaseline = Field(
-        description="The saved auto_reduction flag captured when the edit began. A changed value "
-        "returns clip_auto_reduction_changed without changing the clip, history, or the journal. "
-        "Read the clip's current state with podcast edit list-clips; a clip row without "
-        "auto_reduction is at true."
-    )
-
-
 class SetJoinFadeLimitPayload(BaseModel):
     ms: StrictInt | None = Field(
         ge=0,
@@ -461,20 +459,6 @@ class AddEffectPayload(BaseModel):
 class RemoveEffectPayload(BaseModel):
     track_id: str
     effect: str | None = None
-
-
-class ReconcileTranscriptPayload(BaseModel):
-    track_id: str | None = None
-    speaker: str | None = None
-    start_sec: float | None = Field(default=None, allow_inf_nan=False)
-    end_sec: float | None = Field(default=None, allow_inf_nan=False)
-    dry_run: Literal[False] | None = Field(
-        default=None,
-        description=(
-            "Omitted, the project's transcript mode decides what is applied. A preview is not "
-            "a command: it never journals."
-        ),
-    )
 
 
 class WordKeyItem(BaseModel):
@@ -1251,11 +1235,6 @@ class RestoreAppliedEditCommand(DocumentCommandEnvelope):
     payload: RestoreAppliedEditPayload
 
 
-class RestoreClipBleedCommand(DocumentCommandEnvelope):
-    type: Literal["RestoreClipBleed"] = "RestoreClipBleed"
-    payload: RestoreClipBleedPayload
-
-
 class SetClipFadeCommand(DocumentCommandEnvelope):
     type: Literal["SetClipFade"] = "SetClipFade"
     payload: SetClipFadePayload
@@ -1274,11 +1253,6 @@ class SetClipGainCommand(DocumentCommandEnvelope):
 class SetClipsGainCommand(DocumentCommandEnvelope):
     type: Literal["SetClipsGain"] = "SetClipsGain"
     payload: SetClipsGainPayload
-
-
-class SetClipAutoReductionCommand(DocumentCommandEnvelope):
-    type: Literal["SetClipAutoReduction"] = "SetClipAutoReduction"
-    payload: SetClipAutoReductionPayload
 
 
 class SetJoinFadeLimitCommand(DocumentCommandEnvelope):
@@ -1331,11 +1305,6 @@ class RemoveEffectCommand(DocumentCommandEnvelope):
 class ApplyFadeRecommendationListCommand(DocumentCommandEnvelope):
     type: Literal["ApplyFadeRecommendationList"] = "ApplyFadeRecommendationList"
     payload: ApplyFadeRecommendationListPayload
-
-
-class ReconcileTranscriptCommand(DocumentCommandEnvelope):
-    type: Literal["ReconcileTranscript"] = "ReconcileTranscript"
-    payload: ReconcileTranscriptPayload
 
 
 class SuppressBleedCommand(DocumentCommandEnvelope):

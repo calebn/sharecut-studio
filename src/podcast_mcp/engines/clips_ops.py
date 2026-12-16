@@ -466,8 +466,7 @@ def extract_clips_in_timeline_range(
             continue
         cut_in = not edge_fade.keep_clip and clip.timeline_start < timeline_start - 1e-6
         cut_out = not edge_fade.keep_clip and tl_end > timeline_end + 1e-6
-        src_bounds = clip_timeline_overlap_to_source(clip, ov_start, ov_end)
-        if src_bounds is None:
+        if (src_bounds := clip_timeline_overlap_to_source(clip, ov_start, ov_end)) is None:
             continue
         src_start, src_end = src_bounds
         cut_ms = min(edge_fade.ms, _piece_ms(src_start, src_end))

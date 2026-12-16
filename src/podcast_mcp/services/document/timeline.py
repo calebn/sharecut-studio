@@ -77,7 +77,12 @@ from podcast_mcp.services.document.join_analysis import _JoinAnalysis
 from podcast_mcp.services.document.join_fade_results import CrossfadeJoinsResult, FadeJoinsResult
 from podcast_mcp.services.document.join_mode_results import SetClipJoinResult, SetJoinModeResult
 from podcast_mcp.services.document.roll_join_results import RollAppliedResult, RollUnchangedResult
-from podcast_mcp.services.document.service_base import CutMutatingService
+from podcast_mcp.services.document.service_base import (
+    CutMutatingService,
+    delete_clips_result,
+    fill_room_tone_result,
+    shorten_word_gaps_result,
+)
 from podcast_mcp.services.document.shorten_word_gaps_results import (
     ShortenWordGapsApplied,
     ShortenWordGapsHeld,
@@ -119,30 +124,6 @@ from .boundary import (
 
 log = logging.getLogger(__name__)
 T = TypeVar("T")
-
-
-def _delete_clips_result(out: Mapping[str, Any]) -> DeleteClipsApplied | DeleteClipsHeld:
-    if "needs_confirmation" in out:
-        return DeleteClipsHeld(**out)
-    return DeleteClipsApplied(**out)
-
-
-def _fill_room_tone_result(
-    out: dict[str, Any],
-) -> FillRoomToneApplied | FillRoomToneUnchanged:
-    if "unchanged" in out:
-        return FillRoomToneUnchanged(**out)
-    return FillRoomToneApplied(**out)
-
-
-def _shorten_word_gaps_result(
-    out: Mapping[str, Any],
-) -> ShortenWordGapsApplied | ShortenWordGapsUnchanged | ShortenWordGapsHeld:
-    if "needs_confirmation" in out:
-        return ShortenWordGapsHeld(**out)
-    if "unchanged" in out:
-        return ShortenWordGapsUnchanged(**out)
-    return ShortenWordGapsApplied(**out)
 
 
 class TimelineService(CutMutatingService, _JoinAnalysis):
@@ -546,7 +527,7 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
                     )
                 )
 
-            return _shorten_word_gaps_result(
+            return shorten_word_gaps_result(
                 self._apply_cut(
                     "shorten gaps",
                     removal,
@@ -707,7 +688,7 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
             return self.ws.mutate(f"before {label}", f"after {label}", suggest)
         if not ripple:
             with self.ws.transaction() as project:
-                return _delete_clips_result(
+                return delete_clips_result(
                     self._apply_cut(
                         "delete clips",
                         plan_delete_clips(project, clip_ids),
@@ -719,7 +700,7 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
                     )
                 )
         with self.ws.transaction() as project:
-            return _delete_clips_result(
+            return delete_clips_result(
                 self._apply_cut(
                     "ripple delete clips",
                     plan_delete_clips(project, clip_ids),
@@ -794,7 +775,7 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
         if within is None:
             with self.ws.transaction() as project:
                 if sum(clip.track_id == tid for clip in project.clips) < 2:
-                    return _fill_room_tone_result(
+                    return fill_room_tone_result(
                         change_summary(
                             project,
                             operation="fill_with_room_tone",
@@ -806,7 +787,7 @@ class TimelineService(CutMutatingService, _JoinAnalysis):
         return self.ws.mutate(
             "before fill room tone",
             "after fill room tone",
-            lambda p: _fill_room_tone_result(
+            lambda p: fill_room_tone_result(
                 fill_with_room_tone(p, tid, within=within, defaults=self.ws.effective_config())
             ),
         )

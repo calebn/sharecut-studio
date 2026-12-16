@@ -12,7 +12,9 @@ from podcast_mcp.services.document import (
     TrackTopologyService,
     to_mcp_audio_content,
 )
+from podcast_mcp.services.document_sync import submit_host_command_result
 from podcast_mcp.services.jobs import run_audio_edit
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import REQUEST_RENDER_LOCK_TIMEOUT_SEC
 
 
@@ -111,11 +113,35 @@ def set_track_debleed_tool(
     )
 
 
+def set_clip_auto_reduction_tool(project_path: str, clip_id: str, auto_reduction: bool) -> str:
+    """Enable or bypass automatic track bleed reduction on one clip.
+
+    One undo step covers the change; turning it off restores the clip's un-reduced source
+    audio without changing sibling clips and marks the track's stem stale.
+    """
+    ws = ProjectWorkspace.open(project_path)
+    clip = next((c for c in ws.project.clips if c.id == clip_id), None)
+    if clip is None:
+        raise CodedValueError(f"unknown clip_id: {clip_id!r}", code="clip_not_found")
+    return to_json(
+        submit_host_command_result(
+            project_path,
+            "SetClipAutoReduction",
+            {
+                "clip_id": clip_id,
+                "auto_reduction": bool(auto_reduction),
+                "expected": {"auto_reduction": clip.auto_reduction},
+            },
+        )
+    )
+
+
 def register(mcp: MCPServer) -> None:
     for fn in (
         diagnose_bleed_tool,
         track_topology_tool,
         debleed_tracks_tool,
         set_track_debleed_tool,
+        set_clip_auto_reduction_tool,
     ):
         mcp.tool()(fn)

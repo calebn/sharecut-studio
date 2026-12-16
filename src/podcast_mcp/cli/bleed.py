@@ -92,3 +92,33 @@ def bleed_topology_cmd(
         clips = ", ".join(f"{c['start']:.1f}-{c['end']:.1f}s" for c in finding["preview"]["clips"])
         if clips:
             typer.echo(f"  Listen: {finding['preview']['track_id']} at {clips}")
+
+
+def edit_set_clip_auto_reduction_cmd(
+    project: Path = typer.Option(..., "--project"),
+    clip: str = typer.Option(..., "--clip", help="Clip id"),
+    enabled: bool = typer.Option(
+        ...,
+        "--enabled/--disabled",
+        help="Enable or bypass automatic track bleed reduction on this clip",
+    ),
+) -> None:
+    """Enable or bypass automatic track bleed reduction on one clip."""
+    from podcast_mcp.services.document_sync import submit_host_command_result
+    from podcast_mcp.util.coded_error import CodedValueError
+
+    ws = ProjectWorkspace.open(project)
+    current = next((c for c in ws.project.clips if c.id == clip), None)
+    if current is None:
+        raise CodedValueError(f"unknown clip_id: {clip!r}", code="clip_not_found")
+    result = submit_host_command_result(
+        project,
+        "SetClipAutoReduction",
+        {
+            "clip_id": clip,
+            "auto_reduction": enabled,
+            "expected": {"auto_reduction": current.auto_reduction},
+        },
+        client_id="cli",
+    )
+    typer.echo(json.dumps(result, indent=2))

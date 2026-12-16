@@ -18,6 +18,9 @@ from podcast_mcp.mcp.tools.bleed import (
     diagnose_bleed_tool as diagnose_bleed_tool,
 )
 from podcast_mcp.mcp.tools.bleed import (
+    set_clip_auto_reduction_tool as set_clip_auto_reduction_tool,
+)
+from podcast_mcp.mcp.tools.bleed import (
     set_track_debleed_tool as set_track_debleed_tool,
 )
 from podcast_mcp.mcp.tools.bleed import (
@@ -233,7 +236,6 @@ from podcast_mcp.mcp.tools.timeline import (  # noqa: E402, F401
     render_status_tool,
     ripple_delete_text_tool,
     ripple_delete_tool,
-    set_clip_auto_reduction_tool,
     set_clip_fade_tool,
     set_clip_gain_tool,
     set_clip_join_tool,
