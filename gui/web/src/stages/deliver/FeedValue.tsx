@@ -188,7 +188,12 @@ export function FeedValue({ field, fact, edit, onEdit }: Props) {
                   </button>
                 </>
               )}
-              {mark ? <Mark text={mark} /> : null}
+              {mark ? (
+                <>
+                  {" "}
+                  <Mark text={mark} />
+                </>
+              ) : null}
             </>
           );
         }}

@@ -381,6 +381,16 @@ describe("chapters", () => {
     expect(new Set(next.map((c) => c.title)).size).toBe(next.length);
   });
 
+  it("avoids colliding with an untitled chapter's placeholder when inserting ahead of it", () => {
+    const seeded = [
+      { id: "c1", at: 0, title: "Opening" },
+      { id: "c2", at: 30, title: "" },
+    ];
+    const next = addChapterAt(seeded, 15, "x");
+    expect(next.map((c) => c.id)).toEqual(["c1", "x", "c2"]);
+    expect(next[1]?.title).toBe("Chapter 4");
+  });
+
   it("restores only the removed chapter into the current list", () => {
     const gone = CHAPTERS[1];
     if (!gone) throw new Error("fixture");

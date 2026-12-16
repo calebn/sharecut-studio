@@ -249,6 +249,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+.fd-chapter-untitled {
+  color: var(--color-text-secondary);
+  font-style: italic;
+}
+
 .fd-people {
   display: flex;
   flex-wrap: wrap;

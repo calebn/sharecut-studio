@@ -170,6 +170,13 @@ describe("nextChapterTitle", () => {
       "Chapter 3",
     );
   });
+
+  it("reserves positional placeholder slots for untitled chapters", () => {
+    expect(nextChapterTitle([{ title: "Opening" }, { title: "" }])).toBe(
+      "Chapter 4",
+    );
+    expect(nextChapterTitle([{ title: "\u200b" }])).toBe("Chapter 3");
+  });
 });
 
 describe("chapterTitle", () => {
