@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import FrozenInstanceError
+import contextvars
+from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import quote
@@ -10,6 +11,7 @@ from urllib.parse import quote
 import pytest
 from fastapi.testclient import TestClient
 
+from actors import CLI_PERSON, HOST_AGENT, HOST_PERSON, guest_actor
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
     Clip,
@@ -19,6 +21,16 @@ from podcast_mcp.models import (
     Track,
     load_project,
     save_project,
+)
+from podcast_mcp.models.actor import (
+    DEFAULT_AGENT_SLUG,
+    HTTP_AGENT_SLUG,
+    Guest,
+    HostAgent,
+    HostPerson,
+    System,
+    acting_as,
+    author_of,
 )
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
@@ -32,19 +44,20 @@ from podcast_mcp.services.collaboration.share import (
 )
 from podcast_mcp.services.collaboration.share_capabilities import (
     capabilities_for_role,
-    share_author,
 )
 from podcast_mcp.services.document import EditService
 from podcast_mcp.services.document_sync import (
-    Actor,
+    PROGRAMMATIC_COMMAND,
     DocumentCommand,
     DocumentSyncService,
-    actor_for_host_role,
-    actor_from_command,
+    actor_class,
+    host_actor_for_role,
     submit_guest_comment_command,
     submit_host_document_command,
 )
+from podcast_mcp.services.document_sync.actor import journal_role
 from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
+from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 
 
 def _add_comment_cmd(client_id: str, role: Any, client_seq: int | None = 1) -> DocumentCommand:
@@ -101,72 +114,76 @@ def _share(
     )
 
 
-def test_actor_constructors_and_immutability() -> None:
-    host = Actor.host("tab-1", author="Alice")
-    assert host == Actor(kind="host", client_id="tab-1", role="viewer", author="Alice")
-
-    agent = Actor.agent()
-    assert agent == Actor(kind="agent", client_id="mcp-agent", role="agent")
-
-    cli = Actor.cli(author="Bob")
-    assert cli == Actor(kind="cli", client_id="cli", role="cli", author="Bob")
-
-    guest = Actor.guest("guest:s1", capabilities=["comment", "view", "comment"], author="Guest")
-    assert guest == Actor(
-        kind="guest",
-        client_id="guest:s1",
-        role="guest",
-        capabilities=("comment", "view"),
-        author="Guest",
-    )
-    assert Actor.guest("guest:s2").capabilities is None
-
-    system = Actor.system()
-    assert system == Actor(kind="system", client_id="system", role="agent")
-
+def test_actor_types_are_immutable_and_name_their_author() -> None:
+    assert author_of(HOST_PERSON) == "host"
+    assert author_of(HOST_AGENT) == "agent"
+    assert author_of(CLI_PERSON) == "host"
+    assert author_of(guest_actor({"view", "comment"}, "share:s1")) == "share:s1"
+    assert author_of(System()) == "system"
+    assert author_of(System(author="share:s2")) == "share:s2"
     with pytest.raises(FrozenInstanceError):
-        cast(Any, host).client_id = "tab-2"
+        cast(Any, HOST_PERSON).client_id = "tab-2"
+
+
+def test_guest_without_capabilities_cannot_be_built() -> None:
+    with pytest.raises(CodedPermissionError) as refused:
+        Guest("s1", "guest:s1", frozenset())
+    assert refused.value.code == "actor_capabilities_required"
 
 
 @pytest.mark.parametrize(
-    ("role", "expected_kind"),
+    ("role", "expected"),
     [
-        ("viewer", "host"),
-        ("agent", "agent"),
-        ("cli", "cli"),
-        ("guest", "guest"),
+        ("viewer", HostPerson("studio", "c2")),
+        ("cli", HostPerson("cli", "c2")),
+        ("agent", HostAgent(HTTP_AGENT_SLUG, "c2")),
     ],
 )
-def test_actor_helpers_map_roles(role: Any, expected_kind: Any) -> None:
-    cmd = _add_comment_cmd("c1", role)
-    from_cmd = actor_from_command(cmd, capabilities=["comment", "view"], author="Person")
-    assert from_cmd == Actor(
-        kind=expected_kind,
-        client_id="c1",
-        role=role,
-        capabilities=("comment", "view"),
-        author="Person",
-    )
-
-    from_host_role = actor_for_host_role(role, "c2", author="Host")
-    assert from_host_role == Actor(
-        kind=expected_kind,
-        client_id="c2",
-        role=role,
-        capabilities=None,
-        author="Host",
-    )
+def test_host_route_roles_map_to_host_actors(role: str, expected: Any) -> None:
+    assert host_actor_for_role(role, "c2") == expected
 
 
-def test_actor_helper_rejects_unknown_role() -> None:
-    from podcast_mcp.util.coded_error import CodedValueError
-
+@pytest.mark.parametrize("role", ["guest", "admin", "host", ""])
+def test_host_route_refuses_every_other_role(role: str) -> None:
     with pytest.raises(CodedValueError, match="Unknown client role"):
-        actor_for_host_role(cast(Any, "admin"), "c1")
+        host_actor_for_role(role, "c1")
 
-    # Legacy test/caller commands with non-ClientRole strings fall back without failing.
-    legacy = actor_from_command(_add_comment_cmd("host", "host"))
-    assert legacy == Actor(kind="agent", client_id="host", role=cast(Any, "host"))
+
+@pytest.mark.parametrize(
+    ("caps", "expected"),
+    [
+        (capabilities_for_role("viewer"), "guest_viewer"),
+        (capabilities_for_role("commenter"), "guest_commenter"),
+        (capabilities_for_role("editor"), "guest_editor"),
+        (["play"], "guest_viewer"),
+    ],
+)
+def test_actor_class_follows_the_share_role(caps: list[str], expected: str) -> None:
+    assert actor_class(guest_actor(caps)) == expected
+    assert actor_class(HOST_PERSON) == "host_person"
+    assert actor_class(HOST_AGENT) == "host_agent"
+
+
+def test_submit_without_an_actor_is_refused_by_the_signature(minimal_project: Path) -> None:
+    svc = DocumentSyncService.open(minimal_project)
+    with pytest.raises(TypeError, match="actor"):
+        cast(Any, svc).submit(_add_comment_cmd("tab-1", "viewer"))
+
+
+def test_host_submit_outside_a_boundary_refuses_actor_missing(minimal_project: Path) -> None:
+    def submit() -> None:
+        submit_host_document_command(
+            minimal_project,
+            "AddComment",
+            {"body": "a", "author": "agent", "timeline_start": 1.0},
+        )
+
+    with pytest.raises(CodedPermissionError) as refused:
+        contextvars.Context().run(submit)
+    assert refused.value.code == "actor_missing"
+    with acting_as(System()), pytest.raises(CodedPermissionError) as system:
+        submit()
+    assert system.value.code == "actor_missing"
 
 
 def test_submit_derives_capabilities_and_author_from_actor(minimal_project: Path) -> None:
@@ -192,10 +209,8 @@ def test_submit_derives_capabilities_and_author_from_actor(minimal_project: Path
     svc = DocumentSyncService.open(minimal_project)
     # Commenter actor with capabilities carried only on Actor:
     # UpdatePendingEdit of another author's decision is refused via derived capabilities + author.
-    commenter_actor = Actor.guest(
-        "guest:1",
-        capabilities=capabilities_for_role("commenter"),
-        author="Bob",
+    commenter_actor = guest_actor(
+        capabilities_for_role("commenter"), "share:bob", client_id="guest:1"
     )
     with pytest.raises(PermissionError):
         svc.submit(
@@ -261,7 +276,7 @@ def test_submit_preserves_viewer_deny_editor_allow_and_host_roles(minimal_projec
     record_id = ProjectWorkspace.open(minimal_project).project.editorial.edit_log[0].id
 
     svc = DocumentSyncService.open(minimal_project)
-    viewer_actor = Actor.guest("guest:v", capabilities=capabilities_for_role("viewer"))
+    viewer_actor = guest_actor(capabilities_for_role("viewer"), client_id="guest:v")
     with pytest.raises(PermissionError, match="RestoreAppliedEdit"):
         svc.submit(
             DocumentCommand(
@@ -274,7 +289,7 @@ def test_submit_preserves_viewer_deny_editor_allow_and_host_roles(minimal_projec
             actor=viewer_actor,
         )
 
-    editor_actor = Actor.guest("guest:e", capabilities=capabilities_for_role("editor"))
+    editor_actor = guest_actor(capabilities_for_role("editor"), client_id="guest:e")
     restored = svc.submit(
         DocumentCommand(
             type="RestoreAppliedEdit",
@@ -288,9 +303,9 @@ def test_submit_preserves_viewer_deny_editor_allow_and_host_roles(minimal_projec
     assert restored["ok"] is True
 
     for actor, cmd in (
-        (Actor.host("tab-1"), _add_comment_cmd("tab-1", "viewer", client_seq=1)),
-        (Actor.agent("mcp:host"), _add_comment_cmd("mcp:host", "agent", client_seq=None)),
-        (Actor.cli("cli:host"), _add_comment_cmd("cli:host", "cli", client_seq=None)),
+        (HOST_PERSON, _add_comment_cmd("tab-1", "viewer", client_seq=1)),
+        (HOST_AGENT, _add_comment_cmd("mcp:host", "agent", client_seq=None)),
+        (CLI_PERSON, _add_comment_cmd("cli:host", "cli", client_seq=None)),
     ):
         reply = svc.submit(cmd, actor=actor)
         assert reply["ok"] is True
@@ -307,71 +322,58 @@ def test_partial_cap_guest_comment_remains_allowed(minimal_project: Path, sample
     assert added["body"] == "partial-cap comment"
 
 
-def test_call_sites_pass_expected_actor(
+def test_each_submit_entry_point_stamps_its_actor(
     minimal_project: Path, sample_wav: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seen: list[Actor | None] = []
+    seen: list[tuple[Any, Any]] = []
     original_submit = DocumentSyncService.submit
 
     def spy_submit(
         self: DocumentSyncService, command: DocumentCommand, **kwargs: Any
     ) -> dict[str, Any]:
-        seen.append(kwargs.get("actor"))
+        seen.append((kwargs.get("actor"), kwargs.get("intent")))
         return original_submit(self, command, **kwargs)
 
     monkeypatch.setattr(DocumentSyncService, "submit", spy_submit)
 
-    # 1. submit_host_document_command (agent, viewer, cli, explicit override)
-    submit_host_document_command(
-        minimal_project,
-        "AddComment",
-        {"body": "a", "author": "agent", "timeline_start": 1.0},
-    )
-    submit_host_document_command(
-        minimal_project,
-        "AddComment",
-        {"body": "v", "author": "viewer", "timeline_start": 1.0},
-        client_id="tab-9",
-        role="viewer",
-    )
-    submit_host_document_command(
-        minimal_project,
-        "AddComment",
-        {"body": "c", "author": "cli", "timeline_start": 1.0},
-        client_id="cli:host",
-        role="cli",
-    )
-    system_actor = Actor.system("sys-worker")
-    submit_host_document_command(
-        minimal_project,
-        "AddComment",
-        {"body": "s", "author": "sys", "timeline_start": 1.0},
-        actor=system_actor,
-    )
-
-    # 2. submit_guest_comment_command
+    comment = {"body": "a", "author": "agent", "timeline_start": 1.0}
+    with acting_as(HostAgent(DEFAULT_AGENT_SLUG, "mcp-agent")):
+        submit_host_document_command(minimal_project, "AddComment", comment)
+    with acting_as(HostPerson("cli", "cli:host")):
+        submit_host_document_command(minimal_project, "AddComment", comment)
+    submit_host_document_command(minimal_project, "AddComment", comment, client_id="tab-9")
     submit_guest_comment_command(
         ProjectWorkspace.open(minimal_project),
-        "share-42",
+        {"id": "share-42", "capabilities": ["comment", "view"]},
         "AddComment",
         {"body": "g", "author": "Guest", "timeline_start": 1.0},
     )
 
-    # 3. post_document_command (HTTP host route)
     with TestClient(create_app()) as client:
-        r_host = client.post(
+        for role, client_id in (("viewer", "daw-tab"), ("agent", "http-agent"), ("cli", "cli-tab")):
+            posted = client.post(
+                f"/api/document/command?path={quote(str(minimal_project))}",
+                json={
+                    "type": "AddComment",
+                    "payload": {"body": role, "author": "v", "timeline_start": 1.0},
+                    "client_id": client_id,
+                    "role": role,
+                    "client_seq": 1,
+                },
+            )
+            assert posted.status_code == 200, posted.text
+        refused = client.post(
             f"/api/document/command?path={quote(str(minimal_project))}",
             json={
                 "type": "AddComment",
-                "payload": {"body": "http-v", "author": "v", "timeline_start": 1.0},
-                "client_id": "daw-tab",
-                "role": "viewer",
+                "payload": {"body": "g", "author": "v", "timeline_start": 1.0},
+                "client_id": "forged",
+                "role": "guest",
                 "client_seq": 1,
             },
         )
-        assert r_host.status_code == 200, r_host.text
+        assert refused.status_code >= 400
 
-        # 4. post_daw_document_command (HTTP guest review route)
         share = _share(
             minimal_project,
             sample_wav,
@@ -390,7 +392,6 @@ def test_call_sites_pass_expected_actor(
         )
         assert r_guest.status_code == 200, r_guest.text
 
-    # 5. guest_submit_document_command (remote MCP)
     rpc = handle_mcp_jsonrpc(
         share["token"],
         {
@@ -401,12 +402,7 @@ def test_call_sites_pass_expected_actor(
                 "name": "guest_submit_document_command",
                 "arguments": {
                     "type": "SuggestPendingEdit",
-                    "payload": {
-                        "track_id": "host",
-                        "start": 0.5,
-                        "end": 0.7,
-                        "reason": "r2",
-                    },
+                    "payload": {"track_id": "host", "start": 0.5, "end": 0.7, "reason": "r2"},
                     "client_id": "guest-mcp",
                 },
             },
@@ -414,51 +410,61 @@ def test_call_sites_pass_expected_actor(
     )
     assert "error" not in rpc, rpc
 
-    expected_caps = tuple(sorted(set(capabilities_for_role("editor", with_mcp=True))))
-    guest_author = share_author(share)
+    caps = frozenset(capabilities_for_role("editor", with_mcp=True))
+    share_id = str(share["id"])
     assert seen == [
-        Actor.agent("mcp-agent"),
-        Actor.host("tab-9"),
-        Actor.cli("cli:host"),
-        system_actor,
-        Actor.guest("guest:share-42"),
-        Actor.host("daw-tab"),
-        Actor.guest("guest-browser", capabilities=expected_caps, author=guest_author),
-        Actor.guest("guest-mcp", capabilities=expected_caps, author=guest_author),
+        (HostAgent(DEFAULT_AGENT_SLUG, "mcp-agent"), None),
+        (HostPerson("cli", "cli:host"), None),
+        (HostAgent(DEFAULT_AGENT_SLUG, "tab-9"), None),
+        (Guest("share-42", "guest:share-42", frozenset({"comment", "view"})), None),
+        (HostPerson("studio", "daw-tab"), "apply"),
+        (HostAgent(HTTP_AGENT_SLUG, "http-agent"), "apply"),
+        (HostPerson("cli", "cli-tab"), "apply"),
+        (Guest(share_id, "guest-browser", caps), "apply"),
+        (Guest(share_id, "guest-mcp", caps), None),
     ]
 
 
 @pytest.mark.parametrize(
-    ("actor", "client_seq"),
+    ("actor", "kind", "author", "client_seq"),
     [
-        (Actor.host("tab-audit", author="Host User"), 1),
-        (Actor.agent("mcp-audit", author="Agent Bot"), None),
-        (Actor.cli("cli-audit", author="CLI User"), None),
-        (Actor.guest("guest:audit", author="Guest User"), 1),
-        (Actor.system("pipeline", author="Pipeline"), None),
+        (HOST_PERSON, "host_person", None, 1),
+        (HOST_AGENT, "host_agent", None, None),
+        (CLI_PERSON, "host_person", None, None),
+        (
+            guest_actor(capabilities_for_role("commenter"), "share:s1"),
+            "guest_commenter",
+            "share:s1",
+            1,
+        ),
+        (guest_actor(["view"], "share:s2"), "guest_viewer", "share:s2", 1),
+        (System(client_id="pipeline", author="Pipeline"), "system", "Pipeline", None),
     ],
 )
 def test_document_submit_persists_audit_stamp_for_every_actor_kind(
-    minimal_project: Path, actor: Actor, client_seq: int | None
+    minimal_project: Path, actor: Any, kind: str, author: str | None, client_seq: int | None
 ) -> None:
     svc = DocumentSyncService.open(minimal_project)
     cmd = DocumentCommand(
         type="AddComment",
-        payload={
-            "body": f"from {actor.kind}",
-            "author": actor.author or "x",
-            "timeline_start": 1.0,
-        },
+        payload={"body": f"from {kind}", "author": "x", "timeline_start": 1.0},
         client_id=actor.client_id,
-        role=actor.role,
+        role=journal_role(actor),
         client_seq=client_seq,
     )
-    reply = svc.submit(cmd, actor=actor)
+    if isinstance(actor, System):
+        reply = _system_comment(minimal_project, actor)
+    else:
+        reply = svc.submit(
+            cmd,
+            actor=actor,
+            trusted_context=replace(PROGRAMMATIC_COMMAND, share_checked_comment=True),
+        )
     seq = int(reply["server_seq"])
 
     audit = reply["command"]["audit"]
-    assert audit["actor_kind"] == actor.kind
-    assert audit["actor_author"] == actor.author
+    assert audit["actor_kind"] == kind
+    assert audit["actor_author"] == author
     assert audit["outcome"] == "applied"
     assert audit["file_before"] is not None
     assert audit["file_after"] is not None
@@ -472,16 +478,27 @@ def test_document_submit_persists_audit_stamp_for_every_actor_kind(
     assert persisted_audit.to_wire() == audit
 
 
+def _system_comment(project: Path, actor: System) -> Any:
+    svc = DocumentSyncService.open(project)
+    svc.submit_system(
+        "system comment",
+        lambda p: None,
+        client_id=actor.client_id,
+        author=actor.author,
+    )
+    rows = svc.store.commands_after(0)
+    return {"server_seq": rows[-1]["server_seq"], "command": rows[-1]}
+
+
 def test_document_submit_unchanged_outcome_preserves_file_revision(minimal_project: Path) -> None:
     svc = DocumentSyncService.open(minimal_project)
-    actor = Actor.agent("mcp-unchanged", author="Agent")
-    # Warm combined_transcript once so the second non-matching query returns unchanged=True.
+    actor = HOST_AGENT
     svc.submit(
         DocumentCommand(
             type="StageTextMatchCut",
             payload={"query": "warm-transcript-miss"},
             client_id=actor.client_id,
-            role=actor.role,
+            role="agent",
             client_seq=1,
         ),
         actor=actor,
@@ -490,14 +507,14 @@ def test_document_submit_unchanged_outcome_preserves_file_revision(minimal_proje
         type="StageTextMatchCut",
         payload={"query": "phrase-that-does-not-exist-anywhere"},
         client_id=actor.client_id,
-        role=actor.role,
+        role="agent",
         client_seq=2,
     )
     reply = svc.submit(cmd, actor=actor)
     seq = int(reply["server_seq"])
     audit = reply["command"]["audit"]
-    assert audit["actor_kind"] == "agent"
-    assert audit["actor_author"] == "Agent"
+    assert audit["actor_kind"] == "host_agent"
+    assert audit["actor_author"] is None
     assert audit["outcome"] == "unchanged"
     assert audit["file_before"] is not None
     assert audit["file_after"] == audit["file_before"]
@@ -508,7 +525,6 @@ def test_document_submit_unchanged_outcome_preserves_file_revision(minimal_proje
 
 def test_idempotent_retry_returns_persisted_audit_stamp(minimal_project: Path) -> None:
     svc = DocumentSyncService.open(minimal_project)
-    actor = Actor.host("tab-retry", author="Alice")
     cmd = DocumentCommand(
         type="AddComment",
         payload={"body": "retry me", "author": "Alice", "timeline_start": 1.0},
@@ -516,31 +532,26 @@ def test_idempotent_retry_returns_persisted_audit_stamp(minimal_project: Path) -
         role="viewer",
         client_seq=1,
     )
-    first = svc.submit(cmd, actor=actor)
-    retry = svc.submit(cmd, actor=actor)
+    first = svc.submit(cmd, actor=HOST_PERSON)
+    retry = svc.submit(cmd, actor=HOST_PERSON)
     assert retry["idempotent"] is True
     assert retry["command"]["audit"] == first["command"]["audit"]
 
 
-def test_submit_host_document_command_aligns_explicit_actor_identity(
-    minimal_project: Path,
-) -> None:
-    actor = Actor.system("pipeline", author="AutoPipeline")
-    reply = submit_host_document_command(
-        minimal_project,
-        "AddComment",
-        {"body": "from pipeline", "author": "AutoPipeline", "timeline_start": 0.5},
-        actor=actor,
-    )
-    seq = int(reply["server_seq"])
-    svc = DocumentSyncService.open(minimal_project)
-    row = svc.store.command_at(seq)
+def test_submit_host_document_command_stamps_the_ambient_actor(minimal_project: Path) -> None:
+    with acting_as(CLI_PERSON):
+        reply = submit_host_document_command(
+            minimal_project,
+            "AddComment",
+            {"body": "from the cli", "author": "Alice", "timeline_start": 0.5},
+            client_id="cli:alice",
+        )
+    row = DocumentSyncService.open(minimal_project).store.command_at(int(reply["server_seq"]))
     assert row is not None
-    assert row["client_id"] == "pipeline"
-    assert row["role"] == "agent"
-    assert row["audit"]["actor_kind"] == "system"
-    assert row["audit"]["actor_author"] == "AutoPipeline"
-    assert row["audit"]["outcome"] == "applied"
+    assert row["client_id"] == "cli:alice"
+    assert row["role"] == "cli"
+    assert row["audit"]["actor_kind"] == "host_person"
+    assert row["audit"]["actor_author"] is None
 
 
 def test_share_guest_comments_stamp_guest_actor_and_author(
@@ -581,11 +592,11 @@ def test_share_guest_comments_stamp_guest_actor_and_author(
     svc = DocumentSyncService.open(minimal_project)
     rows = svc.store.commands_after(0)
     by_type = {row["type"]: row for row in rows}
-    assert by_type["AddComment"]["audit"]["actor_kind"] == "guest"
+    assert by_type["AddComment"]["audit"]["actor_kind"] == "guest_viewer"
     assert by_type["AddComment"]["audit"]["actor_author"] == "Dana"
-    assert by_type["AddReply"]["audit"]["actor_kind"] == "guest"
+    assert by_type["AddReply"]["audit"]["actor_kind"] == "guest_viewer"
     assert by_type["AddReply"]["audit"]["actor_author"] == "Eli"
-    assert by_type["SetActionDone"]["audit"]["actor_kind"] == "guest"
+    assert by_type["SetActionDone"]["audit"]["actor_kind"] == "guest_viewer"
     assert by_type["SetActionDone"]["audit"]["actor_author"] == "Fran"
 
 
@@ -593,10 +604,9 @@ def test_sanitize_guest_document_event_strips_audit_stamp(minimal_project: Path)
     svc = DocumentSyncService.open(minimal_project)
     reply = svc.submit(
         _add_comment_cmd("tab-1", "viewer", client_seq=1),
-        actor=Actor.host("tab-1", author="SecretHost"),
+        actor=HOST_PERSON,
     )
     assert "audit" in reply["command"]
     sanitized = sanitize_guest_document_event(reply)
     assert sanitized["command"] == {"type": "AddComment"}
     assert "audit" not in sanitized["command"]
-    assert "SecretHost" not in str(sanitized)

@@ -12,6 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON, guest_actor
 from podcast_mcp.cli.main import app
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines.ffmpeg.runtime import resolve_ffmpeg
@@ -409,7 +410,7 @@ def test_an_editor_share_cannot_insert_a_segment(tmp_path: Path, project: str) -
     )
     with pytest.raises(PermissionError, match="InsertSegment"):
         DocumentSyncService.open(project).submit(
-            command, capabilities=capabilities_for_role("editor")
+            command, actor=guest_actor(capabilities_for_role("editor"))
         )
     assert _layout(project) == before
 
@@ -884,7 +885,7 @@ def test_the_journal_keeps_the_handler_result_in_its_order(tmp_path: Path, proje
         role="owner",
     )
 
-    reply = DocumentSyncService.open(project).submit(command)
+    reply = DocumentSyncService.open(project).submit(command, actor=HOST_PERSON)
 
     expected = {
         "operation": "insert_segment",
@@ -1004,10 +1005,10 @@ def test_a_retried_insert_returns_the_stored_result_and_inserts_once(
         client_seq=None,
         role="owner",
     )
-    first = DocumentSyncService.open(project).submit(command)
+    first = DocumentSyncService.open(project).submit(command, actor=HOST_PERSON)
     after_first = _layout(project)
 
-    retry = DocumentSyncService.open(project).submit(command)
+    retry = DocumentSyncService.open(project).submit(command, actor=HOST_PERSON)
 
     stored = first["command"]["payload"]["result"]
     assert stored.get("chapter_added") == ("Welcome" if title else None)

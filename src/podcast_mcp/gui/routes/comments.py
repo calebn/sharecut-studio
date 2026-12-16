@@ -47,7 +47,6 @@ def _submit_comment_command(
                 command_type,
                 payload,
                 client_id="host-gui",
-                role="viewer",
             )
         )
     except DocumentConflictError as exc:

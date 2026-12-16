@@ -9,6 +9,7 @@ from typing import cast
 
 import pytest
 
+from actors import HOST_PERSON
 from podcast_mcp.models import (
     ChapterMarker,
     Clip,
@@ -372,7 +373,8 @@ def test_document_sync_submit_and_submit_system_fail_closed_on_invariant_error(
                 client_id="c1",
                 role="viewer",
                 client_seq=1,
-            )
+            ),
+            actor=HOST_PERSON,
         )
     assert doc_exc.value.code == "project_invariant_violation"
     assert path.read_bytes() == before_bytes

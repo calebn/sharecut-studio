@@ -24,6 +24,7 @@ from podcast_mcp.edits.range_target import RangeChangedError
 from podcast_mcp.edits.transcript_correct import TranscriptTextChangedError
 from podcast_mcp.edits.transcript_timing import TranscriptTimingChangedError
 from podcast_mcp.models import EpisodeProject, SavedDocumentCommand
+from podcast_mcp.models.actor import Intent, SubmitActor, acting_as
 from podcast_mcp.models.history import StepOwners
 from podcast_mcp.project.history import StaleHistoryError
 from podcast_mcp.project.precorrect_report import precorrect_report_reference
@@ -35,6 +36,11 @@ from podcast_mcp.services.document import (
     HistoryService,
 )
 from podcast_mcp.services.document_sync import service_results as sr
+from podcast_mcp.services.document_sync.actor import (
+    audit_author,
+    audit_kind,
+    gate_inputs,
+)
 from podcast_mcp.services.document_sync.applied_snapshots import (
     _delta_snapshot as _delta_snapshot,
 )
@@ -50,11 +56,9 @@ from podcast_mcp.services.document_sync.applied_snapshots import (
 )
 from podcast_mcp.services.document_sync.commands import (
     PROGRAMMATIC_COMMAND,
-    Actor,
     ClientRole,
     DocumentCommand,
     TrustedCommandContext,
-    actor_from_command,
 )
 from podcast_mcp.services.document_sync.errors import (
     DocumentSequenceConflictError,
@@ -715,28 +719,22 @@ class DocumentSyncService:
         self,
         command: DocumentCommand,
         *,
-        capabilities: list[str] | None = None,
-        range_policy: str = "propose",
-        structural_mode: str | None = None,
-        author: str | None = None,
+        actor: SubmitActor,
+        intent: Intent | None = None,
         audience: str = "host",
         trusted_context: TrustedCommandContext = PROGRAMMATIC_COMMAND,
         include_snapshot: bool = True,
-        actor: Actor | None = None,
     ) -> sr.DocumentSubmitResult:
         """Apply ``command``; a disk-full, read-only or I/O failure raises ``ProjectWriteFailedError``."""
         try:
-            with operation(project_ref(self.project)):
+            with operation(project_ref(self.project)), acting_as(actor):
                 return self._submit(
                     command,
-                    capabilities=capabilities,
-                    range_policy=range_policy,
-                    structural_mode=structural_mode,
-                    author=author,
+                    actor=actor,
+                    intent=intent,
                     audience=audience,
                     trusted_context=trusted_context,
                     include_snapshot=include_snapshot,
-                    actor=actor,
                 )
         except (OSError, sqlite3.OperationalError) as exc:
             if (failure := project_write_failed(exc)) is not None:
@@ -850,25 +848,15 @@ class DocumentSyncService:
         self,
         command: DocumentCommand,
         *,
-        capabilities: list[str] | None,
-        range_policy: str,
-        structural_mode: str | None,
-        author: str | None,
+        actor: SubmitActor,
+        intent: Intent | None,
         audience: str,
         trusted_context: TrustedCommandContext,
         include_snapshot: bool = True,
-        actor: Actor | None = None,
     ) -> sr.DocumentSubmitResult:
-        resolved_actor = (
-            actor
-            if actor is not None
-            else actor_from_command(command, capabilities=capabilities, author=author)
-        )
-        if capabilities is None and resolved_actor.capabilities is not None:
-            capabilities = list(resolved_actor.capabilities)
-        if author is None and resolved_actor.author is not None:
-            author = resolved_actor.author
-        if capabilities is not None:
+        gate = gate_inputs(actor, intent)
+        capabilities = gate.capabilities
+        if capabilities is not None and not trusted_context.share_checked_comment:
             from podcast_mcp.services.document_sync.capabilities import (
                 authorize_document_command,
                 authorize_document_payload,
@@ -957,16 +945,16 @@ class DocumentSyncService:
                 command,
                 base_server_seq=_journal_server_seq(store),
                 capabilities=capabilities,
-                range_policy=range_policy,
-                structural_mode=structural_mode,
-                author=author,
+                range_policy=gate.range_policy,
+                structural_mode=gate.structural_mode,
+                author=gate.author,
                 trusted_context=trusted_context,
             )
             head_after = self.ws.project.history.head_id()
             file_after = _file_wire(self.ws.loaded_file_revision)
             audit = CommandAudit(
-                actor_kind=resolved_actor.kind,
-                actor_author=resolved_actor.author,
+                actor_kind=audit_kind(actor),
+                actor_author=audit_author(actor),
                 outcome="unchanged" if result_payload.get("unchanged") is True else "applied",
                 file_before={"mtime_ns": file_before["mtime_ns"], "size": file_before["size"]}
                 if file_before

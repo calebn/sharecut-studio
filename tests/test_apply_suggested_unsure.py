@@ -7,6 +7,7 @@ import json
 import pytest
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON, guest_actor
 from podcast_mcp.cli.main import app
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.models import Transcript, TranscriptWord, load_project, save_project
@@ -82,7 +83,7 @@ def _guest(role="editor", **payload) -> tuple[DocumentCommand, list[str]]:
 def _submit_guest(ws, role="editor", **payload):
     command, caps = _guest(role, **payload)
     outcome = DocumentSyncService.open(ws.path).submit(
-        command, capabilities=caps, range_policy="apply"
+        command, actor=guest_actor(caps), intent="apply"
     )
     return host_command_result(outcome)
 
@@ -196,7 +197,7 @@ def test_a_host_command_through_the_bus_without_the_flag_cuts(tmp_path):
     command = DocumentCommand(
         type="ApplySuggestedActions", payload={}, client_id="cli", client_seq=None, role="host"
     )
-    out = host_command_result(DocumentSyncService.open(ws.path).submit(command))
+    out = host_command_result(DocumentSyncService.open(ws.path).submit(command, actor=HOST_PERSON))
     assert out["held"] == [] and _pending(ws) == []
 
 

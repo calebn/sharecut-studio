@@ -6,12 +6,14 @@ import json
 
 import pytest
 
+from actors import CLI_PERSON, HOST_AGENT, guest_actor
 from pause_policy_public_helpers import workspace
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.mcp.tools.edits import approve_edits_tool
 from podcast_mcp.mcp.tools.timeline import ripple_delete_text_tool
 from podcast_mcp.models import TranscriptWord, load_project, save_project
+from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
 from test_approve_guard_blocked_ripple import _blocked_filler
 from test_edit_modes import episode as _episode_fixture
@@ -93,6 +95,11 @@ def test_document_command_override_works_for_every_role_and_records_actor(
     result, decision = _blocked_filler(tmp_path, monkeypatch)
     ws = workspace(result)
     svc = DocumentSyncService.open(ws.path)
+    actor = {
+        "guest": guest_actor(capabilities_for_role("editor"), "share:abc"),
+        "agent": HOST_AGENT,
+        "cli": CLI_PERSON,
+    }[role]
 
     def submit(seq: int, override: bool):
         return svc.submit(
@@ -103,7 +110,7 @@ def test_document_command_override_works_for_every_role_and_records_actor(
                 role=role,
                 client_seq=seq,
             ),
-            author="share:abc" if role == "guest" else None,
+            actor=actor,
         )
 
     with pytest.raises(ScopeChangedAtApproval):
@@ -159,8 +166,7 @@ def test_share_override_needs_the_editor_capability(tmp_path, monkeypatch):
                 role="guest",
                 client_seq=seq,
             ),
-            capabilities=list(caps),
-            author="share:abc",
+            actor=guest_actor(list(caps), "share:abc"),
         )
 
     with pytest.raises(CodedPermissionError, match="Editor capability"):

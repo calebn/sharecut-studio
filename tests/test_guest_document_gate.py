@@ -20,6 +20,7 @@ from typing import get_args
 import pytest
 from fastapi.testclient import TestClient
 
+from actors import HOST_AGENT, HOST_PERSON, guest_actor
 from history_helpers import history_move
 from pause_policy_public_helpers import room, write_wav
 from podcast_mcp.config.defaults import load_defaults
@@ -120,8 +121,8 @@ def test_an_editor_edits_volume_envelopes_and_other_roles_cannot(envelope_projec
 
     for caps in (VIEWER, COMMENTER):
         with pytest.raises(PermissionError, match="SetEnvelope"):
-            svc.submit(set_envelope(), capabilities=caps)
-    svc.submit(set_envelope(), capabilities=EDITOR)
+            svc.submit(set_envelope(), actor=guest_actor(caps))
+    svc.submit(set_envelope(), actor=guest_actor(EDITOR))
 
     volume = [
         envelope
@@ -135,19 +136,19 @@ def test_a_commenter_suggests_a_cut_and_an_editor_applies_it(minimal_project):
     svc = range_project(minimal_project)
     before = deepcopy(svc.ws.project.clips)
     cut = command(target(svc.ws.project))
-    svc.submit(cut, capabilities=COMMENTER, range_policy="apply")
+    svc.submit(cut, actor=guest_actor(COMMENTER), intent="apply")
     project = load_project(minimal_project)
     assert [d.reason for d in project.edit_decisions] == ["guest:suggest"]
     assert project.clips == before
     approve = guest_command("ApproveEdits", {"ids": [cut.command_id]})
     for caps in (VIEWER, COMMENTER):
         with pytest.raises(PermissionError, match="ApproveEdits"):
-            svc.submit(approve, capabilities=caps, range_policy="apply")
+            svc.submit(approve, actor=guest_actor(caps), intent="apply")
     assert load_project(minimal_project).clips == before
     with pytest.raises(PermissionError, match="EditSelectedRange"):
-        svc.submit(command(target(svc.ws.project)), capabilities=VIEWER, range_policy="apply")
+        svc.submit(command(target(svc.ws.project)), actor=guest_actor(VIEWER), intent="apply")
 
-    svc.submit(approve, capabilities=EDITOR, range_policy="apply")
+    svc.submit(approve, actor=guest_actor(EDITOR), intent="apply")
     project = load_project(minimal_project)
     assert project.edit_decisions == []
     assert project.clips != before
@@ -183,8 +184,8 @@ def retime(svc: DocumentSyncService, caps: list[str], edit_id: str) -> None:
         guest_command(
             "UpdatePendingEdit", {"id": edit_id, "start": 4.0, "end": 4.25, "snap": False}
         ),
-        capabilities=caps,
-        range_policy="apply",
+        actor=guest_actor(caps),
+        intent="apply",
     )
 
 
@@ -300,7 +301,8 @@ def test_commenters_retime_only_their_own_suggestions(
                 client_seq=None,
                 role="viewer",
             ),
-            range_policy="apply",
+            actor=HOST_PERSON,
+            intent="apply",
         )
     starts = {e.id: e.start for e in load_project(minimal_project).edit_decisions}
     assert (starts[suggestion["ann"]], starts[suggestion["bob"]]) == (13.0, 14.0)
@@ -516,12 +518,14 @@ def test_selected_range_mode_follows_the_role_on_every_surface(
     svc = range_project(minimal_project)
     before = deepcopy(svc.ws.project.clips)
     cmd = command(target(svc.ws.project), action)
+    intent = "apply" if range_policy == "apply" else None
+    actor = guest_actor(caps) if caps is not None else HOST_PERSON if intent else HOST_AGENT
     if outcome is None:
         with pytest.raises(PermissionError, match="EditSelectedRange"):
-            svc.submit(cmd, capabilities=caps, range_policy=range_policy)
+            svc.submit(cmd, actor=actor, intent=intent)
         assert load_project(minimal_project).clips == before
         return
-    svc.submit(cmd, capabilities=caps, range_policy=range_policy)
+    svc.submit(cmd, actor=actor, intent=intent)
     project = load_project(minimal_project)
     if outcome == "applied":
         assert project.edit_decisions == []
@@ -535,11 +539,11 @@ def test_selected_range_mode_follows_the_role_on_every_surface(
 def suggest_both_kinds(svc: DocumentSyncService) -> dict[str, str]:
     """One exact selected-range and one source suggestion, both from a Commenter."""
     exact = command(target(svc.ws.project))
-    svc.submit(exact, capabilities=COMMENTER, range_policy="apply")
+    svc.submit(exact, actor=guest_actor(COMMENTER), intent="apply")
     svc.submit(
         guest_command("SuggestPendingEdit", {"track_id": "c", "start": 15.0, "end": 15.5}),
-        capabilities=COMMENTER,
-        range_policy="apply",
+        actor=guest_actor(COMMENTER),
+        intent="apply",
     )
     source = next(e.id for e in svc.ws.project.edit_decisions if e.exact_range is None)
     return {"exact": exact.command_id, "source": source}
@@ -562,10 +566,10 @@ def test_only_editors_decide_pending_suggestions(
     decision = guest_command(decide, {"ids": [edit_id]})
     if not allowed:
         with pytest.raises(PermissionError):
-            svc.submit(decision, capabilities=caps, range_policy=range_policy)
+            svc.submit(decision, actor=guest_actor(caps))
         assert load_project(minimal_project).edit_decisions == before.edit_decisions
         return
-    svc.submit(decision, capabilities=caps, range_policy=range_policy)
+    svc.submit(decision, actor=guest_actor(caps))
     project = load_project(minimal_project)
     assert edit_id not in {e.id for e in project.edit_decisions}
     assert len(project.edit_decisions) == 1
@@ -584,7 +588,8 @@ def host_undo(minimal_project) -> None:
             client_seq=None,
             role="viewer",
         ),
-        range_policy="apply",
+        actor=HOST_PERSON,
+        intent="apply",
     )
 
 
@@ -618,7 +623,7 @@ def test_host_undoes_each_editor_mcp_change(minimal_project, change):
             "UpdatePendingEdit", {"id": host.id, "start": 4.0, "end": 4.25, "snap": False}
         ),
     }
-    svc.submit(commands[change], capabilities=EDITOR, range_policy="propose")
+    svc.submit(commands[change], actor=guest_actor(EDITOR))
     assert saved_state(minimal_project) != before
     host_undo(minimal_project)
     assert saved_state(minimal_project) == before
@@ -688,7 +693,8 @@ def test_undo_and_redo_never_end_a_link(minimal_project, sample_wav, actor):
                 client_seq=None,
                 role="viewer",
             ),
-            range_policy="apply",
+            actor=HOST_PERSON,
+            intent="apply",
         )
     listed = share_list_state(minimal_project)
 
@@ -703,7 +709,8 @@ def test_undo_and_redo_never_end_a_link(minimal_project, sample_wav, actor):
                     client_seq=None,
                     role="viewer",
                 ),
-                range_policy="apply",
+                actor=HOST_PERSON,
+                intent="apply",
             )
             return
         response = client.post(
@@ -876,7 +883,7 @@ def test_editor_room_tone_fill_without_a_range_is_host_only(
     before = deepcopy(svc.ws.project.clips)
     total = history_total(minimal_project)
     with pytest.raises(PermissionError) as raised:
-        svc.submit(fill_command(payload), capabilities=caps)
+        svc.submit(fill_command(payload), actor=guest_actor(caps))
     assert raised.value.code == "share_capability_required"
     assert load_project(minimal_project).clips == before
     assert history_total(minimal_project) == total
@@ -889,7 +896,7 @@ def test_editor_half_a_range_room_tone_fill_is_refused_as_a_permission(
 ):
     svc = gap_project(minimal_project, monkeypatch)
     with pytest.raises(PermissionError) as raised:
-        svc.submit(fill_command(payload), capabilities=EDITOR)
+        svc.submit(fill_command(payload), actor=guest_actor(EDITOR))
     assert raised.value.code == "share_capability_required"
     assert journal_types(minimal_project) == []
 
@@ -898,7 +905,7 @@ def test_editor_half_a_range_room_tone_fill_is_refused_as_a_permission(
 def test_editor_range_room_tone_fill_still_runs(minimal_project, monkeypatch, caps):
     svc = gap_project(minimal_project, monkeypatch)
     before = deepcopy(svc.ws.project.clips)
-    svc.submit(fill_command(RANGE), capabilities=caps)
+    svc.submit(fill_command(RANGE), actor=guest_actor(caps))
     assert load_project(minimal_project).clips != before
     assert journal_types(minimal_project) == ["FillRoomTone"]
 
@@ -906,7 +913,7 @@ def test_editor_range_room_tone_fill_still_runs(minimal_project, monkeypatch, ca
 def test_host_room_tone_fill_without_a_range_passes(minimal_project, monkeypatch):
     svc = gap_project(minimal_project, monkeypatch)
     before = deepcopy(svc.ws.project.clips)
-    svc.submit(fill_command(NO_RANGE), capabilities=None)
+    svc.submit(fill_command(NO_RANGE), actor=HOST_PERSON)
     assert load_project(minimal_project).clips != before
     assert journal_types(minimal_project) == ["FillRoomTone"]
 
@@ -918,7 +925,7 @@ def test_commenter_and_viewer_room_tone_fill_is_refused(
 ):
     svc = gap_project(minimal_project, monkeypatch)
     with pytest.raises(PermissionError, match="FillRoomTone"):
-        svc.submit(fill_command(payload), capabilities=caps)
+        svc.submit(fill_command(payload), actor=guest_actor(caps))
     assert journal_types(minimal_project) == []
 
 
@@ -962,7 +969,7 @@ def test_automation_command_is_refused_below_editor(
     before = deepcopy(svc.ws.project)
     total = history_total(minimal_project)
     with pytest.raises(PermissionError) as raised:
-        svc.submit(guest_command(command_type, AUTOMATION[command_type]), capabilities=caps)
+        svc.submit(guest_command(command_type, AUTOMATION[command_type]), actor=guest_actor(caps))
     assert raised.value.code == "share_capability_required"
     assert load_project(minimal_project).clips == before.clips
     assert load_project(minimal_project).edit_decisions == before.edit_decisions
@@ -978,7 +985,8 @@ def test_automation_command_runs_for_the_editor_as_for_the_host(
     minimal_project, monkeypatch, command_type, caps
 ):
     svc = gap_project(minimal_project, monkeypatch)
-    svc.submit(guest_command(command_type, AUTOMATION[command_type]), capabilities=caps)
+    actor = HOST_PERSON if caps is None else guest_actor(caps)
+    svc.submit(guest_command(command_type, AUTOMATION[command_type]), actor=actor)
     assert journal_types(minimal_project) == [command_type]
 
 
@@ -1157,7 +1165,7 @@ def test_the_host_service_refuses_an_unsafe_effect_param(
         role="agent",
     )
     with pytest.raises(CodedValueError) as raised:
-        svc.submit(command)
+        svc.submit(command, actor=HOST_PERSON)
     assert raised.value.code == "invalid_effect_params"
     assert load_project(minimal_project).processing_chains == []
     assert journal_types(minimal_project) == before

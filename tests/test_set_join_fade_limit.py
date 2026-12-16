@@ -7,6 +7,7 @@ import pytest
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON
 from podcast_mcp.cli.main import app
 from podcast_mcp.engines.play_audit import stem_is_fresh
 from podcast_mcp.engines.reconciliation_state import audio_state_fingerprint
@@ -137,7 +138,8 @@ def test_document_command_applies_and_refreshes_the_clips_slice(minimal_project:
             role="editor",
             client_seq=1,
             payload={"ms": 55},
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert result["ok"] is True
     assert _stored(minimal_project) == 55

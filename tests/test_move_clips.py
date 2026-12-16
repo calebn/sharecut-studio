@@ -7,6 +7,7 @@ import json
 import pytest
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON
 from podcast_mcp.cli.main import app
 from podcast_mcp.engines.clips_ops import move_clips, pin_clip_source_id
 from podcast_mcp.mcp.tools import timeline as mcp_timeline
@@ -154,7 +155,8 @@ def test_document_move_clips(minimal_project):
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert out["ok"]
     ws2 = ProjectWorkspace.open(minimal_project)

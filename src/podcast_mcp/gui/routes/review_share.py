@@ -129,12 +129,13 @@ from podcast_mcp.services.document import (
 )
 from podcast_mcp.services.document_sync import (
     VIEW_PROJECTION_QUERY_DESCRIPTION,
-    Actor,
     DocumentSyncService,
     ViewProjection,
     command_context_for_share,
     document_command_from_body,
     document_hub_key,
+    guest_actor,
+    intent_from_wire,
 )
 from podcast_mcp.services.media import gui_media_chunk_max_bytes, media_type_for_path
 from podcast_mcp.services.remote_mcp import (
@@ -710,10 +711,9 @@ def post_daw_document_command(token: str, body: DocumentCommandRequest) -> Mappi
         refuse_frozen_command(row, ws, cmd.type, caps)
         event = DocumentSyncService(ws).submit(
             cmd,
-            actor=Actor.guest(cmd.client_id, capabilities=caps, author=viewer),
+            actor=guest_actor(row, cmd.client_id),
+            intent=intent_from_wire(body.structural_mode, "apply"),
             audience="guest",
-            range_policy="apply",
-            structural_mode=body.structural_mode,
             trusted_context=command_context_for_share(caps),
         )
         return sanitize_guest_document_event(event, viewer=viewer)

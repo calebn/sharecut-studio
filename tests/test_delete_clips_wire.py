@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON, guest_actor
 from podcast_mcp.cli.main import app
 from podcast_mcp.models import (
     Clip,
@@ -26,6 +27,7 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
+from podcast_mcp.models.actor import SubmitActor
 from podcast_mcp.services.app.workspace import ProjectWorkspace
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document import TimelineService
@@ -269,12 +271,12 @@ def _service(episode: Path) -> TimelineService:
     return TimelineService(ProjectWorkspace.open(episode))
 
 
-def _submit(episode: Path, payload: dict, **kwargs) -> dict:
+def _submit(episode: Path, payload: dict, actor: SubmitActor = HOST_PERSON) -> dict:
     out = DocumentSyncService.open(episode).submit(
         DocumentCommand(
             type="DeleteClip", payload=payload, client_id="c", role="viewer", client_seq=None
         ),
-        **kwargs,
+        actor=actor,
     )
     return out["command"]["payload"]["result"]
 
@@ -400,11 +402,11 @@ def test_handler_ripple_forms(episode):
 
 
 def test_command_route_commenter_proposes_gap_and_ripple(episode):
-    commenter = {"capabilities": capabilities_for_role("commenter")}
-    gap = _submit(episode, {"clip_id": "h1", "mode": "gap"}, **commenter)
-    _pin(gap, _proposal("gap", GAP_H1))
-    ripple = _submit(episode, {"clip_ids": ["h2"], "mode": "ripple"}, **commenter)
-    _pin(ripple, _proposal("ripple", RIPPLE_H2))
+    commenter = guest_actor(capabilities_for_role("commenter"))
+    gap = _submit(episode, {"clip_id": "h1", "mode": "gap"}, commenter)
+    _pin(gap, _proposal("gap", {**GAP_H1, "author": "share:test-share"}))
+    ripple = _submit(episode, {"clip_ids": ["h2"], "mode": "ripple"}, commenter)
+    _pin(ripple, _proposal("ripple", {**RIPPLE_H2, "author": "share:test-share"}))
 
 
 def test_command_route_apply_gap(episode):

@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON, guest_actor
 from podcast_mcp.cli.edit import edit_app
 from podcast_mcp.edits.edit_log import archive_timeline_op
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
@@ -267,7 +268,7 @@ def test_viewer_is_denied_on_web_mcp_and_cli(tmp_path, monkeypatch):
         role="guest",
     )
     with pytest.raises(PermissionError, match="RestoreAppliedEdit"):
-        DocumentSyncService.open(ws.path).submit(command, capabilities=viewer)
+        DocumentSyncService.open(ws.path).submit(command, actor=guest_actor(viewer))
     assert "guest_submit_document_command" not in tools_for_capabilities(viewer)
 
     def forbidden(*_args, **_kwargs):
@@ -408,7 +409,7 @@ def _guest_submit(ws, ids, *, dry_run):
         role="guest",
     )
     return DocumentSyncService.open(ws.path).submit(
-        command, capabilities=capabilities_for_role("editor"), audience="guest"
+        command, audience="guest", actor=guest_actor(capabilities_for_role("editor"))
     )
 
 
@@ -450,7 +451,7 @@ def test_host_reply_keeps_the_history_message_for_a_history_only_cut(tmp_path):
         client_seq=None,
         role="host",
     )
-    reply = DocumentSyncService.open(ws.path).submit(command)
+    reply = DocumentSyncService.open(ws.path).submit(command, actor=HOST_PERSON)
     assert reply["restore_conflicts"][0]["message"] == (
         "This edit cannot be restored individually. Use History Undo to restore the whole "
         "action. History Undo also undoes the other edits in that action. You may need to "

@@ -12,12 +12,13 @@ from typing import Any, Literal, TypeVar, cast
 from uuid import uuid4
 
 from podcast_mcp.models import EpisodeProject, SavedDocumentCommand
+from podcast_mcp.models.actor import System
 from podcast_mcp.project.history.author import share_history_author
 from podcast_mcp.project.history.rollback import RollbackOutcome
 from podcast_mcp.project.merge import project_merge_data
 from podcast_mcp.project.store import WriteGrantKind, commit_landed, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document_sync.commands import Actor
+from podcast_mcp.services.document_sync.actor import audit_author, audit_kind, journal_role
 from podcast_mcp.services.document_sync.expected_file import note_render_metadata_save
 from podcast_mcp.services.document_sync.service import (
     DocumentSyncService,
@@ -252,15 +253,15 @@ def _journal_and_publish(
     store: SyncStore,
     *,
     command_id: str,
-    actor: Actor,
+    actor: System,
     payload: Mapping[str, Any],
     projection: str,
     file_before: DocumentFileWire | None,
     file_after: DocumentFileWire | None,
 ) -> None:
     audit = CommandAudit(
-        actor_kind=actor.kind,
-        actor_author=actor.author,
+        actor_kind=audit_kind(actor),
+        actor_author=audit_author(actor),
         outcome="applied",
         file_before={"mtime_ns": file_before["mtime_ns"], "size": file_before["size"]}
         if file_before is not None
@@ -273,7 +274,7 @@ def _journal_and_publish(
         command_id=command_id,
         client_id=actor.client_id,
         client_seq=None,
-        role=actor.role,
+        role=journal_role(actor),
         type=SYSTEM_MUTATION,
         payload=dict(payload),
         causation_id=None,
@@ -311,7 +312,7 @@ def submit_system_for_service(
     on_committed: Callable[[FileRevision | None], None] | None = None,
 ) -> T:
     """Apply a system-job project write on ``svc`` with dispatcher grant, journal row, and audit."""
-    actor = Actor.system(client_id, author=author)
+    actor = System(client_id=client_id, author=author)
     payload: dict[str, Any] = {"label": label, "projection": projection}
     try:
         with operation(project_ref(svc.project)):
@@ -329,7 +330,7 @@ def submit_system_for_service(
                         command_id=command_id,
                         client_id=actor.client_id,
                         client_seq=None,
-                        role=actor.role,
+                        role=journal_role(actor),
                         type=SYSTEM_MUTATION,
                         payload=copy.deepcopy(payload),
                         causation_id=None,

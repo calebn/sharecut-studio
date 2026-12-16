@@ -10,6 +10,7 @@ from typing import Any
 from pydantic import TypeAdapter
 
 import test_service_result_types as guard
+from actors import HOST_PERSON
 from podcast_mcp.models import EpisodeProject, SavedDocumentCommand, save_project
 from podcast_mcp.models.history import StepOwners
 from podcast_mcp.services import document_sync as doc_facade
@@ -313,7 +314,7 @@ def test_document_sync_service_wire_parity(minimal_project: Path) -> None:
         role="host",
         client_seq=1,
     )
-    applied = svc.submit(cmd)
+    applied = svc.submit(cmd, actor=HOST_PERSON)
     _strict_validate(DocumentSubmitAppliedReply, applied)
     _strict_validate(DocumentSubmitResult, applied)
     assert "delta" in applied["snapshot"]
@@ -325,7 +326,7 @@ def test_document_sync_service_wire_parity(minimal_project: Path) -> None:
     assert "_guest_snapshot" not in filtered
     assert "_history_owners" not in filtered
 
-    retry = svc.submit(cmd)
+    retry = svc.submit(cmd, actor=HOST_PERSON)
     _strict_validate(DocumentRetryReply, retry)
     _strict_validate(DocumentSubmitResult, retry)
 
@@ -345,7 +346,7 @@ def test_document_sync_service_wire_parity(minimal_project: Path) -> None:
         role="host",
         client_seq=2,
     )
-    dry_reply = svc.submit(dry_cmd)
+    dry_reply = svc.submit(dry_cmd, actor=HOST_PERSON)
     _strict_validate(DocumentDryRunReply, dry_reply)
     _strict_validate(DocumentSubmitResult, dry_reply)
 
@@ -357,11 +358,11 @@ def test_document_sync_service_wire_parity(minimal_project: Path) -> None:
         role="guest",
         client_seq=1,
     )
-    guest_applied = svc.submit(guest_cmd, audience="guest")
+    guest_applied = svc.submit(guest_cmd, audience="guest", actor=HOST_PERSON)
     _strict_validate(GuestDocumentSubmitReply, guest_applied)
     _strict_validate(DocumentSubmitResult, guest_applied)
 
-    guest_retry = svc.submit(guest_cmd, audience="guest")
+    guest_retry = svc.submit(guest_cmd, audience="guest", actor=HOST_PERSON)
     _strict_validate(GuestDocumentSubmitReply, guest_retry)
     _strict_validate(DocumentSubmitResult, guest_retry)
 
@@ -374,6 +375,7 @@ def test_document_sync_service_wire_parity(minimal_project: Path) -> None:
             client_seq=2,
         ),
         audience="guest",
+        actor=HOST_PERSON,
     )
     _strict_validate(GuestDocumentSubmitReply, guest_dry)
     _strict_validate(DocumentSubmitResult, guest_dry)

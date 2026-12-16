@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
+from actors import HOST_AGENT, HOST_PERSON, guest_actor
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.cut_application import approve_edits
 from podcast_mcp.edits.decision_updates import update_pending_edit
@@ -134,8 +135,9 @@ def test_bulk_exact_approval_composes_same_clip_baseline_and_one_undo(
             role="viewer",
             client_seq=None,
         ),
-        range_policy="apply",
         trusted_context=INTERACTIVE_COMMAND,
+        actor=HOST_PERSON,
+        intent="apply",
     )
     expected = [(0, 1, 10), (0, 5, 0), (2, 5, 12), (21, 23, 12)]
     if second_action == "cut":
@@ -293,9 +295,8 @@ def test_agents_suggest_guests_and_offline_edits_propose(
     svc = DocumentSyncService.open(minimal_project)
     cmd = command(target(svc.ws.project))
     before = deepcopy(svc.ws.project.clips)
-    result = svc.submit(
-        cmd, capabilities=caps, range_policy=range_policy, structural_mode=structural_mode
-    )
+    intent = structural_mode or (range_policy if range_policy == "apply" else None)
+    result = svc.submit(cmd, actor=HOST_AGENT if caps is None else guest_actor(caps), intent=intent)
     assert result["ok"]
     assert svc.ws.project.clips == before
     [proposal] = svc.ws.project.edit_decisions
@@ -312,7 +313,7 @@ def test_agents_suggest_guests_and_offline_edits_propose(
                     client_seq=None,
                     role="guest",
                 ),
-                capabilities=caps,
+                actor=guest_actor(caps),
             )
     approve = DocumentCommand(
         type="ApproveEdits",
@@ -321,7 +322,7 @@ def test_agents_suggest_guests_and_offline_edits_propose(
         client_seq=None,
         role="viewer",
     )
-    svc.submit(approve, range_policy="apply", trusted_context=INTERACTIVE_COMMAND)
+    svc.submit(approve, trusted_context=INTERACTIVE_COMMAND, actor=HOST_PERSON, intent="apply")
     assert not svc.ws.project.edit_decisions
     assert spans(svc.ws.project, "b") == [(30, 31, 10), (32, 33, 12), (34, 35, 14)]
     HistoryService(svc.ws).undo()
@@ -338,15 +339,15 @@ def test_only_trusted_context_marks_selected_boundaries_human(minimal_project):
     interactive = command(target(svc.ws.project))
     svc.submit(
         interactive,
-        capabilities=capabilities_for_role("commenter"),
-        range_policy="apply",
         trusted_context=INTERACTIVE_COMMAND,
+        actor=guest_actor(capabilities_for_role("commenter")),
+        intent="apply",
     )
     automated = command(target(svc.ws.project))
     svc.submit(
         automated,
-        capabilities=capabilities_for_role("commenter", with_mcp=True),
-        range_policy="apply",
+        actor=guest_actor(capabilities_for_role("commenter", with_mcp=True)),
+        intent="apply",
     )
 
     by_id = {edit.id: edit for edit in svc.ws.project.edit_decisions}
@@ -377,7 +378,8 @@ def test_only_trusted_context_marks_selected_boundaries_human(minimal_project):
             client_id="host",
             client_seq=None,
             role="viewer",
-        )
+        ),
+        actor=HOST_PERSON,
     )
     updated = next(edit for edit in svc.ws.project.edit_decisions if edit.id == "human-nudge")
     assert (updated.proposal_origin, updated.boundary_intent) == (
@@ -405,7 +407,8 @@ def test_only_trusted_context_marks_selected_boundaries_human(minimal_project):
             client_id="host",
             client_seq=None,
             role="viewer",
-        )
+        ),
+        actor=HOST_PERSON,
     )
     saved = load_project(minimal_project)
     witnessed = next(e for e in saved.edit_decisions if e.id == "witnessed-human-nudge")
@@ -444,9 +447,9 @@ def test_edit_guest_range_applies_with_one_undo(minimal_project, caps, action):
     before = deepcopy(svc.ws.project.clips)
     svc.submit(
         command(target(svc.ws.project), action),
-        capabilities=caps,
-        range_policy="apply",
         trusted_context=INTERACTIVE_COMMAND,
+        actor=guest_actor(caps),
+        intent="apply",
     )
     assert not svc.ws.project.edit_decisions
     assert svc.ws.project.editorial.edit_log[-1].params["action"] == action
@@ -490,9 +493,9 @@ def test_range_edit_history_records_where_and_what_was_said(minimal_project, act
     svc = DocumentSyncService.open(minimal_project)
     svc.submit(
         command(target(svc.ws.project, intervals=((11, 13),), tracks=("b",)), action),
-        capabilities=capabilities_for_role("editor"),
-        range_policy="apply",
         trusted_context=INTERACTIVE_COMMAND,
+        actor=guest_actor(capabilities_for_role("editor")),
+        intent="apply",
     )
     params = _history_params(svc.ws)
     assert params["action"] == action
@@ -507,9 +510,9 @@ def test_range_edit_history_shortens_a_long_excerpt_and_omits_an_empty_one(minim
     svc = DocumentSyncService.open(minimal_project)
     svc.submit(
         command(target(svc.ws.project, intervals=((10, 16),), tracks=("b",)), "cut"),
-        capabilities=capabilities_for_role("editor"),
-        range_policy="apply",
         trusted_context=INTERACTIVE_COMMAND,
+        actor=guest_actor(capabilities_for_role("editor")),
+        intent="apply",
     )
     excerpt = _history_params(svc.ws)["excerpt"]
     assert excerpt == "extraordinarily extraordinarily…"
@@ -517,9 +520,9 @@ def test_range_edit_history_shortens_a_long_excerpt_and_omits_an_empty_one(minim
     svc.ws.project.transcripts = []
     svc.submit(
         command(target(svc.ws.project, intervals=((1, 2),), tracks=("a",)), "mute"),
-        capabilities=capabilities_for_role("editor"),
-        range_policy="apply",
         trusted_context=INTERACTIVE_COMMAND,
+        actor=guest_actor(capabilities_for_role("editor")),
+        intent="apply",
     )
     params = _history_params(svc.ws)
     assert "excerpt" not in params
@@ -546,9 +549,7 @@ def test_view_play_comment_guest_cannot_edit_or_suggest(minimal_project, command
         )
     with pytest.raises(PermissionError, match=command_type):
         svc.submit(
-            cmd,
-            capabilities=["view", "play", "comment", "reply", "action"],
-            range_policy="apply",
+            cmd, actor=guest_actor(["view", "play", "comment", "reply", "action"]), intent="apply"
         )
     assert svc.ws.project.clips == before
     assert not svc.ws.project.edit_decisions
@@ -561,10 +562,12 @@ def test_host_atomic_undo_and_idempotent_replay(minimal_project):
     svc = DocumentSyncService.open(minimal_project)
     before = deepcopy(svc.ws.project.clips)
     cmd = command(target(svc.ws.project))
-    svc.submit(cmd, range_policy="apply", trusted_context=INTERACTIVE_COMMAND)
+    svc.submit(cmd, trusted_context=INTERACTIVE_COMMAND, actor=HOST_PERSON, intent="apply")
     assert not svc.ws.project.edit_decisions
     assert (
-        svc.submit(cmd, range_policy="apply", trusted_context=INTERACTIVE_COMMAND)["idempotent"]
+        svc.submit(cmd, trusted_context=INTERACTIVE_COMMAND, actor=HOST_PERSON, intent="apply")[
+            "idempotent"
+        ]
         is True
     )
     HistoryService(svc.ws).undo()
@@ -587,7 +590,9 @@ def test_service_stale_conflict(minimal_project):
     ws.project.clips[1].timeline_start = 20
     save_project(ws.project)
     with pytest.raises(DocumentConflictError):
-        DocumentSyncService.open(minimal_project).submit(command(selection), range_policy="apply")
+        DocumentSyncService.open(minimal_project).submit(
+            command(selection), actor=HOST_PERSON, intent="apply"
+        )
 
 
 def test_full_lane_cut_reload_render_and_undo(minimal_project):
@@ -613,8 +618,9 @@ def test_full_lane_cut_reload_render_and_undo(minimal_project):
     svc = DocumentSyncService.open(minimal_project)
     svc.submit(
         command(target(svc.ws.project, ((0, 1),), ("a",))),
-        range_policy="apply",
         trusted_context=INTERACTIVE_COMMAND,
+        actor=HOST_PERSON,
+        intent="apply",
     )
     project = load_project(minimal_project)
     assert project.tracks[0].timeline_empty is True
@@ -734,9 +740,11 @@ def test_saved_receipt_replay_has_no_result_or_second_history(minimal_project):
         svc.store, "_conn", FailingConnection(svc.store._conn, "INSERT INTO commands")
     ):
         with pytest.raises(sqlite3.OperationalError):
-            svc.submit(cmd, range_policy="apply", trusted_context=INTERACTIVE_COMMAND)
+            svc.submit(cmd, trusted_context=INTERACTIVE_COMMAND, actor=HOST_PERSON, intent="apply")
     retry = DocumentSyncService.open(minimal_project)
-    result = retry.submit(cmd, range_policy="apply", trusted_context=INTERACTIVE_COMMAND)
+    result = retry.submit(
+        cmd, trusted_context=INTERACTIVE_COMMAND, actor=HOST_PERSON, intent="apply"
+    )
     assert result["idempotent"] is True
     assert result["command"]["payload"]["result"] is None
     assert retry.ws.project.editorial.edit_log[-1].params["action_id"] == cmd.command_id
@@ -779,7 +787,8 @@ def test_decision_policy_validates_ids_before_membership(minimal_project, ids, a
         svc.submit(
             DocumentCommand(
                 type=action, payload={"ids": ids}, client_id="agent", role="agent", client_seq=None
-            )
+            ),
+            actor=HOST_PERSON,
         )
     assert len(load_project(minimal_project).edit_decisions) == 1
 
@@ -836,11 +845,11 @@ def test_propose_range_cut_tool_assesses_edges_and_human_approval_overrides(mini
         )
 
     with pytest.raises(ScopeChangedAtApproval, match="held edges"):
-        sync.submit(approval(), range_policy="apply")
+        sync.submit(approval(), actor=HOST_PERSON, intent="apply")
     assert sync.ws.project.clips == before
     assert not sync.ws.project.editorial.edit_log
     assert sync.ws.project.edit_decisions[0].proposal_origin is ProposalOrigin.PROGRAMMATIC
-    sync.submit(approval(), range_policy="apply", trusted_context=INTERACTIVE_COMMAND)
+    sync.submit(approval(), trusted_context=INTERACTIVE_COMMAND, actor=HOST_PERSON, intent="apply")
     assert spans(sync.ws.project, "a") == [(0, 1.2, 0), (1.4, 3, 1.4)]
     assert len(sync.ws.project.editorial.edit_log) == 1
     HistoryService(sync.ws).undo()
@@ -876,8 +885,9 @@ def test_cli_proposal_needs_trusted_human_approval_when_audio_is_unavailable(min
             role="viewer",
             client_seq=None,
         ),
-        range_policy="apply",
         trusted_context=INTERACTIVE_COMMAND,
+        actor=HOST_PERSON,
+        intent="apply",
     )
     cut = load_project(minimal_project)
     assert spans(cut, "b") == [(30, 31, 10), (32, 35, 12)]
@@ -902,7 +912,7 @@ def test_per_speaker_targets_cut_each_track_only_and_undo_as_one_step(minimal_pr
         client_seq=None,
         role="viewer",
     )
-    result = svc.submit(cmd, range_policy="apply", trusted_context=INTERACTIVE_COMMAND)
+    result = svc.submit(cmd, trusted_context=INTERACTIVE_COMMAND, actor=HOST_PERSON, intent="apply")
     assert result["ok"]
     assert spans(svc.ws.project, "a") == [(0, 1, 10), (0, 5, 0), (2, 5, 12), (21, 23, 12)]
     assert spans(svc.ws.project, "b") == [(30, 31.5, 10), (32.5, 35, 12.5)]
@@ -1289,9 +1299,8 @@ def test_proposed_range_edit_is_marked_and_reads_no_words(minimal_project, monke
     svc = DocumentSyncService.open(minimal_project)
     svc.submit(
         command(target(svc.ws.project, intervals=((11, 13),), tracks=("b",)), "cut"),
-        capabilities=capabilities_for_role("commenter"),
-        range_policy="propose",
         trusted_context=INTERACTIVE_COMMAND,
+        actor=guest_actor(capabilities_for_role("commenter")),
     )
     params = _history_params(svc.ws)
     assert params["propose"] is True

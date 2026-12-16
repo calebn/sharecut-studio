@@ -44,6 +44,7 @@ from podcast_mcp.gui.bind import exclusive_listen_socket
 from podcast_mcp.gui.routes import handoff as handoff_route
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, load_project, save_project
+from podcast_mcp.models.actor import AgentSlug, HostAgent, HostPerson
 from podcast_mcp.services.app import (
     HANDOFF_TOKEN_HEADER,
     StudioHost,
@@ -51,6 +52,7 @@ from podcast_mcp.services.app import (
     read_studio_host,
     studio_host_path,
 )
+from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.util.project_state import current_cancel_check, project_commit_lock
 from studio_ping_helpers import ping_answering
 
@@ -72,6 +74,7 @@ class StudioRun:
     project: Path
     port: int
     commands: list[list[str]] = field(default_factory=list)
+    actors: list[Any] = field(default_factory=list)
 
 
 def _start_studio(
@@ -93,6 +96,7 @@ def _start_studio(
 
     def recording(argv: list[str], **kwargs: Any) -> int:
         studio.commands.append(list(argv))
+        studio.actors.append(kwargs["actor"])
         return real(argv, **kwargs)
 
     monkeypatch.setattr(handoff_route, "execute_command", recording)
@@ -305,6 +309,16 @@ def test_command_runs_in_studio_and_waits_for_studio_to_release_the_project(
     assert [argv[:2] for argv in studio.commands] == [["comment", "add"]]
 
 
+def test_a_handed_off_command_runs_as_the_callers_actor(studio: StudioRun) -> None:
+    person = comment_add(studio.project, "as a person")
+    lowered = comment_add(studio.project, "as an agent", env={"PODCAST_ACTOR": "agent:claude-code"})
+
+    assert (person.returncode, lowered.returncode) == (0, 0), (person.stderr, lowered.stderr)
+    assert studio.actors == [HostPerson("cli", "cli"), HostAgent(AgentSlug("claude-code"), "cli")]
+    rows = DocumentSyncService.open(studio.project).store.commands_after(0)
+    assert [row["audit"]["actor_kind"] for row in rows] == ["host_person", "host_agent"]
+
+
 def test_failure_message_and_exit_code_come_back_unchanged(studio: StudioRun) -> None:
     direct = podcast(
         "comment", "add", "--project", str(studio.project), "--body", "x", "--author", "a",
@@ -387,6 +401,7 @@ def test_cancelling_a_command_that_waits_for_the_project_stops_it_before_it_runs
             ],
             "project": str(studio.project),
             "cwd": str(studio.project.parent),
+            "actor": "host",
         }
     ).encode()  # fmt: skip
     with _studio_holds_the_project(studio, seconds=4.0):
@@ -555,6 +570,7 @@ def test_alias_run_refusal_precedes_local_replay_conditions(
             "argv": ["info", "--project", argv_project],
             "project": project,
             "cwd": str(studio.project.parent),
+            "actor": "host",
             "env": {"PODCAST_BATCH": "1"} if fallback == "env_differs" else {},
         }
     ).encode()
@@ -636,6 +652,7 @@ def test_an_admitted_alias_stays_terminal_after_studio_replaces_its_file(
             ],
             "project": str(alias if alias_in == "body" else studio.project),
             "cwd": str(studio.project.parent),
+            "actor": "host",
         }
     ).encode()
     request = urllib.request.Request(
@@ -721,7 +738,13 @@ def test_handoff_checks_existing_project_identity(
 
     argv = ["info", "--project", argv_project]
     body = json.dumps(
-        {"protocol": 1, "argv": argv, "project": project, "cwd": str(studio.project.parent)}
+        {
+            "protocol": 1,
+            "argv": argv,
+            "project": project,
+            "cwd": str(studio.project.parent),
+            "actor": "host",
+        }
     ).encode()
     request = urllib.request.Request(
         f"http://127.0.0.1:{studio.port}/api/handoff/run", data=body, headers=headers
@@ -756,6 +779,7 @@ def test_the_run_and_ping_routes_need_the_announced_token(
                 "argv": ["info", "--project", str(studio.project)],
                 "project": str(studio.project),
                 "cwd": str(studio.project.parent),
+                "actor": "host",
             }
         ).encode()
     with pytest.raises(urllib.error.HTTPError) as denied:
@@ -782,6 +806,7 @@ def test_a_command_that_never_runs_in_studio_is_refused_by_studio(studio: Studio
             "argv": ["gui", "--project", str(studio.project)],
             "project": str(studio.project),
             "cwd": str(studio.project.parent),
+            "actor": "host",
         }
     ).encode()
     request = urllib.request.Request(
@@ -793,6 +818,43 @@ def test_a_command_that_never_runs_in_studio_is_refused_by_studio(studio: Studio
         urllib.request.urlopen(request, timeout=5)
     assert refused.value.code == 409
     assert json.load(refused.value)["code"] == "not_eligible"
+
+
+@pytest.mark.parametrize("actor", ["system", "share:abc", "root", ""])
+def test_studio_refuses_a_handoff_that_names_no_known_actor(studio: StudioRun, actor: str) -> None:
+    host = read_studio_host(studio.project)
+    assert host is not None
+    body = json.dumps(
+        {
+            "protocol": 1,
+            "argv": [
+                "comment",
+                "add",
+                "--project",
+                str(studio.project),
+                "--body",
+                "b",
+                "--author",
+                "a",
+                "--start",
+                "1",
+            ],
+            "project": str(studio.project),
+            "cwd": str(studio.project.parent),
+            "actor": actor,
+        }
+    ).encode()
+    request = urllib.request.Request(
+        f"http://127.0.0.1:{studio.port}/api/handoff/run",
+        data=body,
+        headers={HANDOFF_TOKEN_HEADER: host.token, "Content-Type": "application/json"},
+    )
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        urllib.request.urlopen(request, timeout=5)
+    assert refused.value.code == 400
+    assert json.load(refused.value)["code"] == "actor_unknown"
+    assert studio.commands == []
+    assert comment_bodies(studio.project) == []
 
 
 def test_cancel_stops_a_running_command(studio: StudioRun) -> None:
@@ -820,6 +882,7 @@ def test_cancel_stops_a_running_command(studio: StudioRun) -> None:
                 "argv": ["slow-test", "--project", str(studio.project)],
                 "project": str(studio.project),
                 "cwd": str(studio.project.parent),
+                "actor": "host",
             }
         ).encode()
         request = urllib.request.Request(

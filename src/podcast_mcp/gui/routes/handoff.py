@@ -41,6 +41,7 @@ from podcast_mcp import __version__, settings
 from podcast_mcp.cli.handoff import execute_command, plan_handoff
 from podcast_mcp.gui.response_schemas_media import HandoffCancelResponse, HandoffPingResponse
 from podcast_mcp.gui.routes.deps import peer_host
+from podcast_mcp.models.actor import CLI_CLIENT_ID, HostAgent, HostPerson, cli_actor_from_wire
 from podcast_mcp.project.io import resolve_project_path
 from podcast_mcp.services.app import (
     HANDOFF_PROTOCOL,
@@ -66,6 +67,7 @@ from podcast_mcp.services.document import queue_room_tone_pools
 from podcast_mcp.services.jobs import LIVE_JOB_STATUSES
 from podcast_mcp.services.session_sync import is_loopback_host
 from podcast_mcp.util import host_platform
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.process import pid_is_alive
 from podcast_mcp.util.proxy_paths import is_relayed_request
 
@@ -518,6 +520,7 @@ class RunBody(BaseModel):
     argv: list[str] = Field(max_length=256)
     project: str
     cwd: str
+    actor: str
     env: dict[str, str] = Field(default_factory=dict)
     client: dict[str, Any] = Field(default_factory=dict)
 
@@ -550,6 +553,12 @@ async def run(request: Request, body: RunBody) -> StreamingResponse | JSONRespon
             "protocol",
             f"Studio {__version__} and this podcast command speak different handoff versions.",
         )
+    try:
+        actor = cli_actor_from_wire(body.actor, client_id=CLI_CLIENT_ID)
+    except CodedValueError:
+        return _refuse(
+            400, "actor_unknown", "Studio did not recognise who is running this command."
+        )
     differing = env_differences(body.env, settings.environ())
     if differing:
         return _refuse(
@@ -567,7 +576,7 @@ async def run(request: Request, body: RunBody) -> StreamingResponse | JSONRespon
         state.runs[handed.id] = handed
     threading.Thread(
         target=_work,
-        args=(request.app, handed, plan.argv, str(plan.project)),
+        args=(request.app, handed, plan.argv, str(plan.project), actor),
         name=f"handoff-{handed.id[:8]}",
         daemon=True,
     ).start()
@@ -650,7 +659,9 @@ def _say_when_studio_is_busy(
         wait = BUSY_NOTICE_EVERY_SEC
 
 
-def _work(app: Any, handed: _Run, argv: list[str], project: str) -> None:
+def _work(
+    app: Any, handed: _Run, argv: list[str], project: str, actor: HostPerson | HostAgent
+) -> None:
     code = 1
     finished = threading.Event()
     threading.Thread(
@@ -663,6 +674,7 @@ def _work(app: Any, handed: _Run, argv: list[str], project: str) -> None:
         code = contextvars.Context().run(
             execute_command,
             argv,
+            actor=actor,
             cancel=handed.cancel.is_set,
             stdout=lambda text: handed.emit("out", s=text),
             stderr=lambda text: handed.emit("err", s=text),

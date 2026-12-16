@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from actors import HOST_PERSON
 from podcast_mcp.project.store import (
     ProjectStore,
     UnscopedProjectWriteError,
@@ -77,7 +78,8 @@ def test_dispatcher_commit_carries_a_dispatcher_grant(minimal_project) -> None:
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert result["ok"] is True
     counts = write_counts()

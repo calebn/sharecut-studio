@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from actors import HOST_PERSON
 from podcast_mcp.gui.assembler import build_project_view
 from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
@@ -322,7 +323,7 @@ def test_cli_accept_session_suggestion_uses_dispatcher_audit_and_preserves_error
     rows = DocumentSyncService.open(ws.path).store.commands_after(0)
     assert [row["type"] for row in rows] == ["AcceptSessionSuggestion"]
     assert rows[0]["role"] == "cli"
-    assert rows[0]["audit"]["actor_kind"] == "cli"
+    assert rows[0]["audit"]["actor_kind"] == "host_person"
     assert rows[0]["audit"]["outcome"] == "applied"
     saved = ws.reload()
     assert "audio_check_override" not in saved.history.entries[-1].params
@@ -348,7 +349,7 @@ def test_mcp_accept_session_suggestion_uses_dispatcher_and_agent_audit(
     rows = DocumentSyncService.open(ws.path).store.commands_after(0)
     assert [row["type"] for row in rows] == ["AcceptSessionSuggestion"]
     assert rows[0]["role"] == "agent"
-    assert rows[0]["audit"]["actor_kind"] == "agent"
+    assert rows[0]["audit"]["actor_kind"] == "host_agent"
     saved = ws.reload()
     assert "audio_check_override" not in saved.history.entries[-1].params
     assert all("audio_check_override" not in rec.params for rec in saved.editorial.edit_log)
@@ -440,7 +441,8 @@ def test_viewer_accept_session_suggestion_override_keeps_viewer_surface(ws) -> N
             client_id="viewer-1",
             client_seq=1,
             role="viewer",
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert reply["ok"] is True
 

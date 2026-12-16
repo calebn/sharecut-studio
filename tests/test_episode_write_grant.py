@@ -14,6 +14,7 @@ from mcp.client import Client
 from mcp.server import MCPServer
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON
 from podcast_mcp.cli.main import app as cli_app
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools import episode as episode_tools
@@ -234,13 +235,14 @@ def test_set_track_media_document_command_does_not_nest_submit_system(
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert reply["ok"] is True
     assert write_counts() == {WriteGrantKind.DISPATCHER.value: 1}
     rows = _journal_rows(seeded_project)
     assert [row["type"] for row in rows] == ["SetTrackMedia"]
-    assert rows[0]["audit"]["actor_kind"] == "host"
+    assert rows[0]["audit"]["actor_kind"] == "host_person"
 
 
 def test_episode_and_suggestion_services_and_gui_schemas_import_without_starlette() -> None:

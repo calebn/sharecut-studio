@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 import numpy as np
 import pytest
 
+from actors import HOST_PERSON
 from gated_track import transcribed_gate_project
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines import source_proxy_audio
@@ -1565,6 +1566,7 @@ def test_guest_document_certificate_recovery_after_derived_save(
             role="viewer",
         ),
         audience="guest",
+        actor=HOST_PERSON,
     )
     assert reply["ok"]
     recovery = sanitize_guest_document_event({"snapshot": service.document_snapshot()})["snapshot"]

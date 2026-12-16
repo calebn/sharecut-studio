@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 from mcp.client import Client
 
+from actors import HOST_PERSON, guest_actor
 from pause_policy_public_helpers import (
     configure,
     defaults,
@@ -570,7 +571,7 @@ def test_only_the_host_and_editors_can_submit_the_propose_tighten_command(tmp_pa
     )
     with pytest.raises(CodedPermissionError) as raised:
         DocumentSyncService.open(path).submit(
-            command, capabilities=capabilities_for_role("commenter")
+            command, actor=guest_actor(capabilities_for_role("commenter"))
         )
     assert raised.value.code == "share_capability_required"
     assert str(raised.value) == "share capabilities do not allow document command: ProposeTighten"
@@ -579,10 +580,12 @@ def test_only_the_host_and_editors_can_submit_the_propose_tighten_command(tmp_pa
     host = DocumentCommand(
         type="ProposeTighten", payload={}, client_id="host", client_seq=None, role="host"
     )
-    DocumentSyncService.open(path).submit(host)
+    DocumentSyncService.open(path).submit(host, actor=HOST_PERSON)
     assert _journal(path) == ["ProposeTighten"]
     editor = DocumentCommand(
         type="ProposeTighten", payload={}, client_id="mcp-agent", client_seq=None, role="guest"
     )
-    DocumentSyncService.open(path).submit(editor, capabilities=capabilities_for_role("editor"))
+    DocumentSyncService.open(path).submit(
+        editor, actor=guest_actor(capabilities_for_role("editor"))
+    )
     assert _journal(path) == ["ProposeTighten", "ProposeTighten"]

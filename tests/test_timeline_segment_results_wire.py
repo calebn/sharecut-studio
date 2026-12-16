@@ -5,6 +5,7 @@ import json
 import pytest
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON
 from podcast_mcp.cli.main import app
 from podcast_mcp.edits.timeline_ops import PasteRejectedError
 from podcast_mcp.models import (
@@ -146,7 +147,8 @@ def _cli(minimal_project, *args: str):
 
 def _submit(minimal_project, type_: str, payload: dict) -> dict:
     out = DocumentSyncService.open(minimal_project).submit(
-        DocumentCommand(type=type_, payload=payload, client_id="c", role="viewer", client_seq=1)
+        DocumentCommand(type=type_, payload=payload, client_id="c", role="viewer", client_seq=1),
+        actor=HOST_PERSON,
     )
     return out["command"]["payload"]["result"]
 

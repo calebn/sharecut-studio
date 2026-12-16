@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, urlparse
 
 import pytest
 
+from actors import CLI_PERSON
 from podcast_mcp.cli import context as cli_context
 from podcast_mcp.models import EPISODE_PROJECT_FILENAME, EpisodeProject, load_project, save_project
 from podcast_mcp.project.io import RETIRED_PROJECT_FILENAME
@@ -385,6 +386,7 @@ def test_a_studio_that_goes_silent_after_the_ping_is_lost_not_bypassed(
             argv=["status"],
             project=str(project),
             cwd=str(project),
+            actor=CLI_PERSON,
             out=io.StringIO(),
             err=io.StringIO(),
         )
@@ -410,6 +412,7 @@ def test_a_dropped_handoff_response_is_uncertain_even_before_start_event(
             argv=["comment", "add"],
             project=str(project),
             cwd=str(project.parent),
+            actor=CLI_PERSON,
             out=io.StringIO(),
             err=io.StringIO(),
         )
@@ -455,6 +458,7 @@ def test_only_defined_pre_execution_responses_are_refusals(
             argv=["comment", "add"],
             project=str(project),
             cwd=str(project.parent),
+            actor=CLI_PERSON,
             out=io.StringIO(),
             err=io.StringIO(),
         )
@@ -492,6 +496,7 @@ def test_a_deeply_nested_refusal_body_is_reported_as_uncertain(
             argv=["comment", "add"],
             project=str(project),
             cwd=str(project.parent),
+            actor=CLI_PERSON,
             out=io.StringIO(),
             err=io.StringIO(),
         )
@@ -514,6 +519,7 @@ def test_post_transport_error_does_not_expose_exception_text(
             argv=["comment", "add"],
             project=str(project),
             cwd=str(project.parent),
+            actor=CLI_PERSON,
             out=io.StringIO(),
             err=io.StringIO(),
         )
@@ -1158,6 +1164,7 @@ def test_an_os_level_run_request_timeout_is_lost_not_bypassed(
             argv=["status"],
             project=str(project),
             cwd=str(project),
+            actor=CLI_PERSON,
             out=io.StringIO(),
             err=io.StringIO(),
         )

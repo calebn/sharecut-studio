@@ -5,6 +5,7 @@ import json
 import pytest
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON, guest_actor
 from podcast_mcp.cli.main import app
 from podcast_mcp.edits.transcript_correct import TranscriptTextChangedError
 from podcast_mcp.edits.transcript_replace import plan_transcript_replacement
@@ -178,7 +179,7 @@ def test_preview_route_and_durable_batch_command_share_the_service(minimal_proje
                 role="guest",
                 client_seq=1,
             ),
-            capabilities=["edit"],
+            actor=guest_actor(["edit"]),
         )
     result = sync.submit(
         DocumentCommand(
@@ -187,7 +188,8 @@ def test_preview_route_and_durable_batch_command_share_the_service(minimal_proje
             client_id="host",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert result["command"]["payload"]["result"]["replaced"] == 3
     assert ws.project.transcripts[1].words[0].text == "\u2018Mira\u2019"
@@ -512,7 +514,8 @@ def _sync_only(ws, preview, only, seq=1):
             client_id="host",
             role="viewer",
             client_seq=seq,
-        )
+        ),
+        actor=HOST_PERSON,
     )
 
 

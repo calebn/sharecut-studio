@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from typer.testing import CliRunner
 
+from actors import guest_actor
 from podcast_mcp.cli.main import app
 from podcast_mcp.config.defaults import bundled_defaults, unsure_word_confidence
 from podcast_mcp.edits.transcript_correct import list_low_confidence
@@ -343,8 +344,8 @@ def test_an_editor_guest_cannot_cut_unsure_words_in_bulk_by_leaving_the_flag_off
     svc = DocumentSyncService.open(ws.path)
     outcome = svc.submit(
         _guest(["clean", "uncle"], skip_unsure=False),
-        capabilities=capabilities_for_role("editor"),
-        range_policy="apply",
+        actor=guest_actor(capabilities_for_role("editor")),
+        intent="apply",
     )
     assert [h["reason"] for h in host_command_result(outcome)["held"]] == ["unsure_word"]
     assert {e.id for e in load_project(ws.path).edit_decisions} == {"uncle", "edge"}
@@ -354,7 +355,7 @@ def test_an_editor_guest_naming_one_cut_still_cuts_it(tmp_path):
     ws = _open(tmp_path)
     svc = DocumentSyncService.open(ws.path)
     svc.submit(
-        _guest(["uncle"]), capabilities=capabilities_for_role("editor"), range_policy="apply"
+        _guest(["uncle"]), actor=guest_actor(capabilities_for_role("editor")), intent="apply"
     )
     assert [e.id for e in load_project(ws.path).edit_decisions] == ["clean", "edge"]
 
@@ -365,8 +366,8 @@ def test_a_commenter_cannot_approve_at_all(tmp_path):
     with pytest.raises(PermissionError, match="ApproveEdits"):
         svc.submit(
             _guest(["clean", "uncle"]),
-            capabilities=capabilities_for_role("commenter"),
-            range_policy="apply",
+            actor=guest_actor(capabilities_for_role("commenter")),
+            intent="apply",
         )
 
 

@@ -22,6 +22,7 @@ from podcast_mcp.models import (
     TranscriptWord,
     save_project,
 )
+from podcast_mcp.models.actor import HostPerson
 from podcast_mcp.models.episode import (
     AutomationEnvelope,
     AutomationPoint,
@@ -31,7 +32,6 @@ from podcast_mcp.models.episode import (
 )
 from podcast_mcp.services.document import HistoryService
 from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
-from podcast_mcp.services.document_sync.commands import actor_for_host_role
 
 TRACK_IDS = ("a", "b", "c")
 COMMENT_ID = "seed-comment"
@@ -153,8 +153,8 @@ def build_fixture_project(root: Path) -> Path:
             role="viewer",
             client_seq=None,
         ),
-        actor=actor_for_host_role("viewer", "seed"),
-        range_policy="apply",
+        actor=HostPerson("studio", "seed"),
+        intent="apply",
     )
     HistoryService(svc.ws).save_snapshot(SNAPSHOT_NAME)
     return path

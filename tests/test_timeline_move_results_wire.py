@@ -5,6 +5,7 @@ import json
 import pytest
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON
 from podcast_mcp.cli.main import app
 from podcast_mcp.models import (
     Clip,
@@ -329,7 +330,8 @@ def test_submit_insert_gap_result_wire(ws, minimal_project):
             client_id="c",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     result = out["command"]["payload"]["result"]
     _pin(
@@ -348,7 +350,8 @@ def test_submit_move_clips_result_wire(ws, minimal_project):
             client_id="c",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     result = out["command"]["payload"]["result"]
     _pin(

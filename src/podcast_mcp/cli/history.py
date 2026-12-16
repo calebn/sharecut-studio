@@ -76,7 +76,6 @@ def undo_cmd(
             _move_payload(rerender, expected_head),
             unguarded=expected_head is None,
             client_id="cli",
-            role="cli",
         )
     except _MOVE_ERRORS as exc:
         typer.echo(describe_error(exc), err=True)
@@ -99,7 +98,6 @@ def redo_cmd(
             _move_payload(rerender, expected_head),
             unguarded=expected_head is None,
             client_id="cli",
-            role="cli",
         )
     except _MOVE_ERRORS as exc:
         typer.echo(describe_error(exc), err=True)
@@ -146,7 +144,6 @@ def history_restore(
             payload,
             unguarded=expected_head is None,
             client_id="cli",
-            role="cli",
         )
     except _MOVE_ERRORS as exc:
         typer.echo(describe_error(exc), err=True)
@@ -161,7 +158,7 @@ def _snapshot_command(
     project: Path, command: DocumentCommandType, payload: dict[str, object]
 ) -> None:
     try:
-        result = submit_host_history_command(project, command, payload, client_id="cli", role="cli")
+        result = submit_host_history_command(project, command, payload, client_id="cli")
     except ValueError as exc:
         typer.echo(describe_error(exc), err=True)
         raise typer.Exit(1) from exc

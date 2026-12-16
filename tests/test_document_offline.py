@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
+from actors import guest_actor
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import Clip, MediaAsset, Track, TrackRole, load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
@@ -66,8 +67,8 @@ def test_same_seq_idempotent(minimal_project, sample_wav):
         client_seq=1,
         command_id="cmd-1",
     )
-    r1 = svc.submit(cmd, capabilities=capabilities_for_role("commenter"))
-    r2 = svc.submit(cmd, capabilities=capabilities_for_role("commenter"))
+    r1 = svc.submit(cmd, actor=guest_actor(capabilities_for_role("commenter")))
+    r2 = svc.submit(cmd, actor=guest_actor(capabilities_for_role("commenter")))
     assert r1["ok"] is True
     assert r2.get("idempotent") is True
     assert r1["server_seq"] == r2["server_seq"]

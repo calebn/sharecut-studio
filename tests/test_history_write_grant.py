@@ -156,7 +156,7 @@ async def test_mcp_history_tools_use_dispatcher_grant_and_journal_typed_rows(
     for row in rows[-4:]:
         assert row["client_id"] == "mcp-agent"
         assert row["role"] == "agent"
-        assert row["audit"]["actor_kind"] == "agent"
+        assert row["audit"]["actor_kind"] == "host_agent"
         assert row["audit"]["outcome"] == "applied"
         assert row["audit"]["file_before"] != row["audit"]["file_after"]
     assert rows[-4]["payload"]["expected_head_id"] == head_before_undo
@@ -292,5 +292,5 @@ def test_cli_history_commands_use_dispatcher_grant_and_journal_typed_rows(
     for row in rows[-4:]:
         assert row["client_id"] == "cli"
         assert row["role"] == "cli"
-        assert row["audit"]["actor_kind"] == "cli"
+        assert row["audit"]["actor_kind"] == "host_person"
         assert row["audit"]["outcome"] == "applied"

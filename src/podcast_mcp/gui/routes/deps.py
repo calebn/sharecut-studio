@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from fastapi import HTTPException, Query, Request, WebSocket
+from fastapi import Depends, HTTPException, Query, Request, WebSocket
 from fastapi.exception_handlers import http_exception_handler
 from filelock import Timeout
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -19,6 +19,7 @@ from starlette.requests import HTTPConnection
 from starlette.responses import JSONResponse, Response
 
 from podcast_mcp.gui.host_reveal import REVEAL_REFUSED
+from podcast_mcp.models.actor import HostPerson, acting_as
 from podcast_mcp.models.episode import ProjectUnreadableError
 from podcast_mcp.models.project_format import (
     ProjectVersionNewerError,
@@ -57,6 +58,7 @@ ERROR_CODE_HEADER = "X-Sharecut-Error-Code"
 NO_STORE = {"Cache-Control": "no-store"}
 SHARE_LOGIN_PATH = "/auth/login"
 PROJECT_NOT_FOUND_CODE = "project_not_found"
+STUDIO_PERSON = HostPerson("studio", "host-gui")
 
 
 def attachment_disposition(name: str) -> str:
@@ -368,17 +370,24 @@ def require_host(
         raise AccessDeniedError(decision.reason, code="authz_denied")
 
 
-def host_gate(request: Request) -> None:
+async def studio_actor() -> AsyncIterator[None]:
+    with acting_as(STUDIO_PERSON):
+        yield
+
+
+def host_gate(request: Request, _actor: None = Depends(studio_actor)) -> None:
     """``require_host`` as an include-time dependency."""
     require_host(request)
 
 
-def media_host_gate(request: Request) -> None:
+def media_host_gate(request: Request, _actor: None = Depends(studio_actor)) -> None:
     """``require_host`` as a route dependency for browser ``<audio>``/media URLs: header or ``token`` query."""
     require_host(request, sources=MEDIA_QUERY)
 
 
-def host_gate_for_client(request: Request, client_id: str = Query("viewer")) -> None:
+def host_gate_for_client(
+    request: Request, client_id: str = Query("viewer"), _actor: None = Depends(studio_actor)
+) -> None:
     """``require_host`` as a route dependency for the comment routes: ``client_id`` query, header token only."""
     require_host(request, client_id=client_id, sources=OWNER_API)
 

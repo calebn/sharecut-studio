@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from actors import HOST_PERSON
 from podcast_mcp.models import (
     MediaAsset,
     Track,
@@ -98,14 +99,16 @@ def _submit(project_path: Path, command_type: str, payload: dict) -> dict:
     reply = svc.submit(
         DocumentCommand(
             type=command_type, payload=payload, client_id="c1", role="viewer", client_seq=1
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert reply["ok"]
     result = reply["command"]["payload"]["result"]
     retry = svc.submit(
         DocumentCommand(
             type=command_type, payload=payload, client_id="c1", role="viewer", client_seq=1
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert retry["command"]["payload"]["result"] == result
     return result
@@ -179,7 +182,8 @@ def test_unsuppressing_replies_with_suppressed_false(single_take) -> None:
             client_id="c1",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert_wire(
         reply["command"]["payload"]["result"],
@@ -209,7 +213,8 @@ def test_automatic_reply_on_single_take_reports_unlocked_and_still_suppressed(
             client_id="c1",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     result = reply["command"]["payload"]["result"]
     assert_wire(
@@ -355,7 +360,7 @@ def test_flag_replies_on_a_word_with_no_take_carry_null_source_id(no_take) -> No
             client_seq=3,
         ),
     ]
-    replies = [svc.submit(command) for command in commands]
+    replies = [svc.submit(command, actor=HOST_PERSON) for command in commands]
     assert all(reply["ok"] for reply in replies)
     suppressed, automatic, ignored = (reply["command"]["payload"]["result"] for reply in replies)
 

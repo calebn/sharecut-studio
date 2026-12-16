@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON
 from podcast_mcp.cli.main import app
 from podcast_mcp.engines.lane_words import requested_word_keys
 from podcast_mcp.gui.server import create_app
@@ -91,7 +92,7 @@ def _plane_submit(ws, command_type: str, payload: dict) -> dict:
     command = DocumentCommand(
         type=command_type, payload=payload, client_id="pin", role="agent", client_seq=None
     )
-    return DocumentSyncService(ws).submit(command)
+    return DocumentSyncService(ws).submit(command, actor=HOST_PERSON)
 
 
 def _invalid_payload(excinfo, loc: str) -> None:

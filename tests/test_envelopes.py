@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from actors import HOST_PERSON
 from podcast_mcp.edits.envelopes import envelope_matches_baseline, volume_envelope_baseline
 from podcast_mcp.models import AutomationEnvelope, AutomationPoint
 from podcast_mcp.services.app import ProjectWorkspace
@@ -119,7 +120,8 @@ def test_reordered_envelope_command_conflicts_without_overwrite(envelope_project
                     "points": [],
                     "expected_points": list(reversed(original)),
                 },
-            )
+            ),
+            actor=HOST_PERSON,
         )
     stored = ProjectWorkspace.open(envelope_project)
     assert volume_envelope_baseline(stored.project, "host") == original
@@ -211,7 +213,8 @@ def test_command_cannot_attach_envelope_after_track_deletion(envelope_project):
                     "points": [{"id": "orphan", "time": 0, "value": 1}],
                     "expected_points": [],
                 },
-            )
+            ),
+            actor=HOST_PERSON,
         )
     current = ProjectWorkspace.open(envelope_project)
     assert current.project.track_by_id("host") is None
@@ -325,7 +328,8 @@ def test_set_envelope_document_command_refuses_a_past_end_time(envelope_project)
                     "points": [{"id": "far", "time": 40.0, "value": 1.0}],
                     "expected_points": [],
                 },
-            )
+            ),
+            actor=HOST_PERSON,
         )
     assert _volume_times(envelope_project) == []
     assert service.document_snapshot()["server_seq"] == seq

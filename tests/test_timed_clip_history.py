@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from actors import HOST_PERSON
 from podcast_mcp.models import Clip, EpisodeProject, MediaAsset, Track, save_project
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
@@ -50,7 +51,7 @@ def _submit(path: Path, seq: int, kind: str, payload: dict) -> None:
     command = DocumentCommand(
         type=kind, payload=payload, client_id="timed-history", role="viewer", client_seq=seq
     )
-    assert DocumentSyncService.open(path).submit(command)["ok"]
+    assert DocumentSyncService.open(path).submit(command, actor=HOST_PERSON)["ok"]
 
 
 def _history(path: Path, seq: int, kind: str) -> None:

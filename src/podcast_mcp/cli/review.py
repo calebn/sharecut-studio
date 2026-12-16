@@ -100,7 +100,6 @@ def review_skip_session_suggestion_cmd(
             "SkipSessionSuggestion",
             {"suggestion_id": suggestion_id},
             client_id=cli_actor(),
-            role="cli",
         )
     except CodedError as exc:
         typer.echo(describe_error(exc), err=True)
@@ -149,7 +148,6 @@ def review_select_session_take_cmd(
             "SelectSessionTake",
             {"suggestion_id": suggestion_id, "take_index": take},
             client_id=cli_actor(),
-            role="cli",
         )
     except CodedError as exc:
         typer.echo(describe_error(exc), err=True)
@@ -190,7 +188,6 @@ def review_accept_session_suggestion_cmd(
                         "override_audio_checks": override_checks,
                     },
                     client_id=cli_actor(),
-                    role="cli",
                 ),
                 what="this replace",
             )

@@ -7,6 +7,7 @@ import sqlite3
 import numpy as np
 import pytest
 
+from actors import HOST_PERSON, guest_actor
 from pause_policy_public_helpers import RATE, write_wav
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.timeline_ops import split_clips_at
@@ -130,7 +131,7 @@ def test_split_at_time_apply_via_document(minimal_project, dialogue_wav):
         role="viewer",
         client_seq=1,
     )
-    out = svc.submit(cmd, capabilities=None)
+    out = svc.submit(cmd, actor=HOST_PERSON)
     assert out["ok"]
     assert len(svc.ws.project.clips) > before
     assert not any(e.type == EditDecisionType.SPLIT for e in svc.ws.project.edit_decisions)
@@ -148,7 +149,7 @@ def test_split_at_time_extra_times_is_one_history_step(minimal_project, dialogue
         role="viewer",
         client_seq=1,
     )
-    out = svc.submit(cmd, capabilities=None)
+    out = svc.submit(cmd, actor=HOST_PERSON)
     assert out["ok"]
     host = sorted(
         (c for c in svc.ws.project.clips if c.track_id == "host"),
@@ -184,7 +185,7 @@ def test_split_at_time_suggest_proposes_every_edge(minimal_project, dialogue_wav
         role="guest",
         client_seq=1,
     )
-    out = svc.submit(cmd, capabilities=capabilities_for_role("commenter"))
+    out = svc.submit(cmd, actor=guest_actor(capabilities_for_role("commenter")))
     assert out["ok"]
     pending = [e for e in svc.ws.project.edit_decisions if e.type == EditDecisionType.SPLIT]
     assert sorted(e.start for e in pending) == [3.0, 6.0]
@@ -201,7 +202,7 @@ def test_split_at_time_suggest_proposes(minimal_project, dialogue_wav):
         role="guest",
         client_seq=1,
     )
-    out = svc.submit(cmd, capabilities=capabilities_for_role("commenter"))
+    out = svc.submit(cmd, actor=guest_actor(capabilities_for_role("commenter")))
     assert out["ok"]
     assert len(svc.ws.project.clips) == before_clips
     pending = [e for e in svc.ws.project.edit_decisions if e.type == EditDecisionType.SPLIT]
@@ -231,8 +232,8 @@ def test_guest_split_proposal_reply_flags_the_proposal_at_the_top(minimal_projec
     before_clips = len(svc.ws.project.clips)
     reply = svc.submit(
         _split_command("guest", "guest"),
-        capabilities=capabilities_for_role("commenter"),
         audience="guest",
+        actor=guest_actor(capabilities_for_role("commenter")),
     )
     assert reply["ok"]
     assert reply["split_outcome"] == {"kind": "suggested", "times": [5.0]}
@@ -248,13 +249,13 @@ def test_applied_single_split_reports_its_actual_boundary(
     _seed_dialogue_clips(minimal_project, dialogue_wav)
     svc = DocumentSyncService.open(minimal_project)
     command = _split_command("editor" if guest else "host", "guest" if guest else "viewer")
-    caps = capabilities_for_role("editor") if guest else None
     audience = "guest" if guest else "host"
-    reply = svc.submit(command, capabilities=caps, audience=audience)
+    actor = guest_actor(capabilities_for_role("editor")) if guest else HOST_PERSON
+    reply = svc.submit(command, audience=audience, actor=actor)
     seq = reply["server_seq"]
     clips = len(svc.ws.project.clips)
     if retry:
-        reply = svc.submit(command, capabilities=caps, audience=audience)
+        reply = svc.submit(command, audience=audience, actor=actor)
         assert reply["idempotent"] is True
         assert reply["server_seq"] == seq
         assert len(svc.ws.project.clips) == clips
@@ -283,13 +284,13 @@ def test_split_reply_reports_only_applied_times(minimal_project, dialogue_wav, r
         role="guest" if guest else "viewer",
         client_seq=1,
     )
-    caps = capabilities_for_role("editor") if guest else None
     audience = "guest" if guest else "host"
-    reply = svc.submit(command, capabilities=caps, audience=audience)
+    actor = guest_actor(capabilities_for_role("editor")) if guest else HOST_PERSON
+    reply = svc.submit(command, audience=audience, actor=actor)
     clips_after_first = len(svc.ws.project.clips)
     if retry:
         first_seq = reply["server_seq"]
-        reply = svc.submit(command, capabilities=caps, audience=audience)
+        reply = svc.submit(command, audience=audience, actor=actor)
         assert reply["idempotent"] is True
         assert reply["server_seq"] == first_seq
         assert len(svc.ws.project.clips) == clips_after_first
@@ -312,10 +313,14 @@ def test_guest_split_proposal_retry_keeps_proposal_status(minimal_project, dialo
     _seed_dialogue_clips(minimal_project, dialogue_wav)
     svc = DocumentSyncService.open(minimal_project)
     command = _split_command("guest", "guest")
-    reply = svc.submit(command, capabilities=capabilities_for_role("commenter"), audience="guest")
+    reply = svc.submit(
+        command, audience="guest", actor=guest_actor(capabilities_for_role("commenter"))
+    )
     seq = reply["server_seq"]
     clips = len(svc.ws.project.clips)
-    retry = svc.submit(command, capabilities=capabilities_for_role("commenter"), audience="guest")
+    retry = svc.submit(
+        command, audience="guest", actor=guest_actor(capabilities_for_role("commenter"))
+    )
     assert retry["idempotent"] is True
     assert retry["server_seq"] == seq
     assert retry["split_outcome"] == {"kind": "suggested", "times": [5.0]}
@@ -333,11 +338,13 @@ def test_recovered_split_does_not_invent_lost_result_facts(
     with monkeypatch.context() as patch:
         patch.setattr(svc.store, "_conn", FailingConnection(real, "INSERT INTO commands"))
         with pytest.raises(sqlite3.OperationalError):
-            svc.submit(command, capabilities=capabilities_for_role("editor"), audience="guest")
+            svc.submit(
+                command, audience="guest", actor=guest_actor(capabilities_for_role("editor"))
+            )
     clips = len(svc.ws.project.clips)
     recovered = DocumentSyncService.open(minimal_project)
     reply = recovered.submit(
-        command, capabilities=capabilities_for_role("editor"), audience="guest"
+        command, audience="guest", actor=guest_actor(capabilities_for_role("editor"))
     )
     assert reply["ok"]
     assert reply["idempotent"] is True
@@ -362,7 +369,7 @@ def test_delete_clip_apply_and_suggest(minimal_project, dialogue_wav):
         role="guest",
         client_seq=10,
     )
-    out = svc.submit(cmd, capabilities=capabilities_for_role("commenter"))
+    out = svc.submit(cmd, actor=guest_actor(capabilities_for_role("commenter")))
     assert out["ok"]
     pending = [e for e in svc.ws.project.edit_decisions if not e.applied]
     assert pending
@@ -376,7 +383,7 @@ def test_delete_clip_apply_and_suggest(minimal_project, dialogue_wav):
         role="viewer",
         client_seq=11,
     )
-    out2 = svc.submit(cmd2, capabilities=None)
+    out2 = svc.submit(cmd2, actor=HOST_PERSON)
     assert out2["ok"]
     assert other.id not in {c.id for c in svc.ws.project.clips}
 
@@ -398,7 +405,7 @@ def test_ripple_delete_clip_apply(minimal_project, dialogue_wav):
         role="viewer",
         client_seq=20,
     )
-    out = svc.submit(cmd, capabilities=capabilities_for_role("editor"))
+    out = svc.submit(cmd, actor=guest_actor(capabilities_for_role("editor")))
     assert out["ok"]
     assert svc.ws.project.timeline.duration_sec < before_dur
 
@@ -447,7 +454,7 @@ def test_ripple_delete_clip_suggest(minimal_project, dialogue_wav):
         role="guest",
         client_seq=30,
     )
-    out = svc.submit(cmd, capabilities=capabilities_for_role("commenter"))
+    out = svc.submit(cmd, actor=guest_actor(capabilities_for_role("commenter")))
     assert out["ok"]
     assert len(svc.ws.project.clips) == before
     assert any(not e.applied for e in svc.ws.project.edit_decisions)
@@ -470,7 +477,7 @@ def test_update_pending_split_and_skipped_track(minimal_project, dialogue_wav):
         role="guest",
         client_seq=40,
     )
-    svc.submit(cmd, capabilities=capabilities_for_role("commenter"))
+    svc.submit(cmd, actor=guest_actor(capabilities_for_role("commenter")))
     pending = next(e for e in svc.ws.project.edit_decisions if e.type == EditDecisionType.SPLIT)
     updated = EditService(svc.ws).update_pending(
         pending.id, start=4.5, end=4.5, snap=False, track_ids=["host"]
@@ -518,7 +525,7 @@ def test_delete_clip_via_clip_ids_payload(minimal_project, dialogue_wav):
         role="viewer",
         client_seq=50,
     )
-    out = svc.submit(cmd, capabilities=capabilities_for_role("editor"))
+    out = svc.submit(cmd, actor=guest_actor(capabilities_for_role("editor")))
     assert out["ok"]
     assert left.id not in {c.id for c in svc.ws.project.clips}
 
@@ -548,11 +555,11 @@ def test_two_edge_split_reports_the_surviving_first_right_piece(
         role="guest" if guest else "viewer",
         client_seq=1,
     )
-    caps = capabilities_for_role("editor") if guest else None
     audience = "guest" if guest else "host"
-    reply = svc.submit(command, capabilities=caps, audience=audience)
+    actor = guest_actor(capabilities_for_role("editor")) if guest else HOST_PERSON
+    reply = svc.submit(command, audience=audience, actor=actor)
     if retry:
-        reply = svc.submit(command, capabilities=caps, audience=audience)
+        reply = svc.submit(command, audience=audience, actor=actor)
     pieces = [
         next(c for c in svc.ws.project.clips if c.track_id == tid and c.timeline_start == first)
         for tid in targets
@@ -610,11 +617,11 @@ def test_repeated_target_keeps_every_surviving_piece_without_changing_the_mutati
         role="guest" if guest else "viewer",
         client_seq=1,
     )
-    caps = capabilities_for_role("editor") if guest else None
     audience = "guest" if guest else "host"
-    reply = svc.submit(command, capabilities=caps, audience=audience)
+    actor = guest_actor(capabilities_for_role("editor")) if guest else HOST_PERSON
+    reply = svc.submit(command, audience=audience, actor=actor)
     if retry:
-        reply = svc.submit(command, capabilities=caps, audience=audience)
+        reply = svc.submit(command, audience=audience, actor=actor)
     expected = [
         next(
             c
@@ -650,5 +657,5 @@ def test_commenter_invalid_primary_time_is_rejected_before_saving_a_proposal(
                 "client_seq": 1,
             }
         )
-        svc.submit(command, capabilities=capabilities_for_role("commenter"), audience="guest")
+        svc.submit(command, audience="guest", actor=guest_actor(capabilities_for_role("commenter")))
     assert len(svc.ws.project.edit_decisions) == before

@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON
 from podcast_mcp.cli.main import app as cli_app
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.gui.server import create_app
@@ -304,7 +305,8 @@ def test_atomic_batch_import_single_multi_and_replace_with_1_step_undo_redo_acro
             client_id="tab-host",
             role="viewer",
             client_seq=3,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     ws_after_undo = ProjectWorkspace.open(project_path)
     assert [t.id for t in ws_after_undo.project.tracks] == ["host", "guest"]
@@ -323,7 +325,8 @@ def test_atomic_batch_import_single_multi_and_replace_with_1_step_undo_redo_acro
             client_id="tab-host",
             role="viewer",
             client_seq=4,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     ws_after_redo = ProjectWorkspace.open(project_path)
     assert [t.id for t in ws_after_redo.project.tracks] == ["host", "guest", "host_2"]
@@ -537,7 +540,8 @@ def test_commit_failure_rolls_back_only_newly_published_raw_files(
                 client_id="tab-host",
                 role="viewer",
                 client_seq=1,
-            )
+            ),
+            actor=HOST_PERSON,
         )
 
     assert pre_existing.is_file()
@@ -613,7 +617,8 @@ def test_crash_point_3_saved_without_journal_reconciles_cleans_staging_and_dedup
             role="viewer",
             client_seq=1,
             command_id="cmd-crash-3",
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert retry["ok"] is True
     assert retry.get("idempotent") is True
@@ -660,7 +665,8 @@ def test_crash_point_4_after_journal_append_retry_is_idempotent_and_cleans_stagi
             role="viewer",
             client_seq=1,
             command_id="cmd-crash-4",
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert first["ok"] is True
     assert first.get("idempotent") is not True
@@ -680,7 +686,8 @@ def test_crash_point_4_after_journal_append_retry_is_idempotent_and_cleans_stagi
             role="viewer",
             client_seq=1,
             command_id="cmd-crash-4",
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert retry["ok"] is True
     assert retry.get("idempotent") is True

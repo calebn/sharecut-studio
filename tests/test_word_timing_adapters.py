@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON, guest_actor
 from podcast_mcp.cli.main import app
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.transcript_timing import TranscriptTimingChangedError, WordTimingTarget
@@ -87,8 +88,8 @@ def test_timing_command_audio_projection_stale_and_guest_denial(timing_workspace
     )
     service = DocumentSyncService.open(ws.path)
     with pytest.raises(PermissionError):
-        service.submit(timing_command(context), capabilities=["edit", "suggest"])
-    result = service.submit(timing_command(context))
+        service.submit(timing_command(context), actor=guest_actor(["edit", "suggest"]))
+    result = service.submit(timing_command(context), actor=HOST_PERSON)
     assert result["type"] == "Applied"
     assert result["snapshot"]["delta"]["projection"] == "transcript_audio"
     snapshot = service.document_snapshot(projection="transcript_audio")
@@ -98,7 +99,7 @@ def test_timing_command_audio_projection_stale_and_guest_denial(timing_workspace
     assert persisted.transcripts[0].words[0].start == 1.25
     assert persisted.transcripts[1].words[0].start == 1
     with pytest.raises(DocumentConflictError):
-        service.submit(timing_command(context, seq=2))
+        service.submit(timing_command(context, seq=2), actor=HOST_PERSON)
 
 
 def test_context_route_validation_stale_missing_and_host_auth(timing_workspace, monkeypatch):

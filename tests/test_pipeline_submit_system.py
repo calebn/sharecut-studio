@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 
+from actors import HOST_PERSON
 from podcast_mcp.engines.reconciliation_state import (
     audio_state_fingerprint,
     mark_reconciliation_fresh,
@@ -174,7 +175,8 @@ def test_set_envelopes_direct_uses_submit_system_and_document_command_keeps_sing
             client_id="tab-1",
             role="editor",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert reply["ok"] is True
     assert write_counts() == {"dispatcher": 1}

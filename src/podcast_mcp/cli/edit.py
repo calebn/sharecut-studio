@@ -26,6 +26,7 @@ from podcast_mcp.edits.edit_reasons import NL_RANGE_REASON
 from podcast_mcp.edits.source_removals import STALE_REASON, cut_label
 from podcast_mcp.edits.tighten_intensity import normalize_tighten_intensity
 from podcast_mcp.models import EditMode, FadeCurve
+from podcast_mcp.models.actor import Intent
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
     POOL_WAIT_SEC,
@@ -51,7 +52,7 @@ def _cli_submit(
     command_type: document_sync.DocumentCommandType,
     payload: dict[str, Any],
     *,
-    range_policy: str = "propose",
+    intent: Intent | None = None,
 ) -> dict[str, Any]:
     return dict(
         document_sync.submit_host_command_result(
@@ -59,8 +60,7 @@ def _cli_submit(
             command_type,
             payload,
             client_id=cli_actor(),
-            role="cli",
-            range_policy=range_policy,
+            intent=intent,
         )
     )
 
@@ -308,7 +308,7 @@ def edit_approve_cmd(
                 "override_audio_checks": override,
                 "skip_unsure": bulk,
             },
-            range_policy="apply",
+            intent="apply",
         )
     if "count" not in result:
         require_cut_applied(lambda: result)
@@ -477,7 +477,7 @@ def edit_reject_cmd(
         project,
         "RejectEdits",
         {"ids": [x.strip() for x in ids.split(",") if x.strip()]},
-        range_policy="apply",
+        intent="apply",
     )
     typer.echo(f"Removed {result['count']} edit(s).")
 
@@ -776,7 +776,7 @@ def edit_delete_clips_cmd(
         return dict(
             document_sync.host_command_result(
                 document_sync.submit_host_document_command(
-                    project, "DeleteClip", payload, client_id=cli_actor(), role="cli"
+                    project, "DeleteClip", payload, client_id=cli_actor()
                 )
             )
         )

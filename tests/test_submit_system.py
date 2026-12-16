@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from actors import HOST_PERSON
 from podcast_mcp.models import (
     EpisodeProject,
     Transcript,
@@ -157,7 +158,8 @@ def test_submit_system_save_merged_merges_concurrent_command_without_conflict(
             client_id="tab-1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert concurrent["ok"] is True
     reset_write_counts_for_tests()
@@ -308,7 +310,8 @@ def test_submit_system_crash_after_commit_reconciles_on_next_submit(
             client_id="tab-1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert reply["server_seq"] == 2
     recovered = svc.store.command_at(1)
@@ -375,7 +378,8 @@ def test_submit_system_mutate_undo_restores_editable_state_and_keeps_last_comman
             client_id="tab-1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert reply["server_seq"] == 3
     recovered = svc.store.command_at(2)

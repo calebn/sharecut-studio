@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from actors import HOST_PERSON
 from podcast_mcp.edits import verdict_cache
 from podcast_mcp.engines import room_tone
 from podcast_mcp.gui.routes import handoff
@@ -643,7 +644,8 @@ def test_participant_timeout_restores_usable_generation_and_rejects_stale_token(
                 client_id="c-timeout",
                 role="host",
                 client_seq=1,
-            )
+            ),
+            actor=HOST_PERSON,
         )
         assert res["ok"] is True
         assert (ws_dir / "raw" / "host.wav").read_bytes() == media_before
@@ -707,7 +709,8 @@ def _seed_rich_episode_state(ep: Path) -> dict[str, Any]:
             client_id="c-relocate",
             role="host",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     doc_cmd_id = doc_res["command"]["command_id"]
     doc_seq = doc_res["server_seq"]
@@ -912,7 +915,8 @@ def test_draining_workspace_a_never_blocks_workspace_b(tmp_path: Path) -> None:
                 client_id="c-b",
                 role="host",
                 client_seq=1,
-            )
+            ),
+            actor=HOST_PERSON,
         )
         assert reply["ok"] is True
 

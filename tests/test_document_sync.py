@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from filelock import Timeout
 from pydantic import ValidationError
 
+from actors import HOST_PERSON
 from history_helpers import history_move
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
@@ -78,7 +79,7 @@ def test_document_add_comment_and_idempotent(minimal_project):
         role="viewer",
         client_seq=1,
     )
-    result = svc.submit(cmd)
+    result = svc.submit(cmd, actor=HOST_PERSON)
     assert result["ok"]
     assert result["type"] == "Applied"
     assert len(_current_projection(svc, result)["comments"]) == 1
@@ -94,7 +95,7 @@ def test_document_add_comment_and_idempotent(minimal_project):
         for g in groups
     )
 
-    again = svc.submit(cmd)
+    again = svc.submit(cmd, actor=HOST_PERSON)
     assert again.get("idempotent") is True
     assert len(_current_projection(svc, again)["comments"]) == 1
 
@@ -114,8 +115,8 @@ def test_a_command_applies_on_top_of_a_change_saved_since_open(minimal_project):
             client_seq=seq,
         )
 
-    assert first.submit(add(1, "first"))["ok"]
-    assert second.submit(add(2, "second"))["ok"]
+    assert first.submit(add(1, "first"), actor=HOST_PERSON)["ok"]
+    assert second.submit(add(2, "second"), actor=HOST_PERSON)["ok"]
     saved = ProjectWorkspace.open(minimal_project).project
     assert sorted(c.body for c in saved.review.comments) == ["first", "second"]
 
@@ -133,7 +134,8 @@ def test_document_reply_via_command(minimal_project):
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     cid = _current_projection(svc, add)["comments"][0]["id"]
     reply = svc.submit(
@@ -143,7 +145,8 @@ def test_document_reply_via_command(minimal_project):
             client_id="c1",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert len(_current_projection(svc, reply)["comments"][0]["replies"]) == 1
 
@@ -166,7 +169,8 @@ def _undoable_rejection(minimal_project):
     svc.submit(
         DocumentCommand(
             type="RejectEdits", payload={"ids": ["d1"]}, client_id="c1", role="viewer", client_seq=1
-        )
+        ),
+        actor=HOST_PERSON,
     )
     return svc
 
@@ -184,7 +188,8 @@ def test_document_history_move_render_failure_is_a_conflict_with_the_advice(
                 client_id="c1",
                 role="viewer",
                 client_seq=2,
-            )
+            ),
+            actor=HOST_PERSON,
         )
 
     def failing_render(_project):
@@ -201,7 +206,8 @@ def test_document_history_move_render_failure_is_a_conflict_with_the_advice(
                     client_id="c1",
                     role="viewer",
                     client_seq=3,
-                )
+                ),
+                actor=HOST_PERSON,
             )
     # The render's own error stays on the host (log + cause), never in the 409's message.
     assert "ffmpeg failed" not in str(exc.value)
@@ -220,7 +226,8 @@ def test_document_history_move_merge_conflict_is_a_conflict_with_the_advice(mini
                     client_id="c1",
                     role="viewer",
                     client_seq=2,
-                )
+                ),
+                actor=HOST_PERSON,
             )
 
 
@@ -247,7 +254,8 @@ def test_document_undo_redo_history(minimal_project):
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert rejected["ok"]
     assert _current_projection(svc, rejected)["history"]["can_undo"] is True
@@ -259,13 +267,13 @@ def test_document_undo_redo_history(minimal_project):
         role="viewer",
         client_seq=2,
     )
-    undo = svc.submit(undo_cmd)
+    undo = svc.submit(undo_cmd, actor=HOST_PERSON)
     assert undo["ok"]
     assert _current_projection(svc, undo)["history"]["can_redo"] is True
     ws_after_undo = ProjectWorkspace.open(minimal_project)
     assert any(e.id == "d1" for e in ws_after_undo.project.edit_decisions)
 
-    again = svc.submit(undo_cmd)
+    again = svc.submit(undo_cmd, actor=HOST_PERSON)
     assert again.get("idempotent") is True
 
     redo = svc.submit(
@@ -275,7 +283,8 @@ def test_document_undo_redo_history(minimal_project):
             client_id="c1",
             role="viewer",
             client_seq=3,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert _current_projection(svc, redo)["history"]["can_undo"] is True
     ws_after_redo = ProjectWorkspace.open(minimal_project)
@@ -334,7 +343,8 @@ def test_document_reject_and_approve_edits(minimal_project, ten_second_silence_w
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert rejected["ok"]
     assert rejected["command"]["payload"]["result"]["count"] == 1
@@ -346,7 +356,8 @@ def test_document_reject_and_approve_edits(minimal_project, ten_second_silence_w
             client_id="c1",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert approved["ok"]
     assert approved["command"]["payload"]["result"]["count"] == 1
@@ -402,7 +413,8 @@ def test_document_update_pending_then_restore_the_applied_cut(
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert nudged["ok"]
     assert nudged["command"]["payload"]["result"]["edit"]["start"] == 2.1
@@ -414,7 +426,8 @@ def test_document_update_pending_then_restore_the_applied_cut(
             client_id="c1",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert approved["ok"]
     ws2 = ProjectWorkspace.open(minimal_project)
@@ -428,7 +441,8 @@ def test_document_update_pending_then_restore_the_applied_cut(
             client_id="c1",
             role="viewer",
             client_seq=3,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert restored["ok"]
     assert restored["command"]["payload"]["result"]["status"] == "restored"
@@ -486,7 +500,8 @@ def test_document_set_clip_fade_join_and_recommendations(minimal_project):
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert faded["ok"]
     fade_snap = _current_projection(svc, faded)
@@ -506,7 +521,8 @@ def test_document_set_clip_fade_join_and_recommendations(minimal_project):
             client_id="c1",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert joined["ok"]
     join_snap = _current_projection(svc, joined)
@@ -523,7 +539,8 @@ def test_document_set_clip_fade_join_and_recommendations(minimal_project):
             client_id="c1",
             role="viewer",
             client_seq=3,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert applied["ok"]
     rec_snap = _current_projection(svc, applied)
@@ -564,7 +581,8 @@ def test_document_set_effect_bypass(minimal_project):
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert out["ok"]
     fx_snap = _current_projection(svc, out)
@@ -625,7 +643,8 @@ def test_document_correct_transcript_word_rejects_stale_expected_text(minimal_pr
                 client_id="c1",
                 role="viewer",
                 client_seq=1,
-            )
+            ),
+            actor=HOST_PERSON,
         )
 
     ws_after = ProjectWorkspace.open(minimal_project)
@@ -646,7 +665,8 @@ def test_document_correct_transcript_word_rejects_stale_expected_text(minimal_pr
             client_id="c1",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert applied["ok"]
     assert ProjectWorkspace.open(minimal_project).project.transcripts[0].words[0].text == "the"
@@ -672,7 +692,8 @@ def test_document_correct_transcript_phrase_rejects_stale_expected_text(minimal_
                 client_id="c1",
                 role="viewer",
                 client_seq=1,
-            )
+            ),
+            actor=HOST_PERSON,
         )
 
     ws_after = ProjectWorkspace.open(minimal_project)
@@ -694,7 +715,8 @@ def test_document_correct_transcript_phrase_rejects_stale_expected_text(minimal_
             client_id="c1",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert applied["ok"]
     texts_final = [
@@ -720,7 +742,8 @@ def test_document_correct_transcript_without_expected_text_keeps_behavior(minima
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert phrase["ok"]
 
@@ -731,7 +754,8 @@ def test_document_correct_transcript_without_expected_text_keeps_behavior(minima
             client_id="c1",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert unguarded["ok"]
     assert ProjectWorkspace.open(minimal_project).project.transcripts[0].words[0].text == "The"
@@ -962,7 +986,8 @@ def test_document_set_word_suppressed_rejects_stale_expected_text(minimal_projec
                 client_id="c1",
                 role="viewer",
                 client_seq=1,
-            )
+            ),
+            actor=HOST_PERSON,
         )
 
     ws_after = ProjectWorkspace.open(minimal_project)
@@ -982,7 +1007,8 @@ def test_document_set_word_suppressed_rejects_stale_expected_text(minimal_projec
             client_id="c1",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert applied["ok"]
     assert ProjectWorkspace.open(minimal_project).project.transcripts[0].words[0].suppressed is True
@@ -1008,7 +1034,8 @@ def test_document_set_words_ignored_rejects_stale_expected_text(minimal_project)
                 client_id="c1",
                 role="viewer",
                 client_seq=1,
-            )
+            ),
+            actor=HOST_PERSON,
         )
 
     ws_after = ProjectWorkspace.open(minimal_project)
@@ -1029,7 +1056,8 @@ def test_document_set_words_ignored_rejects_stale_expected_text(minimal_project)
             client_id="c1",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert applied["ok"]
     words_after = ProjectWorkspace.open(minimal_project).project.transcripts[0].words
@@ -1048,7 +1076,8 @@ def test_document_suppress_and_ignore_without_expected_text_keep_behavior(minima
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert suppressed["ok"]
     assert ProjectWorkspace.open(minimal_project).project.transcripts[0].words[0].suppressed is True
@@ -1065,7 +1094,8 @@ def test_document_suppress_and_ignore_without_expected_text_keep_behavior(minima
             client_id="c1",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert ignored["ok"]
     assert ProjectWorkspace.open(minimal_project).project.transcripts[0].words[1].ignored is True
@@ -1144,7 +1174,8 @@ def test_document_correct_and_suppress_transcript(minimal_project):
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert corrected["ok"]
     corr_snap = _current_projection(svc, corrected)
@@ -1168,7 +1199,8 @@ def test_document_correct_and_suppress_transcript(minimal_project):
             client_id="c1",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert phrase["ok"]
     ws3 = ProjectWorkspace.open(minimal_project)
@@ -1184,7 +1216,8 @@ def test_document_correct_and_suppress_transcript(minimal_project):
             client_id="c1",
             role="viewer",
             client_seq=3,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert suppressed["ok"]
     ws4 = ProjectWorkspace.open(minimal_project)
@@ -1198,7 +1231,8 @@ def test_document_correct_and_suppress_transcript(minimal_project):
             client_id="c1",
             role="viewer",
             client_seq=4,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert unsuppressed["ok"]
     ws5 = ProjectWorkspace.open(minimal_project)
@@ -1218,7 +1252,8 @@ def test_document_set_transcript_word_automatic(minimal_project):
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert suppressed["ok"]
     ws = ProjectWorkspace.open(minimal_project)
@@ -1232,7 +1267,8 @@ def test_document_set_transcript_word_automatic(minimal_project):
                 client_id="c1",
                 role="viewer",
                 client_seq=2,
-            )
+            ),
+            actor=HOST_PERSON,
         )
     ws = ProjectWorkspace.open(minimal_project)
     assert ws.project.transcripts[0].words[0].audibility_locked is True
@@ -1244,7 +1280,8 @@ def test_document_set_transcript_word_automatic(minimal_project):
             client_id="c1",
             role="viewer",
             client_seq=3,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert automatic["ok"]
     ws = ProjectWorkspace.open(minimal_project)
@@ -1278,7 +1315,8 @@ def test_document_suppress_edge_word_stays_in_detail_patch_and_unsuppresses(mini
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert suppressed["ok"]
     patch = _current_projection(svc, suppressed)["patch"]
@@ -1302,7 +1340,8 @@ def test_document_suppress_edge_word_stays_in_detail_patch_and_unsuppresses(mini
             client_id="c1",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert unsuppressed["ok"]
     patch2 = _current_projection(svc, unsuppressed)["patch"]
@@ -1330,7 +1369,8 @@ def test_document_suppress_every_word_keeps_suppressed_only_row_and_unsuppresses
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     suppressed = svc.submit(
         DocumentCommand(
@@ -1344,7 +1384,8 @@ def test_document_suppress_every_word_keeps_suppressed_only_row_and_unsuppresses
             client_id="c1",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert suppressed["ok"]
     patch = _current_projection(svc, suppressed)["patch"]
@@ -1368,7 +1409,8 @@ def test_document_suppress_every_word_keeps_suppressed_only_row_and_unsuppresses
             client_id="c1",
             role="viewer",
             client_seq=3,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert unsuppressed["ok"]
     patch2 = _current_projection(svc, unsuppressed)["patch"]
@@ -1415,7 +1457,8 @@ def test_document_set_transcript_words_ignored(minimal_project):
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert ignored["ok"]
     patch = _current_projection(svc, ignored)["patch"]
@@ -1440,7 +1483,8 @@ def test_document_set_transcript_words_ignored(minimal_project):
             client_id="c1",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert restored["ok"]
     ws3 = ProjectWorkspace.open(minimal_project)
@@ -1474,7 +1518,8 @@ def test_document_markers_envelope_and_suggest(envelope_project):
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert ch["ok"]
     moved = svc.submit(
@@ -1489,7 +1534,8 @@ def test_document_markers_envelope_and_suggest(envelope_project):
             client_id="c1",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert moved["ok"]
     ws2 = ProjectWorkspace.open(envelope_project)
@@ -1509,7 +1555,8 @@ def test_document_markers_envelope_and_suggest(envelope_project):
             client_id="c1",
             role="viewer",
             client_seq=3,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert env["ok"]
     env_snap = _current_projection(svc, env)
@@ -1535,7 +1582,8 @@ def test_document_markers_envelope_and_suggest(envelope_project):
             client_id="c1",
             role="viewer",
             client_seq=4,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert social["ok"]
     clip_id = social["command"]["payload"]["result"]["id"]
@@ -1546,7 +1594,8 @@ def test_document_markers_envelope_and_suggest(envelope_project):
             client_id="c1",
             role="viewer",
             client_seq=5,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert updated["ok"]
     deleted = svc.submit(
@@ -1556,7 +1605,8 @@ def test_document_markers_envelope_and_suggest(envelope_project):
             client_id="c1",
             role="viewer",
             client_seq=6,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert deleted["ok"]
 
@@ -1572,7 +1622,8 @@ def test_document_markers_envelope_and_suggest(envelope_project):
             client_id="c1",
             role="viewer",
             client_seq=7,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert suggested["ok"]
     ws4 = ProjectWorkspace.open(envelope_project)
@@ -1588,7 +1639,8 @@ def test_document_markers_envelope_and_suggest(envelope_project):
             client_id="c1",
             role="viewer",
             client_seq=8,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     ws5 = ProjectWorkspace.open(envelope_project)
     assert ws5.project.chapters == []
@@ -1620,7 +1672,8 @@ def test_document_set_envelope_accepts_new_points_with_explicit_baseline(envelop
             client_id="direct",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     logged_ids = [point["id"] for point in result["command"]["payload"]["points"]]
     assert len(set(logged_ids)) == 2
@@ -1658,7 +1711,8 @@ def test_document_set_envelope_rejects_stale_peer_without_mutation(envelope_proj
             client_id="first",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     expected = [
         {"id": "a", "time": 0.0, "value": 1.0},
@@ -1678,7 +1732,7 @@ def test_document_set_envelope_rejects_stale_peer_without_mutation(envelope_proj
         role="viewer",
         client_seq=1,
     )
-    second.submit(drag)
+    second.submit(drag, actor=HOST_PERSON)
     seq_after_drag = int(second.store.get_snapshot()["server_seq"])
     history_after_drag = HistoryService(ProjectWorkspace.open(envelope_project)).list_entries()
     with pytest.raises(DocumentConflictError, match="changed since this edit started"):
@@ -1696,13 +1750,14 @@ def test_document_set_envelope_rejects_stale_peer_without_mutation(envelope_proj
                 client_id="second",
                 role="viewer",
                 client_seq=1,
-            )
+            ),
+            actor=HOST_PERSON,
         )
     assert int(first.store.get_snapshot()["server_seq"]) == seq_after_drag
     assert (
         HistoryService(ProjectWorkspace.open(envelope_project)).list_entries() == history_after_drag
     )
-    replay = second.submit(drag)
+    replay = second.submit(drag, actor=HOST_PERSON)
     assert replay["idempotent"] is True
     second.submit(
         DocumentCommand(
@@ -1715,7 +1770,8 @@ def test_document_set_envelope_rejects_stale_peer_without_mutation(envelope_proj
             client_id="unrelated",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     stored = ProjectWorkspace.open(envelope_project).project.automation_envelopes
     host = next(envelope for envelope in stored if envelope.track_id == "host")
@@ -1814,7 +1870,8 @@ def test_document_snapshot_file_matches_project_meta(minimal_project):
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     meta = project_meta(Path(minimal_project))
     wire = {"mtime_ns": meta["mtime_ns"], "size": meta["size"]}
@@ -1838,8 +1895,8 @@ def test_submit_applied_chains_file_before_across_services(minimal_project):
             client_seq=seq,
         )
 
-    r1 = svc1.submit(add(1, "first"))
-    r2 = svc2.submit(add(2, "second"))
+    r1 = svc1.submit(add(1, "first"), actor=HOST_PERSON)
+    r2 = svc2.submit(add(2, "second"), actor=HOST_PERSON)
 
     assert r1["snapshot"]["file_before"] != r1["snapshot"]["file"]
     assert r2["snapshot"]["file_before"] == r1["snapshot"]["file"]
@@ -1861,11 +1918,11 @@ def test_submit_file_before_reflects_an_out_of_band_write(minimal_project):
             client_seq=seq,
         )
 
-    r1 = svc.submit(add(1, "first"))
+    r1 = svc.submit(add(1, "first"), actor=HOST_PERSON)
     st = os.stat(minimal_project)
     os.utime(minimal_project, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
 
-    r2 = svc.submit(add(2, "second"))
+    r2 = svc.submit(add(2, "second"), actor=HOST_PERSON)
     assert r2["snapshot"]["file_before"]["mtime_ns"] == st.st_mtime_ns + 5_000_000_000
     assert r2["snapshot"]["file_before"] != r1["snapshot"]["file"]
 
@@ -1889,7 +1946,8 @@ def test_submit_and_external_mutate_share_the_journal_write_lock(minimal_project
             client_id="c-lock",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     svc.publish_document_changed()
     assert entered == ["in", "in"]
@@ -1904,8 +1962,8 @@ def test_idempotent_retry_applied_carries_file_before(minimal_project):
         role="viewer",
         client_seq=1,
     )
-    first = svc.submit(cmd)
-    again = svc.submit(cmd)
+    first = svc.submit(cmd, actor=HOST_PERSON)
+    again = svc.submit(cmd, actor=HOST_PERSON)
 
     assert again["idempotent"] is True
     assert again["snapshot"]["file_before"] == first["snapshot"]["file"]
@@ -1929,7 +1987,8 @@ def test_document_snapshot_omits_file_when_revision_unknown(minimal_project, mon
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert "file_before" not in result["snapshot"]
 
@@ -1997,7 +2056,8 @@ def test_hub_fanout_document_applied(minimal_project, monkeypatch):
                     client_id="fanout-a",
                     role="viewer",
                     client_seq=1,
-                )
+                ),
+                actor=HOST_PERSON,
             )
             delivered()
         e1 = q1.get_nowait()
@@ -2102,7 +2162,8 @@ def test_document_publish_cross_process_head_sends_a_shell_head(minimal_project)
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert svc.publish_cross_process_head() is None
 
@@ -2167,7 +2228,7 @@ def test_external_mutate_rows_advance_server_seq_in_order(minimal_project):
     )
 
     svc = DocumentSyncService.open(minimal_project)
-    first = svc.submit(_comment("first"))
+    first = svc.submit(_comment("first"), actor=HOST_PERSON)
     assert first["server_seq"] == 1
 
     DocumentSyncService.open(minimal_project).publish_document_changed(
@@ -2176,7 +2237,7 @@ def test_external_mutate_rows_advance_server_seq_in_order(minimal_project):
     notify_shell_changed(minimal_project)
 
     svc2 = DocumentSyncService.open(minimal_project)
-    last = svc2.submit(_comment("second", client_id="c2"))
+    last = svc2.submit(_comment("second", client_id="c2"), actor=HOST_PERSON)
     assert last["server_seq"] == 4
 
     journal = _journal(svc2)
@@ -2293,7 +2354,7 @@ def test_external_mutate_journals_a_crash_saved_command_first(minimal_project):
     store._conn = FailingConnection(real, "INSERT INTO commands")  # type: ignore[assignment]
     try:
         with pytest.raises(sqlite3.OperationalError):
-            svc.submit(a)
+            svc.submit(a, actor=HOST_PERSON)
     finally:
         store._conn = real
     assert _journal(svc) == []
@@ -2308,7 +2369,7 @@ def test_external_mutate_journals_a_crash_saved_command_first(minimal_project):
     assert journal[1]["type"] == "ExternalMutate"
 
     retry = DocumentSyncService.open(minimal_project)
-    again = retry.submit(a)
+    again = retry.submit(a, actor=HOST_PERSON)
     assert again["idempotent"] is True
     assert len(_journal(retry)) == 2
 
@@ -2387,7 +2448,8 @@ def test_document_set_track_meta_snapshot_includes_history_groups(minimal_projec
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert added["ok"]
     result = svc.submit(
@@ -2397,7 +2459,8 @@ def test_document_set_track_meta_snapshot_includes_history_groups(minimal_projec
             client_id="c1",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert result["ok"]
     assert "tracks" in _current_projection(svc, result)["project"]
@@ -2481,7 +2544,8 @@ def test_submit_snapshot_dump_falls_back_to_shell(minimal_project, monkeypatch, 
                 client_id="c-dump",
                 role="viewer",
                 client_seq=1,
-            )
+            ),
+            actor=HOST_PERSON,
         )
     assert result["ok"]
     assert "project" in result["snapshot"]
@@ -2504,7 +2568,8 @@ def test_submit_snapshot_dump_tags_resync_when_shell_fails(minimal_project, monk
                 client_id="c-resync",
                 role="viewer",
                 client_seq=1,
-            )
+            ),
+            actor=HOST_PERSON,
         )
     assert result["ok"]
     assert result["snapshot"]["resync"] is True
@@ -2541,7 +2606,7 @@ def test_document_set_envelope_baseline_ignores_pan_listed_first(envelope_projec
     ]
     ws.save()
     DocumentSyncService.open(envelope_project).submit(
-        _set_envelope_command([{"id": "vol", "time": 0.0, "value": 0.5}])
+        _set_envelope_command([{"id": "vol", "time": 0.0, "value": 0.5}]), actor=HOST_PERSON
     )
     stored = ProjectWorkspace.open(envelope_project).project.automation_envelopes
     assert [(e.parameter, [p.id for p in e.points]) for e in stored] == [
@@ -2553,7 +2618,9 @@ def test_document_set_envelope_baseline_ignores_pan_listed_first(envelope_projec
 def test_document_set_envelope_rejects_baseline_for_missing_envelope(envelope_project):
     svc = DocumentSyncService.open(envelope_project)
     with pytest.raises(DocumentConflictError, match="not applied"):
-        svc.submit(_set_envelope_command([{"id": "ghost", "time": 0.0, "value": 1.0}]))
+        svc.submit(
+            _set_envelope_command([{"id": "ghost", "time": 0.0, "value": 1.0}]), actor=HOST_PERSON
+        )
     assert ProjectWorkspace.open(envelope_project).project.automation_envelopes == []
     assert svc.store.get_snapshot() is None
 
@@ -2603,8 +2670,10 @@ def _journal(svc):
 
 def test_legacy_retry_with_a_new_command_id_is_idempotent(minimal_project):
     svc = DocumentSyncService.open(minimal_project)
-    assert svc.submit(_comment("same"))["ok"]
-    again = svc.submit(_comment("same"))  # new command_id, same client_seq and payload
+    assert svc.submit(_comment("same"), actor=HOST_PERSON)["ok"]
+    again = svc.submit(
+        _comment("same"), actor=HOST_PERSON
+    )  # new command_id, same client_seq and payload
     assert again["idempotent"] is True
     assert len(again["snapshot"]["comments"]) == 1
     assert len(_journal(svc)) == 1
@@ -2612,18 +2681,18 @@ def test_legacy_retry_with_a_new_command_id_is_idempotent(minimal_project):
 
 def test_same_sequence_with_a_different_edit_is_a_conflict(minimal_project):
     svc = DocumentSyncService.open(minimal_project)
-    svc.submit(_comment("first"))
+    svc.submit(_comment("first"), actor=HOST_PERSON)
     with pytest.raises(DocumentSequenceConflictError):
-        svc.submit(_comment("second"))
+        svc.submit(_comment("second"), actor=HOST_PERSON)
     assert len(svc.ws.reload().comments) == 1
     assert len(_journal(svc)) == 1
 
 
 def test_reused_command_id_with_a_different_edit_is_a_conflict(minimal_project):
     svc = DocumentSyncService.open(minimal_project)
-    svc.submit(_comment("first", seq=1, command_id="fixed"))
+    svc.submit(_comment("first", seq=1, command_id="fixed"), actor=HOST_PERSON)
     with pytest.raises(DocumentSequenceConflictError):
-        svc.submit(_comment("second", seq=2, command_id="fixed"))
+        svc.submit(_comment("second", seq=2, command_id="fixed"), actor=HOST_PERSON)
     assert len(_journal(svc)) == 1
 
 
@@ -2666,7 +2735,7 @@ def test_concurrent_same_sequence_submits_apply_once(minimal_project):
     def replay():
         replay_worker.active = True
         try:
-            return second_svc.submit(_comment("same", command_id="fixed"))
+            return second_svc.submit(_comment("same", command_id="fixed"), actor=HOST_PERSON)
         finally:
             replay_worker.active = False
 
@@ -2681,7 +2750,9 @@ def test_concurrent_same_sequence_submits_apply_once(minimal_project):
         ThreadPoolExecutor(max_workers=2) as pool,
     ):
         try:
-            first = pool.submit(first_svc.submit, _comment("same", command_id="fixed"))
+            first = pool.submit(
+                first_svc.submit, _comment("same", command_id="fixed"), actor=HOST_PERSON
+            )
             assert entered.wait(timeout=5.0)
             second = pool.submit(replay)
             assert contended.wait(timeout=5.0)
@@ -2700,11 +2771,11 @@ def test_server_assigned_sequences_never_collide(minimal_project):
     svc = DocumentSyncService.open(minimal_project)
     first = _comment("one", seq=None)
     second = _comment("two", seq=None)
-    a = svc.submit(first)
-    b = svc.submit(second)
+    a = svc.submit(first, actor=HOST_PERSON)
+    b = svc.submit(second, actor=HOST_PERSON)
     assert a["command"]["client_seq"] == -1
     assert b["command"]["client_seq"] == -2
-    assert svc.submit(first)["idempotent"] is True
+    assert svc.submit(first, actor=HOST_PERSON)["idempotent"] is True
     assert len(_journal(svc)) == 2
 
 
@@ -2745,7 +2816,7 @@ def test_explicit_client_seq_must_be_positive():
 
 def test_submit_refuses_a_journal_row_claimed_outside_the_transaction(minimal_project):
     svc = DocumentSyncService.open(minimal_project)
-    svc.submit(_comment("first"))
+    svc.submit(_comment("first"), actor=HOST_PERSON)
     with (
         patch(
             "podcast_mcp.services.document_sync.service.existing_document_command",
@@ -2753,7 +2824,7 @@ def test_submit_refuses_a_journal_row_claimed_outside_the_transaction(minimal_pr
         ),
         pytest.raises(RuntimeError),
     ):
-        svc.submit(_comment("first"))
+        svc.submit(_comment("first"), actor=HOST_PERSON)
 
 
 def test_busy_journal_fails_the_command_before_the_project_changes(minimal_project):
@@ -2763,12 +2834,12 @@ def test_busy_journal_fails_the_command_before_the_project_changes(minimal_proje
     store._conn = FailingConnection(real, "BEGIN IMMEDIATE")  # type: ignore[assignment]
     try:
         with pytest.raises(sqlite3.OperationalError):
-            svc.submit(_comment("first"))
+            svc.submit(_comment("first"), actor=HOST_PERSON)
     finally:
         store._conn = real
     assert load_project(minimal_project).comments == []
     assert _journal(svc) == []
-    assert svc.submit(_comment("first"))["ok"]
+    assert svc.submit(_comment("first"), actor=HOST_PERSON)["ok"]
     assert [c.body for c in load_project(minimal_project).comments] == ["first"]
     assert len(_journal(svc)) == 1
 
@@ -2782,7 +2853,7 @@ def test_journal_insert_failure_after_apply_is_journaled_by_the_retry(minimal_pr
     store._conn = FailingConnection(real, "INSERT INTO commands")  # type: ignore[assignment]
     try:
         with pytest.raises(sqlite3.OperationalError):
-            svc.submit(cmd)
+            svc.submit(cmd, actor=HOST_PERSON)
     finally:
         store._conn = real
     assert [c.body for c in load_project(minimal_project).comments] == ["first"]
@@ -2793,7 +2864,7 @@ def test_journal_insert_failure_after_apply_is_journaled_by_the_retry(minimal_pr
     assert saved.command_id == cmd.command_id
 
     retry = DocumentSyncService.open(minimal_project)
-    result = retry.submit(cmd)
+    result = retry.submit(cmd, actor=HOST_PERSON)
     assert result["idempotent"] is True
     assert [c.body for c in load_project(minimal_project).comments] == ["first"]
     journal = _journal(retry)
@@ -2809,14 +2880,14 @@ def test_the_next_command_journals_an_edit_saved_without_its_row_first(minimal_p
     store._conn = FailingConnection(real, "INSERT INTO commands")  # type: ignore[assignment]
     try:
         with pytest.raises(sqlite3.OperationalError):
-            svc.submit(a)
+            svc.submit(a, actor=HOST_PERSON)
     finally:
         store._conn = real
     assert _journal(svc) == []
 
     svc2 = DocumentSyncService.open(minimal_project)
     b = _comment("from-b", seq=1, client_id="b")
-    result = svc2.submit(b)
+    result = svc2.submit(b, actor=HOST_PERSON)
     assert result["ok"]
     assert result.get("idempotent") is not True
 
@@ -2827,7 +2898,7 @@ def test_the_next_command_journals_an_edit_saved_without_its_row_first(minimal_p
     assert journal[1]["command_id"] == b.command_id
 
     retry = DocumentSyncService.open(minimal_project)
-    again = retry.submit(a)
+    again = retry.submit(a, actor=HOST_PERSON)
     assert again["idempotent"] is True
     assert len(_journal(retry)) == 2
     assert [c.body for c in load_project(minimal_project).comments] == ["from-a", "from-b"]
@@ -2842,7 +2913,7 @@ def test_a_failure_after_a_recovery_keeps_the_recovered_row(minimal_project):
     store._conn = FailingConnection(real, "INSERT INTO commands")  # type: ignore[assignment]
     try:
         with pytest.raises(sqlite3.OperationalError):
-            svc.submit(a)
+            svc.submit(a, actor=HOST_PERSON)
     finally:
         store._conn = real
     assert _journal(svc) == []
@@ -2855,7 +2926,7 @@ def test_a_failure_after_a_recovery_keeps_the_recovered_row(minimal_project):
     svc2 = DocumentSyncService.open(minimal_project)
     with patch("podcast_mcp.services.document_sync.service.get_hub", return_value=_FailingHub()):
         with pytest.raises(OSError):
-            svc2.submit(b)
+            svc2.submit(b, actor=HOST_PERSON)
     assert [row["command_id"] for row in _journal(svc2)] == [a.command_id]
     saved = load_project(minimal_project).document_sync.last_command
     assert saved is not None
@@ -2863,8 +2934,8 @@ def test_a_failure_after_a_recovery_keeps_the_recovered_row(minimal_project):
     assert saved.base_server_seq == 1
 
     retry = DocumentSyncService.open(minimal_project)
-    assert retry.submit(a)["idempotent"] is True
-    assert retry.submit(b)["idempotent"] is True
+    assert retry.submit(a, actor=HOST_PERSON)["idempotent"] is True
+    assert retry.submit(b, actor=HOST_PERSON)["idempotent"] is True
     journal = _journal(retry)
     assert [row["command_id"] for row in journal] == [a.command_id, b.command_id]
     assert [row["payload"]["result"] for row in journal] == [None, None]
@@ -2873,7 +2944,7 @@ def test_a_failure_after_a_recovery_keeps_the_recovered_row(minimal_project):
 
 def test_a_failed_apply_does_not_leave_its_record_for_a_later_save(minimal_project):
     svc = DocumentSyncService.open(minimal_project)
-    first = svc.submit(_comment("first"))
+    first = svc.submit(_comment("first"), actor=HOST_PERSON)
     assert first["ok"]
     cid = _current_projection(svc, first)["comments"][0]["id"]
 
@@ -2885,7 +2956,8 @@ def test_a_failed_apply_does_not_leave_its_record_for_a_later_save(minimal_proje
                 client_id="c1",
                 role="viewer",
                 client_seq=2,
-            )
+            ),
+            actor=HOST_PERSON,
         )
     svc.ws.save()
 
@@ -2901,7 +2973,8 @@ def test_a_failed_apply_does_not_leave_its_record_for_a_later_save(minimal_proje
             client_id="c1",
             role="viewer",
             client_seq=3,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert second["ok"]
     assert len(_journal(svc)) == 2
@@ -2922,13 +2995,13 @@ def test_a_history_move_saved_before_its_render_failed_is_not_repeated_by_a_retr
 
     with patch("podcast_mcp.services.document.history.rerender_preview", failing_render):
         with pytest.raises(DocumentConflictError):
-            svc.submit(cmd)
+            svc.submit(cmd, actor=HOST_PERSON)
 
     status_before = HistoryService(ProjectWorkspace.open(minimal_project)).status()
     assert len(_journal(svc)) == 1
 
     retry = DocumentSyncService.open(minimal_project)
-    result = retry.submit(cmd)
+    result = retry.submit(cmd, actor=HOST_PERSON)
     assert result["idempotent"] is True
     status_after = HistoryService(ProjectWorkspace.open(minimal_project)).status()
     assert status_after.cursor == status_before.cursor
@@ -2953,11 +3026,11 @@ def test_an_unknown_commit_outcome_rereads_a_landed_saved_command(minimal_projec
         patch("podcast_mcp.services.document_sync.service.commit_landed", return_value=None),
         pytest.raises(DocumentConflictError),
     ):
-        svc.submit(cmd)
+        svc.submit(cmd, actor=HOST_PERSON)
 
     cursor_before = HistoryService(ProjectWorkspace.open(minimal_project)).status().cursor
     # Same service: its workspace must still carry the saved record.
-    result = svc.submit(cmd)
+    result = svc.submit(cmd, actor=HOST_PERSON)
     assert result["idempotent"] is True
     assert HistoryService(ProjectWorkspace.open(minimal_project)).status().cursor == cursor_before
     assert len(_journal(svc)) == 2
@@ -2965,7 +3038,7 @@ def test_an_unknown_commit_outcome_rereads_a_landed_saved_command(minimal_projec
 
 def test_an_unknown_commit_outcome_does_not_keep_a_failed_command(minimal_project):
     svc = DocumentSyncService.open(minimal_project)
-    assert svc.submit(_comment("first"))["ok"]
+    assert svc.submit(_comment("first"), actor=HOST_PERSON)["ok"]
     with (
         patch("podcast_mcp.services.document_sync.service.commit_landed", return_value=None),
         pytest.raises(DocumentConflictError),
@@ -2977,18 +3050,19 @@ def test_an_unknown_commit_outcome_does_not_keep_a_failed_command(minimal_projec
                 client_id="c1",
                 role="viewer",
                 client_seq=2,
-            )
+            ),
+            actor=HOST_PERSON,
         )
     kept = svc.ws.project.document_sync.last_command
     assert kept is not None
     assert kept.payload.get("body") == "first"
-    assert svc.submit(_comment("second", seq=3))["ok"]
+    assert svc.submit(_comment("second", seq=3), actor=HOST_PERSON)["ok"]
     assert [row["payload"]["body"] for row in _journal(svc)] == ["first", "second"]
 
 
 def test_an_unknown_commit_outcome_survives_a_failed_reread(minimal_project, caplog):
     svc = DocumentSyncService.open(minimal_project)
-    assert svc.submit(_comment("first"))["ok"]
+    assert svc.submit(_comment("first"), actor=HOST_PERSON)["ok"]
     # commit_landed is None when the project file cannot be stat'ed; the re-read in
     # discard_changes() then usually fails on the same stat.
     with (
@@ -3004,7 +3078,8 @@ def test_an_unknown_commit_outcome_survives_a_failed_reread(minimal_project, cap
                 client_id="c1",
                 role="viewer",
                 client_seq=2,
-            )
+            ),
+            actor=HOST_PERSON,
         )
     assert any(
         "Could not re-read the project after a failed document command" in r.getMessage()
@@ -3015,24 +3090,24 @@ def test_an_unknown_commit_outcome_survives_a_failed_reread(minimal_project, cap
     assert kept.payload.get("body") == "first"
     # Once stat works again, the next submit adopts the saved file and never journals
     # the failed command.
-    assert svc.submit(_comment("second", seq=3))["ok"]
+    assert svc.submit(_comment("second", seq=3), actor=HOST_PERSON)["ok"]
     assert [row["payload"]["body"] for row in _journal(svc)] == ["first", "second"]
     assert [c.body for c in svc.ws.reload().comments] == ["first", "second"]
 
 
 def test_a_reset_journal_never_journals_an_old_record(minimal_project, caplog):
     svc = DocumentSyncService.open(minimal_project)
-    svc.submit(_comment("a", seq=1, client_id="a"))
+    svc.submit(_comment("a", seq=1, client_id="a"), actor=HOST_PERSON)
     b = _comment("b", seq=1, client_id="b")
-    svc.submit(b)
+    svc.submit(b, actor=HOST_PERSON)
     assert len(_journal(svc)) == 2
 
     svc.store.reset({"server_seq": 0})
 
     svc2 = DocumentSyncService.open(minimal_project)
     with caplog.at_level(logging.WARNING, logger="podcast_mcp.services.document_sync.service"):
-        svc2.submit(_comment("c", seq=1, client_id="c"))
-        svc2.submit(_comment("d", seq=1, client_id="d"))
+        svc2.submit(_comment("c", seq=1, client_id="c"), actor=HOST_PERSON)
+        svc2.submit(_comment("d", seq=1, client_id="d"), actor=HOST_PERSON)
     journal = _journal(svc2)
     assert [row["payload"]["body"] for row in journal] == ["c", "d"]
     skipped = [
@@ -3046,7 +3121,7 @@ def test_document_server_seq_matches_the_journal(minimal_project):
     from podcast_mcp.services.document_sync.service import document_server_seq
 
     svc = DocumentSyncService.open(minimal_project)
-    svc.submit(_comment("first"))
+    svc.submit(_comment("first"), actor=HOST_PERSON)
     assert document_server_seq(minimal_project) == 1
 
 
@@ -3064,7 +3139,7 @@ def test_document_server_seq_does_not_parse_the_project(minimal_project, monkeyp
     from podcast_mcp.services.document_sync.service import document_server_seq
 
     svc = DocumentSyncService.open(minimal_project)
-    svc.submit(_comment("first"))
+    svc.submit(_comment("first"), actor=HOST_PERSON)
 
     from podcast_mcp.project.store import ProjectStore
 
@@ -3094,7 +3169,7 @@ def test_document_server_seq_reuses_the_service_store(minimal_project):
     from podcast_mcp.services.document_sync.service import _open_store, document_db_path
 
     svc = DocumentSyncService.open(minimal_project)
-    svc.submit(_comment("first"))
+    svc.submit(_comment("first"), actor=HOST_PERSON)
     db_path = document_db_path(svc.project)
     assert _open_store(db_path) is svc.store
 
@@ -3107,7 +3182,7 @@ def test_document_server_seq_reads_the_cached_store_when_the_file_check_fails(
     from podcast_mcp.services.document_sync.service import document_db_path, document_server_seq
 
     svc = DocumentSyncService.open(minimal_project)
-    svc.submit(_comment("first"))
+    svc.submit(_comment("first"), actor=HOST_PERSON)
     db_path = document_db_path(svc.project)
     original_is_file = Path.is_file
     monkeypatch.setattr(Path, "is_file", lambda self: self != db_path and original_is_file(self))
@@ -3128,12 +3203,12 @@ def test_a_handler_that_drops_the_saved_command_is_logged(minimal_project, caplo
         patch("podcast_mcp.services.document_sync.service.apply_command", dropping),
         caplog.at_level(logging.ERROR, logger=logger),
     ):
-        assert svc.submit(_comment("x"))["ok"]
+        assert svc.submit(_comment("x"), actor=HOST_PERSON)["ok"]
     assert any("without its document_sync.last_command" in r.getMessage() for r in caplog.records)
 
     caplog.clear()
     with caplog.at_level(logging.ERROR, logger=logger):
-        assert svc.submit(_comment("y", seq=2))["ok"]
+        assert svc.submit(_comment("y", seq=2), actor=HOST_PERSON)["ok"]
     assert not any(
         "without its document_sync.last_command" in r.getMessage() for r in caplog.records
     )
@@ -3143,7 +3218,7 @@ def test_the_saved_command_is_not_an_undo_layer(minimal_project):
     assert "document_sync" not in ProjectStateSnapshot.model_fields
 
     svc = DocumentSyncService.open(minimal_project)
-    svc.submit(_comment("first"))
+    svc.submit(_comment("first"), actor=HOST_PERSON)
     ws = ProjectWorkspace.open(minimal_project)
     assert ws.project.document_sync.last_command is not None
 
@@ -3183,9 +3258,11 @@ def test_a_project_saved_before_575_loads_without_a_saved_command(minimal_projec
 
 def test_command_id_retry_from_another_client_is_a_conflict(minimal_project):
     svc = DocumentSyncService.open(minimal_project)
-    svc.submit(_comment("mine", seq=None, client_id="a", command_id="shared-id"))
+    svc.submit(_comment("mine", seq=None, client_id="a", command_id="shared-id"), actor=HOST_PERSON)
     with pytest.raises(DocumentSequenceConflictError):
-        svc.submit(_comment("mine", seq=None, client_id="b", command_id="shared-id"))
+        svc.submit(
+            _comment("mine", seq=None, client_id="b", command_id="shared-id"), actor=HOST_PERSON
+        )
     assert len(_journal(svc)) == 1
 
 
@@ -3249,7 +3326,7 @@ def test_submit_publishes_applied_inside_the_project_transaction(minimal_project
     monkeypatch.setattr(
         get_hub(), "publish", lambda _key, _event: depths.append(svc.ws._transaction_depth)
     )
-    svc.submit(_comment("ordered"))
+    svc.submit(_comment("ordered"), actor=HOST_PERSON)
     assert depths and all(depth >= 1 for depth in depths)
 
 
@@ -3275,7 +3352,7 @@ def test_conflict_is_decided_by_the_refusal_code_not_its_message(minimal_project
 
     with patch("podcast_mcp.services.document_sync.service.apply_command", _apply):
         with pytest.raises(DocumentConflictError if conflict else ValueError) as caught:
-            svc.submit(_comment("blocked"))
+            svc.submit(_comment("blocked"), actor=HOST_PERSON)
     if conflict:
         assert caught.value.__cause__ is exc
         assert str(caught.value) == str(exc)
@@ -3314,7 +3391,7 @@ def test_a_command_naming_a_target_that_is_gone_is_a_conflict(
     svc = DocumentSyncService.open(minimal_project)
 
     with pytest.raises(DocumentConflictError) as caught:
-        svc.submit(_real_command(command_type, payload))
+        svc.submit(_real_command(command_type, payload), actor=HOST_PERSON)
 
     assert caught.value.__cause__.code == code
 
@@ -3323,7 +3400,10 @@ def test_a_split_where_no_clip_plays_is_a_bad_request_not_a_conflict(minimal_pro
     svc = DocumentSyncService.open(minimal_project)
 
     with pytest.raises(CodedValueError) as caught:
-        svc.submit(_real_command("SplitAtTime", {"at_time": 9999.0, "track_ids": ["host"]}))
+        svc.submit(
+            _real_command("SplitAtTime", {"at_time": 9999.0, "track_ids": ["host"]}),
+            actor=HOST_PERSON,
+        )
 
     assert not isinstance(caught.value, DocumentConflictError)
     assert caught.value.code == "no_clip_at_time"
@@ -3347,8 +3427,8 @@ def test_a_retry_of_a_command_that_asked_to_confirm_carries_the_ask_again(minima
         return {**real(*args, **kwargs), "needs_confirmation": ask}
 
     with patch.object(svc, "_apply_saving_command", asking):
-        first = svc.submit(cmd)
-    again = svc.submit(cmd)
+        first = svc.submit(cmd, actor=HOST_PERSON)
+    again = svc.submit(cmd, actor=HOST_PERSON)
 
     assert first["needs_confirmation"] == ask
     assert again["idempotent"] is True
@@ -3364,8 +3444,8 @@ def test_a_retry_of_an_ordinary_command_carries_no_ask(minimal_project):
         role="viewer",
         client_seq=1,
     )
-    svc.submit(cmd)
-    assert "needs_confirmation" not in svc.submit(cmd)
+    svc.submit(cmd, actor=HOST_PERSON)
+    assert "needs_confirmation" not in svc.submit(cmd, actor=HOST_PERSON)
 
 
 def test_document_set_clips_fade_is_one_command_and_projects_the_clips(minimal_project):
@@ -3394,7 +3474,8 @@ def test_document_set_clips_fade_is_one_command_and_projects_the_clips(minimal_p
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert faded["ok"]
     lane = _current_projection(svc, faded)["patch"]["clips"]["tracks"]["host"]
@@ -3427,7 +3508,8 @@ def test_document_sync_preview_commands_never_create_db_or_journal(tmp_path: Pat
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert dry_reply["ok"] is True
     assert dry_reply["dry_run"] is True
@@ -3442,7 +3524,8 @@ def test_document_sync_preview_commands_never_create_db_or_journal(tmp_path: Pat
             client_id="c1",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert conflict_reply["ok"] is True
     assert "dry_run" not in conflict_reply
@@ -3489,7 +3572,8 @@ def test_document_sync_preview_commands_never_create_db_or_journal(tmp_path: Pat
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert full_duck["ok"] is True
     assert full_duck["dry_run"] is True
@@ -3506,7 +3590,8 @@ def test_document_sync_preview_commands_never_create_db_or_journal(tmp_path: Pat
             client_id="c1",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert summary_duck["ok"] is True
     assert summary_duck["dry_run"] is True

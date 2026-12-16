@@ -6,6 +6,7 @@ import re
 import pytest
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON
 from e2e_fixture import DEFAULT_CANNED, KNOWN_PHRASES
 from podcast_mcp.cli.fixture import seed_canned_transcript
 from podcast_mcp.cli.main import app
@@ -69,6 +70,7 @@ def test_nl_edit_and_preview_play(e2e_workspace) -> None:
             client_seq=None,
         ),
         trusted_context=INTERACTIVE_COMMAND,
+        actor=HOST_PERSON,
     )
     applied = load_project(e2e_workspace)
     assert applied.editorial.edit_log[-1].params["scope"] == "session"

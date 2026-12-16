@@ -26,6 +26,7 @@ import pytest
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON
 from play_patch import patch_play
 from podcast_mcp.cli.main import app
 from podcast_mcp.config.defaults import load_defaults
@@ -1079,7 +1080,8 @@ def test_document_commands_apply_and_send_a_mix_delta(minimal_project: Path) -> 
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert fader["ok"]
     assert fader["snapshot"]["delta"]["projection"] == "mix"
@@ -1095,7 +1097,8 @@ def test_document_commands_apply_and_send_a_mix_delta(minimal_project: Path) -> 
             client_id="c1",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert mute["ok"]
     guest = next(

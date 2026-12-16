@@ -95,7 +95,6 @@ def transcript_correct_cmd(
                 "expected_text": expected_text,
             },
             client_id=cli_actor(),
-            role="cli",
         )
     except DocumentConflictError as exc:
         if exc.code != "transcript_changed":
@@ -148,7 +147,6 @@ def transcript_correct_phrase_cmd(
             "expected_text": expected_text,
         },
         client_id=cli_actor(),
-        role="cli",
     )
     typer.echo("Corrected.")
 
@@ -281,7 +279,6 @@ def transcript_suppress_word_cmd(
         if automatic
         else {**payload, "suppressed": suppressed if suppressed is not None else True},
         client_id=cli_actor(),
-        role="cli",
     )
     typer.echo(json.dumps(result, indent=2))
 
@@ -311,7 +308,6 @@ def transcript_cleanup_batch_cmd(
         "ApplyTranscriptCleanup",
         {"track_id": track, "words": payload.get("words"), "phrases": payload.get("phrases")},
         client_id=cli_actor(),
-        role="cli",
     )
     typer.echo(f"Applied {result['applied']} correction(s).")
 
@@ -422,7 +418,6 @@ def transcript_precorrect_cmd(
         dry_run=dry_run,
         progress=get_progress(),
         client_id=cli_actor(),
-        cli=True,
     )
     typer.echo(json.dumps(result, indent=2))
 
