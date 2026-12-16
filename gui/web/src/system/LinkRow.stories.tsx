@@ -29,7 +29,7 @@ const meta: Meta<typeof LinkRow> = {
       ...viewportStoryParameters.docs,
       description: {
         component:
-          "A link and what it allows: role, the link in mono cut in the middle, online-sharing glyph, who opened it with a count, the pin toggle, Copy and More (Allow AI assistants, Replace link, Stop sharing; the QR code is not built yet). There is no Create button; the link is made on first Copy. A blocked clipboard selects the text and the button reads Press ⌘C. On phone Copy becomes Share.\n\n**Motion.** Animations come later: Copied holds 2 s and eases back with `--motion-hover`.",
+          "A link and what it allows: role, the link in mono cut in the middle, online-sharing glyph, who opened it with a count, the pin toggle, Copy and More (Allow AI assistants, Replace link, Stop sharing; the QR code is not built yet). There is no Create button; the link is made on first Copy. A blocked clipboard selects the text and the button reads Press ⌘C. On phone Copy becomes Share; when clipboard copy is refused, it reads Select the link, then copy.\n\n**Motion.** Animations come later: Copied holds 2 s and eases back with `--motion-hover`.",
       },
     },
   },
@@ -163,7 +163,9 @@ export const PhoneBlocked: Story = {
   ],
   play: async ({ canvasElement }) => {
     await expect(
-      within(canvasElement).getByRole("button", { name: "Share" }),
+      within(canvasElement).getByRole("button", {
+        name: "Select the link, then copy",
+      }),
     ).toBeInTheDocument();
   },
 };

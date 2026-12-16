@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  LISTEN_CHOICES,
   SHARE_DEFAULTS,
   SHARE_WARNING_COPY,
 } from "../../stages/deliver/shareLogic";
 import { hostShareRow } from "../../test/fixtures";
 import type { TunnelStatus } from "../../types/tunnel";
-import { shareOptionsOf } from "./deliverShare";
+import { listenVerbOf, shareOptionsOf } from "./deliverShare";
 import type { ShareFlow } from "./shareFlowContext";
 
 function flow(over: Partial<ShareFlow> = {}): ShareFlow {
@@ -31,6 +32,7 @@ function flow(over: Partial<ShareFlow> = {}): ShareFlow {
     create: vi.fn(),
     refreshMix: vi.fn(),
     copy: vi.fn(),
+    share: vi.fn(),
     stop: vi.fn(),
     createRecord: vi.fn(),
     replaceInvite: vi.fn(),
@@ -78,6 +80,7 @@ describe("shareOptionsOf", () => {
     expect(o.onCreate).toBe(f.create);
     expect(o.onRefreshMix).toBe(f.refreshMix);
     expect(o.onCopy).toBe(f.copy);
+    expect(o.onShare).toBe(f.share);
     expect(o.onStop).toBe(f.stop);
     expect(o.onCreateRecord).toBe(f.createRecord);
     expect(o.onReplaceInvite).toBe(f.replaceInvite);
@@ -116,5 +119,32 @@ describe("shareOptionsOf", () => {
 
   it("has no tunnel without the feature", () => {
     expect(shareOptionsOf(flow(), host()).tunnel).toBeNull();
+  });
+});
+
+describe("listenVerbOf", () => {
+  it("uses share sheet flow when viaShare is enabled", () => {
+    const reload = vi.fn();
+    const unminted = flow({ rows: [] });
+    const optsUnminted = shareOptionsOf(unminted, host());
+    listenVerbOf(optsUnminted, reload, true)("copy-listen-link");
+    expect(unminted.create).toHaveBeenCalledWith(LISTEN_CHOICES, {
+      viaShare: true,
+    });
+
+    const listenRow = hostShareRow({
+      token: "ls-1",
+      docs_role: "viewer",
+      follow_latest: false,
+    });
+    const minted = flow({ rows: [listenRow] });
+    const optsMinted = shareOptionsOf(minted, host());
+    listenVerbOf(optsMinted, reload, true)("copy-listen-link");
+    expect(minted.share).toHaveBeenCalledWith(
+      "link",
+      "ls-1",
+      "Link",
+      listenRow.url,
+    );
   });
 });

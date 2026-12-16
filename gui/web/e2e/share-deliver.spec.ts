@@ -204,7 +204,12 @@ test.describe("Invite sheet", () => {
       expect(made?.mcp_url).toBeTruthy();
       expect(made?.follow_latest).toBe(false);
       await sheet.getByRole("button", { name: "More for Editor link" }).click();
-      await page.getByRole("menuitem", { name: "Copy MCP URL" }).click();
+      const assistantItem = page.getByRole("menuitem", {
+        name: "Copy assistant link",
+      });
+      await expect(assistantItem).toHaveAttribute("title", "MCP URL");
+      await expect(assistantItem).toContainText("MCP URL for an AI assistant");
+      await assistantItem.click();
       expect(await clipboard(page)).toBe(made?.mcp_url);
     });
   });

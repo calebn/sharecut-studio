@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import type { TunnelStatus } from "../../types/tunnel";
+import { useOutsidePointerDown } from "../../ui/useOutsidePointerDown";
 import {
   ONLINE_SHARING_GUIDE_URL,
   retryAtClock,
@@ -41,9 +42,31 @@ export function TunnelStatusLine({ status }: { status: TunnelStatus }) {
   const retry = useRetryText(
     status.state === "reconnecting" ? status.retry_at : null,
   );
+  const [fixOpen, setFixOpen] = useState(false);
+  const fixId = useId();
+  const fixButton = useRef<HTMLButtonElement>(null);
+  const fixPanel = useRef<HTMLDivElement>(null);
+  const fixSummary = copy?.fix?.summary ?? null;
+  useEffect(() => {
+    setFixOpen(false);
+  }, [status.state, fixSummary]);
+  useOutsidePointerDown({
+    liveRefs: [fixButton, fixPanel],
+    onOutside: () => setFixOpen(false),
+    enabled: fixOpen,
+  });
   if (!copy) {
     return null;
   }
+  const closePopover = (restoreFocus: boolean) => {
+    setFixOpen(false);
+    if (restoreFocus) fixButton.current?.focus();
+  };
+  const onFixEscape = (event: KeyboardEvent<HTMLElement>) => {
+    if (!fixOpen || event.key !== "Escape") return;
+    event.stopPropagation();
+    closePopover(true);
+  };
   return (
     <div className="share-tunnel" data-tone={copy.tone}>
       <p className="share-tunnel-headline" role="status">
@@ -60,14 +83,44 @@ export function TunnelStatusLine({ status }: { status: TunnelStatus }) {
         </p>
       ) : null}
       {copy.fix ? (
-        <details className="share-tunnel-fix">
-          <summary>{copy.fix.summary}</summary>
-          <p>{copy.fix.body}</p>
-          <a href={ONLINE_SHARING_GUIDE_URL} target="_blank" rel="noreferrer">
-            Online sharing guide{" "}
-            <span className="sr-only">(opens in a new tab)</span>
-          </a>
-        </details>
+        <div className="share-tunnel-fix">
+          <button
+            ref={fixButton}
+            type="button"
+            className="share-tunnel-fix-btn"
+            aria-expanded={fixOpen}
+            aria-controls={fixOpen ? fixId : undefined}
+            onClick={() =>
+              setFixOpen((open) => {
+                const next = !open;
+                if (next) fixButton.current?.focus();
+                return next;
+              })
+            }
+            onKeyDown={onFixEscape}
+          >
+            {copy.fix.summary}
+          </button>
+          {fixOpen ? (
+            <div
+              ref={fixPanel}
+              id={fixId}
+              className="share-tunnel-fix-popover"
+              role="note"
+            >
+              <p>{copy.fix.body}</p>
+              <a
+                href={ONLINE_SHARING_GUIDE_URL}
+                target="_blank"
+                rel="noreferrer"
+                onKeyDown={onFixEscape}
+              >
+                Online sharing guide{" "}
+                <span className="sr-only">(opens in a new tab)</span>
+              </a>
+            </div>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

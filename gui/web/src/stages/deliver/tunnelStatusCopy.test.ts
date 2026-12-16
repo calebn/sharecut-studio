@@ -159,7 +159,7 @@ describe("tunnelStatusCopy", () => {
         tone: "neutral",
         headline: "Online sharing is off",
         fix: {
-          summary: "How to turn it on",
+          summary: "Turn on online sharing",
           body: "Start online sharing on this computer and keep it running while guests use your links.",
         },
       },

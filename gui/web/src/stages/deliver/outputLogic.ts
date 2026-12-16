@@ -78,6 +78,8 @@ export type OutputFacts = {
   clips: { total: number; approved: number; finding: boolean };
   listen: ListenFacts | null;
   feed: FeedSummary | null;
+  /** True when the system URL share sheet (`navigator.share` + coarse primary pointer) is available. */
+  shareLink?: boolean;
 };
 
 type RowBody = Omit<OutputRow, "id" | "title" | "need">;
@@ -197,11 +199,22 @@ const COPY_LINK: OutputVerb = {
   name: "Copy link to the episode",
 };
 
-function listenRow(listen: ListenFacts, exported: boolean): RowBody {
+const SHARE_LINK: OutputVerb = {
+  id: "copy-listen-link",
+  label: "Share link",
+  name: "Share link to the episode",
+};
+
+function listenRow(
+  listen: ListenFacts,
+  exported: boolean,
+  shareLink = false,
+): RowBody {
+  const linkVerb = shareLink ? SHARE_LINK : COPY_LINK;
   switch (listen.kind) {
     case "loading":
       return body("queued", LOADING_STATUS.listen, "wait", {
-        ...COPY_LINK,
+        ...linkVerb,
         disabledReason: LOOKING_REASON,
       });
     case "failed":
@@ -220,7 +233,7 @@ function listenRow(listen: ListenFacts, exported: boolean): RowBody {
       });
     case "none":
       return exported
-        ? body("queued", "Optional · a link people can play", "act", COPY_LINK)
+        ? body("queued", "Optional · a link people can play", "act", linkVerb)
         : body("queued", "Optional · a link people can play", "none");
     default: {
       if (listen.networkOnly)
@@ -228,11 +241,11 @@ function listenRow(listen: ListenFacts, exported: boolean): RowBody {
           "needs-you",
           "Only people on this network can open it",
           "none",
-          COPY_LINK,
+          linkVerb,
         );
       const made = listen.version ? `Pinned to ${listen.version}` : "Link made";
       const opened = listen.opened ? "opened" : "not opened yet";
-      return body("done", `${made} · ${opened}`, "none", COPY_LINK);
+      return body("done", `${made} · ${opened}`, "none", linkVerb);
     }
   }
 }
@@ -309,7 +322,8 @@ function bodyOf(
   if (facts.loading) return body("queued", LOADING_STATUS[id], "wait");
   if (id === "episode") return episodeRow(facts);
   if (id === "chapters") return chaptersRow(facts.chapters);
-  if (id === "listen" && facts.listen) return listenRow(facts.listen, exported);
+  if (id === "listen" && facts.listen)
+    return listenRow(facts.listen, exported, facts.shareLink);
   if (id === "feed" && facts.feed) return feedRow(facts.feed);
   return clipsRow(facts.clips);
 }

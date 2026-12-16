@@ -9,6 +9,7 @@
 
 .inv-group {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   min-inline-size: 0;
 }
@@ -127,4 +128,65 @@
 
 .share-link-feedback > .share-warning {
   margin-block-start: var(--space-3);
+}
+
+.share-tunnel-fix {
+  position: relative;
+}
+
+.share-tunnel-fix-btn {
+  box-sizing: border-box;
+  min-block-size: var(--touch-min);
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  padding: var(--space-3) 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 500;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+  color: var(--color-text-primary);
+}
+
+.share-tunnel-fix-btn:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.share-tunnel-fix-popover {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-start: calc(0.5rem + var(--space-3));
+  z-index: var(--z-local-chrome);
+  box-sizing: border-box;
+  inline-size: min(22rem, calc(100% - 0.5rem - var(--space-3)));
+  max-inline-size: calc(100% - 0.5rem - var(--space-3));
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-elevated);
+  box-shadow: var(--shadow-floating);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-small);
+}
+
+.share-tunnel-fix-popover > p {
+  margin: 0;
+}
+
+.share-tunnel-fix-popover > a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--touch-min);
+  max-inline-size: 100%;
+  color: var(--color-accent-text);
+  text-underline-offset: 0.2em;
+}
+
+.share-tunnel-fix-popover > a:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
 }

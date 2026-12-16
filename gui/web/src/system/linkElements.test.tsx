@@ -301,7 +301,7 @@ describe("LinkRow", () => {
     expect(container.querySelector("[data-selected]")).toBeNull();
   });
 
-  it("keeps Share on phone even when the clipboard is blocked", () => {
+  it("reads Select the link, then copy on phone when the clipboard is blocked", () => {
     render(
       <LinkRow
         access="viewer"
@@ -311,7 +311,9 @@ describe("LinkRow", () => {
         onCopy={() => {}}
       />,
     );
-    expect(screen.getByRole("button", { name: "Share" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Select the link, then copy" }),
+    ).toBeInTheDocument();
   });
 
   it("makes no link until Copy and says so in full, with no tooltip", async () => {
@@ -671,4 +673,40 @@ describe("LinkRow pin, people count, More and role", () => {
       expect(onChange).not.toHaveBeenCalled();
     },
   );
+
+  it("reads Select the link, then copy when blocked on a coarse primary pointer even without share", () => {
+    const previous = Object.getOwnPropertyDescriptor(window, "matchMedia");
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      value: (q: string) => ({
+        matches: q === "(pointer: coarse)",
+        media: q,
+        onchange: null,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        addListener: () => {},
+        removeListener: () => {},
+        dispatchEvent: () => false,
+      }),
+    });
+    try {
+      render(
+        <LinkRow
+          access="viewer"
+          link={LINK}
+          linkName="listen link"
+          copyState="blocked"
+          onCopy={() => {}}
+        />,
+      );
+      expect(
+        screen.getByRole("button", {
+          name: "Select the link, then copy listen link",
+        }),
+      ).toBeVisible();
+    } finally {
+      if (previous) Object.defineProperty(window, "matchMedia", previous);
+      else delete (window as { matchMedia?: unknown }).matchMedia;
+    }
+  });
 });

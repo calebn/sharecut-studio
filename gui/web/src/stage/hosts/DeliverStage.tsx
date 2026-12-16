@@ -12,6 +12,7 @@ import { useHasFeature } from "../../extensions/FeaturesContext";
 import { FEATURE_SHARE_UI_MENU } from "../../extensions/features";
 import { useNowSec } from "../../hooks/useNowSec";
 import { useStaleRenderBreakdown } from "../../hooks/useStaleRenderBreakdown";
+import { useSystemShareUrl } from "../../hooks/useSystemShareUrl";
 import { useViewportClass } from "../../hooks/useViewportClass";
 import { useOfflineAttention } from "../../services/offlineQueue/offlineAttention";
 import { canApplyPass12 } from "../../shareMode";
@@ -25,6 +26,7 @@ import {
   exportRequest,
 } from "../../stages/deliver/deliverLogic";
 import { listenFactsOf } from "../../stages/deliver/outputFacts";
+import { shareCopyKey, shareRowsOf } from "../../stages/deliver/shareLogic";
 import { useDawStore } from "../../state/dawStore";
 import { StatusRow } from "../../system/StatusRow";
 import { lowConfidenceStops } from "../../transcript/lowConfidence";
@@ -124,6 +126,7 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
   const { reload: reloadExportSettings, start: startExport } = exportFlow;
   const bouncing = useBounceRun().kind === "running";
   const shareFlow = useShareFlow();
+  const canShareLink = useSystemShareUrl();
   const shareOffered = useHasFeature(FEATURE_SHARE_UI_MENU);
   const nowSec = useNowSec(exportFlow.run.kind === "running");
   const announceStatus = useDawStore((s) => s.announceStatus);
@@ -154,6 +157,17 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
   const shareOptions = shareOptionsOf(shareFlow, {
     blockedReason: shareCmd.whenReason,
   });
+  const listenToken = shareRowsOf(shareFlow.rows).listen?.token ?? null;
+  const listenBlocked =
+    listenToken !== null &&
+    shareFlow.blockedKey === shareCopyKey("link", listenToken);
+  const prevListenBlocked = useRef(false);
+  useEffect(() => {
+    if (listenBlocked && !prevListenBlocked.current && !inviteOpen) {
+      useDawStore.getState().setDeliverView({ open: "listen" });
+    }
+    prevListenBlocked.current = listenBlocked;
+  }, [listenBlocked, inviteOpen]);
   const offline = useOfflineAttention(projectPath);
   const state = hostStateOf(project, loadFailure);
 
@@ -603,7 +617,7 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
           }}
           listen={
             shareOffered
-              ? ({ highlight, phone, returnFocus }) => (
+              ? ({ highlight, phone, share, returnFocus }) => (
                   <ListenLinkRow
                     options={
                       inviteOpen
@@ -611,6 +625,7 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
                         : shareOptions
                     }
                     highlight={highlight}
+                    share={share}
                     compact={phone}
                     showWarning
                     onStop={(token) => shareOptions.onStop(token, returnFocus)}
@@ -626,7 +641,11 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
           peaks={peaks}
           layout={shell === "phone" ? "phone" : "wide"}
           listenFacts={shareOffered ? listenFactsOf(shareOptions) : null}
-          onOutputVerb={listenVerbOf(shareOptions, shareFlow.reload)}
+          onOutputVerb={listenVerbOf(
+            shareOptions,
+            shareFlow.reload,
+            canShareLink,
+          )}
           showLink={shareOffered}
           showPlayer={false}
           onClipRestore={onClipRestore}

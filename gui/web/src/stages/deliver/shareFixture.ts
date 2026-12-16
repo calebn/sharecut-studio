@@ -21,6 +21,7 @@ export function shareOptionsFixture(
     onCreate: noop,
     onRefreshMix: noop,
     onCopy: noop,
+    onShare: noop,
     onStop: noop,
     onCreateRecord: noop,
     onReplaceInvite: noop,

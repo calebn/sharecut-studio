@@ -4034,4 +4034,202 @@ describe("a link finishing after the Invite sheet closed", () => {
       expect(useDawStore.getState().openSheet).toBeNull();
     });
   });
+
+  describe("system share sheet (H10)", () => {
+    it("shares an existing link via navigator.share without touching the clipboard", async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      setClipboard({ writeText });
+      const share = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "share", {
+        configurable: true,
+        value: share,
+      });
+      Object.defineProperty(navigator, "canShare", {
+        configurable: true,
+        value: () => true,
+      });
+      mount();
+      act(() => flow.share("link", liveRow.token, "Link", liveRow.url));
+      await waitFor(() => expect(announcement()).toBe("Link shared"));
+      expect(share).toHaveBeenCalledWith({ url: liveRow.url });
+      expect(writeText).not.toHaveBeenCalled();
+      expect(flow.copiedKey).toBeNull();
+    });
+
+    it("leaves a live link intact on AbortError when sharing", async () => {
+      const writeText = vi.fn();
+      setClipboard({ writeText });
+      Object.defineProperty(navigator, "share", {
+        configurable: true,
+        value: vi
+          .fn()
+          .mockRejectedValue(new DOMException("cancelled", "AbortError")),
+      });
+      Object.defineProperty(navigator, "canShare", {
+        configurable: true,
+        value: () => true,
+      });
+      mount();
+      act(() => flow.share("link", liveRow.token, "Link", liveRow.url));
+      await waitFor(() =>
+        expect(announcement()).toBe("Link ready. Not shared yet."),
+      );
+      expect(writeText).not.toHaveBeenCalled();
+      expect(flow.copiedKey).toBeNull();
+    });
+
+    it("falls back to clipboard copy on NotAllowedError, then blocked selection if copy is refused", async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      setClipboard({ writeText });
+      Object.defineProperty(navigator, "share", {
+        configurable: true,
+        value: vi
+          .fn()
+          .mockRejectedValue(
+            new DOMException("gesture spent", "NotAllowedError"),
+          ),
+      });
+      Object.defineProperty(navigator, "canShare", {
+        configurable: true,
+        value: () => true,
+      });
+      listHostShares.mockResolvedValue(listed([liveRow]));
+      mount();
+      act(() => flow.reload());
+      await waitFor(() => expect(flow.rows).toHaveLength(1));
+
+      act(() => flow.share("link", liveRow.token, "Link", liveRow.url));
+      await waitFor(() => expect(announcement()).toBe("Link copied"));
+      expect(flow.copiedKey).toBe(`link:${liveRow.token}`);
+
+      writeText.mockRejectedValueOnce(new Error("NotAllowedError"));
+      act(() => flow.share("link", liveRow.token, "Link", liveRow.url));
+      await waitFor(() =>
+        expect(announcement()).toBe("Link ready. Select it to copy."),
+      );
+      expect(flow.blockedKey).toBe(`link:${liveRow.token}`);
+    });
+
+    it("mints a Listen link before invoking navigator.share, keeping it live on AbortError and copying on NotAllowedError", async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      setClipboard({ writeText });
+      const share = vi
+        .fn()
+        .mockRejectedValueOnce(
+          new DOMException("activation expired", "NotAllowedError"),
+        )
+        .mockRejectedValueOnce(new DOMException("dismissed", "AbortError"));
+      Object.defineProperty(navigator, "share", {
+        configurable: true,
+        value: share,
+      });
+      Object.defineProperty(navigator, "canShare", {
+        configurable: true,
+        value: () => true,
+      });
+      createHostShare.mockResolvedValue(liveRow);
+      listHostShares.mockResolvedValue(listed([liveRow]));
+      mount();
+
+      act(() => flow.create(LISTEN_CHOICES, { viaShare: true }));
+      await waitFor(() =>
+        expect(announcement()).toBe("Listen link created and copied"),
+      );
+      expect(share).toHaveBeenCalledWith({ url: liveRow.url });
+      expect(writeText).toHaveBeenCalledWith(liveRow.url);
+      expect(flow.copiedKey).toBe(`link:${liveRow.token}`);
+
+      act(() => flow.create(LISTEN_CHOICES, { viaShare: true }));
+      await waitFor(() =>
+        expect(announcement()).toBe("Link ready. Not shared yet."),
+      );
+      expect(flow.rows).toEqual([liveRow]);
+    });
+
+    it("ignores superseded flow.share outcomes so they never clobber a newer copy", async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      setClipboard({ writeText });
+      let resolveShare!: () => void;
+      let rejectShare!: (reason?: unknown) => void;
+      const share = vi
+        .fn()
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve) => {
+              resolveShare = resolve;
+            }),
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((_, reject) => {
+              rejectShare = reject;
+            }),
+        );
+      Object.defineProperty(navigator, "share", {
+        configurable: true,
+        value: share,
+      });
+      Object.defineProperty(navigator, "canShare", {
+        configurable: true,
+        value: () => true,
+      });
+      listHostShares.mockResolvedValue(listed([liveRow, mcpRow]));
+      mount();
+      act(() => flow.reload());
+      await waitFor(() => expect(flow.rows).toHaveLength(2));
+
+      act(() => flow.share("link", liveRow.token, "Link", liveRow.url));
+      act(() => flow.copy("mcp", mcpRow.token, "MCP URL", mcpRow.mcp_url));
+      await waitFor(() => expect(flow.copiedKey).toBe(`mcp:${mcpRow.token}`));
+      await act(async () => resolveShare());
+      expect(flow.copiedKey).toBe(`mcp:${mcpRow.token}`);
+      expect(announcement()).toBe("MCP URL copied");
+      expect(writeText).toHaveBeenCalledTimes(1);
+
+      act(() => flow.share("link", liveRow.token, "Link", liveRow.url));
+      act(() => flow.copy("mcp", mcpRow.token, "MCP URL", mcpRow.mcp_url));
+      await waitFor(() => expect(flow.copiedKey).toBe(`mcp:${mcpRow.token}`));
+      await act(async () =>
+        rejectShare(new DOMException("gesture spent", "NotAllowedError")),
+      );
+      expect(flow.copiedKey).toBe(`mcp:${mcpRow.token}`);
+      expect(announcement()).toBe("MCP URL copied");
+      expect(writeText).toHaveBeenCalledTimes(2);
+    });
+
+    it("announces plain creation without sharing or clobbering when a viaShare create is superseded", async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      setClipboard({ writeText });
+      const share = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, "share", {
+        configurable: true,
+        value: share,
+      });
+      Object.defineProperty(navigator, "canShare", {
+        configurable: true,
+        value: () => true,
+      });
+      let resolveMint!: (row: typeof liveRow) => void;
+      createHostShare.mockImplementationOnce(
+        () =>
+          new Promise<typeof liveRow>((resolve) => {
+            resolveMint = resolve;
+          }),
+      );
+      listHostShares
+        .mockResolvedValueOnce(listed([mcpRow]))
+        .mockResolvedValue(listed([mcpRow, liveRow]));
+      mount();
+      act(() => flow.reload());
+      await waitFor(() => expect(flow.rows).toHaveLength(1));
+
+      act(() => flow.create(LISTEN_CHOICES, { viaShare: true }));
+      act(() => flow.copy("mcp", mcpRow.token, "MCP URL", mcpRow.mcp_url));
+      await waitFor(() => expect(flow.copiedKey).toBe(`mcp:${mcpRow.token}`));
+      await act(async () => resolveMint(liveRow));
+      await waitFor(() => expect(announcement()).toBe("Listen link created"));
+      expect(share).not.toHaveBeenCalled();
+      expect(flow.copiedKey).toBe(`mcp:${mcpRow.token}`);
+    });
+  });
 });

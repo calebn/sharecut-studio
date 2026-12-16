@@ -275,6 +275,12 @@ export const ROOM_LINK_COPY = {
   },
 } as const;
 
+/** Options for creating a new share link. */
+export type ShareCreateOptions = {
+  /** Use the OS system share sheet (`navigator.share`) after minting, with copy fallback. */
+  viaShare?: boolean;
+};
+
 /** What the Invite sheet and the Deliver listen link show and do, from the host's flow. */
 export type ShareOptions = {
   /** Every host share row; the sheet shows the usable ones. */
@@ -309,9 +315,19 @@ export type ShareOptions = {
   /** Why sharing is unavailable (the command's reason); undefined when it is available. */
   blockedReason?: string;
   /** Mints the link from the click that asks for it; `override` makes the listen link. */
-  onCreate: (override?: ShareChoices) => void;
+  onCreate: (
+    override?: ShareChoices,
+    createOptions?: ShareCreateOptions,
+  ) => void;
   onRefreshMix: () => void;
   onCopy: (
+    kind: ShareCopyKind,
+    token: string,
+    label: string,
+    text: string | null,
+  ) => void;
+  /** Opens the system share sheet for an existing link, falling back to clipboard copy or selection. */
+  onShare?: (
     kind: ShareCopyKind,
     token: string,
     label: string,

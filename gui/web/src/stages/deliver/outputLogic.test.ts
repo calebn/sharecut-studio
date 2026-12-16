@@ -579,6 +579,31 @@ describe("the Listen link row", () => {
       rowOf(facts({ exportState: { phase: "never" } }), "listen").verb,
     ).toMatchObject({ id: "copy-listen-link" });
   });
+
+  it("shows Share link instead of Copy link when the OS share sheet is available", () => {
+    const shareFacts = (value: ListenFacts) =>
+      rowOf(facts({ listen: value, shareLink: true }), "listen");
+    expect(shareFacts({ kind: "none" }).verb).toEqual({
+      id: "copy-listen-link",
+      label: "Share link",
+      name: "Share link to the episode",
+    });
+    expect(shareFacts(MADE).verb).toEqual({
+      id: "copy-listen-link",
+      label: "Share link",
+      name: "Share link to the episode",
+    });
+    expect(shareFacts({ ...MADE, networkOnly: true }).verb).toEqual({
+      id: "copy-listen-link",
+      label: "Share link",
+      name: "Share link to the episode",
+    });
+    expect(shareFacts({ kind: "loading" }).verb).toMatchObject({
+      id: "copy-listen-link",
+      label: "Share link",
+      name: "Share link to the episode",
+    });
+  });
 });
 
 describe("the Show notes and feed row", () => {

@@ -477,37 +477,16 @@ html[data-shell="phone"]
   font-weight: 600;
 }
 
-.share-tunnel-fix > summary {
-  box-sizing: border-box;
-  min-block-size: var(--touch-min);
-  inline-size: fit-content;
-  padding-block: var(--space-4);
-  cursor: pointer;
-  color: var(--color-text-primary);
-  font-weight: 500;
-}
-
-.share-tunnel-fix > summary:focus-visible {
-  outline: var(--focus-ring-width) solid var(--color-accent);
-  outline-offset: var(--focus-ring-offset);
-}
-
-.share-tunnel-fix > p {
-  margin: 0;
-}
-
-.share-tunnel-contact > a,
-.share-tunnel-fix > a {
+.share-tunnel-contact > a {
   display: inline-flex;
   align-items: center;
   min-block-size: var(--touch-min);
-  white-space: nowrap;
+  max-inline-size: 100%;
   color: var(--color-accent-text);
   text-underline-offset: 0.2em;
 }
 
-.share-tunnel-contact > a:focus-visible,
-.share-tunnel-fix > a:focus-visible {
+.share-tunnel-contact > a:focus-visible {
   outline: var(--focus-ring-width) solid var(--color-accent);
   outline-offset: var(--focus-ring-offset);
 }
