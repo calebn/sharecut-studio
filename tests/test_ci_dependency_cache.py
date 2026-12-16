@@ -28,6 +28,7 @@ def test_workflow_keeps_installs_checks_and_pinned_prebuilt_consumers() -> None:
         "pytest-python-floor",
         "frontend",
         "frontend-suite",
+        "frontend-vitest",
         "frontend-e2e-suites",
         "frontend-e2e",
     }
@@ -93,6 +94,23 @@ def test_workflow_keeps_installs_checks_and_pinned_prebuilt_consumers() -> None:
         "python3 scripts/export_limit_contracts.py --check",
         "python3 scripts/export_project_types.py --check",
     ]
+    vitest_job = jobs["frontend-vitest"]
+    assert vitest_job["timeout-minutes"] == 10
+    assert vitest_job["strategy"]["matrix"] == {"shard": [1, 2, 3, 4]}
+    vitest_steps = vitest_job["steps"]
+    assert not any(step.get("uses") == LOCKED_INSTALL for step in vitest_steps)
+    vitest_node = next(
+        step for step in vitest_steps if step.get("uses", "").startswith("actions/setup-node@")
+    )
+    assert vitest_node["with"] == {
+        "node-version": "24",
+        "cache": "npm",
+        "cache-dependency-path": "gui/web/package-lock.json",
+    }
+    assert any(
+        "--shard=${{ matrix.shard }}/${{ strategy.job-total }}" in step.get("run", "")
+        for step in vitest_steps
+    )
     assert next(
         i for i, step in enumerate(frontend_steps) if step.get("run") == "npm ci"
     ) < frontend_steps.index(exporters)

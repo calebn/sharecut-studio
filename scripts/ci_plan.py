@@ -276,9 +276,9 @@ REQUIRED_CHECKS: tuple[RequiredCheck, ...] = (
         "frontend",
         "test.yml",
         "frontend",
-        "Aggregate over the planner and `frontend-suite` (lint, format, types, Vitest with "
-        "axe, build). Succeeds when the plan orders the workload and it passes, or the plan "
-        "orders none and it skipped.",
+        "Aggregate over the planner, `frontend-suite` (exporters, audit, lint, format, types, "
+        "build) and four `frontend-vitest` shards (Vitest with axe). Succeeds when the plan "
+        "orders the workload and every planned suite passes, or the plan orders none and both skipped.",
         ("test-web",),
     ),
     RequiredCheck(
