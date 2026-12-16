@@ -102,6 +102,9 @@ for (const theme of ["light", "dark"] as const) {
         speakerName: "Alexandria-Montgomery-Longname",
       });
       expect(box.note).toBeDefined();
+      expect(box.note?.top).toBeGreaterThanOrEqual(
+        (box.name?.bottom ?? 0) - 0.5,
+      );
       expect(box.note?.left).toBeGreaterThanOrEqual(box.margin.left - 0.5);
       expect(box.note?.right).toBeLessThanOrEqual(box.margin.right + 0.5);
       expect(box.time?.left).toBeGreaterThanOrEqual(box.margin.left - 0.5);
