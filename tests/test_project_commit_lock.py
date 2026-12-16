@@ -1825,7 +1825,6 @@ def test_native_ntfs_loopback_move_idle_and_own_host_socket_full_tree_and_second
                             role="viewer",
                             client_seq=1,
                         ),
-                        actor=HOST_PERSON,
                     )
                     sync_svc.store.remove_client("seed-idle")
 
