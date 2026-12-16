@@ -7,6 +7,7 @@ import type { AfterExport } from "./deliverFiles";
 
 type Props = {
   exporting: boolean;
+  failed?: boolean;
   blocker?: string;
   after?: AfterExport;
   showShortcut?: boolean;
@@ -15,6 +16,7 @@ type Props = {
 
 export function ExportButton({
   exporting,
+  failed = false,
   blocker,
   after,
   showShortcut = true,
@@ -22,21 +24,27 @@ export function ExportButton({
 }: Props) {
   const verb = verbOf("export");
   const reason = useDisabledReasonNote(exporting ? undefined : blocker);
+  const label = failed
+    ? "Try again"
+    : after
+      ? `${verb.label} again`
+      : verb.label;
   return (
     <div className="dv-primary">
       {after ? <AfterExportPrimary after={after} busy={exporting} /> : null}
       <Button
         variant={after ? "default" : "primary"}
         className="dv-export"
+        aria-label={failed ? "Try again to export" : undefined}
         disabledReason={exporting ? "Exporting now." : blocker}
         data-focus-key="export:run"
         data-focus-then="export:cancel export:primary export:retry"
         {...reason.describedBy}
-        title={showShortcut ? `${verb.label}${hintOf(verb)}` : verb.label}
+        title={showShortcut ? `${label}${hintOf(verb)}` : label}
         onClick={onExport}
       >
         <SystemIcon name={iconOf("export")} size={18} />
-        {after ? `${verb.label} again` : verb.label}
+        {label}
       </Button>
       {reason.note}
     </div>

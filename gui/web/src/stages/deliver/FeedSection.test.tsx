@@ -257,7 +257,9 @@ describe("FeedSection", () => {
     );
     await user.keyboard("{End} again");
     await user.tab({ shift: true });
-    expect(screen.getByRole("button", { name: "XML" })).toHaveFocus();
+    expect(
+      screen.getByRole("button", { name: "More for Show notes and feed" }),
+    ).toHaveFocus();
     expect(onAction).toHaveBeenCalledTimes(2);
     expect(onAction).toHaveBeenLastCalledWith(
       edit("set", "item.title", "Nobody asked the river draft again"),
@@ -285,12 +287,11 @@ describe("FeedSection", () => {
 
   it("returns from XML to the inline address correction without saving", async () => {
     const { user, onAction } = setup(PENDING);
-    await user.click(screen.getByRole("button", { name: "XML" }));
-    await user.click(screen.getByRole("button", { name: /^Add address$/ }));
-    expect(screen.getByRole("button", { name: "Listing" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
+    await user.click(
+      screen.getByRole("button", { name: "More for Show notes and feed" }),
     );
+    await user.click(await screen.findByRole("menuitem", { name: "XML" }));
+    await user.click(screen.getByRole("button", { name: /^Add address$/ }));
     expect(
       screen.getByRole("textbox", { name: "Edit episode hosting address" }),
     ).toHaveFocus();
@@ -299,8 +300,16 @@ describe("FeedSection", () => {
 
   it("returns from XML to a correction opened from Checks", async () => {
     const { user, onAction } = setup(PENDING);
-    await user.click(screen.getByRole("button", { name: "XML" }));
-    await user.click(screen.getByText("Checks", { exact: true }));
+    await user.click(
+      screen.getByRole("button", { name: "More for Show notes and feed" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "XML" }));
+    await user.click(
+      screen.getByRole("button", { name: "More for Show notes and feed" }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: /^Checks \(/ }),
+    );
     await user.click(
       screen.getByRole("button", { name: /^Add address: The feed needs/ }),
     );
@@ -312,12 +321,11 @@ describe("FeedSection", () => {
 
   it("returns from XML to the existing notes review without saving", async () => {
     const { user, onAction } = setup(DRIFTED);
-    await user.click(screen.getByRole("button", { name: "XML" }));
-    await user.click(screen.getByRole("button", { name: /^Review$/ }));
-    expect(screen.getByRole("button", { name: "Listing" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
+    await user.click(
+      screen.getByRole("button", { name: "More for Show notes and feed" }),
     );
+    await user.click(await screen.findByRole("menuitem", { name: "XML" }));
+    await user.click(screen.getByRole("button", { name: /^Review$/ }));
     expect(screen.getByRole("button", { name: "Keep mine" })).toHaveFocus();
     expect(onAction).not.toHaveBeenCalled();
   });
@@ -334,7 +342,12 @@ describe("FeedSection", () => {
 
   it("hands commands and source jumps to the host", async () => {
     const { user, onAction, onOpenSource } = setup(CHECKS);
-    await user.click(screen.getByText("Checks"));
+    await user.click(
+      screen.getByRole("button", { name: "More for Show notes and feed" }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: /^Checks \(/ }),
+    );
     await user.click(screen.getByRole("button", { name: /^Choose artwork:/ }));
     expect(onAction).not.toHaveBeenCalled();
     await user.type(
@@ -443,10 +456,21 @@ describe("FeedSection", () => {
     expect(
       screen.getAllByRole("heading", { name: "Set up your show" }),
     ).toHaveLength(1);
-    screen.getByRole("button", { name: "XML" }).focus();
+    screen
+      .getByRole("button", { name: "More for Show notes and feed" })
+      .focus();
     await user.tab();
-    expect(screen.getByLabelText("Show name")).toHaveFocus();
-    await user.click(screen.getByText("Checks", { exact: true }));
+    expect(
+      screen.getByRole("button", {
+        name: "Add address: Episode hosting address",
+      }),
+    ).toHaveFocus();
+    await user.click(
+      screen.getByRole("button", { name: "More for Show notes and feed" }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: /^Checks \(/ }),
+    );
     expect(
       screen.queryAllByRole("button", { name: /Set up your show/ }),
     ).toHaveLength(0);
@@ -554,7 +578,10 @@ describe("FeedSection", () => {
 
   it("shows the item XML with CDATA text left as content", async () => {
     const { user } = setup();
-    await user.click(screen.getByRole("button", { name: "XML" }));
+    await user.click(
+      screen.getByRole("button", { name: "More for Show notes and feed" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "XML" }));
     const xml = screen.getByLabelText("Item XML");
     expect(xml).toHaveTextContent(
       '<enclosure url="https://cdn.example.test/long-river/ep-12.mp3"',
@@ -623,7 +650,10 @@ describe("FeedSection", () => {
     expect(await navigator.clipboard.readText()).toContain(
       "19:40 Listener mail",
     );
-    await user.click(screen.getByRole("button", { name: "XML" }));
+    await user.click(
+      screen.getByRole("button", { name: "More for Show notes and feed" }),
+    );
+    await user.click(await screen.findByRole("menuitem", { name: "XML" }));
     expect(screen.getByLabelText("Item XML")).toHaveTextContent(
       "19:40 Listener mail",
     );
@@ -689,7 +719,12 @@ describe("FeedSection", () => {
 
     it("leaves the show to the host's card for an Editor", async () => {
       const { user, onAction } = setup(FIRST_RUN, { access: "editor" });
-      await user.click(screen.getByText("Checks"));
+      await user.click(
+        screen.getByRole("button", { name: "More for Show notes and feed" }),
+      );
+      await user.click(
+        await screen.findByRole("menuitem", { name: /^Checks \(/ }),
+      );
       expect(
         screen.queryAllByRole("button", { name: /^Set up your show:/ }),
       ).toHaveLength(0);
@@ -699,7 +734,12 @@ describe("FeedSection", () => {
 
     it("keeps host-only fixes disabled with the reason for an Editor", async () => {
       const { user, onAction } = setup(NEEDS_EXPORT, { access: "editor" });
-      await user.click(screen.getByText("Checks"));
+      await user.click(
+        screen.getByRole("button", { name: "More for Show notes and feed" }),
+      );
+      await user.click(
+        await screen.findByRole("menuitem", { name: /^Checks \(/ }),
+      );
       const run = screen.getByRole("button", {
         name: /^Export episode: The feed needs an export/,
       });
@@ -733,7 +773,12 @@ describe("FeedSection", () => {
         },
         { access: "host" },
       );
-      await user.click(screen.getByText("Checks"));
+      await user.click(
+        screen.getByRole("button", { name: "More for Show notes and feed" }),
+      );
+      await user.click(
+        await screen.findByRole("menuitem", { name: /^Checks \(/ }),
+      );
       await user.click(
         screen.getByRole("button", { name: /^Say if it is explicit:/ }),
       );
@@ -763,7 +808,12 @@ describe("FeedSection", () => {
         },
         { access: "editor" },
       );
-      await user.click(screen.getByText("Checks"));
+      await user.click(
+        screen.getByRole("button", { name: "More for Show notes and feed" }),
+      );
+      await user.click(
+        await screen.findByRole("menuitem", { name: /^Checks \(/ }),
+      );
       await user.click(
         screen.getByRole("button", {
           name: /^Choose whether to hide the show:/,
@@ -781,7 +831,12 @@ describe("FeedSection", () => {
 
     it("asks an Editor for artwork as an https address only", async () => {
       const { user, onAction } = setup(CHECKS, { access: "editor" });
-      await user.click(screen.getByText("Checks"));
+      await user.click(
+        screen.getByRole("button", { name: "More for Show notes and feed" }),
+      );
+      await user.click(
+        await screen.findByRole("menuitem", { name: /^Checks \(/ }),
+      );
       await user.click(
         screen.getByRole("button", { name: /^Choose artwork:/ }),
       );
@@ -853,7 +908,12 @@ describe("FeedSection", () => {
       expect(
         screen.getByRole("button", { name: "Copy show notes" }),
       ).toBeInTheDocument();
-      await user.click(screen.getByText("Checks"));
+      await user.click(
+        screen.getByRole("button", { name: "More for Show notes and feed" }),
+      );
+      await user.click(
+        await screen.findByRole("menuitem", { name: /^Checks \(/ }),
+      );
       expect(screen.queryByRole("button", { name: /^Choose/ })).toBeNull();
       expect(onAction).not.toHaveBeenCalled();
     });

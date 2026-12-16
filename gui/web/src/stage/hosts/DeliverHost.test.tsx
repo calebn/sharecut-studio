@@ -763,7 +763,7 @@ describe("Deliver host when a refusal needs the page back", () => {
       else await waitFor(() => expect(wire.post).toHaveBeenCalledOnce());
       await restore();
       expect(await screen.findByDisplayValue("A line")).toBeInTheDocument();
-      expect(screen.getByText("Approved")).toBeInTheDocument();
+      expect(screen.getByText("Used")).toBeInTheDocument();
     },
   );
 });
@@ -1479,11 +1479,11 @@ describe("Deliver host clip titles and approvals", () => {
     expect(wire.post).not.toHaveBeenCalled();
   });
 
-  it("approves a clip with one command and shows it Approved", async () => {
+  it("uses a clip with one command and shows it Used", async () => {
     seedDeliverView("clips");
     render(<DeliverStage />);
     await userEvent.click(
-      screen.getByRole("button", { name: "Approve A line" }),
+      screen.getByRole("button", { name: "Use clip A line" }),
     );
     await waitFor(() => expect(wire.post).toHaveBeenCalledOnce());
     expect(sent()).toEqual([
@@ -1494,11 +1494,11 @@ describe("Deliver host clip titles and approvals", () => {
         true,
       ),
     );
-    expect(screen.getByText("Approved")).toBeInTheDocument();
+    expect(screen.getByText("Used")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("unapproves an approved clip with one command", async () => {
+  it("unuses a used clip with one command", async () => {
     seedDeliverView("clips");
     server.held.social_clips = [APPROVED];
     useDawStore
@@ -1506,7 +1506,7 @@ describe("Deliver host clip titles and approvals", () => {
       .setProject(projectAt("h1", { social_clips: [APPROVED] }));
     render(<DeliverStage />);
     await userEvent.click(
-      screen.getByRole("button", { name: "Unapprove A line" }),
+      screen.getByRole("button", { name: "Don't use A line" }),
     );
     await waitFor(() => expect(wire.post).toHaveBeenCalledOnce());
     expect(sent()).toEqual([
@@ -1518,12 +1518,12 @@ describe("Deliver host clip titles and approvals", () => {
       ),
     );
     expect(
-      screen.getByRole("button", { name: "Approve A line" }),
+      screen.getByRole("button", { name: "Use clip A line" }),
     ).toBeVisible();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("queues an unapprove while the server is busy, and sends once it can", async () => {
+  it("queues a Don't use command while the server is busy, and sends once it can", async () => {
     seedDeliverView("clips");
     network.mode = "down";
     server.held.social_clips = [APPROVED];
@@ -1532,7 +1532,7 @@ describe("Deliver host clip titles and approvals", () => {
       .setProject(projectAt("h1", { social_clips: [APPROVED] }));
     render(<DeliverStage />);
     await userEvent.click(
-      screen.getByRole("button", { name: "Unapprove A line" }),
+      screen.getByRole("button", { name: "Don't use A line" }),
     );
     expect(await screen.findByRole("status")).toHaveTextContent(
       "Not saved yet",
@@ -1552,11 +1552,11 @@ describe("Deliver host clip titles and approvals", () => {
     network.mode = "down";
     render(<DeliverStage />);
     await userEvent.click(
-      screen.getByRole("button", { name: "Approve A line" }),
+      screen.getByRole("button", { name: "Use clip A line" }),
     );
     const status = await screen.findByRole("status");
     expect(status).toHaveTextContent("Not saved yet");
-    expect(screen.getByText("Approved")).toBeInTheDocument();
+    expect(screen.getByText("Used")).toBeInTheDocument();
     expect(wire.rows).toHaveLength(1);
     network.mode = "up";
     await act(async () => requestHostDrain(PATH));

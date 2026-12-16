@@ -1097,17 +1097,15 @@ test.describe("Stage shell on a phone", () => {
         const clips = page.getByRole("region", { name: "Clips", exact: true });
         const approved = clips.locator(".dv-clip[data-approved]");
         const suggested = clips.locator(".dv-clip:not([data-approved])");
-        const unapprove = approved.getByRole("button", { name: /^Unapprove / });
-        const approve = suggested.getByRole("button", { name: /^Approve / });
+        const unapprove = approved.getByRole("button", { name: /^Don't use / });
+        const approve = suggested.getByRole("button", { name: /^Use clip / });
         const actions = [
           approve,
           suggested.getByRole("button", { name: /^More for / }),
           unapprove,
           approved.getByRole("button", { name: /^More for / }),
         ];
-        await expect(
-          approved.getByText("Approved", { exact: true }),
-        ).toBeVisible();
+        await expect(approved.getByText("Used", { exact: true })).toBeVisible();
         for (const [width, height] of [
           [320, 568],
           [360, 640],
@@ -2338,7 +2336,10 @@ test.describe("Podcast listing correction from XML", () => {
       await openStageProject(page, isolatedProject, { stage: "deliver" });
       await openDeliverOutput(page, "Show notes and feed");
       const section = page.getByRole("region", { name: "Show notes and feed" });
-      await section.getByRole("button", { name: "XML", exact: true }).click();
+      await section
+        .getByRole("button", { name: "More for Show notes and feed" })
+        .click();
+      await page.getByRole("menuitem", { name: "XML", exact: true }).click();
       await expect(
         section.getByRole("region", { name: "Item XML" }),
       ).toBeVisible();
@@ -2346,8 +2347,13 @@ test.describe("Podcast listing correction from XML", () => {
         .getByRole("button", { name: scenario.label, exact: true })
         .click();
       await expect(
-        section.getByRole("button", { name: "Listing", exact: true }),
-      ).toHaveAttribute("aria-pressed", "true");
+        section.getByRole("region", { name: "Item XML" }),
+      ).toHaveCount(0);
+      await expect(
+        section.getByRole("article", {
+          name: "How it will look in a podcast app",
+        }),
+      ).toBeVisible();
       const target = section.getByRole(scenario.role, {
         name: scenario.control,
       });
@@ -2395,7 +2401,7 @@ test.describe("Podcast listing correction from XML", () => {
     ]);
     const writeBox = await write.boundingBox();
     const needsBox = await needs.boundingBox();
-    expect(needsBox!.y).toBeGreaterThan(writeBox!.y);
+    expect(needsBox!.y).toBeLessThan(writeBox!.y);
     await expectSurfaceAxeClean(page, ".fd-foot");
     await needs
       .getByRole("button", { name: "Add address: Episode hosting address" })

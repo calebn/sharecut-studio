@@ -472,4 +472,11 @@ describe("Deliver wide layout", () => {
     expect(exportButton).toHaveFocus();
     expect(readDeliverOutput(WIDE_PATH)).toBeNull();
   });
+
+  it("keeps the remembered output when it becomes invisible", () => {
+    writeDeliverOutput(WIDE_PATH, "clips");
+    renderWide({ showClips: false });
+    expect(useDawStore.getState().deliverView.open).toBe("episode");
+    expect(readDeliverOutput(WIDE_PATH)).toBe("clips");
+  });
 });

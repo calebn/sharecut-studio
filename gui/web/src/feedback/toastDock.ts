@@ -3,7 +3,7 @@ import { lastPressedRect } from "../ui/pressedControl";
 
 const ROOM_DOCK = ".sys-room-view-dock";
 const SHEET_SCROLL =
-  ".bottom-sheet:not(.bottom-sheet--column, .bottom-sheet--panel-scroll) .sys-sheet-scroll";
+  ".bottom-sheet:not(.bottom-sheet--column, .bottom-sheet--panel-scroll) .sys-sheet-scroll, .sys-inspector--phone:not([data-dragging]) .sys-inspector-scroll";
 const SHEET_CLEARANCE = "--toast-sheet-clearance";
 
 /**
@@ -23,7 +23,12 @@ const FLOOR_SELECTORS = [
   ".sys-inspector--phone .sys-inspector-grip",
 ] as const;
 
-const PROTECT_SELECTORS = [".sys-composer", ".sys-actions--pinned"] as const;
+const PROTECT_SELECTORS = [
+  ".sys-composer",
+  ".sys-actions--pinned",
+  '.sys-inspector--card [data-row="refused"]',
+  '.sys-inspector--card [data-row="error"]',
+] as const;
 
 /** Phone actions pinned on screen; the toast rests above one when that is clear. */
 const PINNED_SELECTORS = [".dv-export:not([inert] *)"] as const;
@@ -49,7 +54,7 @@ export function sheetToastClearancePx(
     scroll.left < toast.right &&
     scroll.right > toast.left &&
     toast.top < scroll.bottom &&
-    toast.bottom >= scroll.bottom;
+    toast.bottom >= scroll.bottom - gapPx;
   return coversTail && clearBand >= touchRowPx + gapPx
     ? scroll.bottom - toast.top + gapPx
     : 0;

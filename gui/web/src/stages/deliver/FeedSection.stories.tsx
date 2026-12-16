@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { useState } from "react";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, screen, userEvent, within } from "storybook/test";
 import {
   studioViewports,
   viewportStoryParameters,
@@ -181,7 +181,12 @@ export const Checks: Story = {
     await expect(
       view.getAllByText("1 thing needed before you can write the feed file."),
     ).not.toHaveLength(0);
-    await userEvent.click(view.getByText("Checks"));
+    await userEvent.click(
+      view.getByRole("button", { name: "More for Show notes and feed" }),
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: /^Checks \(/ }),
+    );
     await expect(view.getAllByText("Apple")).toHaveLength(2);
     await expect(view.getByText("Spotify")).toBeInTheDocument();
   },
@@ -194,7 +199,12 @@ const chapterTroublePlay: Story["play"] = async ({ canvasElement, args }) => {
       name: "Edit chapters, A chapter at 5:12 has no title",
     }),
   ).toBeVisible();
-  await userEvent.click(view.getByText("Checks"));
+  await userEvent.click(
+    view.getByRole("button", { name: "More for Show notes and feed" }),
+  );
+  await userEvent.click(
+    await screen.findByRole("menuitem", { name: /^Checks \(/ }),
+  );
   await expect(view.getByText("2 chapters start at 10:00")).toBeVisible();
   await userEvent.click(
     view.getByRole("button", {
@@ -250,10 +260,10 @@ export const WriteFailed: Story = {
 export const XmlView: Story = {
   play: async ({ canvasElement }) => {
     const view = within(canvasElement);
-    await userEvent.click(view.getByRole("button", { name: "XML" }));
-    await expect(
-      view.getByRole("button", { name: "XML", pressed: true }),
-    ).toBeInTheDocument();
+    await userEvent.click(
+      view.getByRole("button", { name: "More for Show notes and feed" }),
+    );
+    await userEvent.click(await screen.findByRole("menuitem", { name: "XML" }));
     await expect(view.getByLabelText("Item XML")).toHaveTextContent(
       "<itunes:duration>3120</itunes:duration>",
     );
@@ -322,7 +332,12 @@ export const EditorGuestShowIsHosts: Story = {
       view.getByText(/The show is not set up yet/),
     ).toBeInTheDocument();
     await expect(view.queryByRole("button", { name: "Create" })).toBeNull();
-    await userEvent.click(view.getByText("Checks"));
+    await userEvent.click(
+      view.getByRole("button", { name: "More for Show notes and feed" }),
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: /^Checks \(/ }),
+    );
     await expect(
       view.queryAllByRole("button", { name: /^Set up your show:/ }),
     ).toHaveLength(0);
@@ -398,7 +413,12 @@ export const UnreadableShow: Story = {
     await expect(
       view.getByRole("button", { name: "Field Notes" }),
     ).toBeInTheDocument();
-    await userEvent.click(view.getByText("Checks"));
+    await userEvent.click(
+      view.getByRole("button", { name: "More for Show notes and feed" }),
+    );
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: /^Checks \(/ }),
+    );
     await expect(
       view.getAllByText("The show file the-long-river.yaml cannot be used.")
         .length,

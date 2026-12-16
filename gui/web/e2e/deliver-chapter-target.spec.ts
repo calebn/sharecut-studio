@@ -84,10 +84,13 @@ for (const phone of [false, true]) {
             await openProject(page, projectPath, { stage: "deliver" });
             await openDeliverOutput(page, "Show notes and feed");
             const feed = page.getByRole("region", {
-              name: phone ? "Podcast listing" : "Show notes and feed",
+              name: "Show notes and feed",
             });
             if (action === "Checks") {
-              await feed.getByText("Checks", { exact: true }).click();
+              await feed
+                .getByRole("button", { name: "More for Show notes and feed" })
+                .click();
+              await page.getByRole("menuitem", { name: /^Checks \(/ }).click();
             }
             await feed
               .locator(action === "strip" ? ".fd-strip" : ".fd-checks")
@@ -106,18 +109,12 @@ for (const phone of [false, true]) {
               await expect(target).toBeInViewport();
             } else {
               await expect(target).not.toBeFocused();
-              if (phone) {
-                await expect(
-                  region.locator("button, input").first(),
-                ).toBeFocused();
-              } else {
-                await expect(
-                  region.getByRole("heading", {
-                    name: "Chapters",
-                    exact: true,
-                  }),
-                ).toBeFocused();
-              }
+              await expect(
+                region.getByRole("heading", {
+                  name: "Chapters",
+                  exact: true,
+                }),
+              ).toBeFocused();
             }
             expect(await snapshot()).toEqual(before);
           },

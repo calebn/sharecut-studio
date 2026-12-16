@@ -34,7 +34,7 @@ export function ExportFoot({
             action={
               onCancel
                 ? {
-                    label: "Cancel",
+                    label: "Cancel export",
                     name: "Cancel export",
                     onAction: onCancel,
                     disabledReason: running.cancelReason,
@@ -51,6 +51,7 @@ export function ExportFoot({
       ) : null}
       <ExportButton
         exporting={Boolean(running)}
+        failed={exportState.phase === "failed"}
         showShortcut={showShortcut}
         blocker={blocker}
         after={after}

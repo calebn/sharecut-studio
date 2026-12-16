@@ -23,31 +23,31 @@ function renderRow(extra: Partial<React.ComponentProps<typeof ClipsRow>> = {}) {
 }
 
 describe("ClipsRow editable", () => {
-  it("edits titles and offers Approve by default", () => {
+  it("edits titles and offers Use clip by default", () => {
     renderRow();
     expect(
       screen.getAllByRole("textbox", { name: /^Title of/ }).length,
     ).toBeGreaterThan(0);
     expect(
-      screen.getAllByRole("button", { name: /^Approve / }).length,
+      screen.getAllByRole("button", { name: /^Use clip / }).length,
     ).toBeGreaterThan(0);
   });
 
-  it("shows titles as text and no Approve when editable is false", () => {
+  it("shows titles as text and no Use clip when editable is false", () => {
     renderRow({ editable: false });
     expect(screen.queryAllByRole("textbox", { name: /^Title of/ })).toEqual([]);
-    expect(screen.queryAllByRole("button", { name: /^Approve / })).toEqual([]);
+    expect(screen.queryAllByRole("button", { name: /^Use clip / })).toEqual([]);
     expect(screen.getByText(firstItem(CLIPS).title)).toBeVisible();
   });
 });
 
-describe("ClipsRow Unapprove", () => {
+describe("ClipsRow Don't use", () => {
   const approved = CLIPS.map((c) => ({ ...c, approved: true }));
 
-  it("is offered on an approved clip when editable and reports the id", async () => {
+  it("is offered on a used clip when editable and reports the id", async () => {
     const onUnapprove = vi.fn();
     renderRow({ clips: approved, onUnapprove });
-    const buttons = screen.getAllByRole("button", { name: /^Unapprove / });
+    const buttons = screen.getAllByRole("button", { name: /^Don't use / });
     expect(buttons).toHaveLength(approved.length);
     await userEvent.click(buttons[0] as HTMLElement);
     expect(onUnapprove).toHaveBeenCalledWith(approved[0]?.id);
@@ -55,15 +55,15 @@ describe("ClipsRow Unapprove", () => {
 
   it("is left out when not editable", () => {
     renderRow({ clips: approved, onUnapprove: vi.fn(), editable: false });
-    expect(screen.queryAllByRole("button", { name: /^Unapprove / })).toEqual(
+    expect(screen.queryAllByRole("button", { name: /^Don't use / })).toEqual(
       [],
     );
   });
 
-  it("is left out on a clip that is not approved", () => {
+  it("is left out on a clip that is not used", () => {
     const pending = CLIPS.map((c) => ({ ...c, approved: false }));
     renderRow({ clips: pending, onUnapprove: vi.fn() });
-    expect(screen.queryAllByRole("button", { name: /^Unapprove / })).toEqual(
+    expect(screen.queryAllByRole("button", { name: /^Don't use / })).toEqual(
       [],
     );
   });

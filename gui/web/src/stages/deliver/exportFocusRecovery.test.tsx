@@ -1,5 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { defaultModelsWrapper } from "../../test/renderWithModels";
 import { DeliverStage, type DeliverStageProps } from "./DeliverStage";
@@ -144,6 +145,27 @@ describe("Deliver export keyboard focus recovery", () => {
     expect(document.activeElement).toBe(
       screen.getByRole("button", { name: "Cancel export" }),
     );
+  });
+
+  it("moves focus from Cancel to Try again to export when another bench is open", () => {
+    const prev = useDawStore.getState().deliverView;
+    try {
+      const { rerenderStage } = renderStage({ exportState: RUNNING });
+      act(() => useDawStore.getState().setDeliverView({ open: "chapters" }));
+      const cancelBtn = screen.getByRole("button", { name: "Cancel export" });
+      cancelBtn.focus();
+
+      rerenderStage({ exportState: FAILED });
+      const footRetry = screen.getByRole("button", {
+        name: "Try again to export",
+      });
+      expect(document.activeElement).toBe(footRetry);
+      expect(
+        screen.getByRole("region", { name: "Export" }).contains(footRetry),
+      ).toBe(true);
+    } finally {
+      act(() => useDawStore.getState().setDeliverView(prev));
+    }
   });
 
   it("moves focus from Cancel to Export again (or Export) when cancelled", () => {

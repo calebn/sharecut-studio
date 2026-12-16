@@ -199,7 +199,9 @@ describe("Export button", () => {
     rerender(
       <DeliverStage {...all} exportState={{ phase: "failed", cause: "x" }} />,
     );
-    await userEvent.click(screen.getByRole("button", { name: /^Export/ }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Try again to export" }),
+    );
     expect(all.onExport).toHaveBeenCalledTimes(2);
   });
 
@@ -274,7 +276,7 @@ describe("stale after an export", () => {
     setup({ exportState: exported, open: "clips" });
     expect(screen.queryByText("clips/cold-open.wav")).toBeNull();
     await userEvent.click(
-      screen.getAllByRole("button", { name: /^Approve/ })[0] as HTMLElement,
+      screen.getAllByRole("button", { name: /^Use clip/ })[0] as HTMLElement,
     );
     expect(editedSinceExport()).toBe(true);
     expect(screen.queryByText("clips/nobody-asked-the-river.wav")).toBeNull();
@@ -495,36 +497,36 @@ describe("names for assistive technology", () => {
 });
 
 describe("clips", () => {
-  it("keeps focus on the clip after Approve", () => {
+  it("keeps focus on the clip after Use clip", () => {
     setup({ open: "clips" });
     const approve = screen.getAllByRole("button", {
-      name: /^Approve/,
+      name: /^Use clip/,
     })[0] as HTMLElement;
     approve.focus();
     fireEvent.click(approve);
     expect(document.activeElement).not.toBe(document.body);
-    expect(document.activeElement?.textContent).toContain("Approved");
+    expect(document.activeElement?.textContent).toContain("Used");
   });
 
-  it("unapproves a clip, reports it, and focus lands on its Approve button", () => {
+  it("unuses a clip, reports it, and focus lands on its Use clip button", () => {
     const onClips = vi.fn();
     setup({ open: "clips", onClips });
     const approve = screen.getAllByRole("button", {
-      name: /^Approve/,
+      name: /^Use clip/,
     })[0] as HTMLElement;
     fireEvent.click(approve);
     const unapprove = screen.getAllByRole("button", {
-      name: /^Unapprove /,
+      name: /^Don't use /,
     })[0] as HTMLElement;
     const before = screen.getAllByRole("button", {
-      name: /^Unapprove /,
+      name: /^Don't use /,
     }).length;
     unapprove.focus();
     fireEvent.click(unapprove);
-    expect(screen.getAllByRole("button", { name: /^Unapprove / }).length).toBe(
+    expect(screen.getAllByRole("button", { name: /^Don't use / }).length).toBe(
       before - 1,
     );
-    expect(document.activeElement?.textContent).toContain("Approve");
+    expect(document.activeElement?.textContent).toContain("Use clip");
     expect(document.activeElement?.getAttribute("data-focus-key")).toMatch(
       /:approve$/,
     );
@@ -544,7 +546,9 @@ describe("clips", () => {
     );
     expect(screen.queryByDisplayValue("The boat was still there")).toBeNull();
     await userEvent.click(
-      screen.getByRole("button", { name: /^Approve Nobody asked the river/ }),
+      screen.getByRole("button", {
+        name: /^Use clip Nobody asked the river/,
+      }),
     );
     await userEvent.type(clipTitle("Nobody asked the river"), "!");
     await userEvent.click(screen.getByRole("button", { name: "Undo" }));
@@ -552,7 +556,7 @@ describe("clips", () => {
       screen.getByDisplayValue("The boat was still there"),
     ).toBeInTheDocument();
     expect(clipTitle("Nobody asked the river!")).toBeInTheDocument();
-    expect(screen.getAllByText("Approved")).toHaveLength(2);
+    expect(screen.getAllByText("Used")).toHaveLength(2);
   });
 
   it("opens a clip in Edit from the more menu", async () => {
@@ -796,21 +800,23 @@ describe("the double-export timer", () => {
     try {
       const all = props();
       const { rerender } = render(<DeliverStage {...all} />);
-      const click = () =>
-        fireEvent.click(screen.getByRole("button", { name: /^Export/ }));
-      click();
+      const retryClick = () =>
+        fireEvent.click(
+          screen.getByRole("button", { name: "Try again to export" }),
+        );
+      fireEvent.click(screen.getByRole("button", { name: /^Export/ }));
       rerender(
         <DeliverStage {...all} exportState={{ phase: "failed", cause: "x" }} />,
       );
       act(() => {
         vi.advanceTimersByTime(1000);
       });
-      click();
+      retryClick();
       expect(all.onExport).toHaveBeenCalledTimes(2);
       act(() => {
         vi.advanceTimersByTime(1100);
       });
-      click();
+      retryClick();
       expect(all.onExport).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
@@ -1098,20 +1104,24 @@ describe("what the status rows say", () => {
 });
 
 describe("the right item gets the action", () => {
-  it("approves only the clip whose button was pressed", async () => {
+  it("uses only the clip whose button was pressed", async () => {
     setup({ open: "clips" });
     await userEvent.click(
-      screen.getByRole("button", { name: "Approve The boat was still there" }),
+      screen.getByRole("button", {
+        name: "Use clip The boat was still there",
+      }),
     );
     expect(
       screen.queryByRole("button", {
-        name: "Approve The boat was still there",
+        name: "Use clip The boat was still there",
       }),
     ).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Approve Nobody asked the river" }),
+      screen.getByRole("button", {
+        name: "Use clip Nobody asked the river",
+      }),
     ).toBeInTheDocument();
-    expect(screen.getAllByText("Approved")).toHaveLength(2);
+    expect(screen.getAllByText("Used")).toHaveLength(2);
   });
 
   it("trims and plays the clip whose menu or button was used", async () => {
@@ -1190,7 +1200,9 @@ describe("state edits build on each other", () => {
     showOutput("clips");
     await userEvent.type(clipTitle("Nobody asked the river"), "?");
     await userEvent.click(
-      screen.getByRole("button", { name: "Approve The boat was still there" }),
+      screen.getByRole("button", {
+        name: "Use clip The boat was still there",
+      }),
     );
     await userEvent.click(
       screen.getByRole("button", { name: "More for Cold open" }),
@@ -1200,7 +1212,7 @@ describe("state edits build on each other", () => {
     );
     await setScrub("Out of Cold open", "20");
     expect(clipTitle("Nobody asked the river?")).toBeInTheDocument();
-    expect(screen.getAllByText("Approved")).toHaveLength(2);
+    expect(screen.getAllByText("Used")).toHaveLength(2);
     expect(screen.getByText("20.0 s")).toBeInTheDocument();
     await userEvent.click(
       screen.getByRole("button", { name: "More for The boat was still there" }),
@@ -2200,9 +2212,9 @@ describe("round three of the audit: what the page shows", () => {
     ).toBeInTheDocument();
   });
 
-  it("makes the Approved mark no tab stop", () => {
+  it("makes the Used mark no tab stop", () => {
     setup({ open: "clips" });
-    const mark = screen.getByText("Approved");
+    const mark = screen.getByText("Used");
     expect(mark.getAttribute("tabindex")).not.toBe("0");
     expect(mark.tabIndex).toBeLessThan(0);
   });
@@ -2248,7 +2260,7 @@ describe("round three of the audit: names that tell items apart", () => {
           screen.getByRole("button", { name: `Play ${name}` }),
         ).toBeInTheDocument();
         expect(
-          screen.getByRole("button", { name: `Approve ${name}` }),
+          screen.getByRole("button", { name: `Use clip ${name}` }),
         ).toBeInTheDocument();
         expect(
           screen.getByRole("button", { name: `More for ${name}` }),
@@ -2494,11 +2506,11 @@ describe("round four of the audit", () => {
   });
 
   it.each([0, 1, 2, 3])(
-    "approving clip %i leaves focus on that clip's own Approved mark",
+    "using clip %i leaves focus on that clip's own Used mark",
     (index) => {
       setup({ open: "clips", initialClips: clipsFor(4) });
       const button = screen.getByRole("button", {
-        name: `Approve Clip number ${index + 1}`,
+        name: `Use clip Clip number ${index + 1}`,
       });
       button.focus();
       fireEvent.click(button);
@@ -2506,7 +2518,7 @@ describe("round four of the audit", () => {
       expect(active.getAttribute("data-focus-key")).toBe(
         `clip:q${index}:approve`,
       );
-      expect(active).toHaveTextContent("Approved");
+      expect(active).toHaveTextContent("Used");
       expect(
         active
           .closest(".dv-clip")
@@ -2567,7 +2579,7 @@ describe("round four of the audit", () => {
     [
       "a failed one",
       { exportState: { phase: "failed", cause: "x" } as ExportState },
-      "Export",
+      "Try again",
     ],
     ["a missing model", { exportState: NEEDS_MODEL }, "Export"],
     [
@@ -3011,7 +3023,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "running",
           ],
-          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterRunning: Episode file, Exporting · 40%Done: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideRunning: ExportingMixingCancelExport0:00 / 52:001515 Original Edited",
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterRunning: Episode file, Exporting · 40%Done: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideRunning: ExportingMixingCancel exportExport0:00 / 52:001515 Original Edited",
         },
         "phone: guest": {
           "buttons": [],
@@ -3526,7 +3538,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "running",
           ],
-          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterRunning: Episode file, Exporting · 40%Done: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideRunning: ExportingMixingCancelExportEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeYou can leave this page. The export keeps going and the status bar shows its progress.0:00 / 52:001515 Original Edited",
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterRunning: Episode file, Exporting · 40%Done: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideRunning: ExportingMixingCancel exportExportEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeYou can leave this page. The export keeps going and the status bar shows its progress.0:00 / 52:001515 Original Edited",
         },
         "wide: guest": {
           "buttons": [],
@@ -4248,7 +4260,7 @@ describe("round eight of the audit", () => {
         const { all, unmount } = setup({ open: "clips" });
         await userEvent.click(
           screen.getByRole("button", {
-            name: "Approve Nobody asked the river",
+            name: "Use clip Nobody asked the river",
           }),
         );
         await userEvent.click(
@@ -4378,7 +4390,7 @@ describe("clip trim handles in the stage", () => {
         const { all, unmount } = setup(extra);
         await userEvent.click(
           screen.getByRole("button", {
-            name: "Approve Nobody asked the river",
+            name: "Use clip Nobody asked the river",
           }),
         );
         await openTrim();
@@ -4406,7 +4418,7 @@ describe("clip trim handles in the stage", () => {
     async (kind, atSeconds, expected) => {
       const { all } = setup({ words: WORDS, peaks: PEAKS });
       await userEvent.click(
-        screen.getByRole("button", { name: "Approve Nobody asked the river" }),
+        screen.getByRole("button", { name: "Use clip Nobody asked the river" }),
       );
       await openTrim();
       const edge = kind === "start" ? "In" : "Out";
@@ -4634,7 +4646,7 @@ describe("write-back to the host", () => {
     const onClips = vi.fn();
     setup({ open: "clips", onClips });
     await userEvent.click(
-      screen.getAllByRole("button", { name: /^Approve/ })[0]!,
+      screen.getAllByRole("button", { name: /^Use clip/ })[0]!,
     );
     const approved = (clips: readonly { approved: boolean }[]) =>
       clips.filter((clip) => clip.approved).length;
@@ -4947,7 +4959,12 @@ describe("host export options", () => {
     const button = screen.getAllByRole("button", { name: "Export" })[0];
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute("title", "No project loaded");
-    expect(screen.getByText("No project loaded")).toBeInTheDocument();
+    expect(foot().getByText("No project loaded")).toBeInTheDocument();
+    expect(
+      within(
+        screen.getByRole("navigation", { name: "Deliver outputs" }),
+      ).getByText("No project loaded"),
+    ).toBeInTheDocument();
     pressExport();
     expect(all.onExport).not.toHaveBeenCalled();
   });

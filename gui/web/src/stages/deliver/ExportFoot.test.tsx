@@ -35,9 +35,16 @@ describe("ExportFoot", () => {
   it("shows the running row with Cancel export, keyed for focus", () => {
     render(<Stage exportState={RUNNING} />);
     const cancel = screen.getByRole("button", { name: "Cancel export" });
-    expect(cancel).toHaveTextContent("Cancel");
+    expect(cancel).toHaveTextContent("Cancel export");
     expect(cancel).toHaveAttribute("data-focus-key", "export:cancel");
     expect(screen.getByRole("progressbar")).toBeVisible();
+  });
+
+  it("shows Try again to export in the foot after failure", () => {
+    render(<Stage exportState={{ phase: "failed", cause: "Disk full" }} />);
+    const retry = screen.getByRole("button", { name: "Try again to export" });
+    expect(retry).toHaveTextContent("Try again");
+    expect(retry).toHaveAttribute("data-focus-key", "export:run");
   });
 
   it("names a failed cancel under the running row", () => {

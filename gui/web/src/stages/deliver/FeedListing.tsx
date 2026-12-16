@@ -221,15 +221,22 @@ export function FeedListing({ view, edit, onEdit, onOpenSource }: Props) {
               onEdit={onEdit}
             />
             <div className="fd-block" role="group" aria-labelledby={chaptersId}>
-              <div className="fd-block-head">
+              <div className="fd-block-head fd-block-head--inline">
                 <h4 id={chaptersId} className="fd-label">
-                  Chapters
+                  {isKnown(sections.chapters)
+                    ? plural(sections.chapters.value.length, "chapter")
+                    : "Chapters"}
                 </h4>
                 {!locked && isKnown(sections.chapters) ? (
-                  <SourceLink
-                    label="Edit chapters"
-                    onClick={open("chapters")}
-                  />
+                  <>
+                    <span className="fd-block-sep" aria-hidden="true">
+                      ·
+                    </span>
+                    <SourceLink
+                      label="Edit chapters"
+                      onClick={open("chapters")}
+                    />
+                  </>
                 ) : null}
               </div>
               <FactView fact={sections.chapters}>

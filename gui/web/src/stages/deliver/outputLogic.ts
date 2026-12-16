@@ -140,6 +140,12 @@ const exportingLine = (progress: number | null) =>
 
 function episodeRow(facts: OutputFacts): RowBody {
   const state = facts.exportState;
+  const blocked = (): RowBody | null => {
+    if (!facts.exportBlocker) return null;
+    if (facts.exportBlocker === "Wait for the settings to load.")
+      return body("queued", "Checking export settings", "wait");
+    return body("needs-you", dropStop(facts.exportBlocker), "act");
+  };
   let result: RowBody;
   switch (state.phase) {
     case "running":
@@ -160,10 +166,26 @@ function episodeRow(facts: OutputFacts): RowBody {
         "act",
       );
       break;
-    case "failed":
-      result = body("failed", "Export failed · try Export again", "act");
+    case "failed": {
+      const blockerRow = blocked();
+      if (blockerRow) {
+        result = blockerRow;
+        break;
+      }
+      const cause = dropStop(state.cause ?? "").trim();
+      result = body(
+        "failed",
+        cause ? `Export failed · ${cause}` : "Export failed · try Export again",
+        "act",
+      );
       break;
+    }
     case "stale": {
+      const blockerRow = blocked();
+      if (blockerRow) {
+        result = blockerRow;
+        break;
+      }
       const title = staleTitle(state, facts.staleContext);
       const detail =
         title === "Edited since export"
@@ -173,22 +195,24 @@ function episodeRow(facts: OutputFacts): RowBody {
       break;
     }
     case "done":
-      result = body("done", `Exported ${state.when}`, "none");
+      result = blocked() ?? body("done", `Exported ${state.when}`, "none");
       break;
     case "unconfirmed":
       result = body(
-        "done",
+        "queued",
         "Current export settings could not be checked",
         "wait",
       );
       break;
     case "cancelled":
-      result = state.when
-        ? body("done", `Exported ${state.when} · last run cancelled`, "none")
-        : persistedEpisode(facts);
+      result =
+        blocked() ??
+        (state.when
+          ? body("done", `Exported ${state.when} · last run cancelled`, "none")
+          : persistedEpisode(facts));
       break;
     default:
-      result = persistedEpisode(facts);
+      result = blocked() ?? persistedEpisode(facts);
       break;
   }
   if (facts.episodeNeverNextWithoutExport && result.attention === "act") {
