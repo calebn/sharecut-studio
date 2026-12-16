@@ -728,6 +728,7 @@ export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {
   "timeline.clip.fadeHandle": "daw.edit.setClipFade",
   "inspector.clip.fadeCurve": "daw.edit.setClipFade",
   "inspector.clip.gain": "daw.edit.setClipGain",
+  "inspector.clip.autoReduction": "daw.edit.setClipAutoReduction",
   "inspector.clip.joinType": "daw.edit.setClipJoin",
 };
 

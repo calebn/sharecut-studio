@@ -16,6 +16,7 @@ import { transcriptSpanText } from "../utils/transcript";
 import {
   commentFromCommandResult,
   mergeProjectPatch,
+  patchClipAutoReduction,
   patchClipFade,
   patchClipGain,
   patchPendingEdge,
@@ -217,6 +218,31 @@ describe("patchClipGain", () => {
     expect(patchClipGain(base, "nope", 3)).toBe(base);
     const gained = patchClipGain(base, "c1", 3);
     expect(patchClipGain(gained, "c1", 3)).toBe(gained);
+  });
+});
+
+describe("patchClipAutoReduction", () => {
+  const base = minimalProject({
+    clips: {
+      tracks: { host: [clipRow({ id: "c1" }), clipRow({ id: "c2" })] },
+      clip_count: 2,
+    },
+  });
+
+  it("sets auto_reduction to false cleanly and omits it when restored to true", () => {
+    const bypassed = patchClipAutoReduction(base, "c1", false);
+    expect(bypassed.clips.tracks.host?.[0]?.auto_reduction).toBe(false);
+    expect(bypassed.clips.tracks.host?.[1]).toBe(base.clips.tracks.host?.[1]);
+    expect(patchClipAutoReduction(bypassed, "c1", false)).toBe(bypassed);
+    const restored = patchClipAutoReduction(bypassed, "c1", true);
+    expect(restored.clips.tracks.host?.[0]).not.toHaveProperty(
+      "auto_reduction",
+    );
+  });
+
+  it("returns the same project when already enabled or missing", () => {
+    expect(patchClipAutoReduction(base, "c1", true)).toBe(base);
+    expect(patchClipAutoReduction(base, "nope", false)).toBe(base);
   });
 });
 

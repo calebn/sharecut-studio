@@ -10,6 +10,11 @@ export const REFINE_GATE_GUI_MESSAGE =
 export const FROZEN_REVIEW_VIEW_CODE = "frozen_review_view";
 export const PROXY_ARTIFACT_DAMAGED_CODE = "proxy_artifact_damaged";
 export const CUT_SCOPE_CHANGED_CODE = "cut_scope_changed";
+export const STALE_CLIP_CODES: ReadonlySet<string | null> = new Set([
+  "clip_fade_changed",
+  "clip_gain_changed",
+  "clip_auto_reduction_changed",
+]);
 export const SEGMENT_TIMELINE_CHANGED_CODE = "segment_timeline_changed";
 export const CLIENT_OUTDATED_CODE = "client_outdated";
 export const CHAPTER_TITLE_REQUIRED_CODE = "chapter_title_required";

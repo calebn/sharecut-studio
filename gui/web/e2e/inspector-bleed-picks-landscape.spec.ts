@@ -105,11 +105,12 @@ async function openCard(page: Page, clip: string, withComment: number | null) {
   await page.goto(`/?project=${encodeURIComponent(projectPath)}`);
   await page.locator(`[data-clip-id="${clip}"]`).first().click();
   await inspectSelection(page);
-  await page
-    .getByRole("button", { name: "Inspect automatic audio reduction" })
-    .click();
+  await page.getByRole("button", { name: "Show regions" }).click();
   await expect(picks(page)).toHaveCount(2);
   await expect(inspector(page)).toBeVisible();
+  await expect(
+    inspector(page).getByRole("switch", { name: "Auto reduction" }),
+  ).toBeVisible();
   let last = "";
   await expect
     .poll(async () => {

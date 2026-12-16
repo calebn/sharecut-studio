@@ -139,6 +139,11 @@ Available via toolbar / `execute`; some also appear in Commands and shortcuts (`
 | Command | Id | When | Notes |
 |---------|----|------|-------|
 | Restore original audio | `edit.restoreClipBleed` | Loaded host project | Restore the selected automatic region in this clip. Host only. |
+| Roll clip join | `edit.rollClipJoin` | Host or shared edit mode | Join diamond + transcript boundary roll both edges |
+| Set clip gain | `edit.setClipGain` | Host or shared edit mode | Gain field in the clip inspector (-60 to +12 dB, 0.5 dB steps); with several clips selected it sets every one to the typed level |
+| Set clip auto reduction | `edit.setClipAutoReduction` | Host or shared edit mode | Auto reduction switch in the clip inspector turns automatic audio reduction on or off for one clip |
+| Set clip join | `edit.setClipJoin` | Host or shared edit mode | Join type on the Seam bar and in the clip inspector, Length in the clip inspector and the Seam sheet; the timeline Seam diamond opens the bar |
+| Move clips | `edit.moveClips` | Host or shared edit mode | Args: { clips: non-empty list } — Clip inspector Apply move or pointer body drag; one clip or a multi-selection. Inspector placementToken is rechecked inside the mutation queue. |
 | Seek playhead | `transport.seek` | Always (when not typing in a field or on a focused Scrub field) | Args: { sec: number } |
 | Audition Full mix / Edited stems / Original | `transport.audition` | Project loaded | Args: { mode: mix \| fx \| raw } |
 | Follow | `presence.follow` | Always (when not typing in a field or on a focused Scrub field) | Args: { clientId: string } |
@@ -194,10 +199,6 @@ Available via toolbar / `execute`; some also appear in Commands and shortcuts (`
 | Extend transcript range | `transcript.extendRange` | Project loaded | Args: { edge: 'start' \| 'end', by: 1 \| -1, reveal?: { shownOn: ['script' \| 'timeline'] } }: moves one edge of the selected word range by one word; a selection change only (#1029), and the surface not named in reveal.shownOn follows the moved range |
 | Ignore / restore transcript words | `transcript.ignoreWords` | Project loaded | Args: { trackId?, startWordIndex?, endWordIndex?, ignored? }: struck through and muted at render, no cut (#633); host-only |
 | Show cut away | `view.showCutAway` | Project loaded, on a link with a timeline |  |
-| Roll clip join | `edit.rollClipJoin` | Host or shared edit mode | Join diamond + transcript boundary roll both edges |
-| Set clip gain | `edit.setClipGain` | Host or shared edit mode | Gain field in the clip inspector (-60 to +12 dB, 0.5 dB steps); with several clips selected it sets every one to the typed level |
-| Set clip join | `edit.setClipJoin` | Host or shared edit mode | Join type on the Seam bar and in the clip inspector, Length in the clip inspector and the Seam sheet; the timeline Seam diamond opens the bar |
-| Move clips | `edit.moveClips` | Host or shared edit mode | Args: { clips: non-empty list } — Clip inspector Apply move or pointer body drag; one clip or a multi-selection. Inspector placementToken is rechecked inside the mutation queue. |
 | Add envelope point | `envelope.addPoint` | Host or shared edit mode | Args: { trackId: string, atTime: number } → the volume layer must be showing (the Create menu turns it on first); SetEnvelope with a point at the envelope's current level there; the touch create menu |
 | Record here | `record.here` | Loaded host project | Args: { atTime?: number } → open Record with an Insert target at that time (the create menu), else at the playhead; an empty timeline opens Record with its default target; host only |
 

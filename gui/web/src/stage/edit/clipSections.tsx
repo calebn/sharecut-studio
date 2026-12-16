@@ -1,5 +1,10 @@
 import { useEffect, useId, useState } from "react";
-import { clipFadeBaseline, setClipFade, setClipGain } from "../../api";
+import {
+  clipFadeBaseline,
+  setClipAutoReduction,
+  setClipFade,
+  setClipGain,
+} from "../../api";
 import { commandLabel } from "../../commands/labels";
 import { executePointerCommand } from "../../commands/pointer";
 import { saveClipEdge, TRIM_MODE } from "../../edit/clipEdgeSave";
@@ -18,7 +23,11 @@ import {
 import { muteRegionsOverlapping } from "../../edit/muteRegions";
 import { seamsOnTrack } from "../../edit/seam";
 import { useProjectMutation } from "../../hooks/useProjectMutation";
-import { canApplyPass12, canSuggestStructural } from "../../shareMode";
+import {
+  canApplyPass12,
+  canSuggestStructural,
+  isGuestSession,
+} from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
 import { selectedClipIdsOf } from "../../state/selection";
 import { useDaw } from "../../state/useDaw";
@@ -37,6 +46,7 @@ import {
 import { clipTimeScale } from "../../utils/clipTiming";
 import { clipEdgeCurve, type FadeEdge } from "../../utils/fadeCurves";
 import { hasTrimRange, trimEdgeLimits } from "../../utils/trimLimits";
+import { ClipAutoReductionRow } from "./ClipAutoReductionRow";
 import { ClipSourceMiniMap } from "./ClipSourceMiniMap";
 import {
   endClipGainPreview,
@@ -174,6 +184,7 @@ export function useClipSections(
     clip?.fade_out_ms,
     clip?.fade_in_curve,
     clip?.fade_out_curve,
+    clip?.auto_reduction,
     savedGainDb,
     setError,
   ]);
@@ -194,11 +205,21 @@ export function useClipSections(
       { id: "gone", rows: [{ id: "gone", control: note("Clip not found") }] },
     ];
 
-  const canStructural = canSuggestStructural(
-    projectPath,
-    guestMode,
-    shareCapabilities,
-  );
+  const autoReductionEnabled = clip.auto_reduction !== false;
+  const host = !isGuestSession(projectPath, guestMode);
+  const clipLabel =
+    project?.tracks.find((track) => track.id === clip.track_id)?.label ||
+    clip.track_id;
+
+  const toggleAutoReduction = async (next: boolean) => {
+    if (locked || autoReductionEnabled === next) return;
+    cancelClipPlacement();
+    await run(() =>
+      setClipAutoReduction(projectPath, clip.id, next, {
+        auto_reduction: autoReductionEnabled,
+      }),
+    );
+  };
   const lane = project?.clips.tracks[clip.track_id] ?? [];
   const index = lane.findIndex((item) => item.id === clip.id);
   const clipSec = clip.source_end - clip.source_start;
@@ -438,6 +459,11 @@ export function useClipSections(
     />
   );
 
+  const canStructural = canSuggestStructural(
+    projectPath,
+    guestMode,
+    shareCapabilities,
+  );
   const fadeHint = cutFadeHint(cutIn, cutOut);
   const joinSec = clip.timeline_start;
   const joins = [
@@ -539,23 +565,18 @@ export function useClipSections(
           id: "bleed",
           label: "Auto reduction",
           control: (
-            <Button
-              disabledReason={busy || joinBusy ? BUSY_REASON : undefined}
-              onClick={() => {
-                cancelClipPlacement();
-                useDawStore.getState().setSelection(
-                  {
-                    kind: "bleedAttenuation",
-                    id: clip.id,
-                    trackId: clip.track_id,
-                    regionKey: null,
-                  },
-                  null,
-                );
-              }}
-            >
-              Inspect automatic audio reduction
-            </Button>
+            <ClipAutoReductionRow
+              clipId={clip.id}
+              trackId={clip.track_id}
+              clipLabel={clipLabel}
+              enabled={autoReductionEnabled}
+              editable={editable}
+              host={host}
+              locked={locked}
+              busy={busy || joinBusy}
+              waitDescribedBy={wait.describedBy}
+              onToggle={(next) => void toggleAutoReduction(next)}
+            />
           ),
         },
         ...(

@@ -35,6 +35,7 @@ import {
   restoreAppliedEdit,
   rippleDeleteClips,
   selectSessionTakeCommand,
+  setClipAutoReduction,
   setClipFade,
   setClipGain,
   setClipsFade,
@@ -687,6 +688,29 @@ describe("setClipGain", () => {
       "/tmp/ep",
       "SetClipGain",
       { clip_id: "c1", gain_db: 4.5, expected: { gain_db: -3 } },
+      undefined,
+    );
+  });
+});
+
+describe("setClipAutoReduction", () => {
+  it("sends the target flag with a copy of its baseline and returns the entry", async () => {
+    const expected = { auto_reduction: true };
+    vi.mocked(submitQueuedDocumentCommand).mockResolvedValueOnce({
+      history_head_id: "auto-red",
+    });
+    expect(await setClipAutoReduction("/tmp/ep", "c1", false, expected)).toBe(
+      "auto-red",
+    );
+    expected.auto_reduction = false;
+    expect(submitQueuedDocumentCommand).toHaveBeenLastCalledWith(
+      "/tmp/ep",
+      "SetClipAutoReduction",
+      {
+        clip_id: "c1",
+        auto_reduction: false,
+        expected: { auto_reduction: true },
+      },
       undefined,
     );
   });

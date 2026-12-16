@@ -21,7 +21,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
-CATALOG_SOURCES = ("catalog.ts", "catalogHistory.ts", "catalogTimelineKeys.ts")
+CATALOG_SOURCES = (
+    "catalog.ts",
+    "catalogEditClips.ts",
+    "catalogHistory.ts",
+    "catalogTimelineKeys.ts",
+)
 KEYMAP_SOURCES = (
     ("registry.ts", "export const KEYMAP_COMMANDS", "] as const"),
     ("registryHistory.ts", "export const HISTORY_KEYMAP_COMMANDS", "\n];"),

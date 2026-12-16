@@ -6,10 +6,17 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { setClipFade, setClipGain, setClipJoin } from "../../api";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  setClipAutoReduction,
+  setClipFade,
+  setClipGain,
+  setClipJoin,
+} from "../../api";
+import { loadClipBleedInspection } from "../../api/clipBleed";
 import { executePointerCommand } from "../../commands/pointer";
 import { rollSeam } from "../../commands/seamCommands";
+import { clipBleedSession } from "../../edit/clipBleedSession";
 import { saveClipEdge, TRIM_MODE } from "../../edit/clipEdgeSave";
 import { getClipPlacement } from "../../edit/clipPlacement";
 import { useDawStore } from "../../state/dawStore";
@@ -29,9 +36,14 @@ import { SectionsBody } from "./SectionsBody";
 
 vi.mock("../../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api")>()),
+  setClipAutoReduction: vi.fn(async () => null),
   setClipFade: vi.fn(async () => ({ queued: false, undo: null })),
   setClipGain: vi.fn(async () => null),
   setClipJoin: vi.fn(async () => undefined),
+}));
+vi.mock("../../api/clipBleed", () => ({
+  loadClipBleedInspection: vi.fn(),
+  restoreClipBleed: vi.fn(),
 }));
 vi.mock("../../edit/clipEdgeSave", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../edit/clipEdgeSave")>()),
@@ -111,11 +123,17 @@ beforeEach(() => {
   vi.mocked(setClipFade)
     .mockReset()
     .mockResolvedValue({ queued: false, undo: null });
+  vi.mocked(setClipAutoReduction).mockReset().mockResolvedValue(null);
   vi.mocked(setClipGain).mockReset().mockResolvedValue(null);
   vi.mocked(setClipJoin).mockReset().mockResolvedValue(undefined);
+  vi.mocked(loadClipBleedInspection).mockReset();
   vi.mocked(rollSeam).mockReset().mockResolvedValue({ status: "done" });
   vi.mocked(saveClipEdge).mockClear();
   vi.mocked(executePointerCommand).mockClear();
+});
+
+afterEach(() => {
+  clipBleedSession.retire();
 });
 
 /** Drag the Start field far enough to begin a placement preview. */
@@ -439,12 +457,25 @@ describe("clip content", () => {
     expect(getClipPlacement().kind).toBe("preview");
   });
 
-  it("cancels a pending placement when auto reduction opens", () => {
+  it("cancels a pending placement when auto reduction or Show regions acts", () => {
+    vi.mocked(loadClipBleedInspection).mockResolvedValue({
+      clipLabel: "Mira",
+      planState: "ready",
+      planReasons: [],
+      artifactState: "current",
+      restoreState: "none",
+      savedSourceSpans: [],
+      fadeSec: 0.01,
+      reduction: "mute",
+      attenuationDb: null,
+      regions: [],
+    });
     open();
     previewStart();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Inspect automatic audio reduction" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Show regions" }));
+    expect(getClipPlacement()).toEqual({ kind: "idle" });
+    previewStart();
+    fireEvent.click(screen.getByRole("switch", { name: "Auto reduction" }));
     expect(getClipPlacement()).toEqual({ kind: "idle" });
   });
 
@@ -504,17 +535,151 @@ describe("clip content", () => {
     });
   });
 
-  it("opens the auto reduction inspector from the clip", () => {
-    open();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Inspect automatic audio reduction" }),
-    );
+  it("toggles Auto reduction and reveals regions inside the Clip inspector", async () => {
+    vi.mocked(loadClipBleedInspection).mockResolvedValue({
+      clipLabel: "Mira",
+      planState: "ready",
+      planReasons: [],
+      artifactState: "current",
+      restoreState: "none",
+      savedSourceSpans: [],
+      fadeSec: 0.01,
+      reduction: "mute",
+      attenuationDb: null,
+      regions: [
+        {
+          kind: "late_gate",
+          sourceSpan: { start: 1.2, end: 1.8 },
+          timelineSpan: { start: 0.2, end: 0.8 },
+          actualSourceSpan: { start: 1.2, end: 1.8 },
+          occurrenceId: "c1",
+          trackId: "host",
+          restore: { state: "unavailable", reason: "No bleed" },
+        },
+      ],
+    });
+    const { container } = open();
+    const toggle = screen.getByRole("switch", { name: "Auto reduction" });
+    const show = screen.getByRole("button", { name: "Show regions" });
+    expect(toggle).toBeChecked();
+    expect(show).toHaveAttribute("aria-pressed", "false");
+
+    await act(async () => {
+      fireEvent.click(show);
+    });
     expect(useDawStore.getState().selection).toEqual({
-      kind: "bleedAttenuation",
+      kind: "clip",
       id: "c1",
       trackId: "host",
-      regionKey: null,
     });
+    expect(clipBleedSession.getSnapshot()?.occurrence.clipId).toBe("c1");
+    expect(
+      screen.getByRole("button", { name: "Show regions" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByText(/Select a highlighted region on the clip/),
+    ).toBeVisible();
+    await expectNoA11yViolations(container);
+
+    fireEvent.click(screen.getByRole("button", { name: "Show regions" }));
+    expect(clipBleedSession.getSnapshot()).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(toggle);
+    });
+    expect(setClipAutoReduction).toHaveBeenCalledWith(
+      "/tmp/ep.json",
+      "c1",
+      false,
+      { auto_reduction: true },
+    );
+  });
+
+  it("reads auto_reduction: false, disables for Viewer/Editor guests as specified, and shows refusals", async () => {
+    vi.mocked(setClipAutoReduction).mockRejectedValueOnce(
+      new Error("Clip changed"),
+    );
+    const { container } = open([{ ...clip, auto_reduction: false }]);
+    const toggle = screen.getByRole("switch", { name: "Auto reduction" });
+    expect(toggle).not.toBeChecked();
+    await act(async () => {
+      fireEvent.click(toggle);
+    });
+    expect(setClipAutoReduction).toHaveBeenCalledWith(
+      "/tmp/ep.json",
+      "c1",
+      true,
+      { auto_reduction: false },
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("Clip changed");
+
+    act(() => {
+      useDawStore.setState({
+        projectPath: "share:ep",
+        guestMode: "editor",
+        shareCapabilities: ["view", "edit"],
+      });
+    });
+    expect(
+      screen.getByRole("switch", { name: "Auto reduction" }),
+    ).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Show regions" })).toBeDisabled();
+
+    act(() => {
+      useDawStore.setState({
+        projectPath: "share:ep",
+        guestMode: "viewer",
+        shareCapabilities: ["view"],
+      });
+    });
+    expect(screen.queryByRole("switch", { name: "Auto reduction" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Show regions" })).toBeNull();
+    expect(screen.getByText("Off")).toBeVisible();
+    await expectNoA11yViolations(container);
+  });
+
+  it("retires opened clip regions when leaving the clip or closing, while handing off cleanly to a band selection", async () => {
+    vi.mocked(loadClipBleedInspection).mockResolvedValue({
+      clipLabel: "Mira",
+      planState: "ready",
+      planReasons: [],
+      artifactState: "current",
+      restoreState: "none",
+      savedSourceSpans: [],
+      fadeSec: 0.01,
+      reduction: "mute",
+      attenuationDb: null,
+      regions: [],
+    });
+    const view = open([clip, second]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Show regions" }));
+    });
+    expect(clipBleedSession.getSnapshot()?.occurrence.clipId).toBe("c1");
+
+    act(() => {
+      useDawStore.getState().setSelection(
+        {
+          kind: "bleedAttenuation",
+          id: "c1",
+          trackId: "host",
+          regionKey: null,
+        },
+        null,
+      );
+    });
+    expect(clipBleedSession.getSnapshot()?.occurrence.clipId).toBe("c1");
+
+    view.unmount();
+    expect(clipBleedSession.getSnapshot()).toBeNull();
+
+    const clipView = open([clip, second]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Show regions" }));
+    });
+    expect(clipBleedSession.getSnapshot()?.occurrence.clipId).toBe("c1");
+    clipView.unmount();
+    expect(clipBleedSession.getSnapshot()).toBeNull();
   });
 
   it("shows a Viewer the values read-only with no write controls", async () => {
@@ -1028,15 +1193,16 @@ describe("clip join rows", () => {
     expect(screen.queryByText(BUSY_REASON, { exact: true })).toBeNull();
   });
 
-  it("disables Ripple delete and the auto reduction button while a join saves", () => {
+  it("disables Ripple delete and auto reduction controls while a join saves", () => {
     open([clip, second], {}, second);
     act(() => useDawStore.setState({ joinMutationInFlight: true }));
     expect(
       screen.getByRole("button", { name: "Ripple delete" }),
     ).toBeDisabled();
     expect(
-      screen.getByRole("button", { name: "Inspect automatic audio reduction" }),
+      screen.getByRole("switch", { name: "Auto reduction" }),
     ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Show regions" })).toBeDisabled();
   });
 
   it("clears a join refusal when the clip's own fade changes", async () => {

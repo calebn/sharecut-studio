@@ -124,11 +124,18 @@ async function openBands(
   await page.locator('[data-clip-id="bleed-right"]').first().click();
   await inspectSelection(page);
   if (!inspect) return;
-  await page
-    .getByRole("button", { name: "Inspect automatic audio reduction" })
-    .click();
+  await page.getByRole("button", { name: "Show regions" }).click();
   await expect(picks(page)).toHaveCount(2);
   await expect(pin(page)).toBeVisible();
+  // Select the band overlay to enter Automatic reduction (clip handles become click-through).
+  await picks(page).first().tap();
+  await refreshBands(page);
+  await page
+    .locator('[data-clip-id="bleed-right"]')
+    .first()
+    .evaluate((el) =>
+      el.scrollIntoView({ inline: "center", block: "nearest" }),
+    );
   if (viewport.phone) return;
   // The Inspector card floats over the timeline; the bands must sit clear of it.
   await expect
@@ -269,10 +276,10 @@ for (const viewport of VIEWPORTS) {
     expect(
       await liveHandlesInReach(page, centre(await boxOf(trimOut))),
     ).toContain("trim-out");
-    await page
-      .getByRole("button", { name: "Inspect automatic audio reduction" })
-      .click();
+    await page.getByRole("button", { name: "Show regions" }).click();
     await expect(picks(page)).toHaveCount(2);
+    await expect(trimOut).toHaveCSS("pointer-events", "auto");
+    await picks(page).first().tap();
     await expect(trimOut).toHaveCSS("pointer-events", "none");
 
     const fadeOut = handle(page, "fade-out");

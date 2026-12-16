@@ -98,6 +98,12 @@ export const Clip: Story = {
     await expect(
       canvas.getByRole("img", { name: /Used source:/ }),
     ).toBeVisible();
+    await expect(
+      canvas.getByRole("switch", { name: "Auto reduction" }),
+    ).toBeChecked();
+    await expect(
+      canvas.getByRole("button", { name: "Show regions" }),
+    ).toHaveAttribute("aria-pressed", "false");
   },
 };
 
@@ -121,6 +127,13 @@ export const ClipReadOnly: Story = {
     await expect(
       canvas.queryByRole("button", { name: "Ripple delete" }),
     ).toBeNull();
+    await expect(
+      canvas.queryByRole("switch", { name: "Auto reduction" }),
+    ).toBeNull();
+    await expect(
+      canvas.queryByRole("button", { name: "Show regions" }),
+    ).toBeNull();
+    await expect(canvas.getByText("On")).toBeVisible();
   },
 };
 

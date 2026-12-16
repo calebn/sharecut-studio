@@ -5,8 +5,8 @@ from __future__ import annotations
 from podcast_mcp.services.collaboration import ReviewRole
 from podcast_mcp.services.document_sync import payloads as p
 from podcast_mcp.services.document_sync.command_spec import (
+    GUI_SENT,
     HOLD,
-    NO_GUI_SENDER,
     CommandSpec,
     named,
 )
@@ -17,7 +17,7 @@ BLEED_COMMAND_SPECS: dict[str, CommandSpec] = {
         payload=p.SetClipAutoReductionPayload,
         handler=edits.set_clip_auto_reduction,
         guest=ReviewRole.EDITOR,
-        gui=NO_GUI_SENDER,
+        gui=GUI_SENT,
         mcp=named("set_clip_auto_reduction_tool"),
         cli=named("podcast edit set-clip-auto-reduction"),
         agent=HOLD,
