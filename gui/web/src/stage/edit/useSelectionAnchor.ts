@@ -457,7 +457,7 @@ export function useSelectionAnchor(
         selection: pin.rect,
         anchorLeft: stableX.current.x,
         avoidStart,
-        pinned: pin.pinned,
+        pinned: pin.pinned || measureNode(first).pinned,
         region,
         corner,
         header: topChrome,

@@ -253,4 +253,23 @@ describe("the floating word bar over the Script", () => {
     expect(meets(bar, HEADER)).toBe(false);
     expect(bar.bottom).toBeLessThanOrEqual(BODY.bottom);
   });
+
+  it("treats the word as pinned once it scrolls under the header, even if a handle after-box still peeks below", () => {
+    host(0, 0);
+    const view = render(<Script selected={[0]} />);
+    const handle = document.createElement("span");
+    handle.className = "sys-handle";
+    handle.dataset.edge = "end";
+    const knob = document.createElement("span");
+    knob.className = "sys-handle-knob";
+    knob.getBoundingClientRect = () =>
+      domRect({ left: 720, top: 100, right: 744, bottom: 188 });
+    handle.appendChild(knob);
+    document.querySelector(".sys-script")?.appendChild(handle);
+    scrollTo(110 - BODY.top + LINE);
+    view.rerender(<Script selected={[0]} />);
+    const bar = barBox();
+    expect(meets(bar, BODY)).toBe(false);
+    expect(bar.right).toBeLessThanOrEqual(CORNER.left);
+  });
 });
