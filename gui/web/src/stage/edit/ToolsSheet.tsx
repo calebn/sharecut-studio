@@ -47,6 +47,7 @@ export function ToolsSheet() {
       {phone || trackActions ? (
         <EditActionBar
           form="dock"
+          wrap
           root={null}
           moreOnMount={
             trackActions && initialMoreRequest !== null && onInitialMoreHandled

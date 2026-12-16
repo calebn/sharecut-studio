@@ -345,7 +345,10 @@ for (const viewport of [
     const tools = page.getByRole("button", {
       name: /^Tools(, (Timeline|Script))?$/,
     });
-    if (viewport.width === 390) await openToolsIfFolded(page);
+    if (viewport.width === 390) {
+      await expect(tools).toBeVisible();
+      await openToolsIfFolded(page);
+    }
     const controls =
       viewport.width === 390
         ? page
@@ -358,7 +361,11 @@ for (const viewport of [
     });
     const more = controls.getByRole("button", { name: "More", exact: true });
     let exportControl = button;
-    if (viewport.width === 390 && (await more.isVisible())) {
+    if (
+      viewport.width === 390 &&
+      !(await button.isVisible()) &&
+      (await more.isVisible())
+    ) {
       await more.click();
       exportControl = page.getByRole("menuitem", {
         name: "Export",

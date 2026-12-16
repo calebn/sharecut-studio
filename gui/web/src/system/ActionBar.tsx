@@ -64,7 +64,7 @@ export type ActionBarPlacement =
       readonly pinned?: boolean;
       readonly avail?: number | null;
     }
-  | { readonly form: "dock" }
+  | { readonly form: "dock"; readonly wrap?: boolean }
   | { readonly form: "inline" };
 
 export type ActionBarProps = {
@@ -478,6 +478,7 @@ const DOCK_SLACK = 2;
 const DOCK_FLOOR_SLOTS = 2;
 
 function Dock({
+  wrap,
   leading,
   items,
   more = [],
@@ -491,7 +492,7 @@ function Dock({
   onVerb,
   moreRequest,
   moreOnMount,
-}: FormProps) {
+}: FormProps & { wrap?: boolean }) {
   const grip = items.some((item) => item.id === "inspect");
   const root = useRef<HTMLDivElement>(null);
   useBarFocusRescue(root);
@@ -518,14 +519,14 @@ function Dock({
     moreAlways: more.length > 0 || items.some((item) => item.split),
     lost,
   };
-  const layout = measure.width > 0 ? dockLayout(input) : undefined;
+  const layout = measure.width > 0 && !wrap ? dockLayout(input) : undefined;
   const folded = foldDock(
     items,
     more,
     (primary !== undefined ? 1 : 0) +
       leadingSlots +
       (trailing || reserveEnd ? 1 + trailingSlots : 0),
-    layout?.capacity,
+    wrap ? Number.POSITIVE_INFINITY : layout?.capacity,
   );
   const used = drawnButtons(folded.items, folded.more.length > 0);
   const cueBox =
@@ -565,6 +566,7 @@ function Dock({
     if (!start) return;
     measureStart();
     if (
+      !wrap &&
       measure.width > 0 &&
       folded.items.length > 0 &&
       start.scrollWidth > start.clientWidth + 1
@@ -583,6 +585,7 @@ function Dock({
     // given up (lost), so the loop ends once nothing overflows or none is left.
   }, [
     measureStart,
+    wrap,
     measure.width,
     folded.items.length,
     folded.more.length,
@@ -605,6 +608,7 @@ function Dock({
   const classes = ["sys-actions", "sys-actions--dock"];
   if (center) classes.push("sys-actions--dock-center");
   if (grip) classes.push("sys-actions--dock-grip");
+  if (wrap) classes.push("sys-actions--dock-wrap");
   return (
     <>
       {note}
@@ -755,7 +759,7 @@ export function ActionBar({
   if (placement.form === "floating")
     return <Floating {...props} placement={placement} />;
   return placement.form === "dock" ? (
-    <Dock {...props} />
+    <Dock {...props} wrap={placement.wrap} />
   ) : (
     <Inline {...props} />
   );

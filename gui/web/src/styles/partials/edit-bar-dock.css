@@ -129,3 +129,25 @@
     forced-color-adjust: none;
   }
 }
+
+.tools-sheet .sys-actions--dock-wrap {
+  grid-template-columns: minmax(0, 1fr);
+  block-size: auto;
+  align-items: flex-start;
+}
+
+.tools-sheet .sys-actions--dock-wrap .sys-dock-slot--end {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+.tools-sheet .sys-actions--dock-wrap .sys-dock-slot--start {
+  flex-wrap: wrap;
+  overflow: visible;
+  align-items: flex-start;
+}
+
+.tools-sheet .sys-actions--dock-wrap .sys-actions-dock-btn,
+.tools-sheet .sys-actions--dock-wrap .sys-actions-primary--dock {
+  min-block-size: var(--target-dock-button);
+}

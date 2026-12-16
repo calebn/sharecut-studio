@@ -155,8 +155,7 @@ describe("ToolsSheet", () => {
     expect(useDawStore.getState().openSheet).toBeNull();
   });
 
-  it("labels Record over on a replaceable range and drops it past the timeline", async () => {
-    const user = userEvent.setup();
+  it("labels Record over on a replaceable range and drops it past the timeline", () => {
     const project = editFixtureProject();
     useDawStore.setState({
       project,
@@ -166,14 +165,13 @@ describe("ToolsSheet", () => {
       openSheet: "tools",
     });
     const { unmount } = render(<ToolsSheet />);
-    await user.click(screen.getByRole("button", { name: "More" }));
-    const over = screen.getByRole("menuitem", { name: "Record over" });
+    const over = screen.getByRole("button", { name: "Record over" });
     expect(over).toBeVisible();
     expect(over).toHaveAttribute(
       "title",
       "Opens Record to replace this part (R)",
     );
-    expect(screen.queryByRole("menuitem", { name: /^Record here/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Record here/ })).toBeNull();
     unmount();
     useDawStore.setState({
       project: {
@@ -182,8 +180,6 @@ describe("ToolsSheet", () => {
       },
     });
     render(<ToolsSheet />);
-    await user.click(screen.getByRole("button", { name: "More" }));
-    expect(screen.queryByRole("menuitem", { name: /record/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /record/i })).toBeNull();
   });
 
