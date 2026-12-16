@@ -500,12 +500,23 @@ export function useSelectionAnchor(
 
   const placeClearOfFind = useCallback<PanelPlacer>(
     (input) => {
+      const clearAvail = () => {
+        if (availRef.current !== null) {
+          availRef.current = null;
+          setAvail(null);
+        }
+      };
       const el = ref.current;
       const findEl = findExcludeRef.current;
-      if (!el?.isConnected || !findEl?.isConnected) return null;
-      const findRect = findEl.getBoundingClientRect();
-      if (findRect.right <= findRect.left || findRect.bottom <= findRect.top)
+      if (!el?.isConnected || !findEl?.isConnected) {
+        clearAvail();
         return null;
+      }
+      const findRect = findEl.getBoundingClientRect();
+      if (findRect.right <= findRect.left || findRect.bottom <= findRect.top) {
+        clearAvail();
+        return null;
+      }
       const anchorRect = rect() ?? el.getBoundingClientRect();
       const withinEl = withinRef.current ?? root;
       const withinRect = withinEl
