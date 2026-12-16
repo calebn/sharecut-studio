@@ -23,7 +23,6 @@ CI_GATE_JOB = "frontend-e2e"
 CI_E2E_GATE = "needs.changes.outputs.e2e == 'true'"
 GATE_PLAN_OUTPUT = {
     CI_SUITES_JOB: "${{ needs.changes.outputs.e2e }}",
-    "frontend-suite": "${{ needs.changes.outputs.gui }}",
 }
 CI_MATRIX = "${{ fromJSON(needs.changes.outputs.e2e-matrix) }}"
 MAIN_COMMAND = "npm run test:e2e"
@@ -555,7 +554,7 @@ def test_ci_compat_selection_rejects_missing_duplicate_or_filtered_engines(
 )
 @pytest.mark.parametrize(
     ("gate_name", "suite_name"),
-    [("frontend", "frontend-suite"), (CI_GATE_JOB, CI_SUITES_JOB)],
+    [(CI_GATE_JOB, CI_SUITES_JOB)],
 )
 def test_ci_gate_requires_the_plan_and_every_planned_suite(
     plan_result: str,
@@ -584,6 +583,65 @@ def test_ci_gate_requires_the_plan_and_every_planned_suite(
         text=True,
         check=False,
         env={**os.environ, "PLAN": plan_result, "GUI": gui, "SUITES": suite_result},
+    )
+    assert result.returncode == expected_returncode, result.stderr
+
+
+@pytest.mark.parametrize(
+    ("plan_result", "gui", "static_result", "vitest_result", "expected_returncode"),
+    [
+        ("success", "true", "success", "success", 0),
+        ("success", "false", "skipped", "skipped", 0),
+        ("success", "true", "failure", "success", 1),
+        ("success", "true", "success", "failure", 1),
+        ("success", "true", "cancelled", "success", 1),
+        ("success", "true", "success", "cancelled", 1),
+        ("success", "true", "skipped", "success", 1),
+        ("success", "true", "success", "skipped", 1),
+        ("success", "true", "", "success", 1),
+        ("success", "true", "success", "", 1),
+        ("success", "false", "success", "skipped", 1),
+        ("success", "false", "skipped", "success", 1),
+        ("failure", "true", "success", "success", 1),
+        ("cancelled", "true", "success", "success", 1),
+        ("skipped", "true", "success", "success", 1),
+        ("success", "", "skipped", "skipped", 1),
+        ("success", "TRUE", "success", "success", 1),
+    ],
+)
+def test_frontend_gate_requires_the_plan_static_and_vitest_shards(
+    plan_result: str,
+    gui: str,
+    static_result: str,
+    vitest_result: str,
+    expected_returncode: int,
+) -> None:
+    gate = load_github_yaml(WORKFLOW)["jobs"]["frontend"]
+    assert gate["needs"] == ["changes", "frontend-suite", "frontend-vitest"]
+    assert gate["if"] == "${{ always() && github.event.pull_request.draft != true }}"
+    assert not gate.get("continue-on-error"), "frontend must fail the build"
+    (step,) = gate["steps"]
+    assert "if" not in step
+    assert not step.get("continue-on-error")
+    assert step["shell"] == "bash"
+    assert step["env"] == {
+        "PLAN": "${{ needs.changes.result }}",
+        "GUI": "${{ needs.changes.outputs.gui }}",
+        "STATIC": "${{ needs.frontend-suite.result }}",
+        "VITEST": "${{ needs.frontend-vitest.result }}",
+    }
+    result = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", str(step["run"])],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            **os.environ,
+            "PLAN": plan_result,
+            "GUI": gui,
+            "STATIC": static_result,
+            "VITEST": vitest_result,
+        },
     )
     assert result.returncode == expected_returncode, result.stderr
 

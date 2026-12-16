@@ -583,7 +583,11 @@ def test_changes_job_feeds_frontend_and_the_browser_suites() -> None:
     }
     (plan,) = [step for step in changes["steps"] if step.get("id") == "plan"]
     assert plan["uses"] == "./.github/actions/ci-plan"
-    for name, output in (("frontend-suite", "gui"), ("frontend-e2e-suites", "e2e")):
+    for name, output in (
+        ("frontend-suite", "gui"),
+        ("frontend-vitest", "gui"),
+        ("frontend-e2e-suites", "e2e"),
+    ):
         assert jobs[name]["needs"] == "changes"
         assert jobs[name]["if"] == f"needs.changes.outputs.{output} == 'true'"
     assert jobs["frontend-e2e"]["steps"][0]["env"]["GUI"] == "${{ needs.changes.outputs.e2e }}"

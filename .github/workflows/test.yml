@@ -445,8 +445,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.gui == 'true'
     runs-on: ubuntu-24.04
-    # The full release dispatch runs the whole Vitest set slower; PRs and pushes keep 15.
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 25 || 15 }}
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: gui/web
@@ -498,33 +497,60 @@ jobs:
       - run: npm run lint
       - run: npm run format:check
       - run: npm run typecheck
-      - name: Run Vitest
-        run: npm test -- --reporter=default --reporter=json --outputFile.json=test-results/vitest.json
       - run: npm run build
+      - name: Keymap cheatsheet docs stay generated
+        run: npm run cheatsheet:check
+
+  frontend-vitest:
+    name: frontend-vitest (${{ matrix.shard }})
+    needs: changes
+    if: needs.changes.outputs.gui == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: gui/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: gui/web/package-lock.json
+
+      - run: npm ci
+      - name: Run Vitest (shard ${{ matrix.shard }}/${{ strategy.job-total }})
+        run: npm test -- --shard=${{ matrix.shard }}/${{ strategy.job-total }} --reporter=default --reporter=json --outputFile.json=test-results/vitest.json
       - name: Summarize Vitest tests
         if: always()
         continue-on-error: true
         working-directory: .
-        run: python3 scripts/test_area_summary.py vitest --area vitest --report gui/web/test-results/vitest.json
-      - name: Keymap cheatsheet docs stay generated
-        run: npm run cheatsheet:check
+        run: python3 scripts/test_area_summary.py vitest --area vitest --label "shard ${{ matrix.shard }}" --report gui/web/test-results/vitest.json
 
   frontend:
     runs-on: ubuntu-24.04
-    needs: [changes, frontend-suite]
+    needs: [changes, frontend-suite, frontend-vitest]
     if: ${{ always() && github.event.pull_request.draft != true }}
     steps:
-      - name: Require the plan and the planned frontend suite to succeed
+      - name: Require the plan and the planned frontend suites to succeed
         shell: bash
         env:
           PLAN: ${{ needs.changes.result }}
           GUI: ${{ needs.changes.outputs.gui }}
-          SUITES: ${{ needs.frontend-suite.result }}
-        run: &require-planned-suite |
-          case "$PLAN:$GUI:$SUITES" in
-            success:true:success|success:false:skipped) exit 0 ;;
-            *) printf 'Invalid plan or suite result: %s/%s/%s\n' "$PLAN" "$GUI" "$SUITES" >&2; exit 1 ;;
-          esac
+          STATIC: ${{ needs.frontend-suite.result }}
+          VITEST: ${{ needs.frontend-vitest.result }}
+        run: |
+          for result in "$STATIC" "$VITEST"; do
+            case "$PLAN:$GUI:$result" in
+              success:true:success|success:false:skipped) ;;
+              *) printf 'Invalid plan or suite result: %s/%s/%s/%s\n' "$PLAN" "$GUI" "$STATIC" "$VITEST" >&2; exit 1 ;;
+            esac
+          done
 
   frontend-e2e-suites:
     name: frontend-e2e-${{ matrix.name }}
@@ -635,4 +661,8 @@ jobs:
           PLAN: ${{ needs.changes.result }}
           GUI: ${{ needs.changes.outputs.e2e }}
           SUITES: ${{ needs.frontend-e2e-suites.result }}
-        run: *require-planned-suite
+        run: |
+          case "$PLAN:$GUI:$SUITES" in
+            success:true:success|success:false:skipped) exit 0 ;;
+            *) printf 'Invalid plan or suite result: %s/%s/%s\n' "$PLAN" "$GUI" "$SUITES" >&2; exit 1 ;;
+          esac
