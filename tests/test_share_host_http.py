@@ -299,7 +299,7 @@ def test_share_token_never_lands_in_the_workspace(
 
 
 SECOND_WORD_CHARS = 3
-CAPTURED_LOGGERS = ("uvicorn.access", "uvicorn.error", "podcast_mcp")
+CAPTURED_LOGGERS = ("uvicorn.access", "uvicorn.error", "uvicorn.asgi", "podcast_mcp")
 
 
 def _scan_key(token: str) -> str:

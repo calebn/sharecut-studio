@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import stat
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +61,7 @@ def test_a_request_with_a_secret_query_logs_no_secret(tmp_path: Path) -> None:
     _call(app, _http("/api/health", b""))
 
     assert "secret" not in log.read_text(encoding="utf-8")
+    assert stat.S_IMODE(log.stat().st_mode) == 0o600
     assert _lines(log) == [
         {"method": "GET", "path": "/api/session/exchange", "status": 200, "query_empty": False},
         {"method": "GET", "path": "/api/health", "status": 200, "query_empty": True},
@@ -84,10 +86,12 @@ def test_a_websocket_accept_and_a_refusal_are_one_line_each(tmp_path: Path) -> N
 def test_a_new_audit_starts_an_empty_file(tmp_path: Path) -> None:
     log = tmp_path / "request-audit.jsonl"
     log.write_text("an earlier run\n", encoding="utf-8")
+    log.chmod(0o644)
 
     RequestAudit(_answer_200, log)
 
     assert log.read_text(encoding="utf-8") == ""
+    assert stat.S_IMODE(log.stat().st_mode) == 0o600
 
 
 @pytest.mark.parametrize(

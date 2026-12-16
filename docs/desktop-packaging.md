@@ -928,9 +928,9 @@ another; it needs its dependencies already built or fetched. A cold checkout nee
   key's role; the tool prints this as its one-sentence hint. When the certificate already exists
   and the export still fails with a `No profiles for '<bundle id>' were found` line together with
   either `Cloud signing permission error` or `FORBIDDEN_ERROR`, the key's role most likely cannot
-  create the App Store profile (Apple usually answers `FORBIDDEN_ERROR` in the Xcode log). The
-  tool prints a two-sentence hint (`scripts/ios/release_classify.py`): give the key the Admin
-  role for automatic signing, or install an App Store profile from developer.apple.com and set
+  create the App Store profile (observed as `FORBIDDEN_ERROR` in the Xcode log). The tool prints
+  a two-sentence hint (`scripts/ios/release_classify.py`): give the key the Admin role for
+  automatic signing, or install an App Store profile from developer.apple.com and set
   `APPLE_PROVISIONING_PROFILE` to its name for manual export.
 - **Rehearsal.** `make ios-release-rehearsal` with a profile shaped like the owner's passes every
   local check (`gui/desktop/src-tauri/target/ios-release/<build>/`). The unsigned archive signs
