@@ -12,6 +12,7 @@ from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON
 from podcast_mcp.edits.bleed_restore_targets import BleedRestoreChangedError
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import Clip, DebleedSpan, MediaAsset, Track, TrackDebleed
@@ -152,13 +153,13 @@ def _exercise_retry(restore_project):
         role="viewer",
         client_seq=1,
     )
-    applied = svc.submit(command)
+    applied = svc.submit(command, actor=HOST_PERSON)
     assert applied["ok"]
     head = ProjectWorkspace.open(restore_project).project.history.head_id()
     assert applied["command"]["payload"]["result"]["history_head_id"] == head
-    assert svc.submit(command)["idempotent"] is True
+    assert svc.submit(command, actor=HOST_PERSON)["idempotent"] is True
     with pytest.raises(DocumentConflictError) as error:
-        svc.submit(replace(command, command_id="new-id", client_seq=2))
+        svc.submit(replace(command, command_id="new-id", client_seq=2), actor=HOST_PERSON)
     assert error.value.code == "bleed_restore_changed"
     assert ProjectWorkspace.open(restore_project).project.history.head_id() == head
     undone = svc.submit(
@@ -168,7 +169,8 @@ def _exercise_retry(restore_project):
             client_id="bleed-test",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert undone["ok"]
     assert ProjectWorkspace.open(restore_project).project.clips[0].bleed_restore is None
@@ -212,12 +214,12 @@ def test_saved_restore_recovers_journal_without_reapplying(restore_project, monk
             svc.store, "_conn", FailingConnection(real_connection, "INSERT INTO commands")
         )
         with pytest.raises(sqlite3.OperationalError, match="injected failure"):
-            svc.submit(command)
+            svc.submit(command, actor=HOST_PERSON)
     saved = ProjectWorkspace.open(restore_project).project
     assert saved.clips[0].bleed_restore is not None
     assert saved.document_sync.last_command.command_id == command.command_id
     head = saved.history.head_id()
-    retry = DocumentSyncService.open(restore_project).submit(command)
+    retry = DocumentSyncService.open(restore_project).submit(command, actor=HOST_PERSON)
     assert retry["idempotent"] is True
     assert retry["command"]["payload"]["result"] is None
     assert ProjectWorkspace.open(restore_project).project.history.head_id() == head

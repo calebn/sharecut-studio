@@ -223,8 +223,7 @@ class TranscriptPrecorrectService:
         *,
         dry_run: bool = True,
         progress: ProgressReporter | None = None,
-        client_id: str = "mcp-agent",
-        cli: bool = False,
+        client_id: str | None = None,
     ) -> Mapping[str, Any]:
         if dry_run:
             defaults = self.ws.effective_config()
@@ -246,7 +245,6 @@ class TranscriptPrecorrectService:
                 "PrecorrectTranscript",
                 {},
                 client_id=client_id,
-                role="cli" if cli else "agent",
                 include_snapshot=False,
             )
         self.ws.reload()

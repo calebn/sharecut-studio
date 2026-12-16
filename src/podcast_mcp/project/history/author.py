@@ -9,14 +9,16 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from contextvars import ContextVar
 
-HOST_AUTHOR = "host"
-AGENT_AUTHOR = "agent"
-SYSTEM_AUTHOR = "system"
-SHARE_AUTHOR_PREFIX = "share:"
-
-_author: ContextVar[str] = ContextVar("history_author", default=HOST_AUTHOR)
+from podcast_mcp.models.actor import (
+    HOST_AUTHOR,
+    SHARE_AUTHOR_PREFIX,
+    SYSTEM_AUTHOR,
+    System,
+    acting_as,
+    author_of,
+    peek_actor,
+)
 
 
 def is_guest_author(author: str | None) -> bool:
@@ -24,22 +26,20 @@ def is_guest_author(author: str | None) -> bool:
 
 
 def current_history_author() -> str:
-    return _author.get()
+    actor = peek_actor()
+    return HOST_AUTHOR if actor is None else author_of(actor)
 
 
 @contextmanager
 def history_author(author: str) -> Iterator[None]:
-    token = _author.set(author)
-    try:
+    with acting_as(System(author=author)):
         yield
-    finally:
-        _author.reset(token)
 
 
 @contextmanager
 def share_history_author(author: str | None) -> Iterator[None]:
     """Stamp a guest workspace's writes with its share, except a job's own ``system`` steps."""
-    if author is None or _author.get() == SYSTEM_AUTHOR:
+    if author is None or current_history_author() == SYSTEM_AUTHOR:
         yield
         return
     with history_author(author):

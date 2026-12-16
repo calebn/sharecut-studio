@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON
 from history_helpers import history_move
 from podcast_mcp.cli.main import app
 from podcast_mcp.mcp.tools.timeline import crossfade_joins_tool, fade_joins_tool
@@ -425,7 +426,8 @@ def _submit(path: Path, command_type: str, payload: dict) -> dict:
     return DocumentSyncService.open(path).submit(
         DocumentCommand(
             type=command_type, payload=payload, client_id="t", client_seq=None, role="viewer"
-        )
+        ),
+        actor=HOST_PERSON,
     )
 
 

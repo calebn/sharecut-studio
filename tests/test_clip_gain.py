@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
+from actors import HOST_PERSON
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.clip_gain import ClipGainBaseline, ClipGainChangedError
 from podcast_mcp.engines.audio import sources
@@ -288,18 +289,18 @@ def test_document_commands_apply_clip_gain_and_refuse_stale(minimal_project: Pat
         )
 
     one = {"clip_id": "a", "gain_db": -6.0, "expected": {"gain_db": 0.0}}
-    assert svc.submit(command(1, "SetClipGain", one))["ok"] is True
+    assert svc.submit(command(1, "SetClipGain", one), actor=HOST_PERSON)["ok"] is True
     many = {
         "gains": [
             {"clip_id": "a", "gain_db": 3.0, "expected": {"gain_db": -6.0}},
             {"clip_id": "b", "gain_db": 3.0, "expected": {"gain_db": 0.0}},
         ]
     }
-    assert svc.submit(command(2, "SetClipsGain", many))["ok"] is True
+    assert svc.submit(command(2, "SetClipsGain", many), actor=HOST_PERSON)["ok"] is True
     assert _gains(minimal_project) == [3.0, 3.0]
     before = minimal_project.read_bytes()
     with pytest.raises(DocumentConflictError) as refusal:
-        svc.submit(command(3, "SetClipGain", one))
+        svc.submit(command(3, "SetClipGain", one), actor=HOST_PERSON)
     assert refusal.value.code == "clip_gain_changed"
     assert minimal_project.read_bytes() == before
 

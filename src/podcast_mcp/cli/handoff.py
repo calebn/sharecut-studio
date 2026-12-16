@@ -29,7 +29,9 @@ from typing import Any
 import typer
 
 from podcast_mcp import settings
+from podcast_mcp.cli.actor_boundary import resolve_cli_actor
 from podcast_mcp.cli.cancel import bind_handoff_cancel
+from podcast_mcp.models.actor import HostAgent, HostPerson, acting_as
 from podcast_mcp.services.app import (
     DIRECT_ENV_VAR,
     DIRECT_RUN_REFUSAL_CODES,
@@ -81,6 +83,10 @@ class HandoffPlan:
 # its ``type_descriptor`` says ``is_path`` / ``is_file``.
 Command = Any
 Parameter = Any
+
+
+def running_for_caller() -> bool:
+    return _running_for_caller.get()
 
 
 def is_group(command: Command) -> bool:
@@ -266,6 +272,7 @@ def try_hand_off(root: Command, ctx: Any) -> int | None:
             argv=plan.argv,
             project=str(plan.project),
             cwd=str(Path.cwd()),
+            actor=resolve_cli_actor(),
             out=sys.stdout,
             err=sys.stderr,
         )
@@ -303,7 +310,12 @@ def _cancel_scope(cancel: Callable[[], bool]) -> Iterator[None]:
 
 
 def execute_command(
-    argv: list[str], *, cancel: Callable[[], bool], stdout: Sink, stderr: Sink
+    argv: list[str],
+    *,
+    actor: HostPerson | HostAgent,
+    cancel: Callable[[], bool],
+    stdout: Sink,
+    stderr: Sink,
 ) -> int:
     """Run ``podcast <argv>`` here, in this thread, and return its exit code.
 
@@ -315,7 +327,7 @@ def execute_command(
 
     token = _running_for_caller.set(True)
     try:
-        with capture(stdout=stdout, stderr=stderr), _cancel_scope(cancel):
+        with capture(stdout=stdout, stderr=stderr), _cancel_scope(cancel), acting_as(actor):
             return _run(app, argv, stderr)
     finally:
         _running_for_caller.reset(token)

@@ -11,6 +11,7 @@ from typing import Any, cast
 import pytest
 from typer.testing import CliRunner
 
+from actors import guest_actor
 from podcast_mcp.cli.main import app
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools import document as mcp_document
@@ -343,8 +344,7 @@ def test_guest_rbac_and_author_attribution_for_propose_commands(pending_project:
                     client_seq=None,
                     role="guest",
                 ),
-                capabilities=VIEWER,
-                author="viewer:bob",
+                actor=guest_actor(VIEWER, "viewer:bob"),
             )
         assert getattr(denied.value, "code", None) == "share_capability_required"
 
@@ -357,8 +357,7 @@ def test_guest_rbac_and_author_attribution_for_propose_commands(pending_project:
                 client_seq=None,
                 role="guest",
             ),
-            capabilities=COMMENTER,
-            author=f"guest:alice-{i}",
+            actor=guest_actor(COMMENTER, f"guest:alice-{i}"),
         )
         assert reply["ok"] is True
 
@@ -371,8 +370,7 @@ def test_guest_rbac_and_author_attribution_for_propose_commands(pending_project:
                 client_seq=None,
                 role="guest",
             ),
-            capabilities=EDITOR,
-            author=f"editor:carol-{i}",
+            actor=guest_actor(EDITOR, f"editor:carol-{i}"),
         )
         assert reply["ok"] is True
 
@@ -380,12 +378,12 @@ def test_guest_rbac_and_author_attribution_for_propose_commands(pending_project:
     assert project.chapters == []
     assert project.mix.automation_envelopes == []
     assert [d.author for d in project.edit_decisions] == [
-        "guest:alice-1",
-        "guest:alice-2",
-        "guest:alice-3",
-        "editor:carol-1",
-        "editor:carol-2",
-        "editor:carol-3",
+        "share:guest:alice-1",
+        "share:guest:alice-2",
+        "share:guest:alice-3",
+        "share:editor:carol-1",
+        "share:editor:carol-2",
+        "share:editor:carol-3",
     ]
 
 

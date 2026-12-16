@@ -199,7 +199,7 @@ async def test_propose_approve_reject_and_export_mcp_tools_use_dispatcher_and_au
     for row in rows[:3]:
         assert row["client_id"] == "mcp-agent"
         assert row["role"] == "agent"
-        assert row["audit"]["actor_kind"] == "agent"
+        assert row["audit"]["actor_kind"] == "host_agent"
         assert row["audit"]["outcome"] == "applied"
     export_row = rows[3]
     assert export_row["client_id"] == "system:clips"
@@ -261,7 +261,7 @@ def test_named_cli_proposes_and_approves_social_clips(seeded_clip_project: str) 
         "ProposeSocialClips",
     ]
     assert all(row["role"] == "cli" for row in rows)
-    assert all(row["audit"]["actor_kind"] == "cli" for row in rows)
+    assert all(row["audit"]["actor_kind"] == "host_person" for row in rows)
     assert rows[0]["payload"]["platform"] == "tiktok"
     assert rows[0]["payload"]["max_clips"] == 2
     assert rows[1]["payload"]["ids"] == ids

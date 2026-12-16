@@ -33,6 +33,7 @@ from typing import Any
 
 import pytest
 
+from actors import HOST_PERSON
 from podcast_mcp.models import load_project
 from podcast_mcp.project.store import (
     history_index_path,
@@ -163,7 +164,7 @@ def _submit_then_die(
     """
     _arm_kill(stage, kill_id or target_id, _die)
     svc = DocumentSyncService.open(project_path)
-    svc.submit(_crash_command(target_id, client_seq, body))
+    svc.submit(_crash_command(target_id, client_seq, body), actor=HOST_PERSON)
 
 
 def _run_crash(*args: object) -> None:
@@ -198,7 +199,7 @@ def test_sigkill_between_project_commit_and_journal_is_replayed_once(minimal_pro
         store.close()
 
     retry = DocumentSyncService.open(minimal_project)
-    result = retry.submit(_crash_command())
+    result = retry.submit(_crash_command(), actor=HOST_PERSON)
     assert result["idempotent"] is True
     assert [c.body for c in load_project(minimal_project).comments] == ["crash"]
 
@@ -216,7 +217,8 @@ def test_sigkill_between_project_commit_and_journal_is_replayed_once(minimal_pro
             client_id="v",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert following["ok"]
     store = SyncStore(document_db_path(project))
@@ -242,8 +244,11 @@ def test_a_second_crash_after_a_recovery_keeps_both_edits_journaled(minimal_proj
     assert _journal_rows(minimal_project) == [("crash-1", None)]
 
     retry = DocumentSyncService.open(minimal_project)
-    assert retry.submit(_crash_command())["idempotent"] is True
-    assert retry.submit(_crash_command("crash-2", 2, "crash again"))["idempotent"] is True
+    assert retry.submit(_crash_command(), actor=HOST_PERSON)["idempotent"] is True
+    assert (
+        retry.submit(_crash_command("crash-2", 2, "crash again"), actor=HOST_PERSON)["idempotent"]
+        is True
+    )
     assert [c.body for c in load_project(minimal_project).comments] == ["crash", "crash again"]
     assert _journal_rows(minimal_project) == [("crash-1", None), ("crash-2", None)]
 
@@ -265,8 +270,8 @@ def test_a_crash_during_recovery_leaves_the_saved_command_recoverable(minimal_pr
     assert _journal_rows(minimal_project) == []
 
     retry = DocumentSyncService.open(minimal_project)
-    assert retry.submit(_crash_command("crash-2", 2, "crash again"))["ok"]
-    assert retry.submit(_crash_command())["idempotent"] is True
+    assert retry.submit(_crash_command("crash-2", 2, "crash again"), actor=HOST_PERSON)["ok"]
+    assert retry.submit(_crash_command(), actor=HOST_PERSON)["idempotent"] is True
     assert [c.body for c in load_project(minimal_project).comments] == ["crash", "crash again"]
     rows = _journal_rows(minimal_project)
     assert [command_id for command_id, _ in rows] == ["crash-1", "crash-2"]
@@ -368,7 +373,7 @@ def _submit_then_die_at(project_path: str, point: str, marker: str, reached=None
         _die()
 
     _arm_kill(point, HANDOFF_ID, record_and_die)
-    svc.submit(_handoff_command())
+    svc.submit(_handoff_command(), actor=HOST_PERSON)
     raise AssertionError(f"kill point {point} never fired")
 
 
@@ -380,7 +385,7 @@ def _submit_waiting_on_the_lock(project_path: str, blocked, results) -> None:
     started = time.monotonic()
     try:
         with observe_failed_commit_lock_attempt(svc.project, blocked):
-            result = svc.submit(_crash_command(WAITER_ID, 3, "second"))
+            result = svc.submit(_crash_command(WAITER_ID, 3, "second"), actor=HOST_PERSON)
         results.put(("ok", int(result["server_seq"]), time.monotonic() - started))
     except Exception as exc:
         results.put((type(exc).__name__, None, time.monotonic() - started))
@@ -400,7 +405,9 @@ def _start_crash_at(project_path: Path, point: str, tmp_path: Path, go=None):
 @pytest.fixture
 def seeded_project(minimal_project: Path) -> Path:
     """One journaled comment first, so history and document.db already hold an edit."""
-    DocumentSyncService.open(minimal_project).submit(_crash_command(SEED_ID, 1, "seed"))
+    DocumentSyncService.open(minimal_project).submit(
+        _crash_command(SEED_ID, 1, "seed"), actor=HOST_PERSON
+    )
     return minimal_project
 
 
@@ -440,7 +447,7 @@ def test_sigkill_at_each_handoff_loses_no_edit_and_applies_a_retry_once(
     assert saved_ids <= history_snapshot_ids(history_index_path(ws.project))
 
     # The client never got a reply, so it retries the same command.
-    retry = DocumentSyncService.open(seeded_project).submit(_handoff_command())
+    retry = DocumentSyncService.open(seeded_project).submit(_handoff_command(), actor=HOST_PERSON)
     assert retry["ok"]
     # A saved edit is journaled (recovered first when the kill beat the COMMIT, #575).
     assert bool(retry.get("idempotent")) is expect.saved
@@ -507,7 +514,7 @@ def test_a_crash_before_the_first_commit_adopts_no_phantom_history(minimal_proje
     assert _bodies(minimal_project) == []
     assert ProjectWorkspace.open(minimal_project).project.history.entries == []
 
-    retry = DocumentSyncService.open(minimal_project).submit(_handoff_command())
+    retry = DocumentSyncService.open(minimal_project).submit(_handoff_command(), actor=HOST_PERSON)
     assert retry["ok"]
     assert "idempotent" not in retry
     project = load_project(minimal_project)

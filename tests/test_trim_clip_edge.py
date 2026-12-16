@@ -13,6 +13,7 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON
 from contract_project_helpers import contract_project
 from podcast_mcp.cli.main import app
 from podcast_mcp.config.defaults import load_defaults
@@ -140,7 +141,8 @@ def test_document_trim_clip_edge(minimal_project):
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert out["ok"]
     ws2 = ProjectWorkspace.open(minimal_project)
@@ -248,7 +250,8 @@ def test_document_trim_refuses_a_follower_before_zero(minimal_project, lane, edg
                     "expected_token": token,
                     "confirm_cut_speech": True,
                 },
-            )
+            ),
+            actor=HOST_PERSON,
         )
     assert rejected.value.code == "ripple_before_zero"
     assert svc.store.get_snapshot() == journal_before

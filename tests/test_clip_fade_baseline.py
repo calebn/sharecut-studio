@@ -3,6 +3,7 @@ from contextlib import closing
 
 import pytest
 
+from actors import HOST_PERSON
 from history_helpers import history_move
 from podcast_mcp.models import Clip, Track, load_project
 from podcast_mcp.services.app import ProjectWorkspace
@@ -45,9 +46,9 @@ def test_raw_fade_after_undo_refuses_without_persisted_changes(minimal_project):
         )
 
     accepted = fade(1, (1, 0), (0, 0))
-    assert svc.submit(accepted)["ok"] is True
+    assert svc.submit(accepted, actor=HOST_PERSON)["ok"] is True
     after_acceptance = minimal_project.read_bytes()
-    assert svc.submit(accepted)["idempotent"] is True
+    assert svc.submit(accepted, actor=HOST_PERSON)["idempotent"] is True
     assert minimal_project.read_bytes() == after_acceptance
     svc.submit(
         DocumentCommand(
@@ -56,7 +57,8 @@ def test_raw_fade_after_undo_refuses_without_persisted_changes(minimal_project):
             role="viewer",
             client_seq=2,
             payload=history_move(minimal_project),
-        )
+        ),
+        actor=HOST_PERSON,
     )
     before = minimal_project.read_bytes()
     history = HistoryService(ProjectWorkspace.open(minimal_project)).status()
@@ -69,7 +71,7 @@ def test_raw_fade_after_undo_refuses_without_persisted_changes(minimal_project):
 
     rows = journal()
     with pytest.raises(DocumentConflictError) as refusal:
-        svc.submit(fade(3, (1, 1), (1, 0)))
+        svc.submit(fade(3, (1, 1), (1, 0)), actor=HOST_PERSON)
     assert refusal.value.code == "clip_fade_changed"
     assert minimal_project.read_bytes() == before
     assert HistoryService(ProjectWorkspace.open(minimal_project)).status() == history
@@ -77,11 +79,11 @@ def test_raw_fade_after_undo_refuses_without_persisted_changes(minimal_project):
     assert journal() == rows
     saved = load_project(minimal_project).clips[0]
     assert (saved.fade_in_ms, saved.fade_out_ms) == (0, 0)
-    assert svc.submit(accepted)["idempotent"] is True
+    assert svc.submit(accepted, actor=HOST_PERSON)["idempotent"] is True
     assert minimal_project.read_bytes() == before
     assert journal() == rows
     assert HistoryService(ProjectWorkspace.open(minimal_project)).status() == history
-    assert svc.submit(fade(3, (0, 1), (0, 0)))["ok"] is True
+    assert svc.submit(fade(3, (0, 1), (0, 0)), actor=HOST_PERSON)["ok"] is True
     saved = load_project(minimal_project).clips[0]
     assert (saved.fade_in_ms, saved.fade_out_ms) == (0, 1)
     assert len(journal()) == len(rows) + 1

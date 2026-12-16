@@ -20,10 +20,12 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from actors import HOST_AGENT, HOST_PERSON
 from podcast_mcp.config.defaults import repo_root
 from podcast_mcp.config.runtime import forget_non_enrolling_relays
 from podcast_mcp.engines import timeline_render
 from podcast_mcp.models import EpisodeProject, Track, load_project, save_project
+from podcast_mcp.models.actor import acting_as
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review import ReviewService
@@ -167,6 +169,12 @@ def _make_windows_test_directory_private(path: Path) -> None:
 @pytest.fixture(autouse=True)
 def _private_windows_test_directory(tmp_path: Path) -> None:
     _make_windows_test_directory_private(tmp_path)
+
+
+@pytest.fixture(autouse=True)
+def _ambient_host_agent() -> Iterator[None]:
+    with acting_as(HOST_AGENT):
+        yield
 
 
 @pytest.fixture(scope="session")
@@ -1006,6 +1014,7 @@ def save_comment() -> Callable[[Path], None]:
                 client_seq=None,
             ),
             include_snapshot=False,
+            actor=HOST_PERSON,
         )
 
     return save
@@ -1028,7 +1037,8 @@ def save_web_comment() -> Callable[[Path], None]:
                 client_id="guest",
                 role="viewer",
                 client_seq=1,
-            )
+            ),
+            actor=HOST_PERSON,
         )
 
     return save

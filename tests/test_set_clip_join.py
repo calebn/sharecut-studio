@@ -10,6 +10,7 @@ import pytest
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON
 from history_helpers import history_move
 from podcast_mcp.cli.main import app
 from podcast_mcp.config.defaults import load_defaults
@@ -211,7 +212,8 @@ def test_document_command_applies_and_undoes(minimal_project):
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert res["ok"]
     assert res["snapshot"]["delta"]["projection"] == "clips"
@@ -226,7 +228,8 @@ def test_document_command_applies_and_undoes(minimal_project):
             client_id="c1",
             role="viewer",
             client_seq=2,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert undone["ok"]
     c2 = ProjectWorkspace.open(minimal_project).project.clips[1]

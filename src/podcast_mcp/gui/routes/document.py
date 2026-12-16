@@ -56,9 +56,10 @@ from podcast_mcp.services.document_sync import (
     DocumentSnapshot,
     DocumentSubmitResult,
     DocumentSyncService,
-    actor_for_host_role,
     command_context_for_role,
     document_command_from_body,
+    host_actor_for_role,
+    intent_from_wire,
 )
 from podcast_mcp.util.process import SPAWN_ERRORS
 from podcast_mcp.util.project_state import ProjectBusyError
@@ -151,9 +152,8 @@ def post_document_command(
     try:
         return svc.submit(
             cmd,
-            actor=actor_for_host_role(cmd.role, cmd.client_id),
-            structural_mode=body.structural_mode,
-            range_policy="apply",
+            actor=host_actor_for_role(cmd.role, cmd.client_id),
+            intent=intent_from_wire(body.structural_mode, "apply"),
             trusted_context=command_context_for_role(cmd.role),
         )
     except DocumentConflictError as exc:

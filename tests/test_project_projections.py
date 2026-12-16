@@ -5,6 +5,7 @@ import sqlite3
 
 import pytest
 
+from actors import HOST_PERSON
 from gated_track import transcribed_gate_project
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.gui.assembler import build_project_view, dump_project_projection
@@ -303,7 +304,8 @@ def test_reorder_applied_uses_tracks_delta(minimal_project) -> None:
             client_id="t",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     snap = result["snapshot"]
     assert "project" not in snap
@@ -349,7 +351,8 @@ def test_split_applied_uses_shell_delta(minimal_project) -> None:
             client_id="t",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert result["snapshot"]["delta"]["projection"] == "shell"
     snapshot = svc.document_snapshot()
@@ -367,7 +370,8 @@ def test_transcript_command_applied_uses_detail_delta(minimal_project) -> None:
             client_id="t",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     snap = result["snapshot"]
     assert "project" not in snap
@@ -563,7 +567,8 @@ def test_text_only_transcript_commands_leave_the_render_hash_and_stay_on_detail(
     DocumentSyncService(ws).submit(
         DocumentCommand(
             type=command_type, payload=payload, client_id="host-client", role="host", client_seq=1
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert project_basis(ws.project, load_defaults()).render_hashes == before
     assert projection_for_command(command_type) is ViewProjection.DETAIL

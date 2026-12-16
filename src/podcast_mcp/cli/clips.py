@@ -26,7 +26,6 @@ def clips_propose_cmd(
         "ProposeSocialClips",
         {"platform": platform, "max_clips": max_clips or None},
         client_id=cli_actor(),
-        role="cli",
     )
     typer.echo(f"Proposed {result['proposed']} social clip(s).")
 
@@ -72,7 +71,6 @@ def clips_approve_cmd(
         "ApproveSocialClips",
         {"ids": [x.strip() for x in ids.split(",") if x.strip()]},
         client_id=cli_actor(),
-        role="cli",
     )
     typer.echo("Approved clips.")
 

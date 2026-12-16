@@ -13,6 +13,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
+from actors import HOST_PERSON
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.gui.routes import review_share
 from podcast_mcp.gui.server import create_app
@@ -1450,7 +1451,8 @@ def test_guest_daw_ws_snapshots_and_fanout(minimal_project, sample_wav, tmp_work
                 client_id="host-c",
                 role="viewer",
                 client_seq=1,
-            )
+            ),
+            actor=HOST_PERSON,
         )
         doc_evt = None
         for _ in range(10):

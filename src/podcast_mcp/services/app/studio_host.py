@@ -37,6 +37,7 @@ from urllib.parse import quote
 
 from podcast_mcp import settings
 from podcast_mcp.models import workspace_artifacts_dir
+from podcast_mcp.models.actor import ACTOR_ENV_VAR, HostAgent, HostPerson, actor_to_wire
 from podcast_mcp.project.io import resolve_project_path
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
 from podcast_mcp.util.process import pid_is_alive
@@ -483,7 +484,7 @@ def handoff_env(environ: Mapping[str, str]) -> Mapping[str, str]:
         key: value
         for key, value in environ.items()
         if key.startswith(_ENV_PREFIX)
-        and key != DIRECT_ENV_VAR
+        and key not in {DIRECT_ENV_VAR, ACTOR_ENV_VAR}
         and not any(fragment in key for fragment in _ENV_SKIPPED_FRAGMENTS)
     }
 
@@ -499,6 +500,7 @@ def hand_off(
     argv: list[str],
     project: str,
     cwd: str,
+    actor: HostPerson | HostAgent,
     out: TextIO,
     err: TextIO,
     on_interrupt: Callable[[], None] | None = None,
@@ -518,6 +520,7 @@ def hand_off(
             "argv": argv,
             "project": project,
             "cwd": cwd,
+            "actor": actor_to_wire(actor),
             "env": handoff_env(settings.environ()),
             "client": {"pid": os.getpid(), "version": __version__},
         }

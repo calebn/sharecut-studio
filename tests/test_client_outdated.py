@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from actors import HOST_PERSON
 from podcast_mcp.engines.render_invalidations import record_invalidation
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
@@ -213,7 +214,8 @@ def test_stale_expected_file_detected_after_submit_system_with_existing_service(
                 client_seq=1,
                 command_id="cmd-after-system",
                 expected_file=stale_file,
-            )
+            ),
+            actor=HOST_PERSON,
         )
     assert exc_info.value.code == "client_outdated"
     assert _journal_row_count(minimal_project) == rows_before
@@ -311,7 +313,8 @@ def test_crash_recovery_runs_before_expected_file_check(minimal_project: Path) -
             client_seq=1,
             command_id="cmd-crashed-1",
             expected_file=stale_file,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert reply["ok"] is True
     assert reply["idempotent"] is True
@@ -825,7 +828,8 @@ def test_consecutive_warm_submits_reuse_ownership_certificate_without_reloading(
             client_seq=1,
             command_id="cmd-warm-1",
             expected_file=first_file,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert first["ok"] is True
     assert loads == 0
@@ -840,7 +844,8 @@ def test_consecutive_warm_submits_reuse_ownership_certificate_without_reloading(
             client_seq=2,
             command_id="cmd-warm-2",
             expected_file=second_file,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert second["ok"] is True
     assert loads == 0
@@ -858,7 +863,8 @@ def test_consecutive_warm_submits_reuse_ownership_certificate_without_reloading(
                 client_seq=3,
                 command_id="cmd-warm-3",
                 expected_file=stale_after_second,
-            )
+            ),
+            actor=HOST_PERSON,
         )
     assert exc_info.value.code == "client_outdated"
     assert loads == 1
@@ -901,7 +907,8 @@ def test_uncertified_raw_write_during_post_commit_projection_invalidates_certifi
             role="viewer",
             client_seq=1,
             command_id="cmd-raw-post-commit",
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert rewrote is True
     monkeypatch.undo()

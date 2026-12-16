@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from actors import HOST_PERSON
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines.clips_ops import roll_join_limits, trim_edge_limits
 from podcast_mcp.models import (
@@ -188,7 +189,8 @@ def test_document_noop_apply_does_not_add_history(minimal_project: Path) -> None
             client_id="precision-test",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert result["ok"]
     assert len(load_project(minimal_project).history.entries) == before

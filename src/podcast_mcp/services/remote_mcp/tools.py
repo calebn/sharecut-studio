@@ -61,9 +61,9 @@ from podcast_mcp.services.collaboration import (
 )
 from podcast_mcp.services.document_sync import (
     COMMENT_BODY_MAX,
-    Actor,
     DocumentSyncService,
     document_command_json_schema,
+    guest_actor,
     parse_document_command,
 )
 from podcast_mcp.services.media import UploadChunkDone, UploadChunkPending, UploadChunkStaged
@@ -373,8 +373,8 @@ def guest_submit_document_command(**kwargs: Any) -> Mapping[str, Any]:
     refuse_frozen_command(row, ws, cmd.type, ctx.capabilities)
     result = DocumentSyncService(ctx.workspace).submit(
         cmd,
-        actor=Actor.guest(cmd.client_id, capabilities=ctx.capabilities, author=ctx.author),
-        structural_mode=data.get("structural_mode"),
+        actor=guest_actor(row, cmd.client_id),
+        intent="propose" if data.get("structural_mode") == "propose" else None,
         audience="guest",
     )
     if isinstance(result, dict):

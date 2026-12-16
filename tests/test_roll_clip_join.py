@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from mcp.client import Client
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON
 from podcast_mcp.cli.main import app
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.engines.clips_ops import roll_clip_join
@@ -227,7 +228,8 @@ def test_document_roll_clip_join(minimal_project):
             client_id="c1",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
     assert out["ok"]
     ws2 = ProjectWorkspace.open(minimal_project)
@@ -329,7 +331,7 @@ def test_document_command_across_a_gap_raises_the_coded_refusal(minimal_project)
     _gapped_pair(ProjectWorkspace.open(minimal_project))
     command = DocumentCommand(**_gap_roll_command_body())
     with pytest.raises(CodedValueError) as refused:
-        DocumentSyncService.open(minimal_project).submit(command)
+        DocumentSyncService.open(minimal_project).submit(command, actor=HOST_PERSON)
     assert refused.value.code == "roll_needs_abutting_clips"
     assert str(refused.value) == ROLL_GAP_MESSAGE
 

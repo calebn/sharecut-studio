@@ -33,6 +33,7 @@ from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import ClientConnection
 from websockets.sync.client import connect as ws_connect
 
+from actors import HOST_PERSON
 from podcast_mcp.cli.main import app
 from podcast_mcp.gui.routes import handoff
 from podcast_mcp.gui.routes.ws_quiescence import WS_CLOSE_RELOCATING
@@ -174,7 +175,8 @@ def _operate_on_open_workspace(path: str, operation: str, ready, proceed, result
                     client_id="stale-client",
                     role="viewer",
                     client_seq=1,
-                )
+                ),
+                actor=HOST_PERSON,
             )
         else:
             raise AssertionError(operation)
@@ -911,7 +913,8 @@ def _child_submit_comments(path, client_id, start, count, reports) -> None:
                     client_id=client_id,
                     role="viewer",
                     client_seq=seq,
-                )
+                ),
+                actor=HOST_PERSON,
             )
     except BaseException as exc:
         reports.put(_failure_report(client_id, seq, exc, time.monotonic() - submit_began))
@@ -992,13 +995,13 @@ def test_document_submit_waits_for_another_process_holding_the_commit_lock(
     try:
         assert ready.wait(60)
         with pytest.raises(Timeout):
-            svc.submit(cmd)
+            svc.submit(cmd, actor=HOST_PERSON)
     finally:
         release.set()
         reap(holder, 60)
     assert load_project(minimal_project).comments == []
     assert svc.store.commands_after(0) == []
-    assert svc.submit(cmd)["ok"]
+    assert svc.submit(cmd, actor=HOST_PERSON)["ok"]
     assert [c.body for c in load_project(minimal_project).comments] == ["wait"]
 
 
@@ -1090,7 +1093,8 @@ def _child_submit_one(path, body, start, results) -> None:
                 client_id="shared",
                 role="viewer",
                 client_seq=1,
-            )
+            ),
+            actor=HOST_PERSON,
         )
         results.put("ok")
     except Exception as exc:
@@ -1752,7 +1756,8 @@ def test_native_ntfs_loopback_move_idle_and_own_host_socket_full_tree_and_second
                 client_id="seed-doc",
                 role="viewer",
                 client_seq=1,
-            )
+            ),
+            actor=HOST_PERSON,
         )
         assert doc_seed["ok"]
 
@@ -1819,7 +1824,8 @@ def test_native_ntfs_loopback_move_idle_and_own_host_socket_full_tree_and_second
                             client_id="seed-idle",
                             role="viewer",
                             client_seq=1,
-                        )
+                        ),
+                        actor=HOST_PERSON,
                     )
                     sync_svc.store.remove_client("seed-idle")
 

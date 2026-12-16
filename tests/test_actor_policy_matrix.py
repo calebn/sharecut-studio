@@ -13,6 +13,7 @@ from typing import Any, get_args
 
 import pytest
 
+from actors import guest_actor
 from fixtures.command_samples import (
     ACTION_ID,
     APPROVED_CLIP,
@@ -24,6 +25,7 @@ from fixtures.command_samples import (
     build_fixture_project,
 )
 from podcast_mcp.models import load_project
+from podcast_mcp.models.actor import HostPerson
 from podcast_mcp.models.agent_policy import (
     ActorClass,
     AgentRule,
@@ -59,9 +61,7 @@ from podcast_mcp.services.document_sync.capabilities import (
 from podcast_mcp.services.document_sync.command_summary import generic_describer
 from podcast_mcp.services.document_sync.commands import (
     INTERACTIVE_COMMAND,
-    Actor,
     DocumentCommandType,
-    actor_for_host_role,
     command_context_for_share,
 )
 from podcast_mcp.services.document_sync.payloads import validate_payload
@@ -220,8 +220,8 @@ def _submit_as_host(cell: Cell, command_type: str, override: Mapping[str, Any]) 
     svc = cell.svc
     svc.submit(
         _command(svc, command_type, "viewer", override),
-        actor=actor_for_host_role("viewer", "matrix"),
-        range_policy="apply",
+        actor=HostPerson("studio", "matrix"),
+        intent="apply",
         trusted_context=INTERACTIVE_COMMAND,
     )
 
@@ -232,9 +232,9 @@ def _submit_as_guest(
     svc = cell.svc
     svc.submit(
         _command(svc, command_type, "guest", override),
-        actor=Actor.guest("matrix", capabilities=caps, author=OWN_AUTHOR),
+        actor=guest_actor(caps, OWN_AUTHOR, client_id="matrix"),
+        intent="apply",
         audience="guest",
-        range_policy="apply",
         trusted_context=command_context_for_share(caps),
     )
 

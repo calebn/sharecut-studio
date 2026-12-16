@@ -96,7 +96,6 @@ def track_reorder(
         "ReorderTrack",
         {"track_id": id, "index": index},
         client_id=cli_actor(),
-        role="cli",
     )
     typer.echo(json.dumps(dict(out)))
 
@@ -114,7 +113,6 @@ def track_set_volume(
         "SetTrackFader",
         {"track_id": id, "fader_db": db},
         client_id=cli_actor(),
-        role="cli",
     )
     typer.echo(json.dumps(dict(out)))
 
@@ -138,7 +136,6 @@ def set_join_fade_limit(
         "SetJoinFadeLimit",
         {"ms": None if reset else ms},
         client_id=cli_actor(),
-        role="cli",
     )
     typer.echo(json.dumps(dict(out)))
 
@@ -171,7 +168,6 @@ def track_set_mute(
         "SetTrackMute",
         {"track_id": id, "muted": muted},
         client_id=cli_actor(),
-        role="cli",
     )
     typer.echo(json.dumps(dict(out)))
 

@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
+from actors import HOST_PERSON
 from podcast_mcp.cli.main import app
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp import server as mcp_server
@@ -86,7 +87,8 @@ def _host_reject(svc: DocumentSyncService) -> dict:
             client_id="tab",
             role="viewer",
             client_seq=1,
-        )
+        ),
+        actor=HOST_PERSON,
     )
 
 
@@ -98,7 +100,8 @@ def _undo(svc: DocumentSyncService, expected_head_id: str | None, seq: int = 2) 
             client_id="tab",
             role="viewer",
             client_seq=seq,
-        )
+        ),
+        actor=HOST_PERSON,
     )
 
 

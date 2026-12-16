@@ -8,10 +8,12 @@ from urllib.parse import quote
 import pytest
 from fastapi.testclient import TestClient
 
+from actors import HOST_AGENT, HOST_PERSON
 from pause_policy_public_helpers import project, workspace
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.tools import timeline as mcp_timeline
 from podcast_mcp.models import Track, TrackRole, load_project, save_project
+from podcast_mcp.models.actor import acting_as
 from podcast_mcp.models.episode import SavedDocumentCommand
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
@@ -186,7 +188,8 @@ def test_a_second_writer_waits_for_the_held_call_and_gets_a_later_server_seq(tmp
     outcome: dict[str, object] = {}
 
     def strip() -> None:
-        outcome["reply"] = _run(path, track_id="host")
+        with acting_as(HOST_AGENT):
+            outcome["reply"] = _run(path, track_id="host")
 
     def meta() -> None:
         command = DocumentCommand(
@@ -196,7 +199,7 @@ def test_a_second_writer_waits_for_the_held_call_and_gets_a_later_server_seq(tmp
             client_seq=1,
             role="host",
         )
-        outcome["meta"] = DocumentSyncService.open(path).submit(command)
+        outcome["meta"] = DocumentSyncService.open(path).submit(command, actor=HOST_PERSON)
 
     first = threading.Thread(target=strip)
     first.start()
@@ -225,7 +228,7 @@ def test_a_real_submit_carries_the_shell_snapshot_with_the_rebuilt_clips(tmp_pat
         client_seq=None,
         role="agent",
     )
-    result = DocumentSyncService.open(path).submit(command)
+    result = DocumentSyncService.open(path).submit(command, actor=HOST_PERSON)
     assert result["snapshot"]["delta"]["projection"] == "shell"
     snapshot = DocumentSyncService.open(path).document_snapshot()
     project_view = snapshot["project"]
@@ -342,7 +345,7 @@ def test_archived_strip_silence_preserves_payload_and_retry(tmp_path, flag, reco
         client_seq=1,
         command_id="retry-strip",
     )
-    assert reopened.submit(retry)["idempotent"] is True
+    assert reopened.submit(retry, actor=HOST_PERSON)["idempotent"] is True
     changed = DocumentCommand(
         type="StripSilence",
         payload={"track_id": "host", "min_duration_sec": 2.0},
@@ -352,7 +355,7 @@ def test_archived_strip_silence_preserves_payload_and_retry(tmp_path, flag, reco
         command_id="different-strip",
     )
     with pytest.raises(DocumentSequenceConflictError):
-        reopened.submit(changed)
+        reopened.submit(changed, actor=HOST_PERSON)
     assert reopened.store.commands_after(0) == [row]
     assert path.read_bytes() == canonical
     assert {f: f.read_bytes() for f in history} == history

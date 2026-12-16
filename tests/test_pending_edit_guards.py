@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from actors import HOST_PERSON
 from podcast_mcp.edits.decisions import PendingEditBaseline, PendingEditChangedError
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
@@ -74,10 +75,10 @@ def test_acceptance_uses_exact_bounds_once_and_one_undo_restores_them(pending_pr
     service = DocumentSyncService.open(pending_project)
     command = _command()
     with patch("podcast_mcp.edits.decision_updates.optimize_source_cut_range") as optimize:
-        reply = service.submit(command)
+        reply = service.submit(command, actor=HOST_PERSON)
         before_retry = pending_project.read_bytes()
         history = HistoryService(ProjectWorkspace.open(pending_project)).list_entries()
-        retry = service.submit(command)
+        retry = service.submit(command, actor=HOST_PERSON)
     assert reply["ok"] is True
     assert retry["idempotent"] is True
     assert pending_project.read_bytes() == before_retry
@@ -129,7 +130,7 @@ def test_stale_command_creates_no_journal_or_history_entry(pending_project):
     journal = service.store.get_snapshot()
     history = HistoryService(ProjectWorkspace.open(pending_project)).list_entries()
     with pytest.raises(DocumentConflictError, match="changed since you reviewed"):
-        service.submit(_command())
+        service.submit(_command(), actor=HOST_PERSON)
     assert pending_project.read_bytes() == before
     assert service.store.get_snapshot() == journal
     assert HistoryService(ProjectWorkspace.open(pending_project)).list_entries() == history
@@ -140,7 +141,7 @@ def test_unconditional_nudge_remains_available(pending_project):
     EditService(ProjectWorkspace.open(pending_project)).update_pending(
         "pending", start=2, end=9, snap=False
     )
-    reply = service.submit(_command(expected=None))
+    reply = service.submit(_command(expected=None), actor=HOST_PERSON)
     assert reply["ok"] is True
     edit = load_project(pending_project).edit_decisions[0]
     assert (edit.start, edit.end) == (1.97525, 8.03525)

@@ -9,12 +9,14 @@ from urllib.parse import quote
 import pytest
 from fastapi.testclient import TestClient
 
+from actors import HOST_AGENT, HOST_PERSON
 from podcast_mcp.edits.tighten.propose import TightenProposal, with_audio_check
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.mcp.tools import edits as mcp_edits
 from podcast_mcp.mcp.tools.edits import propose_edits
 from podcast_mcp.models import load_project
+from podcast_mcp.models.actor import acting_as
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService
 from podcast_mcp.services.document import edit as document_edit
@@ -113,7 +115,7 @@ def test_a_non_string_payload_is_invalid_payload_and_writes_nothing(tmp_path, mo
     path = _path(tmp_path, monkeypatch)
     before = Path(path).read_bytes()
     with pytest.raises(CodedValueError) as raised:
-        DocumentSyncService.open(path).submit(_command({"intensity": 5}))
+        DocumentSyncService.open(path).submit(_command({"intensity": 5}), actor=HOST_PERSON)
     assert raised.value.code == "invalid_payload"
     assert _journal(path) == []
     assert Path(path).read_bytes() == before
@@ -279,10 +281,11 @@ def test_a_second_writer_waits_for_the_held_call_and_gets_a_later_server_seq(tmp
     outcome: dict[str, object] = {}
 
     def propose() -> None:
-        outcome["reply"] = _run(path)
+        with acting_as(HOST_AGENT):
+            outcome["reply"] = _run(path)
 
     def meta() -> None:
-        outcome["meta"] = DocumentSyncService.open(path).submit(_meta_command())
+        outcome["meta"] = DocumentSyncService.open(path).submit(_meta_command(), actor=HOST_PERSON)
 
     first = threading.Thread(target=propose)
     first.start()
@@ -317,7 +320,7 @@ def test_the_audio_check_runs_outside_the_locks(tmp_path, monkeypatch):
 
     def spy(self, ids=None):
         def meta() -> None:
-            DocumentSyncService.open(path).submit(_meta_command())
+            DocumentSyncService.open(path).submit(_meta_command(), actor=HOST_PERSON)
 
         worker = threading.Thread(target=meta)
         worker.start()

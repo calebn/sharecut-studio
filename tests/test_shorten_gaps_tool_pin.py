@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from mcp.client import Client
 
+from actors import HOST_PERSON, guest_actor
 from pause_policy_public_helpers import configure, defaults, project, workspace
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools import timeline as mcp_timeline
@@ -217,7 +218,7 @@ def test_a_guest_override_is_recorded_under_the_share_author(tmp_path):
         role="guest",
     )
     DocumentSyncService.open(path).submit(
-        command, capabilities=capabilities_for_role("editor"), author="share:abc123"
+        command, actor=guest_actor(capabilities_for_role("editor"), "share:abc123")
     )
     (record,) = load_project(Path(path)).editorial.edit_log
     assert record.params["audio_check_override"]["actor"] == "share:abc123"
@@ -447,7 +448,9 @@ def test_a_guest_role_below_editor_submitting_shorten_word_gaps_is_refused_as_no
         role="guest",
     )
     with pytest.raises(PermissionError, match="ShortenWordGaps") as raised:
-        DocumentSyncService.open(path).submit(command, capabilities=capabilities_for_role(role))
+        DocumentSyncService.open(path).submit(
+            command, actor=guest_actor(capabilities_for_role(role))
+        )
     assert isinstance(raised.value, CodedPermissionError)
     assert raised.value.code == "share_capability_required"
     assert str(raised.value) == "share capabilities do not allow document command: ShortenWordGaps"
@@ -465,7 +468,9 @@ def test_a_guest_editor_runs_shorten_word_gaps_whatever_the_override_flag(tmp_pa
         client_seq=None,
         role="guest",
     )
-    DocumentSyncService.open(path).submit(command, capabilities=capabilities_for_role("editor"))
+    DocumentSyncService.open(path).submit(
+        command, actor=guest_actor(capabilities_for_role("editor"))
+    )
     assert _journal(path) == ["ShortenWordGaps"]
 
 
@@ -480,7 +485,7 @@ def test_a_raw_submit_with_a_non_numeric_max_gap_is_a_coded_invalid_payload(tmp_
         role="host",
     )
     with pytest.raises(CodedValueError) as raised:
-        DocumentSyncService.open(path).submit(command)
+        DocumentSyncService.open(path).submit(command, actor=HOST_PERSON)
     assert raised.value.code == "invalid_payload"
     assert Path(path).read_bytes() == before
     assert _journal(path) == []
@@ -496,7 +501,7 @@ def test_editor_with_the_mcp_capability_also_runs_it(tmp_path):
         role="guest",
     )
     caps = [*capabilities_for_role("editor"), "mcp"]
-    DocumentSyncService.open(path).submit(command, capabilities=caps)
+    DocumentSyncService.open(path).submit(command, actor=guest_actor(caps))
     assert _journal(path) == ["ShortenWordGaps"]
 
 

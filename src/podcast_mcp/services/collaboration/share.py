@@ -2684,7 +2684,7 @@ def share_add_comment(
     who = guest_display_name(author)
     return submit_guest_comment_command(
         ws,
-        str(row["id"]),
+        row,
         "AddComment",
         {
             "body": body,
@@ -2721,7 +2721,7 @@ def share_add_reply(
     who = guest_display_name(author)
     return submit_guest_comment_command(
         ws,
-        str(row["id"]),
+        row,
         "AddReply",
         {
             "comment_id": comment_id,
@@ -2755,7 +2755,7 @@ def share_set_action_done(
     who = guest_display_name(by)
     return submit_guest_comment_command(
         ws,
-        str(row["id"]),
+        row,
         "SetActionDone",
         {
             "comment_id": comment_id,

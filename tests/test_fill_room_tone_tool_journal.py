@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from actors import HOST_PERSON, guest_actor
 from podcast_mcp.mcp.tools import timeline as mcp_timeline
 from podcast_mcp.models import load_project
 from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
@@ -96,10 +97,10 @@ def test_a_range_less_row_replays_idempotently(minimal_project, monkeypatch):
         client_seq=1,
         role="agent",
     )
-    first = DocumentSyncService.open(path).submit(command)
+    first = DocumentSyncService.open(path).submit(command, actor=HOST_PERSON)
     assert not first.get("idempotent")
     clips = load_project(Path(path)).clips
-    again = DocumentSyncService.open(path).submit(command)
+    again = DocumentSyncService.open(path).submit(command, actor=HOST_PERSON)
     assert again["idempotent"] is True
     assert load_project(Path(path)).clips == clips
     rows = _rows(path)
@@ -143,7 +144,9 @@ def test_a_hand_built_command_journals_the_same_row_shape_as_the_tool(minimal_pr
     gap_project(minimal_project, monkeypatch)
     path = str(minimal_project)
     svc = DocumentSyncService.open(path)
-    svc.submit(_command({"track_id": "host", "start_sec": 0.5, "end_sec": 1.5}, 1))
+    svc.submit(
+        _command({"track_id": "host", "start_sec": 0.5, "end_sec": 1.5}, 1), actor=HOST_PERSON
+    )
     mcp_timeline.fill_with_room_tone_tool(path, track_id="host", start_sec=1.5, end_sec=2.0)
     built, tool = (set(row["payload"]) - {"result"} for row in _rows(path))
     assert built == tool == {"track_id", "speaker", "start_sec", "end_sec"}
@@ -156,7 +159,7 @@ def test_a_guest_editor_fill_journals_the_same_row_shape_as_a_host_fill(
     path = str(minimal_project)
     payload = {"track_id": "host", "start_sec": 0.5, "end_sec": 1.5}
     DocumentSyncService.open(path).submit(
-        guest_command("FillRoomTone", payload), capabilities=EDITOR
+        guest_command("FillRoomTone", payload), actor=guest_actor(EDITOR)
     )
     mcp_timeline.fill_with_room_tone_tool(path, track_id="host", start_sec=1.5, end_sec=2.0)
     guest, host = (row["payload"] for row in _rows(path))
@@ -169,7 +172,7 @@ def test_a_hand_built_malformed_command_is_refused_before_journalling(minimal_pr
     path = str(minimal_project)
     with pytest.raises(ValueError):
         DocumentSyncService.open(path).submit(
-            _command({"track_id": "host", "start_sec": 1.5, "end_sec": 0.5}, 1)
+            _command({"track_id": "host", "start_sec": 1.5, "end_sec": 0.5}, 1), actor=HOST_PERSON
         )
     assert _rows(path) == []
 
@@ -190,7 +193,7 @@ def test_a_retry_with_a_new_command_id_stays_idempotent_after_normalising(
         role="agent",
         command_id="retry",
     )
-    again = DocumentSyncService.open(path).submit(retry)
+    again = DocumentSyncService.open(path).submit(retry, actor=HOST_PERSON)
     assert again["idempotent"] is True
     assert len(_rows(path)) == 1
 

@@ -173,6 +173,7 @@ VARIABLES: tuple[Variable, ...] = (
     ),
     *_group(
         "Behavior flags",
+        ("PODCAST_ACTOR", "Who a CLI command runs as: host (default), agent or agent:<name>."),
         ("PODCAST_BATCH", "Treat the run as unattended (1, true, yes)."),
         ("PODCAST_DEBUG", "Show the original traceback for CLI errors (1, true, yes, on)."),
         ("PODCAST_PROGRESS", "Progress output; 0, false or no turns it off.", "1"),

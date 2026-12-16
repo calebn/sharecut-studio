@@ -26,7 +26,7 @@ def room_tone_extract_cmd(project: Path = _PROJECT, track: str = _TRACK) -> None
     is; with no clean stretch the reply says why.
     """
     reply = submit_host_document_command(
-        project, "ExtractRoomToneBed", {"track_id": track}, client_id=cli_actor(), role="cli"
+        project, "ExtractRoomToneBed", {"track_id": track}, client_id=cli_actor()
     )
     typer.echo(json.dumps(host_command_result(reply), indent=2))
 
@@ -39,6 +39,5 @@ def room_tone_clear_cmd(project: Path = _PROJECT, track: str = _TRACK) -> None:
         "ClearExtractedRoomToneBed",
         {"track_id": track},
         client_id=cli_actor(),
-        role="cli",
     )
     typer.echo(json.dumps(host_command_result(reply), indent=2))

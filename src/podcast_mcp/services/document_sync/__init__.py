@@ -3,6 +3,12 @@ from typing import TYPE_CHECKING
 from podcast_mcp.util.lazy_exports import resolve_export
 
 if TYPE_CHECKING:
+    from podcast_mcp.services.document_sync.actor import (
+        actor_class,
+        guest_actor,
+        host_actor_for_role,
+        intent_from_wire,
+    )
     from podcast_mcp.services.document_sync.actor_policy import policy_matrix
     from podcast_mcp.services.document_sync.capabilities import (
         document_command_types_for_caps,
@@ -11,12 +17,8 @@ if TYPE_CHECKING:
     from podcast_mcp.services.document_sync.commands import (
         INTERACTIVE_COMMAND,
         PROGRAMMATIC_COMMAND,
-        Actor,
-        ActorKind,
         DocumentCommand,
         TrustedCommandContext,
-        actor_for_host_role,
-        actor_from_command,
         command_context_for_role,
         command_context_for_share,
     )
@@ -163,8 +165,6 @@ __all__ = [
     "PROGRAMMATIC_COMMAND",
     "SYSTEM_MUTATION",
     "VIEW_PROJECTION_QUERY_DESCRIPTION",
-    "Actor",
-    "ActorKind",
     "ApplyAutoEditsResult",
     "ApplyEditPlanResult",
     "ApproveEditsConfirmationResult",
@@ -233,8 +233,7 @@ __all__ = [
     "UtteranceTextSpan",
     "ViewProjection",
     "WordTimingTargetPayload",
-    "actor_for_host_role",
-    "actor_from_command",
+    "actor_class",
     "after_agent_mutation",
     "command_context_for_role",
     "command_context_for_share",
@@ -253,9 +252,12 @@ __all__ = [
     "edit_commands_allowed",
     "edit_surface_commands",
     "file_certificate",
+    "guest_actor",
     "gui_named_types",
+    "host_actor_for_role",
     "host_command_result",
     "host_document_event",
+    "intent_from_wire",
     "list_delta",
     "note_render_metadata_save",
     "notify_document_changed",
@@ -282,8 +284,6 @@ _MODULE_BY_NAME = {
     "DEFAULT_SHORTEN_GAP_SEC": "payloads",
     "DEFAULT_STRIP_MIN_DURATION_SEC": "payloads",
     "DEFAULT_STRIP_OVER_VOICE_FLOOR_DB": "payloads",
-    "Actor": "commands",
-    "ActorKind": "commands",
     "ApplyAutoEditsResult": "edit_handler_results",
     "ApplyEditPlanResult": "edit_handler_results",
     "ApproveEditsConfirmationResult": "edit_handler_results",
@@ -342,8 +342,6 @@ _MODULE_BY_NAME = {
     "UtteranceTextLiteral": "results",
     "UtteranceTextSpan": "results",
     "INTERACTIVE_COMMAND": "commands",
-    "actor_for_host_role": "commands",
-    "actor_from_command": "commands",
     "command_context_for_role": "commands",
     "command_context_for_share": "commands",
     "PROGRAMMATIC_COMMAND": "commands",
@@ -360,6 +358,10 @@ _MODULE_BY_NAME = {
     "ViewProjection": "projection_types",
     "WordTimingTargetPayload": "payloads",
     "after_agent_mutation": "service",
+    "actor_class": "actor",
+    "guest_actor": "actor",
+    "host_actor_for_role": "actor",
+    "intent_from_wire": "actor",
     "describe_document_commands": "generic",
     "document_command_from_body": "payloads",
     "document_command_schema": "generic",

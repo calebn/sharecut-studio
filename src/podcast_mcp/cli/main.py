@@ -32,7 +32,9 @@ from podcast_mcp.cli import (
 from podcast_mcp.cli import (
     context as cli_context,
 )
+from podcast_mcp.cli.actor_boundary import cli_actor_scope
 from podcast_mcp.cli.busy import BusyErrorGroup
+from podcast_mcp.cli.handoff import running_for_caller
 from podcast_mcp.cli.progress import install_cli_progress
 from podcast_mcp.cli.setup_cmd import bootstrap, doctor, setup
 from podcast_mcp.extensions.loader import apply_cli_extensions
@@ -65,6 +67,7 @@ def main_callback(
     ),
 ) -> None:
     # The reporter may hold the caller's stderr (--json-progress), so it ends with the command.
+    ctx.with_resource(cli_actor_scope(handed_off=running_for_caller()))
     ctx.with_resource(
         cli_context.cli_session(progress=progress, json_progress=json_progress, no_input=no_input)
     )

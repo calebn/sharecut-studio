@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 
+from actors import HOST_PERSON
 from podcast_mcp.edits.review_gate import ShareSource
 from podcast_mcp.edits.transcript_refine_status import REFINE_GATE
 from podcast_mcp.services.app import ProjectWorkspace
@@ -55,7 +56,8 @@ def test_waive_does_not_overwrite_interleaved_document_command(
                     client_id="viewer",
                     role="viewer",
                     client_seq=1,
-                )
+                ),
+                actor=HOST_PERSON,
             )
         except Exception as exc:
             failures.append(exc)

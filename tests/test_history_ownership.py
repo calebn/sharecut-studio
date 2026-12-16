@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from actors import HOST_PERSON
 from history_helpers import history_move
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project
@@ -371,7 +372,8 @@ def test_the_host_undoes_a_guest_step_as_before_and_the_entry_names_the_host(
             client_seq=None,
             role="viewer",
         ),
-        range_policy="apply",
+        actor=HOST_PERSON,
+        intent="apply",
     )
 
     assert chapters(minimal_project) == []
@@ -388,7 +390,8 @@ def host_move(project: Path, kind: str) -> dict:
             client_seq=None,
             role="viewer",
         ),
-        range_policy="apply",
+        actor=HOST_PERSON,
+        intent="apply",
     )
     return reply
 

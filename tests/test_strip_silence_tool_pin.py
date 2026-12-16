@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from mcp.client import Client
 
+from actors import guest_actor
 from pause_policy_public_helpers import (
     configure,
     defaults,
@@ -452,7 +453,9 @@ def test_a_guest_role_below_editor_submitting_strip_silence_is_refused_as_not_al
         role="guest",
     )
     with pytest.raises(PermissionError, match="StripSilence") as raised:
-        DocumentSyncService.open(path).submit(command, capabilities=capabilities_for_role(role))
+        DocumentSyncService.open(path).submit(
+            command, actor=guest_actor(capabilities_for_role(role))
+        )
     assert isinstance(raised.value, CodedPermissionError)
     assert raised.value.code == "share_capability_required"
     assert str(raised.value) == "share capabilities do not allow document command: StripSilence"
@@ -470,7 +473,7 @@ def test_editor_with_the_mcp_capability_also_runs_it(tmp_path):
         role="guest",
     )
     caps = [*capabilities_for_role("editor"), "mcp"]
-    DocumentSyncService.open(path).submit(command, capabilities=caps)
+    DocumentSyncService.open(path).submit(command, actor=guest_actor(caps))
     assert _journal(path) == ["StripSilence"]
 
 

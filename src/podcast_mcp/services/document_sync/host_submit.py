@@ -3,23 +3,23 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from podcast_mcp.models import EditMode
+from podcast_mcp.models.actor import Intent, current_host_actor
 from podcast_mcp.models.history import HISTORY_ROOT_ID
 from podcast_mcp.project.history import StaleHistoryError
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import HISTORY_RERENDER_ERRORS
+from podcast_mcp.services.document_sync.actor import guest_actor, journal_role
 from podcast_mcp.services.document_sync.commands import (
     PROGRAMMATIC_COMMAND,
     UNGUARDED_HISTORY_COMMAND,
-    Actor,
-    ClientRole,
     DocumentCommand,
     DocumentCommandType,
     TrustedCommandContext,
-    actor_for_host_role,
 )
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.services.document_sync.handlers.history import UNGUARDED_HISTORY_MOVES
@@ -41,12 +41,10 @@ def submit_host_document_command(
     command_type: DocumentCommandType,
     payload: Mapping[str, Any] | None = None,
     *,
-    client_id: str = "mcp-agent",
+    client_id: str | None = None,
     command_id: str | None = None,
-    role: ClientRole = "agent",
-    range_policy: str = "propose",
+    intent: Intent | None = None,
     include_snapshot: bool = True,
-    actor: Actor | None = None,
     trusted_context: TrustedCommandContext = PROGRAMMATIC_COMMAND,
 ) -> Mapping[str, Any]:
     """Apply via DocumentSyncService so the GUI sees the same command log."""
@@ -63,12 +61,14 @@ def submit_host_document_command(
         validated = dict(validate_payload(command_type, payload))
     ws = ProjectWorkspace.open(project_path)
     svc = DocumentSyncService(ws)
-    resolved_actor = actor if actor is not None else actor_for_host_role(role, client_id)
+    actor = current_host_actor()
+    if client_id is not None:
+        actor = replace(actor, client_id=client_id)
     cmd = DocumentCommand(
         type=command_type,
         payload=validated,
-        client_id=resolved_actor.client_id,
-        role=resolved_actor.role,
+        client_id=actor.client_id,
+        role=journal_role(actor),
         client_seq=None,  # server-assigned: separate CLI/MCP processes never collide
     )
     if command_id is not None:
@@ -79,8 +79,8 @@ def submit_host_document_command(
         dict[str, Any],
         svc.submit(
             cmd,
-            actor=resolved_actor,
-            range_policy=range_policy,
+            actor=actor,
+            intent=intent,
             trusted_context=trusted_context,
             include_snapshot=include_snapshot,
         ),
@@ -97,9 +97,8 @@ def submit_host_command_result(
     command_type: DocumentCommandType,
     payload: Mapping[str, Any] | None = None,
     *,
-    client_id: str = "mcp-agent",
-    role: ClientRole = "agent",
-    range_policy: str = "propose",
+    client_id: str | None = None,
+    intent: Intent | None = None,
     trusted_context: TrustedCommandContext = PROGRAMMATIC_COMMAND,
 ) -> Mapping[str, Any]:
     """Submit one host command and return the handler's own result."""
@@ -109,8 +108,7 @@ def submit_host_command_result(
             command_type,
             payload,
             client_id=client_id,
-            role=role,
-            range_policy=range_policy,
+            intent=intent,
             include_snapshot=False,
             trusted_context=trusted_context,
         )
@@ -123,8 +121,7 @@ def submit_host_history_command(
     payload: dict[str, Any],
     *,
     unguarded: bool = False,
-    client_id: str = "mcp-agent",
-    role: ClientRole = "agent",
+    client_id: str | None = None,
 ) -> Mapping[str, Any]:
     """Submit a host history command and restore its domain exception on conflict."""
     trusted_context = UNGUARDED_HISTORY_COMMAND if unguarded else PROGRAMMATIC_COMMAND
@@ -134,7 +131,6 @@ def submit_host_history_command(
             command_type,
             payload,
             client_id=client_id,
-            role=role,
             trusted_context=trusted_context,
         )
     except DocumentConflictError as exc:
@@ -148,7 +144,7 @@ def submit_host_history_command(
 
 def submit_guest_comment_command(
     ws: ProjectWorkspace,
-    share_id: str,
+    share: Mapping[str, Any],
     command_type: DocumentCommandType,
     payload: dict[str, Any],
     *,
@@ -157,6 +153,7 @@ def submit_guest_comment_command(
 ) -> Mapping[str, Any]:
     """Submit a capability-checked guest comment command through the document dispatcher."""
     validated = dict(validate_payload(command_type, payload))
+    share_id = str(share["id"])
     cmd = DocumentCommand(
         type=command_type,
         payload=validated,
@@ -167,8 +164,8 @@ def submit_guest_comment_command(
     try:
         reply = DocumentSyncService(ws).submit(
             cmd,
-            actor=Actor.guest(cmd.client_id, author=author),
-            trusted_context=trusted_context,
+            actor=guest_actor(share, cmd.client_id, author),
+            trusted_context=replace(trusted_context, share_checked_comment=True),
             include_snapshot=False,
         )
     except DocumentConflictError as exc:
@@ -186,7 +183,7 @@ def submit_paste_segment(
     clipboard: Mapping[str, Any],
     *,
     mode: EditMode,
-    client_id: str = "mcp-agent",
+    client_id: str | None = None,
 ) -> Mapping[str, Any]:
     """Paste a ``copy_segment`` clipboard at ``insert_at`` in ``mode``, as Studio Paste does.
 
@@ -208,7 +205,7 @@ def submit_segment_insert(
     *,
     version: int | None = None,
     dry_run: bool = False,
-    client_id: str = "mcp-agent",
+    client_id: str | None = None,
     placement: str = "ripple",
     expected_revision: str | None = None,
 ) -> SegmentInsertPreview | SegmentInsertApplied:
@@ -267,7 +264,7 @@ def submit_segment_update(
     *,
     dry_run: bool = True,
     expected_revision: str | None = None,
-    client_id: str = "mcp-agent",
+    client_id: str | None = None,
 ) -> SegmentUpdatePreview | SegmentUpdateApplied:
     """Preview a replacement, or apply the exact reviewed version to one clip."""
     from podcast_mcp.services.document import SegmentUpdateApplied, preview_segment_update

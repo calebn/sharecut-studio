@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
+from actors import HOST_PERSON
 from podcast_mcp.config.defaults import join_micro_fade_ms, load_defaults
 from podcast_mcp.edits.clip_fades import ClipFadeBaseline, ClipFadeChangedError, ClipFadeEdit
 from podcast_mcp.engines.audio import SourceAudio, placed_sources, sources
@@ -765,7 +766,7 @@ def test_document_commands_set_curves_and_refuse_a_curve_only_stale_baseline(
         "fade_in_curve": "equal_power",
         "expected": {"fade_in_ms": 0, "fade_out_ms": 0},
     }
-    assert svc.submit(command(1, "SetClipFade", one))["ok"] is True
+    assert svc.submit(command(1, "SetClipFade", one), actor=HOST_PERSON)["ok"] is True
     assert _saved(minimal_project)[0].fade_in_curve is EQUAL_POWER
     many = {
         "fades": [
@@ -784,7 +785,7 @@ def test_document_commands_set_curves_and_refuse_a_curve_only_stale_baseline(
             },
         ]
     }
-    assert svc.submit(command(2, "SetClipsFade", many))["ok"] is True
+    assert svc.submit(command(2, "SetClipsFade", many), actor=HOST_PERSON)["ok"] is True
     a, b = _saved(minimal_project)
     assert _curves(a) == (EQUAL_POWER, S)
     assert _curves(b) == (LINEAR, LINEAR)
@@ -796,7 +797,7 @@ def test_document_commands_set_curves_and_refuse_a_curve_only_stale_baseline(
         "expected": {"fade_in_ms": 10, "fade_out_ms": 0},
     }
     with pytest.raises(DocumentConflictError) as refusal:
-        svc.submit(command(3, "SetClipFade", from_a_client_that_predates_curves))
+        svc.submit(command(3, "SetClipFade", from_a_client_that_predates_curves), actor=HOST_PERSON)
     assert refusal.value.code == "clip_fade_changed"
     assert minimal_project.read_bytes() == before
 

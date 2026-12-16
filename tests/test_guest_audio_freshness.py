@@ -23,6 +23,7 @@ from typing import Any
 
 import pytest
 
+from actors import HOST_PERSON
 from podcast_mcp.edits.range_target import build_range_target
 from podcast_mcp.edits.transcript_timing import WordTimingTarget
 from podcast_mcp.engines import source_proxy_audio
@@ -133,7 +134,7 @@ class Rig:
     seq: int = 0
 
     def host(self, command_type: str, payload: dict[str, Any]) -> dict[str, Any]:
-        return self.submit(command_type, payload, audience="host")
+        return self.submit(command_type, payload, audience="host", actor=HOST_PERSON)
 
     def submit(self, command_type: str, payload: dict[str, Any], *, audience: str) -> dict:
         self.seq += 1
@@ -147,8 +148,9 @@ class Rig:
                     role="host",
                     client_seq=self.seq,
                 ),
-                range_policy="apply",
                 audience=audience,
+                actor=HOST_PERSON,
+                intent="apply",
             )
 
     def head(self) -> str:
@@ -251,7 +253,7 @@ class Guest:
     def step(self, command_type: str, payload: dict[str, Any], label: str) -> Step:
         key = _client_key(self.sections)
         artifacts = self.artifacts
-        reply = self.rig.submit(command_type, payload, audience="guest")
+        reply = self.rig.submit(command_type, payload, audience="guest", actor=HOST_PERSON)
         snapshot = reply["snapshot"]
         if snapshot.get("resync"):
             self.sections = _guest_sections(self.rig.ws)
