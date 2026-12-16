@@ -23,6 +23,11 @@
   position: relative;
   overflow-y: auto;
   padding: var(--space-4);
+  scroll-padding-block: var(--space-4);
+}
+
+.dv-wide .dv-readiness-list {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .dv-wide .dv-rail-foot {

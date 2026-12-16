@@ -479,6 +479,11 @@
   padding: var(--space-4);
 }
 
+.dv-stage[data-layout="phone"] .dv-foot {
+  border-block-start: 1px solid var(--color-border-subtle);
+  background: var(--color-bg-surface);
+}
+
 .dv-stage[data-layout="phone"] .dv-foot .dv-primary .dv-export {
   inline-size: 100%;
 }

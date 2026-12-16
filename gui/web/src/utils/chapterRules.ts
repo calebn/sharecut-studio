@@ -105,7 +105,7 @@ export function timedChapters(
 export function nextChapterTitle(
   chapters: readonly { title: string }[],
 ): string {
-  const taken = new Set(chapters.map((c) => c.title));
+  const taken = new Set(chapters.map((c) => chapterTitle(c.title)));
   chapters.forEach((chapter, index) => {
     if (!chapterTitle(chapter.title)) {
       taken.add(`Chapter ${index + 1}`);
