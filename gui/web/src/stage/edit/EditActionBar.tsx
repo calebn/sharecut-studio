@@ -17,21 +17,21 @@ import { selectionAnchor } from "../../commands/timelineReveal";
 import { clipBleedSession } from "../../edit/clipBleedSession";
 import { makeRangeTarget } from "../../edit/rangeSelection";
 import { useDawStore } from "../../state/dawStore";
-import {
-  ActionBar,
-  SelectionCount,
-  SelectionObject,
-} from "../../system/ActionBar";
+import { ActionBar, SelectionCount } from "../../system/ActionBar";
 import { SPLIT_OPTIONS_ARG } from "../../system/actionBarSlots";
 import type { BarId } from "../../system/editActionSets";
 import { ScopeChip } from "../../system/ScopeChip";
+import { SelectionObject } from "../../system/SelectionObject";
 import { SystemIcon } from "../../system/SystemIcon";
 import type { MoreOnMount } from "../../system/useActionMoreRequest";
+import { isLowConfidenceWord } from "../../transcript/lowConfidence";
 import type { Selection } from "../../types/project";
 import { CloseButton } from "../../ui/CloseButton";
 import { CommandButton } from "../../ui/CommandButton";
 import { dialogueTrackIds } from "../../utils/bladeTracks";
+import { oneWordOf } from "../../utils/rangeSelect";
 import { toastCopy } from "../../utils/toastCatalog";
+import { findTranscriptWord } from "../../utils/transcript";
 import { useBounceRun } from "../hosts/bounceRunnerContext";
 import { scopeOf } from "./barScope";
 import { useTrackActionsInTools } from "./compactTrackActions";
@@ -347,12 +347,39 @@ function EditActionBarImpl({
     ) : model.leading === "count" ? (
       <SelectionCount count={facts.count} />
     ) : undefined;
+  const wordTarget = oneWordOf(selection);
+  const word =
+    !floating && wordTarget
+      ? findTranscriptWord(
+          project,
+          wordTarget.trackId,
+          wordTarget.wordIndex,
+          wordTarget.sourceId,
+        )
+      : null;
+  const wordText = word?.text.trim() ?? "";
+  const named = wordText !== "";
+  const cue =
+    !floating && !inInspector && items?.some((i) => i.id === "inspect");
   const leading =
     !floating && selection ? (
       <>
         <SelectionObject
           icon={inspectorHeading(selection, project).icon}
-          name={inspectorShortName(selection, project)}
+          name={named ? wordText : inspectorShortName(selection, project)}
+          title={
+            named && word && isLowConfidenceWord(word)
+              ? `${wordText}, low confidence`
+              : undefined
+          }
+          dot={
+            named && word
+              ? isLowConfidenceWord(word)
+                ? "unsure"
+                : "sure"
+              : undefined
+          }
+          onInspect={cue ? () => onVerb("inspect") : undefined}
         />
         {model.leading === "count" ? null : kindLeading}
       </>

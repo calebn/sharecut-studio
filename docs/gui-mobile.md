@@ -380,8 +380,24 @@ bottom sheet with three detents: the **dock** (at least 4 rem: the Action bar an
 (50%) and **full** (92%). It opens at half, or at full where half does not
 fit the lanes (a phone held sideways, a small portrait phone at large text);
 there the dock is dropped at full so the fields get the room. Where even the full sheet would be under 8.75 rem tall (large text on a phone held sideways), the Inspector takes the whole screen as a dialog with one header row (name, **Undo**, **Redo**, **Done**) instead of a sliver. At 200% text and above it does the same on any screen shorter than 22 rem (a 320 x 568 phone), however tall the compact short frame leaves the slot. The dock is the
-Action bar: the selected object's icon and short name on the left (96 px at
-most), as many 48 px verbs as its start slot measures (icon over a 10 px label; More counts one, an A/B pair two, and the slot width less the scope chip when there is one, while the shrinkable selection object is not counted), folding the rest into **More** in bar order and never the primary or an end control (the static five-slot budget holds only before the first measure and in tests). At 390 px a pending edit shows Hear A, Hear B and Keep, and a word four verbs; at 320 px a pending edit keeps Hear A and B and a word keeps three, with Keep and Comment, or Fix text, in **More**. At the dock detent the header and its Close are inert, so **Close** ends the dock instead: it hides the sheet, keeps the selection and returns focus to the opener, while dragging the sheet down past the dock still clears the selection, except a committed range, which stays selected (#3505). While the sheet is dragged the dock has no Close. A
+Action bar: the selected object's short name on the left (96 px at
+most). On the phone dock the grip above it, which exists at every width and is the
+one control named "Inspect" for assistive tech, draws an up-chevron over its bar
+as the cue that the Inspector rises from it (the desktop and tablet dock form
+draws no grip chevron). Where the name block has room beyond the verbs and the
+scope chip (at least 3.5 rem, never taking a verb's place), the name also
+carries its own up-chevron: one target of at least 44 px (a short name such as
+"guest" is padded to 44 px) that stops at its own box and opens the Inspector; a
+tap hands focus to the grip first, so closing the Inspector returns focus to the
+named control. The cue is chosen again from the measured width every time, not
+remembered: it is dropped first when the real button widths overflow the slot,
+and comes back as soon as a width has room. A single selected word keeps its
+scope chip untouched and is named by its text behind a dot (filled for a
+confident word, hollow for a low-confidence one) only where the verbs and the
+chip leave the room, by the same rule on the phone and in the desktop and tablet
+dock (where a short window with the Script beside it shows "delighted" with its
+cue next to the chip instead of "Word"); elsewhere the dock shows the chip as
+before. As many 48 px verbs as its start slot measures (icon over a 10 px label; More counts one, an A/B pair two, and the slot width less the scope chip when there is one, while the shrinkable selection object is not counted), folding the rest into **More** in bar order and never the primary or an end control (the static five-slot budget holds only before the first measure and in tests). At 390 px a pending edit shows Hear A, Hear B and Keep, and a word four verbs; at 320 px a pending edit keeps Hear A and B and a word keeps three, with Keep and Comment, or Fix text, in **More**. At the dock detent the header and its Close are inert, so **Close** ends the dock instead: it hides the sheet, keeps the selection and returns focus to the opener, while dragging the sheet down past the dock still clears the selection, except a committed range, which stays selected (#3505). While the sheet is dragged the dock has no Close. A
 verb that opens fields (Fix text on a chapter, Adjust bounds, Fade, Move to
 track) raises a sheet resting on its dock to half and focuses the first field.
 The body is the target's own fields as Scrub fields: type a value, drag it, or

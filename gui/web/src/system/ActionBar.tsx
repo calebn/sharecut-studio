@@ -1,11 +1,9 @@
 import {
   type ButtonHTMLAttributes,
   type CSSProperties,
-  createContext,
   type ReactNode,
   type RefObject,
   useCallback,
-  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -23,13 +21,21 @@ import { useResizeObserver } from "../ui/useResizeObserver";
 import {
   type BarItem,
   type BarSplit,
+  drawnButtons,
   foldDock,
   isOptionsRow,
   slotsOf,
 } from "./actionBarSlots";
-import { dockLayout } from "./dockLayout";
+import { cueNameBox, type DockLayoutInput, dockLayout } from "./dockLayout";
+import {
+  type DockMeasure,
+  NAME_CUE_REM,
+  NAME_PADDING_REM,
+  readDockMeasure,
+  UNMEASURED,
+} from "./dockMeasure";
+import { DockNameContext } from "./dockNameContext";
 import { type BarId, barDisplay } from "./editActionSets";
-import type { SystemIconName } from "./icons";
 import { Sheet } from "./Sheet";
 import { SplitPopover } from "./SplitPopover";
 import { SystemIcon } from "./SystemIcon";
@@ -471,57 +477,6 @@ function Inline({
 const DOCK_SLACK = 2;
 const DOCK_FLOOR_SLOTS = 2;
 
-type DockMeasure = {
-  width: number;
-  chip: number;
-  nameNatural: number;
-  pitch: number;
-  rem: number;
-};
-const UNMEASURED: DockMeasure = {
-  width: 0,
-  chip: 0,
-  nameNatural: 0,
-  pitch: 0,
-  rem: 0,
-};
-
-const NAME_PADDING_REM = 0.5;
-
-const DockNameContext = createContext(false);
-
-function readDockMeasure(start: HTMLElement): DockMeasure {
-  let chip = 0;
-  for (const child of Array.from(start.children))
-    if (child.classList.contains("sys-scope"))
-      chip += (child as HTMLElement).offsetWidth;
-  const rem = Number.parseFloat(
-    getComputedStyle(document.documentElement).fontSize,
-  );
-  const unit = Number.isFinite(rem) ? rem : 16;
-  const button = start
-    .closest(".sys-actions--dock")
-    ?.querySelector(".sys-actions-dock-btn");
-  const minimum = button
-    ? Number.parseFloat(getComputedStyle(button).minInlineSize)
-    : Number.NaN;
-  const name = start.querySelector(".sys-actions-object-name");
-  let nameNatural = 0;
-  if (name) {
-    const range = document.createRange();
-    range.selectNodeContents(name);
-    const text = Math.ceil(range.getBoundingClientRect().width);
-    if (text > 0) nameNatural = text + NAME_PADDING_REM * unit;
-  }
-  return {
-    width: start.clientWidth,
-    chip,
-    nameNatural,
-    pitch: Number.isFinite(minimum) && minimum > 0 ? minimum : 3 * unit,
-    rem: unit,
-  };
-}
-
 function Dock({
   leading,
   items,
@@ -542,27 +497,28 @@ function Dock({
   useBarFocusRescue(root);
   const startRef = useRef<HTMLDivElement>(null);
   const [measure, setMeasure] = useState<DockMeasure>(UNMEASURED);
-  const [extra, setExtra] = useState({ key: "", buttons: 0 });
-  const key = `${items.map((item) => `${item.id}:${item.label}`).join()}|${measure.width}|${measure.chip}|${measure.nameNatural}|${measure.pitch}`;
+  const [extra, setExtra] = useState({ key: "", buttons: 0, banned: -1 });
+  const key = `${items.map((item) => `${item.id}:${item.label}`).join()}|${measure.width}|${measure.chip}|${measure.nameNatural}|${measure.pitch}|${measure.inspectable}`;
   const lost = extra.key === key ? extra.buttons : 0;
   const slots = slotsOf(
     items.filter((item) => item.id !== "more" && item.id !== "inspect"),
   ).map((slot) => slot.length);
-  const layout =
-    measure.width > 0
-      ? dockLayout({
-          slot: measure.width,
-          chip: measure.chip,
-          pitch: measure.pitch,
-          slack: DOCK_SLACK,
-          rem: measure.rem,
-          nameNatural: measure.nameNatural,
-          slots,
-          floorSlots: measure.chip > 0 ? slots.length : DOCK_FLOOR_SLOTS,
-          moreAlways: more.length > 0 || items.some((item) => item.split),
-          lost,
-        })
-      : undefined;
+  const input: DockLayoutInput = {
+    slot: measure.width,
+    chip: measure.chip,
+    pitch: measure.pitch,
+    slack: DOCK_SLACK,
+    rem: measure.rem,
+    nameNatural:
+      measure.nameNatural > 0
+        ? measure.nameNatural + NAME_PADDING_REM * measure.rem
+        : 0,
+    slots,
+    floorSlots: measure.chip > 0 ? slots.length : DOCK_FLOOR_SLOTS,
+    moreAlways: more.length > 0 || items.some((item) => item.split),
+    lost,
+  };
+  const layout = measure.width > 0 ? dockLayout(input) : undefined;
   const folded = foldDock(
     items,
     more,
@@ -571,6 +527,19 @@ function Dock({
       (trailing || reserveEnd ? 1 + trailingSlots : 0),
     layout?.capacity,
   );
+  const used = drawnButtons(folded.items, folded.more.length > 0);
+  const cueBox =
+    layout && measure.inspectable && measure.nameNatural > 0
+      ? cueNameBox(
+          input,
+          layout,
+          measure.nameNatural + NAME_CUE_REM * measure.rem,
+          used,
+        )
+      : null;
+  const cueOn =
+    cueBox !== null && !(extra.key === key && extra.banned === lost);
+  const nameBox = cueOn ? cueBox : (layout?.nameBox ?? null);
   const measureStart = useCallback(() => {
     const start = startRef.current;
     if (!start) return;
@@ -578,6 +547,7 @@ function Dock({
     setMeasure((prev) =>
       prev.width === next.width &&
       prev.chip === next.chip &&
+      prev.inspectable === next.inspectable &&
       prev.nameNatural === next.nameNatural &&
       prev.pitch === next.pitch &&
       prev.rem === next.rem
@@ -599,7 +569,15 @@ function Dock({
       folded.items.length > 0 &&
       start.scrollWidth > start.clientWidth + 1
     )
-      setExtra({ key, buttons: lost + 1 });
+      setExtra(
+        cueOn
+          ? { key, buttons: lost, banned: lost }
+          : {
+              key,
+              buttons: lost + 1,
+              banned: extra.key === key ? extra.banned : -1,
+            },
+      );
     // Re-check whenever a fold input changes (the key covers the verbs and the
     // measured slot, the counts what the fold left) and after each button
     // given up (lost), so the loop ends once nothing overflows or none is left.
@@ -608,9 +586,11 @@ function Dock({
     measure.width,
     folded.items.length,
     folded.more.length,
-    layout?.nameBox,
+    nameBox,
     key,
     lost,
+    cueOn,
+    extra,
   ]);
   const gated = items.find((item) => isUnavailable(item.disabledReason));
   const { note, describedBy } = useDisabledReasonNote(
@@ -647,13 +627,19 @@ function Dock({
           ref={startRef}
           className="sys-dock-slot sys-dock-slot--start"
           style={
-            layout?.nameBox
-              ? ({ "--dock-name-box": `${layout.nameBox}px` } as CSSProperties)
+            nameBox
+              ? ({ "--dock-name-box": `${nameBox}px` } as CSSProperties)
               : undefined
           }
         >
           <DockNameContext.Provider
-            value={measure.nameNatural > 0 && layout?.nameBox === null}
+            value={
+              measure.nameNatural > 0 && !cueOn && layout?.nameBox !== undefined
+                ? layout.nameBox === null
+                  ? "hidden"
+                  : "bare"
+                : "shown"
+            }
           >
             {leading}
           </DockNameContext.Provider>
@@ -743,30 +729,6 @@ function Floating({
       </div>
       {fold.note}
     </div>
-  );
-}
-
-/** The dock's leading slot: the selected object's icon and short name (max 96 px). */
-export function SelectionObject({
-  icon,
-  name,
-}: {
-  icon: SystemIconName;
-  name: string;
-}) {
-  const hidden = useContext(DockNameContext);
-  return (
-    <span
-      className={
-        hidden
-          ? "sys-actions-object sys-actions-object--hidden"
-          : "sys-actions-object"
-      }
-      title={name}
-    >
-      <SystemIcon name={icon} size={16} />
-      <span className="sys-actions-object-name">{name}</span>
-    </span>
   );
 }
 

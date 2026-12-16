@@ -1,5 +1,10 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { type CSSProperties, useRef, useState } from "react";
+import {
+  type ComponentProps,
+  type CSSProperties,
+  useRef,
+  useState,
+} from "react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import type { EditRole } from "../edit/editSelection";
 import { viewportStoryParameters } from "../storybook/storyLayout";
@@ -16,10 +21,9 @@ import {
   type ActionBarProps,
   type BarItem,
   SelectionCount,
-  SelectionObject,
 } from "./ActionBar";
-import type { SystemIconName } from "./icons";
 import { ScopeChip } from "./ScopeChip";
+import { SelectionObject } from "./SelectionObject";
 import { SystemIcon } from "./SystemIcon";
 
 const meta: Meta<typeof ActionBar> = {
@@ -58,7 +62,7 @@ function leadingFor(scene: BarScene, ripple: boolean) {
 
 type SceneProps = {
   /** The dock's object icon and short name; the phone dock names what it acts on. */
-  object?: { icon: SystemIconName; name: string };
+  object?: ComponentProps<typeof SelectionObject>;
   selection: Selection;
   role?: EditRole;
   clipboardHasAudio?: boolean;
@@ -498,12 +502,36 @@ export const PhoneDockWords: Story = {
   },
 };
 
+export const PhoneDockWord: Story = {
+  ...dock(EDIT_SELECTIONS.liveWords, "24.375rem", {
+    object: {
+      icon: "text-cursor-input",
+      name: "this",
+      dot: "sure",
+      onInspect: fn(),
+    },
+  }),
+  play: async ({ canvasElement }) => {
+    await expect(objectName(canvasElement)).toBe("this");
+    await expect(
+      canvasElement.querySelector(".sys-actions-object-dot"),
+    ).not.toBeNull();
+  },
+};
+
 export const PhoneDockClip: Story = {
   ...dock(EDIT_SELECTIONS.clip, "24.375rem", {
-    object: { icon: "sliders-horizontal", name: "Mira" },
+    object: {
+      icon: "sliders-horizontal",
+      name: "Mira",
+      onInspect: fn(),
+    },
   }),
   play: async ({ args, canvasElement }) => {
     await expect(objectName(canvasElement)).toBe("Mira");
+    await expect(
+      canvasElement.querySelector(".sys-actions-object-cue"),
+    ).not.toBeNull();
     await expect(barNames(canvasElement)).toEqual([
       "Inspect",
       "Hear",

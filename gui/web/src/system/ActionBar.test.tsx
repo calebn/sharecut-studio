@@ -7,9 +7,10 @@ import { barScene, EDIT_SELECTIONS, itemsOf } from "../test/actionBarFixtures";
 import { cssRules } from "../test/cssRules";
 import { systemCss } from "../test/systemCss";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
-import { ActionBar, SelectionCount, SelectionObject } from "./ActionBar";
-import { type BarItem, foldDock } from "./actionBarSlots";
+import { ActionBar, SelectionCount } from "./ActionBar";
+import { type BarItem, drawnButtons, foldDock } from "./actionBarSlots";
 import { ScopeChip } from "./ScopeChip";
+import { SelectionObject } from "./SelectionObject";
 
 const ids = (items: readonly { id: string }[]) => items.map((item) => item.id);
 
@@ -89,6 +90,14 @@ describe("foldDock", () => {
       "fixText",
     ]);
     expect(ids(folded.more)).toEqual(["remove", "adjustBounds"]);
+  });
+});
+
+describe("drawnButtons", () => {
+  it("counts the two buttons of a Hear before and after pair, More and not the grip", () => {
+    const items = itemsOf(["inspect", "hearBefore", "hearAfter", "keep"]);
+    expect(drawnButtons(items, false)).toBe(3);
+    expect(drawnButtons(items, true)).toBe(4);
   });
 });
 
@@ -506,6 +515,120 @@ describe("ActionBar dock measuring its start slot", () => {
     word();
     expect(names()).toEqual(["Hear", "Split", "More", "Cut"]);
     expect(reads.mock.calls.length).toBeLessThan(10);
+  });
+
+  describe("with an Inspect cue and real button widths", () => {
+    const REAL: Record<string, number> = {
+      Hear: 48,
+      Split: 48,
+      Comment: 53,
+      "Fix text": 50,
+      More: 48,
+    };
+    const realWidth = (start: HTMLElement) => {
+      let total = 0;
+      for (const button of Array.from(
+        start.querySelectorAll<HTMLElement>(".sys-actions-dock-btn"),
+      ))
+        total += REAL[button.textContent ?? ""] ?? 48;
+      for (const child of Array.from(start.children)) {
+        if (child.classList.contains("sys-scope")) total += CHIP;
+        if (!child.classList.contains("sys-actions-object")) continue;
+        const text =
+          (child.querySelector(".sys-actions-object-name")?.textContent
+            ?.length ?? 0) * CHAR;
+        if (child.classList.contains("sys-actions-object--hidden")) total += 1;
+        else if (child.classList.contains("sys-actions-object--inspect"))
+          total += text + 12;
+        else total += text + 8;
+      }
+      return total;
+    };
+
+    const view = (inspect: boolean, name = "reference") => (
+      <ActionBar
+        placement={{ form: "dock" }}
+        items={itemsOf(["hear", "split", "comment", "fixText"])}
+        more={itemsOf(["copy"])}
+        primary={{ id: "cut" }}
+        leading={
+          <SelectionObject
+            icon="text-cursor-input"
+            name={name}
+            onInspect={inspect ? vi.fn() : undefined}
+          />
+        }
+        onVerb={vi.fn()}
+      />
+    );
+    const object = () =>
+      document.querySelector(".sys-actions-object") as HTMLElement;
+    const cueShown = () =>
+      object().classList.contains("sys-actions-object--inspect") &&
+      !object().classList.contains("sys-actions-object--hidden");
+
+    beforeEach(() => {
+      overflow = () =>
+        realWidth(document.querySelector(".sys-dock-slot--start") as never);
+    });
+
+    it("keeps the cue where the slot holds it with every verb", () => {
+      slotWidth = 380;
+      render(view(true));
+      expect(cueShown()).toBe(true);
+      expect(names()).toEqual([
+        "Hear",
+        "Split",
+        "Comment",
+        "Fix text",
+        "More",
+        "Cut",
+      ]);
+    });
+
+    it.each(["reference", "guest", "Mira", "Ed"])(
+      "never shows the cue for %s where it would cost a verb, at any slot width",
+      (name) => {
+        let seen = 0;
+        for (let width = 200; width <= 420; width += 6) {
+          slotWidth = width;
+          const withCue = render(view(true, name));
+          const verbs = names();
+          const shown = cueShown();
+          withCue.unmount();
+          const plain = render(view(false, name));
+          const expected = names();
+          plain.unmount();
+          if (shown) {
+            seen += 1;
+            expect(verbs, `slot ${width}`).toEqual(expected);
+          }
+        }
+        expect(seen).toBeGreaterThan(0);
+      },
+    );
+
+    it("gives a short name its cue in a slot that has the room", () => {
+      slotWidth = 390;
+      render(view(true, "guest"));
+      expect(cueShown()).toBe(true);
+      expect(object().getBoundingClientRect).toBeDefined();
+    });
+
+    it("gives the same answer however the slot got to a width", () => {
+      const at = (width: number) => {
+        slotWidth = width;
+        const { unmount } = render(view(true));
+        const answer = [cueShown(), ...names()];
+        unmount();
+        return answer;
+      };
+      for (let width = 200; width <= 420; width += 7) {
+        const fresh = at(width);
+        at(width + 40);
+        expect(at(width), `slot ${width}`).toEqual(fresh);
+      }
+    });
   });
 });
 

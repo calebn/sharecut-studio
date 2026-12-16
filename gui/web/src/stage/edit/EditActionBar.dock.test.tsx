@@ -95,7 +95,8 @@ describe("the phone dock names its object", () => {
     ["a chapter", { kind: "chapter", id: "Intro", time: 3 }, "Chapter"],
     ["a social clip", { kind: "social", id: "s1" }, "Social clip"],
     ["a comment", EDIT_SELECTIONS.comment, "Comment"],
-    ["words", EDIT_SELECTIONS.liveWords, "Word"],
+    ["a word", EDIT_SELECTIONS.liveWords, "this"],
+    ["words", EDIT_SELECTIONS.cutWords, "Words"],
     ["a range", EDIT_SELECTIONS.rangeOnAllTracks, "Range"],
   ];
   it.each(cases)(
@@ -107,6 +108,39 @@ describe("the phone dock names its object", () => {
       expect(object()?.textContent).toBe(name);
     },
   );
+
+  it("puts an Inspect cue beside the name that opens the Inspector", async () => {
+    host(EDIT_SELECTIONS.clip);
+    render(<EditActionBar form="dock" root={null} />);
+    const cue = object()?.querySelector(".sys-actions-object-cue");
+    expect(cue).not.toBeNull();
+    expect(
+      object()?.querySelector(".sys-actions-object-name")?.textContent,
+    ).toBe("Mira");
+    expect(
+      within(dock()).getAllByRole("button", { name: "Inspect" }),
+    ).toHaveLength(1);
+    await userEvent.click(cue as Element);
+    expect(useDawStore.getState().inspectorKey).not.toBeNull();
+  });
+
+  it("names a selected word by its text with a confidence dot beside the scope chip", () => {
+    host(EDIT_SELECTIONS.liveWords);
+    render(<EditActionBar form="dock" root={null} />);
+    expect(object()?.textContent).toBe("this");
+    expect(object()?.querySelector(".sys-actions-object-dot")).toHaveAttribute(
+      "data-confidence",
+      "sure",
+    );
+    expect(dock().querySelector(".sys-scope")).not.toBeNull();
+  });
+
+  it("keeps the scope chip for several words", () => {
+    host(EDIT_SELECTIONS.cutWords);
+    render(<EditActionBar form="dock" root={null} />);
+    expect(dock().querySelector(".sys-scope")).not.toBeNull();
+    expect(object()?.querySelector(".sys-actions-object-dot")).toBeNull();
+  });
 
   it("draws no object with nothing selected", () => {
     host(null);
