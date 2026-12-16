@@ -402,6 +402,42 @@ describe("BounceRunnerProvider", () => {
       expect(reload).toHaveBeenCalled();
       await waitFor(() => expect(startBounceJob).toHaveBeenCalledTimes(1));
     });
+
+    it("announces the refusal when the export restarted from toast Retry cannot run", async () => {
+      heldFollow();
+      render(
+        <LateFormats>
+          <Probe />
+        </LateFormats>,
+      );
+      await act(async () => {
+        void startBounce(FULL_MIX);
+        setFormats({
+          presets: null,
+          flow: {
+            loading: false,
+            settingsError: "network down",
+            loadedGeneration: 0,
+            reload,
+          },
+        });
+      });
+      await waitFor(() => expect(toast()?.action?.label).toBe("Retry"));
+      await act(async () => {
+        void toast()!.action!.run();
+        useDawStore.setState({
+          activityJob: { ...started, id: "x1", kind: "export" },
+        });
+        setFormats(loaded());
+      });
+      await waitFor(() =>
+        expect(toast()).toMatchObject({
+          message: "Another export is running.",
+          tone: "error",
+        }),
+      );
+      expect(startBounceJob).not.toHaveBeenCalled();
+    });
   });
 
   it("refuses a guest", async () => {

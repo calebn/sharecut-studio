@@ -299,9 +299,13 @@ Invite on every stage. Deliver carries the Listen link row today (the spec makes
 tracks, Soloed; Also MP3). `BounceRunnerProvider` keeps the bounce start, the job
 follow, project-switch abort and the status announcement. A start made before
 the export formats have loaded waits for them behind a "Loading export formats…"
-toast instead of refusing; if they fail to load it says so with a Retry that
-reloads them and starts the export. Stories cover the
-default, a track selection, a soloed track and the saved-source fallback.
+toast instead of refusing; if they fail to load, it says so with a Retry that
+reloads them and starts the export (announcing any refusal from the restarted
+export), and `ExportRangeOptions` shows the same failure note with an inline
+Retry button to reload the formats, while switching or reopening the project
+mid-wait drops the pending export silently without starting or announcing an
+error. Stories cover the default, a track selection, a soloed track, loading and
+format-failure Retry states, and the saved-source fallback.
 
 `Stages/Deliver/Podcast listing` renders the props-only `FeedSection` from a
 typed `FeedView` (`feedView.ts`): facts that say where each value came from,

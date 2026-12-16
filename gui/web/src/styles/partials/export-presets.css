@@ -4,3 +4,9 @@
   align-items: center;
   gap: var(--space-3);
 }
+
+.export-dialog-error {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+}

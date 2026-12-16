@@ -13,6 +13,7 @@ import {
 } from "../../edit/exportRange";
 import { useDawStore } from "../../state/dawStore";
 import type { ProjectView } from "../../types/project";
+import { Button } from "../../ui/Button";
 import { SegmentedControl } from "../../ui/SegmentedControl";
 import { ToggleButton } from "../../ui/ToggleButton";
 import { toastCopy } from "../../utils/toastCatalog";
@@ -51,7 +52,8 @@ export function ExportRangeOptions() {
     readExportRangeChoices,
   );
   const presets = useExportPresets()?.catalogue.bounce;
-  const formatsError = useContext(Flow)?.settingsError ?? null;
+  const flow = useContext(Flow);
+  const formatsError = flow?.settingsError ?? null;
   const noteId = useId();
   const scope = useMemo(() => {
     const found = project ? exportScopeOf(project, selection) : null;
@@ -164,12 +166,19 @@ export function ExportRangeOptions() {
               </p>
             ))}
         </>
-      ) : (
+      ) : formatsError === null ? (
         <p className="export-dialog-note" role="status">
-          {formatsError === null
-            ? toastCopy("deliver.exportFormatsLoading")
-            : toastCopy("deliver.exportFormatsFailed", formatsError)}
+          {toastCopy("deliver.exportFormatsLoading")}
         </p>
+      ) : (
+        <div className="export-dialog-error">
+          <p className="export-dialog-note" role="status">
+            {toastCopy("deliver.exportFormatsFailed", formatsError)}
+          </p>
+          {flow?.reload ? (
+            <Button onClick={() => flow.reload()}>Retry</Button>
+          ) : null}
+        </div>
       )}
     </>
   );
