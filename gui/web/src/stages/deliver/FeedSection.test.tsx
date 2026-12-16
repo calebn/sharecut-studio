@@ -1220,6 +1220,30 @@ describe("chapter trouble leads the strip", () => {
     ).toBeNull();
   });
 
+  it("lets a later warning with a one-click fix lead ahead of chapter warnings (#5620 F17)", () => {
+    setup({
+      ...CHAPTER_TROUBLE,
+      findings: [
+        ...CHAPTER_TROUBLE.findings,
+        {
+          key: "item.title",
+          severity: "warn",
+          platform: "Apple",
+          message: "Give the episode a title.",
+          fix: { kind: "input", key: "item.title" },
+        },
+      ],
+    });
+    expect(strip().getByText("3 things left")).toBeInTheDocument();
+    expect(strip().getByText("Give the episode a title.")).toBeInTheDocument();
+    expect(
+      strip().getByRole("button", { name: "Add a title" }),
+    ).toBeInTheDocument();
+    expect(
+      strip().queryByRole("button", { name: /^Edit chapters/ }),
+    ).toBeNull();
+  });
+
   it("keys listing rows apart when two chapters share an exact time", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const view: FeedView = {

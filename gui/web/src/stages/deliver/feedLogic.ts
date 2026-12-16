@@ -292,7 +292,9 @@ const SEVERITY_RANK: Record<Severity, number> = {
 
 export function sortFindings(findings: readonly Finding[]): Finding[] {
   return [...findings].sort(
-    (a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity],
+    (a, b) =>
+      SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] ||
+      Number(a.fix === null) - Number(b.fix === null),
   );
 }
 
