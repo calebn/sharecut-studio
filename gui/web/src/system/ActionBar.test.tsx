@@ -331,6 +331,24 @@ describe("ActionBar dock measuring its start slot", () => {
     );
   }
 
+  it.each([
+    [true, ["Hear", "Split", "Comment", "Cut", "More"]],
+    [false, ["More"]],
+  ])("with wrap %s keeps the dock verbs in a 60 px slot", (wrap, expected) => {
+    slotWidth = 60;
+    overflow = () => 460;
+    render(
+      <ActionBar
+        placement={{ form: "dock", wrap }}
+        items={itemsOf(["hear", "split", "comment", "cut"])}
+        more={itemsOf(["copy"])}
+        leading={<SelectionObject icon="text-cursor-input" name="reference" />}
+        onVerb={vi.fn()}
+      />,
+    );
+    expect(names()).toEqual(expected);
+  });
+
   it("keeps the name of a clip in a 266 px slot with three verbs and More", () => {
     slotWidth = 266;
     render(clip("reference"));

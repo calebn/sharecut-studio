@@ -184,6 +184,7 @@ function RevealButton({
 
 function EditActionBarImpl({
   form,
+  wrap,
   root,
   onRan,
   inInspector = false,
@@ -194,6 +195,7 @@ function EditActionBarImpl({
   moreOnMount,
 }: {
   form: EditActionBarForm;
+  wrap?: boolean;
   root: HTMLElement | null;
   moreOnMount?: MoreOnMount;
   onRan?: (id: BarId) => void;
@@ -439,7 +441,7 @@ function EditActionBarImpl({
               clearStart: anchor.clearStart,
               pinned,
             }
-          : { form: "dock" }
+          : { form: "dock", wrap }
       }
       ariaLabel={floating ? "Selection actions" : "Edit actions"}
       leading={leading}
