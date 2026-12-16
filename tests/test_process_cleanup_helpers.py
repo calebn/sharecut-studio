@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock
@@ -10,8 +14,8 @@ from process_helpers import close_queue, reap, reap_all
 
 
 class _FakeProcess:
-    def __init__(self, pid: int, *, alive_after_first_join: bool = True) -> None:
-        self.pid = pid
+    def __init__(self, pid: int | None, *, alive_after_first_join: bool = True) -> None:
+        self.pid: int | None = pid
         self.name = f"fake-{pid}"
         self._alive = True
         self._alive_after_first_join = alive_after_first_join
@@ -29,6 +33,13 @@ class _FakeProcess:
     def kill(self) -> None:
         self.kill_calls += 1
         self._alive = False
+
+
+def test_reap_unstarted_process_returns_true() -> None:
+    proc = _FakeProcess(None)
+    assert reap(cast(Any, proc), 5) is True
+    assert proc.join_calls == []
+    assert proc.kill_calls == 0
 
 
 def test_reap_kills_and_reraises_on_interrupt() -> None:
@@ -100,19 +111,60 @@ def test_arm_shutdown_faulthandler_handles_valid_and_closed_stderr(
 ) -> None:
     import conftest
 
-    calls: list[tuple[str, int]] = []
+    calls: list[tuple[str, int, float | None]] = []
     monkeypatch.setattr(conftest.faulthandler, "is_enabled", lambda: False)
-    monkeypatch.setattr(conftest.faulthandler, "enable", lambda *, file: calls.append(("en", file)))
+    monkeypatch.setattr(
+        conftest.faulthandler, "enable", lambda *, file: calls.append(("en", file, None))
+    )
     monkeypatch.setattr(
         conftest.faulthandler,
         "dump_traceback_later",
-        lambda sec, *, repeat, file, exit: calls.append(("arm", file)),
+        lambda sec, *, repeat, file, exit: calls.append(("arm", file, sec)),
     )
     monkeypatch.setattr(conftest.sys, "__stderr__", SimpleNamespace(closed=False, fileno=lambda: 7))
-    conftest._arm_shutdown_faulthandler()
-    assert calls == [("en", 7), ("arm", 7)]
+    conftest._arm_shutdown_faulthandler(12.5)
+    assert calls == [("en", 7, None), ("arm", 7, 12.5)]
 
     calls.clear()
     monkeypatch.setattr(conftest.sys, "__stderr__", SimpleNamespace(closed=True, fileno=lambda: 7))
     conftest._arm_shutdown_faulthandler()
     assert calls == []
+
+
+def test_pytest_unconfigure_arms_shutdown_faulthandler_when_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import conftest
+
+    armed: list[bool] = []
+    monkeypatch.setattr(conftest, "_arm_shutdown_faulthandler", lambda: armed.append(True))
+
+    conftest.pytest_unconfigure(cast(Any, SimpleNamespace(getini=lambda _name: 0.0)))
+    assert armed == []
+
+    conftest.pytest_unconfigure(cast(Any, SimpleNamespace(getini=lambda _name: 120.0)))
+    assert armed == [True]
+
+
+def test_arm_shutdown_faulthandler_dumps_hung_thread_at_python_exit() -> None:
+    tests_dir = str(Path(__file__).resolve().parent)
+    src_dir = str(Path(__file__).resolve().parents[1] / "src")
+    script = (
+        "import threading, time, conftest\n"
+        "def hung_worker():\n"
+        "    time.sleep(0.5)\n"
+        "conftest._arm_shutdown_faulthandler(0.15)\n"
+        "threading.Thread(target=hung_worker, daemon=False).start()\n"
+    )
+    env = dict(os.environ, PYTHONPATH=f"{src_dir}{os.pathsep}{tests_dir}")
+    res = subprocess.run(
+        [sys.executable, "-c", script],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert res.returncode == 0, res.stderr
+    assert "Timeout (" in res.stderr
+    assert "_shutdown" in res.stderr
+    assert "hung_worker" in res.stderr

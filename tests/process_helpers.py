@@ -38,6 +38,8 @@ def reap(proc: BaseProcess, timeout: float) -> bool:
     fires during ``proc.join(timeout)``, the child is killed and reaped before re-raising
     so no non-daemon child survives to hang ``multiprocessing`` ``atexit`` shutdown.
     """
+    if proc.pid is None:
+        return True
     try:
         proc.join(timeout)
     except BaseException:

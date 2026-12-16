@@ -1291,6 +1291,10 @@ def test_background_warmer_registration_serializes_thread_start_with_drain(
     finally:
         warm_release_start.set()
         monkeypatch.setattr(threading.Thread, "start", real_thread_start)
+        if t_warm_spawn.ident is not None:
+            t_warm_spawn.join(_BARRIER_WAIT_SEC)
+        if t_warm_drain.ident is not None:
+            t_warm_drain.join(_BARRIER_WAIT_SEC)
 
     assert warm_lock_held_at_start == [True]
     assert warm_errors == []
@@ -1371,6 +1375,10 @@ def test_background_warmer_registration_serializes_thread_start_with_drain(
     finally:
         rt_release_start.set()
         monkeypatch.setattr(threading.Thread, "start", real_thread_start)
+        if t_rt_spawn.ident is not None:
+            t_rt_spawn.join(_BARRIER_WAIT_SEC)
+        if t_rt_drain.ident is not None:
+            t_rt_drain.join(_BARRIER_WAIT_SEC)
 
     assert rt_lock_held_at_start == [True]
     assert rt_errors == []

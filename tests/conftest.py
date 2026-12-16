@@ -139,8 +139,8 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     items[:] = kept
 
 
-def _arm_shutdown_faulthandler() -> None:
-    """Re-arm faulthandler for interpreter exit so post-test atexit/thread hangs leave stacks."""
+def _arm_shutdown_faulthandler(timeout_sec: float = 30.0) -> None:
+    """Re-arm faulthandler immediately at teardown so threading/atexit hangs leave stacks."""
     with contextlib.suppress(AttributeError, OSError, RuntimeError, ValueError):
         stream = sys.__stderr__
         if stream is None or stream.closed:
@@ -150,14 +150,14 @@ def _arm_shutdown_faulthandler() -> None:
             return
         if not faulthandler.is_enabled():
             faulthandler.enable(file=fd)
-        faulthandler.dump_traceback_later(30.0, repeat=True, file=fd, exit=False)
+        faulthandler.dump_traceback_later(timeout_sec, repeat=True, file=fd, exit=False)
 
 
 @pytest.hookimpl(trylast=True)
 def pytest_unconfigure(config: pytest.Config) -> None:
-    """Schedule a shutdown faulthandler watchdog after pytest disables its per-item one."""
+    """Arm shutdown faulthandler after pytest disables its per-item timer."""
     if float(config.getini("faulthandler_timeout") or 0.0) > 0:
-        atexit.register(_arm_shutdown_faulthandler)
+        _arm_shutdown_faulthandler()
 
 
 def pytest_terminal_summary(terminalreporter: Any, config: pytest.Config) -> None:
