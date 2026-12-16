@@ -28,6 +28,26 @@ def room_tone_raw_rel(session_id: str, participant_id: str) -> str:
     return f"raw/room-tone/{sid}/{pid}.wav"
 
 
+def room_tone_bed_rel(session_id: str, participant_id: str, sha256: str) -> str:
+    """Return the content-addressed raw path a Replace writes its copy of a bed to."""
+    sid = parse_session_id(session_id)
+    pid = parse_participant_id(participant_id)
+    return f"raw/room-tone/{sid}/{pid}-{sha256[:12]}.wav"
+
+
+def is_session_bed(path: str, session_id: str, participant_id: str) -> bool:
+    """Whether ``path`` is this person's landed bed or a Replace copy of one of their beds."""
+    if path == room_tone_raw_rel(session_id, participant_id):
+        return True
+    prefix = room_tone_bed_rel(session_id, participant_id, "")[: -len(".wav")]
+    stem = path[len(prefix) :] if path.startswith(prefix) else ""
+    return (
+        len(stem) == len("012345678901.wav")
+        and stem.endswith(".wav")
+        and all(c in "0123456789abcdef" for c in stem[:12])
+    )
+
+
 def copy_room_tone(
     project: EpisodeProject, acked: Path, session_id: str, participant_id: str
 ) -> str:

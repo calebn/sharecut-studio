@@ -336,6 +336,7 @@ class _Beds:
         _upload_bed(self.ws, self.sid, self.guest, _bed_pcm())
         self.uploads = RecordUploadService(self.ws.project)
         self.rel = f"raw/room-tone/{self.sid}/{self.guest}.wav"
+        self.cas = f"raw/room-tone/{self.sid}/{self.guest}-{self.row()['file_sha256'][:12]}.wav"
         self.original = (tmp_path / "raw" / "room-tone" / "host.wav").read_bytes()
 
     def payload(self, **extra: str) -> dict:
@@ -387,14 +388,14 @@ def test_replace_gives_the_track_the_session_bed_and_undo_restores_the_earlier_o
         "session_id": beds.sid,
         "participant_id": beds.guest,
         "replaced": True,
-        "path": beds.rel,
+        "path": beds.cas,
         "previous_path": "raw/room-tone/host.wav",
     }
     project = load_project(beds.path)
-    assert project.track_by_id("host").room_tone.path == beds.rel
+    assert project.track_by_id("host").room_tone.path == beds.cas
     assert project.track_by_id("host").room_tone_origin is None
-    assert project.source_by_id("room-tone-host").path == beds.rel
-    assert _sha(Path(project.workspace_dir) / beds.rel) == beds.row()["file_sha256"]
+    assert project.source_by_id("room-tone-host").path == beds.cas
+    assert _sha(Path(project.workspace_dir) / beds.cas) == beds.row()["file_sha256"]
     assert beds.row()["landed"] is True
     assert _types(beds.path) == ["ReplaceRoomToneBed"]
 
@@ -443,11 +444,16 @@ def test_mcp_cli_and_the_document_reply_agree(beds: _Beds) -> None:
 
 
 def test_replace_without_a_track_uses_the_track_the_session_matched(beds: _Beds) -> None:
+    project = load_project(beds.path)
+    project.track_by_id("host").label = "Ava"
+    save_project(project)
+
     reply = beds.replace(track_id=None)
 
     assert reply["replaced"] is True
     track_id = reply["track_id"]
-    assert load_project(beds.path).track_by_id(track_id).room_tone.path == beds.rel
+    assert track_id == "host"
+    assert load_project(beds.path).track_by_id(track_id).room_tone.path == beds.cas
 
 
 def test_replace_refuses_a_participant_with_no_recorded_bed(beds: _Beds) -> None:
@@ -475,7 +481,7 @@ def test_replace_refuses_a_bed_that_changed_on_disk_and_copies_nothing(beds: _Be
     reply = beds.replace()
 
     assert reply["replaced"] is False and reply["reason"] == "bed_changed"
-    assert not (beds.path.parent / beds.rel).exists()
+    assert not (beds.path.parent / beds.cas).exists()
     assert load_project(beds.path).track_by_id("host").room_tone.path == "raw/room-tone/host.wav"
 
 
@@ -497,7 +503,7 @@ def test_replace_after_undo_uses_the_raw_copy_when_the_acked_file_is_gone(beds: 
     reply = beds.replace()
 
     assert reply["replaced"] is True
-    assert beds.bed_path() == beds.rel
+    assert beds.bed_path() == beds.cas
 
 
 def test_replace_marks_a_failed_row_landed(beds: _Beds) -> None:
@@ -520,8 +526,9 @@ def test_replace_marks_a_failed_row_landed(beds: _Beds) -> None:
 
 
 def test_replace_on_an_unknown_track_is_refused(beds: _Beds) -> None:
-    with pytest.raises(DocumentConflictError, match="unknown track_id"):
-        beds.replace(track_id="ghost")
+    reply = beds.replace(track_id="ghost")
+
+    assert reply["replaced"] is False and reply["reason"] == "missing_track"
 
 
 def test_replace_refreshes_tracks_with_render_freshness() -> None:

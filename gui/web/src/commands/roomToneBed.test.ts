@@ -261,6 +261,12 @@ describe("room tone commands", () => {
         "Host cannot use that session's room tone because its file changed on disk",
       ],
       ["already_current", "Host already uses that session's room tone"],
+      ["no_track", "Host has no track chosen for that session's room tone"],
+      ["missing_track", "Host is no longer in this project"],
+      [
+        "not_dialogue_track",
+        "Host is not a voice track, so it cannot take that session's room tone",
+      ],
     ])(
       "says in plain words why a replace did nothing: %s",
       async (reason, text) => {

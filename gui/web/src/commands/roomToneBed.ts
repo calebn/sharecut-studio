@@ -46,6 +46,10 @@ const REPLACE_REASONS: Record<string, string> = {
   bed_changed:
     "cannot use that session's room tone because its file changed on disk",
   already_current: "already uses that session's room tone",
+  no_track: "has no track chosen for that session's room tone",
+  missing_track: "is no longer in this project",
+  not_dialogue_track:
+    "is not a voice track, so it cannot take that session's room tone",
 };
 
 export function roomToneBedReason(

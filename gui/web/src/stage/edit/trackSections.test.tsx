@@ -866,6 +866,13 @@ describe("track content", () => {
         ).toBeVisible();
       });
 
+      it("sizes the session picker like the other track sheet controls", async () => {
+        open(hostTrack);
+        expect(
+          await screen.findByRole("combobox", { name: "Use room tone from…" }),
+        ).toHaveClass("track-sheet-select");
+      });
+
       it("is not offered when no session kept a bed", async () => {
         vi.mocked(loadHostRecordSessions).mockResolvedValue([
           session("rec-1", 1, [person("p_bo", "Bo", null)]),
