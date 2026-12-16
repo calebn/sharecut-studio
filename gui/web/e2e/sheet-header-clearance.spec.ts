@@ -128,6 +128,76 @@ async function inspectClearance(page: Page) {
   }, HEADER_END);
 }
 
+async function inspectTakeoverInvite(page: Page) {
+  await openProjectDialog(page, "share");
+  const dialog = page.getByRole("dialog", { name: "Invite", exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(page.locator(".bottom-sheet")).toHaveCount(0);
+  await expect(page.locator(".bottom-sheet-root")).toHaveCount(0);
+  const panel = dialog.locator(".sys-sheet-takeover");
+  await expect(panel).toBeVisible();
+  await panel.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+  });
+  const metrics = await panel.evaluate(() => {
+    const takeover = document.querySelector<HTMLElement>(".sys-sheet-takeover");
+    const close = takeover?.querySelector<HTMLButtonElement>(".dialog-close");
+    if (!takeover || !close) {
+      throw new Error("Takeover Invite panel and Close button must be present");
+    }
+    const panelRect = takeover.getBoundingClientRect();
+    const closeRect = close.getBoundingClientRect();
+    const hit = document.elementFromPoint(
+      closeRect.left + closeRect.width / 2,
+      closeRect.top + closeRect.height / 2,
+    );
+    return {
+      panel: { width: panelRect.width, height: panelRect.height },
+      viewport: { width: innerWidth, height: innerHeight },
+      closeInside:
+        closeRect.left >= 0 &&
+        closeRect.top >= 0 &&
+        closeRect.right <= innerWidth &&
+        closeRect.bottom <= innerHeight,
+      closeOwned: !!hit && (hit === close || close.contains(hit)),
+    };
+  });
+  expect(metrics.panel.width).toBeCloseTo(metrics.viewport.width, 0);
+  expect(metrics.panel.height).toBeCloseTo(metrics.viewport.height, 0);
+  expect(metrics.closeInside).toBe(true);
+  expect(metrics.closeOwned).toBe(true);
+  return dialog;
+}
+
+async function assertWideClearanceReset(page: Page) {
+  await page.setViewportSize({ width: 820, height: 800 });
+  await expect
+    .poll(() => page.locator("html").getAttribute("data-shell"))
+    .toBe("tablet");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (property) => document.documentElement.style.getPropertyValue(property),
+        HEADER_END,
+      ),
+    )
+    .toBe("");
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect
+    .poll(() => page.locator("html").getAttribute("data-shell"))
+    .toBe("desktop");
+  expect(
+    await page.evaluate(
+      (property) => document.documentElement.style.getPropertyValue(property),
+      HEADER_END,
+    ),
+  ).toBe("");
+}
+
 for (const viewport of [
   { width: 360, height: 800 },
   { width: 667, height: 360 },
@@ -158,60 +228,46 @@ for (const viewport of [
           }, scale);
           expect(font.after).toBe(font.before * scale);
 
-          let sheet = await openFullInvite(page);
-          const first = await inspectClearance(page);
-          expect(first.shell).toBe("phone");
-          expect(first.coarse).toBe(coarse);
-          expect(first.publishedBoundary).toMatch(/^\d+(?:\.\d+)?px$/);
-          expect(first.panelTop, JSON.stringify(first)).toBeGreaterThanOrEqual(
-            first.headerBottom - 1,
-          );
-          expect(first.buttons.length).toBeGreaterThan(0);
-          expect(
-            first.buttons.filter((button) => !button.centerOwned),
-            JSON.stringify(first),
-          ).toEqual([]);
+          if (scale === 2) {
+            let dialog = await inspectTakeoverInvite(page);
+            await dialog.locator(".dialog-close").click();
+            await expect(dialog).toHaveCount(0);
+            dialog = await inspectTakeoverInvite(page);
+            await dialog.locator(".dialog-close").click();
+            await expect(dialog).toHaveCount(0);
+          } else {
+            let sheet = await openFullInvite(page);
+            const first = await inspectClearance(page);
+            expect(first.shell).toBe("phone");
+            expect(first.coarse).toBe(coarse);
+            expect(first.publishedBoundary).toMatch(/^\d+(?:\.\d+)?px$/);
+            expect(
+              first.panelTop,
+              JSON.stringify(first),
+            ).toBeGreaterThanOrEqual(first.headerBottom - 1);
+            expect(first.buttons.length).toBeGreaterThan(0);
+            expect(
+              first.buttons.filter((button) => !button.centerOwned),
+              JSON.stringify(first),
+            ).toEqual([]);
 
-          await sheet
-            .getByRole("button", { name: "Close", exact: true })
-            .click();
-          await expect(sheet).toBeHidden();
-          sheet = await openFullInvite(page);
-          const reopened = await inspectClearance(page);
-          expect(
-            reopened.panelTop,
-            JSON.stringify(reopened),
-          ).toBeGreaterThanOrEqual(reopened.headerBottom - 1);
-          expect(
-            reopened.buttons.filter((button) => !button.centerOwned),
-            JSON.stringify(reopened),
-          ).toEqual([]);
+            await sheet
+              .getByRole("button", { name: "Close", exact: true })
+              .click();
+            await expect(sheet).toBeHidden();
+            sheet = await openFullInvite(page);
+            const reopened = await inspectClearance(page);
+            expect(
+              reopened.panelTop,
+              JSON.stringify(reopened),
+            ).toBeGreaterThanOrEqual(reopened.headerBottom - 1);
+            expect(
+              reopened.buttons.filter((button) => !button.centerOwned),
+              JSON.stringify(reopened),
+            ).toEqual([]);
+          }
 
-          await page.setViewportSize({ width: 820, height: 800 });
-          await expect
-            .poll(() => page.locator("html").getAttribute("data-shell"))
-            .toBe("tablet");
-          await expect
-            .poll(() =>
-              page.evaluate(
-                (property) =>
-                  document.documentElement.style.getPropertyValue(property),
-                HEADER_END,
-              ),
-            )
-            .toBe("");
-
-          await page.setViewportSize({ width: 1440, height: 900 });
-          await expect
-            .poll(() => page.locator("html").getAttribute("data-shell"))
-            .toBe("desktop");
-          expect(
-            await page.evaluate(
-              (property) =>
-                document.documentElement.style.getPropertyValue(property),
-              HEADER_END,
-            ),
-          ).toBe("");
+          await assertWideClearanceReset(page);
         } finally {
           await context.close();
         }

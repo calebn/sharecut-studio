@@ -22,6 +22,7 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
+from podcast_mcp.models.actor import HostPerson, acting_as
 from podcast_mcp.pipeline import steps
 from podcast_mcp.segments.model import (
     SEGMENT_JSON,
@@ -125,8 +126,11 @@ def create(root: Path, copies: int) -> Path:
     ]
     path = save_project(project)
     first = _real_version(root / "first-version", 330)
-    for position in (1.0, 4.0)[:copies]:
-        submit_segment_insert(path, first.id, position, version=first.version, placement="own_lane")
+    with acting_as(HostPerson("studio", "e2e-fixture")):
+        for position in (1.0, 4.0)[:copies]:
+            submit_segment_insert(
+                path, first.id, position, version=first.version, placement="own_lane"
+            )
     _real_version(root / "second-version", 510)
     return path
 

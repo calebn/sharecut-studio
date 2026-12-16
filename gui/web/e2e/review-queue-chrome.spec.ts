@@ -82,15 +82,15 @@ async function openQueue(
 ): Promise<Locator> {
   await openProject(page, projectPath, { stage: "review" });
   await expect(page.locator(".rv-stage")).toBeVisible();
+  let queue: Locator;
   if (phone) {
     await page.locator(".rv-phone-top").getByRole("button").first().click();
     const sheet = page.getByRole("dialog", { name: "Review queue" });
     await expect(sheet).toBeVisible();
-    const queue = sheet.locator(".rv-queue");
-    await expect(queue.locator(".sys-queue-row").first()).toBeVisible();
-    return queue;
+    queue = sheet.locator(".rv-queue");
+  } else {
+    queue = page.locator(".rv-queue");
   }
-  const queue = page.locator(".rv-queue");
   await expect(queue.locator(".sys-queue-row").first()).toBeVisible();
   await fontsReady(page);
   return queue;

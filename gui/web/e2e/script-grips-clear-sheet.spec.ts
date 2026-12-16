@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { e2eProjectPath } from "./env";
-import { openPanel, openProject } from "./stageNav";
+import { inspectSelection, openPanel, openProject } from "./stageNav";
+import { selectWord } from "./transcriptEdit";
 
 const SIZES = [
   { width: 375, height: 667 },
@@ -24,12 +25,9 @@ for (const { width, height } of SIZES) {
       const words = page.locator(".sys-script-body .sys-script-word");
       await expect(words.first()).toBeVisible();
       const last = words.nth((await words.count()) - 1);
-      await last.scrollIntoViewIfNeeded();
-      await last.tap();
-      await page
-        .getByRole("button", { name: /^Inspect/ })
-        .first()
-        .tap();
+      await selectWord(page, last);
+      await expect(last).toHaveAttribute("data-selected");
+      await inspectSelection(page);
       const sheet = page.locator(".sys-inspector--phone");
       await expect(sheet).toBeVisible();
       await expect

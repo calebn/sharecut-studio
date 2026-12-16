@@ -18,6 +18,10 @@ import {
 const actionBar = (page: Page) =>
   page.getByRole("group", { name: /^(Selection|Edit) actions$/ });
 
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 registerClipCurrentnessSmoke();
 const toast = (page: Page) => page.locator(".ui-toast-region--app .ui-toast");
 
@@ -185,7 +189,14 @@ async function fakeBounce(page: Page, status: "running" | "error") {
   });
   await page.route("**/api/pipeline/status", async (route) => {
     if (!state.started) return route.fallback();
-    const response = await route.fetch();
+    let response: Awaited<ReturnType<typeof route.fetch>>;
+    try {
+      response = await route.fetch();
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      if (/Test ended|closed/i.test(msg)) return;
+      throw error;
+    }
     const real = (await response.json()) as {
       running?: boolean;
       jobs?: PipelineJobSnapshot[];
