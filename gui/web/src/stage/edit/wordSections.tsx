@@ -4,10 +4,12 @@ import { DotMeter } from "../../system/DotMeter";
 import type { InspectorSection } from "../../system/InspectorSheet";
 import { useRangeFieldsVisible } from "../../timeline/rangeFieldPlan";
 import { isSuspectHallucinationWord } from "../../transcript/lowConfidence";
+import { WordRunWordbar } from "../../transcript/TranscriptWordbar";
 import {
   TRANSCRIPT_AUDIBILITY_LOCKED_TIP,
   TRANSCRIPT_SUSPECT_HALLUCINATION_TIP,
 } from "../../transcript/transcriptModeCopy";
+import { wordRunOf } from "../../transcript/wordRun";
 import type { Selection } from "../../types/project";
 import { oneWordOf } from "../../utils/rangeSelect";
 import { findTranscriptWord } from "../../utils/transcript";
@@ -33,11 +35,29 @@ export function useWordSections(
     selection,
   );
   if (selection?.kind !== "transcriptRange") return null;
+  const passage = showPassageRange ? [passageRangeSection] : [];
+  const editable = hydrated && canHostMutate(projectPath);
   const word = oneWordOf(selection);
-  if (!word) return showPassageRange ? [passageRangeSection] : [];
+  if (!word) {
+    const run = editable ? wordRunOf(project, selection) : null;
+    if (!run) return passage;
+    const runTiming: InspectorSection = {
+      id: "timing",
+      rows: [
+        {
+          id: "timing",
+          control: (
+            <div className="inspector edit-sheet-part">
+              <WordRunWordbar run={run} />
+            </div>
+          ),
+        },
+      ],
+    };
+    return [...passage, runTiming];
+  }
   const prefix = showRange ? [rangeSection] : [];
-  if (!hydrated || !canHostMutate(projectPath))
-    return showPassageRange ? [passageRangeSection] : [];
+  if (!editable) return passage;
   const shown = findTranscriptWord(
     project,
     word.trackId,

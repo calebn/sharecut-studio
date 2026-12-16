@@ -396,6 +396,8 @@ export interface TranscriptTimingTarget {
   track_id: string;
   source_id: string | null;
   word_index: number;
+  /** Last word of a run (inclusive); absent for one word. */
+  end_word_index?: number;
 }
 
 /** One unsure word inside a pending cut; `{track_id, source_id, word_index}` is the transcript word's timing target. */

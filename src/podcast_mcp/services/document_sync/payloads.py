@@ -596,6 +596,18 @@ class WordTimingTargetPayload(BaseModel):
     track_id: str = Field(min_length=1)
     source_id: str | None = Field(..., min_length=1)
     word_index: int = Field(ge=0)
+    end_word_index: int | None = Field(
+        None,
+        ge=0,
+        exclude_if=lambda end: end is None,
+        description="Last word of a run (inclusive): moves only its first start and last end.",
+    )
+
+    @model_validator(mode="after")
+    def _run_ends_after_start(self) -> WordTimingTargetPayload:
+        if self.end_word_index is not None and self.end_word_index < self.word_index:
+            raise ValueError("end_word_index must not be before word_index")
+        return self
 
 
 class SetTranscriptWordTimingPayload(BaseModel):

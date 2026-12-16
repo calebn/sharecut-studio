@@ -362,3 +362,87 @@ def test_invalid_stored_metadata_disables_bounds_and_previous_overlap_warns(mini
     assert shown["media"]["duration_sec"] is None
     assert shown["media"]["sample_rate"] is None
     assert "overlaps the previous" in shown["warnings"][0]
+
+
+# --- word runs ----------------------------------------------------------------------------
+
+RUN = WordTimingTarget("host", "extra", 0, 2)
+
+
+def run_context(svc):
+    return svc.word_timing_context(
+        RUN, expected_text="before same after", expected_start=0, expected_end=3
+    ).model_dump()
+
+
+def test_run_context_reads_the_run_as_one_word(minimal_project):
+    ws = workspace(minimal_project)
+    shown = run_context(TranscriptService(ws))
+    assert shown["word"] == {"text": "before same after", "start": 0, "end": 3, "ignored": False}
+    assert shown["target"] == {
+        "track_id": "host",
+        "source_id": "extra",
+        "word_index": 0,
+        "end_word_index": 2,
+    }
+    assert [w["text"] for w in shown["neighbors"]] == ["before", "same", "after"]
+    assert shown["window"]["start"] <= 0 and shown["window"]["end"] >= 3
+
+
+def test_one_word_target_keeps_its_three_key_shape(minimal_project):
+    ws = workspace(minimal_project)
+    shown = context(TranscriptService(ws), WordTimingTarget("host", "extra", 1))
+    assert list(shown["target"]) == ["track_id", "source_id", "word_index"]
+
+
+def test_run_moves_outer_edges_only_as_one_undo(minimal_project):
+    ws = workspace(minimal_project)
+    before = copy.deepcopy(ws.project.transcripts)
+    svc = TranscriptService(ws)
+    shown = run_context(svc)
+    result = svc.set_word_timing(RUN, shown["expected_token"], 0.2, 2.8).model_dump()
+    assert result["changed"]
+    words = ws.project.transcripts[1].words
+    assert [(w.start, w.end) for w in words] == [(0.2, 1), (1, 2), (2, 2.8)]
+    assert words[1] == before[1].words[1]
+    assert ws.project.transcripts[1].user_edited
+    assert result["context"]["word"]["start"] == 0.2
+    assert result["context"]["word"]["end"] == 2.8
+    HistoryService(ws).undo(rerender=False)
+    assert ws.project.transcripts == before
+
+
+def test_run_moving_one_edge_leaves_the_other_word_alone(minimal_project):
+    ws = workspace(minimal_project)
+    before = copy.deepcopy(ws.project.transcripts)
+    svc = TranscriptService(ws)
+    shown = run_context(svc)
+    svc.set_word_timing(RUN, shown["expected_token"], 0, 3.5)
+    words = ws.project.transcripts[1].words
+    assert words[0] == before[1].words[0]
+    assert (words[2].start, words[2].end) == (2, 3.5)
+
+
+def test_run_noop_creates_no_history(minimal_project):
+    ws = workspace(minimal_project)
+    svc = TranscriptService(ws)
+    shown = run_context(svc)
+    history = ws.project.history.model_dump()
+    assert not svc.set_word_timing(RUN, shown["expected_token"], 0, 3).model_dump()["changed"]
+    assert ws.project.history.model_dump() == history
+
+
+@pytest.mark.parametrize("start,end", [(1, 3), (1.5, 3), (0, 2), (0, 1.5)])
+def test_run_edges_cannot_cross_inner_words(minimal_project, start, end):
+    ws = workspace(minimal_project)
+    svc = TranscriptService(ws)
+    shown = run_context(svc)
+    with pytest.raises(ValueError, match="Move the inner words one at a time"):
+        svc.set_word_timing(RUN, shown["expected_token"], start, end)
+    assert not ws.project.transcripts[1].user_edited
+
+
+def test_run_past_the_last_word_is_stale(minimal_project):
+    ws = workspace(minimal_project)
+    with pytest.raises(TranscriptTimingChangedError):
+        TranscriptService(ws).word_timing_context(WordTimingTarget("host", "extra", 1, 3))

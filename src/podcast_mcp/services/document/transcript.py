@@ -44,6 +44,7 @@ from podcast_mcp.edits.transcript_timing import (
     WordTimingTarget,
     apply_word_timing,
     timing_transcript,
+    timing_word,
     validate_word_timing,
     word_timing_context,
 )
@@ -501,12 +502,11 @@ class TranscriptService(WorkspaceService):
         expected_start: float | None = None,
         expected_end: float | None = None,
     ) -> WordTimingContext:
-        """Timing context and token for one word; each given expected value must still hold."""
+        """Timing context and token for one word or run; each given expected value must still hold."""
         with self.ws.transaction() as project:
-            transcript = timing_transcript(project, target)
-            word = transcript.words[target.word_index]
+            word = timing_word(timing_transcript(project, target), target)
             expected = (expected_text, expected_start, expected_end)
-            actual = (word.text, word.start, word.end)
+            actual = (word["text"], word["start"], word["end"])
             if any(e is not None and e != a for e, a in zip(expected, actual, strict=True)):
                 raise TranscriptTimingChangedError(
                     "This word changed. Select it again before adjusting timing."

@@ -164,15 +164,22 @@ def transcript_set_word_timing_cmd(
     expected_text: str | None = typer.Option(
         None, "--expected-text", help="Word text you read; refuse the change if it changed"
     ),
+    end_word_index: int | None = typer.Option(
+        None,
+        "--end-word-index",
+        help="Last word of a run (inclusive); moves the run's outer edges only",
+    ),
 ) -> None:
-    """Set one word's source-clock start and end (Studio Adjust word timing)."""
+    """Set one word's, or a word run's, source-clock start and end (Adjust word timing)."""
     from podcast_mcp.edits.transcript_timing import WordTimingTarget
     from podcast_mcp.services.document_sync import (
         host_command_result,
         submit_host_document_command,
     )
 
-    target = WordTimingTarget(track_id=track, source_id=source, word_index=word_index)
+    target = WordTimingTarget(
+        track_id=track, source_id=source, word_index=word_index, end_word_index=end_word_index
+    )
     context = TranscriptService(ProjectWorkspace.open(project)).word_timing_context(
         target, expected_text=expected_text
     )

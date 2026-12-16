@@ -19,12 +19,20 @@ import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import { ScrubField } from "../system/ScrubField";
 import { WaveformLayer } from "../timeline/WaveformLayer";
-import type { TranscriptWordView } from "../types/project";
+import type {
+  TranscriptTimingTarget,
+  TranscriptWordView,
+} from "../types/project";
 import { Button, InlineError } from "../ui";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import { errorMessage } from "../utils/apiError";
 
 type Bounds = { start: number; end: number };
+/** What the editor times: one word, or a run read as one (its text, first start, last end). */
+export type TimingSubject = {
+  target: TranscriptTimingTarget;
+  word: Bounds & { text: string };
+};
 type Editor =
   | { kind: "loading" }
   | { kind: "error"; message: string }
@@ -88,20 +96,35 @@ export function TranscriptWordbar({
           wordIndex,
         ])}
         projectPath={projectPath}
-        word={word}
+        subject={{ target: word.timing_target, word }}
+      />
+    </section>
+  );
+}
+
+/** The Wordbar for a run of words: its handles move the first start and the last end. */
+export function WordRunWordbar({ run }: { run: TimingSubject }) {
+  const projectPath = useDaw((s) => s.projectPath);
+  return (
+    <section className="transcript-wordbar" aria-label="Word run timing">
+      <TimingEditor
+        key={JSON.stringify([projectPath, run.target])}
+        projectPath={projectPath}
+        subject={run}
       />
     </section>
   );
 }
 
 const HANDLE_NAMES = { start: "Word start", end: "Word end" } as const;
+const RUN_HANDLE_NAMES = { start: "Run start", end: "Run end" } as const;
 
 function TimingEditor({
   projectPath,
-  word,
+  subject,
 }: {
   projectPath: string;
-  word: TranscriptWordView;
+  subject: TimingSubject;
 }) {
   const [state, setState] = useState<Editor>({ kind: "loading" });
   const [width, setWidth] = useState(1);
@@ -111,7 +134,7 @@ function TimingEditor({
   useLayoutEffect(() => {
     stateRef.current = state;
   }, [state]);
-  const initialWord = useRef(word);
+  const initialSubject = useRef(subject);
   const gesture = useRef<{ pointerId: number; before: Bounds } | null>(null);
   const busy = useRef(false);
   const frame = useRef<HTMLDivElement>(null);
@@ -137,14 +160,13 @@ function TimingEditor({
       useDawStore.getState().releaseSourcePreview(ownerId);
     };
   }, [ownerId]);
-  const reload = async (currentWord = initialWord.current) => {
-    if (!currentWord.timing_target) return;
+  const reload = async (current = initialSubject.current) => {
     setState({ kind: "loading" });
     try {
       const context = await loadWordTimingContext(
         projectPath,
-        currentWord.timing_target,
-        currentWord,
+        current.target,
+        current.word,
       );
       if (valid())
         setState({
@@ -231,11 +253,13 @@ function TimingEditor({
     const latest = stateRef.current;
     if (latest.kind !== "ready" || busy.current || !valid()) return;
     stopPreview();
-    const minimum = latest.context.media.sample_rate
-      ? 1 / latest.context.media.sample_rate
-      : 0.001;
+    const minimum = minimumSpan(latest.context);
+    const edges = runEdges(latest.context);
     if (
       latest.context.media.duration_sec == null ||
+      (edges &&
+        (latest.draft.start > edges.startMax + 1e-12 ||
+          latest.draft.end < edges.endMin - 1e-12)) ||
       !Number.isFinite(latest.draft.start) ||
       !Number.isFinite(latest.draft.end) ||
       latest.draft.start < 0 ||
@@ -305,7 +329,7 @@ function TimingEditor({
     return (
       <>
         <InlineError message={state.message} />
-        <Button onClick={() => void reload(word)}>Reload timing</Button>
+        <Button onClick={() => void reload(subject)}>Reload timing</Button>
       </>
     );
   const { context, draft } = state;
@@ -313,12 +337,20 @@ function TimingEditor({
   const disabled = state.kind === "saving" || duration == null;
   const window = context.window;
   const span = window.end - window.start;
+  const lastIndex = context.target.end_word_index ?? context.target.word_index;
+  const edges = runEdges(context);
+  const names = edges ? RUN_HANDLE_NAMES : HANDLE_NAMES;
   const previous = context.neighbors.find(
     (n) => n.word_index === context.target.word_index - 1,
   );
-  const next = context.neighbors.find(
-    (n) => n.word_index === context.target.word_index + 1,
-  );
+  const next = context.neighbors.find((n) => n.word_index === lastIndex + 1);
+  // A run's edges stop short of its inner words, as the server requires.
+  const limit = (field: keyof Bounds, value: number) =>
+    !edges
+      ? value
+      : field === "start"
+        ? Math.min(value, edges.startMax)
+        : Math.max(value, edges.endMin);
   const timeAt = (clientX: number) => {
     const rect = frame.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0) return null;
@@ -334,7 +366,8 @@ function TimingEditor({
     onPointerMove: (event: PointerEvent<HTMLSpanElement>) => {
       if (gesture.current?.pointerId !== event.pointerId) return;
       const at = timeAt(event.clientX);
-      if (at != null) change(field, Math.max(0, Math.round(at * 1000) / 1000));
+      if (at != null)
+        change(field, limit(field, Math.max(0, Math.round(at * 1000) / 1000)));
     },
     onPointerUp: (event: PointerEvent<HTMLSpanElement>) => {
       if (gesture.current?.pointerId !== event.pointerId) return;
@@ -426,13 +459,17 @@ function TimingEditor({
         <label key={field} className="range-field">
           <span>{field === "start" ? "Start" : "End"}</span>
           <ScrubField
-            label={HANDLE_NAMES[field]}
+            label={names[field]}
             value={Number.isFinite(draft[field]) ? draft[field] : null}
             unit="s"
             step={0.001}
             decimals={3}
-            min={0}
-            max={duration ?? undefined}
+            min={field === "end" && edges ? edges.endMin : 0}
+            max={
+              field === "start" && edges
+                ? edges.startMax
+                : (duration ?? undefined)
+            }
             readOnly={disabled}
             skipUnchanged
             onPreview={(value) => change(field, value)}
@@ -444,8 +481,10 @@ function TimingEditor({
       {(previous && draft.start < previous.end) ||
       (next && draft.end > next.start) ? (
         <p role="status">
-          This word overlaps a neighboring word. Other word boundaries stay as
-          they are.
+          {edges
+            ? "These words overlap a neighboring word."
+            : "This word overlaps a neighboring word."}{" "}
+          Other word boundaries stay as they are.
         </p>
       ) : null}
       {context.word.ignored || context.transcript_gate ? (
@@ -473,4 +512,21 @@ function TimingEditor({
       <p role="status">{state.message}</p>
     </div>
   );
+}
+
+function minimumSpan(context: WordTimingContext) {
+  return context.media.sample_rate ? 1 / context.media.sample_rate : 0.001;
+}
+
+/** A run's limits: its start stays before its first word ends, its end after its last word starts. */
+function runEdges(context: WordTimingContext) {
+  const last = context.target.end_word_index;
+  if (last == null || last === context.target.word_index) return null;
+  const first = context.neighbors.find(
+    (n) => n.word_index === context.target.word_index,
+  );
+  const final = context.neighbors.find((n) => n.word_index === last);
+  if (!first || !final) return null;
+  const minimum = minimumSpan(context);
+  return { startMax: first.end - minimum, endMin: final.start + minimum };
 }

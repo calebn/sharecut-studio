@@ -3435,7 +3435,7 @@ export interface WaveformStatusResult {
 
 /** Field order is the wire key order. */
 export interface WordTimingContext {
-  target: WordTimingTarget;
+  target: WordTimingTargetWire;
   expected_token: string;
   word: Record<string, unknown>;
   neighbors: Array<WordTimingNeighbor>;
@@ -3453,10 +3453,12 @@ export interface WordTimingNeighbor {
   end: number;
 }
 
-export interface WordTimingTarget {
+/** A target on the wire: ``end_word_index`` only for a run. */
+export interface WordTimingTargetWire {
   track_id: string;
   source_id: string | null;
   word_index: number;
+  end_word_index?: number;
 }
 
 /** Typed 2xx JSON responses keyed by FastAPI ``METHOD /path``. */

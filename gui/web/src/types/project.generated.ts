@@ -548,4 +548,6 @@ export interface WordTimingTargetPayload {
   track_id: string;
   source_id: string | null;
   word_index: number;
+  /** Last word of a run (inclusive): moves only its first start and last end. */
+  end_word_index?: number | null;
 }

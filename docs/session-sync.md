@@ -448,7 +448,8 @@ a different edit, even if Undo later returns to the previous entry.
 ### Exact-source timing commands
 
 `SetTranscriptWordTiming` is a document command for the host and Editors. Its target contains the
-exact stored transcript key and word ordinal. The context token guards the word
+exact stored transcript key and word ordinal, and for a word run the optional inclusive
+`end_word_index`: the run's start and end then move its first word's start and last word's end. The context token guards the word
 sequence and raw recording dependencies before the service saves source-clock
 bounds. A stale token produces `DocumentConflictError`. Its `TRANSCRIPT_AUDIO`
 Applied projection includes transcript words, tracks, clip rows, and render status, so timing
