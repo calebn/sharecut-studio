@@ -7,18 +7,21 @@ import { FROZEN } from "../test/frozenTokens";
 import { themeTokens } from "../test/themeTokens";
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), "../styles/theme");
-const spec = readFileSync(
-  join(
-    dirname(fileURLToPath(import.meta.url)),
-    "../../../../docs/design/stages/design-system.md",
-  ),
-  "utf8",
+const stages = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "../../../../docs/design/stages",
 );
+const spec = readFileSync(join(stages, "design-system.md"), "utf8");
+const editSpec = readFileSync(join(stages, "spec-edit.md"), "utf8");
 
-/** A pixel size written in the design system, as rem at a 16px root. */
-function specRem(pattern: RegExp): string {
-  const match = pattern.exec(spec);
-  if (!match) throw new Error(`design-system.md no longer says ${pattern}`);
+/** A pixel size written in a stage spec, as rem at a 16px root. */
+function specRem(
+  pattern: RegExp,
+  text = spec,
+  file = "design-system.md",
+): string {
+  const match = pattern.exec(text);
+  if (!match) throw new Error(`${file} no longer says ${pattern}`);
   return `${Number(match[1]) / 16}rem`;
 }
 
@@ -32,6 +35,15 @@ const SELECTION_FROM_SPEC: Readonly<Record<string, string>> = {
   ),
   "--selection-remote-width": specRem(
     /Remote person's selection \|\s*(\d+) px outline/,
+  ),
+};
+
+/** The word timing waveform's height (spec-edit CMP-WORDBAR), read from the spec. */
+const WORDBAR_FROM_SPEC: Readonly<Record<string, string>> = {
+  "--wordbar-waveform-height": specRem(
+    /CMP-WORDBAR[\s\S]*?shows a (\d+) px zoomed waveform/,
+    editSpec,
+    "spec-edit.md",
   ),
 };
 
@@ -95,6 +107,7 @@ const STAGE_LAYOUT: Readonly<Record<string, string>> = {
   "--font-size-page-title": "1.75rem",
   "--font-size-reading-phone": "1.0625rem",
   ...SELECTION_FROM_SPEC,
+  ...WORDBAR_FROM_SPEC,
 };
 
 const SHEET_GRIP_TOKENS = ["--color-sheet-grip", "--color-sheet-grip-active"];
@@ -147,6 +160,12 @@ describe("theme tokens.css", () => {
     for (const [name, value] of Object.entries(SELECTION_FROM_SPEC)) {
       expect(current.get(name), name).toEqual([value]);
     }
+  });
+
+  it("sizes the word timing waveform as spec-edit CMP-WORDBAR says: 120 px", () => {
+    expect(WORDBAR_FROM_SPEC).toEqual({
+      "--wordbar-waveform-height": "7.5rem",
+    });
   });
 
   it("declares each stage layout token once, in rem or percent", () => {
