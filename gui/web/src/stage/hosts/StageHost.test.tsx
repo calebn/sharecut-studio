@@ -168,8 +168,12 @@ describe("StageHost gating", () => {
     asGuest("deliver", "edit");
     mount(true);
     expect(await screen.findByText("Episode file")).toBeInTheDocument();
-    expect(screen.getByText("Chapters")).toBeInTheDocument();
-    expect(screen.getByText("Show notes and feed")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^Chapters/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^Show notes and feed/ }),
+    ).toBeInTheDocument();
     expect(
       await screen.findByRole("link", { name: /^Download ep\.mp3/ }),
     ).toHaveAttribute("href", "/api/review/abc/daw/export/files/ep.mp3");
