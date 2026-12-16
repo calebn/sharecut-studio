@@ -232,7 +232,7 @@ describe("several clips", () => {
     });
     await key("Fade in", "ArrowUp");
     expect(setClipsFade).not.toHaveBeenCalled();
-    expect(screen.queryByText(/every selected clip/)).toBeNull();
+    expect(screen.queryByText(/amount you scrub/)).toBeNull();
   });
 
   it("shows a refused save as an alert", async () => {
@@ -264,7 +264,7 @@ describe("several clips: gain", () => {
     expect(gainField()).toHaveAttribute("aria-valuetext", "Mixed");
   });
 
-  it("sets every clip to the typed value in one command with each baseline", async () => {
+  it("applies a relative delta to every clip from Mixed in one command", async () => {
     open([
       { ...first, gain_db: 3 },
       { ...second, gain_db: -5 },
@@ -272,22 +272,25 @@ describe("several clips: gain", () => {
     await type("Gain", "-2");
     expect(setClipsGain).toHaveBeenCalledTimes(1);
     expect(setClipsGain).toHaveBeenCalledWith("/tmp/ep.json", [
-      { clip_id: "c1", gain_db: -2, expected: { gain_db: 3 } },
-      { clip_id: "c2", gain_db: -2, expected: { gain_db: -5 } },
+      { clip_id: "c1", gain_db: 1, expected: { gain_db: 3 } },
+      { clip_id: "c2", gain_db: -7, expected: { gain_db: -5 } },
     ]);
     expect(setClipFade).not.toHaveBeenCalled();
     expect(setClipsFade).not.toHaveBeenCalled();
   });
 
-  it("leaves out a clip that already has the typed value", async () => {
-    open([{ ...first, gain_db: 3 }, second]);
-    await type("Gain", "3");
+  it("clamps each clip individually and leaves out a clip already at its limit", async () => {
+    open([
+      { ...first, gain_db: -60 },
+      { ...second, gain_db: -5 },
+    ]);
+    await type("Gain", "-2");
     expect(setClipsGain).toHaveBeenCalledWith("/tmp/ep.json", [
-      { clip_id: "c2", gain_db: 3, expected: { gain_db: 0 } },
+      { clip_id: "c2", gain_db: -7, expected: { gain_db: -5 } },
     ]);
   });
 
-  it("sends nothing when every clip already has the typed value", async () => {
+  it("sends nothing on zero delta from a common value or Mixed", async () => {
     open([
       { ...first, gain_db: 2 },
       { ...second, gain_db: 2 },
@@ -296,6 +299,13 @@ describe("several clips: gain", () => {
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Gain" }), {
       key: "Escape",
     });
+    expect(setClipsGain).not.toHaveBeenCalled();
+    cleanup();
+    open([
+      { ...first, gain_db: 3 },
+      { ...second, gain_db: -5 },
+    ]);
+    await type("Gain", "0");
     expect(setClipsGain).not.toHaveBeenCalled();
   });
 
@@ -311,16 +321,12 @@ describe("several clips: gain", () => {
     ]);
   });
 
-  it("resets every clip to 0 dB, including from Mixed", async () => {
-    open([
-      { ...first, gain_db: 3 },
-      { ...second, gain_db: -5 },
-    ]);
+  it("resets every non-zero clip to 0 dB from Mixed, leaving 0 dB clips out", async () => {
+    open([first, { ...second, gain_db: -5 }]);
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /Reset Gain to 0/ }));
     });
     expect(setClipsGain).toHaveBeenCalledWith("/tmp/ep.json", [
-      { clip_id: "c1", gain_db: 0, expected: { gain_db: 3 } },
       { clip_id: "c2", gain_db: 0, expected: { gain_db: -5 } },
     ]);
   });

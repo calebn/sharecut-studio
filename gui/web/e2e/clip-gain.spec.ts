@@ -144,7 +144,7 @@ test.describe("Clip inspector gain", () => {
     expect(ofType(commands, "UndoHistory")).toHaveLength(1);
   });
 
-  test("several clips share one absolute Gain, show Mixed, and reset together", async ({
+  test("several clips adjust Gain by a relative delta, show Mixed, and reset together", async ({
     page,
   }) => {
     await openProject(page, e2eProjectPath);
@@ -199,11 +199,15 @@ test.describe("Clip inspector gain", () => {
       await expect(
         page.getByRole("spinbutton", { name: "Gain" }),
       ).toHaveAttribute("aria-valuetext", "Mixed");
+      await page.getByRole("spinbutton", { name: "Gain" }).press("ArrowUp");
+      await expect
+        .poll(() => savedGainsByTrack(page))
+        .toEqual({ reference: [0.5, 5], guest: [0, 4] });
       await page.getByRole("button", { name: /^Reset Gain to 0/ }).click();
       await expect
         .poll(() => savedGainsByTrack(page))
         .toEqual({ reference: [0, 0], guest: [0, 4] });
-      expect(ofType(commands, "SetClipsGain")).toHaveLength(2);
+      expect(ofType(commands, "SetClipsGain")).toHaveLength(3);
     } finally {
       await page.keyboard.press("Escape");
       const edits = commands.filter((command) =>
@@ -708,7 +712,9 @@ for (const { viewport, touch, short } of [
               await expect(curve).not.toBeDisabled();
             await expect(status).toBeEmpty();
             await expect(
-              dialog.getByText(/A fade changes by the amount you scrub/),
+              dialog.getByText(
+                /A fade or Gain changes by the amount you scrub/,
+              ),
             ).toBeVisible();
             expect(commands).toHaveLength(1);
             expect(commands[0].type).toBe(kind);
@@ -716,7 +722,7 @@ for (const { viewport, touch, short } of [
               change === "Gain"
                 ? {
                     clip_id: clip.id,
-                    gain_db: 4,
+                    gain_db: (clip.gain_db ?? 0) + 4,
                     expected: { gain_db: clip.gain_db ?? 0 },
                   }
                 : {
@@ -742,7 +748,7 @@ for (const { viewport, touch, short } of [
             for (let i = 0; i < before.length; i++) {
               expect(after[i]).toMatchObject(
                 change === "Gain"
-                  ? { id: before[i].id, gain_db: 4 }
+                  ? { id: before[i].id, gain_db: (before[i].gain_db ?? 0) + 4 }
                   : {
                       id: before[i].id,
                       fade_in_ms: before[i].fade_in_ms + (shape ? 0 : 1),
