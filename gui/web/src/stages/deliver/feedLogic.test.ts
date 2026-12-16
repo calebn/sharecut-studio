@@ -67,6 +67,41 @@ describe("readiness", () => {
     expect(state.kind).toBe("check");
     expect(readinessTitle(state)).toBe("Check the notes");
   });
+
+  it("leads with a one-click fix over an earlier fix-less warning of the same severity", () => {
+    const fixLater = CHECKS.findings.find((f) => f.severity === "warn")!;
+    const state = readiness({
+      ...READY,
+      findings: [
+        {
+          key: "item.chapters",
+          severity: "warn",
+          platform: null,
+          message: "A chapter at 5:12 has no title",
+          fix: null,
+        },
+        fixLater,
+      ],
+    });
+    expect(state).toMatchObject({ kind: "open", left: 2, blockers: 0 });
+    expect(state.kind === "open" && state.first).toEqual(fixLater);
+  });
+
+  it("keeps a blocker ahead of a fixable warning even when the blocker has no fix", () => {
+    const fixWarn = CHECKS.findings.find((f) => f.severity === "warn")!;
+    const manualBlocker: Finding = {
+      key: null,
+      severity: "blocker",
+      platform: null,
+      message: "Manual blocker.",
+      fix: null,
+    };
+    const state = readiness({
+      ...READY,
+      findings: [fixWarn, manualBlocker],
+    });
+    expect(state.kind === "open" && state.first).toEqual(manualBlocker);
+  });
 });
 
 describe("sortFindings", () => {
@@ -81,6 +116,19 @@ describe("sortFindings", () => {
       "info",
     ]);
     expect(input.map((f) => f.message)).toEqual(before);
+  });
+
+  it("places findings with a fix ahead of fix-less findings within the same severity", () => {
+    const fixWarn = CHECKS.findings.find((f) => f.severity === "warn")!;
+    const chapterWarn = {
+      key: "item.chapters",
+      severity: "warn" as const,
+      platform: null,
+      message: "A chapter at 5:12 has no title",
+      fix: null,
+    };
+    const sorted = sortFindings([chapterWarn, fixWarn]);
+    expect(sorted).toEqual([fixWarn, chapterWarn]);
   });
 });
 
