@@ -7181,7 +7181,7 @@ input.sys-edit-fix {
 .sys-edit-find-field {
   position: relative;
   display: flex;
-  flex: 1 1 10rem;
+  flex: 1 1 7.5rem;
   min-inline-size: 0;
 }
 
@@ -7197,7 +7197,7 @@ input.sys-edit-fix {
 }
 
 .sys-edit-find-field:has(.sys-edit-find-count) input {
-  padding-inline-end: calc(var(--space-5) * 5);
+  padding-inline-end: calc(var(--space-5) * 4.5);
 }
 
 .sys-edit-find-count {

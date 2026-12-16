@@ -442,6 +442,7 @@ function PaletteOption({
   const labelledBy = [
     `${id}-label`,
     keys ? keysId : null,
+    description ? descriptionId : null,
     note ? noteId : null,
     reason ? reasonId : null,
   ]
@@ -461,7 +462,6 @@ function PaletteOption({
       aria-selected={plain ? undefined : active}
       aria-disabled={plain ? undefined : disabled || undefined}
       aria-labelledby={plain ? undefined : labelledBy}
-      aria-describedby={plain || !description ? undefined : descriptionId}
       data-remap-open={children ? "" : undefined}
       className="command-palette-option"
       // A press on an option must not pull focus off Search or Close.

@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { expectPageAxeClean } from "./axe";
 import { createRecordRoom } from "./recordRoom";
 import { withShareableProject } from "./shareableProject";
 import { goToStage, openProject, openProjectDialog } from "./stageNav";
@@ -66,6 +67,7 @@ test("palette matches descriptions, disables Take the hand-off outside Prepare, 
 
     const search = await searchPalette(page, "Reverses your last change");
     await expect(paletteRow(page, "Undo")).toBeVisible();
+    await expectPageAxeClean(page, '[role="dialog"]');
 
     await search.fill("Take the hand-off");
     const handoff = paletteRow(page, "Take the hand-off");
