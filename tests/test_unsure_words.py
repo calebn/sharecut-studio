@@ -372,13 +372,14 @@ def test_a_commenter_cannot_approve_at_all(tmp_path):
 
 
 def test_the_host_decides_for_itself(tmp_path):
-    from podcast_mcp.services.document_sync.policy import must_skip_unsure
+    from podcast_mcp.services.document_sync.policy import HOST_GATE, must_skip_unsure, open_gate
 
-    assert must_skip_unsure(None, ["a", "b"], False) is False
-    assert must_skip_unsure(None, ["a", "b"], True) is True
-    assert must_skip_unsure(["edit"], ["a", "b"], False) is True
-    assert must_skip_unsure(["edit"], ["a", "a"], False) is False
-    assert must_skip_unsure(["edit"], ["a"], False) is False
+    editor = open_gate(guest_actor(capabilities_for_role("editor")), "ApproveEdits", None)
+    assert must_skip_unsure(HOST_GATE, ["a", "b"], False) is False
+    assert must_skip_unsure(HOST_GATE, ["a", "b"], True) is True
+    assert must_skip_unsure(editor, ["a", "b"], False) is True
+    assert must_skip_unsure(editor, ["a", "a"], False) is False
+    assert must_skip_unsure(editor, ["a"], False) is False
 
 
 # --- CLI and MCP ---------------------------------------------------------------------------

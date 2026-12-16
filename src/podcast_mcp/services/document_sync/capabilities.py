@@ -8,37 +8,50 @@ runs none. ``policy`` asks these predicates whether a guest applies or proposes.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Collection, Mapping
 from typing import Any
 
 from podcast_mcp.engines.effect_filters import validate_effect_params
-from podcast_mcp.services.collaboration import ReviewRole, review_role_for_capabilities
-from podcast_mcp.services.document_sync.registry import COMMANDS, CommandSpec, commands_in_family
+from podcast_mcp.models.agent_policy import Verdict
+from podcast_mcp.services.collaboration import (
+    REVIEW_ROLE_CAPABILITIES,
+    ReviewRole,
+    review_role_for_capabilities,
+)
+from podcast_mcp.services.document_sync.actor_policy import guest_verdict
+from podcast_mcp.services.document_sync.registry import COMMANDS, commands_in_family
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
-
-
-def _commands(keep: Callable[[CommandSpec], bool]) -> frozenset[str]:
-    return frozenset(t for t, spec in COMMANDS.items() if keep(spec))
-
 
 # Structural ops share one command type; policy chooses apply vs propose.
 STRUCTURAL_COMMANDS: frozenset[str] = commands_in_family("structural")
 
-# Editor apply set (Pass 1-2 and structural edits).
-EDIT_COMMANDS: frozenset[str] = _commands(lambda s: s.guest is not None and s.editor_applies)
-
 COMMENT_COMMANDS: frozenset[str] = commands_in_family("comments")
 
-HOST_ONLY_DOCUMENT_COMMANDS: frozenset[str] = _commands(lambda s: s.host_only_reason is not None)
+HOST_ONLY_DOCUMENT_COMMANDS: frozenset[str] = frozenset(
+    t for t, spec in COMMANDS.items() if spec.host_only_reason is not None
+)
 
-# Commenter suggest set: structural commands and selected ranges propose.
-SUGGEST_COMMANDS: frozenset[str] = _commands(lambda s: s.guest is ReviewRole.COMMENTER)
+
+def _role_commands(role: ReviewRole) -> frozenset[str]:
+    return frozenset(
+        t
+        for t, spec in COMMANDS.items()
+        if spec.family != "comments"
+        and guest_verdict(REVIEW_ROLE_CAPABILITIES[role], t) is not Verdict.REFUSE
+    )
+
 
 ROLE_DOCUMENT_COMMANDS: Mapping[ReviewRole, frozenset[str]] = {
-    ReviewRole.VIEWER: frozenset(),
-    ReviewRole.COMMENTER: SUGGEST_COMMANDS,
-    ReviewRole.EDITOR: EDIT_COMMANDS | SUGGEST_COMMANDS,
+    role: _role_commands(role) for role in ReviewRole
 }
+
+SUGGEST_COMMANDS: frozenset[str] = ROLE_DOCUMENT_COMMANDS[ReviewRole.COMMENTER]
+
+EDIT_COMMANDS: frozenset[str] = frozenset(
+    t
+    for t in ROLE_DOCUMENT_COMMANDS[ReviewRole.EDITOR]
+    if guest_verdict(REVIEW_ROLE_CAPABILITIES[ReviewRole.COMMENTER], t) is not Verdict.ALLOW
+)
 
 
 def document_command_types_for_caps(caps: list[str] | None) -> frozenset[str]:
@@ -56,30 +69,26 @@ def edit_commands_allowed(caps: list[str] | None) -> bool:
     Edit-only side surfaces (render preview, media upload) follow this, so they
     match the commands the guest can run.
     """
-    return document_command_types_for_caps(caps) >= EDIT_COMMANDS
-
-
-def suggestions_allowed(caps: list[str] | None) -> bool:
-    """Whether the share may propose edits (Commenter or Editor)."""
-    return "SuggestPendingEdit" in document_command_types_for_caps(caps)
+    return review_role_for_capabilities(caps) is ReviewRole.EDITOR
 
 
 def authorize_document_command(
-    caps: list[str] | None,
+    caps: Collection[str] | None,
     command_type: str,
-) -> None:
+) -> Verdict:
     """Raise PermissionError if *caps* do not allow *command_type*.
 
     ``caps is None`` means host / unrestricted (always allowed).
     """
     if caps is None:
-        return
-    if command_type in document_command_types_for_caps(caps):
-        return
-    raise CodedPermissionError(
-        f"share capabilities do not allow document command: {command_type}",
-        code="share_capability_required",
-    )
+        return Verdict.ALLOW
+    found = guest_verdict(caps, command_type)
+    if found is Verdict.REFUSE:
+        raise CodedPermissionError(
+            f"share capabilities do not allow document command: {command_type}",
+            code="share_capability_required",
+        )
+    return found
 
 
 def stamp_guest_payload(command_type: str, payload: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -90,7 +99,7 @@ def stamp_guest_payload(command_type: str, payload: Mapping[str, Any]) -> Mappin
 
 
 def authorize_document_payload(
-    caps: list[str] | None,
+    caps: Collection[str] | None,
     command_type: str,
     payload: dict[str, Any],
 ) -> None:

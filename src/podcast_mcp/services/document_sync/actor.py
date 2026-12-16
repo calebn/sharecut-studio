@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import Any
 
 from podcast_mcp.models.actor import (
@@ -25,14 +24,6 @@ _GUEST_CLASS: dict[ReviewRole | None, ActorClass] = {
     ReviewRole.EDITOR: "guest_editor",
 }
 _PERSON_ROLE: dict[str, ClientRole] = {"studio": "viewer", "cli": "cli"}
-
-
-@dataclass(frozen=True)
-class GateInputs:
-    capabilities: list[str] | None
-    range_policy: str
-    structural_mode: str | None
-    author: str | None
 
 
 def actor_class(actor: SubmitActor) -> ActorClass:
@@ -90,12 +81,3 @@ def guest_actor(share: Mapping[str, Any], client_id: str, display_name: str | No
 
 def intent_from_wire(structural_mode: str | None, default: Intent | None = None) -> Intent | None:
     return "propose" if structural_mode == "propose" else default
-
-
-def gate_inputs(actor: SubmitActor, intent: Intent | None) -> GateInputs:
-    return GateInputs(
-        capabilities=sorted(actor.capabilities) if isinstance(actor, Guest) else None,
-        range_policy="propose" if intent is None else "apply",
-        structural_mode="propose" if intent == "propose" else None,
-        author=audit_author(actor),
-    )

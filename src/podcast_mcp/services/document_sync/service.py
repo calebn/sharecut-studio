@@ -24,7 +24,7 @@ from podcast_mcp.edits.range_target import RangeChangedError
 from podcast_mcp.edits.transcript_correct import TranscriptTextChangedError
 from podcast_mcp.edits.transcript_timing import TranscriptTimingChangedError
 from podcast_mcp.models import EpisodeProject, SavedDocumentCommand
-from podcast_mcp.models.actor import Intent, SubmitActor, acting_as
+from podcast_mcp.models.actor import Guest, Intent, SubmitActor, acting_as
 from podcast_mcp.models.history import StepOwners
 from podcast_mcp.project.history import StaleHistoryError
 from podcast_mcp.project.precorrect_report import precorrect_report_reference
@@ -39,7 +39,6 @@ from podcast_mcp.services.document_sync import service_results as sr
 from podcast_mcp.services.document_sync.actor import (
     audit_author,
     audit_kind,
-    gate_inputs,
 )
 from podcast_mcp.services.document_sync.applied_snapshots import (
     _delta_snapshot as _delta_snapshot,
@@ -56,7 +55,6 @@ from podcast_mcp.services.document_sync.applied_snapshots import (
 )
 from podcast_mcp.services.document_sync.commands import (
     PROGRAMMATIC_COMMAND,
-    SHARE_CHECKED_COMMENT_TYPES,
     ClientRole,
     DocumentCommand,
     TrustedCommandContext,
@@ -72,6 +70,7 @@ from podcast_mcp.services.document_sync.handlers.comments import (
     guest_comment_repeat,
     guest_repeat_reply,
 )
+from podcast_mcp.services.document_sync.policy import HOST_GATE, Gate, open_gate
 from podcast_mcp.services.document_sync.projection_types import (
     ViewProjection,
     parse_view_projection,
@@ -855,26 +854,14 @@ class DocumentSyncService:
         trusted_context: TrustedCommandContext,
         include_snapshot: bool = True,
     ) -> sr.DocumentSubmitResult:
-        gate = gate_inputs(actor, intent)
-        capabilities = gate.capabilities
-        if (
-            capabilities is not None
-            and trusted_context.share_checked_comment
-            and command.type not in SHARE_CHECKED_COMMENT_TYPES
-        ):
-            raise CodedPermissionError(
-                f"{command.type} is not a share-checked comment command",
-                code="share_capability_required",
-            )
-        if capabilities is not None and not trusted_context.share_checked_comment:
+        gate = open_gate(actor, command.type, intent)
+        if isinstance(actor, Guest):
             from podcast_mcp.services.document_sync.capabilities import (
-                authorize_document_command,
                 authorize_document_payload,
                 stamp_guest_payload,
             )
 
-            authorize_document_command(capabilities, command.type)
-            authorize_document_payload(capabilities, command.type, command.payload)
+            authorize_document_payload(actor.capabilities, command.type, command.payload)
             command.payload = dict(stamp_guest_payload(command.type, command.payload))
         if command.type in _APPLIES_CUTS:
             from podcast_mcp.engines.room_tone import APPROVE_POOL_WAIT_SEC, await_room_tone_pools
@@ -954,10 +941,7 @@ class DocumentSyncService:
             result_payload = self._apply_saving_command(
                 command,
                 base_server_seq=_journal_server_seq(store),
-                capabilities=capabilities,
-                range_policy=gate.range_policy,
-                structural_mode=gate.structural_mode,
-                author=gate.author,
+                gate=gate,
                 trusted_context=trusted_context,
             )
             head_after = self.ws.project.history.head_id()
@@ -1085,22 +1069,19 @@ class DocumentSyncService:
         self,
         command: DocumentCommand,
         *,
-        capabilities: list[str] | None = None,
-        range_policy: str = "propose",
-        structural_mode: str | None = None,
-        author: str | None = None,
+        gate: Gate = HOST_GATE,
         trusted_context: TrustedCommandContext = PROGRAMMATIC_COMMAND,
     ) -> Mapping[str, Any]:
         from podcast_mcp.services.document_sync.capabilities import STRUCTURAL_COMMANDS
         from podcast_mcp.services.document_sync.policy import (
             AUTHORED_COMMANDS,
-            authorize_pending_update,
+            authorize_own,
             may_decide_exact_range,
             must_skip_unsure,
             must_skip_unsure_suggested,
+            range_mode,
             range_reason,
-            resolve_range_mode,
-            resolve_structural_mode,
+            structural_mode,
         )
 
         # History moves must name the head they saw; a payload without it is refused here
@@ -1123,25 +1104,25 @@ class DocumentSyncService:
             edit_id = command.payload.get("id")
             target = next((e for e in self.ws.project.edit_decisions if e.id == edit_id), None)
             if target is not None:
-                authorize_pending_update(capabilities, author, target.author)
+                authorize_own(gate, target.author)
         payload = dict(command.payload)
         if command.type in {"ApproveEdits", "RejectEdits"}:
-            payload["_allow_exact"] = may_decide_exact_range(capabilities, range_policy)
+            payload["_allow_exact"] = may_decide_exact_range(gate)
         if command.type == "ApproveEdits":
             payload["skip_unsure"] = must_skip_unsure(
-                capabilities, payload.get("ids"), payload.get("skip_unsure") is True
+                gate, payload.get("ids"), payload.get("skip_unsure") is True
             )
         if command.type == "ApplySuggestedActions":
             payload["skip_unsure"] = must_skip_unsure_suggested(
-                capabilities, payload.get("skip_unsure") is True
+                gate, payload.get("skip_unsure") is True
             )
         if command.type == "EditSelectedRange":
             from podcast_mcp.services.document_sync.payloads import validate_payload
 
             payload = dict(validate_payload(command.type, payload))
-            mode = resolve_range_mode(capabilities, range_policy, structural_mode)
+            mode = range_mode(gate)
             payload["_range_policy"] = mode.value
-            payload["_range_reason"] = range_reason(capabilities, range_policy, mode)
+            payload["_range_reason"] = range_reason(gate, mode)
             payload["_action_id"] = command.command_id
             payload["_boundary_intent"] = trusted_context.boundary_intent
         if command.type in {
@@ -1154,22 +1135,18 @@ class DocumentSyncService:
         }:
             payload["_boundary_intent"] = trusted_context.boundary_intent
         if command.type in STRUCTURAL_COMMANDS:
-            mode = resolve_structural_mode(capabilities, structural_mode)
-            payload["_structural_mode"] = mode.value
+            payload["_structural_mode"] = structural_mode(gate).value
         if command.type in AUTHORED_COMMANDS:
-            payload["_author"] = author
+            payload["_author"] = gate.author
         attach_guest_comment_context(command.type, payload, trusted_context)
-        if payload.get(OVERRIDE_FLAG) is True and capabilities is not None:
-            from podcast_mcp.services.document_sync.capabilities import edit_commands_allowed
-
-            if not edit_commands_allowed(capabilities):
-                raise CodedPermissionError(
-                    "overriding the audio checks needs the Editor capability on this share",
-                    code="share_capability_required",
-                )
+        if payload.get(OVERRIDE_FLAG) is True and gate.guest and not gate.guest_editor:
+            raise CodedPermissionError(
+                "overriding the audio checks needs the Editor capability on this share",
+                code="share_capability_required",
+            )
         try:
             with audio_check_override(
-                author or command.client_id,
+                gate.author or command.client_id,
                 command.role,
                 enabled=payload.get(OVERRIDE_FLAG) is True,
             ):
@@ -1203,10 +1180,7 @@ class DocumentSyncService:
         command: DocumentCommand,
         *,
         base_server_seq: int,
-        capabilities: list[str] | None = None,
-        range_policy: str = "propose",
-        structural_mode: str | None = None,
-        author: str | None = None,
+        gate: Gate = HOST_GATE,
         trusted_context: TrustedCommandContext = PROGRAMMATIC_COMMAND,
     ) -> Mapping[str, Any]:
         """Apply ``command``, saving it as ``document_sync.last_command`` on the same commit.
@@ -1230,14 +1204,7 @@ class DocumentSyncService:
         )
         try:
             with write_grant(WriteGrantKind.DISPATCHER):
-                result = self._apply(
-                    command,
-                    capabilities=capabilities,
-                    range_policy=range_policy,
-                    structural_mode=structural_mode,
-                    author=author,
-                    trusted_context=trusted_context,
-                )
+                result = self._apply(command, gate=gate, trusted_context=trusted_context)
         except BaseException:
             # A failed history render calls discard_changes; re-read the (possibly
             # reverted) in-memory project before deciding whether the commit landed.

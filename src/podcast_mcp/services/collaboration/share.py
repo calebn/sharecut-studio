@@ -2676,10 +2676,6 @@ def share_add_comment(
     comment_id: str | None = None,
 ) -> Mapping[str, Any]:
     row, ws = open_share_workspace(token)
-    if not has_capability(row.get("capabilities"), "comment"):
-        raise CodedPermissionError(
-            "share does not allow comments", code="share_capability_required"
-        )
     stored_id = guest_post_id(row, comment_id)
     who = guest_display_name(author)
     return submit_guest_comment_command(
@@ -2713,8 +2709,6 @@ def share_add_reply(
     reply_id: str | None = None,
 ) -> Mapping[str, Any]:
     row, ws = open_share_workspace(token)
-    if not has_capability(row.get("capabilities"), "reply"):
-        raise CodedPermissionError("share does not allow replies", code="share_capability_required")
     if comment_id.startswith("g-") and _CLIENT_POST_ID_RE.fullmatch(comment_id[2:]):
         comment_id = f"g-{row['id']}-{comment_id[2:]}"
     stored_id = guest_post_id(row, reply_id)
@@ -2745,13 +2739,7 @@ def share_set_action_done(
     by: str = "guest",
 ) -> Mapping[str, Any]:
     """Toggle a comment action item (requires ``action`` capability)."""
-    from podcast_mcp.services.collaboration.share_capabilities import CAP_ACTION
-
     row, ws = open_share_workspace(token)
-    if not has_capability(row.get("capabilities"), CAP_ACTION):
-        raise CodedPermissionError(
-            "share does not allow action items", code="share_capability_required"
-        )
     who = guest_display_name(by)
     return submit_guest_comment_command(
         ws,

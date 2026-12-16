@@ -55,10 +55,7 @@ class TrustedCommandContext:
     review_version_id: str | None = None
     record_guest_receipt: bool = False
     allow_unguarded_history_move: bool = False
-    share_checked_comment: bool = False
 
-
-SHARE_CHECKED_COMMENT_TYPES = frozenset({"AddComment", "AddReply", "SetActionDone"})
 
 PROGRAMMATIC_COMMAND = TrustedCommandContext()
 INTERACTIVE_COMMAND = TrustedCommandContext(boundary_intent=CutIntent.HUMAN_BOUNDARIES)

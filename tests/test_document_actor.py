@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import contextvars
-from dataclasses import FrozenInstanceError, replace
+from dataclasses import FrozenInstanceError
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import quote
@@ -47,7 +47,6 @@ from podcast_mcp.services.collaboration.share_capabilities import (
 )
 from podcast_mcp.services.document import EditService
 from podcast_mcp.services.document_sync import (
-    PROGRAMMATIC_COMMAND,
     DocumentCommand,
     DocumentSyncService,
     actor_class,
@@ -438,7 +437,7 @@ def test_each_submit_entry_point_stamps_its_actor(
             "share:s1",
             1,
         ),
-        (guest_actor(["view"], "share:s2"), "guest_viewer", "share:s2", 1),
+        (guest_actor(["view", "comment"], "share:s2"), "guest_viewer", "share:s2", 1),
         (System(client_id="pipeline", author="Pipeline"), "system", "Pipeline", None),
     ],
 )
@@ -456,11 +455,7 @@ def test_document_submit_persists_audit_stamp_for_every_actor_kind(
     if isinstance(actor, System):
         reply = _system_comment(minimal_project, actor)
     else:
-        reply = svc.submit(
-            cmd,
-            actor=actor,
-            trusted_context=replace(PROGRAMMATIC_COMMAND, share_checked_comment=True),
-        )
+        reply = svc.submit(cmd, actor=actor)
     seq = int(reply["server_seq"])
 
     audit = reply["command"]["audit"]
@@ -611,3 +606,4 @@ def test_sanitize_guest_document_event_strips_audit_stamp(minimal_project: Path)
     sanitized = sanitize_guest_document_event(reply)
     assert sanitized["command"] == {"type": "AddComment"}
     assert "audit" not in sanitized["command"]
+    assert "host_person" not in str(sanitized)

@@ -629,9 +629,9 @@ rejection, retime) with one History Undo each.
 
 One exception to that trust: an Editor's `ApproveEdits` of more than one edit never cuts a pending edit that covers an unsure transcript word (below `analysis.unsure_word_confidence`); it stays pending and is reported as held with reason `unsure_word`, whatever the payload's `skip_unsure` says. Approving one edit by name still cuts. Likewise every guest `ApplySuggestedActions` (one id or many) leaves a cut or shorten over an unsure word pending and names it in `held` and `held_unsure`, whatever the payload's `skip_unsure` says; the guest approves that one cut by name instead. There is no `apply_edit_plan` guest tool, but an Editor may submit the `ApplyEditPlan` command as the host does; a Commenter or Viewer is refused with `share_capability_required`. Guests see the `unsure` flag on words they receive but an Editor marks the transcript checked with `guest_transcript_refine_done` (or the HTTP check twins below, [gui-integration.md § Unsure words](gui-integration.md#unsure-words)).
 
-The document-command gate (`authorize_document_command` plus
-`policy.resolve_range_mode`, `policy.may_decide_exact_range` and
-`policy.authorize_pending_update`) enforces the table from the share's
+The document-command gate (`policy.open_gate`, which reads the
+`actor_policy` verdict for the submitting actor, with `policy.range_mode` and
+`policy.may_decide_exact_range`; a Commenter's `ALLOW_OWN` verdict limits it to its own suggestions) enforces the table from the share's
 role, whatever the surface; the Studio reads it from `rangeEditMode` and `canRetimePendingEdit` in
 `gui/web/src/shareMode.ts`, plus `canReviewPendingEdit` for Approve / Reject,
 only to choose affordances. Every pending edit a guest's document command creates
