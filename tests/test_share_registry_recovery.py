@@ -313,7 +313,10 @@ def test_constructor_retries_real_process_wal_contention_and_bounds_timeout(
         worker.join(10)
         if worker.is_alive():
             worker.terminate()
-            worker.join()
+            worker.join(5)
+        if worker.is_alive():
+            worker.kill()
+            worker.join(5)
         worker.close()
 
 

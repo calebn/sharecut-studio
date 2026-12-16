@@ -396,9 +396,11 @@ def served(
     logging.getLogger("podcast_mcp").setLevel(logging.INFO)
     thread = threading.Thread(target=lambda: server.run(sockets=[sock]), daemon=True)
     thread.start()
-    while not server.started:
-        thread.join(0.02)
     try:
+        deadline = time.monotonic() + 10.0
+        while not server.started and thread.is_alive() and time.monotonic() < deadline:
+            thread.join(0.02)
+        assert server.started, "uvicorn server failed to start"
         port = sock.getsockname()[1]
         yield Served(
             f"http://127.0.0.1:{port}",

@@ -497,11 +497,12 @@ def test_two_episodes_writing_at_once_get_different_numbers(
         except BaseException as exc:
             errors.append(exc)
 
-    threads = [threading.Thread(target=work, args=(n,)) for n in "ab"]
+    threads = [threading.Thread(target=work, args=(n,), daemon=True) for n in "ab"]
     for thread in threads:
         thread.start()
     for thread in threads:
-        thread.join()
+        thread.join(timeout=15)
+        assert not thread.is_alive()
 
     assert errors == []
     assert sorted(store.profile("the-long-river").ledger.values()) == list(range(1, 17))

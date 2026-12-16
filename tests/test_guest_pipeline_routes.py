@@ -486,18 +486,19 @@ def test_open_streams_per_link_are_capped(world) -> None:
 def test_a_burst_of_opens_gets_exactly_the_cap_and_never_an_empty_200() -> None:
     slots = job_events.GuestStreamSlots()
     opens = job_events.GUEST_STREAMS_PER_SHARE + 8
-    gate = threading.Barrier(opens)
+    gate = threading.Barrier(opens, timeout=15)
     got: list[object] = []
 
     def open_one() -> None:
         gate.wait()
         got.append(slots.acquire("tok"))
 
-    threads = [threading.Thread(target=open_one) for _ in range(opens)]
+    threads = [threading.Thread(target=open_one, daemon=True) for _ in range(opens)]
     for thread in threads:
         thread.start()
     for thread in threads:
-        thread.join()
+        thread.join(timeout=15)
+        assert not thread.is_alive()
 
     assert sum(lease is not None for lease in got) == job_events.GUEST_STREAMS_PER_SHARE
     assert sum(lease is None for lease in got) == 8
