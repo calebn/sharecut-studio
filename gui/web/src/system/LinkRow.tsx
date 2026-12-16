@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
+import { useCoarsePrimaryPointer } from "../hooks/useSystemShareUrl";
 import { Avatar, Button } from "../ui";
 import { unavailableReason } from "../ui/disabledReason";
 import { Menu, MenuItem } from "../ui/Menu";
@@ -20,6 +21,11 @@ export type LinkMoreItem = {
   /** A setting the item turns on or off, such as Allow AI assistants. */
   checked?: boolean;
   disabledReason?: string;
+  /** Secondary text shown under the label (e.g., technical detail such as MCP URL). */
+  description?: string;
+  /** Tooltip / technical context when the primary label avoids jargon. */
+  title?: string;
+  ariaDescription?: string;
 };
 
 export type LinkRowProps = {
@@ -28,7 +34,7 @@ export type LinkRowProps = {
   link: string | null;
   openedBy?: readonly { name: string; colorIndex?: number }[];
   copyState?: LinkCopyState;
-  /** Phone: labels Copy as Share. It does not open the system share sheet. */
+  /** Phone: offers the system share sheet (Share) with fallback to Copy / manual selection. */
   share?: boolean;
   /** No mix exists: the row offers Refresh mix instead of a link. */
   noMix?: { onRefresh: () => void };
@@ -82,6 +88,7 @@ export function LinkRow({
   onCopy,
 }: LinkRowProps) {
   const [moreOpen, setMoreOpen] = useState(false);
+  const coarsePrimary = useCoarsePrimaryPointer();
   const textRef = useRef<HTMLSpanElement>(null);
   const blocked = copyState === "blocked";
   useEffect(() => {
@@ -102,11 +109,15 @@ export function LinkRow({
   }
   const people = openedCount ?? openedBy.length;
   const makingNow = making && copyState === "idle";
+  const blockedLabel =
+    share || coarsePrimary
+      ? "Select the link, then copy"
+      : `Press ${capsOf({ key: "C", mod: true }).join(" ")}`;
   const label =
     copyState === "copied"
       ? "Copied"
-      : copyState === "blocked" && !share
-        ? `Press ${capsOf({ key: "C", mod: true }).join(" ")}`
+      : copyState === "blocked"
+        ? blockedLabel
         : makingNow
           ? "Making link…"
           : share
@@ -117,6 +128,7 @@ export function LinkRow({
     <div
       className="sys-link"
       data-copy={copyState}
+      data-made={link ? "true" : undefined}
       data-highlight={highlight ? "true" : undefined}
     >
       <div className="sys-link-main">
@@ -141,7 +153,14 @@ export function LinkRow({
             : placeholder}
         </span>
       </div>
-      {note ? <span className="sys-link-note">{note}</span> : null}
+      {note ? (
+        <span
+          className="sys-link-note"
+          title={typeof note === "string" ? note : undefined}
+        >
+          {note}
+        </span>
+      ) : null}
       <div className="sys-link-side">
         {link && reach ? <ReachGlyph reach={reach} /> : null}
         {openedBy.length > 0 ? (
@@ -227,6 +246,9 @@ export function LinkRow({
                 key={item.id}
                 checked={item.checked}
                 disabledReason={item.disabledReason}
+                title={item.title}
+                description={item.description}
+                ariaDescription={item.ariaDescription}
                 onSelect={() => {
                   setMoreOpen(false);
                   item.onSelect();

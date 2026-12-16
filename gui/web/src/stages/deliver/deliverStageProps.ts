@@ -51,6 +51,7 @@ export type DeliverStageProps = {
   listen?: (state: {
     highlight: boolean;
     phone: boolean;
+    share: boolean;
     returnFocus: () => HTMLHeadingElement | null;
   }) => ReactNode;
   feed?: FeedBenchProps;

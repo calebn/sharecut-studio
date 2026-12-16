@@ -93,6 +93,7 @@ export function outputFactsOf({
   clips,
   findingClips,
   listen,
+  shareLink,
   feed,
 }: {
   loading: boolean;
@@ -105,6 +106,7 @@ export function outputFactsOf({
   clips: readonly Clip[];
   findingClips: boolean;
   listen: ListenFacts | null;
+  shareLink?: boolean;
   feed: FeedSummary | null;
 }): OutputFacts {
   return {
@@ -121,6 +123,7 @@ export function outputFactsOf({
       finding: findingClips,
     },
     listen,
+    ...(shareLink === undefined ? {} : { shareLink }),
     feed,
   };
 }

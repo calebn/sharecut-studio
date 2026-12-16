@@ -3,11 +3,23 @@ export type ExportOutcome =
   | { kind: "downloaded"; filename: string; afterShare: boolean }
   | { kind: "cancelled" };
 
+export const PRIMARY_COARSE_QUERY = "(pointer: coarse)";
+
 const DEFAULT_FILE_TYPE = "application/zip";
 const REVOKE_AFTER_MS = 60_000;
 
-function touchDevice(): boolean {
-  return window.matchMedia?.("(pointer: coarse)").matches === true;
+export function hasCoarsePrimaryPointer(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    window.matchMedia?.(PRIMARY_COARSE_QUERY).matches === true
+  );
+}
+
+export function isAbortError(error: unknown): boolean {
+  return (
+    (error instanceof DOMException || error instanceof Error) &&
+    error.name === "AbortError"
+  );
 }
 
 function save(blob: Blob, filename: string): void {
@@ -40,14 +52,16 @@ export async function shareOrSave(
   const { blob, filename, type = DEFAULT_FILE_TYPE } = file;
   const shareable = new File([blob], filename, { type });
   let afterShare = false;
-  if (touchDevice() && navigator.canShare?.({ files: [shareable] })) {
+  if (
+    hasCoarsePrimaryPointer() &&
+    navigator.canShare?.({ files: [shareable] })
+  ) {
     try {
       await navigator.share({ files: [shareable] });
       return signal?.aborted ? { kind: "cancelled" } : { kind: "shared" };
     } catch (failure) {
       if (signal?.aborted) return { kind: "cancelled" };
-      if (failure instanceof DOMException && failure.name === "AbortError")
-        return { kind: "cancelled" };
+      if (isAbortError(failure)) return { kind: "cancelled" };
       afterShare = true;
     }
   }

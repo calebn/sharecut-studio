@@ -48,15 +48,18 @@ export function MadeLinkRow({
           id: "mcp",
           label:
             copiedKey === shareCopyKey("mcp", row.token)
-              ? "Copied MCP URL"
-              : "Copy MCP URL",
+              ? "Copied assistant link"
+              : "Copy assistant link",
+          title: "MCP URL",
+          description: "MCP URL for an AI assistant",
           disabledReason: busyReason,
           onSelect: () =>
-            onCopy("mcp", row.token, "MCP URL", row.mcp_url ?? null),
+            onCopy("mcp", row.token, "Assistant link", row.mcp_url ?? null),
         }
       : {
           id: "mcp",
           label: "Allow AI assistants",
+          title: "MCP URL",
           checked: false,
           disabledReason: SET_AT_MAKING,
           onSelect: () => undefined,
@@ -91,7 +94,14 @@ export function MadeLinkRow({
         busyReason ??
         (row.url ? undefined : "This link has no address to copy yet.")
       }
-      onCopy={() => onCopy("link", row.token, "Link", row.url)}
+      onCopy={() =>
+        (share && options.onShare ? options.onShare : onCopy)(
+          "link",
+          row.token,
+          "Link",
+          row.url,
+        )
+      }
     />
   );
 }
@@ -133,6 +143,8 @@ export function ReviewLinks({
             {
               id: "mcp",
               label: "Allow AI assistants",
+              title: "Mints an MCP URL for AI assistants",
+              description: "MCP URL for an AI assistant",
               checked: choices.withMcp,
               disabledReason: busyReason,
               onSelect: () =>

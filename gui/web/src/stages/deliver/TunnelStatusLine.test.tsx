@@ -92,7 +92,7 @@ describe("TunnelStatusLine", () => {
     expect(screen.queryByText(/Trying again in/)).not.toBeInTheDocument();
   });
 
-  it("keeps the fix behind a How to fix disclosure with a guide link; axe-clean", async () => {
+  it("keeps the fix behind a How to fix popover with a guide link; axe-clean", async () => {
     vi.useRealTimers();
     const { container } = render(
       <TunnelStatusLine status={status("offline", { reason_kind: "auth" })} />,
@@ -100,10 +100,16 @@ describe("TunnelStatusLine", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Not reachable online: guests can't open links until you're back online",
     );
-    const fix = screen.getByText(/refused this computer's access key/);
-    expect(fix).not.toBeVisible();
-    await userEvent.click(screen.getByText("How to fix"));
-    expect(fix).toBeVisible();
+    expect(
+      screen.queryByText(/refused this computer's access key/),
+    ).not.toBeInTheDocument();
+    const trigger = screen.getByRole("button", { name: "How to fix" });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByText(/refused this computer's access key/),
+    ).toBeVisible();
     expect(
       screen.getByRole("link", {
         name: "Online sharing guide (opens in a new tab)",
@@ -113,14 +119,31 @@ describe("TunnelStatusLine", () => {
       "https://github.com/calebn/sharecut-studio/blob/main/docs/host-online-relay.md#tunnel-status",
     );
     await expectNoA11yViolations(container);
+    await userEvent.keyboard("{Escape}");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).toHaveFocus();
+    expect(
+      screen.queryByText(/refused this computer's access key/),
+    ).not.toBeInTheDocument();
   });
 
-  it("is neutral when online sharing is off and absent for a local-only host", () => {
+  it("is neutral when online sharing is off and absent for a local-only host", async () => {
+    vi.useRealTimers();
     const { rerender } = render(<TunnelStatusLine status={status("off")} />);
     expect(screen.getByRole("status")).toHaveTextContent(
       "Online sharing is off",
     );
-    expect(screen.getByText("How to turn it on")).toBeInTheDocument();
+    const trigger = screen.getByRole("button", {
+      name: "Turn on online sharing",
+    });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(
+      screen.getByText(
+        "Start online sharing on this computer and keep it running while guests use your links.",
+      ),
+    ).toBeVisible();
 
     rerender(<TunnelStatusLine status={status("not_set_up")} />);
     expect(screen.queryByRole("status")).not.toBeInTheDocument();

@@ -363,13 +363,20 @@ for (const [tag, rootPx] of [
       await expect(headline).toContainText("Online sharing is off", {
         timeout: 15_000,
       });
-      await sheet.getByText("How to turn it on").click();
+      await sheet
+        .getByRole("button", { name: "Turn on online sharing" })
+        .click();
       await expect(
         sheet.getByRole("link", { name: /^Online sharing guide/ }),
       ).toBeVisible();
       await expect(noteGuide).toBeVisible();
       await expectEveryLinkIsATarget(sheet, 2);
       await expectGuideLinesInside(sheet);
+      await page.keyboard.press("Escape");
+      await expect(sheet).toBeVisible();
+      await expect(
+        sheet.getByRole("link", { name: /^Online sharing guide/ }),
+      ).toHaveCount(0);
 
       status = sharingStatus("offline", {
         reason_kind: "unavailable",
@@ -1051,7 +1058,9 @@ for (const viewport of BLOCKED_VIEWPORTS) {
           (button as HTMLButtonElement).click();
         });
         await expect(
-          sheet.getByRole("button", { name: "Press Ctrl C Commenter link" }),
+          sheet.getByRole("button", {
+            name: "Select the link, then copy Commenter link",
+          }),
         ).toBeVisible();
         await expect(sheet.locator(".inv-feedback")).toContainText(
           "would not copy",
@@ -1174,7 +1183,7 @@ for (const rootPx of HUGE_ROOTS) {
         permissions: ["clipboard-read", "clipboard-write"],
       });
 
-      test("the Invite sheet opens with a touch row of body and every control reachable", async ({
+      test("the Invite sheet opens as a full-screen sheet with every control reachable (H1b)", async ({
         page,
       }) => {
         await withShareableProject(async (projectPath) => {
@@ -1185,28 +1194,29 @@ for (const rootPx of HUGE_ROOTS) {
             false,
             rootPx,
           );
-          await expect(sheet).toHaveClass(/bottom-sheet--full/);
-          await expect(sheet).toHaveAttribute("data-tight", "");
+          const panel = sheet.locator(".sys-sheet-takeover");
+          await expect(panel).toBeVisible();
+          await expect(sheet.locator(".bottom-sheet")).toHaveCount(0);
           await expect(
-            sheet.locator(".bottom-sheet-resize-action"),
+            sheet.getByRole("slider", { name: "Sheet height" }),
           ).toHaveCount(0);
-          await expect(
-            sheet.locator(".bottom-sheet-header-actions button"),
-          ).toHaveCount(1);
-          const slider = sheet.getByRole("slider", { name: "Sheet height" });
-          await expect(slider).toHaveAttribute("aria-valuetext", "Full height");
           await expect(sheet.locator(".dialog-close")).toBeVisible();
-          const body = page.locator(".bottom-sheet-body");
+
+          const inner = await page.evaluate(() => ({
+            width: window.innerWidth,
+            height: window.innerHeight,
+          }));
+          const panelBox = (await panel.boundingBox())!;
+          expect(panelBox.width).toBeCloseTo(inner.width, 0);
+          expect(panelBox.height).toBeCloseTo(inner.height, 0);
+
+          const body = sheet.locator(".command-palette-body");
           const bodyHeight = await body.evaluate(
             (el) => el.getBoundingClientRect().height,
           );
           expect(bodyHeight).toBeGreaterThanOrEqual(TOUCH_MIN_REM * rootPx);
           const close = sheet.locator(".dialog-close");
           const box = await close.boundingBox();
-          const inner = await page.evaluate(() => ({
-            width: window.innerWidth,
-            height: window.innerHeight,
-          }));
           expect(box).not.toBeNull();
           expect(box?.x).toBeGreaterThanOrEqual(0);
           expect(box?.y).toBeGreaterThanOrEqual(0);
@@ -1227,7 +1237,7 @@ for (const rootPx of HUGE_ROOTS) {
         });
       });
 
-      test("the height slider steps between Strip and Full, and the strip's Expand names Full", async ({
+      test("Escape and Close dismiss the full-screen large-text Invite sheet cleanly", async ({
         page,
       }) => {
         await withShareableProject(async (projectPath) => {
@@ -1238,31 +1248,123 @@ for (const rootPx of HUGE_ROOTS) {
             false,
             rootPx,
           );
-          const slider = sheet.getByRole("slider", { name: "Sheet height" });
-          await slider.focus();
-          await slider.press("ArrowDown");
-          await expect(sheet).toHaveClass(/bottom-sheet--peek/);
-          await expect(slider).toHaveAttribute("aria-valuetext", "Strip");
-          const expand = sheet.getByRole("button", {
-            name: "Expand to full height",
-            exact: true,
-          });
-          await expect(expand).toBeVisible();
-          await expect(sheet.locator(".dialog-close")).toBeVisible();
-          await expand.focus();
-          await page.keyboard.press("Enter");
-          await expect(sheet).toHaveClass(/bottom-sheet--full/);
-          await expect(slider).toHaveAttribute("aria-valuetext", "Full height");
-          await expect(
-            sheet.locator(".bottom-sheet-resize-action"),
-          ).toHaveCount(0);
-          await expect(sheet.locator(".dialog-close")).toBeFocused();
-          const body = await page
-            .locator(".bottom-sheet-body")
-            .evaluate((el) => el.getBoundingClientRect().height);
-          expect(body).toBeGreaterThanOrEqual(TOUCH_MIN_REM * rootPx);
+          await expect(sheet.locator(".sys-sheet-takeover")).toBeVisible();
+          await page.keyboard.press("Escape");
+          await expect(sheet).toBeHidden();
         });
       });
     });
   }
 }
+
+test.describe("phone system share sheet for Listen link (H10)", () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    permissions: ["clipboard-read", "clipboard-write"],
+  });
+
+  test("shares via navigator.share, keeps live link on AbortError, and falls back to Copy then Select the link", async ({
+    page,
+  }) => {
+    await withShareableProject(async (projectPath) => {
+      await page.addInitScript(() => {
+        const w = window as unknown as {
+          __shareOutcome: "resolve" | "abort" | "not_allowed";
+          __sharedUrls: string[];
+          __clipReject: boolean;
+        };
+        w.__shareOutcome = "not_allowed";
+        w.__sharedUrls = [];
+        w.__clipReject = false;
+        Object.defineProperty(navigator, "canShare", {
+          configurable: true,
+          value: () => true,
+        });
+        Object.defineProperty(navigator, "share", {
+          configurable: true,
+          value: async (data: { url?: string }) => {
+            if (data.url) w.__sharedUrls.push(data.url);
+            if (w.__shareOutcome === "abort") {
+              throw new DOMException("cancelled", "AbortError");
+            }
+            if (w.__shareOutcome === "not_allowed") {
+              throw new DOMException("activation spent", "NotAllowedError");
+            }
+          },
+        });
+      });
+      await openProject(page, projectPath);
+      await goToStage(page, "deliver");
+      await openDeliverOutput(page, "Listen link");
+      const region = deliverPage(page).getByRole("region", {
+        name: "Listen link",
+      });
+      await region.scrollIntoViewIfNeeded();
+
+      const shareBtn = region.getByRole("button", {
+        name: "Share listen link",
+      });
+      await expect(shareBtn).toBeVisible();
+      await shareBtn.tap();
+      await expect(
+        region.getByRole("button", { name: "Copied listen link" }),
+      ).toBeVisible();
+
+      await page.evaluate(() => {
+        const w = window as unknown as {
+          __shareOutcome: "resolve" | "abort" | "not_allowed";
+          __clipReject: boolean;
+        };
+        w.__shareOutcome = "resolve";
+        Object.defineProperty(navigator.clipboard, "writeText", {
+          configurable: true,
+          value: () =>
+            w.__clipReject
+              ? Promise.reject(new DOMException("blocked", "NotAllowedError"))
+              : Promise.resolve(),
+        });
+      });
+      await expect(shareBtn).toBeVisible({ timeout: 5000 });
+      await shareBtn.tap();
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              (window as unknown as { __sharedUrls: string[] }).__sharedUrls
+                .length,
+          ),
+        )
+        .toBe(2);
+
+      await page.evaluate(() => {
+        const w = window as unknown as {
+          __shareOutcome: "resolve" | "abort" | "not_allowed";
+        };
+        w.__shareOutcome = "abort";
+      });
+      await shareBtn.tap();
+      await expect(shareBtn).toBeVisible();
+      await expect(region.locator(".sys-link-text[title]")).toBeVisible();
+
+      await page.evaluate(() => {
+        const w = window as unknown as {
+          __shareOutcome: "resolve" | "abort" | "not_allowed";
+          __clipReject: boolean;
+        };
+        w.__shareOutcome = "not_allowed";
+        w.__clipReject = true;
+      });
+      await shareBtn.tap();
+      await expect(
+        region.getByRole("button", {
+          name: "Select the link, then copy listen link",
+        }),
+      ).toBeVisible();
+      await expect(
+        region.locator(".sys-link-text[data-selected]"),
+      ).toBeVisible();
+    });
+  });
+});

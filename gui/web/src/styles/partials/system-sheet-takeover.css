@@ -1,0 +1,60 @@
+/* Full-screen sheet takeover (e.g. Invite at 200% text on phone/cramped frames):
+   fills the viewport with single side padding and keeps Close in the header,
+   beating phone/tablet dialog bottom-sheet caps and grid min-content growth. */
+html .ui-dialog-root:has(> .sys-sheet-takeover) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+html
+  .ui-dialog-root:not(.ui-dialog-root--anchored)
+  > .command-palette-panel.sys-sheet-takeover {
+  box-sizing: border-box;
+  width: 100vw;
+  max-width: 100vw;
+  min-width: 0;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: calc(var(--space-4) + env(safe-area-inset-top)) var(--space-3)
+    calc(var(--space-4) + env(safe-area-inset-bottom));
+  border-width: 0;
+  border-radius: 0;
+}
+
+.sys-sheet-takeover > .command-palette-header {
+  flex-wrap: wrap;
+  min-inline-size: 0;
+  gap: var(--space-1) var(--space-3);
+}
+
+.sys-sheet-takeover > .command-palette-header h2 {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.sys-sheet-takeover > .command-palette-header .dialog-close {
+  margin-inline-start: auto;
+}
+
+.sys-sheet-takeover > .command-palette-body,
+.sys-sheet-takeover .sys-sheet-rows {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.sys-sheet-takeover > .command-palette-body {
+  overflow-x: hidden;
+}
+
+.sys-sheet-takeover .sys-sheet-rows {
+  padding-inline: 0;
+}
+
+.sys-sheet-takeover .sys-link {
+  padding: var(--space-3);
+}
+
+.sys-sheet-takeover .sys-role {
+  padding-inline: var(--space-1);
+}

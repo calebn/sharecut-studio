@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { mountDeliverChapterAdd } from "../../commands/deliverChapterAdd";
 import { useNowSec } from "../../hooks/useNowSec";
+import { useSystemShareUrl } from "../../hooks/useSystemShareUrl";
 import { useDawStore } from "../../state/dawStore";
 import { Cover } from "../../system/Cover";
 import { Player } from "../../system/Player";
@@ -120,6 +121,7 @@ export function DeliverStage({
   const listenHeading = useRef<HTMLHeadingElement>(null);
   const keepFocusInView = useKeepFocusInView();
   const phone = layout === "phone";
+  const canShareLink = useSystemShareUrl();
   const loading = state === "loading";
   const starts = useMemo(() => sentenceStarts(words), [words]);
 
@@ -177,6 +179,7 @@ export function DeliverStage({
       clips,
       findingClips,
       listen: showLink && listen ? (listenFacts ?? null) : null,
+      shareLink: canShareLink,
       feed: feedData
         ? feedSummary({
             load: feedData.load,
@@ -311,6 +314,7 @@ export function DeliverStage({
           listen({
             highlight: !isPart && shownState.phase === "done" && !namedFiles,
             phone,
+            share: phone && canShareLink,
             returnFocus: () => listenHeading.current,
           })
         )}

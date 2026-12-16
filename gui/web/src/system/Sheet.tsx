@@ -21,9 +21,10 @@ export type SheetProps = {
   /**
    * `anchored` 320 and `side` 400 are static frames in the page; `centered`
    * wraps Dialog and `bottom` wraps BottomSheet (phone detents). `end` is a
-   * modal Dialog docked full height to the end edge, 420 px wide.
+   * modal Dialog docked full height to the end edge, 420 px wide. `takeover`
+   * is a full-screen modal Dialog (for 200% text on cramped/phone frames).
    */
-  form: "anchored" | "side" | "centered" | "end" | "bottom";
+  form: "anchored" | "side" | "centered" | "end" | "bottom" | "takeover";
   title: string;
   /** The object icon in the header. Static frames only. */
   icon?: SystemIconName;
@@ -37,7 +38,7 @@ export type SheetProps = {
    */
   step?: SheetStep | null;
   onClose: () => void;
-  /** Dialog (centered, end) and BottomSheet forms only. */
+  /** Dialog (centered, end, takeover) and BottomSheet forms only. */
   open?: boolean;
   /**
    * Bottom form: a drawer detent, or `fit`, as tall as its rows (capped at the
@@ -136,7 +137,8 @@ export function Sheet({
   const rowsRef = useRef<HTMLDivElement>(null);
   const hadStep = useRef(false);
   // The bottom form leads its own header with Back, so a step has no body row for it.
-  const backInBody = form === "centered" || form === "end";
+  const backInBody =
+    form === "centered" || form === "end" || form === "takeover";
   const staticFrame = form === "anchored" || form === "side";
   const pushed = Boolean(step);
   // A push or a back replaces the body, so the focused control unmounts. Move
@@ -178,8 +180,13 @@ export function Sheet({
       {children}
     </Body>
   );
-  if (form === "centered" || form === "end") {
-    const frame = form === "end" ? "sys-sheet-end" : "sys-sheet-centered";
+  if (form === "centered" || form === "end" || form === "takeover") {
+    const frame =
+      form === "end"
+        ? "sys-sheet-end"
+        : form === "takeover"
+          ? "sys-sheet-takeover"
+          : "sys-sheet-centered";
     return (
       <Dialog
         open={open}

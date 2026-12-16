@@ -32,6 +32,8 @@ export type CreateRequest = {
   choices: ShareChoices;
   /** The listen link, made from the Deliver row or the sheet's Listen group. */
   listen: boolean;
+  /** Attempt the OS share sheet after minting, falling back to clipboard copy. */
+  viaShare?: boolean;
 };
 export type Owner = { scope: Scope; kind: "visit" | "end" | "create-review" };
 export type Ending =

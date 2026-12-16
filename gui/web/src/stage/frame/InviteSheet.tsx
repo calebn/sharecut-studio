@@ -1,15 +1,23 @@
 import { runPointerCommand } from "../../commands/pointer";
 import type { ShareOptions } from "../../stages/deliver/shareLogic";
+import { useCrampedSheet } from "../../stages/edit/useCrampedSheet";
 import { useDawStore } from "../../state/dawStore";
 import { Sheet } from "../../system/Sheet";
 import type { InviteGroup } from "../../types/stage";
 import type { DrawerDetent } from "../../ui/BottomSheet";
+import {
+  isCrampedAtLargeText,
+  LARGE_TEXT_ROOT_PX,
+} from "../../ui/crampedScreen";
+import { rootFontPx } from "../../ui/rootFont";
 import { useCommand } from "../../ui/useCommand";
 import { shareOptionsOf } from "../hosts/deliverShare";
 import { useShareFlow } from "../hosts/shareFlowContext";
 import { InviteBody } from "./invite/InviteBody";
 
 export const INVITE_TITLE = "Invite";
+
+const isLargeText = () => rootFontPx() >= LARGE_TEXT_ROOT_PX;
 
 type ViewProps = {
   options: ShareOptions;
@@ -32,9 +40,15 @@ export function InviteSheetView({
   detent,
   onDetentChange,
 }: ViewProps) {
+  const largeText = useCrampedSheet(isLargeText);
+  const crampedLarge = useCrampedSheet(isCrampedAtLargeText);
+  const resolvedForm =
+    (form === "bottom" && largeText) || (form === "centered" && crampedLarge)
+      ? "takeover"
+      : form;
   return (
     <Sheet
-      form={form}
+      form={resolvedForm}
       open={open}
       title={INVITE_TITLE}
       icon="user-plus"

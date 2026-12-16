@@ -100,6 +100,8 @@ const ON_KEY_DOWN_ALLOWLIST = new Set([
   "stage/frame/PlayerBar.tsx",
   // Escape closes the online-sharing popover on a Link row, and nothing under it.
   "system/ReachGlyph.tsx",
+  // Escape closes the Turn on online sharing popover on its button or guide link and restores focus.
+  "stages/deliver/TunnelStatusLine.tsx",
   // The ARIA tablist pattern: arrows, Home and End move among the tabs.
   "ui/Tabs.tsx",
   // Arrows, Home and End move the one tab stop among the cards.

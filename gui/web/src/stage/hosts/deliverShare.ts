@@ -36,6 +36,7 @@ export function shareOptionsOf(
     onCreate: flow.create,
     onRefreshMix: flow.refreshMix,
     onCopy: flow.copy,
+    onShare: flow.share,
     onStop: flow.stop,
     onCreateRecord: flow.createRecord,
     onReplaceInvite: flow.replaceInvite,
@@ -44,7 +45,11 @@ export function shareOptionsOf(
   };
 }
 
-export function listenVerbOf(options: ShareOptions, reload: () => void) {
+export function listenVerbOf(
+  options: ShareOptions,
+  reload: () => void,
+  viaShare = false,
+) {
   return (id: OutputVerbId) => {
     switch (id) {
       case "retry-links":
@@ -53,8 +58,22 @@ export function listenVerbOf(options: ShareOptions, reload: () => void) {
         return options.onRefreshMix();
       case "copy-listen-link": {
         const { listen } = shareRowsOf(options.rows);
-        if (listen) options.onCopy("link", listen.token, "Link", listen.url);
-        else options.onCreate(LISTEN_CHOICES);
+        if (viaShare) {
+          if (listen) {
+            (options.onShare ?? options.onCopy)(
+              "link",
+              listen.token,
+              "Link",
+              listen.url,
+            );
+          } else {
+            options.onCreate(LISTEN_CHOICES, { viaShare: true });
+          }
+        } else if (listen) {
+          options.onCopy("link", listen.token, "Link", listen.url);
+        } else {
+          options.onCreate(LISTEN_CHOICES);
+        }
       }
     }
   };

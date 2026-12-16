@@ -46,7 +46,7 @@ Personas are **jobs**, not demographics.
 | **Goal** | Same powers as the person the review link went to, via tools |
 | **Fears** | Over-privileged tools; silent failure when host is offline |
 | **Surface** | `{base}/mcp/{token}/mcp` (requires share `mcp`) |
-| **Scenario** | Host creates a Commenter link with **Allow AI assistants (MCP)** (CLI `--with-mcp`) and pastes its MCP URL into Claude; the assistant lists comments and adds notes on a pinned link, or also suggests a cut on an unpinned live link |
+| **Scenario** | Host creates a Commenter link with **Allow AI assistants** (CLI `--with-mcp`) and copies the assistant link (MCP URL) into Claude; the assistant lists comments and adds notes on a pinned link, or also suggests a cut on an unpinned live link |
 
 ### Local agent (Cursor, etc.)
 

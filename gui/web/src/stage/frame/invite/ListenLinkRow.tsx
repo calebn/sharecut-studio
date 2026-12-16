@@ -28,7 +28,7 @@ export function ListenLinkRow({
   options: ShareOptions;
   /** Outlines Copy as the follow-up to an export. */
   highlight?: boolean;
-  /** Phone: labels Copy as Share. It does not open the system share sheet. */
+  /** Phone: opens the system share sheet (`Share`) with fallback to Copy / manual selection. */
   share?: boolean;
   compact?: boolean;
   /** Deliver: show the not-set-up note about this link under the row, in its own polite region. */
@@ -94,7 +94,11 @@ function ReadyListenRow({
       share={share}
       compact={compact}
       disabledReason={copyReasonOf(options)}
-      onCopy={() => options.onCreate(LISTEN_CHOICES)}
+      onCopy={() =>
+        share
+          ? options.onCreate(LISTEN_CHOICES, { viaShare: true })
+          : options.onCreate(LISTEN_CHOICES)
+      }
     />
   );
 }

@@ -3,6 +3,7 @@ import type {
   ShareChoices,
   ShareCopiedKey,
   ShareCopyKind,
+  ShareCreateOptions,
   ShareCreateRecovery,
   ShareLinkWarning,
 } from "../../stages/deliver/shareLogic";
@@ -38,11 +39,17 @@ export type ShareFlow = {
   tunnelUnreadable: boolean;
   /** Lists the project's links again. The flow calls it as Deliver or the Invite sheet shows. */
   reload: () => void;
-  /** Makes the link the choices say (or `override`, for the listen link) and copies it. Call it from the click so the copy keeps its user gesture. */
-  create: (override?: ShareChoices) => void;
+  /** Makes the link the choices say (or `override`, for the listen link) and copies or shares it. Call it from the click so the copy keeps its user gesture. */
+  create: (override?: ShareChoices, createOptions?: ShareCreateOptions) => void;
   /** Refreshes the mix after a refused create, then makes one more create with the choices now shown. */
   refreshMix: () => void;
   copy: (
+    kind: ShareCopyKind,
+    token: string,
+    label: string,
+    text: string | null,
+  ) => void;
+  share: (
     kind: ShareCopyKind,
     token: string,
     label: string,

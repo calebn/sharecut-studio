@@ -120,11 +120,6 @@ export function InviteBody({ options, at = null }: Props) {
         >
           Review links
         </h3>
-        <p className="inv-note">
-          People who open a review link can comment, or edit if you let them.
-          Links don't expire. Stop sharing turns one off, and Undo brings it
-          back for a few seconds.
-        </p>
         <ReviewLinks
           labelledBy={reviewId}
           options={options}
@@ -141,13 +136,6 @@ export function InviteBody({ options, at = null }: Props) {
         >
           Record links
         </h3>
-        <p className="inv-note">
-          A guest link records the person who joins. A producer link lets your
-          producer listen and comment without being recorded. Record links don't
-          expire. End room in the Record stage header turns them off. An earlier
-          room that is not the Record stage's can be ended here; Undo brings it
-          back for a few seconds.
-        </p>
         <RecordLinks
           labelledBy={recordId}
           options={options}
@@ -164,10 +152,6 @@ export function InviteBody({ options, at = null }: Props) {
         >
           Listen link
         </h3>
-        <p className="inv-note">
-          For the finished episode: listeners hear the version current when you
-          first copy the link.
-        </p>
         <ListenLinkRow options={options} onStop={stopLink("listen")} />
       </section>
     </div>
