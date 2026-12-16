@@ -91,6 +91,7 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
     return region;
   });
   const returnFocusRef = useRef<HTMLElement | null>(null);
+  const preF8FocusRef = useRef<HTMLElement | null>(null);
   const progressOriginRef = useRef<HTMLElement | null>(null);
   const progressFocusRef = useRef(false);
   const stopDeferredReturn = useRef<(() => void) | null>(null);
@@ -123,6 +124,7 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
         .querySelector(`[${FEEDBACK_FOCUS_ATTRIBUTE}]`)
         ?.removeAttribute(FEEDBACK_FOCUS_ATTRIBUTE);
       returnFocusRef.current = null;
+      preF8FocusRef.current = null;
       progressOriginRef.current = null;
       progressFocusRef.current = false;
       stopDeferredReturn.current?.();
@@ -131,6 +133,7 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
     const rememberFocus = (event: FocusEvent) => {
       if (event.target instanceof HTMLElement) {
         const previous = returnFocusRef.current;
+        const f8Origin = preF8FocusRef.current;
         forgetFocus();
         if (
           portal.contains(event.target) &&
@@ -146,14 +149,20 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
             event.relatedTarget instanceof HTMLElement
               ? event.relatedTarget
               : null;
+          preF8FocusRef.current = f8Origin;
           returnFocusRef.current =
             (toast?.reverse?.share || toast?.progressJob
               ? restoreOrigin(toast.returnFocus?.() ?? null)
               : null) ??
+            restoreOrigin(f8Origin) ??
             (toast?.progressJob && related
               ? restoreOrigin(portal.contains(related) ? previous : related)
               : null) ??
             currentSheetClose(portal.parentElement);
+        } else if (portal.contains(event.target) && f8Origin) {
+          preF8FocusRef.current = f8Origin;
+          returnFocusRef.current =
+            restoreOrigin(f8Origin) ?? currentSheetClose(portal.parentElement);
         }
       }
     };
@@ -523,14 +532,28 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
   focusToastRef.current = () => {
     const root = regionRef.current;
     if (!root) return false;
+    const caller = root.ownerDocument.activeElement;
+    const prior =
+      caller instanceof HTMLElement && !portal.contains(caller) ? caller : null;
     const target =
-      root.querySelector<HTMLElement>("button:not(:disabled)") ??
-      root.querySelector<HTMLElement>(".ui-toast");
+      root.querySelector<HTMLElement>(
+        'button:not([data-toast-dismiss]):not(:disabled), [href]:not([aria-disabled="true"])',
+      ) ?? root.querySelector<HTMLElement>(".ui-toast");
     if (!target) return false;
+    if (prior) preF8FocusRef.current = prior;
     if (!target.hasAttribute("tabindex") && target.tagName !== "BUTTON") {
       target.setAttribute("tabindex", "-1");
     }
     target.focus();
+    const resolvedOrigin =
+      restoreOrigin(preF8FocusRef.current) ??
+      currentSheetClose(portal.parentElement) ??
+      restoreOrigin(
+        root.ownerDocument.querySelector<HTMLElement>(
+          'main [tabindex]:not([tabindex="-1"]), main button:not(:disabled)',
+        ),
+      );
+    returnFocusRef.current = resolvedOrigin;
     return true;
   };
   undoToastRef.current = () => {
@@ -563,11 +586,19 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
       onDismiss={() => {
         if (!toast) return;
         const held = portal.contains(document.activeElement);
+        const origin =
+          restoreOrigin(toast.returnFocus?.() ?? null) ??
+          restoreOrigin(returnFocusRef.current) ??
+          restoreOrigin(preF8FocusRef.current) ??
+          currentSheetClose(portal.parentElement) ??
+          restoreOrigin(
+            portal.ownerDocument.querySelector<HTMLElement>(
+              'main [tabindex]:not([tabindex="-1"]), main button:not(:disabled)',
+            ),
+          );
+        preF8FocusRef.current = null;
         useDawStore.getState().dismissFeedbackToast(toast.id);
-        if (held)
-          restoreOrigin(toast.returnFocus?.() ?? null)?.focus({
-            preventScroll: true,
-          });
+        if (held) origin?.focus({ preventScroll: true });
       }}
       progress={progress ?? undefined}
       onUndo={onUndo}

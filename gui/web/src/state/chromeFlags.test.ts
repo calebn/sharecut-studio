@@ -7,7 +7,6 @@ import { useDawStore } from "./dawStore";
 const FLAGS = [
   "commandPaletteOpen",
   "exportRequested",
-  "transcriptRequested",
   "hostMcpDialogOpen",
   "helpDialogOpen",
   "modelsSheetOpen",
@@ -21,7 +20,6 @@ type Flag = (typeof FLAGS)[number];
 const SETTERS: Record<Flag, string> = {
   commandPaletteOpen: "setCommandPaletteOpen",
   exportRequested: "setExportRequested",
-  transcriptRequested: "setTranscriptRequested",
   hostMcpDialogOpen: "setHostMcpDialogOpen",
   helpDialogOpen: "setHelpDialogOpen",
   modelsSheetOpen: "setModelsSheetOpen",
@@ -108,7 +106,6 @@ describe("dawStore chrome flags", () => {
       useDawStore.getState().hydrate("/tmp/ep.project.json", minimalProject());
       expect(read("transcriptFindReplaceOpen")).toBe(true);
       expect(read("exportRequested")).toBe(true);
-      expect(read("transcriptRequested")).toBe(true);
       for (const f of OTHER) expect(read(f)).toBe(true);
     });
 
@@ -120,12 +117,11 @@ describe("dawStore chrome flags", () => {
       for (const f of OTHER) expect(read(f)).toBe(true);
     });
 
-    it("drops a pending export and transcript request when the project switches", () => {
+    it("drops a pending export request when the project switches", () => {
       useDawStore.getState().hydrate("/tmp/ep.project.json", minimalProject());
       openEverything();
       useDawStore.getState().hydrate("/tmp/other.json", minimalProject());
       expect(read("exportRequested")).toBe(false);
-      expect(read("transcriptRequested")).toBe(false);
     });
   });
 });

@@ -320,7 +320,10 @@ There are three overlay primitives.
    Escape dismisses the newest message when focus is outside a field and there
    is no selection or followed person to end first (`feedback.dismiss`, last in
    the Escape order), and Escape with focus inside the card dismisses it and
-   returns focus.
+   returns focus. `F8` (`feedback.focusToast`) jumps focus to the newest
+   message's action (or to the card itself when it has none) so Escape returns
+   focus afterwards, and when the newest message has an Undo action,
+   Commands and shortcuts offers `Undo: <toast text>` (`feedback.undoToast`).
    Export (Deliver and in place) reserves result ownership before their start POST. Generic
    success waits only on the original potentially matching starts. Exact-ID
    binding replaces that generic candidate with an owned follow; only a verified

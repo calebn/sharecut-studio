@@ -71,8 +71,8 @@ export type DeliverStageProps = {
   onFindClips: () => void;
   findingClips?: boolean;
   onOpenClipInEdit: (id: string) => void;
-  onSelectChapter?: (chapter: Chapter) => void;
-  onSelectClip?: (clipId: string) => void;
+  onSelectChapter?: (chapter: Chapter | null) => void;
+  onSelectClip?: (clipId: string | null) => void;
   selectedChapterId?: string | null;
   selectedClipId?: string | null;
   onBackToOrigin?: () => void;

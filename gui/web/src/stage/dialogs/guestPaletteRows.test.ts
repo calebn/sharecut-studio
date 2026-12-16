@@ -144,6 +144,7 @@ const VIEWER_ROWS = [
   ["edit.nextOccurrence", "No other matches to jump to"],
   ["range.play", "Choose a range"],
   ["view.revealSelection", "Nothing selected"],
+  ["feedback.focusToast", "No message to dismiss"],
   ["help.guides", null],
   ["presence.unfollow", "Not following"],
 ];
@@ -167,6 +168,7 @@ const COMMENTER_ROWS = [
   ["range.comment", "Choose a range"],
   ["comment.draftAt", null],
   ["view.revealSelection", "Nothing selected"],
+  ["feedback.focusToast", "No message to dismiss"],
   ["help.guides", null],
   ["presence.unfollow", "Not following"],
 ];

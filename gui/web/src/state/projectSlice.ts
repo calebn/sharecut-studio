@@ -158,11 +158,7 @@ export const createProjectSlice: StateCreator<
     ) => {
       const prev = get();
       const samePath = prev.projectPath === projectPath;
-      const {
-        exportRequested,
-        transcriptRequested,
-        transcriptFindReplaceOpen,
-      } = chromeInitial();
+      const { exportRequested, transcriptFindReplaceOpen } = chromeInitial();
       if (!samePath) {
         timelineViewportRegistry.setVisualPan(null);
         timelineViewportRegistry.setLayoutProjection(null);
@@ -226,7 +222,6 @@ export const createProjectSlice: StateCreator<
               chrome: {
                 ...prev.chrome,
                 exportRequested,
-                transcriptRequested,
                 transcriptFindReplaceOpen,
               },
               ...waveformViewState(projectPath),

@@ -1,9 +1,10 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FeedbackToast } from "../feedback/FeedbackToast";
 import { paletteCommands } from "../stage/dialogs/commandPaletteRows";
 import { useDawStore } from "../state/dawStore";
+import { HISTORY_PREVIEW_REASON } from "../state/historyPreviewSlice";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import type { HistoryEntryId } from "../types/project";
 import { buildCommandContext, evaluateWhen } from "./context";
@@ -55,6 +56,7 @@ describe("Deliver, Editor, and Toast commands", () => {
       guestMode: null,
       guestExportGate: null,
       feedbackToast: null,
+      historyPreview: null,
     });
   });
 
@@ -117,11 +119,15 @@ describe("Deliver, Editor, and Toast commands", () => {
     });
   });
 
-  it("focuses the newest toast on F8 and exposes Undo: <toast> in the Palette", async () => {
+  it("focuses the newest toast on F8, restores focus on Escape, skips Dismiss on actionless toasts, and gates Undo in Palette", async () => {
     useDawStore
       .getState()
       .hydrate("/tmp/ep", minimalProject({ tracks: [sampleTrack()] }));
-    render(createElement(FeedbackToast));
+    const caller = document.createElement("button");
+    caller.textContent = "Caller";
+    document.body.append(caller);
+    caller.focus();
+    const view = render(createElement(FeedbackToast));
 
     act(() => {
       useDawStore.getState().announceStatus("Removed Chapter 1", {
@@ -130,12 +136,58 @@ describe("Deliver, Editor, and Toast commands", () => {
     });
 
     expect(await execute("feedback.focusToast")).toEqual({ status: "ok" });
-    expect(screen.getByRole("button", { name: "Undo" })).toHaveFocus();
+    const undoBtn = screen.getByRole("button", { name: "Undo" });
+    expect(undoBtn).toHaveFocus();
 
     const rows = paletteCommands(buildCommandContext());
     expect(rows[0]).toMatchObject({
       id: "feedback.undoToast",
       label: "Undo: Removed Chapter 1",
+      disabledReason: null,
     });
+    expect(rows.some((r) => r.id === "feedback.focusToast")).toBe(true);
+    expect(
+      paletteCommands(buildCommandContext(), "home").some(
+        (r) => r.id === "feedback.undoToast",
+      ),
+    ).toBe(false);
+
+    useDawStore.setState({
+      historyPreview: {
+        target: { entryId: "e0" as HistoryEntryId },
+        rowKey: "r0",
+        label: "Past",
+        at: null,
+        headAtOpen: "e1" as HistoryEntryId,
+        landedAtOpen: 1,
+        data: null,
+        error: null,
+      },
+    });
+    expect(paletteCommands(buildCommandContext())[0]).toMatchObject({
+      id: "feedback.undoToast",
+      disabledReason: HISTORY_PREVIEW_REASON,
+    });
+
+    fireEvent.keyDown(undoBtn, { key: "Escape" });
+    expect(caller).toHaveFocus();
+    expect(
+      paletteCommands(buildCommandContext()).some(
+        (r) => r.id === "feedback.undoToast",
+      ),
+    ).toBe(false);
+
+    act(() => {
+      useDawStore.getState().announceStatus("Episode saved", {});
+    });
+    caller.focus();
+    expect(await execute("feedback.focusToast")).toEqual({ status: "ok" });
+    const card = document.querySelector<HTMLElement>(".ui-toast");
+    expect(card).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Dismiss" })).not.toHaveFocus();
+    fireEvent.keyDown(card!, { key: "Escape" });
+    expect(caller).toHaveFocus();
+    caller.remove();
+    view.unmount();
   });
 });

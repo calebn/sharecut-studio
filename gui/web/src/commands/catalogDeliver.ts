@@ -14,7 +14,6 @@ export const DELIVER_NAV_CATALOG: Record<string, CommandDef> = {
     label: "Focus message",
     keywords: ["toast", "notification", "alert", "status"],
     when: "toastShown",
-    paletteRunnable: false,
     notes: "F8: focus the newest toast",
   },
   "feedback.undoToast": {

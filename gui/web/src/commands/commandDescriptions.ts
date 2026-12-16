@@ -171,4 +171,8 @@ export const COMMAND_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "Adds a chapter at the playhead, or a new chapter in the list when on Deliver",
   "comment.draftAt":
     "Starts a comment on the selection, or at the playhead when nothing is selected",
+  "feedback.focusToast":
+    "Moves focus to the action on the newest status message, or to the message itself",
+  "feedback.undoToast":
+    "Undoes the change reported by the newest status message",
 };

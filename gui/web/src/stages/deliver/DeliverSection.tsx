@@ -55,9 +55,7 @@ export function DeliverSection({ title, action, children, headingRef }: Props) {
         {action}
       </header>
       {topLevelBench && benchStatus ? (
-        <p className="dv-bench-status dv-note" role="status">
-          {benchStatus}
-        </p>
+        <p className="dv-bench-status dv-note">{benchStatus}</p>
       ) : null}
       {bench ? (
         <DeliverBenchHeading.Provider value={NESTED_HEADING}>

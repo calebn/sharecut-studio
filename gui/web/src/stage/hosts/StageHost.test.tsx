@@ -148,6 +148,7 @@ describe("StageHost gating", () => {
             url.endsWith("/daw/export/files?after=")
               ? {
                   revision: "first",
+                  guest_render: true,
                   files: [
                     {
                       id: "ep.mp3",

@@ -51,10 +51,10 @@ export function runFix(route: FixRoute) {
         state.setInspectorOpen(true);
       }
     }
-    runPointerCommand(
-      `stage.${route.stage}`,
-      route.section ? { section: route.section } : {},
-    );
+    runPointerCommand("stage." + route.stage, {
+      ...(route.section ? { section: route.section } : {}),
+      ...(route.target ? { target: route.target } : {}),
+    });
   }
 }
 

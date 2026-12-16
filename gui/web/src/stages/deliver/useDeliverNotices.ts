@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useDawStore } from "../../state/dawStore";
 import type { ToastState } from "../../ui";
 
@@ -8,8 +8,11 @@ export function useDeliverNotices() {
   const [toast, setToast] = useState<ToastState | null>(null);
   const [undo, setUndo] = useState<(() => void) | null>(null);
   const carried = useRef<string | null>(null);
-  const announce = (message: string) =>
-    useDawStore.getState().announceStatus(message, { toast: false });
+  const announce = useCallback(
+    (message: string) =>
+      useDawStore.getState().announceStatus(message, { toast: false }),
+    [],
+  );
   const carry = (message: string) => {
     const refusal = carried.current;
     carried.current = null;

@@ -127,7 +127,7 @@ describe("Transcript on the Deliver stage", () => {
         screen.getByRole("button", { name: "Export 2 files" }),
       ).toHaveFocus(),
     );
-    expect(useDawStore.getState().chrome.transcriptRequested).toBe(false);
+    expect(useDawStore.getState().pendingDeliverItem).toBeNull();
   });
 
   it("opens Episode file and its Transcript row for the palette command from another output", async () => {
@@ -157,16 +157,16 @@ describe("Transcript on the Deliver stage", () => {
     expect(api.exportTranscript).not.toHaveBeenCalled();
   });
 
-  it("clears a pending request when Deliver unmounts", async () => {
+  it("clears a pending transcript deep-link item on project switch", async () => {
     asHost(true);
     seedDeliverView("episode", TRANSCRIPT_OPEN);
-    const view = render(<Host />);
+    render(<Host />);
     await screen.findByText("Hello there.");
-    act(() => useDawStore.getState().setTranscriptRequested(true));
-    view.unmount();
-    await waitFor(() =>
-      expect(useDawStore.getState().chrome.transcriptRequested).toBe(false),
-    );
+    act(() => {
+      void execute("export.transcript", {}, { skipWhen: true });
+    });
+    useDawStore.getState().hydrate("/tmp/other.sharecut", minimalProject());
+    expect(useDawStore.getState().pendingDeliverItem).toBeNull();
   });
 
   it("keeps the Episode file presence note stable while the real host preview loads", async () => {

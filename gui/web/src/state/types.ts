@@ -76,7 +76,6 @@ export interface ChromeFlags {
   commandPaletteOpen: boolean;
   /** An export asked for by a command; the Deliver stage starts it and clears this. */
   exportRequested: boolean;
-  transcriptRequested: boolean;
   /** Local host MCP connect dialog (Streamable HTTP URL). */
   hostMcpDialogOpen: boolean;
   /** Host Help → diagnostics bundle dialog. */
@@ -675,7 +674,6 @@ export interface DawState extends HistoryPreviewSliceState {
   setTranscriptFindReplaceOpen: (on: boolean) => void;
   setExportRequested: (on: boolean) => void;
   setPrepareFocusTrackId: (trackId: string | null) => void;
-  setTranscriptRequested: (on: boolean) => void;
   setGuestExportGate: (gate: GuestExportGate | null) => void;
   setHostMcpDialogOpen: (on: boolean) => void;
   setHelpDialogOpen: (on: boolean, step?: HelpStep) => void;

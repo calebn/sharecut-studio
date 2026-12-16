@@ -143,13 +143,17 @@ export function paletteCommands(
   const sorted = KEYMAP_CATEGORY_ORDER.flatMap((category) =>
     rows.filter((row) => row.category === category),
   );
-  if (ctx.toastUndoMessage) {
+  if (scope !== "home" && ctx.toastUndoMessage) {
     sorted.unshift({
       id: "feedback.undoToast",
       label: `Undo: ${ctx.toastUndoMessage}`,
       category: "history",
       shortcut: null,
-      disabledReason: null,
+      description: COMMAND_DESCRIPTIONS["feedback.undoToast"],
+      disabledReason:
+        ctx.historyPreviewing && ctx.toastUndoHistory
+          ? HISTORY_PREVIEW_REASON
+          : null,
     });
   }
   return sorted;
