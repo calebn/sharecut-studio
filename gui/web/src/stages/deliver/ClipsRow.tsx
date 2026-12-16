@@ -149,7 +149,7 @@ function TrimField({
   );
 }
 
-/** Approved clips export with the episode. */
+/** Used clips export with the episode. */
 export function ClipsRow({
   clips,
   total,
@@ -329,27 +329,27 @@ export function ClipsRow({
                         data-focus-key={`clip:${clip.id}:approve`}
                       >
                         <SystemIcon name={iconOf("approve")} size={14} />
-                        Approved
+                        Used
                       </span>
                       {editable && onUnapprove ? (
                         <Button
                           data-focus-key={`clip:${clip.id}:unapprove`}
                           data-focus-then={`clip:${clip.id}:approve`}
-                          aria-label={`Unapprove ${name}`}
+                          aria-label={`Don't use ${name}`}
                           onClick={() => onUnapprove(clip.id)}
                         >
-                          Unapprove
+                          Don&apos;t use
                         </Button>
                       ) : null}
                     </>
                   ) : editable ? (
                     <Button
                       data-focus-key={`clip:${clip.id}:approve`}
-                      aria-label={`Approve ${name}`}
+                      aria-label={`Use clip ${name}`}
                       onClick={() => onApprove(clip.id)}
                     >
                       <SystemIcon name={iconOf("approve")} size={14} />
-                      Approve
+                      Use clip
                     </Button>
                   ) : null}
                   <ClipMenu

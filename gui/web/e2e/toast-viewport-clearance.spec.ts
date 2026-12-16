@@ -1,7 +1,14 @@
 import { expect, test } from "@playwright/test";
 import { openSuggestedPendingEdit } from "./pendingEdit";
+import { openPhoneTimeline, rememberInspectorDetent } from "./phoneTimeline";
+import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
-import { runPaletteCommand } from "./stageNav";
+import {
+  goToStage,
+  inspectSelection,
+  openProject,
+  runPaletteCommand,
+} from "./stageNav";
 
 test("keeps desktop feedback above the Player with a long note in the side composer", async ({
   page,
@@ -72,3 +79,77 @@ test("keeps desktop feedback above the Player with a long note in the side compo
     expect(overlapWidth * overlapHeight).toBe(0);
   });
 });
+
+for (const cell of [
+  { name: "desktop", width: 1280, height: 800, rootPx: 16, touch: false },
+  {
+    name: "phone large text",
+    width: 390,
+    height: 844,
+    rootPx: 32,
+    touch: true,
+  },
+] as const) {
+  test(`keeps the Edit chapter inspector inline refusal clear of an Undo toast (${cell.name})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: cell.width, height: cell.height });
+    await withShareableProject(async (projectPath) => {
+      if (cell.touch) await rememberInspectorDetent(page, "full");
+      await openProject(page, projectPath);
+      await setRootFontSize(page, cell.rootPx);
+      await goToStage(page, "edit");
+      if (cell.touch) await openPhoneTimeline(page);
+
+      // Add a chapter via Shift+C so a live Undo toast docks at the bottom.
+      await page.keyboard.press("Shift+C");
+      const toast = page.locator(".ui-toast-region--app .ui-toast");
+      await expect(toast).toBeVisible();
+      await expect(toast.getByRole("button", { name: "Undo" })).toBeVisible();
+
+      // Open a chapter inspector and trigger an inline empty-title refusal.
+      await page
+        .getByRole("button", { name: /^Chapter / })
+        .first()
+        .click();
+      await inspectSelection(page);
+      const inspector = page.getByRole("dialog", { name: "Inspector" });
+      await expect(inspector).toBeVisible();
+      const titleInput = inspector.getByRole("textbox", { name: "Title" });
+      await titleInput.fill("");
+      await titleInput.press("Enter");
+      const refusal = inspector.locator('[data-row="refused"]');
+      await expect(refusal).toBeVisible();
+      await refusal.scrollIntoViewIfNeeded();
+
+      // Wait for toastDock RAF layout and verify refusal hit samples are uncovered.
+      await expect
+        .poll(
+          () =>
+            refusal.evaluate((el) => {
+              const rect = el.getBoundingClientRect();
+              const toastEl = document.querySelector(
+                ".ui-toast-region--app .ui-toast",
+              );
+              if (!toastEl || rect.width === 0 || rect.height === 0) {
+                return ["missing"];
+              }
+              const xs = [0.2, 0.5, 0.8].map((f) => rect.left + rect.width * f);
+              const ys = [0.3, 0.7].map((f) => rect.top + rect.height * f);
+              const hits: string[] = [];
+              for (const x of xs) {
+                for (const y of ys) {
+                  const hit = document.elementFromPoint(x, y);
+                  if (!hit || toastEl.contains(hit) || !el.contains(hit)) {
+                    hits.push(`${Math.round(x)},${Math.round(y)}`);
+                  }
+                }
+              }
+              return hits;
+            }),
+          { timeout: 5_000 },
+        )
+        .toEqual([]);
+    });
+  });
+}

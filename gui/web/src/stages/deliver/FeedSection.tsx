@@ -4,6 +4,8 @@ import { Cover } from "../../system/Cover";
 import { Skeleton } from "../../system/Skeleton";
 import { StatusGlyph } from "../../system/StatusGlyph";
 import { StatusRow } from "../../system/StatusRow";
+import { SystemIcon } from "../../system/SystemIcon";
+import { iconOf } from "../../system/verbDisplay";
 import type {
   FeedEdit,
   FeedView,
@@ -11,13 +13,7 @@ import type {
   Fix,
   WriteRequest,
 } from "../../types/feedView";
-import {
-  Button,
-  SegmentedControl,
-  Toast,
-  type ToastState,
-  ToggleButton,
-} from "../../ui";
+import { Button, Menu, MenuItem, Toast, type ToastState } from "../../ui";
 import { useDisabledReasonNote } from "../../ui/disabledReason";
 import { toastCopy } from "../../utils/toastCatalog";
 import { DeliverSection } from "./DeliverSection";
@@ -104,6 +100,8 @@ export function FeedSection({
   onFocusFieldHandled,
 }: Props) {
   const [pane, setPane] = useState<Pane>("listing");
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [checksOpen, setChecksOpen] = useState(false);
   const [editing, setEditing] = useState<FieldKey | null>(null);
   const [asking, setAsking] = useState<FieldKey | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
@@ -309,26 +307,44 @@ export function FeedSection({
               onAction: () => openFindingSource(onOpenSource, firstSource),
             }
           : undefined;
+  const hasFindings = view.findings.length > 0;
   return (
     <DeliverSection
       title="Podcast listing"
       action={
-        <SegmentedControl label="View">
-          <ToggleButton
-            quiet
-            pressed={pane === "listing"}
-            onClick={() => setPane("listing")}
+        <Menu
+          open={moreOpen}
+          onOpenChange={setMoreOpen}
+          label="More for Show notes and feed"
+          trigger={(props) => (
+            <Button
+              {...props}
+              aria-label="More for Show notes and feed"
+              title="More"
+            >
+              <SystemIcon name={iconOf("more")} size={16} />
+            </Button>
+          )}
+        >
+          {hasFindings ? (
+            <MenuItem
+              onSelect={() => {
+                setMoreOpen(false);
+                setChecksOpen((was) => !was);
+              }}
+            >
+              {checksOpen ? "Hide checks" : `Checks (${checksSummary(view)})`}
+            </MenuItem>
+          ) : null}
+          <MenuItem
+            onSelect={() => {
+              setMoreOpen(false);
+              setPane((was) => (was === "xml" ? "listing" : "xml"));
+            }}
           >
-            Listing
-          </ToggleButton>
-          <ToggleButton
-            quiet
-            pressed={pane === "xml"}
-            onClick={() => setPane("xml")}
-          >
-            XML
-          </ToggleButton>
-        </SegmentedControl>
+            {pane === "xml" ? "Listing" : "XML"}
+          </MenuItem>
+        </Menu>
       }
     >
       <div className="fd" ref={root}>
@@ -340,6 +356,13 @@ export function FeedSection({
             action={action}
           />
         </div>
+        <FeedBlockers
+          blockers={blockers}
+          onFix={runFix}
+          blockOf={blockOf}
+          readOnly={isFeedReadOnly(access)}
+          onFocusNeed={onFocusNeed}
+        />
         {isHostFeed(access) ? null : (
           <p className="fd-access">
             {canEditFeed(access)
@@ -409,15 +432,18 @@ export function FeedSection({
             </code>
           </pre>
         )}
-        <FeedChecks
-          findings={view.findings}
-          summary={checksSummary(view)}
-          onFix={runFix}
-          blockOf={blockOf}
-          readOnly={isFeedReadOnly(access)}
-          inPlace={(fix) => fixShownInPlace(fix, view)}
-          onOpenSource={onOpenSource}
-        />
+        {checksOpen && hasFindings ? (
+          <FeedChecks
+            defaultOpen
+            findings={view.findings}
+            summary={checksSummary(view)}
+            onFix={runFix}
+            blockOf={blockOf}
+            readOnly={isFeedReadOnly(access)}
+            inPlace={(fix) => fixShownInPlace(fix, view)}
+            onOpenSource={onOpenSource}
+          />
+        ) : null}
         <div className="fd-foot">
           <p className="fd-file-status">
             <StatusGlyph state={FILE_LINE_STATE[request ?? view.file]} colon />
@@ -451,13 +477,6 @@ export function FeedSection({
             ) : null}
           </div>
           {reason.note}
-          <FeedBlockers
-            blockers={blockers}
-            onFix={runFix}
-            blockOf={blockOf}
-            readOnly={isFeedReadOnly(access)}
-            onFocusNeed={onFocusNeed}
-          />
         </div>
         {files ? <ExportedFiles {...files} /> : null}
         <Toast

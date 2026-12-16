@@ -631,4 +631,53 @@ describe("useToastDock", () => {
     expect(bottom()).toBe(36);
     unmount();
   });
+
+  it("sets --toast-sheet-clearance on .sys-inspector--phone .sys-inspector-scroll when toast rests gapPx above scroll.bottom", () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+    document.documentElement.dataset.shell = "phone";
+    vi.spyOn(window, "innerHeight", "get").mockReturnValue(844);
+    const { region } = mountRegion();
+    box("stage-frame-tabs", 792, 844);
+    const inspector = document.createElement("div");
+    inspector.className = "sys-inspector sys-inspector--phone";
+    const scroll = document.createElement("div");
+    scroll.className = "sys-inspector-scroll";
+    scroll.getBoundingClientRect = () => new DOMRect(0, 120, 390, 672);
+    inspector.append(scroll);
+    document.body.append(inspector);
+    const { unmount } = renderHook(() =>
+      useToastDock({ current: region }, true),
+    );
+    const clearance = parseFloat(
+      scroll.style.getPropertyValue("--toast-sheet-clearance"),
+    );
+    expect(clearance).toBeGreaterThan(0);
+    expect(
+      sheetToastClearancePx(
+        { top: 120, bottom: 792, left: 0, right: 390 },
+        { top: 718, bottom: 780, left: 40, right: 350 },
+        44,
+        12,
+      ),
+    ).toBe(792 - 718 + 12);
+    unmount();
+  });
+
+  it("protects a desktop inspector inline refusal row when horizontally overlapped", () => {
+    const H = window.innerHeight;
+    const { readBottom } = mountRegion();
+    box("stage-frame-player", H - 28, H);
+    const card = document.createElement("div");
+    card.className = "sys-inspector sys-inspector--card";
+    const row = document.createElement("div");
+    row.dataset.row = "refused";
+    row.getBoundingClientRect = () => new DOMRect(120, H - 90, 200, 36);
+    card.append(row);
+    document.body.append(card);
+    expect(readBottom()).toBe(98);
+  });
 });

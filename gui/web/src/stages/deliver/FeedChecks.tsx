@@ -26,6 +26,7 @@ type Props = {
   readOnly?: boolean;
   inPlace?: (fix: Fix) => boolean;
   onOpenSource?: OpenSource;
+  defaultOpen?: boolean;
 };
 
 /** Every finding, closed by default: the readiness strip already leads with the first one. */
@@ -37,10 +38,11 @@ export function FeedChecks({
   readOnly = false,
   inPlace,
   onOpenSource,
+  defaultOpen = false,
 }: Props) {
   if (findings.length === 0) return null;
   return (
-    <details className="fd-checks">
+    <details className="fd-checks" open={defaultOpen || undefined}>
       <summary>
         <SystemIcon name="chevron-down" size={14} />
         <span>Checks</span>

@@ -57,7 +57,7 @@ const meta: Meta<typeof ClipsRow> = {
       ...viewportStoryParameters.docs,
       description: {
         component:
-          "Clip ideas as cards: play, a title edited in place, the length, one to three strength bars and Approve. Approved clips export with the episode and show up as files next to it. Trim opens a waveform strip with In and Out handles, and the In and Out fields. Dragging a handle snaps to word starts and ends when the host passes words; hold Alt to move freely. Left and Right move a focused handle 10 ms, Shift 100 ms.\n\n**Motion.** Animations come later: approving fills the card border with `--motion-hover`.",
+          "Clip ideas as cards: play, a title edited in place, the length, one to three strength bars and Use clip. Used clips export with the episode and show up as files next to it. Trim opens a waveform strip with In and Out handles, and the In and Out fields. Dragging a handle snaps to word starts and ends when the host passes words; hold Alt to move freely. Left and Right move a focused handle 10 ms, Shift 100 ms.\n\n**Motion.** Animations come later: marking a clip used fills the card border with `--motion-hover`.",
       },
     },
   },
@@ -71,9 +71,9 @@ export const Suggested: Story = {
     const view = within(canvasElement);
     await expect(view.getAllByRole("img", { name: /clip$/ })).toHaveLength(3);
     await userEvent.click(
-      view.getAllByRole("button", { name: /^Approve/ })[0] as HTMLElement,
+      view.getAllByRole("button", { name: /^Use clip / })[0] as HTMLElement,
     );
-    await expect(view.getAllByText("Approved")).toHaveLength(2);
+    await expect(view.getAllByText("Used")).toHaveLength(2);
     await userEvent.click(
       view.getByRole("button", { name: "More for The boat was still there" }),
     );
@@ -146,28 +146,28 @@ export const TrimmingDark: Story = {
   globals: { theme: "dark" },
 };
 
-export const Approved: Story = {
+export const Used: Story = {
   args: { clips: CLIPS.map((clip) => ({ ...clip, approved: true })) },
   play: async ({ canvasElement }) => {
     const view = within(canvasElement);
-    await expect(view.getAllByText("Approved")).toHaveLength(3);
-    await expect(view.queryByRole("button", { name: /^Approve/ })).toBeNull();
+    await expect(view.getAllByText("Used")).toHaveLength(3);
+    await expect(view.queryByRole("button", { name: /^Use clip / })).toBeNull();
     await expect(
-      view.getAllByRole("button", { name: /^Unapprove / }),
+      view.getAllByRole("button", { name: /^Don't use / }),
     ).toHaveLength(3);
   },
 };
 
-export const UnapproveClip: Story = {
+export const UnuseClip: Story = {
   args: { clips: CLIPS.map((clip) => ({ ...clip, approved: true })) },
   play: async ({ canvasElement }) => {
     const view = within(canvasElement);
     await userEvent.click(
-      view.getAllByRole("button", { name: /^Unapprove / })[0] as HTMLElement,
+      view.getAllByRole("button", { name: /^Don't use / })[0] as HTMLElement,
     );
-    await expect(view.getAllByText("Approved")).toHaveLength(2);
+    await expect(view.getAllByText("Used")).toHaveLength(2);
     await expect(
-      view.getAllByRole("button", { name: /^Approve / }),
+      view.getAllByRole("button", { name: /^Use clip / }),
     ).toHaveLength(1);
   },
 };

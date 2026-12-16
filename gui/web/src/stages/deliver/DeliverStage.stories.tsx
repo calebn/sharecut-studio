@@ -288,7 +288,9 @@ export const Failed: Story = {
   play: playInCanvas(async ({ canvasElement, args }) => {
     const view = within(canvasElement);
     await expect(view.getByText("Export failed")).toBeInTheDocument();
-    await userEvent.click(view.getByRole("button", { name: /^Export/ }));
+    await userEvent.click(
+      view.getByRole("button", { name: /^Try again to export$/ }),
+    );
     await expect(args.onExport).toHaveBeenCalledOnce();
   }),
 };

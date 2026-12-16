@@ -35,7 +35,7 @@ test("Deliver bench keeps visible focus on height shrink and names output rows",
         return target.top >= box.top && target.bottom <= box.bottom;
       });
     expect(await visible()).toBe(true);
-    await page.setViewportSize({ width: 1280, height: 500 });
+    await page.setViewportSize({ width: 1280, height: 610 });
     await expect.poll(visible).toBe(true);
     await expect(control).toBeFocused();
     expect(await bench.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);

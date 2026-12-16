@@ -234,7 +234,12 @@ describe("Export on the Deliver stage", () => {
       const readiness = await screen.findByRole("button", {
         name: "Export episode",
       });
-      await user.click(screen.getByText("Checks"));
+      await user.click(
+        screen.getByRole("button", { name: "More for Show notes and feed" }),
+      );
+      await user.click(
+        await screen.findByRole("menuitem", { name: /^Checks \(/ }),
+      );
       const check = screen.getByRole("button", {
         name: "Export episode: Export the episode to supply the audio.",
       });

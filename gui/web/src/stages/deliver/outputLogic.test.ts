@@ -213,7 +213,7 @@ describe("the Episode file row", () => {
       episode({ exportState: { phase: "failed", cause: "Disk full" } }),
     ).toMatchObject({
       state: "failed",
-      status: "Export failed · try Export again",
+      status: "Export failed · Disk full",
       attention: "act",
     });
     expect(episode({})).toMatchObject({
@@ -225,7 +225,7 @@ describe("the Episode file row", () => {
     expect(
       episode({ exportState: { ...DONE, phase: "unconfirmed" } }),
     ).toMatchObject({
-      state: "done",
+      state: "queued",
       status: "Current export settings could not be checked",
       attention: "wait",
     });
@@ -737,6 +737,45 @@ describe("nextOutput", () => {
     ];
     for (const hold of holds)
       expect(next({ ...hold, listen: NONE, clips: ideas })).toBeNull();
+    const unconfirmedRows = outputRows(
+      facts({
+        exportState: { ...DONE, phase: "unconfirmed" },
+        listen: NONE,
+      }),
+    );
+    expect(unconfirmedRows.find((r) => r.id === "listen")).toMatchObject({
+      attention: "none",
+    });
+  });
+
+  it("shows non-model export blockers on the Episode file row and marks Episode next", () => {
+    expect(
+      episode({
+        exportState: { phase: "never" },
+        exportBlocker: "Choose a format first.",
+      }),
+    ).toMatchObject({
+      state: "needs-you",
+      status: "Choose a format first",
+      attention: "act",
+    });
+    expect(
+      next({
+        exportState: DONE,
+        exportBlocker: "Remove unavailable formats before exporting.",
+        listen: NONE,
+      }),
+    ).toBe("episode");
+    expect(
+      episode({
+        exportState: { phase: "never" },
+        exportBlocker: "Wait for the settings to load.",
+      }),
+    ).toMatchObject({
+      state: "queued",
+      status: "Checking export settings",
+      attention: "wait",
+    });
   });
 
   it("marks the Listen link once the export is current and no link is live", () => {

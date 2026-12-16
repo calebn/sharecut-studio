@@ -40,7 +40,10 @@ it("shows why both export fixes wait and leaves other Feed commands available", 
   const { container, rerender } = render(
     <FeedSection {...props} exportBlockedReason={reason} />,
   );
-  await user.click(screen.getByText("Checks"));
+  await user.click(
+    screen.getByRole("button", { name: "More for Show notes and feed" }),
+  );
+  await user.click(await screen.findByRole("menuitem", { name: /^Checks \(/ }));
   for (const button of [readiness(), check()]) {
     expect(button).toBeDisabled();
     expect(button).toHaveAccessibleDescription(reason);
@@ -83,7 +86,10 @@ it("keeps the inaccessible readiness action hidden and the editor check access r
     />,
   );
   expect(screen.queryByRole("button", { name: "Export episode" })).toBeNull();
-  await user.click(screen.getByText("Checks"));
+  await user.click(
+    screen.getByRole("button", { name: "More for Show notes and feed" }),
+  );
+  await user.click(await screen.findByRole("menuitem", { name: /^Checks \(/ }));
   expect(check()).toBeDisabled();
   expect(check()).toHaveAccessibleDescription("Only the host can change this.");
 });

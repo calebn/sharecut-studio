@@ -477,7 +477,7 @@ export function EpisodeFile({
             action={
               onCancel
                 ? {
-                    label: "Cancel",
+                    label: "Cancel export",
                     onAction: onCancel,
                     disabledReason: exportState.cancelReason,
                     focusKey: "export:cancel",
