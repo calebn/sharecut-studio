@@ -262,7 +262,7 @@ lockfile location needs a new `updates` entry in the same change. Workflow and
 Dependabot YAML contract tests load files through `tests/github_yaml.py`
 (`load_github_yaml`), which restores the `on:` key PyYAML 1.1 parses as `True`.
 
-The `/gui/web` npm entry holds the `stylelint` and `stylelint-config-standard` majors back until `stylelint-declaration-strict-value` allows stylelint 18. The reason and the removal check are in the comment above the `ignore` block in `.github/dependabot.yml`.
+The `/gui/web` npm entry holds the `stylelint` and `stylelint-config-standard` majors back until `stylelint-declaration-strict-value` allows stylelint 18. The reason and the removal check are in the comment above the `ignore` block in `.github/dependabot.yml`. The same file also holds `@playwright/test` minors, `jsdom` 31.2 and later, `windows-core` above 0.62 and `opentelemetry-api` 1.46 and later, each with its reason and removal condition beside the entry.
 
 The `frontend-suite` job in `.github/workflows/test.yml` runs `npm audit --omit=dev
 --audit-level=high` right after `npm ci`. It is advisory only (`continue-on-error:
