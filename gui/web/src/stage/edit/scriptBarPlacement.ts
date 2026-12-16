@@ -219,6 +219,7 @@ export function placeClearOfExclusion({
   margin,
   gap,
   clearTop,
+  prefer = "above",
 }: {
   anchor: AnchorRect;
   panel: PanelSize;
@@ -230,12 +231,13 @@ export function placeClearOfExclusion({
   margin: number;
   gap: number;
   clearTop: number;
+  prefer?: "below" | "above";
 }): { placed: AnchoredPlacement; avail: number | null } {
   const naturalPanel = {
     width: Math.max(naturalWidth, panel.width),
     height: panel.height,
   };
-  const options = { margin, gap, align: "center" as const, clearTop };
+  const options = { margin, gap, align: "center" as const, prefer, clearTop };
   const placed = placeAnchoredExcluding(
     anchor,
     naturalPanel,

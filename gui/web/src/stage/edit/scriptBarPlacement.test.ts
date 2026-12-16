@@ -433,6 +433,25 @@ describe("placeClearOfExclusion", () => {
     expect(result.placed.left + 420).toBeLessThanOrEqual(findBox.left);
   });
 
+  it("keeps the floating ActionBar default prefer='above' when room exists above the anchor", () => {
+    const tallAnchor = box(220, 340, 260, 120);
+    const result = placeClearOfExclusion({
+      anchor: tallAnchor,
+      panel: { width: 320, height: 80 },
+      naturalWidth: 320,
+      viewport,
+      excluded: [findBox, corner],
+      avoidBox: findBox,
+      within,
+      margin: GAP_PX,
+      gap: GAP_PX,
+      clearTop: 180,
+    });
+    expect(result.avail).toBeNull();
+    expect(result.placed.side).toBe("above");
+    expect(result.placed.top + 80).toBeLessThanOrEqual(tallAnchor.top - GAP_PX);
+  });
+
   it("caps avail and shifts left of FindBar when a wide Show selection bar would cross Replace", () => {
     const first = placeClearOfExclusion({
       anchor,
