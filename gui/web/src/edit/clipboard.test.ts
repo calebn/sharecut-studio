@@ -201,6 +201,23 @@ describe("selectionClipboard", () => {
     expect(JSON.parse(JSON.stringify(guest))).not.toHaveProperty("gain_db");
   });
 
+  it("keeps auto_reduction: false in its extract, and omits it when enabled", () => {
+    const project = sampleProject();
+    const host = project.clips?.tracks.host?.[0];
+    if (!host) {
+      throw new Error("sample project has a host clip");
+    }
+    host.auto_reduction = false;
+    const extracts = extractClipsInRange(project, 1, 3, KEEP_CLIP_FADES);
+    expect(extracts.find((e) => e.track_id === "host")?.auto_reduction).toBe(
+      false,
+    );
+    const guest = JSON.parse(
+      JSON.stringify(extracts.find((e) => e.track_id === "guest")),
+    );
+    expect(guest).not.toHaveProperty("auto_reduction");
+  });
+
   it("keeps a clip's fade curves in its extract, and omits linear or unknown ones", () => {
     const project = sampleProject();
     const host = project.clips?.tracks.host?.[0];

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from pydantic import StrictBool
+
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.coded_error import CodedError
 
@@ -12,7 +14,7 @@ from podcast_mcp.util.coded_error import CodedError
 class ClipAutoReductionBaseline:
     """Saved auto_reduction flag captured when a clip edit began."""
 
-    auto_reduction: bool
+    auto_reduction: StrictBool
 
 
 class ClipAutoReductionChangedError(CodedError, ValueError):
