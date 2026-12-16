@@ -16,14 +16,17 @@ def session_upload_facts(
 ) -> tuple[set[int], list[dict[str, Any]], list[dict[str, Any]]]:
     """The session's tombstoned takes, keeper segments and room-tone rows; empty when unreadable."""
     try:
-        return (
-            uploader.tombstoned_takes(session_id),
-            uploader.status(session_id=session_id)["segments"],
-            uploader.room_tone_status(session_id=session_id),
-        )
+        tombstones = uploader.tombstoned_takes(session_id)
+        segments = uploader.status(session_id=session_id)["segments"]
     except Exception:
         log.debug("Could not read upload status for record session %s", session_id, exc_info=True)
         return set(), [], []
+    try:
+        room_tone = uploader.room_tone_status(session_id=session_id)
+    except Exception:
+        log.debug("Could not read room tone for record session %s", session_id, exc_info=True)
+        room_tone = []
+    return tombstones, segments, room_tone
 
 
 def room_tone_summary(row: Mapping[str, Any], track_id: str | None) -> dict[str, Any] | None:

@@ -1360,12 +1360,15 @@ A bed a session recorded stays in the room's upload store after it lands, so the
 
 | Case | Result |
 |------|--------|
-| Source | The row's acknowledged WAV once its SHA-256 matches the row, else the copy already in `raw/room-tone/{session}/{participant}.wav` when it matches. |
-| Done | The copy, the registration on the track and its bed source, and the History step commit together. Undo restores the earlier bed and source. The upload row is marked `landed` afterwards, which also clears a failed land. |
+| Source | The row's acknowledged WAV once its SHA-256 matches the row, else a copy already in `raw/` when it matches. The copy is written to `raw/room-tone/{session}/{participant}-{sha12}.wav` (a new file for each bed, never over the landed `{participant}.wav`) and hashed after copying. |
+| Done | The registration on the track and its bed source is one History step; Undo puts the earlier bed back with its bytes. The upload row is marked `landed` afterwards, which also clears a failed land, and stays `landed` after Undo. |
 | `no_bed` | The person recorded no acknowledged bed in that session. |
 | `bed_missing` | Neither the acknowledged WAV nor the raw copy is on disk. |
-| `bed_changed` | The file on disk no longer matches the SHA-256 the room recorded; nothing is copied. |
-| `already_current` | The track already holds that exact bed. |
+| `bed_changed` | The file, or its copy, no longer matches the SHA-256 the room recorded; a copy this command made is removed. |
+| `already_current` | The track already holds that exact bed; a failed upload row is marked `landed`. |
+| `no_track` | The session matched no track to that person and no track was named. |
+| `missing_track` | The named or matched track is not in the project. |
+| `not_dialogue_track` | The track is not a dialogue track. |
 
 The host's session list (`GET /api/record/sessions`) names each person's kept bed as `room_tone: {state, track_id}` (`sending` before it lands, `saved` once landed, `failed` when its land failed) so the picker has something to list.
 

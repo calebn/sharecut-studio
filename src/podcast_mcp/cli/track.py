@@ -54,8 +54,9 @@ def room_tone_replace_cmd(
 ) -> None:
     """Give a track the room tone a record session kept, in one undo step.
 
-    The reply says why when the session has no bed, the file is gone or changed, or the track
-    already has it. Undo restores the earlier bed.
+    The reply says why with one of ``no_bed``, ``bed_missing``, ``bed_changed``,
+    ``already_current``, ``no_track`` (no matched track and no --track), ``missing_track`` or
+    ``not_dialogue_track``. Undo restores the earlier bed.
     """
     payload = {"session_id": session, "participant_id": participant}
     if track is not None:

@@ -16,7 +16,7 @@ from podcast_mcp.services.record.landing import (
     record_source_id,
 )
 from podcast_mcp.services.record.landing_math import record_source_prefix
-from podcast_mcp.services.record.landing_room_tone import room_tone_raw_rel
+from podcast_mcp.services.record.landing_room_tone import is_session_bed, room_tone_raw_rel
 from podcast_mcp.services.record.mutation import submit_record_mutation
 from podcast_mcp.services.record.service import RecordSessionService
 from podcast_mcp.services.record.state import RecordSnapshot, find_participant
@@ -283,7 +283,8 @@ def _on_timeline(project: EpisodeProject, session_id: str, participant_id: str) 
 
 
 def _has_placed_bed(project: EpisodeProject, session_id: str, participant_id: str) -> bool:
-    bed = room_tone_raw_rel(session_id, participant_id)
     return any(
-        track.room_tone is not None and track.room_tone.path == bed for track in project.tracks
+        track.room_tone is not None
+        and is_session_bed(track.room_tone.path, session_id, participant_id)
+        for track in project.tracks
     )

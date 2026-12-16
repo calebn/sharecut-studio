@@ -19,6 +19,7 @@ export function RoomToneFromSession({
         {(control) => (
           <select
             {...control}
+            className="track-sheet-select"
             value={bed ? bed.key : ""}
             disabled={disabledReason !== undefined}
             onChange={(event) => setPicked(event.target.value)}

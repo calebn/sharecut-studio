@@ -43,8 +43,9 @@ def replace_room_tone_bed_tool(
     names the track; left out, it is the track the session's landing matched ``participant_id``
     to. The reply says ``replaced: true`` with the new ``path`` and the ``previous_path``, or
     ``replaced: false`` with a ``reason``: ``no_bed`` (nothing was recorded), ``bed_missing``
-    (the file is gone), ``bed_changed`` (it changed on disk) or ``already_current``. Undo
-    restores the earlier bed.
+    (the file is gone), ``bed_changed`` (it changed on disk), ``already_current``,
+    ``no_track`` (no matched track and no ``track_id``), ``missing_track`` or
+    ``not_dialogue_track``. Undo restores the earlier bed.
     """
     payload = {"session_id": session_id, "participant_id": participant_id}
     if track_id is not None:

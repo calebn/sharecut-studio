@@ -505,6 +505,7 @@ html[data-shell="phone"] .modifier-footer-actions .ui-segmented {
 @media (pointer: coarse) {
   .sys-inline-edit.inspector-text-field,
   .track-sheet-switch,
+  .track-sheet-select,
   .track-sheet-action {
     min-block-size: var(--touch-min);
   }
@@ -517,6 +518,7 @@ html[data-shell="phone"] .modifier-footer-actions .ui-segmented {
 html[data-shell="phone"] .sys-inspector .sys-scrub-box,
 html[data-shell="phone"] .sys-inline-edit.inspector-text-field,
 html[data-shell="phone"] .track-sheet-switch,
+html[data-shell="phone"] .track-sheet-select,
 html[data-shell="phone"] .track-sheet-action {
   min-block-size: var(--touch-min);
 }
