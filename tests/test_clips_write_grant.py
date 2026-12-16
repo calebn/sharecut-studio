@@ -400,7 +400,6 @@ def test_batch_social_clip_commands_validation_and_guest_gates() -> None:
     assert "ApproveSocialClips" in HOST_ONLY_DOCUMENT_COMMANDS
     assert "RejectSocialClips" in EDIT_COMMANDS
 
-    authorize_document_command(None, "ApproveSocialClips")
     for role in ("editor", "commenter", "viewer"):
         with pytest.raises(PermissionError):
             authorize_document_command(capabilities_for_role(role), "ApproveSocialClips")

@@ -231,7 +231,6 @@ HOST_ONLY_HISTORY_COMMANDS = (
 def test_go_back_and_snapshot_commands_are_host_only_and_validate_payloads() -> None:
     for cmd in HOST_ONLY_HISTORY_COMMANDS:
         assert cmd in HOST_ONLY_DOCUMENT_COMMANDS
-        authorize_document_command(None, cmd)
         for role in ("editor", "commenter", "viewer"):
             with pytest.raises(PermissionError):
                 authorize_document_command(capabilities_for_role(role), cmd)

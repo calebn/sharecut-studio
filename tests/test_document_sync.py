@@ -1786,7 +1786,6 @@ def test_authorize_document_command_caps():
         authorize_document_command,
     )
 
-    authorize_document_command(None, "SetEnvelope")
     authorize_document_command(capabilities_for_role("editor"), "ApproveEdits")
     authorize_document_command(capabilities_for_role("editor"), "SetEffectBypass")
     authorize_document_command(capabilities_for_role("commenter"), "SuggestPendingEdit")

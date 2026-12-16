@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import contextvars
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import quote
@@ -47,6 +47,7 @@ from podcast_mcp.services.collaboration.share_capabilities import (
 )
 from podcast_mcp.services.document import EditService
 from podcast_mcp.services.document_sync import (
+    PROGRAMMATIC_COMMAND,
     DocumentCommand,
     DocumentSyncService,
     actor_class,
@@ -455,7 +456,11 @@ def test_document_submit_persists_audit_stamp_for_every_actor_kind(
     if isinstance(actor, System):
         reply = _system_comment(minimal_project, actor)
     else:
-        reply = svc.submit(cmd, actor=actor)
+        reply = svc.submit(
+            cmd,
+            actor=actor,
+            trusted_context=replace(PROGRAMMATIC_COMMAND, share_checked_comment=True),
+        )
     seq = int(reply["server_seq"])
 
     audit = reply["command"]["audit"]

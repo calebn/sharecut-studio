@@ -91,6 +91,7 @@ from podcast_mcp.services.document import WaveformSnapWindow
 from podcast_mcp.services.document_sync import (
     TrustedCommandContext,
     ViewProjection,
+    authorize_document_command,
     document_command_types_for_caps,
     document_poll_meta,
     edit_commands_allowed,
@@ -2676,6 +2677,7 @@ def share_add_comment(
     comment_id: str | None = None,
 ) -> Mapping[str, Any]:
     row, ws = open_share_workspace(token)
+    authorize_document_command(row.get("capabilities") or [], "AddComment")
     stored_id = guest_post_id(row, comment_id)
     who = guest_display_name(author)
     return submit_guest_comment_command(
@@ -2709,6 +2711,7 @@ def share_add_reply(
     reply_id: str | None = None,
 ) -> Mapping[str, Any]:
     row, ws = open_share_workspace(token)
+    authorize_document_command(row.get("capabilities") or [], "AddReply")
     if comment_id.startswith("g-") and _CLIENT_POST_ID_RE.fullmatch(comment_id[2:]):
         comment_id = f"g-{row['id']}-{comment_id[2:]}"
     stored_id = guest_post_id(row, reply_id)
@@ -2740,6 +2743,7 @@ def share_set_action_done(
 ) -> Mapping[str, Any]:
     """Toggle a comment action item (requires ``action`` capability)."""
     row, ws = open_share_workspace(token)
+    authorize_document_command(row.get("capabilities") or [], "SetActionDone")
     who = guest_display_name(by)
     return submit_guest_comment_command(
         ws,

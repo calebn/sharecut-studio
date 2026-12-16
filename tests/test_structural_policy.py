@@ -91,7 +91,7 @@ def _structural(caps):
     return structural_mode(open_gate(guest_actor(caps), "SplitAtTime", None))
 
 
-def test_resolve_structural_mode():
+def test_structural_mode():
     assert structural_mode(HOST_GATE) is StructuralMutationMode.APPLY
     assert _structural(capabilities_for_role("editor")) is StructuralMutationMode.APPLY
     assert _structural(capabilities_for_role("commenter")) is StructuralMutationMode.PROPOSE

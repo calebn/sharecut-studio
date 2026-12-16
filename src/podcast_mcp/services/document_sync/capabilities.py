@@ -27,6 +27,10 @@ STRUCTURAL_COMMANDS: frozenset[str] = commands_in_family("structural")
 
 COMMENT_COMMANDS: frozenset[str] = commands_in_family("comments")
 
+SHARE_CHECKED_COMMENT_TYPES: frozenset[str] = frozenset(
+    t for t in COMMENT_COMMANDS if COMMANDS[t].guest_capability is not None
+)
+
 HOST_ONLY_DOCUMENT_COMMANDS: frozenset[str] = frozenset(
     t for t, spec in COMMANDS.items() if spec.host_only_reason is not None
 )
@@ -73,16 +77,10 @@ def edit_commands_allowed(caps: list[str] | None) -> bool:
 
 
 def authorize_document_command(
-    caps: Collection[str] | None,
+    caps: Collection[str],
     command_type: str,
 ) -> Verdict:
-    """Raise PermissionError if *caps* do not allow *command_type*.
-
-    ``caps is None`` means host / unrestricted (always allowed).
-    """
-    if caps is None:
-        return Verdict.ALLOW
-    found = guest_verdict(caps, command_type)
+    found = Verdict.REFUSE if command_type not in COMMANDS else guest_verdict(caps, command_type)
     if found is Verdict.REFUSE:
         raise CodedPermissionError(
             f"share capabilities do not allow document command: {command_type}",
@@ -99,7 +97,7 @@ def stamp_guest_payload(command_type: str, payload: Mapping[str, Any]) -> Mappin
 
 
 def authorize_document_payload(
-    caps: Collection[str] | None,
+    caps: Collection[str],
     command_type: str,
     payload: dict[str, Any],
 ) -> None:
@@ -108,11 +106,8 @@ def authorize_document_payload(
     A room tone fill without a range (no ``start_sec``/``end_sec``) is host-only; a guest
     Editor fills an explicit range. A guest edits only this episode's listing values
     (an episode row a person may pin), never the show's (``channel.*``). An effect ``model`` param names a host file
-    and is host-only. Effect params are checked against the effect's schema. ``caps is None``
-    means host / unrestricted (always allowed).
+    and is host-only. Effect params are checked against the effect's schema.
     """
-    if caps is None:
-        return
     if command_type in {"SetFeedField", "ClearFeedField"}:
         from podcast_mcp.feed.fields import guest_pinnable, lookup
 

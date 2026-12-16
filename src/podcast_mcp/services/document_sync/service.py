@@ -37,7 +37,6 @@ from podcast_mcp.services.document import (
 )
 from podcast_mcp.services.document_sync import service_results as sr
 from podcast_mcp.services.document_sync.actor import (
-    audit_author,
     audit_kind,
 )
 from podcast_mcp.services.document_sync.applied_snapshots import (
@@ -70,7 +69,7 @@ from podcast_mcp.services.document_sync.handlers.comments import (
     guest_comment_repeat,
     guest_repeat_reply,
 )
-from podcast_mcp.services.document_sync.policy import HOST_GATE, Gate, open_gate
+from podcast_mcp.services.document_sync.policy import Gate, open_gate
 from podcast_mcp.services.document_sync.projection_types import (
     ViewProjection,
     parse_view_projection,
@@ -854,7 +853,12 @@ class DocumentSyncService:
         trusted_context: TrustedCommandContext,
         include_snapshot: bool = True,
     ) -> sr.DocumentSubmitResult:
-        gate = open_gate(actor, command.type, intent)
+        gate = open_gate(
+            actor,
+            command.type,
+            intent,
+            share_checked_comment=trusted_context.share_checked_comment,
+        )
         if isinstance(actor, Guest):
             from podcast_mcp.services.document_sync.capabilities import (
                 authorize_document_payload,
@@ -948,7 +952,7 @@ class DocumentSyncService:
             file_after = _file_wire(self.ws.loaded_file_revision)
             audit = CommandAudit(
                 actor_kind=audit_kind(actor),
-                actor_author=audit_author(actor),
+                actor_author=gate.audit_author,
                 outcome="unchanged" if result_payload.get("unchanged") is True else "applied",
                 file_before={"mtime_ns": file_before["mtime_ns"], "size": file_before["size"]}
                 if file_before
@@ -1069,7 +1073,7 @@ class DocumentSyncService:
         self,
         command: DocumentCommand,
         *,
-        gate: Gate = HOST_GATE,
+        gate: Gate,
         trusted_context: TrustedCommandContext = PROGRAMMATIC_COMMAND,
     ) -> Mapping[str, Any]:
         from podcast_mcp.services.document_sync.capabilities import STRUCTURAL_COMMANDS
@@ -1081,6 +1085,7 @@ class DocumentSyncService:
             must_skip_unsure_suggested,
             range_mode,
             range_reason,
+            refuse_unchecked_own,
             structural_mode,
         )
 
@@ -1100,6 +1105,7 @@ class DocumentSyncService:
 
             validated = dict(validate_payload(command.type, command.payload))
             command = replace(command, payload=validated)
+        refuse_unchecked_own(gate, command.type)
         if command.type == "UpdatePendingEdit":
             edit_id = command.payload.get("id")
             target = next((e for e in self.ws.project.edit_decisions if e.id == edit_id), None)
@@ -1137,7 +1143,7 @@ class DocumentSyncService:
         if command.type in STRUCTURAL_COMMANDS:
             payload["_structural_mode"] = structural_mode(gate).value
         if command.type in AUTHORED_COMMANDS:
-            payload["_author"] = gate.author
+            payload["_author"] = gate.edit_author
         attach_guest_comment_context(command.type, payload, trusted_context)
         if payload.get(OVERRIDE_FLAG) is True and gate.guest and not gate.guest_editor:
             raise CodedPermissionError(
@@ -1146,7 +1152,7 @@ class DocumentSyncService:
             )
         try:
             with audio_check_override(
-                gate.author or command.client_id,
+                gate.audit_author or command.client_id,
                 command.role,
                 enabled=payload.get(OVERRIDE_FLAG) is True,
             ):
@@ -1180,7 +1186,7 @@ class DocumentSyncService:
         command: DocumentCommand,
         *,
         base_server_seq: int,
-        gate: Gate = HOST_GATE,
+        gate: Gate,
         trusted_context: TrustedCommandContext = PROGRAMMATIC_COMMAND,
     ) -> Mapping[str, Any]:
         """Apply ``command``, saving it as ``document_sync.last_command`` on the same commit.
