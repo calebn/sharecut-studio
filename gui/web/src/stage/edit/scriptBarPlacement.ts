@@ -1,8 +1,9 @@
-import type {
-  AnchoredPlacement,
-  AnchorRect,
-  PanelSize,
-  PlacementViewport,
+import {
+  type AnchoredPlacement,
+  type AnchorRect,
+  type PanelSize,
+  type PlacementViewport,
+  placeAnchoredExcluding,
 } from "../../ui/anchoredPlacement";
 
 export type ScriptBarInput = {
@@ -195,4 +196,80 @@ export function placeScriptBar(input: ScriptBarInput): AnchoredPlacement {
   const spot =
     fits ?? (lastTop === undefined ? last : { left: beside, top: lastTop });
   return placed(spot.left, spot.top, "dock");
+}
+
+function rectsOverlap(a: AnchorRect, b: AnchorRect): boolean {
+  return (
+    a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+  );
+}
+
+/**
+ * Places a timeline-anchored bar clear of `excluded`, narrowing `avail` when
+ * its natural width would cross into `avoidBox` (such as an open Script FindBar).
+ */
+export function placeClearOfExclusion({
+  anchor,
+  panel,
+  naturalWidth,
+  viewport,
+  excluded,
+  avoidBox,
+  within,
+  margin,
+  gap,
+  clearTop,
+}: {
+  anchor: AnchorRect;
+  panel: PanelSize;
+  naturalWidth: number;
+  viewport: PlacementViewport;
+  excluded: readonly AnchorRect[];
+  avoidBox: AnchorRect;
+  within: AnchorRect;
+  margin: number;
+  gap: number;
+  clearTop: number;
+}): { placed: AnchoredPlacement; avail: number | null } {
+  const naturalPanel = {
+    width: Math.max(naturalWidth, panel.width),
+    height: panel.height,
+  };
+  const options = { margin, gap, align: "center" as const, clearTop };
+  const placed = placeAnchoredExcluding(
+    anchor,
+    naturalPanel,
+    viewport,
+    excluded,
+    within,
+    options,
+  );
+  const placedWidth = Math.min(naturalPanel.width, placed.maxWidth);
+  const placedHeight = Math.min(naturalPanel.height, placed.maxHeight);
+  const naturalRect: AnchorRect = {
+    left: placed.left,
+    top: placed.top,
+    right: placed.left + placedWidth,
+    bottom: placed.top + placedHeight,
+  };
+  if (!rectsOverlap(naturalRect, avoidBox)) {
+    return { placed, avail: null };
+  }
+  const leftEdge = Math.max(viewport.left, within.left) + margin;
+  const room = Math.floor(avoidBox.left - gap - leftEdge);
+  if (room <= 0) {
+    return { placed, avail: null };
+  }
+  const fitted = placeAnchoredExcluding(
+    anchor,
+    { width: Math.min(panel.width, room), height: panel.height },
+    viewport,
+    excluded,
+    within,
+    options,
+  );
+  return {
+    placed: { ...fitted, maxWidth: Math.min(fitted.maxWidth, room) },
+    avail: naturalPanel.width > room ? room : null,
+  };
 }

@@ -404,3 +404,56 @@ test("Find bar keeps Close find paired on two rows at 200% text on desktop", asy
     await expectPageAxeClean(page, ".sys-script");
   });
 });
+
+test("floating ActionBar with Show selection stays clear of FindBar Replace row at 200% text", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await withShareableProject(async (projectPath) => {
+    await openProject(page, projectPath);
+    await openScript(page);
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "32px";
+    });
+    await page.getByRole("button", { name: "Find in transcript" }).click();
+    const find = page.getByRole("search", { name: "Find in transcript" });
+    await find.getByRole("searchbox", { name: "Find", exact: true }).fill("a");
+    await find.getByRole("button", { name: "Show replace" }).click();
+    await expect(
+      find.getByRole("textbox", { name: "Replace with" }),
+    ).toBeVisible();
+
+    await find.getByRole("button", { name: /^Select all / }).click();
+    const bar = page.getByRole("group", { name: "Selection actions" });
+    await expect(bar).toBeVisible();
+
+    // Zoom and pan the timeline so the selected range leaves the viewport and Show selection appears.
+    const zoomIn = page.getByRole("button", { name: "Zoom in" });
+    for (let i = 0; i < 6; i++) await zoomIn.click();
+    await page.evaluate(() => {
+      const scroll = document.querySelector<HTMLElement>(".timeline-scroll");
+      if (scroll) scroll.scrollLeft = scroll.scrollWidth;
+    });
+    await expect(
+      bar.getByRole("button", { name: "Show selection" }),
+    ).toBeVisible();
+
+    const overlap = await page.evaluate(() => {
+      const findEl = document.querySelector(".sys-edit-find");
+      const toolbar = [...document.querySelectorAll('[role="group"]')].find(
+        (el) => el.getAttribute("aria-label") === "Selection actions",
+      );
+      if (!toolbar || !findEl) return null;
+      const a = toolbar.getBoundingClientRect();
+      const b = findEl.getBoundingClientRect();
+      return (
+        a.left < b.right &&
+        a.right > b.left &&
+        a.top < b.bottom &&
+        a.bottom > b.top
+      );
+    });
+    expect(overlap).toBe(false);
+    await expectPageAxeClean(page, ".edit-workspace");
+  });
+});

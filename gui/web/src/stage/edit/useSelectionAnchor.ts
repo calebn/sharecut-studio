@@ -12,6 +12,7 @@ import { useDawStore } from "../../state/dawStore";
 import type { Selection } from "../../types/project";
 import {
   type AnchorRect,
+  areaRects,
   type PanelPlacer,
   visualViewportBox,
 } from "../../ui/anchoredPlacement";
@@ -21,11 +22,12 @@ import { useResizeObserver } from "../../ui/useResizeObserver";
 import { timelineChromeBottom } from "../../utils/timelineChrome";
 import { timelineHeaderOffsetWidth } from "../../utils/timelineViewport";
 import {
+  scriptChromeBoxes,
   scriptRegion,
   scriptSelectionBox,
   scriptWordAt,
 } from "./scriptBarAnchor";
-import { placeScriptBar } from "./scriptBarPlacement";
+import { placeClearOfExclusion, placeScriptBar } from "./scriptBarPlacement";
 import { timelineCorner } from "./timelineCorner";
 
 const esc = (value: string) => CSS.escape(value);
@@ -188,6 +190,7 @@ export function useSelectionAnchor(
 ): SelectionAnchor {
   const ref = useRef<HTMLElement | null>(null);
   const excludeRef = useRef<HTMLElement | null>(null);
+  const findExcludeRef = useRef<HTMLElement | null>(null);
   const withinRef = useRef<HTMLElement | null>(null);
   const [state, setState] = useState({ pinned: false, lost: false });
   const rangeSelected = selection?.kind === "range";
@@ -197,6 +200,7 @@ export function useSelectionAnchor(
   }>({ node: null, forRange: false });
   const { node } = located;
   const [excluded, setExcluded] = useState<HTMLElement | null>(null);
+  const [findExcluded, setFindExcluded] = useState<HTMLElement | null>(null);
   const { project, zoomPxPerSec } = useDawStore(
     useShallow((s) => ({ project: s.project, zoomPxPerSec: s.zoomPxPerSec })),
   );
@@ -206,6 +210,10 @@ export function useSelectionAnchor(
       const found =
         enabled && root ? findSelectionAnchor(root, selection) : null;
       ref.current = found;
+      const script =
+        found?.closest(".sys-script") ??
+        root?.querySelector<HTMLElement>(".sys-script") ??
+        null;
       const header =
         selection?.kind === "transcriptRange" &&
         found?.matches(".sys-script-word")
@@ -213,9 +221,15 @@ export function useSelectionAnchor(
               .closest(".sys-script")
               ?.querySelector<HTMLElement>(".sys-script-header") ?? null)
           : null;
+      const find =
+        enabled && root
+          ? (script?.querySelector<HTMLElement>(".sys-edit-find") ?? null)
+          : null;
       excludeRef.current = header;
+      findExcludeRef.current = find;
       withinRef.current = within;
       setExcluded(header);
+      setFindExcluded(find);
       setHint(
         found?.closest(".sys-script")?.querySelector(".sys-coach-tip--at") ??
           null,
@@ -270,12 +284,23 @@ export function useSelectionAnchor(
       node,
       selection,
       excluded,
+      findExcluded,
       root,
       held,
       hint,
       hintShift,
     ],
-    [zoomPxPerSec, node, selection, excluded, root, held, hint, hintShift],
+    [
+      zoomPxPerSec,
+      node,
+      selection,
+      excluded,
+      findExcluded,
+      root,
+      held,
+      hint,
+      hintShift,
+    ],
   );
 
   // The pin is the bounds math; the observer and the scroll listeners only say
@@ -327,7 +352,11 @@ export function useSelectionAnchor(
 
   const exclusion = useMemo<AnchorExclusion>(
     () => ({
-      elements: () => [excludeRef.current, timelineCorner(root)],
+      elements: () => [
+        excludeRef.current,
+        findExcludeRef.current,
+        timelineCorner(root),
+      ],
       withinRef,
     }),
     [root],
@@ -392,10 +421,7 @@ export function useSelectionAnchor(
           x: (word.left + word.right) / 2 - input.panel.width / 2,
         };
       }
-      const headerEl = first
-        .closest(".sys-script")
-        ?.querySelector<HTMLElement>(".sys-script-header");
-      const headerBox = headerEl ? headerEl.getBoundingClientRect() : null;
+      const { find: findBox, topChrome } = scriptChromeBoxes(first);
       const cornerEl = timelineCorner(root);
       const corner = cornerEl ? cornerEl.getBoundingClientRect() : null;
       const headers = root?.querySelector(".track-headers");
@@ -434,8 +460,8 @@ export function useSelectionAnchor(
         pinned: pin.pinned,
         region,
         corner,
-        header: headerBox,
-        avoid: hint ? [box, hint] : [box],
+        header: topChrome,
+        avoid: [...(hint ? [box, hint] : [box]), ...(findBox ? [findBox] : [])],
         prefer: lastSide.current,
       });
       if (hint) {
@@ -472,14 +498,68 @@ export function useSelectionAnchor(
     return measured.lost ? null : measured.rect;
   }, []);
 
+  const placeClearOfFind = useCallback<PanelPlacer>(
+    (input) => {
+      const el = ref.current;
+      const findEl = findExcludeRef.current;
+      if (!el?.isConnected || !findEl?.isConnected) return null;
+      const findRect = findEl.getBoundingClientRect();
+      if (findRect.right <= findRect.left || findRect.bottom <= findRect.top)
+        return null;
+      const anchorRect = rect() ?? el.getBoundingClientRect();
+      const withinEl = withinRef.current ?? root;
+      const withinRect = withinEl
+        ? withinEl.getBoundingClientRect()
+        : {
+            left: input.viewport.left,
+            top: input.viewport.top,
+            right: input.viewport.left + input.viewport.width,
+            bottom: input.viewport.top + input.viewport.height,
+          };
+      const naturalWidth = Math.max(
+        Number(input.element.dataset.naturalWidth) || 0,
+        input.panel.width,
+      );
+      const { placed, avail: nextAvail } = placeClearOfExclusion({
+        anchor: anchorRect,
+        panel: input.panel,
+        naturalWidth,
+        viewport: input.viewport,
+        excluded: areaRects(exclusion.elements()),
+        avoidBox: findRect,
+        within: withinRect,
+        margin: input.margin,
+        gap: input.gap,
+        clearTop: clearTop(),
+      });
+      if (nextAvail !== availRef.current) {
+        availRef.current = nextAvail;
+        setAvail(nextAvail);
+      }
+      return placed;
+    },
+    [clearTop, exclusion, rect, root],
+  );
+
+  useLayoutEffect(() => {
+    if (!scriptAnchored && findExcluded === null && availRef.current !== null) {
+      availRef.current = null;
+      setAvail(null);
+    }
+  }, [scriptAnchored, findExcluded]);
+
   const present = enabled && node !== null && node.isConnected && !state.lost;
   const pinned = state.pinned;
   return {
     ref,
     clearTop,
     clearStart,
-    placer: scriptAnchored ? placeInScript : null,
-    avail: scriptAnchored ? avail : undefined,
+    placer: scriptAnchored
+      ? placeInScript
+      : findExcluded !== null
+        ? placeClearOfFind
+        : null,
+    avail: scriptAnchored || findExcluded !== null ? avail : undefined,
     exclusion,
     moves,
     rect,
