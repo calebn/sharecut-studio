@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 
 import typer
 
+from podcast_mcp.models.actor import without_actor
 from podcast_mcp.project.io import adopt_retired_entry_file, ensure_utf8_path
 from podcast_mcp.services.app import ensure_viewer, packaged_cli_gui_refusal, viewer_url
 from podcast_mcp.util.coded_error import CodedValueError
@@ -132,4 +133,5 @@ def gui_cmd(
 
     from podcast_mcp.gui.bind import run_gui_server
 
-    run_gui_server(app, host=host, port=port, log_level="info")
+    with without_actor():
+        run_gui_server(app, host=host, port=port, log_level="info")

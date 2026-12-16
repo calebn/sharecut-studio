@@ -4,8 +4,10 @@ import math
 import random
 from copy import deepcopy
 from types import SimpleNamespace
+from urllib.parse import quote
 
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from actors import HOST_AGENT, HOST_PERSON, guest_actor
@@ -15,6 +17,7 @@ from podcast_mcp.edits.decision_updates import update_pending_edit
 from podcast_mcp.edits.edit_log import plan_restores
 from podcast_mcp.edits.range_edits import _refuse_overlapping, edit_selected_range
 from podcast_mcp.edits.range_target import RangeChangedError, range_geometry, range_media_seal
+from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
     Clip,
     CutIntent,
@@ -703,6 +706,36 @@ def test_manual_range_and_exact_only_approval_work_with_pending_refinement(minim
         service.approve(["exact"], allow_exact=True, application_intent=CutIntent.HUMAN_BOUNDARIES)
         == 1
     )
+
+
+def test_a_host_route_that_proposes_structural_edits_still_decides_exact_ranges(minimal_project):
+    ws = ProjectWorkspace.open(minimal_project)
+    fixture(ws.project)
+    save_project(ws.project)
+    selection = target(ws.project)
+    url = f"/api/document/command?path={quote(str(minimal_project))}"
+
+    def post(command_type, payload, client_seq):
+        return client.post(
+            url,
+            json={
+                "type": command_type,
+                "payload": payload,
+                "client_id": "studio-tab",
+                "client_seq": client_seq,
+                "structural_mode": "propose",
+            },
+        )
+
+    with TestClient(create_app()) as client:
+        proposed = post("EditSelectedRange", command(selection).payload, 1)
+        assert proposed.status_code == 200, proposed.text
+        [proposal] = load_project(minimal_project).edit_decisions
+        assert proposal.reason.startswith("host:range")
+        approved = post("ApproveEdits", {"ids": [proposal.id]}, 2)
+        assert approved.status_code == 200, approved.text
+    assert not load_project(minimal_project).edit_decisions
+    assert spans(load_project(minimal_project), "b") == [(30, 31, 10), (32, 33, 12), (34, 35, 14)]
 
 
 def test_supported_agent_cannot_approve_exact_proposal(minimal_project):

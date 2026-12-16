@@ -83,6 +83,15 @@ def acting_as(actor: Actor) -> Iterator[None]:
         _actor.reset(token)
 
 
+@contextmanager
+def without_actor() -> Iterator[None]:
+    token = _actor.set(None)
+    try:
+        yield
+    finally:
+        _actor.reset(token)
+
+
 def peek_actor() -> Actor | None:
     return _actor.get()
 

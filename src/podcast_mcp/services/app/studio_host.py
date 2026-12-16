@@ -44,7 +44,7 @@ from podcast_mcp.util.process import pid_is_alive
 
 log = logging.getLogger(__name__)
 
-HANDOFF_PROTOCOL = 1
+HANDOFF_PROTOCOL = 2
 STUDIO_HOST_FILENAME = "studio-host.json"
 HANDOFF_TOKEN_HEADER = "X-Sharecut-Handoff-Token"
 HANDOFF_PING_PATH = "/api/handoff/ping"
@@ -82,6 +82,7 @@ _TERMINAL_RUN_REFUSALS = frozenset(
         (403, "relayed"),
         (403, "not_local"),
         (409, "project_alias"),
+        (409, "actor_unknown"),
         (429, "too_many"),
     }
 )

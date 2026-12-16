@@ -975,9 +975,9 @@ def test_a_ping_that_is_not_200_is_never_bypassed(project: Path, status: int, bo
     "protocol",
     [
         pytest.param(HANDOFF_PROTOCOL + 1, id="unsupported-integer"),
-        pytest.param(True, id="boolean-equal-to-integer"),
-        pytest.param(1.0, id="float-equal-to-integer"),
-        pytest.param("1", id="string"),
+        pytest.param(HANDOFF_PROTOCOL - 1, id="previous-protocol"),
+        pytest.param(float(HANDOFF_PROTOCOL), id="float-equal-to-integer"),
+        pytest.param(str(HANDOFF_PROTOCOL), id="string"),
         pytest.param(None, id="null"),
     ],
 )
@@ -1235,7 +1235,7 @@ def test_a_timed_out_first_ping_yields_to_a_clean_retry(
     project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     announce_studio_host(project, _host())
-    reply = {"instance": _host().instance, "protocol": 1, "serves": True}
+    reply = {"instance": _host().instance, "protocol": HANDOFF_PROTOCOL, "serves": True}
     _scripted_pings(monkeypatch, [_raises(lambda: TimeoutError("timed out")), lambda: (200, reply)])
     found = locate_studio(project)
     assert found is not None
@@ -1470,7 +1470,7 @@ def test_loopback_names_are_pinged_and_never_probed(
 ) -> None:
     announce_studio_host(project, _host(host=address))
     _dial_fails_with(monkeypatch, AssertionError("a pingable address is not probed"))
-    reply = {"instance": "a1", "protocol": 1, "serves": True}
+    reply = {"instance": "a1", "protocol": HANDOFF_PROTOCOL, "serves": True}
     _scripted_pings(monkeypatch, [lambda: (200, reply)])
     found = locate_studio(project)
     assert found is not None

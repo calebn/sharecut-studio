@@ -341,7 +341,8 @@ def test_each_submit_entry_point_stamps_its_actor(
         submit_host_document_command(minimal_project, "AddComment", comment)
     with acting_as(HostPerson("cli", "cli:host")):
         submit_host_document_command(minimal_project, "AddComment", comment)
-    submit_host_document_command(minimal_project, "AddComment", comment, client_id="tab-9")
+    with acting_as(HostAgent(DEFAULT_AGENT_SLUG, "mcp-agent")):
+        submit_host_document_command(minimal_project, "AddComment", comment, client_id="tab-9")
     submit_guest_comment_command(
         ProjectWorkspace.open(minimal_project),
         {"id": "share-42", "capabilities": ["comment", "view"]},
