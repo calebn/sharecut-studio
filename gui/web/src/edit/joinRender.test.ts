@@ -86,9 +86,15 @@ describe("joinRenderNote with a set length", () => {
     expect(joinRenderNote(blend, Number.NaN)).toBe(plain);
   });
 
-  it("names the 10 ms steps when the set length is just above the overlap", () => {
+  it("names the 10 ms steps below a 10 ms difference and the room at 10 ms or more", () => {
     expect(joinRenderNote(blend, 25)).toBe(
       "Renders as a 20 ms crossfade overlap: the 25 ms you set plays as 20 ms because the overlap moves in 10 ms steps.",
+    );
+    expect(joinRenderNote(blend, 29)).toBe(
+      "Renders as a 20 ms crossfade overlap: the 29 ms you set plays as 20 ms because the overlap moves in 10 ms steps.",
+    );
+    expect(joinRenderNote(blend, 30)).toBe(
+      "Renders as a 20 ms crossfade overlap: the 30 ms you set plays as 20 ms because the recordings leave less room than that.",
     );
   });
 
