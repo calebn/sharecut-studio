@@ -224,4 +224,37 @@ describe("the rectangles the Action bar keeps clear of", () => {
     rect = new DOMRect(470, 251, 361, 54);
     expect(areaRects(result.current.exclusion.elements())).toHaveLength(1);
   });
+
+  it("includes an open Script FindBar in exclusions for both timeline and transcript selections", () => {
+    const root = document.createElement("div");
+    root.innerHTML = `<div class="edit-timeline-col"><div class="lane-row" data-track-id="reference"></div></div><section class="sys-script"><div class="sys-script-header"></div><div class="sys-edit-find" id="find"></div><button class="sys-script-word" data-word-key="reference::3"></button></section>`;
+    const find = root.querySelector<HTMLElement>("#find")!;
+    find.getBoundingClientRect = () => new DOMRect(880, 176, 400, 240);
+
+    const timeline = renderHook(() => useSelectionAnchor(root, track, true));
+    expect(timeline.result.current.exclusion.elements()).toContain(find);
+    expect(
+      areaRects(timeline.result.current.exclusion.elements()).map((r) => [
+        r.left,
+        r.top,
+        r.width,
+        r.height,
+      ]),
+    ).toEqual([[880, 176, 400, 240]]);
+
+    const words = renderHook(() =>
+      useSelectionAnchor(
+        root,
+        {
+          kind: "transcriptRange",
+          trackId: "reference",
+          startWordIndex: 3,
+          endWordIndex: 3,
+        },
+        true,
+      ),
+    );
+    expect(words.result.current.exclusion.elements()).toContain(find);
+    expect(words.result.current.moves).toContain(find);
+  });
 });

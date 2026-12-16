@@ -67,10 +67,30 @@ export function scriptSelectionBox(
   };
 }
 
+function rectOf(element: Element | null | undefined): AnchorRect | null {
+  if (!element) return null;
+  const rect = boxOf(element);
+  return rect.right > rect.left && rect.bottom > rect.top ? rect : null;
+}
+
+export function scriptChromeBoxes(first: HTMLElement): {
+  header: AnchorRect | null;
+  find: AnchorRect | null;
+  topChrome: AnchorRect | null;
+} {
+  const script = first.closest(".sys-script");
+  const header = rectOf(script?.querySelector(".sys-script-header"));
+  const find = rectOf(script?.querySelector(".sys-edit-find"));
+  const boxes = [header, find].filter((box): box is AnchorRect => box !== null);
+  return {
+    header,
+    find,
+    topChrome: boxes.length > 0 ? union(boxes) : null,
+  };
+}
+
 export function scriptRegion(first: HTMLElement, scroller: AnchorRect) {
-  const header = first
-    .closest(".sys-script")
-    ?.querySelector<HTMLElement>(".sys-script-header");
-  const clearTop = header ? header.getBoundingClientRect().bottom : 0;
+  const { topChrome } = scriptChromeBoxes(first);
+  const clearTop = topChrome ? topChrome.bottom : 0;
   return { ...scroller, top: Math.max(scroller.top, clearTop) };
 }

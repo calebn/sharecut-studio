@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { AnchorRect } from "../../ui/anchoredPlacement";
-import { placeScriptBar, type ScriptBarInput } from "./scriptBarPlacement";
+import {
+  placeClearOfExclusion,
+  placeScriptBar,
+  type ScriptBarInput,
+} from "./scriptBarPlacement";
 
 const box = (
   left: number,
@@ -378,5 +382,89 @@ describe("placeScriptBar", () => {
       }),
     );
     expect(at.top).toBeGreaterThanOrEqual(193);
+  });
+
+  it("caps a pinned wide Show selection bar short of FindBar's Replace row at 200% text", () => {
+    const headerAndFind = box(880, 96, 400, 320);
+    const findBar = box(880, 176, 400, 240);
+    const wordBox = box(905, 500, 120, 52);
+    const at = placeScriptBar(
+      input({
+        pinned: true,
+        selection: wordBox,
+        header: headerAndFind,
+        region: box(880, 416, 400, 260),
+        panel: { width: 700, height: 90 },
+        viewport: { left: 0, top: 80, width: 1280, height: 620 },
+        corner: box(420, 480, 440, 96),
+        avoidStart: 240,
+        avoid: [wordBox, findBar],
+      }),
+    );
+    const placedWidth = Math.min(700, at.maxWidth);
+    const bar = box(at.left, at.top, placedWidth, 90);
+    expect(meets(bar, findBar)).toBe(false);
+    expect(meets(bar, headerAndFind)).toBe(false);
+  });
+});
+
+describe("placeClearOfExclusion", () => {
+  const GAP_PX = 16;
+  const viewport = { left: 200, top: 80, width: 1080, height: 620 };
+  const within = { left: 0, top: 80, right: 1280, bottom: 700 };
+  const findBox = box(720, 255, 560, 295);
+  const corner = box(230, 580, 445, 70);
+  const anchor = box(220, 280, 320, 120);
+
+  it("leaves natural placement unconstrained when it already clears the FindBar", () => {
+    const result = placeClearOfExclusion({
+      anchor,
+      panel: { width: 420, height: 80 },
+      naturalWidth: 420,
+      viewport,
+      excluded: [findBox, corner],
+      avoidBox: findBox,
+      within,
+      margin: GAP_PX,
+      gap: GAP_PX,
+      clearTop: 180,
+    });
+    expect(result.avail).toBeNull();
+    expect(result.placed.left + 420).toBeLessThanOrEqual(findBox.left);
+  });
+
+  it("caps avail and shifts left of FindBar when a wide Show selection bar would cross Replace", () => {
+    const first = placeClearOfExclusion({
+      anchor,
+      panel: { width: 920, height: 90 },
+      naturalWidth: 920,
+      viewport,
+      excluded: [findBox, corner],
+      avoidBox: findBox,
+      within,
+      margin: GAP_PX,
+      gap: GAP_PX,
+      clearTop: 180,
+    });
+    expect(first.avail).toBe(488);
+    expect(first.placed.maxWidth).toBeLessThanOrEqual(488);
+    expect(first.placed.left + first.placed.maxWidth).toBeLessThanOrEqual(
+      findBox.left,
+    );
+
+    const folded = placeClearOfExclusion({
+      anchor,
+      panel: { width: 320, height: 90 },
+      naturalWidth: 920,
+      viewport,
+      excluded: [findBox, corner],
+      avoidBox: findBox,
+      within,
+      margin: GAP_PX,
+      gap: GAP_PX,
+      clearTop: 180,
+    });
+    expect(folded.avail).toBe(488);
+    expect(folded.placed.left + 320).toBeLessThanOrEqual(findBox.left);
   });
 });
