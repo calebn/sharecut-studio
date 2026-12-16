@@ -150,6 +150,23 @@ for (const cell of [
           { timeout: 5_000 },
         )
         .toEqual([]);
+
+      if (cell.touch) {
+        await toast.getByRole("button", { name: "Dismiss" }).click();
+        await expect(toast).toBeHidden();
+        const resting = await inspector.evaluate((dialog) => {
+          const scroll = dialog.querySelector(".sys-inspector-scroll");
+          if (!scroll) return null;
+          const styles = getComputedStyle(scroll);
+          return {
+            paddingBottom: Number.parseFloat(styles.paddingBlockEnd),
+            scrollPaddingBottom: styles.scrollPaddingBlockEnd,
+          };
+        });
+        expect(resting).not.toBeNull();
+        expect(resting!.paddingBottom).toBeGreaterThanOrEqual(4);
+        expect(resting!.scrollPaddingBottom).not.toBe("auto");
+      }
     });
   });
 }

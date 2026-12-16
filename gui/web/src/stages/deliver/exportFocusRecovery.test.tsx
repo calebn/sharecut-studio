@@ -1,4 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
@@ -132,14 +133,29 @@ describe("Deliver export keyboard focus recovery", () => {
     );
   });
 
-  it("moves focus from Cancel to Try again on failure, and back to Cancel on retry", () => {
-    const { rerenderStage } = renderStage({ exportState: RUNNING });
+  it("keeps focus in Export foot from Cancel to Try again to export (even with Episode file open) and runs onExportAgain", async () => {
+    const user = userEvent.setup();
+    const onExport = vi.fn();
+    const onExportAgain = vi.fn();
+    const { rerenderStage } = renderStage({
+      exportState: RUNNING,
+      onExport,
+      exportOptions: { onExportAgain },
+    });
+    const exportFoot = screen.getByRole("region", { name: "Export" });
     const cancelBtn = screen.getByRole("button", { name: "Cancel export" });
     cancelBtn.focus();
 
     rerenderStage({ exportState: FAILED });
-    const retryBtn = screen.getByRole("button", { name: "Try again" });
+    const retryBtn = screen.getByRole("button", {
+      name: "Try again to export",
+    });
     expect(document.activeElement).toBe(retryBtn);
+    expect(exportFoot.contains(retryBtn)).toBe(true);
+
+    await user.click(retryBtn);
+    expect(onExportAgain).toHaveBeenCalledOnce();
+    expect(onExport).toHaveBeenCalledOnce();
 
     rerenderStage({ exportState: RUNNING });
     expect(document.activeElement).toBe(
@@ -168,28 +184,37 @@ describe("Deliver export keyboard focus recovery", () => {
     }
   });
 
-  it("moves focus from Cancel to Export again (or Export) when cancelled", () => {
+  it("keeps focus in Export foot (Export / Reveal in folder) when cancelled", () => {
     const cancelled: ExportState = {
       phase: "cancelled",
       detail: "Export cancelled.",
     };
-    const first = renderStage({ exportState: RUNNING });
+    const withFiles = renderStage({
+      exportState: RUNNING,
+      files: exportedFilesOf(REQUEST, "reveal"),
+    });
     screen.getByRole("button", { name: "Cancel export" }).focus();
-    first.rerenderStage({ exportState: cancelled });
-    expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: "Export again" }),
-    );
-    first.unmount();
+    withFiles.rerenderStage({ exportState: DONE });
+    const revealBtn = screen.getByRole("button", {
+      name: "Reveal in folder",
+    });
+    expect(document.activeElement).toBe(revealBtn);
+    expect(
+      screen.getByRole("region", { name: "Export" }).contains(revealBtn),
+    ).toBe(true);
+    withFiles.unmount();
 
-    const noAgain = renderStage({
+    const noFiles = renderStage({
       exportState: RUNNING,
       exportOptions: undefined,
     });
     screen.getByRole("button", { name: "Cancel export" }).focus();
-    noAgain.rerenderStage({ exportState: cancelled });
-    expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: /^Export$/ }),
-    );
+    noFiles.rerenderStage({ exportState: cancelled });
+    const exportBtn = screen.getByRole("button", { name: /^Export$/ });
+    expect(document.activeElement).toBe(exportBtn);
+    expect(
+      screen.getByRole("region", { name: "Export" }).contains(exportBtn),
+    ).toBe(true);
   });
 
   it("renders one ExportButton in the phone dock and recovers focus across Export -> Cancel -> Reveal", () => {

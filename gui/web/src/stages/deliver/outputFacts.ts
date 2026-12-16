@@ -6,7 +6,9 @@ import {
   type Clip,
   currentExportState,
   type EpisodeSettings,
+  type ExportOptions,
   type ExportState,
+  exportBlocker,
   exportRequest,
   type LoudnessId,
 } from "./deliverLogic";
@@ -49,6 +51,40 @@ type WholeEpisodeInput = {
   wholeNamedFiles?: NamedExportFiles;
 };
 
+function wholeExportStateOf(
+  exportState: ExportState,
+  exportScope?: ExportScope,
+): ExportState {
+  return exportScope?.current === "part"
+    ? exportScope.previousWhole
+    : exportState;
+}
+
+export function wholeExportBlocker({
+  loading,
+  settings,
+  exportState,
+  exportScope,
+  exportOptions,
+  total,
+}: {
+  loading: boolean;
+  settings: EpisodeSettings;
+  exportState: ExportState;
+  exportScope?: ExportScope;
+  exportOptions?: ExportOptions;
+  total: number;
+}): string | undefined {
+  return loading
+    ? "Still loading."
+    : exportBlocker(
+        { ...settings, part: { mode: "whole" } },
+        wholeExportStateOf(exportState, exportScope),
+        exportOptions,
+        total,
+      );
+}
+
 export function wholeEpisodeFacts({
   exportState,
   exportScope,
@@ -62,8 +98,7 @@ export function wholeEpisodeFacts({
   OutputFacts,
   "exportState" | "request" | "staleContext"
 > {
-  const state =
-    exportScope?.current === "part" ? exportScope.previousWhole : exportState;
+  const state = wholeExportStateOf(exportState, exportScope);
   const request = exportRequest(
     { ...settings, part: { mode: "whole" } },
     clips,

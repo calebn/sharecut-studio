@@ -5864,5 +5864,27 @@ describe("chapter guards", () => {
       );
       expect(deliverChapterAdd()).toBeNull();
     });
+
+    it("keeps Episode file, Listen link, and Next whole-episode scoped when Part has a range blocker", () => {
+      setup({
+        initialSettings: {
+          ...SETTINGS,
+          part: { mode: "part", start: 10, end: 10, name: "" },
+        },
+        exportState: DONE,
+        files: exportedFilesOf(REQUEST, "reveal"),
+        listen: listenOf({ url: "https://sharecut.example/r/listen" }),
+      });
+
+      expect(screen.getByText("Out must come after In.")).toBeInTheDocument();
+      const episodeRow = screen.getByRole("button", {
+        name: /Episode file, Exported/,
+      });
+      expect(episodeRow).toBeInTheDocument();
+      expect(episodeRow.closest(".dv-rail-row")).not.toHaveTextContent("Next");
+      expect(
+        screen.getByRole("button", { name: "Copy link to the episode" }),
+      ).toBeInTheDocument();
+    });
   });
 });

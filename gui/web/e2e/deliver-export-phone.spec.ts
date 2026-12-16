@@ -458,8 +458,8 @@ test("desktop 1280x800: keyboard Export focus moves to Cancel while running, the
       exact: true,
     });
     const downloadAll = page.getByRole("link", { name: /^Download all / });
-    const tryAgain = episodeFile(page).getByRole("button", {
-      name: "Try again",
+    const tryAgain = exportFoot.getByRole("button", {
+      name: "Try again to export",
       exact: true,
     });
 

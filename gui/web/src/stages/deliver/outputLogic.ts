@@ -144,6 +144,8 @@ function episodeRow(facts: OutputFacts): RowBody {
     if (!facts.exportBlocker) return null;
     if (facts.exportBlocker === "Wait for the settings to load.")
       return body("queued", "Checking export settings", "wait");
+    if (facts.exportBlocker === "Saving your changes first.")
+      return body("queued", "Saving your changes", "wait");
     return body("needs-you", dropStop(facts.exportBlocker), "act");
   };
   let result: RowBody;

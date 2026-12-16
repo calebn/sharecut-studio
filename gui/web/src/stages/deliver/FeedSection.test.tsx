@@ -1361,4 +1361,20 @@ describe("chapter trouble leads the strip", () => {
     expect(heading.textContent).not.toContain("riverAuto");
     await expectNoA11yViolations(container);
   });
+
+  it("syncs More checks label when Checks summary is collapsed directly", async () => {
+    const { user } = setup(CHECKS);
+    await user.click(
+      screen.getByRole("button", { name: "More for Show notes and feed" }),
+    );
+    await user.click(screen.getByRole("menuitem", { name: /^Checks \(/ }));
+    const summary = screen.getByText("Checks", { selector: "summary span" });
+    await user.click(summary);
+    await user.click(
+      screen.getByRole("button", { name: "More for Show notes and feed" }),
+    );
+    expect(
+      screen.getByRole("menuitem", { name: /^Checks \(/ }),
+    ).toBeInTheDocument();
+  });
 });

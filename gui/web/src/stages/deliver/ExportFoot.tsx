@@ -39,7 +39,7 @@ export function ExportFoot({
                     onAction: onCancel,
                     disabledReason: running.cancelReason,
                     focusKey: "export:cancel",
-                    focusThen: "export:primary export:retry export:run",
+                    focusThen: "export:primary export:run export:retry",
                   }
                 : undefined
             }

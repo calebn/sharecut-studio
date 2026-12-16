@@ -27,6 +27,7 @@ type Props = {
   inPlace?: (fix: Fix) => boolean;
   onOpenSource?: OpenSource;
   defaultOpen?: boolean;
+  onToggle?: (open: boolean) => void;
 };
 
 /** Every finding, closed by default: the readiness strip already leads with the first one. */
@@ -39,10 +40,15 @@ export function FeedChecks({
   inPlace,
   onOpenSource,
   defaultOpen = false,
+  onToggle,
 }: Props) {
   if (findings.length === 0) return null;
   return (
-    <details className="fd-checks" open={defaultOpen || undefined}>
+    <details
+      className="fd-checks"
+      open={defaultOpen || undefined}
+      onToggle={(event) => onToggle?.(event.currentTarget.open)}
+    >
       <summary>
         <SystemIcon name="chevron-down" size={14} />
         <span>Checks</span>
