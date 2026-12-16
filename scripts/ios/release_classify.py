@@ -37,7 +37,10 @@ SIGNING_HINTS: tuple[tuple[re.Pattern[str], str], ...] = (
         "Xcode has no account to sign with. Set the App Store Connect API key (APPLE_API_KEY, APPLE_API_ISSUER and the AuthKey_<id>.p8 file, default ~/.appstoreconnect/private_keys) and run again; or sign in to Xcode > Settings > Accounts.",
     ),
     (
-        re.compile(r"maximum number of .*certificates|already have a current .*certificate", re.I),
+        re.compile(
+            r"maximum number of [^\n]{0,200}certificates|already have a current [^\n]{0,200}certificate",
+            re.I,
+        ),
         "The team has reached its limit of distribution certificates. Revoke an unused one in the developer account, then run again.",
     ),
     (
@@ -75,7 +78,7 @@ SIGNING_HINTS: tuple[tuple[re.Pattern[str], str], ...] = (
     ),
     (
         re.compile(
-            r"no signing certificate|no profiles for|requires a provisioning profile|provisioning profile .*doesn't",
+            r"no signing certificate|no profiles for|requires a provisioning profile|provisioning profile [^\n]{0,200}doesn't",
             re.I,
         ),
         "Xcode could not make a signing certificate or App Store profile for this identifier and team. Check the App Store Connect API key's role, create the Apple Distribution certificate once in Xcode (Settings > Accounts > Manage Certificates), and check the identifier is registered.",
