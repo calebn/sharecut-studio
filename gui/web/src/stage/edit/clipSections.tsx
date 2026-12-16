@@ -37,6 +37,7 @@ import {
 import { clipTimeScale } from "../../utils/clipTiming";
 import { clipEdgeCurve, type FadeEdge } from "../../utils/fadeCurves";
 import { hasTrimRange, trimEdgeLimits } from "../../utils/trimLimits";
+import { ClipSourceMiniMap } from "./ClipSourceMiniMap";
 import {
   endClipGainPreview,
   previewBaselineDb,
@@ -54,6 +55,7 @@ import {
   useSeamJoinFields,
 } from "./seamJoinFields";
 import { note } from "./sheetNote";
+import { sourceMiniMapMetrics } from "./sourceMiniMapMetrics";
 
 function joinRows(
   fields: SeamJoinFields | null,
@@ -462,6 +464,9 @@ export function useClipSections(
         { id: "length", label: "Length", control: lengthField },
         { id: "in", label: "Source start", control: edge("in") },
         { id: "out", label: "Source end", control: edge("out") },
+        ...(sourceMiniMapMetrics(clip)
+          ? [{ id: "sourceMap", control: <ClipSourceMiniMap clip={clip} /> }]
+          : []),
         { id: "fadeIn", label: "Fade in", control: fadeField("in") },
         { id: "fadeOut", label: "Fade out", control: fadeField("out") },
         ...curveRows("in"),

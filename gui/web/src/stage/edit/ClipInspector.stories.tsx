@@ -95,6 +95,9 @@ export const Clip: Story = {
     await expect(
       canvas.getByRole("group", { name: "Move to track" }),
     ).toBeVisible();
+    await expect(
+      canvas.getByRole("img", { name: /Used source:/ }),
+    ).toBeVisible();
   },
 };
 
@@ -111,6 +114,9 @@ export const ClipReadOnly: Story = {
     const canvas = within(canvasElement);
     await expect(
       await canvas.findByRole("spinbutton", { name: "Source start" }),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole("img", { name: /Used source:/ }),
     ).toBeVisible();
     await expect(
       canvas.queryByRole("button", { name: "Ripple delete" }),
@@ -446,7 +452,52 @@ export const FadeAtClipBound: Story = {
       await canvas.findByRole("spinbutton", { name: "Fade in" }),
     ).toHaveAttribute("aria-valuenow", "400");
     await expect(
+      canvas.getByRole("img", {
+        name: new RegExp(
+          `^Used source: 0 to 0\\.4 s of ${EPISODE_DURATION_SEC} s`,
+        ),
+      }),
+    ).toBeVisible();
+    await expect(
       canvas.getByText(/Fade in is as long as this clip allows/),
     ).toBeVisible();
+  },
+};
+
+const unmeasuredSelection: Selection = {
+  kind: "clip",
+  id: "clip-mira-unmeasured",
+  trackId: MIRA,
+};
+const unmeasured = withClips([
+  clipRow({
+    id: "clip-mira-unmeasured",
+    track_id: MIRA,
+    source_start: 1,
+    source_end: 5,
+    timeline_start: 0,
+    timeline_end: 4,
+    source_duration_sec: null,
+  }),
+]);
+
+/** Clips whose source duration is unknown omit the source mini-map cleanly instead of inventing a length. */
+export const SourceUnmeasured: Story = {
+  render: () => <ClipCard selection={unmeasuredSelection} />,
+  parameters: {
+    episode: {
+      project: unmeasured,
+      role: "editor",
+      selection: unmeasuredSelection,
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByRole("spinbutton", { name: "Source start" }),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole("img", { name: /Used source:/ }),
+    ).toBeNull();
   },
 };
