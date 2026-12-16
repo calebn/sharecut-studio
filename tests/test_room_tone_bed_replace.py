@@ -174,7 +174,7 @@ def test_is_session_bed_names_only_this_persons_beds() -> None:
     assert not is_session_bed(f"{base}/p_ava-0123456789a.wav", "rec-1", "p_ava")
     assert not is_session_bed(f"{base}/p_ava-0123456789xy.wav", "rec-1", "p_ava")
     assert not is_session_bed(f"{base}/p_bo-0123456789ab.wav", "rec-1", "p_ava")
-    assert not is_session_bed(f"raw/room-tone/rec-2/p_ava.wav", "rec-1", "p_ava")
+    assert not is_session_bed("raw/room-tone/rec-2/p_ava.wav", "rec-1", "p_ava")
 
 
 def test_replace_with_no_matched_track_and_none_named_refuses(
@@ -214,8 +214,10 @@ def test_refusals_agree_across_mcp_cli_and_the_document(beds: _Beds) -> None:
     mcp = beds.replace(track_id="ghost")
     out = CliRunner().invoke(
         app,
-        ["track", "room-tone", "replace", "--project", str(beds.path), "--session", beds.sid]
-        + ["--participant", beds.guest, "--track", "ghost"],
+        [
+            *["track", "room-tone", "replace", "--project", str(beds.path)],
+            *["--session", beds.sid, "--participant", beds.guest, "--track", "ghost"],
+        ],
     )
     document = dict(
         host_command_result(
@@ -269,7 +271,7 @@ def test_one_unreadable_room_tone_read_keeps_take_facts() -> None:
 
 
 def test_replace_on_another_track_places_there_and_marks_the_row_landed(beds: _Beds) -> None:
-    from test_room_tone_extract import _add_track, _host_audio, SPEECH_THEN_ROOM
+    from test_room_tone_extract import SPEECH_THEN_ROOM, _add_track, _host_audio
 
     project = load_project(beds.path)
     _add_track(project, "second", TrackRole.DIALOGUE, _host_audio(SPEECH_THEN_ROOM))
