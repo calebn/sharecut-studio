@@ -148,6 +148,16 @@ describe("paletteCommands", () => {
     );
   });
 
+  it("ranks Hear (keyword match) ahead of description-only matches for the play query", () => {
+    const orderedIds = searchPaletteCommands(rowsNow(), "play").map(
+      (r) => r.id,
+    );
+    const hearIdx = orderedIds.indexOf("edit.hear");
+    expect(hearIdx).toBeGreaterThanOrEqual(0);
+    expect(orderedIds.indexOf("range.arm")).toBeGreaterThan(hearIdx);
+    expect(orderedIds.indexOf("edit.hearBefore")).toBeGreaterThan(hearIdx);
+  });
+
   it("excludes Set session target from the palette so it cannot reset a staged target", () => {
     expect(rowsNow().find((r) => r.id === "record.setTarget")).toBeUndefined();
   });

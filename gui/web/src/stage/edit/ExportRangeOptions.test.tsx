@@ -1,12 +1,16 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EXPORT_RANGE_STORAGE_KEY } from "../../edit/exportRange";
 import { makeRangeTarget } from "../../edit/rangeSelection";
 import { useDawStore } from "../../state/dawStore";
 import { EXPORT_PRESETS } from "../../test/exportPresets";
 import { clipRow, minimalProject, sampleTrack } from "../../test/fixtures";
-import { ExportPresetContext } from "../hosts/exportFlowContext";
+import {
+  type ExportFlow,
+  ExportPresetContext,
+  Flow,
+} from "../hosts/exportFlowContext";
 import { ExportRangeOptions } from "./ExportRangeOptions";
 
 const tracks = [sampleTrack({ id: "host" }), sampleTrack({ id: "guest" })];
@@ -145,5 +149,56 @@ describe("ExportRangeOptions", () => {
     expect(
       screen.getByRole("button", { name: "Selected tracks" }),
     ).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("shows a loading note before export formats arrive", () => {
+    selectRange();
+    render(
+      <Flow.Provider value={{ settingsError: null } as ExportFlow}>
+        <ExportPresetContext.Provider value={null}>
+          <ExportRangeOptions />
+        </ExportPresetContext.Provider>
+      </Flow.Provider>,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Loading export formats…",
+    );
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it("shows the load error and a Retry button that reloads export formats", async () => {
+    selectRange();
+    const reload = vi.fn(() => 1);
+    render(
+      <Flow.Provider
+        value={
+          { settingsError: "network down", reload } as unknown as ExportFlow
+        }
+      >
+        <ExportPresetContext.Provider value={null}>
+          <ExportRangeOptions />
+        </ExportPresetContext.Provider>
+      </Flow.Provider>,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Export formats did not load. network down",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("omits Retry when a partial export flow stub lacks reload", () => {
+    selectRange();
+    render(
+      <Flow.Provider value={{ settingsError: "network down" } as ExportFlow}>
+        <ExportPresetContext.Provider value={null}>
+          <ExportRangeOptions />
+        </ExportPresetContext.Provider>
+      </Flow.Provider>,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Export formats did not load. network down",
+    );
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 });

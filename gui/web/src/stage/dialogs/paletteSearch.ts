@@ -75,9 +75,10 @@ export function groupPaletteCommands(
 
 /**
  * Every query word must appear in the label, description, a catalog keyword,
- * the category or the shortcut. Labels
- * that start with the query rank first, then labels with a word starting with
- * it, then the rest; commands that can run come before ones that cannot.
+ * the category or the shortcut. Labels that start with the query rank first,
+ * then labels with a word starting with it, then other label, keyword,
+ * category or shortcut matches, and description-only matches last; within each
+ * tier, commands that can run come before ones that cannot.
  */
 export function searchPaletteCommands(
   commands: readonly PaletteCommand[],

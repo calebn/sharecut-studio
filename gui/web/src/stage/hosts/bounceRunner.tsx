@@ -19,6 +19,7 @@ import {
   exportBusyReason,
   registerBounceRunner,
 } from "../../commands/bounceRunnerHandle";
+import { runAndAnnounceRefusal } from "../../commands/refusal";
 import type { ExecuteResult } from "../../commands/types";
 import {
   type BounceRequest,
@@ -371,7 +372,9 @@ export function BounceRunnerProvider({ children }: { children: ReactNode }) {
             label: "Retry",
             run: () => {
               const generation = flowRef.current?.reload() ?? null;
-              void startRef.current(request, generation);
+              void runAndAnnounceRefusal(() =>
+                startRef.current(request, generation),
+              );
             },
           },
         },

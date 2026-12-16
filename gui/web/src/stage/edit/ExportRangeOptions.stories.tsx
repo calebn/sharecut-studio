@@ -1,12 +1,17 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
+import type { ReactNode } from "react";
+import { expect, fn, userEvent, within } from "storybook/test";
 import { makeRangeTarget } from "../../edit/rangeSelection";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { episode, MIRA, TOMAS } from "../../test/episodeFixture";
 import { EXPORT_PRESETS } from "../../test/exportPresets";
 import { episodeBeforeEach, withEpisode } from "../../test/withEpisode";
 import type { Selection } from "../../types/project";
-import { ExportPresetContext } from "../hosts/exportFlowContext";
+import {
+  type ExportFlow,
+  ExportPresetContext,
+  Flow,
+} from "../hosts/exportFlowContext";
 import { ExportRangeOptions } from "./ExportRangeOptions";
 
 const project = episode();
@@ -21,11 +26,8 @@ const tracksSelection: Selection = {
   trackIds: [MIRA, TOMAS],
 };
 
-const meta: Meta = {
-  title: "Stages/Edit/ExportRangeOptions",
-  beforeEach: episodeBeforeEach,
-  decorators: [withEpisode],
-  render: () => (
+function Frame({ children }: { children: ReactNode }) {
+  return (
     <div
       style={{
         display: "grid",
@@ -34,6 +36,17 @@ const meta: Meta = {
         maxWidth: "20rem",
       }}
     >
+      {children}
+    </div>
+  );
+}
+
+const meta: Meta = {
+  title: "Stages/Edit/ExportRangeOptions",
+  beforeEach: episodeBeforeEach,
+  decorators: [withEpisode],
+  render: () => (
+    <Frame>
       <ExportPresetContext.Provider
         value={{
           catalogue: EXPORT_PRESETS,
@@ -43,7 +56,7 @@ const meta: Meta = {
       >
         <ExportRangeOptions />
       </ExportPresetContext.Provider>
-    </div>
+    </Frame>
   ),
   parameters: {
     ...viewportStoryParameters,
@@ -117,5 +130,56 @@ export const SelectedTracks: Story = {
       await view.findByRole("button", { name: "Selected tracks" }),
     ).toHaveAttribute("aria-pressed", "true");
     await expect(view.getByRole("button", { name: "Full mix" })).toBeDisabled();
+  },
+};
+
+export const FormatsLoading: Story = {
+  parameters: {
+    episode: { project, role: "host", selection: rangeSelection },
+  },
+  render: () => (
+    <Frame>
+      <ExportPresetContext.Provider value={null}>
+        <ExportRangeOptions />
+      </ExportPresetContext.Provider>
+    </Frame>
+  ),
+  play: async ({ canvasElement }) => {
+    await expect(
+      await within(canvasElement).findByRole("status"),
+    ).toHaveTextContent("Loading export formats…");
+  },
+};
+
+const reloadSpy = fn(() => 1);
+
+export const FormatsFailed: Story = {
+  parameters: {
+    episode: { project, role: "host", selection: rangeSelection },
+  },
+  render: () => (
+    <Frame>
+      <Flow.Provider
+        value={
+          {
+            settingsError: "The server did not answer.",
+            reload: reloadSpy,
+          } as unknown as ExportFlow
+        }
+      >
+        <ExportPresetContext.Provider value={null}>
+          <ExportRangeOptions />
+        </ExportPresetContext.Provider>
+      </Flow.Provider>
+    </Frame>
+  ),
+  play: async ({ canvasElement }) => {
+    const view = within(canvasElement);
+    await expect(await view.findByRole("status")).toHaveTextContent(
+      "Export formats did not load. The server did not answer.",
+    );
+    const retry = view.getByRole("button", { name: "Retry" });
+    await userEvent.click(retry);
+    await expect(reloadSpy).toHaveBeenCalled();
   },
 };
