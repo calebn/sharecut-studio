@@ -37,7 +37,7 @@ import { useResizeObserver } from "../ui/useResizeObserver";
 import type { CoachHint } from "./CoachTip";
 import { CoachTipBubble } from "./CoachTipBubble";
 import { Cover } from "./Cover";
-import { placeHandleHint } from "./handleHintPlace";
+import { GRIP_REACH_REM, placeHandleHint } from "./handleHintPlace";
 import { ScriptPaneHeader } from "./ScriptPaneHeader";
 import { SpeakerLabel } from "./ScriptSpeakerLabel";
 import { Seam, type SeamRoll } from "./Seam";
@@ -762,7 +762,7 @@ function HandleHint({
           height: Math.max(0, viewBottom - from),
         },
         tipHeight: tip.offsetHeight,
-        reach: 1.25 * rem,
+        reach: GRIP_REACH_REM * rem,
         gap: 0.25 * rem,
       });
     let top = placeFrom(viewTop);

@@ -5,6 +5,7 @@
  * sheet covers it.
  */
 
+import { GRIP_REACH_REM } from "../../system/handleHintPlace";
 import { inspectorSheetPanel, inspectorSheetTop } from "../../ui/compactSheet";
 import { pinnedChromeBottom } from "../../utils/timelineChrome";
 
@@ -41,7 +42,14 @@ export function keepTargetClear(locate: string): void {
   const chrome = inScript ? box.top : pinnedChromeBottom(scroller);
   const top = first.getBoundingClientRect().top;
   const bottom = last.getBoundingClientRect().bottom;
-  const delta = Math.min(bottom - (sheetTop - KEEP_CLEAR_PX), top - chrome);
+  const gripReach = inScript
+    ? GRIP_REACH_REM *
+      Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
+    : 0;
+  const delta = Math.min(
+    bottom - (sheetTop - KEEP_CLEAR_PX - gripReach),
+    top - chrome,
+  );
   if (delta > 0) scroller.scrollTop += delta;
 }
 

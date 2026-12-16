@@ -145,7 +145,7 @@ export function PlayerStatePills({
           className="sys-player-retry sys-player-mix-action"
           onClick={mixAction.onAction}
         >
-          Refresh
+          Refresh preview
         </Button>
       ) : null}
       {state === "error" ? (

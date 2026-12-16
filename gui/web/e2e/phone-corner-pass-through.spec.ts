@@ -168,6 +168,43 @@ for (const { width, height } of SIZES) {
   });
 }
 
+test.describe("touch tablet corner 820x1180", () => {
+  test.use({
+    viewport: { width: 820, height: 1180 },
+    hasTouch: true,
+    isMobile: true,
+    reducedMotion: "reduce",
+  });
+
+  test("the blank panel passes a tap to the clip and the buttons keep theirs", async ({
+    page,
+  }) => {
+    await openProject(page, e2eProjectPath);
+    const corner = page.locator(".edit-corner");
+    await expect(corner.first()).toBeVisible();
+    await expect(corner.first()).toHaveCSS("pointer-events", "none");
+    await expect(corner.first().locator(".edit-corner-btn").first()).toHaveCSS(
+      "pointer-events",
+      "auto",
+    );
+    const probe = (await blankProbes(page))[0];
+    if (!probe) throw new Error("no blank point over a clip");
+    await expect
+      .poll(() =>
+        page.evaluate(({ x, y }) => {
+          const hit = document.elementFromPoint(x, y);
+          return {
+            corner: hit?.closest(".edit-corner") != null,
+            clip:
+              hit?.closest<HTMLElement>("[data-clip-id]")?.dataset.clipId ??
+              null,
+          };
+        }, probe.at),
+      )
+      .toEqual({ corner: false, clip: probe.clip });
+  });
+});
+
 test.describe("desktop corner", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 

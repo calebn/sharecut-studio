@@ -152,12 +152,12 @@ describe("useKeepTargetClear", () => {
         ({ key }) => useKeepTargetClear(WORDS, false, key),
         { initialProps: { key: "a" } },
       );
-      expect(body.scrollTop).toBe(135);
+      expect(body.scrollTop).toBe(155);
       body.scrollTop = 0;
       rerender({ key: "a" });
       expect(body.scrollTop).toBe(0);
       rerender({ key: "b" });
-      expect(body.scrollTop).toBe(135);
+      expect(body.scrollTop).toBe(155);
     });
 
     it("does not reveal again when the body scrolls", () => {
