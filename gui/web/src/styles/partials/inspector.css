@@ -98,6 +98,7 @@
 .track-sheet-switch {
   display: flex;
   align-items: center;
+  justify-content: center;
 }
 
 .track-meta-kind {
@@ -504,6 +505,10 @@ html[data-shell="phone"] .modifier-footer-actions .ui-segmented {
   .track-sheet-action {
     min-block-size: var(--touch-min);
   }
+
+  .track-sheet-switch {
+    min-inline-size: var(--touch-min);
+  }
 }
 
 html[data-shell="phone"] .sys-inspector .sys-scrub-box,
@@ -511,6 +516,10 @@ html[data-shell="phone"] .sys-inline-edit.inspector-text-field,
 html[data-shell="phone"] .track-sheet-switch,
 html[data-shell="phone"] .track-sheet-action {
   min-block-size: var(--touch-min);
+}
+
+html[data-shell="phone"] .track-sheet-switch {
+  min-inline-size: var(--touch-min);
 }
 
 .inspector-body {
