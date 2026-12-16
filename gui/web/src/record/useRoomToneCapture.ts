@@ -87,6 +87,7 @@ export function useRoomToneCapture(args: {
   const [error, setError] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<RoomToneErrorKind | null>(null);
   const [confirmSha, setConfirmSha] = useState<string | null>(null);
+  const confirmShaRef = useRef<string | null>(null);
   const inflight = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const stopRef = useRef<AbortController | null>(null);
@@ -99,6 +100,9 @@ export function useRoomToneCapture(args: {
   // The running take or deferred upload, so a drop can wait for it to stop touching storage and the server.
   const runRef = useRef<Promise<void> | null>(null);
   const generation = useRef(0);
+  const owed = useRef(false);
+  const takenKey = useRef<string | null>(null);
+  const recoveredKey = useRef<string | null>(null);
 
   const captureReady = Boolean(
     args.enabled &&
@@ -108,20 +112,38 @@ export function useRoomToneCapture(args: {
       args.sink,
   );
 
-  const onConfirm = useCallback((outcome: RoomToneConfirmOutcome) => {
-    if (outcome.kind === "saved") {
-      setSent(null);
-      setDelivery("saved");
-    } else if (outcome.kind === "failed") {
-      setConfirmSha(null);
-      setDelivery("device");
-      setStatus("error");
-      setError(ROOM_TONE_LAND_FAILED_COPY);
-      setErrorKind("land_failed");
-    } else {
-      setSent(outcome.sent);
-    }
+  const watch = useCallback((next: string | null) => {
+    confirmShaRef.current = next;
+    setConfirmSha(next);
   }, []);
+
+  const clearOutcome = useCallback(() => {
+    watch(null);
+    setSent(null);
+    setError(null);
+    setErrorKind(null);
+  }, [watch]);
+
+  const onConfirm = useCallback(
+    (outcome: RoomToneConfirmOutcome) => {
+      if (outcome.sha256 !== confirmShaRef.current) {
+        return;
+      }
+      if (outcome.kind === "saved") {
+        setSent(null);
+        setDelivery("saved");
+      } else if (outcome.kind === "failed") {
+        watch(null);
+        setDelivery("device");
+        setStatus("error");
+        setError(ROOM_TONE_LAND_FAILED_COPY);
+        setErrorKind("land_failed");
+      } else {
+        setSent(outcome.sent);
+      }
+    },
+    [watch],
+  );
 
   useRoomToneConfirm({
     sha256: args.enabled ? confirmSha : null,
@@ -192,15 +214,10 @@ export function useRoomToneCapture(args: {
   }, [status]);
 
   useEffect(() => {
-    setConfirmSha(null);
-  }, [args.transport, participantId, sessionId]);
-
-  useEffect(() => {
     if (args.enabled) {
       return;
     }
-    setConfirmSha(null);
-    abortRef.current?.abort();
+    abortRef.current?.abort("disabled");
     const settling = runRef.current;
     void (async () => {
       // A write still in flight would otherwise land after the delete.
@@ -211,15 +228,37 @@ export function useRoomToneCapture(args: {
     })();
   }, [args.enabled, discardLocal]);
 
+  const identity = useRef({ sessionId, participantId });
+  useEffect(() => {
+    if (
+      identity.current.sessionId === sessionId &&
+      identity.current.participantId === participantId
+    ) {
+      return;
+    }
+    identity.current = { sessionId, participantId };
+    missingBedCheck.current?.abort();
+    abortRef.current?.abort();
+    inflight.current = false;
+    pendingWav.current = null;
+    uploaded.current = false;
+    owed.current = false;
+    recoveredKey.current = null;
+    clearOutcome();
+    setDelivery("device");
+    setStatus("idle");
+  }, [clearOutcome, participantId, sessionId]);
+
   const deliver = useCallback(
     async (controller: AbortController, wav: Uint8Array) => {
       if (!args.canUpload || !args.transport) {
         return;
       }
       uploaded.current = true;
+      owed.current = false;
       setDelivery("sending");
       setSent(null);
-      setConfirmSha(null);
+      watch(null);
       let ack: Awaited<ReturnType<typeof uploadRoomToneWav>>;
       let sha: string;
       try {
@@ -240,8 +279,7 @@ export function useRoomToneCapture(args: {
         throw new RoomToneDeliveryError("land_failed");
       }
       if (!ack.fileAck) {
-        setDelivery("device");
-        return;
+        throw new RoomToneDeliveryError("upload_failed");
       }
       if (ack.landed) {
         setDelivery("saved");
@@ -249,31 +287,45 @@ export function useRoomToneCapture(args: {
       }
       setDelivery("sent");
       setSent(roomToneSentOf(ack.landConflictReason));
-      setConfirmSha(sha);
+      watch(sha);
     },
-    [args.canUpload, args.transport],
+    [args.canUpload, args.transport, watch],
   );
 
-  const failDelivery = useCallback((err: unknown) => {
-    setConfirmSha(null);
-    if (err instanceof RoomToneDeliveryError) {
-      setDelivery("device");
+  const failDelivery = useCallback(
+    (err: unknown) => {
+      watch(null);
+      if (err instanceof RoomToneDeliveryError) {
+        setDelivery("device");
+        setStatus("error");
+        setError(err.message);
+        setErrorKind(err.kind);
+        return;
+      }
       setStatus("error");
-      setError(err.message);
-      setErrorKind(err.kind);
-      return;
+      setError(errorMessage(err));
+      setErrorKind(null);
+    },
+    [watch],
+  );
+
+  const keepOwed = useCallback((controller: AbortController) => {
+    if (controller.signal.reason !== "disabled" || !pendingWav.current) {
+      return false;
     }
-    setStatus("error");
-    setError(errorMessage(err));
-    setErrorKind(null);
+    setDelivery("device");
+    setStatus("recorded");
+    owed.current = true;
+    return true;
   }, []);
 
   useEffect(() => {
     if (
+      !args.enabled ||
       !args.canUpload ||
       !args.transport ||
       status !== "recorded" ||
-      uploaded.current ||
+      (uploaded.current && !owed.current) ||
       !pendingWav.current ||
       inflight.current
     ) {
@@ -292,6 +344,9 @@ export function useRoomToneCapture(args: {
         }
       } catch (err) {
         if (controller.signal.aborted || abortRef.current !== controller) {
+          if (abortRef.current === controller) {
+            keepOwed(controller);
+          }
           return;
         }
         failDelivery(err);
@@ -301,7 +356,93 @@ export function useRoomToneCapture(args: {
         }
       }
     })();
-  }, [args.canUpload, args.transport, deliver, failDelivery, status]);
+  }, [
+    args.canUpload,
+    args.enabled,
+    args.transport,
+    deliver,
+    failDelivery,
+    keepOwed,
+    status,
+  ]);
+
+  useEffect(() => {
+    const key = `${sessionId}/${participantId}`;
+    if (
+      !captureReady ||
+      !args.canUpload ||
+      !transport ||
+      !sink ||
+      !sessionId ||
+      !participantId ||
+      status !== "idle" ||
+      takenKey.current === key ||
+      recoveredKey.current === key
+    ) {
+      return;
+    }
+    recoveredKey.current = key;
+    const controller = new AbortController();
+    let settled = false;
+    void (async () => {
+      try {
+        const wav = await sink.read(roomToneWavPath(sessionId, participantId));
+        if (!wav) {
+          settled = true;
+          return;
+        }
+        const [remote, sha] = await Promise.all([
+          transport.status(controller.signal),
+          sha256Hex(wav),
+        ]);
+        controller.signal.throwIfAborted();
+        settled = true;
+        if (remote.session_id !== sessionId) {
+          return;
+        }
+        const row = remote.room_tone_status?.find(
+          (candidate) =>
+            candidate.participant_id === participantId &&
+            candidate.file_ack === true &&
+            candidate.file_sha256 === sha,
+        );
+        const reason = roomToneSentOf(row?.land_conflict_reason);
+        pendingWav.current = wav;
+        uploaded.current = true;
+        if (!row) {
+          failDelivery(new RoomToneDeliveryError("upload_failed"));
+        } else if (row.landed && !row.land_failed) {
+          setStatus("recorded");
+          setDelivery("saved");
+        } else if (row.land_failed && reason === "waiting") {
+          failDelivery(new RoomToneDeliveryError("land_failed"));
+        } else {
+          setStatus("recorded");
+          setDelivery("sent");
+          setSent(reason);
+          watch(sha);
+        }
+      } catch {
+        settled = true;
+      }
+    })();
+    return () => {
+      controller.abort();
+      if (!settled) {
+        recoveredKey.current = null;
+      }
+    };
+  }, [
+    args.canUpload,
+    captureReady,
+    failDelivery,
+    participantId,
+    sessionId,
+    sink,
+    status,
+    transport,
+    watch,
+  ]);
 
   const startCapture = useCallback(
     (replaceExisting: boolean) => {
@@ -331,12 +472,11 @@ export function useRoomToneCapture(args: {
       stopRef.current = stop;
       setClock(roomToneClock(0));
       setStatus("capturing");
-      setError(null);
-      setErrorKind(null);
-      setSent(null);
-      setConfirmSha(null);
+      clearOutcome();
       setDelivery("device");
       generation.current += 1;
+      takenKey.current = `${args.sessionId}/${args.participantId}`;
+      owed.current = false;
       // Explicit retakes clear the old bed. A round that checked for a missing
       // bed has nothing to revoke or remove before recording.
       const stale = replaceExisting
@@ -386,6 +526,7 @@ export function useRoomToneCapture(args: {
           }
           pendingWav.current = encoded.wav;
           if (args.canUpload) {
+            setStatus("recorded");
             await deliver(controller, encoded.wav);
           }
           controller.signal.throwIfAborted();
@@ -396,7 +537,7 @@ export function useRoomToneCapture(args: {
         } catch (err) {
           if (controller.signal.aborted || abortRef.current !== controller) {
             // Cancelled with nothing taking its place, such as a take starting.
-            if (abortRef.current === controller) {
+            if (abortRef.current === controller && !keepOwed(controller)) {
               setStatus((now) => (now === "capturing" ? "idle" : now));
             }
             return;
@@ -417,8 +558,10 @@ export function useRoomToneCapture(args: {
       args.sink,
       args.stream,
       args.transport,
+      clearOutcome,
       deliver,
       failDelivery,
+      keepOwed,
     ],
   );
 
@@ -499,10 +642,8 @@ export function useRoomToneCapture(args: {
       inflight.current = false;
       const dropped = generation.current;
       const settling = runRef.current;
-      setConfirmSha(null);
-      setSent(null);
-      setError(null);
-      setErrorKind(null);
+      owed.current = false;
+      clearOutcome();
       setStatus(next);
       void (async () => {
         // Wait out a write or part in flight, or it would land after the delete or revoke.
@@ -521,7 +662,7 @@ export function useRoomToneCapture(args: {
         }
       })();
     },
-    [discardLocal, revokeRemote],
+    [clearOutcome, discardLocal, revokeRemote],
   );
 
   const skip = useCallback(() => drop("skipped"), [drop]);
@@ -539,12 +680,10 @@ export function useRoomToneCapture(args: {
     }
     abortRef.current?.abort();
     pendingWav.current = null;
-    setConfirmSha(null);
-    setSent(null);
-    setError(null);
-    setErrorKind(null);
+    owed.current = false;
+    clearOutcome();
     setStatus("idle");
-  }, []);
+  }, [clearOutcome]);
 
   const resend = useCallback(() => {
     if (
@@ -564,10 +703,8 @@ export function useRoomToneCapture(args: {
     abortRef.current = controller;
     inflight.current = true;
     uploaded.current = true;
-    setConfirmSha(null);
-    setSent(null);
-    setError(null);
-    setErrorKind(null);
+    clearOutcome();
+    setDelivery("sending");
     setStatus("recorded");
     const path = roomToneWavPath(sessionId, participantId);
     runRef.current = (async () => {
@@ -586,6 +723,9 @@ export function useRoomToneCapture(args: {
         await deliver(controller, wav);
       } catch (err) {
         if (controller.signal.aborted || abortRef.current !== controller) {
+          if (abortRef.current === controller) {
+            keepOwed(controller);
+          }
           return;
         }
         failDelivery(err);
@@ -598,8 +738,10 @@ export function useRoomToneCapture(args: {
   }, [
     args.canUpload,
     args.enabled,
+    clearOutcome,
     deliver,
     failDelivery,
+    keepOwed,
     participantId,
     sessionId,
     sink,

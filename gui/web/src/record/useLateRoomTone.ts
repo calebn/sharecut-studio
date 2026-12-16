@@ -9,6 +9,7 @@ import {
 import {
   ROOM_TONE_HELD_REASON,
   ROOM_TONE_KEPT_REASON,
+  type RoomToneDelivery,
   type RoomToneStatus,
 } from "./roomTone";
 import {
@@ -24,6 +25,7 @@ import type { RecordUploadTransport } from "./upload/transport";
 
 type RoomToneControls = {
   status: RoomToneStatus;
+  delivery: RoomToneDelivery;
   error: string | null;
   captureReady: boolean;
   canResend?: boolean;
@@ -152,7 +154,7 @@ export function useLateRoomTone({
   );
   const left = snapshot?.countdown_left_ms ?? 0;
   const [settled, setSettled] = useState<RecordSnapshot | null>(null);
-  const { status } = roomTone;
+  const { status, delivery } = roomTone;
 
   useEffect(
     () =>
@@ -172,10 +174,13 @@ export function useLateRoomTone({
     }
     if (status === "skipped") {
       writeRoomToneMark(key, "skipped");
-    } else if (status === "recorded") {
+    } else if (
+      status === "recorded" &&
+      (delivery === "sent" || delivery === "saved")
+    ) {
       writeRoomToneMark(key, "recorded");
     }
-  }, [key, status]);
+  }, [delivery, key, status]);
 
   useEffect(() => {
     if (!snapshot || left <= 0) {

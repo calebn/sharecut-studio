@@ -2,10 +2,11 @@ import { useEffect, useRef } from "react";
 import { type RoomToneSent, roomToneSentOf } from "./roomTone";
 import type { RecordUploadTransport } from "./upload/transport";
 
-export type RoomToneConfirmOutcome =
+export type RoomToneConfirmOutcome = { sha256: string } & (
   | { kind: "saved" }
   | { kind: "failed" }
-  | { kind: "sent"; sent: RoomToneSent };
+  | { kind: "sent"; sent: RoomToneSent }
+);
 
 const FAST_POLLS = 5;
 const FAST_MS = 3000;
@@ -32,7 +33,7 @@ export function useRoomToneConfirm(args: {
 
     const schedule = () => {
       clearTimeout(timer);
-      if (controller.signal.aborted) {
+      if (controller.signal.aborted || document.visibilityState === "hidden") {
         return;
       }
       const delay = polls < FAST_POLLS ? FAST_MS : SLOW_MS;
@@ -62,13 +63,13 @@ export function useRoomToneConfirm(args: {
         const sent = roomToneSentOf(row?.land_conflict_reason);
         if (row?.landed && !row.land_failed) {
           done = true;
-          onOutcome.current({ kind: "saved" });
+          onOutcome.current({ kind: "saved", sha256 });
         } else if (row?.land_failed && sent === "waiting") {
           done = true;
-          onOutcome.current({ kind: "failed" });
+          onOutcome.current({ kind: "failed", sha256 });
         } else if (row && sent !== "waiting") {
           done = sent === "kept";
-          onOutcome.current({ kind: "sent", sent });
+          onOutcome.current({ kind: "sent", sent, sha256 });
         }
       } finally {
         busy = false;
