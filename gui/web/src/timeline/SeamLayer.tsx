@@ -10,7 +10,7 @@ import type { RollPreview } from "../utils/clipEdgePreview";
 import { clipTimeScale } from "../utils/clipTiming";
 import { joinKind, markerLabel } from "../utils/editMarkerRegistry";
 import { formatRulerTime } from "../utils/time";
-import { dragMayStart } from "./hitRouting";
+import { dragMayStart } from "./hitReplay";
 import { hitTargetProps } from "./hitTargets";
 import type { LaneViewportWindow } from "./useLaneViewportWindow";
 import { visibleSeamIndices } from "./visibleLaneItems";

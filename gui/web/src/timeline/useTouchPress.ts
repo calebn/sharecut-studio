@@ -24,7 +24,8 @@ import {
 import { LONG_PRESS_MS } from "../hooks/gestureConstants";
 import { listenForDragInterrupt } from "../hooks/useInterruptCancel";
 import { useStableCallback } from "../utils/useStableCallback";
-import { type HitRouter, isReplayed } from "./hitRouting";
+import { isReplayed } from "./hitReplay";
+import type { HitRouter } from "./hitRouting";
 
 export interface TouchPressProps {
   onPointerDownCapture: (event: ReactPointerEvent<HTMLElement>) => void;

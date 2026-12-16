@@ -5,7 +5,8 @@ import {
 } from "../stages/edit/chooserKinds";
 import { at, first } from "../test/at";
 import { button, press } from "../test/hitDom";
-import { attachHitRouting, type HitRouter, isReplayed } from "./hitRouting";
+import { isReplayed } from "./hitReplay";
+import { attachHitRouting, type HitRouter } from "./hitRouting";
 import { hitTargetProps } from "./hitTargets";
 
 let scroll: HTMLDivElement;

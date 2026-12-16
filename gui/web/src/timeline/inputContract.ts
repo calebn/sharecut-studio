@@ -65,6 +65,7 @@ export interface HitKindContract {
    * create menu. It drags as a whole: both its ends meet soft boundaries.
    */
   body: boolean;
+  quickDrag?: true;
   /** Broad activation targets participate only when the browser hits them. */
   directOnly?: boolean;
   /**
@@ -190,6 +191,7 @@ export const HIT_KINDS = {
     keys: "arrows",
     command: "edit.trimClipEdge",
     body: false,
+    quickDrag: true,
   },
   "trim-out": {
     priority: 4,
@@ -200,6 +202,7 @@ export const HIT_KINDS = {
     keys: "arrows",
     command: "edit.trimClipEdge",
     body: false,
+    quickDrag: true,
   },
   chapter: {
     priority: 3,

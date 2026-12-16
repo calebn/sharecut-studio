@@ -1,5 +1,6 @@
 import {
   type ButtonHTMLAttributes,
+  type CSSProperties,
   type PointerEventHandler,
   type FocusEvent as ReactFocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -281,7 +282,14 @@ export function ClipBlockView({
       }
       data-clip-id={clip.id}
       className={`clip-block${selected ? " selected" : ""}${isCrossfadeJoin(clip) ? " join-crossfade" : ""}${fadeDragEdge ? " fade-dragging" : ""}${trimDragging ? " trim-dragging" : ""}${moving ? " clip-moving" : ""}${previewHidden ? " clip-move-hidden" : ""}${!interactive ? " clip-move-ghost" : ""}`}
-      style={{ left, width, backgroundColor: color }}
+      style={
+        {
+          left,
+          width,
+          backgroundColor: color,
+          "--clip-width": `${width}px`,
+        } as CSSProperties
+      }
       aria-hidden={!interactive}
       title={title}
     >

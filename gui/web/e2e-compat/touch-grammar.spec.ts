@@ -292,7 +292,7 @@ test("one finger moving never edits; a long-press arms, and the armed point drag
   expect(point?.time).toBe(moved?.time);
 });
 
-test("at 390x844 by default, one finger dragging a selected clip's trim end saves nothing and opens the drawer at half height", async ({
+test("at 390x844 by default, one finger dragging a selected clip's trim end trims it at once and the drawer still opens at half height", async ({
   page,
   context,
   browserName,
@@ -331,7 +331,7 @@ test("at 390x844 by default, one finger dragging a selected clip's trim end save
   await frame(page, info, `grammar-default-trim-drag-${browserName}`);
   const row = {
     commands: commands.map((c) => c.type),
-    sourceEnd: (await clipAt50())?.source_end,
+    trimmed: ((await clipAt50())?.source_end ?? Infinity) < before.source_end,
     drawer: await page
       .locator('.sys-inspector--phone[data-detent="half"]')
       .count(),
@@ -339,8 +339,8 @@ test("at 390x844 by default, one finger dragging a selected clip's trim end save
   };
   json(info, `grammar-default-trim-drag-${browserName}`, row);
   expect(row).toEqual({
-    commands: [],
-    sourceEnd: before.source_end,
+    commands: ["TrimClipEdge"],
+    trimmed: true,
     drawer: 1,
     sheets: 1,
   });

@@ -31,12 +31,12 @@ import {
   ownsPointerDown,
 } from "../test/jsxElements";
 import { SRC_ROOT, sourceFiles } from "../test/sourceFiles";
+import { isReplayed } from "./hitReplay";
 import {
   ARMED_ATTR,
   type ArmedTarget,
   attachHitRouting,
   type HitRouter,
-  isReplayed,
 } from "./hitRouting";
 import { hitTargetProps, resolveHits } from "./hitTargets";
 import {
@@ -343,15 +343,24 @@ describe.each(HIT_KIND_NAMES)("%s", (kind) => {
   // A selected target keeps the touch from scrolling, and still waits for
   // the long press: no draggable kind drags on touch until armed.
   it.skipIf(contract.axis === "none")(
-    "drags on touch only once a long press arms it, selected or not",
+    "drags on touch only once a long press arms it, selected or not, except a selected edge handle, which drags at once",
     () => {
+      const quickDrag = "quickDrag" in contract;
       const el = lone(kind);
       el.setAttribute("data-hit-selected", "true");
       press(el, "pointerdown", 200, 112);
       press(el, "pointermove", 230, 132);
       press(el, "pointerup", 230, 132);
       vi.runAllTimers();
-      expect(log).toEqual([]);
+      if (quickDrag) {
+        expect(log.slice(0, 2)).toEqual([
+          "pointerdown@200,112",
+          "pointermove@230,112",
+        ]);
+      } else {
+        expect(log).toEqual([]);
+      }
+      log.length = 0;
 
       press(el, "pointerdown", 200, 112);
       router.longPress();

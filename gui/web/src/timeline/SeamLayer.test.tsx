@@ -14,7 +14,7 @@ import {
   minimalProject,
   sampleTrack,
 } from "../test/fixtures";
-import { replayPointer } from "./hitRouting";
+import { replayPointer } from "./hitReplay";
 import { SeamLayer } from "./SeamLayer";
 
 vi.mock("../api", async (importOriginal) => ({

@@ -88,16 +88,22 @@ evidence:
 - #1181 round 10 audit (2026-10-08): a held strip nudge saved when a second finger landed, and a long press near an unselected clip's ends opened the create menu instead of arming the clip
 - #1051 owner phone test (2026-10-07, round 5): a long press past the last clip still started iOS text selection; the drawer "follows the finger but feels laggy", and the owner asked for a flick to open or close it
 - 2026-10-07 owner, relayed by the coordinator: the grammar is the rule, so it is on by default and the touch chooser lab is retired
+- 2026-12-16 owner (Caleb, best-UX decision relayed by the coordinator, #4947): on touch, a quick drag that starts on a selected clip's Trim start or Trim end strip trims at once; the hold still opens the precision jog pad, and a drag that starts anywhere else keeps its rule
 enforced-by:
 - gui/web/src/timeline/gestureGovernance.test.ts::keeps touch-specific handling in the router
 - gui/web/src/timeline/gestureGovernance.test.ts::puts every pointerdown handler on an element the router can see
 - gui/web/src/timeline/gestureGovernance.test.ts::routes arrow-key edits through the focused-handle commands
 - gui/web/src/timeline/inputContract.conformance.test.ts::one finger moving never edits it
-- gui/web/src/timeline/inputContract.conformance.test.ts::drags on touch only once a long press arms it, selected or not
 - gui/web/src/timeline/inputContract.conformance.test.ts::has a reachable touch path: an element that marks it owns the drag
 - gui/web/src/timeline/inputContract.conformance.test.ts::starts no drag on a plain surface, where a long-press opens the create menu
 - gui/web/src/timeline/ClipBlock.test.tsx::arms the body on a long press and moves the clip in time only
 - gui/web/src/timeline/inputContract.manifest.test.ts::lists, for each command, exactly the touch gestures the grammar derives
+- gui/web/src/timeline/inputContract.conformance.test.ts::drags on touch only once a long press arms it, selected or not, except a selected edge handle, which drags at once
+- gui/web/src/timeline/hitRouting.test.ts::drags a selected trim strip at once from where it was pressed, with no precision hand-off
+- gui/web/src/timeline/hitRouting.test.ts::scrolls from an unselected trim strip, a selected fade corner and a clip body
+- gui/web/src/timeline/hitRouting.test.ts::scrolls from an unselected %s beside a selected trim strip
+- gui/web/src/timeline/hitRouting.test.ts::taps the clip body for a tap on a selected strip's catch zone, and the strip for a tap on the strip
+- gui/web/src/timeline/hitRouting.test.ts::holds a selected trim strip still arms it as before
 - gui/web/src/timeline/hitRouting.grammar.test.ts::holds an armed drag at a soft boundary, then follows a push past it
 - gui/web/src/timeline/hitRouting.grammar.test.ts::closes, with the selection put back, when a second finger lands
 - gui/web/src/timeline/hitRouting.grammar.test.ts::picks nothing when the finger lifts without moving onto an item, whatever is under it
@@ -131,6 +137,28 @@ all timeline editing. Portrait phone is the primary target.
   crowded. Only an armed target drags, and only along its own axes: an
   envelope point moves in time and level, an edge moves in time, and a clip
   body moves its clip in time.
+- One exception (2026-12-16): a quick drag that starts on the Trim start or
+  Trim end strip of a selected clip trims it at once, along time, with no
+  long press (the model of CapCut, iMovie and LumaFusion). Only those two
+  kinds have it (`quickDrag` in `HIT_KINDS`). The strips show and take a
+  press on the selected clip and on a clip with keyboard focus
+  (`:focus-within`), but only the selected clip's strip takes the quick drag,
+  and only when the finger's own press landed on the strip. On a coarse
+  pointer the strip has a transparent hit area `--touch-min` (44 px) wide that
+  reaches inward only, over the selected clip's own body (at most a third of the
+  clip's width each side, so the two never meet, and a clip narrower than about
+  132 px gets a smaller zone and keeps a pan spot in its middle third). Only a
+  selected clip has the zone: a clip that merely has keyboard focus keeps the
+  bare 8 px strip, and a tap on its body is an ordinary body tap. It never
+  covers a neighbouring clip, so a touch just outside the edge selects that
+  neighbour and scrolls as before. A tap in the zone acts as a tap on the clip
+  body, nothing more (double-tap opens Inspect, no focus moves to the strip); a press on the 8 px strip itself keeps the strip's
+  behaviour. Seams, fade corners and other targets stack above it. A finger that starts on an unselected
+  clip, on a clip body more than about 44 px inside the edge, on a fade
+  handle or on any other target keeps the rule above: one finger moving
+  scrolls. A hold on the strip still arms it and, where the strip is
+  narrower than a finger, opens the precision jog pad; the quick drag moves
+  the edge directly.
 - A long press on empty space opens a create menu: Split here, Comment here,
   Add chapter here, (host) Record here, Add volume point on a lane, and Paste
   when the clipboard has audio.

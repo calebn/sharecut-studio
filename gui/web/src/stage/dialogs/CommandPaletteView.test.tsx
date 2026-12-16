@@ -831,6 +831,13 @@ describe("CommandPaletteView", () => {
       ).toBeTruthy();
     });
 
+    it("draws no key hint when showKeyHints is false", () => {
+      renderPalette({ commands: GROUPED, showKeyHints: false });
+      const edit = screen.getByRole("option", { name: /Go to Edit/ });
+      expect(edit.querySelector("kbd")).toBeNull();
+      expect(edit).toHaveAccessibleName("Go to Edit");
+    });
+
     it("draws the verb icon as a decorative SVG and keeps the option name unchanged", () => {
       renderPalette({ commands: GROUPED });
       const edit = screen.getByRole("option", { name: /Go to Edit/ });
@@ -839,6 +846,7 @@ describe("CommandPaletteView", () => {
         "true",
       );
       expect(edit).toHaveAccessibleName("Go to Edit Ctrl+3");
+      expect(edit.querySelector("kbd")).toHaveTextContent("Ctrl+3");
       expect(
         screen
           .getByRole("option", { name: /Go to Deliver/ })

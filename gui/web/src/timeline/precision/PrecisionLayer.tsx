@@ -1,12 +1,14 @@
 import {
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
+  useId,
   useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
 import { RippleMark } from "../../ui/RippleMark";
 import {
   commitPrecision,
+  jogHelp,
   PRECISION_UI_ATTR,
   type PrecisionView,
   precisionPad,
@@ -64,6 +66,7 @@ function DoneButton() {
 }
 
 function JogPad({ v }: { v: PrecisionView }) {
+  const helpId = useId();
   const frame = frameOf(v.field);
   const steps = Math.round((v.value - v.origin) / frame);
   const ribOffset = `${(steps % 8) * 0.125}rem`;
@@ -73,14 +76,22 @@ function JogPad({ v }: { v: PrecisionView }) {
         <Readout v={v} />
         <DoneButton />
       </header>
+      <p id={helpId} className="precision-jog-help">
+        {jogHelp(v.field)}
+      </p>
       <div
+        role="group"
+        aria-label="Drag area"
+        aria-describedby={helpId}
         className="precision-jog-pad"
         data-dragging={v.dragging || undefined}
         style={{ "--precision-rib-offset": ribOffset } as CSSProperties}
         {...pad}
       >
         <span className="precision-jog-hint">
-          {v.dragging ? JOG_GAINS[v.gain].label : "Drag here to move it"}
+          {v.dragging
+            ? JOG_GAINS[v.gain].label
+            : `Drag here to ${v.field.kind === "trim" ? "trim" : "move it"}`}
         </span>
         <ol className="precision-gain-ladder" aria-label="Speed">
           {[...JOG_GAINS].reverse().map((g, i) => {

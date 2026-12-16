@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { place, press } from "../test/hitDom";
 import { BottomSheet } from "../ui/BottomSheet";
 import { attachDragWatch } from "./dragWatch";
-import { attachHitRouting, replayPointer } from "./hitRouting";
+import { replayPointer } from "./hitReplay";
+import { attachHitRouting } from "./hitRouting";
 import { hitTargetProps } from "./hitTargets";
 
 let root: HTMLDivElement;

@@ -5,8 +5,8 @@ import { at, first as firstItem } from "../test/at";
 import type { HitRouter } from "./hitRouting";
 import { useTouchPress } from "./useTouchPress";
 
-vi.mock("./hitRouting", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./hitRouting")>()),
+vi.mock("./hitReplay", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./hitReplay")>()),
   isReplayed: (event: Event) => (event as MouseEvent).detail === 7,
 }));
 

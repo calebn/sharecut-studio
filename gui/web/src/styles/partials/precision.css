@@ -69,6 +69,12 @@ html:is([data-shell="phone"], [data-shell="tablet"]) .precision-jog {
   gap: var(--space-4);
 }
 
+.precision-jog-help {
+  margin: 0;
+  font-size: var(--font-size-body);
+  color: var(--color-text-on-overlay);
+}
+
 .precision-jog-pad {
   position: relative;
   display: flex;
@@ -131,5 +137,27 @@ html:is([data-shell="phone"], [data-shell="tablet"]) .precision-jog {
 
   .precision-jog {
     animation: fade-in var(--motion-press) var(--motion-ease-out);
+  }
+}
+
+@media (pointer: coarse) {
+  .clip-block.selected .trim-handle {
+    touch-action: pan-y;
+  }
+
+  .clip-block.selected .trim-handle::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: min(var(--touch-min), calc(var(--clip-width) / 3));
+  }
+
+  .clip-block.selected .trim-handle.in::after {
+    left: 0;
+  }
+
+  .clip-block.selected .trim-handle.out::after {
+    right: 0;
   }
 }

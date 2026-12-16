@@ -141,6 +141,23 @@ describe("CommandPalette", () => {
     });
   });
 
+  it("draws key hints for a fine pointer and none for a coarse one", () => {
+    const { unmount } = renderPalette();
+    expect(
+      screen
+        .getByRole("dialog", { name: "Commands and shortcuts" })
+        .querySelector("kbd"),
+    ).not.toBeNull();
+    unmount();
+    useDawStore.setState({ pointerKind: "coarse" });
+    renderPalette();
+    expect(
+      screen
+        .getByRole("dialog", { name: "Commands and shortcuts" })
+        .querySelector("kbd"),
+    ).toBeNull();
+  });
+
   it("lists keyed and keyless catalog commands together", () => {
     renderPalette();
     expect(

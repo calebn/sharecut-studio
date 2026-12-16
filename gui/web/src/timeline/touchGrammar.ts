@@ -47,7 +47,7 @@ export function announceArmed(armed: ArmedTarget | null): void {
     .getState()
     .announceStatus(
       toastCopy("timeline.touchArmed", label, ARM_HINT[armed.axis]),
-      { gesture: true },
+      armed.quiet ? { gesture: true, toast: false } : { gesture: true },
     );
   vibrate();
 }

@@ -347,7 +347,7 @@ async function secondFingerCancels(
   }[]) {
     // One finger moving never edits (#1051 round 4b): nothing previews
     // until a long press arms a target (touch-grammar.spec.ts).
-    expect(row.mid.preview).toBe(false);
+    expect(row.mid.preview).toBe(row.start === "trim handle");
     expect(row.commands).toEqual([]);
     expect(row.savedAfter).toEqual(row.savedBefore);
     expect(row.after).toEqual({ ...row.before, preview: false });
