@@ -344,16 +344,20 @@ def test_watcher_bridges_a_seek_from_another_process(minimal_project):
             p.baseline()
 
         child = _CTX.Process(target=_child_seek, args=(str(minimal_project),))
-        child.start()
-        assert reap(child, 120)
-        assert child.exitcode == 0
+        try:
+            child.start()
+            assert reap(child, 30)
+            assert child.exitcode == 0
 
-        watcher.tick()
-        flush_hub_delivery(loop)
-        event = q.get_nowait()
-        assert event["type"] == "Applied"
-        assert event["snapshot"]["playhead_sec"] == 4.0
-        assert event["command"]["role"] == "agent"
+            watcher.tick()
+            flush_hub_delivery(loop)
+            event = q.get_nowait()
+            assert event["type"] == "Applied"
+            assert event["snapshot"]["playhead_sec"] == 4.0
+            assert event["command"]["role"] == "agent"
+        finally:
+            if child.pid is not None:
+                reap(child, 15)
     finally:
         hub.unsubscribe(session_key, q)
         loop.close()
@@ -510,14 +514,18 @@ def test_watcher_bridges_an_mcp_notify_from_another_process(minimal_project):
             p.baseline()
 
         child = _CTX.Process(target=_child_notify, args=(str(minimal_project),))
-        child.start()
-        assert reap(child, 120)
-        assert child.exitcode == 0
+        try:
+            child.start()
+            assert reap(child, 30)
+            assert child.exitcode == 0
 
-        watcher.tick()
-        flush_hub_delivery(loop)
-        event = q.get_nowait()
-        assert event["command"]["type"] == "ExternalMutate"
+            watcher.tick()
+            flush_hub_delivery(loop)
+            event = q.get_nowait()
+            assert event["command"]["type"] == "ExternalMutate"
+        finally:
+            if child.pid is not None:
+                reap(child, 15)
     finally:
         hub.unsubscribe(document_key, q)
         loop.close()

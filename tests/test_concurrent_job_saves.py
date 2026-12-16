@@ -802,11 +802,14 @@ def test_history_move_saves_its_stale_marks_before_another_commit(minimal_projec
         assert other.is_alive(), "the other commit must wait until the move is saved"
         real_mark(project, before, **_kw)
 
-    with patch.object(
-        history_service_mod, "mark_history_move_stale", mark_while_another_request_commits
-    ):
-        HistoryService(ws).undo()
-    other.join(timeout=5)
+    try:
+        with patch.object(
+            history_service_mod, "mark_history_move_stale", mark_while_another_request_commits
+        ):
+            HistoryService(ws).undo()
+    finally:
+        if other.ident is not None:
+            other.join(timeout=5)
     assert not other.is_alive()
     saved = load_project(minimal_project)
     assert saved.track_by_id("guest").gain_db == 0.0

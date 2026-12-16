@@ -196,49 +196,59 @@ def test_quiesce_waits_for_barrier_paused_sqlite_op_and_rejects_new_opens(tmp_pa
             op_errors.append(exc)
 
     write_thread = threading.Thread(target=run_store_write, name="test-sqlite-op")
-    write_thread.start()
-    assert op_entered.wait(_BARRIER_WAIT_SEC)
+    drain_thread = None
+    reg = None
+    try:
+        write_thread.start()
+        assert op_entered.wait(_BARRIER_WAIT_SEC)
 
-    drain_started = threading.Event()
-    signal_participant = _BarrierParticipant(
-        "drain-marker", on_request=lambda _t: drain_started.set()
-    )
-    reg = coord.register_participant(ws_dir, signal_participant)
+        drain_started = threading.Event()
+        signal_participant = _BarrierParticipant(
+            "drain-marker", on_request=lambda _t: drain_started.set()
+        )
+        reg = coord.register_participant(ws_dir, signal_participant)
 
-    quiesced_box: list[Any] = []
-    drain_errors: list[BaseException] = []
+        quiesced_box: list[Any] = []
+        drain_errors: list[BaseException] = []
 
-    def run_drain() -> None:
-        try:
-            quiesced_box.append(coord.prepare_and_drain(ws_dir, timeout_sec=_BARRIER_WAIT_SEC))
-        except BaseException as exc:  # pragma: no cover - asserted empty
-            drain_errors.append(exc)
+        def run_drain() -> None:
+            try:
+                quiesced_box.append(coord.prepare_and_drain(ws_dir, timeout_sec=_BARRIER_WAIT_SEC))
+            except BaseException as exc:  # pragma: no cover - asserted empty
+                drain_errors.append(exc)
 
-    drain_thread = threading.Thread(target=run_drain, name="test-quiesce-drain")
-    drain_thread.start()
-    assert drain_started.wait(_BARRIER_WAIT_SEC)
+        drain_thread = threading.Thread(target=run_drain, name="test-quiesce-drain")
+        drain_thread.start()
+        assert drain_started.wait(_BARRIER_WAIT_SEC)
 
-    # Drain must wait while the SQLite transaction is in flight; connection stays open.
-    assert coord.state_of(ws_dir) == QuiesceState.DRAINING
-    assert drain_thread.is_alive()
-    assert store._connection_finalizer.alive
+        # Drain must wait while the SQLite transaction is in flight; connection stays open.
+        assert coord.state_of(ws_dir) == QuiesceState.DRAINING
+        assert drain_thread.is_alive()
+        assert store._connection_finalizer.alive
 
-    # Concurrent store opens and pins must fail with retryable WorkspaceQuiescingError.
-    with pytest.raises(WorkspaceQuiescingError) as open_exc:
-        cached_sync_store(document_db_path(project))
-    assert open_exc.value.code == "project_busy"
-    assert open_exc.value.retryable is True
+        # Concurrent store opens and pins must fail with retryable WorkspaceQuiescingError.
+        with pytest.raises(WorkspaceQuiescingError) as open_exc:
+            cached_sync_store(document_db_path(project))
+        assert open_exc.value.code == "project_busy"
+        assert open_exc.value.retryable is True
 
-    with pytest.raises(WorkspaceQuiescingError) as pin_exc:
-        pin_cached_stores((sync_db_path(project),))
-    assert pin_exc.value.code == "project_busy"
-    assert pin_exc.value.retryable is True
+        with pytest.raises(WorkspaceQuiescingError) as pin_exc:
+            pin_cached_stores((sync_db_path(project),))
+        assert pin_exc.value.code == "project_busy"
+        assert pin_exc.value.retryable is True
 
-    # Release the SQLite barrier: op commits without ProgrammingError, then drain closes handles.
-    op_release.set()
-    write_thread.join(_BARRIER_WAIT_SEC)
-    drain_thread.join(_BARRIER_WAIT_SEC)
-    reg.unregister()
+        # Release the SQLite barrier: op commits without ProgrammingError, then drain closes handles.
+        op_release.set()
+        write_thread.join(_BARRIER_WAIT_SEC)
+        drain_thread.join(_BARRIER_WAIT_SEC)
+    finally:
+        op_release.set()
+        if write_thread.ident is not None:
+            write_thread.join(_BARRIER_WAIT_SEC)
+        if drain_thread is not None and drain_thread.ident is not None:
+            drain_thread.join(_BARRIER_WAIT_SEC)
+        if reg is not None:
+            reg.unregister()
 
     assert not write_thread.is_alive()
     assert not drain_thread.is_alive()
@@ -311,19 +321,24 @@ def test_quiesce_waits_for_barrier_paused_cross_process_watcher(
                 drain_errors.append(exc)
 
         drain_thread = threading.Thread(target=run_drain, name="test-watcher-drain")
-        drain_thread.start()
-        assert drain_started.wait(_BARRIER_WAIT_SEC)
+        try:
+            drain_thread.start()
+            assert drain_started.wait(_BARRIER_WAIT_SEC)
 
-        # Watcher is still mid-tick: thread alive, drain waiting, new acquire refused cleanly.
-        assert watcher.is_alive()
-        assert drain_thread.is_alive()
-        refused_lease = bridge.acquire(ws)
-        assert refused_lease._watcher is None
+            # Watcher is still mid-tick: thread alive, drain waiting, new acquire refused cleanly.
+            assert watcher.is_alive()
+            assert drain_thread.is_alive()
+            refused_lease = bridge.acquire(ws)
+            assert refused_lease._watcher is None
 
-        # Release tick barrier: watcher exits cleanly, pin released, no leaked pins.
-        release_tick.set()
-        drain_thread.join(_BARRIER_WAIT_SEC)
-        reg.unregister()
+            # Release tick barrier: watcher exits cleanly, pin released, no leaked pins.
+            release_tick.set()
+            drain_thread.join(_BARRIER_WAIT_SEC)
+        finally:
+            release_tick.set()
+            if drain_thread.ident is not None:
+                drain_thread.join(_BARRIER_WAIT_SEC)
+            reg.unregister()
 
         assert not drain_thread.is_alive()
         assert drain_errors == []
@@ -471,13 +486,18 @@ def test_quiesce_drains_and_times_out_room_tone_background_worker(
                 error_box.append(exc)
 
         t = threading.Thread(target=run_drain, name="test-rt-drain")
-        t.start()
-        assert drain_started.wait(_BARRIER_WAIT_SEC)
-        assert room_tone.schedule_room_tone_pools(project) == 0
+        try:
+            t.start()
+            assert drain_started.wait(_BARRIER_WAIT_SEC)
+            assert room_tone.schedule_room_tone_pools(project) == 0
 
-        release.set()
-        t.join(_BARRIER_WAIT_SEC)
-        reg.unregister()
+            release.set()
+            t.join(_BARRIER_WAIT_SEC)
+        finally:
+            release.set()
+            if t.ident is not None:
+                t.join(_BARRIER_WAIT_SEC)
+            reg.unregister()
         assert error_box == []
         quiesced = result_box[0]
         assert quiesced.state == QuiesceState.DRAINED
@@ -531,13 +551,18 @@ def test_quiesce_drains_and_times_out_approval_warm_worker(
                 error_box.append(exc)
 
         t = threading.Thread(target=run_drain, name="test-warm-drain")
-        t.start()
-        assert drain_started.wait(_BARRIER_WAIT_SEC)
-        assert queue_room_tone_pools(ep) == 0
+        try:
+            t.start()
+            assert drain_started.wait(_BARRIER_WAIT_SEC)
+            assert queue_room_tone_pools(ep) == 0
 
-        release.set()
-        t.join(_BARRIER_WAIT_SEC)
-        reg.unregister()
+            release.set()
+            t.join(_BARRIER_WAIT_SEC)
+        finally:
+            release.set()
+            if t.ident is not None:
+                t.join(_BARRIER_WAIT_SEC)
+            reg.unregister()
         assert error_box == []
         quiesced = result_box[0]
         assert quiesced.state == QuiesceState.DRAINED
@@ -571,10 +596,9 @@ def test_quiesce_fences_handoff_keep_announced_and_rejects_stale_generation_writ
 
     monkeypatch.setattr(handoff, "read_studio_host", paused_read)
     keep_thread = threading.Thread(target=handoff.keep_announced, args=(app,), name="test-keep-ann")
-    keep_thread.start()
-    assert entered.wait(_BARRIER_WAIT_SEC)
-
     try:
+        keep_thread.start()
+        assert entered.wait(_BARRIER_WAIT_SEC)
         # Drain times out cleanly while keep_announced is paused -> rolls back to G+1.
         with pytest.raises(QuiesceRefused) as exc_info:
             coord.prepare_and_drain(ws_dir, timeout_sec=0.02)
@@ -602,6 +626,8 @@ def test_quiesce_fences_handoff_keep_announced_and_rejects_stale_generation_writ
         assert ann_path.is_file()
     finally:
         release.set()
+        if keep_thread.ident is not None:
+            keep_thread.join(_BARRIER_WAIT_SEC)
         reg.unregister()
 
 
@@ -1065,6 +1091,10 @@ def test_concurrent_bridge_acquire_serializes_watcher_start_without_double_start
             assert leaked_pins == []
         finally:
             release_baseline.set()
+            if t1.ident is not None:
+                t1.join(_BARRIER_WAIT_SEC)
+            if t2.ident is not None:
+                t2.join(_BARRIER_WAIT_SEC)
             for lease in leases:
                 if lease is not None:
                     lease.release()
@@ -1186,6 +1216,10 @@ def test_watcher_start_quiescing_mid_baseline_cleans_up_entry_and_store_pin(
         release_baseline.set()
         cancelled.set()
         release_participant.set()
+        if acquire_thread.ident is not None:
+            acquire_thread.join(_BARRIER_WAIT_SEC)
+        if drain_thread.ident is not None:
+            drain_thread.join(_BARRIER_WAIT_SEC)
         reg.unregister()
         bridge.stop_all()
 

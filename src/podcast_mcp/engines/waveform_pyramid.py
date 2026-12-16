@@ -32,7 +32,7 @@ import time
 import wave
 from collections import OrderedDict
 from collections.abc import Callable, Generator, Iterable
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
@@ -903,12 +903,15 @@ def _run_at_niceness(niceness: int, *job_args: Any) -> Any:
         return _run_pyramid_job(*job_args)
 
 
-def wait_pyramid_jobs() -> None:
-    """Block until scheduled pyramid builds finish (tests and process exit)."""
+def wait_pyramid_jobs(*, timeout: float | None = None) -> None:
+    """Block until scheduled pyramid builds finish (or up to ``timeout`` seconds)."""
     with _JOBS_LOCK:
         jobs = list(_JOBS)
         _JOBS.clear()
-    for fut in jobs:
+    done, not_done = wait(jobs, timeout=timeout)
+    for fut in not_done:
+        fut.cancel()
+    for fut in done:
         fut.result()
 
 
@@ -918,16 +921,19 @@ def _forget_job(fut: Future[None]) -> None:
 
 
 def _shutdown_pyramid_pool() -> None:
-    wait_pyramid_jobs()
+    wait_pyramid_jobs(timeout=10.0)
     global _POOL
     with _POOL_LOCK:
-        pool = _POOL
-        _POOL = None
+        pool, _POOL = _POOL, None
     if pool is not None:
-        pool.shutdown(wait=False)
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 atexit.register(_shutdown_pyramid_pool)
+
+
+def _retry_window(failures: int) -> float:
+    return min(FAILED_RETRY_SEC * 2 ** min(failures - 1, 16), FAILED_RETRY_MAX_SEC)
 
 
 def _remember_failed(key: str) -> tuple[int, float]:
@@ -939,13 +945,9 @@ def _remember_failed(key: str) -> tuple[int, float]:
     with _JOBS_LOCK:
         previous = _FAILED.get(key)
         now = time.monotonic()
-        prior_window = (
-            min(FAILED_RETRY_SEC * 2 ** min(previous[1] - 1, 16), FAILED_RETRY_MAX_SEC)
-            if previous is not None
-            else 0.0
-        )
+        prior_window = _retry_window(previous[1]) if previous is not None else 0.0
         failures = 1 if previous is None or now - previous[0] > prior_window else previous[1] + 1
-        window = min(FAILED_RETRY_SEC * 2 ** min(failures - 1, 16), FAILED_RETRY_MAX_SEC)
+        window = _retry_window(failures)
         _FAILED[key] = (now + window, failures)
         _FAILED.move_to_end(key)
         while len(_FAILED) > _FAILED_MAX:
@@ -1027,16 +1029,9 @@ def schedule_pyramid_build(
             lease = reserve_worker(workspace, _run_at_niceness)
         # A background warm's lower priority reaches its decodes; other caller
         # context stays with the caller except the workspace operation lease.
-        fut = _pyramid_pool().submit(
-            lease.run if lease is not None else _run_at_niceness,
-            current_niceness(),
-            ref,
-            slug,
-            key,
-            audio,
-            out,
-            current_key,
-        )
+        target = lease.run if lease is not None else _run_at_niceness
+        args = (current_niceness(), ref, slug, key, audio, out, current_key)
+        fut = _pyramid_pool().submit(target, *args)
     except BaseException:
         if lease is not None:
             lease.cancel()

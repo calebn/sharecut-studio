@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import atexit
+import contextlib
+import faulthandler
 import functools
 import json
 import logging
+import multiprocessing as mp
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -133,6 +137,27 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         (kept if shard_of_item(item.nodeid, count) == index else dropped).append(item)
     config.hook.pytest_deselected(items=dropped)
     items[:] = kept
+
+
+def _arm_shutdown_faulthandler() -> None:
+    """Re-arm faulthandler for interpreter exit so post-test atexit/thread hangs leave stacks."""
+    with contextlib.suppress(AttributeError, OSError, RuntimeError, ValueError):
+        stream = sys.__stderr__
+        if stream is None or stream.closed:
+            return
+        fd = stream.fileno()
+        if fd < 0:
+            return
+        if not faulthandler.is_enabled():
+            faulthandler.enable(file=fd)
+        faulthandler.dump_traceback_later(30.0, repeat=True, file=fd, exit=False)
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_unconfigure(config: pytest.Config) -> None:
+    """Schedule a shutdown faulthandler watchdog after pytest disables its per-item one."""
+    if float(config.getini("faulthandler_timeout") or 0.0) > 0:
+        atexit.register(_arm_shutdown_faulthandler)
 
 
 def pytest_terminal_summary(terminalreporter: Any, config: pytest.Config) -> None:
@@ -393,6 +418,29 @@ def _sentinel_home() -> Iterator[Path]:
     assert not created, (
         f"a test opened a project whose workspace is the working directory: {created}"
     )
+
+
+@pytest.fixture(autouse=True)
+def _no_leaked_child_processes() -> Iterator[None]:
+    """Kill and fail immediately on teardown if a test leaves multiprocessing children alive."""
+    before = {proc.pid for proc in mp.active_children() if proc.pid is not None}
+    try:
+        yield
+    finally:
+        leaked = [
+            proc for proc in mp.active_children() if proc.pid is not None and proc.pid not in before
+        ]
+        if leaked:
+            details = [f"{proc.name}(pid={proc.pid})" for proc in leaked]
+            for proc in leaked:
+                if proc.is_alive():
+                    with contextlib.suppress(OSError, ValueError):
+                        proc.kill()
+                with contextlib.suppress(OSError, ValueError):
+                    proc.join(5)
+            raise AssertionError(
+                f"test left live multiprocessing child process(es) at teardown: {details}"
+            )
 
 
 @pytest.fixture(autouse=True)
