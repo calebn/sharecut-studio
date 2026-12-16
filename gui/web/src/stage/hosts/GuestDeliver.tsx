@@ -127,9 +127,10 @@ export function GuestDeliver({ loadFailure }: Props) {
     }
   }, [projectPath, page.chapters, docChapters, draft.pending, state]);
 
+  const exportAllowed = files.guestRender === true;
   const exportOff = files.guestRender === false;
   const running = Boolean(files.exporting || guestExport.starting);
-  const canStartExport = canDownload && !exportOff && !running;
+  const canStartExport = canDownload && exportAllowed && !running;
   useEffect(() => {
     if (!canDownload) {
       setGuestExportGate(null);
@@ -137,19 +138,34 @@ export function GuestDeliver({ loadFailure }: Props) {
     }
     setGuestExportGate({
       canStart: canStartExport,
-      reason: exportOff ? EXPORT_OFF : RUNNING_REASON,
+      reason: running
+        ? RUNNING_REASON
+        : exportOff
+          ? EXPORT_OFF
+          : "Wait for the export settings to load.",
     });
-  }, [canDownload, canStartExport, exportOff, setGuestExportGate]);
+  }, [canDownload, canStartExport, exportOff, running, setGuestExportGate]);
+  useEffect(() => () => setGuestExportGate(null), [setGuestExportGate]);
 
   const startGuest = guestExport.start;
   useEffect(() => {
     if (!exportRequested || !canDownload || state !== "ready") return;
+    if (files.currentLoad === "loading" && files.guestRender === null) return;
     setExportRequested(false);
-    if (canStartExport) startGuest();
+    if (canStartExport) {
+      startGuest();
+    } else {
+      useDawStore
+        .getState()
+        .announceStatus(running ? RUNNING_REASON : EXPORT_OFF);
+    }
   }, [
     exportRequested,
     canDownload,
     canStartExport,
+    files.currentLoad,
+    files.guestRender,
+    running,
     state,
     setExportRequested,
     startGuest,
@@ -271,7 +287,7 @@ export function GuestDeliver({ loadFailure }: Props) {
             onStarted={files.onStarted}
           />
         ) : null}
-        {!exportOff && !running ? (
+        {exportAllowed && !running ? (
           <Button
             variant={files.archive ? "default" : "primary"}
             className="dv-export"
@@ -359,7 +375,9 @@ export function GuestDeliver({ loadFailure }: Props) {
               useDawStore
                 .getState()
                 .setSelection(
-                  { kind: "chapter", id: chapter.title, time: chapter.at },
+                  chapter
+                    ? { kind: "chapter", id: chapter.title, time: chapter.at }
+                    : null,
                   null,
                 )
             }

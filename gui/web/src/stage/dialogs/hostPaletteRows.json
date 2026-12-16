@@ -91,6 +91,7 @@
   ["view.trackHeightIncrease", null],
   ["view.trackHeightDecrease", null],
   ["view.showCutAway", null],
+  ["feedback.focusToast", "No message to dismiss"],
   ["project.home", null],
   ["export.bounce", null],
   ["export.transcript", null],

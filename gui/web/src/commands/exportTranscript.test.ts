@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { useDawStore } from "../state/dawStore";
-import { setChrome } from "../test/chrome";
 import { minimalProject } from "../test/fixtures";
 import { clearRegisteredCommands, execute } from "./execute";
 import { registerDawCommands } from "./register";
@@ -9,7 +8,6 @@ describe("export.transcript", () => {
   beforeEach(() => {
     clearRegisteredCommands();
     registerDawCommands();
-    setChrome({ transcriptRequested: false });
     useDawStore.getState().setPendingDeliverItem(null);
     useDawStore.setState({
       projectPath: "/tmp/test/episode.sharecut",

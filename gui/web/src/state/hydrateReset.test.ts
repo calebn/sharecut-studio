@@ -133,10 +133,9 @@ describe("hydrate resets", () => {
     useDawStore.setState({ chosenPlaybackRate: 1, playbackRate: 1 });
   });
 
-  it("resets the three project-bound chrome flags only on a project switch", () => {
+  it("resets the project-bound chrome flags only on a project switch", () => {
     const flags = {
       exportRequested: true,
-      transcriptRequested: true,
       transcriptFindReplaceOpen: true,
     };
     useDawStore.setState({
@@ -147,7 +146,6 @@ describe("hydrate resets", () => {
     useDawStore.getState().hydrate("/tmp/other.json", minimalProject());
     expect(useDawStore.getState().chrome).toMatchObject({
       exportRequested: false,
-      transcriptRequested: false,
       transcriptFindReplaceOpen: false,
     });
   });

@@ -188,6 +188,7 @@ describe("GuestDeliver Editor layout and files", () => {
     listed.list.mockResolvedValue({
       inventory: { files: [], archive: null },
       revision: "first",
+      guestRender: true,
     });
     asGuest("edit");
     render(<GuestDeliver />);
@@ -311,7 +312,11 @@ describe("GuestDeliver export", () => {
   it("starts one export, shows Starting export. until the files read settles, then Exporting now.", async () => {
     let finishRead!: (value: unknown) => void;
     const empty = { files: [], archive: null };
-    listed.list.mockResolvedValue({ inventory: empty, revision: "first" });
+    listed.list.mockResolvedValue({
+      inventory: empty,
+      revision: "first",
+      guestRender: true,
+    });
     asGuest("edit");
     render(<GuestDeliver />);
     const useExport = "No exported files yet. Use Export to make them.";
@@ -382,5 +387,41 @@ describe("GuestDeliver export", () => {
       ),
     ).toBeInTheDocument();
     expect(listed.failed).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds Export button and waits on exportRequested until guestRender is known true, and resets gate on unmount", async () => {
+    let resolveList!: (value: unknown) => void;
+    listed.list.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveList = resolve;
+        }),
+    );
+    asGuest("edit");
+    useDawStore.setState((s) => ({
+      chrome: { ...s.chrome, exportRequested: true },
+    }));
+    const view = render(<GuestDeliver />);
+    expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+    expect(listed.start).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveList({
+        inventory: { files: FILES, archive: ARCHIVE },
+        revision: "first",
+        exporting: false,
+        guestRender: false,
+      });
+    });
+    expect(listed.start).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+    expect(useDawStore.getState().chrome.exportRequested).toBe(false);
+    expect(useDawStore.getState().guestExportGate).toEqual({
+      canStart: false,
+      reason: "The host has not turned on exports from share links.",
+    });
+
+    view.unmount();
+    expect(useDawStore.getState().guestExportGate).toBeNull();
   });
 });

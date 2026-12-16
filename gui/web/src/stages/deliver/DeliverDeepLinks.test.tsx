@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearRegisteredCommands, execute } from "../../commands/execute";
 import { runPointerCommand } from "../../commands/pointer";
 import { registerDawCommands } from "../../commands/register";
+import { fixRoute } from "../../stage/hosts/deliverModel";
 import { useDawStore } from "../../state/dawStore";
 import { chapterTargetId } from "../../state/deliverLinks";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
@@ -157,21 +158,26 @@ describe("Deliver deep links and wide back chip", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows That chapter was removed. under bench h2 and clears it on next action", async () => {
-    setupWide();
+  it("shows That chapter was removed. under bench h2, clears selection, announces once, and clears on next action", async () => {
+    const onSelectChapter = vi.fn();
+    setupWide({ onSelectChapter, selectedChapterId: "ch-0" });
     act(() => {
       runPointerCommand("stage.deliver", {
         target: "deliver/chapters/999:DeletedChapter",
       });
     });
 
-    const notice = await screen.findByRole("status");
-    expect(notice).toHaveTextContent("That chapter was removed.");
+    const notice = await screen.findByText("That chapter was removed.");
+    expect(notice).not.toHaveAttribute("role", "status");
+    expect(onSelectChapter).toHaveBeenCalledWith(null);
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "That chapter was removed.",
+    );
     fireEvent.pointerDown(screen.getByRole("heading", { name: "Chapters" }));
     expect(screen.queryByText("That chapter was removed.")).toBeNull();
   });
 
-  it("focuses an unapproved clip on deliver/clips/<id> and shows missing status when absent", async () => {
+  it("focuses an unapproved clip on deliver/clips/<id>, clears selection and announces when absent", async () => {
     const onSelectClip = vi.fn();
     setupWide({ onSelectClip });
     const unapproved = CLIPS.find((c) => !c.approved)!;
@@ -190,6 +196,10 @@ describe("Deliver deep links and wide back chip", () => {
       });
     });
     expect(await screen.findByText("That clip was removed.")).toBeVisible();
+    expect(onSelectClip).toHaveBeenLastCalledWith(null);
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "That clip was removed.",
+    );
   });
 
   it("focuses feed intro on deliver/feed/intro", async () => {
@@ -263,5 +273,10 @@ describe("Deliver deep links and wide back chip", () => {
     ).toEqual({ status: "ok" });
     expect(useDawStore.getState().stage).toBe("deliver");
     expect(useDawStore.getState().deliverView.open).toBeNull();
+    expect(fixRoute("deliver", "deliver/episode/part")).toEqual({
+      kind: "stage",
+      stage: "deliver",
+      target: "deliver/episode/part",
+    });
   });
 });

@@ -58,7 +58,6 @@ export function chromeInitial(): ChromeFlags {
   return {
     commandPaletteOpen: false,
     exportRequested: false,
-    transcriptRequested: false,
     hostMcpDialogOpen: false,
     helpDialogOpen: false,
     helpDialogStep: "menu",

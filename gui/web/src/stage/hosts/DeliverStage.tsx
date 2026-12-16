@@ -108,8 +108,6 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
     selection,
     exportRequested,
     setExportRequested,
-    transcriptRequested,
-    setTranscriptRequested,
   } = useDawStore(
     useShallow((s) => ({
       project: s.project,
@@ -118,8 +116,6 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
       selection: s.selection,
       exportRequested: s.chrome.exportRequested,
       setExportRequested: s.setExportRequested,
-      transcriptRequested: s.chrome.transcriptRequested,
-      setTranscriptRequested: s.setTranscriptRequested,
     })),
   );
   const wordDetail = useTranscriptDetail();
@@ -265,8 +261,6 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
   useEffect(() => {
     if (exportDone) reloadTranscript();
   }, [exportDone, reloadTranscript]);
-  const [focusTranscript, setFocusTranscript] = useState(false);
-  const clearTranscriptFocus = useCallback(() => setFocusTranscript(false), []);
   const exportOptions = exportOptionsOf(exportFlow);
   const { loadedGeneration, loading: initialSettingsLoading } = exportFlow;
   const settingsPending = exportVisitPending(
@@ -274,32 +268,6 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
     loadedGeneration,
     initialSettingsLoading,
   );
-  useEffect(() => {
-    if (
-      !transcriptRequested ||
-      state !== "ready" ||
-      settingsPending ||
-      files.currentLoad === "loading"
-    )
-      return;
-    const { deliverView, setDeliverView } = useDawStore.getState();
-    setDeliverView({
-      open: "episode",
-      pageOpen: true,
-      personOpened: true,
-      fromFeed: false,
-      origin: null,
-      expanded: { ...deliverView.expanded, transcript: true },
-    });
-    setTranscriptRequested(false);
-    setFocusTranscript(true);
-  }, [
-    transcriptRequested,
-    state,
-    settingsPending,
-    files.currentLoad,
-    setTranscriptRequested,
-  ]);
   const formatsBlocker =
     settingsPending || exportFlow.settings === null
       ? undefined
@@ -358,7 +326,6 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
       window.setTimeout(() => {
         if (liveHosts > 0) return;
         useDawStore.getState().setExportRequested(false);
-        useDawStore.getState().setTranscriptRequested(false);
       }, 0);
     };
   }, []);
@@ -623,8 +590,6 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
             onCopy: transcriptFlow.copyText,
             onRetry: transcriptFlow.reload,
             onPrepare: () => runPointerCommand("stage.prepare"),
-            focusRequested: focusTranscript,
-            onFocused: clearTranscriptFocus,
           }}
           listen={
             shareOffered
@@ -678,12 +643,16 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
             useDawStore
               .getState()
               .setSelection(
-                { kind: "chapter", id: chapter.title, time: chapter.at },
+                chapter
+                  ? { kind: "chapter", id: chapter.title, time: chapter.at }
+                  : null,
                 null,
               )
           }
           onSelectClip={(id) =>
-            useDawStore.getState().setSelection({ kind: "social", id }, null)
+            useDawStore
+              .getState()
+              .setSelection(id ? { kind: "social", id } : null, null)
           }
           onOpenClipInEdit={(id) => {
             playClip(id);

@@ -112,6 +112,7 @@ export type CommandContext = {
   following: boolean;
   toastShown: boolean;
   toastUndoMessage: string | null;
+  toastUndoHistory: boolean;
   guestExportGate: GuestExportGate | null;
   historyPreviewing: boolean;
   recordStageActive: boolean;
@@ -270,6 +271,7 @@ export function buildCommandContext(
       (s.feedbackToast.undo != null || s.feedbackToast.reverse != null)
         ? s.feedbackToast.message
         : null,
+    toastUndoHistory: Boolean(s.feedbackToast?.undo != null),
     guestExportGate: s.guestExportGate,
     historyPreviewing: s.historyPreview != null,
     recordStageActive: s.stage === "record",

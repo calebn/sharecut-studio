@@ -123,6 +123,7 @@ export function DeliverStage({
     exportOptions,
   );
   const notices = useDeliverNotices();
+  const { announce } = notices;
   const chapterEdits = useChapterEdits({
     initialChapters,
     onChapters,
@@ -392,7 +393,9 @@ export function DeliverStage({
         onSelectChapter?.(match);
         chapterEdits.focusChapter(match.id, "title", true);
       } else {
+        onSelectChapter?.(null);
         setBenchStatus("That chapter was removed.");
+        announce("That chapter was removed.");
       }
       return;
     }
@@ -403,7 +406,9 @@ export function DeliverStage({
         onSelectClip?.(match.id);
         setFocusClip({ id: match.id, seq: focusSeqRef.current++ });
       } else {
+        onSelectClip?.(null);
         setBenchStatus("That clip was removed.");
+        announce("That clip was removed.");
       }
       return;
     }
@@ -433,6 +438,7 @@ export function DeliverStage({
       }
     }
   }, [
+    announce,
     chapters,
     chapterEdits,
     clips,

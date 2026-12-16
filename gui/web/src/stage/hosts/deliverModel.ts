@@ -207,12 +207,16 @@ export type FixRoute =
       kind: "stage";
       stage: StageId;
       section?: "queue";
+      target?: string;
       comment?: true;
       inspectRestore?: true;
     };
 
 export function fixRoute(stage: StageId, target?: string): FixRoute {
   if (target === "mix") return { kind: "refreshMix" };
+  if (stage === "deliver") {
+    return target ? { kind: "stage", stage, target } : { kind: "stage", stage };
+  }
   if (stage === "edit" && target === "auto-edits") {
     return { kind: "stage", stage, inspectRestore: true };
   }
