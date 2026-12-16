@@ -400,6 +400,43 @@ describe("MarkerLaneHost", () => {
     expect(onMoveChapter).not.toHaveBeenCalled();
   });
 
+  it("skips seconds held by other chapters while dragging a chapter (#5620 F3)", async () => {
+    const { onMoveChapter } = setup({
+      chapters: [
+        { time: 2, title: "Intro" },
+        { time: 5.4, title: "Topic" },
+        { time: 6.1, title: "Break" },
+      ],
+      zoomPxPerSec: 10,
+    });
+    const intro = () => screen.getByRole("button", { name: /^Chapter Intro,/ });
+    fireEvent.pointerDown(intro(), { pointerId: 1, clientX: 100 });
+    fireEvent.pointerMove(intro(), { pointerId: 1, clientX: 132 });
+    expect(intro().getAttribute("aria-label")).toBe("Chapter Intro, 0:04.9");
+    fireEvent.pointerMove(intro(), { pointerId: 1, clientX: 140 });
+    expect(intro().getAttribute("aria-label")).toBe("Chapter Intro, 0:07.0");
+    fireEvent.pointerUp(intro(), { pointerId: 1, clientX: 140 });
+    await waitFor(() => expect(onMoveChapter).toHaveBeenCalledOnce());
+    expect(at(first(onMoveChapter.mock.calls), 1)).toBe(7);
+  });
+
+  it("skips past held second 0 when dragging a chapter to the start (#5620 F3)", async () => {
+    const { onMoveChapter } = setup({
+      chapters: [
+        { time: 0.4, title: "Start" },
+        { time: 2, title: "Intro" },
+      ],
+      zoomPxPerSec: 10,
+    });
+    const intro = () => screen.getByRole("button", { name: /^Chapter Intro,/ });
+    fireEvent.pointerDown(intro(), { pointerId: 1, clientX: 100 });
+    fireEvent.pointerMove(intro(), { pointerId: 1, clientX: 83 });
+    expect(intro().getAttribute("aria-label")).toBe("Chapter Intro, 0:01.0");
+    fireEvent.pointerUp(intro(), { pointerId: 1, clientX: 83 });
+    await waitFor(() => expect(onMoveChapter).toHaveBeenCalledOnce());
+    expect(at(first(onMoveChapter.mock.calls), 1)).toBe(1);
+  });
+
   it("passes axe with every kind and a clipping flag", async () => {
     const { container } = setup({
       clippingFlags: [

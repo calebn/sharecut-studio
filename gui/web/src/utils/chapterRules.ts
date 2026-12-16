@@ -110,3 +110,74 @@ export function nextChapterTitle(
   while (taken.has(`Chapter ${number}`)) number += 1;
   return `Chapter ${number}`;
 }
+
+function snapMaxTenths(duration: number): number {
+  if (Number.isNaN(duration) || duration <= 0) return 0;
+  if (!Number.isFinite(duration) || duration >= MAX_CHAPTER_SEC) {
+    return MAX_CHAPTER_SEC * 10;
+  }
+  return Math.floor(duration * 10 + 1e-9);
+}
+
+function snapRawTenths(at: number, maxTenths: number): number {
+  if (at === Number.POSITIVE_INFINITY) return maxTenths;
+  if (at <= 0 || at === Number.NEGATIVE_INFINITY) return 0;
+  if (at >= MAX_CHAPTER_SEC) return Math.min(MAX_CHAPTER_SEC * 10, maxTenths);
+  return Math.min(Math.max(0, Math.round(at * 10)), maxTenths);
+}
+
+/**
+ * Snap a dragged chapter time to the nearest 0.1 s grid step in `[0, duration]`
+ * outside any whole second held by another chapter (preserving the chapter's
+ * own starting second when legacy chapters share it, and returning the dragged
+ * chapter's current time unchanged if no free grid step exists in bounds).
+ */
+export function snapChapterTime<T extends TimedChapter>(
+  chapters: readonly T[],
+  id: string,
+  at: number,
+  duration: number,
+): number {
+  const own = chapters.find((c) => c.id === id);
+  if (Number.isNaN(at)) {
+    if (own) return own.at;
+    return snapChapterTime(chapters, id, 0, duration);
+  }
+  const maxTenths = snapMaxTenths(duration);
+  const rawTenths = snapRawTenths(at, maxTenths);
+  const candidate = rawTenths / 10;
+  if (!retimeBlocker(chapters, id, candidate)) {
+    return candidate;
+  }
+  const ownSecond = own === undefined ? null : chapterSecond(own.at);
+  const taken = new Set<number>();
+  for (const chapter of chapters) {
+    if (chapter.id !== id) {
+      taken.add(chapterSecond(chapter.at));
+    }
+  }
+  if (ownSecond !== null) {
+    taken.delete(ownSecond);
+  }
+  const startSecond = Math.floor(rawTenths / 10);
+  let leftSecond = startSecond - 1;
+  while (leftSecond >= 0 && taken.has(leftSecond)) {
+    leftSecond -= 1;
+  }
+  const leftTenths = leftSecond >= 0 ? leftSecond * 10 + 9 : null;
+  let rightSecond = startSecond + 1;
+  while (rightSecond * 10 <= maxTenths && taken.has(rightSecond)) {
+    rightSecond += 1;
+  }
+  const rightTenths = rightSecond * 10 <= maxTenths ? rightSecond * 10 : null;
+  if (leftTenths !== null && rightTenths !== null) {
+    return (
+      (rawTenths - leftTenths <= rightTenths - rawTenths
+        ? leftTenths
+        : rightTenths) / 10
+    );
+  }
+  if (leftTenths !== null) return leftTenths / 10;
+  if (rightTenths !== null) return rightTenths / 10;
+  return own ? own.at : candidate;
+}
