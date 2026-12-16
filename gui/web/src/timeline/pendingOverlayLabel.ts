@@ -74,7 +74,7 @@ export function pendingOverlayLabel(edit: PendingEditView): string {
 }
 
 export const PENDING_EDGE_HINT =
-  "Drag to adjust. Press Enter or Space to open the inspector and use Source start or Source end for keyboard adjustment.";
+  "Drag to adjust. Press Enter or Space to select, then I to open the inspector and use Source start or Source end for keyboard adjustment.";
 
 export function pendingOverlayName(edit: PendingEditView): string {
   const { measure, title, clock } = shapeOf(edit);

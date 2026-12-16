@@ -203,7 +203,7 @@ describe("PendingEditOverlay handles", () => {
     },
   );
 
-  it("marks the body as Space-plays and neither edge handle, whose hint still says Enter or Space", () => {
+  it("marks the body as Space-plays and neither edge handle, whose hint states Enter or Space selects and I opens", () => {
     const { container } = setup(10);
     expect(container.querySelector(".pending-hit")).toHaveAttribute(
       "data-space-plays",
@@ -214,7 +214,7 @@ describe("PendingEditOverlay handles", () => {
       expect(handle).not.toHaveAttribute("data-space-plays");
     }
     expect(container).toHaveTextContent(
-      "Press Enter or Space to open the inspector",
+      "Press Enter or Space to select, then I to open the inspector",
     );
   });
 
@@ -259,7 +259,7 @@ describe("PendingEditOverlay handles", () => {
     expect(updatePendingEdit).not.toHaveBeenCalled();
   });
 
-  it("opens the pending inspector from the native edge button keyboard path", async () => {
+  it("selects the pending edit from the native edge button keyboard path and points to I", async () => {
     const user = userEvent.setup();
     const { onSelect, container } = setup(10);
     const start = container.querySelector(
@@ -267,12 +267,16 @@ describe("PendingEditOverlay handles", () => {
     ) as HTMLButtonElement;
     const hintId = start.getAttribute("aria-describedby");
     expect(hintId).toBeTruthy();
-    expect(document.getElementById(hintId!)).toHaveTextContent(
-      "use Source start or Source end for keyboard adjustment",
-    );
+    const expectedHint =
+      "Drag to adjust. Press Enter or Space to select, then I to open the inspector and use Source start or Source end for keyboard adjustment.";
+    expect(start).toHaveAttribute("aria-description", expectedHint);
+    expect(document.getElementById(hintId!)).toHaveTextContent(expectedHint);
     start.focus();
     await user.keyboard("{Enter}");
-    expect(onSelect).toHaveBeenCalledWith("cut_1");
+    await user.keyboard(" ");
+    expect(onSelect).toHaveBeenCalledTimes(2);
+    expect(onSelect).toHaveBeenNthCalledWith(1, "cut_1");
+    expect(onSelect).toHaveBeenNthCalledWith(2, "cut_1");
     expect(updatePendingEdit).not.toHaveBeenCalled();
   });
 
