@@ -2,6 +2,10 @@ import type { RoomAlertInput } from "../system/roomAlertModel";
 import { quietCountdownText } from "../system/roomPhase";
 import { linearToDb } from "../utils/audio";
 import {
+  ROOM_TONE_HELD_REASON,
+  ROOM_TONE_KEPT_REASON,
+} from "./roomToneReasons";
+import {
   ROOM_TONE_DURATION_SEC,
   ROOM_TONE_SAVING_COPY,
   ROOM_TONE_TOO_LOUD_DBFS,
@@ -16,15 +20,13 @@ export type RoomToneStatus =
   | "skipped"
   | "error";
 
-/** Where a recorded bed has got to; `saved` only once the host's project holds it. */
 export type RoomToneDelivery = "device" | "sending" | "sent" | "saved";
 
 export type RoomToneSent = "waiting" | "held" | "kept";
 
 export type RoomToneErrorKind = "land_failed" | "upload_failed" | "gone";
 
-export const ROOM_TONE_HELD_REASON = "room_tone_replace_needed";
-export const ROOM_TONE_KEPT_REASON = "room_tone_kept";
+export { ROOM_TONE_HELD_REASON, ROOM_TONE_KEPT_REASON };
 
 export function roomToneSentOf(
   reason: string | null | undefined,
