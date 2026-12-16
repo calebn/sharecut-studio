@@ -52,7 +52,6 @@ from podcast_mcp.services.document_sync.capabilities import (
 )
 from podcast_mcp.services.document_sync.commands import (
     DocumentCommandType,
-    TrustedCommandContext,
 )
 from podcast_mcp.services.remote_mcp.allowlist import tools_for_capabilities
 from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
@@ -893,8 +892,43 @@ def test_editor_room_tone_fill_without_a_range_is_host_only(
     assert journal_types(minimal_project) == []
 
 
+@pytest.mark.parametrize(
+    ("command_type", "payload", "caps"),
+    [
+        ("AddComment", {"body": "b", "author": "g", "timeline_start": 1.0}, ["view", "play"]),
+        ("AddReply", {"comment_id": "c", "body": "b", "author": "g"}, ["view", "play"]),
+        (
+            "SetActionDone",
+            {"comment_id": "c", "action_id": "a", "done": True, "by": "g"},
+            ["view", "play", "comment", "reply"],
+        ),
+        ("UpdateComment", {"comment_id": "c", "body": "b"}, EDITOR),
+        ("DeleteComment", {"comment_id": "c"}, EDITOR),
+        ("ResolveComment", {"comment_id": "c", "by": "g", "resolved": True}, EDITOR),
+    ],
+)
+def test_guest_comment_refused_in_the_service_with_the_same_code(
+    minimal_project, command_type, payload, caps
+):
+    svc = DocumentSyncService.open(minimal_project)
+    before = journal_types(minimal_project)
+    with pytest.raises(PermissionError) as raised:
+        svc.submit(
+            DocumentCommand(
+                type=command_type,
+                payload=payload,
+                client_id="guest-comment",
+                client_seq=None,
+                role="guest",
+            ),
+            actor=guest_actor(caps),
+        )
+    assert raised.value.code == "share_capability_required"
+    assert journal_types(minimal_project) == before
+
+
 @pytest.mark.parametrize("command_type", ["SetEnvelope", "ApproveEdits", "AddTrack"])
-def test_the_share_checked_comment_flag_only_covers_comment_commands(minimal_project, command_type):
+def test_a_guest_comment_capability_does_not_open_other_commands(minimal_project, command_type):
     svc = DocumentSyncService.open(minimal_project)
     before = journal_types(minimal_project)
     with pytest.raises(PermissionError) as raised:
@@ -906,8 +940,7 @@ def test_the_share_checked_comment_flag_only_covers_comment_commands(minimal_pro
                 client_seq=None,
                 role="guest",
             ),
-            actor=guest_actor(EDITOR),
-            trusted_context=TrustedCommandContext(share_checked_comment=True),
+            actor=guest_actor(["view", "play", "comment", "reply", "action"]),
         )
     assert raised.value.code == "share_capability_required"
     assert journal_types(minimal_project) == before

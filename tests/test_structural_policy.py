@@ -27,8 +27,10 @@ from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.capabilities import authorize_document_command
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.policy import (
+    HOST_GATE,
     StructuralMutationMode,
-    resolve_structural_mode,
+    open_gate,
+    structural_mode,
 )
 from sqlite_helpers import FailingConnection
 
@@ -85,21 +87,21 @@ def _seed_dialogue_clips(project_path, dialogue_wav) -> ProjectWorkspace:
     return ProjectWorkspace.open(project_path)
 
 
+def _structural(caps):
+    return structural_mode(open_gate(guest_actor(caps), "SplitAtTime", None))
+
+
 def test_resolve_structural_mode():
-    assert resolve_structural_mode(None) is StructuralMutationMode.APPLY
-    assert resolve_structural_mode(capabilities_for_role("editor")) is StructuralMutationMode.APPLY
+    assert structural_mode(HOST_GATE) is StructuralMutationMode.APPLY
+    assert _structural(capabilities_for_role("editor")) is StructuralMutationMode.APPLY
+    assert _structural(capabilities_for_role("commenter")) is StructuralMutationMode.PROPOSE
     assert (
-        resolve_structural_mode(capabilities_for_role("commenter"))
-        is StructuralMutationMode.PROPOSE
-    )
-    assert (
-        resolve_structural_mode(capabilities_for_role("editor", with_mcp=True))
-        is StructuralMutationMode.APPLY
+        _structural(capabilities_for_role("editor", with_mcp=True)) is StructuralMutationMode.APPLY
     )
     with pytest.raises(PermissionError):
-        resolve_structural_mode(["view"])
+        _structural(["view"])
     with pytest.raises(PermissionError):
-        resolve_structural_mode(["comment"])
+        _structural(["comment"])
 
 
 def test_authorize_structural_commands():

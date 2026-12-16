@@ -15,21 +15,24 @@ from podcast_mcp.services.collaboration.share_capabilities import capabilities_f
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.policy import (
+    HOST_GATE,
     StructuralMutationMode,
-    resolve_structural_mode,
+    open_gate,
+    structural_mode,
 )
 
 
 def test_resolve_structural_mode_propose_override():
+    editor = guest_actor(capabilities_for_role("editor"))
+    commenter = guest_actor(capabilities_for_role("commenter"))
     assert (
-        resolve_structural_mode(capabilities_for_role("editor"), "propose")
+        structural_mode(open_gate(editor, "SplitAtTime", "propose"))
         is StructuralMutationMode.PROPOSE
     )
     assert (
-        resolve_structural_mode(capabilities_for_role("commenter"), None)
-        is StructuralMutationMode.PROPOSE
+        structural_mode(open_gate(commenter, "SplitAtTime", None)) is StructuralMutationMode.PROPOSE
     )
-    assert resolve_structural_mode(None, None) is StructuralMutationMode.APPLY
+    assert structural_mode(HOST_GATE) is StructuralMutationMode.APPLY
 
 
 def test_same_seq_idempotent(minimal_project, sample_wav):

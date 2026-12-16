@@ -184,12 +184,16 @@ def test_a_commenter_cannot_apply_suggested_actions(tmp_path):
 
 
 def test_the_host_decides_for_itself():
-    from podcast_mcp.services.document_sync.policy import must_skip_unsure_suggested
+    from podcast_mcp.services.document_sync.policy import (
+        HOST_GATE,
+        must_skip_unsure_suggested,
+        open_gate,
+    )
 
-    assert must_skip_unsure_suggested(None, False) is False
-    assert must_skip_unsure_suggested(None, True) is True
-    assert must_skip_unsure_suggested(["edit"], False) is True
-    assert must_skip_unsure_suggested(["suggest"], False) is True
+    editor = open_gate(guest_actor(capabilities_for_role("editor")), "ApplySuggestedActions", None)
+    assert must_skip_unsure_suggested(HOST_GATE, False) is False
+    assert must_skip_unsure_suggested(HOST_GATE, True) is True
+    assert must_skip_unsure_suggested(editor, False) is True
 
 
 def test_a_host_command_through_the_bus_without_the_flag_cuts(tmp_path):

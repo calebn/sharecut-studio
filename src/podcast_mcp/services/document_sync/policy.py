@@ -1,23 +1,27 @@
 """Apply-vs-propose policy for structural and selected-range document commands.
 
-Host (``caps is None``) and Editors **apply** immediately (undo via History) and
+The host and Editors **apply** immediately (undo via History) and
 may approve or reject pending decisions. Commenters only **propose** pending
-decisions for an Editor or the host. Viewers are denied. A guest's review role
-(``capabilities``) decides on every surface (DAW, transcript, guest MCP); only
-the host's own agents are told apart by surface.
+decisions for an Editor or the host. Viewers are denied. The gate (``open_gate``) reads the
+verdict from ``actor_policy`` and the caller's ``intent``; a guest's capabilities decide on every
+surface (DAW, transcript, guest MCP); only the host's own agents are told apart by intent.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
 from podcast_mcp.edits.edit_reasons import GUEST_SUGGEST_REASON
+from podcast_mcp.models.actor import Guest, HostAgent, Intent, SubmitActor, author_of
+from podcast_mcp.models.agent_policy import ActorClass, Verdict
+from podcast_mcp.services.document_sync.actor import actor_class, audit_author
+from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.capabilities import (
     STRUCTURAL_COMMANDS,
-    edit_commands_allowed,
-    suggestions_allowed,
+    authorize_document_command,
 )
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 
@@ -41,109 +45,80 @@ class StructuralMutationMode(StrEnum):
     PROPOSE = "propose"
 
 
-def resolve_structural_mode(
-    caps: list[str] | None,
-    requested: str | None = None,
-) -> StructuralMutationMode:
-    """Return apply/propose for structural commands, or raise PermissionError.
+@dataclass(frozen=True)
+class Gate:
+    row: ActorClass
+    verdict: Verdict
+    intent: Intent | None
+    author: str | None
 
-    ``requested == "propose"`` forces PROPOSE for the host, Commenters and
-    Editors (offline demotion path).
-    """
-    if requested == StructuralMutationMode.PROPOSE.value:
-        if caps is None or suggestions_allowed(caps):
-            return StructuralMutationMode.PROPOSE
-        raise CodedPermissionError(
-            "share capabilities do not allow structural timeline mutations",
-            code="share_capability_required",
-        )
-    if caps is None or edit_commands_allowed(caps):
-        return StructuralMutationMode.APPLY
-    if suggestions_allowed(caps):
+    @property
+    def guest(self) -> bool:
+        return self.row.startswith("guest_")
+
+    @property
+    def guest_editor(self) -> bool:
+        return self.row == "guest_editor"
+
+
+HOST_GATE = Gate("host_person", Verdict.ALLOW, None, None)
+HOST_AGENT_GATE_ROW: ActorClass = "host_person"
+
+
+def open_gate(actor: SubmitActor, command_type: str, intent: Intent | None) -> Gate:
+    if isinstance(actor, Guest):
+        found = authorize_document_command(actor.capabilities, command_type)
+        row = actor_class(actor)
+    else:
+        row = HOST_AGENT_GATE_ROW if isinstance(actor, HostAgent) else actor_class(actor)
+        found = verdict(row, command_type)
+        if found is Verdict.REFUSE:
+            raise CodedPermissionError(
+                f"{author_of(actor)} may not run document command: {command_type}",
+                code="actor_not_permitted",
+            )
+    return Gate(row, found, intent, audit_author(actor))
+
+
+def structural_mode(gate: Gate) -> StructuralMutationMode:
+    if gate.intent == "propose" or gate.verdict is Verdict.PROPOSE:
         return StructuralMutationMode.PROPOSE
-    raise CodedPermissionError(
-        "share capabilities do not allow structural timeline mutations",
-        code="share_capability_required",
-    )
+    return StructuralMutationMode.APPLY
 
 
-def resolve_range_mode(
-    caps: list[str] | None,
-    range_policy: str,
-    requested: str | None = None,
-) -> StructuralMutationMode:
-    """Apply/propose for ``EditSelectedRange``.
-
-    A guest follows the structural policy on every surface: an Editor applies and
-    a Commenter proposes. The host applies from the interactive DAW
-    (``range_policy == "apply"``); the host's own MCP/CLI agents always propose.
-    """
-    if caps is None and range_policy != "apply":
+def range_mode(gate: Gate) -> StructuralMutationMode:
+    if not gate.guest and gate.intent is None:
         return StructuralMutationMode.PROPOSE
-    return resolve_structural_mode(caps, requested)
+    return structural_mode(gate)
 
 
-def may_decide_exact_range(caps: list[str] | None, range_policy: str) -> bool:
-    """Whether ``ApproveEdits`` / ``RejectEdits`` may decide exact range proposals.
-
-    Approving applies the edit, so the interactive host and Editors (any surface)
-    may; the host's own MCP/CLI agents may not.
-    """
-    if caps is None:
-        return range_policy == "apply"
-    return edit_commands_allowed(caps)
+def may_decide_exact_range(gate: Gate) -> bool:
+    if gate.guest:
+        return gate.guest_editor
+    return gate.row == "host_person" and gate.intent is not None
 
 
-def must_skip_unsure(caps: list[str] | None, ids: object, requested: bool) -> bool:
-    """Whether ``ApproveEdits`` must hold the cuts that cover an unsure word.
-
-    The host's CLI, MCP and the Studio Review Queue's Cut all ask for it (``skip_unsure``). A guest
-    never gets to choose: a guest approve of more than one edit always
-    holds them, so a share link cannot cut unsure words in bulk by leaving the flag off. One
-    edit by name still cuts.
-    """
+def must_skip_unsure(gate: Gate, ids: object, requested: bool) -> bool:
     if requested:
         return True
-    return caps is not None and isinstance(ids, list) and len(set(map(str, ids))) > 1
+    return gate.guest and isinstance(ids, list) and len(set(map(str, ids))) > 1
 
 
-def must_skip_unsure_suggested(caps: list[str] | None, requested: bool) -> bool:
-    """Whether ``ApplySuggestedActions`` must hold the cuts that cover an unsure word.
-
-    The host's CLI and MCP ask for it (``skip_unsure``) on the all-suggested path and for
-    several ids; no Studio verb sends it yet. A guest never gets to choose: every guest apply
-    holds them, so a share link cannot cut unsure words in bulk by leaving the flag off.
-    """
-    return requested or caps is not None
+def must_skip_unsure_suggested(gate: Gate, requested: bool) -> bool:
+    return requested or gate.guest
 
 
-def authorize_pending_update(
-    caps: list[str] | None, author: str | None, edit_author: str | None
-) -> None:
-    """Raise PermissionError unless *caps* / *author* may retime a pending edit.
-
-    Host and Editors retime any pending edit. A Commenter retimes only the
-    suggestions its own share made (``edit_author == author``); an edit with no
-    author belongs to no guest.
-    """
-    if caps is None or edit_commands_allowed(caps):
-        return
-    if suggestions_allowed(caps) and author is not None and edit_author == author:
-        return
-    raise CodedPermissionError(
-        "Commenters may retime only their own suggestions", code="share_capability_required"
-    )
+def authorize_own(gate: Gate, edit_author: str | None) -> None:
+    if gate.verdict is Verdict.ALLOW_OWN and (gate.author is None or edit_author != gate.author):
+        raise CodedPermissionError(
+            "Commenters may retime only their own suggestions", code="share_capability_required"
+        )
 
 
-def range_reason(
-    caps: list[str] | None,
-    range_policy: str,
-    mode: StructuralMutationMode,
-) -> str:
-    """Reason code stamped on a selected-range decision."""
-    if caps is not None:
+def range_reason(gate: Gate, mode: StructuralMutationMode) -> str:
+    if gate.guest:
         return "guest:range" if mode is StructuralMutationMode.APPLY else GUEST_SUGGEST_REASON
-    return "host:range" if range_policy == "apply" else "agent:range"
+    return "host:range" if gate.intent is not None else "agent:range"
 
 
 def structural_mode_from_payload(payload: Mapping[str, Any]) -> StructuralMutationMode:

@@ -165,7 +165,7 @@ def submit_guest_comment_command(
         reply = DocumentSyncService(ws).submit(
             cmd,
             actor=guest_actor(share, cmd.client_id, author),
-            trusted_context=replace(trusted_context, share_checked_comment=True),
+            trusted_context=trusted_context,
             include_snapshot=False,
         )
     except DocumentConflictError as exc:
