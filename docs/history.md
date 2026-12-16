@@ -269,7 +269,7 @@ revert an agent edit it never received. A guest command reply carries
 
 ## Whose step a guest can move
 
-Every `HistoryEntry` records its `author` (project format 2.3): `host` (the app's own person and the CLI), `agent` (an MCP tool call), `system` (a job's own steps, including the `after merging concurrent edits` entry) or `share:<registry id>` (a guest, stamped by the guest's workspace itself, so no guest route passes it). `undone_by` records who took the step back. Both are `null` on a step an older build wrote, which is never a guest's. The value rides a ContextVar read once where an entry is built (`project/history/author.py`).
+Every `HistoryEntry` records its `author` (project format 2.3): `host` (the app's own person and the CLI), `agent` (an MCP tool call), `system` (a job's own steps, including the `after merging concurrent edits` entry) or `share:<registry id>` (a guest, stamped by the guest's workspace itself, so no guest route passes it). `undone_by` records who took the step back. Both are `null` on a step an older build wrote, which is never a guest's. The value is derived from the submitter's actor, held in one ContextVar that every document boundary sets, and read once where an entry is built (`project/history/author.py`, `models/actor.py`).
 
 A guest's Undo takes back only the step they wrote, and their Redo brings back only a step they undid. `HistoryManager` verifies legacy publish-only rows against their snapshots, then uses the same `ProjectHistory` navigation for ownership, availability and moves:
 
