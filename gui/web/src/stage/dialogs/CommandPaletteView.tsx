@@ -65,6 +65,7 @@ export interface CommandPaletteViewProps {
   leadGroup?: "help";
   /** Focus Search on open. False when the last pointer was touch: Close takes focus, so no on-screen keyboard covers the list until Search is tapped. Read once per open. Default true. */
   focusSearchOnOpen?: boolean;
+  showKeyHints?: boolean;
 }
 
 /**
@@ -96,6 +97,7 @@ export function CommandPaletteView({
   onRunEntry,
   leadGroup,
   focusSearchOnOpen = true,
+  showKeyHints = true,
 }: CommandPaletteViewProps) {
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
@@ -287,6 +289,7 @@ export function CommandPaletteView({
       row={row}
       active={row.key === active?.key}
       showCategory={showCategory}
+      showKeyHints={showKeyHints}
       plain={remapping}
       onRun={() => runRow(row)}
     >
@@ -411,6 +414,7 @@ function PaletteOption({
   row,
   active,
   showCategory,
+  showKeyHints,
   plain,
   onRun,
   children,
@@ -419,6 +423,7 @@ function PaletteOption({
   row: Row;
   active: boolean;
   showCategory: boolean;
+  showKeyHints: boolean;
   plain: boolean;
   onRun: () => void;
   children?: ReactNode;
@@ -434,7 +439,8 @@ function PaletteOption({
   const note = row.kind === "command" ? row.command.note : row.entry.context;
   const description =
     row.kind === "command" ? row.command.description : undefined;
-  const keys = row.kind === "command" ? row.command.shortcut : null;
+  const keys =
+    row.kind === "command" && showKeyHints ? row.command.shortcut : null;
   const keysId = `${id}-keys`;
   const noteId = `${id}-note`;
   const reasonId = `${id}-reason`;

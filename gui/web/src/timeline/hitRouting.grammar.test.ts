@@ -3,6 +3,7 @@ import type { SoftBoundary } from "../edit/nudgeBoundaries";
 import { DRAG_DETENT_PX } from "../hooks/gestureConstants";
 import { TARGET_ID_ATTR } from "../stages/edit/chooserKinds";
 import { button, press, surface } from "../test/hitDom";
+import { isReplayed } from "./hitReplay";
 import {
   ARMED_ATTR,
   type ArmedTarget,
@@ -11,7 +12,6 @@ import {
   type CreateView,
   type DetentView,
   type HitRouter,
-  isReplayed,
 } from "./hitRouting";
 import {
   HIT_SURFACE_PROPS,

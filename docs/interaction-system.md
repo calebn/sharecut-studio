@@ -180,7 +180,7 @@ queue still decides it through `rejectEdits`, which keeps the audio).
    that says what to select or open. `Button`, `ToggleButton` and
    `CommandButton` have no native `disabled` (#1444). A control that cannot
    say why it is off does not ship.
-3. A target picked by touch is **armed** first (the long press), then acted on.
+3. A target picked by touch is **armed** first (the long press), then acted on. The one exception is a selected clip's Trim start or Trim end strip, which a quick drag trims at once (`quickDrag` in `timeline/inputContract.ts`).
    The armed state is announced (`timeline/touchGrammar.ts` `announceArmed`)
    and cleared when the gesture ends or the surface changes. When overlapping
    targets open the chooser, a lift without a pick leaves it open with the

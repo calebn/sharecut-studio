@@ -11,7 +11,7 @@
  * is a drag even where the owner could not capture the pointer.
  */
 import { HANDLE_DRAG_MIN_PX } from "../hooks/gestureConstants";
-import { isReplayed } from "./hitRouting";
+import { isReplayed } from "./hitReplay";
 
 export function attachDragWatch(
   root: Element,

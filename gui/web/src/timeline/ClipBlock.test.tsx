@@ -1334,6 +1334,10 @@ describe("ClipBlock waveform", () => {
             press(handle, "pointerup", 120, 20);
           });
           expect(precisionView()?.variant).toBe("jog");
+          expect(useDawStore.getState().statusAnnouncement).toBe(
+            "Drag in the box below to trim. Slide up to go slower. Tap Done when finished.",
+          );
+          expect(useDawStore.getState().feedbackToast).toBeNull();
           const pad = document.createElement("div");
           document.body.append(pad);
           act(() =>

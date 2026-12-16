@@ -32,11 +32,14 @@ import {
   pickState,
   projectJson as readProject,
   SESSION_SEC,
+  selectedClipHit,
   setZoom,
   shot,
+  TRACK as TRACK_NAME,
   touch,
   VIEWPORTS,
   type ViewportName,
+  visiblePoint,
   watchCommands,
 } from "./touchTimeline";
 
@@ -583,6 +586,332 @@ test("cancel paths close with no change; an early move edits nothing", async ({
     commands: [],
     projectUnchanged: true,
   });
+});
+
+test("a quick drag on a selected clip's trim edge trims it and Undo restores it; inside the edge it still pans; a hold opens the jog pad with its instruction", async ({
+  page,
+}) => {
+  const cdp = await page.context().newCDPSession(page);
+  const commands = watchCommands(page);
+  await openProject(page, projectPath);
+  await buildFixture(page);
+  await openTimeline(page, "phone", "light");
+  await setZoom(page, 3);
+  const lastClip = async () => {
+    const found = (await projectJson(page)).clips.tracks[TRACK_NAME].find(
+      (c) => c.timeline_start === 50,
+    );
+    if (!found) throw new Error("last clip missing");
+    return found;
+  };
+  const last = await lastClip();
+  const clip = `.clip-block[data-clip-id="${last.id}"]`;
+  const scroller = page.locator(".timeline-scroll");
+  const scrollLeft = () => scroller.evaluate((el) => el.scrollLeft);
+  await centerOf(page, `${clip} .clip-hit`);
+  const body = await visiblePoint(page, `${clip} .clip-hit`, 0.5, 0.5);
+  if (!body) throw new Error("clip body not visible");
+  await touch(cdp, "touchStart", [body]);
+  await touch(cdp, "touchEnd");
+  await page.clock.runFor(600);
+  await expect(selectedClipHit(page, last.id)).toBeVisible();
+  commands.length = 0;
+
+  const strip = (await page.locator(`${clip} .trim-handle.out`).boundingBox())!;
+  const stripRight = strip.x + strip.width;
+  const stripY = strip.y + strip.height / 2;
+  for (const inside of [6, 10, 14, 30]) {
+    commands.length = 0;
+    const from = { x: stripRight - inside, y: stripY };
+    await touch(cdp, "touchStart", [from]);
+    for (const dx of [-4, -12, -24, -36]) {
+      await touch(cdp, "touchMove", [{ x: from.x + dx, y: from.y }]);
+    }
+    await expect(page.locator(".ui-toast-message")).toHaveCount(0);
+    await touch(cdp, "touchEnd");
+    await page.clock.runFor(600);
+    await expect
+      .poll(() => commands.filter((c) => c.type === "TrimClipEdge").length)
+      .toBe(1);
+    await expect
+      .poll(async () => (await lastClip()).source_end)
+      .toBeLessThan(last.source_end);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect
+      .poll(async () => (await lastClip()).source_end)
+      .toBe(last.source_end);
+  }
+
+  await scroller.evaluate((el) => {
+    el.scrollLeft = Math.max(0, el.scrollLeft - 120);
+  });
+  const middle = (await page.locator(`${clip} .clip-hit`).boundingBox())!;
+  const inside = {
+    x: middle.x + middle.width / 2,
+    y: middle.y + middle.height / 2,
+  };
+  const scrolled = await scrollLeft();
+  const editedBefore = JSON.stringify(await editedProject(page));
+  commands.length = 0;
+  await touch(cdp, "touchStart", [inside]);
+  for (const dx of [6, 16, 28, 40]) {
+    await touch(cdp, "touchMove", [{ x: inside.x + dx, y: inside.y }]);
+  }
+  await touch(cdp, "touchEnd");
+  await page.clock.runFor(600);
+  expect(commands.filter((c) => c.type === "TrimClipEdge")).toEqual([]);
+  expect(JSON.stringify(await editedProject(page))).toBe(editedBefore);
+  expect(await scrollLeft()).not.toBe(scrolled);
+
+  await page.keyboard.press("/");
+  const palette = page.getByRole("dialog", { name: "Commands and shortcuts" });
+  await expect(palette.getByRole("option").first()).toBeVisible();
+  await expect(palette.locator("kbd")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(palette).toHaveCount(0);
+
+  const grip = await centerOf(page, `${clip} .trim-handle.out`);
+  await touch(cdp, "touchStart", [grip]);
+  await page.clock.runFor(HOLD_MS);
+  await touch(cdp, "touchEnd");
+  const help = page.locator(".precision-jog-help");
+  await expect(help).toHaveText(
+    "Drag in the box below to trim. Slide up to go slower. Tap Done when finished.",
+  );
+  await expect(page.getByText(/Trim end armed/)).toHaveCount(0);
+  const jog = (await page.locator(".precision-jog-pad").boundingBox())!;
+  const note = (await help.boundingBox())!;
+  expect(note.y + note.height).toBeLessThanOrEqual(jog.y);
+});
+
+test("a mostly vertical swipe from a selected clip's trim zone scrolls the lanes and trims nothing, while a mostly sideways drag with some drift still trims", async ({
+  page,
+}) => {
+  const cdp = await page.context().newCDPSession(page);
+  const commands = watchCommands(page);
+  await openProject(page, projectPath);
+  await buildFixture(page);
+  await openTimeline(page, "phone", "light", { width: 390, height: 260 });
+  await setZoom(page, 3);
+  const found = (await projectJson(page)).clips.tracks[TRACK_NAME].find(
+    (c) => c.timeline_start === 50,
+  );
+  if (!found) throw new Error("last clip missing");
+  const clip = `.clip-block[data-clip-id="${found.id}"]`;
+  await centerOf(page, `${clip} .clip-hit`);
+  const body = await visiblePoint(page, `${clip} .clip-hit`, 0.5, 0.5);
+  if (!body) throw new Error("clip body not visible");
+  await touch(cdp, "touchStart", [body]);
+  await touch(cdp, "touchEnd");
+  await page.clock.runFor(600);
+  await expect(selectedClipHit(page, found.id)).toBeVisible();
+
+  const strip = (await page.locator(`${clip} .trim-handle.out`).boundingBox())!;
+  const from = { x: strip.x + strip.width - 20, y: strip.y + strip.height / 2 };
+  const lanes = page.locator(".timeline-scroll");
+  expect(
+    await lanes.evaluate((el) => el.scrollHeight - el.clientHeight),
+  ).toBeGreaterThan(20);
+  const scrollTops = () => lanes.evaluate((el) => el.scrollTop);
+  for (const drift of [4, 8, 16]) {
+    commands.length = 0;
+    const before = await scrollTops();
+    await touch(cdp, "touchStart", [from]);
+    for (const step of [-20, -40, -60, -80, -100]) {
+      await touch(cdp, "touchMove", [
+        { x: from.x - (drift * -step) / 100, y: from.y + step },
+      ]);
+    }
+    await touch(cdp, "touchEnd");
+    await page.clock.runFor(600);
+    expect(commands.filter((c) => c.type === "TrimClipEdge")).toEqual([]);
+    expect(await scrollTops()).not.toBe(before);
+    await lanes.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await centerOf(page, `${clip} .clip-hit`);
+  }
+
+  const strip2 = (await page
+    .locator(`${clip} .trim-handle.out`)
+    .boundingBox())!;
+  const start = {
+    x: strip2.x + strip2.width - 20,
+    y: strip2.y + strip2.height / 2,
+  };
+  commands.length = 0;
+  await touch(cdp, "touchStart", [start]);
+  for (const dx of [-8, -20, -36, -50]) {
+    await touch(cdp, "touchMove", [{ x: start.x + dx, y: start.y + 6 }]);
+  }
+  await touch(cdp, "touchEnd");
+  await page.clock.runFor(600);
+  await expect
+    .poll(() => commands.filter((c) => c.type === "TrimClipEdge").length)
+    .toBe(1);
+});
+
+test("a quick drag that starts on the Seam beside a selected clip's trim strip trims nothing", async ({
+  page,
+}) => {
+  const cdp = await page.context().newCDPSession(page);
+  const commands = watchCommands(page);
+  await openProject(page, projectPath);
+  await buildFixture(page);
+  await openTimeline(page, "phone", "light");
+  await setZoom(page, 3);
+  const first = (await projectJson(page)).clips.tracks[TRACK_NAME].find(
+    (c) => c.timeline_start === 0,
+  );
+  if (!first) throw new Error("first clip missing");
+  const clip = `.clip-block[data-clip-id="${first.id}"]`;
+  await centerOf(page, `${clip} .clip-hit`);
+  const body = await visiblePoint(page, `${clip} .clip-hit`, 0.3, 0.5);
+  if (!body) throw new Error("clip body not visible");
+  await touch(cdp, "touchStart", [body]);
+  await touch(cdp, "touchEnd");
+  await page.clock.runFor(600);
+  await expect(selectedClipHit(page, first.id)).toBeVisible();
+  const before = JSON.stringify(await editedProject(page));
+  commands.length = 0;
+
+  const seam = await centerOf(
+    page,
+    `${lane} [data-hit-kind="roll"][data-hit-time="10"]`,
+  );
+  await touch(cdp, "touchStart", [seam]);
+  for (const dx of [-4, -12, -24, -36]) {
+    await touch(cdp, "touchMove", [{ x: seam.x + dx, y: seam.y }]);
+  }
+  await touch(cdp, "touchEnd");
+  await page.clock.runFor(600);
+  expect(commands.filter((c) => c.type === "TrimClipEdge")).toEqual([]);
+  expect(JSON.stringify(await editedProject(page))).toBe(before);
+});
+
+test("the catch zone never covers the clip before it, and a tap in it acts like a tap on the clip body", async ({
+  page,
+}) => {
+  const cdp = await page.context().newCDPSession(page);
+  const commands = watchCommands(page);
+  await openProject(page, projectPath);
+  await buildFixture(page);
+  await openTimeline(page, "phone", "light");
+  await setZoom(page, 3);
+  const clips = (await projectJson(page)).clips.tracks[TRACK_NAME];
+  const at = (start: number) => {
+    const found = clips.find((c) => c.timeline_start === start);
+    if (!found) throw new Error(`clip at ${start} missing`);
+    return found;
+  };
+  const previous = at(40);
+  const selected = at(50);
+  const sel = `.clip-block[data-clip-id="${selected.id}"]`;
+  const tap = async (point: Point) => {
+    await touch(cdp, "touchStart", [point]);
+    await touch(cdp, "touchEnd");
+    await page.clock.runFor(600);
+  };
+  await centerOf(page, `${sel} .clip-hit`);
+  const scroller = page.locator(".timeline-scroll");
+  const scrollLeft = () => scroller.evaluate((el) => el.scrollLeft);
+  const bodyPoint = async () => {
+    await centerOf(page, `${sel} .clip-hit`);
+    const found = await visiblePoint(page, `${sel} .clip-hit`, 0.5, 0.5);
+    if (!found) throw new Error("clip body not visible");
+    return found;
+  };
+
+  for (const before of [6, 12, 18]) {
+    await tap(await bodyPoint());
+    await expect(selectedClipHit(page, selected.id)).toBeVisible();
+    const joinPoint = async () => {
+      const join = (await page
+        .locator(`${sel} .trim-handle.in`)
+        .boundingBox())!;
+      return { x: join.x - before, y: join.y + join.height / 2 };
+    };
+    await tap(await joinPoint());
+    await expect(selectedClipHit(page, previous.id)).toBeVisible();
+
+    await tap(await bodyPoint());
+    const point = await joinPoint();
+    commands.length = 0;
+    const scrolled = await scrollLeft();
+    await touch(cdp, "touchStart", [point]);
+    for (const dx of [6, 16, 28, 40]) {
+      await touch(cdp, "touchMove", [{ x: point.x + dx, y: point.y }]);
+    }
+    await touch(cdp, "touchEnd");
+    await page.clock.runFor(600);
+    expect(commands.filter((c) => c.type === "TrimClipEdge")).toEqual([]);
+    expect(await scrollLeft()).not.toBe(scrolled);
+  }
+
+  await tap(await bodyPoint());
+  await expect(selectedClipHit(page, selected.id)).toBeVisible();
+  const strip = (await page.locator(`${sel} .trim-handle.in`).boundingBox())!;
+  const inZone = {
+    x: strip.x + strip.width + 14,
+    y: strip.y + strip.height / 2,
+  };
+  await tap(inZone);
+  await expect(selectedClipHit(page, selected.id)).toBeVisible();
+  await expect(page.locator(`${sel} .trim-handle.in`)).not.toBeFocused();
+  await expect(page.locator(".sys-inspector--phone")).toHaveCount(0);
+  await touch(cdp, "touchStart", [inZone]);
+  await touch(cdp, "touchEnd");
+  await page.clock.runFor(60);
+  await touch(cdp, "touchStart", [inZone]);
+  await touch(cdp, "touchEnd");
+  await page.clock.runFor(600);
+  await expect(page.locator(".sys-inspector--phone")).toHaveCount(1);
+});
+
+test("a tap inside a keyboard-focused, unselected clip's edge selects it and leaves focus on its body", async ({
+  page,
+}) => {
+  const cdp = await page.context().newCDPSession(page);
+  await openProject(page, projectPath);
+  await buildFixture(page);
+  await openTimeline(page, "phone", "light");
+  await setZoom(page, 3);
+  const clips = (await projectJson(page)).clips.tracks[TRACK_NAME];
+  const clipAt = (start: number) => {
+    const found = clips.find((c) => c.timeline_start === start);
+    if (!found) throw new Error(`clip at ${start} missing`);
+    return found;
+  };
+  const other = clipAt(50);
+  const target = clipAt(40);
+  const tap = async (point: Point) => {
+    await touch(cdp, "touchStart", [point]);
+    await touch(cdp, "touchEnd");
+    await page.clock.runFor(600);
+  };
+  const block = (id: string) => `.clip-block[data-clip-id="${id}"]`;
+  const body = async (id: string) => {
+    await centerOf(page, `${block(id)} .clip-hit`);
+    const found = await visiblePoint(page, `${block(id)} .clip-hit`, 0.5, 0.5);
+    if (!found) throw new Error("clip body not visible");
+    return found;
+  };
+  for (const inside of [12, 40]) {
+    await tap(await body(other.id));
+    await expect(selectedClipHit(page, other.id)).toBeVisible();
+    await page.locator(`${block(target.id)} .clip-hit`).focus();
+    await expect(page.locator(`${block(target.id)} .clip-hit`)).toBeFocused();
+    await centerOf(page, `${block(target.id)} .clip-hit`);
+    const strip = (await page
+      .locator(`${block(target.id)} .trim-handle.in`)
+      .boundingBox())!;
+    await tap({ x: strip.x + inside, y: strip.y + strip.height / 2 });
+    await expect(selectedClipHit(page, target.id)).toBeVisible();
+    await expect(page.locator(`${block(target.id)} .clip-hit`)).toBeFocused();
+    if (inside === 12) {
+      await expect(page.locator(".sys-inspector--phone")).toHaveCount(0);
+    }
+  }
 });
 
 const LIFT_HINT = "Tap an item, or tap away";

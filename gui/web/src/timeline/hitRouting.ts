@@ -69,6 +69,12 @@ import {
 } from "./dragDetent";
 import { type HitPoint, pointOf, travel } from "./hitCandidates";
 import {
+  isReplayed,
+  replayClick,
+  replayDoubleClick,
+  replayPointer,
+} from "./hitReplay";
+import {
   closestHitSurface,
   closestHitTarget,
   FIXED_ATTR,
@@ -87,81 +93,15 @@ import {
   longPressAction,
   needsDirectHit,
 } from "./inputContract";
-import { beginPreHold } from "./preHoldFeedback";
-
-const replayed = new WeakSet<Event>();
-
-/** True for an event this module dispatched. */
-export function isReplayed(event: Event): boolean {
-  return replayed.has(event);
-}
+import { beginPreHold, bodyBehind, takesQuickDrag } from "./preHoldFeedback";
 
 function selectsOnLongPress(element: Element, kind: HitKind): boolean {
   return longPressAction(kind) === "select" || element.hasAttribute(FIXED_ATTR);
 }
 
-/** Whether a drag may start on this press: a touch only after the router armed the target and replayed it. */
-export function dragMayStart(event: {
-  pointerType: string;
-  nativeEvent: Event;
-}): boolean {
-  return event.pointerType !== "touch" || replayed.has(event.nativeEvent);
-}
-
 function isBody(element: Element): boolean {
   const kind = element.getAttribute("data-hit-kind");
   return isHitKind(kind) && HIT_KINDS[kind].body;
-}
-
-type ReplayType = "pointerdown" | "pointermove" | "pointerup" | "pointercancel";
-
-/** Dispatches a copy of `source` as `type` on `element`, at `at`. */
-export function replayPointer(
-  type: ReplayType,
-  element: Element,
-  source: PointerEvent,
-  at: HitPoint = pointOf(source),
-): void {
-  const pressed = type === "pointerdown" || type === "pointermove";
-  const event = new PointerEvent(type, {
-    bubbles: true,
-    cancelable: type !== "pointercancel",
-    composed: true,
-    pointerId: source.pointerId,
-    pointerType: source.pointerType,
-    isPrimary: source.isPrimary,
-    width: source.width,
-    height: source.height,
-    pressure: pressed ? Math.max(source.pressure, 0.5) : 0,
-    clientX: at.x,
-    clientY: at.y,
-    screenX: source.screenX + (at.x - source.clientX),
-    screenY: source.screenY + (at.y - source.clientY),
-    button: type === "pointermove" ? -1 : 0,
-    buttons: pressed ? 1 : 0,
-    altKey: source.altKey,
-    ctrlKey: source.ctrlKey,
-    metaKey: source.metaKey,
-    shiftKey: source.shiftKey,
-  });
-  replayed.add(event);
-  element.dispatchEvent(event);
-}
-
-function replayClick(element: Element, source: PointerEvent, at: HitPoint) {
-  const event = new PointerEvent("click", {
-    bubbles: true,
-    cancelable: true,
-    composed: true,
-    pointerId: source.pointerId,
-    pointerType: source.pointerType,
-    isPrimary: source.isPrimary,
-    clientX: at.x,
-    clientY: at.y,
-    detail: 1,
-  });
-  replayed.add(event);
-  element.dispatchEvent(event);
 }
 
 /** What the chooser shows; the router owns it and the view renders it. */
@@ -202,6 +142,7 @@ export interface CreateView {
 /** An armed target, for the timeline to name and announce. */
 export interface ArmedTarget extends RoutedTarget {
   axis: DragAxis;
+  quiet?: boolean;
 }
 
 /** A soft boundary holding an armed drag, at viewport x. */
@@ -297,6 +238,7 @@ type Phase =
       at: HitPoint;
       hits: ResolvedHit[];
       stopPreHold: (() => void) | null;
+      scrolling: boolean;
       winner: Element;
       /** Where a tap goes: the winner, or a mark a finger's tap reaches. */
       tap: Element;
@@ -525,7 +467,7 @@ export function attachHitRouting(
     target: HitPoint,
     finger: HitPoint,
     at: HitPoint = finger,
-    { usePrecision = true } = {},
+    { usePrecision = true, quiet = false } = {},
   ) => {
     if (usePrecision && options.precision?.arm(element, source)) {
       setPhase({ kind: "precision", pointerId: source.pointerId });
@@ -568,7 +510,12 @@ export function attachHitRouting(
     };
     setPhase(armed);
     element.setAttribute(ARMED_ATTR, "");
-    if (routed) options.onArm?.({ ...routed, axis: armed.axis });
+    if (routed)
+      options.onArm?.({
+        ...routed,
+        axis: armed.axis,
+        quiet: quiet || undefined,
+      });
     report(element);
     replayPointer("pointerdown", element, source, target);
     if (moved) {
@@ -660,9 +607,10 @@ export function attachHitRouting(
     const directKind = targetOf(hit)?.kind;
     // A target with no box yet is ranked nowhere, so the press stays its own.
     const winner =
-      hit && !isBody(hit) && !(directKind && needsDirectHit(directKind))
+      (hit && bodyBehind(hit, origin)) ||
+      (hit && !isBody(hit) && !(directKind && needsDirectHit(directKind))
         ? (hits[0]?.element ?? hit)
-        : (hit ?? event.target);
+        : (hit ?? event.target));
     const touch = event.pointerType === "touch";
     // One finger moving never edits: every touch, on a selected target too,
     // waits for the press layer, which arms only on a long press. An armed
@@ -676,6 +624,7 @@ export function attachHitRouting(
         at: origin,
         hits,
         stopPreHold: beginPreHold(scope, origin, preHold),
+        scrolling: false,
         winner,
         tap:
           !hit && !ownsTap(event.target)
@@ -738,7 +687,25 @@ export function attachHitRouting(
       case "pressing": {
         if (event.pointerId === phase.down.pointerId) {
           phase.at = at;
-          if (travel(at, phase.origin) > TOUCH_SLOP_PX) phase.stopPreHold?.();
+          if (!phase.scrolling && travel(at, phase.origin) > TOUCH_SLOP_PX) {
+            const { down, origin } = phase;
+            const strip =
+              down.target instanceof Element
+                ? closestHitTarget(down.target)
+                : null;
+            const sideways =
+              Math.abs(at.x - origin.x) > Math.abs(at.y - origin.y);
+            if (!strip || !takesQuickDrag(strip) || !sideways) {
+              phase.scrolling = true;
+              phase.stopPreHold?.();
+            } else {
+              setPhase(IDLE);
+              grab(strip, down, origin, origin, at, {
+                usePrecision: false,
+                quiet: true,
+              });
+            }
+          }
         }
         return;
       }
@@ -1047,6 +1014,16 @@ export function attachHitRouting(
       route(event);
     };
 
+  const onDoubleClick = (event: MouseEvent) => {
+    const { target } = event;
+    if (!(target instanceof Element) || !root.contains(target)) return;
+    const strip = closestHitTarget(target);
+    const body =
+      strip && bodyBehind(strip, { x: event.clientX, y: event.clientY });
+    if (!body) return;
+    event.stopPropagation();
+    replayDoubleClick(body, event);
+  };
   const cancel = guard("cancel", onCancel);
   const listeners = [
     ["pointerdown", guard("down", onDown)],
@@ -1054,6 +1031,7 @@ export function attachHitRouting(
     ["pointerup", guard("up", onUp)],
     ["pointercancel", cancel],
     ["click", onClick],
+    ["dblclick", onDoubleClick],
     ["contextmenu", onContextMenu],
   ] as const;
   for (const [type, listener] of listeners) {

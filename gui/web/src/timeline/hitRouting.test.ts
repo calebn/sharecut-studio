@@ -8,11 +8,12 @@ import { TARGET_ID_ATTR } from "../stages/edit/chooserKinds";
 import { at, first } from "../test/at";
 import { button, press } from "../test/hitDom";
 import type { HitPoint } from "./hitCandidates";
+import { isReplayed } from "./hitReplay";
 import {
+  type ArmedTarget,
   attachHitRouting,
   type ChooserView,
   type HitRouter,
-  isReplayed,
   type RoutedTarget,
 } from "./hitRouting";
 import { HIT_SURFACE_PROPS, hitTargetProps } from "./hitTargets";
@@ -23,6 +24,7 @@ let log: string[];
 let ambiguous: (element: Element, origin: HitPoint) => void;
 let views: (ChooserView | null)[];
 let preHolds: (HitPoint | null)[];
+let arms: (ArmedTarget | null)[];
 let targets: (RoutedTarget | null)[];
 /** What the selection was rolled back to, once per pinch. */
 let restored: string[];
@@ -51,6 +53,7 @@ beforeEach(() => {
   log = [];
   views = [];
   preHolds = [];
+  arms = [];
   ambiguous = vi.fn();
   targets = [];
   onlyReplays = false;
@@ -62,6 +65,7 @@ beforeEach(() => {
     onAmbiguousTap: ambiguous,
     onChooser: (view) => views.push(view),
     onPreHold: (point) => preHolds.push(point),
+    onArm: (target) => arms.push(target),
     onTarget: (target) => targets.push(target),
     snapshot: () => {
       const before = selection;
@@ -540,6 +544,178 @@ describe("touch input grammar", () => {
 
     expect(log).toEqual([]);
     expect(targets).toEqual([]);
+  });
+
+  it("drags a selected trim strip at once from where it was pressed, with no precision hand-off", () => {
+    const { trim } = edgeCluster();
+    trim.setAttribute("data-hit-selected", "true");
+    const down = press(trim, "pointerdown", 204, 140);
+    expect(router.defers(down)).toBe(true);
+    press(trim, "pointermove", 208, 140);
+    expect(log).toEqual([]);
+    press(trim, "pointermove", 230, 140);
+    press(trim, "pointermove", 260, 140);
+    press(trim, "pointerup", 260, 140);
+    vi.runAllTimers();
+
+    expect(log.slice(0, 3)).toEqual([
+      "trim:pointerdown@204,140",
+      "trim:pointermove@230,140",
+      "trim:pointermove@260,140",
+    ]);
+    expect(router.defers(down)).toBe(false);
+    expect(arms[0]).toMatchObject({ kind: "trim-in", quiet: true });
+  });
+
+  it("scrolls instead of trimming when the first move past the slop is mostly vertical, and never trims later", () => {
+    const { trim } = edgeCluster();
+    trim.setAttribute("data-hit-selected", "true");
+    press(trim, "pointerdown", 204, 140);
+    press(trim, "pointermove", 208, 160);
+    press(trim, "pointermove", 260, 170);
+    press(trim, "pointerup", 260, 170);
+    vi.runAllTimers();
+
+    expect(arms).toEqual([]);
+    expect(log).toEqual([]);
+  });
+
+  it("trims when a move is mostly sideways even with some vertical drift", () => {
+    const { trim } = edgeCluster();
+    trim.setAttribute("data-hit-selected", "true");
+    press(trim, "pointerdown", 204, 140);
+    press(trim, "pointermove", 222, 146);
+    press(trim, "pointerup", 240, 146);
+    vi.runAllTimers();
+
+    expect(arms[0]).toMatchObject({ kind: "trim-in", quiet: true });
+  });
+
+  it.each([
+    ["roll", "seam"],
+    ["fade-in", "fade"],
+    ["envelope-point", "point"],
+    ["pending-start", "pending"],
+    ["chapter", "chapter"],
+  ])("scrolls from an unselected %s beside a selected trim strip", (kind) => {
+    const trim = button(hitTargetProps("trim-out", "clip-a", 2), {
+      left: 200,
+      top: 106,
+      right: 208,
+      bottom: 174,
+    });
+    trim.setAttribute("data-hit-selected", "true");
+    const neighbour = button(hitTargetProps(kind as "roll", "n-1", 2.1), {
+      left: 209,
+      top: 120,
+      right: 221,
+      bottom: 150,
+    });
+    root.append(trim, neighbour);
+    record("trim", trim);
+    record("neighbour", neighbour);
+    const down = press(neighbour, "pointerdown", 214, 135);
+    expect(router.defers(down)).toBe(true);
+    press(neighbour, "pointermove", 240, 135);
+    press(neighbour, "pointermove", 270, 135);
+    press(neighbour, "pointerup", 270, 135);
+    vi.runAllTimers();
+
+    expect(log).toEqual([]);
+  });
+
+  it("scrolls from an unselected trim strip, a selected fade corner and a clip body", () => {
+    const { trim, fade } = edgeCluster();
+    const body = button(hitTargetProps("clip", "clip-b", 2), {
+      left: 100,
+      top: 106,
+      right: 400,
+      bottom: 174,
+    });
+    root.append(body);
+    record("body", body);
+    press(trim, "pointerdown", 204, 140);
+    press(trim, "pointermove", 260, 140);
+    press(trim, "pointerup", 260, 140);
+    fade.setAttribute("data-hit-selected", "true");
+    press(fade, "pointerdown", 204, 112);
+    press(fade, "pointermove", 260, 112);
+    press(fade, "pointerup", 260, 112);
+    trim.setAttribute("data-hit-selected", "true");
+    press(body, "pointerdown", 230, 150);
+    press(body, "pointermove", 290, 150);
+    press(body, "pointerup", 290, 150);
+    vi.runAllTimers();
+
+    expect(log).toEqual([]);
+  });
+
+  it("taps the clip body for a tap on a selected strip's catch zone, and the strip for a tap on the strip", () => {
+    const block = document.createElement("div");
+    block.className = "clip-block";
+    const trim = button(hitTargetProps("trim-in", "clip-b", 2), {
+      left: 200,
+      top: 106,
+      right: 208,
+      bottom: 174,
+    });
+    trim.setAttribute("data-hit-selected", "true");
+    const body = button(hitTargetProps("clip", "clip-b", 2), {
+      left: 200,
+      top: 106,
+      right: 400,
+      bottom: 174,
+    });
+    body.classList.add("clip-hit");
+    block.append(body, trim);
+    root.append(block);
+    record("body", body);
+    record("trim", trim);
+    press(trim, "pointerdown", 226, 140);
+    press(trim, "pointerup", 226, 140);
+    vi.runAllTimers();
+    expect(log.slice(0, 2)).toEqual([
+      "body:pointerdown@226,140",
+      "body:pointerup@226,140",
+    ]);
+
+    const doubled: Element[] = [];
+    body.addEventListener("dblclick", () => doubled.push(body));
+    trim.dispatchEvent(
+      new MouseEvent("dblclick", {
+        bubbles: true,
+        clientX: 226,
+        clientY: 140,
+        detail: 2,
+      }),
+    );
+    expect(doubled).toEqual([body]);
+
+    log.length = 0;
+    press(trim, "pointerdown", 204, 140);
+    press(trim, "pointerup", 204, 140);
+    vi.runAllTimers();
+    expect(log.slice(0, 2)).toEqual([
+      "trim:pointerdown@204,140",
+      "trim:pointerup@204,140",
+    ]);
+  });
+
+  it("holds a selected trim strip still arms it as before", () => {
+    const { trim } = edgeCluster();
+    trim.setAttribute("data-hit-selected", "true");
+    press(trim, "pointerdown", 204, 170);
+    router.longPress();
+    press(trim, "pointermove", 240, 170);
+    press(trim, "pointerup", 240, 170);
+    vi.runAllTimers();
+
+    expect(arms[0]).toMatchObject({ kind: "trim-in", quiet: undefined });
+
+    expect(log.slice(0, 2)).toEqual([
+      "trim:pointerdown@204,170",
+      "trim:pointermove@240,170",
+    ]);
   });
 
   it("still defers a touch on an unselected target beside a selected one", () => {

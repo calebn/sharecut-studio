@@ -161,10 +161,13 @@ export function precisionTarget(
   return field && nudgeAxis(project, field) ? { field, name } : null;
 }
 
-const HINTS: Record<PrecisionVariant, string> = {
-  direct: "drag sideways to move it, slowly for fine steps, lift to finish",
-  jog: "precision, drag in the jog pad, slide up to slow it, Done to finish",
-};
+const DIRECT_HINT =
+  "drag sideways to move it, slowly for fine steps, lift to finish";
+
+export function jogHelp(field: NudgeField): string {
+  const verb = field.kind === "trim" ? "trim" : "move it";
+  return `Drag in the box below to ${verb}. Slide up to go slower. Tap Done when finished.`;
+}
 
 function neighbourGapPx(
   element: Element,
@@ -421,8 +424,10 @@ function arm(element: Element, down: PointerEvent): boolean {
   dispatch(s, { type: "arm", variant, target, origin: nudge.value });
   dispatch(s, { type: "enter", pxPerSec: store.zoomPxPerSec });
   store.announceStatus(
-    toastCopy("timeline.targetArmed", target.name, HINTS[variant]),
-    { gesture: true },
+    variant === "jog"
+      ? jogHelp(field)
+      : toastCopy("timeline.targetArmed", target.name, DIRECT_HINT),
+    variant === "jog" ? { gesture: true, toast: false } : { gesture: true },
   );
   vibrate();
   return true;

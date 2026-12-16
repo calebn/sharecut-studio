@@ -37,6 +37,7 @@ function timelineSources() {
 const ROUTER = new Set([
   "timeline/hitRouting.ts",
   "timeline/hitCandidates.ts",
+  "timeline/hitReplay.ts",
   "timeline/useTouchPress.ts",
   // Two fingers: pinch and pan, which the router yields every pointer to.
   "timeline/timelineZoomGestures.ts",

@@ -186,6 +186,7 @@ export function CommandPalette({
     <CommandPaletteView
       open={commandPaletteOpen}
       focusSearchOnOpen={pointerKind !== "coarse"}
+      showKeyHints={pointerKind !== "coarse"}
       entries={entries}
       gestures={gestures}
       recent={recent}
