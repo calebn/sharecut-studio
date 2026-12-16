@@ -28,6 +28,8 @@ import {
 import { formatEffectParams } from "../../utils/effectParams";
 import { splitSpeakersBlocker } from "../../utils/speakerSplit";
 import { duckingRows } from "./duckingRows";
+import { RoomToneFromSession } from "./RoomToneFromSession";
+import { useSessionRoomToneBeds } from "./sessionRoomToneBeds";
 import { note } from "./sheetNote";
 import { TrackKindControl } from "./TrackKindControl";
 import { TrackLevelNote } from "./TrackLevelNote";
@@ -129,6 +131,10 @@ export function useTrackSections(
     ) === null;
   const duckPreview = useDuckingPreview(duckable);
   const autoEditSection = useTrackAutoEditSection(trackId);
+  const sessionBeds = useSessionRoomToneBeds(
+    trackId,
+    kindOf(track?.role ?? "") === "voice" && canManageProjects(projectPath),
+  );
   if (trackId === null) return null;
   if (rangeArmed && selection?.kind === "track") return [];
   if (!track)
@@ -350,6 +356,24 @@ export function useTrackSections(
           : []),
         ...(voice && hostCanSplit && track.media_path
           ? roomToneRows(track, busyReason ?? bedBlocker ?? undefined)
+          : []),
+        ...(voice && hostCanSplit && sessionBeds.length > 0
+          ? [
+              {
+                id: "roomToneFrom",
+                control: (
+                  <RoomToneFromSession
+                    trackId={track.id}
+                    beds={sessionBeds}
+                    disabledReason={
+                      busyReason ??
+                      roomToneBedBlocker(track, hostCanSplit, "replace") ??
+                      undefined
+                    }
+                  />
+                ),
+              },
+            ]
           : []),
         ...(duckable ? duckingRows(duckPreview, busyReason) : []),
         ...(error

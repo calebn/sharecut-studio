@@ -183,6 +183,10 @@ const COVERED: Record<string, Proof> = {
     file: "commands/roomToneBed.test.ts",
     test: "falls back to the track the inspector shows",
   },
+  "track.replaceRoomTone": {
+    file: "commands/roomToneBed.test.ts",
+    test: "sends the chosen session bed for the track and offers Undo",
+  },
   "track.duckUnderSpeech": {
     file: "commands/ducking.test.ts",
     test: "applies the token of the plan the inspector showed, without planning again, and offers Undo",

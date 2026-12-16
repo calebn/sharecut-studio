@@ -8830,6 +8830,145 @@
       "title": "ReorderTrackPayload",
       "type": "object"
     },
+    "ReplaceRoomToneBedCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/ReplaceRoomToneBedPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "ReplaceRoomToneBed",
+          "default": "ReplaceRoomToneBed",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "ReplaceRoomToneBedCommand",
+      "type": "object"
+    },
+    "ReplaceRoomToneBedPayload": {
+      "properties": {
+        "participant_id": {
+          "description": "The participant who recorded that bed.",
+          "title": "Participant Id",
+          "type": "string"
+        },
+        "session_id": {
+          "description": "The record session that holds the room-tone bed.",
+          "title": "Session Id",
+          "type": "string"
+        },
+        "track_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The track that takes the bed. Omitted, it is the track the session's landing matched that participant to.",
+          "title": "Track Id"
+        }
+      },
+      "required": [
+        "session_id",
+        "participant_id"
+      ],
+      "title": "ReplaceRoomToneBedPayload",
+      "type": "object"
+    },
     "ReplaceTranscriptMatchesCommand": {
       "properties": {
         "causation_id": {
@@ -16431,6 +16570,7 @@
       "RenameProject": "#/$defs/RenameProjectCommand",
       "RenameSnapshot": "#/$defs/RenameSnapshotCommand",
       "ReorderTrack": "#/$defs/ReorderTrackCommand",
+      "ReplaceRoomToneBed": "#/$defs/ReplaceRoomToneBedCommand",
       "ReplaceTranscriptMatches": "#/$defs/ReplaceTranscriptMatchesCommand",
       "ResolveComment": "#/$defs/ResolveCommentCommand",
       "RestoreAppliedEdit": "#/$defs/RestoreAppliedEditCommand",
@@ -16735,6 +16875,9 @@
     },
     {
       "$ref": "#/$defs/ClearExtractedRoomToneBedCommand"
+    },
+    {
+      "$ref": "#/$defs/ReplaceRoomToneBedCommand"
     },
     {
       "$ref": "#/$defs/ApplyAutoEditsCommand"

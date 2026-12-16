@@ -41,3 +41,26 @@ def room_tone_clear_cmd(project: Path = _PROJECT, track: str = _TRACK) -> None:
         client_id=cli_actor(),
     )
     typer.echo(json.dumps(host_command_result(reply), indent=2))
+
+
+@room_tone_app.command("replace")
+def room_tone_replace_cmd(
+    project: Path = _PROJECT,
+    session: str = typer.Option(..., "--session", help="Record session id"),
+    participant: str = typer.Option(..., "--participant", help="Participant id of the bed"),
+    track: str | None = typer.Option(
+        None, "--track", help="Track id; default is the matched track"
+    ),
+) -> None:
+    """Give a track the room tone a record session kept, in one undo step.
+
+    The reply says why when the session has no bed, the file is gone or changed, or the track
+    already has it. Undo restores the earlier bed.
+    """
+    payload = {"session_id": session, "participant_id": participant}
+    if track is not None:
+        payload["track_id"] = track
+    reply = submit_host_document_command(
+        project, "ReplaceRoomToneBed", payload, client_id=cli_actor()
+    )
+    typer.echo(json.dumps(host_command_result(reply), indent=2))

@@ -191,6 +191,12 @@ export type RecordSessionParticipant = {
   not_recorded_takes?: number[];
   conflict_reason: LandConflictReason | null;
   recovery_link: RecoveryLink | null;
+  room_tone?: SessionRoomTone | null;
+};
+
+export type SessionRoomTone = {
+  state: "sending" | "saved" | "failed";
+  track_id: string | null;
 };
 
 /** One row of the host's record-session read model (`GET /api/record/sessions`), open or ended. */

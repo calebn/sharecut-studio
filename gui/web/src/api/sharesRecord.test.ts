@@ -134,8 +134,49 @@ describe("loadHostRecordSessions", () => {
         not_recorded_takes: [],
         conflict_reason: null,
         recovery_link: null,
+        room_tone: null,
       },
     ]);
+  });
+
+  it("keeps the room-tone bed a participant's session kept", async () => {
+    hostFetch.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          sessions: [
+            {
+              session_id: "rec-a",
+              number: 1,
+              planned_number: 1,
+              name: null,
+              state: "ended",
+              target_kind: null,
+              takes: [],
+              participants: [
+                {
+                  participant_id: "p_ava",
+                  display_name: "Ava",
+                  role: "guest",
+                  track_id: "t_ava",
+                  room_tone: { state: "saved", track_id: "t_ava" },
+                },
+              ],
+              landed: true,
+              ended_at: null,
+            },
+          ],
+        }),
+        { status: 200 },
+      ),
+    );
+
+    const session = first(
+      await loadHostRecordSessions("/tmp/episode.sharecut"),
+    );
+    expect(session.participants[0]?.room_tone).toEqual({
+      state: "saved",
+      track_id: "t_ava",
+    });
   });
 
   it("surfaces a failed response as an ApiError", async () => {

@@ -11,6 +11,7 @@ vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
   extractRoomToneBedCommand: vi.fn(),
   clearExtractedRoomToneBedCommand: vi.fn(),
+  replaceRoomToneBedCommand: vi.fn(),
 }));
 
 const HEAD = "h1" as HistoryEntryId;
@@ -31,6 +32,7 @@ describe("room tone commands", () => {
     registerDawCommands();
     vi.mocked(api.extractRoomToneBedCommand).mockReset();
     vi.mocked(api.clearExtractedRoomToneBedCommand).mockReset();
+    vi.mocked(api.replaceRoomToneBedCommand).mockReset();
     useDawStore.setState({ selection: null, feedbackToast: null });
   });
 
@@ -195,5 +197,103 @@ describe("room tone commands", () => {
       reason: "Only the host can change room tone",
     });
     expect(api.extractRoomToneBedCommand).not.toHaveBeenCalled();
+  });
+
+  describe("track.replaceRoomTone", () => {
+    const bed = { sessionId: "rec-1", participantId: "p_ava" };
+
+    it("sends the chosen session bed for the track and offers Undo", async () => {
+      load({ id: "host", label: "Host" });
+      vi.mocked(api.replaceRoomToneBedCommand).mockResolvedValue({
+        done: true,
+        historyHead: HEAD,
+      });
+      expect(
+        await execute(
+          "track.replaceRoomTone",
+          { trackId: "host", ...bed },
+          { skipWhen: true },
+        ),
+      ).toEqual({ status: "ok" });
+      expect(api.replaceRoomToneBedCommand).toHaveBeenCalledWith(
+        "/tmp/ep.json",
+        { ...bed, trackId: "host" },
+      );
+      expect(toastText()).toBe("Host now uses that session's room tone");
+      expect(useDawStore.getState().feedbackToast?.undo).toBe(HEAD);
+    });
+
+    it("is refused until a session's bed is chosen, and sends nothing", async () => {
+      load({ id: "host", label: "Host" });
+      expect(
+        await execute(
+          "track.replaceRoomTone",
+          { trackId: "host" },
+          { skipWhen: true },
+        ),
+      ).toEqual({ status: "disabled", reason: "Choose a session's room tone" });
+      expect(api.replaceRoomToneBedCommand).not.toHaveBeenCalled();
+    });
+
+    it("is refused on a review link", async () => {
+      load({ id: "host" }, shareProjectKey("tok"));
+      expect(
+        await execute(
+          "track.replaceRoomTone",
+          { trackId: "host", ...bed },
+          { skipWhen: true },
+        ),
+      ).toEqual({
+        status: "disabled",
+        reason: "Only the host can change room tone",
+      });
+      expect(api.replaceRoomToneBedCommand).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["no_bed", "Host has no saved room tone from that session to use"],
+      [
+        "bed_missing",
+        "Host cannot use that session's room tone because its file could not be found",
+      ],
+      [
+        "bed_changed",
+        "Host cannot use that session's room tone because its file changed on disk",
+      ],
+      ["already_current", "Host already uses that session's room tone"],
+    ])(
+      "says in plain words why a replace did nothing: %s",
+      async (reason, text) => {
+        load({ id: "host", label: "Host" });
+        vi.mocked(api.replaceRoomToneBedCommand).mockResolvedValue({
+          done: false,
+          reason,
+        });
+        expect(
+          await execute(
+            "track.replaceRoomTone",
+            { trackId: "host", ...bed },
+            { skipWhen: true },
+          ),
+        ).toEqual({ status: "disabled", reason: text, told: true });
+        expect(toastText()).toBe(text);
+        expect(useDawStore.getState().feedbackToast?.undo ?? null).toBeNull();
+      },
+    );
+
+    it("tells a failed send as an error", async () => {
+      load({ id: "host", label: "Host" });
+      vi.mocked(api.replaceRoomToneBedCommand).mockRejectedValue(
+        new Error("boom"),
+      );
+      expect(
+        await execute(
+          "track.replaceRoomTone",
+          { trackId: "host", ...bed },
+          { skipWhen: true },
+        ),
+      ).toMatchObject({ status: "disabled", reason: "boom" });
+      expect(toastText()).toContain("Use room tone from a session failed");
+    });
   });
 });

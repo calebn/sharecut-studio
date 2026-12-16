@@ -187,6 +187,11 @@ class RecordSessionTakeSummaryResponse(BaseModel):
     recording_ms: int
 
 
+class RecordSessionRoomToneResponse(BaseModel):
+    state: Literal["sending", "saved", "failed"]
+    track_id: str | None
+
+
 class RecordSessionParticipantResponse(BaseModel):
     """Participant recovery and track summary in ``GET /api/record/sessions``."""
 
@@ -201,6 +206,7 @@ class RecordSessionParticipantResponse(BaseModel):
     not_recorded_takes: list[int]
     conflict_reason: str | None
     recovery_link: RecoveryLinkSummary | None
+    room_tone: RecordSessionRoomToneResponse | None = None
 
 
 class RecordSessionSummaryResponse(BaseModel):
@@ -720,6 +726,7 @@ __all__ = [
     "RecordRoomToneRoundResponse",
     "RecordRoomToneStatusResponse",
     "RecordSessionParticipantResponse",
+    "RecordSessionRoomToneResponse",
     "RecordSessionSummaryResponse",
     "RecordSessionTakeSummaryResponse",
     "RecordSessionTargetResponse",

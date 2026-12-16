@@ -27,6 +27,7 @@ CATALOG_SOURCES = (
     "catalogEditClips.ts",
     "catalogHistory.ts",
     "catalogTimelineKeys.ts",
+    "roomToneCatalog.ts",
 )
 KEYMAP_SOURCES = (
     ("registry.ts", "export const KEYMAP_COMMANDS", "] as const"),

@@ -101,6 +101,7 @@ from podcast_mcp.services.document_sync.handlers import (
 from podcast_mcp.services.document_sync.registry_bleed import BLEED_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_comments import COMMENT_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_history import HISTORY_COMMAND_SPECS
+from podcast_mcp.services.document_sync.registry_room_tone import ROOM_TONE_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_social_clips import SOCIAL_CLIP_COMMAND_SPECS
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -109,6 +110,9 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
         **COMMENT_COMMAND_SPECS,
         **HISTORY_COMMAND_SPECS,
         **BLEED_COMMAND_SPECS,
+        "ExtractRoomToneBed": ROOM_TONE_COMMAND_SPECS["ExtractRoomToneBed"],
+        "ClearExtractedRoomToneBed": ROOM_TONE_COMMAND_SPECS["ClearExtractedRoomToneBed"],
+        "ReplaceRoomToneBed": ROOM_TONE_COMMAND_SPECS["ReplaceRoomToneBed"],
         "ApproveEdits": CommandSpec(
             payload=p.ApproveEditsPayload,
             handler=edits.approve_edits,
@@ -681,24 +685,6 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=GUI_SENT,
             mcp=named("fill_with_room_tone_tool"),
             cli=named(GENERIC_CLI),
-            agent=HOLD,
-        ),
-        "ExtractRoomToneBed": CommandSpec(
-            payload=p.ExtractRoomToneBedPayload,
-            handler=edits.extract_room_tone_bed,
-            host_only_reason="decodes the track's whole source audio on the host, which a share link never reaches",
-            gui=GUI_SENT,
-            mcp=named("extract_room_tone_bed_tool"),
-            cli=named("podcast track room-tone extract"),
-            agent=HOLD,
-        ),
-        "ClearExtractedRoomToneBed": CommandSpec(
-            payload=p.ClearExtractedRoomToneBedPayload,
-            handler=edits.clear_extracted_room_tone_bed,
-            host_only_reason="undoes a host-side extraction, which a share link never makes",
-            gui=GUI_SENT,
-            mcp=named("clear_extracted_room_tone_bed_tool"),
-            cli=named("podcast track room-tone clear"),
             agent=HOLD,
         ),
         "ApplyAutoEdits": CommandSpec(

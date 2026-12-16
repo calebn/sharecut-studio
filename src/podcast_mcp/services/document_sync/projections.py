@@ -49,7 +49,13 @@ FX_SLICE_COMMANDS: frozenset[str] = frozenset({"SetEffectBypass", "AddEffect", "
 ENVELOPE_SLICE_COMMANDS: frozenset[str] = frozenset({"SetEnvelope", "ApplyDucking"})
 
 MIX_SLICE_COMMANDS: frozenset[str] = frozenset(
-    {"SetTrackFader", "SetTrackMute", "ExtractRoomToneBed", "ClearExtractedRoomToneBed"}
+    {
+        "SetTrackFader",
+        "SetTrackMute",
+        "ExtractRoomToneBed",
+        "ClearExtractedRoomToneBed",
+        "ReplaceRoomToneBed",
+    }
 )
 
 

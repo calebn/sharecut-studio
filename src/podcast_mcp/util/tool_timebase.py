@@ -59,6 +59,7 @@ TOOL_TIMEBASE: dict[str, TimebaseKind] = {
     "fill_with_room_tone_tool": "timeline",
     "extract_room_tone_bed_tool": "na",
     "clear_extracted_room_tone_bed_tool": "na",
+    "replace_room_tone_bed_tool": "na",
     "strip_silence_tool": "source",
     "shorten_gaps_tool": "source",
     "ripple_delete_tool": "timeline",

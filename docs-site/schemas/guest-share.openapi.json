@@ -14049,6 +14049,138 @@
         "title": "ReorderTrackPayload",
         "type": "object"
       },
+      "ReplaceRoomToneBedCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/ReplaceRoomToneBedPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "ReplaceRoomToneBed",
+            "default": "ReplaceRoomToneBed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "ReplaceRoomToneBedCommand",
+        "type": "object"
+      },
+      "ReplaceRoomToneBedPayload": {
+        "properties": {
+          "participant_id": {
+            "description": "The participant who recorded that bed.",
+            "title": "Participant Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The record session that holds the room-tone bed.",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "track_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The track that takes the bed. Omitted, it is the track the session's landing matched that participant to.",
+            "title": "Track Id"
+          }
+        },
+        "required": [
+          "session_id",
+          "participant_id"
+        ],
+        "title": "ReplaceRoomToneBedPayload",
+        "type": "object"
+      },
       "ReplaceTranscriptMatchesCommand": {
         "properties": {
           "causation_id": {
@@ -23992,6 +24124,7 @@
                     "RenameProject": "#/components/schemas/RenameProjectCommand",
                     "RenameSnapshot": "#/components/schemas/RenameSnapshotCommand",
                     "ReorderTrack": "#/components/schemas/ReorderTrackCommand",
+                    "ReplaceRoomToneBed": "#/components/schemas/ReplaceRoomToneBedCommand",
                     "ReplaceTranscriptMatches": "#/components/schemas/ReplaceTranscriptMatchesCommand",
                     "ResolveComment": "#/components/schemas/ResolveCommentCommand",
                     "RestoreAppliedEdit": "#/components/schemas/RestoreAppliedEditCommand",
@@ -24296,6 +24429,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/ClearExtractedRoomToneBedCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReplaceRoomToneBedCommand"
                   },
                   {
                     "$ref": "#/components/schemas/ApplyAutoEditsCommand"

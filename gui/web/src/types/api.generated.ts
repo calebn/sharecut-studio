@@ -2299,6 +2299,12 @@ export interface RecordSessionParticipantResponse {
   not_recorded_takes: Array<number>;
   conflict_reason: string | null;
   recovery_link: RecoveryLinkSummary | null;
+  room_tone?: RecordSessionRoomToneResponse | null;
+}
+
+export interface RecordSessionRoomToneResponse {
+  state: "sending" | "saved" | "failed";
+  track_id: string | null;
 }
 
 /** One record session card in ``GET /api/record/sessions``. */

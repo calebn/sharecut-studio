@@ -13,7 +13,9 @@ import {
   clearExtractedRoomToneBedCommand,
   type DuckingPlan,
   extractRoomToneBedCommand,
+  loadHostRecordSessions,
   previewDucking,
+  replaceRoomToneBedCommand,
   setEffectBypass,
 } from "../../api";
 import { clearRegisteredCommands } from "../../commands/execute";
@@ -46,6 +48,11 @@ vi.mock("../../api", async (importOriginal) => ({
     done: true,
     historyHead: null,
   })),
+  replaceRoomToneBedCommand: vi.fn(async () => ({
+    done: true,
+    historyHead: null,
+  })),
+  loadHostRecordSessions: vi.fn(async () => []),
 }));
 
 const hostTrack: TrackView = sampleTrack({
@@ -773,6 +780,110 @@ describe("track content", () => {
       expect(screen.queryByText("Room tone")).toBeNull();
       open(withAudio, [], "edit");
       expect(screen.queryByText("Room tone")).toBeNull();
+    });
+
+    describe("Use room tone from a session", () => {
+      const person = (
+        participant_id: string,
+        display_name: string,
+        room_tone: { state: "saved"; track_id: string | null } | null,
+      ) => ({
+        participant_id,
+        display_name,
+        role: "guest" as const,
+        track_id: room_tone?.track_id ?? null,
+        recovery_status: "received" as const,
+        missing_takes: [],
+        landed_takes: [],
+        land_failed_takes: [],
+        conflict_reason: null,
+        recovery_link: null,
+        room_tone,
+      });
+      const session = (
+        session_id: string,
+        planned_number: number,
+        participants: ReturnType<typeof person>[],
+        name: string | null = null,
+      ) => ({
+        session_id,
+        number: planned_number,
+        planned_number,
+        name,
+        state: "ended" as const,
+        target_kind: null,
+        takes: [],
+        participants,
+        landed: true,
+        ended_at: null,
+      });
+
+      beforeEach(() => {
+        vi.mocked(loadHostRecordSessions).mockResolvedValue([
+          session("rec-1", 1, [
+            person("p_ava", "Ava", { state: "saved", track_id: "other" }),
+            person("p_bo", "Bo", null),
+          ]),
+          session(
+            "rec-2",
+            2,
+            [person("p_host", "Host", { state: "saved", track_id: "host" })],
+            "Cold open",
+          ),
+        ] as never);
+      });
+
+      it("lists the beds the sessions kept, this track's first, and replaces only on the button", async () => {
+        const user = userEvent.setup();
+        open({ ...withAudio, room_tone_kind: "recorded" });
+        const picker = await screen.findByRole("combobox", {
+          name: "Use room tone from…",
+        });
+        expect(
+          within(picker)
+            .getAllByRole("option")
+            .map((o) => o.textContent),
+        ).toEqual(["Choose a session", "Cold open: Host", "Session 1: Ava"]);
+        const use = screen.getByRole("button", { name: "Use this room tone" });
+        expect(use).toBeDisabled();
+        expect(use).toHaveAttribute("title", "Choose a session first");
+
+        await user.selectOptions(picker, "Session 1: Ava");
+        expect(replaceRoomToneBedCommand).not.toHaveBeenCalled();
+        await user.click(use);
+
+        expect(replaceRoomToneBedCommand).toHaveBeenCalledWith("/tmp/ep.json", {
+          sessionId: "rec-1",
+          participantId: "p_ava",
+          trackId: "host",
+        });
+      });
+
+      it("is offered on a track with no audio, since a bed needs none", async () => {
+        open(hostTrack);
+        expect(
+          await screen.findByRole("combobox", { name: "Use room tone from…" }),
+        ).toBeVisible();
+      });
+
+      it("is not offered when no session kept a bed", async () => {
+        vi.mocked(loadHostRecordSessions).mockResolvedValue([
+          session("rec-1", 1, [person("p_bo", "Bo", null)]),
+        ] as never);
+        open(withAudio);
+        await waitFor(() => expect(loadHostRecordSessions).toHaveBeenCalled());
+        expect(
+          screen.queryByRole("combobox", { name: /room tone/i }),
+        ).toBeNull();
+      });
+
+      it("is not offered on a review link", () => {
+        open(withAudio, [], "edit");
+        expect(
+          screen.queryByRole("combobox", { name: /room tone/i }),
+        ).toBeNull();
+        expect(loadHostRecordSessions).not.toHaveBeenCalled();
+      });
     });
   });
 

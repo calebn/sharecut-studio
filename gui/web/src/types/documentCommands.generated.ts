@@ -57,6 +57,7 @@ export type DocumentCommandType =
   | "RenameProject"
   | "RenameSnapshot"
   | "ReorderTrack"
+  | "ReplaceRoomToneBed"
   | "ReplaceTranscriptMatches"
   | "ResolveComment"
   | "RestoreAppliedEdit"
@@ -168,6 +169,7 @@ export const DocumentCommand = {
   RenameProject: "RenameProject",
   RenameSnapshot: "RenameSnapshot",
   ReorderTrack: "ReorderTrack",
+  ReplaceRoomToneBed: "ReplaceRoomToneBed",
   ReplaceTranscriptMatches: "ReplaceTranscriptMatches",
   ResolveComment: "ResolveComment",
   RestoreAppliedEdit: "RestoreAppliedEdit",

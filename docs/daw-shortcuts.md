@@ -201,6 +201,7 @@ Available via toolbar / `execute`; some also appear in Commands and shortcuts (`
 | Extract bleed from mixed tracks | `track.extractBleed` | Loaded host project | Separates strong bleed from mixed tracks on the host; undoable from History |
 | Extract room tone | `track.extractRoomTone` | editStageTrackInspector | Cuts a room-tone bed from the inspector track's own quiet stretch (args { trackId? }); later fills use it. ExtractRoomToneBed, one undo step; a recorded bed is left alone |
 | Remove extracted room tone | `track.clearRoomTone` | editStageTrackInspector | Takes the cut room-tone bed off the inspector track (args { trackId? }); a recorded bed is never removed. ClearExtractedRoomToneBed, one undo step |
+| Use room tone from a session | `track.replaceRoomTone` | editStageTrackInspector | Gives the inspector track the room tone a record session kept (args { trackId?, sessionId, participantId }); the earlier bed returns with Undo. ReplaceRoomToneBed, one undo step |
 | Duck music under speech | `track.duckUnderSpeech` | Loaded host project | Lowers every music track while people speak. Plans with a dry run, then applies that plan (args { planToken? } from the inspector row). ApplyDucking, one undo step for all tracks; the saved dips are not re-timed by later cuts, so run it again after one |
 | Reorder track | `track.reorder` | editStageIngest | Args: { trackId?, index }: ReorderTrack; drag headers use skipWhen |
 | Adjust word timing | `transcript.adjustTiming` | Loaded host project | Source-clock boundaries for the selected transcript word |
