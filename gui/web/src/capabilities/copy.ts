@@ -703,6 +703,11 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     tooltip:
       "Write the episode's feed file next to the exported audio; refused while the feed has a blocker",
   },
+  "daw.deliver.status": {
+    label: "Read Deliver status",
+    tooltip:
+      "Read Deliver output readiness, per-episode skip flags, and Next recommendation",
+  },
 };
 
 export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {

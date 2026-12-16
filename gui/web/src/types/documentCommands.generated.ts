@@ -74,6 +74,7 @@ export type DocumentCommandType =
   | "SetClipJoin"
   | "SetClipsFade"
   | "SetClipsGain"
+  | "SetDeliverSkip"
   | "SetEffectBypass"
   | "SetEnvelope"
   | "SetFeedField"
@@ -186,6 +187,7 @@ export const DocumentCommand = {
   SetClipJoin: "SetClipJoin",
   SetClipsFade: "SetClipsFade",
   SetClipsGain: "SetClipsGain",
+  SetDeliverSkip: "SetDeliverSkip",
   SetEffectBypass: "SetEffectBypass",
   SetEnvelope: "SetEnvelope",
   SetFeedField: "SetFeedField",

@@ -7,6 +7,7 @@ export type DeliverNotices = ReturnType<typeof useDeliverNotices>;
 export function useDeliverNotices() {
   const [toast, setToast] = useState<ToastState | null>(null);
   const [undo, setUndo] = useState<(() => void) | null>(null);
+  const [undoLabel, setUndoLabel] = useState<string | undefined>(undefined);
   const carried = useRef<string | null>(null);
   const announce = useCallback(
     (message: string) =>
@@ -21,10 +22,15 @@ export function useDeliverNotices() {
       ? `${refusal} ${message}`
       : `${refusal}. ${message}`;
   };
-  const notify = (message: string, onUndo?: () => string | void) => {
+  const notify = (
+    message: string,
+    onUndo?: () => string | void,
+    options?: { undoLabel?: string },
+  ) => {
     const text = carry(message);
     setToast({ id: Date.now(), message: text });
     announce(text);
+    setUndoLabel(onUndo ? options?.undoLabel : undefined);
     setUndo(
       onUndo
         ? () => () => {
@@ -50,6 +56,7 @@ export function useDeliverNotices() {
   return {
     toast,
     undo,
+    undoLabel,
     announce,
     notify,
     refuse,

@@ -7,13 +7,20 @@ import {
   currentExportState,
   type EpisodeSettings,
   type ExportOptions,
+  type ExportPart,
   type ExportState,
   exportBlocker,
   exportRequest,
   type LoudnessId,
 } from "./deliverLogic";
 import type { FeedSummary } from "./feedLogic";
-import type { ListenFacts, OutputFacts } from "./outputLogic";
+import type { InThisExportProps } from "./InThisExport";
+import type {
+  ListenFacts,
+  OptionalOutputId,
+  OutputFacts,
+  OutputRow,
+} from "./outputLogic";
 import { reachOf, type ShareOptions, shareRowsOf } from "./shareLogic";
 import type { ExportedFilesLoad } from "./useExportedFiles";
 
@@ -131,6 +138,8 @@ export function outputFactsOf({
   shareLink,
   feed,
   episodeNeverNextWithoutExport,
+  deliverSkip,
+  deliverEmpty,
 }: {
   loading: boolean;
   whole: Pick<OutputFacts, "exportState" | "request" | "staleContext">;
@@ -145,6 +154,8 @@ export function outputFactsOf({
   shareLink?: boolean;
   feed: FeedSummary | null;
   episodeNeverNextWithoutExport?: boolean;
+  deliverSkip?: readonly OptionalOutputId[];
+  deliverEmpty?: Partial<Record<OptionalOutputId, boolean>>;
 }): OutputFacts {
   return {
     loading,
@@ -168,6 +179,45 @@ export function outputFactsOf({
     ...(episodeNeverNextWithoutExport
       ? { episodeNeverNextWithoutExport: true }
       : {}),
+    ...(deliverSkip ? { deliverSkip } : {}),
+    ...(deliverEmpty ? { deliverEmpty } : {}),
+  };
+}
+
+export function episodeManifestOf({
+  part,
+  named,
+  hasTranscriptSection,
+  chaptersCount,
+  clips,
+  showClips,
+  pendingCuts,
+  rows,
+  onOpenChapters,
+}: {
+  part: ExportPart;
+  named: boolean;
+  hasTranscriptSection: boolean;
+  chaptersCount: number;
+  clips: readonly Clip[];
+  showClips: boolean;
+  pendingCuts: number;
+  rows: readonly OutputRow[];
+  onOpenChapters: () => void;
+}): InThisExportProps {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return {
+    part,
+    named,
+    hasTranscriptSection,
+    chaptersCount,
+    chaptersSkipped: Boolean(byId.get("chapters")?.skipped),
+    showClips,
+    clipsSkipped: Boolean(byId.get("clips")?.skipped),
+    approvedClips: clips.filter((c) => c.approved).length,
+    clipIdeas: clips.filter((c) => !c.approved).length,
+    pendingCuts,
+    onOpenChapters,
   };
 }
 

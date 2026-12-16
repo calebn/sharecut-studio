@@ -21,7 +21,7 @@ if TYPE_CHECKING:
         TranscriptWord,
     )
 
-SUPPORTED_PROJECT_VERSION = "2.16"
+SUPPORTED_PROJECT_VERSION = "2.17"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -120,6 +120,11 @@ def _add_clip_auto_reduction(data: dict[str, Any]) -> None:
     """2.15 to 2.16: ``Clip.auto_reduction`` is new and absent means True (#5910)."""
 
 
+def _add_deliver_skip_and_version_edit_head(data: dict[str, Any]) -> None:
+    """2.16 to 2.17: ``EditorialSection.deliver_skip`` and ``ReviewMixVersion.edit_head_id`` are optional (#5956)."""
+    del data
+
+
 # One entry per released format: the version it moves to, and the edit that moves a document
 # there. Shared by `podcast episode upgrade` and the in-memory migration in `load_project`.
 STEPS: dict[str, tuple[str, Step]] = {
@@ -139,6 +144,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.13": ("2.14", _add_saved_snapshots),
     "2.14": ("2.15", _add_clip_timing_drift),
     "2.15": ("2.16", _add_clip_auto_reduction),
+    "2.16": ("2.17", _add_deliver_skip_and_version_edit_head),
 }
 
 

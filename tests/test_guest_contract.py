@@ -37,7 +37,7 @@ from podcast_mcp.services.collaboration.guest_progress import guest_ws_progress_
 from podcast_mcp.services.collaboration.review import ReviewService
 from podcast_mcp.services.collaboration.review_versions import get_version, version_audio_path
 from podcast_mcp.services.collaboration.share import ShareService
-from podcast_mcp.services.document import TranscriptService
+from podcast_mcp.services.document import DeliverService, TranscriptService
 from podcast_mcp.services.media import (
     SpeakerService,
     TranscriptPrecorrectService,
@@ -371,6 +371,7 @@ PROBES: dict[tuple[str, str], Probe] = {
     ("GET", "/api/review/{token}/daw/social-clips"): Probe(
         Site(guest_insight_ops, "list_social_clips")
     ),
+    ("GET", "/api/review/{token}/daw/deliver/status"): Probe(Site(DeliverService, "status")),
     ("GET", "/api/review/{token}/daw/transcript/vocabulary"): Probe(
         Site(TranscriptPrecorrectService, "vocabulary_status")
     ),
@@ -566,6 +567,7 @@ TOOLS: dict[str, tuple[Site | None, dict[str, object]]] = {
     "guest_transcript_export": (Site(TranscriptService, "export"), {}),
     "guest_edit_impact": (Site(guest_insight_ops, "edit_impact_report"), {}),
     "guest_social_clips": (Site(guest_insight_ops, "list_social_clips"), {}),
+    "guest_deliver_status": (Site(DeliverService, "status"), {}),
     **{
         f"guest_{family}_{op}": (Site(service_jobs.JobManager, site), arguments)
         for family in ("pipeline", "export", "speaker")

@@ -33,6 +33,7 @@ from podcast_mcp.gui.routes import (
     bootstrap,
     boundary,
     comments,
+    deliver_routes,
     diagnostics,
     document,
     export_routes,
@@ -404,6 +405,7 @@ def create_app(
     app.include_router(diagnostics.router, dependencies=[Depends(host_gate)])
     app.include_router(host_mcp_activity.router, dependencies=[Depends(host_gate)])
     app.include_router(export_routes.router)
+    app.include_router(deliver_routes.router, dependencies=[Depends(host_gate)])
     app.include_router(feed_routes.router, dependencies=[Depends(host_gate)])
     app.include_router(speaker.router, dependencies=[Depends(host_gate)])
     app.include_router(segments.router)

@@ -195,6 +195,11 @@ export:
 (`--max-duration-sec`, `--max-chars-per-line`, `--max-lines`); unset ones fall back to
 `export.captions`. See [docs/transcript-workflow.md § Captions](../../docs/transcript-workflow.md#captions-srtvtt).
 
+## Deliver status and optional outputs
+
+- `deliver_status_tool(project_path)` / `podcast deliver status --project episode.sharecut` (and remote editor tool `guest_deliver_status`) return the Deliver rows (`episode`, `chapters`, `listen`, `feed`, `clips` — host; `episode`, `chapters`, `feed` — editor), `deliver_skip`, and `next`.
+- To skip or re-include an optional output (`chapters`, `listen`, `feed`, `clips`; Editor links may toggle `chapters` and listing-editable `feed`), submit `SetDeliverSkip` via `submit_document_command_tool` / `podcast doc submit`. Skipping preserves `edit_head_id` so exports do not go stale.
+
 ## Agent notes
 
 - Master only the **premix** — do not re-normalize individual tracks after mix.

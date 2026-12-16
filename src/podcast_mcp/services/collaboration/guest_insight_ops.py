@@ -27,6 +27,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.frozen_view import frozen_snapshot_for
 from podcast_mcp.services.collaboration.guest_project_ops import guest_only_keys
 from podcast_mcp.services.collaboration.guest_results import (
+    GuestDeliverStatusView,
     GuestEditImpactResult,
     GuestEditImpactView,
     GuestEditSegment,
@@ -379,3 +380,17 @@ def guest_social_clip_view(
         total = len(found)
     cleaned_clips: list[GuestSocialClipCandidate] = drop_absolute_path_strings(clips)
     return {"clips": cleaned_clips, "total": total}
+
+
+def guest_deliver_status_view(
+    ws: ProjectWorkspace,
+    *,
+    row: Mapping[str, Any] | None = None,
+) -> GuestDeliverStatusView:
+    """Deliver output rows, skips, and Next for an Editor link (omits listen and clips)."""
+    from podcast_mcp.services.document import DeliverService
+
+    _ = row
+    view = DeliverService(ws).status(role="editor").model_dump()
+    cleaned: GuestDeliverStatusView = drop_absolute_path_strings(view)
+    return cleaned

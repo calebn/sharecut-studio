@@ -1618,6 +1618,12 @@ def sanitize_guest_project_view(
         ]
     if "render_status" in out:
         out["render_status"] = _sanitize_guest_render_status(out.get("render_status"))
+    if isinstance(out.get("deliver_skip"), list):
+        out["deliver_skip"] = [item for item in out["deliver_skip"] if item in {"chapters", "feed"}]
+    if isinstance(out.get("deliver_empty"), dict):
+        out["deliver_empty"] = {
+            k: bool(v) for k, v in out["deliver_empty"].items() if k in {"chapters", "feed"}
+        }
     return _drop_absolute_path_strings(out)
 
 

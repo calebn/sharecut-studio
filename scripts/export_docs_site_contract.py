@@ -243,6 +243,10 @@ _ROUTE_NOTES: dict[tuple[str, str], tuple[str, str]] = {
         "Editor",
         "The project's social clip candidates; `approved` and `review_required` filter; an exported clip says so, never where",
     ),
+    ("GET", "/api/review/{token}/daw/deliver/status"): (
+        "Editor",
+        "Deliver output rows (episode, chapters, feed), skipped outputs, and Next (omits listen links and clips)",
+    ),
     ("POST", "/api/review/{token}/daw/document/command"): (
         "role's command set",
         "Typed body — see Document commands",
@@ -392,6 +396,7 @@ _ROUTE_AGENT: dict[tuple[str, str], str] = {
     ("POST", "/api/review/{token}/daw/speaker/move-lane-span"): "guest_speaker_move_lane_span",
     ("GET", "/api/review/{token}/daw/edit-impact"): "guest_edit_impact",
     ("GET", "/api/review/{token}/daw/social-clips"): "guest_social_clips",
+    ("GET", "/api/review/{token}/daw/deliver/status"): "guest_deliver_status",
     ("POST", "/api/review/{token}/feed/edit"): (
         "http-only: the host's feed_set tool; not a guest MCP tool"
     ),

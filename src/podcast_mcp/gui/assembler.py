@@ -28,6 +28,7 @@ from podcast_mcp.services.document import (
     HistoryService,
     TimelineService,
     TranscriptService,
+    deliver_outputs_empty,
 )
 from podcast_mcp.services.document_sync import ViewProjection, parse_view_projection
 from podcast_mcp.services.jobs import shared_job_manager
@@ -170,7 +171,6 @@ def _assemble_project_view_fields(
     history: HistoryListResult | None = None,
     audience: Literal["host", "guest"] = "host",
 ) -> tuple[dict[str, Any], list[TrackView]]:
-    del audience
     proj = (
         projection
         if isinstance(projection, ViewProjection)
@@ -236,6 +236,11 @@ def _assemble_project_view_fields(
         ),
     }
 
+    is_host = audience == "host"
+    raw_skip = list(project.editorial.deliver_skip)
+    deliver_skip = raw_skip if is_host else [o for o in raw_skip if o in {"chapters", "feed"}]
+    deliver_empty = deliver_outputs_empty(ws, include_host_only=is_host)
+
     fields: dict[str, Any] = {
         "project_path": str(project_path.resolve()),
         "meta": meta,
@@ -256,6 +261,8 @@ def _assemble_project_view_fields(
         "edit_impact": impact,
         "history": history_payload,
         "transcript": transcript,
+        "deliver_skip": deliver_skip,
+        "deliver_empty": deliver_empty,
     }
     return fields, track_views
 

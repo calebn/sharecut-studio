@@ -179,6 +179,18 @@ export function historyStep(
   switch (operation) {
     case "render_preview":
       return { label: "Updated the mix", hidden: true };
+    case "set_deliver_skip": {
+      const titles: Record<string, string> = {
+        chapters: "Chapters",
+        listen: "Listen link",
+        feed: "Show notes and feed",
+        clips: "Clips",
+      };
+      const outTitle = titles[text(params.output) ?? ""] ?? "output";
+      return shown(
+        `${params.skip === false ? "Included" : "Skipped"} ${outTitle}`,
+      );
+    }
     case "initial":
       return shown(ROOT_LABEL);
     case "set_track_mute":

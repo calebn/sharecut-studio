@@ -63,6 +63,8 @@ const PROJECT_KEYS: (keyof ProjectView)[] = [
   "edit_impact",
   "history",
   "transcript",
+  "deliver_skip",
+  "deliver_empty",
 ];
 
 function mergeHydration(

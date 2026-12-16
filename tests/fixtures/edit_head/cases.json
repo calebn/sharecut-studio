@@ -47,6 +47,26 @@
       "entries": [{ "id": "p", "label": "refresh", "operation": "render_preview" }],
       "cursor": 0,
       "expected": "p"
+    },
+    {
+      "name": "edits then a deliver skip entry",
+      "entries": [
+        { "id": "a", "label": "cut", "operation": "cut" },
+        { "id": "s", "label": "skip chapters", "operation": "set_deliver_skip" }
+      ],
+      "cursor": 1,
+      "expected": "a"
+    },
+    {
+      "name": "a deliver skip pair counts the state before it",
+      "entries": [
+        { "id": "b", "label": "before cut", "operation": null },
+        { "id": "e", "label": "after cut", "operation": "cut" },
+        { "id": "b2", "label": "before skip", "operation": null },
+        { "id": "a2", "label": "after skip", "operation": "set_deliver_skip" }
+      ],
+      "cursor": 3,
+      "expected": "b2"
     }
   ]
 }

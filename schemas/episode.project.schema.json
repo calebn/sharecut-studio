@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.16" },
+    "version": { "const": "2.17" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -645,7 +645,12 @@
         "sound_actions": { "type": "array", "default": [], "items": { "$ref": "#/$defs/SoundActionRecord" } },
         "speaker_splits": { "type": "array", "default": [], "items": { "$ref": "#/$defs/SpeakerSplit" } },
         "record_sessions": { "type": "array", "default": [], "items": { "$ref": "#/$defs/RecordSessionRecord" } },
-        "session_suggestions": { "type": "array", "default": [], "items": { "$ref": "#/$defs/SessionSuggestion" } }
+        "session_suggestions": { "type": "array", "default": [], "items": { "$ref": "#/$defs/SessionSuggestion" } },
+        "deliver_skip": {
+          "type": "array",
+          "default": [],
+          "items": { "enum": ["chapters", "listen", "feed", "clips"] }
+        }
       }
     },
     "SessionSuggestion": {
@@ -1568,7 +1573,8 @@
         "source": { "type": ["string", "null"] },
         "mp3_relpath": { "type": ["string", "null"] },
         "object_store_key": { "type": ["string", "null"] },
-        "object_store_uploaded_at": { "type": ["string", "null"] }
+        "object_store_uploaded_at": { "type": ["string", "null"] },
+        "edit_head_id": { "type": ["string", "null"] }
       }
     },
     "CommentActionItem": {

@@ -153,6 +153,7 @@ _ROUTES = (
     ),
     GuestRoute("edit_impact", "GET", "/api/review/{token}/daw/edit-impact", "read"),
     GuestRoute("social_clips", "GET", "/api/review/{token}/daw/social-clips", "read"),
+    GuestRoute("deliver_status", "GET", "/api/review/{token}/daw/deliver/status", "read"),
     GuestRoute(
         "speaker_move_lane_span",
         "POST",

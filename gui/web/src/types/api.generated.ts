@@ -424,6 +424,24 @@ export interface DawExportStarted {
   job: Record<string, unknown>;
 }
 
+/** One output row in ``GET /api/deliver/status``. */
+export interface DeliverOutputRowResponse {
+  id: string;
+  title: string;
+  need: string;
+  state: string;
+  status: string;
+  skipped?: boolean;
+  holds_nothing?: boolean | null;
+}
+
+/** Wire payload for ``GET /api/deliver/status``. */
+export interface DeliverStatusResponse {
+  rows: Array<DeliverOutputRowResponse>;
+  deliver_skip: Array<string>;
+  next?: string | null;
+}
+
 export interface Derived {
   kind?: "derived";
   rule: string;
@@ -972,6 +990,24 @@ export interface GuestAuditionVisualResponse {
   wave_path?: string | null;
   spec_path?: string | null;
   error?: string | null;
+}
+
+/** One guest-visible output row in ``GET /api/review/{token}/daw/deliver/status``. */
+export interface GuestDeliverOutputRowResponse {
+  id: string;
+  title: string;
+  need: string;
+  state: string;
+  status: string;
+  skipped?: boolean;
+  holds_nothing?: boolean | null;
+}
+
+/** Wire payload for ``GET /api/review/{token}/daw/deliver/status``. */
+export interface GuestDeliverStatusResponse {
+  rows: Array<GuestDeliverOutputRowResponse>;
+  deliver_skip: Array<string>;
+  next?: string | null;
 }
 
 /** Reduced command descriptor returned on guest document commands (type only). */
@@ -1900,6 +1936,8 @@ export interface ProjectView {
   edit_impact: Record<string, unknown>;
   history: Record<string, unknown>;
   transcript?: Record<string, unknown> | null;
+  deliver_skip?: Array<"chapters" | "listen" | "feed" | "clips">;
+  deliver_empty?: Record<string, boolean>;
 }
 
 export interface ProsodyEnergyRangeWire {
@@ -3486,6 +3524,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/bootstrap/status": BootstrapStatusResponse;
   readonly "GET /api/bootstrap/status-job": BootstrapJobStatusResponse;
   readonly "GET /api/clips/{clip_id}/bleed": ClipBleedInspection;
+  readonly "GET /api/deliver/status": DeliverStatusResponse;
   readonly "GET /api/diagnostics": DiagnosticsMetaResponse;
   readonly "GET /api/diagnostics/outbox": DiagnosticsOutboxListResponse;
   readonly "GET /api/diagnostics/report-status": DiagnosticsReportStatusResponse;
@@ -3532,6 +3571,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/record/tracks": RecordTracksResponse;
   readonly "GET /api/record/upload": RecordUploadStatusResponse;
   readonly "GET /api/review/{token}/daw/audition-context": GuestAuditionContextResponse;
+  readonly "GET /api/review/{token}/daw/deliver/status": GuestDeliverStatusResponse;
   readonly "GET /api/review/{token}/daw/document/state": GuestDocumentStateResponse;
   readonly "GET /api/review/{token}/daw/edit-impact":
     | GuestEditImpactResponse

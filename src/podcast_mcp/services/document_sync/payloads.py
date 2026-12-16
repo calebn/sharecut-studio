@@ -44,7 +44,6 @@ from podcast_mcp.models.episode import (
     FadeCurve,
     RangeInterval,
 )
-from podcast_mcp.models.feed import FieldValue, PinAuthor
 from podcast_mcp.models.pending_ops import ENVELOPE_POINTS_MAX, EnvelopePoint
 from podcast_mcp.segments.position import parse_placement, parse_position
 from podcast_mcp.services.document_sync.commands import DocumentCommand
@@ -72,6 +71,30 @@ from podcast_mcp.services.document_sync.payloads_bleed import (
 )
 from podcast_mcp.services.document_sync.payloads_bleed import (
     SetClipAutoReductionPayload as SetClipAutoReductionPayload,
+)
+from podcast_mcp.services.document_sync.payloads_deliver import (
+    ClearFeedFieldCommand as ClearFeedFieldCommand,
+)
+from podcast_mcp.services.document_sync.payloads_deliver import (
+    ClearFeedFieldPayload as ClearFeedFieldPayload,
+)
+from podcast_mcp.services.document_sync.payloads_deliver import (
+    SetDeliverSkipCommand as SetDeliverSkipCommand,
+)
+from podcast_mcp.services.document_sync.payloads_deliver import (
+    SetDeliverSkipPayload as SetDeliverSkipPayload,
+)
+from podcast_mcp.services.document_sync.payloads_deliver import (
+    SetFeedFieldCommand as SetFeedFieldCommand,
+)
+from podcast_mcp.services.document_sync.payloads_deliver import (
+    SetFeedFieldPayload as SetFeedFieldPayload,
+)
+from podcast_mcp.services.document_sync.payloads_deliver import (
+    SetFeedShowCommand as SetFeedShowCommand,
+)
+from podcast_mcp.services.document_sync.payloads_deliver import (
+    SetFeedShowPayload as SetFeedShowPayload,
 )
 from podcast_mcp.services.document_sync.payloads_history import (
     HistoryCommandBody as HistoryCommandBody,
@@ -709,26 +732,6 @@ class UpdateChapterPayload(BaseModel):
 class DeleteChapterPayload(BaseModel):
     time: float
     title: str
-
-
-class SetFeedFieldPayload(BaseModel):
-    """Pin one podcast-listing value for this episode; ``key`` is a ``feed fields`` key."""
-
-    key: str = Field(min_length=1, max_length=200)
-    value: FieldValue
-    by: PinAuthor = "person"
-
-
-class ClearFeedFieldPayload(BaseModel):
-    """Drop an episode's pin so the listing value goes back to automatic."""
-
-    key: str = Field(min_length=1, max_length=200)
-
-
-class SetFeedShowPayload(BaseModel):
-    """Link to an existing, resolved show id, or unlink with null."""
-
-    show_id: str | None = Field(max_length=64)
 
 
 class AddSocialClipPayload(BaseModel):
@@ -1403,21 +1406,6 @@ class DeleteChapterCommand(DocumentCommandEnvelope):
     payload: DeleteChapterPayload
 
 
-class SetFeedFieldCommand(DocumentCommandEnvelope):
-    type: Literal["SetFeedField"] = "SetFeedField"
-    payload: SetFeedFieldPayload
-
-
-class ClearFeedFieldCommand(DocumentCommandEnvelope):
-    type: Literal["ClearFeedField"] = "ClearFeedField"
-    payload: ClearFeedFieldPayload
-
-
-class SetFeedShowCommand(DocumentCommandEnvelope):
-    type: Literal["SetFeedShow"] = "SetFeedShow"
-    payload: SetFeedShowPayload
-
-
 class AddSocialClipCommand(DocumentCommandEnvelope):
     type: Literal["AddSocialClip"] = "AddSocialClip"
     payload: AddSocialClipPayload
@@ -1704,6 +1692,7 @@ DocumentCommandBody = Annotated[
     | SetFeedFieldCommand
     | ClearFeedFieldCommand
     | SetFeedShowCommand
+    | SetDeliverSkipCommand
     | AddSocialClipCommand
     | ProposeSocialClipsCommand
     | ApproveSocialClipsCommand

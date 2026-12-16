@@ -25,6 +25,16 @@ from pydantic import (
 from podcast_mcp.models import clip_timing
 from podcast_mcp.models.clip_presence import serialize_clip_presence
 from podcast_mcp.models.clip_timing import ClipTiming, VirtualPiece
+from podcast_mcp.models.deliver_skip import (
+    DELIVER_SKIP_OUTPUTS as DELIVER_SKIP_OUTPUTS,
+)
+from podcast_mcp.models.deliver_skip import (
+    DeliverSkipOutput as DeliverSkipOutput,
+)
+from podcast_mcp.models.deliver_skip import (
+    clean_deliver_skip,
+    omit_empty_deliver_skip,
+)
 from podcast_mcp.models.edit_inverses import (
     BalanceBasis,
     ClearExtractedBed,
@@ -52,6 +62,9 @@ from podcast_mcp.models.project_format import (
     serialize_track_intent,
     serialize_transcript_word,
     write_json_chunks_atomic,
+)
+from podcast_mcp.models.review_mix import (
+    ReviewMixVersion as ReviewMixVersion,
 )
 from podcast_mcp.models.words_revision import (
     bump_words_revision,
@@ -1293,6 +1306,17 @@ class EditorialSection(BaseModel):
     speaker_splits: list[SpeakerSplit] = Field(default_factory=list)
     record_sessions: list[RecordSessionRecord] = Field(default_factory=list)
     session_suggestions: list[SessionSuggestion] = Field(default_factory=list)
+    deliver_skip: list[DeliverSkipOutput] = Field(default_factory=list)
+
+    @field_validator("deliver_skip", mode="before")
+    @classmethod
+    def _clean_deliver_skip(cls, value: Any) -> Any:
+        return clean_deliver_skip(value)
+
+    # Omit return annotation so Pydantic keeps EditorialSection's schema.
+    _serialize_deliver_skip = model_serializer(mode="wrap")(
+        lambda self, handler: omit_empty_deliver_skip(self, handler)
+    )
 
 
 class TranscriptsSection(BaseModel):
@@ -1352,21 +1376,6 @@ class RenderSection(BaseModel):
 
 class SocialSection(BaseModel):
     clip_candidates: list[SocialClipCandidate] = Field(default_factory=list)
-
-
-class ReviewMixVersion(BaseModel):
-    """Frozen review mix snapshot under artifacts/review/{id}/."""
-
-    id: str
-    label: str
-    created_at: str
-    audio_relpath: str
-    duration_sec: float | None = None
-    sha256: str | None = None
-    source: str | None = None
-    mp3_relpath: str | None = None
-    object_store_key: str | None = None
-    object_store_uploaded_at: str | None = None
 
 
 class ReviewSection(BaseModel):

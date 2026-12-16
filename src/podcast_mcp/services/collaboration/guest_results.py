@@ -125,3 +125,19 @@ class GuestExportTranscriptView(TypedDict):
     cue_sample: str | None
     files: list[GuestExportFileEntry]
     text: str | None
+
+
+class GuestDeliverOutputRow(TypedDict):
+    id: str
+    title: str
+    need: str
+    state: str
+    status: str
+    skipped: bool
+    holds_nothing: bool | None
+
+
+class GuestDeliverStatusView(TypedDict):
+    rows: list[GuestDeliverOutputRow]
+    deliver_skip: list[str]
+    next: str | None

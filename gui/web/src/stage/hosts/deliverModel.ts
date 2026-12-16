@@ -251,6 +251,8 @@ export function sameClips(a: readonly Clip[], b: readonly Clip[]) {
   );
 }
 
+const NON_EDIT_HEAD_OPS = new Set(["render_preview", "set_deliver_skip"]);
+
 export function editHeadOf(history: {
   head_id: string;
   groups: readonly Pick<
@@ -262,9 +264,10 @@ export function editHeadOf(history: {
     return undefined;
   let latest: string | null = null;
   for (const group of history.groups) {
+    const isEditOp = !NON_EDIT_HEAD_OPS.has(group.operation ?? "");
     const entries =
       group.id !== undefined
-        ? [{ id: group.id, edit: group.operation !== "render_preview" }]
+        ? [{ id: group.id, edit: isEditOp }]
         : [
             ...(group.before_id === undefined
               ? []
@@ -274,7 +277,7 @@ export function editHeadOf(history: {
               : [
                   {
                     id: group.after_id,
-                    edit: group.operation !== "render_preview",
+                    edit: isEditOp,
                   },
                 ]),
           ];
