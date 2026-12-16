@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
 import sqlite3
 import threading
 import time
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from podcast_mcp.edits.comments import COMMENT_BODY_MAX
 from podcast_mcp.models import EpisodeProject
@@ -27,6 +28,8 @@ from podcast_mcp.util.workspace_admission import WorkspaceRef, project_ref
 RECORD_LIVE_COMMENT_MAX = 500
 LIVE_COMMENT_ID_PREFIX = "live-"
 _SAFE_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+LiveCommentVisibility = Literal["everyone", "hosts"]
+_VALID_VISIBILITIES: frozenset[str] = frozenset({"everyone", "hosts"})
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS record_live_comments (
@@ -39,6 +42,7 @@ CREATE TABLE IF NOT EXISTS record_live_comments (
   body TEXT NOT NULL,
   created_ns INTEGER NOT NULL,
   landed_ns INTEGER,
+  visibility TEXT,
   PRIMARY KEY (session_id, comment_id)
 );
 """
@@ -99,6 +103,7 @@ def upsert_live_comment(
     pressed_wall_ms: int,
     author: str,
     body: str,
+    visibility: LiveCommentVisibility | None = None,
 ) -> str:
     """Insert or update one live comment row; returns its id.
 
@@ -114,6 +119,10 @@ def upsert_live_comment(
     who = (author or "").strip()
     if not who:
         raise RecordLiveCommentError("author is required")
+    if visibility is not None and (
+        not isinstance(visibility, str) or visibility not in _VALID_VISIBILITIES
+    ):
+        raise RecordLiveCommentError("invalid comment visibility")
     now_ns = time.time_ns()
     existing = conn.execute(
         """
@@ -138,8 +147,8 @@ def upsert_live_comment(
             """
             INSERT INTO record_live_comments (
               session_id, comment_id, take_index, recording_ms,
-              pressed_wall_ms, author, body, created_ns, landed_ns
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
+              pressed_wall_ms, author, body, created_ns, landed_ns, visibility
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
             """,
             (
                 session_id,
@@ -150,6 +159,7 @@ def upsert_live_comment(
                 who,
                 text,
                 now_ns,
+                visibility,
             ),
         )
     elif existing["landed_ns"] is None:
@@ -159,7 +169,7 @@ def upsert_live_comment(
             """
             UPDATE record_live_comments
             SET take_index = ?, recording_ms = ?, pressed_wall_ms = ?,
-                body = ?
+                body = ?, visibility = ?
             WHERE session_id = ? AND comment_id = ? AND landed_ns IS NULL
             """,
             (
@@ -167,6 +177,7 @@ def upsert_live_comment(
                 recording_ms,
                 pressed_wall_ms,
                 text,
+                visibility,
                 session_id,
                 cid,
             ),
@@ -185,6 +196,20 @@ class RecordLiveCommentStore:
             self._connection_finalizer = sqlite_connection_finalizer(
                 self, self._conn, lock=self._lock
             )
+            try:
+                with self._lock:
+                    existing = {
+                        str(row["name"])
+                        for row in self._conn.execute("PRAGMA table_info(record_live_comments)")
+                    }
+                    if "visibility" not in existing:
+                        self._conn.execute(
+                            "ALTER TABLE record_live_comments ADD COLUMN visibility TEXT"
+                        )
+            except BaseException:
+                with contextlib.suppress(BaseException):
+                    self.close()
+                raise
         register_workspace_store(self, self._workspace_ref)
 
     def close(self) -> None:
@@ -205,6 +230,7 @@ class RecordLiveCommentStore:
         pressed_wall_ms: int,
         author: str,
         body: str,
+        visibility: LiveCommentVisibility | None = None,
     ) -> Mapping[str, Any]:
         with store_access(self._workspace_ref, self._lock):
             cid = upsert_live_comment(
@@ -216,6 +242,7 @@ class RecordLiveCommentStore:
                 pressed_wall_ms=pressed_wall_ms,
                 author=author,
                 body=body,
+                visibility=visibility,
             )
         return self.get(session_id, cid) or {}
 
@@ -224,7 +251,7 @@ class RecordLiveCommentStore:
             row = self._conn.execute(
                 """
                 SELECT session_id, comment_id, take_index, recording_ms,
-                       pressed_wall_ms, author, body, created_ns, landed_ns
+                       pressed_wall_ms, author, body, created_ns, landed_ns, visibility
                 FROM record_live_comments
                 WHERE session_id = ? AND comment_id = ?
                 """,
@@ -238,7 +265,7 @@ class RecordLiveCommentStore:
             rows = self._conn.execute(
                 """
                 SELECT session_id, comment_id, take_index, recording_ms,
-                       pressed_wall_ms, author, body, created_ns, landed_ns
+                       pressed_wall_ms, author, body, created_ns, landed_ns, visibility
                 FROM record_live_comments
                 WHERE session_id = ?
                 ORDER BY take_index, recording_ms, created_ns
@@ -252,7 +279,7 @@ class RecordLiveCommentStore:
             rows = self._conn.execute(
                 """
                 SELECT session_id, comment_id, take_index, recording_ms,
-                       pressed_wall_ms, author, body, created_ns, landed_ns
+                       pressed_wall_ms, author, body, created_ns, landed_ns, visibility
                 FROM record_live_comments
                 WHERE session_id = ? AND landed_ns IS NULL
                 ORDER BY recording_ms, created_ns

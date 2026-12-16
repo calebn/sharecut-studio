@@ -347,6 +347,10 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Quiet please countdown",
     tooltip: "Quiet please countdown",
   },
+  "daw.record.guestsSeeNotes": {
+    label: "Guests see comments",
+    tooltip: "Let guests see other people's live comments",
+  },
   "daw.record.setTarget": {
     label: "Set session target",
     tooltip: "Set where this session lands",

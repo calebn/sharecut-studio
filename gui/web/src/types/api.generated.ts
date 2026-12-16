@@ -2159,6 +2159,7 @@ export interface RecordLiveCommentResponse {
   author: string;
   body: string;
   landed?: boolean;
+  visibility?: "everyone" | "hosts" | null;
 }
 
 /** Participant state inside a host record room snapshot. */

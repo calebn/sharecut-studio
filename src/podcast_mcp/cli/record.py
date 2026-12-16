@@ -113,6 +113,19 @@ def record_pre_roll(
     _invoke(project, lambda ctrl: ctrl.set_pre_roll(on))
 
 
+@record_app.command("guests-see-notes")
+def record_guests_see_notes(
+    project: Path = typer.Option(..., "--project"),
+    on: bool = typer.Option(
+        ...,
+        "--on/--off",
+        help="Let guests see other people's live comments in the recording room.",
+    ),
+) -> None:
+    """Set whether guests see other people's live comments in this room."""
+    _invoke(project, lambda ctrl: ctrl.set_guests_see_notes(on))
+
+
 @record_app.command("target")
 def record_target(
     project: Path = typer.Option(..., "--project"),

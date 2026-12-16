@@ -3813,3 +3813,150 @@ def test_a_look_cannot_start_on_a_room_that_was_reminted(
     ShareService(ws).create_record_room()
     assert old.watch("c1", room["producer"]["id"]) is None
     assert watcher_count(record_hub_key(ws.project), room["session_id"]) == 0
+
+
+def test_producer_and_guest_set_guests_see_notes_ws_live_fanout(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    ws, room, client = _room(minimal_project, sample_wav, tmp_workspace, monkeypatch)
+    ctrl = RecordControlService(ws)
+    with (
+        client.websocket_connect(f"/api/rec/{room['guest']['token']}/ws") as guest,
+        client.websocket_connect(f"/api/rec/{room['producer']['token']}/ws") as prod,
+    ):
+        _join(guest, name="Ava")
+        guest_echo = _drain_until(guest, lambda m: m.get("type") == "Echo")
+        guest_id = guest_echo["participant_id"]
+        _drain_until(guest, lambda m: m.get("type") == "Snapshot")
+
+        _join(prod, name="Pat")
+        _drain_until(prod, lambda m: m.get("type") == "Echo")
+        _drain_until(prod, lambda m: m.get("type") == "Snapshot")
+
+        guest.send_json(_record_command("Consent", {"accepted": True}, seq=2))
+        _drain_until(
+            guest, lambda m: m.get("type") == "Echo" and m.get("command_type") == "Consent"
+        )
+
+        # Guest cannot toggle SetGuestsSeeNotes even with CAP_COMMENT.
+        guest.send_json(_record_command("SetGuestsSeeNotes", {"enabled": True}, seq=3))
+        err = _drain_until(guest, lambda m: m.get("type") == "Error")
+        assert err == {"plane": "record", "type": "Error", "code": "forbidden"}
+
+        ctrl.start()
+        _drain_until(
+            guest,
+            lambda m: (
+                m.get("type") == "Applied" and m.get("snapshot", {}).get("state") == "recording"
+            ),
+        )
+
+        # Guest adds own note + marker; host adds unpinned note, hosts-only note, and everyone note.
+        guest.send_json(_record_command("Comment", {"id": "live-gown", "body": "guest own"}, seq=4))
+        _drain_until(
+            guest, lambda m: m.get("type") == "Echo" and m.get("command_type") == "Comment"
+        )
+        ctrl.submit_host("Comment", {"id": "live-hmark", "body": "Marker"})
+        ctrl.submit_host("Comment", {"id": "live-hunpin", "body": "host unpinned"})
+        ctrl.submit_host(
+            "Comment", {"id": "live-hhosts", "body": "host secret", "visibility": "hosts"}
+        )
+        ctrl.submit_host(
+            "Comment", {"id": "live-hevery", "body": "host everyone", "visibility": "everyone"}
+        )
+        off_frame = _drain_until(
+            guest,
+            lambda m: (
+                m.get("type") == "Applied"
+                and any(c["id"] == "live-hevery" for c in m["snapshot"]["comments"])
+            ),
+        )
+        assert [c["id"] for c in off_frame["snapshot"]["comments"]] == [
+            "live-gown",
+            "live-hmark",
+            "live-hevery",
+        ]
+        assert off_frame["snapshot"]["guests_see_notes"] is False
+
+        # Producer with CAP_COMMENT turns guests_see_notes ON via /api/rec/{producer_token}/ws.
+        prod.send_json(_record_command("SetGuestsSeeNotes", {"enabled": True}, seq=2))
+        prod_echo = _drain_until(
+            prod,
+            lambda m: m.get("type") == "Echo" and m.get("command_type") == "SetGuestsSeeNotes",
+        )
+        assert prod_echo["snapshot"]["guests_see_notes"] is True
+        assert {c["id"] for c in prod_echo["snapshot"]["comments"]} == {
+            "live-gown",
+            "live-hmark",
+            "live-hunpin",
+            "live-hevery",
+            "live-hhosts",
+        }
+
+        guest_on = _drain_until(
+            guest,
+            lambda m: (
+                m.get("type") == "Applied"
+                and m.get("command", {}).get("type") == "SetGuestsSeeNotes"
+                and m["snapshot"].get("guests_see_notes") is True
+            ),
+        )
+        assert [c["id"] for c in guest_on["snapshot"]["comments"]] == [
+            "live-gown",
+            "live-hmark",
+            "live-hunpin",
+            "live-hevery",
+        ]
+        assert all(c["id"] != "live-hhosts" for c in guest_on["snapshot"]["comments"])
+        assert guest_id
+
+        # Host turns guests_see_notes OFF; guest fanout drops unpinned host note again.
+        ctrl.set_guests_see_notes(False)
+        guest_off = _drain_until(
+            guest,
+            lambda m: (
+                m.get("type") == "Applied"
+                and m.get("command", {}).get("type") == "SetGuestsSeeNotes"
+                and m["snapshot"].get("guests_see_notes") is False
+            ),
+        )
+        assert [c["id"] for c in guest_off["snapshot"]["comments"]] == [
+            "live-gown",
+            "live-hmark",
+            "live-hevery",
+        ]
+
+
+def test_producer_without_comment_cap_forbidden_on_set_guests_see_notes_ws(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    from podcast_mcp.gui.routes import guest_ws_common as gwc
+    from podcast_mcp.gui.routes import record_share as rec_mod
+    from podcast_mcp.services.collaboration.share import SHARE_KIND_RECORD
+
+    _ws, room, client = _room(minimal_project, sample_wav, tmp_workspace, monkeypatch)
+    prod_token = room["producer"]["token"]
+    row = lookup_share(prod_token, kind=SHARE_KIND_RECORD)
+    orig_rec = rec_mod.lookup_share
+    orig_gwc = gwc.lookup_share
+
+    def _no_comment(tok, kind=None):
+        if tok == prod_token:
+            return {**row, "capabilities": ["monitor"]}
+        return orig_rec(tok, kind=kind)
+
+    monkeypatch.setattr(rec_mod, "lookup_share", _no_comment)
+    monkeypatch.setattr(
+        gwc,
+        "lookup_share",
+        lambda tok, kind=None: (
+            {**row, "capabilities": ["monitor"]} if tok == prod_token else orig_gwc(tok, kind=kind)
+        ),
+    )
+
+    with client.websocket_connect(f"/api/rec/{prod_token}/ws") as prod:
+        _join(prod, name="Pat")
+        _drain_until(prod, lambda m: m.get("type") == "Snapshot")
+        prod.send_json(_record_command("SetGuestsSeeNotes", {"enabled": True}, seq=2))
+        err = _drain_until(prod, lambda m: m.get("type") == "Error")
+        assert err == {"plane": "record", "type": "Error", "code": "forbidden"}

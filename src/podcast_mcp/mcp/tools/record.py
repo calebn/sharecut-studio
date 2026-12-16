@@ -51,6 +51,11 @@ def record_pre_roll_tool(project_path: str, enabled: bool) -> str:
     return to_json(_ctrl(project_path).set_pre_roll(enabled))
 
 
+def record_guests_see_notes_tool(project_path: str, enabled: bool) -> str:
+    """Host setting: turn on or off whether guests see other people's live comments in this recording room (markers and each guest's own comments always stay visible; off by default). Read it as guests_see_notes in record_state_tool."""
+    return to_json(_ctrl(project_path).set_guests_see_notes(enabled))
+
+
 def record_target_tool(project_path: str, target: str = "end") -> str:
     """Host Target: set where this room's session lands (``end``, ``start``, or an ``insert``/``replace`` JSON object that stages the session as a suggestion; refused once a take exists)."""
     return to_json(_ctrl(project_path).set_target(target))
@@ -90,6 +95,7 @@ def register(mcp: MCPServer) -> None:
     mcp.tool()(record_stop_tool)
     mcp.tool()(record_room_tone_tool)
     mcp.tool()(record_pre_roll_tool)
+    mcp.tool()(record_guests_see_notes_tool)
     mcp.tool()(record_target_tool)
     mcp.tool()(record_marker_tool)
     mcp.tool()(record_land_tool)

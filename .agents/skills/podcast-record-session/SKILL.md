@@ -36,6 +36,7 @@ use the same path). Comments land as ordinary `review.comments[]` at
 | `record_state_tool` | Roster, take clock, `start_blockers`, consent, `unlanded_take` / `unlanded_takes` / `unlanded_saving` / `unlanded_stalled` / `land_first_possible` (stopped takes not yet landed, how many takes are still uploading or not started, how many recordings never finished, and whether a land can save something now: false once the session was accepted or skipped) |
 | `record_start_tool` | Host Start (a solo take works; blocked while a joined guest has not consented). Immediate; `quiet_please=true` first runs the 3-second "Quiet please" countdown the whole room sees (first take, setting on) and returns after it |
 | `record_pre_roll_tool` | Turn the "Quiet please" countdown on or off for this room (`enabled`; new rooms in the project inherit it; `pre_roll_enabled` in `record_state_tool`) |
+| `record_guests_see_notes_tool` | Turn on or off whether guests see other people's live comments in this room (`enabled`; markers and each guest's own comments always stay visible; `guests_see_notes` in `record_state_tool`) |
 | `record_pause_tool` / `record_resume_tool` | Freeze / unfreeze the recording clock (and full-quality recording segments) |
 | `record_stop_tool` | End the current take |
 | `record_room_tone_tool` | Start a one-minute room-tone round on named, consenting devices that are ready, including the host with the mic on and no saved bed in this room (lobby or stopped; refused while a take is open or when nobody has joined). Sets `room_tone` and `countdown_left_ms` in the snapshot; Start stays legal during the countdown |
@@ -62,6 +63,7 @@ podcast record state --project episode.sharecut
 podcast record roster --project episode.sharecut
 podcast record start --project episode.sharecut          # add --quiet-please for the 3 s countdown on the first take
 podcast record pre-roll --on --project episode.sharecut  # or --off
+podcast record guests-see-notes --on --project episode.sharecut  # or --off
 podcast record pause --project episode.sharecut
 podcast record resume --project episode.sharecut
 podcast record stop --project episode.sharecut

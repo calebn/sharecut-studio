@@ -1,3 +1,5 @@
+from typing import Literal
+
 from typing_extensions import TypedDict
 
 
@@ -11,3 +13,4 @@ class LiveCommentRow(TypedDict):
     body: str
     created_ns: int
     landed_ns: int | None
+    visibility: Literal["everyone", "hosts"] | None
