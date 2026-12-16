@@ -869,7 +869,7 @@ def test_the_cli_reports_an_unknown_actor_as_a_refusal_not_a_lost_command(
 ) -> None:
     host = read_studio_host(studio.project)
     assert host is not None
-    monkeypatch.setattr(studio_host_module, "actor_to_wire", lambda actor: "root")
+    monkeypatch.setattr(studio_host_module, "author_of", lambda actor: "root")
     out, err = io.StringIO(), io.StringIO()
     with pytest.raises(HandoffRefused) as refused:
         hand_off(

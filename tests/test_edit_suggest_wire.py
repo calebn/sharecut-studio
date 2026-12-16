@@ -655,6 +655,7 @@ _SURFACES = {
     "web": _web,
 }
 _ATTEMPTS = {"service": _service, "handler": _handler, "host": _host, "mcp": _mcp}
+_AGENT_SURFACES = {"host", "mcp"}
 _DOC_URL = "\n    For further information"
 
 
@@ -663,7 +664,10 @@ _DOC_URL = "\n    For further information"
 def test_suggest_pending_edit_wire(tmp_path, name, surface):
     ws = build_workspace(tmp_path)
     result = _SURFACES[surface](ws, _CASES[name])
-    assert normalize(result, ws) == _EXPECTED[name]
+    expected = _EXPECTED[name]
+    if surface in _AGENT_SURFACES:
+        expected = {**expected, "author": "agent:agent"}
+    assert normalize(result, ws) == expected
 
 
 @pytest.mark.parametrize("surface", ["service", "handler"])

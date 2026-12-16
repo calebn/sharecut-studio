@@ -2,10 +2,22 @@ from __future__ import annotations
 
 from typing import Any
 
-from podcast_mcp.models.actor import DEFAULT_AGENT_SLUG, HostAgent, acting_as
+from podcast_mcp.models.actor import AgentSlug, HostAgent, acting_as, parse_agent_slug
 from podcast_mcp.util.mcp_call_tool import CallNext, wrap_call_tool
 
 MCP_CLIENT_ID = "mcp-agent"
+AGENT_HEADER = "X-Sharecut-Agent"
+
+
+def agent_slug_from_context(context: Any) -> AgentSlug:
+    try:
+        headers = context.headers
+        raw = headers.get(AGENT_HEADER) if headers is not None else None
+        if not raw:
+            raw = context.session.client_params.client_info.name
+    except (AttributeError, LookupError, ValueError):
+        raw = None
+    return parse_agent_slug(raw)
 
 
 def install_actor_boundary(server: Any) -> None:
@@ -15,7 +27,7 @@ def install_actor_boundary(server: Any) -> None:
     async def around(
         name: str, arguments: dict[str, Any], context: Any, call_next: CallNext
     ) -> Any:
-        with acting_as(HostAgent(DEFAULT_AGENT_SLUG, MCP_CLIENT_ID)):
+        with acting_as(HostAgent(agent_slug_from_context(context), MCP_CLIENT_ID)):
             return await call_next(arguments)
 
     wrap_call_tool(server, around)

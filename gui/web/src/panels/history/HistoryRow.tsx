@@ -1,5 +1,6 @@
 import type { HistoryGroup } from "../../types/project";
 import { Icon } from "../../ui";
+import { agentDisplayName } from "../../utils/agentDisplayName";
 import { relativeTime } from "../../utils/relativeTime";
 
 const TIME_TITLE = new Intl.DateTimeFormat(undefined, {
@@ -44,6 +45,9 @@ export function HistoryRow({
       </span>
       <span className="history-title">
         <span className="history-label">{row.label}</span>
+        {g.agent != null ? (
+          <span className="history-tag">by {agentDisplayName(g.agent)}</span>
+        ) : null}
         {row.undone ? <span className="history-tag">Undone</span> : null}
         {here ? (
           <span className="history-tag history-here">You are here</span>

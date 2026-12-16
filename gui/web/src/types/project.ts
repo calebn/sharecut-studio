@@ -359,6 +359,7 @@ export interface HistoryEntryView {
   label: string;
   created_at?: string;
   operation?: string | null;
+  agent?: string | null;
   current: boolean;
 }
 
@@ -378,6 +379,7 @@ export interface HistoryGroup {
   after_id?: string;
   /** History entry id (snapshot groups). */
   id?: string;
+  agent?: string | null;
 }
 
 export interface SavedSnapshotView {

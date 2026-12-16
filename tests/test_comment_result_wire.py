@@ -7,13 +7,16 @@ from typing import Any
 
 from typer.testing import CliRunner
 
+from actors import CLI_PERSON
 from podcast_mcp.cli.comment import comment_app
+from podcast_mcp.models.actor import acting_as
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync.registry import COMMANDS
 
 
 def _cli(project, *args: str) -> Any:
-    result = CliRunner().invoke(comment_app, [*args, "--project", str(project)])
+    with acting_as(CLI_PERSON):
+        result = CliRunner().invoke(comment_app, [*args, "--project", str(project)])
     assert result.exit_code == 0, result.output
     return json.loads(result.output)
 

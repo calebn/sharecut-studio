@@ -15,7 +15,7 @@ When the user refers to the DAW playhead, selection, or “here”, call `get_se
 
 ## Timeline comments (first-class)
 
-Review feedback lives in `review.comments[]` and is fully available over **MCP** (`add_comment_tool`, `list_comments_tool`, `get_comment_tool`, `update_comment_tool`, `add_comment_action_tool`, `set_comment_action_done_tool`, `resolve_comment_tool`, `delete_comment_tool`) and CLI (`podcast comment …`). Times are **timeline** seconds. When the user asks to act on review notes, open action items, or leave feedback for later, use skill **podcast-timeline-comments** — do not invent a sidecar or hand-edit JSON. Pass `by="agent"` / `author="agent"` (or a stable label) when the agent creates or completes work.
+Review feedback lives in `review.comments[]` and is fully available over **MCP** (`add_comment_tool`, `list_comments_tool`, `get_comment_tool`, `update_comment_tool`, `add_comment_action_tool`, `set_comment_action_done_tool`, `resolve_comment_tool`, `delete_comment_tool`) and CLI (`podcast comment …`). Times are **timeline** seconds. When the user asks to act on review notes, open action items, or leave feedback for later, use skill **podcast-timeline-comments** — do not invent a sidecar or hand-edit JSON. Pass `by="agent"` / `author="agent"` when the agent creates or completes work; the server records the session under its own name (for example `agent:claude-code`) whatever it passes.
 
 ## Non-destructive, undoable edits (required)
 

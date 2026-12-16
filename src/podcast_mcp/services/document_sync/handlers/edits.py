@@ -18,6 +18,7 @@ from podcast_mcp.edits.decisions import AskedEdits, HeldEdit, PendingEditBaselin
 from podcast_mcp.edits.edit_log import RestoreResult
 from podcast_mcp.edits.range_edits import RangeEditResult
 from podcast_mcp.models import CutIntent, EditMode, FadeCurve
+from podcast_mcp.models.actor import is_guest_author
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
     AnalysisService,
@@ -574,7 +575,7 @@ def shorten_word_gaps(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, A
     current = active_override()
     override = (
         nullcontext()
-        if p.get("_author") is not None or (current is not None and current.surface == "cli")
+        if is_guest_author(p.get("_author")) or (current is not None and current.surface == "cli")
         else mcp_host_override(enabled=p["override_audio_checks"])
     )
     with override:

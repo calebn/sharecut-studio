@@ -588,7 +588,11 @@ def test_a_dotted_name_or_a_short_word_after_a_root_is_not_masked(path: str) -> 
     assert redact_share_paths(path) == path
 
 
-@pytest.mark.xfail(strict=True, reason="walk-out through a named segment is not masked; see #3919")
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="walk-out through a named segment is not masked; see #3919",
+)
 def test_a_walk_out_through_a_named_segment_hides_the_token() -> None:
     assert _DOT_TOKEN not in redact_share_paths("/r/x/../swift-amber-otter")
 

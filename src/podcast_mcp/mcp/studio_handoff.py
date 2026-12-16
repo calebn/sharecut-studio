@@ -25,10 +25,12 @@ from typing import Any, Protocol, TypeVar, cast
 import anyio
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+from mcp.shared._httpx_utils import create_mcp_http_client
 from mcp.shared.exceptions import MCPError
 from mcp.types import CallToolResult, TextContent
 
 from podcast_mcp import settings
+from podcast_mcp.mcp.actor_boundary import AGENT_HEADER, agent_slug_from_context
 from podcast_mcp.mcp.project_default import ENV_VAR as PROJECT_ENV_VAR
 from podcast_mcp.services.app import (
     DIRECT_ENV_VAR,
@@ -176,7 +178,14 @@ async def _run_in_studio(
         url = _studio_mcp_url(host)
         with anyio.fail_after(INITIALIZE_TIMEOUT_SEC) as initialization:
             async with (
-                streamable_http_client(url, terminate_on_close=False) as (read, write, *_),
+                create_mcp_http_client(
+                    headers={AGENT_HEADER: agent_slug_from_context(context)}
+                ) as http,
+                streamable_http_client(url, http_client=http, terminate_on_close=False) as (
+                    read,
+                    write,
+                    *_,
+                ),
                 _clone_stream(read) as session_read,
                 _clone_stream(write) as session_write,
                 ClientSession(session_read, session_write) as session,

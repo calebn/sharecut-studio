@@ -87,6 +87,14 @@ def test_a_host_range_follows_its_intent(intent, mode, reason) -> None:
     assert range_reason(gate, mode) == reason
 
 
+def test_an_agent_range_is_an_agent_range_once_it_has_its_own_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(gate_policy, "HOST_AGENT_GATE_ROW", "host_agent")
+    gate = open_gate(HOST_AGENT, "EditSelectedRange", "apply")
+    assert range_reason(gate, StructuralMutationMode.PROPOSE) == "agent:range"
+
+
 def test_a_guest_range_follows_its_role_whatever_the_intent() -> None:
     editor = open_gate(guest_actor(EDITOR), "EditSelectedRange", None)
     commenter = open_gate(guest_actor(COMMENTER), "EditSelectedRange", "apply")
@@ -236,7 +244,11 @@ def _without_pending(project_file: Path) -> str:
     return project.model_dump_json(exclude={"history", "document_sync", "meta", "edit_decisions"})
 
 
-@pytest.mark.xfail(strict=True, reason="PR 5 hold + PR 6 flip")
+@pytest.mark.xfail(
+    strict=True,
+    raises=PermissionError,
+    reason="PR 5 adds the hold mechanism and PR 6 flips the host agent onto its own column",
+)
 def test_a_held_agent_command_leaves_the_timeline_and_adds_one_agent_item(
     flipped: Callable[[], DocumentSyncService],
 ) -> None:
@@ -251,20 +263,58 @@ def test_a_held_agent_command_leaves_the_timeline_and_adds_one_agent_item(
     assert (added[0].author or "").startswith("agent:")
 
 
-@pytest.mark.xfail(strict=True, reason="PR 6")
-def test_a_review_required_agent_command_pends_instead_of_applying(
-    flipped: Callable[[], DocumentSyncService],
-) -> None:
-    svc = flipped()
+def _pending_after_stage_cut(svc: DocumentSyncService, **override: Any) -> list[EditDecision]:
     path = Path(svc.ws.path)
     known = {e.id for e in load_project(path).edit_decisions}
-    _submit_as_agent(svc, "StageTimeRangeCut")
-    added = [e for e in load_project(path).edit_decisions if e.id not in known]
+    _submit_as_agent(svc, "StageTimeRangeCut", **override)
+    return [e for e in load_project(path).edit_decisions if e.id not in known]
+
+
+def test_a_proposing_agent_command_pends_with_the_agent_credited(
+    flipped: Callable[[], DocumentSyncService],
+) -> None:
+    added = _pending_after_stage_cut(flipped())
     assert [(e.review_required, e.applied) for e in added] == [(True, False)]
-    assert (added[0].author or "").startswith("agent:")
+    assert added[0].author == AGENT_AUTHOR
 
 
-@pytest.mark.xfail(strict=True, reason="PR 4 agent edit_author + PR 6 owner checks")
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="PR 6 makes the gate force review_required, so an agent cannot turn review off",
+)
+def test_an_agent_cannot_turn_review_off_on_a_proposing_command(
+    flipped: Callable[[], DocumentSyncService],
+) -> None:
+    added = _pending_after_stage_cut(flipped(), review_required=False)
+    assert [(e.review_required, e.applied) for e in added] == [(True, False)]
+
+
+def test_an_agent_gate_carries_the_agent_author_and_a_host_gate_none() -> None:
+    gate = open_gate(HOST_AGENT, "StageTimeRangeCut", None)
+    assert gate.edit_author == gate.audit_author == AGENT_AUTHOR == "agent:agent"
+    assert open_gate(HOST_PERSON, "StageTimeRangeCut", "apply").edit_author is None
+
+
+@pytest.mark.parametrize("command_type", sorted(OWN_ITEMS))
+def test_a_flipped_agent_owns_the_items_that_carry_its_author(
+    monkeypatch: pytest.MonkeyPatch, command_type: str
+) -> None:
+    monkeypatch.setattr(gate_policy, "HOST_AGENT_GATE_ROW", "host_agent")
+    gate = open_gate(HOST_AGENT, command_type, None)
+    assert gate.verdict is Verdict.ALLOW_OWN
+    authorize_own(gate, AGENT_AUTHOR)
+    for other in (None, "agent:other", "share:s1"):
+        with pytest.raises(PermissionError) as raised:
+            authorize_own(gate, other)
+        assert raised.value.code == "actor_not_permitted"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=PermissionError,
+    reason="PR 6 replaces refuse_unchecked_own with owner checks on edit and comment ids",
+)
 @pytest.mark.parametrize("command_type", sorted(OWN_ITEMS))
 def test_an_agent_changes_its_own_item(
     flipped: Callable[[], DocumentSyncService], command_type: str

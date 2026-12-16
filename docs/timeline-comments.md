@@ -84,7 +84,7 @@ podcast comment delete --project episode.sharecut --id <cid>
 3. Edit with NL/tighten/FX skills as needed
 4. `set_comment_action_done_tool(..., by="agent")` then `resolve_comment_tool(..., by="agent")`
 
-To leave a note: search transcript → use **`timeline_*`** → `add_comment_tool(..., author="agent")`.
+To leave a note: search transcript → use **`timeline_*`** → `add_comment_tool(..., author="agent")`. The server records an MCP agent session as `agent:<slug>` (for example `agent:claude-code`) in `author` and `by` whatever the call passes, so a payload cannot credit another name; a person using the CLI keeps the name they type.
 
 When a comment names a possible speech cut, host `audition_context_tool` with
 `detail="full"` can show measured levels and detected speech near its timeline

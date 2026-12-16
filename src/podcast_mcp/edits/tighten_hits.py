@@ -25,6 +25,7 @@ from podcast_mcp.edits.tighten_reasons import (
     repeated_word,
 )
 from podcast_mcp.models import EditDecision, EditDecisionType
+from podcast_mcp.models.actor import is_guest_author
 
 
 def is_tighten_reason(reason: str | None) -> bool:
@@ -86,7 +87,7 @@ def _plain(text: str | None) -> str | None:
 
 def why_line(decision: EditDecision, *, speaker_name: str | None) -> str | None:
     """One short sentence saying why this edit is suggested, or ``None`` for no line."""
-    if decision.author is not None:
+    if is_guest_author(decision.author):
         return None
     if decision.type == EditDecisionType.ADD_CHAPTER:
         title = _plain(decision.chapter_proposal.title) if decision.chapter_proposal else None

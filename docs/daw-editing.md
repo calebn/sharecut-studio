@@ -93,7 +93,7 @@ Select on timeline or list
 
 **Shared inspector chrome (every type):**
 
-- **Header:** type badge + short label + source (agent reason / tool)
+- **Header:** type badge + short label + source (agent reason / tool). An agent's suggestion carries `author: agent:<slug>`, and the History panel names the agent on each step it wrote ("by Claude Code", "by Cursor", else "by Agent")
 - **Primary actions:** Enable/bypass (or Include/exclude for pending cuts), Delete/remove, Reset
 - **Secondary:** numeric params with units; scrubbers where time-based
 - **Footer:** Audition around selection (session transport + Full mix / Edited stems / Original play modes)
