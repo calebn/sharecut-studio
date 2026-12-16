@@ -67,6 +67,7 @@ export {
 export type { DawFormat } from "./api/dawExport";
 export { loadDawFormats, startDawSession } from "./api/dawExport";
 export type {
+  ClipAutoReductionBaseline,
   DuckingOutcome,
   DuckingPlan,
   DuckingTrackPlan,
@@ -101,6 +102,7 @@ export {
   rippleDeleteClips,
   rollClipJoin,
   selectSessionTakeCommand,
+  setClipAutoReduction,
   setClipFade,
   setClipGain,
   setClipJoin,

@@ -355,14 +355,20 @@ function Card({
     clipBleedSession.getSnapshot,
     clipBleedSession.getSnapshot,
   );
+  const bleedBandsVisible =
+    bleedSelected ||
+    (selection?.kind === "clip" &&
+      bleedSnapshot?.occurrence.clipId === selection.id &&
+      bleedSnapshot.occurrence.trackId === selection.trackId &&
+      bleedSnapshot.read.state === "ready");
   const getPicks = useCallback(
     () =>
-      bleedSelected && root
+      bleedBandsVisible && root
         ? [...root.querySelectorAll<HTMLElement>(PICK_SELECTOR)].filter(
             (pick) => !pick.closest("[data-range-armed]"),
           )
         : [],
-    [bleedSelected, root],
+    [bleedBandsVisible, root],
   );
   const measure = useCallback(() => {
     if (!root) return;
@@ -423,7 +429,7 @@ function Card({
   const takeover =
     placement !== null &&
     (!cardFits(placement.bounds.height, scaledMinBlock(rootFontPx())) ||
-      (bleedSelected && anchor.visible && picksCovered(placement)));
+      (bleedBandsVisible && anchor.visible && picksCovered(placement)));
   // The takeover has no Action bar beside it, so the sheet keeps the verbs.
   const sections = useBodySections(sheet.rangeActionsInSheet, !takeover);
   // The card hides while its anchor is out of view; the Action bar stays, pinned at the edge.

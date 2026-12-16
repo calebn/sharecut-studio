@@ -7,6 +7,7 @@ import { patchClipTrim } from "../utils/ripplePreview";
 import { documentAuthority } from "./authorityState";
 import {
   type ClipMoveItem,
+  patchClipAutoReduction,
   patchClipFade,
   patchClipGain,
   patchClipsMove,
@@ -27,6 +28,7 @@ type Draft =
       curves: ClipFadeCurves;
     }
   | { kind: "gain"; clipId: string; gainDb: number }
+  | { kind: "autoReduction"; clipId: string; autoReduction: boolean }
   /**
    * A queued clip-edge trim, kept as the command asked for it (one per command,
    * applied in queue order like the server's replay) and worked out against the
@@ -165,6 +167,19 @@ export function beginDocumentDraft(
       ]);
     }
     entries.push(...gains);
+  } else if (
+    type === DocumentCommand.SetClipAutoReduction &&
+    typeof payload.clip_id === "string" &&
+    typeof payload.auto_reduction === "boolean"
+  ) {
+    entries.push([
+      `autoReduction:${payload.clip_id}`,
+      {
+        kind: "autoReduction",
+        clipId: payload.clip_id,
+        autoReduction: payload.auto_reduction,
+      },
+    ]);
   } else if (
     type === DocumentCommand.TrimClipEdge &&
     typeof payload.clip_id === "string" &&
@@ -424,6 +439,13 @@ export function overlayDocumentDrafts(
         break;
       case "gain":
         result = patchClipGain(result, draft.clipId, draft.gainDb);
+        break;
+      case "autoReduction":
+        result = patchClipAutoReduction(
+          result,
+          draft.clipId,
+          draft.autoReduction,
+        );
         break;
       case "trim":
         result = patchClipTrim(

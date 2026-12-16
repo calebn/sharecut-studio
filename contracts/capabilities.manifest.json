@@ -3962,6 +3962,10 @@
         "canApplyPass12"
       ],
       "surfaces": {
+        "command": "edit.setClipAutoReduction",
+        "gui": [
+          "inspector.clip.autoReduction"
+        ],
         "mcp": [
           "set_clip_auto_reduction_tool"
         ],

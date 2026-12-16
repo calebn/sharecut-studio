@@ -612,6 +612,13 @@ html[data-shell="phone"] .track-sheet-action {
   background: var(--color-accent-subtle);
 }
 
+.clip-auto-reduction {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
 .track-toggle-row,
 .range-field {
   display: flex;

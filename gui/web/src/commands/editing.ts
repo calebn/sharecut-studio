@@ -574,6 +574,13 @@ export function registerClipMoveCommands(): void {
     };
   });
 
+  registerCommand("edit.setClipAutoReduction", () => {
+    return {
+      status: "disabled",
+      reason: "Use the Auto reduction switch in the clip inspector",
+    };
+  });
+
   registerCommand("edit.setClipJoin", () => {
     return {
       status: "disabled",

@@ -45,6 +45,7 @@ import {
   isRetryLater,
   projectUnavailableReason,
   refusalReason,
+  STALE_CLIP_CODES,
   TRANSCRIPT_REFINE_REQUIRED_CODE,
   writeFailureReason,
 } from "../utils/apiError";
@@ -381,11 +382,7 @@ async function submitQueuedDocumentCommandWithinOwnership(
     if (active && isCurrentDocumentScope(scope)) {
       finishDocumentDraft(commandId);
       refreshDocumentDisplay();
-      if (
-        error instanceof ApiError &&
-        (error.code === "clip_fade_changed" ||
-          error.code === "clip_gain_changed")
-      ) {
+      if (error instanceof ApiError && STALE_CLIP_CODES.has(error.code)) {
         await refreshDocumentProject(projectPath).catch(() => undefined);
       }
     }

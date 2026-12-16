@@ -4,7 +4,10 @@ import { expect, type Page, test } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
 import { e2eProjectPath } from "./env";
 import { controlGeometry, wheelInspector } from "./inspectorResponsiveEvidence";
-import { createRelocatedE2eProject } from "./liveProject";
+import {
+  createRelocatedE2eProject,
+  removeRelocatedE2eProject,
+} from "./liveProject";
 import { openPhoneTimeline, rememberInspectorDetent } from "./phoneTimeline";
 import { switchE2eProject, withShareableProject } from "./shareableProject";
 import { createReviewShare } from "./shareNavigation";
@@ -18,6 +21,7 @@ import {
 type SavedClip = {
   id: string;
   gain_db?: number;
+  auto_reduction?: boolean;
   fade_in_ms: number;
   fade_out_ms: number;
   fade_in_curve?: string;
@@ -766,3 +770,54 @@ for (const { viewport, touch, short } of [
     }
   });
 }
+
+test("Clip inspector Auto reduction switch toggles bypass and Show regions keeps the clip inspector open", async ({
+  page,
+}) => {
+  const { workspaceDir, projectPath } = createRelocatedE2eProject(
+    "sharecut-e2e-auto-reduction-",
+  );
+  try {
+    await switchE2eProject(projectPath);
+    await openProject(page, projectPath);
+    const clipsBefore = await savedClips(page, projectPath);
+    const clipId = clipsBefore[0]!.id;
+    await page.locator(`[data-clip-id="${clipId}"]`).first().click();
+    await inspectSelection(page);
+    const dialog = page.getByRole("dialog", { name: "Inspector" });
+    const toggle = dialog.getByRole("switch", { name: "Auto reduction" });
+    await expect(toggle).toBeChecked();
+
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await expect
+      .poll(async () => {
+        const current = (await savedClips(page, projectPath)).find(
+          (row) => row.id === clipId,
+        );
+        return current?.auto_reduction;
+      })
+      .toBe(false);
+
+    const showRegions = dialog.getByRole("button", { name: "Show regions" });
+    await showRegions.click();
+    await expect(showRegions).toHaveAttribute("aria-pressed", "true");
+    await expect(toggle).toBeVisible();
+    await expectPageAxeClean(page, ".sys-inspector");
+
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expect
+      .poll(async () => {
+        const current = (await savedClips(page, projectPath)).find(
+          (row) => row.id === clipId,
+        );
+        return Object.hasOwn(current ?? {}, "auto_reduction");
+      })
+      .toBe(false);
+  } finally {
+    await page.close();
+    await switchE2eProject(e2eProjectPath);
+    removeRelocatedE2eProject(workspaceDir);
+  }
+});

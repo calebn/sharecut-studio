@@ -183,6 +183,19 @@ describe("pending document display drafts", () => {
     });
     finishDocumentDraft("many");
     expect(overlayDocumentDrafts(base)).toBe(base);
+    beginDocumentDraft("ar", "SetClipAutoReduction", {
+      clip_id: "c",
+      auto_reduction: false,
+    });
+    expect(
+      overlayDocumentDrafts(base).clips.tracks.a?.[0]?.auto_reduction,
+    ).toBe(false);
+    beginDocumentDraft("bad-ar", "SetClipAutoReduction", {
+      clip_id: "c",
+      auto_reduction: "no",
+    });
+    finishDocumentDraft("ar");
+    expect(overlayDocumentDrafts(base)).toBe(base);
   });
   it("lays a held preview over whatever project it is given, until it is cleared", () => {
     const before = project();

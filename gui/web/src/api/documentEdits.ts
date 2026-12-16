@@ -345,6 +345,7 @@ export async function setClipsFade(
 }
 
 export type ClipGainBaseline = Readonly<{ gain_db: number }>;
+export type ClipAutoReductionBaseline = Readonly<{ auto_reduction: boolean }>;
 
 export async function setClipGain(
   projectPath: string,
@@ -358,6 +359,25 @@ export async function setClipGain(
       gain_db: gainDb,
       expected: { ...expected },
     }),
+  );
+}
+
+export async function setClipAutoReduction(
+  projectPath: string,
+  clipId: string,
+  autoReduction: boolean,
+  expected: ClipAutoReductionBaseline,
+): Promise<HistoryEntryId | null> {
+  return replyHistoryHead(
+    await submitDocumentCommand(
+      projectPath,
+      DocumentCommand.SetClipAutoReduction,
+      {
+        clip_id: clipId,
+        auto_reduction: autoReduction,
+        expected: { ...expected },
+      },
+    ),
   );
 }
 

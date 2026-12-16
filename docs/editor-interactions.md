@@ -222,7 +222,7 @@ pending #301, and named-device profiling remains with #879.
 
 ## Automatic reduction inspection
 
-The Clip inspector's **Inspect automatic audio reduction** button (the Auto reduction row) opens **Automatic reduction** for the current occurrence.
+The Clip inspector's **Auto reduction** row offers a per-clip **Auto reduction** switch (for the host and editor share links; "On"/"Off" text on a view-only link) and **Show regions** (on the host), which keeps the Clip inspector open while revealing or hiding that clip's timeline reduction bands; clicking one of those bands opens **Automatic reduction** for the current occurrence, and leaving the clip or closing the Inspector hides those bands.
 A selected region uses the same inspector body on desktop and the phone sheet.
 The timeline band uses a compact selector in the lane’s lower gutter. Its visual
 wash lets pointer input through to the clip. The full-size inspector list and

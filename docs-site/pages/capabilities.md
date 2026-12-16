@@ -19,7 +19,7 @@ documentation annotation, not the runtime share gate.
 
 > **Auto-generated** from [`contracts/capabilities.manifest.json`](https://github.com/calebn/sharecut-studio/blob/main/contracts/capabilities.manifest.json). Do not edit by hand — run `make schema-export`.
 
-**177** capabilities · **141** ShareCut Studio commands · **75** keyed · **231** MCP tools · **18** skills on rows (+ **19** hub skills).
+**177** capabilities · **142** ShareCut Studio commands · **75** keyed · **231** MCP tools · **18** skills on rows (+ **19** hub skills).
 
 Keyboard chords: [UX shortcuts](https://ux.sharecut.studio/#/shortcuts). Document plane: [Document commands](#/document-commands). Guest MCP allowlist: [Remote MCP](#/remote-mcp).
 
@@ -150,6 +150,7 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Roll clip join | project | `edit.rollClipJoin` | — (pointer Seam diamond or Seam pill; Alt+Arrow on the focused Seam, no industry-standard key) | `long-press-arm-drag` | `timeline.clip.joinDiamond`, `transcript.seam` | `roll_clip_join_tool` | `podcast edit roll-join` | — | — | time · none |
 | Set clip fade | project | `edit.setClipFade` | `ArrowLeft` | `long-press-arm-drag`, `hold-nudge` | `timeline.clip.fadeHandle`, `inspector.clip.fadeCurve` | `set_clip_fade_tool` | `podcast edit set-clip-fade` | — | — | time · none |
 | Set clip gain | project | `edit.setClipGain` | — (level in dB, set from the clip Inspector or the agent) | — | `inspector.clip.gain` | `set_clip_gain_tool`, `set_clips_gain_tool` | `podcast doc submit` | — | — | none · none |
+| Set clip auto reduction | project | `edit.setClipAutoReduction` | — (per-clip toggle, set from the agent, CLI, or inspector) | — | `inspector.clip.autoReduction` | `set_clip_auto_reduction_tool` | `podcast edit set-clip-auto-reduction` | — | — | none · none |
 | Set clip join | project | `edit.setClipJoin` | — (clip inspector join type and the Seam action bar; no industry-standard key) | — | `inspector.clip.joinType` | `set_clip_join_tool` | `podcast edit set-clip-join` | — | — | time · none |
 | Find and replace transcript | project | `transcript.findReplace` | `Mod+F` | — | `transcript.findReplace` | `find_replace_transcript_tool` | `podcast transcript find-replace` | — | yes | none · none |
 | Play range | session | `range.play` | — (Context action with explicit range selection) | — | `actionBar` | — | — | — | — | none · none |
@@ -208,7 +209,6 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Kits | project | `kit_list_tool`, `kit_show_tool`, `kit_save_tool`, `kit_apply_tool`, `kit_offer_tool` | `podcast kit` | — | yes |
 | Generic document commands | project | `document_command_schema_tool`, `submit_document_command_tool` | `podcast doc` | — | yes |
 | Correct transcript | project | `correct_transcript_tool`, `correct_transcript_phrase_tool` | `podcast transcript correct` | — | — |
-| Set clip auto reduction | project | `set_clip_auto_reduction_tool` | `podcast edit set-clip-auto-reduction` | — | — |
 | Set longest automatic join fade | project | `set_join_fade_limit_tool` | `podcast episode set-join-fade-limit` | — | — |
 | Read podcast listing | view | `feed_read` | `podcast feed show` | `podcast-rss-feed` | — |
 | Edit podcast listing | project | `feed_set`, `feed_unset` | `podcast feed set` | `podcast-rss-feed` | — |

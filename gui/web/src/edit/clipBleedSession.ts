@@ -138,6 +138,7 @@ function contextFor(occurrence: ClipBleedOccurrence): Context | null {
           clip.fade_in_curve ?? "linear",
           clip.fade_out_curve ?? "linear",
           clip.join_in_mode,
+          clip.auto_reduction !== false,
           clip.mute_regions ?? [],
           automaticRegions,
           track.range_media_seal,

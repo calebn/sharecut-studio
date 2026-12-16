@@ -503,6 +503,35 @@ export function patchClipGain(
   return project;
 }
 
+export function patchClipAutoReduction(
+  project: ProjectView,
+  clipId: string,
+  autoReduction: boolean,
+): ProjectView {
+  for (const [trackId, lane] of Object.entries(project.clips.tracks)) {
+    const index = lane.findIndex((c) => c.id === clipId);
+    const clip = lane[index];
+    if (!clip) continue;
+    if ((clip.auto_reduction !== false) === autoReduction) return project;
+    const next = lane.map((c, i) => {
+      if (i !== index) return c;
+      if (autoReduction) {
+        const { auto_reduction: _, ...rest } = c;
+        return rest;
+      }
+      return { ...c, auto_reduction: false };
+    });
+    return {
+      ...project,
+      clips: {
+        ...project.clips,
+        tracks: { ...project.clips.tracks, [trackId]: next },
+      },
+    };
+  }
+  return project;
+}
+
 function withCurve(
   clip: ClipRow,
   key: "fade_in_curve" | "fade_out_curve",
