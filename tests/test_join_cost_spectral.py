@@ -43,6 +43,39 @@ def test_lpc_to_lsf_in_unit_interval() -> None:
     assert np.all(lsf < np.pi)
 
 
+def test_lpc_to_lsf_matches_polynomial_roots_across_full_band() -> None:
+    """Phase-unrotated P/Q search recovers all true roots above 2.2 rad too (#1449)."""
+    rng = np.random.default_rng(7)
+    white_a = lpc_burg(rng.normal(0.0, 0.1, 400), 16)
+    odd_a = lpc_burg(rng.normal(0.0, 0.1, 400), 15)
+    # High-band AR filter: 8 complex-conjugate pole pairs placed above 2.2 rad.
+    high_angles = np.linspace(2.25, 3.05, 8)
+    poles = np.concatenate([0.85 * np.exp(1j * high_angles), 0.85 * np.exp(-1j * high_angles)])
+    high_a = np.real(np.poly(poles)[1:])
+    for coeffs in (white_a, odd_a, high_a, np.zeros(16, dtype=np.float64)):
+        p = coeffs.size
+        aa = np.concatenate([[1.0], coeffs])
+        p_poly = np.zeros(p + 2, dtype=np.float64)
+        q_poly = np.zeros(p + 2, dtype=np.float64)
+        p_poly[: p + 1] = aa
+        p_poly[1:] += aa[::-1]
+        q_poly[: p + 1] = aa
+        q_poly[1:] -= aa[::-1]
+        exact = np.sort(
+            np.concatenate([np.angle(np.roots(p_poly[::-1])), np.angle(np.roots(q_poly[::-1]))])
+        )
+        exact = exact[(exact > 1e-6) & (exact < np.pi - 1e-6)]
+        got = lpc_to_lsf(coeffs)
+        assert exact.shape == (p,)
+        assert got.shape == (p,)
+        assert np.all(np.diff(got) > 0.0)
+        np.testing.assert_allclose(got, exact, atol=5e-4)
+    # High-band filter roots above 2.2 rad (13 of 16) are recovered instead of spurious k*pi/(p+1) slots.
+    high_lsf = lpc_to_lsf(high_a)
+    assert np.sum(high_lsf > 2.2) == 13
+    assert high_lsf[-1] > 3.0
+
+
 def test_lpc_to_lsf_ignores_the_trivial_root_whatever_its_rounding() -> None:
     """Q(z)'s root at w = 0 is rounding noise; its sign must not add a near-zero LSF.
 

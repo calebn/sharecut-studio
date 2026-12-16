@@ -54,16 +54,17 @@ DETECTORS = [
 
 # The 0.02 swing once seen between CI runs (#2269) came from lpc_to_lsf: Q(z)'s trivial root
 # at w = 0 evaluated to rounding noise whose sign depended on the OpenBLAS kernel the runner's
-# CPU picked, and one sign added a near-zero LSF. With that root pinned, every x86 kernel
-# gives the same risks to four places, so the pin is tight again.
+# CPU picked, and one sign added a near-zero LSF. With that root pinned and P/Q phase-unrotated
+# by exp(-j*(p+1)*w/2) (#1449), every x86 kernel gives the same risks to four places and the
+# 3.0 s joins recover true high-band LSFs above ~2.2 rad, so the pin stays tight at 0.002.
 RISK_TOLERANCE = 0.002
 
 # case -> {join_sec: (verdict, risk)}
 GOLDEN: dict[str, dict[float, tuple[str, float]]] = {
-    "clean": {1.5: ("review", 0.4733), 3.0: ("fail", 0.5364)},
-    "click": {1.5: ("fail", 0.5100), 3.0: ("fail", 0.5364)},
-    "level_drop": {1.5: ("review", 0.4733), 3.0: ("review", 0.4347)},
-    "pitch_level_jump": {1.5: ("review", 0.4764), 3.0: ("review", 0.4377)},
+    "clean": {1.5: ("review", 0.4733), 3.0: ("fail", 0.6457)},
+    "click": {1.5: ("fail", 0.5100), 3.0: ("fail", 0.6457)},
+    "level_drop": {1.5: ("review", 0.4733), 3.0: ("fail", 0.5185)},
+    "pitch_level_jump": {1.5: ("review", 0.4764), 3.0: ("fail", 0.5202)},
 }
 
 

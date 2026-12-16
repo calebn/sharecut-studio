@@ -219,7 +219,7 @@ def _check_existing_join_shape(report: dict, timebase: str) -> None:
     _check_detectors(report)
     assert report["join_sec"] == 2.0
     assert report["calibrated"] is True
-    assert report["natural_p95"] == pytest.approx(0.2677, abs=1e-2)
+    assert report["natural_p95"] == pytest.approx(0.2784, abs=1e-2)
     assert report["natural_p95"] == round(report["natural_p95"], 4)
     assert report["ranker"] is None
     assert report["risk"] == round(report["risk"], 4)
@@ -326,7 +326,7 @@ def test_proposed_cut_report_shape(tmp_path, monkeypatch, timebase, cut, reason)
     assert report["join_sec"] == cut[0]
     assert report["reasons"][0] == reason
     assert report["calibrated"] is True
-    assert report["natural_p95"] == pytest.approx(0.2677, abs=1e-2)
+    assert report["natural_p95"] == pytest.approx(0.2784, abs=1e-2)
     assert report["ranker"] is None
 
 
@@ -526,7 +526,7 @@ def test_sweep_with_a_join(tmp_path, monkeypatch):
     assert row["source_gap_sec"] == 2.7
     assert row["speech"] == []
     assert row["calibrated"] is True
-    assert row["natural_p95"] == pytest.approx(0.2646, abs=2e-2)
+    assert row["natural_p95"] == pytest.approx(0.2784, abs=2e-2)
     assert row["ranker"] is None
     assert row["verdict"] == "pass"
     assert [d["name"] for d in row["detectors"]] == list(DETECTORS)
