@@ -53,6 +53,7 @@ import { PendingEditOverlay } from "./PendingEditOverlay";
 import { ProsodyOverlay } from "./ProsodyOverlay";
 import { lanePendingHitAreas } from "./pendingHitAreas";
 import { pendingHitMinPx } from "./pendingOverlayViewport";
+import { RangeEdgeTabs } from "./RangeEdgeTabs";
 import { SeamLayer } from "./SeamLayer";
 import { timelineTestIds } from "./selectors";
 import {
@@ -442,9 +443,12 @@ export function TrackLaneView({
         >
           {selection?.kind === "range" &&
           selection.target.track_ids.includes(track.id)
-            ? selection.target.intervals.map((r) => (
+            ? selection.target.intervals.map((r, index, intervals) => (
                 <div
-                  key={r.start}
+                  // By place, not by start: a tab drag moves the start, and a
+                  // new key would remount the tab and drop its pointer capture.
+                  // biome-ignore lint/suspicious/noArrayIndexKey: see above
+                  key={index}
                   className="audition-overlay range-overlay"
                   data-range-start={r.start}
                   data-range-end={r.end}
@@ -453,7 +457,15 @@ export function TrackLaneView({
                     width: (r.end - r.start) * zoomPxPerSec,
                   }}
                   aria-hidden
-                />
+                >
+                  {intervals.length === 1 ? (
+                    <RangeEdgeTabs
+                      start={r.start}
+                      end={r.end}
+                      zoomPxPerSec={zoomPxPerSec}
+                    />
+                  ) : null}
+                </div>
               ))
             : null}
           {entries.map((entry) => {

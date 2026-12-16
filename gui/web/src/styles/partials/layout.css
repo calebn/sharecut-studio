@@ -668,3 +668,42 @@ html[data-shell] body {
     inset: calc((100% - var(--touch-min)) / 2);
   }
 }
+
+/* OVL-RANGE drag tabs: a mouse or pen drags a range edge in the lanes. A
+   finger drags the ruler band's handles, so a coarse pointer gets no tabs. */
+.range-tab {
+  position: absolute;
+  inset-block: 0;
+  inline-size: 0.5rem;
+  pointer-events: auto;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.range-tab[data-edge="start"] {
+  inset-inline-start: 0;
+  translate: -50% 0;
+}
+
+.range-tab[data-edge="end"] {
+  inset-inline-end: 0;
+  translate: 50% 0;
+}
+
+.range-tab::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  inline-size: var(--handle-visual-width);
+  block-size: var(--handle-visual-height);
+  border-radius: var(--radius-sm);
+  background: var(--color-selection);
+}
+
+@media (pointer: coarse) {
+  .range-tab {
+    pointer-events: none;
+  }
+}

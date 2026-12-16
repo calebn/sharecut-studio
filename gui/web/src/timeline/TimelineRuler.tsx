@@ -1,21 +1,11 @@
 import { memo, useCallback, useMemo, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
-import {
-  clampSpan,
-  makeRangeTarget,
-  resolveSelectionRange,
-} from "../edit/rangeSelection";
 import { presenceAnchor, presenceAnchorProps } from "../presence/anchors";
 import { useDawStore } from "../state/dawStore";
-import { isRangeSelection } from "../state/selection";
-import type { RangeDraft } from "../state/types";
 import { edgeBounds, within } from "../system/dragBounds";
 import { RULER_MIN_SELECTION, Ruler, type RulerEdge } from "../system/Ruler";
-import { round3 } from "../system/rulerMath";
-import type { ProjectView, Selection } from "../types/project";
-import { captureTimelineSelectionRestore } from "./captureTimelineSelectionRestore";
 import { Playhead } from "./Playhead";
-import { chosenScope } from "./rangeFieldPlan";
+import { resolveRulerRange, useRangeEdgeDrag } from "./rangeEdgeDrag";
 import { SessionBandLayer } from "./SessionBandLayer";
 import { timelineTestIds } from "./selectors";
 import { useRulerWindow } from "./useRulerWindow";
@@ -52,48 +42,6 @@ function selectRulerValueSec(s: {
   return s.isPlaying ? Math.round(s.playheadSec * 4) / 4 : s.playheadSec;
 }
 
-function resolveRulerRange(
-  project: ProjectView | null,
-  selection: Selection,
-  rangeArmed: boolean,
-  rangeDraft: RangeDraft | null,
-  sessionSec: number,
-): { start: number; end: number; trackIds: readonly string[] } | null {
-  if (!project) return null;
-  if (selection?.kind === "range") {
-    const intervals = selection.target.intervals;
-    if (intervals.length !== 1) return null;
-    const iv = intervals[0]!;
-    return {
-      start: iv.start,
-      end: iv.end,
-      trackIds: chosenScope(project, selection.target.track_ids),
-    };
-  }
-  if (selection?.kind === "transcriptRange") {
-    const res = resolveSelectionRange(project, selection);
-    if (res.targets.length !== 1) return null;
-    const target = res.targets[0]!;
-    if (target.intervals.length !== 1) return null;
-    const iv = target.intervals[0]!;
-    return {
-      start: iv.start,
-      end: iv.end,
-      trackIds: chosenScope(project, target.track_ids),
-    };
-  }
-  if (rangeArmed && rangeDraft != null && !isRangeSelection(selection)) {
-    const span = clampSpan(rangeDraft, sessionSec);
-    if (!span) return null;
-    return {
-      start: span.start,
-      end: span.end,
-      trackIds: chosenScope(project, rangeDraft.trackIds),
-    };
-  }
-  return null;
-}
-
 /**
  * The live ruler: the system Ruler over the DAW store. It is a window of the
  * canvas around the time viewport, so a deep zoom draws a few screenfuls of
@@ -121,17 +69,6 @@ export const TimelineRuler = memo(function TimelineRuler({
   );
   const { left, width } = useRulerWindow(canvasWidthPx, viewportPx);
   const scrubFrom = useRef(0);
-  const rangeDragRestore = useRef<{
-    restoreSelection: ReturnType<typeof captureTimelineSelectionRestore>;
-    rangeArmed: boolean;
-    rangeDraft: RangeDraft | null;
-    epoch: number;
-    painted: Selection;
-    moved: boolean;
-    start: number;
-    end: number;
-    trackIds: readonly string[];
-  } | null>(null);
   const scrubStart = useCallback(() => {
     scrubFrom.current = useDawStore.getState().playheadSec;
     return true;
@@ -153,92 +90,12 @@ export const TimelineRuler = memo(function TimelineRuler({
       rulerRange ? { start: rulerRange.start, end: rulerRange.end } : undefined,
     [rulerRange],
   );
-  const applyRulerRange = useCallback(
-    (nextStart: number, nextEnd: number, trackIds: readonly string[]) => {
-      const liveProject = useDawStore.getState().project;
-      if (!liveProject || trackIds.length === 0) return false;
-      const s = round3(nextStart);
-      const e = round3(nextEnd);
-      if (e - s < RULER_MIN_SELECTION) return false;
-      const target = makeRangeTarget(
-        liveProject,
-        [{ start: s, end: e }],
-        trackIds,
-      );
-      if (!target) return false;
-      useDawStore
-        .getState()
-        .setSelection({ kind: "range", target }, { shownOn: ["timeline"] });
-      return true;
-    },
-    [],
-  );
-  const rangeDragStart = useCallback(
-    (_edge: RulerEdge) => {
-      const state = useDawStore.getState();
-      const current = resolveRulerRange(
-        state.project,
-        state.selection,
-        state.rangeArmed,
-        state.rangeDraft,
-        sessionSec,
-      );
-      if (
-        !current ||
-        current.trackIds.length === 0 ||
-        state.joinMutationInFlight
-      )
-        return false;
-      rangeDragRestore.current = {
-        restoreSelection: captureTimelineSelectionRestore(state),
-        rangeArmed: state.rangeArmed,
-        rangeDraft: state.rangeDraft,
-        epoch: state.projectEpoch,
-        painted: state.selection,
-        moved: false,
-        start: current.start,
-        end: current.end,
-        trackIds: current.trackIds,
-      };
-      return true;
-    },
-    [sessionSec],
-  );
-  const rangeDrag = useCallback(
-    (edge: RulerEdge, drag: { seconds: number }) => {
-      const snap = rangeDragRestore.current;
-      if (!snap) return;
-      const state = useDawStore.getState();
-      if (
-        state.projectEpoch !== snap.epoch ||
-        state.selection !== snap.painted ||
-        state.joinMutationInFlight
-      ) {
-        rangeDragRestore.current = null;
-        return;
-      }
-      const nextStart = edge === "start" ? drag.seconds : snap.start;
-      const nextEnd = edge === "end" ? drag.seconds : snap.end;
-      if (applyRulerRange(nextStart, nextEnd, snap.trackIds)) {
-        snap.moved = true;
-        snap.painted = useDawStore.getState().selection;
-      }
-    },
-    [applyRulerRange],
-  );
-  const rangeDragEnd = useCallback((_edge: RulerEdge, committed: boolean) => {
-    const snap = rangeDragRestore.current;
-    rangeDragRestore.current = null;
-    if (committed || !snap || !snap.moved) return;
-    const state = useDawStore.getState();
-    if (state.projectEpoch !== snap.epoch || state.selection !== snap.painted) {
-      return;
-    }
-    const previous = snap.restoreSelection(state);
-    if (previous === undefined) return;
-    state.setSelection(previous, { shownOn: ["timeline"] });
-    if (snap.rangeArmed && snap.rangeDraft) state.armRange(snap.rangeDraft);
-  }, []);
+  const {
+    apply: applyRulerRange,
+    start: rangeDragStart,
+    drag: rangeDrag,
+    end: rangeDragEnd,
+  } = useRangeEdgeDrag(sessionSec);
   const rangeNudge = useCallback(
     (edge: RulerEdge, deltaSec: number) => {
       const state = useDawStore.getState();

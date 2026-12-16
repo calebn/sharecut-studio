@@ -150,7 +150,8 @@ export function useRangeGesture(
         (button && !button.matches(".clip-hit")) ||
         target.closest(
           "input,.trim-handle,.fade-corner,.seam-mark,.sys-env,.pending-overlay,.applied-tick,.applied-mute-mark",
-        )
+        ) ||
+        (event.pointerType !== "touch" && target.closest(".range-tab"))
       )
         return;
       if (

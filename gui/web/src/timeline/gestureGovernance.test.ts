@@ -54,10 +54,18 @@ const TOUCH_ALLOWLIST: Record<string, string> = {
     "Alt-click Split is mouse only; a finger has no Alt and never splits",
   "timeline/precision/precisionController.ts":
     "the precision drag lab (#1184) owns a target the router handed it, and a second finger cancels it",
+  "timeline/RangeEdgeTabs.tsx":
+    "the range tabs are for a mouse or pen; a finger stays with the router and drags the ruler band's handles",
 };
 
 /** Pointer handlers on elements outside the routed lanes, by a marker in the element. */
 const POINTER_ALLOWLIST: { file: string; marker: string; reason: string }[] = [
+  {
+    file: "timeline/RangeEdgeTabs.tsx",
+    marker: 'className="range-tab"',
+    reason:
+      "a mouse or pen drags an edge of the selected range (a selection, not a document target); a finger is passed to the router",
+  },
   {
     file: "timeline/TimelineChooser.tsx",
     marker: 'className="timeline-chooser-host"',
