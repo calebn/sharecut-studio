@@ -1,4 +1,5 @@
 import type { KeeperClipRegion } from "../keeper/clipRegions";
+import { ROOM_TONE_HELD_REASON } from "../roomToneReasons";
 import type { SegmentAckRow } from "../saveStatus";
 
 export type RecordUploadStatus = {
@@ -23,7 +24,6 @@ export type RecordUploadAck = {
   file_ack: boolean;
   landed?: boolean;
   land_failed?: boolean;
-  file_sha256?: string | null;
   land_conflict_reason?: string | null;
 };
 
@@ -164,7 +164,7 @@ export function memoryUploadTransport(): RecordUploadTransport & {
         landed: args.final === true && state.landOutcome === "landed",
         land_failed: args.final === true && state.landOutcome === "failed",
         ...(args.final === true && state.landOutcome === "held"
-          ? { land_conflict_reason: "room_tone_replace_needed" }
+          ? { land_conflict_reason: ROOM_TONE_HELD_REASON }
           : {}),
       };
     },
