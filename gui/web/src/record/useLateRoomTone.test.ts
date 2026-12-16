@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred } from "../test/deferred";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import { roomToneMarkKey, writeRoomToneMark } from "./lateRoomTone";
-import type { RoomToneStatus } from "./roomTone";
+import type { RoomToneDelivery, RoomToneStatus } from "./roomTone";
 import type { RecordSnapshot } from "./types";
 import {
   memoryUploadTransport,
@@ -43,6 +43,7 @@ const snap = (over: Partial<RecordSnapshot> = {}) =>
 type Props = {
   snapshot?: RecordSnapshot | null;
   status?: RoomToneStatus;
+  delivery?: RoomToneDelivery;
   producer?: boolean;
   captureReady?: boolean;
   transport?: ReturnType<typeof memoryUploadTransport> | null;
@@ -71,6 +72,7 @@ function setup(initial: Props = {}, wrapper?: typeof StrictMode) {
         transport: props.transport === undefined ? transport : props.transport,
         roomTone: {
           status: props.status ?? "idle",
+          delivery: props.delivery ?? "device",
           error: props.error ?? null,
           captureReady: props.captureReady ?? true,
           canResend: props.canResend,
@@ -198,11 +200,23 @@ describe("useLateRoomTone", () => {
   it("does not ask again after a recorded bed, even before the host acknowledged it", async () => {
     const first = setup();
     await waitFor(() => expect(first.result.current).not.toBeNull());
-    first.rerender({ status: "recorded" });
+    first.rerender({ status: "recorded", delivery: "sent" });
     first.unmount();
     const reloaded = setup();
     await act(async () => {});
     expect(reloaded.result.current).toBeNull();
+  });
+
+  it("writes no recorded mark while the resend of a bed is still going or fails", async () => {
+    const first = setup();
+    await waitFor(() => expect(first.result.current).not.toBeNull());
+    first.rerender({ status: "recorded", delivery: "sending" });
+    first.rerender({ status: "error", delivery: "device", canResend: true });
+    first.unmount();
+    const reloaded = setup();
+    await waitFor(() =>
+      expect(reloaded.result.current?.kind).toBe("room-tone"),
+    );
   });
 
   const withStatus = (status: () => Promise<RecordUploadStatus>) => ({
@@ -219,7 +233,7 @@ describe("useLateRoomTone", () => {
     }));
     const first = setup({ transport: failed });
     await waitFor(() => expect(first.result.current).not.toBeNull());
-    first.rerender({ status: "recorded" });
+    first.rerender({ status: "recorded", delivery: "sent" });
     first.unmount();
     const reloaded = setup({ transport: failed });
     await waitFor(() =>
@@ -230,7 +244,7 @@ describe("useLateRoomTone", () => {
   it("does not ask again after a recorded bed when the host status cannot be read", async () => {
     const first = setup();
     await waitFor(() => expect(first.result.current).not.toBeNull());
-    first.rerender({ status: "recorded" });
+    first.rerender({ status: "recorded", delivery: "sent" });
     first.unmount();
     const reloaded = setup({
       transport: withStatus(async () => {
@@ -330,7 +344,7 @@ describe("useLateRoomTone", () => {
     async (reason) => {
       const first = setup();
       await waitFor(() => expect(first.result.current).not.toBeNull());
-      first.rerender({ status: "recorded" });
+      first.rerender({ status: "recorded", delivery: "sent" });
       first.unmount();
       const reloaded = setup({
         transport: withStatus(async () => ({
@@ -391,7 +405,10 @@ describe("useLateRoomTone", () => {
         await waitFor(() =>
           expect(view.result.current?.kind).toBe("room-tone"),
         );
-        view.rerender({ status });
+        view.rerender({
+          status,
+          delivery: status === "recorded" ? "sent" : "device",
+        });
         expect(localStorage.getItem(key)).toBe(status);
         expect(view.result.current).toBeNull();
         const request = vi.fn(async () => ({ segments: [] }));
@@ -627,6 +644,7 @@ describe("useLateRoomTone", () => {
       const transport = withStatus(status);
       const roomTone = {
         status: "idle" as const,
+        delivery: "device" as const,
         error: null,
         captureReady: true,
         record: vi.fn(),
