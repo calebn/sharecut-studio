@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
 import { DeviceSheet, type DeviceSheetProps } from "./DeviceSheet";
@@ -170,6 +171,7 @@ describe("DeviceSheet", () => {
           state: "error",
           label: "Record again",
           canResend: true,
+          resendLabel: "Send again",
           message:
             "Your room tone could not be sent. It is still saved on this device.",
         },
@@ -182,6 +184,77 @@ describe("DeviceSheet", () => {
     expect(onResendRoomTone).toHaveBeenCalledOnce();
     expect(onRecordRoomTone).toHaveBeenCalledOnce();
     await expectNoA11yViolations(baseElement);
+  });
+
+  it("labels the resend button from the tone", () => {
+    render(
+      sheet({
+        tone: {
+          state: "error",
+          label: "Record again",
+          canResend: true,
+          resendLabel: "Resend the bed",
+        },
+        onResendRoomTone: vi.fn(),
+      }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Resend the bed" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Send again" })).toBeNull();
+  });
+
+  it("keeps focus in the room tone row after Send again is pressed", async () => {
+    function Harness() {
+      const [sending, setSending] = useState(false);
+      return sheet({
+        tone: sending
+          ? {
+              state: "sending",
+              label: "Record again",
+              message: "Sending room tone to the host…",
+            }
+          : {
+              state: "error",
+              label: "Record again",
+              canResend: true,
+              resendLabel: "Send again",
+            },
+        onResendRoomTone: () => setSending(true),
+      });
+    }
+    render(<Harness />);
+    await userEvent.click(screen.getByRole("button", { name: "Send again" }));
+    expect(screen.queryByRole("button", { name: "Send again" })).toBeNull();
+    const row = screen
+      .getByRole("button", { name: "Record again" })
+      .closest(".sys-device-tone");
+    expect(row?.contains(document.activeElement)).toBe(true);
+  });
+
+  it("does not show the done state for a bed the host only received", () => {
+    const toneState = () =>
+      screen
+        .getByText("Room tone", { selector: ".sys-status-title" })
+        .closest(".sys-status")
+        ?.getAttribute("data-state");
+    const { unmount } = render(
+      sheet({
+        tone: {
+          state: "sent",
+          label: "Record again",
+          message: "Room tone sent to the host.",
+        },
+      }),
+    );
+    expect(toneState()).not.toBe("done");
+    unmount();
+    render(
+      sheet({
+        tone: { state: "recorded", label: "Record again", message: "Saved" },
+      }),
+    );
+    expect(toneState()).toBe("done");
   });
 
   it("offers only Record again when there is nothing to send", () => {

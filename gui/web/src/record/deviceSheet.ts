@@ -17,6 +17,7 @@ import {
   ROOM_TONE_PROMPT_COPY,
   ROOM_TONE_RECORD_AGAIN_LABEL,
   ROOM_TONE_SAVED_COPY,
+  ROOM_TONE_SEND_AGAIN_LABEL,
   ROOM_TONE_SENDING_COPY,
   ROOM_TONE_TOO_LOUD_COPY,
   ROOM_TONE_TOO_SHORT_COPY,
@@ -132,7 +133,7 @@ export function deviceTone(args: {
       };
     }
     return {
-      state: "recorded",
+      state: args.delivery === "sent" ? "sent" : "recorded",
       label,
       message: recordedMessage(args.delivery, args.sent ?? null),
       disabledReason,
@@ -148,6 +149,8 @@ export function deviceTone(args: {
       label: retake ? ROOM_TONE_RECORD_AGAIN_LABEL : label,
       message: args.error ?? undefined,
       canResend: args.canResend === true || undefined,
+      resendLabel:
+        args.canResend === true ? ROOM_TONE_SEND_AGAIN_LABEL : undefined,
       disabledReason,
     };
   }

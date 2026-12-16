@@ -22,11 +22,13 @@ export type DeviceTone = {
     | "too-loud"
     | "too-short"
     | "sending"
+    | "sent"
     | "recorded"
     | "error";
   /** The button's label: "Record 1 minute of room tone". */
   label: string;
   canResend?: boolean;
+  resendLabel?: string;
   /** The line under the title: where the bed went, or why it failed. */
   message?: string;
   /** While capturing, 0 to 1 of the take used; drawn as the row's bar. */
@@ -72,6 +74,7 @@ const TONE_ROW: Record<DeviceTone["state"], StatusRowState> = {
   "too-loud": "needs-you",
   "too-short": "needs-you",
   sending: "running",
+  sent: "queued",
   recorded: "done",
   error: "failed",
 };
