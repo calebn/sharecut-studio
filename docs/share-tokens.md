@@ -868,7 +868,7 @@ record the share as `share:<id>` in the host log, as the HTTP rows do (the expor
 logs a token prefix); the pipeline start logs nothing about who started it.
 
 An Editor also reads the project's edit state, as the host does. `GET …/daw/edit-impact` is the
-host's edit impact report (CLI `edit impact`, `edit_impact_report`): seconds cut in total and per
+host's edit impact report (CLI `edit impact`, `edit_impact_report`): net seconds shortened in total and per
 track, edits applied and pending review, clip and gap counts, the timeline length, and the
 segments behind the numbers (`id`, `track_id`, `start`, `end`, `duration_sec`, `reason`,
 `applied`, `review_required`), at most 500 with `segments_total` saying how many there are;

@@ -296,11 +296,7 @@ export function HistoryPanel() {
         : busy
           ? BUSY_REASON
           : !available[action].ok
-            ? guest
-              ? available[action].reason
-              : action === "undo"
-                ? "Make an edit to undo it."
-                : "Undo an edit first to redo it."
+            ? available[action].reason
             : undefined;
   const saveReason = busy
     ? BUSY_REASON

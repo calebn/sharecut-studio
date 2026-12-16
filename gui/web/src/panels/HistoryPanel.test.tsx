@@ -367,6 +367,23 @@ describe("HistoryPanel list", () => {
     }
   });
 
+  it("shows the shared availability reason when host Undo and Redo are disabled", () => {
+    renderList();
+    act(() => {
+      const project = useDawStore.getState().project!;
+      useDawStore.getState().setProject({
+        ...project,
+        history: { ...project.history, can_undo: false, can_redo: false },
+      });
+    });
+    const undo = screen.getByRole("button", { name: "Undo" });
+    const redo = screen.getByRole("button", { name: "Redo" });
+    expect(undo).toBeDisabled();
+    expect(redo).toBeDisabled();
+    expect(undo).toHaveAttribute("title", "Nothing to undo");
+    expect(redo).toHaveAttribute("title", "Nothing to redo");
+  });
+
   it("runs Undo for an Editor", async () => {
     useDawStore.setState({
       projectPath: "share:tok",

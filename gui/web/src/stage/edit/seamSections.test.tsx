@@ -66,8 +66,12 @@ function right(overrides: Partial<ClipRow> = {}): ClipRow {
 
 const SEAM: Selection = { kind: "seam", id: "eb:c1:c2", trackId: "host" };
 
-function open(second: ClipRow = right(), withCut = true) {
-  const lane = [left, second];
+function open(
+  second: ClipRow = right(),
+  withCut = true,
+  first: ClipRow = left,
+) {
+  const lane = [first, second];
   useDawStore.getState().hydrate(
     "/tmp/ep.json",
     minimalProject({
@@ -165,6 +169,24 @@ describe("seam sheet", () => {
   it("starts a crossfade at 1 ms", () => {
     open(right({ join_in_mode: "crossfade", join_crossfade_ms: 50 }));
     expect(field()).toHaveAttribute("aria-valuemin", "1");
+  });
+
+  it("passes the saved crossfade length to joinRenderNote when rendering plays smaller", () => {
+    open(
+      right({
+        fade_in_ms: 25,
+        join_in_mode: "crossfade",
+        join_render_mode: "crossfade",
+        join_crossfade_ms: 20,
+      }),
+      true,
+      { ...left, fade_out_ms: 25 },
+    );
+    expect(
+      screen.getByText(
+        "Renders as a 20 ms crossfade overlap: the 25 ms you set plays as 20 ms because the overlap moves in 10 ms steps.",
+      ),
+    ).toBeTruthy();
   });
 
   it("commits a typed length once, with the seam's join mode", async () => {

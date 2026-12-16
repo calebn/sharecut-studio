@@ -203,7 +203,7 @@ def _impact_segment(
 
 
 def edit_impact_report(project: EpisodeProject) -> dict[str, Any]:
-    """Seconds cut and edits applied, from decisions still in ``edit_decisions`` plus the edit log.
+    """Net timeline seconds shortened and edits applied, from ``edit_decisions`` plus the edit log.
 
     Approval archives decisions into ``editorial.edit_log`` and drops them from
     ``edit_decisions``, so both sources count without overlap. Mutes count as
