@@ -390,11 +390,12 @@ def test_create_share_sidecar_serializes(minimal_project, sample_wav, tmp_worksp
         except BaseException as exc:
             errors.append(exc)
 
-    threads = [Thread(target=worker) for _ in range(8)]
+    threads = [Thread(target=worker, daemon=True) for _ in range(8)]
     for thread in threads:
         thread.start()
     for thread in threads:
-        thread.join()
+        thread.join(timeout=15)
+        assert not thread.is_alive()
     assert errors == []
     assert len(list_shares(ws.project)) == 8
 
@@ -732,10 +733,13 @@ def test_recording_key_secret_concurrent_process_initialization(tmp_path: Path) 
         for process in started:
             if process.is_alive():
                 process.terminate()
-            process.join()
+            process.join(timeout=5)
+            if process.is_alive():
+                process.kill()
+                process.join(timeout=5)
             process.close()
+        queue.cancel_join_thread()
         queue.close()
-        queue.join_thread()
 
 
 def test_recording_key_secret_initialization_rolls_back_on_generation_failure(

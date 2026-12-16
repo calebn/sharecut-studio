@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -161,9 +162,11 @@ def _serve_and_request(
     server = bind.build_gui_server(app, sock, log_level="info", access_log=access_log)
     thread = threading.Thread(target=lambda: server.run(sockets=[sock]), daemon=True)
     thread.start()
-    while not server.started:
-        thread.join(0.02)
     try:
+        deadline = time.monotonic() + 10.0
+        while not server.started and thread.is_alive() and time.monotonic() < deadline:
+            thread.join(0.02)
+        assert server.started, "uvicorn server failed to start"
         connection = http.client.HTTPConnection("127.0.0.1", sock.getsockname()[1], timeout=10)
         connection.request("GET", request)
         connection.getresponse().read()

@@ -848,9 +848,10 @@ def test_a_mint_cannot_take_the_room_lock_while_restore_room_runs(
             room_lock.release()
 
     def watched(*args, **kwargs):
-        thread = threading.Thread(target=probe)
+        thread = threading.Thread(target=probe, daemon=True)
         thread.start()
-        thread.join()
+        thread.join(timeout=15)
+        assert not thread.is_alive()
         return real(*args, **kwargs)
 
     monkeypatch.setattr(share_pending, "restore", watched)
