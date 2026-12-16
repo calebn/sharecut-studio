@@ -114,7 +114,7 @@ def _stage_cut(project: Path) -> dict[str, Any]:
 
 @pytest.fixture
 def cut_project(minimal_project: Path) -> Path:
-    from podcast_mcp.models import Clip, MediaAsset, Track, load_project, save_project
+    from podcast_mcp.models import Clip, MediaAsset, Track, save_project
 
     project = load_project(minimal_project)
     project.tracks = [Track(id="host", label="host", media=MediaAsset(path="raw/host.wav"))]
