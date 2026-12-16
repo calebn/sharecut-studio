@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type DockLayoutInput, dockLayout } from "./dockLayout";
+import { cueNameBox, type DockLayoutInput, dockLayout } from "./dockLayout";
 
 type Selection = Pick<DockLayoutInput, "slots" | "moreAlways" | "nameNatural">;
 
@@ -116,5 +116,56 @@ describe("dockLayout", () => {
     expect(at(1)).toEqual({ nameBox: 62, capacity: 3 });
     expect(at(2)).toEqual({ nameBox: null, capacity: 3 });
     expect(at(3)).toEqual({ nameBox: null, capacity: 2 });
+  });
+
+  describe("cueNameBox", () => {
+    const input = (slot: number, nameNatural: number): DockLayoutInput => ({
+      ...base,
+      ...CLIP,
+      nameNatural,
+      slot,
+    });
+    const cue = (slot: number, natural = 60) => {
+      const layout = dockLayout(input(slot, natural - 4));
+      return cueNameBox(input(slot, natural - 4), layout, natural, 99);
+    };
+
+    it("keeps the verbs the plain layout holds and gives the name what they leave", () => {
+      expect(cue(210)).toBe(60);
+      expect(cue(205)).toBeNull();
+    });
+
+    it("shows a clipped name with the cue when the plain name was clipped too", () => {
+      const natural = 80;
+      const layout = dockLayout(input(200, natural - 4));
+      expect(layout.nameBox).toBe(54);
+      expect(
+        cueNameBox(input(200, natural - 4), layout, natural, 99),
+      ).toBeNull();
+      const wide = dockLayout(input(226, natural - 4));
+      expect(wide.nameBox).toBe(76);
+      expect(cueNameBox(input(226, natural - 4), wide, natural, 99)).toBe(80);
+    });
+
+    it("gives a short name a 44 px box wherever the room is there", () => {
+      const short = (slot: number) => {
+        const layout = dockLayout(input(slot, 34));
+        return cueNameBox(input(slot, 34), layout, 43, 99);
+      };
+      const first = Array.from({ length: 300 }, (_, i) => 100 + i).find(
+        (slot) => short(slot) !== null,
+      );
+      expect(first).toBeDefined();
+      expect(short(first ?? 0)).toBe(44);
+      expect(short((first ?? 0) - 1)).toBeNull();
+    });
+
+    it("is stable from one width to the next", () => {
+      let shown = 0;
+      for (let slot = 150; slot <= 400; slot += 1)
+        if (cue(slot) !== null) shown += 1;
+      expect(shown).toBeGreaterThan(0);
+      expect(cue(400)).not.toBeNull();
+    });
   });
 });

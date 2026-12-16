@@ -117,3 +117,15 @@ export function foldDock(
     ],
   };
 }
+
+export function drawnButtons(
+  items: readonly BarItem[],
+  hasMore: boolean,
+): number {
+  return (
+    slotsOf(items.filter((item) => item.id !== "inspect")).reduce(
+      (buttons, slot) => buttons + slot.length,
+      0,
+    ) + (hasMore ? 1 : 0)
+  );
+}
