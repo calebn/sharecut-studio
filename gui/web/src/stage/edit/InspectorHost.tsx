@@ -33,6 +33,7 @@ import {
   placeCardAtRoot,
   scaledMinBlock,
 } from "../../system/inspectorSheetMath";
+import { useRangeFieldsVisible } from "../../timeline/rangeFieldPlan";
 import { areaRects } from "../../ui/anchoredPlacement";
 import { isCrampedAtLargeText } from "../../ui/crampedScreen";
 import { openerControl } from "../../ui/pressedControl";
@@ -217,6 +218,7 @@ function useBodySections(
     selection: s.selection,
     rangeArmed: s.rangeArmed,
   }));
+  const showRange = useRangeFieldsVisible({ sheet: true }, selection);
   const envelope = useEnvelopePointSections(selection);
   const rebuilt = useSelectionSections(
     selection,
@@ -246,7 +248,9 @@ function useBodySections(
     return legacy;
   if (rebuilt) return rebuilt;
   if (!envelope) return legacy;
-  return rangeActionsInSheet ? [...envelope, rangeSection] : envelope;
+  return rangeActionsInSheet && showRange
+    ? [...envelope, rangeSection]
+    : envelope;
 }
 
 const rounded = (rect: InspectorRect): InspectorRect => ({

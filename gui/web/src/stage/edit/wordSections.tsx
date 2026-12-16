@@ -28,11 +28,16 @@ export function useWordSections(
     hydrated: s.project?.meta.hydration?.transcript_words !== false,
   }));
   const showRange = useRangeFieldsVisible({ sheet: true }, selection);
+  const showPassageRange = useRangeFieldsVisible(
+    { sheet: true, always: true },
+    selection,
+  );
   if (selection?.kind !== "transcriptRange") return null;
   const word = oneWordOf(selection);
-  if (!word) return [passageRangeSection];
+  if (!word) return showPassageRange ? [passageRangeSection] : [];
   const prefix = showRange ? [rangeSection] : [];
-  if (!hydrated || !canHostMutate(projectPath)) return prefix;
+  if (!hydrated || !canHostMutate(projectPath))
+    return showPassageRange ? [passageRangeSection] : [];
   const shown = findTranscriptWord(
     project,
     word.trackId,

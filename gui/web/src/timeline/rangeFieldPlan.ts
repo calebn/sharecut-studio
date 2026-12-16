@@ -10,7 +10,7 @@ import { useDaw } from "../state/useDaw";
 import type { ProjectView, Selection } from "../types/project";
 
 /** A picked track can be removed before adoption, so only tracks still in the project count. */
-function chosenScope(
+export function chosenScope(
   project: { tracks: readonly { id: string }[] },
   chosen: readonly string[] | null,
 ): readonly string[] {

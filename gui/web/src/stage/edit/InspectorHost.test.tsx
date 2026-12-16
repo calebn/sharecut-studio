@@ -1243,6 +1243,25 @@ describe("shortcuts after the card opens", () => {
     }
   });
 
+  it("renders no empty inspector section when inspecting an envelope point with an empty armed range on phone", async () => {
+    useDawStore.setState({
+      selection: { kind: "envelopePoint", trackId: "host", pointId: "e1" },
+      rangeArmed: true,
+      rangeDraft: null,
+    });
+    stubViewportShell("phone");
+    render(<EditWorkspace />);
+    await inspect();
+    const card = screen.getByRole("dialog", { name: "Inspector" });
+    const sections = [
+      ...card.querySelectorAll<HTMLElement>(".sys-inspector-section"),
+    ];
+    expect(sections.length).toBeGreaterThanOrEqual(1);
+    for (const section of sections) {
+      expect(section.textContent?.trim().length).toBeGreaterThan(0);
+    }
+  });
+
   it("Escape on the focused anchor closes the card", async () => {
     stubViewportShell("desktop");
     render(<EditWorkspace />);

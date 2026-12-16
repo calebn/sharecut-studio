@@ -2,7 +2,6 @@ import { memo, useCallback, useMemo, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import {
   clampSpan,
-  defaultScope,
   makeRangeTarget,
   resolveSelectionRange,
 } from "../edit/rangeSelection";
@@ -14,7 +13,9 @@ import { edgeBounds, within } from "../system/dragBounds";
 import { RULER_MIN_SELECTION, Ruler, type RulerEdge } from "../system/Ruler";
 import { round3 } from "../system/rulerMath";
 import type { ProjectView, Selection } from "../types/project";
+import { captureTimelineSelectionRestore } from "./captureTimelineSelectionRestore";
 import { Playhead } from "./Playhead";
+import { chosenScope } from "./rangeFieldPlan";
 import { SessionBandLayer } from "./SessionBandLayer";
 import { timelineTestIds } from "./selectors";
 import { useRulerWindow } from "./useRulerWindow";
@@ -66,7 +67,7 @@ function resolveRulerRange(
     return {
       start: iv.start,
       end: iv.end,
-      trackIds: selection.target.track_ids,
+      trackIds: chosenScope(project, selection.target.track_ids),
     };
   }
   if (selection?.kind === "transcriptRange") {
@@ -75,15 +76,20 @@ function resolveRulerRange(
     const target = res.targets[0]!;
     if (target.intervals.length !== 1) return null;
     const iv = target.intervals[0]!;
-    return { start: iv.start, end: iv.end, trackIds: target.track_ids };
+    return {
+      start: iv.start,
+      end: iv.end,
+      trackIds: chosenScope(project, target.track_ids),
+    };
   }
   if (rangeArmed && rangeDraft != null && !isRangeSelection(selection)) {
     const span = clampSpan(rangeDraft, sessionSec);
     if (!span) return null;
-    const live = new Set(project.tracks.map((t) => t.id));
-    const scoped = rangeDraft.trackIds.filter((id) => live.has(id));
-    const trackIds = scoped.length ? scoped : defaultScope(project, selection);
-    return { start: span.start, end: span.end, trackIds };
+    return {
+      start: span.start,
+      end: span.end,
+      trackIds: chosenScope(project, rangeDraft.trackIds),
+    };
   }
   return null;
 }
@@ -116,8 +122,12 @@ export const TimelineRuler = memo(function TimelineRuler({
   const { left, width } = useRulerWindow(canvasWidthPx, viewportPx);
   const scrubFrom = useRef(0);
   const rangeDragRestore = useRef<{
-    selection: Selection;
+    restoreSelection: ReturnType<typeof captureTimelineSelectionRestore>;
+    rangeArmed: boolean;
     rangeDraft: RangeDraft | null;
+    epoch: number;
+    painted: Selection;
+    moved: boolean;
     start: number;
     end: number;
     trackIds: readonly string[];
@@ -146,20 +156,20 @@ export const TimelineRuler = memo(function TimelineRuler({
   const applyRulerRange = useCallback(
     (nextStart: number, nextEnd: number, trackIds: readonly string[]) => {
       const liveProject = useDawStore.getState().project;
-      if (!liveProject || trackIds.length === 0) return;
+      if (!liveProject || trackIds.length === 0) return false;
       const s = round3(nextStart);
       const e = round3(nextEnd);
-      if (e - s < RULER_MIN_SELECTION) return;
+      if (e - s < RULER_MIN_SELECTION) return false;
       const target = makeRangeTarget(
         liveProject,
         [{ start: s, end: e }],
         trackIds,
       );
-      if (target) {
-        useDawStore
-          .getState()
-          .setSelection({ kind: "range", target }, { shownOn: ["timeline"] });
-      }
+      if (!target) return false;
+      useDawStore
+        .getState()
+        .setSelection({ kind: "range", target }, { shownOn: ["timeline"] });
+      return true;
     },
     [],
   );
@@ -173,10 +183,19 @@ export const TimelineRuler = memo(function TimelineRuler({
         state.rangeDraft,
         sessionSec,
       );
-      if (!current || current.trackIds.length === 0) return false;
+      if (
+        !current ||
+        current.trackIds.length === 0 ||
+        state.joinMutationInFlight
+      )
+        return false;
       rangeDragRestore.current = {
-        selection: state.selection,
+        restoreSelection: captureTimelineSelectionRestore(state),
+        rangeArmed: state.rangeArmed,
         rangeDraft: state.rangeDraft,
+        epoch: state.projectEpoch,
+        painted: state.selection,
+        moved: false,
         start: current.start,
         end: current.end,
         trackIds: current.trackIds,
@@ -189,23 +208,41 @@ export const TimelineRuler = memo(function TimelineRuler({
     (edge: RulerEdge, drag: { seconds: number }) => {
       const snap = rangeDragRestore.current;
       if (!snap) return;
+      const state = useDawStore.getState();
+      if (
+        state.projectEpoch !== snap.epoch ||
+        state.selection !== snap.painted ||
+        state.joinMutationInFlight
+      ) {
+        rangeDragRestore.current = null;
+        return;
+      }
       const nextStart = edge === "start" ? drag.seconds : snap.start;
       const nextEnd = edge === "end" ? drag.seconds : snap.end;
-      applyRulerRange(nextStart, nextEnd, snap.trackIds);
+      if (applyRulerRange(nextStart, nextEnd, snap.trackIds)) {
+        snap.moved = true;
+        snap.painted = useDawStore.getState().selection;
+      }
     },
     [applyRulerRange],
   );
   const rangeDragEnd = useCallback((_edge: RulerEdge, committed: boolean) => {
     const snap = rangeDragRestore.current;
     rangeDragRestore.current = null;
-    if (committed || !snap) return;
-    const store = useDawStore.getState();
-    store.setSelection(snap.selection, { shownOn: ["timeline"] });
-    if (snap.rangeDraft) store.armRange(snap.rangeDraft);
+    if (committed || !snap || !snap.moved) return;
+    const state = useDawStore.getState();
+    if (state.projectEpoch !== snap.epoch || state.selection !== snap.painted) {
+      return;
+    }
+    const previous = snap.restoreSelection(state);
+    if (previous === undefined) return;
+    state.setSelection(previous, { shownOn: ["timeline"] });
+    if (snap.rangeArmed && snap.rangeDraft) state.armRange(snap.rangeDraft);
   }, []);
   const rangeNudge = useCallback(
     (edge: RulerEdge, deltaSec: number) => {
       const state = useDawStore.getState();
+      if (state.joinMutationInFlight) return;
       const current = resolveRulerRange(
         state.project,
         state.selection,
