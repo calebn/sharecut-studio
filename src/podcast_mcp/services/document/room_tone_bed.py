@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, cast
 
@@ -47,7 +47,7 @@ class RoomToneBedService(WorkspaceService):
         verb: str,
         operation: str,
         tid: str,
-        edit: Callable[[EpisodeProject], dict[str, Any]],
+        edit: Callable[[EpisodeProject], Mapping[str, Any]],
         extra: dict[str, str] | None = None,
     ) -> RoomToneBedReply:
         return cast(
@@ -260,7 +260,7 @@ def _references(project: EpisodeProject, rel: str) -> bool:
 
 def _place_session_bed(
     project: EpisodeProject, *, rel: str, tid: str, label: str
-) -> dict[str, Any]:
+) -> RoomToneBedReply:
     from podcast_mcp.services.record.landing import wav_pcm_info
     from podcast_mcp.services.record.landing_math import duration_s
     from podcast_mcp.services.record.landing_rollback import capture_prior
