@@ -39,8 +39,17 @@ export const TRANSCRIPT_OPEN = {
 } as const;
 
 export function showOutput(id: OutputId): void {
-  if (useDawStore.getState().deliverView.open === id) return;
-  act(() => useDawStore.getState().setDeliverView({ open: id }));
+  const view = useDawStore.getState().deliverView;
+  if (view.open === id && view.pageOpen && view.personOpened) return;
+  act(() =>
+    useDawStore.getState().setDeliverView({
+      open: id,
+      pageOpen: true,
+      personOpened: true,
+      fromFeed: false,
+      origin: null,
+    }),
+  );
 }
 
 export const bench = () =>

@@ -16,8 +16,10 @@ import { withShareableProject } from "./shareableProject";
 import {
   deliverPage,
   goToStage,
+  openDeliverOutput,
   openProject,
   setScrub,
+  showReadiness,
   startExport,
 } from "./stageNav";
 
@@ -45,7 +47,7 @@ for (const viewport of [
         await expect(deliver.getByText(/Starting export…/)).toBeVisible();
         await expectFitsViewport(
           page,
-          deliver.getByRole("button", { name: "Cancel" }),
+          deliver.getByRole("button", { name: /^Cancel/ }),
         );
         await expectFitsViewport(page, deliver.getByText(/still starting/i));
       } finally {
@@ -144,7 +146,10 @@ test("phone 200% text: Deliver exposes and writes all four server presets", asyn
   await withShareableProject(async (projectPath) => {
     await openProject(page, projectPath);
     await goToStage(page, "deliver");
+    await showReadiness(page);
     await setRootFontSize(page, 32);
+    await refreshMix(page);
+    await openDeliverOutput(page, "Episode file");
     const formats = episodeFile(page).getByRole("group", {
       name: "Formats",
       exact: true,
@@ -161,7 +166,6 @@ test("phone 200% text: Deliver exposes and writes all four server presets", asyn
     await expect(m4a).toHaveAttribute("aria-pressed", "true");
     await expect(flac).toHaveAttribute("aria-pressed", "true");
     await expectNoHorizontalScroll(page);
-    await refreshMix(page);
     const response = await clickExport(page);
     await finishJob(page, response);
     const emitted = fs.readdirSync(
@@ -180,6 +184,7 @@ test("desktop Episode file exports an unnamed range as the next numbered Part", 
   await withShareableProject(async (projectPath) => {
     await openProject(page, projectPath);
     await goToStage(page, "deliver");
+    await openDeliverOutput(page, "Episode file");
     const file = episodeFile(page);
     const partMode = file.getByRole("button", { name: "Part…", exact: true });
     await expect(partMode).toBeVisible();
@@ -228,13 +233,15 @@ test("phone replaces a named Part only after confirmation and preserves the epis
   await withShareableProject(async (projectPath) => {
     await openProject(page, projectPath);
     await goToStage(page, "deliver");
+    await showReadiness(page);
+    await refreshMix(page);
+    await openDeliverOutput(page, "Episode file");
     const file = episodeFile(page);
     const output = path.join(path.dirname(projectPath), "export");
     const digest = (name: string) =>
       createHash("sha256")
         .update(fs.readFileSync(path.join(output, name)))
         .digest("hex");
-    await refreshMix(page);
 
     const whole = await finishJob(page, await clickExport(page));
     const master = whole.result?.paths
@@ -547,7 +554,9 @@ test.describe("phone 200% text exported files reflow", () => {
       await finishJob(page, bounceRes);
 
       await goToStage(page, "deliver");
+      await showReadiness(page);
       await refreshMix(page);
+      await openDeliverOutput(page, "Episode file");
       await finishJob(page, await clickExport(page));
 
       const file = episodeFile(page);

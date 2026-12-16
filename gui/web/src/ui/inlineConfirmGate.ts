@@ -12,6 +12,11 @@ export function registerInlineConfirm(keep: () => void): () => void {
   };
 }
 
+/** True while any inline confirm is currently registered. */
+export function hasInlineConfirm(): boolean {
+  return keepers.length > 0;
+}
+
 /** Keep (cancel) the newest open confirm. False when none is open, so Escape falls through. */
 export function cancelInlineConfirm(): boolean {
   const keep = keepers.at(-1);

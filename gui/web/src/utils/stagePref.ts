@@ -14,6 +14,7 @@ import { readLocal, removeLocal, writeLocal } from "./storage";
 
 const LAST_STAGE_PREFIX = "sharecut.lastStage:";
 const DELIVER_OUTPUT_PREFIX = "sharecut.deliverOutput:";
+const STAGE_PREF_PREFIXES = [LAST_STAGE_PREFIX, DELIVER_OUTPUT_PREFIX] as const;
 const SCRIPT_COLLAPSED_STORAGE_KEY = "sharecut.scriptCollapsed";
 const SCRIPT_FOCUS_STORAGE_KEY = "sharecut.scriptFocus";
 
@@ -49,6 +50,29 @@ export const readDeliverOutput = (projectPath: string): OutputId | null =>
 
 export const writeDeliverOutput = (projectPath: string, id: OutputId) =>
   writeKeyed(DELIVER_OUTPUT_PREFIX, projectPath, id);
+
+/**
+ * Copy remembered stage prefs when an episode moves to a new path, leaving
+ * any preference already saved at the destination intact.
+ */
+export function carryStagePrefs(fromPath: string, toPath: string): void {
+  for (const prefix of STAGE_PREF_PREFIXES) {
+    const fromKey = keyed(prefix, fromPath);
+    const toKey = keyed(prefix, toPath);
+    if (!fromKey || !toKey || fromKey === toKey) continue;
+    const saved = readLocal(fromKey);
+    if (saved === null || readLocal(toKey) !== null) continue;
+    writeLocal(toKey, saved);
+  }
+}
+
+/** Forget remembered stage prefs when an episode leaves the recent list. */
+export function removeStagePrefs(projectPath: string): void {
+  for (const prefix of STAGE_PREF_PREFIXES) {
+    const key = keyed(prefix, projectPath);
+    if (key) removeLocal(key);
+  }
+}
 
 function readFlag(key: string): boolean {
   return readLocal(key) === "1";

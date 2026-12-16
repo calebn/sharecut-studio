@@ -38,7 +38,6 @@ import { shownTitle } from "../../utils/clipTitle";
 import { toastCopy } from "../../utils/toastCatalog";
 import { mediaSignature } from "../../waveform/mediaRef";
 import { ListenLinkRow } from "../frame/invite/ListenLinkRow";
-import { useStageScroll } from "../useStageScroll";
 import { useBounceRun } from "./bounceRunnerContext";
 import { DeliverFeedScope } from "./DeliverFeedScope";
 import {
@@ -151,7 +150,6 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
         : 0;
   const exportCmd = useCommand("export.deliverables");
   const shell = useViewportClass();
-  const scrollRef = useStageScroll("deliver", "body", ".dv-page");
   const breakdown = useStaleRenderBreakdown(project);
   const shareCmd = useCommand("share.manage");
   const shareOptions = shareOptionsOf(shareFlow, {
@@ -164,7 +162,13 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
   const prevListenBlocked = useRef(false);
   useEffect(() => {
     if (listenBlocked && !prevListenBlocked.current && !inviteOpen) {
-      useDawStore.getState().setDeliverView({ open: "listen" });
+      useDawStore.getState().setDeliverView({
+        open: "listen",
+        pageOpen: true,
+        personOpened: true,
+        fromFeed: false,
+        origin: null,
+      });
     }
     prevListenBlocked.current = listenBlocked;
   }, [listenBlocked, inviteOpen]);
@@ -279,6 +283,10 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
     const { deliverView, setDeliverView } = useDawStore.getState();
     setDeliverView({
       open: "episode",
+      pageOpen: true,
+      personOpened: true,
+      fromFeed: false,
+      origin: null,
       expanded: { ...deliverView.expanded, transcript: true },
     });
     setTranscriptRequested(false);
@@ -475,7 +483,6 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
         shell={shell}
         state={state}
         failure={loadFailure}
-        scrollRef={scrollRef}
       >
         {null}
       </HostBody>
@@ -506,13 +513,7 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
     if (clip) playFrom(clip.start);
   };
   return (
-    <HostBody
-      stage="deliver"
-      shell={shell}
-      state={state}
-      failure={loadFailure}
-      scrollRef={scrollRef}
-    >
+    <HostBody stage="deliver" shell={shell} state={state} failure={loadFailure}>
       <div className="stage-host-deliver">
         {unsaved ? (
           <div className="stage-host-status" role="alert">

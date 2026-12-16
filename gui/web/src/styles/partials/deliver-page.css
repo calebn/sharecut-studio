@@ -1,0 +1,134 @@
+.dv-shell,
+.dv-page-shell {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-block-size: 0;
+  min-inline-size: 0;
+}
+
+.dv-page-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: var(--touch-min);
+  padding-inline: var(--space-3);
+  padding-block: var(--space-1);
+  border-block-end: 1px solid var(--color-border-subtle);
+  background: var(--color-bg-surface);
+}
+
+.dv-back-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: var(--touch-min);
+  min-inline-size: var(--touch-min);
+  padding-inline: var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dv-back-btn:hover {
+  background: var(--color-hover);
+}
+
+.dv-back-btn:focus-visible {
+  outline: var(--focus-ring-width) solid var(--color-accent);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.dv-page--landing .dv-readiness-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.dv-dock {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  padding: var(--space-3) var(--space-5);
+  border-block-start: 1px solid var(--color-border-subtle);
+  background: var(--color-bg-surface);
+}
+
+.dv-stage[data-layout="phone"] .dv-dock {
+  padding-inline: var(--space-4);
+}
+
+.dv-dock .dv-primary .dv-export {
+  inline-size: 100%;
+}
+
+@container dv-stage (max-width: 50rem) {
+  .dv-page {
+    padding: var(--space-4);
+  }
+}
+
+/* Short viewports keep the back bar and bottom Export dock to a single 2.75rem touch row. */
+html[data-frame-short] .dv-page-bar {
+  min-block-size: var(--touch-fixed);
+  padding-block: 0;
+}
+
+html[data-frame-short] .dv-back-btn {
+  min-block-size: var(--touch-fixed);
+  block-size: var(--touch-fixed);
+  padding-block: 0;
+}
+
+html[data-frame-short] .dv-dock {
+  justify-content: center;
+  block-size: calc(var(--touch-fixed) + 1px);
+  min-block-size: calc(var(--touch-fixed) + 1px);
+  padding-block: 0;
+  overflow: hidden;
+}
+
+html[data-frame-short] .dv-dock .dv-rail-foot {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+  inline-size: 100%;
+  min-block-size: var(--touch-fixed);
+  block-size: var(--touch-fixed);
+}
+
+html[data-frame-short] .dv-dock .dv-primary {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+html[data-frame-short] .dv-dock .dv-export {
+  min-block-size: var(--touch-fixed);
+  block-size: var(--touch-fixed);
+  padding-block: 0;
+}
+
+html[data-frame-short] .dv-dock .sys-status--list {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  padding-block: 0;
+}
+
+html[data-frame-short] .dv-dock .ui-disabled-note {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

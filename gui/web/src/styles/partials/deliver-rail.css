@@ -97,31 +97,10 @@
   padding-block: var(--space-3);
 }
 
-@container dv-stage (max-width: 50rem) {
-  .dv-wide {
-    grid-template-columns: minmax(0, 1fr);
-    grid-auto-rows: max-content;
-    align-content: start;
-    position: relative;
-    overflow-y: auto;
-    scroll-padding-block-end: var(--dv-foot-block-size, 0);
-  }
-
-  .dv-wide .dv-rail {
-    display: contents;
-  }
-
-  .dv-wide .dv-rail-list {
-    overflow-y: visible;
-  }
-
-  .dv-wide .dv-rail-foot {
-    position: sticky;
-    inset-block-end: 0;
-    z-index: 1;
-    order: 2;
-  }
-
+/* During the pre-unmount frame below 50rem, disable inner scrolling so useStageScroll
+ * (activeScrollHost) does not record transitional shrink/scroll-anchoring offsets. */
+@container dv-stage (inline-size < 50rem) {
+  .dv-wide .dv-rail-list,
   .dv-wide .dv-bench {
     overflow-y: visible;
   }

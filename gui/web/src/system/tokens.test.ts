@@ -115,6 +115,7 @@ const STACKED_EDIT_TOKENS = [
 ];
 
 const PREPARE_TOKENS = ["--prepare-list-min"];
+const DELIVER_TOKENS = ["--deliver-list-min"];
 // The host Record room's floor for the frame fit (useShortFrame).
 const RECORD_ROOM_TOKENS = ["--stage-record-room-min"];
 
@@ -170,6 +171,7 @@ describe("theme tokens.css", () => {
       ...PHONE_EDIT_TOKENS,
       ...TOUCH_FIXED_TOKENS,
       ...PREPARE_TOKENS,
+      ...DELIVER_TOKENS,
     ]);
     expect([...current.keys()].filter((name) => !known.has(name))).toEqual([]);
   });
@@ -197,6 +199,10 @@ describe("theme tokens.css", () => {
 
   it("keeps Prepare's list floor in rem, so it grows with the text", () => {
     expect(current.get("--prepare-list-min")).toEqual(["22rem"]);
+  });
+
+  it("keeps Deliver's list floor in rem, so it grows with the text", () => {
+    expect(current.get("--deliver-list-min")).toEqual(["20rem"]);
   });
 
   it("sums the phone chrome budget to 176px at a 16px root", () => {

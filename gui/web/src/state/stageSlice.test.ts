@@ -451,6 +451,10 @@ describe("stageSlice", () => {
     st().requestBenchFocus();
     const kept = {
       open: "chapters",
+      pageOpen: false,
+      personOpened: false,
+      fromFeed: false,
+      origin: null,
       expanded: { transcript: true, daw: false },
       readinessOpen: false,
       benchFocus: 2,
@@ -465,6 +469,10 @@ describe("stageSlice", () => {
     st().hydrate("/tmp/other.json", minimalProject());
     expect(st().deliverView).toEqual({
       open: null,
+      pageOpen: false,
+      personOpened: false,
+      fromFeed: false,
+      origin: null,
       expanded: { transcript: false, daw: false },
       readinessOpen: null,
       benchFocus: 0,
@@ -473,5 +481,37 @@ describe("stageSlice", () => {
     expect(Object.keys(localStorage)).not.toContainEqual(
       expect.stringContaining("deliverOutput"),
     );
+  });
+
+  it("openStage('deliver') keeps pageOpen unless returnToList is set", () => {
+    st().hydrate("/tmp/stage-a.json", minimalProject());
+    st().openStage("deliver");
+    st().setDeliverView({
+      open: "chapters",
+      pageOpen: true,
+      personOpened: true,
+      fromFeed: true,
+      origin: "edit",
+    });
+
+    st().openStage("deliver");
+    expect(st().deliverView).toMatchObject({
+      open: "chapters",
+      pageOpen: true,
+      personOpened: true,
+      fromFeed: true,
+      origin: "edit",
+      rowFocus: 0,
+    });
+
+    st().openStage("deliver", { returnToList: true });
+    expect(st().deliverView).toMatchObject({
+      open: "chapters",
+      pageOpen: false,
+      personOpened: false,
+      fromFeed: false,
+      origin: null,
+      rowFocus: 1,
+    });
   });
 });

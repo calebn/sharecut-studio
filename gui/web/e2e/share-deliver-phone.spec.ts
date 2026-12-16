@@ -947,23 +947,12 @@ for (const { cell, theme } of withAppearance(CELLS)) {
             await toast.getByRole("button", { name: "Dismiss" }).tap();
             await expect(toast).toBeHidden();
           }
-          expect(m.valueWhiteSpace.length).toBeGreaterThan(0);
-          expect
-            .soft(
-              m.valueWhiteSpace.filter((w) => w !== "pre-wrap"),
-              "fd-value keeps its line breaks",
-            )
-            .toEqual([]);
           expect
             .soft(
               m.controlMinInline.filter((w) => w < 2.75 * m.rootPx - 0.5),
               "Deliver controls keep the touch minimum width",
             )
             .toEqual([]);
-          const wraps = new Set(m.segmentedWrap);
-          expect(m.segmentedWrap.length).toBeGreaterThan(0);
-          if (rootPx === 16) expect.soft([...wraps]).toEqual(["nowrap"]);
-          else expect.soft([...wraps]).toEqual(["wrap"]);
           await region.scrollIntoViewIfNeeded();
           for (const button of await region
             .locator(".sys-link-side button:enabled")
@@ -992,6 +981,41 @@ for (const { cell, theme } of withAppearance(CELLS)) {
                 .toBe("");
             });
           }
+          // List-to-page puts each output on its own page; visit Feed and Episode to check wrapping too.
+          if (await toast.isVisible()) {
+            await toast.getByRole("button", { name: "Dismiss" }).tap();
+            await expect(toast).toBeHidden();
+          }
+          await page.locator(".dv-back-btn").tap();
+          await openDeliverOutput(page, "Show notes and feed");
+          const mFeed = await measureDeliver(page);
+          expect
+            .soft(mFeed.offenders, `feed offenders past ${mFeed.innerWidth}`)
+            .toEqual([]);
+          expect.soft(mFeed.scrollWidth).toBeLessThanOrEqual(mFeed.innerWidth);
+          expect(mFeed.valueWhiteSpace.length).toBeGreaterThan(0);
+          expect
+            .soft(
+              mFeed.valueWhiteSpace.filter((w) => w !== "pre-wrap"),
+              "fd-value keeps its line breaks",
+            )
+            .toEqual([]);
+          await page.locator(".dv-back-btn").tap();
+          await openDeliverOutput(page, "Episode file");
+          const mEpisode = await measureDeliver(page);
+          expect
+            .soft(
+              mEpisode.offenders,
+              `episode offenders past ${mEpisode.innerWidth}`,
+            )
+            .toEqual([]);
+          expect
+            .soft(mEpisode.scrollWidth)
+            .toBeLessThanOrEqual(mEpisode.innerWidth);
+          const wraps = new Set(mEpisode.segmentedWrap);
+          expect(mEpisode.segmentedWrap.length).toBeGreaterThan(0);
+          if (rootPx === 16) expect.soft([...wraps]).toEqual(["nowrap"]);
+          else expect.soft([...wraps]).toEqual(["wrap"]);
         });
       });
     });

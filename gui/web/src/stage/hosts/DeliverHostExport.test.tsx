@@ -295,7 +295,6 @@ describe("Export on the Deliver stage", () => {
       const readAtLufs = (lufs: number) => async () =>
         Response.json({ status: "available", settings: appliedAtLufs(lufs) });
       const page = () => {
-        if (shell === "phone") return screen;
         showOutput("episode");
         return bench();
       };

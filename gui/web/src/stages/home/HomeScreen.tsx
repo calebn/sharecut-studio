@@ -52,6 +52,7 @@ import {
   RETIRED_PROJECT_FILENAME,
 } from "../../utils/projectFile";
 import { OPEN_OTHER_QUERY_PARAM, projectUrl } from "../../utils/projectUrl";
+import { carryStagePrefs, removeStagePrefs } from "../../utils/stagePref";
 import { getTab, removeTab, setTab } from "../../utils/tabStorage";
 import { applySoundScanStart } from "../prepare/applySoundScanStart";
 import { HomeView } from "./HomeView";
@@ -179,7 +180,13 @@ async function forgetReplaced(
   opened: string,
 ): Promise<void> {
   if (replaces && replaces !== opened) {
-    await forgetRecentProject(replaces).catch(() => undefined);
+    try {
+      await forgetRecentProject(replaces);
+      carryStagePrefs(replaces, opened);
+      removeStagePrefs(replaces);
+    } catch {
+      /* best effort cleanup for stale card */
+    }
   }
 }
 
@@ -552,6 +559,7 @@ export function HomeScreen() {
     );
     try {
       await forgetRecentProject(id);
+      removeStagePrefs(id);
       if (name)
         setRemoved({
           text: `Removed from list: ${name}.`,

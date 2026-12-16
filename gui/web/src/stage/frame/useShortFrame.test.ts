@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  deliverListFloor,
   type FrameFitSizes,
   frameFolds,
   prepareListFloor,
@@ -223,5 +224,21 @@ describe("prepareListFloor", () => {
     expect(prepareListFloor("prepare", portrait, 0)).toBe(0);
     expect(prepareListFloor("prepare", portrait, Number.NaN)).toBe(0);
     expect(prepareListFloor("prepare", portrait, -1)).toBe(0);
+  });
+});
+
+describe("deliverListFloor", () => {
+  it("is the token on Deliver regardless of orientation", () => {
+    expect(deliverListFloor("deliver", 320)).toBe(320);
+    expect(deliverListFloor("deliver", 640)).toBe(640);
+  });
+
+  it("is nothing off Deliver or when invalid", () => {
+    for (const stage of ["record", "prepare", "edit", "review"]) {
+      expect(deliverListFloor(stage, 320)).toBe(0);
+    }
+    expect(deliverListFloor("deliver", 0)).toBe(0);
+    expect(deliverListFloor("deliver", Number.NaN)).toBe(0);
+    expect(deliverListFloor("deliver", -1)).toBe(0);
   });
 });

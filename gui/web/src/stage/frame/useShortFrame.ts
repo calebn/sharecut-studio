@@ -93,6 +93,12 @@ export function prepareListFloor(
   return Number.isFinite(tokenPx) && tokenPx > 0 ? tokenPx : 0;
 }
 
+/** Floor height for the Deliver list across portrait and landscape frames. */
+export function deliverListFloor(stage: string, tokenPx: number): number {
+  if (stage !== "deliver") return 0;
+  return Number.isFinite(tokenPx) && tokenPx > 0 ? tokenPx : 0;
+}
+
 const FOLD_ATTRIBUTE = "frameShort";
 
 export function isFrameFolded(): boolean {
@@ -122,18 +128,22 @@ function measureFit(frame: HTMLElement): FrameFitSizes {
     headerHeight: height(".stage-frame-header"),
     playerHeight: height(".stage-frame-player"),
     tabsHeight: height(".stage-frame-tabs"),
-    rowsHeight: height(".phone-edit-bar") + height(".edit-dock"),
+    rowsHeight:
+      height(".phone-edit-bar") + height(".edit-dock") + height(".dv-dock"),
     lanesMin: tokenHeightPx(
       frame,
       stage === "record"
         ? "--stage-record-room-min"
         : "--stage-stacked-lanes-min",
     ),
-    bodyMin: prepareListFloor(
-      stage,
-      { width: frameBox.width, height: frameBox.height },
-      tokenHeightPx(frame, "--prepare-list-min"),
-    ),
+    bodyMin:
+      stage === "deliver"
+        ? deliverListFloor(stage, tokenHeightPx(frame, "--deliver-list-min"))
+        : prepareListFloor(
+            stage,
+            { width: frameBox.width, height: frameBox.height },
+            tokenHeightPx(frame, "--prepare-list-min"),
+          ),
     laneAreaHeight: height(
       ".edit-workspace .edit-timeline-col, .phone-edit-lanes",
     ),
@@ -170,6 +180,7 @@ export function useShortFrame(frame: RefObject<HTMLElement | null>): boolean {
   const header = () => frame.current?.querySelector(".stage-frame-header");
   const player = () => frame.current?.querySelector(".stage-frame-player");
   const dock = () => frame.current?.querySelector(".edit-dock");
+  const deliverDock = () => frame.current?.querySelector(".dv-dock");
   // What a stage shows changes the fit (the Edit rows exist only on Edit) with
   // no resize of the frame, the header or the Player to report it.
   const shown = useDawStore((s) => `${s.stage}:${s.editSurface}`);
@@ -182,7 +193,7 @@ export function useShortFrame(frame: RefObject<HTMLElement | null>): boolean {
     if (folds) root.dataset[FOLD_ATTRIBUTE] = "";
     else delete root.dataset[FOLD_ATTRIBUTE];
   };
-  useResizeObserver([frame, header, player, dock], update);
+  useResizeObserver([frame, header, player, dock, deliverDock], update);
   useTriggerLayoutEffect(update, [frame, shown]);
   useEffect(
     () => () => {

@@ -3,6 +3,7 @@ import type {
   DeliverView,
   EditSurface,
   InviteGroup,
+  OutputId,
   ReviewSection,
   StageId,
   StageSheet,
@@ -81,6 +82,12 @@ type StageOpenOptions = {
   section?: ReviewSection;
   /** Open this sheet on the new stage. */
   sheet?: StageSheet;
+  /** Deep-linked Deliver output sub-page. */
+  output?: OutputId;
+  /** Originating stage when deep-linking into Deliver so back can return. */
+  from?: StageId;
+  /** True when re-selecting the Deliver stage should return an open page to landing. */
+  returnToList?: boolean;
 };
 
 export interface StageSliceState {
@@ -142,6 +149,10 @@ export interface StageSliceState {
 
 const DELIVER_VIEW_INITIAL: DeliverView = {
   open: null,
+  pageOpen: false,
+  personOpened: false,
+  fromFeed: false,
+  origin: null,
   expanded: { transcript: false, daw: false },
   readinessOpen: null,
   benchFocus: 0,
@@ -200,11 +211,39 @@ export const createStageSlice: StateCreator<
             }
           : s.stageViews;
       if (next === prev) {
+        const deliverPatch =
+          next === "deliver"
+            ? options.output
+              ? {
+                  deliverView: {
+                    ...s.deliverView,
+                    open: options.output,
+                    pageOpen: true,
+                    personOpened: true,
+                    fromFeed: false,
+                    origin: options.from ?? null,
+                    benchFocus: s.deliverView.benchFocus + 1,
+                  },
+                }
+              : !options.sheet && options.returnToList && s.deliverView.pageOpen
+                ? {
+                    deliverView: {
+                      ...s.deliverView,
+                      pageOpen: false,
+                      personOpened: false,
+                      fromFeed: false,
+                      origin: null,
+                      rowFocus: s.deliverView.rowFocus + 1,
+                    },
+                  }
+                : {}
+            : {};
         return {
           reviewSection: section,
           openSheet: sheet,
           inviteAt: null,
           stageViews,
+          ...deliverPatch,
           ...revealPatch,
           ...(next === "edit" ? {} : { pendingEditWordReveal: null }),
         };
@@ -240,6 +279,19 @@ export const createStageSlice: StateCreator<
             }
           : {}),
         stage: next,
+        ...(next === "deliver" && options.output
+          ? {
+              deliverView: {
+                ...s.deliverView,
+                open: options.output,
+                pageOpen: true,
+                personOpened: true,
+                fromFeed: false,
+                origin: options.from ?? null,
+                benchFocus: s.deliverView.benchFocus + 1,
+              },
+            }
+          : {}),
         editVisit: next === "edit" ? Symbol() : null,
         afterCut: null,
         reviewSection: section,

@@ -340,26 +340,34 @@ export async function openDeliverOutput(
   page: Page,
   title: string,
 ): Promise<void> {
-  if (await isPhoneShell(page)) return;
+  const heading = page
+    .getByRole("region", { name: "Output" })
+    .getByRole("heading", { level: 2, name: title });
+  const backBtn = deliverPage(page).locator(".dv-back-btn");
+  if ((await backBtn.isVisible()) && (await heading.isVisible())) {
+    return;
+  }
+  for (let i = 0; i < 3 && (await backBtn.isVisible()); i += 1) {
+    await backBtn.click();
+  }
   const row = deliverRow(page, title);
   await row.click();
-  await expect(row).toHaveAttribute("aria-current", "true");
+  await expect(heading).toBeVisible();
 }
 
 export async function showReadiness(page: Page): Promise<void> {
-  if (await isPhoneShell(page)) return;
   const toggle = deliverPage(page).locator(".dv-readiness-toggle");
-  if ((await toggle.getAttribute("aria-expanded")) === "true")
+  if ((await toggle.count()) === 0) return;
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") {
     await toggle.click();
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  }
 }
 
 export async function expandEpisodeRow(
   page: Page,
   title: "Transcript" | "Editable DAW session",
 ): Promise<void> {
-  if (await isPhoneShell(page)) return;
   await openDeliverOutput(page, "Episode file");
   const toggle = page
     .getByRole("region", { name: "Output" })
@@ -372,7 +380,9 @@ export async function expandEpisodeRow(
 }
 
 export function deliverBench(page: Page): Locator {
-  return page.locator(".dv-bench, .dv-page");
+  return page.locator(
+    ".dv-bench, .dv-page--sub, .dv-page:not(.dv-page--landing)",
+  );
 }
 
 export async function startExport(page: Page): Promise<void> {

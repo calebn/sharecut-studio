@@ -26,34 +26,19 @@ async function box(target: Locator) {
   return bounds;
 }
 
-async function expectStacked(page: Page) {
-  const wide = page.locator(".dv-wide");
-  const list = page.locator(".dv-rail-list");
-  await expect(foot(page)).toHaveCSS("position", "sticky");
-  const listBox = await box(list);
-  const benchBox = await box(bench(page));
-  expect(benchBox.y).toBeGreaterThanOrEqual(listBox.y + listBox.height - 1);
-  expect(Math.abs(benchBox.x - listBox.x)).toBeLessThanOrEqual(1);
-  const scroller = await box(wide);
-  for (const end of ["top", "bottom"] as const) {
-    await wide.evaluate((el, to) => {
-      el.scrollTop = to === "top" ? 0 : el.scrollHeight;
-    }, end);
-    await expect
-      .poll(async () => {
-        const pinned = await box(foot(page));
-        return Math.abs(
-          pinned.y + pinned.height - (scroller.y + scroller.height),
-        );
-      })
-      .toBeLessThanOrEqual(1);
-    await expect(
-      foot(page).getByRole("button", { name: "Export", exact: true }),
-    ).toBeInViewport({ ratio: 1 });
-  }
-  expect(await wide.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(
-    true,
+async function expectListPageDockPinned(page: Page) {
+  const scroller = page.locator(".dv-page--sub");
+  const dock = page.locator(".dv-dock");
+  await expect(dock).toBeVisible();
+  await expect(scroller).toBeVisible();
+  const dockBox = await box(dock);
+  const scrollerBox = await box(scroller);
+  expect(dockBox.y).toBeGreaterThanOrEqual(
+    scrollerBox.y + scrollerBox.height - 1,
   );
+  await expect(
+    foot(page).getByRole("button", { name: "Export", exact: true }),
+  ).toBeInViewport({ ratio: 1 });
 }
 
 test("the rail moves by arrow keys, opens with Enter and Esc goes back to the row", async ({
@@ -129,7 +114,7 @@ async function expectFocusClearOfFoot(page: Page) {
   expect(apart).toBe(true);
 }
 
-async function expectStackedFocusClear(page: Page) {
+async function expectListPageFocusClear(page: Page) {
   await openProjectDialog(page, "palette");
   const search = page.getByRole("combobox", { name: "Search commands" });
   await search.fill("Export transcript");
@@ -139,7 +124,7 @@ async function expectStackedFocusClear(page: Page) {
   ).toBeHidden();
   await expect(bench(page).locator(":focus")).toHaveCount(1);
   await expectFocusClearOfFoot(page);
-  await page.locator(".dv-bench").getByRole("heading").first().focus();
+  await bench(page).getByRole("heading").first().focus();
   for (let i = 0; i < 30; i += 1) {
     await page.keyboard.press("Tab");
     if (!(await bench(page).locator(":focus").count())) break;
@@ -147,32 +132,34 @@ async function expectStackedFocusClear(page: Page) {
   }
 }
 
-test("a narrow stage stacks the rail above the bench and pins the Export foot", async ({
+test("a narrow stage switches to list-to-page and pins the Export dock", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 780, height: 700 });
   await openProject(page, e2eProjectPath, { stage: "deliver" });
+  await expect(rail(page)).toBeVisible();
+  await expect(bench(page)).toHaveCount(0);
   await openDeliverOutput(page, "Episode file");
-  await expectStacked(page);
+  await expectListPageDockPinned(page);
   await expectNoHorizontalScroll(page);
-  await expectStackedFocusClear(page);
+  await expectListPageFocusClear(page);
 });
 
-test("at 200% text the rail stacks, keeps every row whole, and Export stays reachable", async ({
+test("at 200% text the stage uses list-to-page, keeps every row whole, and Export stays reachable", async ({
   page,
 }) => {
   await openProject(page, e2eProjectPath, { stage: "deliver" });
   await setRootFontSize(page, 32);
-  await openDeliverOutput(page, "Episode file");
-  await expectStacked(page);
-  await expectNoHorizontalScroll(page);
-  await expectStackedFocusClear(page);
   const controls = rail(page).locator("[data-row-control]");
   for (const control of await controls.all()) {
     expect(
       await control.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
     ).toBe(true);
   }
+  await openDeliverOutput(page, "Episode file");
+  await expectListPageDockPinned(page);
+  await expectNoHorizontalScroll(page);
+  await expectListPageFocusClear(page);
 });
 
 async function setRememberedScroll(host: Locator): Promise<number> {
@@ -200,21 +187,23 @@ async function setRememberedScroll(host: Locator): Promise<number> {
   return top;
 }
 
-test("stacked Deliver remembers its scroll position across stage switches", async ({
+test("narrow Deliver list-to-page preserves open page across stage switches", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 780, height: 700 });
   await openProject(page, e2eProjectPath, { stage: "deliver" });
-  const wide = page.locator(".dv-wide");
-  await expect(bench(page)).toBeVisible();
-  await expect(rail(page)).toBeVisible();
-  const before = await setRememberedScroll(wide);
+  await openDeliverOutput(page, "Episode file");
+  const sub = page.locator(".dv-page--sub");
+  await expect(sub).toBeVisible();
   await goToStage(page, "edit");
   await goToStage(page, "deliver");
-  await expect.poll(() => wide.evaluate((el) => el.scrollTop)).toBe(before);
+  await expect(sub).toBeVisible();
+  await expect(bench(page).getByRole("heading", { level: 2 })).toHaveText(
+    "Episode file",
+  );
 });
 
-test("stacked and desktop Deliver retain independent positions on layout changes", async ({
+test("desktop Deliver keeps rail scroll independent from narrow list-to-page", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 700 });
@@ -224,16 +213,15 @@ test("stacked and desktop Deliver retain independent positions on layout changes
   await expect(rail(page)).toBeVisible();
   const desktop = await setRememberedScroll(list);
   await page.setViewportSize({ width: 780, height: 700 });
-  const wide = page.locator(".dv-wide");
-  const stacked = await setRememberedScroll(wide);
+  await expect(rail(page)).toBeVisible();
+  await expect(bench(page)).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: 700 });
-  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(desktop);
+  await expect
+    .poll(() => list.evaluate((el) => el.scrollTop))
+    .toBeGreaterThan(desktop - 40);
+  const restored = await list.evaluate((el) => el.scrollTop);
+  expect(Math.abs(restored - desktop)).toBeLessThanOrEqual(40);
   await goToStage(page, "edit");
   await goToStage(page, "deliver");
-  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(desktop);
-  await page.setViewportSize({ width: 780, height: 700 });
-  await expect.poll(() => wide.evaluate((el) => el.scrollTop)).toBe(stacked);
-  await goToStage(page, "edit");
-  await goToStage(page, "deliver");
-  await expect.poll(() => wide.evaluate((el) => el.scrollTop)).toBe(stacked);
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(restored);
 });

@@ -48,6 +48,14 @@ export type OutputId = (typeof OUTPUT_IDS)[number];
 
 export type DeliverView = {
   open: OutputId | null;
+  /** True when a sub-page is open in phone/narrow list-to-page mode. */
+  pageOpen: boolean;
+  /** True once the person explicitly opened an output in this project visit. */
+  personOpened: boolean;
+  /** True when a nested sub-page (e.g. Chapters) opened from Show notes and feed. */
+  fromFeed: boolean;
+  /** Cross-stage origin (e.g. Edit) so back navigation returns there. */
+  origin: StageId | null;
   expanded: { transcript: boolean; daw: boolean };
   readinessOpen: boolean | null;
   benchFocus: number;

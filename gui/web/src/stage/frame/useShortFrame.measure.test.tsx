@@ -85,8 +85,10 @@ function sizeOf(el: Element): number {
   if (el.classList.contains("stage-frame-player")) return 80;
   if (el.classList.contains("phone-edit-bar")) return 60;
   if (el.classList.contains("edit-dock")) return el.childElementCount ? 60 : 0;
+  if (el.classList.contains("dv-dock")) return el.childElementCount ? 68 : 0;
   if (el.hasAttribute("data-folded")) return FRAME;
   const style = (el as HTMLElement).style.blockSize;
+  if (style.includes("--deliver-list-min")) return 320;
   if (style.includes("--stage-stacked-lanes-min")) return 200;
   if (style.includes("--stage-record-room-min")) return 250;
   if (style.includes("--phone-edit-rows-height")) return 60;
@@ -250,6 +252,28 @@ describe("useShortFrame dock height", () => {
 
     act(() => useDawStore.setState({ project: minimalProject() }));
     act(() => FakeResizeObserver.of(dock).fire(dock));
+    expect(frame.dataset.folded).toBe("yes");
+  });
+
+  it("counts .dv-dock and --deliver-list-min on Deliver", () => {
+    useDawStore.setState({ stage: "deliver", project: minimalProject() });
+    FRAME = 500;
+    function DeliverDockFrame() {
+      const ref = useRef<HTMLDivElement>(null);
+      const folded = useShortFrame(ref);
+      return (
+        <div ref={ref} data-folded={folded ? "yes" : "no"}>
+          <div className="stage-frame-header" />
+          <div className="stage-frame-player" />
+          <div className="dv-dock">
+            <button type="button">Export</button>
+          </div>
+        </div>
+      );
+    }
+    const { container } = render(<DeliverDockFrame />);
+    const frame = container.firstElementChild as HTMLElement;
+    // 60 header + 80 player + 68 dv-dock + 320 list floor = 528 > 500 -> folds
     expect(frame.dataset.folded).toBe("yes");
   });
 });

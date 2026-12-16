@@ -173,7 +173,7 @@ for (const viewport of PHONE_VIEWPORTS) {
         const deliver = deliverPage(page);
 
         await expect(deliver.getByText(/Starting export…/)).toBeVisible();
-        const cancel = deliver.getByRole("button", { name: "Cancel" });
+        const cancel = deliver.getByRole("button", { name: /^Cancel/ });
         await expect(cancel).toBeDisabled();
         const reason = deliver.getByText(CANCEL_REASON);
         await expect(reason).toBeVisible();

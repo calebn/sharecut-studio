@@ -118,6 +118,27 @@ describe("stage commands", () => {
     );
   });
 
+  it("re-selecting the active Deliver stage closes an open output page back to landing", async () => {
+    await execute("stage.deliver", { output: "chapters", from: "edit" });
+    expect(useDawStore.getState().deliverView).toMatchObject({
+      open: "chapters",
+      pageOpen: true,
+      personOpened: true,
+      origin: "edit",
+    });
+
+    const beforeRowFocus = useDawStore.getState().deliverView.rowFocus;
+    expect(await execute("stage.deliver")).toEqual({ status: "ok" });
+    expect(useDawStore.getState().deliverView).toMatchObject({
+      open: "chapters",
+      pageOpen: false,
+      personOpened: false,
+      fromFeed: false,
+      origin: null,
+      rowFocus: beforeRowFocus + 1,
+    });
+  });
+
   it("breaks the follow of the host when a control switches stage", async () => {
     useDawStore.setState({ followingClientId: "host-1" });
     await execute("stage.review", { section: "queue" });

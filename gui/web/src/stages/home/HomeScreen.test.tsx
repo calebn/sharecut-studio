@@ -47,6 +47,12 @@ import {
   HOME_VISITS_KEY,
 } from "../../utils/homeScreenHint";
 import { takeAutoRun, takeOpenStage } from "../../utils/openIntent";
+import {
+  readDeliverOutput,
+  readLastStage,
+  writeDeliverOutput,
+  writeLastStage,
+} from "../../utils/stagePref";
 import { writeSoundScanStart } from "../prepare/soundScan";
 import { HomeScreen, SETUP_DISMISSED_KEY } from "./HomeScreen";
 
@@ -2375,6 +2381,8 @@ describe("HomeScreen", () => {
     });
 
     it("removes the card from the list without touching the episode", async () => {
+      writeLastStage(EP, "deliver");
+      writeDeliverOutput(EP, "chapters");
       const user = userEvent.setup();
       render(<HomeScreen />);
       await user.click(
@@ -2386,10 +2394,14 @@ describe("HomeScreen", () => {
       expect(
         await screen.findByText("Your episodes will appear here."),
       ).toBeInTheDocument();
+      expect(readLastStage(EP)).toBeNull();
+      expect(readDeliverOutput(EP)).toBeNull();
       expect(open).not.toHaveBeenCalled();
     });
 
     it("restores a recent card from the server after removal fails", async () => {
+      writeLastStage(EP, "deliver");
+      writeDeliverOutput(EP, "feed");
       const user = userEvent.setup();
       const removal = deferred<void>();
       const refreshed = deferred<RecentProject[]>();
@@ -2430,6 +2442,8 @@ describe("HomeScreen", () => {
         }),
       ).toBeInTheDocument();
       expect(open).not.toHaveBeenCalled();
+      expect(readLastStage(EP)).toBe("deliver");
+      expect(readDeliverOutput(EP)).toBe("feed");
     });
   });
 

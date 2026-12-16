@@ -5,10 +5,13 @@ import { playheadScrollRegistry } from "../state/playheadScrollRegistry";
 import { stageRoleOf, stagesForRole } from "../state/stageRoutes";
 import {
   type EditSurface,
+  OUTPUT_IDS,
+  type OutputId,
   REVIEW_SECTIONS,
   type ReviewSection,
   STAGE_IDS,
   STAGE_SHEETS,
+  type StageId,
   type StageSheet,
 } from "../types/stage";
 import { toastCopy } from "../utils/toastCatalog";
@@ -33,6 +36,10 @@ const isStageSheet = (v: unknown): v is StageSheet =>
   (STAGE_SHEETS as readonly unknown[]).includes(v);
 const isEditSurface = (v: unknown): v is EditSurface =>
   v === "lanes" || v === "text";
+const isStageId = (v: unknown): v is StageId =>
+  (STAGE_IDS as readonly unknown[]).includes(v);
+const isOutputId = (v: unknown): v is OutputId =>
+  (OUTPUT_IDS as readonly unknown[]).includes(v);
 
 /** The status line of every amplitude change: the zoom commands and the View popover's field. */
 export function announceWaveformAmp(): void {
@@ -149,13 +156,26 @@ export function registerViewCommands(): void {
       const options = {
         ...(isReviewSection(section) ? { section } : {}),
         ...(isStageSheet(sheet) ? { sheet } : {}),
+        ...(stage === "deliver" && isOutputId(args.output)
+          ? { output: args.output }
+          : {}),
+        ...(stage === "deliver" && isStageId(args.from)
+          ? { from: args.from }
+          : {}),
       };
       const reselectEdit =
         stage === "edit" &&
         s.stage === "edit" &&
         !isEditSurface(args.surface) &&
         Object.keys(options).length === 0;
-      s.openStage(stage, options);
+      const reselectDeliver =
+        stage === "deliver" &&
+        s.stage === "deliver" &&
+        Object.keys(options).length === 0;
+      s.openStage(
+        stage,
+        reselectDeliver ? { ...options, returnToList: true } : options,
+      );
       if (reselectEdit && playheadScrollRegistry.scrollAllToPlayhead()) {
         s.announceStatus(toastCopy("view.scrolledToPlayhead"));
       }
