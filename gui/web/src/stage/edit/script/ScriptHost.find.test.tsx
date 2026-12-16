@@ -1,4 +1,10 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { submitDocumentCommand } from "../../../api/documentEdits";
@@ -11,6 +17,7 @@ import {
   COMMENTER_CAPABILITIES,
   clipRow,
   EDITOR_CAPABILITIES,
+  pendingEditView,
 } from "../../../test/fixtures";
 import {
   scriptUtterance,
@@ -20,6 +27,8 @@ import {
 import { ApiError } from "../../../utils/apiError";
 import { resetQueuedCutsForTests } from "./cutHits";
 import { ScriptHost } from "./ScriptHost";
+import { useScriptFind } from "./useScriptFind";
+import { useScriptModel } from "./useScriptModel";
 
 const preview = vi.hoisted(() => vi.fn());
 const replace = vi.hoisted(() => vi.fn());
@@ -1043,5 +1052,186 @@ describe("ScriptHost Find", () => {
     await openFind();
     await userEvent.type(findField(), "maya");
     expect(screen.getByRole("button", { name: "Cut all 1" })).toBeVisible();
+  });
+
+  it("matches, selects all and replaces all across an applied cut", async () => {
+    const boundary = {
+      id: "cut-uh",
+      track_id: "host",
+      left_clip_id: "left",
+      right_clip_id: "right",
+      timeline_join_sec: 1.4,
+      has_cutaway: true,
+      cutaway_source_start: 1.4,
+      cutaway_source_end: 2.0,
+      cutaway_word_ids: [
+        {
+          track_id: "host",
+          source_id: null,
+          word_index: -2,
+          text: "uh",
+          start: 1.4,
+          end: 1.8,
+        },
+      ],
+    };
+    seedScript({
+      project: {
+        clips: CLIPS,
+        edit_boundaries: [boundary],
+      },
+      utterances: [
+        scriptUtterance("host", "Maya", [
+          scriptWord("one", 0, 1.0, { timeline_end: 1.4 }),
+          scriptWord("uh", 1, 1.4, {
+            mappable: false,
+            timeline_start: null,
+            timeline_end: null,
+          }),
+          scriptWord("two", 2, 2.0, {
+            timeline_start: 1.4,
+            timeline_end: 1.8,
+          }),
+        ]),
+      ],
+    });
+    preview.mockResolvedValue({
+      matches: [
+        {
+          track_id: "host",
+          source_id: null,
+          start_word_index: 0,
+          end_word_index: 2,
+          before: "one two",
+          after: "one three",
+          start: 1.0,
+          end: 1.8,
+          retimes_words: false,
+        },
+      ],
+      count: 1,
+      skipped_words: 0,
+      preview_token: "tok-cut",
+    });
+    await openFind();
+    await userEvent.type(findField(), "one two");
+    expect(bar()).toHaveTextContent("1 of 1");
+    await userEvent.click(screen.getByRole("button", { name: "Select all 1" }));
+    const selection = useDawStore.getState().selection;
+    expect(selection?.kind).toBe("range");
+    if (selection?.kind === "range") {
+      expect(selection.target.intervals).toEqual([{ start: 1.0, end: 1.8 }]);
+    }
+    await userEvent.click(screen.getByRole("button", { name: "Show replace" }));
+    await userEvent.type(
+      screen.getByRole("textbox", { name: "Replace with" }),
+      "one three",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Replace all" }));
+    await waitFor(() =>
+      expect(replace).toHaveBeenCalledWith(
+        "/tmp/ep",
+        { search: "one two", replacement: "one three", match_case: false },
+        "tok-cut",
+      ),
+    );
+  });
+
+  it("skips a muted word overlapped by a pending edit in Find and Select all", async () => {
+    seedScript({
+      project: {
+        clips: CLIPS,
+        pending_edits: [
+          pendingEditView({
+            id: "pend-1",
+            track_id: "host",
+            track_ids: ["host"],
+            applied: false,
+            source_start: 1.0,
+            source_end: 2.0,
+          }),
+        ],
+      },
+      utterances: [
+        scriptUtterance("host", "Maya", [
+          scriptWord("so", 0, 0.5, { timeline_end: 0.9 }),
+          scriptWord("um", 1, 1.0, {
+            timeline_end: 1.4,
+            ignored: true,
+          }),
+          scriptWord("now", 2, 2.5, { timeline_end: 2.9 }),
+          scriptWord("um", 3, 3.0, { timeline_end: 3.4 }),
+        ]),
+      ],
+    });
+    await openFind();
+    await userEvent.type(findField(), "um");
+    expect(bar()).toHaveTextContent("1 of 1");
+    await userEvent.click(screen.getByRole("button", { name: "Select all 1" }));
+    const selection = useDawStore.getState().selection;
+    expect(selection?.kind).toBe("range");
+    if (selection?.kind === "range") {
+      expect(selection.target.intervals).toEqual([{ start: 3.0, end: 3.4 }]);
+    }
+    await userEvent.clear(findField());
+    await userEvent.type(findField(), "so now");
+    expect(bar()).toHaveTextContent("No matches");
+  });
+
+  it("deduplicates an utterance-straddling word for Find and Select all", async () => {
+    seedScript({
+      project: { clips: CLIPS },
+      utterances: [
+        scriptUtterance("host", "Maya", [
+          scriptWord("hello", 0, 1.0, { timeline_end: 1.4 }),
+          scriptWord("there", 1, 1.4, { timeline_end: 1.8 }),
+        ]),
+        scriptUtterance("host", "Maya", [
+          scriptWord("there", 1, 1.4, { timeline_end: 1.8 }),
+          scriptWord("friend", 2, 1.8, { timeline_end: 2.2 }),
+        ]),
+      ],
+    });
+    await openFind();
+    await userEvent.type(findField(), "there there");
+    expect(bar()).toHaveTextContent("No matches");
+    await userEvent.clear(findField());
+    await userEvent.type(findField(), "there friend");
+    expect(bar()).toHaveTextContent("1 of 1");
+    await userEvent.click(screen.getByRole("button", { name: "Select all 1" }));
+    const selection = useDawStore.getState().selection;
+    expect(selection?.kind).toBe("range");
+    if (selection?.kind === "range") {
+      expect(selection.target.intervals).toEqual([{ start: 1.4, end: 2.2 }]);
+    }
+  });
+
+  it("returns backend preview.count from replaceAll instead of frontend count", async () => {
+    seedScript();
+    preview.mockResolvedValue({
+      matches: [],
+      count: 7,
+      skipped_words: 1,
+      preview_token: "tok-preview-count",
+    });
+    const { result } = renderHook(() => {
+      const { model } = useScriptModel();
+      return useScriptFind(
+        model,
+        { current: null },
+        () => true,
+        () => {},
+      );
+    });
+    act(() => {
+      result.current.openBar();
+      result.current.setQuery("maya");
+      result.current.setReplaceText("Maia");
+    });
+    let replacedCount = 0;
+    await act(async () => {
+      replacedCount = await result.current.replaceAll();
+    });
+    expect(replacedCount).toBe(7);
   });
 });

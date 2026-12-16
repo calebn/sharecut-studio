@@ -166,6 +166,7 @@ type DraftWord = {
   lowConfidence: boolean;
   hallucination: boolean;
   locked: boolean;
+  muted: boolean;
   /** A cut preview or text-free seam: shown, never seeked or addressed. */
   cut: boolean;
 };
@@ -264,6 +265,7 @@ function cutWordsOf(
     lowConfidence: false,
     hallucination: false,
     locked: false,
+    muted: false,
     cut: true,
   }));
 }
@@ -332,6 +334,7 @@ export function buildScriptModel(input: ScriptModelInput): ScriptModel {
           lowConfidence: isLowConfidenceWord(word),
           hallucination: isSuspectHallucinationWord(word),
           locked: word.audibility_locked === true,
+          muted: Boolean(word.ignored || word.suppressed),
           cut: false,
         });
       }
@@ -436,6 +439,7 @@ export function buildScriptModel(input: ScriptModelInput): ScriptModel {
         ...(word.lowConfidence ? { lowConfidence: true } : {}),
         ...(word.hallucination ? { hallucination: true } : {}),
         ...(word.locked ? { locked: true } : {}),
+        ...(word.muted ? { muted: true } : {}),
       });
     }
     const startSec = draft.startSec ?? turnStart;

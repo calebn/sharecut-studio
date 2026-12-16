@@ -834,10 +834,11 @@ describe("buildScriptModel", () => {
     ).toBe(true);
   });
 
-  it("lets a suggestion win over muted", () => {
+  it("lets a suggestion win over muted while keeping unfindable muted state", () => {
     const flagged = utterance("host", "Maya", [
       word("a", 0, 1, { ignored: true }),
       word("b", 1, 2, { ignored: true }),
+      word("c", 2, 3),
     ]);
     const pending = [
       {
@@ -851,7 +852,10 @@ describe("buildScriptModel", () => {
     const words =
       buildScriptModel(input([flagged], { pending })).turns[0]?.words ?? [];
     expect(words[0]?.mark).toEqual({ kind: "muted" });
+    expect(words[0]?.muted).toBe(true);
     expect(words[1]?.mark).toEqual({ kind: "suggested", id: "p" });
+    expect(words[1]?.muted).toBe(true);
+    expect(words[2]?.muted).toBeUndefined();
   });
 
   it("falls back to one token when an utterance has no word timings", () => {

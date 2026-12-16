@@ -214,23 +214,52 @@ describe("findMatches", () => {
     ]);
   });
 
-  it("skips muted and cut words and does not run a phrase across them", () => {
+  it("skips muted words and breaks phrases on them while matching across applied cuts", () => {
     const turn: ScriptTurn = {
       ...first(SCRIPT_TURNS),
       words: [
-        { index: 0, text: "so" },
-        { index: 1, text: "um", mark: { kind: "cut", id: "c", seconds: 0.4 } },
-        { index: 2, text: "um", mark: { kind: "muted" } },
-        { index: 3, text: "um" },
-        { index: 4, text: "so" },
-        { index: 5, text: "um", mark: { kind: "suggested", id: "s" } },
+        { index: 0, text: "one" },
+        { index: 1, text: "uh", mark: { kind: "cut", id: "c1", seconds: 0.4 } },
+        { index: 2, text: "two" },
+        { index: 3, text: "um", mark: { kind: "muted" } },
+        { index: 4, text: "um" },
+        { index: 5, text: "so" },
+        {
+          index: 6,
+          text: "um",
+          mark: { kind: "suggested", id: "s1" },
+          muted: true,
+        },
+        { index: 7, text: "there" },
+        { index: 8, text: "so" },
+        { index: 9, text: "um", mark: { kind: "suggested", id: "s2" } },
       ],
     };
-    expect(findMatches([turn], "um", false)).toEqual([
-      { indices: [3] },
-      { indices: [5] },
+    expect(findMatches([turn], "one two", false)).toEqual([
+      { indices: [0, 2] },
     ]);
-    expect(findMatches([turn], "so um", false)).toEqual([{ indices: [4, 5] }]);
+    expect(findMatches([turn], "uh", false)).toEqual([]);
+    expect(findMatches([turn], "one uh", false)).toEqual([]);
+    expect(findMatches([turn], "um", false)).toEqual([
+      { indices: [4] },
+      { indices: [9] },
+    ]);
+    expect(findMatches([turn], "so um", false)).toEqual([{ indices: [8, 9] }]);
+    expect(findMatches([turn], "so there", false)).toEqual([]);
+  });
+
+  it("ignores duplicate copies of a word straddling two utterances", () => {
+    const turns = [
+      side("host:a:0", 0, "hello"),
+      side("host:a:1", 1, "there"),
+      side("host:a:1~2", 2, "there"),
+      side("host:a:2", 3, "friend"),
+    ];
+    expect(findMatches(turns, "there", false)).toEqual([{ indices: [1] }]);
+    expect(findMatches(turns, "there there", false)).toEqual([]);
+    expect(findMatches(turns, "hello there friend", false)).toEqual([
+      { indices: [0, 1, 3] },
+    ]);
   });
 
   it("finds hits on a long turn in well under a second", () => {

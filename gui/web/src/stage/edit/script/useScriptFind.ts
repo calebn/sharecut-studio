@@ -293,7 +293,7 @@ export function useScriptFind(
     announceStatus(
       toastCopy(result.queued ? "script.replaceQueued" : "script.replacedAll"),
     );
-    return replacementChanges(model.turns, matches, replaceText).length;
+    return preview.count;
   };
 
   return {

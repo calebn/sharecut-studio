@@ -59,6 +59,15 @@ def test_preview_never_matches_across_suppressed_or_ignored_words(minimal_projec
     assert preview.skipped_words == 3
 
 
+def test_preview_matches_across_applied_cut_when_cut_words_removed(minimal_project):
+    project = _project(minimal_project)
+    project.transcripts[0].words = [_word("one", 0), _word("two", 2)]
+    preview = plan_transcript_replacement(project, "one two", "one three").preview()
+    assert preview.count == 1
+    assert preview.matches[0].before == "one two"
+    assert preview.matches[0].after == "one three"
+
+
 def _workspace(path):
     ws = ProjectWorkspace.open(path)
     ws.project.tracks = _project(path).tracks
