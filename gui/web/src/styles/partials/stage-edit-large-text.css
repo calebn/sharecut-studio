@@ -46,13 +46,33 @@
   position: static;
   align-self: flex-end;
   flex: none;
-  margin-block: var(--space-1) var(--space-3);
+  margin-block: var(--space-1);
   margin-inline: var(--space-4);
+}
+
+.edit-workspace[data-text="large"] .edit-corner-btn {
+  min-inline-size: var(--touch-fixed);
+  min-block-size: var(--touch-fixed);
+  block-size: var(--touch-fixed);
+  padding-block: 0;
+  line-height: 1;
 }
 
 .edit-workspace[data-text="large"] .edit-corner-btn svg {
   inline-size: 1rem;
   block-size: 1rem;
+}
+
+.edit-workspace[data-text="large"] .sys-actions--floating > .sys-actions-row {
+  padding-inline: 0;
+}
+
+.edit-workspace[data-text="large"] .sys-actions-row > .sys-scope {
+  margin-inline-end: 0;
+}
+
+.edit-workspace[data-text="large"] .sys-actions-primary--floating {
+  margin-inline-start: 0;
 }
 
 .edit-workspace[data-text="large"] .sys-script-tool:not(.linkish) {

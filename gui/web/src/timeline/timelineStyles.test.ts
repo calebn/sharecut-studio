@@ -195,6 +195,12 @@ describe("timeline styles", () => {
 
   it("scales the corner and Script header icons with their buttons at large text, keeping a 44 px target", () => {
     const edit = partial("stage-edit-large-text.css");
+    const corner = rule(
+      edit,
+      '.edit-workspace[data-text="large"] .edit-corner-btn',
+    );
+    expect(corner).toMatch(/min-inline-size:\s*var\(--touch-fixed\)/);
+    expect(corner).toMatch(/block-size:\s*var\(--touch-fixed\)/);
     expect(
       rule(edit, '.edit-workspace[data-text="large"] .edit-corner-btn svg'),
     ).toMatch(/inline-size:\s*1rem/);
@@ -204,6 +210,12 @@ describe("timeline styles", () => {
     );
     expect(tool).toMatch(/min-inline-size:\s*var\(--touch-fixed\)/);
     expect(tool).toMatch(/block-size:\s*var\(--touch-fixed\)/);
+    expect(
+      rule(
+        edit,
+        '.edit-workspace[data-text="large"] .sys-actions--floating > .sys-actions-row',
+      ),
+    ).toMatch(/padding-inline:\s*0/);
   });
 
   it("lets the corner join the column below the lanes only when the Edit workspace marks it", () => {

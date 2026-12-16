@@ -24,7 +24,7 @@ from podcast_mcp.ingest.manifest import IngestManifest
 from podcast_mcp.util.pcm_stream import NoAudioDecodedError
 
 RATE = 8000
-EBUR128 = ("-af", "ebur128=framelog=info", "-f", "null", "-")
+EBUR128 = ("-vn", "-af", "ebur128=framelog=info", "-f", "null", "-")
 STREAMS = ["st.mkv", "kid.ogg", "two_b.mkv"]
 
 

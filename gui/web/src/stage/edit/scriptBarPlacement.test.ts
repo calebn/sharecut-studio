@@ -406,6 +406,30 @@ describe("placeScriptBar", () => {
     expect(meets(bar, findBar)).toBe(false);
     expect(meets(bar, headerAndFind)).toBe(false);
   });
+
+  it("caps a pinned wide bar short of the Script pane even when the scrolled word leaves stacked empty", () => {
+    const pad = SPACE * 2;
+    const scrolledOff = box(709, 158, 132, 228);
+    const region = box(729, 298, 427, 394);
+    const at = placeScriptBar(
+      input({
+        pinned: true,
+        selection: scrolledOff,
+        header: box(729, 209, 427, 89),
+        region,
+        panel: { width: 1068, height: 90 },
+        viewport: { left: 0, top: 0, width: 1180, height: 820 },
+        corner: box(140, 638, 540, 62),
+        avoidStart: 200,
+        margin: pad,
+        gap: pad,
+        avoid: [scrolledOff],
+      }),
+    );
+    expect(at.side).toBe("dock");
+    expect(at.left).toBe(216);
+    expect(at.left + at.maxWidth).toBeLessThanOrEqual(region.left - pad);
+  });
 });
 
 describe("placeClearOfExclusion", () => {

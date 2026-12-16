@@ -112,7 +112,14 @@ export function placeScriptBar(input: ScriptBarInput): AnchoredPlacement {
     ? clampTop(corner.top - gap - height)
     : clampTop(Math.max(region.top + margin, region.bottom - margin - height));
   const flush = hasCorner ? corner.right - width : beside;
-  const sides = (input.avoid ?? []).filter(
+  const sidePane =
+    pinned &&
+    region.left > clearOfHeaders &&
+    region.right <= rightLimit + margin &&
+    region.top < stacked + height &&
+    region.bottom > stacked;
+  const sideGuards = [...(input.avoid ?? []), ...(sidePane ? [region] : [])];
+  const sides = sideGuards.filter(
     (box) => box.top < stacked + height && box.bottom > stacked,
   );
   const awayFrom = Math.min(Infinity, ...sides.map((box) => box.left));
@@ -158,7 +165,7 @@ export function placeScriptBar(input: ScriptBarInput): AnchoredPlacement {
     (spot) =>
       spot.left >= clearOfHeaders &&
       spot.left + width <= rightLimit &&
-      !meets(spot.left, spot.top, input.avoid ?? []),
+      !meets(spot.left, spot.top, sideGuards),
   );
   const room = awayFrom - gap - clearOfHeaders;
   const cappedWide = Math.min(room, maxWidth);
