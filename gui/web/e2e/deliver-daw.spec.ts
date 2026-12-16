@@ -10,6 +10,7 @@ import { withShareableProject } from "./shareableProject";
 import {
   expandEpisodeRow,
   goToStage,
+  openDeliverOutput,
   openProject,
   openProjectDialog,
   openProjectWithPreparedPlayback,
@@ -52,6 +53,7 @@ for (const viewport of [
       async (projectPath) => {
         await openProjectWithPreparedPlayback(page, projectPath);
         await goToStage(page, "deliver");
+        await openDeliverOutput(page, "Episode file");
         await expandEpisodeRow(page, "Editable DAW session");
         const saved = fs.readFileSync(projectPath);
         const section = page.getByRole("region", {

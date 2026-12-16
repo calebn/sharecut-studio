@@ -226,7 +226,10 @@ describe("Deliver wide layout", () => {
   it.each(["wide", "phone"] as const)(
     "focuses the current blank chapter on %s without writing",
     async (layout) => {
-      resetDeliverView({ open: "feed" });
+      resetDeliverView({
+        open: "feed",
+        ...(layout === "phone" ? { pageOpen: true, personOpened: true } : {}),
+      });
       const onChapters = vi.fn();
       const onOpenSource = vi.fn();
       const view = {
@@ -308,7 +311,8 @@ describe("Deliver wide layout", () => {
     expect(onChapters).not.toHaveBeenCalled();
   });
 
-  it("delegates the phone chapter source action to the existing host callback", async () => {
+  it("pushes Chapters from Show notes and feed on phone with a back bar to Show notes and feed", async () => {
+    resetDeliverView({ open: "feed", pageOpen: true, personOpened: true });
     const onOpenSource = vi.fn();
     renderWide({
       layout: "phone",
@@ -317,7 +321,15 @@ describe("Deliver wide layout", () => {
     await userEvent.click(
       screen.getAllByRole("button", { name: /^Edit chapters/ })[0]!,
     );
-    expect(onOpenSource).toHaveBeenCalledWith("chapters");
+    expect(onOpenSource).not.toHaveBeenCalled();
+    expect(benchTitle()).toHaveTextContent("Chapters");
+    await userEvent.click(
+      screen.getByRole("button", { name: "Back to Show notes and feed" }),
+    );
+    expect(benchTitle()).toHaveTextContent("Show notes and feed");
+    expect(
+      screen.getByRole("button", { name: "Back to Deliver" }),
+    ).toBeVisible();
   });
 
   it("delegates other feed sources to the host callback", async () => {

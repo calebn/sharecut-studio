@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDawStore } from "../../state/dawStore";
-import type { OutputId } from "../../types/stage";
+import type { OutputId, StageId } from "../../types/stage";
 import { readDeliverOutput, writeDeliverOutput } from "../../utils/stagePref";
 import { toastCopy } from "../../utils/toastCatalog";
 import { outputFactsOf, resolveOpen, wholeEpisodeFacts } from "./outputFacts";
@@ -53,8 +53,18 @@ export function useDeliverOutputs({
     setDeliverView({ open });
   }, [enabled, open, view.open, setDeliverView]);
   const openOutput = useCallback(
-    (id: OutputId, focusBench = false) => {
-      setDeliverView({ open: id });
+    (
+      id: OutputId,
+      focusBench = false,
+      extra?: { fromFeed?: boolean; origin?: StageId | null },
+    ) => {
+      setDeliverView({
+        open: id,
+        pageOpen: true,
+        personOpened: true,
+        fromFeed: extra?.fromFeed ?? false,
+        origin: extra?.origin ?? null,
+      });
       if (projectPath) writeDeliverOutput(projectPath, id);
       if (focusBench) requestBenchFocus();
     },

@@ -160,7 +160,7 @@ test("at 200% text a loaded Prepare keeps at least half the phone screen for its
 test("at 200% text the stage tabs that stay do not touch", async ({ page }) => {
   await openProject(page, e2eProjectPath, { stage: "prepare" });
   await setRootFontSize(page, 32);
-  await goToStage(page, "deliver");
+  await goToStage(page, "review");
   await expect(page.locator(".stage-frame-tabs")).toBeVisible();
   const gaps = await labelGaps(page);
   expect(gaps).toHaveLength(4);

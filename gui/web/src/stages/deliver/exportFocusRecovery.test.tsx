@@ -170,20 +170,20 @@ describe("Deliver export keyboard focus recovery", () => {
     );
   });
 
-  it("renders one ExportButton in the phone foot and recovers focus across Export -> Cancel -> Reveal", () => {
+  it("renders one ExportButton in the phone dock and recovers focus across Export -> Cancel -> Reveal", () => {
     const files = exportedFilesOf(REQUEST, "reveal");
     const { container, rerenderStage } = renderStage({
       layout: "phone",
       files,
     });
     expect(container.querySelectorAll(".dv-export")).toHaveLength(1);
-    expect(container.querySelector(".dv-foot .dv-export")).not.toBeNull();
+    expect(container.querySelector(".dv-dock .dv-export")).not.toBeNull();
 
     const exportBtn = screen.getByRole("button", { name: /^Export$/ });
     exportBtn.focus();
     rerenderStage({ exportState: RUNNING, files });
     expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: "Cancel" }),
+      screen.getByRole("button", { name: "Cancel export" }),
     );
 
     rerenderStage({ exportState: DONE, files });

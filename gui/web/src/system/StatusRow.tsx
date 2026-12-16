@@ -67,6 +67,7 @@ export type StatusRowProps = StatusRowBase & {
   onToggle?: () => void;
   onOpen?: never;
   current?: never;
+  rovingCurrent?: never;
   pill?: never;
   describedBy?: never;
 };
@@ -76,6 +77,7 @@ export type OpenedBy = "keyboard" | "pointer";
 type StatusRowControlProps = StatusRowBase & {
   onOpen: (by: OpenedBy) => void;
   current?: boolean;
+  rovingCurrent?: boolean;
   pill?: ReactNode;
   describedBy?: string;
   children?: never;
@@ -90,6 +92,7 @@ const isRtl = (el: Element) =>
 export function StatusRow({
   onOpen,
   current = false,
+  rovingCurrent,
   pill,
   describedBy,
   state,
@@ -140,7 +143,8 @@ export function StatusRow({
             type="button"
             className="sys-status-text sys-status-toggle"
             data-row-control
-            tabIndex={current ? 0 : -1}
+            tabIndex={(rovingCurrent ?? current) ? 0 : -1}
+            data-roving-current={rovingCurrent ? "true" : undefined}
             aria-current={current ? "true" : undefined}
             aria-describedby={describedBy}
             onClick={(event) =>

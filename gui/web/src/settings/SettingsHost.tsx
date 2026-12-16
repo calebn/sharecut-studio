@@ -27,6 +27,7 @@ import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import { ApiError, errorMessage } from "../utils/apiError";
 import { projectUrl } from "../utils/projectUrl";
+import { carryStagePrefs } from "../utils/stagePref";
 import { SettingsSheet } from "./SettingsSheet";
 
 /** The folder that holds a project file, for either path separator. */
@@ -238,6 +239,7 @@ export function SettingsHost() {
           }
         });
         setConfirmedMove({ from: projectPath, to: destination });
+        carryStagePrefs(projectPath, destination);
         openEpisode(destination);
       } catch (error) {
         if (error instanceof MoveOutcomeUnknown && chosen !== null) {

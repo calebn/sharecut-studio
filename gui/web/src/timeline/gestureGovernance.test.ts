@@ -283,8 +283,8 @@ const SRC_ARROW_ALLOWLIST: Record<string, string> = {
   "keymap/registry.ts": "the keymap rows that bind the arrows",
   "system/StatusRow.tsx":
     "a rail row's control opens its output with the inline-forward arrow, the tree pattern's expand; it edits nothing",
-  "stages/deliver/DeliverWide.tsx":
-    "the bench title goes back to its rail row with Escape or the inline-back arrow, the tree pattern's collapse; it edits nothing",
+  "stages/deliver/deliverBenchHeading.ts":
+    "Deliver bench headings and sub-pages return to the rail/landing row with Escape or the inline-back arrow, the tree pattern's collapse; it edits nothing",
   "keymap/sharedKeyOrder.ts":
     "the order the keymap tries the commands that share an arrow key",
   "system/SuggestionWaveform.tsx":

@@ -21,8 +21,11 @@ export function useRovingRows(
   const reset = useCallback(() => {
     const controls = controlsIn(root.current);
     const current =
-      controls.find((c) => c.getAttribute("aria-current") === "true") ??
-      controls[0];
+      controls.find(
+        (c) =>
+          c.getAttribute("aria-current") === "true" ||
+          c.dataset.rovingCurrent === "true",
+      ) ?? controls[0];
     for (const control of controls)
       control.tabIndex = control === current ? 0 : -1;
   }, [root]);

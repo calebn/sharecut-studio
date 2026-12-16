@@ -25,11 +25,16 @@ describe("Deliver layout and empty-state spacing styles", () => {
     );
   });
 
-  it("gives the phone Deliver footer a surface and top divider above scrolled content", () => {
+  it("gives the phone Deliver footer and export dock a surface and top divider above scrolled content", () => {
     const stage = read("deliver-stage.css");
     const foot = ruleBody(stage, '.dv-stage[data-layout="phone"] .dv-foot');
     expect(foot).toMatch(/border-block-start:\s*1px solid/);
     expect(foot).toMatch(/background:\s*var\(--color-bg-surface\)/);
+
+    const page = read("deliver-page.css");
+    const dock = ruleBody(page, ".dv-dock");
+    expect(dock).toMatch(/border-block-start:\s*1px solid/);
+    expect(dock).toMatch(/background:\s*var\(--color-bg-surface\)/);
   });
 
   it("separates inline empty-state hint text from action children with flex gap", () => {

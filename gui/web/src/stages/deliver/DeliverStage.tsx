@@ -1,20 +1,34 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { mountDeliverChapterAdd } from "../../commands/deliverChapterAdd";
+import { runPointerCommand } from "../../commands/pointer";
 import { useNowSec } from "../../hooks/useNowSec";
 import { useSystemShareUrl } from "../../hooks/useSystemShareUrl";
+import {
+  type ShellHistoryPageTarget,
+  useShellHistory,
+} from "../../stage/frame/useShellHistory";
 import { useDawStore } from "../../state/dawStore";
 import { Cover } from "../../system/Cover";
 import { Player } from "../../system/Player";
 import { Skeleton } from "../../system/Skeleton";
 import { StageHandoff } from "../../system/StageHandoff";
-import type { OutputId } from "../../types/stage";
+import type { OutputId, StageId } from "../../types/stage";
 import { Toast } from "../../ui";
 import { useKeepFocusInView } from "../../ui/useKeepFocusInView";
 import { ChaptersList } from "./ChaptersList";
 import { ClipsRow } from "./ClipsRow";
+import { DeliverListToPage } from "./DeliverListToPage";
 import { DeliverRail } from "./DeliverRail";
 import { DeliverSection } from "./DeliverSection";
 import { DeliverWide } from "./DeliverWide";
+import { dismissOpenOverlay, hasOpenOverlay } from "./deliverBenchHeading";
 import { afterExportOf } from "./deliverFiles";
 import {
   currentExportState,
@@ -26,12 +40,9 @@ import {
 } from "./deliverLogic";
 import type { DeliverStageProps } from "./deliverStageProps";
 import { EpisodeBench } from "./EpisodeBench";
-import { EpisodeFile } from "./EpisodeFile";
-import { ExportButton } from "./ExportButton";
 import { ExportFoot } from "./ExportFoot";
 import { FeedBench } from "./FeedBench";
 import { feedSummary } from "./feedLogic";
-import { LastExportRow } from "./LastExportRow";
 import { OUTPUT_TITLE, type OutputVerbId } from "./outputLogic";
 import { Readiness } from "./Readiness";
 import { TranscriptSection } from "./TranscriptSection";
@@ -39,6 +50,7 @@ import { useChapterEdits } from "./useChapterEdits";
 import { useClipEdits } from "./useClipEdits";
 import { useDeliverNotices } from "./useDeliverNotices";
 import { copyShowNotes, useDeliverOutputs } from "./useDeliverOutputs";
+import { useDeliverPageMode } from "./useDeliverPageMode";
 import { useEpisodeSettings } from "./useEpisodeSettings";
 import { useFocusRecovery } from "./useFocusRecovery";
 
@@ -120,7 +132,7 @@ export function DeliverStage({
   const inFlight = useRef(false);
   const listenHeading = useRef<HTMLHeadingElement>(null);
   const keepFocusInView = useKeepFocusInView();
-  const phone = layout === "phone";
+  const { pageMode } = useDeliverPageMode(rootEl, layout);
   const canShareLink = useSystemShareUrl();
   const loading = state === "loading";
   const starts = useMemo(() => sentenceStarts(words), [words]);
@@ -152,12 +164,13 @@ export function DeliverStage({
   );
   const shownState = currentExportState(scopedExport, request);
   const exporting = shownState.phase === "running";
-  const nowSec = useNowSec(!phone && lastExportNowMs === undefined);
-  const readinessOpen = useDawStore((s) => s.deliverView.readinessOpen);
+  const nowSec = useNowSec(!guest && lastExportNowMs === undefined);
+  const deliverView = useDawStore((s) => s.deliverView);
+  const readinessOpen = deliverView.readinessOpen;
   const setDeliverView = useDawStore((s) => s.setDeliverView);
   const feedData = feed?.data;
   const outputs = useDeliverOutputs({
-    enabled: !phone && !guest && state !== "error",
+    enabled: !guest && state !== "error",
     projectPath,
     whole: {
       exportState,
@@ -226,6 +239,109 @@ export function DeliverStage({
     return mountDeliverChapterAdd(() => addRef.current?.());
   }, [canAdd]);
 
+  const activePageOutput =
+    deliverView.pageOpen && deliverView.personOpened && outputs.open
+      ? outputs.open
+      : null;
+  const pageTarget = useMemo<ShellHistoryPageTarget | null>(
+    () =>
+      activePageOutput
+        ? {
+            output: activePageOutput,
+            from: deliverView.origin,
+            depth: deliverView.fromFeed ? 2 : 1,
+          }
+        : null,
+    [activePageOutput, deliverView.origin, deliverView.fromFeed],
+  );
+  const syncNavigation = useCallback(
+    (target: ShellHistoryPageTarget | null) => {
+      const current = useDawStore.getState().deliverView;
+      if (target === null) {
+        if (current.origin === "edit" && !current.fromFeed) {
+          setDeliverView({
+            pageOpen: false,
+            personOpened: false,
+            fromFeed: false,
+            origin: null,
+          });
+          runPointerCommand("stage.edit");
+          return;
+        }
+        setDeliverView({
+          pageOpen: false,
+          personOpened: false,
+          fromFeed: false,
+          origin: null,
+          rowFocus: current.rowFocus + 1,
+        });
+        return;
+      }
+      setDeliverView({
+        open: target.output,
+        pageOpen: true,
+        personOpened: true,
+        fromFeed: target.depth > 1,
+        origin: target.from,
+        benchFocus: current.benchFocus + 1,
+      });
+    },
+    [setDeliverView],
+  );
+  const returnToList = useCallback(
+    ({ fromFeed, origin }: { fromFeed: boolean; origin: StageId | null }) => {
+      const current = useDawStore.getState().deliverView;
+      if (origin === "edit" && !fromFeed) {
+        setDeliverView({
+          pageOpen: false,
+          personOpened: false,
+          fromFeed: false,
+          origin: null,
+        });
+        return;
+      }
+      if (fromFeed) {
+        setDeliverView({
+          open: "feed",
+          pageOpen: true,
+          personOpened: true,
+          fromFeed: false,
+          origin: null,
+          benchFocus: current.benchFocus + 1,
+        });
+        return;
+      }
+      setDeliverView({
+        pageOpen: false,
+        personOpened: false,
+        fromFeed: false,
+        origin: null,
+        rowFocus: current.rowFocus + 1,
+      });
+    },
+    [setDeliverView],
+  );
+  const history = useShellHistory({
+    active: canAdd && pageMode,
+    page: pageTarget,
+    hasOpenOverlay,
+    onDismissOverlay: dismissOpenOverlay,
+    onNavigate: syncNavigation,
+  });
+  useEffect(() => {
+    let prevStage = useDawStore.getState().stage;
+    let prevPath = useDawStore.getState().projectPath;
+    return useDawStore.subscribe((next) => {
+      const stageLeft = prevStage === "deliver" && next.stage !== "deliver";
+      const projectChanged = next.projectPath !== prevPath;
+      prevStage = next.stage;
+      prevPath = next.projectPath;
+      if ((stageLeft || projectChanged) && history.pushedDepth() > 0) {
+        history.consumeAll();
+      }
+    });
+  }, [history]);
+
   if (guest) {
     return (
       <div className="dv-stage" data-layout={layout}>
@@ -254,12 +370,10 @@ export function DeliverStage({
 
   const rows = readinessRows(facts);
   const handoff = reviewHandoff(facts);
-  addRef.current = phone
-    ? chapterEdits.add
-    : () => {
-        outputs.openOutput("chapters");
-        chapterEdits.add();
-      };
+  addRef.current = () => {
+    outputs.openOutput("chapters", pageMode);
+    chapterEdits.add();
+  };
   const sharedState = loading ? "loading" : "ready";
   const transcriptPart = transcript ? (
     <TranscriptSection
@@ -267,7 +381,7 @@ export function DeliverStage({
       files={files}
       filesRunning={exporting}
       state={sharedState}
-      compact={phone}
+      compact={pageMode}
     />
   ) : null;
   const chaptersPart = (
@@ -313,8 +427,8 @@ export function DeliverStage({
         ) : (
           listen({
             highlight: !isPart && shownState.phase === "done" && !namedFiles,
-            phone,
-            share: phone && canShareLink,
+            phone: pageMode,
+            share: pageMode && canShareLink,
             returnFocus: () => listenHeading.current,
           })
         )}
@@ -323,6 +437,8 @@ export function DeliverStage({
   const lastExport = loading
     ? null
     : { files, running: exporting, nowMs: lastExportNowMs };
+  const isFeedPage =
+    pageMode && deliverView.pageOpen && outputs.open === "feed";
   const feedPart = feed ? (
     <FeedBench
       {...feed}
@@ -334,11 +450,11 @@ export function DeliverStage({
           chapterAt !== undefined &&
           chapterEdits.focusUntitledTitleAt(chapterAt)
         ) {
-          if (!phone) outputs.openOutput("chapters");
+          outputs.openOutput("chapters", false, { fromFeed: isFeedPage });
           return;
         }
-        if (!guest && !phone && owner === "chapters")
-          outputs.openOutput("chapters", true);
+        if (!guest && owner === "chapters")
+          outputs.openOutput("chapters", true, { fromFeed: isFeedPage });
         else feed.onOpenSource(owner);
       }}
     />
@@ -395,70 +511,101 @@ export function DeliverStage({
     onKeyDownCapture: notices.dropCarried,
   };
 
-  if (!phone) {
-    const benches: Record<OutputId, ReactNode> = {
-      episode: (
-        <EpisodeBench
-          episode={episode}
-          lastExport={lastExport}
-          transcript={transcriptPart}
-          dawSession={dawSession}
-        />
-      ),
-      chapters: chaptersPart,
-      listen: listenPart,
-      feed: feedPart,
-      clips: clipsPart,
-    };
-    const onVerb = (id: OutputVerbId) => {
-      if (id === "add-chapter") addRef.current?.();
-      else if (id === "find-clips") {
-        onFindClips();
-        outputs.openOutput("clips", true);
-      } else if (id === "copy-notes")
-        void copyShowNotes(feed?.data.served?.view.notesHtml ?? "");
-      else if (id === "retry-feed") feed?.data.refresh();
-      else onOutputVerb?.(id);
-    };
+  const benches: Record<OutputId, ReactNode> = {
+    episode: (
+      <EpisodeBench
+        episode={episode}
+        lastExport={lastExport}
+        transcript={transcriptPart}
+        dawSession={dawSession}
+      />
+    ),
+    chapters: chaptersPart,
+    listen: listenPart,
+    feed: feedPart,
+    clips: clipsPart,
+  };
+  const onVerb = (id: OutputVerbId) => {
+    if (id === "add-chapter") addRef.current?.();
+    else if (id === "find-clips") {
+      onFindClips();
+      outputs.openOutput("clips", true);
+    } else if (id === "copy-notes")
+      void copyShowNotes(feed?.data.served?.view.notesHtml ?? "");
+    else if (id === "retry-feed") feed?.data.refresh();
+    else onOutputVerb?.(id);
+  };
+  const readinessEl = (
+    <Readiness
+      variant="rail"
+      rows={rows}
+      state={sharedState}
+      onFix={onFix}
+      open={readinessOpen}
+      onToggle={(open) => setDeliverView({ readinessOpen: open })}
+    />
+  );
+  const footEl = (
+    <ExportFoot
+      exportState={shownState}
+      blocker={blocker}
+      after={after}
+      showShortcut={!isPart}
+      onExport={() => {
+        setDeliverView({
+          open: "episode",
+          pageOpen: true,
+          personOpened: true,
+          fromFeed: false,
+          origin: null,
+        });
+        startExport();
+      }}
+      onCancel={onCancel}
+    />
+  );
+
+  if (pageMode) {
     return (
       <div {...stageProps}>
-        <DeliverWide
-          open={outputs.open}
+        <DeliverListToPage
+          open={deliverView.pageOpen ? outputs.open : null}
+          personOpened={deliverView.pageOpen && deliverView.personOpened}
+          fromFeed={deliverView.fromFeed}
+          origin={deliverView.origin}
           busy={loading}
-          benchTitle={outputs.open === "feed" ? OUTPUT_TITLE.feed : undefined}
-          readiness={
-            <Readiness
-              variant="rail"
-              rows={rows}
-              state={sharedState}
-              onFix={onFix}
-              open={readinessOpen}
-              onToggle={(open) => setDeliverView({ readinessOpen: open })}
-            />
+          benchTitle={
+            activePageOutput === "feed" ? OUTPUT_TITLE.feed : undefined
           }
+          pageRef={keepFocusInView}
+          history={history}
+          readiness={readinessEl}
           rail={
             <DeliverRail
               rows={outputs.rows}
               next={outputs.next}
-              open={outputs.open}
-              onOpen={(id, by) => outputs.openOutput(id, by === "keyboard")}
+              open={null}
+              rovingOpen={outputs.open ?? outputs.next ?? "episode"}
+              onOpen={(id) => outputs.openOutput(id, true)}
               onVerb={onVerb}
             />
           }
-          foot={
-            <ExportFoot
-              exportState={shownState}
-              blocker={blocker}
-              after={after}
-              showShortcut={!isPart}
-              onExport={() => {
-                setDeliverView({ open: "episode" });
-                startExport();
-              }}
-              onCancel={onCancel}
-            />
+          handoff={
+            handoff && !loading ? (
+              <div className="dv-handoff">
+                <StageHandoff
+                  stage="review"
+                  label={handoff.label}
+                  size={48}
+                  keyHint={false}
+                  onActivate={() => onFix("review", handoff.target)}
+                />
+              </div>
+            ) : null
           }
-          bench={outputs.open ? benches[outputs.open] : null}
+          dock={footEl}
+          bench={activePageOutput ? benches[activePageOutput] : null}
+          onReturnToList={returnToList}
         />
         <div className="dv-foot">
           {toastPart}
@@ -470,47 +617,24 @@ export function DeliverStage({
 
   return (
     <div {...stageProps}>
-      <section
-        ref={keepFocusInView}
-        className="dv-page"
-        aria-label="Deliver"
-        aria-busy={loading || undefined}
-      >
-        <Readiness rows={rows} state={sharedState} onFix={onFix} />
-        <div className="dv-columns">
-          <div className="dv-col">
-            <EpisodeFile {...episode} dock />
-            {dawSession}
-          </div>
-          <div className="dv-col">
-            {listenPart}
-            {lastExport ? <LastExportRow {...lastExport} /> : null}
-            {feedPart}
-          </div>
-        </div>
-        {chaptersPart}
-        {clipsPart}
-        {transcriptPart}
-      </section>
+      <DeliverWide
+        open={outputs.open}
+        busy={loading}
+        benchTitle={outputs.open === "feed" ? OUTPUT_TITLE.feed : undefined}
+        readiness={readinessEl}
+        rail={
+          <DeliverRail
+            rows={outputs.rows}
+            next={outputs.next}
+            open={outputs.open}
+            onOpen={(id, by) => outputs.openOutput(id, by === "keyboard")}
+            onVerb={onVerb}
+          />
+        }
+        foot={footEl}
+        bench={outputs.open ? benches[outputs.open] : null}
+      />
       <div className="dv-foot">
-        <ExportButton
-          exporting={exporting}
-          showShortcut={!isPart}
-          blocker={blocker}
-          after={after}
-          onExport={() => startExport()}
-        />
-        {handoff && !loading ? (
-          <div className="dv-handoff">
-            <StageHandoff
-              stage="review"
-              label={handoff.label}
-              size={48}
-              keyHint={false}
-              onActivate={() => onFix("review", handoff.target)}
-            />
-          </div>
-        ) : null}
         {toastPart}
         {playerPart}
       </div>

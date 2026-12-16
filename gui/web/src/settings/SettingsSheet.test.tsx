@@ -38,6 +38,12 @@ import { waitForDialogFocus } from "../test/dialogFocus";
 import { minimalProject } from "../test/fixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import { ApiError } from "../utils/apiError";
+import {
+  readDeliverOutput,
+  readLastStage,
+  writeDeliverOutput,
+  writeLastStage,
+} from "../utils/stagePref";
 import { OPEN_SETTINGS_EVENT, SettingsHost } from "./SettingsHost";
 
 const tauri = vi.hoisted(() => ({ on: false }));
@@ -792,6 +798,27 @@ describe("Move…", () => {
     expect(assign).toHaveBeenCalledTimes(2);
     expect(assign.mock.calls[1]).toEqual(assign.mock.calls[0]);
     expect(moveProject).toHaveBeenCalledOnce();
+  });
+
+  it("carries remembered stage and Deliver output prefs to the moved path", async () => {
+    tauri.on = true;
+    inProject(projectPath);
+    writeLastStage(projectPath, "deliver");
+    writeDeliverOutput(projectPath, "clips");
+    const destination = "/Users/ada/Archive/ep-12/episode.sharecut";
+    vi.mocked(pickFolder).mockResolvedValue({ folder: "/Users/ada/Archive" });
+    vi.mocked(moveProject).mockResolvedValue({
+      project_path: destination,
+      previous_path: projectPath,
+    });
+    const user = userEvent.setup();
+    render(<Harness />);
+    const sheet = await openSettings();
+    await user.click(within(sheet).getByRole("button", { name: "Move…" }));
+
+    await waitFor(() => expect(assign).toHaveBeenCalledOnce());
+    expect(readLastStage(destination)).toBe("deliver");
+    expect(readDeliverOutput(destination)).toBe("clips");
   });
 
   it("lets the host try again after the folder picker does not answer", async () => {

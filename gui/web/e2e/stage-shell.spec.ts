@@ -451,6 +451,7 @@ test.describe("Stage shell on desktop", () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await reloadProject(page);
       await goToStage(page, "deliver");
+      await showReadiness(page);
       await expect(
         editsSaved.getByText("10 s shorter", { exact: true }),
       ).toBeVisible();
@@ -464,6 +465,7 @@ test.describe("Stage shell on desktop", () => {
       expect(await removedSeconds()).toBe(0);
       await reloadProject(page);
       await goToStage(page, "deliver");
+      await showReadiness(page);
       await expect(
         editsSaved.getByText("No cuts yet", { exact: true }),
       ).toBeVisible();
@@ -910,6 +912,7 @@ test.describe("Stage shell on a phone", () => {
     });
 
     await openStageProject(page, isolatedProject, { stage: "deliver" });
+    await openDeliverOutput(page, "Show notes and feed");
     const listing = page.getByRole("article", {
       name: "How it will look in a podcast app",
     });
@@ -1090,6 +1093,7 @@ test.describe("Stage shell on a phone", () => {
     await withShareableProject(
       async (projectPath) => {
         await openStageProject(page, projectPath, { stage: "deliver" });
+        await openDeliverOutput(page, "Clips");
         const clips = page.getByRole("region", { name: "Clips", exact: true });
         const approved = clips.locator(".dv-clip[data-approved]");
         const suggested = clips.locator(".dv-clip:not([data-approved])");
@@ -1242,6 +1246,7 @@ test.describe("Stage shell on a phone", () => {
     isolatedProject,
   }) => {
     await openStageProject(page, isolatedProject, { stage: "deliver" });
+    await openDeliverOutput(page, "Chapters");
     const chapters = page.getByRole("region", {
       name: "Chapters",
       exact: true,
@@ -1372,6 +1377,7 @@ test.describe("Stage shell on a phone", () => {
       const savedSeconds = await removedSeconds();
       expect(Number(savedSeconds.toFixed(1))).toBeGreaterThan(0);
       await goToStage(page, "deliver");
+      await showReadiness(page);
       const editsSaved = deliverPage(page)
         .getByRole("listitem")
         .filter({ hasText: "Edits saved" });
@@ -1381,6 +1387,7 @@ test.describe("Stage shell on a phone", () => {
 
       await openHome(page, { dismissSetup: false });
       await openStageProject(page, projectPath, { stage: "deliver" });
+      await showReadiness(page);
       expect(await removedSeconds()).toBeCloseTo(savedSeconds);
       await expect(
         editsSaved.getByText(cutsSavedText(savedSeconds), { exact: true }),
@@ -2481,6 +2488,10 @@ async function chapterGuardScenario(
     },
     { times: 1 },
   );
+  const feedDone = page.waitForResponse(
+    (res) =>
+      res.url().includes("/api/feed?") && res.request().method() === "GET",
+  );
   await openStageProject(page, projectPath, { stage: "deliver" });
   await openDeliverOutput(page, "Chapters");
   const region = chaptersRegion(page);
@@ -2492,14 +2503,13 @@ async function chapterGuardScenario(
   });
   await expect(firstTitle).toBeFocused();
   releaseFeed();
-  if (await isPhoneShell(page))
-    await expect(
-      page.getByRole("region", { name: "Podcast listing" }),
-    ).toBeVisible();
-  else
+  if (await isPhoneShell(page)) {
+    await feedDone;
+  } else {
     await expect(
       deliverRow(page, "Show notes and feed"),
     ).not.toHaveAccessibleName(/Loading the listing/);
+  }
   await expect(page.locator(".fd-loading")).toHaveCount(0);
   expect(await inputSelection(firstTitle)).toEqual([0, 9]);
   await expect.poll(() => insideViewport(page, firstTitle)).toBe(true);
@@ -2695,6 +2705,7 @@ test.describe("Deliver chapter toasts on a 320x568 phone", () => {
       await recordLiveLog(page);
       await startAtRootFont(page, fontSize);
       await openStageProject(page, isolatedProject, { stage: "deliver" });
+      await openDeliverOutput(page, "Chapters");
       const region = chaptersRegion(page);
       const addButton = region.getByRole("button", { name: "Add at playhead" });
       await addButton.tap();
@@ -2827,7 +2838,7 @@ for (const phone of [false, true]) {
     await openStageProject(page, isolatedProject, { stage: "deliver" });
     await openDeliverOutput(page, "Show notes and feed");
     const feed = page.getByRole("region", {
-      name: phone ? "Podcast listing" : "Show notes and feed",
+      name: "Show notes and feed",
     });
     await feed
       .getByRole("button", { name: /^Edit chapters/ })
@@ -2842,10 +2853,12 @@ for (const phone of [false, true]) {
       exact: true,
     });
     await expect(chapters).toBeVisible();
+    await expect(chapters).toBeFocused();
     if (phone) {
-      await expect(region.locator("button, input").first()).toBeFocused();
+      await expect(
+        page.getByRole("button", { name: "Back to Show notes and feed" }),
+      ).toBeVisible();
     } else {
-      await expect(chapters).toBeFocused();
       await expect(deliverRow(page, "Chapters")).toHaveAttribute(
         "aria-current",
         "true",
