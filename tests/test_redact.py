@@ -565,6 +565,8 @@ def test_share_paths_keep_their_dot_segments_and_lose_only_the_token(
         "/r/a.b-long-file-name",
         "/r/./ab",
         "/r/.../swift-amber-otter",
+        "/rabbit-hole-docs",
+        "/recordings-folder-name",
     ],
 )
 def test_a_dotted_name_or_a_short_word_after_a_root_is_not_masked(path: str) -> None:
