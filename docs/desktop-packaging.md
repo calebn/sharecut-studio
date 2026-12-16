@@ -821,10 +821,11 @@ another; it needs its dependencies already built or fetched. A cold checkout nee
   to the signed archive step alone, from the resolved key and never from the caller's environment
   (`tests/test_ios_release.py`). A proxy URL can carry a password, so the dry run prints only the
   path and count settings (`DEVELOPER_DIR`, `CARGO_HOME`, `RUSTUP_HOME`, `CARGO_BUILD_JOBS`) with
-  their values and every other variable by name, as `HTTPS_PROXY=<set>`. The team reaches `tauri ios init`, so it sits in the untracked
-  `gen/apple` files and the archive; both stay local. The key id, issuer and key path reach the
-  archive step and Xcode, which may record them in its own build logs under `DerivedData` and
-  `gen/apple/build`; the tool's logs and recorded arguments hold only redacted tokens.
+  their values and every other variable by name, as `HTTPS_PROXY=<set>`. The team reaches
+  `tauri ios init`, so it sits in the untracked `gen/apple` files and the archive; both stay
+  local. The key id, issuer and key path reach the archive step, though Mac `DerivedData` scans
+  found no hits (Xcode writes its own logs there and under `gen/apple/build`); the tool's logs
+  and recorded arguments hold only redacted tokens.
 - **Checks on the built IPA.** The path scan decompresses every member, opens nested archives and
   names the Mach-O section of each hit. The plist check wants the identifier, name, marketing
   version, three-part build number, `MinimumOSVersion` 17.0 and `ITSAppUsesNonExemptEncryption`

@@ -107,15 +107,10 @@ class Checkout:
 
 
 @dataclass(frozen=True)
-class BuildInputs:
-    identity: Identity
-    marketing_version: str
-    build_number: BuildNumber
-    signing: Signing
-    team: Secret | None
-    checkout: Checkout
-    key: AscKey | None
-    provisioning: Provisioning | None = None
+class AscKey:
+    key_id: Secret
+    issuer: Secret
+    key_path: Secret
 
 
 @dataclass(frozen=True)
@@ -125,10 +120,15 @@ class Provisioning:
 
 
 @dataclass(frozen=True)
-class AscKey:
-    key_id: Secret
-    issuer: Secret
-    key_path: Secret
+class BuildInputs:
+    identity: Identity
+    marketing_version: str
+    build_number: BuildNumber
+    signing: Signing
+    team: Secret | None
+    checkout: Checkout
+    key: AscKey | None
+    provisioning: Provisioning | None = None
 
 
 @dataclass(frozen=True)

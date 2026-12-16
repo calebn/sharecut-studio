@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import dataclasses
 import json
 import os
 import plistlib
@@ -334,9 +335,9 @@ def steps_by_name(steps):
 
 
 def test_the_signed_plan_archives_only_exports_and_may_touch_apple() -> None:
-    steps = steps_by_name(
-        release_plan.plan_build(build_inputs(Signing.APP_STORE), LAYOUT, NOISY, "/rustup:/usr/bin")
-    )
+    inputs = build_inputs(Signing.APP_STORE)
+    assert inputs.key is not None
+    steps = steps_by_name(release_plan.plan_build(inputs, LAYOUT, NOISY, "/rustup:/usr/bin"))
     assert list(steps) == [
         "web dependencies",
         "web build",
@@ -369,8 +370,28 @@ def test_the_signed_plan_archives_only_exports_and_may_touch_apple() -> None:
     assert not steps["xcode project"].contacts_apple
     assert repr(archive.env["APPLE_DEVELOPMENT_TEAM"]) == "<team>"
     export = steps["export"].command
-    assert export.argv[:3] == ("xcodebuild", "-exportArchive", "-allowProvisioningUpdates")
+    assert export.argv == (
+        "xcodebuild",
+        "-exportArchive",
+        "-allowProvisioningUpdates",
+        "-authenticationKeyPath",
+        inputs.key.key_path,
+        "-authenticationKeyID",
+        inputs.key.key_id,
+        "-authenticationKeyIssuerID",
+        inputs.key.issuer,
+        "-archivePath",
+        str(LAYOUT.archive),
+        "-exportPath",
+        str(LAYOUT.tauri / "gen/apple/build/export"),
+        "-exportOptionsPlist",
+        str(LAYOUT.tauri / "gen/apple/build/ExportOptions.release.plist"),
+    )
     assert "APPLE_API_KEY" not in export.env
+    without_key = release_plan.plan_build(
+        dataclasses.replace(inputs, key=None), LAYOUT, NOISY, "/rustup:/usr/bin"
+    )
+    assert "export" not in steps_by_name(without_key)
     options = plistlib.loads(
         "".join(
             TEAM if isinstance(part, Secret) else part for part in export.files[0].parts
@@ -1872,6 +1893,56 @@ def test_validate_without_a_build_or_key_is_an_input_error(
     monkeypatch.setenv("SHARECUT_IOS_RELEASE_ENV", str(tmp_path / "missing.env"))
     assert ios_release.main(["validate", "--dry-run"]) == Failure.INPUT.value
     assert "APPLE_API_KEY (private file or environment): missing" in capsys.readouterr().out
+
+
+def test_deliver_redactor_carries_the_key_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stage_deliver(tmp_path, monkeypatch)
+    key = Path.home() / ".appstoreconnect/private_keys" / f"AuthKey_{KEY_ID}.p8"
+    captured: list[Redactor] = []
+    probe = release_plan.Run(
+        "probe", Command(("probe",), tmp_path, {}, ()), False, lambda *_: release_plan.OK
+    )
+    monkeypatch.setattr(ios_release, "plan_deliver", lambda *args, **kwargs: [probe])
+
+    def fake_spawn(cmd: Command, redactor: Redactor, log: Path) -> release_run.SpawnResult:
+        captured.append(redactor)
+        return release_run.SpawnResult(0, "", "")
+
+    monkeypatch.setattr(ios_release, "spawn", fake_spawn)
+    assert ios_release.main(["validate"]) == 0
+    assert len(captured) == 1
+    assert captured[0].redact(f"{key} {KEY_ID} {ISSUER}") == "<key-path> <key-id> <issuer>"
+
+
+def test_main_build_redacts_key_id_echoed_by_fake_xcodebuild(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    key = stage_signed_build(tmp_path, monkeypatch)
+    repo = tmp_path / "repo"
+    (repo / "gui/desktop/src-tauri/gen/apple/build").mkdir(parents=True)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake_tool(bin_dir / "xcodebuild", 1, f"echo {KEY_ID} {ISSUER} {key}\n")
+    monkeypatch.setattr(ios_release, "ROOT", repo)
+    monkeypatch.setattr(ios_release, "marketing_version", lambda root: ("0.1.4", []))
+    monkeypatch.setattr(release_inputs, "marketing_version", lambda root: ("0.1.4", []))
+    monkeypatch.setattr(ios_release, "toolchain", lambda: (f"{bin_dir}:/usr/bin:/bin", None))
+    real_plan = release_plan.plan_build
+    monkeypatch.setattr(
+        ios_release,
+        "plan_build",
+        lambda *args: [step for step in real_plan(*args) if step.name == "export"],
+    )
+    assert ios_release.main(["build"]) != 0
+    out = capsys.readouterr().out
+    logs = list((repo / "gui/desktop/src-tauri/target/ios-release").rglob("01-export.log"))
+    assert len(logs) == 1
+    log_text = logs[0].read_text()
+    for raw in (KEY_ID, ISSUER, str(key)):
+        assert raw not in out and raw not in log_text
+    assert "<key-id>" in log_text and "<issuer>" in log_text and "<key-path>" in log_text
 
 
 @pytest.mark.parametrize("command", [["validate"], ["upload", "--confirm", "x:y"]])
