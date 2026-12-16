@@ -46,7 +46,7 @@ export const EDIT_CLIP_COMMANDS: Record<string, CommandDef> = {
     when: "canApplyPass12",
     paletteRunnable: false,
     notes:
-      "Gain field in the clip inspector (-60 to +12 dB, 0.5 dB steps); with several clips selected it sets every one to the typed level",
+      "Gain field in the clip inspector (-60 to +12 dB, 0.5 dB steps); with several clips selected it adjusts each by the relative delta",
   },
   "edit.setClipAutoReduction": {
     id: "edit.setClipAutoReduction",

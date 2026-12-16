@@ -21,7 +21,7 @@ python3 scripts/build_bleed_band_fixture.py
 podcast gui --project tests/fixtures/bleed_band_demo/episode.sharecut
 ```
 
-Select the `reference` clip, then **Inspect automatic audio reduction**. Do not write
+Select the `reference` clip, click **Show regions**, and click the timeline reduction band. Do not write
 into this tree from mutating tests; copy it the way `e2e_workspace` copies
 `aligned_dialogue`. The playback is the source audio: the band is project data, so
 Restore and Undo work on it, but no bleed analysis has run.

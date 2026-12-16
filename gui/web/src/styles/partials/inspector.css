@@ -98,6 +98,9 @@
 .track-sheet-switch {
   display: flex;
   align-items: center;
+}
+
+.track-toggle-row > .track-sheet-switch {
   justify-content: center;
 }
 
@@ -624,6 +627,7 @@ html[data-shell="phone"] .track-sheet-switch {
 .clip-auto-reduction {
   display: flex;
   flex-direction: column;
+  align-items: flex-end;
   gap: var(--space-1);
   min-inline-size: 0;
 }

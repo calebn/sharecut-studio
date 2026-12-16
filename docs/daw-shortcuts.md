@@ -140,7 +140,7 @@ Available via toolbar / `execute`; some also appear in Commands and shortcuts (`
 |---------|----|------|-------|
 | Restore original audio | `edit.restoreClipBleed` | Loaded host project | Restore the selected automatic region in this clip. Host only. |
 | Roll clip join | `edit.rollClipJoin` | Host or shared edit mode | Join diamond + transcript boundary roll both edges |
-| Set clip gain | `edit.setClipGain` | Host or shared edit mode | Gain field in the clip inspector (-60 to +12 dB, 0.5 dB steps); with several clips selected it sets every one to the typed level |
+| Set clip gain | `edit.setClipGain` | Host or shared edit mode | Gain field in the clip inspector (-60 to +12 dB, 0.5 dB steps); with several clips selected it adjusts each by the relative delta |
 | Set clip auto reduction | `edit.setClipAutoReduction` | Host or shared edit mode | Auto reduction switch in the clip inspector turns automatic audio reduction on or off for one clip |
 | Set clip join | `edit.setClipJoin` | Host or shared edit mode | Join type on the Seam bar and in the clip inspector, Length in the clip inspector and the Seam sheet; the timeline Seam diamond opens the bar |
 | Move clips | `edit.moveClips` | Host or shared edit mode | Args: { clips: non-empty list } — Clip inspector Apply move or pointer body drag; one clip or a multi-selection. Inspector placementToken is rechecked inside the mutation queue. |
