@@ -42,7 +42,7 @@ export function wordRunOf(
   );
   const start = first.word.start;
   const end = last.word.end;
-  if (!consecutive || !(end > start) || end - start > WORD_RUN_MAX_SEC)
+  if (!consecutive || !(end > start) || end - start > WORD_RUN_MAX_SEC + 1e-9)
     return null;
   return {
     target: {

@@ -259,8 +259,10 @@ function TimingEditor({
     if (
       latest.context.media.duration_sec == null ||
       (edges &&
-        (latest.draft.start > edges.startMax + 1e-12 ||
-          latest.draft.end < edges.endMin - 1e-12 ||
+        ((latest.draft.start !== edges.start &&
+          latest.draft.start > edges.startLimit + 1e-12) ||
+          (latest.draft.end !== edges.end &&
+            latest.draft.end < edges.endLimit - 1e-12) ||
           latest.draft.end - latest.draft.start > WORD_RUN_MAX_SEC + 1e-9)) ||
       !Number.isFinite(latest.draft.start) ||
       !Number.isFinite(latest.draft.end) ||
@@ -540,8 +542,15 @@ function runEdges(context: WordTimingContext) {
   const final = context.neighbors.find((n) => n.word_index === last);
   if (!first || !final) return null;
   const minimum = minimumSpan(context);
+  const startLimit = first.end - minimum;
+  const endLimit = final.start + minimum;
   return {
-    startMax: Math.max(first.end - minimum, first.start),
-    endMin: Math.min(final.start + minimum, final.end),
+    start: first.start,
+    end: final.end,
+    startLimit,
+    endLimit,
+    // Handles and fields may sit on the stored edge even past the limit.
+    startMax: Math.max(startLimit, first.start),
+    endMin: Math.min(endLimit, final.end),
   };
 }
