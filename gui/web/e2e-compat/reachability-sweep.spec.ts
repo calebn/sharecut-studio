@@ -37,8 +37,8 @@ test.describe.configure({ timeout: 600_000 });
  *
  * The selection surfaces (sheet, armed range), the shell chrome, Review and the
  * Script and Prepare stages are swept whole, at every cell. A control inside a
- * closed <details> is not a control until it opens. Transcript words and their
- * timestamps are inline text and wait on the dense-target decision (DENSE).
+ * closed <details> is not a control until it opens. Transcript words are inline
+ * text and wait on the dense-target decision (DENSE).
  */
 type Cell = {
   name: string;
@@ -125,10 +125,9 @@ const DENSE = [
   ".sys-ruler-body",
   ".track-headers-well",
   // Transcript text: inline words in running text, where a taller hit area would take
-  // the neighbouring line's taps (docs/communication-philosophy.md, #1602). The speaker
-  // button holds the floor.
+  // the neighbouring line's taps (docs/communication-philosophy.md, #1602). Speaker
+  // and timestamp buttons keep their 44 px touch targets.
   ".sys-script-word",
-  ".sys-script-time",
   // The Inspector sheet's grip is a 44 px hit; its bar is a 36 x 5 px pill.
   ".sys-inspector-grip-bar",
 ];
