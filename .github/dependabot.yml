@@ -36,6 +36,13 @@ updates:
       - dependency-name: "@playwright/test"
         update-types:
           - version-update:semver-minor
+      # Hold jsdom below 31.2. jsdom 31.2.0 adds a strict setPointerCapture that
+      # throws NotFoundError for any pointer id other than 1, and the pointer and
+      # hold tests fire events with the default id 0, so about 90 of them fail. To
+      # move on, give those tests an active pointer id, then delete this entry.
+      - dependency-name: jsdom
+        versions:
+          - ">= 31.2.0"
     groups:
       npm-minor-patch:
         applies-to: version-updates
@@ -78,6 +85,15 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+    # Hold windows-core at 0.62. It must match the windows-core that webview2-com
+    # (and Tauri's wry and tao) build against, and webview2-com 0.39 still needs
+    # 0.62, so 0.101 fails the Windows build with mismatched error types. Delete
+    # this entry once a webview2-com release supports the newer windows-core, and
+    # bump both together (see the note in gui/desktop/src-tauri/Cargo.toml).
+    ignore:
+      - dependency-name: windows-core
+        versions:
+          - ">= 0.63"
     groups:
       cargo-minor-patch:
         applies-to: version-updates
@@ -99,6 +115,15 @@ updates:
     commit-message:
       prefix: chore
       include: scope
+    # Hold opentelemetry-api below 1.46 (#5314). FastAPI's telemetry wrapper calls
+    # the logger API that 1.46 changed, so a clean install answers HTTP 500; the
+    # FastAPI extras in pyproject.toml cap it at <1.46 and
+    # tests/test_wheel_web_build.py guards the cap. Delete this entry together
+    # with that cap once a supported FastAPI release works with 1.46.
+    ignore:
+      - dependency-name: opentelemetry-api
+        versions:
+          - ">= 1.46"
     groups:
       uv-minor-patch:
         applies-to: version-updates
