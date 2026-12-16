@@ -1,6 +1,6 @@
 import { useMemo } from "react";
-import { useRecordSessions } from "../../edit/useRecordSessions";
-import { useDawStore } from "../../state/dawStore";
+import { useDawStore } from "../state/dawStore";
+import { useRecordSessions } from "./useRecordSessions";
 
 export type SessionBed = {
   key: string;

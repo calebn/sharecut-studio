@@ -1,6 +1,6 @@
 import { useState } from "react";
+import type { SessionBed } from "../../edit/sessionRoomToneBeds";
 import { CommandButton, Field } from "../../ui";
-import type { SessionBed } from "./sessionRoomToneBeds";
 
 export function RoomToneFromSession({
   trackId,
