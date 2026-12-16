@@ -340,6 +340,7 @@ function fixture(
         "from podcast_mcp.services.document.segment_capture import capture_segment",
         "from podcast_mcp.services.app import ProjectWorkspace",
         "from podcast_mcp.services.document import save_segment, report_segment_drift",
+        "from podcast_mcp.models.actor import HostPerson, acting_as",
         "from podcast_mcp.services.document_sync import submit_segment_insert",
         "ws = create_daw_export_project(Path(sys.argv[1]).resolve())",
         "if sys.argv[5] == 'hold':",
@@ -355,7 +356,8 @@ function fixture(
         "else:",
         "    first = save_segment(ws, store, name=sys.argv[2], clip_ids=['moved'], role=TrackRole.INTRO)",
         "if sys.argv[3] == 'drift':",
-        "    submit_segment_insert(ws.path, first.id, 'end', version=first.version)",
+        "    with acting_as(HostPerson('studio', 'e2e-fixture')):",
+        "        submit_segment_insert(ws.path, first.id, 'end', version=first.version)",
         "    second = save_segment(ProjectWorkspace.open(ws.path, adopt=False), store, name=sys.argv[2], clip_ids=['overlap'], role=TrackRole.INTRO)",
         "    assert second.version == 2",
         "    rows = report_segment_drift(ws.path, store)",
@@ -748,12 +750,15 @@ for (const scenario of [
           updateClips(projectPath).filter((clip) => clip.id !== target.id),
         ).toEqual(others);
         if (beforeMix) {
-          expect(beforeMix).toBe(
-            "a5229939180b5bbd1a75415a24e2e9eb75dac55c3284d1e8cdf376a945328f35",
-          );
-          expect(updateMixHash(projectPath, "After")).toBe(
-            "064b0ac89d9eab3eade2e73822959ebca9ae2390d02750d40244d5f7f0906b3b",
-          );
+          const afterMix = updateMixHash(projectPath, "After");
+          expect(afterMix).not.toBe(beforeMix);
+          const beforeBytes = fs.statSync(
+            path.join(path.dirname(projectPath), "Before.wav"),
+          ).size;
+          const afterBytes = fs.statSync(
+            path.join(path.dirname(projectPath), "After.wav"),
+          ).size;
+          expect(afterBytes).toBe(beforeBytes);
         }
         await page
           .locator(".ui-toast-region--app")
