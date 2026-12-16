@@ -178,7 +178,7 @@ export function DeviceSheet({
                 >
                   {tone.canResend && onResendRoomTone ? (
                     <Button variant="primary" onClick={onResendRoomTone}>
-                      Send again
+                      {tone.resendLabel}
                     </Button>
                   ) : null}
                   <Button

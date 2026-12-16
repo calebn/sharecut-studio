@@ -131,6 +131,30 @@ describe("deviceTone delivery", () => {
     });
   });
 
+  it("does not call a bed the host only received done", () => {
+    expect(
+      deviceTone({ ...recorded, delivery: "sent", sent: "waiting" }).state,
+    ).toBe("sent");
+    expect(deviceTone({ ...recorded, delivery: "saved" }).state).toBe(
+      "recorded",
+    );
+  });
+
+  it("names Send again from the record side when a resend is possible", () => {
+    const failed = {
+      ...recorded,
+      status: "error",
+      error: "x",
+      errorKind: "upload_failed",
+    } as const;
+    expect(deviceTone({ ...failed, canResend: true }).resendLabel).toBe(
+      "Send again",
+    );
+    expect(
+      deviceTone({ ...failed, canResend: false }).resendLabel,
+    ).toBeUndefined();
+  });
+
   it.each([
     [
       "waiting",
