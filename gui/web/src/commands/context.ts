@@ -29,7 +29,11 @@ import {
 } from "../state/playbackSpeed";
 import { type RoomKeyHandlers, roomKeys } from "../state/roomKeys";
 import { stageRoleOf, stagesForRole } from "../state/stageRoutes";
-import type { DawStore, ShellBreakpoint } from "../state/types";
+import type {
+  DawStore,
+  GuestExportGate,
+  ShellBreakpoint,
+} from "../state/types";
 import type { Selection } from "../types/project";
 import type { StageId } from "../types/stage";
 import { withoutHistoryPreviewGate } from "../utils/historyPreviewGate";
@@ -107,6 +111,8 @@ export type CommandContext = {
   segmentSaveAvailability: () => ReturnType<typeof segmentSelectionOf>;
   following: boolean;
   toastShown: boolean;
+  toastUndoMessage: string | null;
+  guestExportGate: GuestExportGate | null;
   historyPreviewing: boolean;
   recordStageActive: boolean;
   /** none only when the host socket is up and attached with no room; unknown allows. */
@@ -259,6 +265,12 @@ export function buildCommandContext(
     segmentSaveAvailability: () => segmentSelectionOf(s.project, selection),
     following: s.followingClientId != null,
     toastShown: s.feedbackToast !== null,
+    toastUndoMessage:
+      s.feedbackToast &&
+      (s.feedbackToast.undo != null || s.feedbackToast.reverse != null)
+        ? s.feedbackToast.message
+        : null,
+    guestExportGate: s.guestExportGate,
     historyPreviewing: s.historyPreview != null,
     recordStageActive: s.stage === "record",
     recordRoom: recordRoomStatus(useRecordHostStore.getState()),
@@ -471,6 +483,24 @@ export function evaluateWhen(
       return ctx.canComment
         ? { ok: true }
         : { ok: false, reason: "This link cannot add comments" };
+    case "canEditChapters":
+      if (!ctx.hasProject) {
+        return { ok: false, reason: "No project loaded" };
+      }
+      return ctx.allowedStages.includes("deliver")
+        ? { ok: true }
+        : { ok: false, reason: "Only the host and editors can edit chapters" };
+    case "canExportDeliverables":
+      if (!ctx.hasProject) {
+        return { ok: false, reason: "No project loaded" };
+      }
+      if (!ctx.allowedStages.includes("deliver")) {
+        return { ok: false, reason: "Only the host and editors can export" };
+      }
+      if (!ctx.canManageProjects && ctx.guestExportGate?.canStart === false) {
+        return { ok: false, reason: ctx.guestExportGate.reason };
+      }
+      return { ok: true };
     case "canManageProjects":
       return ctx.canManageProjects
         ? { ok: true }
@@ -595,11 +625,14 @@ export function gateNeverRuns(
       return true;
     case "stageHandoffReady":
       return !ctx.allowedStages.includes("prepare");
+    case "stageAllowed:deliver":
+    case "canEditChapters":
+    case "canExportDeliverables":
+      return !ctx.allowedStages.includes("deliver");
     case "stageAllowed:record":
     case "stageAllowed:prepare":
     case "stageAllowed:edit":
     case "stageAllowed:review":
-    case "stageAllowed:deliver":
       return !ctx.allowedStages.includes(
         when.slice("stageAllowed:".length) as StageId,
       );

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   cancelPipelineRun,
   type DawFormat,
@@ -53,6 +53,8 @@ type Props = {
   fileLoad: "ready" | "loading" | "error";
   saveBlocker?: string;
   filesRunning: boolean;
+  focusFormatSeq?: number;
+  onFocusFormatHandled?: () => void;
 };
 
 export function DawSession({
@@ -62,8 +64,19 @@ export function DawSession({
   fileLoad,
   saveBlocker,
   filesRunning,
+  focusFormatSeq = 0,
+  onFocusFormatHandled,
 }: Props) {
   const field = useId();
+  const selectRef = useRef<HTMLSelectElement>(null);
+  const seenFocusSeq = useRef(0);
+  useLayoutEffect(() => {
+    if (focusFormatSeq <= 0 || focusFormatSeq === seenFocusSeq.current) return;
+    seenFocusSeq.current = focusFormatSeq;
+    selectRef.current?.focus();
+    selectRef.current?.scrollIntoView?.({ block: "nearest" });
+    onFocusFormatHandled?.();
+  }, [focusFormatSeq, onFocusFormatHandled]);
   const [format, setFormat] = useState<DawFormat>();
   const [formats, setFormats] =
     useState<Awaited<ReturnType<typeof loadDawFormats>>>();
@@ -171,6 +184,7 @@ export function DawSession({
           DAW format
         </label>
         <select
+          ref={selectRef}
           id={field}
           className="ui-control"
           value={format ?? ""}

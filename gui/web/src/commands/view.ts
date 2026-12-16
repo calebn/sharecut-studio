@@ -1,5 +1,10 @@
 import { selectionSpan, selectionStartSec } from "../edit/editSelection";
-import { canApplyPass12, canIngestMedia } from "../shareMode";
+import {
+  canApplyPass12,
+  canIngestMedia,
+  canManageProjects,
+} from "../shareMode";
+import { resolveDeliverDeepLink } from "../stages/deliver/deliverLinks";
 import { useDawStore } from "../state/dawStore";
 import { playheadScrollRegistry } from "../state/playheadScrollRegistry";
 import { stageRoleOf, stagesForRole } from "../state/stageRoutes";
@@ -148,7 +153,21 @@ export function registerViewCommands(): void {
     registerCommand(`stage.${stage}`, (args) => {
       const s = useDawStore.getState();
       if (!s.project) return NO_PROJECT;
-      if (!stagesForRole(stageRoleOf(s.guestMode)).includes(stage)) {
+      const role = stageRoleOf(s.guestMode);
+      if (stage === "deliver" && typeof args.target === "string") {
+        const resolved = resolveDeliverDeepLink(args.target, role);
+        if (resolved.kind === "redirect") {
+          s.openStage(resolved.stage);
+          return { status: "ok" };
+        }
+        s.openStage("deliver", {
+          ...(resolved.output ? { output: resolved.output } : {}),
+          ...(resolved.item ? { item: resolved.item } : {}),
+          ...(isStageId(args.from) ? { from: args.from } : {}),
+        });
+        return { status: "ok" };
+      }
+      if (!stagesForRole(role).includes(stage)) {
         return { status: "disabled", reason: "This link cannot open that" };
       }
       const section = args.section;
@@ -158,6 +177,9 @@ export function registerViewCommands(): void {
         ...(isStageSheet(sheet) ? { sheet } : {}),
         ...(stage === "deliver" && isOutputId(args.output)
           ? { output: args.output }
+          : {}),
+        ...(stage === "deliver" && typeof args.item === "string" && args.item
+          ? { item: args.item }
           : {}),
         ...(stage === "deliver" && isStageId(args.from)
           ? { from: args.from }
@@ -183,6 +205,31 @@ export function registerViewCommands(): void {
       if (stage === "edit" && isEditSurface(args.surface)) {
         useDawStore.getState().setEditSurface(args.surface);
       }
+      return { status: "ok" };
+    });
+  }
+
+  for (const entry of [
+    { id: "stage.deliverEpisode", output: "episode", hostOnly: false },
+    { id: "stage.deliverChapters", output: "chapters", hostOnly: false },
+    { id: "stage.deliverListen", output: "listen", hostOnly: true },
+    { id: "stage.deliverFeed", output: "feed", hostOnly: false },
+    { id: "stage.deliverClips", output: "clips", hostOnly: true },
+  ] as const) {
+    registerCommand(entry.id, () => {
+      const s = useDawStore.getState();
+      if (!s.project) return NO_PROJECT;
+      if (entry.hostOnly && !canManageProjects(s.projectPath)) {
+        return {
+          status: "disabled",
+          reason: "Host-only (not available on review links)",
+        };
+      }
+      const role = stageRoleOf(s.guestMode);
+      if (!stagesForRole(role).includes("deliver")) {
+        return { status: "disabled", reason: "This link cannot open that" };
+      }
+      s.openStage("deliver", { output: entry.output });
       return { status: "ok" };
     });
   }

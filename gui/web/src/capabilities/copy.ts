@@ -57,6 +57,14 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Dismiss message",
     tooltip: "Dismiss the newest message",
   },
+  "daw.feedback.focusToast": {
+    label: "Focus message",
+    tooltip: "Move focus to the newest message",
+  },
+  "daw.feedback.undoToast": {
+    label: "Undo message",
+    tooltip: "Undo the change shown in the newest message",
+  },
   "daw.edit.nextOccurrence": {
     label: "Next occurrence",
     tooltip: "Jump to the next place you said the same words",
@@ -210,6 +218,26 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
   "daw.stage.deliver": {
     label: "Go to Deliver",
     tooltip: "Go to Deliver",
+  },
+  "daw.stage.deliverEpisode": {
+    label: "Deliver: Episode file",
+    tooltip: "Open Deliver at Episode file",
+  },
+  "daw.stage.deliverChapters": {
+    label: "Deliver: Chapters",
+    tooltip: "Open Deliver at Chapters",
+  },
+  "daw.stage.deliverListen": {
+    label: "Deliver: Listen link",
+    tooltip: "Open Deliver at Listen link",
+  },
+  "daw.stage.deliverFeed": {
+    label: "Deliver: Show notes and feed",
+    tooltip: "Open Deliver at Show notes and feed",
+  },
+  "daw.stage.deliverClips": {
+    label: "Deliver: Clips",
+    tooltip: "Open Deliver at Clips",
   },
   "daw.stage.handoff": {
     label: "Take the hand-off",
@@ -434,6 +462,10 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
   "daw.export.transcript": {
     label: "Export transcript…",
     tooltip: "Export transcript…",
+  },
+  "daw.export.dawSession": {
+    label: "Export DAW session",
+    tooltip: "Opens Deliver at Editable DAW session",
   },
   "daw.project.new": {
     label: "New project…",

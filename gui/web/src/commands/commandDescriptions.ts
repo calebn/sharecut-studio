@@ -17,6 +17,11 @@ export const COMMAND_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "stage.handoff":
     "From Prepare, processes new audio if there is any, otherwise moves on to Review or Edit",
   "stage.deliver": "Opens the stage for exporting and sharing the episode",
+  "stage.deliverEpisode": "Opens Deliver at Episode file",
+  "stage.deliverChapters": "Opens Deliver at Chapters",
+  "stage.deliverListen": "Opens Deliver at Listen link",
+  "stage.deliverFeed": "Opens Deliver at Show notes and feed",
+  "stage.deliverClips": "Opens Deliver at Clips",
   "view.toggleScript": "Shows or hides the Script beside the timeline",
   "view.scriptFocus":
     "Makes the Script the main view, or returns to the shared view",
@@ -110,6 +115,8 @@ export const COMMAND_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "export.bounce": "Exports the whole mix in the audio formats you chose last",
   "export.transcript":
     "Opens Deliver to save the transcript as text or captions",
+  "export.dawSession":
+    "Opens Deliver to export an editable DAW session package",
   "share.manage":
     "Opens Invite, to make and manage links for others to record, listen, review or edit",
   "record.createRoom":

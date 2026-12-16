@@ -314,8 +314,17 @@ export function registerHostCommands(): void {
       return blocked;
     }
     const s = useDawStore.getState();
-    s.openStage("deliver");
-    s.setTranscriptRequested(true);
+    s.openStage("deliver", { output: "episode", item: "transcript" });
+    return { status: "ok" };
+  });
+
+  registerCommand("export.dawSession", (_args, ctx) => {
+    const blocked = hostProjectGate(ctx);
+    if (blocked) {
+      return blocked;
+    }
+    const s = useDawStore.getState();
+    s.openStage("deliver", { output: "episode", item: "daw" });
     return { status: "ok" };
   });
 
@@ -586,11 +595,16 @@ export function registerHostCommands(): void {
   );
 
   registerCommand("export.deliverables", (_args, ctx) => {
-    const blocked = hostProjectGate(ctx);
-    if (blocked) {
-      return blocked;
+    const gate = evaluateWhen("canExportDeliverables", ctx);
+    if (!gate.ok) {
+      return { status: "disabled", reason: gate.reason };
     }
     const s = useDawStore.getState();
+    if (!ctx.canManageProjects) {
+      s.openStage("deliver", { output: "episode" });
+      s.setExportRequested(true);
+      return { status: "ok" };
+    }
     if (s.stage !== "deliver" && isRangeSelection(s.selection)) {
       const resolved = s.project
         ? resolveSelectionRange(s.project, s.selection)

@@ -164,45 +164,11 @@ describe("Mod+E", () => {
 });
 
 describe("Review hand-off on the phone", () => {
-  it("leads back to Review with the open count, and is not a filled button", async () => {
-    const { container, all } = setup({ facts: OPEN_FACTS, layout: "phone" });
-    const handoff = screen.getByRole("button", { name: "Review 3 open items" });
-    expect(handoff).not.toHaveClass("primary");
-    expect(container.querySelectorAll(".primary")).toHaveLength(1);
-    await userEvent.click(handoff);
-    expect(all.onFix).toHaveBeenCalledWith("review", "comments");
-    expect(all.onExport).not.toHaveBeenCalled();
-  });
-
-  it("is absent when nothing is open or only the mix is open", () => {
-    const view = setup({ layout: "phone" });
+  it("omits StageHandoff on Deliver even with open items", () => {
+    setup({ facts: OPEN_FACTS, layout: "phone" });
     expect(screen.queryByRole("button", { name: /^Review \d/ })).toBeNull();
-    view.rerender(
-      <DeliverStage
-        {...view.all}
-        facts={{ ...CLEAR_FACTS, mixUpToDate: false }}
-      />,
-    );
+    setup({ facts: { ...CLEAR_FACTS, unsureWordsLeft: 1 }, layout: "phone" });
     expect(screen.queryByRole("button", { name: /^Review \d/ })).toBeNull();
-  });
-
-  it("is absent while loading and counts one item in the singular", () => {
-    const view = setup({
-      state: "loading",
-      facts: OPEN_FACTS,
-      layout: "phone",
-    });
-    expect(screen.queryByRole("button", { name: /^Review \d/ })).toBeNull();
-    view.rerender(
-      <DeliverStage
-        {...view.all}
-        state="ready"
-        facts={{ ...CLEAR_FACTS, unsureWordsLeft: 1 }}
-      />,
-    );
-    expect(
-      screen.getByRole("button", { name: "Review 1 open item" }),
-    ).toBeInTheDocument();
   });
 });
 

@@ -15,6 +15,7 @@ type Props = {
 const hasKind = (files: DeliverFiles | undefined, kind: string) =>
   Boolean(files?.files.some((file) => file.kind === kind));
 
+/** A deep-link focus target inside Episode file. */
 export function EpisodeBench({
   episode,
   lastExport,

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -6,17 +6,33 @@ const listed = vi.hoisted(() => ({
   list: vi.fn(),
   start: vi.fn(),
   failed: vi.fn(),
+  addChapter: vi.fn(),
 }));
 vi.mock("../../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api")>()),
   readGuestExportedFiles: listed.list,
   startGuestExport: listed.start,
   guestExportFailed: listed.failed,
+  addChapter: listed.addChapter,
 }));
-vi.mock("../../stages/deliver/FeedPanel", () => ({ FeedPanel: () => null }));
+vi.mock("../../stages/deliver/useFeed", async () => {
+  const { READY } = await import("../../stages/deliver/feedFixture");
+  return {
+    useFeed: () => ({
+      load: "ready" as const,
+      served: { view: READY, itemXml: "<item/>" },
+      request: undefined,
+      problem: null,
+      act: vi.fn(),
+      refresh: vi.fn(),
+      dismissProblem: vi.fn(),
+    }),
+  };
+});
 
 import { EditorCutTotal } from "../../hooks/useEditorCutTotal";
 import { shareProjectKey } from "../../shareMode";
+import { resetDeliverView } from "../../stages/deliver/deliverWideFixture";
 import { useDawStore } from "../../state/dawStore";
 import { minimalProject, sampleTrack } from "../../test/fixtures";
 import { stubViewportShell } from "../../test/viewportShell";
@@ -53,16 +69,24 @@ const FILES = [
 const ARCHIVE = { name: "ep-export.zip", count: 3, bytes: 5_000_300 };
 
 function asGuest(guestMode: "edit" | "comment" | "view") {
-  useDawStore
-    .getState()
-    .hydrate(
-      shareProjectKey("tok123"),
-      minimalProject({ tracks: [sampleTrack()] }),
-    );
+  useDawStore.getState().hydrate(
+    shareProjectKey("tok123"),
+    minimalProject({
+      tracks: [sampleTrack()],
+      timeline_duration_sec: 120,
+      chapters: [{ time: 10, title: "Intro" }],
+      render_status: {
+        needs_rerender: false,
+        premix: { exists: true, stale_vs_stems: false, stale_vs_mix: false },
+      } as never,
+    }),
+  );
   useDawStore.setState({ stage: "deliver", guestMode });
 }
 
 beforeEach(() => {
+  localStorage.clear();
+  resetDeliverView();
   stubViewportShell("desktop");
   listed.list.mockReset().mockResolvedValue({
     inventory: { files: FILES, archive: ARCHIVE },
@@ -72,35 +96,81 @@ beforeEach(() => {
   });
   listed.start.mockReset().mockResolvedValue(undefined);
   listed.failed.mockReset().mockResolvedValue(false);
+  listed.addChapter.mockReset().mockResolvedValue(null);
 });
 
 afterEach(() => {
   useDawStore.setState({ guestMode: null });
 });
 
-describe("GuestDeliver files", () => {
-  it("shows an Editor the files grouped, as links through the review route", async () => {
+describe("GuestDeliver Editor layout and files", () => {
+  it("shows Editor the Deliver layout with Episode file, Chapters, Show notes and feed, and 4 Readiness checks (no Listen link or Clips)", async () => {
     asGuest("edit");
     render(<GuestDeliver />);
+
     expect(
-      await screen.findByRole("heading", { name: "Files" }),
+      await screen.findByRole("heading", { name: "Episode file" }),
     ).toBeInTheDocument();
+    expect(screen.getByText("Ready to export")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^Episode file/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^Chapters/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^Show notes and feed/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Listen link/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Clips/ })).toBeNull();
+
     const mp3 = await screen.findByRole("link", { name: /^Download ep\.mp3/ });
     expect(mp3.getAttribute("href")).toMatch(
       /\/api\/review\/tok123\/daw\/export\/files\/ep\.mp3$/,
     );
-    for (const group of ["Audio", "Transcript", "Chapters"]) {
-      expect(screen.getAllByText(group).length).toBeGreaterThan(0);
-    }
     expect(screen.queryByRole("button", { name: /^Reveal/ })).toBeNull();
     const all = screen.getByRole("link", { name: /^Download all 3 files/ });
     expect(all.getAttribute("href")).toMatch(
       /\/api\/review\/tok123\/daw\/export\/archive$/,
     );
+    expect(all).toHaveClass("primary");
     expect(all).toHaveTextContent("Download all");
-    expect(all).not.toHaveClass("primary");
     expect(all.getAttribute("href")).not.toContain("ticket");
     expect(screen.queryByRole("combobox", { name: "DAW format" })).toBeNull();
+  });
+
+  it("lets an Editor open Chapters from the rail and add a chapter", async () => {
+    asGuest("edit");
+    render(<GuestDeliver />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /^Chapters/ }),
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Chapters" }),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add at playhead" }),
+    );
+    expect(listed.addChapter).toHaveBeenCalledOnce();
+  });
+
+  it("shows only the 4 Editor Readiness checks (no Loudness, Peaks, Chapters, or Edits saved rows)", async () => {
+    asGuest("edit");
+    render(
+      <EditorCutTotal.Provider value={24}>
+        <GuestDeliver />
+      </EditorCutTotal.Provider>,
+    );
+    await screen.findByRole("heading", { name: "Episode file" });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Ready to export" }),
+    );
+    expect(screen.getByText("Suggestions decided")).toBeInTheDocument();
+    expect(screen.getByText("Comments resolved")).toBeInTheDocument();
+    expect(screen.getByText("Unsure words checked")).toBeInTheDocument();
+    expect(screen.getByText("Mix up to date")).toBeInTheDocument();
+    expect(screen.queryByText("Edits saved")).toBeNull();
+    expect(screen.queryByText("Loudness")).toBeNull();
   });
 
   it("offers no Download all when the host lists no current file to pack", async () => {
@@ -129,7 +199,7 @@ describe("GuestDeliver files", () => {
     expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
   });
 
-  it("sends the Editor to the host instead when exports from share links are off", async () => {
+  it("omits Export and never marks Episode file Next when exports from share links are off", async () => {
     listed.list.mockResolvedValue({
       inventory: { files: [], archive: null },
       revision: "first",
@@ -141,6 +211,12 @@ describe("GuestDeliver files", () => {
     expect(
       await screen.findByText("No exported files yet. Ask the host to export."),
     ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
+    expect(screen.queryByText("Next")).toBeNull();
+    expect(useDawStore.getState().guestExportGate).toEqual({
+      canStart: false,
+      reason: "The host has not turned on exports from share links.",
+    });
   });
 
   it("shows the Editor a pending listing and a retry after a failure", async () => {
@@ -174,7 +250,7 @@ describe("GuestDeliver files", () => {
     expect(listed.list).toHaveBeenCalledTimes(2);
   });
 
-  it("disables the rows and Download all with the note while an export runs", async () => {
+  it("disables Download all and rows while an export runs", async () => {
     listed.list.mockResolvedValue({
       inventory: { files: FILES, archive: ARCHIVE },
       revision: "first",
@@ -201,7 +277,9 @@ describe("GuestDeliver files", () => {
     (mode) => {
       asGuest(mode);
       render(<GuestDeliver />);
-      expect(screen.queryByRole("heading", { name: "Files" })).toBeNull();
+      expect(
+        screen.queryByRole("heading", { name: "Episode file" }),
+      ).toBeNull();
       expect(screen.queryByRole("link", { name: /^Download/ })).toBeNull();
       expect(listed.list).not.toHaveBeenCalled();
     },
@@ -211,7 +289,7 @@ describe("GuestDeliver files", () => {
 describe("GuestDeliver export", () => {
   const exportButton = () => screen.getByRole("button", { name: "Export" });
 
-  it("gives an Editor an Export button and says what it replaces", async () => {
+  it("gives an Editor an Export button when exports are on and keeps Download all primary", async () => {
     asGuest("edit");
     render(<GuestDeliver />);
     await screen.findByRole("link", { name: /^Download ep\.mp3/ });
@@ -228,41 +306,6 @@ describe("GuestDeliver export", () => {
     render(<GuestDeliver />);
     expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
     expect(screen.queryByText(/replaces files with the same name/)).toBeNull();
-  });
-
-  it("disables Export with the reason when the host has not turned exports on", async () => {
-    listed.list.mockResolvedValue({
-      inventory: { files: FILES, archive: ARCHIVE },
-      revision: "first",
-      exporting: false,
-      guestRender: false,
-    });
-    asGuest("edit");
-    render(<GuestDeliver />);
-    await screen.findByRole("link", { name: /^Download ep\.mp3/ });
-    expect(exportButton()).toBeDisabled();
-    expect(
-      screen.getByText("The host has not turned on exports from share links."),
-    ).toBeInTheDocument();
-    await userEvent.click(exportButton());
-    expect(listed.start).not.toHaveBeenCalled();
-  });
-
-  it("disables Export with the reason while an export runs", async () => {
-    listed.list.mockResolvedValue({
-      inventory: { files: FILES, archive: ARCHIVE },
-      revision: "first",
-      exporting: true,
-      guestRender: true,
-    });
-    asGuest("edit");
-    render(<GuestDeliver />);
-    await screen.findByRole("button", { name: /^Download ep\.mp3/ });
-    expect(exportButton()).toBeDisabled();
-    expect(exportButton()).toHaveAttribute(
-      "title",
-      "Exporting now. Download when it finishes.",
-    );
   });
 
   it("starts one export, shows Starting export. until the files read settles, then Exporting now.", async () => {
@@ -283,15 +326,17 @@ describe("GuestDeliver export", () => {
     await userEvent.dblClick(exportButton());
     expect(listed.start).toHaveBeenCalledTimes(1);
     expect(listed.start).toHaveBeenCalledWith(shareProjectKey("tok123"));
-    expect(exportButton()).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
     expect(screen.getByText("Starting export.")).toBeInTheDocument();
     expect(screen.queryByText(useExport)).toBeNull();
 
-    finishRead({
-      inventory: empty,
-      revision: "second",
-      exporting: true,
-      guestRender: true,
+    await act(async () => {
+      finishRead({
+        inventory: empty,
+        revision: "second",
+        exporting: true,
+        guestRender: true,
+      });
     });
     expect(
       (await screen.findAllByText("Exporting now. Download when it finishes."))
@@ -337,32 +382,5 @@ describe("GuestDeliver export", () => {
       ),
     ).toBeInTheDocument();
     expect(listed.failed).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("GuestDeliver cut total", () => {
-  it.each([
-    [0, "No cuts yet"],
-    [3.2, "Edits saved 3.2 s shorter"],
-    [72, "Edits saved 1 min 12 s shorter"],
-  ])("words a total of %s s as %s", async (seconds, text) => {
-    asGuest("edit");
-    render(
-      <EditorCutTotal.Provider value={seconds}>
-        <GuestDeliver />
-      </EditorCutTotal.Provider>,
-    );
-    expect(await screen.findByText(text)).toBeInTheDocument();
-  });
-
-  it("shows no cut line while the total is unknown", async () => {
-    asGuest("edit");
-    render(
-      <EditorCutTotal.Provider value={null}>
-        <GuestDeliver />
-      </EditorCutTotal.Provider>,
-    );
-    await screen.findByRole("heading", { name: "Files" });
-    expect(screen.queryByText(/Edits saved|No cuts yet/)).toBeNull();
   });
 });

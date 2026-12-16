@@ -1,15 +1,19 @@
 import { useEffect, useId, useState } from "react";
 import { updateChapter } from "../../api";
 import { chapterListSettled } from "../../commands/chapters";
+import { runPointerCommand } from "../../commands/pointer";
 import { useProjectMutation } from "../../hooks/useProjectMutation";
 import { isShareProjectKey } from "../../shareMode";
+import { chapterTargetId } from "../../stages/deliver/deliverLinks";
 import { useDawStore } from "../../state/dawStore";
+import { stageRoleOf, stagesForRole } from "../../state/stageRoutes";
 import { useDaw } from "../../state/useDaw";
 import { InlineEdit } from "../../system/InlineEdit";
 import type { InspectorSection } from "../../system/InspectorSheet";
 import { ScrubField } from "../../system/ScrubField";
 import { formatClock } from "../../system/seconds";
 import type { Selection } from "../../types/project";
+import { Button } from "../../ui";
 import { isChapterRefusal } from "../../utils/apiError";
 import {
   chapterEditRefusal,
@@ -22,12 +26,15 @@ import { note } from "./sheetNote";
 export function useChapterSections(
   selection: Selection,
 ): readonly InspectorSection[] | null {
-  const { projectPath, duration, followChapter, markers } = useDaw((s) => ({
-    projectPath: s.projectPath,
-    duration: s.project?.timeline_duration_sec ?? 0,
-    followChapter: s.followChapter,
-    markers: s.project?.chapters,
-  }));
+  const { projectPath, duration, followChapter, markers, guestMode } = useDaw(
+    (s) => ({
+      projectPath: s.projectPath,
+      duration: s.project?.timeline_duration_sec ?? 0,
+      followChapter: s.followChapter,
+      markers: s.project?.chapters,
+      guestMode: s.guestMode,
+    }),
+  );
   const chapter = selection?.kind === "chapter" ? selection : null;
   const savingId = useId();
   const { busy, error, setError, run } = useProjectMutation(
@@ -42,6 +49,9 @@ export function useChapterSections(
 
   const { id: title, time } = chapter;
   const editable = !isShareProjectKey(projectPath);
+  const canOpenInDeliver = stagesForRole(stageRoleOf(guestMode)).includes(
+    "deliver",
+  );
   const savingDescription = editable && busy ? savingId : undefined;
 
   const refuse = (message: string) => {
@@ -153,6 +163,26 @@ export function useChapterSections(
           : error
             ? [{ id: "error", control: note(error, "alert") }]
             : []),
+        ...(canOpenInDeliver
+          ? [
+              {
+                id: "openInDeliver",
+                control: (
+                  <Button
+                    onClick={() =>
+                      runPointerCommand("stage.deliver", {
+                        output: "chapters",
+                        item: chapterTargetId(time, title),
+                        from: "edit",
+                      })
+                    }
+                  >
+                    Open in Deliver
+                  </Button>
+                ),
+              },
+            ]
+          : []),
       ],
     },
   ];

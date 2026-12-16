@@ -194,3 +194,39 @@ test("phone 200% text list-to-page keeps zero horizontal overflow across landing
       .toBe(scrolled);
   });
 });
+
+test("wide Edit chapter Inspector Open in Deliver shows ‹ Back to Edit and returns to Edit", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await withShareableProject(async (projectPath) => {
+    await openProject(page, projectPath);
+    await goToStage(page, "deliver");
+
+    // Add a chapter from Deliver, switch back to Edit, open Inspector, and deep-link back.
+    await openDeliverOutput(page, "Chapters");
+    await page.getByRole("button", { name: "Add at playhead" }).click();
+    const titleInput = page.locator(".dv-chapter-title").first();
+    await expect(titleInput).toBeFocused();
+    await titleInput.fill("Deep link test");
+    await titleInput.press("Enter");
+
+    await goToStage(page, "edit");
+    const hit = page.locator('[data-hit-kind="chapter"]').first();
+    await expect(hit).toBeVisible();
+    await hit.click();
+    await page.getByRole("button", { name: "Inspect" }).click();
+    await page.getByRole("button", { name: "Open in Deliver" }).click();
+
+    await expect(
+      deliverBench(page).getByRole("heading", { level: 2, name: "Chapters" }),
+    ).toBeVisible();
+    const backChip = deliverBench(page).getByRole("button", {
+      name: "Back to Edit",
+    });
+    await expect(backChip).toBeVisible();
+    await expect(backChip).toHaveText("‹ Back to Edit");
+    await backChip.click();
+    await expect(page.locator('[data-stage="edit"]')).toBeVisible();
+  });
+});

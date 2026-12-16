@@ -1,4 +1,6 @@
 import {
+  cloneElement,
+  isValidElement,
   type ReactNode,
   useCallback,
   useEffect,
@@ -18,7 +20,7 @@ import { useDawStore } from "../../state/dawStore";
 import { Cover } from "../../system/Cover";
 import { Player } from "../../system/Player";
 import { Skeleton } from "../../system/Skeleton";
-import { StageHandoff } from "../../system/StageHandoff";
+import type { FieldKey } from "../../types/feedView";
 import type { OutputId, StageId } from "../../types/stage";
 import { Toast } from "../../ui";
 import { useKeepFocusInView } from "../../ui/useKeepFocusInView";
@@ -29,20 +31,21 @@ import { DeliverRail } from "./DeliverRail";
 import { DeliverSection } from "./DeliverSection";
 import { DeliverWide } from "./DeliverWide";
 import { dismissOpenOverlay, hasOpenOverlay } from "./deliverBenchHeading";
+import { DeliverBenchStatus } from "./deliverBenchStatus";
 import { afterExportOf } from "./deliverFiles";
+import { findChapterByTarget } from "./deliverLinks";
 import {
   currentExportState,
   exportBlocker,
   exportRequest,
   readinessRows,
-  reviewHandoff,
   sentenceStarts,
 } from "./deliverLogic";
 import type { DeliverStageProps } from "./deliverStageProps";
 import { EpisodeBench } from "./EpisodeBench";
 import { ExportFoot } from "./ExportFoot";
 import { FeedBench } from "./FeedBench";
-import { feedSummary } from "./feedLogic";
+import { feedSummary, KEY } from "./feedLogic";
 import { OUTPUT_TITLE, type OutputVerbId } from "./outputLogic";
 import { Readiness } from "./Readiness";
 import { TranscriptSection } from "./TranscriptSection";
@@ -82,7 +85,11 @@ export function DeliverStage({
   guest = false,
   toastMs,
   showLink = true,
+  showClips = true,
   showPlayer = true,
+  editorReadiness = false,
+  episodeNeverNextWithoutExport = false,
+  customFoot,
   exportOptions,
   transcript,
   listen,
@@ -101,6 +108,11 @@ export function DeliverStage({
   onFindClips,
   findingClips = false,
   onOpenClipInEdit,
+  onSelectChapter,
+  onSelectClip,
+  selectedChapterId = null,
+  selectedClipId = null,
+  onBackToOrigin,
   onRetry,
   projectPath,
   listenFacts,
@@ -166,8 +178,23 @@ export function DeliverStage({
   const exporting = shownState.phase === "running";
   const nowSec = useNowSec(!guest && lastExportNowMs === undefined);
   const deliverView = useDawStore((s) => s.deliverView);
+  const pendingDeliverItem = useDawStore((s) => s.pendingDeliverItem);
+  const setPendingDeliverItem = useDawStore((s) => s.setPendingDeliverItem);
   const readinessOpen = deliverView.readinessOpen;
   const setDeliverView = useDawStore((s) => s.setDeliverView);
+  const [benchStatus, setBenchStatus] = useState<string | null>(null);
+  const [focusClip, setFocusClip] = useState<{
+    id: string;
+    seq: number;
+  } | null>(null);
+  const [focusFeedField, setFocusFeedField] = useState<{
+    key: FieldKey;
+    seq: number;
+  } | null>(null);
+  const [focusPartInSeq, setFocusPartInSeq] = useState(0);
+  const [dawFormatFocusSeq, setDawFormatFocusSeq] = useState(0);
+  const [localTranscriptFocus, setLocalTranscriptFocus] = useState(false);
+  const focusSeqRef = useRef(1);
   const feedData = feed?.data;
   const outputs = useDeliverOutputs({
     enabled: !guest && state !== "error",
@@ -189,7 +216,7 @@ export function DeliverStage({
       filesLoad,
       nowMs: lastExportNowMs ?? nowSec * 1000,
       chapters: chapters.length,
-      clips,
+      clips: showClips ? clips : null,
       findingClips,
       listen: showLink && listen ? (listenFacts ?? null) : null,
       shareLink: canShareLink,
@@ -200,6 +227,7 @@ export function DeliverStage({
             request: feedData.request,
           })
         : null,
+      episodeNeverNextWithoutExport,
     },
   });
 
@@ -306,7 +334,7 @@ export function DeliverStage({
           pageOpen: true,
           personOpened: true,
           fromFeed: false,
-          origin: null,
+          origin: current.origin,
           benchFocus: current.benchFocus + 1,
         });
         return;
@@ -342,6 +370,89 @@ export function DeliverStage({
     });
   }, [history]);
 
+  useEffect(() => {
+    setBenchStatus(null);
+  }, [outputs.open]);
+
+  useEffect(() => {
+    if (
+      guest ||
+      loading ||
+      !pendingDeliverItem ||
+      outputs.open !== pendingDeliverItem.output
+    ) {
+      return;
+    }
+    const { output, item } = pendingDeliverItem;
+    setPendingDeliverItem(null);
+    if (output === "chapters") {
+      const match = findChapterByTarget(chapters, item);
+      if (match) {
+        setBenchStatus(null);
+        onSelectChapter?.(match);
+        chapterEdits.focusChapter(match.id, "title", true);
+      } else {
+        setBenchStatus("That chapter was removed.");
+      }
+      return;
+    }
+    if (output === "clips") {
+      const match = clips.find((clip) => clip.id === item);
+      if (match) {
+        setBenchStatus(null);
+        onSelectClip?.(match.id);
+        setFocusClip({ id: match.id, seq: focusSeqRef.current++ });
+      } else {
+        setBenchStatus("That clip was removed.");
+      }
+      return;
+    }
+    if (output === "feed" && item === "intro") {
+      setBenchStatus(null);
+      setFocusFeedField({ key: KEY.intro, seq: focusSeqRef.current++ });
+      return;
+    }
+    if (output === "episode") {
+      setBenchStatus(null);
+      if (item === "part") {
+        setFocusPartInSeq((n) => n + 1);
+      } else if (item === "transcript") {
+        if (!deliverView.expanded.transcript) {
+          setDeliverView({
+            expanded: { ...deliverView.expanded, transcript: true },
+          });
+        }
+        setLocalTranscriptFocus(true);
+      } else if (item === "daw") {
+        if (!deliverView.expanded.daw) {
+          setDeliverView({
+            expanded: { ...deliverView.expanded, daw: true },
+          });
+        }
+        setDawFormatFocusSeq((n) => n + 1);
+      }
+    }
+  }, [
+    chapters,
+    chapterEdits,
+    clips,
+    deliverView.expanded,
+    guest,
+    loading,
+    onSelectChapter,
+    onSelectClip,
+    outputs.open,
+    pendingDeliverItem,
+    setDeliverView,
+    setPendingDeliverItem,
+  ]);
+
+  const transcriptOnFocused = transcript?.onFocused;
+  const handleTranscriptFocused = useCallback(() => {
+    setLocalTranscriptFocus(false);
+    transcriptOnFocused?.();
+  }, [transcriptOnFocused]);
+
   if (guest) {
     return (
       <div className="dv-stage" data-layout={layout}>
@@ -368,16 +479,22 @@ export function DeliverStage({
     );
   }
 
-  const rows = readinessRows(facts);
-  const handoff = reviewHandoff(facts);
+  const rows = readinessRows(facts, { editorOnly: editorReadiness });
   addRef.current = () => {
     outputs.openOutput("chapters", pageMode);
     chapterEdits.add();
   };
   const sharedState = loading ? "loading" : "ready";
+  const transcriptFocusActive = Boolean(
+    transcript?.focusRequested || localTranscriptFocus,
+  );
   const transcriptPart = transcript ? (
     <TranscriptSection
-      options={transcript}
+      options={{
+        ...transcript,
+        focusRequested: transcriptFocusActive,
+        onFocused: handleTranscriptFocused,
+      }}
       files={files}
       filesRunning={exporting}
       state={sharedState}
@@ -397,9 +514,14 @@ export function DeliverStage({
       onAdd={chapterEdits.add}
       focus={chapterEdits.chapterFocus}
       onFocused={chapterEdits.chapterFocused}
+      selectedId={selectedChapterId}
+      onSelect={(id) => {
+        const chapter = chapters.find((c) => c.id === id);
+        if (chapter) onSelectChapter?.(chapter);
+      }}
     />
   );
-  const clipsPart = (
+  const clipsPart = showClips ? (
     <ClipsRow
       clips={clips}
       total={total}
@@ -417,8 +539,12 @@ export function DeliverStage({
       finding={findingClips}
       onTrimGesture={clipEdits.setTrimming}
       commitTitles={clipTitleCommit}
+      selectedId={selectedClipId}
+      onSelect={(id) => onSelectClip?.(id)}
+      focusClip={focusClip}
+      onFocusClipHandled={() => setFocusClip(null)}
     />
-  );
+  ) : null;
   const listenPart =
     !showLink || !listen ? null : (
       <DeliverSection title="Listen link" headingRef={listenHeading}>
@@ -442,6 +568,8 @@ export function DeliverStage({
   const feedPart = feed ? (
     <FeedBench
       {...feed}
+      focusField={focusFeedField}
+      onFocusFieldHandled={() => setFocusFeedField(null)}
       onOpenSource={(owner, chapterAt) => {
         if (
           !guest &&
@@ -450,11 +578,17 @@ export function DeliverStage({
           chapterAt !== undefined &&
           chapterEdits.focusUntitledTitleAt(chapterAt)
         ) {
-          outputs.openOutput("chapters", false, { fromFeed: isFeedPage });
+          outputs.openOutput("chapters", false, {
+            fromFeed: isFeedPage,
+            origin: deliverView.origin,
+          });
           return;
         }
         if (!guest && owner === "chapters")
-          outputs.openOutput("chapters", true, { fromFeed: isFeedPage });
+          outputs.openOutput("chapters", true, {
+            fromFeed: isFeedPage,
+            origin: deliverView.origin,
+          });
         else feed.onOpenSource(owner);
       }}
     />
@@ -478,7 +612,20 @@ export function DeliverStage({
     onChangeFolder,
     onExport: () => startExport(),
     onCancel,
+    focusPartInSeq,
+    onFocusPartInHandled: () => setFocusPartInSeq(0),
   } as const;
+  const dawSessionEl =
+    dawFormatFocusSeq > 0 &&
+    isValidElement<{
+      focusFormatSeq?: number;
+      onFocusFormatHandled?: () => void;
+    }>(dawSession)
+      ? cloneElement(dawSession, {
+          focusFormatSeq: dawFormatFocusSeq,
+          onFocusFormatHandled: () => setDawFormatFocusSeq(0),
+        })
+      : dawSession;
   const after = afterExportOf(
     isPart || namedFiles ? undefined : files,
     shownState.phase === "done" ||
@@ -502,13 +649,17 @@ export function DeliverStage({
       onPlayPause={() => setPlaying(!playing)}
     />
   ) : null;
+  const clearTransient = () => {
+    notices.dropCarried();
+    if (benchStatus !== null) setBenchStatus(null);
+  };
   const stageProps = {
     ref: setRootEl,
     className: "dv-stage",
     "data-layout": layout,
     tabIndex: -1,
-    onPointerDownCapture: notices.dropCarried,
-    onKeyDownCapture: notices.dropCarried,
+    onPointerDownCapture: clearTransient,
+    onKeyDownCapture: clearTransient,
   };
 
   const benches: Record<OutputId, ReactNode> = {
@@ -517,7 +668,7 @@ export function DeliverStage({
         episode={episode}
         lastExport={lastExport}
         transcript={transcriptPart}
-        dawSession={dawSession}
+        dawSession={dawSessionEl}
       />
     ),
     chapters: chaptersPart,
@@ -568,45 +719,35 @@ export function DeliverStage({
   if (pageMode) {
     return (
       <div {...stageProps}>
-        <DeliverListToPage
-          open={deliverView.pageOpen ? outputs.open : null}
-          personOpened={deliverView.pageOpen && deliverView.personOpened}
-          fromFeed={deliverView.fromFeed}
-          origin={deliverView.origin}
-          busy={loading}
-          benchTitle={
-            activePageOutput === "feed" ? OUTPUT_TITLE.feed : undefined
-          }
-          pageRef={keepFocusInView}
-          history={history}
-          readiness={readinessEl}
-          rail={
-            <DeliverRail
-              rows={outputs.rows}
-              next={outputs.next}
-              open={null}
-              rovingOpen={outputs.open ?? outputs.next ?? "episode"}
-              onOpen={(id) => outputs.openOutput(id, true)}
-              onVerb={onVerb}
-            />
-          }
-          handoff={
-            handoff && !loading ? (
-              <div className="dv-handoff">
-                <StageHandoff
-                  stage="review"
-                  label={handoff.label}
-                  size={48}
-                  keyHint={false}
-                  onActivate={() => onFix("review", handoff.target)}
-                />
-              </div>
-            ) : null
-          }
-          dock={footEl}
-          bench={activePageOutput ? benches[activePageOutput] : null}
-          onReturnToList={returnToList}
-        />
+        <DeliverBenchStatus.Provider value={benchStatus}>
+          <DeliverListToPage
+            open={deliverView.pageOpen ? outputs.open : null}
+            personOpened={deliverView.pageOpen && deliverView.personOpened}
+            fromFeed={deliverView.fromFeed}
+            origin={deliverView.origin}
+            busy={loading}
+            benchTitle={
+              activePageOutput === "feed" ? OUTPUT_TITLE.feed : undefined
+            }
+            pageRef={keepFocusInView}
+            history={history}
+            readiness={readinessEl}
+            rail={
+              <DeliverRail
+                rows={outputs.rows}
+                next={outputs.next}
+                open={null}
+                rovingOpen={outputs.open ?? outputs.next ?? "episode"}
+                onOpen={(id) => outputs.openOutput(id, true)}
+                onVerb={onVerb}
+              />
+            }
+            handoff={null}
+            dock={customFoot ?? footEl}
+            bench={activePageOutput ? benches[activePageOutput] : null}
+            onReturnToList={returnToList}
+          />
+        </DeliverBenchStatus.Provider>
         <div className="dv-foot">
           {toastPart}
           {playerPart}
@@ -617,23 +758,33 @@ export function DeliverStage({
 
   return (
     <div {...stageProps}>
-      <DeliverWide
-        open={outputs.open}
-        busy={loading}
-        benchTitle={outputs.open === "feed" ? OUTPUT_TITLE.feed : undefined}
-        readiness={readinessEl}
-        rail={
-          <DeliverRail
-            rows={outputs.rows}
-            next={outputs.next}
-            open={outputs.open}
-            onOpen={(id, by) => outputs.openOutput(id, by === "keyboard")}
-            onVerb={onVerb}
-          />
-        }
-        foot={footEl}
-        bench={outputs.open ? benches[outputs.open] : null}
-      />
+      <DeliverBenchStatus.Provider value={benchStatus}>
+        <DeliverWide
+          open={outputs.open}
+          busy={loading}
+          benchTitle={outputs.open === "feed" ? OUTPUT_TITLE.feed : undefined}
+          origin={deliverView.origin}
+          onBackToOrigin={
+            onBackToOrigin ??
+            (() => {
+              if (deliverView.origin)
+                runPointerCommand(`stage.${deliverView.origin}`);
+            })
+          }
+          readiness={readinessEl}
+          rail={
+            <DeliverRail
+              rows={outputs.rows}
+              next={outputs.next}
+              open={outputs.open}
+              onOpen={(id, by) => outputs.openOutput(id, by === "keyboard")}
+              onVerb={onVerb}
+            />
+          }
+          foot={customFoot ?? footEl}
+          bench={outputs.open ? benches[outputs.open] : null}
+        />
+      </DeliverBenchStatus.Provider>
       <div className="dv-foot">
         {toastPart}
         {playerPart}

@@ -43,6 +43,8 @@ export type ContextPredicateId =
   | "canEditMix"
   | "canEditEnvelopes"
   | "canComment"
+  | "canEditChapters"
+  | "canExportDeliverables"
   | "canManageProjects"
   | "hostProjectLoaded"
   | "canFixText"

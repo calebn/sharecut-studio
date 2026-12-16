@@ -1,4 +1,10 @@
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import { formatBytes, ModelNeedRow, useModelNeedFocus } from "../../models";
 import { ScrubField } from "../../system/ScrubField";
 import { Skeleton } from "../../system/Skeleton";
@@ -59,6 +65,8 @@ type Props = {
   onChangeFolder?: () => void;
   onExport: () => void;
   onCancel?: () => void;
+  focusPartInSeq?: number;
+  onFocusPartInHandled?: () => void;
   children?: ReactNode;
 };
 
@@ -80,8 +88,49 @@ export function EpisodeFile({
   onChangeFolder,
   onExport,
   onCancel,
+  focusPartInSeq = 0,
+  onFocusPartInHandled,
   children,
 }: Props) {
+  const partSectionRef = useRef<HTMLDivElement>(null);
+  const seenPartFocusSeq = useRef(0);
+  useLayoutEffect(() => {
+    if (focusPartInSeq <= 0 || focusPartInSeq === seenPartFocusSeq.current)
+      return;
+    if (state === "loading") return;
+    if (options.range === false) {
+      seenPartFocusSeq.current = focusPartInSeq;
+      onFocusPartInHandled?.();
+      return;
+    }
+    if (settings.part.mode !== "part") {
+      onSettings({
+        ...settings,
+        part: {
+          mode: "part",
+          start: 0,
+          end: Math.min(total, 60),
+        },
+      });
+      return;
+    }
+    const input = partSectionRef.current?.querySelector<HTMLElement>(
+      '[role="spinbutton"], input',
+    );
+    if (!input) return;
+    seenPartFocusSeq.current = focusPartInSeq;
+    input.focus();
+    input.scrollIntoView?.({ block: "nearest" });
+    onFocusPartInHandled?.();
+  }, [
+    focusPartInSeq,
+    onFocusPartInHandled,
+    onSettings,
+    options.range,
+    settings,
+    state,
+    total,
+  ]);
   const hostedLoudness = options.loudness || undefined;
   const part = settings.part.mode === "part" ? settings.part : null;
   const named =
@@ -181,80 +230,85 @@ export function EpisodeFile({
         Prepare.
       </p>
     ) : null;
+  const hideSettings = options.hideSettings === true;
+  const formatControls = hideSettings ? null : options.loading ? (
+    <p className="dv-note" role="status">
+      Loading export settings…
+    </p>
+  ) : (
+    <div className="dv-chips" role="group" aria-label="Formats">
+      {options.wavAlwaysWritten ? (
+        <ToggleButton
+          pressed
+          disabledReason="Always written."
+          aria-describedby={wavNote}
+        >
+          WAV
+        </ToggleButton>
+      ) : null}
+      {missing.map((key) => (
+        <ToggleButton key={key} pressed onClick={() => toggleFormat(key)}>
+          {key.toUpperCase()} · unavailable
+        </ToggleButton>
+      ))}
+      {formats.map((format) => (
+        <ToggleButton
+          key={format.id}
+          pressed={settings.formats.includes(format.id)}
+          disabledReason={
+            !settings.formats.includes(format.id)
+              ? format.unavailableReason
+              : undefined
+          }
+          onClick={() => toggleFormat(format.id)}
+        >
+          {format.label}
+          {format.unavailableReason ? " · unavailable" : ""}
+          <span className="sys-mono dv-chip-size">
+            {formatBytes(estimateBytes(format.id, seconds, formats))}
+          </span>
+        </ToggleButton>
+      ))}
+    </div>
+  );
   return (
     <DeliverSection title="Episode file">
-      {options.loading ? (
-        <p className="dv-note" role="status">
-          Loading export settings…
-        </p>
-      ) : (
-        <div className="dv-chips" role="group" aria-label="Formats">
-          {options.wavAlwaysWritten ? (
-            <ToggleButton
-              pressed
-              disabledReason="Always written."
-              aria-describedby={wavNote}
-            >
-              WAV
-            </ToggleButton>
-          ) : null}
-          {missing.map((key) => (
-            <ToggleButton key={key} pressed onClick={() => toggleFormat(key)}>
-              {key.toUpperCase()} · unavailable
-            </ToggleButton>
-          ))}
-          {formats.map((format) => (
-            <ToggleButton
-              key={format.id}
-              pressed={settings.formats.includes(format.id)}
-              disabledReason={
-                !settings.formats.includes(format.id)
-                  ? format.unavailableReason
-                  : undefined
-              }
-              onClick={() => toggleFormat(format.id)}
-            >
-              {format.label}
-              {format.unavailableReason ? " · unavailable" : ""}
-              <span className="sys-mono dv-chip-size">
-                {formatBytes(estimateBytes(format.id, seconds, formats))}
-              </span>
-            </ToggleButton>
-          ))}
-        </div>
-      )}
-      {formats
-        .filter(
-          (format) =>
-            format.unavailableReason ||
-            (settings.formats.includes(format.id) && format.guidance),
-        )
-        .map((format) => (
-          <p key={format.id} className="dv-note">
-            {format.unavailableReason
-              ? `${format.label}: ${format.unavailableReason}`
-              : format.guidance}
-          </p>
-        ))}
-      {options.wavAlwaysWritten && !options.loading ? (
+      {formatControls}
+      {hideSettings
+        ? null
+        : formats
+            .filter(
+              (format) =>
+                format.unavailableReason ||
+                (settings.formats.includes(format.id) && format.guidance),
+            )
+            .map((format) => (
+              <p key={format.id} className="dv-note">
+                {format.unavailableReason
+                  ? `${format.label}: ${format.unavailableReason}`
+                  : format.guidance}
+              </p>
+            ))}
+      {!hideSettings && options.wavAlwaysWritten && !options.loading ? (
         <p id={wavNote} className="dv-note">
           {named
             ? "A lossless WAV is included with this export."
             : "WAV is the lossless master and is written with every export."}
         </p>
       ) : null}
-      {options.settingsError ? (
+      {!hideSettings && options.settingsError ? (
         <InlineError
           message={`Export settings did not load: ${options.settingsError}. Export uses this project's saved formats.`}
         />
       ) : null}
-      {hostedLoudness ? null : (
+      {hideSettings || hostedLoudness ? null : (
         <>
           {captionNote}
           {projectLoudnessNote}
         </>
       )}
-      {options.loudness !== false &&
+      {!hideSettings &&
+      options.loudness !== false &&
       (hostedLoudness ? !options.loading : !options.loudnessNote) ? (
         <div className="dv-field">
           <span className="dv-field-label">Loudness</span>
@@ -281,14 +335,14 @@ export function EpisodeFile({
           )}
         </div>
       ) : null}
-      {hostedLoudness ? (
+      {!hideSettings && hostedLoudness ? (
         <>
           {projectLoudnessNote}
           {captionNote}
         </>
       ) : null}
 
-      {options.range === false ? null : (
+      {hideSettings || options.range === false ? null : (
         <>
           <div className="dv-field">
             <span className="dv-field-label">Range</span>
@@ -324,7 +378,7 @@ export function EpisodeFile({
           </div>
           {part ? (
             <>
-              <div className="dv-part">
+              <div ref={partSectionRef} className="dv-part">
                 <div className="dv-part-field">
                   <span className="dv-part-label" aria-hidden="true">
                     In

@@ -32,6 +32,8 @@ type Props = {
   onAdd: () => void;
   focus?: ChapterFocus | null;
   onFocused?: () => void;
+  selectedId?: string | null;
+  onSelect?: (id: string) => void;
 };
 
 function ChapterTime({
@@ -97,6 +99,8 @@ export function ChaptersList({
   onAdd,
   focus = null,
   onFocused,
+  selectedId = null,
+  onSelect,
 }: Props) {
   const listRef = useRef<HTMLUListElement>(null);
   useLayoutEffect(() => {
@@ -149,6 +153,8 @@ export function ChaptersList({
                 key={chapter.id}
                 className="dv-chapter"
                 data-chapter-id={chapter.id}
+                data-selected={selectedId === chapter.id || undefined}
+                onFocusCapture={() => onSelect?.(chapter.id)}
               >
                 <ChapterTime
                   id={chapter.id}

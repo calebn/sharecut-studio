@@ -7,6 +7,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { shallow } from "zustand/shallow";
+import { registerFeedbackToastHandlers } from "../commands/feedbackToast";
 import { executePointerCommand } from "../commands/pointer";
 import {
   readyAfterSaveCopy,
@@ -517,6 +518,34 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
     toast?.action && !retired && (undoEntry != null || toast.undo == null)
       ? toast.action
       : undefined;
+  const focusToastRef = useRef<() => boolean>(() => false);
+  const undoToastRef = useRef<() => boolean>(() => false);
+  focusToastRef.current = () => {
+    const root = regionRef.current;
+    if (!root) return false;
+    const target =
+      root.querySelector<HTMLElement>("button:not(:disabled)") ??
+      root.querySelector<HTMLElement>(".ui-toast");
+    if (!target) return false;
+    if (!target.hasAttribute("tabindex") && target.tagName !== "BUTTON") {
+      target.setAttribute("tabindex", "-1");
+    }
+    target.focus();
+    return true;
+  };
+  undoToastRef.current = () => {
+    if (!onUndo) return false;
+    onUndo();
+    return true;
+  };
+  useEffect(
+    () =>
+      registerFeedbackToastHandlers({
+        focus: () => focusToastRef.current(),
+        undo: () => undoToastRef.current(),
+      }),
+    [],
+  );
   return createPortal(
     <Toast
       className={

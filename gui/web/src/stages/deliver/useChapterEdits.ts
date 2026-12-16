@@ -43,8 +43,11 @@ export function useChapterEdits({
   const chapterFocused = useCallback(() => setChapterFocus(null), []);
   const { announce, notify, refuse, report, carrying } = notices;
 
-  const focusChapter = (id: string, part: "title" | "time", select = false) =>
-    setChapterFocus({ id, part, select });
+  const focusChapter = useCallback(
+    (id: string, part: "title" | "time", select = false) =>
+      setChapterFocus({ id, part, select }),
+    [],
+  );
   const focusUntitledTitleAt = (at: number): boolean => {
     if (!Number.isFinite(at)) return false;
     const matches = liveChaptersRef.current.filter(
@@ -147,6 +150,7 @@ export function useChapterEdits({
     chapters,
     chapterFocus,
     chapterFocused,
+    focusChapter,
     focusUntitledTitleAt,
     add,
     remove,

@@ -1,4 +1,5 @@
 import type { StateCreator } from "zustand";
+import { deliverVisibleOutputs } from "../stages/deliver/deliverLinks";
 import type {
   DeliverView,
   EditSurface,
@@ -78,12 +79,20 @@ export type EditWordReveal = Readonly<{
   focus?: true;
 }>;
 
+export type PendingDeliverItem = Readonly<{
+  output: OutputId;
+  item: string;
+  seq: number;
+}>;
+
 type StageOpenOptions = {
   section?: ReviewSection;
   /** Open this sheet on the new stage. */
   sheet?: StageSheet;
   /** Deep-linked Deliver output sub-page. */
   output?: OutputId;
+  /** Optional item target inside the deep-linked Deliver output (`chapters/<id>`, `clips/<id>`, `intro`, `part`, `transcript`, `daw`). */
+  item?: string;
   /** Originating stage when deep-linking into Deliver so back can return. */
   from?: StageId;
   /** True when re-selecting the Deliver stage should return an open page to landing. */
@@ -121,6 +130,7 @@ export interface StageSliceState {
    */
   recordScript: RecordScript | null;
   pendingEditWordReveal: EditWordReveal | null;
+  pendingDeliverItem: PendingDeliverItem | null;
   deliverView: DeliverView;
   /**
    * Switch stage, or deep-link into one with `options`. In one write it saves
@@ -145,7 +155,10 @@ export interface StageSliceState {
   markLandingSettled: () => void;
   setDeliverView: (patch: Partial<DeliverView>) => void;
   requestBenchFocus: () => void;
+  setPendingDeliverItem: (item: PendingDeliverItem | null) => void;
 }
+
+let deliverItemSeq = 1;
 
 const DELIVER_VIEW_INITIAL: DeliverView = {
   open: null,
@@ -175,6 +188,7 @@ export function stageProjectInitial(guestMode: string | null = null) {
     pendingReviewItem: null as string | null,
     recordScript: null as RecordScript | null,
     pendingEditWordReveal: null as EditWordReveal | null,
+    pendingDeliverItem: null as PendingDeliverItem | null,
     deliverView: DELIVER_VIEW_INITIAL,
   };
 }
@@ -185,8 +199,38 @@ export const createStageSlice: StateCreator<
   [],
   StageSliceState
 > = (set, get) => {
-  const openStage = (next: StageId, options: StageOpenOptions = {}) => {
+  const openStage = (requested: StageId, options: StageOpenOptions = {}) => {
     const prev = get().stage;
+    const role = stageRoleOf(get().guestMode);
+    const allowedStages = stagesForRole(role);
+    const next = allowedStages.includes(requested)
+      ? requested
+      : (allowedStages[0] ?? "review");
+    const visibleOutputs =
+      next === "deliver" ? deliverVisibleOutputs(role) : [];
+    const resolvedOutput =
+      next === "deliver" &&
+      options.output &&
+      visibleOutputs.includes(options.output)
+        ? options.output
+        : undefined;
+    const resolvedItem =
+      resolvedOutput && options.item
+        ? {
+            output: resolvedOutput,
+            item: options.item,
+            seq: deliverItemSeq++,
+          }
+        : null;
+    const expandedPatchForTarget = (
+      current: DeliverView["expanded"],
+    ): DeliverView["expanded"] => {
+      if (resolvedOutput !== "episode" || !options.item) return current;
+      if (options.item === "transcript")
+        return { ...current, transcript: true };
+      if (options.item === "daw") return { ...current, daw: true };
+      return current;
+    };
     if (next === "record" && next !== prev) get().stopFollow("local");
     set((s) => {
       const sheet = options.sheet ?? null;
@@ -213,20 +257,23 @@ export const createStageSlice: StateCreator<
       if (next === prev) {
         const deliverPatch =
           next === "deliver"
-            ? options.output
+            ? resolvedOutput
               ? {
+                  pendingDeliverItem: resolvedItem,
                   deliverView: {
                     ...s.deliverView,
-                    open: options.output,
+                    open: resolvedOutput,
                     pageOpen: true,
                     personOpened: true,
                     fromFeed: false,
                     origin: options.from ?? null,
+                    expanded: expandedPatchForTarget(s.deliverView.expanded),
                     benchFocus: s.deliverView.benchFocus + 1,
                   },
                 }
               : !options.sheet && options.returnToList && s.deliverView.pageOpen
                 ? {
+                    pendingDeliverItem: null,
                     deliverView: {
                       ...s.deliverView,
                       pageOpen: false,
@@ -236,7 +283,16 @@ export const createStageSlice: StateCreator<
                       rowFocus: s.deliverView.rowFocus + 1,
                     },
                   }
-                : {}
+                : options.output
+                  ? {
+                      pendingDeliverItem: null,
+                      deliverView: {
+                        ...s.deliverView,
+                        fromFeed: false,
+                        origin: options.from ?? null,
+                      },
+                    }
+                  : {}
             : {};
         return {
           reviewSection: section,
@@ -267,6 +323,12 @@ export const createStageSlice: StateCreator<
           ? {}
           : { pendingRecordTarget: null, recordScript: null }),
         ...(next === "review" ? {} : { pendingReviewItem: null }),
+        ...(next !== "deliver"
+          ? {
+              pendingDeliverItem: null,
+              deliverView: { ...s.deliverView, origin: null },
+            }
+          : {}),
         ...(next === "record"
           ? {
               isPlaying: false,
@@ -279,19 +341,30 @@ export const createStageSlice: StateCreator<
             }
           : {}),
         stage: next,
-        ...(next === "deliver" && options.output
+        ...(next === "deliver" && resolvedOutput
           ? {
+              pendingDeliverItem: resolvedItem,
               deliverView: {
                 ...s.deliverView,
-                open: options.output,
+                open: resolvedOutput,
                 pageOpen: true,
                 personOpened: true,
                 fromFeed: false,
                 origin: options.from ?? null,
+                expanded: expandedPatchForTarget(s.deliverView.expanded),
                 benchFocus: s.deliverView.benchFocus + 1,
               },
             }
-          : {}),
+          : next === "deliver" && options.output
+            ? {
+                pendingDeliverItem: null,
+                deliverView: {
+                  ...s.deliverView,
+                  fromFeed: false,
+                  origin: options.from ?? null,
+                },
+              }
+            : {}),
         editVisit: next === "edit" ? Symbol() : null,
         afterCut: null,
         reviewSection: section,
@@ -380,5 +453,6 @@ export const createStageSlice: StateCreator<
           benchFocus: s.deliverView.benchFocus + 1,
         },
       })),
+    setPendingDeliverItem: (pendingDeliverItem) => set({ pendingDeliverItem }),
   };
 };

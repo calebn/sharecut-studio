@@ -58,6 +58,7 @@ export function useDeliverOutputs({
       focusBench = false,
       extra?: { fromFeed?: boolean; origin?: StageId | null },
     ) => {
+      useDawStore.getState().setPendingDeliverItem(null);
       setDeliverView({
         open: id,
         pageOpen: true,

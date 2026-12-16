@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { InlineEdit } from "../../system/InlineEdit";
 import { ScrubField } from "../../system/ScrubField";
 import { Skeleton } from "../../system/Skeleton";
@@ -50,6 +50,10 @@ type Props = {
   editable?: boolean;
   /** True reports a retitle on Enter or when the field is left, not on every keystroke. */
   commitTitles?: boolean;
+  selectedId?: string | null;
+  onSelect?: (id: string) => void;
+  focusClip?: { id: string; seq: number } | null;
+  onFocusClipHandled?: () => void;
 };
 
 const shown = (
@@ -165,7 +169,26 @@ export function ClipsRow({
   onTrimGesture,
   editable = true,
   commitTitles = false,
+  selectedId = null,
+  onSelect,
+  focusClip = null,
+  onFocusClipHandled,
 }: Props) {
+  const listRef = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    if (!focusClip) return;
+    const card = Array.from(
+      listRef.current?.querySelectorAll<HTMLElement>(".dv-clip") ?? [],
+    ).find((el) => el.dataset.clipId === focusClip.id);
+    onFocusClipHandled?.();
+    if (!card) return;
+    const target =
+      card.querySelector<HTMLElement>(
+        "input.dv-clip-title, button.dv-clip-title",
+      ) ?? card.querySelector<HTMLElement>(".dv-clip-actions button, button");
+    target?.focus();
+    card.scrollIntoView?.({ block: "nearest" });
+  }, [focusClip, onFocusClipHandled]);
   const sortedWords = useMemo(
     () => (words ? normaliseWords(words) : undefined),
     [words],
@@ -206,7 +229,7 @@ export function ClipsRow({
           {find}
         </EmptyState>
       ) : (
-        <ul className="dv-clips" data-focus-list="clips">
+        <ul ref={listRef} className="dv-clips" data-focus-list="clips">
           {clips.map((clip, index) => {
             const name = names[index] ?? clip.title;
             const strength = clipStrength(clip.score);
@@ -215,7 +238,10 @@ export function ClipsRow({
               <li
                 key={clip.id}
                 className="dv-clip"
+                data-clip-id={clip.id}
                 data-approved={clip.approved || undefined}
+                data-selected={selectedId === clip.id || undefined}
+                onFocusCapture={() => onSelect?.(clip.id)}
               >
                 <div className="dv-clip-wave">
                   <VerbButton
