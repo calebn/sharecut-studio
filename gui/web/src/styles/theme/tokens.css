@@ -6,7 +6,6 @@
  */
 
 :root {
-  --wordbar-waveform-height: 7.5rem;
   --wordbar-handle-size: 1rem;
   --wordbar-label-height: 2rem;
 
@@ -360,6 +359,9 @@
   --font-size-card-title: 1.25rem;
   --font-size-page-title: 1.75rem;
   --font-size-reading-phone: 1.0625rem;
+
+  /* Word timing waveform (spec-edit CMP-WORDBAR: 120 px) */
+  --wordbar-waveform-height: 7.5rem;
 
   /* Selection look (4.8) */
   --selection-outline-width: 0.125rem;
