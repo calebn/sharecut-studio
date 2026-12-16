@@ -204,12 +204,17 @@ def test_play_cache_eviction_waits_for_concurrent_serve(minimal_project, monkeyp
     monkeypatch.setattr(play_module.os, "utime", slow_touch)
     serve = threading.Thread(target=service._mark_play_cache_used, args=(selected,))
     evict = threading.Thread(target=service._play_cache_dir)
-    serve.start()
-    assert touched.wait(timeout=5)
-    evict.start()
-    release.set()
-    serve.join(timeout=5)
-    evict.join(timeout=5)
+    try:
+        serve.start()
+        assert touched.wait(timeout=5)
+        evict.start()
+        release.set()
+    finally:
+        release.set()
+        if serve.ident is not None:
+            serve.join(timeout=5)
+        if evict.ident is not None:
+            evict.join(timeout=5)
     assert not serve.is_alive() and not evict.is_alive()
     assert selected.is_file()
 

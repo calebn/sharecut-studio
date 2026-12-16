@@ -134,7 +134,7 @@ from podcast_mcp.util.workspace_admission import (
     operation,
     project_ref,
 )
-from process_helpers import observe_failed_commit_lock_attempt, reap
+from process_helpers import close_queue, observe_failed_commit_lock_attempt, reap, reap_all
 from review_platform import requires_safe_failed_cleanup
 from review_platform import (
     unmarked_tests_run_as_unsupported_platform as unmarked_tests_run_as_unsupported_platform,
@@ -234,8 +234,8 @@ def test_loaded_workspace_refuses_stale_location(minimal_project, operation, loc
         assert _workspace_contents(original_folder) == prior_contents
     finally:
         proceed.set()
-        assert reap(child, 15)
-        result.close()
+        reap(child, 15)
+        close_queue(result)
 
 
 def test_loaded_workspace_refuses_recycled_directory_inode(minimal_project, tmp_path):
@@ -342,9 +342,7 @@ def test_exclusive_admission_drains_process_and_closes_both_paths(minimal_projec
     finally:
         finish_render.set()
         release.set()
-        assert reap(renderer, 15)
-        if drainer.pid is not None:
-            assert reap(drainer, 15)
+        reap_all((renderer, drainer), 15)
 
 
 def test_exclusive_cancel_reopens_both_paths(minimal_project, tmp_path):
@@ -547,10 +545,9 @@ def test_reverse_direction_relocation_uses_the_same_gate_order(minimal_project, 
         phases[second][2].set()
         assert all(reap(child, 15) and child.exitcode == 0 for child in children)
     finally:
-        for (_, _, release), child in zip(phases, children, strict=True):
+        for _, _, release in phases:
             release.set()
-            if child.pid is not None:
-                assert reap(child, 15)
+        reap_all(children, 15)
 
 
 @pytest.mark.parametrize(
@@ -698,9 +695,9 @@ def test_commit_lock_acquire_timeout_raises_project_busy_error(minimal_project, 
     ready, release = _CTX.Event(), _CTX.Event()
     proc = _CTX.Process(target=_hold_lock, args=(str(lock_path), ready, release))
     proc.start()
-    assert ready.wait(30)
     monkeypatch.setattr(project_state, "PROJECT_COMMIT_LOCK_TIMEOUT_SEC", 0.3)
     try:
+        assert ready.wait(30)
         with pytest.raises(ProjectBusyError) as excinfo:
             with project_commit_lock(project):
                 pass
@@ -761,6 +758,7 @@ def test_cli_undo_reports_busy_project_across_real_processes(minimal_project):
     holder = _CTX.Process(target=_hold_lock, args=(str(lock_path), ready, release))
     holder.start()
     out_queue = _CTX.Queue()
+    child = None
     try:
         assert ready.wait(30)
         child = _CTX.Process(target=_child_cli_undo, args=(str(minimal_project), out_queue))
@@ -769,7 +767,8 @@ def test_cli_undo_reports_busy_project_across_real_processes(minimal_project):
         reap(child, 30)
     finally:
         release.set()
-        reap(holder, 30)
+        reap_all([p for p in (child, holder) if p is not None], 15)
+        close_queue(out_queue)
     assert exit_code == 1
     assert "busy" in output.lower()
 
@@ -787,9 +786,9 @@ def test_commit_waits_for_lock_held_by_another_process(minimal_project, monkeypa
     ready, release = _CTX.Event(), _CTX.Event()
     proc = _CTX.Process(target=_hold_lock, args=(str(lock_path), ready, release))
     proc.start()
-    assert ready.wait(30)
     monkeypatch.setattr(project_state, "PROJECT_COMMIT_LOCK_TIMEOUT_SEC", 0.3)
     try:
+        assert ready.wait(30)
         with pytest.raises(Timeout):
             ProjectStore(minimal_project).commit(project)
     finally:
@@ -811,7 +810,6 @@ def test_publication_encodes_while_another_process_holds_lock(
         target=_hold_lock, args=(str(project_commit_lock_path(project)), ready, release)
     )
     proc.start()
-    assert ready.wait(30)
     monkeypatch.setattr(project_state, "PROJECT_COMMIT_LOCK_TIMEOUT_SEC", 0.3)
     encoded: list[str] = []
     hashed: list[str] = []
@@ -828,6 +826,7 @@ def test_publication_encodes_while_another_process_holds_lock(
     monkeypatch.setattr(review_versions.FFmpegEngine, "export_mp3", spy)
     monkeypatch.setattr(review_versions, "_hash_stage_wav", spy_hash)
     try:
+        assert ready.wait(30)
         with pytest.raises(Timeout):
             ReviewService(ProjectWorkspace.open(minimal_project)).publish(label="x")
     finally:
@@ -864,18 +863,17 @@ def test_failed_publication_cleanup_is_not_raced_by_history_goto(minimal_project
     b = _CTX.Process(target=_child_goto, args=(minimal_project, doomed_index, blocked, result))
     try:
         a.start()
-        assert publishing.wait(60)
+        assert publishing.wait(25)
         b.start()
-        assert blocked.wait(60), "goto never made a busy project-lock attempt"
+        assert blocked.wait(25), "goto never made a busy project-lock attempt"
         may_clean.set()
-        assert cleaned.wait(60)
+        assert cleaned.wait(25)
+        outcomes = result.get(timeout=10)
     finally:
         may_clean.set()
-        if a.pid is not None:
-            reap(a, 60)
-        if b.pid is not None:
-            reap(b, 60)
-    assert result.get(timeout=10) != "ok"
+        reap_all((a, b), 15)
+        close_queue(result)
+    assert outcomes != "ok"
 
     persisted = load_project(minimal_project)
     assert [v.id for v in persisted.review.versions] == kept_ids
@@ -1046,9 +1044,13 @@ def test_guest_project_reads_saved_history_during_another_process_commit(
 def test_stale_workspace_keeps_a_commit_from_another_process(minimal_project):
     ws = ProjectWorkspace.open(minimal_project)
     child = _CTX.Process(target=_child_add_comment, args=(str(minimal_project), "theirs"))
-    child.start()
-    assert reap(child, 60), "the child hung and was killed"
-    assert child.exitcode == 0
+    try:
+        child.start()
+        assert reap(child, 30), "the child hung and was killed"
+        assert child.exitcode == 0
+    finally:
+        if child.pid is not None:
+            reap(child, 15)
     CommentService(ws).add(body="ours", author="me", timeline_start=1.0)
     assert {c.body for c in load_project(minimal_project).comments} == {"theirs", "ours"}
 
@@ -1061,10 +1063,15 @@ def test_document_commands_from_two_processes_keep_every_edit(minimal_project):
         )
         for cid in ("a", "b")
     ]
-    for child in children:
-        child.start()
-    start.set()
-    exited, lines = _join_with_reports(children, reports, 120)
+    try:
+        for child in children:
+            child.start()
+        start.set()
+        exited, lines = _join_with_reports(children, reports, 35)
+    finally:
+        start.set()
+        reap_all(children, 15)
+        close_queue(reports)
     detail = "\n".join(lines)
     assert exited, f"a submitting child hung and was killed\n{detail}"
     assert [child.exitcode for child in children] == [0, 0], detail
@@ -1107,12 +1114,16 @@ def test_same_sequence_race_across_processes_journals_only_the_applied_edit(mini
         _CTX.Process(target=_child_submit_one, args=(str(minimal_project), body, start, results))
         for body in ("left", "right")
     ]
-    for child in children:
-        child.start()
-    start.set()
-    for child in children:
-        reap(child, 120)
-    outcomes = sorted(results.get(timeout=10) for _ in children)
+    try:
+        for child in children:
+            child.start()
+        start.set()
+        reap_all(children, 35)
+        outcomes = sorted(results.get(timeout=10) for _ in children)
+    finally:
+        start.set()
+        reap_all(children, 15)
+        close_queue(results)
     assert outcomes == ["DocumentSequenceConflictError", "ok"]
     project = load_project(minimal_project)
     assert len(project.comments) == 1
@@ -1133,9 +1144,13 @@ def test_external_mutate_from_another_process_advances_meta_server_seq(minimal_p
     assert document_server_seq(p) == 0
 
     child = _CTX.Process(target=_child_notify, args=(str(p),))
-    child.start()
-    assert reap(child, 120)
-    assert child.exitcode == 0
+    try:
+        child.start()
+        assert reap(child, 30)
+        assert child.exitcode == 0
+    finally:
+        if child.pid is not None:
+            reap(child, 15)
 
     assert document_server_seq(p) == 1
     assert poll_meta.project_meta(p)["server_seq"] == 1
@@ -1469,10 +1484,10 @@ def test_quiesced_workspace_external_uncooperative_handle_refuses_rename_and_res
                     assert refused.value.code == "move_in_use"
             finally:
                 old_cm.__exit__(None, None, None)
-
-            if holder is not None:
-                release.set()
-                assert reap(holder, 15)
+                if holder is not None:
+                    release.set()
+                    if holder.pid is not None:
+                        reap(holder, 15)
                 assert holder.exitcode == 0
                 holder = None
 
@@ -2233,7 +2248,7 @@ def test_native_ntfs_move_fences_stale_loaded_process_and_allows_vacated_path_re
         write.set()
         if child.pid is not None:
             reap(child, 15)
-        result_queue.close()
+        close_queue(result_queue)
         _reset_ntfs_move_state(source.parent, target.parent)
 
 

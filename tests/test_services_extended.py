@@ -994,7 +994,6 @@ def test_play_rerender_segment_renders_without_render_busy_while_another_render_
 
     holder = threading.Thread(target=hold)
     holder.start()
-    assert held.wait(5)
     mock_render = MagicMock()
 
     def _seg(_project, _track_id, _start, _end, cache, _defaults):
@@ -1004,6 +1003,7 @@ def test_play_rerender_segment_renders_without_render_busy_while_another_render_
 
     started = time.monotonic()
     try:
+        assert held.wait(5)
         with (
             patch.object(PlayService, "ensure_stem", mock_render),
             patch_play("render_track_segment", side_effect=_seg) as seg,
@@ -1036,9 +1036,9 @@ def _render_lock_held_elsewhere(ws, monkeypatch):
 
     holder = threading.Thread(target=hold)
     holder.start()
-    assert held.wait(5)
     started = time.monotonic()
     try:
+        assert held.wait(5)
         yield
     finally:
         release.set()
@@ -1850,9 +1850,9 @@ def _debleed_tracks_while_locked(ws, **kwargs) -> None:
 
     holder = threading.Thread(target=hold)
     holder.start()
-    assert held.wait(5)
     started = time.monotonic()
     try:
+        assert held.wait(5)
         AnalysisService(ws).debleed_tracks(**kwargs)
     finally:
         release.set()

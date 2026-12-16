@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import secrets
@@ -1589,10 +1590,22 @@ def test_build_uses_the_cross_process_lock_before_reusing(tmp_path, monkeypatch)
             build_pyramid("source:host", key, audio, out)
         assert not out.exists()
     finally:
-        assert proc.stdin is not None
-        proc.stdin.write("release\n")
-        proc.stdin.flush()
-        proc.wait(timeout=5)
+        if proc.stdin is not None:
+            with contextlib.suppress(BrokenPipeError, OSError):
+                proc.stdin.write("release\n")
+                proc.stdin.flush()
+            with contextlib.suppress(OSError):
+                proc.stdin.close()
+        with contextlib.suppress(subprocess.TimeoutExpired, OSError):
+            proc.wait(timeout=5)
+        if proc.poll() is None:
+            with contextlib.suppress(OSError):
+                proc.kill()
+            with contextlib.suppress(subprocess.TimeoutExpired, OSError):
+                proc.wait(timeout=5)
+        if proc.stdout is not None:
+            with contextlib.suppress(OSError):
+                proc.stdout.close()
     build_pyramid("source:host", key, audio, out)
     assert read_meta(out).total_frames == 8000
 
@@ -1612,13 +1625,15 @@ def test_schedule_dedupes_pending_jobs(tmp_path):
         return real_decode(path, **kw)
 
     with patch("podcast_mcp.engines.waveform_pyramid.decode_media", side_effect=_blocked):
-        assert pyramid_build_pending("track-host", key) is False
-        assert schedule_pyramid_build("track:host", key, audio, out) is True
-        assert schedule_pyramid_build("track:host", key, audio, out) is True
-        assert pyramid_build_pending("track-host", key) is True
-        assert not out.exists()
-        release.set()
-        wait_pyramid_jobs()
+        try:
+            assert pyramid_build_pending("track-host", key) is False
+            assert schedule_pyramid_build("track:host", key, audio, out) is True
+            assert schedule_pyramid_build("track:host", key, audio, out) is True
+            assert pyramid_build_pending("track-host", key) is True
+            assert not out.exists()
+        finally:
+            release.set()
+            wait_pyramid_jobs()
     assert len(calls) == 1
     assert pyramid_build_pending("track-host", key) is False
     assert out.exists()  # not pending implies the file is in place (#421)
@@ -1789,3 +1804,28 @@ def test_a_pyramid_job_keeps_the_callers_niceness_but_not_its_context():
     finally:
         waveform_pyramid._run_pyramid_job = original  # type: ignore[assignment]
     assert seen == [(7, "unset"), (0, "unset")]
+
+
+def test_wait_pyramid_jobs_bounds_blocked_jobs_and_shutdown(tmp_path):
+    audio = _wav_media(tmp_path)
+    peaks = tmp_path / "peaks"
+    key = _key()
+    out = pyramid_path(peaks, "track-host", key)
+    entered = threading.Event()
+    release = threading.Event()
+
+    def _blocked(_path, **_kw):
+        entered.set()
+        release.wait(timeout=5)
+        raise RuntimeError("released")
+
+    with patch("podcast_mcp.engines.waveform_pyramid.decode_media", side_effect=_blocked):
+        try:
+            assert schedule_pyramid_build("track:host", key, audio, out) is True
+            assert entered.wait(timeout=5)
+            started = time.monotonic()
+            wait_pyramid_jobs(timeout=0.05)
+            assert time.monotonic() - started < 1.0
+        finally:
+            release.set()
+            wp._shutdown_pyramid_pool()

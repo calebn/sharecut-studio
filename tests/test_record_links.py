@@ -984,14 +984,18 @@ def test_concurrent_mints_leave_one_usable_room(
 
     a = threading.Thread(target=mint, args=("a",))
     b = threading.Thread(target=mint, args=("b",))
-    a.start()
-    assert inside.wait(10)
-    b.start()
-    b.join(0.5)
-    assert b.is_alive()
-    release.set()
-    a.join(10)
-    b.join(10)
+    try:
+        a.start()
+        assert inside.wait(10)
+        b.start()
+        b.join(0.5)
+        assert b.is_alive()
+    finally:
+        release.set()
+        if a.ident is not None:
+            a.join(10)
+        if b.ident is not None:
+            b.join(10)
     live_rooms = {
         row["session_id"]
         for row in list_shares(ws.project)

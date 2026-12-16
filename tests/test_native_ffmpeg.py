@@ -1265,10 +1265,16 @@ def test_install_native_backend_is_safe_to_race(
         results.append(native_ffmpeg.install_native_backend())
 
     threads = [threading.Thread(target=racer) for _ in range(2)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join(BOUND_SEC)
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(BOUND_SEC)
+    finally:
+        gate.abort()
+        for thread in threads:
+            if thread.ident is not None:
+                thread.join(BOUND_SEC)
     assert results == [True, True]
     assert len(installs) == 1
     assert len(entries) == 2
