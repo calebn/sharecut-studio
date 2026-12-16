@@ -1465,7 +1465,7 @@ def test_a_proposed_ripple_is_pending_and_the_host_approval_ripples(minimal_proj
         client_seq=None,
         role="viewer",
     )
-    svc.submit(cmd, capabilities=capabilities_for_role("commenter"), range_policy="apply")
+    svc.submit(cmd, actor=guest_actor(capabilities_for_role("commenter")), intent="apply")
     [proposal] = svc.ws.project.edit_decisions
     assert (proposal.scope, proposal.exact_range is not None) == ("session", True)
     assert svc.ws.project.clips == before
@@ -1477,8 +1477,9 @@ def test_a_proposed_ripple_is_pending_and_the_host_approval_ripples(minimal_proj
             client_seq=None,
             role="viewer",
         ),
-        range_policy="apply",
         trusted_context=INTERACTIVE_COMMAND,
+        actor=HOST_PERSON,
+        intent="apply",
     )
     assert not svc.ws.project.edit_decisions
     assert spans(svc.ws.project, "a") == [(0, 10, 0), (11, 60, 10)]
@@ -1600,8 +1601,9 @@ def test_a_proposed_ripple_cut_from_the_cli_or_mcp_approves_as_a_ripple(minimal_
             role="viewer",
             client_seq=None,
         ),
-        range_policy="apply",
         trusted_context=INTERACTIVE_COMMAND,
+        actor=HOST_PERSON,
+        intent="apply",
     )
     assert spans(sync.ws.project, "b") == [(0, 10, 0), (11, 60, 10)]
 
@@ -1796,7 +1798,7 @@ def test_a_commenters_two_ripple_proposals_both_approve_one_by_one(minimal_proje
             client_seq=None,
             role="viewer",
         )
-        svc.submit(cmd, capabilities=capabilities_for_role("commenter"), range_policy="apply")
+        svc.submit(cmd, actor=guest_actor(capabilities_for_role("commenter")), intent="apply")
         ids.append(cmd.command_id)
     for edit_id in ids:
         svc.submit(
@@ -1807,8 +1809,9 @@ def test_a_commenters_two_ripple_proposals_both_approve_one_by_one(minimal_proje
                 client_seq=None,
                 role="viewer",
             ),
-            range_policy="apply",
             trusted_context=INTERACTIVE_COMMAND,
+            actor=HOST_PERSON,
+            intent="apply",
         )
     assert not svc.ws.project.edit_decisions
     assert spans(svc.ws.project, "a") == [(0, 10, 0), (11, 30, 10), (31, 60, 29)]

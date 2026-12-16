@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from actors import HOST_AGENT, HOST_PERSON
 from pause_policy_public_helpers import (
     configure,
     defaults,
@@ -48,7 +49,9 @@ def _command(svc, *, action_id="over-peer"):
 
 def test_a_human_ripple_over_peer_speech_applies_and_records_what_it_cut(tmp_path, monkeypatch):
     svc = DocumentSyncService.open(_room(tmp_path, monkeypatch).path)
-    svc.submit(_command(svc), range_policy="apply", trusted_context=INTERACTIVE_COMMAND)
+    svc.submit(
+        _command(svc), trusted_context=INTERACTIVE_COMMAND, actor=HOST_PERSON, intent="apply"
+    )
     (record,) = svc.ws.project.editorial.edit_log
     assert [t["track_id"] for t in record.params["cut_speech"]["tracks"]] == ["guest"]
     assert sorted(record.track_ids) == ["guest", "host"]
@@ -56,7 +59,7 @@ def test_a_human_ripple_over_peer_speech_applies_and_records_what_it_cut(tmp_pat
 
 def test_a_programmatic_ripple_proposal_over_peer_speech_is_held_not_raised(tmp_path, monkeypatch):
     svc = DocumentSyncService.open(_room(tmp_path, monkeypatch).path)
-    assert svc.submit(_command(svc))["ok"]
+    assert svc.submit(_command(svc), actor=HOST_AGENT)["ok"]
     [proposal] = svc.ws.project.edit_decisions
     assert (proposal.scope, proposal.review_required) == ("session", True)
     assert "acoustic_review:peer_speech" in proposal.reason
@@ -69,8 +72,9 @@ def test_a_programmatic_ripple_proposal_over_peer_speech_is_held_not_raised(tmp_
             client_seq=None,
             role="viewer",
         ),
-        range_policy="apply",
         trusted_context=INTERACTIVE_COMMAND,
+        actor=HOST_PERSON,
+        intent="apply",
     )
     (record,) = svc.ws.project.editorial.edit_log
     assert record.decision_ids == [proposal.id]
