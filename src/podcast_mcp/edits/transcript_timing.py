@@ -40,6 +40,14 @@ class WordTimingTarget:
     word_index: int
     end_word_index: int | None = None
 
+    def __post_init__(self) -> None:
+        if self.end_word_index is not None and self.end_word_index < self.word_index:
+            raise CodedValueError(
+                "A run's last word comes before its first. Pass end_word_index at or after "
+                "word_index.",
+                code="word_run_reversed",
+            )
+
     @property
     def last_word_index(self) -> int:
         return self.word_index if self.end_word_index is None else self.end_word_index
@@ -218,9 +226,11 @@ def validate_word_timing(
         )
     first = transcript.words[target.word_index]
     last = transcript.words[target.last_word_index]
-    if target.is_run and (
-        start > first.end - minimum + 1e-12 or end < last.start + minimum - 1e-12
-    ):
+    # Only an edge that moves is held to its limit, so a run whose edge word is shorter than
+    # a sample can still have its other edge moved.
+    start_crosses = start != first.start and start > first.end - minimum + 1e-12
+    end_crosses = end != last.end and end < last.start + minimum - 1e-12
+    if target.is_run and (start_crosses or end_crosses):
         raise CodedValueError(
             "A run's start must stay before its first word ends, and its end after its "
             "last word starts. Move the inner words one at a time.",

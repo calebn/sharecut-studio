@@ -446,3 +446,21 @@ def test_run_past_the_last_word_is_stale(minimal_project):
     ws = workspace(minimal_project)
     with pytest.raises(TranscriptTimingChangedError):
         TranscriptService(ws).word_timing_context(WordTimingTarget("host", "extra", 1, 3))
+
+
+def test_run_with_a_zero_length_edge_word_can_move_its_other_edge(minimal_project):
+    ws = workspace(minimal_project)
+    ws.project.transcripts[1].words[0].start = 1
+    ws.save()
+    svc = TranscriptService(ws)
+    shown = svc.word_timing_context(
+        RUN, expected_text="before same after", expected_start=1, expected_end=3
+    ).model_dump()
+    assert svc.set_word_timing(RUN, shown["expected_token"], 1, 3.5).model_dump()["changed"]
+    assert ws.project.transcripts[1].words[2].end == 3.5
+
+
+def test_reversed_run_is_refused_plainly():
+    with pytest.raises(ValueError, match="comes before its first") as caught:
+        WordTimingTarget("host", "extra", 2, 1)
+    assert caught.value.code == "word_run_reversed"

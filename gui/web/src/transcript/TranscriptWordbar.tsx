@@ -26,6 +26,7 @@ import type {
 import { Button, InlineError } from "../ui";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import { errorMessage } from "../utils/apiError";
+import { WORD_RUN_MAX_SEC } from "./wordRun";
 
 type Bounds = { start: number; end: number };
 /** What the editor times: one word, or a run read as one (its text, first start, last end). */
@@ -259,7 +260,8 @@ function TimingEditor({
       latest.context.media.duration_sec == null ||
       (edges &&
         (latest.draft.start > edges.startMax + 1e-12 ||
-          latest.draft.end < edges.endMin - 1e-12)) ||
+          latest.draft.end < edges.endMin - 1e-12 ||
+          latest.draft.end - latest.draft.start > WORD_RUN_MAX_SEC + 1e-9)) ||
       !Number.isFinite(latest.draft.start) ||
       !Number.isFinite(latest.draft.end) ||
       latest.draft.start < 0 ||
@@ -344,13 +346,18 @@ function TimingEditor({
     (n) => n.word_index === context.target.word_index - 1,
   );
   const next = context.neighbors.find((n) => n.word_index === lastIndex + 1);
-  // A run's edges stop short of its inner words, as the server requires.
+  // A run's edges stop short of its inner words, as the server requires, and the run stays
+  // within the length the Wordbar times, so it is still offered once the save lands.
+  const startMin = edges ? Math.max(0, draft.end - WORD_RUN_MAX_SEC) : 0;
+  const endMax = edges
+    ? Math.min(duration ?? Infinity, draft.start + WORD_RUN_MAX_SEC)
+    : (duration ?? Infinity);
   const limit = (field: keyof Bounds, value: number) =>
     !edges
       ? value
       : field === "start"
-        ? Math.min(value, edges.startMax)
-        : Math.max(value, edges.endMin);
+        ? Math.max(startMin, Math.min(value, edges.startMax))
+        : Math.min(endMax, Math.max(value, edges.endMin));
   const timeAt = (clientX: number) => {
     const rect = frame.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0) return null;
@@ -464,11 +471,13 @@ function TimingEditor({
             unit="s"
             step={0.001}
             decimals={3}
-            min={field === "end" && edges ? edges.endMin : 0}
+            min={field === "start" ? startMin : edges ? edges.endMin : 0}
             max={
               field === "start" && edges
                 ? edges.startMax
-                : (duration ?? undefined)
+                : Number.isFinite(endMax)
+                  ? endMax
+                  : undefined
             }
             readOnly={disabled}
             skipUnchanged
@@ -518,7 +527,10 @@ function minimumSpan(context: WordTimingContext) {
   return context.media.sample_rate ? 1 / context.media.sample_rate : 0.001;
 }
 
-/** A run's limits: its start stays before its first word ends, its end after its last word starts. */
+/**
+ * A run's limits: its start stays before its first word ends, its end after its last word
+ * starts. An edge word shorter than a sample keeps its stored edge, so the other edge can move.
+ */
 function runEdges(context: WordTimingContext) {
   const last = context.target.end_word_index;
   if (last == null || last === context.target.word_index) return null;
@@ -528,5 +540,8 @@ function runEdges(context: WordTimingContext) {
   const final = context.neighbors.find((n) => n.word_index === last);
   if (!first || !final) return null;
   const minimum = minimumSpan(context);
-  return { startMax: first.end - minimum, endMin: final.start + minimum };
+  return {
+    startMax: Math.max(first.end - minimum, first.start),
+    endMin: Math.min(final.start + minimum, final.end),
+  };
 }
