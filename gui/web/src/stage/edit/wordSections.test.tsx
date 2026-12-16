@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../../state/dawStore";
 import { expectNoA11yViolations } from "../../test/a11y";
 import { at, first } from "../../test/at";
-import { minimalProject } from "../../test/fixtures";
+import { minimalProject, sampleTrack } from "../../test/fixtures";
 import { BUSY_REASON } from "../../ui/disabledReason";
 import { wordSelection } from "../../utils/rangeSelect";
 import { focusFirstControl } from "./inspectorFocus";
@@ -501,6 +501,35 @@ describe("which sections a transcript range gets", () => {
 
   it("gives a guest on a share link the range only", () => {
     useDawStore.setState({ projectPath: "share:tok" });
+    expect(ids(word)?.map((s) => s.id)).toEqual(["range"]);
+  });
+
+  it("gives a guest on a share link the range for a resolved single word too", () => {
+    const resolved = project();
+    resolved.tracks = [sampleTrack({ id: "host", duration_sec: 4 })];
+    resolved.clips = {
+      tracks: {
+        host: [
+          {
+            id: "c1",
+            track_id: "host",
+            source_id: null,
+            source_duration_sec: 4,
+            recording_key: null,
+            source_start: 0,
+            source_end: 4,
+            timeline_start: 0,
+            timeline_end: 4,
+            fade_in_ms: 0,
+            fade_out_ms: 0,
+            join_in_mode: "fade",
+            mute_regions: [],
+          },
+        ],
+      },
+      clip_count: 1,
+    };
+    useDawStore.setState({ project: resolved, projectPath: "share:tok" });
     expect(ids(word)?.map((s) => s.id)).toEqual(["range"]);
   });
 

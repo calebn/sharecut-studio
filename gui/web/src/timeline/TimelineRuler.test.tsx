@@ -3,6 +3,7 @@ import { Profiler } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { clearRegisteredCommands } from "../commands/execute";
 import { registerDawCommands } from "../commands/register";
+import { makeRangeTarget } from "../edit/rangeSelection";
 import { useDawKeymapListener } from "../keymap/listener";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
@@ -460,18 +461,10 @@ describe("TimelineRuler range mirror and handles", () => {
 
   it("restores the prior range selection when a ruler handle drag is aborted", () => {
     const project = projectWithRangeClip();
+    const target = makeRangeTarget(project, [{ start: 1, end: 3 }], ["host"])!;
     useDawStore.getState().hydrate("/tmp/ruler-abort", project);
     useDawStore.setState({
-      selection: {
-        kind: "range",
-        target: {
-          kind: "exact_range",
-          intervals: [{ start: 1, end: 3 }],
-          track_ids: ["host"],
-          clips: [],
-          media_seals: {},
-        },
-      },
+      selection: { kind: "range", target },
     });
     render(<Ruler sessionSec={10} zoomPxPerSec={40} canvasWidthPx={400} />);
     const startHandle = screen.getByRole("slider", { name: "Selection start" });
@@ -498,5 +491,170 @@ describe("TimelineRuler range mirror and handles", () => {
     if (restored?.kind === "range") {
       expect(restored.target.intervals[0]).toEqual({ start: 1, end: 3 });
     }
+  });
+
+  it("mirrors a resolved transcriptRange and updates on handle nudge", () => {
+    const project = {
+      ...projectWithRangeClip(),
+      transcript: {
+        utterances: [
+          {
+            track_id: "host",
+            speaker: "Host",
+            start: 1,
+            end: 3.5,
+            text: "hello world",
+            mappable: true,
+            timeline_start: 1,
+            timeline_end: 3.5,
+            words: [
+              {
+                text: "hello",
+                start: 1,
+                end: 2,
+                timeline_start: 1,
+                timeline_end: 2,
+                word_index: 0,
+              },
+              {
+                text: "world",
+                start: 2,
+                end: 3.5,
+                timeline_start: 2,
+                timeline_end: 3.5,
+                word_index: 1,
+              },
+            ],
+          },
+        ],
+      },
+    };
+    useDawStore.getState().hydrate("/tmp/ruler-transcript", project);
+    useDawStore.setState({
+      selection: {
+        kind: "transcriptRange",
+        trackId: "host",
+        startWordIndex: 0,
+        endWordIndex: 1,
+      },
+    });
+    render(<Ruler sessionSec={10} zoomPxPerSec={40} canvasWidthPx={400} />);
+    const startHandle = screen.getByRole("slider", { name: "Selection start" });
+    const endHandle = screen.getByRole("slider", { name: "Selection end" });
+    expect(startHandle).toHaveAttribute("aria-valuenow", "1");
+    expect(endHandle).toHaveAttribute("aria-valuenow", "3.5");
+
+    fireEvent.keyDown(startHandle, { key: "ArrowRight", shiftKey: true });
+    const sel = useDawStore.getState().selection;
+    expect(sel?.kind).toBe("range");
+    if (sel?.kind === "range") {
+      expect(sel.target.intervals[0]).toEqual({ start: 1.1, end: 3.5 });
+      expect(sel.target.track_ids).toEqual(["host"]);
+    }
+  });
+
+  it.each([
+    ["empty scope", [] as string[]],
+    ["deleted track scope", ["gone"]],
+  ])(
+    "keeps a rangeDraft with %s read-only instead of falling back to all tracks",
+    (_label, trackIds) => {
+      const project = projectWithRangeClip();
+      useDawStore.getState().hydrate("/tmp/ruler-draft-empty", project);
+      useDawStore.setState({
+        selection: { kind: "track", trackId: "host" },
+        rangeArmed: true,
+        rangeDraft: { start: 1, end: 4, trackIds },
+      });
+      const { container } = render(
+        <Ruler sessionSec={10} zoomPxPerSec={40} canvasWidthPx={400} />,
+      );
+      expect(container.querySelector(".sys-ruler-selection")).not.toBeNull();
+      expect(screen.getByRole("group", { name: "Time ruler" })).toHaveAttribute(
+        "data-readonly",
+        "true",
+      );
+      expect(
+        screen.queryByRole("slider", { name: "Selection start" }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("slider", { name: "Selection end" }),
+      ).toBeNull();
+      expect(useDawStore.getState().selection).toEqual({
+        kind: "track",
+        trackId: "host",
+      });
+    },
+  );
+
+  it("does not leak prior selection or draft if the project changes mid-drag", () => {
+    const projectA = projectWithRangeClip();
+    useDawStore.getState().hydrate("/tmp/ruler-a", projectA);
+    useDawStore.setState({
+      selection: { kind: "track", trackId: "host" },
+      rangeArmed: true,
+      rangeDraft: { start: 1, end: 3, trackIds: ["host"] },
+    });
+    render(<Ruler sessionSec={10} zoomPxPerSec={40} canvasWidthPx={400} />);
+    const startHandle = screen.getByRole("slider", { name: "Selection start" });
+    fireEvent.pointerDown(startHandle, {
+      pointerId: 1,
+      button: 0,
+      clientX: 40,
+      clientY: 10,
+    });
+    const ruler = screen.getByRole("group", { name: "Time ruler" });
+    fireEvent.pointerMove(ruler, {
+      pointerId: 1,
+      clientX: 60,
+      clientY: 10,
+    });
+    expect(useDawStore.getState().selection?.kind).toBe("range");
+
+    const projectB = minimalProject({
+      tracks: [sampleTrack({ id: "guest" })],
+    });
+    act(() => {
+      useDawStore.getState().hydrate("/tmp/ruler-b", projectB);
+      useDawStore
+        .getState()
+        .setSelection({ kind: "track", trackId: "guest" }, null);
+    });
+    expect(useDawStore.getState().selection).toEqual({
+      kind: "track",
+      trackId: "guest",
+    });
+    expect(useDawStore.getState().rangeArmed).toBe(false);
+    expect(useDawStore.getState().rangeDraft).toBeNull();
+  });
+
+  it("drops a stale exact range rather than restoring it after concurrent clip removal on abort", () => {
+    const project = projectWithRangeClip();
+    const target = makeRangeTarget(project, [{ start: 1, end: 3 }], ["host"])!;
+    useDawStore.getState().hydrate("/tmp/ruler-concurrent", project);
+    useDawStore.setState({
+      selection: { kind: "range", target },
+    });
+    render(<Ruler sessionSec={10} zoomPxPerSec={40} canvasWidthPx={400} />);
+    const startHandle = screen.getByRole("slider", { name: "Selection start" });
+    fireEvent.pointerDown(startHandle, {
+      pointerId: 1,
+      button: 0,
+      clientX: 40,
+      clientY: 10,
+    });
+    const ruler = screen.getByRole("group", { name: "Time ruler" });
+    fireEvent.pointerMove(ruler, {
+      pointerId: 1,
+      clientX: 60,
+      clientY: 10,
+    });
+    act(() => {
+      useDawStore.setState({
+        project: minimalProject({ tracks: [sampleTrack({ id: "host" })] }),
+      });
+    });
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(useDawStore.getState().selection).toBeNull();
   });
 });
