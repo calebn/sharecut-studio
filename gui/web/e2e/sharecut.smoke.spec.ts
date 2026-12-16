@@ -167,6 +167,9 @@ test("Script Find keeps equal-index words in separate recordings beside a primar
       await expect(other).toHaveAttribute("data-found");
       await expect(cut).not.toHaveAttribute("data-found");
       await field.fill("alpha omega");
+      await expect(bar).toContainText("1 of 1");
+      await expect(cut).not.toHaveAttribute("data-found");
+      await field.fill("alpha echo");
       await expect(bar).toContainText("No matches");
       await field.fill("omega beta");
       await expect(bar).toContainText("No matches");
