@@ -124,3 +124,55 @@ describe("word sheet hallucination line", () => {
     useDawStore.setState({ rangeBusy: false });
   });
 });
+
+describe("word run sheet", () => {
+  const target = (i: number) => ({
+    track_id: "host",
+    source_id: null,
+    word_index: i,
+  });
+  function twoWords(second: Partial<TranscriptWordView>) {
+    const project = projectWith({ timing_target: target(0) });
+    const words = project.transcript!.utterances[0]!.words!;
+    words.push({
+      text: "there",
+      start: 1,
+      end: 2,
+      timeline_start: 1,
+      timeline_end: 2,
+      word_index: 1,
+      timing_target: target(1),
+      ...second,
+    });
+    return project;
+  }
+  function ids() {
+    let found: string[] = [];
+    function Probe() {
+      const sections = useWordSections({
+        kind: "transcriptRange",
+        trackId: "host",
+        sourceId: null,
+        startWordIndex: 0,
+        endWordIndex: 1,
+      });
+      found = sections?.map((s) => s.id) ?? [];
+      return null;
+    }
+    render(<Probe />);
+    return found;
+  }
+  beforeEach(() => {
+    useDawStore.setState({ projectPath: "/tmp/ep", selection: null });
+  });
+
+  it("adds the run's timing after its range", () => {
+    useDawStore.setState({ project: twoWords({}) });
+    expect(ids()).toEqual(["range", "timing"]);
+  });
+
+  it("leaves timing out when the stored words are not consecutive", () => {
+    useDawStore.setState({ project: twoWords({ timing_target: target(4) }) });
+    expect(ids()).toEqual(["range"]);
+  });
+});

@@ -22644,7 +22644,7 @@
             "type": "array"
           },
           "target": {
-            "$ref": "#/components/schemas/WordTimingTarget"
+            "$ref": "#/components/schemas/WordTimingTargetWire"
           },
           "transcript_gate": {
             "title": "Transcript Gate",
@@ -22725,39 +22725,21 @@
         "title": "WordTimingNeighbor",
         "type": "object"
       },
-      "WordTimingTarget": {
-        "additionalProperties": false,
+      "WordTimingTargetPayload": {
         "properties": {
-          "source_id": {
+          "end_word_index": {
             "anyOf": [
               {
-                "type": "string"
+                "minimum": 0.0,
+                "type": "integer"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Source Id"
+            "description": "Last word of a run (inclusive): moves only its first start and last end.",
+            "title": "End Word Index"
           },
-          "track_id": {
-            "title": "Track Id",
-            "type": "string"
-          },
-          "word_index": {
-            "title": "Word Index",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "track_id",
-          "source_id",
-          "word_index"
-        ],
-        "title": "WordTimingTarget",
-        "type": "object"
-      },
-      "WordTimingTargetPayload": {
-        "properties": {
           "source_id": {
             "anyOf": [
               {
@@ -22787,6 +22769,42 @@
           "word_index"
         ],
         "title": "WordTimingTargetPayload",
+        "type": "object"
+      },
+      "WordTimingTargetWire": {
+        "additionalProperties": false,
+        "description": "A target on the wire: ``end_word_index`` only for a run.",
+        "properties": {
+          "end_word_index": {
+            "title": "End Word Index",
+            "type": "integer"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          },
+          "word_index": {
+            "title": "Word Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "track_id",
+          "source_id",
+          "word_index"
+        ],
+        "title": "WordTimingTargetWire",
         "type": "object"
       }
     }

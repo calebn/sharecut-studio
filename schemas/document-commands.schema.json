@@ -16324,6 +16324,20 @@
     },
     "WordTimingTargetPayload": {
       "properties": {
+        "end_word_index": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Last word of a run (inclusive): moves only its first start and last end.",
+          "title": "End Word Index"
+        },
         "source_id": {
           "anyOf": [
             {

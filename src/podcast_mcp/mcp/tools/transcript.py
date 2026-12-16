@@ -300,16 +300,24 @@ def set_word_timing_tool(
     end: float,
     source_id: str | None = None,
     expected_text: str | None = None,
+    end_word_index: int | None = None,
 ) -> str:
-    """Set one transcript word's start and end in source seconds (Studio Adjust word timing).
+    """Set one transcript word's, or a word run's, start and end in source seconds.
 
-    ``word_index`` indexes the track's transcript, or the ``source_id`` recording's
-    transcript when given. Pass ``expected_text`` to refuse the change if the word was
-    edited meanwhile. Bounds are checked against the recording; a word that overlaps
-    its neighbours comes back in ``context.warnings``. Submits
-    ``SetTranscriptWordTiming``; undoable.
+    Studio Adjust word timing. ``word_index`` indexes the track's transcript, or the
+    ``source_id`` recording's transcript when given. Pass ``end_word_index`` (inclusive)
+    to time a run: its start moves the first word's start and its end the last word's
+    end; the words inside keep their bounds. Pass ``expected_text`` (a run's words
+    joined by spaces) to refuse the change if the words were edited meanwhile. Bounds
+    are checked against the recording; a word that overlaps its neighbours comes back
+    in ``context.warnings``. Submits ``SetTranscriptWordTiming``; one undo.
     """
-    target = WordTimingTarget(track_id=track_id, source_id=source_id, word_index=word_index)
+    target = WordTimingTarget(
+        track_id=track_id,
+        source_id=source_id,
+        word_index=word_index,
+        end_word_index=end_word_index,
+    )
     ws = ProjectWorkspace.open(project_path)
     context = TranscriptService(ws).word_timing_context(target, expected_text=expected_text)
     reply = submit_host_document_command(

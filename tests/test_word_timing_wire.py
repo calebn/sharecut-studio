@@ -298,7 +298,7 @@ def test_token_is_sha256_of_sorted_body(minimal_project):
     media = word_timing_media(ws.project, EXTRA)
     assert isinstance(media, WordTimingMedia)
     body = {
-        "target": asdict(EXTRA),
+        "target": target_dict(EXTRA),
         "words": [w.model_dump(mode="json") for w in ws.project.transcripts[1].words],
         "media": asdict(media),
     }

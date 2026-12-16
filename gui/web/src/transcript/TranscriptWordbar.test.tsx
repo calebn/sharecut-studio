@@ -27,7 +27,7 @@ import {
   trackInterruptSignals,
 } from "../test/pageInterrupts";
 import { WaveformLayer } from "../timeline/WaveformLayer";
-import { TranscriptWordbar } from "./TranscriptWordbar";
+import { TranscriptWordbar, WordRunWordbar } from "./TranscriptWordbar";
 
 vi.mock("../api/transcriptTiming", () => ({
   loadWordTimingContext: vi.fn(),
@@ -388,4 +388,85 @@ it("remounts when null source identity changes to a recording literally named pr
     vi.mocked(loadWordTimingContext).mock.calls.at(-1)?.[1].source_id,
   ).toBe("primary");
   expect(useDawStore.getState().sourcePreview).toBeNull();
+});
+
+describe("a word run", () => {
+  const runTarget = { ...target, word_index: 0, end_word_index: 2 };
+  const run = {
+    target: runTarget,
+    word: { text: "before hello after", start: 1, end: 4 },
+  };
+  beforeEach(() => {
+    vi.mocked(loadWordTimingContext).mockImplementation(
+      async (_path, shownTarget, shown) => ({
+        ...context(),
+        target: shownTarget,
+        word: { ...shown, ignored: false },
+        window: { start: 0, end: 5 },
+      }),
+    );
+  });
+  async function runReady() {
+    render(<WordRunWordbar run={run} />);
+    await screen.findByRole("spinbutton", { name: "Run start" });
+  }
+
+  it("loads the run as one word and saves both outer edges in one change", async () => {
+    await runReady();
+    expect(loadWordTimingContext).toHaveBeenCalledWith(
+      "/tmp/timing",
+      runTarget,
+      run.word,
+    );
+    expect(
+      screen.getByRole("region", { name: "Word run timing" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("spinbutton", { name: "Run end" })).toBeTruthy();
+    // 300 px for the 0 s to 5 s window: 60 px a second.
+    const frame = document.querySelector<HTMLElement>(".wordbar-waveform")!;
+    frame.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        width: 300,
+        right: 300,
+        top: 0,
+        bottom: 120,
+        height: 120,
+      }) as DOMRect;
+    fireEvent.pointerDown(handle("end"), { pointerId: 1 });
+    fireEvent.pointerMove(handle("end"), { pointerId: 1, clientX: 270 });
+    fireEvent.pointerUp(handle("end"), { pointerId: 1 });
+    await waitFor(() => expect(saveWordTiming).toHaveBeenCalledTimes(1));
+    expect(saveWordTiming).toHaveBeenCalledWith(
+      "/tmp/timing",
+      expect.objectContaining({ target: runTarget }),
+      1,
+      4.5,
+    );
+  });
+
+  it("stops a dragged edge short of the run's inner words", async () => {
+    await runReady();
+    const frame = document.querySelector<HTMLElement>(".wordbar-waveform")!;
+    frame.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        width: 300,
+        right: 300,
+        top: 0,
+        bottom: 120,
+        height: 120,
+      }) as DOMRect;
+    // Dragging the start to 3 s would pass the first word's end (2 s).
+    fireEvent.pointerDown(handle("start"), { pointerId: 1 });
+    fireEvent.pointerMove(handle("start"), { pointerId: 1, clientX: 180 });
+    fireEvent.pointerUp(handle("start"), { pointerId: 1 });
+    await waitFor(() => expect(saveWordTiming).toHaveBeenCalledTimes(1));
+    expect(saveWordTiming).toHaveBeenCalledWith(
+      "/tmp/timing",
+      expect.anything(),
+      1.999,
+      4,
+    );
+  });
 });
