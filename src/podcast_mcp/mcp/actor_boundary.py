@@ -13,7 +13,7 @@ def agent_slug_from_context(context: Any) -> AgentSlug:
     try:
         headers = context.headers
         raw = headers.get(AGENT_HEADER) if headers is not None else None
-        if not raw:
+        if not raw or not raw.strip():
             raw = context.session.client_params.client_info.name
     except (AttributeError, LookupError, ValueError):
         raw = None

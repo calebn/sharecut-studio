@@ -780,7 +780,7 @@ class EditDecision(BaseModel):
     end: float
     crossfade_ms: int = 10
     reason: str | None = None
-    author: str | None = None  # share:<id> for guest edits; None for host/agent.
+    author: str | None = None
     review_required: bool = False
     applied: bool = True
     cut_confidence: float | None = None

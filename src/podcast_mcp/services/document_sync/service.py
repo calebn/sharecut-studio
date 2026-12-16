@@ -26,7 +26,7 @@ from podcast_mcp.edits.range_target import RangeChangedError
 from podcast_mcp.edits.transcript_correct import TranscriptTextChangedError
 from podcast_mcp.edits.transcript_timing import TranscriptTimingChangedError
 from podcast_mcp.models import EpisodeProject, SavedDocumentCommand
-from podcast_mcp.models.actor import Guest, HostAgent, Intent, SubmitActor, acting_as, author_of
+from podcast_mcp.models.actor import Guest, Intent, SubmitActor, acting_as
 from podcast_mcp.models.history import StepOwners
 from podcast_mcp.project.history import StaleHistoryError
 from podcast_mcp.project.precorrect_report import precorrect_report_reference
@@ -870,12 +870,6 @@ class DocumentSyncService:
 
             authorize_document_payload(actor.capabilities, command.type, command.payload)
             command.payload = dict(stamp_guest_payload(command.type, command.payload))
-        elif isinstance(actor, HostAgent):
-            from podcast_mcp.services.document_sync.capabilities import stamp_agent_payload
-
-            command.payload = dict(
-                stamp_agent_payload(command.type, command.payload, author_of(actor))
-            )
         if command.type in _APPLIES_CUTS:
             from podcast_mcp.engines.room_tone import APPROVE_POOL_WAIT_SEC, await_room_tone_pools
 
@@ -1087,6 +1081,7 @@ class DocumentSyncService:
     ) -> Mapping[str, Any]:
         from podcast_mcp.services.document_sync.capabilities import STRUCTURAL_COMMANDS
         from podcast_mcp.services.document_sync.policy import (
+            AGENT_CREDITED_COMMANDS,
             AUTHORED_COMMANDS,
             authorize_own,
             may_decide_exact_range,
@@ -1153,6 +1148,11 @@ class DocumentSyncService:
             payload["_structural_mode"] = structural_mode(gate).value
         if command.type in AUTHORED_COMMANDS:
             payload["_author"] = gate.edit_author
+        credit = (
+            None
+            if gate.guest or command.type not in AUTHORED_COMMANDS | AGENT_CREDITED_COMMANDS
+            else gate.edit_author
+        )
         attach_guest_comment_context(command.type, payload, trusted_context)
         if payload.get(OVERRIDE_FLAG) is True and gate.guest and not gate.guest_editor:
             raise CodedPermissionError(
@@ -1166,7 +1166,7 @@ class DocumentSyncService:
                     command.role,
                     enabled=payload.get(OVERRIDE_FLAG) is True,
                 ),
-                authoring_edits(payload.get("_author")),
+                authoring_edits(credit),
             ):
                 return dict(apply_command(self.ws, command.type, payload))
         except STALE_TARGET_ERRORS as exc:
