@@ -473,8 +473,9 @@ Agent entry points: [.agents/INSTRUCTIONS.md](../.agents/INSTRUCTIONS.md), [.age
 
 Exact range Cut/Mute and approval use one mutation for the target or reviewed
 batch. Undo restores all affected clips and pending proposals, including empty
-lanes and retained duration. Applied exact records direct users to History Undo
-instead of offering a partial source-span Restore.
+lanes and retained duration. An applied timeline range Cut that leaves a gap directs
+users to History Undo instead of offering a partial source-span Restore; a Script cut
+(`mode: ripple`) writes restorable `ReinsertClips` records.
 
 A mutation that changes the audio also retires every pending remove or mute proposal whose source span no clip plays any more (`edits/decisions.retire_unplayed_pending`, run once from `project/history/session.py`), so a cut never leaves a proposal that maps to the wrong timeline place (#1487). Undo restores them with the clips.
 
@@ -515,7 +516,7 @@ Studio find-and-replace validates its reviewed, source-keyed match set before on
 
 Owner: [daw-editing.md § Exact selected ranges](daw-editing.md#exact-selected-ranges). This section keeps only the selected-range undo facet.
 
-A selected range Cut or Mute is one history mutation across every selected lane and interval. Host approval is also one mutation. Undo restores all clip placements, local mute holes, and the pending decision together. An exact-range Mute restores on its own when it is exact (see Individual Restore below); an exact-range Cut requires History Undo rather than source-span Restore.
+A selected range Cut or Mute is one history mutation across every selected lane and interval. Host approval is also one mutation. Undo restores all clip placements, local mute holes, and the pending decision together. An exact-range Mute restores on its own when it is exact (see Individual Restore below); a timeline range Cut that leaves a gap (`mode: gap`) requires History Undo rather than source-span Restore, while a Script cut (`mode: ripple`) writes `ReinsertClips` records and restores.
 
 Submitting a reviewed exact MUTE creates pending state; host approval applies an undoable clip-local envelope. History undo restores the previous audio state. See [reviewed bleed ranges](transcript-reconcile.md#reviewed-bleed-ranges).
 
