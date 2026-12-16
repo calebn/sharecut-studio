@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { expectSurfaceAxeClean } from "./axe";
+import { fontsReady } from "./fontsReady";
 import { createRelocatedE2eProject } from "./liveProject";
 import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
@@ -91,6 +92,7 @@ async function openQueue(
   }
   const queue = page.locator(".rv-queue");
   await expect(queue.locator(".sys-queue-row").first()).toBeVisible();
+  await fontsReady(page);
   return queue;
 }
 
