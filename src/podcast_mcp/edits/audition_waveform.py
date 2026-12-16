@@ -53,6 +53,8 @@ def _bleed_muted_spans(
         if piece.timeline_start >= end or piece.timeline_end <= start:
             continue
         clip = piece.clip
+        if not clip.auto_reduction:
+            continue
         saved_restore_regions = clip.bleed_restore.regions if clip.bleed_restore is not None else ()
         shift = clip_source_to_timeline_shift(piece)
         track = project.track_by_id(clip.track_id)

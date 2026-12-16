@@ -443,6 +443,29 @@ def set_clips_gain_tool(project_path: str, clip_ids: list[str], gain_db: float) 
     )
 
 
+def set_clip_auto_reduction_tool(project_path: str, clip_id: str, auto_reduction: bool) -> str:
+    """Enable or bypass automatic track bleed reduction on one clip.
+
+    One undo step covers the change; turning it off restores the clip's un-reduced source
+    audio without changing sibling clips and marks the track's stem stale.
+    """
+    ws = ProjectWorkspace.open(project_path)
+    clip = next((c for c in ws.project.clips if c.id == clip_id), None)
+    if clip is None:
+        raise CodedValueError(f"unknown clip_id: {clip_id!r}", code="clip_not_found")
+    return to_json(
+        submit_host_command_result(
+            project_path,
+            "SetClipAutoReduction",
+            {
+                "clip_id": clip_id,
+                "auto_reduction": bool(auto_reduction),
+                "expected": {"auto_reduction": clip.auto_reduction},
+            },
+        )
+    )
+
+
 def set_join_mode_tool(
     project_path: str,
     clip_id: str,
@@ -989,6 +1012,7 @@ def register(mcp: MCPServer) -> None:
         set_clips_fade_tool,
         set_clip_gain_tool,
         set_clips_gain_tool,
+        set_clip_auto_reduction_tool,
         set_join_fade_limit_tool,
         set_join_mode_tool,
         set_clip_join_tool,

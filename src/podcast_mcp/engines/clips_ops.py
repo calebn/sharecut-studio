@@ -493,6 +493,7 @@ def extract_clips_in_timeline_range(
                 gain_db=clip.gain_db,
                 join_in_mode=ClipJoinMode.FADE if cut_in else clip.join_in_mode,
                 mute_regions=mute_regions_overlapping(clip.mute_regions, src_start, src_end),
+                auto_reduction=clip.auto_reduction,
                 bleed_restore=clip.bleed_restore.model_copy(deep=True)
                 if clip.bleed_restore
                 else None,

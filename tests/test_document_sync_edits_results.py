@@ -233,6 +233,7 @@ def test_document_sync_edits_runtime_type_hints() -> None:
         edits_mod.set_clip_gain,
         edits_mod.set_join_fade_limit,
         edits_mod.set_clips_gain,
+        edits_mod.set_clip_auto_reduction,
         edits_mod.set_clips_fade,
         edits_mod.trim_clip_edge,
         edits_mod.roll_clip_join,

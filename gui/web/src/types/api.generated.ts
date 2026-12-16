@@ -273,6 +273,7 @@ export interface Clip {
   gain_db?: number;
   join_in_mode?: ClipJoinMode;
   mute_regions?: Array<ClipMuteRegion>;
+  auto_reduction?: boolean;
   bleed_restore?: ClipBleedRestore | null;
   timing?: ClipTiming | null;
   segment_ref?: SegmentRef | null;
@@ -281,6 +282,7 @@ export interface Clip {
 export interface ClipBleedInspection {
   clip_id: string;
   track_id: string;
+  auto_reduction?: boolean;
   plan_state: "disabled" | "ready" | "unavailable_evidence";
   artifact_state: "missing" | "stale" | "current";
   restore_state: "none" | "current" | "changed_content" | "unverified";

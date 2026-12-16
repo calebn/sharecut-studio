@@ -227,6 +227,9 @@ SAMPLES: dict[str, Sample] = {
     "SetClipsGain": _static(
         gains=[{"clip_id": "first", "gain_db": -3.0, "expected": {"gain_db": 0.0}}]
     ),
+    "SetClipAutoReduction": _static(
+        clip_id="first", auto_reduction=False, expected={"auto_reduction": True}
+    ),
     "SetJoinFadeLimit": _static(ms=30),
     "SetJoinMode": _static(clip_id="touch", join_in_mode="cut"),
     "SetClipJoin": _static(left_clip_id="first", right_clip_id="touch", mode="cut"),

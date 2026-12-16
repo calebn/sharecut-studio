@@ -164,6 +164,7 @@ def _check_clip(
         or clip.gain_db != 0
         or clip.timing is not None
         or clip.mute_regions
+        or not clip.auto_reduction
         or clip.bleed_restore is not None
         or source is None
         or source.duration_sec != saved.duration_sec

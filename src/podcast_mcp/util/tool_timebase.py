@@ -70,6 +70,7 @@ TOOL_TIMEBASE: dict[str, TimebaseKind] = {
     "track_topology_tool": "timeline",
     "debleed_tracks_tool": "na",
     "set_track_debleed_tool": "na",
+    "set_clip_auto_reduction_tool": "na",
     "apply_bleed_suppression_tool": "source",
     "propose_range_mute_tool": "timeline",
     "propose_range_cut_tool": "timeline",

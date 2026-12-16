@@ -298,7 +298,9 @@ def _build_attribution_context(
     for clip in project.clips:
         if clip.track_id != victim_id:
             continue
-        if clip.bleed_restore is not None:
+        if not clip.auto_reduction:
+            restore_spans.append((float(clip.timeline_start), float(clip.timeline_end)))
+        elif clip.bleed_restore is not None:
             for restore_region in clip.bleed_restore.regions:
                 restore_spans.extend(
                     source_span_on_timeline(clip, restore_region.start_s, restore_region.end_s)

@@ -81,6 +81,8 @@ export interface ClipRow {
    */
   recording_key: string | null;
   origin_track_id?: string | null;
+  /** Whether automatic track bleed reduction applies to this clip; absent means true (#5910). */
+  auto_reduction?: boolean;
   mute_regions?: ClipMuteRegion[];
   /** Mutes the render adds for transcript-ignored words (#633); derived, not stored on the clip. */
   ignored_word_regions?: ClipMuteRegion[];

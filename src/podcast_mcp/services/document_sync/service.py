@@ -16,6 +16,7 @@ from uuid import uuid4
 
 from podcast_mcp.edits.audio_check_override import OVERRIDE_FLAG, audio_check_override
 from podcast_mcp.edits.bleed_restore_targets import BleedRestoreChangedError
+from podcast_mcp.edits.clip_auto_reduction import ClipAutoReductionChangedError
 from podcast_mcp.edits.clip_fades import ClipFadeChangedError
 from podcast_mcp.edits.clip_gain import ClipGainChangedError
 from podcast_mcp.edits.comments import comments_for_view
@@ -153,6 +154,7 @@ STALE_TARGET_ERRORS: tuple[type[CodedError], ...] = (
     PendingEditChangedError,
     ClipFadeChangedError,
     ClipGainChangedError,
+    ClipAutoReductionChangedError,
     TranscriptTextChangedError,
     TranscriptTimingChangedError,
 )

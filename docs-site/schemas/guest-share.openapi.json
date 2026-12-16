@@ -2838,6 +2838,11 @@
       },
       "Clip": {
         "properties": {
+          "auto_reduction": {
+            "default": true,
+            "title": "Auto Reduction",
+            "type": "boolean"
+          },
           "bleed_restore": {
             "anyOf": [
               {
@@ -2944,6 +2949,20 @@
           "timeline_start"
         ],
         "title": "Clip",
+        "type": "object"
+      },
+      "ClipAutoReductionBaseline": {
+        "description": "Saved auto_reduction flag captured when a clip edit began.",
+        "properties": {
+          "auto_reduction": {
+            "title": "Auto Reduction",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "auto_reduction"
+        ],
+        "title": "ClipAutoReductionBaseline",
         "type": "object"
       },
       "ClipBleedRestore": {
@@ -15532,6 +15551,129 @@
         "title": "SetActionDonePayload",
         "type": "object"
       },
+      "SetClipAutoReductionCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/SetClipAutoReductionPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "SetClipAutoReduction",
+            "default": "SetClipAutoReduction",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "SetClipAutoReductionCommand",
+        "type": "object"
+      },
+      "SetClipAutoReductionPayload": {
+        "properties": {
+          "auto_reduction": {
+            "title": "Auto Reduction",
+            "type": "boolean"
+          },
+          "clip_id": {
+            "title": "Clip Id",
+            "type": "string"
+          },
+          "expected": {
+            "$ref": "#/components/schemas/ClipAutoReductionBaseline",
+            "description": "The saved auto_reduction flag captured when the edit began. A changed value returns clip_auto_reduction_changed without changing the clip, history, or the journal. Read the clip's current state with podcast edit list-clips; a clip row without auto_reduction is at true."
+          }
+        },
+        "required": [
+          "clip_id",
+          "auto_reduction",
+          "expected"
+        ],
+        "title": "SetClipAutoReductionPayload",
+        "type": "object"
+      },
       "SetClipFadeCommand": {
         "properties": {
           "causation_id": {
@@ -23842,6 +23984,7 @@
                     "SaveSnapshot": "#/components/schemas/SaveSnapshotCommand",
                     "SelectSessionTake": "#/components/schemas/SelectSessionTakeCommand",
                     "SetActionDone": "#/components/schemas/SetActionDoneCommand",
+                    "SetClipAutoReduction": "#/components/schemas/SetClipAutoReductionCommand",
                     "SetClipFade": "#/components/schemas/SetClipFadeCommand",
                     "SetClipGain": "#/components/schemas/SetClipGainCommand",
                     "SetClipJoin": "#/components/schemas/SetClipJoinCommand",
@@ -23958,6 +24101,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/SetClipsGainCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SetClipAutoReductionCommand"
                   },
                   {
                     "$ref": "#/components/schemas/SetJoinFadeLimitCommand"

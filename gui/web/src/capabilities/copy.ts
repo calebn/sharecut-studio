@@ -555,6 +555,10 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Set clip gain",
     tooltip: "Raise or lower one clip's level",
   },
+  "daw.edit.setClipAutoReduction": {
+    label: "Set clip auto reduction",
+    tooltip: "Turn automatic audio reduction on or off for one clip",
+  },
   "daw.edit.setClipJoin": {
     label: "Set clip join",
     tooltip:

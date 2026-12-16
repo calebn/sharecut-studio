@@ -812,6 +812,18 @@
         "host_person": "allow"
       }
     },
+    "SetClipAutoReduction": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
     "SetClipFade": {
       "agent": {
         "rule": "hold"

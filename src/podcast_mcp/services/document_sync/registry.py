@@ -200,6 +200,15 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             cli=named(GENERIC_CLI),
             agent=HOLD,
         ),
+        "SetClipAutoReduction": CommandSpec(
+            payload=p.SetClipAutoReductionPayload,
+            handler=edits.set_clip_auto_reduction,
+            guest=ReviewRole.EDITOR,
+            gui=NO_GUI_SENDER,
+            mcp=named("set_clip_auto_reduction_tool"),
+            cli=named("podcast edit set-clip-auto-reduction"),
+            agent=HOLD,
+        ),
         "SetJoinFadeLimit": CommandSpec(
             payload=p.SetJoinFadeLimitPayload,
             handler=edits.set_join_fade_limit,

@@ -19,7 +19,7 @@ documentation annotation, not the runtime share gate.
 
 > **Auto-generated** from [`contracts/capabilities.manifest.json`](https://github.com/calebn/sharecut-studio/blob/main/contracts/capabilities.manifest.json). Do not edit by hand — run `make schema-export`.
 
-**176** capabilities · **141** ShareCut Studio commands · **75** keyed · **230** MCP tools · **18** skills on rows (+ **19** hub skills).
+**177** capabilities · **141** ShareCut Studio commands · **75** keyed · **231** MCP tools · **18** skills on rows (+ **19** hub skills).
 
 Keyboard chords: [UX shortcuts](https://ux.sharecut.studio/#/shortcuts). Document plane: [Document commands](#/document-commands). Guest MCP allowlist: [Remote MCP](#/remote-mcp).
 
@@ -208,6 +208,7 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Kits | project | `kit_list_tool`, `kit_show_tool`, `kit_save_tool`, `kit_apply_tool`, `kit_offer_tool` | `podcast kit` | — | yes |
 | Generic document commands | project | `document_command_schema_tool`, `submit_document_command_tool` | `podcast doc` | — | yes |
 | Correct transcript | project | `correct_transcript_tool`, `correct_transcript_phrase_tool` | `podcast transcript correct` | — | — |
+| Set clip auto reduction | project | `set_clip_auto_reduction_tool` | `podcast edit set-clip-auto-reduction` | — | — |
 | Set longest automatic join fade | project | `set_join_fade_limit_tool` | `podcast episode set-join-fade-limit` | — | — |
 | Read podcast listing | view | `feed_read` | `podcast feed show` | `podcast-rss-feed` | — |
 | Edit podcast listing | project | `feed_set`, `feed_unset` | `podcast feed set` | `podcast-rss-feed` | — |

@@ -900,6 +900,13 @@ CASES: dict[str, Case] = {
             "gains": [{"clip_id": t.right, "gain_db": -2.0, "expected": {"gain_db": 0.0}}]
         }
     ),
+    "SetClipAutoReduction": Case(
+        lambda r, t: {
+            "clip_id": t.left,
+            "auto_reduction": False,
+            "expected": {"auto_reduction": True},
+        }
+    ),
     "SetEffectBypass": Case(
         lambda r, t: {"track_id": t.track, "effect_index": 0, "bypass": True}, _add_effect
     ),

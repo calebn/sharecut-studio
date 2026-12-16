@@ -80,6 +80,12 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
     "SetClipsFade": ("SetClipsFadePayload", "edits.set_clips_fade", "editor", "hold"),
     "SetClipGain": ("SetClipGainPayload", "edits.set_clip_gain", "editor", "hold"),
     "SetClipsGain": ("SetClipsGainPayload", "edits.set_clips_gain", "editor", "hold"),
+    "SetClipAutoReduction": (
+        "SetClipAutoReductionPayload",
+        "edits.set_clip_auto_reduction",
+        "editor",
+        "hold",
+    ),
     "SetJoinFadeLimit": ("SetJoinFadeLimitPayload", "edits.set_join_fade_limit", "editor", "hold"),
     "TrimClipEdge": ("TrimClipEdgePayload", "edits.trim_clip_edge", "editor", "hold"),
     "RollClipJoin": ("RollClipJoinPayload", "edits.roll_clip_join", "editor", "hold"),
@@ -385,7 +391,7 @@ def _agent_label(rule: AgentRule) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 107
+    assert len(SNAPSHOT) == 108
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))
@@ -686,6 +692,11 @@ def test_a_type_that_names_the_generic_surface_is_one_the_generic_tool_accepts()
         ("SetClipsFade", ("set_clips_fade_tool",), (GENERIC_CLI,)),
         ("SetClipGain", ("set_clip_gain_tool",), (GENERIC_CLI,)),
         ("SetClipsGain", ("set_clips_gain_tool",), (GENERIC_CLI,)),
+        (
+            "SetClipAutoReduction",
+            ("set_clip_auto_reduction_tool",),
+            ("podcast edit set-clip-auto-reduction",),
+        ),
         (
             "SetJoinFadeLimit",
             ("set_join_fade_limit_tool",),

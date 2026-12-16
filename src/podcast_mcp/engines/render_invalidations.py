@@ -43,6 +43,7 @@ _CLIP_OPS = frozenset(
         "set_clips_fade",
         "set_clip_gain",
         "set_clips_gain",
+        "set_clip_auto_reduction",
         "set_clip_join_mode",
         "set_clip_join",
         "fade_joins",

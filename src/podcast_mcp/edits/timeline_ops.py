@@ -861,6 +861,7 @@ def copy_segment(
                 if clip.bleed_restore is not None
                 else {}
             ),
+            **({} if clip.auto_reduction else {"auto_reduction": False}),
         }
         for tid in tracks
         for clip in extract_clips_in_timeline_range(
@@ -918,6 +919,15 @@ def _pasted_fade_curve(raw: dict[str, Any], key: str, index: int) -> FadeCurve:
         raise PasteRejectedError(
             "paste_bad_extract", f"extract {index} has an unknown {key} {value!r}"
         ) from None
+
+
+def _pasted_auto_reduction(raw: dict[str, Any], index: int) -> bool:
+    value = raw.get("auto_reduction", True)
+    if not isinstance(value, bool):
+        raise PasteRejectedError(
+            "paste_bad_extract", f"extract {index} has an invalid auto_reduction {value!r}"
+        )
+    return value
 
 
 def _clips_from_paste(
@@ -1000,6 +1010,7 @@ def _clips_from_paste(
                 gain_db=_pasted_gain_db(raw.get("gain_db")),
                 join_in_mode=join_mode,
                 mute_regions=mute_regions_overlapping(parsed_mutes, src_start, src_end),
+                auto_reduction=_pasted_auto_reduction(raw, index),
                 bleed_restore=restore,
             )
         )
@@ -1165,6 +1176,19 @@ def set_clips_gain(project: EpisodeProject, gains: Sequence[tuple[str, float]]) 
         project,
         operation="set_clips_gain",
         affected_tracks=sorted({by_id[cid].track_id for cid, _ in gains}),
+    )
+
+
+def set_clip_auto_reduction(
+    project: EpisodeProject, clip_id: str, auto_reduction: bool
+) -> dict[str, Any]:
+    """Enable or bypass automatic track bleed reduction on one clip."""
+    clip = next((c for c in project.clips if c.id == clip_id), None)
+    if not clip:
+        raise CodedValueError(f"unknown clip_id: {clip_id!r}", code="clip_not_found")
+    clip.auto_reduction = bool(auto_reduction)
+    return change_summary(
+        project, operation="set_clip_auto_reduction", affected_tracks=[clip.track_id]
     )
 
 
@@ -1427,6 +1451,7 @@ def list_clips(
                 "recording_key": key,
                 "origin_track_id": origin_track_id_for_clip(project, c),
                 "mute_regions": mute_regions_payload(c.mute_regions),
+                **({} if c.auto_reduction else {"auto_reduction": False}),
                 # Transcript-ignored words render as mutes without being stored on the clip.
                 **({"ignored_word_regions": mute_regions_payload(ignored)} if ignored else {}),
                 "clipping_regions": clip_clipping_payload(src, c.source_start, c.source_end),

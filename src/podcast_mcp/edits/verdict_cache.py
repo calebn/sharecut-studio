@@ -262,6 +262,7 @@ def suggested_preview_words(
         explicit_tracks.add(clip.track_id)
         if (
             origin(clip) != clip.track_id
+            or not clip.auto_reduction
             or clip.bleed_restore is not None
             or clip.join_in_mode != ClipJoinMode.FADE
             or any(ms > LONG_FADE_NO_CACHE_SEC * 1000 for ms in _ramps_in_window(clip, lo, hi))
@@ -638,6 +639,8 @@ def _heard(clip: Clip, lo: float, hi: float) -> list[Any] | None:
         [r.model_dump(mode="json") for r in clip.mute_regions],
         clip.bleed_restore.model_dump(mode="json") if clip.bleed_restore else None,
     ]
+    if not clip.auto_reduction:
+        heard.append(["auto_reduction", False])
     if timing is not None:
         heard.append(timing.model_dump(mode="json"))
     if clip.gain_db:

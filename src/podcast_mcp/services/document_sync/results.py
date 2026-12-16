@@ -31,6 +31,7 @@ DocumentCommandType = Literal[
     "SetClipsFade",
     "SetClipGain",
     "SetClipsGain",
+    "SetClipAutoReduction",
     "SetJoinFadeLimit",
     "TrimClipEdge",
     "RollClipJoin",

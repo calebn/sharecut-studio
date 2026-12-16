@@ -34,6 +34,7 @@ export interface Clip {
   gain_db?: number;
   join_in_mode?: ClipJoinMode;
   mute_regions?: Array<ClipMuteRegion>;
+  auto_reduction?: boolean;
   bleed_restore?: ClipBleedRestore | null;
   timing?: ClipTiming | null;
   segment_ref?: SegmentRef | null;
