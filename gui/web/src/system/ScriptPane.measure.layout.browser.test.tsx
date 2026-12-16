@@ -22,6 +22,7 @@ const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 interface Options {
   muted?: boolean;
   rootPx?: number;
+  speakerName?: string;
 }
 
 async function render(width: number, options: Options = {}) {
@@ -32,11 +33,16 @@ async function render(width: number, options: Options = {}) {
   host.style.cssText = `inline-size:${width}px;block-size:34rem;`;
   document.body.appendChild(host);
   root = createRoot(host);
+  const turns = SCRIPT_TURNS.map((turn, i) => ({
+    ...turn,
+    ...(i === 0 && options.speakerName
+      ? { speaker: { ...turn.speaker, name: options.speakerName } }
+      : {}),
+    ...(options.muted ? { trackMuted: true as const } : {}),
+  }));
   root.render(
     createElement(ScriptPane, {
-      turns: options.muted
-        ? SCRIPT_TURNS.map((turn) => ({ ...turn, trackMuted: true as const }))
-        : SCRIPT_TURNS,
+      turns,
       layout: "desktop",
       onSelect: () => {},
       onSpeaker: () => {},
@@ -128,6 +134,23 @@ for (const theme of ["light", "dark"] as const) {
         (box.name?.right ?? 0) - 0.5,
       );
       expect(box.note?.right).toBeLessThanOrEqual(box.margin.right + 0.5);
+    });
+
+    it("wraps muted margin controls inside a 360px pane at 200% text", async () => {
+      await setup();
+      const box = await render(360, {
+        muted: true,
+        rootPx: 32,
+        speakerName: "Alexandria-Montgomery-Longname",
+      });
+      expect(box.note).toBeDefined();
+      expect(box.note?.left).toBeGreaterThanOrEqual(box.margin.left - 0.5);
+      expect(box.note?.right).toBeLessThanOrEqual(box.margin.right + 0.5);
+      expect(box.time?.left).toBeGreaterThanOrEqual(box.margin.left - 0.5);
+      expect(box.time?.right).toBeLessThanOrEqual(box.margin.right + 0.5);
+      expect(box.bodyEl.scrollWidth).toBeLessThanOrEqual(
+        box.bodyEl.clientWidth,
+      );
     });
 
     it("gives a continued turn no margin row when narrow", async () => {

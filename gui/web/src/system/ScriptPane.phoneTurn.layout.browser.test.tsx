@@ -14,6 +14,7 @@ afterEach(() => {
   root = undefined;
   host = undefined;
   document.documentElement.removeAttribute("data-theme");
+  document.documentElement.style.fontSize = "";
 });
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
@@ -21,17 +22,25 @@ const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 async function render(
   layout: "desktop" | "phone",
   width: number,
-  muted = false,
+  options: { muted?: boolean; rootPx?: number; speakerName?: string } = {},
 ) {
+  if (options.rootPx) {
+    document.documentElement.style.fontSize = `${options.rootPx}px`;
+  }
   host = document.createElement("div");
   host.style.cssText = `inline-size:${width}px;block-size:34rem;`;
   document.body.appendChild(host);
   root = createRoot(host);
+  const turns = SCRIPT_TURNS.map((turn, i) => ({
+    ...turn,
+    ...(i === 0 && options.speakerName
+      ? { speaker: { ...turn.speaker, name: options.speakerName } }
+      : {}),
+    ...(options.muted ? { trackMuted: true as const } : {}),
+  }));
   root.render(
     createElement(ScriptPane, {
-      turns: muted
-        ? SCRIPT_TURNS.map((turn) => ({ ...turn, trackMuted: true as const }))
-        : SCRIPT_TURNS,
+      turns,
       layout,
       onSelect: () => {},
       onSpeaker: () => {},
@@ -75,12 +84,27 @@ for (const theme of ["light", "dark"] as const) {
     it("puts the muted note on the name's row on the phone", async () => {
       await page.viewport(390, 844);
       document.documentElement.setAttribute("data-theme", theme);
-      const box = await render("phone", 390, true);
+      const box = await render("phone", 390, { muted: true });
       expect(box.note).toBeDefined();
       expect(
         Math.abs((box.note?.top ?? 0) - (box.name?.top ?? 0)),
       ).toBeLessThan(8);
       expect(box.note?.height).toBeLessThan(20);
+      expect(box.time?.right).toBeLessThanOrEqual(box.margin.right + 0.5);
+    });
+
+    it("wraps muted margin controls inside 360px at 200% text", async () => {
+      await page.viewport(360, 640);
+      document.documentElement.setAttribute("data-theme", theme);
+      const box = await render("phone", 360, {
+        muted: true,
+        rootPx: 32,
+        speakerName: "Alexandria-Montgomery-Longname",
+      });
+      expect(box.note).toBeDefined();
+      expect(box.note?.left).toBeGreaterThanOrEqual(box.margin.left - 0.5);
+      expect(box.note?.right).toBeLessThanOrEqual(box.margin.right + 0.5);
+      expect(box.time?.left).toBeGreaterThanOrEqual(box.margin.left - 0.5);
       expect(box.time?.right).toBeLessThanOrEqual(box.margin.right + 0.5);
     });
 

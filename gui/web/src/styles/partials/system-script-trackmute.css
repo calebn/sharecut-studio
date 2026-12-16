@@ -13,6 +13,15 @@
   overflow: hidden;
 }
 
+.sys-script[data-layout="phone"] .sys-script-speaker {
+  max-inline-size: 100%;
+}
+
+.sys-script[data-layout="phone"]
+  .sys-script-speaker:has(+ .sys-script-track-muted) {
+  margin-inline-end: calc(var(--space-1) - var(--space-3));
+}
+
 .sys-script[data-layout="phone"] .sys-script-track-muted {
-  margin-inline-start: calc(var(--space-1) - var(--space-3));
+  margin-inline-start: 0;
 }

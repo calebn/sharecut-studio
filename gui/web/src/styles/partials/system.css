@@ -6511,9 +6511,9 @@ button.sys-scope:hover {
 }
 
 .sys-script[data-layout="phone"] .sys-script-margin {
-  flex-direction: row;
+  flex-flow: row wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-1) var(--space-3);
   padding-inline-end: 0;
   padding-block-end: var(--space-1);
 }
