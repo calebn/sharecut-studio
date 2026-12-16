@@ -39,7 +39,18 @@ describe("the phone Edit corner's blank panel", () => {
     ).toMatch(/pointer-events:\s*auto;/);
   });
 
-  it("leaves the desktop, tablet and Tools sheet corners as they were", () => {
+  it("passes a tap through on a touch tablet's corner and keeps its buttons", () => {
+    expect(block(".edit-timeline-col > .edit-corner")).toMatch(
+      /pointer-events:\s*none;/,
+    );
+    expect(
+      block(
+        ".edit-timeline-col > .edit-corner :is(.edit-corner-btn, .sys-coach-tip)",
+      ),
+    ).toMatch(/pointer-events:\s*auto;/);
+  });
+
+  it("leaves the desktop and Tools sheet corners as they were", () => {
     expect(block(".edit-corner")).not.toMatch(/pointer-events/);
     expect(block(".tools-sheet .edit-corner")).not.toMatch(/pointer-events/);
   });

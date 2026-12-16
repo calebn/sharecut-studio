@@ -95,8 +95,14 @@ describe("keepTargetClear", () => {
     it("scrolls a word under the sheet above it and pads the body as deep as the sheet", () => {
       const body = mountScript([[487, 515]], 388);
       keepTargetClear(".sys-script-body [data-selected]");
-      expect(body.scrollTop).toBe(135);
+      expect(body.scrollTop).toBe(155);
       expect(body.style.getPropertyValue("--sheet-clearance")).toBe("312px");
+    });
+
+    it("keeps the grips under the last word clear of the sheet", () => {
+      const body = mountScript([[212, 240]], 248);
+      keepTargetClear(".sys-script-body [data-selected]");
+      expect(body.scrollTop).toBe(20);
     });
 
     it("leaves a word that is already clear of the sheet where it is", () => {
@@ -114,8 +120,7 @@ describe("keepTargetClear", () => {
         388,
       );
       keepTargetClear(".sys-script-body [data-selected]");
-      // The block is 420-628; its bottom would need 248, its top allows 320.
-      expect(body.scrollTop).toBe(248);
+      expect(body.scrollTop).toBe(268);
       const tall = mountScript(
         [
           [150, 178],
@@ -124,7 +129,6 @@ describe("keepTargetClear", () => {
         388,
       );
       keepTargetClear(".sys-script-body [data-selected]");
-      // The bottom would need 328, the top at 150 may rise only 50.
       expect(tall.scrollTop).toBe(50);
     });
 

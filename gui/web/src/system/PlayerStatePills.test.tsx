@@ -30,7 +30,7 @@ describe("Player mix pills", () => {
     expect(onAction).toHaveBeenCalledTimes(1);
   });
 
-  it("shows a Refresh link beside Mix out of date when the automatic rebuild is paused", async () => {
+  it("shows a Refresh preview link beside Mix out of date when the automatic rebuild is paused", async () => {
     const onAction = vi.fn();
     render(
       <Player
@@ -40,7 +40,9 @@ describe("Player mix pills", () => {
       />,
     );
     expect(screen.getByText("Mix out of date")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Refresh preview" }),
+    );
     expect(onAction).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("Couldn't update mix")).toBeNull();
   });
@@ -49,7 +51,9 @@ describe("Player mix pills", () => {
     render(<Player {...base} state="mix-updating" />);
     expect(screen.getByText("Updating mix")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Refresh preview" }),
+    ).toBeNull();
   });
 
   it("carries the same actions in the dock", () => {

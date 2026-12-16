@@ -1,3 +1,5 @@
+export const GRIP_REACH_REM = 1.25;
+
 /** A span of the scrolling text, from `y` down by `height`, in pixels. */
 export type Band = { y: number; height: number };
 

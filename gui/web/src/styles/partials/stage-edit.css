@@ -196,6 +196,16 @@ html[data-frame-short] .edit-workspace--stacked .edit-timeline-col {
   pointer-events: auto;
 }
 
+@media (pointer: coarse) {
+  .edit-timeline-col > .edit-corner {
+    pointer-events: none;
+  }
+
+  .edit-timeline-col > .edit-corner :is(.edit-corner-btn, .sys-coach-tip) {
+    pointer-events: auto;
+  }
+}
+
 /* The dock's Inspect grip hangs above the bar; in the sheet that is over the
    row before it, so the bar leaves room for it. */
 .tools-sheet .sys-actions--dock-grip {

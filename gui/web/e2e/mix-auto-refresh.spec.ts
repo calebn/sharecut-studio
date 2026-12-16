@@ -159,10 +159,10 @@ test("with the automatic rebuild paused the stale mix offers Refresh", async ({
   await withShareableProject(async (projectPath) => {
     await openProject(page, projectPath);
     await expect(player(page).getByText("Mix out of date")).toBeVisible();
-    await player(page).getByRole("button", { name: "Refresh" }).click();
+    await player(page).getByRole("button", { name: "Refresh preview" }).click();
     await expectMixClean(page, projectPath, FIRST_MIX_MS);
     await expect(
-      player(page).getByRole("button", { name: "Refresh" }),
+      player(page).getByRole("button", { name: "Refresh preview" }),
     ).toHaveCount(0);
   });
 });
