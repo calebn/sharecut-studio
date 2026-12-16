@@ -442,6 +442,7 @@ export function FeedSection({
             readOnly={isFeedReadOnly(access)}
             inPlace={(fix) => fixShownInPlace(fix, view)}
             onOpenSource={onOpenSource}
+            onToggle={setChecksOpen}
           />
         ) : null}
         <div className="fd-foot">

@@ -38,7 +38,7 @@ export function ExportButton({
         aria-label={failed ? "Try again to export" : undefined}
         disabledReason={exporting ? "Exporting now." : blocker}
         data-focus-key="export:run"
-        data-focus-then="export:cancel export:primary export:retry"
+        data-focus-then="export:cancel export:primary export:run export:retry"
         {...reason.describedBy}
         title={showShortcut ? `${label}${hintOf(verb)}` : label}
         onClick={onExport}

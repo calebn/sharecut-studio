@@ -17,7 +17,6 @@ import {
   useShellHistory,
 } from "../../stage/frame/useShellHistory";
 import { useDawStore } from "../../state/dawStore";
-import { findChapterByTarget } from "../../state/deliverLinks";
 import { Cover } from "../../system/Cover";
 import { Player } from "../../system/Player";
 import { Skeleton } from "../../system/Skeleton";
@@ -45,12 +44,14 @@ import type { DeliverStageProps } from "./deliverStageProps";
 import { EpisodeBench } from "./EpisodeBench";
 import { ExportFoot } from "./ExportFoot";
 import { FeedBench } from "./FeedBench";
-import { feedSummary, KEY } from "./feedLogic";
+import { feedSummary } from "./feedLogic";
+import { wholeExportBlocker } from "./outputFacts";
 import { OUTPUT_TITLE, type OutputVerbId } from "./outputLogic";
 import { Readiness } from "./Readiness";
 import { TranscriptSection } from "./TranscriptSection";
 import { useChapterEdits } from "./useChapterEdits";
 import { useClipEdits } from "./useClipEdits";
+import { useDeliverItemTarget } from "./useDeliverItemTarget";
 import { useDeliverNotices } from "./useDeliverNotices";
 import { copyShowNotes, useDeliverOutputs } from "./useDeliverOutputs";
 import { useDeliverPageMode } from "./useDeliverPageMode";
@@ -196,6 +197,14 @@ export function DeliverStage({
   const [dawFormatFocusSeq, setDawFormatFocusSeq] = useState(0);
   const [localTranscriptFocus, setLocalTranscriptFocus] = useState(false);
   const focusSeqRef = useRef(1);
+  const wholeBlocker = wholeExportBlocker({
+    loading,
+    settings,
+    exportState,
+    exportScope,
+    exportOptions,
+    total,
+  });
   const feedData = feed?.data;
   const outputs = useDeliverOutputs({
     enabled: !guest && state !== "error",
@@ -212,7 +221,7 @@ export function DeliverStage({
     },
     facts: {
       loading,
-      exportBlocker: blocker,
+      exportBlocker: wholeBlocker,
       files,
       filesLoad,
       nowMs: lastExportNowMs ?? nowSec * 1000,
@@ -371,87 +380,28 @@ export function DeliverStage({
     });
   }, [history]);
 
-  useEffect(() => {
-    setBenchStatus(null);
-  }, [outputs.open]);
-
-  useEffect(() => {
-    if (
-      guest ||
-      loading ||
-      !pendingDeliverItem ||
-      outputs.open !== pendingDeliverItem.output
-    ) {
-      return;
-    }
-    const { output, item } = pendingDeliverItem;
-    setPendingDeliverItem(null);
-    if (output === "chapters") {
-      const match = findChapterByTarget(chapters, item);
-      if (match) {
-        setBenchStatus(null);
-        onSelectChapter?.(match);
-        chapterEdits.focusChapter(match.id, "title", true);
-      } else {
-        onSelectChapter?.(null);
-        setBenchStatus("That chapter was removed.");
-        announce("That chapter was removed.");
-      }
-      return;
-    }
-    if (output === "clips") {
-      const match = clips.find((clip) => clip.id === item);
-      if (match) {
-        setBenchStatus(null);
-        onSelectClip?.(match.id);
-        setFocusClip({ id: match.id, seq: focusSeqRef.current++ });
-      } else {
-        onSelectClip?.(null);
-        setBenchStatus("That clip was removed.");
-        announce("That clip was removed.");
-      }
-      return;
-    }
-    if (output === "feed" && item === "intro") {
-      setBenchStatus(null);
-      setFocusFeedField({ key: KEY.intro, seq: focusSeqRef.current++ });
-      return;
-    }
-    if (output === "episode") {
-      setBenchStatus(null);
-      if (item === "part") {
-        setFocusPartInSeq((n) => n + 1);
-      } else if (item === "transcript") {
-        if (!deliverView.expanded.transcript) {
-          setDeliverView({
-            expanded: { ...deliverView.expanded, transcript: true },
-          });
-        }
-        setLocalTranscriptFocus(true);
-      } else if (item === "daw") {
-        if (!deliverView.expanded.daw) {
-          setDeliverView({
-            expanded: { ...deliverView.expanded, daw: true },
-          });
-        }
-        setDawFormatFocusSeq((n) => n + 1);
-      }
-    }
-  }, [
-    announce,
-    chapters,
-    chapterEdits,
-    clips,
-    deliverView.expanded,
+  useDeliverItemTarget({
     guest,
     loading,
+    openOutput: outputs.open,
+    pendingDeliverItem,
+    setPendingDeliverItem,
+    chapters,
+    clips,
+    expanded: deliverView.expanded,
+    setDeliverView,
+    focusChapter: chapterEdits.focusChapter,
     onSelectChapter,
     onSelectClip,
-    outputs.open,
-    pendingDeliverItem,
-    setDeliverView,
-    setPendingDeliverItem,
-  ]);
+    setFocusClip,
+    setFocusFeedField,
+    setFocusPartInSeq,
+    setLocalTranscriptFocus,
+    setDawFormatFocusSeq,
+    setBenchStatus,
+    focusSeqRef,
+    announce,
+  });
 
   const transcriptOnFocused = transcript?.onFocused;
   const handleTranscriptFocused = useCallback(() => {
@@ -716,6 +666,10 @@ export function DeliverStage({
           fromFeed: false,
           origin: null,
         });
+        if (blocker || exporting || inFlight.current) return;
+        if (shownState.phase === "failed" || shownState.phase === "cancelled") {
+          exportAgain?.();
+        }
         startExport();
       }}
       onCancel={onCancel}

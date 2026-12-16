@@ -65,7 +65,7 @@
 }
 
 .sys-inspector--phone .sys-inspector-scroll {
-  --toast-sheet-clearance: 0;
+  --toast-sheet-clearance: 0rem;
   padding-block-end: max(var(--space-1), var(--toast-sheet-clearance));
   scroll-padding-block-end: max(var(--space-3), var(--toast-sheet-clearance));
 }

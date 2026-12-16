@@ -945,4 +945,20 @@ describe("copy guard", () => {
       );
     }
   });
+
+  it("maps an in-flight save wait blocker to queued without making Episode file Next", () => {
+    const rows = outputRows(
+      facts({
+        exportState: { phase: "never" },
+        exportBlocker: "Saving your changes first.",
+      }),
+    );
+    expect(rows[0]).toMatchObject({
+      id: "episode",
+      state: "queued",
+      attention: "wait",
+      status: "Saving your changes",
+    });
+    expect(nextOutput(rows)).not.toBe("episode");
+  });
 });

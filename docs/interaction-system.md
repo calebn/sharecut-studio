@@ -302,8 +302,8 @@ There are three overlay primitives.
    above the button if that spot covers neither the pressed control nor a field;
    where it would (Copy on the Listen link at 200% text), the card covers Export
    until it clears or is dismissed. If no
-   clear position fits, the fallback can cover a control. A floating phone toast
-   covering a Sheet's scrolling tail adds temporary scroll clearance only when
+   clear position fits, the fallback can cover a control. Visible inline refusal and error rows (`[data-row="refused"]`, `[data-row="error"]`) inside the inspector card keep the same protection priority as fields. A floating phone toast
+   covering a Sheet's scrolling tail (including the phone Inspector sheet `.sys-inspector--phone .sys-inspector-scroll`) adds temporary scroll clearance only when
    a whole touch row and gap remain above it, so its last action can scroll
    clear. No extra space remains after dismissal. See
    [Feedback toast](gui-mobile.md#feedback-toast) for the measured
