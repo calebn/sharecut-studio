@@ -177,11 +177,13 @@ def test_document_sync_submit_mcp_and_cli(minimal_project: Path) -> None:
         "SetClipAutoReduction",
         {"clip_id": "a", "auto_reduction": False, "expected": {"auto_reduction": True}},
     )
-    with pytest.raises(ValidationError):
-        validate_payload(
-            "SetClipAutoReduction",
-            {"clip_id": "a", "auto_reduction": "false", "expected": {"auto_reduction": True}},
-        )
+    for bad in (
+        {"clip_id": "a", "auto_reduction": "false", "expected": {"auto_reduction": True}},
+        {"clip_id": "a", "auto_reduction": False, "expected": {"auto_reduction": "true"}},
+        {"clip_id": "a", "auto_reduction": False, "expected": {"auto_reduction": 1}},
+    ):
+        with pytest.raises(ValidationError):
+            validate_payload("SetClipAutoReduction", bad)
 
     _seed(minimal_project)
     out = json.loads(set_clip_auto_reduction_tool(str(minimal_project), "a", False))

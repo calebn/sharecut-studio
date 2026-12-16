@@ -19,6 +19,7 @@ export type ClipboardExtract = {
   fade_out_curve?: FadeCurve;
   gain_db?: number;
   join_in_mode?: string;
+  auto_reduction?: boolean;
   mute_regions?: ClipMuteRegion[];
 };
 

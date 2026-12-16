@@ -109,6 +109,7 @@ export function extractClipsInRange(
         ...(fade_out_curve && !cutOut ? { fade_out_curve } : {}),
         gain_db: clip.gain_db,
         join_in_mode: cutIn ? "fade" : clip.join_in_mode,
+        ...(clip.auto_reduction === false ? { auto_reduction: false } : {}),
         mute_regions: muteRegionsOverlapping(
           clip.mute_regions,
           src.sourceStart,
