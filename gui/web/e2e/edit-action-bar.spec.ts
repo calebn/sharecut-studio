@@ -504,7 +504,7 @@ test.describe("Keep on words", () => {
     expect(sent.map((command) => command.type)).toEqual(["RestoreAppliedEdit"]);
   });
 
-  test("a bar Cut on words shows Keep disabled with the History reason", async ({
+  test("a bar Cut on words ripples and Keep brings the words back", async ({
     page,
   }) => {
     await openEdit(page);
@@ -517,6 +517,40 @@ test.describe("Keep on words", () => {
     const before = await live.count();
     await page.keyboard.press("Backspace");
     await expect(live).toHaveCount(before - 3);
+    await live.nth(1).click();
+    await live.nth(2).click({ modifiers: ["Shift"] });
+    await expect(selectionBar(page)).toBeVisible();
+    const keep = selectionBar(page).getByRole("button", {
+      name: "Keep",
+      exact: true,
+    });
+    await expect(keep).toBeEnabled();
+    const sent = watchCommands(page);
+    await keep.click();
+    await expect(live).toHaveCount(before);
+    expect(
+      sent.filter((command) => command.type === "RestoreAppliedEdit"),
+    ).toHaveLength(1);
+  });
+
+  test("a gap cut on words shows Keep disabled with the History reason", async ({
+    page,
+  }) => {
+    await page.request.post("/api/transcript/refine/waive", {
+      data: { path: projectPath, reason: "e2e keep on words" },
+    });
+    await postDocumentCommand(
+      page,
+      "e2e-keep-gap",
+      "CutRange",
+      { start: 2.79, end: 4.04, mode: "gap" },
+      projectPath,
+    );
+    await openEdit(page);
+    await openPanel(page, "transcript");
+    const live = page.locator(
+      '.sys-script-body .sys-script-word[data-word-key^="reference:"]:not([data-state="cut"])',
+    );
     await live.nth(1).click();
     await live.nth(2).click({ modifiers: ["Shift"] });
     await expect(selectionBar(page)).toBeVisible();
