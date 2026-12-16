@@ -28,6 +28,7 @@ import os
 import re
 import shutil
 import struct
+import threading
 import time
 import wave
 from collections import OrderedDict
@@ -35,7 +36,6 @@ from collections.abc import Callable, Generator, Iterable
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from pathlib import Path
-from threading import Lock
 from typing import IO, Any
 
 import numpy as np
@@ -873,9 +873,9 @@ def _slug_from_out(out: Path, key: str) -> str:
 # --- Background job pool ----------------------------------------------------------
 
 _POOL: ThreadPoolExecutor | None = None
-_POOL_LOCK = Lock()
+_POOL_LOCK = threading.Lock()
 _JOBS: list[Future[None]] = []
-_JOBS_LOCK = Lock()
+_JOBS_LOCK = threading.Lock()
 # Pending (slug, key) jobs, and the keys whose build failed mapped to
 # (time.monotonic() retry deadline, consecutive failures) (bounded LRU).
 # A failure can be transient (ffmpeg missing until bootstrap, ENOSPC, a
@@ -911,6 +911,8 @@ def wait_pyramid_jobs(*, timeout: float | None = None) -> None:
     done, not_done = wait(jobs, timeout=timeout)
     for fut in not_done:
         fut.cancel()
+    with _JOBS_LOCK:
+        _JOBS.extend(fut for fut in not_done if not fut.done())
     for fut in done:
         fut.result()
 
@@ -929,7 +931,9 @@ def _shutdown_pyramid_pool() -> None:
         pool.shutdown(wait=False, cancel_futures=True)
 
 
-atexit.register(_shutdown_pyramid_pool)
+# Register via threading._register_atexit after concurrent.futures import so LIFO
+# cancels queued builds before ThreadPoolExecutor._python_exit drains & joins.
+getattr(threading, "_register_atexit", atexit.register)(_shutdown_pyramid_pool)
 
 
 def _retry_window(failures: int) -> float:

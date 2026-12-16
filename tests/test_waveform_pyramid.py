@@ -1826,6 +1826,43 @@ def test_wait_pyramid_jobs_bounds_blocked_jobs_and_shutdown(tmp_path):
             started = time.monotonic()
             wait_pyramid_jobs(timeout=0.05)
             assert time.monotonic() - started < 1.0
+            assert wp._JOBS  # still-running worker stays tracked for later wait/shutdown
         finally:
             release.set()
             wp._shutdown_pyramid_pool()
+    assert not wp._JOBS
+    assert wp._POOL is None
+
+
+def test_pyramid_pool_exit_cancels_queued_jobs_before_python_exit(tmp_path):
+    ran_marker = tmp_path / "queued_ran.flag"
+    script = (
+        "import sys, threading, time\n"
+        "from pathlib import Path\n"
+        "from unittest.mock import patch\n"
+        "from podcast_mcp.engines import waveform_pyramid as wp\n"
+        "root = Path(sys.argv[1])\n"
+        "entered = threading.Event()\n"
+        "def record(_ref, key, _audio, out, **_kw):\n"
+        "    if key.endswith('3'):\n"
+        "        Path(out).parent.joinpath('queued_ran.flag').write_text('ran')\n"
+        "    entered.set()\n"
+        "    time.sleep(0.5)\n"
+        "with patch('podcast_mcp.engines.waveform_pyramid.build_pyramid', side_effect=record):\n"
+        "    for i in range(1, 4):\n"
+        "        k = f'{i:020d}'\n"
+        "        wp.schedule_pyramid_build('track:host', k, Path('a.wav'), wp.pyramid_path(root, 'track-host', k))\n"
+        "    assert entered.wait(5)\n"
+    )
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(sys.path))
+    started = time.monotonic()
+    res = subprocess.run(
+        [sys.executable, "-c", script, str(tmp_path)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert res.returncode == 0, res.stderr
+    assert time.monotonic() - started < 5.0
+    assert not ran_marker.exists()
