@@ -525,6 +525,7 @@ def test_clip_and_timeline_fast_json_cover_all_model_fields():
         "gain_db",
         "join_in_mode",
         "mute_regions",
+        "auto_reduction",
         "bleed_restore",
         "timing",
         "segment_ref",

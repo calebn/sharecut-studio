@@ -30,6 +30,7 @@ _VALUES: dict[str, Any] = {
     "fade_out_curve": FadeCurve.S,
     "gain_db": -3.5,
     "join_in_mode": ClipJoinMode.CROSSFADE,
+    "auto_reduction": False,
 }
 
 

@@ -172,9 +172,7 @@ def _select(project: EpisodeProject, origin: Callable[[Clip], str]) -> ManifestS
     for clip in project.clips:
         context = origin(clip)
         reads[context] = None
-        if not clip.auto_reduction or (
-            clip.bleed_restore is not None and clip.bleed_restore.regions
-        ):
+        if not clip.auto_reduction or (clip.bleed_restore and clip.bleed_restore.regions):
             restored.append(clip.id)
             reads[clip.track_id] = None
             continue

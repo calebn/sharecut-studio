@@ -9,8 +9,9 @@ from typing import Any
 from podcast_mcp.edits.clip_auto_reduction import (
     ClipAutoReductionBaseline,
     require_clip_auto_reduction_baseline,
+    set_clip_auto_reduction,
 )
-from podcast_mcp.edits.timeline_ops import set_clip_auto_reduction
+from podcast_mcp.edits.timeline_ops import change_summary
 from podcast_mcp.services.app import ProjectWorkspace
 
 Mutate = Callable[..., Mapping[str, Any]]
@@ -29,7 +30,7 @@ def apply_clip_auto_reduction(
             require_clip_auto_reduction_baseline(project, clip_id, expected)
         return mutate(
             "set clip auto reduction",
-            lambda p: set_clip_auto_reduction(p, clip_id, auto_reduction),
+            lambda p: set_clip_auto_reduction(p, clip_id, auto_reduction, change_summary),
             operation="set_clip_auto_reduction",
             params={
                 "clip_id": clip_id,

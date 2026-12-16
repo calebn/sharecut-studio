@@ -39,7 +39,7 @@ from podcast_mcp.engines.timeline_render import (
     render_source_with_chain,
     resolve_clip_audio_path,
 )
-from podcast_mcp.models import EpisodeProject, Track
+from podcast_mcp.models import Clip, EpisodeProject, Track
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.ffmpeg_policy import ffmpeg_policy
@@ -144,6 +144,37 @@ def _inputs_changed() -> CodedValueError:
 
 def _canonical(value: Any) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _seal_restore_payload(
+    clip: Clip,
+    regions: tuple[tuple[float, float], ...],
+    ordinary: tuple[MuteEnvelope, ...],
+    room: tuple[At, ...],
+    content: Callable[[Path | None], str | None],
+) -> dict[str, Any]:
+    return {
+        "anchors": [(r.start_s, r.end_s) for r in clip.bleed_restore.regions]
+        if clip.bleed_restore
+        else [],
+        "active": regions,
+        "membership": (clip.source_start, clip.source_end) if regions else None,
+        "ordinary": [asdict(e) for e in ordinary],
+        "automatic": [],
+        "room": [
+            {
+                "source_id": tile.audio.source_id,
+                "sha256": content(tile.audio.path),
+                "start": tile.start_sec,
+                "source_start": tile.audio.src_start,
+                "source_end": tile.audio.src_end,
+                "fade_in": tile.audio.fade_in_sec,
+                "fade_out": tile.audio.fade_out_sec,
+            }
+            for tile in room
+            if isinstance(tile.audio, SourceAudio)
+        ],
+    }
 
 
 @dataclass(frozen=True)
@@ -366,28 +397,7 @@ class SourceProxyInputs:
         if bypassed_auto_reduction:
             payload["auto_reduction"] = False
         if has_restore and clip is not None:
-            payload["restore"] = {
-                "anchors": [(r.start_s, r.end_s) for r in clip.bleed_restore.regions]
-                if clip.bleed_restore
-                else [],
-                "active": regions,
-                "membership": (clip.source_start, clip.source_end) if regions else None,
-                "ordinary": [asdict(e) for e in ordinary],
-                "automatic": [],
-                "room": [
-                    {
-                        "source_id": tile.audio.source_id,
-                        "sha256": content(tile.audio.path),
-                        "start": tile.start_sec,
-                        "source_start": tile.audio.src_start,
-                        "source_end": tile.audio.src_end,
-                        "fade_in": tile.audio.fade_in_sec,
-                        "fade_out": tile.audio.fade_out_sec,
-                    }
-                    for tile in room
-                    if isinstance(tile.audio, SourceAudio)
-                ],
-            }
+            payload["restore"] = _seal_restore_payload(clip, regions, ordinary, room, content)
         captured = cls(
             "occurrence" if clip is not None else "recording" if source_id else "legacy",
             clip_id,

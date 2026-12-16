@@ -16,7 +16,6 @@ from pydantic import (
     BaseModel,
     Field,
     PrivateAttr,
-    SerializerFunctionWrapHandler,
     ValidationError,
     field_validator,
     model_serializer,
@@ -24,6 +23,7 @@ from pydantic import (
 )
 
 from podcast_mcp.models import clip_timing
+from podcast_mcp.models.clip_presence import serialize_clip_presence
 from podcast_mcp.models.clip_timing import ClipTiming, VirtualPiece
 from podcast_mcp.models.edit_inverses import (
     BalanceBasis,
@@ -364,26 +364,6 @@ class SegmentRef(BaseModel):
 _FADE_CURVE_LINEAR = FadeCurve.LINEAR
 
 
-def _serialize_clip_presence(clip: Clip, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-    data: dict[str, Any] = handler(clip)
-    fields_set = clip.__pydantic_fields_set__
-    if clip.bleed_restore is None and "bleed_restore" not in fields_set:
-        data.pop("bleed_restore", None)
-    if clip.auto_reduction:
-        data.pop("auto_reduction", None)
-    if clip.gain_db == 0.0:
-        data.pop("gain_db", None)
-    if clip.fade_in_curve is _FADE_CURVE_LINEAR:
-        data.pop("fade_in_curve", None)
-    if clip.fade_out_curve is _FADE_CURVE_LINEAR:
-        data.pop("fade_out_curve", None)
-    if clip.timing is None:
-        data.pop("timing", None)
-    if clip.segment_ref is None:
-        data.pop("segment_ref", None)
-    return data
-
-
 class Clip(BaseModel):
     id: str
     track_id: str
@@ -413,7 +393,7 @@ class Clip(BaseModel):
 
     # Keep the serializer callable free of a return annotation so Pydantic preserves Clip's schema.
     _serialize_automatic_presence = model_serializer(mode="wrap")(
-        lambda self, handler: _serialize_clip_presence(self, handler)
+        lambda self, handler: serialize_clip_presence(self, handler, _FADE_CURVE_LINEAR)
     )
 
     @model_validator(mode="after")

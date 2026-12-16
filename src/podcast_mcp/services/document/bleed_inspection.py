@@ -107,6 +107,19 @@ def _clip_debleed(project: EpisodeProject, track: Track, clip: Clip) -> TrackDeb
     return track.debleed if current_debleed_path(project, track) is not None else None
 
 
+def _clip_restore_status(
+    clip: Clip, sha: str | None
+) -> tuple[Literal["none", "current", "changed_content", "unverified"], list[SourceSpan]]:
+    restore = clip.bleed_restore
+    if restore is None:
+        return "none", []
+    if sha is None:
+        return "unverified", []
+    if sha == restore.source_sha256:
+        return "current", restore.regions
+    return "changed_content", []
+
+
 def _inspect_locked(
     project: EpisodeProject, clip_id: str, track_id: str, defaults: EffectiveConfig
 ) -> ClipBleedInspection:
@@ -136,18 +149,7 @@ def _inspect_locked(
         "ready" if debleed is not None else "disabled"
     )
     restore = clip.bleed_restore
-    restore_state: Literal["none", "current", "changed_content", "unverified"] = "none"
-    saved: list[SourceSpan] = []
-    if restore is not None:
-        restore_state = (
-            "unverified"
-            if sha is None
-            else "current"
-            if sha == restore.source_sha256
-            else "changed_content"
-        )
-        if restore_state == "current":
-            saved = restore.regions
+    restore_state, saved = _clip_restore_status(clip, sha)
     dependencies_digest = state_digest(
         {
             "gate": payload,

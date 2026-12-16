@@ -18,6 +18,19 @@ from podcast_mcp.engines import room_tone
 from podcast_mcp.models import CutIntent, EditMode, EpisodeProject
 from podcast_mcp.project.history.rollback import RollbackOutcome
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document.delete_clips_results import (
+    DeleteClipsApplied,
+    DeleteClipsHeld,
+)
+from podcast_mcp.services.document.fill_room_tone_results import (
+    FillRoomToneApplied,
+    FillRoomToneUnchanged,
+)
+from podcast_mcp.services.document.shorten_word_gaps_results import (
+    ShortenWordGapsApplied,
+    ShortenWordGapsHeld,
+    ShortenWordGapsUnchanged,
+)
 from podcast_mcp.util.tracks import resolve_track
 
 log = logging.getLogger(__name__)
@@ -126,3 +139,21 @@ def mutate_unless_cut_speech_held(
         if restored:
             return asked.confirmation.result(operation)
         raise
+
+
+def delete_clips_result(out: Mapping[str, Any]) -> DeleteClipsApplied | DeleteClipsHeld:
+    return DeleteClipsHeld(**out) if "needs_confirmation" in out else DeleteClipsApplied(**out)
+
+
+def fill_room_tone_result(out: dict[str, Any]) -> FillRoomToneApplied | FillRoomToneUnchanged:
+    return FillRoomToneUnchanged(**out) if "unchanged" in out else FillRoomToneApplied(**out)
+
+
+def shorten_word_gaps_result(
+    out: Mapping[str, Any],
+) -> ShortenWordGapsApplied | ShortenWordGapsUnchanged | ShortenWordGapsHeld:
+    if "needs_confirmation" in out:
+        return ShortenWordGapsHeld(**out)
+    if "unchanged" in out:
+        return ShortenWordGapsUnchanged(**out)
+    return ShortenWordGapsApplied(**out)

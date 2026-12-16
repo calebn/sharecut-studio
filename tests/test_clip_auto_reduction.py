@@ -141,7 +141,7 @@ def test_service_and_stale_baseline_and_undo(minimal_project: Path) -> None:
     from podcast_mcp.services.document import HistoryService, TimelineService
 
     ws = _seed(minimal_project)
-    stale = TimelineService(ProjectWorkspace.open(minimal_project))
+    stale_ws = ProjectWorkspace.open(minimal_project)
     result = TimelineService(ws).set_clip_auto_reduction(
         "a", False, expected=ClipAutoReductionBaseline(True)
     )
@@ -150,7 +150,9 @@ def test_service_and_stale_baseline_and_undo(minimal_project: Path) -> None:
 
     before = minimal_project.read_bytes()
     with pytest.raises(ClipAutoReductionChangedError, match="Nothing was saved") as refusal:
-        stale.set_clip_auto_reduction("a", True, expected=ClipAutoReductionBaseline(True))
+        TimelineService(stale_ws).set_clip_auto_reduction(
+            "a", True, expected=ClipAutoReductionBaseline(True)
+        )
     assert refusal.value.code == "clip_auto_reduction_changed"
     assert minimal_project.read_bytes() == before
 
@@ -161,8 +163,8 @@ def test_service_and_stale_baseline_and_undo(minimal_project: Path) -> None:
 
 
 def test_document_sync_submit_mcp_and_cli(minimal_project: Path) -> None:
-    from podcast_mcp.mcp.server import mcp
-    from podcast_mcp.mcp.tools.timeline import list_clips_tool, set_clip_auto_reduction_tool
+    from podcast_mcp.mcp.server import mcp, set_clip_auto_reduction_tool
+    from podcast_mcp.mcp.tools.timeline import list_clips_tool
     from podcast_mcp.services.document_sync import DocumentSyncService
     from podcast_mcp.services.document_sync.commands import DocumentCommand
     from podcast_mcp.services.document_sync.errors import DocumentConflictError

@@ -50,8 +50,9 @@ SHARED_FIELDS: dict[str, str] = {
     "ChapterMarker": ("image_url time title"),
     "ChapterProposal": ("end time title url"),
     "Clip": (
-        "bleed_restore fade_in_curve fade_in_ms fade_out_curve fade_out_ms gain_db id join_in_mode mute_regions "
-        "segment_ref source_end source_id source_start timeline_start timing track_id"
+        "auto_reduction bleed_restore fade_in_curve fade_in_ms fade_out_curve fade_out_ms "
+        "gain_db id join_in_mode mute_regions segment_ref source_end source_id source_start "
+        "timeline_start timing track_id"
     ),
     "ClipBleedRestore": ("regions source_sha256"),
     "ClipMuteRegion": ("end_s fade_in_ms fade_out_ms fill gain_db start_s"),
