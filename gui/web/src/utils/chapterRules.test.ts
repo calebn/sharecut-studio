@@ -177,6 +177,15 @@ describe("nextChapterTitle", () => {
     );
     expect(nextChapterTitle([{ title: "\u200b" }])).toBe("Chapter 3");
   });
+
+  it("normalizes leading, trailing, and invisible edge characters when checking taken titles", () => {
+    expect(
+      nextChapterTitle([{ title: "Intro" }, { title: " Chapter 3 " }]),
+    ).toBe("Chapter 4");
+    expect(
+      nextChapterTitle([{ title: "Intro" }, { title: "\u200bChapter 3" }]),
+    ).toBe("Chapter 4");
+  });
 });
 
 describe("chapterTitle", () => {

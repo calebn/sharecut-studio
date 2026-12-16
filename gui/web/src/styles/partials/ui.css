@@ -69,7 +69,7 @@
   font-size: var(--font-size-ui);
 }
 
-.ui-empty-state--action {
+.ui-empty-state:is(.ui-empty-state--action, :has(button, a)) {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
