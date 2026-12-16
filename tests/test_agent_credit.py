@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
 import unicodedata
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import jsonschema
 import pytest
 from fastapi.testclient import TestClient
 from mcp.client import Client
@@ -20,6 +22,7 @@ from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.actor_boundary import AGENT_HEADER, agent_slug_from_context
 from podcast_mcp.models import EditDecision, HistoryEntry, load_project
 from podcast_mcp.models.actor import (
+    Guest,
     HostAgent,
     HostPerson,
     acting_as,
@@ -29,12 +32,16 @@ from podcast_mcp.models.actor import (
     without_actor,
 )
 from podcast_mcp.project.history.author import current_history_author
+from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document.history import _group_history_entries
 from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
+from podcast_mcp.services.document_sync.policy import open_gate
 from podcast_mcp.services.session_sync import guest_display_name, sanitize_display_name
 from test_propose_tighten_tool_pin import _decisions, _path, _run
 
 CLAUDE = Implementation(name="claude-code", version="1")
+EDITOR = capabilities_for_role("editor")
+SCHEMA = Path(__file__).resolve().parents[1] / "schemas" / "episode.project.schema.json"
 
 
 def _context(*, header: str | None = None, client: str | None = None) -> Any:
@@ -54,6 +61,7 @@ def _context(*, header: str | None = None, client: str | None = None) -> Any:
         (_context(client="agent:root"), "agent-root"),
         (_context(client="a" * 80), "a" * 40),
         (_context(header="  "), "agent"),
+        (_context(header="  ", client="claude-code"), "claude-code"),
         (_context(), "agent"),
         (None, "agent"),
     ],
@@ -166,35 +174,6 @@ def test_the_studio_mcp_route_reads_the_agent_header(cut_project: Path) -> None:
     assert _audit_authors(cut_project) == [("StageTimeRangeCut", "agent:cursor")]
 
 
-@pytest.mark.asyncio
-async def test_agent_comment_is_credited_to_the_agent_whatever_the_payload_says(
-    minimal_project: Path,
-) -> None:
-    path = str(minimal_project)
-    with without_actor():
-        async with Client(mcp_server.mcp, client_info=CLAUDE) as client:
-            added = await client.call_tool(
-                "add_comment_tool",
-                {"project_path": path, "body": "b", "author": "host", "timeline_start": 1},
-            )
-            assert added.is_error is not True
-            comment_id = load_project(minimal_project).review.comments[0].id
-            replied = await client.call_tool(
-                "add_comment_reply_tool",
-                {"project_path": path, "comment_id": comment_id, "body": "r", "author": "share:s1"},
-            )
-            assert replied.is_error is not True
-            resolved = await client.call_tool(
-                "resolve_comment_tool",
-                {"project_path": path, "comment_id": comment_id, "by": "host"},
-            )
-            assert resolved.is_error is not True
-    (comment,) = load_project(minimal_project).review.comments
-    assert comment.author == "agent:claude-code"
-    assert [r.author for r in comment.replies] == ["agent:claude-code"]
-    assert comment.resolved_by == "agent:claude-code"
-
-
 def test_a_person_keeps_the_author_they_type(minimal_project: Path) -> None:
     result = CliRunner().invoke(
         cli_app,
@@ -285,7 +264,87 @@ def test_the_host_edits_without_an_author_and_the_agent_with_one(cut_project: Pa
         ),
         actor=HOST_AGENT,
     )
-    assert sorted(str(e.author) for e in load_project(cut_project).edit_decisions) == [
-        "None",
+    assert sorted(
+        (e.author for e in load_project(cut_project).edit_decisions), key=lambda a: a or ""
+    ) == [
+        None,
         "agent:agent",
     ]
+
+
+def _stage(project: Path, actor: Any, start: float, end: float) -> None:
+    DocumentSyncService.open(project).submit(
+        DocumentCommand(
+            type="StageTimeRangeCut",
+            payload={"track_id": "host", "start": start, "end": end, "use_inaudible_opt": False},
+            client_id="c",
+            client_seq=None,
+            role="viewer",
+        ),
+        actor=actor,
+        intent="apply",
+    )
+
+
+def test_an_agent_cut_beside_a_host_pending_cut_stays_a_separate_row(cut_project: Path) -> None:
+    _stage(cut_project, HOST_PERSON, 1.0, 1.5)
+    _stage(cut_project, HOST_AGENT, 1.2, 1.7)
+    decisions = load_project(cut_project).edit_decisions
+    assert sorted((e.author for e in decisions), key=lambda a: a or "") == [None, "agent:agent"]
+
+
+def test_a_guest_gate_edit_author_is_the_share_id_whatever_its_display_name() -> None:
+    named = Guest("s1", "c", frozenset(EDITOR), "Ines")
+    assert open_gate(named, "StageTimeRangeCut", None).edit_author == "share:s1"
+    assert open_gate(named, "StageTimeRangeCut", None).audit_author == "Ines"
+    assert open_gate(HOST_PERSON, "StageTimeRangeCut", None).edit_author is None
+    assert open_gate(HOST_AGENT, "StageTimeRangeCut", None).edit_author == "agent:agent"
+
+
+def _submit(project: Path, actor: Any, type_: str, payload: dict[str, Any]) -> None:
+    DocumentSyncService.open(project).submit(
+        DocumentCommand(type=type_, payload=payload, client_id="g", client_seq=None, role="guest"),
+        actor=actor,
+    )
+
+
+def test_a_guest_editor_stage_and_plan_leave_no_author(cut_project: Path) -> None:
+    editor = Guest("s1", "g", frozenset(EDITOR))
+    cut = {"track_id": "host", "start": 1.0, "end": 1.5, "use_inaudible_opt": False}
+    _submit(cut_project, editor, "StageTimeRangeCut", cut)
+    _submit(
+        cut_project,
+        editor,
+        "ApplyEditPlan",
+        {"edits": [{**cut, "start": 3.0, "end": 3.4}], "review_required": True},
+    )
+    loaded = load_project(cut_project)
+    assert [e.author for e in loaded.edit_decisions] == [None, None]
+    assert _audit_authors(cut_project) == [
+        ("StageTimeRangeCut", "share:s1"),
+        ("ApplyEditPlan", "share:s1"),
+    ]
+
+
+def test_a_guest_editor_tighten_leaves_no_author_and_keeps_its_why_line(
+    tmp_path: Path, monkeypatch
+) -> None:
+    path = _path(tmp_path, monkeypatch)
+    _submit(Path(path), Guest("s1", "g", frozenset(EDITOR)), "ProposeTighten", {})
+    hits = _decisions(path)
+    assert hits
+    assert {h.author for h in hits} == {None}
+    assert all(
+        why_line(h, speaker_name="Host") is not None for h in hits if h.reason == "filler:um"
+    )
+
+
+def test_a_project_with_an_agent_authored_decision_validates_against_the_schema(
+    cut_project: Path,
+) -> None:
+    _stage(cut_project, HOST_AGENT, 1.0, 1.5)
+    saved = json.loads(cut_project.read_text(encoding="utf-8"))
+    assert [e["author"] for e in saved["editorial"]["edit_decisions"]] == ["agent:agent"]
+    schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
+    decision_schema = {"$ref": "#/$defs/EditDecision", "$defs": schema["$defs"]}
+    jsonschema.validate(instance=saved["editorial"]["edit_decisions"][0], schema=decision_schema)

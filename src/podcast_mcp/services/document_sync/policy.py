@@ -15,7 +15,7 @@ from enum import StrEnum
 from typing import Any
 
 from podcast_mcp.edits.edit_reasons import GUEST_SUGGEST_REASON
-from podcast_mcp.models.actor import Guest, HostAgent, Intent, SubmitActor, author_of
+from podcast_mcp.models.actor import Guest, HostAgent, HostPerson, Intent, SubmitActor, author_of
 from podcast_mcp.models.agent_policy import ActorClass, Verdict
 from podcast_mcp.services.document_sync.actor import actor_class, audit_author
 from podcast_mcp.services.document_sync.actor_policy import verdict
@@ -27,8 +27,6 @@ from podcast_mcp.services.document_sync.capabilities import (
 )
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 
-# Commands that receive the submitter's author in ``_author``. All but ``ShortenWordGaps`` record
-# it on the edit; ``ShortenWordGaps`` only skips the host audio-check override when it is set.
 AUTHORED_COMMANDS: frozenset[str] = frozenset(
     {
         "SuggestPendingEdit",
@@ -37,13 +35,18 @@ AUTHORED_COMMANDS: frozenset[str] = frozenset(
         "ProposeEnvelope",
         "EditSelectedRange",
         "ShortenWordGaps",
+        *STRUCTURAL_COMMANDS,
+    }
+)
+
+AGENT_CREDITED_COMMANDS: frozenset[str] = frozenset(
+    {
         "StageTimeRangeCut",
         "StageTextMatchCut",
         "StageUtteranceCut",
         "StageWordsCut",
         "ProposeTighten",
         "ApplyEditPlan",
-        *STRUCTURAL_COMMANDS,
     }
 )
 
@@ -106,7 +109,13 @@ def open_gate(
         raise CodedPermissionError(
             "held commands are not yet supported", code="actor_not_permitted"
         )
-    return Gate(row, found, intent, audit_author(actor), audit_author(actor))
+    return Gate(
+        row,
+        found,
+        intent,
+        None if isinstance(actor, HostPerson) else author_of(actor),
+        audit_author(actor),
+    )
 
 
 def structural_mode(gate: Gate) -> StructuralMutationMode:

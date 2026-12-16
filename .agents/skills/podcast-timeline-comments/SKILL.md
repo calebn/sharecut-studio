@@ -28,7 +28,7 @@ Prefer **MCP tools** when operating as an agent. CLI mirrors the same `CommentSe
 | `resolve_comment_tool` | Resolve or reopen (`resolved=false`); pass `by` |
 | `delete_comment_tool` | Remove (undoable) |
 
-Identity: always set `author` / `by` to a stable string (`"agent"`, human name, or email). No auth yet — these fields are the audit trail. An MCP agent session is recorded under its own name (`agent:<slug>`, for example `agent:claude-code`) whatever it passes; the CLI keeps what a person types.
+Identity: always set `author` / `by` to a stable string (`"agent"`, human name, or email). No auth yet — these fields are the audit trail.
 
 One **Ask thread per pending decision**: pass `edit_decision_id` on the first `add_comment_tool`. Later notes use `add_comment_reply_tool` — a second root with the same id is rejected. Approve/Reject does not auto-resolve. In Sharecut Studio the pending inspector shows that thread (selecting the comment while the cut is still pending opens Pending, not the generic comment inspector).
 

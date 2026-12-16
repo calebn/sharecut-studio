@@ -677,7 +677,6 @@ def test_tool_call_runs_in_the_studio_serving_the_project(studio: Path) -> None:
 def test_the_handoff_forwards_the_agent_slug_to_the_studio(studio: Path) -> None:
     from types import SimpleNamespace
 
-    from podcast_mcp.models import load_project
     from podcast_mcp.services.document_sync import DocumentSyncService
 
     server = _wrapped()
@@ -697,8 +696,6 @@ def test_the_handoff_forwards_the_agent_slug_to_the_studio(studio: Path) -> None
     assert isinstance(result, CallToolResult)
     assert not result.is_error
     assert server.calls == []
-    (comment,) = load_project(studio).review.comments
-    assert comment.author == "agent:cursor"
     rows = DocumentSyncService.open(studio).store.commands_after(0)
     assert [r["audit"]["actor_author"] for r in rows if "audit" in r] == ["agent:cursor"]
 

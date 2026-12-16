@@ -96,21 +96,6 @@ def stamp_guest_payload(command_type: str, payload: Mapping[str, Any]) -> Mappin
     return payload
 
 
-AGENT_CREDIT_FIELDS: Mapping[str, str] = {
-    "AddComment": "author",
-    "AddReply": "author",
-    "ResolveComment": "by",
-    "SetActionDone": "by",
-}
-
-
-def stamp_agent_payload(
-    command_type: str, payload: Mapping[str, Any], author: str
-) -> Mapping[str, Any]:
-    field = AGENT_CREDIT_FIELDS.get(command_type)
-    return payload if field is None else {**payload, field: author}
-
-
 def authorize_document_payload(
     caps: Collection[str],
     command_type: str,

@@ -34,7 +34,7 @@ def test_comment_tools_mcp(tmp_path):
             action_texts=["Cut filler"],
         )
     )
-    assert created["author"] == "agent:agent"
+    assert created["author"] == "agent"
     cid = created["id"]
     aid = created["action_items"][0]["id"]
 
@@ -52,11 +52,11 @@ def test_comment_tools_mcp(tmp_path):
     done = json.loads(
         mcp_server.set_comment_action_done_tool(path, cid, aid, by="agent", done=True)
     )
-    assert done["action_item"]["completed_by"] == "agent:agent"
+    assert done["action_item"]["completed_by"] == "agent"
 
     resolved = json.loads(mcp_server.resolve_comment_tool(path, cid, by="agent", resolved=True))
     assert resolved["resolved"] is True
-    assert resolved["resolved_by"] == "agent:agent"
+    assert resolved["resolved_by"] == "agent"
 
     open_rows = json.loads(mcp_server.list_comments_tool(path, include_resolved=False))
     assert open_rows == []
