@@ -297,8 +297,8 @@ request to the Timeline.
 - A double-click on a word selects it, a triple-click selects its sentence, and
   a drag or Shift-click selects from the caret. On touch a long press selects
   the word and shows the grips, and a double tap opens Fix text. A Viewer or
-  Commenter has no Fix text, so a double tap selects the word for Hear and
-  Comment.
+  Commenter has no Fix text. A Commenter link that may select a range selects
+  the word with a double tap for Hear and Comment; a Viewer selects nothing.
 - Backspace with only a caret cuts the word before it as one undoable cut,
   with the cut toast and the Tab chain. Repeated presses walk back one word
   each, over the seams they leave. A held key does nothing. While the
