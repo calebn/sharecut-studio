@@ -263,10 +263,11 @@ def sanitize_display_name(raw: Any, *, guest: bool = False) -> str | None:
     if not text:
         return None
     text = text[:_MAX_DISPLAY_NAME]
-    if guest and _reserved_key(text) in RESERVED_DISPLAY_NAMES:
+    key = _reserved_key(text)
+    if guest and key in RESERVED_DISPLAY_NAMES:
         suffix = " (guest)"
         text = (text[: _MAX_DISPLAY_NAME - len(suffix)] + suffix)[:_MAX_DISPLAY_NAME]
-    elif guest and _reserved_key(text).startswith(AGENT_AUTHOR_PREFIX):
+    elif guest and key.startswith(AGENT_AUTHOR_PREFIX):
         text = f"{GUEST_FALLBACK_NAME} {text}"[:_MAX_DISPLAY_NAME]
     return text
 
