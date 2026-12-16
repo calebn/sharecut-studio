@@ -39,6 +39,7 @@ import {
 } from "./deliverLogic";
 import { ExportButton } from "./ExportButton";
 import { ExportedFiles } from "./ExportedFiles";
+import { InThisExport, type InThisExportProps } from "./InThisExport";
 import { scrollportOf } from "./scrollportOf";
 
 type Props = {
@@ -67,6 +68,7 @@ type Props = {
   onCancel?: () => void;
   focusPartInSeq?: number;
   onFocusPartInHandled?: () => void;
+  manifest?: InThisExportProps;
   children?: ReactNode;
 };
 
@@ -90,6 +92,7 @@ export function EpisodeFile({
   onCancel,
   focusPartInSeq = 0,
   onFocusPartInHandled,
+  manifest,
   children,
 }: Props) {
   const partSectionRef = useRef<HTMLDivElement>(null);
@@ -273,6 +276,7 @@ export function EpisodeFile({
   );
   return (
     <DeliverSection title="Episode file">
+      {manifest ? <InThisExport {...manifest} /> : null}
       {formatControls}
       {hideSettings
         ? null

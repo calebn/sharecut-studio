@@ -106,7 +106,7 @@ SHARED_FIELDS: dict[str, str] = {
     ),
     "RestoreDebleed": ("kind tracks"),
     "ReviewMixVersion": (
-        "audio_relpath created_at duration_sec id label mp3_relpath object_store_key "
+        "audio_relpath created_at duration_sec edit_head_id id label mp3_relpath object_store_key "
         "object_store_uploaded_at sha256 source"
     ),
     "RoomToneFill": ("end_s source_id start_s"),

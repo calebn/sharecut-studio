@@ -1,5 +1,5 @@
 {
-  "project_version": "2.16",
+  "project_version": "2.17",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -1646,6 +1646,18 @@
               },
               "type": "array"
             },
+            "deliver_skip": {
+              "items": {
+                "enum": [
+                  "chapters",
+                  "listen",
+                  "feed",
+                  "clips"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
             "edit_decisions": {
               "items": {
                 "$ref": "#/$defs/EditDecision"
@@ -1794,7 +1806,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.16",
+              "default": "2.17",
               "type": "string"
             }
           },
@@ -3074,6 +3086,17 @@
               "anyOf": [
                 {
                   "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "edit_head_id": {
+              "anyOf": [
+                {
+                  "type": "string"
                 },
                 {
                   "type": "null"
@@ -6678,6 +6701,18 @@
               },
               "type": "array"
             },
+            "deliver_skip": {
+              "items": {
+                "enum": [
+                  "chapters",
+                  "listen",
+                  "feed",
+                  "clips"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
             "edit_decisions": {
               "items": {
                 "$ref": "#/$defs/EditDecision"
@@ -6826,7 +6861,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.16",
+              "default": "2.17",
               "type": "string"
             }
           },
@@ -8106,6 +8141,17 @@
               "anyOf": [
                 {
                   "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "edit_head_id": {
+              "anyOf": [
+                {
+                  "type": "string"
                 },
                 {
                   "type": "null"

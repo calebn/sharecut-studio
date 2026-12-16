@@ -50,7 +50,11 @@ export type OutputRow = {
   verb: OutputVerb | null;
   attention: Attention;
   progress?: number;
+  skipped?: boolean;
+  holdsNothing?: boolean;
 };
+
+export type OptionalOutputId = Exclude<OutputId, "episode">;
 
 export type ListenFacts =
   | { kind: "loading" }
@@ -82,6 +86,10 @@ export type OutputFacts = {
   shareLink?: boolean;
   /** Editor view: when exports are disabled or omitted, Episode file never shows Next. */
   episodeNeverNextWithoutExport?: boolean;
+  /** Optional outputs skipped for this episode. */
+  deliverSkip?: readonly OptionalOutputId[];
+  /** Server-reported empty status per optional output. */
+  deliverEmpty?: Partial<Record<OptionalOutputId, boolean>>;
 };
 
 type RowBody = Omit<OutputRow, "id" | "title" | "need">;
@@ -364,18 +372,88 @@ function bodyOf(
   if (facts.loading) return body("queued", LOADING_STATUS[id], "wait");
   if (id === "episode") return episodeRow(facts);
   if (id === "chapters") return chaptersRow(facts.chapters);
-  if (id === "listen" && facts.listen)
-    return listenRow(facts.listen, exported, facts.shareLink);
-  if (id === "feed" && facts.feed) return feedRow(facts.feed);
+  if (id === "listen")
+    return facts.listen
+      ? listenRow(facts.listen, exported, facts.shareLink)
+      : null;
+  if (id === "feed") return facts.feed ? feedRow(facts.feed) : null;
   return facts.clips ? clipsRow(facts.clips) : null;
+}
+
+function localHoldsNothing(
+  id: OptionalOutputId,
+  facts: OutputFacts,
+): boolean | undefined {
+  switch (id) {
+    case "chapters":
+      return facts.chapters === 0;
+    case "listen":
+      return facts.listen ? facts.listen.kind === "none" : undefined;
+    case "feed":
+      return facts.feed
+        ? facts.feed.kind === "no-show" || facts.feed.kind === "choose-show"
+        : undefined;
+    case "clips":
+      return facts.clips
+        ? facts.clips.total === 0 && !facts.clips.finding
+        : undefined;
+  }
 }
 
 export function outputRows(facts: OutputFacts): OutputRow[] {
   const exported = !facts.loading && episodeRow(facts).state === "done";
   return OUTPUT_IDS.flatMap((id) => {
     const row = bodyOf(id, facts, exported);
-    return row ? [{ id, title: OUTPUT_TITLE[id], need: NEED[id], ...row }] : [];
+    if (!row) return [];
+    if (id === "episode" || facts.loading) {
+      return [{ id, title: OUTPUT_TITLE[id], need: NEED[id], ...row }];
+    }
+    const holdsNothing =
+      facts.deliverEmpty?.[id] ?? localHoldsNothing(id, facts);
+    const skipped =
+      Boolean(facts.deliverSkip?.includes(id)) && Boolean(holdsNothing);
+    if (skipped) {
+      return [
+        {
+          id,
+          title: OUTPUT_TITLE[id],
+          need: NEED[id],
+          state: "queued",
+          status: "Skipped for this episode",
+          attention: "none",
+          verb: null,
+          skipped: true,
+          holdsNothing: true,
+        },
+      ];
+    }
+    return [
+      {
+        id,
+        title: OUTPUT_TITLE[id],
+        need: NEED[id],
+        ...row,
+        skipped: false,
+        ...(holdsNothing === undefined ? {} : { holdsNothing }),
+      },
+    ];
   });
+}
+
+export function thenTargetOf(
+  current: OutputId,
+  rows: readonly OutputRow[],
+): OutputId | null {
+  const start = OUTPUT_IDS.indexOf(current);
+  if (start < 0) return null;
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  for (let i = start + 1; i < OUTPUT_IDS.length; i += 1) {
+    const id = OUTPUT_IDS[i];
+    if (!id) continue;
+    const row = byId.get(id);
+    if (row && !row.skipped) return id;
+  }
+  return null;
 }
 
 const NEXT_ORDER: readonly OutputId[] = OUTPUT_IDS.filter(

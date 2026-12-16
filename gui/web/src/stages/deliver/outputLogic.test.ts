@@ -21,6 +21,7 @@ import {
   type OutputFacts,
   type OutputRow,
   outputRows,
+  thenTargetOf,
 } from "./outputLogic";
 
 function deepFreeze<T>(value: T): T {
@@ -960,5 +961,79 @@ describe("copy guard", () => {
       status: "Saving your changes",
     });
     expect(nextOutput(rows)).not.toBe("episode");
+  });
+});
+
+describe("deliver skip", () => {
+  it("shows a skipped optional output as Skipped for this episode with no verb and excludes it from Next", () => {
+    const rows = outputRows(
+      facts({
+        chapters: 0,
+        listen: { kind: "none" },
+        feed: served(FIRST_RUN),
+        clips: { total: 0, approved: 0, finding: false },
+        deliverSkip: ["chapters", "listen", "feed", "clips"],
+      }),
+    );
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    expect(byId.get("chapters")).toMatchObject({
+      state: "queued",
+      attention: "none",
+      status: "Skipped for this episode",
+      skipped: true,
+      holdsNothing: true,
+      verb: null,
+    });
+    expect(byId.get("listen")).toMatchObject({
+      state: "queued",
+      attention: "none",
+      status: "Skipped for this episode",
+      skipped: true,
+      verb: null,
+    });
+    expect(byId.get("feed")).toMatchObject({
+      state: "queued",
+      attention: "none",
+      status: "Skipped for this episode",
+      skipped: true,
+      verb: null,
+    });
+    expect(byId.get("clips")).toMatchObject({
+      state: "queued",
+      attention: "none",
+      status: "Skipped for this episode",
+      skipped: true,
+      verb: null,
+    });
+    expect(nextOutput(rows)).toBeNull();
+  });
+
+  it("ignores stale skip when an output actually holds content", () => {
+    const rows = outputRows(
+      facts({
+        chapters: 2,
+        deliverSkip: ["chapters"],
+      }),
+    );
+    const chapters = rows.find((r) => r.id === "chapters");
+    expect(chapters).toMatchObject({
+      skipped: false,
+      holdsNothing: false,
+      status: "2 chapters",
+    });
+  });
+
+  it("walks thenTargetOf past skipped and absent outputs and returns null at the end", () => {
+    const rows = outputRows(
+      facts({
+        chapters: 0,
+        listen: undefined,
+        feed: served(FIRST_RUN),
+        clips: { total: 0, approved: 0, finding: false },
+        deliverSkip: ["chapters", "clips"],
+      }),
+    );
+    expect(thenTargetOf("episode", rows)).toBe("feed");
+    expect(thenTargetOf("feed", rows)).toBeNull();
   });
 });

@@ -1,6 +1,7 @@
 import { type ReactNode, type Ref, useContext, useId } from "react";
 import {
   type BenchHeading,
+  DeliverBenchFooter,
   DeliverBenchHeading,
   NESTED_HEADING,
 } from "./deliverBenchHeading";
@@ -37,6 +38,7 @@ function headingRefOf(
 export function DeliverSection({ title, action, children, headingRef }: Props) {
   const id = useId();
   const bench = useContext(DeliverBenchHeading);
+  const benchFooter = useContext(DeliverBenchFooter);
   const benchStatus = useContext(DeliverBenchStatus);
   const ref = headingRefOf(bench, headingRef);
   const Heading = bench?.level === 3 ? "h3" : "h2";
@@ -64,6 +66,7 @@ export function DeliverSection({ title, action, children, headingRef }: Props) {
       ) : (
         children
       )}
+      {topLevelBench ? benchFooter : null}
     </section>
   );
 }

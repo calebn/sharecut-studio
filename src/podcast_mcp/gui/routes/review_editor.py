@@ -55,6 +55,7 @@ from podcast_mcp.services.collaboration import (
     GuestWordTimingContextRequest,
     ShareSource,
     guest_cancel_job,
+    guest_deliver_status_view,
     guest_edit_impact_view,
     guest_export_transcript,
     guest_job_status_view,
@@ -263,6 +264,9 @@ EditImpactScope = Annotated[
 ]
 SocialClipsScope = Annotated[
     tuple[dict[str, Any], ProjectWorkspace], Depends(guest_scope_route("social_clips"))
+]
+DeliverStatusScope = Annotated[
+    tuple[dict[str, Any], ProjectWorkspace], Depends(guest_scope_route("deliver_status"))
 ]
 SpeakerMoveLaneSpanActor = Annotated[
     GuestActor, Depends(guest_actor_route("speaker_move_lane_span"))
@@ -683,6 +687,17 @@ def get_daw_social_clips(
         return guest_social_clip_view(
             ws, approved=req.approved, review_required=req.review_required, row=row
         )
+
+
+@router.get(
+    "/api/review/{token}/daw/deliver/status",
+    response_model=rr.GuestDeliverStatusResponse,
+)
+def get_daw_deliver_status(scope: DeliverStatusScope) -> Mapping[str, Any]:
+    """Deliver output status rows, skips, and Next for an Editor link (omits listen and clips)."""
+    row, ws = scope
+    with guest_boundary(log, "review deliver status"):
+        return guest_deliver_status_view(ws, row=row)
 
 
 def check_guest_router(router: APIRouter, registry: Mapping[str, GuestRoute]) -> None:

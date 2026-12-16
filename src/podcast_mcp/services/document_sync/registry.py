@@ -85,14 +85,12 @@ from podcast_mcp.services.document_sync.command_summary import (
     describe_add_chapter,
     describe_rename_project,
     describe_restore_clip_bleed,
-    describe_set_feed_show,
     describe_split_at_time,
 )
 from podcast_mcp.services.document_sync.commands import DocumentCommandType
 from podcast_mcp.services.document_sync.handlers import (
     edits,
     episode,
-    feed,
     markers,
     session_suggestion,
     speaker,
@@ -100,6 +98,7 @@ from podcast_mcp.services.document_sync.handlers import (
 )
 from podcast_mcp.services.document_sync.registry_bleed import BLEED_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_comments import COMMENT_COMMAND_SPECS
+from podcast_mcp.services.document_sync.registry_deliver import DELIVER_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_history import HISTORY_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_room_tone import ROOM_TONE_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_social_clips import SOCIAL_CLIP_COMMAND_SPECS
@@ -472,38 +471,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             cli=named("podcast edit remove-chapter", GENERIC_CLI),
             agent=HOLD,
         ),
-        "SetFeedField": CommandSpec(
-            payload=p.SetFeedFieldPayload,
-            handler=feed.set_feed_field,
-            guest=ReviewRole.EDITOR,
-            gui=GUI_SENT,
-            mcp=named("feed_set"),
-            cli=named("podcast feed set"),
-            agent=HOLD,
-        ),
-        "ClearFeedField": CommandSpec(
-            payload=p.ClearFeedFieldPayload,
-            handler=feed.clear_feed_field,
-            guest=ReviewRole.EDITOR,
-            gui=GUI_SENT,
-            mcp=named("feed_unset"),
-            cli=named("podcast feed unset"),
-            agent=HOLD,
-        ),
-        "SetFeedShow": CommandSpec(
-            payload=p.SetFeedShowPayload,
-            handler=feed.set_feed_show,
-            host_only_reason="links an episode to a show in the host's own show store",
-            generic_refusal=(
-                "resolve or create the show through feed_set/feed_unset with field show, "
-                "or podcast feed set/unset show"
-            ),
-            gui=NO_GUI_SENDER,
-            mcp=named("feed_set", "feed_unset"),
-            cli=named("podcast feed set", "podcast feed unset"),
-            agent=HOLD,
-            describe=describe_set_feed_show,
-        ),
+        **DELIVER_COMMAND_SPECS,
         **SOCIAL_CLIP_COMMAND_SPECS,
         "SetEnvelope": CommandSpec(
             payload=p.SetEnvelopePayload,

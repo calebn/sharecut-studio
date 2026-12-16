@@ -35,6 +35,8 @@ ROOTS = frozenset(
         "edit_impact",
         "history",
         "transcript",
+        "deliver_skip",
+        "deliver_empty",
     ]
 )
 LISTS = frozenset(

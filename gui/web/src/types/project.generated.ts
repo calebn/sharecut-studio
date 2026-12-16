@@ -271,6 +271,8 @@ export interface ProjectView {
   edit_impact: Record<string, unknown>;
   history: Record<string, unknown>;
   transcript?: Record<string, unknown> | null;
+  deliver_skip?: Array<"chapters" | "listen" | "feed" | "clips">;
+  deliver_empty?: Record<string, boolean>;
 }
 
 /** ``[start_s, end_s)`` in source seconds that the solver certified quiet. */

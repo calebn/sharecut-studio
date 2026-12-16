@@ -191,6 +191,7 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
     "SetFeedField": ("SetFeedFieldPayload", "feed.set_feed_field", "editor", "hold"),
     "ClearFeedField": ("ClearFeedFieldPayload", "feed.clear_feed_field", "editor", "hold"),
     "SetFeedShow": ("SetFeedShowPayload", "feed.set_feed_show", "host", "hold"),
+    "SetDeliverSkip": ("SetDeliverSkipPayload", "deliver.set_deliver_skip", "editor", "hold"),
     "PrecorrectTranscript": (
         "PrecorrectTranscriptPayload",
         "transcript.precorrect_transcript",
@@ -397,7 +398,7 @@ def _agent_label(rule: AgentRule) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 109
+    assert len(SNAPSHOT) == 110
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))

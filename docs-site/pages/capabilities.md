@@ -223,6 +223,7 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Read podcast listing | view | `feed_read` | `podcast feed show` | `podcast-rss-feed` | — |
 | Edit podcast listing | project | `feed_set`, `feed_unset` | `podcast feed set` | `podcast-rss-feed` | — |
 | Write podcast feed file | project | `feed_write` | `podcast feed write` | `podcast-rss-feed` | — |
+| Read Deliver status | view | `deliver_status_tool` | `podcast deliver status` | — | — |
 
 ## Hub skills
 

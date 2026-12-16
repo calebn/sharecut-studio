@@ -11,6 +11,7 @@ if TYPE_CHECKING:
         refuse_if_frozen,
     )
     from podcast_mcp.services.collaboration.guest_insight_ops import (
+        guest_deliver_status_view,
         guest_edit_impact_view,
         guest_social_clip_view,
     )
@@ -408,6 +409,7 @@ __all__ = [
     "get_share_registry",
     "get_version",
     "guest_cancel_job",
+    "guest_deliver_status_view",
     "guest_edit_impact_view",
     "guest_export_transcript",
     "guest_job_status_view",
@@ -562,6 +564,7 @@ _MODULE_BY_NAME = {
     "guest_refine_done": "guest_transcript_ops",
     "guest_export_transcript": "guest_transcript_ops",
     "export_slot": "guest_transcript_ops",
+    "guest_deliver_status_view": "guest_insight_ops",
     "guest_edit_impact_view": "guest_insight_ops",
     "guest_social_clip_view": "guest_insight_ops",
     "GuestRefusal": "guest_project_ops",

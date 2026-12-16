@@ -66,6 +66,7 @@ export {
 } from "./api/comments";
 export type { DawFormat } from "./api/dawExport";
 export { loadDawFormats, startDawSession } from "./api/dawExport";
+export { setDeliverSkip } from "./api/deliver";
 export type {
   ClipAutoReductionBaseline,
   DuckingOutcome,

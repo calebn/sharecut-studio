@@ -26,11 +26,16 @@ import { Toast } from "../../ui";
 import { useKeepFocusInView } from "../../ui/useKeepFocusInView";
 import { ChaptersList } from "./ChaptersList";
 import { ClipsRow } from "./ClipsRow";
+import { StageDeliverBenchFoot } from "./DeliverBenchFoot";
 import { DeliverListToPage } from "./DeliverListToPage";
 import { DeliverRail } from "./DeliverRail";
 import { DeliverSection } from "./DeliverSection";
 import { DeliverWide } from "./DeliverWide";
-import { dismissOpenOverlay, hasOpenOverlay } from "./deliverBenchHeading";
+import {
+  DeliverBenchFooter,
+  dismissOpenOverlay,
+  hasOpenOverlay,
+} from "./deliverBenchHeading";
 import { DeliverBenchStatus } from "./deliverBenchStatus";
 import { afterExportOf } from "./deliverFiles";
 import {
@@ -45,7 +50,7 @@ import { EpisodeBench } from "./EpisodeBench";
 import { ExportFoot } from "./ExportFoot";
 import { FeedBench } from "./FeedBench";
 import { feedSummary } from "./feedLogic";
-import { wholeExportBlocker } from "./outputFacts";
+import { episodeManifestOf, wholeExportBlocker } from "./outputFacts";
 import { OUTPUT_TITLE, type OutputVerbId } from "./outputLogic";
 import { Readiness } from "./Readiness";
 import { TranscriptSection } from "./TranscriptSection";
@@ -57,6 +62,7 @@ import { copyShowNotes, useDeliverOutputs } from "./useDeliverOutputs";
 import { useDeliverPageMode } from "./useDeliverPageMode";
 import { useEpisodeSettings } from "./useEpisodeSettings";
 import { useFocusRecovery } from "./useFocusRecovery";
+import { useSkipOutput } from "./useSkipOutput";
 
 export type { DeliverStageProps };
 
@@ -117,6 +123,11 @@ export function DeliverStage({
   onRetry,
   projectPath,
   listenFacts,
+  deliverSkip,
+  deliverEmpty,
+  skippableOutputs,
+  afterExportLine = true,
+  onSkipOutput,
   onOutputVerb,
 }: DeliverStageProps) {
   const { settings, changeSettings, partRevision } = useEpisodeSettings(
@@ -125,6 +136,11 @@ export function DeliverStage({
   );
   const notices = useDeliverNotices();
   const { announce } = notices;
+  const { effectiveSkip, toggleSkip } = useSkipOutput({
+    deliverSkip,
+    onSkipOutput,
+    notices,
+  });
   const chapterEdits = useChapterEdits({
     initialChapters,
     onChapters,
@@ -238,6 +254,8 @@ export function DeliverStage({
           })
         : null,
       episodeNeverNextWithoutExport,
+      deliverSkip: effectiveSkip,
+      deliverEmpty,
     },
   });
 
@@ -549,6 +567,7 @@ export function DeliverStage({
       }}
     />
   ) : null;
+  const pendingCuts = facts.suggestions.total - facts.suggestions.decided;
   const episode = {
     settings,
     total,
@@ -556,10 +575,21 @@ export function DeliverStage({
     exportState: shownState,
     files,
     namedFiles,
-    pendingCuts: facts.suggestions.total - facts.suggestions.decided,
+    pendingCuts,
     state: sharedState,
     runningPart: exportScope?.current === "part",
     hasTranscriptSection: Boolean(transcript),
+    manifest: episodeManifestOf({
+      part: settings.part,
+      named: Boolean(hostedLoudness && hostedLoudness.choice !== null),
+      hasTranscriptSection: Boolean(transcript),
+      chaptersCount: chapters.length,
+      clips,
+      showClips,
+      pendingCuts,
+      rows: outputs.rows,
+      onOpenChapters: () => outputs.openOutput("chapters", true),
+    }),
     options: exportOptions && {
       ...exportOptions,
       onExportAgain: exportAgainAndStart,
@@ -587,24 +617,6 @@ export function DeliverStage({
     shownState.phase === "done" ||
       (shownState.phase === "running" && exportScope?.current !== "part"),
   );
-  const toastPart = (
-    <Toast
-      className="sys-toast-dock"
-      toast={notices.toast}
-      timeoutMs={toastMs}
-      onUndo={notices.undo ?? undefined}
-      onDismiss={notices.dismiss}
-    />
-  );
-  const playerPart = showPlayer ? (
-    <Player
-      form="bar"
-      playing={playing}
-      time={clock.time}
-      total={clock.total}
-      onPlayPause={() => setPlaying(!playing)}
-    />
-  ) : null;
   const clearTransient = () => {
     notices.dropCarried();
     if (benchStatus !== null) setBenchStatus(null);
@@ -676,42 +688,75 @@ export function DeliverStage({
     />
   );
 
+  const benchFooter = (
+    <StageDeliverBenchFoot
+      shownOutput={pageMode ? activePageOutput : outputs.open}
+      loading={loading}
+      rows={outputs.rows}
+      chaptersCount={chapters.length}
+      skippableOutputs={skippableOutputs}
+      afterExportLine={afterExportLine}
+      toggleSkip={toggleSkip}
+      openOutput={(id) => outputs.openOutput(id, true)}
+    />
+  );
+  const stageFoot = (
+    <div className="dv-foot">
+      <Toast
+        className="sys-toast-dock"
+        toast={notices.toast}
+        timeoutMs={toastMs}
+        onUndo={notices.undo ?? undefined}
+        undoLabel={notices.undoLabel}
+        onDismiss={notices.dismiss}
+      />
+      {showPlayer ? (
+        <Player
+          form="bar"
+          playing={playing}
+          time={clock.time}
+          total={clock.total}
+          onPlayPause={() => setPlaying(!playing)}
+        />
+      ) : null}
+    </div>
+  );
+
   if (pageMode) {
     return (
       <div {...stageProps}>
         <DeliverBenchStatus.Provider value={benchStatus}>
-          <DeliverListToPage
-            open={deliverView.pageOpen ? outputs.open : null}
-            personOpened={deliverView.pageOpen && deliverView.personOpened}
-            fromFeed={deliverView.fromFeed}
-            origin={deliverView.origin}
-            busy={loading}
-            benchTitle={
-              activePageOutput === "feed" ? OUTPUT_TITLE.feed : undefined
-            }
-            pageRef={keepFocusInView}
-            history={history}
-            readiness={readinessEl}
-            rail={
-              <DeliverRail
-                rows={outputs.rows}
-                next={outputs.next}
-                open={null}
-                rovingOpen={outputs.open ?? outputs.next ?? "episode"}
-                onOpen={(id) => outputs.openOutput(id, true)}
-                onVerb={onVerb}
-              />
-            }
-            handoff={null}
-            dock={customFoot ?? footEl}
-            bench={activePageOutput ? benches[activePageOutput] : null}
-            onReturnToList={returnToList}
-          />
+          <DeliverBenchFooter.Provider value={benchFooter}>
+            <DeliverListToPage
+              open={deliverView.pageOpen ? outputs.open : null}
+              personOpened={deliverView.pageOpen && deliverView.personOpened}
+              fromFeed={deliverView.fromFeed}
+              origin={deliverView.origin}
+              busy={loading}
+              benchTitle={
+                activePageOutput === "feed" ? OUTPUT_TITLE.feed : undefined
+              }
+              pageRef={keepFocusInView}
+              history={history}
+              readiness={readinessEl}
+              rail={
+                <DeliverRail
+                  rows={outputs.rows}
+                  next={outputs.next}
+                  open={null}
+                  rovingOpen={outputs.open ?? outputs.next ?? "episode"}
+                  onOpen={(id) => outputs.openOutput(id, true)}
+                  onVerb={onVerb}
+                />
+              }
+              handoff={null}
+              dock={customFoot ?? footEl}
+              bench={activePageOutput ? benches[activePageOutput] : null}
+              onReturnToList={returnToList}
+            />
+          </DeliverBenchFooter.Provider>
         </DeliverBenchStatus.Provider>
-        <div className="dv-foot">
-          {toastPart}
-          {playerPart}
-        </div>
+        {stageFoot}
       </div>
     );
   }
@@ -719,36 +764,35 @@ export function DeliverStage({
   return (
     <div {...stageProps}>
       <DeliverBenchStatus.Provider value={benchStatus}>
-        <DeliverWide
-          open={outputs.open}
-          busy={loading}
-          benchTitle={outputs.open === "feed" ? OUTPUT_TITLE.feed : undefined}
-          origin={deliverView.origin}
-          onBackToOrigin={
-            onBackToOrigin ??
-            (() => {
-              if (deliverView.origin)
-                runPointerCommand(`stage.${deliverView.origin}`);
-            })
-          }
-          readiness={readinessEl}
-          rail={
-            <DeliverRail
-              rows={outputs.rows}
-              next={outputs.next}
-              open={outputs.open}
-              onOpen={(id, by) => outputs.openOutput(id, by === "keyboard")}
-              onVerb={onVerb}
-            />
-          }
-          foot={customFoot ?? footEl}
-          bench={outputs.open ? benches[outputs.open] : null}
-        />
+        <DeliverBenchFooter.Provider value={benchFooter}>
+          <DeliverWide
+            open={outputs.open}
+            busy={loading}
+            benchTitle={outputs.open === "feed" ? OUTPUT_TITLE.feed : undefined}
+            origin={deliverView.origin}
+            onBackToOrigin={
+              onBackToOrigin ??
+              (() => {
+                if (deliverView.origin)
+                  runPointerCommand(`stage.${deliverView.origin}`);
+              })
+            }
+            readiness={readinessEl}
+            rail={
+              <DeliverRail
+                rows={outputs.rows}
+                next={outputs.next}
+                open={outputs.open}
+                onOpen={(id, by) => outputs.openOutput(id, by === "keyboard")}
+                onVerb={onVerb}
+              />
+            }
+            foot={customFoot ?? footEl}
+            bench={outputs.open ? benches[outputs.open] : null}
+          />
+        </DeliverBenchFooter.Provider>
       </DeliverBenchStatus.Provider>
-      <div className="dv-foot">
-        {toastPart}
-        {playerPart}
-      </div>
+      {stageFoot}
     </div>
   );
 }

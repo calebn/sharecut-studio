@@ -125,6 +125,23 @@ def authorize_document_payload(
                 code="share_capability_required",
             )
         return
+    if command_type == "SetDeliverSkip":
+        output = payload.get("output")
+        if output == "chapters":
+            return
+        if output == "feed":
+            if guest_verdict(caps, "SetFeedField") is Verdict.REFUSE:
+                raise CodedPermissionError(
+                    "skipping show notes and feed requires listing edit permission",
+                    code="share_capability_required",
+                )
+            return
+        if output in {"listen", "clips"}:
+            raise CodedPermissionError(
+                "skipping listen links and clips is host-only",
+                code="share_capability_required",
+            )
+        raise CodedValueError(f"{output} cannot be skipped", code="invalid_deliver_output")
     if command_type == "FillRoomTone" and (
         payload.get("start_sec") is None or payload.get("end_sec") is None
     ):

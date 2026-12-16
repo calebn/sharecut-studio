@@ -261,3 +261,24 @@ describe("where the project is", () => {
     expect(undoStepLabel(project("e0"))).toBeUndefined();
   });
 });
+
+describe("set_deliver_skip history step", () => {
+  it.each([
+    [
+      {
+        operation: "set_deliver_skip",
+        params: { output: "chapters", skip: true },
+      },
+      "Skipped Chapters",
+    ],
+    [
+      {
+        operation: "set_deliver_skip",
+        params: { output: "feed", skip: false },
+      },
+      "Included Show notes and feed",
+    ],
+  ])("formats %o as %s", (group, expected) => {
+    expect(step(group)).toEqual({ label: expected, hidden: false });
+  });
+});

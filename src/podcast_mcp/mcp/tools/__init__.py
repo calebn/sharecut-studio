@@ -7,6 +7,7 @@ from podcast_mcp.mcp.tools import (
     bleed,
     clips,
     comments,
+    deliver,
     document,
     edits,
     episode,
@@ -37,6 +38,7 @@ def register_all(mcp: MCPServer) -> None:
     timeline.register(mcp)
     clips.register(mcp)
     comments.register(mcp)
+    deliver.register(mcp)
     document.register(mcp)
     feed.register(mcp)
     review.register_core(mcp)

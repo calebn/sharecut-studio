@@ -1,4 +1,9 @@
-import { createContext, type KeyboardEvent, type Ref } from "react";
+import {
+  createContext,
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { useDawStore } from "../../state/dawStore";
 import {
   cancelInlineConfirm,
@@ -13,6 +18,8 @@ export type BenchHeading = {
 };
 
 export const DeliverBenchHeading = createContext<BenchHeading | null>(null);
+
+export const DeliverBenchFooter = createContext<ReactNode>(null);
 
 export const NESTED_HEADING: BenchHeading = { level: 3 };
 

@@ -80,6 +80,7 @@ def populated() -> EpisodeProject:
         AppliedEditRecord(id="alog_1", applied_at="2026-01-01T00:00:00+00:00", operation="x")
     ]
     project.chapters = [ChapterMarker(time=1, title="One")]
+    project.editorial.deliver_skip = ["chapters"]
     project.comments = [
         TimelineComment(
             id="k1", body="b", author="me", created_at="2026-01-01T00:00:00+00:00", timeline_start=1
@@ -132,6 +133,7 @@ NESTED: dict[str, dict[str, str]] = {
         "speaker_splits": "shared",
         "record_sessions": "shared",
         "session_suggestions": "shared",
+        "deliver_skip": "list",
     },
     "transcript_data": {"per_track": "items", "combined": "shared"},
     "review": {"comments": "list", "versions": "shared", "active_version_id": "scalar"},

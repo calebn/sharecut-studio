@@ -58,6 +58,7 @@ def _editorial_copy(editorial: EditorialSection) -> EditorialSection:
         edit_decisions=[decision.model_copy() for decision in editorial.edit_decisions],
         edit_log=list(editorial.edit_log),
         chapters=list(editorial.chapters),
+        deliver_skip=list(editorial.deliver_skip),
     )
 
 

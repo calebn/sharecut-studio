@@ -41,6 +41,7 @@ using MCP; REST `/comments*` is the HTTP twin for clients that do not use docume
 | `GET` | `…/daw/audition-context` | `play + view` | Windowed captions + PNG URLs (agent hear channel v1) |
 | `GET` | `…/daw/audition-context-image` | `play + view` | Waveform or spectrogram of a timeline window |
 | `POST` | `…/daw/boundary/context` | `Editor` | Source-safe trim/roll limits and revision for a visible boundary |
+| `GET` | `…/daw/deliver/status` | `Editor` | Deliver output rows (episode, chapters, feed), skipped outputs, and Next (omits listen links and clips) |
 | `POST` | `…/daw/document/command` | `role's command set` | Typed body — see Document commands |
 | `GET` | `…/daw/document/state` | `view` | Atomic sanitized document state with sequence and opaque basis token |
 | `GET` | `…/daw/edit-impact` | `Editor` | Seconds cut, edits applied and pending, per track, with their segments; `markdown=true` for the Markdown report |

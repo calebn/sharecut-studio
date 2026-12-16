@@ -108,6 +108,12 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.deliver_routes:get_deliver_status",
+      "method": "GET",
+      "path": "/api/deliver/status"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.diagnostics:diagnostics_meta",
       "method": "GET",
       "path": "/api/diagnostics"
@@ -819,6 +825,12 @@
       "handler": "podcast_mcp.gui.routes.review_share:post_daw_boundary_context",
       "method": "POST",
       "path": "/api/review/{token}/daw/boundary/context"
+    },
+    {
+      "gate": "guest",
+      "handler": "podcast_mcp.gui.routes.review_editor:get_daw_deliver_status",
+      "method": "GET",
+      "path": "/api/review/{token}/daw/deliver/status"
     },
     {
       "gate": "guest",

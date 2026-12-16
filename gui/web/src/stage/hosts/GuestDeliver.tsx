@@ -12,7 +12,8 @@ import {
   exportRequest,
 } from "../../stages/deliver/deliverLogic";
 import { RUNNING_REASON } from "../../stages/deliver/exportedFileModel";
-import { feedAccessOf } from "../../stages/deliver/feedLogic";
+import { canEditFeed, feedAccessOf } from "../../stages/deliver/feedLogic";
+import type { OptionalOutputId } from "../../stages/deliver/outputLogic";
 import { useFeed } from "../../stages/deliver/useFeed";
 import { useDawStore } from "../../state/dawStore";
 import { stageRoleOf } from "../../state/stageRoutes";
@@ -38,6 +39,7 @@ import {
   fixRoute,
   sameChapters,
 } from "./deliverModel";
+import { makeSkipOutputHandler } from "./deliverSkipHandler";
 import { openFeedSource } from "./feedSource";
 import { HostBody } from "./HostBody";
 import { hostStateOf, type LoadFailure } from "./hostModels";
@@ -367,6 +369,18 @@ export function GuestDeliver({ loadFailure }: Props) {
               onOpenSource: openFeedSource,
             }}
             customFoot={editorFoot}
+            deliverSkip={project?.deliver_skip}
+            deliverEmpty={project?.deliver_empty}
+            skippableOutputs={
+              canEditFeed(feedAccessOf(role))
+                ? ([
+                    "chapters",
+                    "feed",
+                  ] as const satisfies readonly OptionalOutputId[])
+                : (["chapters"] as const satisfies readonly OptionalOutputId[])
+            }
+            afterExportLine={exportAllowed}
+            onSkipOutput={makeSkipOutputHandler(projectPath)}
             layout={shell === "phone" ? "phone" : "wide"}
             getPlayheadSec={() => useDawStore.getState().playheadSec}
             onChapters={onChapters}

@@ -20,6 +20,8 @@ const roots = [
   "edit_impact",
   "history",
   "transcript",
+  "deliver_skip",
+  "deliver_empty",
 ] as const;
 type Root = (typeof roots)[number];
 const collections = [

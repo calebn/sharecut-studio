@@ -7091,6 +7091,92 @@
         "title": "GuestAuditionVisualResponse",
         "type": "object"
       },
+      "GuestDeliverOutputRowResponse": {
+        "description": "One guest-visible output row in ``GET /api/review/{token}/daw/deliver/status``.",
+        "properties": {
+          "holds_nothing": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holds Nothing"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "need": {
+            "title": "Need",
+            "type": "string"
+          },
+          "skipped": {
+            "default": false,
+            "title": "Skipped",
+            "type": "boolean"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "need",
+          "state",
+          "status"
+        ],
+        "title": "GuestDeliverOutputRowResponse",
+        "type": "object"
+      },
+      "GuestDeliverStatusResponse": {
+        "description": "Wire payload for ``GET /api/review/{token}/daw/deliver/status``.",
+        "properties": {
+          "deliver_skip": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Deliver Skip",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/GuestDeliverOutputRowResponse"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows",
+          "deliver_skip"
+        ],
+        "title": "GuestDeliverStatusResponse",
+        "type": "object"
+      },
       "GuestDocumentCommandRecordResponse": {
         "description": "Reduced command descriptor returned on guest document commands (type only).",
         "properties": {
@@ -10841,6 +10927,34 @@
               "type": "object"
             },
             "title": "Comments",
+            "type": "array"
+          },
+          "deliver_empty": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "propertyNames": {
+              "enum": [
+                "chapters",
+                "listen",
+                "feed",
+                "clips"
+              ]
+            },
+            "title": "Deliver Empty",
+            "type": "object"
+          },
+          "deliver_skip": {
+            "items": {
+              "enum": [
+                "chapters",
+                "listen",
+                "feed",
+                "clips"
+              ],
+              "type": "string"
+            },
+            "title": "Deliver Skip",
             "type": "array"
           },
           "edit_boundaries": {
@@ -16462,6 +16576,131 @@
           "gains"
         ],
         "title": "SetClipsGainPayload",
+        "type": "object"
+      },
+      "SetDeliverSkipCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/SetDeliverSkipPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "SetDeliverSkip",
+            "default": "SetDeliverSkip",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "SetDeliverSkipCommand",
+        "type": "object"
+      },
+      "SetDeliverSkipPayload": {
+        "description": "Skip or re-include one optional Deliver output for this episode.",
+        "properties": {
+          "output": {
+            "enum": [
+              "chapters",
+              "listen",
+              "feed",
+              "clips"
+            ],
+            "title": "Output",
+            "type": "string"
+          },
+          "skip": {
+            "title": "Skip",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "output",
+          "skip"
+        ],
+        "title": "SetDeliverSkipPayload",
         "type": "object"
       },
       "SetEdit": {
@@ -24048,6 +24287,44 @@
         }
       }
     },
+    "/api/review/{token}/daw/deliver/status": {
+      "get": {
+        "description": "Deliver output status rows, skips, and Next for an Editor link (omits listen and clips).",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuestDeliverStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        }
+      }
+    },
     "/api/review/{token}/daw/document/command": {
       "post": {
         "description": "Guest document commands - capability-gated Pass 1-2 / suggest set.",
@@ -24141,6 +24418,7 @@
                     "SetClipJoin": "#/components/schemas/SetClipJoinCommand",
                     "SetClipsFade": "#/components/schemas/SetClipsFadeCommand",
                     "SetClipsGain": "#/components/schemas/SetClipsGainCommand",
+                    "SetDeliverSkip": "#/components/schemas/SetDeliverSkipCommand",
                     "SetEffectBypass": "#/components/schemas/SetEffectBypassCommand",
                     "SetEnvelope": "#/components/schemas/SetEnvelopeCommand",
                     "SetFeedField": "#/components/schemas/SetFeedFieldCommand",
@@ -24348,6 +24626,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/SetFeedShowCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SetDeliverSkipCommand"
                   },
                   {
                     "$ref": "#/components/schemas/AddSocialClipCommand"

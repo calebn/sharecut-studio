@@ -320,6 +320,7 @@ SAMPLES: dict[str, Sample] = {
     "InsertSegment": _static(segment_id="missing", at="end"),
     "UpdateSegment": _static(clip_id="first", version=1, expected_revision="missing"),
     "SetFeedShow": _static(show_id=None),
+    "SetDeliverSkip": _static(output="chapters", skip=True),
     "TrimClipEdge": _static(
         clip_id="other", edge="out", source_sec=15.0, mode="gap", expected_token="stale"
     ),

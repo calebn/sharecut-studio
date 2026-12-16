@@ -683,11 +683,11 @@ no quiet spans, no evidence and no paths.
 An Editor share link equals the host in most ways. The exceptions are written down
 and kept short.
 
-#### Decision: An Editor holds every host document command
+#### Superseded decision: An Editor holds every host document command
 
 <!-- decision
 id: D-editor-equals-host-commands
-status: accepted
+status: superseded
 date: 2026-10-30
 decided-by: calebn
 evidence:
@@ -699,6 +699,28 @@ enforced-by:
 - tests/test_guest_document_gate.py::test_the_editor_holds_every_command_the_host_runs_but_the_named_host_only_ones
 - tests/test_guest_document_gate.py::test_editor_parity_command_gate
 - docs-sync: decision-sharing
+superseded-by: D-editor-deliver-skip-payload-gate
+-->
+
+Superseded in place by `D-editor-deliver-skip-payload-gate`, which retains all Editor command-parity rules and adds the payload gate for `SetDeliverSkip` (`chapters` and `feed` with listing edit permission only; `listen` and `clips` host-only).
+
+#### Decision: An Editor holds every host document command, with payload gates for Deliver skips
+
+<!-- decision
+id: D-editor-deliver-skip-payload-gate
+status: accepted
+date: 2026-12-16
+decided-by: calebn
+evidence:
+- #5956: Editor links run SetDeliverSkip for chapters and feed (when listing edits are allowed), never listen links or clips
+- #2729: Editor links run every host document command except named host-only commands and payload-gated fields
+enforced-by:
+- tests/test_guest_document_gate.py::test_every_document_command_is_classified
+- tests/test_guest_document_gate.py::test_the_editor_holds_every_command_the_host_runs_but_the_named_host_only_ones
+- tests/test_guest_document_gate.py::test_editor_parity_command_gate
+- tests/test_deliver_skip.py::test_editor_set_deliver_skip_payload_gate
+- docs-sync: decision-sharing
+supersedes: D-editor-equals-host-commands
 -->
 
 An Editor link holds every document command the host runs. The only commands it
@@ -887,8 +909,9 @@ History/reports remain unchanged. Both `guest_edit_impact_view` and `guest_socia
 the share's pinned frozen snapshot (`timeline.json`, returning 409 `frozen_review_view_unavailable`
 if missing) for pinned Viewer/Commenter rows, while Editor and unpinned (`follow_latest=True`) links
 read the live project as the host does. Both are reads (read rate bucket, no
-`PODCAST_GUEST_RENDER`, nothing recorded) and their MCP twins are `guest_edit_impact` and
-`guest_social_clips`, offered by the same Editor gate; a Viewer or a Commenter gets 403
+`PODCAST_GUEST_RENDER`, nothing recorded) and their MCP twins are `guest_edit_impact`,
+`guest_social_clips`, and `guest_deliver_status` (twin of `GET …/daw/deliver/status`, omitting
+host-only `listen` and `clips` rows and skips), offered by the same Editor gate; a Viewer or a Commenter gets 403
 `share_capability_required` (`-32003` over MCP). The query takes only those fields (an unknown
 one is a 422, `-32602` over MCP). The `edit_impact` and `social_clips` fields of the Studio
 project view stay placeholders (zero and empty) for every role: that view is pushed to all guests
@@ -1038,11 +1061,11 @@ A refusal on these twins keeps the host route's status and code with fixed guest
 host's message, and anything else is the fixed 500. The host's routes are unchanged and a
 relayed call to one is still refused.
 
-#### Decision: Editor host-only exceptions
+#### Superseded decision: Editor host-only exceptions
 
 <!-- decision
 id: D-editor-host-only-exceptions
-status: accepted
+status: superseded
 date: 2026-12-03
 decided-by: calebn
 evidence:
@@ -1055,6 +1078,30 @@ enforced-by:
 - tests/test_share_http_mcp_parity.py::test_share_http_mcp_parity_check_passes
 - tests/test_feed_guest.py::test_a_guest_agent_edits_through_the_generic_command_tool_only_as_an_editor
 - docs-sync: decision-sharing
+superseded-by: D-editor-deliver-host-only-exceptions
+-->
+
+Superseded in place by `D-editor-deliver-host-only-exceptions`, adding `SetDeliverSkip` host-only outputs (`listen`, `clips`) and filtered `guest_deliver_status` to the explicit Editor restrictions.
+
+#### Decision: Editor host-only exceptions (with Deliver skip and status scoping)
+
+<!-- decision
+id: D-editor-deliver-host-only-exceptions
+status: accepted
+date: 2026-12-16
+decided-by: calebn
+evidence:
+- #5956: Editor links run `SetDeliverSkip` for `chapters` and listing-editable `feed` only; `listen` and `clips` stay host-only on both `SetDeliverSkip` and `deliver/status` (`guest_deliver_status`, `ProjectView.deliver_skip`/`deliver_empty`)
+- #2729 (2026-12-03): settled host-only exception list for Editor links
+enforced-by:
+- tests/test_gui_project_gate.py::test_every_route_refuses_a_relayed_caller
+- tests/test_gui_speaker_boundary_gate.py::test_every_route_refuses_a_relayed_caller
+- tests/test_security_hardening.py::test_owner_routes_reject_relayed_requests
+- tests/test_share_http_mcp_parity.py::test_share_http_mcp_parity_check_passes
+- tests/test_feed_guest.py::test_a_guest_agent_edits_through_the_generic_command_tool_only_as_an_editor
+- tests/test_deliver_skip.py::test_editor_set_deliver_skip_payload_gate
+- docs-sync: decision-sharing
+supersedes: D-editor-host-only-exceptions
 -->
 
 The Editor does not get the routes, tools, or powers below. These eleven
@@ -1095,6 +1142,13 @@ deferred to `#2684`.
     reads the listing over HTTP (`GET /api/review/{token}/feed`); plain show
     edits and writing the feed file are available to Editors over HTTP and
     Deliver, not guest MCP.
+12. Skipping host-only Deliver outputs (`listen` and `clips`) and reading their
+    Deliver status rows. An Editor can skip/include `chapters`, and `feed` when
+    listing edits are permitted (`SetDeliverSkip`, payload-gated in
+    `authorize_document_payload`), and reads `episode`, `chapters`, and `feed`
+    via `GET /api/review/{token}/daw/deliver/status` (`guest_deliver_status`)
+    and `ProjectView` (`deliver_skip`, `deliver_empty`); `listen` and `clips`
+    are refused on `SetDeliverSkip` and stripped from guest views.
 
 ### Superseded decision: Every guest proposes exact range edits
 

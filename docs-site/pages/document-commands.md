@@ -104,6 +104,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SetClipJoin` | `left_clip_id` (string), `mode` (fade \| crossfade \| cut), `right_clip_id` (string) | `length_ms` (integer \| null) |
 | `SetClipsFade` | `fades` (array[object]) | — |
 | `SetClipsGain` | `gains` (array[object]) | — |
+| `SetDeliverSkip` | `output` (chapters \| listen \| feed \| clips), `skip` (boolean) | — |
 | `SetEffectBypass` | `bypass` (boolean), `effect_index` (integer), `track_id` (string) | — |
 | `SetEnvelope` | `expected_points` (array[object]), `track_id` (string) | `points` (array[object]) |
 | `SetFeedField` | `key` (string), `value` (string \| integer \| number \| boolean \| array) | `by` (person \| agent \| guest) |
@@ -141,7 +142,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `UpdateSocialClipDetails` | `id` (string) | `approved` (boolean \| null), `title` (string \| null) |
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 
-_Generated 109 command types._
+_Generated 110 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`

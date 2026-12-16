@@ -4834,6 +4834,30 @@
         "cursor": "none",
         "follow": "none"
       }
+    },
+    {
+      "id": "daw.deliver.status",
+      "label": "Read Deliver status",
+      "effect": "view",
+      "service": "DeliverService.status (host GET /api/deliver/status, Editor GET /api/review/{token}/daw/deliver/status)",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast deliver status",
+        "mcp": [
+          "deliver_status_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "CLI, MCP, HTTP status routes, and the Deliver stage itself"
+      },
+      "tooltip": "Read Deliver output readiness, per-episode skip flags, and Next recommendation",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
     }
   ]
 }

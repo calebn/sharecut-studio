@@ -63,6 +63,7 @@ DocumentCommandType = Literal[
     "SetFeedField",
     "ClearFeedField",
     "SetFeedShow",
+    "SetDeliverSkip",
     "AddSocialClip",
     "ProposeSocialClips",
     "ApproveSocialClips",

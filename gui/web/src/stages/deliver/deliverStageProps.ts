@@ -13,7 +13,11 @@ import type {
 } from "./deliverLogic";
 import type { FeedBenchProps } from "./FeedBench";
 import type { ExportScope } from "./outputFacts";
-import type { ListenFacts, OutputVerbId } from "./outputLogic";
+import type {
+  ListenFacts,
+  OptionalOutputId,
+  OutputVerbId,
+} from "./outputLogic";
 import type { TranscriptOptions } from "./transcriptLogic";
 import type { ExportedFilesLoad } from "./useExportedFiles";
 
@@ -38,6 +42,14 @@ export type DeliverStageProps = {
   layout?: "wide" | "phone";
   projectPath?: string | null;
   listenFacts?: ListenFacts | null;
+  deliverSkip?: readonly OptionalOutputId[];
+  deliverEmpty?: Partial<Record<OptionalOutputId, boolean>>;
+  skippableOutputs?: readonly OptionalOutputId[];
+  afterExportLine?: boolean;
+  onSkipOutput?: (
+    id: OptionalOutputId,
+    skip: boolean,
+  ) => Promise<void | (() => Promise<void>)> | void;
   onOutputVerb?: (id: OutputVerbId) => void;
   state?: "ready" | "loading" | "error";
   guest?: boolean;

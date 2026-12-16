@@ -477,6 +477,26 @@ class GuestSocialClipsResponse(BaseModel):
     total: int
 
 
+class GuestDeliverOutputRowResponse(BaseModel):
+    """One guest-visible output row in ``GET /api/review/{token}/daw/deliver/status``."""
+
+    id: str
+    title: str
+    need: str
+    state: str
+    status: str
+    skipped: bool = False
+    holds_nothing: bool | None = None
+
+
+class GuestDeliverStatusResponse(BaseModel):
+    """Wire payload for ``GET /api/review/{token}/daw/deliver/status``."""
+
+    rows: list[GuestDeliverOutputRowResponse]
+    deliver_skip: list[str]
+    next: str | None = None
+
+
 __all__ = [
     "BoundaryContext",
     "CommentActionItemResult",
@@ -496,6 +516,8 @@ __all__ = [
     "GuestAuditionStemStatusResponse",
     "GuestAuditionTrackResponse",
     "GuestAuditionVisualResponse",
+    "GuestDeliverOutputRowResponse",
+    "GuestDeliverStatusResponse",
     "GuestDocumentCommandRecordResponse",
     "GuestDocumentCommandResponse",
     "GuestDocumentStateResponse",

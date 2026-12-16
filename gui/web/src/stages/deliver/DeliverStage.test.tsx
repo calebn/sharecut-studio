@@ -3300,6 +3300,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Whole episode",
             "Part…",
             "Change",
+            "Go to Chapters",
             "0:00 / 52:00. Expand player",
             "Back 15 seconds",
             "Play",
@@ -3313,6 +3314,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Export",
             "Output",
             "Episode file",
+            "In this export",
           ],
           "rows": [
             "done",
@@ -3328,7 +3330,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "queued",
             "done",
           ],
-          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNot yet: Episode file, Never exportedNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportEpisode fileMP3960 KBWAV11 MBFLAC6 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…In30.00sOut90.00sPart nameLeave blank to use the next Part number.Saves to Field Notes/exportChange0:00 / 52:001515 Original Edited",
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNot yet: Episode file, Never exportedNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportEpisode fileIn this exportPart 0:30.0–1:30.04 chapters · in a chapters file1 clipLeft out: 2 clip ideas to decideMP3960 KBWAV11 MBFLAC6 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…In30.00sOut90.00sPart nameLeave blank to use the next Part number.Saves to Field Notes/exportChangeAfter export: Chapters ›0:00 / 52:001515 Original Edited",
         },
         "wide: blocked clipboard": {
           "buttons": [
@@ -3348,6 +3350,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Whole episode",
             "Part…",
             "Change",
+            "Go to Chapters",
             "0:00 / 52:00. Expand player",
             "Back 15 seconds",
             "Play",
@@ -3361,6 +3364,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Export",
             "Output",
             "Episode file",
+            "In this export",
           ],
           "rows": [
             "done",
@@ -3376,7 +3380,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "queued",
             "done",
           ],
-          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNot yet: Episode file, Never exportedNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChange0:00 / 52:001515 Original Edited",
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNot yet: Episode file, Never exportedNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportEpisode fileIn this exportEpisode audio4 chapters · in a chapters file1 clipLeft out: 2 clip ideas to decideMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeAfter export: Chapters ›0:00 / 52:001515 Original Edited",
         },
         "wide: done in the app": {
           "buttons": [
@@ -3401,6 +3405,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Reveal field-notes.mp3, 50 MB",
             "Reveal field-notes.wav, 550 MB",
             "Reveal cold-open.wav, 6 MB",
+            "Go to Chapters",
             "0:00 / 52:00. Expand player",
             "Back 15 seconds",
             "Play",
@@ -3414,6 +3419,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Export",
             "Output",
             "Episode file",
+            "In this export",
           ],
           "rows": [
             "done",
@@ -3430,7 +3436,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "done",
           ],
-          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterDone: Episode file, Exported 2 h agoDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playNextCopy linkDone: Clips, 1 clip to export · 2 ideas to decideReveal in folderExport againEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeDone: ExportedLast export 2 h agomp3field-notes.mp3Listening file50 MBRevealwavfield-notes.wavLossless master550 MBRevealwavcold-open.wavClip6 MBReveal0:00 / 52:001515 Original Edited",
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterDone: Episode file, Exported 2 h agoDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playNextCopy linkDone: Clips, 1 clip to export · 2 ideas to decideReveal in folderExport againEpisode fileIn this exportEpisode audio4 chapters · in a chapters file1 clipLeft out: 2 clip ideas to decideMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeDone: ExportedLast export 2 h agomp3field-notes.mp3Listening file50 MBRevealwavfield-notes.wavLossless master550 MBRevealwavcold-open.wavClip6 MBRevealAfter export: Chapters ›0:00 / 52:001515 Original Edited",
         },
         "wide: done in the browser": {
           "buttons": [
@@ -3451,6 +3457,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Whole episode",
             "Part…",
             "Change",
+            "Go to Chapters",
             "0:00 / 52:00. Expand player",
             "Back 15 seconds",
             "Play",
@@ -3464,6 +3471,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Export",
             "Output",
             "Episode file",
+            "In this export",
           ],
           "rows": [
             "done",
@@ -3480,7 +3488,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "done",
           ],
-          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterDone: Episode file, Exported 2 h agoDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playNextCopy linkDone: Clips, 1 clip to export · 2 ideas to decideDownload allExport againEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeDone: ExportedLast export 2 h agomp3field-notes.mp3Listening file50 MBDownloadwavfield-notes.wavLossless master550 MBDownloadwavcold-open.wavClip6 MBDownloadThe master is large. Use Wi-Fi, or choose the listening file.0:00 / 52:001515 Original Edited",
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterDone: Episode file, Exported 2 h agoDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playNextCopy linkDone: Clips, 1 clip to export · 2 ideas to decideDownload allExport againEpisode fileIn this exportEpisode audio4 chapters · in a chapters file1 clipLeft out: 2 clip ideas to decideMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeDone: ExportedLast export 2 h agomp3field-notes.mp3Listening file50 MBDownloadwavfield-notes.wavLossless master550 MBDownloadwavcold-open.wavClip6 MBDownloadThe master is large. Use Wi-Fi, or choose the listening file.After export: Chapters ›0:00 / 52:001515 Original Edited",
         },
         "wide: error": {
           "buttons": [],
@@ -3509,6 +3517,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Whole episode",
             "Part…",
             "Change",
+            "Go to Chapters",
             "0:00 / 52:00. Expand player",
             "Back 15 seconds",
             "Play",
@@ -3522,6 +3531,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Export",
             "Output",
             "Episode file",
+            "In this export",
           ],
           "rows": [
             "done",
@@ -3538,7 +3548,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "running",
           ],
-          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterRunning: Episode file, Exporting · 40%Done: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideRunning: ExportingMixingCancel exportExportEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeYou can leave this page. The export keeps going and the status bar shows its progress.0:00 / 52:001515 Original Edited",
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterRunning: Episode file, Exporting · 40%Done: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideRunning: ExportingMixingCancel exportExportEpisode fileIn this exportEpisode audio4 chapters · in a chapters file1 clipLeft out: 2 clip ideas to decideMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeYou can leave this page. The export keeps going and the status bar shows its progress.After export: Chapters ›0:00 / 52:001515 Original Edited",
         },
         "wide: guest": {
           "buttons": [],
@@ -3555,6 +3565,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Listen link, Checking your links",
             "Clips, Loading clips",
             "Export (disabled)",
+            "Go to Chapters",
             "0:00 / 52:00. Expand player",
             "Back 15 seconds",
             "Play",
@@ -3575,7 +3586,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "queued",
             "queued",
           ],
-          "text": "DeliverNot yet: Episode file, Checking the last exportNot yet: Chapters, Loading chaptersNot yet: Listen link, Checking your linksNot yet: Clips, Loading clipsExportStill loading.Episode file0:00 / 52:001515 Original Edited",
+          "text": "DeliverNot yet: Episode file, Checking the last exportNot yet: Chapters, Loading chaptersNot yet: Listen link, Checking your linksNot yet: Clips, Loading clipsExportStill loading.Episode fileAfter export: Chapters ›0:00 / 52:001515 Original Edited",
         },
         "wide: no mix": {
           "buttons": [
@@ -3595,6 +3606,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Whole episode",
             "Part…",
             "Change",
+            "Go to Chapters",
             "0:00 / 52:00. Expand player",
             "Back 15 seconds",
             "Play",
@@ -3608,6 +3620,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Export",
             "Output",
             "Episode file",
+            "In this export",
           ],
           "rows": [
             "done",
@@ -3623,7 +3636,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "queued",
             "done",
           ],
-          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNot yet: Episode file, Never exportedNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChange0:00 / 52:001515 Original Edited",
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNot yet: Episode file, Never exportedNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportEpisode fileIn this exportEpisode audio4 chapters · in a chapters file1 clipLeft out: 2 clip ideas to decideMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeAfter export: Chapters ›0:00 / 52:001515 Original Edited",
         },
         "wide: ready": {
           "buttons": [
@@ -3643,6 +3656,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Whole episode",
             "Part…",
             "Change",
+            "Go to Chapters",
             "0:00 / 52:00. Expand player",
             "Back 15 seconds",
             "Play",
@@ -3656,6 +3670,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Export",
             "Output",
             "Episode file",
+            "In this export",
           ],
           "rows": [
             "done",
@@ -3671,7 +3686,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "queued",
             "done",
           ],
-          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNot yet: Episode file, Never exportedNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChange0:00 / 52:001515 Original Edited",
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNot yet: Episode file, Never exportedNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportEpisode fileIn this exportEpisode audio4 chapters · in a chapters file1 clipLeft out: 2 clip ideas to decideMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeAfter export: Chapters ›0:00 / 52:001515 Original Edited",
         },
         "wide: stale": {
           "buttons": [
@@ -3692,6 +3707,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Part…",
             "Change",
             "Export again",
+            "Go to Chapters",
             "0:00 / 52:00. Expand player",
             "Back 15 seconds",
             "Play",
@@ -3705,6 +3721,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Export",
             "Output",
             "Episode file",
+            "In this export",
           ],
           "rows": [
             "done",
@@ -3721,7 +3738,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "needs-you",
           ],
-          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNeeds you: Episode file, Edited since exportNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeNeeds you: Edited since exportLast export 2 h agoExport again0:00 / 52:001515 Original Edited",
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNeeds you: Episode file, Edited since exportNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportEpisode fileIn this exportEpisode audio4 chapters · in a chapters file1 clipLeft out: 2 clip ideas to decideMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeNeeds you: Edited since exportLast export 2 h agoExport againAfter export: Chapters ›0:00 / 52:001515 Original Edited",
         },
         "wide: the model missing": {
           "buttons": [
@@ -3743,6 +3760,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Change",
             "Manage models",
             "Get the transcription model",
+            "Go to Chapters",
             "0:00 / 52:00. Expand player",
             "Back 15 seconds",
             "Play",
@@ -3756,6 +3774,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Export",
             "Output",
             "Episode file",
+            "In this export",
           ],
           "rows": [
             "done",
@@ -3772,7 +3791,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "done",
             "needs-you",
           ],
-          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNeeds you: Episode file, Needs the transcription modelNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportNeeds the transcription model.Episode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeNeeds you: Needs the transcription model1.6 GBManageGet0:00 / 52:001515 Original Edited",
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNeeds you: Episode file, Needs the transcription modelNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportNeeds the transcription model.Episode fileIn this exportEpisode audio4 chapters · in a chapters file1 clipLeft out: 2 clip ideas to decideMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeNeeds you: Needs the transcription model1.6 GBManageGetAfter export: Chapters ›0:00 / 52:001515 Original Edited",
         },
         "wide: with a link": {
           "buttons": [
@@ -3792,6 +3811,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Whole episode",
             "Part…",
             "Change",
+            "Go to Chapters",
             "0:00 / 52:00. Expand player",
             "Back 15 seconds",
             "Play",
@@ -3805,6 +3825,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Export",
             "Output",
             "Episode file",
+            "In this export",
           ],
           "rows": [
             "done",
@@ -3820,7 +3841,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "queued",
             "done",
           ],
-          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNot yet: Episode file, Never exportedNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChange0:00 / 52:001515 Original Edited",
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNot yet: Episode file, Never exportedNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportEpisode fileIn this exportEpisode audio4 chapters · in a chapters file1 clipLeft out: 2 clip ideas to decideMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeAfter export: Chapters ›0:00 / 52:001515 Original Edited",
         },
         "wide: without a link": {
           "buttons": [
@@ -3840,6 +3861,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Whole episode",
             "Part…",
             "Change",
+            "Go to Chapters",
             "0:00 / 52:00. Expand player",
             "Back 15 seconds",
             "Play",
@@ -3853,6 +3875,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "Export",
             "Output",
             "Episode file",
+            "In this export",
           ],
           "rows": [
             "done",
@@ -3868,7 +3891,7 @@ describe("round five of the audit: the whole visible page, state by state", () =
             "queued",
             "done",
           ],
-          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNot yet: Episode file, Never exportedNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportEpisode fileMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChange0:00 / 52:001515 Original Edited",
+          "text": "DeliverReady to exportDone: Suggestions decided14 of 14Done: Comments resolved3 of 3Done: Unsure words checked0 leftDone: Mix up to dateCurrentDone: Loudness−16.0 LUFS target, will be checkedDone: Peaks under −1.5 dBTPChecked on exportDone: Chapters5Done: Edits saved24 s shorterNot yet: Episode file, Never exportedNextDone: Chapters, 4 chaptersAdd chapterNot yet: Listen link, Optional · a link people can playDone: Clips, 1 clip to export · 2 ideas to decideExportEpisode fileIn this exportEpisode audio4 chapters · in a chapters file1 clipLeft out: 2 clip ideas to decideMP350 MBWAV550 MBFLAC303 MBAvailable captions and transcript are included with every audio export.LoudnessPodcast−16Broadcast−23Streaming−14RangeWhole episodePart…Saves to Field Notes/exportChangeAfter export: Chapters ›0:00 / 52:001515 Original Edited",
         },
       }
     `);

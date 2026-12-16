@@ -26,6 +26,7 @@ import {
   exportRequest,
 } from "../../stages/deliver/deliverLogic";
 import { listenFactsOf } from "../../stages/deliver/outputFacts";
+import type { OptionalOutputId } from "../../stages/deliver/outputLogic";
 import { shareCopyKey, shareRowsOf } from "../../stages/deliver/shareLogic";
 import { useDawStore } from "../../state/dawStore";
 import { StatusRow } from "../../system/StatusRow";
@@ -71,6 +72,7 @@ import {
   sameClips,
 } from "./deliverModel";
 import { listenVerbOf, shareOptionsOf } from "./deliverShare";
+import { makeSkipOutputHandler } from "./deliverSkipHandler";
 import { useExportFlow } from "./exportFlowContext";
 import { openFeedSource } from "./feedSource";
 import { HostBody } from "./HostBody";
@@ -90,6 +92,13 @@ export type DeliverStageProps = {
 };
 
 let liveHosts = 0;
+
+const HOST_SKIPPABLE: readonly OptionalOutputId[] = [
+  "chapters",
+  "listen",
+  "feed",
+  "clips",
+];
 
 const DELIVER_COMMANDS = new Set([
   "AddChapter",
@@ -617,6 +626,10 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
           peaks={peaks}
           layout={shell === "phone" ? "phone" : "wide"}
           listenFacts={shareOffered ? listenFactsOf(shareOptions) : null}
+          deliverSkip={project?.deliver_skip}
+          deliverEmpty={project?.deliver_empty}
+          skippableOutputs={HOST_SKIPPABLE}
+          onSkipOutput={makeSkipOutputHandler(projectPath)}
           onOutputVerb={listenVerbOf(
             shareOptions,
             shareFlow.reload,

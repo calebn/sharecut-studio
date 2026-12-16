@@ -7,6 +7,7 @@ const listed = vi.hoisted(() => ({
   start: vi.fn(),
   failed: vi.fn(),
   addChapter: vi.fn(),
+  setDeliverSkip: vi.fn(),
 }));
 vi.mock("../../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../api")>()),
@@ -14,6 +15,7 @@ vi.mock("../../api", async (importOriginal) => ({
   startGuestExport: listed.start,
   guestExportFailed: listed.failed,
   addChapter: listed.addChapter,
+  setDeliverSkip: listed.setDeliverSkip,
 }));
 vi.mock("../../stages/deliver/useFeed", async () => {
   const { READY } = await import("../../stages/deliver/feedFixture");
@@ -68,13 +70,16 @@ const FILES = [
 
 const ARCHIVE = { name: "ep-export.zip", count: 3, bytes: 5_000_300 };
 
-function asGuest(guestMode: "edit" | "comment" | "view") {
+function asGuest(
+  guestMode: "edit" | "comment" | "view",
+  chapters: { time: number; title: string }[] = [{ time: 10, title: "Intro" }],
+) {
   useDawStore.getState().hydrate(
     shareProjectKey("tok123"),
     minimalProject({
       tracks: [sampleTrack()],
       timeline_duration_sec: 120,
-      chapters: [{ time: 10, title: "Intro" }],
+      chapters,
       render_status: {
         needs_rerender: false,
         premix: { exists: true, stale_vs_stems: false, stale_vs_mix: false },
@@ -97,6 +102,7 @@ beforeEach(() => {
   listed.start.mockReset().mockResolvedValue(undefined);
   listed.failed.mockReset().mockResolvedValue(false);
   listed.addChapter.mockReset().mockResolvedValue(null);
+  listed.setDeliverSkip.mockReset().mockResolvedValue("h-skip");
 });
 
 afterEach(() => {
@@ -423,5 +429,27 @@ describe("GuestDeliver export", () => {
 
     view.unmount();
     expect(useDawStore.getState().guestExportGate).toBeNull();
+  });
+
+  it("uses Then: when guestRender is false and calls setDeliverSkip when Editor skips empty Chapters", async () => {
+    listed.list.mockResolvedValueOnce({
+      inventory: { files: FILES, archive: ARCHIVE },
+      revision: "first",
+      exporting: false,
+      guestRender: false,
+    });
+    asGuest("edit", []);
+    render(<GuestDeliver />);
+    expect(await screen.findByText(/Then:/)).toBeInTheDocument();
+    expect(screen.queryByText(/After export:/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /^Chapters/ }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Skip for this episode" }),
+    );
+    expect(listed.setDeliverSkip).toHaveBeenCalledWith(
+      "share:tok123",
+      "chapters",
+      true,
+    );
   });
 });

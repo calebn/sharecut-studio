@@ -487,6 +487,8 @@ export interface EditBoundaryView {
   }>;
 }
 
+export type DeliverSkipOutput = "chapters" | "listen" | "feed" | "clips";
+
 export interface ProjectView
   extends Omit<
     GeneratedProjectView,

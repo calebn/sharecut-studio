@@ -126,6 +126,7 @@ EDITOR_PROJECT_TOOLS: frozenset[str] = (
 # ``/daw/social-clips`` routes. Read only.
 EDITOR_INSIGHT_TOOLS: frozenset[str] = frozenset(
     {
+        "guest_deliver_status",
         "guest_edit_impact",
         "guest_social_clips",
     }

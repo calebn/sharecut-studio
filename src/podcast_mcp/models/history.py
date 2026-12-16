@@ -102,14 +102,15 @@ class ProjectHistory(BaseModel):
         return StepOwners(undo.author if undo else None, redo.undone_by if redo else None)
 
     def edit_head_id(self) -> str:
-        """Id of the latest entry at or below the cursor that is not an automatic
-        ``render_preview``, or ``head_id()`` when there is none.
+        """Id of the latest entry at or below the cursor that changes editable content
+        (skipping automatic ``render_preview`` and ``set_deliver_skip``), or ``head_id()``
+        when there is none.
 
-        A mix rebuild adds a preview entry after an edit without changing what the project
-        holds, so something that depends on the edits compares this, not ``head_id()``.
+        A mix rebuild or Deliver skip/include adds an entry without changing what the project
+        holds for export, so something that depends on the edits compares this, not ``head_id()``.
         """
         for i in range(min(self.cursor, len(self.entries) - 1), -1, -1):
-            if self.entries[i].operation != "render_preview":
+            if self.entries[i].operation not in {"render_preview", "set_deliver_skip"}:
                 return self.entries[i].id
         return self.head_id()
 

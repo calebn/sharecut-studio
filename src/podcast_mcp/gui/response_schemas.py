@@ -315,6 +315,26 @@ class DamagedKitRowResponse(BaseModel):
     code: str
 
 
+class DeliverOutputRowResponse(BaseModel):
+    """One output row in ``GET /api/deliver/status``."""
+
+    id: str
+    title: str
+    need: str
+    state: str
+    status: str
+    skipped: bool = False
+    holds_nothing: bool | None = None
+
+
+class DeliverStatusResponse(BaseModel):
+    """Wire payload for ``GET /api/deliver/status``."""
+
+    rows: list[DeliverOutputRowResponse]
+    deliver_skip: list[str]
+    next: str | None = None
+
+
 KitListRowResponse = KitSummaryRowResponse | DamagedKitRowResponse
 
 
@@ -436,6 +456,8 @@ __all__ = [
     "CommentReplyResult",
     "CommentResponse",
     "DamagedKitRowResponse",
+    "DeliverOutputRowResponse",
+    "DeliverStatusResponse",
     "FeedServedResponse",
     "HostRecordRoomPayload",
     "HostRecordRoomResponse",

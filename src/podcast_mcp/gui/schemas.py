@@ -13,7 +13,7 @@ from pydantic import (
 
 from podcast_mcp.export.daw_format import DawFormat
 from podcast_mcp.feed.model import FeedEdit
-from podcast_mcp.models.episode import ExactRangeTarget, TrackRole
+from podcast_mcp.models.episode import DeliverSkipOutput, ExactRangeTarget, TrackRole
 from podcast_mcp.models.feed import PinAuthor
 from podcast_mcp.project.transcript_context import VOCABULARY_MAX_ENTRIES
 from podcast_mcp.services.collaboration import DEFAULT_TRANSCRIPT_EXPORT_FORMATS, ReviewRole
@@ -399,6 +399,8 @@ class ProjectView(BaseModel):
     edit_impact: dict[str, Any]
     history: dict[str, Any]
     transcript: dict[str, Any] | None = None
+    deliver_skip: list[DeliverSkipOutput] = Field(default_factory=list)
+    deliver_empty: dict[DeliverSkipOutput, bool] = Field(default_factory=dict)
 
 
 class CommentCreateRequest(BaseModel):

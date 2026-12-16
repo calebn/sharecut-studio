@@ -517,3 +517,31 @@ describe("clipWordsOf", () => {
     expect(clipWordsOf(bare)).toBeUndefined();
   });
 });
+
+describe("editHeadOf", () => {
+  it("ignores render_preview and set_deliver_skip groups when computing the export head", () => {
+    expect(
+      editHeadOf({
+        head_id: "e3",
+        groups: [
+          {
+            operation: "initial",
+            id: "e0",
+          },
+          {
+            operation: "trim_clip",
+            id: "e1",
+          },
+          {
+            operation: "render_preview",
+            id: "e2",
+          },
+          {
+            operation: "set_deliver_skip",
+            id: "e3",
+          },
+        ],
+      }),
+    ).toBe("e1");
+  });
+});
