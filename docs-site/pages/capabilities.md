@@ -19,7 +19,7 @@ documentation annotation, not the runtime share gate.
 
 > **Auto-generated** from [`contracts/capabilities.manifest.json`](https://github.com/calebn/sharecut-studio/blob/main/contracts/capabilities.manifest.json). Do not edit by hand — run `make schema-export`.
 
-**177** capabilities · **142** ShareCut Studio commands · **75** keyed · **231** MCP tools · **18** skills on rows (+ **19** hub skills).
+**185** capabilities · **150** ShareCut Studio commands · **76** keyed · **231** MCP tools · **18** skills on rows (+ **19** hub skills).
 
 Keyboard chords: [UX shortcuts](https://ux.sharecut.studio/#/shortcuts). Document plane: [Document commands](#/document-commands). Guest MCP allowlist: [Remote MCP](#/remote-mcp).
 
@@ -42,6 +42,8 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Stop following | session | `presence.unfollow` | `Escape` | — | `presence.followPill` | — | — | — | — | none · none |
 | Clear selection | session | `edit.clearSelection` | `Escape` | — | `scriptHeader`, `actionBar.clearSelection` | — | — | — | — | none · none |
 | Dismiss message | session | `feedback.dismiss` | `Escape` | — | — | — | — | — | — | — |
+| Focus message | view | `feedback.focusToast` | `F8` | — | — | — | — | — | — | none · none |
+| Undo message | project | `feedback.undoToast` | — (Toast Undo button or Mod+Z; Palette offers Undo while a toast with Undo shows) | — | — | `history_undo` | `podcast undo` | — | — | none · none |
 | Next occurrence | session | `edit.nextOccurrence` | `Tab` | — | — | — | — | — | — | — |
 | Create here | view | `create.menu` | `Shift+F10` | — | — | — | — | — | — | — |
 | Resolve comment | project | `comment.resolve` | — (Direct comment card button; no standard shortcut) | — | — | `resolve_comment_tool` | `podcast comment resolve` | — | yes | none · none |
@@ -80,7 +82,12 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Go to Prepare | view | `stage.prepare` | `Mod+2` | — | `stageBar` | — | — | — | — | none · look |
 | Go to Edit | view | `stage.edit` | `Mod+3` | — | `stageBar` | — | — | — | — | none · look |
 | Go to Review | view | `stage.review` | `Mod+4` | — | `stageBar` | — | — | — | — | none · look |
-| Go to Deliver | view | `stage.deliver` | `Mod+5` | — | `stageBar` | — | — | — | — | none · look |
+| Go to Deliver | view | `stage.deliver` | `Mod+5` | — | `stageBar` | — | — | — | — | none · none |
+| Deliver: Episode file | view | `stage.deliverEpisode` | — (Palette deep link to deliver/episode) | — | — | — | — | — | — | none · none |
+| Deliver: Chapters | view | `stage.deliverChapters` | — (Palette deep link to deliver/chapters) | — | — | — | — | — | — | none · none |
+| Deliver: Listen link | view | `stage.deliverListen` | — (Palette deep link to deliver/listen) | — | — | — | — | — | yes | none · none |
+| Deliver: Show notes and feed | view | `stage.deliverFeed` | — (Palette deep link to deliver/feed) | — | — | — | — | — | — | none · none |
+| Deliver: Clips | view | `stage.deliverClips` | — (Palette deep link to deliver/clips) | — | — | — | — | — | yes | none · none |
 | Take the hand-off | view | `stage.handoff` | `Mod+Enter` | — | `stageHandoff` | — | — | — | — | none · look |
 | Open history | view | `edit.history` | — (Reached from Commands and shortcuts and by right-click or long-press on Undo or Redo) | — | `historyPanel` | — | — | — | — | none · none |
 | Show or hide Script | view | `view.toggleScript` | `T` | — | `editCorner` | — | — | — | — | none · none |
@@ -122,8 +129,9 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Manage models… | view | `models.open` | — (sheet from Home or Commands and shortcuts) | — | `home.models`, `ModelsSheet`, `SettingsSheet` | `model_download`, `model_download_status` | `podcast setup` | — | yes | none · none |
 | Segment library | view | `segment.library` | — (sheet from Home, from Commands and shortcuts in a project, and from Settings) | — | `SettingsSheet`, `SegmentLibrarySheet` | — | — | — | yes | none · none |
 | Settings… | view | `settings.open` | — (sheet from the app menu; native Cmd+, (macOS) / Ctrl+, (Linux) in the desktop app menu) | — | `SettingsSheet` | — | — | — | yes | none · none |
-| Export deliverables… | project | `export.deliverables` | `Mod+E` | — | `deliverStage` | `export_audio_tool`, `bounce_audio_tool` | `podcast pipeline export-audio` | `podcast-master-export` | yes | none · none |
-| Export transcript… | project | `export.transcript` | — (Deliver page action, reached from Commands and shortcuts) | — | `deliverTranscript` | `export_transcript`, `list_exported_transcripts` | `podcast transcript export` | `podcast-transcript-workflow` | yes | none · none |
+| Export deliverables… | project | `export.deliverables` | `Mod+E` | — | `deliverStage` | `export_audio_tool`, `bounce_audio_tool` | `podcast pipeline export-audio` | `podcast-master-export` | — | none · none |
+| Export transcript… | project | `export.transcript` | — (Deliver page action (deliver/episode/transcript), reached from Commands and shortcuts) | — | `deliverTranscript` | `export_transcript`, `list_exported_transcripts` | `podcast transcript export` | `podcast-transcript-workflow` | yes | none · none |
+| Export DAW session | view | `export.dawSession` | — (Deliver page action (deliver/episode/daw), reached from Commands and shortcuts) | — | — | — | — | — | yes | none · none |
 | New project… | project | `project.new` | — (Mod+N opens a browser window; New project is in Commands and shortcuts and on Home) | — | — | `episode_create` | `podcast episode init` | — | yes | none · none |
 | Open project… | session | `project.open` | — (Mod+O is All projects (project.home); open from Commands and shortcuts or Home) | — | — | — | — | — | yes | none · none |
 | All projects | session | `project.home` | `Mod+O` | — | `projectMenu` | — | — | — | yes | none · none |
@@ -136,7 +144,7 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Show cut away | view | `view.showCutAway` | — (toolbar toggle; no industry-standard key) | — | `transcript.showCutAway` | — | — | — | — | none · none |
 | Trim clip edge | project | `edit.trimClipEdge` | `ArrowLeft` | `long-press-arm-drag`, `hold-nudge` | `timeline.clip.trimHandle` | `trim_clip_edge_tool` | `podcast edit trim-clip` | — | — | time · none |
 | Move clips | project | `edit.moveClips` | — (Clip inspector Start and Track fields or pointer clip-body drag; arrow keys stay playhead nudge) | `long-press-arm-drag` | `timeline.clip.body`, `clipInspector` | `move_clips_tool` | `podcast edit move-clips` | — | — | time · none |
-| Add chapter at playhead | project | `edit.addChapter` | `Shift+C` | `long-press-empty` | `timeline.createMenu`, `editPlusMenu`, `actionBar` | `add_chapter_tool` | `podcast edit add-chapter` | — | yes | none · none |
+| Add chapter at playhead | project | `edit.addChapter` | `Shift+C` | `long-press-empty` | `timeline.createMenu`, `editPlusMenu`, `actionBar` | `add_chapter_tool` | `podcast edit add-chapter` | — | — | none · none |
 | Add envelope point | project | `envelope.addPoint` | — (create menu; Shift+F10 or the Menu key on a lane opens it from the keyboard) | `long-press-empty` | `timeline.createMenu` | `set_envelope` | `podcast edit list-envelope`, `podcast doc submit` | — | — | time · none |
 | Record here | view | `record.here` | — (not industry-standard; the Create menu and the Action bar verb) | `long-press-empty` | `timeline.createMenu` | — | — | — | — | time · look |
 | Add comment | view | `comment.draftAt` | `C` | `long-press-empty` | `timeline.createMenu`, `actionBar` | — | — | — | — | time · none |

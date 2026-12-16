@@ -76,7 +76,12 @@ describe("Deliver, Editor, and Toast commands", () => {
   it("allows Editor to run Shift+C and Mod+E when export can start, and blocks Mod+E when guest export is off", async () => {
     useDawStore
       .getState()
-      .hydrate("share:tok", minimalProject({ tracks: [sampleTrack()] }));
+      .hydrate(
+        "share:tok",
+        minimalProject({ tracks: [sampleTrack()] }),
+        "edit",
+        ["edit"],
+      );
     useDawStore.setState({ stage: "edit", guestMode: "edit" });
 
     expect(evaluateWhen("canEditChapters", buildCommandContext())).toEqual({

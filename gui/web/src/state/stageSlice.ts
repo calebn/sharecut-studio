@@ -1,5 +1,4 @@
 import type { StateCreator } from "zustand";
-import { deliverVisibleOutputs } from "../stages/deliver/deliverLinks";
 import type {
   DeliverView,
   EditSurface,
@@ -22,6 +21,7 @@ import {
   composerPatch,
   initialSession,
 } from "./composerSession";
+import { deliverVisibleOutputs } from "./deliverLinks";
 import { stageRoleOf, stagesForRole } from "./stageRoutes";
 import { unshuttledRate } from "./transportSlice";
 import type { DawStore } from "./types";

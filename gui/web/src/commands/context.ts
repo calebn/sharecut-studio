@@ -487,15 +487,21 @@ export function evaluateWhen(
       if (!ctx.hasProject) {
         return { ok: false, reason: "No project loaded" };
       }
-      return ctx.allowedStages.includes("deliver")
+      return ctx.canApplyPass12 && ctx.allowedStages.includes("deliver")
         ? { ok: true }
         : { ok: false, reason: "Only the host and editors can edit chapters" };
     case "canExportDeliverables":
       if (!ctx.hasProject) {
         return { ok: false, reason: "No project loaded" };
       }
-      if (!ctx.allowedStages.includes("deliver")) {
-        return { ok: false, reason: "Only the host and editors can export" };
+      if (
+        !ctx.canManageProjects &&
+        (!ctx.allowedStages.includes("deliver") || !ctx.canApplyPass12)
+      ) {
+        return {
+          ok: false,
+          reason: "Host-only (not available on review links)",
+        };
       }
       if (!ctx.canManageProjects && ctx.guestExportGate?.canStart === false) {
         return { ok: false, reason: ctx.guestExportGate.reason };
