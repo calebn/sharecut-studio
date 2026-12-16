@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -19,10 +20,18 @@ from podcast_mcp.models.actor import (
     HostPerson,
     actor_to_wire,
     cli_actor_from_wire,
+    peek_actor,
+    without_actor,
 )
 from podcast_mcp.services.app.studio_host import handoff_env
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.util.coded_error import CodedValueError
+
+
+@pytest.fixture(autouse=True)
+def _ambient_host_agent() -> Iterator[None]:
+    with without_actor():
+        yield
 
 
 def _audit(project: Path) -> list[tuple[str, str, str | None]]:
@@ -113,3 +122,31 @@ def test_host_actor_wire_names_round_trip() -> None:
 def test_the_handoff_forwards_who_not_the_environment() -> None:
     forwarded = handoff_env({ACTOR_ENV_VAR: "agent", "PODCAST_BATCH": "1"})
     assert forwarded == {"PODCAST_BATCH": "1"}
+
+
+def test_studio_comment_route_stamps_the_studio_person(minimal_project: Path) -> None:
+    with TestClient(create_app(), client=("127.0.0.1", 50000)) as client:
+        posted = client.post(
+            "/api/comments",
+            json={"path": str(minimal_project), "body": "b", "author": "a", "timeline_start": 1.0},
+        )
+    assert posted.status_code == 200, posted.text
+    assert _audit(minimal_project) == [("AddComment", "host_person", "viewer")]
+    assert peek_actor() is None
+
+
+@pytest.mark.parametrize("env", [{}, {ACTOR_ENV_VAR: "agent"}])
+def test_podcast_gui_runs_studio_without_an_actor(
+    minimal_project: Path, monkeypatch: pytest.MonkeyPatch, env: dict[str, str]
+) -> None:
+    seen: list[object] = []
+    monkeypatch.setattr(
+        "podcast_mcp.gui.bind.run_gui_server", lambda *args, **kwargs: seen.append(peek_actor())
+    )
+    result = CliRunner().invoke(
+        cli_app,
+        ["gui", "--project", str(minimal_project), "--no-open"],
+        env={"PODCAST_NO_STUDIO_HANDOFF": "1", **env},
+    )
+    assert result.exit_code == 0, result.output
+    assert seen == [None]

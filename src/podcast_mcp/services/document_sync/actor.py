@@ -16,7 +16,7 @@ from podcast_mcp.models.actor import (
     author_of,
 )
 from podcast_mcp.models.agent_policy import ActorClass
-from podcast_mcp.services.collaboration import ReviewRole, review_role_for_capabilities
+from podcast_mcp.services.collaboration import ReviewRole, review_role_for_capabilities, share_id_of
 from podcast_mcp.services.session_sync import ClientRole
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -84,7 +84,7 @@ def host_actor_for_role(role: str, client_id: str) -> HostPerson | HostAgent:
 
 def guest_actor(share: Mapping[str, Any], client_id: str, display_name: str | None = None) -> Guest:
     return Guest(
-        str(share["id"]), client_id, frozenset(share.get("capabilities") or ()), display_name
+        share_id_of(share), client_id, frozenset(share.get("capabilities") or ()), display_name
     )
 
 
@@ -95,7 +95,7 @@ def intent_from_wire(structural_mode: str | None, default: Intent | None = None)
 def gate_inputs(actor: SubmitActor, intent: Intent | None) -> GateInputs:
     return GateInputs(
         capabilities=sorted(actor.capabilities) if isinstance(actor, Guest) else None,
-        range_policy="apply" if intent == "apply" else "propose",
+        range_policy="propose" if intent is None else "apply",
         structural_mode="propose" if intent == "propose" else None,
         author=audit_author(actor),
     )

@@ -34,7 +34,12 @@ from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp.server import mcp as real_mcp
 from podcast_mcp.mcp.studio_handoff import install_studio_handoff
 from podcast_mcp.models import EpisodeProject, save_project
-from podcast_mcp.services.app import StudioHost, announce_studio_host, studio_host_path
+from podcast_mcp.services.app import (
+    HANDOFF_PROTOCOL,
+    StudioHost,
+    announce_studio_host,
+    studio_host_path,
+)
 from studio_ping_helpers import ping_answering
 
 pytestmark = pytest.mark.timeout(120)
@@ -186,7 +191,9 @@ def _deadline_peer(
             if self.path == "/mcp":
                 self.send_error(405)
                 return
-            self.reply({"instance": "deadline", "protocol": 1, "serves": True, "mcp": True})
+            self.reply(
+                {"instance": "deadline", "protocol": HANDOFF_PROTOCOL, "serves": True, "mcp": True}
+            )
 
         def do_DELETE(self) -> None:
             methods.append("DELETE")

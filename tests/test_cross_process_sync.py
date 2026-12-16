@@ -538,13 +538,15 @@ def test_watcher_publishes_a_foreign_agent_row_an_in_process_write_landed_on(min
         agent = _foreign_session_write(
             proj, 0.0, command_type="SetPlaying", payload={"is_playing": True}
         )
-        own = SessionSyncService(proj).submit(SyncCommand(
+        own = SessionSyncService(proj).submit(
+            SyncCommand(
                 type="SetRegion",
                 payload={"start_sec": 1.0, "end_sec": 2.0},
                 client_id="viewer-tab",
                 role="viewer",
                 client_seq=1,
-            ), actor=HOST_PERSON)
+            )
+        )
 
         watcher.tick()
         flush_hub_delivery(loop)

@@ -373,7 +373,7 @@ def guest_submit_document_command(**kwargs: Any) -> Mapping[str, Any]:
     refuse_frozen_command(row, ws, cmd.type, ctx.capabilities)
     result = DocumentSyncService(ctx.workspace).submit(
         cmd,
-        actor=guest_actor(row, cmd.client_id),
+        actor=guest_actor({**row, "capabilities": ctx.capabilities}, cmd.client_id),
         intent="propose" if data.get("structural_mode") == "propose" else None,
         audience="guest",
     )

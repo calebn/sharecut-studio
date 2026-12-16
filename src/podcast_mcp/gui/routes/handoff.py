@@ -557,7 +557,7 @@ async def run(request: Request, body: RunBody) -> StreamingResponse | JSONRespon
         actor = cli_actor_from_wire(body.actor, client_id=CLI_CLIENT_ID)
     except CodedValueError:
         return _refuse(
-            400, "actor_unknown", "Studio did not recognise who is running this command."
+            409, "actor_unknown", "Studio did not recognise who is running this command."
         )
     differing = env_differences(body.env, settings.environ())
     if differing:

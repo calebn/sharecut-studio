@@ -56,6 +56,7 @@ from podcast_mcp.services.document_sync.applied_snapshots import (
 )
 from podcast_mcp.services.document_sync.commands import (
     PROGRAMMATIC_COMMAND,
+    SHARE_CHECKED_COMMENT_TYPES,
     ClientRole,
     DocumentCommand,
     TrustedCommandContext,
@@ -856,6 +857,15 @@ class DocumentSyncService:
     ) -> sr.DocumentSubmitResult:
         gate = gate_inputs(actor, intent)
         capabilities = gate.capabilities
+        if (
+            capabilities is not None
+            and trusted_context.share_checked_comment
+            and command.type not in SHARE_CHECKED_COMMENT_TYPES
+        ):
+            raise CodedPermissionError(
+                f"{command.type} is not a share-checked comment command",
+                code="share_capability_required",
+            )
         if capabilities is not None and not trusted_context.share_checked_comment:
             from podcast_mcp.services.document_sync.capabilities import (
                 authorize_document_command,

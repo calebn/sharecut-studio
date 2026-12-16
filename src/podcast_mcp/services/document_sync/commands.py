@@ -58,6 +58,8 @@ class TrustedCommandContext:
     share_checked_comment: bool = False
 
 
+SHARE_CHECKED_COMMENT_TYPES = frozenset({"AddComment", "AddReply", "SetActionDone"})
+
 PROGRAMMATIC_COMMAND = TrustedCommandContext()
 INTERACTIVE_COMMAND = TrustedCommandContext(boundary_intent=CutIntent.HUMAN_BOUNDARIES)
 UNGUARDED_HISTORY_COMMAND = TrustedCommandContext(allow_unguarded_history_move=True)

@@ -134,7 +134,7 @@ class Rig:
     seq: int = 0
 
     def host(self, command_type: str, payload: dict[str, Any]) -> dict[str, Any]:
-        return self.submit(command_type, payload, audience="host", actor=HOST_PERSON)
+        return self.submit(command_type, payload, audience="host")
 
     def submit(self, command_type: str, payload: dict[str, Any], *, audience: str) -> dict:
         self.seq += 1
@@ -253,7 +253,7 @@ class Guest:
     def step(self, command_type: str, payload: dict[str, Any], label: str) -> Step:
         key = _client_key(self.sections)
         artifacts = self.artifacts
-        reply = self.rig.submit(command_type, payload, audience="guest", actor=HOST_PERSON)
+        reply = self.rig.submit(command_type, payload, audience="guest")
         snapshot = reply["snapshot"]
         if snapshot.get("resync"):
             self.sections = _guest_sections(self.rig.ws)

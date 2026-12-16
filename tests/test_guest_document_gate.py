@@ -50,7 +50,10 @@ from podcast_mcp.services.document_sync.capabilities import (
     authorize_document_payload,
     document_command_types_for_caps,
 )
-from podcast_mcp.services.document_sync.commands import DocumentCommandType
+from podcast_mcp.services.document_sync.commands import (
+    DocumentCommandType,
+    TrustedCommandContext,
+)
 from podcast_mcp.services.remote_mcp.allowlist import tools_for_capabilities
 from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
 from podcast_mcp.util.coded_error import CodedValueError
@@ -888,6 +891,26 @@ def test_editor_room_tone_fill_without_a_range_is_host_only(
     assert load_project(minimal_project).clips == before
     assert history_total(minimal_project) == total
     assert journal_types(minimal_project) == []
+
+
+@pytest.mark.parametrize("command_type", ["SetEnvelope", "ApproveEdits", "AddTrack"])
+def test_the_share_checked_comment_flag_only_covers_comment_commands(minimal_project, command_type):
+    svc = DocumentSyncService.open(minimal_project)
+    before = journal_types(minimal_project)
+    with pytest.raises(PermissionError) as raised:
+        svc.submit(
+            DocumentCommand(
+                type=command_type,
+                payload={},
+                client_id="guest-flag",
+                client_seq=None,
+                role="guest",
+            ),
+            actor=guest_actor(EDITOR),
+            trusted_context=TrustedCommandContext(share_checked_comment=True),
+        )
+    assert raised.value.code == "share_capability_required"
+    assert journal_types(minimal_project) == before
 
 
 @pytest.mark.parametrize("payload", [{"track_id": "host", "start_sec": 1.0}])

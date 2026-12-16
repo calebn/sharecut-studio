@@ -14,7 +14,6 @@ from starlette.websockets import WebSocketDisconnect
 import podcast_mcp.services.collaboration as collaboration
 import podcast_mcp.services.jobs as service_jobs
 import podcast_mcp.services.record.service as record_service
-from actors import guest_actor
 from podcast_mcp.gui.routes import (
     export_files,
     record_share,
@@ -150,7 +149,7 @@ def _consented_guest(ws: ProjectWorkspace, room: dict[str, Any]) -> tuple[str, s
 
     consent = {"accepted": True, "display_name": "Ava"}
     svc.submit(
-        command("Consent", role="guest", participant=pid, payload=consent), actor=guest_actor(caps)
+        command("Consent", role="guest", participant=pid, payload=consent), capabilities=caps
     )
     svc.submit(command("Start", role="host", participant="p_host", payload={}), now_wall_ms=1000)
     svc.submit(command("Stop", role="host", participant="p_host", payload={}), now_wall_ms=2000)

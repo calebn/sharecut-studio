@@ -9,6 +9,7 @@ project no Studio serves is written directly as before.
 from __future__ import annotations
 
 import contextlib
+import io
 import json
 import os
 import socket
@@ -46,12 +47,16 @@ from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import EpisodeProject, load_project, save_project
 from podcast_mcp.models.actor import AgentSlug, HostAgent, HostPerson
 from podcast_mcp.services.app import (
+    HANDOFF_PROTOCOL,
     HANDOFF_TOKEN_HEADER,
+    HandoffRefused,
     StudioHost,
     announce_studio_host,
+    hand_off,
     read_studio_host,
     studio_host_path,
 )
+from podcast_mcp.services.app import studio_host as studio_host_module
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.util.project_state import current_cancel_check, project_commit_lock
 from studio_ping_helpers import ping_answering
@@ -196,7 +201,9 @@ def _accepted_command_with_lost_reply(
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             assert self.headers.get(HANDOFF_TOKEN_HEADER) == "tok"
-            body = json.dumps({"instance": "reply-lost", "protocol": 1, "serves": True}).encode()
+            body = json.dumps(
+                {"instance": "reply-lost", "protocol": HANDOFF_PROTOCOL, "serves": True}
+            ).encode()
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -394,7 +401,7 @@ def test_cancelling_a_command_that_waits_for_the_project_stops_it_before_it_runs
     headers = {HANDOFF_TOKEN_HEADER: host.token, "Content-Type": "application/json"}
     body = json.dumps(
         {
-            "protocol": 1,
+            "protocol": HANDOFF_PROTOCOL,
             "argv": [
                 "comment", "add", "--project", str(studio.project),
                 "--body", "never", "--author", "a", "--start", "1",
@@ -566,7 +573,7 @@ def test_alias_run_refusal_precedes_local_replay_conditions(
     argv_project = str(alias if alias_in == "argv" else studio.project)
     body = json.dumps(
         {
-            "protocol": 999 if fallback == "protocol" else 1,
+            "protocol": 999 if fallback == "protocol" else HANDOFF_PROTOCOL,
             "argv": ["info", "--project", argv_project],
             "project": project,
             "cwd": str(studio.project.parent),
@@ -637,7 +644,7 @@ def test_an_admitted_alias_stays_terminal_after_studio_replaces_its_file(
     monkeypatch.setattr(Path, "stat", stat_then_publish)
     body = json.dumps(
         {
-            "protocol": 1,
+            "protocol": HANDOFF_PROTOCOL,
             "argv": [
                 "comment",
                 "add",
@@ -739,7 +746,7 @@ def test_handoff_checks_existing_project_identity(
     argv = ["info", "--project", argv_project]
     body = json.dumps(
         {
-            "protocol": 1,
+            "protocol": HANDOFF_PROTOCOL,
             "argv": argv,
             "project": project,
             "cwd": str(studio.project.parent),
@@ -775,7 +782,7 @@ def test_the_run_and_ping_routes_need_the_announced_token(
         headers["Content-Type"] = "application/json"
         data = json.dumps(
             {
-                "protocol": 1,
+                "protocol": HANDOFF_PROTOCOL,
                 "argv": ["info", "--project", str(studio.project)],
                 "project": str(studio.project),
                 "cwd": str(studio.project.parent),
@@ -802,7 +809,7 @@ def test_a_command_that_never_runs_in_studio_is_refused_by_studio(studio: Studio
     assert host is not None
     body = json.dumps(
         {
-            "protocol": 1,
+            "protocol": HANDOFF_PROTOCOL,
             "argv": ["gui", "--project", str(studio.project)],
             "project": str(studio.project),
             "cwd": str(studio.project.parent),
@@ -826,7 +833,7 @@ def test_studio_refuses_a_handoff_that_names_no_known_actor(studio: StudioRun, a
     assert host is not None
     body = json.dumps(
         {
-            "protocol": 1,
+            "protocol": HANDOFF_PROTOCOL,
             "argv": [
                 "comment",
                 "add",
@@ -851,10 +858,33 @@ def test_studio_refuses_a_handoff_that_names_no_known_actor(studio: StudioRun, a
     )
     with pytest.raises(urllib.error.HTTPError) as refused:
         urllib.request.urlopen(request, timeout=5)
-    assert refused.value.code == 400
+    assert refused.value.code == 409
     assert json.load(refused.value)["code"] == "actor_unknown"
     assert studio.commands == []
     assert comment_bodies(studio.project) == []
+
+
+def test_the_cli_reports_an_unknown_actor_as_a_refusal_not_a_lost_command(
+    studio: StudioRun, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    host = read_studio_host(studio.project)
+    assert host is not None
+    monkeypatch.setattr(studio_host_module, "actor_to_wire", lambda actor: "root")
+    out, err = io.StringIO(), io.StringIO()
+    with pytest.raises(HandoffRefused) as refused:
+        hand_off(
+            host,
+            argv=["comment", "add", "--project", str(studio.project), "--body", "b",
+                  "--author", "a", "--start", "1"],
+            project=str(studio.project),
+            cwd=str(studio.project.parent),
+            actor=HostPerson("cli", "cli"),
+            out=out,
+            err=err,
+        )  # fmt: skip
+    assert refused.value.code == "actor_unknown"
+    assert "may have changed the project" not in refused.value.detail
+    assert studio.commands == []
 
 
 def test_cancel_stops_a_running_command(studio: StudioRun) -> None:
@@ -878,7 +908,7 @@ def test_cancel_stops_a_running_command(studio: StudioRun) -> None:
         headers = {HANDOFF_TOKEN_HEADER: host.token, "Content-Type": "application/json"}
         body = json.dumps(
             {
-                "protocol": 1,
+                "protocol": HANDOFF_PROTOCOL,
                 "argv": ["slow-test", "--project", str(studio.project)],
                 "project": str(studio.project),
                 "cwd": str(studio.project.parent),
