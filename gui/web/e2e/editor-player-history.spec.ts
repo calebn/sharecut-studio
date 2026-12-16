@@ -21,6 +21,7 @@ import { setRootFontSize } from "./rootFontSize";
 import { withShareableProject } from "./shareableProject";
 import { openGuestShare } from "./shareNavigation";
 import { openProject } from "./stageNav";
+import { selectWord } from "./transcriptEdit";
 
 const PLAYER = ".sys-player-host";
 const UNDO = "There is nothing of yours to undo.";
@@ -507,11 +508,13 @@ test("the History sheet names each step in plain words and marks what Undo took 
 }) => {
   await withShareableProject(async (projectPath) => {
     await openProject(page, projectPath);
-    await page
-      .getByRole("region", { name: "Script" })
-      .getByRole("button", { name: "uncle", exact: true })
-      .first()
-      .click();
+    await selectWord(
+      page,
+      page
+        .getByRole("region", { name: "Script" })
+        .getByRole("button", { name: "uncle", exact: true })
+        .first(),
+    );
     const cut = page.waitForResponse(isCommand("EditSelectedRange"));
     await page
       .getByRole("group", { name: /^(Selection|Edit) actions$/ })
