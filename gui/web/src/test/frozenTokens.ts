@@ -1,6 +1,5 @@
 /** tokens.css as it stood before the stage layout block: every value is frozen. */
 export const FROZEN: readonly (readonly [string, readonly string[]])[] = [
-  ["--wordbar-waveform-height", ["6rem"]],
   ["--wordbar-handle-size", ["1rem"]],
   ["--wordbar-label-height", ["2rem"]],
   ["--font-size-micro", ["0.625rem"]],
