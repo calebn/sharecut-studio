@@ -1202,6 +1202,93 @@ describe("ScrubField states", () => {
     expect(calls.onCommit.mock.calls).toEqual([[0]]);
   });
 
+  it("discards an edited Mixed draft and invokes onReset without committing the draft on blur", async () => {
+    const user = userEvent.setup();
+    const onReset = vi.fn();
+    const { calls } = setup({
+      variant: "level",
+      value: null,
+      emptyText: "Mixed",
+      min: -72,
+      max: 72,
+      defaultValue: 0,
+      decimals: 1,
+      unit: "dB",
+      onReset,
+    });
+    await user.click(screen.getByRole("spinbutton", { name: "Offset" }));
+    const input = screen.getByRole("textbox", { name: "Offset" });
+    await user.type(input, "-3.5");
+    await user.click(
+      screen.getByRole("button", { name: "Reset Offset to 0.0 dB" }),
+    );
+
+    expect(onReset).toHaveBeenCalledTimes(1);
+    expect(calls.onCommit).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox", { name: "Offset" })).toBeNull();
+    expect(screen.getByRole("spinbutton", { name: "Offset" })).toHaveFocus();
+    await user.tab();
+    expect(calls.onCommit).not.toHaveBeenCalled();
+  });
+
+  it("invokes onReset on level double-click when value is non-null", () => {
+    const onReset = vi.fn();
+    const { calls, field } = setup({
+      variant: "level",
+      value: -6,
+      min: -60,
+      max: 12,
+      defaultValue: 0,
+      decimals: 1,
+      unit: "dB",
+      onReset,
+    });
+    fireEvent.pointerDown(field(), {
+      pointerId: 1,
+      pointerType: "mouse",
+      isPrimary: true,
+      button: 0,
+      clientX: 100,
+      clientY: 10,
+    });
+    fireEvent.pointerUp(field(), {
+      pointerId: 1,
+      pointerType: "mouse",
+      isPrimary: true,
+      button: 0,
+      clientX: 100,
+      clientY: 10,
+    });
+    const input = screen.getByRole("textbox", { name: "Offset" });
+    fireEvent.pointerDown(input, {
+      pointerId: 2,
+      pointerType: "mouse",
+      isPrimary: true,
+      button: 0,
+      clientX: 100,
+      clientY: 10,
+    });
+    fireEvent.mouseDown(input, {
+      detail: 2,
+      button: 0,
+      clientX: 100,
+      clientY: 10,
+    });
+    fireEvent.pointerUp(input, {
+      pointerId: 2,
+      pointerType: "mouse",
+      isPrimary: true,
+      button: 0,
+      clientX: 100,
+      clientY: 10,
+    });
+    fireEvent.doubleClick(input, { detail: 2, clientX: 100, clientY: 10 });
+
+    expect(onReset).toHaveBeenCalledTimes(1);
+    expect(calls.onCommit).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox", { name: "Offset" })).toBeNull();
+  });
+
   it("offers no reset dot on an empty plain field", () => {
     setup({ value: null, defaultValue: 0 });
     expect(screen.queryByRole("button", { name: /Reset/ })).toBeNull();

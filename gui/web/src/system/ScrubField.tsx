@@ -66,6 +66,8 @@ export type ScrubFieldProps = ScrubRange & {
   onPreview?: (value: number) => void;
   /** Fires once per gesture, so one drag, key press or typed value is one undo step. */
   onCommit: (value: number) => void;
+  /** Reset action for the dot (and level double-activation); defaults to committing `defaultValue`. */
+  onReset?: () => void;
   skipUnchanged?: boolean;
   commitUnchanged?: boolean;
   /** Refuses a typed number with a fraction instead of rounding it. */
@@ -125,6 +127,7 @@ export function ScrubField({
   describedBy: describedByProp,
   onPreview,
   onCommit,
+  onReset,
   onCancel,
   skipUnchanged = false,
   commitUnchanged = false,
@@ -187,16 +190,16 @@ export function ScrubField({
   const commitLevelDefault = () => {
     const next = defaultValue;
     levelReset.current = null;
-    if (!canResetLevel() || next === undefined) return;
+    if (variant !== "level" || readOnly || next === undefined) return;
     draftRef.current = null;
     setDraft(null);
     refocus.current = true;
-    if (value !== next) onCommit(next);
+    if (value !== next) (onReset ?? (() => onCommit(next)))();
   };
 
   const resetLevelGesture = () => {
     const sequence = levelReset.current;
-    if (!sequence || draftRef.current !== sequence.draft) {
+    if (!sequence || !canResetLevel() || draftRef.current !== sequence.draft) {
       clearLevelReset();
       return;
     }
@@ -701,7 +704,8 @@ export function ScrubField({
                 event.preventDefault();
             }}
             onClick={() => {
-              if (variant === "level" && value !== null) commitLevelDefault();
+              if (variant === "level") commitLevelDefault();
+              else if (onReset) onReset();
               else onCommit(defaultValue);
               box.current?.focus();
             }}

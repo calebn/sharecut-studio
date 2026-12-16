@@ -169,19 +169,40 @@ export function multiClipSections({
 
   const gainValues = new Set(clips.map(clipGainDb));
   const commonGain = gainValues.size === 1 ? [...gainValues][0]! : null;
+  const gainSpan = CLIP_GAIN_MAX_DB - CLIP_GAIN_MIN_DB;
   const applyGain = (value: number) => {
-    const target = clampClipGainDb(value);
-    const gains = clips.flatMap((clip) =>
-      clipGainDb(clip) === target
+    const delta = value - (commonGain ?? 0);
+    if (delta === 0) return;
+    const gains = clips.flatMap((clip) => {
+      const current = clipGainDb(clip);
+      const next = clampClipGainDb(Math.round((current + delta) * 100) / 100);
+      return next === current
         ? []
         : [
             {
               clip_id: clip.id,
-              gain_db: target,
-              expected: { gain_db: clipGainDb(clip) },
+              gain_db: next,
+              expected: { gain_db: current },
             },
-          ],
-    );
+          ];
+    });
+    if (gains.length === 0) return;
+    cancelClipPlacement();
+    void run(() => setClipsGain(projectPath, gains));
+  };
+  const resetGain = () => {
+    const gains = clips.flatMap((clip) => {
+      const current = clipGainDb(clip);
+      return current === 0
+        ? []
+        : [
+            {
+              clip_id: clip.id,
+              gain_db: 0,
+              expected: { gain_db: current },
+            },
+          ];
+    });
     if (gains.length === 0) return;
     cancelClipPlacement();
     void run(() => setClipsGain(projectPath, gains));
@@ -193,13 +214,14 @@ export function multiClipSections({
       value={commonGain}
       emptyText="Mixed"
       unit="dB"
-      min={CLIP_GAIN_MIN_DB}
-      max={CLIP_GAIN_MAX_DB}
+      min={commonGain === null ? -gainSpan : CLIP_GAIN_MIN_DB}
+      max={commonGain === null ? gainSpan : CLIP_GAIN_MAX_DB}
       step={CLIP_GAIN_STEP_DB}
       defaultValue={0}
       readOnly={locked}
       describedBy={waitDescription}
       onCommit={applyGain}
+      onReset={resetGain}
     />
   );
 
@@ -227,7 +249,7 @@ export function multiClipSections({
               {
                 id: "fadeNote",
                 control: note(
-                  "A fade changes by the amount you scrub; Gain sets all selected clips, and a shape skips clips whose join there is a cut or a crossfade.",
+                  "A fade or Gain changes by the amount you scrub, and a shape skips clips whose join there is a cut or a crossfade.",
                   "status",
                 ),
               },
