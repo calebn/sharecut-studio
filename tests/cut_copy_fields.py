@@ -62,6 +62,9 @@ SHARED_FIELDS: dict[str, str] = {
     "CommentActionItem": ("completed_at completed_by done id text"),
     "CommentReply": ("author body created_at id"),
     "CommentSourceAnchor": ("source_end source_id source_start track_id"),
+    "CommentTimeMention": (
+        "audio_removed char_end char_start original_text reply_id source_anchors timeline_sec"
+    ),
     "CutSpeech": ("spans tracks"),
     "CutSpeechTrack": ("sound_spans speaker track_id words"),
     "CutSpeechWord": ("text timeline_end timeline_start"),
@@ -144,7 +147,7 @@ SHARED_FIELDS: dict[str, str] = {
     "TimelineComment": (
         "action_items anchored_revision audio_removed author body created_at edit_decision_id "
         "id replies resolved resolved_at resolved_by review_version_id source_anchors "
-        "timeline_end timeline_spans timeline_start track_ids updated_at"
+        "time_mentions timeline_end timeline_spans timeline_start track_ids updated_at"
     ),
     "TrackDebleed": ("config_hash path reduction_db regime source_sha256 spans"),
     "Transcript": (

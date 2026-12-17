@@ -1,4 +1,5 @@
 from podcast_mcp.models.comment_anchors import CommentSourceAnchor as CommentSourceAnchor
+from podcast_mcp.models.comment_anchors import CommentTimeMention as CommentTimeMention
 from podcast_mcp.models.edit_inverses import (
     BalanceBasis,
     ClearExtractedBed,
@@ -150,6 +151,7 @@ __all__ = [
     "CommentActionItem",
     "CommentReply",
     "CommentSourceAnchor",
+    "CommentTimeMention",
     "CutIntent",
     "CutSpeech",
     "CutSpeechTrack",

@@ -3482,6 +3482,63 @@
         "title": "CommentSourceAnchor",
         "type": "object"
       },
+      "CommentTimeMention": {
+        "additionalProperties": false,
+        "description": "Source-anchored live timestamp mention inside a comment or reply body (#3127).",
+        "properties": {
+          "audio_removed": {
+            "default": false,
+            "title": "Audio Removed",
+            "type": "boolean"
+          },
+          "char_end": {
+            "exclusiveMinimum": 0.0,
+            "title": "Char End",
+            "type": "integer"
+          },
+          "char_start": {
+            "minimum": 0.0,
+            "title": "Char Start",
+            "type": "integer"
+          },
+          "original_text": {
+            "minLength": 1,
+            "title": "Original Text",
+            "type": "string"
+          },
+          "reply_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reply Id"
+          },
+          "source_anchors": {
+            "items": {
+              "$ref": "#/components/schemas/CommentSourceAnchor"
+            },
+            "title": "Source Anchors",
+            "type": "array"
+          },
+          "timeline_sec": {
+            "minimum": 0.0,
+            "title": "Timeline Sec",
+            "type": "number"
+          }
+        },
+        "required": [
+          "char_start",
+          "char_end",
+          "original_text",
+          "timeline_sec"
+        ],
+        "title": "CommentTimeMention",
+        "type": "object"
+      },
       "CorrectTranscriptPhraseCommand": {
         "properties": {
           "causation_id": {
@@ -20795,6 +20852,13 @@
             },
             "maxItems": 256,
             "title": "Source Anchors",
+            "type": "array"
+          },
+          "time_mentions": {
+            "items": {
+              "$ref": "#/components/schemas/CommentTimeMention"
+            },
+            "title": "Time Mentions",
             "type": "array"
           },
           "timeline_end": {

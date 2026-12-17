@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from podcast_mcp.edits.chapter_rules import collapse_shared_seconds
 from podcast_mcp.edits.comment_anchors import sync_comment_anchors
+from podcast_mcp.edits.comment_time_mentions import remap_removed_mentions_for_cut
 from podcast_mcp.engines.envelope_fades import shift_fade_point_id
 from podcast_mcp.models import (
     ChapterMarker,
@@ -81,6 +82,11 @@ def remap_comments_for_cut(
 ) -> list[TimelineComment]:
     out: list[TimelineComment] = []
     for c in comments:
+        mentions = (
+            remap_removed_mentions_for_cut(c.time_mentions, [(cut_start, cut_end)])
+            if c.time_mentions
+            else c.time_mentions
+        )
         remapped = remap_interval_for_cut(c.timeline_start, c.timeline_end, cut_start, cut_end)
         if remapped is None:
             if c.source_anchors or c.audio_removed:
@@ -91,6 +97,7 @@ def remap_comments_for_cut(
                             "timeline_end": None,
                             "timeline_spans": [],
                             "audio_removed": True,
+                            "time_mentions": mentions,
                         }
                     )
                 )
@@ -100,6 +107,7 @@ def remap_comments_for_cut(
                 update={
                     "timeline_start": remapped.start,
                     "timeline_end": remapped.end,
+                    "time_mentions": mentions,
                 }
             )
         )
@@ -255,6 +263,16 @@ def shift_review_anchors_for_insert(
                     r
                     for span in c.timeline_spans
                     if (r := _shifted_range(span, at_time, duration_sec))
+                ],
+                "time_mentions": [
+                    m.model_copy(
+                        update={
+                            "timeline_sec": max(
+                                0.0, start_after_insert(m.timeline_sec, at_time, duration_sec)
+                            )
+                        }
+                    )
+                    for m in c.time_mentions
                 ],
             }
         )
@@ -448,12 +466,23 @@ def remap_review_anchors_for_replace(
             )
             if span_moved.end is not None and span_moved.end > span_moved.start + _EPS:
                 spans.append(RangeInterval(start=span_moved.start, end=span_moved.end))
+        mentions = [
+            m.model_copy(
+                update={
+                    "timeline_sec": remap_interval_for_replace(
+                        m.timeline_sec, None, from_sec, to_sec, new_length
+                    ).start
+                }
+            )
+            for m in comment.time_mentions
+        ]
         comments.append(
             comment.model_copy(
                 update={
                     "timeline_start": moved.start,
                     "timeline_end": moved.end,
                     "timeline_spans": spans,
+                    "time_mentions": mentions,
                 }
             )
         )

@@ -24,6 +24,7 @@ type MarkerKindProps =
       time: string;
       /** The end of a range comment, as a fraction of the lane. It draws the span bar. */
       to?: number;
+      audioRemoved?: boolean;
     }
   | {
       kind: "clip";
@@ -77,7 +78,7 @@ function nameOf(props: MarkerProps): string {
     case "chapter":
       return `Chapter ${props.title}, ${props.time}`;
     case "comment":
-      return `Comment by ${props.author}, ${props.time}`;
+      return `Comment by ${props.author}, ${props.time}${props.audioRemoved ? ", audio removed" : ""}`;
     case "clip":
       return `Clip idea ${props.title}, ${props.proposed ? "proposed" : "approved"}, ${props.time}`;
     case "stack":
@@ -91,7 +92,10 @@ function tipLines(props: MarkerProps): { title: string; time: string } | null {
     case "clip":
       return { title: props.title, time: props.time };
     case "comment":
-      return { title: props.author, time: props.time };
+      return {
+        title: props.author,
+        time: props.audioRemoved ? `${props.time} · Audio removed` : props.time,
+      };
     case "stack":
       return null;
   }
@@ -171,6 +175,9 @@ export function Marker(props: MarkerProps) {
       data-stacked={stacked || undefined}
       data-proposed={
         props.kind === "clip" && props.proposed ? "true" : undefined
+      }
+      data-audio-removed={
+        props.kind === "comment" && props.audioRemoved ? "true" : undefined
       }
       style={style}
       {...handlers}

@@ -582,9 +582,14 @@ export function commentEntriesOf(
             ? kept.get(c.id) === "sending"
               ? "Sending…"
               : "Waiting to send"
-            : replies > 0
-              ? `${replies} ${replies === 1 ? "reply" : "replies"}`
-              : undefined,
+            : [
+                c.audio_removed ? "Audio removed" : null,
+                replies > 0
+                  ? `${replies} ${replies === 1 ? "reply" : "replies"}`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ") || undefined,
         },
         card: {
           title: `Comment from ${c.author}`,
@@ -594,6 +599,7 @@ export function commentEntriesOf(
             time,
             body: c.body,
             replies,
+            ...(c.audio_removed ? { audioRemoved: true } : {}),
           },
         },
       },

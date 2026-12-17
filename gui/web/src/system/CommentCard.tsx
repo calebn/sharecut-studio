@@ -1,5 +1,8 @@
 import { useId } from "react";
+import { hasVerifiedTimeMentions } from "../comments/commentTimeMentions";
+import type { CommentTimeMention } from "../types/project";
 import { Avatar, Button } from "../ui";
+import { CommentText } from "./CommentText";
 import { Composer, type ComposerProps } from "./Composer";
 import { type AnchorSpan, formatAnchor } from "./composerAnchor";
 import { StatusGlyph } from "./StatusGlyph";
@@ -11,13 +14,16 @@ export type CommentCardData = {
   author: string;
   /** Absent: a whole-episode note, with no time shown. */
   at?: AnchorSpan;
+  audioRemoved?: boolean;
   body: string;
+  timeMentions?: readonly CommentTimeMention[];
   resolved: boolean;
   resolvedBy?: string;
   replies: {
     id: string;
     author: string;
     body: string;
+    timeMentions?: readonly CommentTimeMention[];
     pending?: "queued" | "sending";
   }[];
   actions: { id: string; text: string; done: boolean; doneBy?: string }[];
@@ -51,6 +57,8 @@ export type CommentCardProps = {
   selected?: boolean;
   /** Jump the playhead to the comment's time. */
   onSelect?: () => void;
+  /** Jump to a live time mention inside comment or reply text. */
+  onSelectTime?: (sec: number) => void;
   /** Absent: no Resolve or Reopen. The caller owns the Undo toast. */
   onResolve?: (resolved: boolean) => void;
   /** Absent: action items render as a static list. */
@@ -79,6 +87,7 @@ export function CommentCard({
   pending,
   selected = false,
   onSelect,
+  onSelectTime,
   onResolve,
   onToggleAction,
   reply,
@@ -87,36 +96,56 @@ export function CommentCard({
   const settled = pending === undefined;
   const canResolve = settled && onResolve !== undefined;
   const canToggle = settled && onToggleAction !== undefined;
+  const hasInteractiveBodyChips =
+    onSelectTime !== undefined &&
+    hasVerifiedTimeMentions(c.body, c.timeMentions);
+  const splitBody = onSelect !== undefined && hasInteractiveBodyChips;
+  const byRow = (
+    <span className="sys-comment-by">
+      <span className="sys-comment-author">{c.author}</span>
+      {c.at ? (
+        <span className="sys-mono sys-comment-time">
+          {onSelect ? <SystemIcon name="play" size={12} /> : null}
+          {formatAnchor(c.at)}
+        </span>
+      ) : null}
+      {c.audioRemoved ? (
+        <span className="sys-comment-audio-removed sys-tone-warning">
+          Audio removed
+        </span>
+      ) : null}
+      {pending ? (
+        <span
+          className={`sys-comment-pending sys-tone-${pending.state === "queued" ? "warning" : "danger"}`}
+        >
+          <StatusGlyph state={pending.state} size={14} text={false} />
+          {
+            PENDING_TEXT[
+              pending.state === "queued" && pending.sending
+                ? "sending"
+                : pending.state
+            ]
+          }
+        </span>
+      ) : null}
+    </span>
+  );
   const head = (
     <>
       <span aria-hidden="true">
         <Avatar name={c.author} size="sm" />
       </span>
       <span className="sys-comment-text">
-        <span className="sys-comment-by">
-          <span className="sys-comment-author">{c.author}</span>
-          {c.at ? (
-            <span className="sys-mono sys-comment-time">
-              {onSelect ? <SystemIcon name="play" size={12} /> : null}
-              {formatAnchor(c.at)}
-            </span>
-          ) : null}
-          {pending ? (
-            <span
-              className={`sys-comment-pending sys-tone-${pending.state === "queued" ? "warning" : "danger"}`}
-            >
-              <StatusGlyph state={pending.state} size={14} text={false} />
-              {
-                PENDING_TEXT[
-                  pending.state === "queued" && pending.sending
-                    ? "sending"
-                    : pending.state
-                ]
-              }
-            </span>
-          ) : null}
-        </span>
-        <span className="sys-comment-body">{c.body}</span>
+        {byRow}
+        {splitBody ? null : (
+          <span className="sys-comment-body">
+            <CommentText
+              text={c.body}
+              mentions={c.timeMentions}
+              onSelectTime={onSelectTime}
+            />
+          </span>
+        )}
       </span>
     </>
   );
@@ -125,6 +154,7 @@ export function CommentCard({
       className="sys-comment"
       data-selected={selected || undefined}
       data-resolved={c.resolved || undefined}
+      data-audio-removed={c.audioRemoved || undefined}
       data-pending={pending?.state}
     >
       {onSelect ? (
@@ -139,6 +169,15 @@ export function CommentCard({
       ) : (
         <div className="sys-comment-main">{head}</div>
       )}
+      {splitBody ? (
+        <div className="sys-comment-body sys-comment-body--split">
+          <CommentText
+            text={c.body}
+            mentions={c.timeMentions}
+            onSelectTime={onSelectTime}
+          />
+        </div>
+      ) : null}
       {pending?.state === "queued" && pending.onDontSend ? (
         <div className="sys-comment-retry">
           <Button
@@ -193,7 +232,13 @@ export function CommentCard({
           {c.replies.map((r) => (
             <li key={r.id}>
               <span className="sys-comment-author">{r.author}</span>
-              <span className="sys-comment-body">{r.body}</span>
+              <span className="sys-comment-body">
+                <CommentText
+                  text={r.body}
+                  mentions={r.timeMentions}
+                  onSelectTime={onSelectTime}
+                />
+              </span>
               {r.pending ? (
                 <>
                   <span className="sys-comment-pending sys-tone-warning">

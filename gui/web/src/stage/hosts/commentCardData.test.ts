@@ -35,4 +35,42 @@ describe("commentCardOf", () => {
     );
     expect(note.at).toEqual({ start: 0, end: 600 });
   });
+
+  it("preserves audioRemoved, separates root/reply timeMentions, and keeps time when audio_removed", () => {
+    const card = commentCardOf(
+      sampleComment({
+        timeline_start: 0,
+        timeline_end: 600,
+        audio_removed: true,
+        body: "See 0:05",
+        replies: [
+          { id: "r1", author: "Sam", body: "And 0:10", created_at: "" },
+        ],
+        time_mentions: [
+          {
+            char_start: 4,
+            char_end: 8,
+            original_text: "0:05",
+            reply_id: null,
+            timeline_sec: 4,
+          },
+          {
+            char_start: 4,
+            char_end: 8,
+            original_text: "0:10",
+            reply_id: "r1",
+            timeline_sec: 9,
+          },
+        ],
+      }),
+      false,
+      600,
+    );
+    expect(card.audioRemoved).toBe(true);
+    expect(card.at).toEqual({ start: 0, end: 600 });
+    expect(card.timeMentions?.map((m) => m.original_text)).toEqual(["0:05"]);
+    expect(card.replies[0]?.timeMentions?.map((m) => m.original_text)).toEqual([
+      "0:10",
+    ]);
+  });
 });

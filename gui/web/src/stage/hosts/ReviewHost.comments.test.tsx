@@ -1370,4 +1370,67 @@ describe("Review host comments", () => {
     mount();
     expect(screen.getByRole("button", { name: "Comments, 2" })).toBeVisible();
   });
+
+  it("updates live time chips and Audio removed badge after a cut snapshot and lets host resolve", async () => {
+    const withMentions = sampleComment({
+      id: "cm",
+      author: "Rosa",
+      body: "Check 0:30 before cut",
+      timeline_start: 30,
+      time_mentions: [
+        {
+          char_start: 6,
+          char_end: 10,
+          original_text: "0:30",
+          reply_id: null,
+          timeline_sec: 30,
+          audio_removed: false,
+        },
+      ],
+    });
+    mount([withMentions], "cm");
+    const chip = screen.getByRole("button", { name: "Jump to 0:30" });
+    await userEvent.click(chip);
+    await waitFor(() => expect(useDawStore.getState().playheadSec).toBe(28));
+    expect(useDawStore.getState().playUntilSec).toBe(32);
+
+    // Server cut removes comment audio and shifts mention time via snapshot
+    const afterCut = sampleComment({
+      id: "cm",
+      author: "Rosa",
+      body: "Check 0:30 before cut",
+      timeline_start: 20,
+      audio_removed: true,
+      time_mentions: [
+        {
+          char_start: 6,
+          char_end: 10,
+          original_text: "0:30",
+          reply_id: null,
+          timeline_sec: 20,
+          audio_removed: true,
+        },
+      ],
+    });
+    server.comments = [afterCut];
+    act(() => {
+      applyDocumentSnapshot({
+        server_seq: (server.seq += 1),
+        project: projectOf(),
+      });
+    });
+
+    const card = screen.getByRole("article");
+    expect(within(card).getAllByText("Audio removed").length).toBeGreaterThan(
+      0,
+    );
+    expect(
+      within(card).getByRole("button", { name: "Jump to 0:20, Audio removed" }),
+    ).toHaveAttribute("data-audio-removed", "true");
+
+    await userEvent.click(
+      within(card).getByRole("button", { name: "Resolve" }),
+    );
+    await waitFor(() => expect(sent("ResolveComment")).toHaveLength(1));
+  });
 });

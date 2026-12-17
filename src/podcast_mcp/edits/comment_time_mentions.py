@@ -1,0 +1,189 @@
+"""Source-anchored live timestamp mentions inside comment and reply text (#3127)."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping, Sequence
+
+from podcast_mcp.edits.comment_anchors import (
+    anchor_interval_to_sources,
+    resolve_point_anchors,
+)
+from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.models import CommentReply, CommentTimeMention, EpisodeProject
+
+# Match standalone m:ss, mm:ss, or h:mm:ss timestamps; reject AM/PM, decimals,
+# version numbers, and colon-adjacent strings (e.g. URLs/ports).
+_TIMESTAMP_RE = re.compile(
+    r"(?<![\w.:/])"
+    r"(?:(?P<hours>\d{1,2}):(?P<h_minutes>[0-5]\d):(?P<h_seconds>[0-5]\d)"
+    r"|(?P<minutes>\d{1,2}):(?P<seconds>[0-5]\d))"
+    r"(?![\w:/]|\.\d)"
+    r"(?!\s*[ap]\.?m\.?(?!\w))",
+    re.IGNORECASE,
+)
+
+
+def _match_seconds(match: re.Match[str]) -> float:
+    hours_raw = match.group("hours")
+    if hours_raw is not None:
+        hours = int(hours_raw)
+        minutes = int(match.group("h_minutes"))
+        seconds = int(match.group("h_seconds"))
+        return float(hours * 3600 + minutes * 60 + seconds)
+    minutes = int(match.group("minutes"))
+    seconds = int(match.group("seconds"))
+    return float(minutes * 60 + seconds)
+
+
+def _mention_matches_text(
+    mention: CommentTimeMention, body: str, reply_bodies: Mapping[str, str]
+) -> bool:
+    target = body if mention.reply_id is None else reply_bodies.get(mention.reply_id)
+    if target is None or mention.char_end > len(target):
+        return False
+    return target[mention.char_start : mention.char_end] == mention.original_text
+
+
+def extract_comment_time_mentions(
+    project: EpisodeProject,
+    body: str,
+    *,
+    timeline: SessionTimeline | None = None,
+    reply_id: str | None = None,
+) -> list[CommentTimeMention]:
+    """Parse standalone timestamps in ``body`` and keep those backed by source audio."""
+    if not body:
+        return []
+    tl = timeline or SessionTimeline(project)
+    mentions: list[CommentTimeMention] = []
+    for match in _TIMESTAMP_RE.finditer(body):
+        sec = _match_seconds(match)
+        anchors = anchor_interval_to_sources(
+            project,
+            sec,
+            None,
+            track_ids=[],
+            timeline=tl,
+        )
+        if not anchors:
+            continue
+        mentions.append(
+            CommentTimeMention(
+                char_start=match.start(),
+                char_end=match.end(),
+                original_text=match.group(0),
+                reply_id=reply_id,
+                timeline_sec=sec,
+                audio_removed=False,
+                source_anchors=anchors,
+            )
+        )
+    return mentions
+
+
+def resolve_comment_time_mentions(
+    tl: SessionTimeline,
+    body: str,
+    replies: Sequence[CommentReply],
+    mentions: Sequence[CommentTimeMention],
+) -> list[CommentTimeMention]:
+    """Project valid ``mentions`` onto the current ``SessionTimeline``."""
+    if not mentions:
+        return []
+    reply_bodies = {reply.id: reply.body for reply in replies}
+    resolved: list[CommentTimeMention] = []
+    for mention in mentions:
+        if not _mention_matches_text(mention, body, reply_bodies):
+            continue
+        if not mention.source_anchors:
+            resolved.append(mention)
+            continue
+        hits = resolve_point_anchors(tl, mention.source_anchors)
+        if hits:
+            new_sec = round(min(hits), 6)
+            if mention.audio_removed or mention.timeline_sec != new_sec:
+                resolved.append(
+                    mention.model_copy(update={"timeline_sec": new_sec, "audio_removed": False})
+                )
+            else:
+                resolved.append(mention)
+        elif not mention.audio_removed:
+            resolved.append(mention.model_copy(update={"audio_removed": True}))
+        else:
+            resolved.append(mention)
+    return resolved
+
+
+def remap_removed_mentions_for_cut(
+    mentions: Sequence[CommentTimeMention],
+    cuts: Sequence[tuple[float, float]],
+) -> list[CommentTimeMention]:
+    """Pin removed time mentions at the cut point and shift later/existing pins across cuts."""
+    if not mentions or not cuts:
+        return list(mentions)
+    from podcast_mcp.edits.comment_remap import remap_interval_for_cut
+
+    out = list(mentions)
+    for cut_start, cut_end in sorted(cuts, key=lambda r: r[0], reverse=True):
+        next_out: list[CommentTimeMention] = []
+        for mention in out:
+            remapped = remap_interval_for_cut(mention.timeline_sec, None, cut_start, cut_end)
+            if remapped is None:
+                if mention.source_anchors or mention.audio_removed:
+                    next_out.append(
+                        mention.model_copy(
+                            update={"timeline_sec": max(0.0, cut_start), "audio_removed": True}
+                        )
+                    )
+                else:
+                    next_out.append(mention)
+            else:
+                next_out.append(mention.model_copy(update={"timeline_sec": remapped.start}))
+        out = next_out
+    return out
+
+
+def reanchor_mentions_for_replace(
+    project: EpisodeProject,
+    tl: SessionTimeline,
+    body: str,
+    replies: Sequence[CommentReply],
+    mentions: Sequence[CommentTimeMention],
+) -> list[CommentTimeMention]:
+    """Rebind removed ``mentions`` onto replacement audio at their remapped timeline position."""
+    if not mentions:
+        return []
+    reply_bodies = {reply.id: reply.body for reply in replies}
+    out: list[CommentTimeMention] = []
+    for mention in mentions:
+        if not _mention_matches_text(mention, body, reply_bodies):
+            continue
+        if not (mention.source_anchors or mention.audio_removed):
+            out.append(mention)
+            continue
+        hits = resolve_point_anchors(tl, mention.source_anchors) if mention.source_anchors else []
+        if hits:
+            new_sec = round(min(hits), 6)
+            out.append(
+                mention.model_copy(update={"timeline_sec": new_sec, "audio_removed": False})
+                if mention.audio_removed or mention.timeline_sec != new_sec
+                else mention
+            )
+            continue
+        anchors = anchor_interval_to_sources(
+            project,
+            mention.timeline_sec,
+            None,
+            track_ids=[],
+            timeline=tl,
+        )
+        out.append(
+            mention.model_copy(
+                update={
+                    "source_anchors": anchors,
+                    "audio_removed": not anchors,
+                }
+            )
+        )
+    return out

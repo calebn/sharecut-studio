@@ -1614,6 +1614,21 @@ describe("commentEntriesOf", () => {
     expect(entry?.content.row.time).toBe("Unplaced");
     expect(entry?.item.at).toBe(Number.POSITIVE_INFINITY);
   });
+
+  it("marks audio_removed on row value and decision card comment", () => {
+    const entries = commentEntriesOf([
+      at("a", 5, { audio_removed: true }),
+      at("b", 9, {
+        audio_removed: true,
+        replies: [{ id: "r1", body: "Ok", author: "Sam", created_at: "" }],
+      }),
+    ]);
+    expect(entries.map((e) => e.content.row.value)).toEqual([
+      "Audio removed",
+      "Audio removed · 1 reply",
+    ]);
+    expect(entries[0]?.content.card.comment?.audioRemoved).toBe(true);
+  });
 });
 
 describe("sessionEntriesOf", () => {

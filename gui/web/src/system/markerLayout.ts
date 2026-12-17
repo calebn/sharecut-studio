@@ -14,6 +14,7 @@ export type LaneMarker =
       start: number;
       end?: number;
       author: string;
+      audioRemoved?: boolean;
     }
   | {
       kind: "clip";

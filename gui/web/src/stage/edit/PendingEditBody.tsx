@@ -26,6 +26,7 @@ import {
   pendingDecisionBusy,
   registerPendingDecider,
 } from "../../commands/pendingDecision";
+import { seekTransport } from "../../commands/seek";
 import { useCommentActions } from "../../comments";
 import { keptLine } from "../../comments/keptLine";
 import { useProjectMutation } from "../../hooks/useProjectMutation";
@@ -709,6 +710,7 @@ export function PendingEditBody({
                   thread.resolved,
                   project?.timeline_duration_sec ?? Number.NaN,
                 )}
+                onSelectTime={(sec) => void seekTransport(sec, null)}
                 onResolve={
                   canApply ? (next) => void resolve(thread, next) : undefined
                 }

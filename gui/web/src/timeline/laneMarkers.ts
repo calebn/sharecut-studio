@@ -45,6 +45,7 @@ export function laneMarkers(input: {
         ? { end: comment.timeline_end }
         : {}),
       author: comment.author,
+      ...(comment.audio_removed ? { audioRemoved: true } : {}),
     });
   return out;
 }

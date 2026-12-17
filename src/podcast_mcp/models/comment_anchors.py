@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
-from pydantic import BaseModel, Field, SerializerFunctionWrapHandler
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_validator
 
 if TYPE_CHECKING:
     from podcast_mcp.models.episode import TimelineComment
@@ -19,6 +19,26 @@ class CommentSourceAnchor(BaseModel):
     source_end: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
+class CommentTimeMention(BaseModel):
+    """Source-anchored live timestamp mention inside a comment or reply body (#3127)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    char_start: int = Field(ge=0)
+    char_end: int = Field(gt=0)
+    original_text: str = Field(min_length=1)
+    reply_id: str | None = None
+    timeline_sec: float = Field(ge=0.0, allow_inf_nan=False)
+    audio_removed: bool = False
+    source_anchors: list[CommentSourceAnchor] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _check_char_span(self) -> Self:
+        if self.char_end <= self.char_start:
+            raise ValueError("char_end must be > char_start")
+        return self
+
+
 def omit_anchors(
     comment: TimelineComment, handler: SerializerFunctionWrapHandler
 ) -> dict[str, Any]:
@@ -30,4 +50,6 @@ def omit_anchors(
         data.pop("anchored_revision", None)
     if not comment.audio_removed:
         data.pop("audio_removed", None)
+    if not comment.time_mentions:
+        data.pop("time_mentions", None)
     return data

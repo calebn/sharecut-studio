@@ -409,6 +409,17 @@ export interface CommentSourceAnchor {
   source_end?: number | null;
 }
 
+/** Source-anchored live timestamp mention inside a comment or reply body (#3127). */
+export interface CommentTimeMention {
+  char_start: number;
+  char_end: number;
+  original_text: string;
+  reply_id?: string | null;
+  timeline_sec: number;
+  audio_removed?: boolean;
+  source_anchors?: Array<CommentSourceAnchor>;
+}
+
 export interface Credit {
   name: string;
   role: string;
@@ -3321,6 +3332,7 @@ export interface TimelineComment {
   source_anchors?: Array<CommentSourceAnchor>;
   anchored_revision?: string | null;
   audio_removed?: boolean;
+  time_mentions?: Array<CommentTimeMention>;
   action_items?: Array<CommentActionItem>;
   replies?: Array<CommentReply>;
   resolved?: boolean;

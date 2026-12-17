@@ -12,6 +12,7 @@ from podcast_mcp.edits.comment_anchors import (
     current_project_revision,
     resolve_comment_from_anchors,
 )
+from podcast_mcp.edits.comment_time_mentions import extract_comment_time_mentions
 from podcast_mcp.models import (
     CommentActionItem,
     CommentReply,
@@ -149,6 +150,7 @@ def add_comment(
         timeline_spans=spans,
         track_ids=tracks,
     )
+    time_mentions = extract_comment_time_mentions(project, text)
     comment = TimelineComment(
         id=cid,
         body=text,
@@ -161,6 +163,7 @@ def add_comment(
         source_anchors=source_anchors,
         anchored_revision=current_project_revision(project),
         audio_removed=False,
+        time_mentions=time_mentions,
         action_items=items,
         review_version_id=review_version_id or project.review.active_version_id,
         edit_decision_id=linked,
@@ -206,6 +209,10 @@ def update_comment(
     prev_anchor_key = (list(live.track_ids), live.timeline_start, live.timeline_end)
     if body is not None:
         comment.body = _require_body(body)
+        reply_mentions = [m for m in comment.time_mentions if m.reply_id is not None]
+        comment.time_mentions = (
+            extract_comment_time_mentions(project, comment.body) + reply_mentions
+        )
     if track_ids is not None:
         comment.track_ids = _validate_tracks(project, track_ids)
     start_val = live.timeline_start if timeline_start is None else timeline_start
@@ -338,6 +345,9 @@ def add_reply(
         created_at=_now_iso(),
     )
     comment.replies.append(reply)
+    reply_mentions = extract_comment_time_mentions(project, text, reply_id=reply.id)
+    if reply_mentions:
+        comment.time_mentions.extend(reply_mentions)
     comment.updated_at = _now_iso()
     return reply
 

@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.18" },
+    "version": { "const": "2.19" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -1608,6 +1608,23 @@
         "source_end": { "type": ["number", "null"], "minimum": 0 }
       }
     },
+    "CommentTimeMention": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["char_start", "char_end", "original_text", "timeline_sec"],
+      "properties": {
+        "char_start": { "type": "integer", "minimum": 0 },
+        "char_end": { "type": "integer", "minimum": 1 },
+        "original_text": { "type": "string", "minLength": 1 },
+        "reply_id": { "type": ["string", "null"] },
+        "timeline_sec": { "type": "number", "minimum": 0 },
+        "audio_removed": { "type": "boolean" },
+        "source_anchors": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/CommentSourceAnchor" }
+        }
+      }
+    },
     "TimelineComment": {
       "type": "object",
       "required": ["id", "body", "author", "created_at", "timeline_start"],
@@ -1627,6 +1644,10 @@
         },
         "anchored_revision": { "type": ["string", "null"] },
         "audio_removed": { "type": "boolean" },
+        "time_mentions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/CommentTimeMention" }
+        },
         "action_items": {
           "type": "array",
           "items": { "$ref": "#/$defs/CommentActionItem" }

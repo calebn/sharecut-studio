@@ -304,6 +304,23 @@ export interface CommentReply {
   created_at: string;
 }
 
+export interface CommentSourceAnchor {
+  track_id: string;
+  source_id?: string | null;
+  source_start: number;
+  source_end?: number | null;
+}
+
+export interface CommentTimeMention {
+  char_start: number;
+  char_end: number;
+  original_text: string;
+  reply_id?: string | null;
+  timeline_sec: number;
+  audio_removed?: boolean;
+  source_anchors?: CommentSourceAnchor[];
+}
+
 export interface TimelineComment {
   timeline_spans?: TimelineSpan[];
   id: string;
@@ -314,6 +331,10 @@ export interface TimelineComment {
   timeline_start: number;
   timeline_end: number | null;
   track_ids: string[];
+  source_anchors?: CommentSourceAnchor[];
+  anchored_revision?: string | null;
+  audio_removed?: boolean;
+  time_mentions?: CommentTimeMention[];
   action_items: CommentActionItem[];
   replies: CommentReply[];
   resolved: boolean;

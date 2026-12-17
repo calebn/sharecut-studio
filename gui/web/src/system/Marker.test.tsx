@@ -192,4 +192,28 @@ describe("Marker", () => {
       "--sys-marker-at": "0.25",
     });
   });
+
+  it("marks an audio-removed comment pin in its name, attribute, and tip", () => {
+    const { container } = render(
+      <Marker
+        kind="comment"
+        author="Maya"
+        time="12:04"
+        at={0.2}
+        audioRemoved
+        onSelect={onSelect}
+      />,
+    );
+    expect(container.querySelector(".sys-marker")).toHaveAttribute(
+      "data-audio-removed",
+      "true",
+    );
+    const btn = screen.getByRole("button", {
+      name: "Comment by Maya, 12:04, audio removed",
+    });
+    fireEvent.pointerEnter(btn, { pointerType: "mouse" });
+    expect(screen.getByRole("tooltip")).toHaveTextContent(
+      "Maya12:04 · Audio removed",
+    );
+  });
 });

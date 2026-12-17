@@ -303,6 +303,7 @@ const MarkerItem = memo(function MarkerItem({
           author={marker.author}
           time={time}
           to={isRange(marker) ? to : undefined}
+          audioRemoved={marker.audioRemoved}
           {...shared}
         />
       );

@@ -21,7 +21,7 @@ if TYPE_CHECKING:
         TranscriptWord,
     )
 
-SUPPORTED_PROJECT_VERSION = "2.18"
+SUPPORTED_PROJECT_VERSION = "2.19"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -130,6 +130,11 @@ def _add_comment_source_anchors(data: dict[str, Any]) -> None:
     del data
 
 
+def _add_comment_time_mentions(data: dict[str, Any]) -> None:
+    """2.18 to 2.19: ``TimelineComment.time_mentions`` defaults to empty list and omits when empty (#3127)."""
+    del data
+
+
 # One entry per released format: the version it moves to, and the edit that moves a document
 # there. Shared by `podcast episode upgrade` and the in-memory migration in `load_project`.
 STEPS: dict[str, tuple[str, Step]] = {
@@ -151,6 +156,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.15": ("2.16", _add_clip_auto_reduction),
     "2.16": ("2.17", _add_deliver_skip_and_version_edit_head),
     "2.17": ("2.18", _add_comment_source_anchors),
+    "2.18": ("2.19", _add_comment_time_mentions),
 }
 
 

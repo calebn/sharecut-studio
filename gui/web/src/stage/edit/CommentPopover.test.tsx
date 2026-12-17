@@ -349,4 +349,33 @@ describe("the comment popover placement", () => {
     expect(popover.style.visibility).toBe("");
     expect(popover.style.top).toBe("34px");
   });
+
+  it("renders Audio removed badge and live time chip inside the comment popover", async () => {
+    stubViewportShell("desktop");
+    openComment(
+      sampleComment({
+        body: "Jump to 0:25 here",
+        timeline_start: 20,
+        audio_removed: true,
+        time_mentions: [
+          {
+            char_start: 8,
+            char_end: 12,
+            original_text: "0:25",
+            reply_id: null,
+            timeline_sec: 22,
+            audio_removed: false,
+          },
+        ],
+      }),
+    );
+    render(<EditWorkspace />);
+    await inspect();
+    const popover = screen.getByRole("dialog", { name: "Comment" });
+    expect(within(popover).getByText("Audio removed")).toBeVisible();
+    const chip = within(popover).getByRole("button", { name: "Jump to 0:22" });
+    await userEvent.click(chip);
+    expect(useDawStore.getState().playheadSec).toBe(22);
+    await expectNoA11yViolations(popover);
+  });
 });
