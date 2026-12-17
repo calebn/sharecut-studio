@@ -164,6 +164,69 @@ def test_project_basis_tracks_selected_secondary_recording(workspace, monkeypatc
     assert second.render_hashes["host"] != first.render_hashes["host"]
 
 
+def _recording_project(workspace):
+    project = workspace.project
+    project.sources = [
+        SourceRecording(id="take-a", path="raw/take-a.wav"),
+        SourceRecording(id="take-b", path="raw/take-b.wav"),
+    ]
+    project.clips = [
+        Clip(
+            id=cid,
+            track_id="host",
+            source_id=source,
+            source_start=0.0,
+            source_end=1.0,
+            timeline_start=float(index * 2),
+        )
+        for index, (cid, source) in enumerate(
+            [("c1", "take-a"), ("c2", "take-b"), ("c3", "take-a")]
+        )
+    ]
+    return project
+
+
+def _host_key(project):
+    return pv.project_basis(project, load_defaults()).render_hashes["host"]
+
+
+def test_basis_key_changes_when_a_clip_swaps_to_a_take_already_on_the_track(workspace):
+    project = _recording_project(workspace)
+    before = _host_key(project)
+
+    project.clips[0].source_id = "take-b"
+
+    assert _host_key(project) != before
+
+
+def test_basis_key_changes_when_a_clip_is_added_on_an_existing_take(workspace):
+    project = _recording_project(workspace)
+    before = _host_key(project)
+
+    project.clips.append(
+        Clip(
+            id="c4",
+            track_id="host",
+            source_id="take-a",
+            source_start=1.0,
+            source_end=2.0,
+            timeline_start=6.0,
+        )
+    )
+
+    assert _host_key(project) != before
+
+
+def test_basis_key_ignores_trim_and_move_of_a_recording_clip(workspace):
+    project = _recording_project(workspace)
+    before = _host_key(project)
+
+    project.clips[0].source_end = 0.6
+    project.clips[1].timeline_start = 9.0
+
+    assert _host_key(project) == before
+
+
 def test_project_basis_tracks_selected_restored_clip_id(workspace, monkeypatch):
     clip = _choice(workspace, clip_id="first")
     project = workspace.project

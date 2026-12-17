@@ -887,8 +887,11 @@ for the same accepted hash. Occurrence artifacts always use immutable authentica
 
 Every manifest carries its project basis and generation, including projects without occurrence
 artifacts. The guest retains timeline ownership on loading or playback failure so an older WAV
-cannot play in place of the displayed project or its Restore choices. A changed project basis
-invalidates playback until its matching manifest arrives.
+cannot play in place of the displayed project or its Restore choices. A live guest matches
+a manifest on the artifact key, the basis's render hashes alone (clip placement, fades, gains and
+joins are left out), so a layout-only change reschedules in place from the new clip rows. An artifact
+change fetches the new manifest while the old schedule keeps playing, then swaps at the playhead.
+Playback stops only on a failed fetch or a manifest that still mismatches after 10 s.
 An unknown probe result or a previously allowed origin that later blocks browser fetches can
 still stop guest playback. These failures retain proxy ownership and show an audio error.
 

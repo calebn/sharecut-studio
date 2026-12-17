@@ -1715,7 +1715,7 @@ describe("useProxyTransport", () => {
     await act(async () => {});
 
     expect(useDawStore.getState().playheadSec).toBe(21);
-    expect(engine.seek).toHaveBeenLastCalledWith(21);
+    expect(engine.setSnapshot.mock.lastCall?.[1]).toEqual({ seekSec: 21 });
     expect(useDawStore.getState().isPlaying).toBe(true);
     expect(engine.pause).not.toHaveBeenCalled();
     expect(useDawStore.getState().audioError).toBeNull();
@@ -1724,6 +1724,19 @@ describe("useProxyTransport", () => {
     expect(snapshot.clipsByTrack.host.map((c: { id: string }) => c.id)).toEqual(
       ["c1-a", "c1-b"],
     );
+  });
+
+  it("keeps advancing the playhead when a frame lands between a seek and its effect", async () => {
+    await playGuestAt(26);
+    const tick = frames.at(-1);
+    frames.length = 0;
+    act(() => {
+      useDawStore.getState().setProject(guestEdit.cut());
+      tick?.(0);
+    });
+    await act(async () => {});
+
+    expect(frames.length).toBeGreaterThan(0);
   });
 
   it("keeps playing when the host moves a clip", async () => {
@@ -2280,6 +2293,28 @@ describe("useProxyTransport", () => {
         ),
       );
       expect(loadProxyManifest).toHaveBeenCalledTimes(2);
+    });
+
+    it("keeps the full basis key for a host so a layout change refetches and a stale manifest blocks", async () => {
+      const before = guestEdit.before();
+      useDawStore.getState().hydrate(HOST_PATH, before);
+      const stale = manifestFor(before);
+      vi.mocked(loadProxyManifest).mockImplementation(async () => stale);
+      renderHook(() => useProxyTransport());
+      await ready();
+      act(() => useDawStore.getState().setIsPlaying(true));
+      const fetches = vi.mocked(loadProxyManifest).mock.calls.length;
+      engine.pause.mockClear();
+
+      act(() => useDawStore.getState().setProject(guestEdit.moved()));
+
+      await vi.waitFor(() =>
+        expect(loadProxyManifest).toHaveBeenCalledTimes(fetches + 1),
+      );
+      await vi.waitFor(() =>
+        expect(useDawStore.getState().audioError).not.toBeNull(),
+      );
+      expect(engine.pause).toHaveBeenCalled();
     });
 
     it("keeps the host coded failure message and refetches Original after proxy_generation_unavailable", async () => {
