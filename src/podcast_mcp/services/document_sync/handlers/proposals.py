@@ -6,12 +6,11 @@ from typing import Any
 from podcast_mcp.models.actor import agent_slug_of
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService
+from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 
 
 def propose_command(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
-    from podcast_mcp.services.document_sync.payloads import validate_payload
-
     author = p.get("_author")
     if agent_slug_of(author) is None:
         raise CodedPermissionError(
