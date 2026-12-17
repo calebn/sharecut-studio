@@ -879,6 +879,21 @@ test.describe("Stage shell on a phone", () => {
         return route.fulfill({ json: served });
       }
       if (
+        url.pathname === "/api/feed/grounded-copy" &&
+        route.request().method() === "GET"
+      ) {
+        return route.fulfill({
+          json: {
+            show_notes: [],
+            clip_copy: [],
+            link_callouts_detected: [],
+            approved_clips: [],
+            notes_pinned: false,
+            intro_pinned: false,
+          },
+        });
+      }
+      if (
         url.pathname === "/api/feed/edit" &&
         route.request().method() === "POST"
       ) {
