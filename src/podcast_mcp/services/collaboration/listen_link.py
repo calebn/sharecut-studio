@@ -50,7 +50,7 @@ from podcast_mcp.services.collaboration.share_registry_listen import (
     ListenConflictsError,
     NotListenLinkError,
 )
-from podcast_mcp.services.collaboration.share_results import PresentedShare
+from podcast_mcp.services.collaboration.share_results import PresentedShare, ShareRegistryRow
 from podcast_mcp.services.document_sync import SystemHistorySpec, submit_system_mutation
 from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
 from podcast_mcp.util.project_state import project_commit_lock, project_state_lock
@@ -160,11 +160,118 @@ def _clean_uncommitted(
         log.warning("Could not clean uncommitted listen version %s", created_dir, exc_info=True)
 
 
+def _live_listen_row(project: EpisodeProject) -> ShareRegistryRow | None:
+    """Newest live, usable tracked Deliver Listen row from the registry."""
+    workspace = str(project.workspace_path().resolve())
+    rows = [
+        row
+        for row in get_share_registry().list_active_for_workspace(workspace)
+        if row.get("deliver_listen") and share_is_usable(row)
+    ]
+    if not rows:
+        return None
+    rows.sort(key=lambda r: str(r.get("created_at") or ""), reverse=True)
+    return rows[0]
+
+
+def _present_listen_row(
+    ws: ProjectWorkspace,
+    row: Mapping[str, Any],
+    *,
+    public_base_url: str | None,
+    version_label: str | None = None,
+) -> PresentedShare:
+    from podcast_mcp.services.collaboration.review_versions import list_versions
+    from podcast_mcp.services.collaboration.share import ShareService, present_share
+
+    service = ShareService(ws)
+    vid = str(row.get("review_version_id") or "")
+    label = version_label
+    if label is None:
+        label = next((v.label for v in list_versions(ws.project) if v.id == vid), None)
+    older = listen_link_is_older(ws.project, vid)
+    presented = present_share(
+        row,
+        public_base_url=public_base_url,
+        version_label=label,
+        older=older,
+    )
+    warnings = [*service._object_store_warnings(row, public_base_url), *service._online_warnings()]
+    if warnings:
+        presented["warnings"] = warnings
+    return presented
+
+
+def _live_listen_version(
+    persisted: EpisodeProject,
+    existing_listen_fn: Callable[[EpisodeProject], ShareRegistryRow | None] | None,
+    on_existing_listen: Callable[[ShareRegistryRow], None] | None,
+    fallback: ReviewMixVersion | None = None,
+) -> ReviewMixVersion | None:
+    if existing_listen_fn is None or (live := existing_listen_fn(persisted)) is None:
+        return None
+    if on_existing_listen is not None:
+        on_existing_listen(live)
+    for ver in persisted.review.versions:
+        if ver.id == live["review_version_id"]:
+            return ver
+    return persisted.review.versions[-1] if fallback is None else fallback
+
+
+def _commit_staged_listen_version(
+    ws: ProjectWorkspace,
+    *,
+    ver: ReviewMixVersion,
+    recorded: tuple[Path, DirectoryIdentity],
+    media_identity: MediaIdentity,
+    current: ExportRenderEvidence,
+    handle_failure: Callable[[RollbackOutcome], None],
+    on_committed: Callable[[Path], None],
+) -> ReviewMixVersion:
+    snapshot = _build_locked_timeline_snapshot(ws)
+    _write_and_verify_stage_snapshot(recorded[0], snapshot)
+    stamped = ver.model_copy(
+        update={"label": current.finished_at, "edit_head_id": current.edit_head_id}
+    )
+    try:
+        public = promote_staged_version(
+            recorded[0], recorded[1], stamped.id, expected_media=media_identity
+        )
+    except BaseException:
+        discard_created_version(recorded[0], recorded[1])
+        discard_created_version(recorded[0].with_name(stamped.id), recorded[1])
+        raise
+    on_committed(public)
+
+    def mutate(p: EpisodeProject) -> ReviewMixVersion:
+        attach_version(p, stamped, set_active=False)
+        return stamped
+
+    committed = submit_system_mutation(
+        ws,
+        "publish listen version",
+        mutate,
+        mode="mutate",
+        client_id="system:review",
+        projection="full",
+        history=SystemHistorySpec(
+            before="before publish listen version",
+            after="after publish listen version",
+            on_failure=handle_failure,
+        ),
+    )
+    ws.reload()
+    return committed
+
+
 def get_or_publish_listen_version(
     ws: ProjectWorkspace,
     *,
     expected: ExportRenderEvidence,
     running: bool | None = None,
+    existing_listen_fn: Callable[[EpisodeProject], ShareRegistryRow | None] | None = None,
+    on_existing_listen: Callable[[ShareRegistryRow], None] | None = None,
+    on_version_ready: Callable[[EpisodeProject, ReviewMixVersion], None] | None = None,
 ) -> ReviewMixVersion:
     """Return an existing mastered version for *expected* or lazily stage & publish one under lock.
 
@@ -179,8 +286,14 @@ def get_or_publish_listen_version(
         with project_commit_lock(project):
             persisted = load_project(ws.path)
             ws.project = persisted
+            if (
+                live_ver := _live_listen_version(persisted, existing_listen_fn, on_existing_listen)
+            ) is not None:
+                return live_ver
             current = require_current_export(persisted, running=running)
             if existing := find_reusable_listen_version(persisted, current):
+                if on_version_ready is not None:
+                    on_version_ready(persisted, existing)
                 return existing
 
         defaults = ws.effective_config()
@@ -196,6 +309,10 @@ def get_or_publish_listen_version(
         def remember_ready(identity: MediaIdentity) -> None:
             nonlocal media_identity
             media_identity = identity
+
+        def remember_public(path: Path) -> None:
+            nonlocal public
+            public = path
 
         with project_state_lock(project):
             ver = stage_version(
@@ -221,6 +338,13 @@ def get_or_publish_listen_version(
                 with project_commit_lock(project):
                     persisted = load_project(ws.path)
                     ws.project = persisted
+                    if (
+                        live_ver := _live_listen_version(
+                            persisted, existing_listen_fn, on_existing_listen, ver
+                        )
+                    ) is not None:
+                        discard_created_version(recorded[0], recorded[1])
+                        return live_ver
                     current = require_current_export(persisted, running=running)
                     if ver.sha256 != current.mastered_sha256:
                         raise StaleExportError(
@@ -228,38 +352,20 @@ def get_or_publish_listen_version(
                         )
                     if winner := find_reusable_listen_version(persisted, current):
                         discard_created_version(recorded[0], recorded[1])
+                        if on_version_ready is not None:
+                            on_version_ready(persisted, winner)
                         return winner
-
-                    snapshot = _build_locked_timeline_snapshot(ws)
-                    _write_and_verify_stage_snapshot(recorded[0], snapshot)
-                    stamped = ver.model_copy(update={"edit_head_id": current.edit_head_id})
-                    try:
-                        public = promote_staged_version(
-                            recorded[0], recorded[1], stamped.id, expected_media=media_identity
-                        )
-                    except BaseException:
-                        discard_created_version(recorded[0], recorded[1])
-                        discard_created_version(recorded[0].with_name(stamped.id), recorded[1])
-                        raise
-
-                    def mutate(p: EpisodeProject) -> ReviewMixVersion:
-                        attach_version(p, stamped, set_active=False)
-                        return stamped
-
-                    committed = submit_system_mutation(
+                    committed = _commit_staged_listen_version(
                         ws,
-                        "publish listen version",
-                        mutate,
-                        mode="mutate",
-                        client_id="system:review",
-                        projection="full",
-                        history=SystemHistorySpec(
-                            before="before publish listen version",
-                            after="after publish listen version",
-                            on_failure=handle_failure,
-                        ),
+                        ver=ver,
+                        recorded=recorded,
+                        media_identity=media_identity,
+                        current=current,
+                        handle_failure=handle_failure,
+                        on_committed=remember_public,
                     )
-                    ws.reload()
+                    if on_version_ready is not None:
+                        on_version_ready(ws.project, committed)
                     return committed
             except BaseException:
                 if not failure_outcome_received:
@@ -448,6 +554,7 @@ def validate_listen_create_options(
     version_id: str | None = None,
     pin: bool = False,
     with_mcp: bool = False,
+    mcp_profile: str = "full",
     invite_emails: Any = None,
     general_access: str = "link",
     require_sign_in: bool = False,
@@ -464,6 +571,7 @@ def validate_listen_create_options(
         or bool(version_id)
         or pin
         or with_mcp
+        or (mcp_profile or "full").strip().lower() != "full"
         or has_invites
         or (general_access or "link").strip().lower() != "link"
         or require_sign_in
@@ -483,8 +591,8 @@ def create_listen_link(
     require_sign_in: bool = False,
     export_running: bool | None = None,
 ) -> PresentedShare:
-    """Create the episode's tracked Deliver Listen link from a verified current export."""
-    from podcast_mcp.services.collaboration.share import ShareService, present_share
+    """Get or create the episode's tracked Deliver Listen link from a verified current export."""
+    from podcast_mcp.services.collaboration.share import ShareService
     from podcast_mcp.services.share_auth import normalize_general_access
     from podcast_mcp.util.share_accounts import require_share_accounts_for_restricted
 
@@ -493,32 +601,44 @@ def create_listen_link(
     ga = normalize_general_access(general_access)
     require_share_accounts_for_restricted(general_access=ga, require_sign_in=require_sign_in)
 
-    if any(share_is_usable(r) and r.get("deliver_listen") for r in list_shares(ws.project)):
-        raise ListenConflictsError(
-            "This episode already has a listen link. Update it or stop sharing it first."
-        )
+    if (live := _live_listen_row(ws.project)) is not None:
+        return _present_listen_row(ws, live, public_base_url=public_base_url)
+
     evidence = require_current_export(ws.project, running=export_running)
-    ver = get_or_publish_listen_version(ws, expected=evidence, running=export_running)
     caps = capabilities_for_role("viewer", with_mcp=False)
-    row = create_listen_share(
-        ws.project,
-        review_version_id=ver.id,
-        capabilities=caps,
-        expires_at=expires_at,
-        general_access=ga,
-        require_sign_in=require_sign_in,
+    existing_winner: ShareRegistryRow | None = None
+    claimed_row: ShareRegistryRow | None = None
+
+    def remember_existing(row: ShareRegistryRow) -> None:
+        nonlocal existing_winner
+        existing_winner = row
+
+    def claim_locked(project: EpisodeProject, ver: ReviewMixVersion) -> None:
+        nonlocal claimed_row
+        claimed_row = create_listen_share(
+            project,
+            review_version_id=ver.id,
+            capabilities=caps,
+            expires_at=expires_at,
+            general_access=ga,
+            require_sign_in=require_sign_in,
+        )
+
+    ver = get_or_publish_listen_version(
+        ws,
+        expected=evidence,
+        running=export_running,
+        existing_listen_fn=_live_listen_row,
+        on_existing_listen=remember_existing,
+        on_version_ready=claim_locked,
     )
-    service._upload_listen_media(row, ver.id)
-    presented = present_share(
-        row,
-        public_base_url=public_base_url,
-        version_label=ver.label,
-        older=False,
+    if existing_winner is not None:
+        return _present_listen_row(ws, existing_winner, public_base_url=public_base_url)
+    assert claimed_row is not None
+    service._upload_listen_media(claimed_row, ver.id)
+    return _present_listen_row(
+        ws, claimed_row, public_base_url=public_base_url, version_label=ver.label
     )
-    warnings = [*service._object_store_warnings(row, public_base_url), *service._online_warnings()]
-    if warnings:
-        presented["warnings"] = warnings
-    return presented
 
 
 def update_listen_link(

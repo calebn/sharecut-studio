@@ -174,12 +174,14 @@ export function fakeExportServer() {
     listenUndoRequests: [] as string[],
     listenUndoAnswer: null as Answer | null,
     exportStatus: {
-      currency: "current",
-      needs_redoing: false,
+      exporting: false,
       marker_only_exporting: false,
+      currency: "current",
       export_id: "exp-1",
       finished_at: "10:40",
       applied_settings: null,
+      configured_settings: null,
+      configured_unavailable_code: null,
       master_qc: null,
     } as DeliverExportStatus,
     settle(job: PipelineJobSnapshot) {

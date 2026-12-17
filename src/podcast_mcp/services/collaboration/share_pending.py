@@ -18,11 +18,13 @@ from collections.abc import Callable, Iterable, Sequence
 from datetime import datetime, timedelta
 from typing import Any
 
+from podcast_mcp.models import load_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review_shares import (
     effective_review_version_id,
     list_shares,
     mark_shares_pending,
+    repair_listen_registry,
     repair_listen_sidecar,
     settle_shares_pending,
     sidecar_share,
@@ -195,6 +197,9 @@ def reconcile(ws: ProjectWorkspace, *, now: datetime) -> None:
     registry = get_share_registry()
     workspace = ws.project.workspace_path()
     active_rows = registry.list_active_for_workspace(key)
+    project = load_project(ws.path) if ws.path.is_file() else ws.project
+    if repair_listen_registry(project, registry, active_rows):
+        active_rows = registry.list_active_for_workspace(key)
     repair_listen_sidecar(workspace, active_rows)
     sidecar = {str(row.get("id")): row for row in list_shares(ws.project)}
     pending = registry.list_pending(key)

@@ -159,9 +159,10 @@ permanently. On a parked token, the same call reports success and preserves the 
 - **Crash repair**: a pending row whose sidecar is not flagged is flagged again; a live registry
   row whose sidecar still says revoked and restorable is cleared, as is a restorable marker on a
   row that is neither pending nor active; a failed sidecar settle at finalize keeps the pending
-  row, and a lapsed lease is retried. For Deliver Listen links (`deliver_listen = 1`), repair also
-  syncs `deliver_listen` and `review_version_id` from `active_shares` into missing or older-build
-  `shares.json` rows (and restores `tracked` in host listings).
+  row, and a lapsed lease is retried. For Deliver Listen links (`deliver_listen = 1`), repair syncs
+  two ways: `deliver_listen` and `review_version_id` from `active_shares` heal missing or older-build
+  `shares.json` rows, and a live Viewer row pinned to a `mastered` version whose sidecar carries
+  `deliver_listen` copies the flag back into `active_shares` (restoring `tracked` in host listings).
 
 ### REST surface
 
@@ -176,7 +177,7 @@ refused `403 authz_denied` and cannot undo its own revoke. The body always names
 | `POST /api/shares/{token}/listen-undo` | `{ path }` compare-and-set undo of the latest repin while `restorable_until` is open and `review_version_id` still equals `set_version_id`; `410 restore_window_closed` otherwise |
 | `POST /api/shares/{token}/revoke` | `restorable?: boolean` (default `false`, a final revoke). With `true`, a new review-link revoke parks for up to 10 s and the answer adds `restorable_until` (ISO time) and `restore_ms` (remaining milliseconds). Stopping a tracked Listen link parks/revokes all sibling tracked rows together. The response for a final revoke or a record token is `{ revoked, token }` |
 | `POST /api/shares/rooms/{session_id}/revoke` | Same opt-in; answers `{ session_id, revoked: [tokens] }`, plus `restorable_until` and `restore_ms` when parked |
-| `POST /api/shares/{token}/restore` | Review link: `{ restored: true, token }`. A link that is already live answers success again; restoring a parked tracked Listen link while another tracked Listen link is active refuses `409 listen_conflicts` |
+| `POST /api/shares/{token}/restore` | Review link: `{ restored: true, token }`. A link that is already live answers success again; restoring a parked tracked Listen link while another tracked Listen link is active refuses `410 restore_window_closed` |
 | `POST /api/shares/rooms/{session_id}/restore` | Record room, every token or none: `{ session_id, restored: [tokens] }` |
 
 Restore refusals carry `X-Sharecut-Error-Code`: `410 restore_window_closed` (the window ended or

@@ -473,10 +473,14 @@ describe("Deliver wide layout", () => {
     expect(readDeliverOutput(WIDE_PATH)).toBeNull();
   });
 
-  it("keeps the remembered output when it becomes invisible", () => {
+  it("keeps the remembered output when it becomes invisible and restores it when visible again", () => {
     writeDeliverOutput(WIDE_PATH, "clips");
-    renderWide({ showClips: false });
-    expect(useDawStore.getState().deliverView.open).toBe("episode");
+    const { update } = renderWide({ showClips: false });
+    expect(benchTitle()).toHaveTextContent("Episode file");
+    expect(useDawStore.getState().deliverView.open).toBeNull();
     expect(readDeliverOutput(WIDE_PATH)).toBe("clips");
+    update({ showClips: true });
+    expect(benchTitle()).toHaveTextContent("Clips");
+    expect(useDawStore.getState().deliverView.open).toBe("clips");
   });
 });

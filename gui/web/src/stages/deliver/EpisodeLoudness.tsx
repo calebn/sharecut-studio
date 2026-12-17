@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Button, SegmentedControl, ToggleButton } from "../../ui";
 import {
   type EpisodeSettings,
@@ -41,7 +41,6 @@ export function EpisodeLoudness({
   onSettings: (next: EpisodeSettings) => void;
 }) {
   const [open, setOpen] = useState(true);
-  const changeBtn = useRef<HTMLButtonElement>(null);
 
   const hideSettings = options.hideSettings === true;
   if (hideSettings || options.loudness === false) return null;
@@ -87,7 +86,6 @@ export function EpisodeLoudness({
           </span>
           {!partMode ? (
             <Button
-              ref={changeBtn}
               variant="link"
               aria-expanded={open}
               aria-label="Change loudness"

@@ -33,6 +33,7 @@ from podcast_mcp.services.collaboration.share_registry import (
     SHARE_KIND_REVIEW,
     SHARE_KINDS,
     SHARE_TOKEN_IS_GLOBALLY_UNIQUE,
+    ShareRegistryProtocol,
     claim_with_mint_retry,
     get_share_registry,
     parse_iso,
@@ -366,6 +367,47 @@ def update_listen_sidecar_version(workspace: Path, share_id: str, version_id: st
         lambda: [share_id],
         lambda row: {**row, "review_version_id": version_id, "deliver_listen": True},
     )
+
+
+def repair_listen_registry(
+    project: EpisodeProject,
+    registry: ShareRegistryProtocol,
+    active_rows: Iterable[ShareRegistryRow],
+) -> bool:
+    """Restore ``deliver_listen=1`` in SQLite when sidecar carries it on a Viewer mastered row."""
+    from podcast_mcp.services.collaboration.review_versions import get_version
+    from podcast_mcp.services.collaboration.share_capabilities import CAP_PLAY, CAP_VIEW
+
+    sidecar_tracked = {
+        str(row["id"])
+        for row in _load(shares_path_for_workspace(project.workspace_path()))
+        if row.get("id") and row.get("deliver_listen") and not row.get("revoked")
+    }
+    if not sidecar_tracked:
+        return False
+    changed = False
+    viewer_caps = frozenset({CAP_VIEW, CAP_PLAY})
+    workspace = str(project.workspace_path().resolve())
+    for reg_row in active_rows:
+        sid = reg_row.get("id")
+        if (
+            not sid
+            or str(sid) not in sidecar_tracked
+            or reg_row.get("deliver_listen")
+            or reg_row.get("kind") != SHARE_KIND_REVIEW
+            or reg_row.get("role") is not None
+            or not set(reg_row.get("capabilities") or ()) <= viewer_caps
+        ):
+            continue
+        try:
+            ver = get_version(project, str(reg_row["review_version_id"]))
+        except (KeyError, CodedValueError):
+            continue
+        if ver.source != "mastered":
+            continue
+        if registry.mark_deliver_listen(str(reg_row["token"]), project_workspace=workspace):
+            changed = True
+    return changed
 
 
 def repair_listen_sidecar(workspace: Path, active_rows: Iterable[ShareRegistryRow]) -> None:

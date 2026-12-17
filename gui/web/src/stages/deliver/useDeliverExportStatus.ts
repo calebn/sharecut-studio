@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { type DeliverExportStatus, readDeliverExportStatus } from "../../api";
 
 export function useDeliverExportStatus(
@@ -6,10 +6,8 @@ export function useDeliverExportStatus(
   refreshKey: string,
 ): DeliverExportStatus | null {
   const [status, setStatus] = useState<DeliverExportStatus | null>(null);
-  const lastRefreshKey = useRef(refreshKey);
   useEffect(() => {
-    lastRefreshKey.current = refreshKey;
-    if (!projectPath) {
+    if (!projectPath || typeof refreshKey !== "string") {
       setStatus(null);
       return;
     }

@@ -248,4 +248,21 @@ describe("resolveOpen", () => {
     expect(open({ next: "clips" })).toBe("clips");
     expect(open({})).toBe("episode");
   });
+
+  it("lets stored win over an auto-latched view once stored becomes visible", () => {
+    expect(
+      open({
+        view: "episode",
+        stored: "listen",
+        personOpened: false,
+      }),
+    ).toBe("listen");
+    expect(
+      open({
+        view: "episode",
+        stored: "listen",
+        personOpened: true,
+      }),
+    ).toBe("episode");
+  });
 });
