@@ -35,9 +35,11 @@ from podcast_mcp.services.record import (
     RecordSessionService,
     RecordUploadService,
     SessionSuggestionClosedError,
+    UploadPartExtras,
     find_participant,
     guest_upload_consented,
     load_session_recovery_state,
+    parse_input_device,
     parse_participant_id,
     parse_upload_kind,
     room_tone_waits_on_host,
@@ -94,6 +96,7 @@ class RecordUploadPartMeta:
     kind: str | None = None
     clipping: str | None = None
     clipping_truncated: bool = False
+    input_device: str | None = None
 
 
 def record_upload_body_limit(kind: str | None) -> int:
@@ -369,6 +372,9 @@ async def complete_record_upload_part(
 ) -> dict[str, Any]:
     """Ingest verified part bytes and trigger automatic timeline landing when newly ACKed."""
     parsed_kind = parse_upload_kind(meta.kind)
+    extras: UploadPartExtras = {}
+    if meta.input_device and parsed_kind == UPLOAD_KIND_ROOM_TONE:
+        extras["input_device"] = meta.input_device
     ack = await asyncio.to_thread(
         uploader.ingest_part,
         session_id=meta.session_id,
@@ -385,6 +391,7 @@ async def complete_record_upload_part(
         kind=parsed_kind,
         clipping=meta.clipping,
         clipping_truncated=meta.clipping_truncated,
+        **extras,
     )
     result: dict[str, Any] = dict(ack)
     if (result.get("newly_acked") or result.get("rearmed")) and meta.workspace is not None:
@@ -441,6 +448,7 @@ async def ingest_record_upload_request(
             kind=parsed_kind,
             clipping=clipping,
             clipping_truncated=clipping_truncated,
+            input_device=parse_input_device(request.query_params.get("input_device")),
         ),
         data=data,
     )

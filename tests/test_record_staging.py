@@ -40,6 +40,7 @@ from podcast_mcp.services.record.landing import (
     TakeAlreadyPlacedError,
 )
 from podcast_mcp.services.record.landing_math import record_session_number, session_take_offsets_s
+from podcast_mcp.services.record.landing_room_tone import room_tone_bed_owner
 from podcast_mcp.services.record.service import (
     RecordSessionService,
     apply_record_ws_message,
@@ -517,7 +518,7 @@ def test_a_staged_room_tone_bed_stays_off_the_timeline_and_is_held_on_the_sugges
     [bed] = row.room_tone
     assert (bed.track_id, bed.track_label) == (track_id, "Ava")
     assert bed.source_id == room_tone_source_id(track_id)
-    assert bed.path == f"raw/room-tone/{room['session_id']}/{guest}.wav"
+    assert room_tone_bed_owner(bed.path) == (room["session_id"], guest)
     assert bed.duration_s == pytest.approx(1.0)
     assert (Path(ws.project.workspace_dir) / bed.path).is_file()
     assert ws.project.source_by_id(bed.source_id) is None

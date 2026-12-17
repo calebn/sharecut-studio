@@ -1149,7 +1149,7 @@ def test_track_follows_chain_and_move_back(tmp_path):
 
     def move(old: str, new: str) -> None:
         remap_staged_participant(
-            project, "ss-s1", source_ids=set(), bed_path="x", track_id=new, track_label="Ava",
+            project, "ss-s1", source_ids=set(), bed_paths={"x"}, track_id=new, track_label="Ava",
             old_track_id=old,
         )  # fmt: skip
 
@@ -1485,7 +1485,7 @@ def test_restore_followed_tracks_restores_a_swap_in_one_pass(tmp_path):
 
     def move(old: str, new: str) -> None:
         remap_staged_participant(
-            project, "ss-s1", source_ids=set(), bed_path="x", track_id=new, track_label="P",
+            project, "ss-s1", source_ids=set(), bed_paths={"x"}, track_id=new, track_label="P",
             old_track_id=old,
         )  # fmt: skip
 
@@ -1754,6 +1754,7 @@ def test_pending_rows_name_the_people_land_copies(
 
     from podcast_mcp.services.record import landing
     from podcast_mcp.services.record.landing_math import record_source_prefix
+    from podcast_mcp.services.record.landing_room_tone import room_tone_bed_owner
 
     ws = _seed(minimal_project, sample_wav)
     room, [ava, ben] = _room(ws, ["Ava", "Ben"])
@@ -1782,7 +1783,8 @@ def test_pending_rows_name_the_people_land_copies(
         pid
         for pid in (ava, ben, cy)
         for t in ws.project.tracks
-        if t.room_tone is not None and t.room_tone.path.endswith(f"/{pid}.wav")
+        if t.room_tone is not None
+        and room_tone_bed_owner(t.room_tone.path) == (room["session_id"], pid)
     }
     assert seen == [({ava, ben}, {ava, ben})]
     assert (clip_people, bed_people) == seen[0]

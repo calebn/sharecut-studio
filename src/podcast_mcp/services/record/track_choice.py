@@ -16,7 +16,7 @@ from podcast_mcp.services.record.landing import (
     record_source_id,
 )
 from podcast_mcp.services.record.landing_math import record_source_prefix
-from podcast_mcp.services.record.landing_room_tone import is_session_bed, room_tone_raw_rel
+from podcast_mcp.services.record.landing_room_tone import is_session_bed
 from podcast_mcp.services.record.mutation import submit_record_mutation
 from podcast_mcp.services.record.service import RecordSessionService
 from podcast_mcp.services.record.state import RecordSnapshot, find_participant
@@ -119,7 +119,11 @@ class RecordTrackService:
                         p,
                         suggestion.id,
                         source_ids=sources,
-                        bed_path=room_tone_raw_rel(self.session_id, participant_id),
+                        bed_paths={
+                            bed.path
+                            for bed in suggestion.room_tone
+                            if is_session_bed(bed.path, self.session_id, participant_id)
+                        },
                         track_id=target,
                         track_label=label,
                         old_track_id=match.track_id,
@@ -269,8 +273,7 @@ def _own_sources(
 
 
 def _has_bed(suggestion: SessionSuggestion, session_id: str, participant_id: str) -> bool:
-    path = room_tone_raw_rel(session_id, participant_id)
-    return any(bed.path == path for bed in suggestion.room_tone)
+    return any(is_session_bed(bed.path, session_id, participant_id) for bed in suggestion.room_tone)
 
 
 def _on_timeline(project: EpisodeProject, session_id: str, participant_id: str) -> bool:

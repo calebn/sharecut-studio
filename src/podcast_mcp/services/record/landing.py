@@ -1921,8 +1921,9 @@ class RecordLandingService:
                 _log_superseded(self.session_id, item)
                 continue
             track_id, item["label"] = _track_for(matches, item)
-            pid = str(item["participant_id"])
-            if not staged and session_bed_asks(project, track_id, self.session_id, pid):
+            if not staged and session_bed_asks(
+                project, self._upload, track_id, self.session_id, item
+            ):
                 raced.append({**item, "track_id": track_id})
                 continue
             rel = str(item["rel"])

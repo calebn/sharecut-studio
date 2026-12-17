@@ -22,6 +22,7 @@ from podcast_mcp.services.record import (
     RecordCommand,
     RecordSessionService,
     RecordUploadError,
+    RecordUploadService,
     direct_upload_object_key,
     sha256_hex,
     verify_direct_upload_key,
@@ -653,6 +654,58 @@ def test_direct_upload_end_to_end_multipart_wav_and_cleanup(
     assert dup.json()["file_ack"] is True
     assert dup.json()["newly_acked"] is False
     assert k1 not in store.objects
+
+
+def test_direct_commit_of_a_room_tone_carries_the_input_device(
+    minimal_project: Path, sample_wav: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reset_record_runtime_for_tests()
+    ws = _seed_premix(minimal_project, sample_wav)
+    room = ShareService(ws).create_record_room()
+    pid, lease = _consented_take(ws, room)
+    token = room["guest"]["token"]
+    client = TestClient(create_app())
+    headers = {"X-Record-Participant": pid, "X-Record-Lease": lease}
+    store = _FakeMemoryStore()
+    monkeypatch.setattr(upload_direct_route, "_resolve_store_client", lambda: store)
+    monkeypatch.setattr(upload_direct_route, "cached_guest_put_cors", lambda _u, _o: "ok")
+    part, digest = _pcm_part(160)
+    wav = pcm_wav_header(len(part)) + part
+    presigned = client.post(
+        f"/api/rec/{token}/upload/presign",
+        json={
+            "take_index": 0,
+            "segment_index": 0,
+            "part_seq": 0,
+            "byte_length": len(part),
+            "sha256": digest,
+            "kind": "room_tone",
+        },
+        headers=headers,
+    )
+    key = presigned.json()["object_key"]
+    store.objects[key] = part
+
+    committed = client.post(
+        f"/api/rec/{token}/upload/commit",
+        json={
+            "object_key": key,
+            "take_index": 0,
+            "segment_index": 0,
+            "part_seq": 0,
+            "sha256": digest,
+            "file_sha256": sha256_hex(wav),
+            "final": True,
+            "kind": "room_tone",
+            "input_device": "a1b2c3d4e5f60718",
+        },
+        headers=headers,
+    )
+
+    assert committed.status_code == 200, committed.text
+    assert committed.json()["file_ack"] is True
+    rows = RecordUploadService(ws.project).room_tone_status(session_id=room["session_id"])
+    assert [row["input_device"] for row in rows] == ["a1b2c3d4e5f60718"]
 
 
 def test_direct_upload_commit_security_limits_and_cleanup_error(

@@ -24,6 +24,7 @@ from podcast_mcp.edits.session_suggestions import list_session_suggestions
 from podcast_mcp.engines.track_ids import slug_track_id
 from podcast_mcp.models import EpisodeProject, SessionSuggestion, TrackRole
 from podcast_mcp.services.record.landing_math import record_source_prefix
+from podcast_mcp.services.record.landing_room_tone import room_tone_bed_owner
 from podcast_mcp.services.record.state import RECORDED_ROLES, ParticipantState
 from podcast_mcp.services.record.track_match_results import MatchStatus, TrackMatchWire
 
@@ -84,11 +85,10 @@ def held_tracks(project: EpisodeProject, session_id: str) -> Mapping[str, str]:
             held[found.group(1)] = track_id
     if suggestion is not None:
         # A staged room-tone bed holds its person too, even before any take of theirs is staged.
-        bed_of = re.compile(rf"^raw/room-tone/{re.escape(session_id)}/(.+)\.wav$")
         for bed in suggestion.room_tone:
-            found = bed_of.match(bed.path)
-            if found:
-                held.setdefault(found.group(1), bed.track_id)
+            owner = room_tone_bed_owner(bed.path)
+            if owner is not None and owner[0] == session_id:
+                held.setdefault(owner[1], bed.track_id)
     return held
 
 

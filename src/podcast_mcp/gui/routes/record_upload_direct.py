@@ -37,6 +37,7 @@ from podcast_mcp.services.record import (
     RecordUploadError,
     RecordUploadService,
     direct_upload_object_key,
+    parse_input_device,
     parse_upload_kind,
     verify_direct_upload_key,
 )
@@ -219,6 +220,7 @@ async def post_record_upload_commit(
                     kind=parsed_kind,
                     clipping=body.clipping,
                     clipping_truncated=body.clipping_truncated,
+                    input_device=parse_input_device(body.input_device),
                 ),
                 data=data,
             )

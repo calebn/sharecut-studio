@@ -62,6 +62,7 @@ from podcast_mcp.services.record.landing_math import (
     session_placement,
     take_offsets_s,
 )
+from podcast_mcp.services.record.landing_room_tone import room_tone_bed_rel
 from podcast_mcp.services.record.service import (
     RecordSessionService,
     apply_record_ws_message,
@@ -1654,7 +1655,7 @@ def test_missing_acked_rerecorded_room_tone_does_not_reuse_old_bed(
 
     hash_a = _ingest_bed(480)
     RecordLandingService(ws).land(align=lambda _p: None)
-    bed = Path(ws.project.workspace_dir) / "raw" / "room-tone" / room["session_id"] / f"{guest}.wav"
+    bed = Path(ws.project.workspace_dir) / room_tone_bed_rel(room["session_id"], guest, hash_a)
     assert sha256_file(bed) == hash_a
 
     hash_b = _ingest_bed(960)
@@ -3070,7 +3071,7 @@ def test_land_sets_track_room_tone_under_lock(
     track = ws.project.track_by_id(tid)
     assert track is not None
     assert track.room_tone is not None
-    assert track.room_tone.path == f"raw/room-tone/{room['session_id']}/{guest}.wav"
+    assert track.room_tone.path == room_tone_bed_rel(room["session_id"], guest, file_hash)
     dest = Path(ws.project.workspace_dir) / track.room_tone.path
     assert dest.is_file()
     src = next(s for s in ws.project.sources if s.id == room_tone_source_id(tid))
@@ -3122,10 +3123,7 @@ def test_land_rejects_oversize_room_tone_before_copy(
     acked.write_bytes(b"RIFF" + b"\x00" * (ROOM_TONE_MAX_PCM_BYTES + 80))
     with pytest.raises(RecordLandingError, match="too large"):
         RecordLandingService(ws).land(align=lambda _p: None)
-    dest = (
-        Path(ws.project.workspace_dir) / "raw" / "room-tone" / room["session_id"] / f"{guest}.wav"
-    )
-    assert not dest.is_file()
+    assert not list((Path(ws.project.workspace_dir) / "raw" / "room-tone").rglob("*.wav"))
 
 
 def test_missing_acked_room_tone_lands_only_with_registered_bed(
@@ -3154,7 +3152,7 @@ def test_missing_acked_room_tone_lands_only_with_registered_bed(
     )
     result = RecordLandingService(ws).land(align=lambda _p: None)
     assert result["clips"] == []
-    bed = Path(ws.project.workspace_dir) / "raw" / "room-tone" / room["session_id"] / f"{guest}.wav"
+    bed = Path(ws.project.workspace_dir) / room_tone_bed_rel(room["session_id"], guest, file_hash)
     assert bed.is_file()
     beds = uploader.room_tone_status(session_id=room["session_id"])
     assert beds and beds[0]["landed"] is True
@@ -3219,8 +3217,8 @@ def test_overlapping_sessions_room_tone_hold_the_loser_and_keep_the_winners_byte
     resume_event = threading.Event()
     real_copy_room_tone = landing_room_tone_beds.copy_room_tone
 
-    def _paced_copy_room_tone(project, acked, session_id, participant_id):
-        rel = real_copy_room_tone(project, acked, session_id, participant_id)
+    def _paced_copy_room_tone(project, acked, session_id, participant_id, sha256):
+        rel = real_copy_room_tone(project, acked, session_id, participant_id, sha256)
         if session_id == room_a["session_id"]:
             copied_event.set()
             assert resume_event.wait(timeout=5), "test main thread never resumed session A"
@@ -3258,8 +3256,11 @@ def test_overlapping_sessions_room_tone_hold_the_loser_and_keep_the_winners_byte
     assert status_b[0]["land_failed"] is False
 
     raw_room_tone = Path(ws.project.workspace_dir) / "raw" / "room-tone"
-    bed_a = raw_room_tone / room_a["session_id"] / f"{HOST_PARTICIPANT_ID}.wav"
-    bed_b = raw_room_tone / room_b["session_id"] / f"{HOST_PARTICIPANT_ID}.wav"
+    rel_b = room_tone_bed_rel(room_b["session_id"], HOST_PARTICIPANT_ID, hash_b)
+    bed_a = Path(ws.project.workspace_dir) / room_tone_bed_rel(
+        room_a["session_id"], HOST_PARTICIPANT_ID, hash_a
+    )
+    bed_b = Path(ws.project.workspace_dir) / rel_b
     assert not bed_a.exists()
     assert sha256_file(bed_b) == hash_b
     assert hash_a != hash_b
@@ -3268,7 +3269,7 @@ def test_overlapping_sessions_room_tone_hold_the_loser_and_keep_the_winners_byte
     track_id = slug_track_id(HOST_PARTICIPANT_ID)
     track = ws.project.track_by_id(track_id)
     assert track is not None and track.room_tone is not None
-    assert track.room_tone.path == f"raw/room-tone/{room_b['session_id']}/{HOST_PARTICIPANT_ID}.wav"
+    assert track.room_tone.path == rel_b
     src = next(s for s in ws.project.sources if s.id == room_tone_source_id(track_id))
     assert src.path == track.room_tone.path
     assert [ask["session_id"] for ask in result_a["out"]["room_tone_asks"]] == [
@@ -3313,15 +3314,15 @@ def test_later_session_room_tone_keeps_recorded_bed_and_asks(
     copies: list[str] = []
     real_copy = landing_room_tone_beds.copy_room_tone
 
-    def _spy(project, acked, session_id, participant_id):
+    def _spy(project, acked, session_id, participant_id, sha256):
         copies.append(session_id)
-        return real_copy(project, acked, session_id, participant_id)
+        return real_copy(project, acked, session_id, participant_id, sha256)
 
     monkeypatch.setattr(landing_room_tone_beds, "copy_room_tone", _spy)
     landed_b = RecordLandingService(ws).land(align=lambda _p: None)
 
     track_id = slug_track_id(HOST_PARTICIPANT_ID)
-    rel_a = f"raw/room-tone/{room_a['session_id']}/{HOST_PARTICIPANT_ID}.wav"
+    rel_a = room_tone_bed_rel(room_a["session_id"], HOST_PARTICIPANT_ID, hash_a)
     track = ws.project.track_by_id(track_id)
     assert track is not None and track.room_tone is not None
     assert track.room_tone.path == rel_a
@@ -3333,9 +3334,11 @@ def test_later_session_room_tone_keeps_recorded_bed_and_asks(
         }
     ]
     assert copies == []
-    root = Path(ws.project.workspace_dir) / "raw" / "room-tone"
-    assert not (root / room_b["session_id"] / f"{HOST_PARTICIPANT_ID}.wav").exists()
-    assert sha256_file(root / room_a["session_id"] / f"{HOST_PARTICIPANT_ID}.wav") == hash_a
+    assert not (
+        Path(ws.project.workspace_dir)
+        / room_tone_bed_rel(room_b["session_id"], HOST_PARTICIPANT_ID, hash_b)
+    ).exists()
+    assert sha256_file(Path(ws.project.workspace_dir) / rel_a) == hash_a
 
     status_a = uploader.room_tone_status(session_id=room_a["session_id"])
     assert status_a[0]["landed"] is True
@@ -3661,12 +3664,14 @@ def test_room_tone_rerecord_stale_during_commit_clears_overwritten_bed(
         file_sha256=hash_a,
         final=True,
         kind="room_tone",
+        input_device="dev",
     )
     landed_a = RecordLandingService(ws).land(align=lambda _p: None)
     assert landed_a["clips"] == []
     track = ws.project.track_by_id(track_id)
     assert track is not None and track.room_tone is not None
-    assert track.room_tone.path == f"raw/room-tone/{room['session_id']}/{guest}.wav"
+    rel_a = room_tone_bed_rel(room["session_id"], guest, hash_a)
+    assert track.room_tone.path == rel_a
 
     pcm_b, digest_b, hash_b = _pcm(96)
     uploader.ingest_part(
@@ -3680,6 +3685,7 @@ def test_room_tone_rerecord_stale_during_commit_clears_overwritten_bed(
         file_sha256=hash_b,
         final=True,
         kind="room_tone",
+        input_device="dev",
     )
 
     _pcm_c, _digest_c, hash_c = _pcm(160)
@@ -3697,7 +3703,7 @@ def test_room_tone_rerecord_stale_during_commit_clears_overwritten_bed(
     _race_on_commit(
         monkeypatch,
         when=lambda project: any(
-            s.id == source_id and s.path == f"raw/room-tone/{room['session_id']}/{guest}.wav"
+            s.id == source_id and s.path == room_tone_bed_rel(room["session_id"], guest, hash_b)
             for s in project.sources
         ),
         race=race,
@@ -3708,8 +3714,8 @@ def test_room_tone_rerecord_stale_during_commit_clears_overwritten_bed(
 
     track = ws.project.track_by_id(track_id)
     assert track is not None
-    assert track.room_tone is None
-    assert not any(src.id == source_id for src in ws.project.sources)
+    assert track.room_tone is not None and track.room_tone.path == rel_a
+    assert [src.path for src in ws.project.sources if src.id == source_id] == [rel_a]
 
     beds = uploader.room_tone_status(session_id=room["session_id"])
     assert beds and beds[0]["file_sha256"] == hash_c
@@ -3755,11 +3761,7 @@ def test_room_tone_newer_bed_on_disk_before_rollback_is_kept(
             byte_length=480,
         )
         (
-            Path(ws.project.workspace_dir)
-            / "raw"
-            / "room-tone"
-            / room["session_id"]
-            / f"{guest}.wav"
+            Path(ws.project.workspace_dir) / room_tone_bed_rel(room["session_id"], guest, file_hash)
         ).write_bytes(b"newer-generation-bed")
 
     _race_on_commit(
@@ -3775,7 +3777,7 @@ def test_room_tone_newer_bed_on_disk_before_rollback_is_kept(
     track = ws.project.track_by_id(track_id)
     assert track is not None
     assert track.room_tone is not None
-    assert track.room_tone.path == f"raw/room-tone/{room['session_id']}/{guest}.wav"
+    assert track.room_tone.path == room_tone_bed_rel(room["session_id"], guest, file_hash)
 
     beds = uploader.room_tone_status(session_id=room["session_id"])
     assert beds[0]["file_sha256"] == replacement_hash

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
+
 from podcast_mcp.edits.session_suggestions import find_session_suggestion, staged_take_key
 from podcast_mcp.engines.room_tone import room_tone_source_id
 from podcast_mcp.models import EpisodeProject
@@ -12,12 +14,12 @@ def remap_staged_participant(
     suggestion_id: str,
     *,
     source_ids: set[str],
-    bed_path: str,
+    bed_paths: Collection[str],
     track_id: str,
     track_label: str,
     old_track_id: str | None = None,
 ) -> int:
-    """Point the takes with ``source_ids`` and the bed at ``bed_path`` at ``track_id``.
+    """Point the takes with ``source_ids`` and the beds at ``bed_paths`` at ``track_id``.
 
     Sources and files stay as they are; only the track each staged piece will land on (and the
     speaker name of its source) changes. A replace's ``track_ids`` follow the person from
@@ -45,7 +47,7 @@ def remap_staged_participant(
         if origin != track_id:
             suggestion.track_follows[track_id] = origin
     for bed in suggestion.room_tone:
-        if bed.path == bed_path and bed.track_id != track_id:
+        if bed.path in bed_paths and bed.track_id != track_id:
             bed.track_id, bed.track_label = track_id, track_label
             bed.source_id = room_tone_source_id(track_id)
             moved += 1
