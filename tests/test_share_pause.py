@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -371,3 +372,377 @@ def test_permanent_revoke_cleans_pause_snapshot(world: AlignedShareWorld) -> Non
     assert snap_dir.exists()
     svc.revoke(token, restorable_for=None)
     assert not snap_dir.exists()
+
+
+def test_paused_proxy_manifest_chunks_and_premix_survive_host_evictions(
+    world: AlignedShareWorld,
+) -> None:
+    from podcast_mcp.gui.audio import resolve_viewer_audio
+    from podcast_mcp.gui.response_schemas_review import GuestProxyManifestResponse
+    from podcast_mcp.services.media import ensure_proxy_manifest
+
+    token = world.tokens["live_viewer"]
+    ws = ProjectWorkspace.open(world.path)
+    ensure_proxy_manifest(ws)
+
+    live_manifest_res = world.client.get(_api(world, "live_viewer", "daw/proxy/manifest"))
+    assert live_manifest_res.status_code == 200, live_manifest_res.text
+    live_manifest = GuestProxyManifestResponse.model_validate(live_manifest_res.json())
+    assert live_manifest.tracks
+
+    live_premix_path = resolve_viewer_audio(ws, kind="premix", rerender=False)
+    live_premix_bytes = b"PAUSE-PREMIX-MAGIC-V1" + live_premix_path.read_bytes()[21:]
+    live_premix_path.write_bytes(live_premix_bytes)
+
+    paused_res = world.client.post(
+        f"/api/shares/{token}/pause",
+        json={"path": str(world.path), "paused": True},
+    )
+    assert paused_res.status_code == 200, paused_res.text
+
+    manifest_res = world.client.get(_api(world, "live_viewer", "daw/proxy/manifest"))
+    assert manifest_res.status_code == 200, manifest_res.text
+    paused_manifest = GuestProxyManifestResponse.model_validate(manifest_res.json())
+    track_id, track_desc = next(iter(paused_manifest.tracks.items()))
+    artifact_url = (
+        next(iter(paused_manifest.artifacts.values())).urls[0]
+        if paused_manifest.artifacts
+        else None
+    )
+
+    # 3 host cuts + proxy rebuilds evict original chunks (> max 2 manifests), plus premix overwrite
+    for word_idx in (UNCLE, UNCLE + 2, MOODY):
+        _cut(world, word=word_idx)
+        ensure_proxy_manifest(ProjectWorkspace.open(world.path))
+    live_premix_path.write_bytes(b"AFTER-PAUSE-PREMIX-V2")
+
+    # Paused manifest and preserved track/artifact chunks + paused premix stay intact
+    manifest_after = world.client.get(_api(world, "live_viewer", "daw/proxy/manifest"))
+    assert manifest_after.status_code == 200, manifest_after.text
+    GuestProxyManifestResponse.model_validate(manifest_after.json())
+
+    chunk_res = world.client.get(track_desc.urls[0])
+    assert chunk_res.status_code == 200, chunk_res.text
+    assert chunk_res.content
+    if artifact_url:
+        art_res = world.client.get(artifact_url)
+        assert art_res.status_code == 200, art_res.text
+
+    stale_res = world.client.get(_api(world, "live_viewer", f"daw/proxy/{track_id}/{'0' * 16}/0"))
+    assert stale_res.status_code == 404, stale_res.text
+    assert stale_res.headers.get("X-Sharecut-Error-Code") == "proxy_generation_unavailable"
+
+    premix_res = world.client.get(_api(world, "live_viewer", "daw/audio?kind=premix"))
+    assert premix_res.status_code == 200, premix_res.text
+    assert premix_res.content == live_premix_bytes
+
+
+def test_remote_mcp_and_waveform_snap_enforce_pause_and_frozen_isolation(
+    world: AlignedShareWorld,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from podcast_mcp.services.collaboration import CAP_MCP, SharePausedError
+    from podcast_mcp.services.collaboration.guest_requests import (
+        GuestRefineDoneRequest,
+        GuestRefineWaiveRequest,
+        GuestReplacementPreviewRequest,
+        GuestSpeakerMoveLaneSpanRequest,
+        GuestTranscriptExportRequest,
+        GuestVocabularyPutRequest,
+    )
+    from podcast_mcp.services.collaboration.share import share_daw_waveform_snap
+    from podcast_mcp.services.remote_mcp.context import (
+        clear_remote_mcp_context,
+        resolve_remote_mcp_context,
+        set_remote_mcp_context,
+    )
+    from podcast_mcp.services.remote_mcp.tools import (
+        guest_add_comment,
+        guest_deliver_status,
+        guest_get_session_presence,
+        guest_render_preview,
+        guest_speaker_move_lane_span,
+        guest_transcript_export,
+        guest_transcript_refine_done,
+        guest_transcript_refine_status,
+        guest_transcript_refine_waive,
+        guest_transcript_replacement_preview,
+        guest_transcript_vocabulary_get,
+        guest_transcript_vocabulary_put,
+    )
+
+    monkeypatch.setenv("PODCAST_GUEST_RENDER", "1")
+    ws = ProjectWorkspace.open(world.path)
+    ver_id = ws.project.review.active_version_id or ws.project.review.versions[0].id
+    mcp_share = ShareService(ws).create(
+        review_version_id=ver_id,
+        capabilities=[*capabilities_for_role("editor"), CAP_MCP],
+        follow_latest=True,
+    )
+    pinned_mcp = ShareService(ws).create(
+        review_version_id=ver_id,
+        capabilities=[*capabilities_for_role("commenter"), CAP_MCP],
+        follow_latest=False,
+    )
+    _seed_host_session(world)
+    from podcast_mcp.services.session_sync import SessionSyncService, SyncCommand
+
+    SessionSyncService(ws.project).submit(
+        SyncCommand(
+            type="PresenceHeartbeat",
+            payload={
+                "label": "Host",
+                "playhead_sec": 2.0,
+                "meta": {
+                    "display_name": "Host",
+                    "editing": {"start_sec": 1.0, "end_sec": 3.0, "label": "Being edited"},
+                },
+            },
+            client_id="host-browser-1",
+            role="viewer",
+            client_seq=10,
+        )
+    )
+
+    # Pinned Remote MCP strips live host editing presence
+    set_remote_mcp_context(resolve_remote_mcp_context(pinned_mcp["token"]))
+    try:
+        pinned_pres = guest_get_session_presence()
+        host_pinned = next(c for c in pinned_pres["clients"] if c["client_id"] == "host-browser-1")
+        assert host_pinned["editing"] is None
+        assert host_pinned["selection"] is None
+    finally:
+        clear_remote_mcp_context()
+
+    # Live Editor MCP sees host editing presence until paused
+    set_remote_mcp_context(resolve_remote_mcp_context(mcp_share["token"]))
+    try:
+        live_pres = guest_get_session_presence()
+        host_live = next(c for c in live_pres["clients"] if c["client_id"] == "host-browser-1")
+        assert host_live["editing"]["label"] == "Being edited"
+
+        ShareService(ws).set_paused(mcp_share["token"], paused=True)
+
+        paused_pres = guest_get_session_presence()
+        host_paused = next(c for c in paused_pres["clients"] if c["client_id"] == "host-browser-1")
+        assert host_paused["editing"] is None
+        assert host_paused["selection"] is None
+
+        with pytest.raises(SharePausedError):
+            share_daw_waveform_snap(mcp_share["token"], track_id="s1", start=0.5, end=2.0)
+
+        for call in (
+            guest_render_preview,
+            guest_deliver_status,
+            guest_transcript_vocabulary_get,
+            guest_transcript_refine_status,
+            lambda: guest_speaker_move_lane_span(
+                GuestSpeakerMoveLaneSpanRequest(
+                    from_lane="s1", to_lane="s2", timeline_start=0.0, timeline_end=1.0
+                )
+            ),
+            lambda: guest_transcript_vocabulary_put(
+                GuestVocabularyPutRequest(terms=["foo"], guest_names=[], base_revision="0")
+            ),
+            lambda: guest_transcript_refine_done(GuestRefineDoneRequest()),
+            lambda: guest_transcript_refine_waive(GuestRefineWaiveRequest(reason="ok")),
+            lambda: guest_transcript_export(GuestTranscriptExportRequest(dry_run=True)),
+            lambda: guest_transcript_replacement_preview(
+                GuestReplacementPreviewRequest(search="the", replacement="a")
+            ),
+        ):
+            with pytest.raises(SharePausedError):
+                call()
+
+        # Commenting stays open while paused
+        added = guest_add_comment("MCP paused comment", "Guest MCP", 1.0)
+        assert added["comment"]["body"] == "MCP paused comment"
+
+        ShareService(ws).set_paused(mcp_share["token"], paused=False)
+        resumed_pres = guest_get_session_presence()
+        host_resumed = next(
+            c for c in resumed_pres["clients"] if c["client_id"] == "host-browser-1"
+        )
+        assert host_resumed["editing"]["label"] == "Being edited"
+    finally:
+        clear_remote_mcp_context()
+
+
+def test_ws_doc_pump_detects_cross_process_sqlite_pause_and_resume(
+    world: AlignedShareWorld,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    import logging
+    from concurrent.futures import ThreadPoolExecutor
+
+    from podcast_mcp.gui.routes import review_ws_pause
+    from podcast_mcp.services.collaboration import (
+        ShareFrozenState,
+        lookup_share,
+        share_author,
+    )
+    from podcast_mcp.services.collaboration.share_pause import capture_paused_snapshot
+    from podcast_mcp.services.document_sync import DocumentSyncService
+    from podcast_mcp.services.session_sync import GuestSeat, SessionSyncService, SyncCommand
+
+    monkeypatch.setattr(review_ws_pause, "_PAUSE_WATCH_POLL_SEC", 0.05)
+    token = world.tokens["live_viewer"]
+    row = lookup_share(token)
+    assert row is not None
+    share_id = str(row["id"])
+    ws = ProjectWorkspace.open(world.path)
+    _seed_host_session(world)
+    SessionSyncService(ws.project).submit(
+        SyncCommand(
+            type="PresenceHeartbeat",
+            payload={
+                "label": "Host",
+                "playhead_sec": 3.0,
+                "meta": {
+                    "display_name": "Host",
+                    "editing": {"start_sec": 2.0, "end_sec": 4.0, "label": "Being edited"},
+                },
+            },
+            client_id="host-browser-1",
+            role="viewer",
+            client_seq=3,
+        )
+    )
+
+    async def _exercise() -> list[dict[str, object]]:
+        q_doc: asyncio.Queue[dict[str, object]] = asyncio.Queue()
+        sent: list[dict[str, object]] = []
+        paused_seen = asyncio.Event()
+        resumed_seen = asyncio.Event()
+
+        async def _send_json(payload: dict[str, object]) -> None:
+            sent.append(dict(payload))
+            if payload.get("type") == "SharePauseState":
+                if payload.get("sharing_paused") is True:
+                    paused_seen.set()
+                elif payload.get("sharing_paused") is False:
+                    resumed_seen.set()
+
+        loop = asyncio.get_running_loop()
+        pool = ThreadPoolExecutor(max_workers=1)
+        pump_started = asyncio.Event()
+
+        def _pool_run(
+            fn: Callable[..., object], *a: object, **kw: object
+        ) -> asyncio.Future[object]:
+            pump_started.set()
+            return loop.run_in_executor(pool, lambda: fn(*a, **kw))
+
+        deps = review_ws_pause.GuestDocPumpDeps(
+            token=token,
+            share_id=share_id,
+            seat=GuestSeat(
+                client_id="guest-pump-1",
+                label="Guest",
+                access={"kind": "guest", "link_role": "viewer"},
+            ),
+            viewer=share_author(row),
+            ws_proj=ws,
+            session_svc=SessionSyncService(ws.project),
+            doc_svc=DocumentSyncService(ws),
+            frozen_state=ShareFrozenState(row, ws),
+            run_in_threadpool=_pool_run,
+            send_json=_send_json,
+            build_session_frame=lambda ev, *, seat, frozen=False: {
+                "type": "Presence",
+                "plane": "session",
+                "clients": [
+                    {**c, "meta": {}} if frozen else dict(c) for c in (ev.get("clients") or [])
+                ],
+            },
+        )
+
+        async def _noop_close(_code: int, _reason: str) -> None:
+            return None
+
+        task = asyncio.create_task(
+            review_ws_pause.run_guest_doc_pump(
+                q_doc,
+                deps,
+                close_ws=_noop_close,
+                ws_quiescing_exc=RuntimeError,
+                logger=logging.getLogger(__name__),
+            )
+        )
+        try:
+            await asyncio.wait_for(pump_started.wait(), timeout=3.0)
+            capture_paused_snapshot(ws, share_id, row=row, paused_at="2026-12-17T10:00:00+00:00")
+            get_share_registry().set_paused(
+                token,
+                project_workspace=str(world.path.parent.resolve()),
+                paused=True,
+                paused_at="2026-12-17T10:00:00+00:00",
+            )
+            await asyncio.wait_for(paused_seen.wait(), timeout=3.0)
+            get_share_registry().set_paused(
+                token,
+                project_workspace=str(world.path.parent.resolve()),
+                paused=False,
+                paused_at=None,
+            )
+            await asyncio.wait_for(resumed_seen.wait(), timeout=3.0)
+        finally:
+            task.cancel()
+            await task
+            pool.shutdown(wait=True)
+        return sent
+
+    frames = asyncio.run(_exercise())
+    pause_events = [f for f in frames if f.get("type") == "SharePauseState"]
+    assert [e.get("sharing_paused") for e in pause_events] == [True, False]
+    snap_paused = [
+        f for f in frames if f.get("type") == "Snapshot" and f.get("sharing_paused") is True
+    ]
+    assert snap_paused
+
+
+def test_sqlite_registry_is_authoritative_over_sidecar_pause_drift(
+    world: AlignedShareWorld,
+) -> None:
+    from podcast_mcp.services.collaboration import list_shares, lookup_share
+    from podcast_mcp.services.collaboration.review_shares import shares_path_for_workspace
+
+    token = world.tokens["live_viewer"]
+    reg = get_share_registry()
+    active = reg.get_active(token)
+    assert active is not None
+    share_id = str(active["id"])
+    shares_path = shares_path_for_workspace(world.path.parent)
+
+    # Stale sidecar paused=True while SQLite paused=0 -> SQLite wins in lookup_share & list_shares
+    raw = json.loads(shares_path.read_text(encoding="utf-8"))
+    for entry in raw:
+        if entry.get("id") == share_id:
+            entry["paused"] = True
+            entry["paused_at"] = "1999-01-01T00:00:00+00:00"
+    shares_path.write_text(json.dumps(raw), encoding="utf-8")
+
+    assert lookup_share(token)["paused"] is False
+    listed = {r["id"]: r for r in list_shares(load_project(world.path))}
+    assert listed[share_id]["paused"] is False
+    assert "paused_at" not in listed[share_id]
+
+    # SQLite paused=1 while sidecar omits paused -> SQLite wins in lookup_share & list_shares
+    raw2 = json.loads(shares_path.read_text(encoding="utf-8"))
+    for entry in raw2:
+        if entry.get("id") == share_id:
+            entry.pop("paused", None)
+            entry.pop("paused_at", None)
+    shares_path.write_text(json.dumps(raw2), encoding="utf-8")
+    reg.set_paused(
+        token,
+        project_workspace=str(world.path.parent.resolve()),
+        paused=True,
+        paused_at="2026-12-17T10:05:00+00:00",
+    )
+
+    assert lookup_share(token)["paused"] is True
+    listed2 = {r["id"]: r for r in list_shares(load_project(world.path))}
+    assert listed2[share_id]["paused"] is True
+    assert listed2[share_id]["paused_at"] == "2026-12-17T10:05:00+00:00"

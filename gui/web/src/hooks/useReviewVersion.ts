@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { loadReviewVersionStatus, reviewVersionAtBootstrap } from "../api";
+import { onSharingPausedChange } from "../frozenReview";
 import { shareTokenFromKey } from "../shareMode";
 import { SANITY_POLL_MS } from "../state/syncCadence";
 import { useDaw } from "../state/useDaw";
@@ -38,13 +39,17 @@ export function useReviewVersion(): ReviewVersion | null {
     const onVisible = () => {
       if (document.visibilityState === "visible") setWake((n) => n + 1);
     };
+    const offPaused = token
+      ? onSharingPausedChange(() => setWake((n) => n + 1))
+      : () => undefined;
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", onVisible);
     return () => {
+      offPaused();
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", onVisible);
     };
-  }, []);
+  }, [token]);
 
   useTriggerEffect(() => {
     if (!token) return;

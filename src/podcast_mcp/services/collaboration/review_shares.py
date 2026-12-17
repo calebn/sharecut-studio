@@ -347,11 +347,17 @@ def list_shares_for_workspace(workspace: Path) -> list[dict[str, Any]]:
         row.pop("token", None)
         active = active_by_id.get(str(row.get("id") or ""))
         if active is not None:
+            paused = bool(active.get("paused"))
             merged = {
                 **row,
                 "token": str(active["token"]),
                 "review_version_id": str(active["review_version_id"]),
+                "paused": paused,
             }
+            if paused and active.get("paused_at"):
+                merged["paused_at"] = str(active["paused_at"])
+            else:
+                merged.pop("paused_at", None)
             if active.get("deliver_listen"):
                 merged["deliver_listen"] = True
             rows.append(merged)

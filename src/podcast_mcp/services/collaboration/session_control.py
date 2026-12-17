@@ -91,12 +91,14 @@ class SessionControlService:
             payload["selection"] = selection
         return self._sync.submit_control("SetRegion", payload)["snapshot"]
 
-    def guest_presence(self, capabilities: Any) -> Mapping[str, Any]:
+    def guest_presence(self, capabilities: Any, *, frozen: bool = False) -> Mapping[str, Any]:
         from podcast_mcp.services.collaboration.share import sanitize_guest_session_event
         from podcast_mcp.services.session_sync import access_for_review_guest, strip_link_roles
 
         role = access_for_review_guest({"capabilities": capabilities}).get("link_role")
-        return strip_link_roles(sanitize_guest_session_event({"clients": self.presence()}), role)
+        return strip_link_roles(
+            sanitize_guest_session_event({"clients": self.presence()}, frozen=frozen), role
+        )
 
     def presence(self) -> list[dict[str, Any]]:
         """Flattened live roster for agents (ephemeral; never journaled)."""
@@ -132,6 +134,7 @@ class SessionControlService:
                     "selection": meta.get("selection"),
                     "viewport": meta.get("viewport"),
                     "transport": meta.get("transport"),
+                    "editing": meta.get("editing"),
                     "following": meta.get("following"),
                     "ui": meta.get("ui"),
                     "followers": row.get("followers", 0),

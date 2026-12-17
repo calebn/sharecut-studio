@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadReviewVersionStatus, reviewVersionAtBootstrap } from "../api";
+import { rememberSharingPaused } from "../frozenReview";
 import { useDawStore } from "../state/dawStore";
 import { DawProvider } from "../state/store";
 import { SANITY_POLL_MS } from "../state/syncCadence";
@@ -187,5 +188,28 @@ describe("useReviewVersion", () => {
     wake();
     expect(result.current).toBeNull();
     expect(loadReviewVersionStatus).not.toHaveBeenCalled();
+  });
+
+  it("refreshes immediately when sharing paused state flips via WS", async () => {
+    vi.mocked(loadReviewVersionStatus).mockResolvedValue({
+      ...following,
+      sharingPaused: false,
+      pausedAt: null,
+    });
+    const { result } = mount();
+    await waitFor(() => expect(result.current?.sharingPaused).toBe(false));
+    vi.mocked(loadReviewVersionStatus).mockResolvedValue({
+      ...following,
+      sharingPaused: true,
+      pausedAt: "2026-12-17T10:00:00+00:00",
+    });
+    act(() => {
+      rememberSharingPaused("tok", true);
+    });
+    await waitFor(() => expect(result.current?.sharingPaused).toBe(true));
+    expect(result.current?.pausedAt).toBe("2026-12-17T10:00:00+00:00");
+    act(() => {
+      rememberSharingPaused("tok", false);
+    });
   });
 });

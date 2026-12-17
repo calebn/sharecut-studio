@@ -4,6 +4,7 @@ import {
   pollSnapshotAlreadyApplied,
   resetDocumentSeqForTests,
 } from "../document/cursor";
+import { isSharingPausedKey, rememberSharingPaused } from "../frozenReview";
 import { currentServerClockOffsetMs } from "../presence/clock";
 import { useDawStore } from "../state/dawStore";
 import { at } from "../test/at";
@@ -736,6 +737,34 @@ describe("useGuestSync", () => {
     );
     expect(useDawStore.getState().localClientId).toBe("current-id");
     expect(currentServerClockOffsetMs()).toBe(offset);
+    unmount();
+  });
+
+  it("updates sharing paused state from SharePauseState WS frames", () => {
+    const path = "share:tok-pause-ws";
+    rememberSharingPaused("tok-pause-ws", false);
+    const { unmount } = renderHook(() =>
+      useGuestSync(path, vi.fn(), vi.fn(), true),
+    );
+    expect(isSharingPausedKey(path)).toBe(false);
+    act(() =>
+      at(FakeWebSocket.instances, 0).emit({
+        plane: "document",
+        type: "SharePauseState",
+        sharing_paused: true,
+        paused_at: "2026-12-17T10:00:00+00:00",
+      }),
+    );
+    expect(isSharingPausedKey(path)).toBe(true);
+    act(() =>
+      at(FakeWebSocket.instances, 0).emit({
+        plane: "document",
+        type: "SharePauseState",
+        sharing_paused: false,
+        paused_at: null,
+      }),
+    );
+    expect(isSharingPausedKey(path)).toBe(false);
     unmount();
   });
 });

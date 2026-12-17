@@ -15,12 +15,14 @@ from typing import Any
 from podcast_mcp.export.audio import GUEST_EXPORT_FORMATS
 from podcast_mcp.project.history.author import history_author
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.frozen_view import refuse_if_frozen
 from podcast_mcp.services.collaboration.guest_results import (
     GuestJobEnvelope,
     GuestMoveLaneSpanResult,
 )
-from podcast_mcp.services.collaboration.share import lookup_share
+from podcast_mcp.services.collaboration.share import lookup_share, open_resolved_share_workspace
 from podcast_mcp.services.collaboration.share_capabilities import share_author
+from podcast_mcp.services.collaboration.share_pause import refuse_if_paused
 from podcast_mcp.services.collaboration.share_registry import SHARE_KIND_REVIEW
 from podcast_mcp.services.document_sync import edit_commands_allowed
 from podcast_mcp.services.jobs import (
@@ -95,6 +97,9 @@ def _require_editable_share(token: str, *, expected_author: str | None = None) -
         raise CodedKeyError("invalid or revoked share token", code="share_not_found")
     if not edit_commands_allowed(row.get("capabilities")):
         raise CodedPermissionError("share does not allow edit", code="share_capability_required")
+    refuse_if_paused(row, "Editing")
+    opened_row, ws = open_resolved_share_workspace(row)
+    refuse_if_frozen(opened_row, ws, "Editing")
 
 
 def lookup_guest_job(

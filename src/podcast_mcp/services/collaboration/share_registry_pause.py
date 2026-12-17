@@ -22,15 +22,17 @@ def apply_pause_schema(connection: sqlite3.Connection) -> None:
 
 
 def pause_fields_from_row(row: sqlite3.Row) -> Mapping[str, Any]:
-    """Optional ``paused`` / ``paused_at`` fields decoded from an ``active_shares`` row."""
+    """Authoritative ``paused`` / ``paused_at`` fields decoded from an ``active_shares`` row."""
     keys = set(row.keys())
-    if "paused" not in keys or not row["paused"]:
+    if "paused" not in keys:
         return {}
-    out: dict[str, Any] = {"paused": True}
-    paused_at = row["paused_at"] if "paused_at" in keys else None
-    if paused_at is not None:
-        out["paused_at"] = str(paused_at)
-    return out
+    paused = bool(row["paused"])
+    paused_at = (
+        str(row["paused_at"])
+        if paused and "paused_at" in keys and row["paused_at"] is not None
+        else None
+    )
+    return {"paused": paused, "paused_at": paused_at}
 
 
 def set_active_share_paused(
