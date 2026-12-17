@@ -4,13 +4,13 @@ import json
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.engines.audio_identity import restore_media_paths
 from podcast_mcp.engines.bleed_restore import RESTORE_RENDER_REV
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.engines.debleed_pipeline import debleed_payload
 from podcast_mcp.engines.mute_regions import IgnoredWordRegions, mute_regions_payload
 from podcast_mcp.engines.play_audit import (
     _media_revision,
-    _restore_media_paths,
     _selected_media_identity,
 )
 from podcast_mcp.engines.timeline_render import RENDER_SEMANTICS_REV
@@ -64,7 +64,7 @@ def track_artifact_hash(
             "revision": RESTORE_RENDER_REV,
             "media": {
                 str(path): _media_revision(path)
-                for path in _restore_media_paths(project, track_id, defaults=defaults)
+                for path in restore_media_paths(project, track_id, defaults=defaults)
             },
         }
     return short_digest(json.dumps(payload, sort_keys=True, separators=(",", ":")))
