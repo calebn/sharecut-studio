@@ -20,7 +20,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Literal
+
+from typing_extensions import TypedDict
 
 from podcast_mcp.engines.mute_regions import IgnoredWordRegions, mute_regions_payload
 from podcast_mcp.models import EpisodeProject
