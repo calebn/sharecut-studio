@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import plistlib
 import sys
 from pathlib import Path
 
@@ -18,6 +19,7 @@ def main(argv: list[str] | None = None) -> int:
         compact_product_name,
         default_distribution_profile_path,
         load_distribution_profile,
+        macos_document_types_plist,
         tauri_distribution_overlay,
     )
 
@@ -51,6 +53,12 @@ def main(argv: list[str] | None = None) -> int:
         overlay["productName"] = compact
         overlay["app"]["windows"][0]["title"] = compact
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    document_types = macos_document_types_plist(profile)
+    if document_types is not None:
+        # The Tauri CLI reads infoPlist from its own working directory, so the path is absolute.
+        plist_path = args.output.with_suffix(".Info.plist").resolve()
+        plist_path.write_bytes(plistlib.dumps(document_types))
+        overlay["bundle"]["macOS"] = {"infoPlist": str(plist_path)}
     args.output.write_text(
         json.dumps(overlay, indent=2) + "\n",
         encoding="utf-8",

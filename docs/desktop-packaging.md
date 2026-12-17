@@ -51,9 +51,17 @@ type, and an exported type whose identifier is the profile's `bundle_identifier`
 `.project`, so a fork never exports the same type as upstream). The overlay is a merge
 patch, so the base `bundle` keys stay. The shared `gui/desktop/src-tauri/Info.plist` is
 not touched, because it also ships in development builds, which must not claim the
-extension. If a Tauri release ignores `exportedType`, the fallback is a release-only
-property list written by the generator and named by an overlay `bundle.macOS.infoPlist`;
-it is not built yet. Linux association is best effort, since the bundler registers no
+extension. Tauri's `fileAssociations` has no document icon option, so Finder would show
+`.sharecut` files with a blank icon. For a release that claims the extension the
+generator also writes a property list beside the overlay (`<overlay>.Info.plist`) and
+names it in the overlay's `bundle.macOS.infoPlist` by absolute path, since the Tauri CLI
+reads that path from its own working directory and merges it after the shared
+`Info.plist`. It repeats the `CFBundleDocumentTypes` entry Tauri writes (a merged key
+replaces the whole array) and adds `CFBundleTypeIconSystemGenerated`, so macOS draws the
+document icon from the app icon, the approved Two tracks tile, as Apple recommends since
+macOS 11 (#6013). On Windows the NSIS installer registers the executable's icon for the
+extension; the MSI installer's ProgId names no icon, so an MSI install may still show a
+blank one (not yet checked on Windows). Linux association is best effort, since the bundler registers no
 shared MIME glob for the extension; the app still opens a path passed on its command
 line. Signed-build proof (cold launch, launch while running, update over an installed
 copy, Windows registry and Launch Services checks) belongs to the Mac and Windows lane.
@@ -1731,9 +1739,10 @@ Universal Links, if used, are managed by the distributor's web deployment.
 
 ## Project files
 
-A project is a folder whose entry file is `episode.sharecut` (JSON). The `.sharecut`
-file association is not registered yet: the distribution profile has no field for it
-(#2691), and the dev identifier `studio.sharecut.dev` must not claim it. Launching with a project path and the macOS open event are not wired: the
+A project is a folder whose entry file is `episode.sharecut` (JSON). Release builds
+whose profile sets `project_file_association` claim the `.sharecut` extension (see
+[the distribution profile](#distribution-profile) above, #2691); the dev identifier
+`studio.sharecut.dev` never claims it. Launching with a project path and the macOS open event are not wired: the
 single-instance callback drops argv, and Home opens projects through
 `POST /api/project/open`.
 
