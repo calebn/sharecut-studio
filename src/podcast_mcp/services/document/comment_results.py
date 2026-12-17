@@ -22,14 +22,20 @@ class CommentActionItemResult(_CommentResult):
     action_item: CommentActionItem
 
 
+def _omit_empty_time_mentions(
+    result: CommentReplyResult, handler: SerializerFunctionWrapHandler
+) -> dict[str, Any]:
+    data: dict[str, Any] = handler(result)
+    if not result.time_mentions:
+        data.pop("time_mentions", None)
+    return data
+
+
 class CommentReplyResult(_CommentResult):
     comment_id: str
     reply: CommentReply
     time_mentions: list[CommentTimeMention] = Field(default_factory=list)
 
-    @model_serializer(mode="wrap")
-    def _serialize_reply_result(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        data: dict[str, Any] = handler(self)
-        if not self.time_mentions:
-            data.pop("time_mentions", None)
-        return data
+    _serialize_reply_result = model_serializer(mode="wrap")(
+        lambda self, handler: _omit_empty_time_mentions(self, handler)
+    )
