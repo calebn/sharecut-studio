@@ -2060,9 +2060,9 @@ class RecordLandingService:
     def _rollback_applies(self, project: EpisodeProject, item: Mapping[str, Any]) -> bool:
         """Whether *item*'s stale registration is still in the project to undo.
 
-        Beds share one fixed raw path per participant, so the path guard in
-        ``revert_registration`` can't tell generations apart; a newer bed already
-        overwrote the stale bytes -- keep it.
+        New beds live at ``{pid}-{sha12}.wav``, so a stale rollback restores the earlier
+        bed. Only a legacy ``{pid}.wav`` bed shares one path across generations, and the
+        copied-bytes check keeps a newer bed that already overwrote the stale one.
         """
         prior: PriorRegistration = item["prior"]
         if not registration_present(project, prior):
