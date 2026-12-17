@@ -31,7 +31,7 @@ from podcast_mcp.services.collaboration.share_registry import (
     get_share_registry,
     utc_now,
 )
-from podcast_mcp.util.atomic_json import write_json_atomic
+from podcast_mcp.util.atomic_json import copy_file_atomic, write_json_atomic
 from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedKeyError, CodedValueError
 from podcast_mcp.util.workspace_paths import resolve_within
 
@@ -107,10 +107,7 @@ def cleanup_paused_snapshot(project: EpisodeProject, share_id: str | None) -> No
 
 
 def _copy_snapshot_file(src: Path, dst: Path) -> None:
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    if dst.exists():
-        dst.unlink()
-    shutil.copy2(src, dst)
+    copy_file_atomic(src, dst)
 
 
 def _proxy_descriptor_meta(artifact: Any, *, include_context: bool = False) -> Mapping[str, Any]:
