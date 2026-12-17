@@ -46,7 +46,7 @@ export function sessionRoomToneBeds(
               sessionId: session.session_id,
               participantId: person.participant_id,
               label: bedLabel(
-                `${session.name ?? `Session ${session.planned_number}`}: ${person.display_name}`,
+                `${session.name ?? `Session ${session.planned_number}`}: ${recoveryName(person)}`,
                 roomToneStateOf(person.room_tone),
               ),
               matchesTrack: person.room_tone.track_id === trackId,
