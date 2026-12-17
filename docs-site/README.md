@@ -34,7 +34,9 @@ Seams: [docs/extensions.md](../docs/extensions.md), [docs/extension-seams.md](..
 
 **Generated artifacts:** `make schema-export` refreshes the capabilities catalog, document-command
 catalog, share/MCP tables, and guest OpenAPI. Stale output fails `make generated-check` /
-`make generated-check` / pre-commit / `make ci`.
+`make generated-check` / pre-commit / `make ci`. The capabilities page intentionally carries no
+capability, command or tool counts, because a count line changes on every capability merge and
+conflicts between pull requests.
 
 Public API is **alpha** — no dated changelog yet; pin git SHAs if experimenting.
 

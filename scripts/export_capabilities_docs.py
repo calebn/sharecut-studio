@@ -90,27 +90,9 @@ def _presence_cell(cap: dict[str, Any]) -> str:
     return _esc(f"{cursor} · {follow}")
 
 
-def _counts(caps: list[dict[str, Any]]) -> tuple[int, int, int, int, int]:
-    cmds: set[str] = set()
-    keys = 0
-    mcp: set[str] = set()
-    skills: set[str] = set()
-    for cap in caps:
-        surfaces = cap.get("surfaces") or {}
-        cmd = surfaces.get("command")
-        if cmd:
-            cmds.add(str(cmd))
-        if surfaces.get("keyboard"):
-            keys += 1
-        mcp.update(_as_list(surfaces.get("mcp")))
-        skills.update(_as_list(surfaces.get("skill")))
-    return len(caps), len(cmds), keys, len(mcp), len(skills)
-
-
 def _render_generated(data: dict[str, Any]) -> str:
     caps = list(data.get("capabilities") or [])
     hub = [str(s) for s in (data.get("hub_skills") or [])]
-    n_caps, n_cmds, n_keys, n_mcp, n_skills = _counts(caps)
     daw = [c for c in caps if (c.get("surfaces") or {}).get("command")]
     agent = [c for c in caps if not (c.get("surfaces") or {}).get("command")]
 
@@ -120,10 +102,6 @@ def _render_generated(data: dict[str, Any]) -> str:
         "> **Auto-generated** from [`contracts/capabilities.manifest.json`]"
         "(https://github.com/calebn/sharecut-studio/blob/main/contracts/capabilities.manifest.json). "
         "Do not edit by hand — run `make schema-export`.",
-        "",
-        f"**{n_caps}** capabilities · **{n_cmds}** ShareCut Studio commands · **{n_keys}** keyed · "
-        f"**{n_mcp}** MCP tools · **{n_skills}** skills on rows "
-        f"(+ **{len(hub)}** hub skills).",
         "",
         "Keyboard chords: [UX shortcuts](https://ux.sharecut.studio/#/shortcuts). "
         "Document plane: [Document commands](#/document-commands). "

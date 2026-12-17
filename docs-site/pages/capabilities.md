@@ -19,8 +19,6 @@ documentation annotation, not the runtime share gate.
 
 > **Auto-generated** from [`contracts/capabilities.manifest.json`](https://github.com/calebn/sharecut-studio/blob/main/contracts/capabilities.manifest.json). Do not edit by hand — run `make schema-export`.
 
-**189** capabilities · **152** ShareCut Studio commands · **76** keyed · **239** MCP tools · **19** skills on rows (+ **19** hub skills).
-
 Keyboard chords: [UX shortcuts](https://ux.sharecut.studio/#/shortcuts). Document plane: [Document commands](#/document-commands). Guest MCP allowlist: [Remote MCP](#/remote-mcp).
 
 ## ShareCut Studio capabilities
