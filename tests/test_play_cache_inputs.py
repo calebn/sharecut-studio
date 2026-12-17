@@ -313,7 +313,7 @@ def test_a_rerender_that_cannot_read_its_sources_flushes_siblings(
 ):
     ws = _dialogue_workspace(minimal_project, sample_wav)
     sibling = _sibling_of(ws)
-    with patch.object(play_stems, "_restore_media_paths", side_effect=error):
+    with patch.object(play_stems, "restore_media_paths", side_effect=error):
         _play(ws, _W1, rerender=True)
     assert not sibling.exists()
 
@@ -326,7 +326,7 @@ def test_a_rerender_that_cannot_read_its_sources_keeps_other_tracks_files(
     foreign = svc._segment_cache_path("hostile", 0.0, 0.5, "0123456789abcdef")
     foreign.parent.mkdir(parents=True, exist_ok=True)
     foreign.write_bytes(b"x")
-    with patch.object(play_stems, "_restore_media_paths", side_effect=OSError("gone")):
+    with patch.object(play_stems, "restore_media_paths", side_effect=OSError("gone")):
         _play(ws, _W1, rerender=True)
     assert foreign.read_bytes() == b"x"
 
