@@ -198,7 +198,6 @@
           "seek_session_tool",
           "set_active_review_version_tool",
           "set_comment_action_done_tool",
-          "set_review_share_paused_tool",
           "set_session_mode_tool",
           "set_session_playing_tool",
           "set_session_region_tool",
