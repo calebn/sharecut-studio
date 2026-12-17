@@ -102,6 +102,7 @@
   ["record.start", "Create a record room first."],
   ["record.roomTone", "Create a record room first."],
   ["record.setPreRoll", "Create a record room first."],
+  ["record.setGuestsSeeNotes", "Create a record room first."],
   ["record.pause", "Create a record room first."],
   ["record.resume", "Create a record room first."],
   ["record.stop", "Create a record room first."],

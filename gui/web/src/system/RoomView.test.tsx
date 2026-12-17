@@ -176,24 +176,92 @@ describe("RoomView", () => {
     );
   });
 
-  it("a producer's rail starts open and hides Everyone until visibility is on", () => {
+  it("a producer's rail starts open and shows Everyone, and noteVisibility false hides it", () => {
     const { unmount } = renderRoom({
       seat: "producer",
       people: [HOST, JON, ROSA],
       selfName: "Rosa Diaz",
     });
     expect(screen.getByLabelText("Add a comment")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Everyone" })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Everyone" }),
+    ).toBeInTheDocument();
     unmount();
     renderRoom({
       seat: "producer",
       people: [HOST, JON, ROSA],
       selfName: "Rosa Diaz",
-      noteVisibility: true,
+      noteVisibility: false,
     });
+    expect(screen.queryByRole("button", { name: "Everyone" })).toBeNull();
+  });
+
+  it("syncs Everyone with guestsSeeNotes when it changes while allowing per-note overrides", async () => {
+    const { rerender, onSendNote } = renderRoom({
+      seat: "producer",
+      people: [HOST, JON, ROSA],
+      selfName: "Rosa Diaz",
+      guestsSeeNotes: false,
+    });
+    const everyoneButton = () =>
+      screen.getByRole("button", { name: "Everyone" });
+    expect(everyoneButton()).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(everyoneButton());
+    expect(everyoneButton()).toHaveAttribute("aria-pressed", "true");
+    await userEvent.type(screen.getByLabelText("Add a comment"), "Share this");
+    await userEvent.click(screen.getByRole("button", { name: "Post" }));
+    expect(onSendNote).toHaveBeenLastCalledWith(
+      expect.objectContaining({ text: "Share this", everyone: true }),
+    );
+    rerender(
+      <RoomView
+        seat="producer"
+        title="Episode 14"
+        people={[HOST, JON, ROSA]}
+        lookingIn={0}
+        phase={{ kind: "live", clockSec: 724 }}
+        notes={[]}
+        selfName="Rosa Diaz"
+        onSendNote={onSendNote}
+        guestsSeeNotes={true}
+      />,
+    );
+    expect(everyoneButton()).toHaveAttribute("aria-pressed", "true");
+    rerender(
+      <RoomView
+        seat="producer"
+        title="Episode 14"
+        people={[HOST, JON, ROSA]}
+        lookingIn={0}
+        phase={{ kind: "live", clockSec: 724 }}
+        notes={[]}
+        selfName="Rosa Diaz"
+        onSendNote={onSendNote}
+        guestsSeeNotes={false}
+      />,
+    );
+    expect(everyoneButton()).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("threads producer Guests see comments controls through to NotesRail", async () => {
+    const onGuestsSeeNotesChange = vi.fn();
+    renderRoom({
+      seat: "producer",
+      people: [HOST, JON, ROSA],
+      selfName: "Rosa Diaz",
+      guestsSeeNotes: true,
+      onGuestsSeeNotesChange,
+      guestsSeeNotesError: "Could not save",
+    });
+    const toggle = screen.getByRole("button", { name: "Guests see comments" });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
     expect(
-      screen.getByRole("button", { name: "Everyone" }),
-    ).toBeInTheDocument();
+      within(screen.getByRole("region", { name: "Comments" })).getByRole(
+        "status",
+      ),
+    ).toHaveTextContent("Could not save");
+    await userEvent.click(toggle);
+    expect(onGuestsSeeNotesChange).toHaveBeenCalledWith(false);
   });
 
   it("the host keeps Everyone, and noteVisibility false hides it", () => {

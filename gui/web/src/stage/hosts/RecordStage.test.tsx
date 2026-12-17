@@ -62,6 +62,7 @@ import { seedPendingKeeper } from "../../test/keepers";
 import { stubViewportShell } from "../../test/viewportShell";
 import { BUSY_REASON } from "../../ui/disabledReason";
 import { takeAutoRoom, writeOpenIntent } from "../../utils/openIntent";
+import { toastCopy } from "../../utils/toastCatalog";
 import { FrameAlerts } from "../frame/FrameAlerts";
 import { RecordStage } from "./RecordStage";
 import { Flow, type ShareFlow } from "./shareFlowContext";
@@ -2554,11 +2555,59 @@ describe("Record stage Guests see comments", () => {
     expect(row(await openMore())).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("offers no per-note Everyone toggle: the room setting is the only switch", async () => {
-    setRoom();
+  it("syncs the host's per-note Everyone toggle with guests_see_notes and sends visibility", async () => {
+    const hostParticipant = recordParticipant({
+      participant_id: "p_host",
+      role: "host",
+      display_name: "Maya",
+    });
+    setRoom({
+      state: "recording",
+      take_index: 0,
+      guests_see_notes: false,
+      participants: [hostParticipant],
+    });
     mount();
-    await screen.findByRole("button", { name: "More" });
-    expect(screen.queryByRole("button", { name: "Everyone" })).toBeNull();
+    const everyone = () => screen.getByRole("button", { name: "Everyone" });
+    expect(everyone()).toHaveAttribute("aria-pressed", "false");
+
+    await userEvent.click(everyone());
+    expect(everyone()).toHaveAttribute("aria-pressed", "true");
+    await userEvent.type(
+      screen.getByLabelText("Add a comment"),
+      "Visible to all",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Post" }));
+    expect(send).toHaveBeenCalledWith(
+      "Comment",
+      expect.objectContaining({
+        body: "Visible to all",
+        visibility: "everyone",
+      }),
+      undefined,
+    );
+
+    act(() =>
+      setRoom({
+        state: "recording",
+        take_index: 0,
+        guests_see_notes: true,
+        participants: [hostParticipant],
+      }),
+    );
+    expect(everyone()).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(everyone());
+    expect(everyone()).toHaveAttribute("aria-pressed", "false");
+    await userEvent.type(screen.getByLabelText("Add a comment"), "Hosts only");
+    await userEvent.click(screen.getByRole("button", { name: "Post" }));
+    expect(send).toHaveBeenLastCalledWith(
+      "Comment",
+      expect.objectContaining({
+        body: "Hosts only",
+        visibility: "hosts",
+      }),
+      undefined,
+    );
   });
 
   it("is off when the snapshot carries no setting", async () => {
@@ -2679,6 +2728,74 @@ describe("Record stage Guests see comments", () => {
     expect(row(dialog)).toHaveAccessibleDescription(
       /Off: guests see their own comments/,
     );
+  });
+
+  it("announces an error toast if SetGuestsSeeNotes rejects after More sheet closes", async () => {
+    setRoom({ guests_see_notes: false });
+    let rejectCall: (err: Error) => void = () => undefined;
+    postTransport.mockImplementation(
+      () =>
+        new Promise<void>((_, reject) => {
+          rejectCall = reject;
+        }),
+    );
+    mount();
+    const dialog = await openMore();
+    await userEvent.click(row(dialog));
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Close" }),
+    );
+    await act(async () => {
+      rejectCall(new Error("Room unreachable"));
+    });
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      toastCopy("record.guestsSeeNotesFailed", "Room unreachable"),
+    );
+    expect(useDawStore.getState().feedbackToast?.tone).toBe("error");
+  });
+
+  it("does not leak an in-flight failure into a newly opened project", async () => {
+    setRoom({ session_id: "room-old", guests_see_notes: false });
+    let rejectCall: (err: Error) => void = () => undefined;
+    postTransport.mockImplementation(
+      () =>
+        new Promise<void>((_, reject) => {
+          rejectCall = reject;
+        }),
+    );
+    mount();
+    const dialog = await openMore();
+    await userEvent.click(row(dialog));
+
+    act(() => {
+      useDawStore.setState({
+        projectPath: "/tmp/other-episode",
+        statusAnnouncement: "",
+      });
+      setRoom({ session_id: "room-new", guests_see_notes: false });
+    });
+    await act(async () => {
+      rejectCall(new Error("Old room error"));
+    });
+    expect(within(dialog).queryByText(/Old room error/)).toBeNull();
+    expect(useDawStore.getState().statusAnnouncement).toBe("");
+  });
+
+  it("clears the inline toggle error when guests_see_notes updates externally", async () => {
+    setRoom({ guests_see_notes: false });
+    postTransport.mockRejectedValueOnce(new Error("Failed once"));
+    mount();
+    const dialog = await openMore();
+    await userEvent.click(row(dialog));
+    expect(await within(dialog).findByText(/Failed once/)).toBeVisible();
+
+    act(() => {
+      setRoom({ guests_see_notes: true });
+    });
+    await waitFor(() =>
+      expect(within(dialog).queryByText(/Failed once/)).toBeNull(),
+    );
+    expect(row(dialog)).toHaveAttribute("aria-pressed", "true");
   });
 });
 

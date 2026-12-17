@@ -1,4 +1,4 @@
-import { type ComponentProps, useId } from "react";
+import { type ComponentProps, useEffect, useId } from "react";
 import { UploadStatus } from "../../record";
 import { Sheet } from "../../system/Sheet";
 import { Button, ToggleButton } from "../../ui";
@@ -6,6 +6,7 @@ import { BUSY_REASON } from "../../ui/disabledReason";
 
 export type RecordMoreSheetProps = {
   open: boolean;
+  onOpenChange?: (open: boolean) => void;
   onClose: () => void;
   busy: boolean;
   upload: ComponentProps<typeof UploadStatus>["progress"];
@@ -36,6 +37,7 @@ export type RecordMoreSheetProps = {
 
 export function RecordMoreSheet({
   open,
+  onOpenChange,
   onClose,
   busy,
   upload,
@@ -58,6 +60,10 @@ export function RecordMoreSheet({
   micReason,
   kept,
 }: RecordMoreSheetProps) {
+  useEffect(() => {
+    onOpenChange?.(open);
+    return () => onOpenChange?.(false);
+  }, [onOpenChange, open]);
   const helpId = useId();
   const micHelpId = useId();
   const toneHelpId = useId();

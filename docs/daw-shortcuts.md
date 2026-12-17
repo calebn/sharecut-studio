@@ -185,6 +185,7 @@ Available via toolbar / `execute`; some also appear in Commands and shortcuts (`
 | Start recording | `record.start` | Host, with a record room open |  |
 | Capture room tone | `record.roomTone` | Host, with a record room open | Record 1 minute of room tone on ready devices between takes. Replace the host's saved room tone in Devices. |
 | Quiet please countdown | `record.setPreRoll` | Host, with a record room open | Turn the 3 second countdown before the first take on or off (args { enabled? }; no args toggles). New rooms keep the choice |
+| Guests see comments | `record.setGuestsSeeNotes` | Host, with a record room open | Turn whether guests see other people's live comments on or off (args { enabled? }; no args toggles) |
 | Set session target | `record.setTarget` | Host, with a record room open | Args: { target } — start, end, insert, or replace |
 | Pause recording | `record.pause` | Host, with a record room open |  |
 | Resume recording | `record.resume` | Host, with a record room open |  |

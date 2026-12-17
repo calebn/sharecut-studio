@@ -13,6 +13,7 @@ import { useDawStore } from "../state/dawStore";
 import { useDaw } from "../state/useDaw";
 import { errorMessage } from "../utils/apiError";
 import { sourceIdPointToTimeline } from "../utils/timebase";
+import { toastCopy } from "../utils/toastCatalog";
 import { type EndUnsavedRead, unsavedOf } from "./endRoom";
 import { startBlockerItems, TAKE_CONTROL } from "./hostControls";
 import {
@@ -144,6 +145,11 @@ export function useHostRoom(
   const [guestsSeeNotesError, setGuestsSeeNotesError] = useState<string | null>(
     null,
   );
+  const moreSheetOpenRef = useRef(false);
+  const setMoreSheetOpen = useCallback((open: boolean) => {
+    moreSheetOpenRef.current = open;
+  }, []);
+  const transportRequestId = useRef(0);
   const sink = useRecordHostStore((s) => s.keeperSink);
   const sinkError = useRecordHostStore((s) => s.keeperStorageError);
   const state = snapshot?.state;
@@ -306,15 +312,29 @@ export function useHostRoom(
     if (transportBusy || busyNow.current) {
       return { status: "disabled", reason: BUSY_REASON, busy: true };
     }
+    const startedProject = projectPath;
+    const startedSession = snapshot?.session_id;
+    const requestId = ++transportRequestId.current;
     busyNow.current = true;
     setTransportBusy(true);
     setDoneNotice(null);
     try {
       const result = await executePointerCommand(commandId, args);
-      if (result.status === "ok" && SHOWN_RESULTS.has(commandId)) {
+      const sameContext =
+        useDawStore.getState().projectPath === startedProject &&
+        useRecordHostStore.getState().snapshot?.session_id === startedSession;
+      if (
+        sameContext &&
+        result.status === "ok" &&
+        SHOWN_RESULTS.has(commandId)
+      ) {
         setDoneNotice(useDawStore.getState().statusAnnouncement);
       }
-      if (result.status === "disabled" && SHOWN_REFUSALS.has(commandId)) {
+      if (
+        sameContext &&
+        result.status === "disabled" &&
+        SHOWN_REFUSALS.has(commandId)
+      ) {
         setTransportError(result.reason);
       }
       if (result.status === "ok") return { status: "ok" };
@@ -329,8 +349,10 @@ export function useHostRoom(
     } catch (err) {
       return { status: "error", message: errorMessage(err) };
     } finally {
-      busyNow.current = false;
-      setTransportBusy(false);
+      if (transportRequestId.current === requestId) {
+        busyNow.current = false;
+        setTransportBusy(false);
+      }
     }
   };
 
@@ -345,26 +367,74 @@ export function useHostRoom(
     if (transportBusy || state === "recording" || state === "paused") {
       return;
     }
+    const startedProject = projectPath;
+    const startedSession = snapshot?.session_id;
+    const requestId = ++transportRequestId.current;
     setTransportBusy(true);
     setTransportError(null);
     void submitHostRecordTransport("Consent", { accepted: on })
-      .catch((err: unknown) => setTransportError(errorMessage(err)))
-      .finally(() => setTransportBusy(false));
+      .catch((err: unknown) => {
+        if (
+          useDawStore.getState().projectPath !== startedProject ||
+          useRecordHostStore.getState().snapshot?.session_id !== startedSession
+        ) {
+          return;
+        }
+        setTransportError(errorMessage(err));
+      })
+      .finally(() => {
+        if (transportRequestId.current === requestId) {
+          setTransportBusy(false);
+        }
+      });
   };
 
   const setGuestsSeeNotes = (enabled: boolean) => {
     if (transportBusy) {
       return;
     }
+    const startedProject = projectPath;
+    const startedSession = snapshot?.session_id;
+    const requestId = ++transportRequestId.current;
     setTransportBusy(true);
     setGuestsSeeNotesError(null);
     void submitHostRecordTransport("SetGuestsSeeNotes", { enabled })
-      .catch((err: unknown) => setGuestsSeeNotesError(errorMessage(err)))
-      .finally(() => setTransportBusy(false));
+      .catch((err: unknown) => {
+        if (
+          useDawStore.getState().projectPath !== startedProject ||
+          useRecordHostStore.getState().snapshot?.session_id !== startedSession
+        ) {
+          return;
+        }
+        const message = errorMessage(err);
+        if (moreSheetOpenRef.current) {
+          setGuestsSeeNotesError(message);
+        } else {
+          useDawStore
+            .getState()
+            .announceStatus(toastCopy("record.guestsSeeNotesFailed", message), {
+              tone: "error",
+            });
+        }
+      })
+      .finally(() => {
+        if (transportRequestId.current === requestId) {
+          setTransportBusy(false);
+        }
+      });
   };
+
+  const guestsSeeNotesValue = snapshot?.guests_see_notes;
+  const currentSessionId = snapshot?.session_id;
+  useEffect(() => {
+    setGuestsSeeNotesError(null);
+  }, [guestsSeeNotesValue, currentSessionId]);
 
   useEffect(
     () => () => {
+      transportRequestId.current += 1;
+      busyNow.current = false;
+      setTransportBusy(false);
       setTransportError(null);
       setGuestsSeeNotesError(null);
     },
@@ -528,6 +598,7 @@ export function useHostRoom(
     transportBusy,
     guestsSeeNotesError,
     setGuestsSeeNotes,
+    setMoreSheetOpen,
     micOn,
     setMicOn,
     runCommand,

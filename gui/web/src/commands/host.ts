@@ -489,6 +489,19 @@ export function registerHostCommands(): void {
       }),
   );
   registerCommand(
+    "record.setGuestsSeeNotes",
+    (args, ctx) =>
+      recordRoomGate(ctx) ??
+      runRecordCommand(async () => {
+        const current =
+          useRecordHostStore.getState().snapshot?.guests_see_notes === true;
+        await submitHostRecordTransport("SetGuestsSeeNotes", {
+          enabled: typeof args.enabled === "boolean" ? args.enabled : !current,
+        });
+        return { status: "ok" };
+      }),
+  );
+  registerCommand(
     "record.roomTone",
     (_args, ctx) =>
       recordRoomGate(ctx) ??

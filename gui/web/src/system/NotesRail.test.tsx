@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { expectNoA11yViolations } from "../test/a11y";
 import { FakeResizeObserver, stubResizeObserver } from "../test/resizeObserver";
 import { SRC_ROOT } from "../test/sourceFiles";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
@@ -284,6 +285,64 @@ describe("NotesRail", () => {
   it("keeps the composer label and placeholder on one field", () => {
     setup();
     expect(field()).toHaveAttribute("placeholder", "Add a comment");
+  });
+
+  describe("Guests see comments setting", () => {
+    it("is hidden unless onGuestsSeeNotesChange is provided", () => {
+      setup();
+      expect(
+        screen.queryByRole("button", { name: "Guests see comments" }),
+      ).toBeNull();
+    });
+
+    it("renders toggle, toggles value, respects busy state, shows inline status error, and passes axe", async () => {
+      const user = userEvent.setup();
+      const onGuestsSeeNotesChange = vi.fn();
+      const { container, rerender, props } = setup({
+        guestsSeeNotes: false,
+        onGuestsSeeNotesChange,
+      });
+      const toggle = () =>
+        screen.getByRole("button", { name: "Guests see comments" });
+      expect(toggle()).toHaveAttribute("aria-pressed", "false");
+      expect(toggle()).toHaveAccessibleDescription(
+        "Off: guests see their own comments and everyone’s markers.",
+      );
+      await expectNoA11yViolations(container);
+
+      await user.click(toggle());
+      expect(onGuestsSeeNotesChange).toHaveBeenCalledWith(true);
+
+      rerender(
+        <NotesRail
+          {...props}
+          guestsSeeNotes={true}
+          onGuestsSeeNotesChange={onGuestsSeeNotesChange}
+          guestsSeeNotesBusy={true}
+        />,
+      );
+      expect(toggle()).toHaveAttribute("aria-pressed", "true");
+      expect(toggle()).toHaveAttribute("aria-disabled", "true");
+      expect(toggle()).toHaveAccessibleDescription(
+        "Wait for the current action to finish.",
+      );
+      await user.click(toggle());
+      expect(onGuestsSeeNotesChange).toHaveBeenCalledTimes(1);
+
+      rerender(
+        <NotesRail
+          {...props}
+          guestsSeeNotes={false}
+          onGuestsSeeNotesChange={onGuestsSeeNotesChange}
+          guestsSeeNotesBusy={false}
+          guestsSeeNotesError="The host's room doesn't allow that action."
+        />,
+      );
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "The host's room doesn't allow that action.",
+      );
+      await expectNoA11yViolations(container);
+    });
   });
 
   describe("growing field", () => {

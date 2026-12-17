@@ -26,6 +26,7 @@ import { errorMessage } from "../utils/apiError";
 import { clippingGate } from "./alertGates";
 import { deviceMic, deviceTone, useSheetMic } from "./deviceSheet";
 import { type GuestCoverRecoveryNotice, GuestCovers } from "./GuestCovers";
+import { GuestLoadingView } from "./GuestLoadingView";
 import {
   guestCoverProps,
   guestCovers,
@@ -84,6 +85,7 @@ import { useHostGoneWait } from "./useHostGoneWait";
 import { useInputPeakDb } from "./useInputPeakDb";
 import { useLateRoomTone } from "./useLateRoomTone";
 import { useMutedSpeech } from "./useMutedSpeech";
+import { useProducerGuestsSeeNotes } from "./useProducerGuestsSeeNotes";
 import { recordSyncErrorCopy } from "./useRecordSync";
 import {
   usePreRollAnnouncement,
@@ -149,36 +151,6 @@ export function GuestRoomApp({ token }: { token: string }) {
       onIdentity={rememberIdentity}
       onRetry={onRetry}
       onlineMissed={onlineMissed}
-    />
-  );
-}
-
-function GuestLoadingView({
-  retried,
-  onRetry,
-}: {
-  retried: boolean;
-  onRetry: () => void;
-}) {
-  const shell = useViewportClass();
-  const viewerWidth = roomViewerWidth(shell, useLandscape());
-  const slow = useAfter(SKELETON_RETRY_MS);
-  useDocumentTitle("Joining the room | ShareCut Studio");
-  return (
-    <RoomView
-      lookingIn={0}
-      loading
-      focusTitle={retried}
-      page
-      seat="guest"
-      title="Recording"
-      people={[]}
-      phase={{ kind: "waiting" }}
-      viewerWidth={viewerWidth}
-      alerts={slow ? [{ kind: "connecting", onAction: onRetry }] : []}
-      notes={[]}
-      selfName=""
-      onSendNote={() => false}
     />
   );
 }
@@ -331,6 +303,7 @@ function GuestRoomSession({
     rejoining: rejoinOpen,
     carried,
   });
+  const liveGuestsSeeNotes = useProducerGuestsSeeNotes(room);
   const { keeperIdentity } = room;
   useEffect(() => {
     if (keeperIdentity) {
@@ -784,10 +757,16 @@ function GuestRoomSession({
         phase={phase}
         viewerWidth={viewerWidth}
         alerts={alerts}
-        notes={noteItems(snapshot)}
+        notes={noteItems(snapshot, me?.participant_id)}
         selfName={me?.display_name ?? name}
         focusTitle={retried || (producer && !!me)}
-        onSendNote={(note) => liveComments.postNote(note.text)}
+        {...liveGuestsSeeNotes}
+        onSendNote={(note) =>
+          liveComments.postNote(
+            note.text,
+            producer ? (note.everyone ? "everyone" : "hosts") : undefined,
+          )
+        }
         notesDisabledReason={
           !me
             ? COMMENTS_NOT_IN_ROOM_REASON

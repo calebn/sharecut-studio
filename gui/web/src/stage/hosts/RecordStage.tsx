@@ -13,7 +13,6 @@ import {
 import { refreshDocumentProject } from "../../document/applyDocumentUpdate";
 import { useHasFeature } from "../../extensions/FeaturesContext";
 import { FEATURE_TUNNEL_STATUS } from "../../extensions/features";
-import { askConfirm } from "../../feedback/ask";
 import { useElapsedSince } from "../../hooks/useElapsedSince";
 import { useLandscape } from "../../hooks/useLandscape";
 import { useViewportClass } from "../../hooks/useViewportClass";
@@ -49,7 +48,6 @@ import {
   roomPeople,
   type SessionTarget,
   StorageHeadroomWarning,
-  sendRecordHostCommand,
   takeInputs,
   useEndRoom,
   useHostRoomContext,
@@ -68,7 +66,6 @@ import { useDawStore } from "../../state/dawStore";
 import { setRoomKeys } from "../../state/roomKeys";
 import { shareUndoOpen, UNDO_STILL_OPEN } from "../../state/shareUndoOpen";
 import { DeviceSheet } from "../../system/DeviceSheet";
-import { STOP_DETAIL, STOP_TITLE } from "../../system/RecordButton";
 import {
   END_ROOM_SAVING_LABEL,
   type RoomViewProps,
@@ -96,6 +93,7 @@ import {
   sessionClipSignature,
   sessionHandoff,
 } from "./recordRemapModel";
+import { confirmRemovePerson, confirmStopTake } from "./recordStageConfirms";
 import {
   firstClipped,
   hostKept,
@@ -726,12 +724,16 @@ function RecordStageBody({
         collapseNotesInTake: true,
         unreadStore,
         notes: noteItems(snapshot, host?.participant_id),
-        noteVisibility: false,
+        guestsSeeNotes: snapshot.guests_see_notes === true,
         notesDisabledReason: liveTakeOpen(state)
           ? undefined
           : COMMENTS_CLOSED_REASON,
         selfName: host?.display_name ?? "Host",
-        onSendNote: (note) => room.liveComments.postNote(note.text),
+        onSendNote: (note) =>
+          room.liveComments.postNote(
+            note.text,
+            note.everyone ? "everyone" : "hosts",
+          ),
         onInvite: () => runPointerCommand("share.manage", { at: "record" }),
         muted: host?.muted ?? false,
         onStartTake: canRecord
@@ -767,37 +769,11 @@ function RecordStageBody({
         onPause: () =>
           room.runCommand(paused ? "record.resume" : "record.pause"),
         onStopPaused: canRecord
-          ? () => {
-              void askConfirm({
-                title: STOP_TITLE,
-                message: STOP_DETAIL,
-                keepLabel: "Keep recording",
-                actionLabel: "Stop take",
-                danger: true,
-              }).then((stop) => {
-                if (stop) room.runCommand("record.stop");
-              });
-            }
+          ? () => confirmStopTake(() => room.runCommand("record.stop"))
           : undefined,
         onMore: () => setMoreOpen(true),
         onSelfPress: () => setDeviceOpen(true),
-        onRemovePerson: canRecord
-          ? (id: string, name: string) => {
-              void askConfirm({
-                title: `Remove ${name} from the room?`,
-                message:
-                  "They leave the room and their link stops working. Anything they have not finished uploading will not reach the project.",
-                keepLabel: "Keep in room",
-                actionLabel: "Remove",
-                danger: true,
-              }).then((remove) => {
-                if (remove)
-                  void sendRecordHostCommand("RemoveParticipant", {
-                    participant_id: id,
-                  });
-              });
-            }
-          : undefined,
+        onRemovePerson: canRecord ? confirmRemovePerson : undefined,
         takes,
         target: targetChip,
       }
@@ -855,6 +831,7 @@ function RecordStageBody({
   const more = snapshot ? (
     <RecordMoreSheet
       open={moreOpen}
+      onOpenChange={room.setMoreSheetOpen}
       onClose={() => setMoreOpen(false)}
       busy={room.transportBusy}
       upload={room.upload}

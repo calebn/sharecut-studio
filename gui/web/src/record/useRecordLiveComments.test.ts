@@ -247,4 +247,25 @@ describe("useRecordLiveComments", () => {
     expect(send).toHaveBeenCalledTimes(1);
     input.remove();
   });
+
+  it("forwards per-note visibility on postNote and in the offline queue", () => {
+    const send = vi.fn(() => false);
+    const { result } = renderHook(() =>
+      useRecordLiveComments({
+        token: "tok-vis",
+        snapshot: recording,
+        me,
+        connected: false,
+        send,
+      }),
+    );
+    expect(result.current.postNote("For everyone", "everyone")).toBe(true);
+    expect(result.current.postNote("For hosts", "hosts")).toBe(true);
+    expect(
+      loadCommentQueue("tok-vis").map((row) => [row.body, row.visibility]),
+    ).toEqual([
+      ["For everyone", "everyone"],
+      ["For hosts", "hosts"],
+    ]);
+  });
 });
