@@ -125,8 +125,8 @@ export function LiveApprovalBar({ model }: LiveApprovalBarProps) {
               <SystemIcon name="check" size={14} />
               <span>
                 {model.status === "changed_since_approved"
-                  ? "Re-approve"
-                  : "Approve"}
+                  ? "Re-approve episode"
+                  : "Approve episode"}
               </span>
             </Button>
           ) : null}

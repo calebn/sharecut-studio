@@ -22,7 +22,7 @@ describe("LiveApprovalBar", () => {
       />,
     );
     await expectNoA11yViolations(container);
-    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve episode" }));
     expect(onApprove).toHaveBeenCalledTimes(1);
 
     rerender(
@@ -58,7 +58,7 @@ describe("LiveApprovalBar", () => {
     );
     await expectNoA11yViolations(container);
     expect(screen.getByText("Changed since approved")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Re-approve" }));
+    fireEvent.click(screen.getByRole("button", { name: "Re-approve episode" }));
     expect(onApprove).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
     expect(onClear).toHaveBeenCalledTimes(2);
@@ -80,6 +80,9 @@ describe("LiveApprovalBar", () => {
     );
     await expectNoA11yViolations(container);
     expect(screen.getByText("Approved")).toBeInTheDocument();
+    expect(
+      screen.getByText("Episode approved for the current cut"),
+    ).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
   });
 

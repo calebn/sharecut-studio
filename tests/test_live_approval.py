@@ -300,6 +300,21 @@ def test_live_approval_http_routes_and_gates(
     assert r_pin.status_code == 409
     assert r_pin.headers.get("X-Sharecut-Error-Code") == "live_approval_pinned_link"
 
+    # Real Deliver Listen link (deliver_listen=True, caps=["play", "view"]) returns 403 live_approval_unavailable.
+    from podcast_mcp.services.collaboration.review_shares import create_listen_share
+
+    real_listen = create_listen_share(
+        ws.project,
+        review_version_id="v1",
+        capabilities=["play", "view"],
+    )
+    r_listen = client.get(f"/api/review/{real_listen['token']}/approval")
+    assert r_listen.status_code == 403
+    assert r_listen.headers.get("X-Sharecut-Error-Code") == "live_approval_unavailable"
+    r_listen_post = client.post(f"/api/review/{real_listen['token']}/approval", json={})
+    assert r_listen_post.status_code == 403
+    assert r_listen_post.headers.get("X-Sharecut-Error-Code") == "live_approval_unavailable"
+
     # Unknown extra field on GuestLiveApprovalRequest is rejected (422).
     r_extra = client.post(
         f"/api/review/{commenter['token']}/approval",
@@ -385,3 +400,97 @@ def test_live_approval_host_mcp_guest_mcp_and_cli_parity(
     host_cleared = json.loads(clear_review_approval_tool(str(ws.path)))
     assert host_cleared["status"] == "none"
     assert host_cleared["cleared"] == 0
+
+
+def test_live_approval_fail_closed_filtering_quiescence_and_cross_process_watcher(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.services.collaboration import live_approval as la_mod
+    from podcast_mcp.services.collaboration.review_shares import create_listen_share
+    from podcast_mcp.services.document.cross_process_sync import CrossProcessWatcher
+    from podcast_mcp.services.session_sync import drain_cached_stores_under
+    from podcast_mcp.util.coded_error import HostSetupError
+
+    monkeypatch.setenv("PODCAST_SHARE_REGISTRY", str(tmp_path / "share_registry.sqlite"))
+    ws = _make_workspace(tmp_path)
+    commenter = _mint_share(ws, role="commenter", follow_latest=True)
+    real_listen = create_listen_share(
+        ws.project, review_version_id="v1", capabilities=["play", "view"]
+    )
+
+    # Real Deliver Listen link fails closed at service layer with live_approval_unavailable (not pinned).
+    with pytest.raises(CodedPermissionError) as exc_dl:
+        LiveApprovalService.guest_status(real_listen["token"])
+    assert exc_dl.value.code == "live_approval_unavailable"
+
+    LiveApprovalService.guest_approve(commenter["token"], reviewer_name="Sam")
+    assert LiveApprovalService.host_status(ws)["status"] == "approved"
+
+    # Fail closed when registry access raises HostSetupError (e.g. registry_not_private).
+    def _boom(_project: EpisodeProject) -> list[dict[str, Any]]:
+        raise HostSetupError("registry permissions unsafe", code="registry_not_private")
+
+    with monkeypatch.context() as m:
+        m.setattr(la_mod, "list_usable_shares", _boom)
+        with pytest.raises(HostSetupError) as exc_setup:
+            LiveApprovalService.host_status(ws)
+        assert exc_setup.value.code == "registry_not_private"
+
+    # Tokenless sidecar rows (e.g. copied workspace without active registry token) are excluded.
+    with monkeypatch.context() as m:
+        m.setattr(
+            la_mod,
+            "list_usable_shares",
+            lambda _p: [
+                {
+                    "id": commenter["id"],
+                    "follow_latest": True,
+                    "deliver_listen": False,
+                    "revoked": False,
+                }
+            ],
+        )
+        assert LiveApprovalService.host_status(ws)["status"] == "none"
+
+    # CrossProcessWatcher publishes ReviewApprovalChanged on restorable revoke, restore, and external clear.
+    loop = asyncio.new_event_loop()
+    hub = get_hub()
+    session_key = str(ws.project.workspace_path().resolve())
+    queue = hub.subscribe(session_key, loop)
+    watcher = CrossProcessWatcher(ws, interval=60.0)
+    try:
+        watcher._approval_fp = watcher._read_approval_fingerprint()
+        # Restorable Stop sharing hides approval immediately and ticks ReviewApprovalChanged.
+        ShareService(ws).revoke(commenter["token"], restorable_for=60.0)
+        assert LiveApprovalService.host_status(ws)["status"] == "none"
+        watcher.tick()
+        # Restoring brings approval back and ticks ReviewApprovalChanged.
+        ShareService(ws).restore(commenter["token"])
+        assert LiveApprovalService.host_status(ws)["status"] == "approved"
+        watcher.tick()
+        # Direct SQLite clear (simulating out-of-process CLI/MCP) also ticks ReviewApprovalChanged.
+        store = la_mod._store_for(ws.project, create=False)
+        assert store is not None
+        store.revoke(share_id=None, revoked_at="2026-12-17T10:00:00+00:00")
+        watcher.tick()
+
+        loop.run_until_complete(asyncio.sleep(0))
+        events: list[dict[str, Any]] = []
+        while not queue.empty():
+            events.append(queue.get_nowait())
+        approval_events = [e for e in events if e.get("type") == "ReviewApprovalChanged"]
+        assert len(approval_events) == 3
+    finally:
+        watcher.close_stores()
+        hub.unsubscribe(session_key, queue)
+        loop.close()
+
+    # Workspace quiescence drain closes cached ReviewApprovalStore cleanly without recreating it.
+    import sqlite3
+    import time
+
+    held_store = la_mod._store_for(ws.project, create=False)
+    assert held_store is not None
+    drain_cached_stores_under(ws.project.workspace_path(), deadline=time.monotonic() + 5.0)
+    with pytest.raises(sqlite3.ProgrammingError):
+        held_store.list_active()

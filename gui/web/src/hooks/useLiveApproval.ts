@@ -38,6 +38,16 @@ export type LiveApprovalModel =
       onClear: (shareId?: string) => void;
     };
 
+type ScopedHostState = {
+  scope: string;
+  data: HostLiveApprovalResponse;
+};
+
+type ScopedGuestState = {
+  scope: string;
+  data: GuestLiveApprovalResponse;
+};
+
 function projectRevisionKey(project: ProjectView | null): string {
   if (!project) return "";
   return `${project.history.head_id ?? ""}|${project.timeline_duration_sec ?? ""}|${project.clips?.clip_count ?? 0}|${project.tracks.map((t) => `${t.id}:${t.gain_db}:${t.fader_db ?? 0}:${t.muted}`).join(",")}|${project.envelopes?.length ?? 0}`;
@@ -62,23 +72,37 @@ export function useLiveApproval(guestShare = false): LiveApprovalModel | null {
   const wsRevision = useLiveApprovalRevision(enabled ? projectPath : null);
   const projectKey = useMemo(() => projectRevisionKey(project), [project]);
 
-  const [hostState, setHostState] = useState<HostLiveApprovalResponse | null>(
-    null,
-  );
-  const [guestState, setGuestState] =
-    useState<GuestLiveApprovalResponse | null>(null);
-  const [busy, setBusy] = useState(false);
-  const scopeRef = useRef("");
-  scopeRef.current = `${projectPath}|${guest ? "guest" : "host"}`;
+  const currentScope = `${projectPath}|${guest ? "guest" : "host"}`;
+  const [hostEntry, setHostEntry] = useState<ScopedHostState | null>(null);
+  const [guestEntry, setGuestEntry] = useState<ScopedGuestState | null>(null);
+  const [unsupportedScope, setUnsupportedScope] = useState<string | null>(null);
+  const [busyScope, setBusyScope] = useState<string | null>(null);
+
+  const scopeRef = useRef(currentScope);
+  scopeRef.current = currentScope;
+  // Monotonic sequence bumped on every scope change, GET start, and write so an
+  // older in-flight GET can never clobber a newer approve/clear mutation result.
+  const requestSeqRef = useRef(0);
+  // Tracks the latest in-flight write so a concurrent WS-triggered GET never
+  // leaves the busy indicator stuck after the write settles.
+  const activeWriteRef = useRef(0);
 
   useEffect(() => {
-    if (!enabled) {
-      setHostState(null);
-      setGuestState(null);
+    requestSeqRef.current += 1;
+    activeWriteRef.current += 1;
+    setBusyScope(null);
+  }, [currentScope]);
+
+  const isUnsupported = unsupportedScope === currentScope;
+  const busy = busyScope === currentScope;
+
+  useEffect(() => {
+    if (!enabled || isUnsupported) {
       return;
     }
     const controller = new AbortController();
-    const expectedScope = `${projectPath}|${guest ? "guest" : "host"}`;
+    const expectedScope = currentScope;
+    const reqSeq = ++requestSeqRef.current;
     const run = async () => {
       try {
         if (guest) {
@@ -88,9 +112,10 @@ export function useLiveApproval(guestShare = false): LiveApprovalModel | null {
           );
           if (
             !controller.signal.aborted &&
-            scopeRef.current === expectedScope
+            scopeRef.current === expectedScope &&
+            requestSeqRef.current === reqSeq
           ) {
-            setGuestState(next);
+            setGuestEntry({ scope: expectedScope, data: next });
           }
         } else {
           const next = await getHostLiveApprovals(
@@ -99,9 +124,10 @@ export function useLiveApproval(guestShare = false): LiveApprovalModel | null {
           );
           if (
             !controller.signal.aborted &&
-            scopeRef.current === expectedScope
+            scopeRef.current === expectedScope &&
+            requestSeqRef.current === reqSeq
           ) {
-            setHostState(next);
+            setHostEntry({ scope: expectedScope, data: next });
           }
         }
       } catch (error) {
@@ -112,25 +138,43 @@ export function useLiveApproval(guestShare = false): LiveApprovalModel | null {
             error.code === "live_approval_unavailable")
         ) {
           if (scopeRef.current === expectedScope) {
-            setGuestState(null);
-            setHostState(null);
+            setUnsupportedScope(expectedScope);
+            setGuestEntry(null);
+            setHostEntry(null);
           }
         }
       }
     };
     void run();
     return () => controller.abort();
-  }, [enabled, guest, projectPath, wsRevision, projectKey]);
+  }, [
+    enabled,
+    isUnsupported,
+    guest,
+    projectPath,
+    currentScope,
+    wsRevision,
+    projectKey,
+  ]);
+
+  const guestState =
+    guestEntry && guestEntry.scope === currentScope ? guestEntry.data : null;
+  const hostState =
+    hostEntry && hostEntry.scope === currentScope ? hostEntry.data : null;
 
   const onGuestApprove = useCallback(() => {
-    if (!enabled || !guest || busy) return;
+    if (!enabled || !guest || busy || isUnsupported) return;
     const expectedScope = scopeRef.current;
     const wasChanged = guestState?.status === "changed_since_approved";
-    setBusy(true);
+    const mutationSeq = ++requestSeqRef.current;
+    const writeId = ++activeWriteRef.current;
+    setBusyScope(expectedScope);
     void approveGuestLiveReview(projectPath, sessionDisplayName("guest"))
       .then((next) => {
         if (scopeRef.current !== expectedScope) return;
-        setGuestState(next);
+        if (requestSeqRef.current === mutationSeq) {
+          setGuestEntry({ scope: expectedScope, data: next });
+        }
         useDawStore
           .getState()
           .announceStatus(
@@ -138,6 +182,7 @@ export function useLiveApproval(guestShare = false): LiveApprovalModel | null {
           );
       })
       .catch((error: unknown) => {
+        if (scopeRef.current !== expectedScope) return;
         const detail =
           error instanceof Error ? error.message : "Try again in a moment.";
         useDawStore
@@ -147,21 +192,31 @@ export function useLiveApproval(guestShare = false): LiveApprovalModel | null {
           });
       })
       .finally(() => {
-        if (scopeRef.current === expectedScope) setBusy(false);
+        if (
+          scopeRef.current === expectedScope &&
+          activeWriteRef.current === writeId
+        ) {
+          setBusyScope(null);
+        }
       });
-  }, [enabled, guest, busy, guestState?.status, projectPath]);
+  }, [enabled, guest, busy, isUnsupported, guestState?.status, projectPath]);
 
   const onGuestClear = useCallback(() => {
-    if (!enabled || !guest || busy) return;
+    if (!enabled || !guest || busy || isUnsupported) return;
     const expectedScope = scopeRef.current;
-    setBusy(true);
+    const mutationSeq = ++requestSeqRef.current;
+    const writeId = ++activeWriteRef.current;
+    setBusyScope(expectedScope);
     void clearGuestLiveApproval(projectPath)
       .then((next) => {
         if (scopeRef.current !== expectedScope) return;
-        setGuestState(next);
+        if (requestSeqRef.current === mutationSeq) {
+          setGuestEntry({ scope: expectedScope, data: next });
+        }
         useDawStore.getState().announceStatus(toastCopy("approval.cleared"));
       })
       .catch((error: unknown) => {
+        if (scopeRef.current !== expectedScope) return;
         const detail =
           error instanceof Error ? error.message : "Try again in a moment.";
         useDawStore
@@ -171,24 +226,34 @@ export function useLiveApproval(guestShare = false): LiveApprovalModel | null {
           });
       })
       .finally(() => {
-        if (scopeRef.current === expectedScope) setBusy(false);
+        if (
+          scopeRef.current === expectedScope &&
+          activeWriteRef.current === writeId
+        ) {
+          setBusyScope(null);
+        }
       });
-  }, [enabled, guest, busy, projectPath]);
+  }, [enabled, guest, busy, isUnsupported, projectPath]);
 
   const onHostClear = useCallback(
     (shareId?: string) => {
       if (!enabled || guest || busy) return;
       const expectedScope = scopeRef.current;
-      setBusy(true);
+      const mutationSeq = ++requestSeqRef.current;
+      const writeId = ++activeWriteRef.current;
+      setBusyScope(expectedScope);
       void clearHostLiveApprovals(projectPath, shareId)
         .then((next) => {
           if (scopeRef.current !== expectedScope) return;
-          setHostState(next);
+          if (requestSeqRef.current === mutationSeq) {
+            setHostEntry({ scope: expectedScope, data: next });
+          }
           useDawStore
             .getState()
             .announceStatus(toastCopy("approval.hostCleared"));
         })
         .catch((error: unknown) => {
+          if (scopeRef.current !== expectedScope) return;
           const detail =
             error instanceof Error ? error.message : "Try again in a moment.";
           useDawStore
@@ -198,13 +263,18 @@ export function useLiveApproval(guestShare = false): LiveApprovalModel | null {
             });
         })
         .finally(() => {
-          if (scopeRef.current === expectedScope) setBusy(false);
+          if (
+            scopeRef.current === expectedScope &&
+            activeWriteRef.current === writeId
+          ) {
+            setBusyScope(null);
+          }
         });
     },
     [enabled, guest, busy, projectPath],
   );
 
-  if (!enabled) return null;
+  if (!enabled || isUnsupported) return null;
 
   if (guest) {
     if (

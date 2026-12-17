@@ -564,7 +564,9 @@ evidence:
 - #1004 owner: "if someone has edit ability, they are trusted to approve." and "the host can undo it from History."
 - #1006, #1011: a 2026-10-03 Chromium run found no guest transcript Select and guest MCP cuts that only proposed; both fixed
 - #3786 owner (Caleb, 2026-11-12), asked "Tell me if listen-only guests should get the transcript too.": "Yes, I think it's useful still"
+- #5998 owner amendment (Caleb, 2026-12-17): Commenters can record live episode approval sign-off ("it doesn't actually have an immediate effect, just gives a sign off, that sounds fine"); Viewers stay listen-only; pending-edit approval (`ApproveEdits`) remains Editor-only.
 enforced-by:
+- tests/test_live_approval.py::test_live_approval_authz_roles_pinned_and_ws_broadcast
 - tests/test_guest_document_gate.py::test_only_editors_decide_pending_suggestions
 - tests/test_guest_document_gate.py::test_host_undoes_each_editor_mcp_change
 - tests/test_guest_document_gate.py::test_selected_range_mode_follows_the_role_on_every_surface
@@ -577,8 +579,7 @@ enforced-by:
 supersedes: D-exact-range-guests-propose
 -->
 
-An Editor edits and approves, a Commenter only suggests, and a Viewer does
-neither, on every surface. The role is read from the share's capabilities
+An Editor edits and approves pending edits (`ApproveEdits`), a Commenter only suggests edits (and, per the 2026-12-17 amendment, may record non-blocking **Approve episode** sign-off on an unpinned live review link), and a Viewer stays listen-only on every surface. The role is read from the share's capabilities
 (`review_role_for_capabilities`). No new permission level exists for this.
 
 Selected-range edits (transcript words or a timeline range) follow the share's
@@ -617,12 +618,12 @@ version or timeline is unavailable asks the guest to get a new link from the
 host. The host can publish a new mix and send a new pinned link. See
 [Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605).
 
-| Role | Reads the transcript (timed words) | Transcript **Select** | Range Cut / Mute (DAW, transcript, guest MCP) | Retime a pending edit | Approve / Reject pending edits |
-|--------------|-----|-----|-----|-----|-----|
-| Editor | Yes, with confidence and unsure words | Yes | **Cut** / **Mute** apply at once, one History step | Any pending edit | Any, exact range proposals included |
-| Commenter | Yes, with confidence and unsure words | Yes | **Suggest cut** / **Suggest mute** create a pending edit for review | Only its own suggestions (pending edits its share authored) | Refused |
-| Viewer | Yes: text and timing only, so the Script follows playback and a tap seeks | No | Refused by the document-command gate | Refused | Refused |
-| A share with no role | No (no document access, so no transcript route answers) | No | Refused | Refused | Refused |
+| Role | Reads the transcript (timed words) | Transcript **Select** | Range Cut / Mute (DAW, transcript, guest MCP) | Retime a pending edit | Approve / Reject pending edits | Approve episode (live unpinned link) |
+|--------------|-----|-----|-----|-----|-----|-----|
+| Editor | Yes, with confidence and unsure words | Yes | **Cut** / **Mute** apply at once, one History step | Any pending edit | Any, exact range proposals included | Yes (**Approve episode** / **Re-approve episode** / **Withdraw**) |
+| Commenter | Yes, with confidence and unsure words | Yes | **Suggest cut** / **Suggest mute** create a pending edit for review | Only its own suggestions (pending edits its share authored) | Refused | Yes (**Approve episode** / **Re-approve episode** / **Withdraw**) |
+| Viewer | Yes: text and timing only, so the Script follows playback and a tap seeks | No | Refused by the document-command gate | Refused | Refused | Read-only status (`403 share_capability_required` on write) |
+| A share with no role | No (no document access, so no transcript route answers) | No | Refused | Refused | Refused | Refused (`403 live_approval_unavailable`) |
 
 In ShareCut Studio an Editor link's Review queue lists the pending edits with **Cut** and **Keep** (the commands are `ApproveEdits` and `RejectEdits`). Unsure-word fixes stay host-only, and the transcript check has HTTP twins but no Editor control yet (below): a cut that covers an unsure word is shown held ("The host checks the unsure word first.") with no Cut, and while the transcript is unchecked the server refuses an Editor's Cut, which shows under Needs attention until the host, or an Editor through the check twins, checks or waives it. A Viewer link's queue is comments only, and a Commenter link's also lists the guest's own suggestions.
 

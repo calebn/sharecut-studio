@@ -20,6 +20,7 @@ import threading
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 from anyio import CancelScope
@@ -122,6 +123,9 @@ class CrossProcessWatcher:
         self._on_exit: list[Callable[[], None]] = []
         self._exited = False
         self._document: DocumentSyncService | None = None
+        self._project = project
+        self._session_hub_key = str(project.workspace_path().resolve())
+        self._approval_fp: str | None = None
         session = SessionSyncService(project)
         self.planes = (
             _Plane(
@@ -162,6 +166,7 @@ class CrossProcessWatcher:
                     if self._stop.is_set():
                         return
                     plane.baseline()
+                self._approval_fp = self._read_approval_fingerprint()
                 with self._start_cond:
                     if not is_workspace_admitting(self._workspace_dir):
                         raise WorkspaceQuiescingError(workspace=self._workspace_dir)
@@ -282,6 +287,43 @@ class CrossProcessWatcher:
                     self._project_path,
                     exc_info=True,
                 )
+        self._poll_live_approvals(hub)
+
+    def _read_approval_fingerprint(self) -> str | None:
+        from podcast_mcp.services.collaboration import LiveApprovalService
+
+        try:
+            return LiveApprovalService.sync_fingerprint(
+                self._project, workspace_ref=self._workspace
+            )
+        except WorkspaceQuiescingError:
+            raise
+        except Exception:
+            log.debug(
+                "Cross-process live approval fingerprint failed for %s",
+                self._project_path,
+                exc_info=True,
+            )
+            return self._approval_fp
+
+    def _poll_live_approvals(self, hub: Any) -> None:
+        if self._stop.is_set() or not is_workspace_admitting(self._workspace_dir):
+            return
+        if hub.listener_count(self._session_hub_key) == 0:
+            return
+        try:
+            current = self._read_approval_fingerprint()
+        except WorkspaceQuiescingError:
+            return
+        if current != self._approval_fp:
+            self._approval_fp = current
+            hub.publish(
+                self._session_hub_key,
+                {
+                    "type": "ReviewApprovalChanged",
+                    "at": datetime.now(UTC).isoformat(),
+                },
+            )
 
     def _publish_document_head(self, after: int | None) -> Mapping[str, Any] | None:
         with operation(self._workspace):

@@ -15,9 +15,8 @@ import hashlib
 import json
 import sqlite3
 import threading
-import weakref
-from collections.abc import Mapping
-from contextlib import AbstractContextManager
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -29,7 +28,11 @@ from podcast_mcp.services.collaboration.review_shares import (
     SHARE_KIND_REVIEW,
     list_usable_shares,
 )
-from podcast_mcp.services.collaboration.share import lookup_share
+from podcast_mcp.services.collaboration.share import (
+    admitted_share_workspace,
+    lookup_share,
+    workspace_from_share_row,
+)
 from podcast_mcp.services.collaboration.share_capabilities import (
     ReviewRole,
     review_role_for_capabilities,
@@ -40,6 +43,9 @@ from podcast_mcp.services.session_sync import (
     connect_session_db,
     get_hub,
     guest_display_name,
+    open_store_operation,
+    register_workspace_store,
+    store_access,
     sync_db_path,
 )
 from podcast_mcp.util.coded_error import (
@@ -49,6 +55,7 @@ from podcast_mcp.util.coded_error import (
 )
 from podcast_mcp.util.sqlite_open import close_sqlite_connection, sqlite_connection_finalizer
 from podcast_mcp.util.sqlite_tx import immediate_transaction
+from podcast_mcp.util.workspace_admission import WorkspaceRef, project_ref
 
 ApprovalStatus = Literal["none", "approved", "changed_since_approved"]
 
@@ -136,54 +143,40 @@ def episode_audio_digest(project: EpisodeProject) -> str:
 
 
 class ReviewApprovalStore:
-    """Thread-safe SQLite store for ``review_approvals`` inside ``sync.db``."""
+    """Thread-safe SQLite store for ``review_approvals`` inside ``sync.db``.
 
-    def __init__(self, path: Path) -> None:
-        self.path = path
-        self._lock = threading.Lock()
-        self._conn: sqlite3.Connection | None = self._open()
-        self._finalizer: (
-            weakref.finalize[[sqlite3.Connection, AbstractContextManager[object] | None], object]
-            | None
-        ) = sqlite_connection_finalizer(self, self._conn, lock=self._lock)
+    Follows the same workspace admission, WAL setup retry (#1932), and quiescence
+    registration contract as ``SyncStore`` so workspace moves and drains stay safe.
+    """
 
-    def _open(self) -> sqlite3.Connection:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        conn = connect_session_db(self.path)
-        try:
-            conn.executescript(_SCHEMA)
-            conn.commit()
-        except Exception:
-            conn.close()
-            raise
-        return conn
-
-    def _ensure_conn(self) -> sqlite3.Connection:
-        if self._conn is None:
-            conn = self._open()
-            self._conn = conn
-            self._finalizer = sqlite_connection_finalizer(self, conn, lock=self._lock)
-        return self._conn
-
-    def _reset_on_error(self) -> None:
-        conn = self._conn
-        finalizer = self._finalizer
-        self._conn = None
-        self._finalizer = None
-        if conn is not None:
-            if finalizer is not None:
-                close_sqlite_connection(conn, finalizer)
-            else:
-                conn.close()
+    def __init__(
+        self,
+        db_path: Path,
+        *,
+        create: bool = True,
+        workspace_ref: WorkspaceRef | Path | None = None,
+    ) -> None:
+        self.db_path = db_path
+        self._lock = threading.RLock()
+        with open_store_operation(db_path, workspace_ref) as admitted:
+            self._workspace_ref = admitted
+            if create:
+                db_path.parent.mkdir(parents=True, exist_ok=True)
+            self._conn = connect_session_db(
+                db_path,
+                create=create,
+                schema=_SCHEMA,
+            )
+        self._connection_finalizer = sqlite_connection_finalizer(self, self._conn, lock=self._lock)
+        register_workspace_store(self, self._workspace_ref)
 
     def close(self) -> None:
         with self._lock:
-            self._reset_on_error()
+            close_sqlite_connection(self._conn, self._connection_finalizer)
 
     def get(self, share_id: str) -> StoredApprovalRow | None:
-        with self._lock:
-            conn = self._ensure_conn()
-            row = conn.execute(
+        with store_access(self._workspace_ref, self._lock):
+            row = self._conn.execute(
                 """
                 SELECT share_id, reviewer_label, reviewer_role,
                        approved_edit_head_id, approved_audio_digest,
@@ -196,9 +189,8 @@ class ReviewApprovalStore:
             return _row_from_sqlite(row)
 
     def list_active(self) -> list[StoredApprovalRow]:
-        with self._lock:
-            conn = self._ensure_conn()
-            rows = conn.execute(
+        with store_access(self._workspace_ref, self._lock):
+            rows = self._conn.execute(
                 """
                 SELECT share_id, reviewer_label, reviewer_role,
                        approved_edit_head_id, approved_audio_digest,
@@ -215,6 +207,26 @@ class ReviewApprovalStore:
                     out.append(parsed)
             return out
 
+    def list_all_stamps(self) -> list[tuple[str, str, str | None, str]]:
+        """Lightweight metadata tuples for cross-process change detection."""
+        with store_access(self._workspace_ref, self._lock):
+            rows = self._conn.execute(
+                """
+                SELECT share_id, approved_at, revoked_at, approved_audio_digest
+                FROM review_approvals
+                ORDER BY share_id ASC
+                """
+            ).fetchall()
+            return [
+                (
+                    str(r["share_id"]),
+                    str(r["approved_at"]),
+                    None if r["revoked_at"] is None else str(r["revoked_at"]),
+                    str(r["approved_audio_digest"]),
+                )
+                for r in rows
+            ]
+
     def upsert(
         self,
         *,
@@ -225,37 +237,32 @@ class ReviewApprovalStore:
         approved_audio_digest: str,
         approved_at: str,
     ) -> StoredApprovalRow:
-        with self._lock:
-            conn = self._ensure_conn()
-            try:
-                with immediate_transaction(conn):
-                    conn.execute(
-                        """
-                        INSERT INTO review_approvals (
-                          share_id, reviewer_label, reviewer_role,
-                          approved_edit_head_id, approved_audio_digest,
-                          approved_at, revoked_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, NULL)
-                        ON CONFLICT(share_id) DO UPDATE SET
-                          reviewer_label = excluded.reviewer_label,
-                          reviewer_role = excluded.reviewer_role,
-                          approved_edit_head_id = excluded.approved_edit_head_id,
-                          approved_audio_digest = excluded.approved_audio_digest,
-                          approved_at = excluded.approved_at,
-                          revoked_at = NULL
-                        """,
-                        (
-                            share_id,
-                            reviewer_label,
-                            reviewer_role,
-                            approved_edit_head_id,
-                            approved_audio_digest,
-                            approved_at,
-                        ),
-                    )
-            except Exception:
-                self._reset_on_error()
-                raise
+        with store_access(self._workspace_ref, self._lock):
+            with immediate_transaction(self._conn):
+                self._conn.execute(
+                    """
+                    INSERT INTO review_approvals (
+                      share_id, reviewer_label, reviewer_role,
+                      approved_edit_head_id, approved_audio_digest,
+                      approved_at, revoked_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, NULL)
+                    ON CONFLICT(share_id) DO UPDATE SET
+                      reviewer_label = excluded.reviewer_label,
+                      reviewer_role = excluded.reviewer_role,
+                      approved_edit_head_id = excluded.approved_edit_head_id,
+                      approved_audio_digest = excluded.approved_audio_digest,
+                      approved_at = excluded.approved_at,
+                      revoked_at = NULL
+                    """,
+                    (
+                        share_id,
+                        reviewer_label,
+                        reviewer_role,
+                        approved_edit_head_id,
+                        approved_audio_digest,
+                        approved_at,
+                    ),
+                )
             return StoredApprovalRow(
                 share_id=share_id,
                 reviewer_label=reviewer_label,
@@ -267,32 +274,26 @@ class ReviewApprovalStore:
             )
 
     def revoke(self, *, share_id: str | None, revoked_at: str) -> int:
-        with self._lock:
-            conn = self._ensure_conn()
-            try:
-                with immediate_transaction(conn):
-                    if share_id is not None:
-                        cur = conn.execute(
-                            """
-                            UPDATE review_approvals
-                            SET revoked_at = ?
-                            WHERE share_id = ? AND revoked_at IS NULL
-                            """,
-                            (revoked_at, share_id),
-                        )
-                    else:
-                        cur = conn.execute(
-                            """
-                            UPDATE review_approvals
-                            SET revoked_at = ?
-                            WHERE revoked_at IS NULL
-                            """,
-                            (revoked_at,),
-                        )
-                    return int(cur.rowcount or 0)
-            except Exception:
-                self._reset_on_error()
-                raise
+        with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
+            if share_id is not None:
+                cur = self._conn.execute(
+                    """
+                    UPDATE review_approvals
+                    SET revoked_at = ?
+                    WHERE share_id = ? AND revoked_at IS NULL
+                    """,
+                    (revoked_at, share_id),
+                )
+            else:
+                cur = self._conn.execute(
+                    """
+                    UPDATE review_approvals
+                    SET revoked_at = ?
+                    WHERE revoked_at IS NULL
+                    """,
+                    (revoked_at,),
+                )
+            return int(cur.rowcount or 0)
 
 
 def _row_from_sqlite(row: sqlite3.Row | None) -> StoredApprovalRow | None:
@@ -309,20 +310,26 @@ def _row_from_sqlite(row: sqlite3.Row | None) -> StoredApprovalRow | None:
     )
 
 
-def _store_for(project: EpisodeProject) -> ReviewApprovalStore:
-    store = cached_store(
-        sync_db_path(project),
-        kind="review_approvals",
-        factory=lambda: ReviewApprovalStore(sync_db_path(project)),
-    )
-    assert store is not None
-    return store
-
-
-def _store_if_exists(project: EpisodeProject) -> ReviewApprovalStore | None:
-    if not sync_db_path(project).exists():
-        return None
-    return _store_for(project)
+def _store_for(
+    project: EpisodeProject,
+    *,
+    create: bool = True,
+    workspace_ref: WorkspaceRef | Path | None = None,
+) -> ReviewApprovalStore | None:
+    db_path = sync_db_path(project)
+    ws_ref = workspace_ref or project_ref(project)
+    try:
+        return cached_store(
+            db_path,
+            kind="review_approvals",
+            create=create,
+            workspace_ref=ws_ref,
+            factory=lambda: ReviewApprovalStore(db_path, create=create, workspace_ref=ws_ref),
+        )
+    except sqlite3.OperationalError:
+        if not create and not db_path.is_file():
+            return None
+        raise
 
 
 def _row_status(
@@ -344,36 +351,38 @@ def _row_payload(row: StoredApprovalRow, current_digest: str) -> dict[str, Any]:
     }
 
 
-def _require_live_review_share(
+@contextmanager
+def _open_live_review_share(
     token: str, *, require_write: bool
-) -> tuple[Mapping[str, Any], ProjectWorkspace, ReviewRole, str]:
+) -> Iterator[tuple[Mapping[str, Any], ProjectWorkspace, ReviewRole, str, WorkspaceRef]]:
+    """Validate live-review approval authz and fence the workspace against moves."""
     try:
-        row = lookup_share(token, kind=SHARE_KIND_REVIEW)
+        with admitted_share_workspace(token, kind=SHARE_KIND_REVIEW) as admitted:
+            row = lookup_share(token, kind=SHARE_KIND_REVIEW)
+            caps = row.get("capabilities")
+            role = review_role_for_capabilities(
+                list(caps) if isinstance(caps, (list, tuple)) else None
+            )
+            if row.get("deliver_listen") or role is None:
+                raise CodedPermissionError(
+                    "Live approval is available only on review links.",
+                    code="live_approval_unavailable",
+                )
+            if not row.get("follow_latest"):
+                raise CodedValueError(
+                    "Pinned review links do not support live approval.",
+                    code="live_approval_pinned_link",
+                )
+            if require_write and role not in _APPROVE_ROLES:
+                raise CodedPermissionError(
+                    "Only Commenter and Editor review links can approve an episode.",
+                    code="share_capability_required",
+                )
+            share_id = share_id_of(row)
+            ws = workspace_from_share_row(row)
+            yield row, ws, role, share_id, admitted
     except KeyError as exc:
         raise UnknownShareError("invalid or revoked share token", code="share_not_found") from exc
-    caps = row.get("capabilities")
-    role = review_role_for_capabilities(list(caps) if isinstance(caps, (list, tuple)) else None)
-    if role is None:
-        raise CodedPermissionError(
-            "Live approval is available only on review links.",
-            code="live_approval_unavailable",
-        )
-    if not row.get("follow_latest"):
-        raise CodedValueError(
-            "Pinned review links do not support live approval.",
-            code="live_approval_pinned_link",
-        )
-    if require_write and role not in _APPROVE_ROLES:
-        raise CodedPermissionError(
-            "Only Commenter and Editor review links can approve an episode.",
-            code="share_capability_required",
-        )
-    share_id = share_id_of(row)
-    workspace_raw = row.get("project_workspace")
-    if not workspace_raw:
-        raise UnknownShareError("invalid or revoked share token", code="share_not_found")
-    ws = ProjectWorkspace.open(Path(str(workspace_raw)))
-    return row, ws, role, share_id
 
 
 def _publish_approval_changed(ws: ProjectWorkspace, *, at: str) -> None:
@@ -387,12 +396,14 @@ def _publish_approval_changed(ws: ProjectWorkspace, *, at: str) -> None:
     )
 
 
-def _usable_share_ids(project: EpisodeProject) -> set[str] | None:
-    try:
-        rows = list_usable_shares(project)
-    except Exception:
-        return None
-    return {str(r["id"]) for r in rows if r.get("id")}
+def _usable_live_review_share_ids(project: EpisodeProject) -> set[str]:
+    """Return active, token-backed, unpinned live review share IDs (fail-closed)."""
+    rows = list_usable_shares(project)
+    return {
+        str(r["id"])
+        for r in rows
+        if r.get("id") and r.get("token") and r.get("follow_latest") and not r.get("deliver_listen")
+    }
 
 
 class LiveApprovalService:
@@ -403,16 +414,38 @@ class LiveApprovalService:
         return episode_audio_digest(project)
 
     @staticmethod
+    def sync_fingerprint(
+        project: EpisodeProject, *, workspace_ref: WorkspaceRef | Path | None = None
+    ) -> str | None:
+        """Compact read-only digest of stored approvals + usable live share IDs.
+
+        Never creates ``sync.db``. Used by ``CrossProcessWatcher`` so open host and
+        live guest tabs receive ``ReviewApprovalChanged`` when a share is revoked
+        (including restorable Stop sharing) or restored, or when CLI/stdio MCP clears
+        an approval from another process.
+        """
+        store = _store_for(project, create=False, workspace_ref=workspace_ref)
+        if store is None:
+            return None
+        stamps = store.list_all_stamps()
+        if not stamps:
+            return None
+        usable = sorted(_usable_live_review_share_ids(project))
+        payload = json.dumps({"rows": stamps, "usable": usable}, separators=(",", ":")).encode(
+            "utf-8"
+        )
+        return hashlib.sha256(payload).hexdigest()
+
+    @staticmethod
     def host_status(ws: ProjectWorkspace) -> dict[str, Any]:
         project = ws.project
         current_head = project.history.edit_head_id()
         current_digest = episode_audio_digest(project)
-        store = _store_if_exists(project)
+        store = _store_for(project, create=False)
         active_rows = store.list_active() if store is not None else []
         if active_rows:
-            usable = _usable_share_ids(project)
-            if usable is not None:
-                active_rows = [r for r in active_rows if r.share_id in usable]
+            usable = _usable_live_review_share_ids(project)
+            active_rows = [r for r in active_rows if r.share_id in usable]
         items = [_row_payload(r, current_digest) for r in active_rows]
         approved_count = sum(1 for item in items if item["status"] == "approved")
         changed_count = sum(1 for item in items if item["status"] == "changed_since_approved")
@@ -435,7 +468,7 @@ class LiveApprovalService:
     def host_clear(ws: ProjectWorkspace, *, share_id: str | None = None) -> dict[str, Any]:
         target = (share_id or "").strip() or None
         now = datetime.now(UTC).isoformat()
-        store = _store_if_exists(ws.project)
+        store = _store_for(ws.project, create=False)
         cleared = store.revoke(share_id=target, revoked_at=now) if store is not None else 0
         if cleared > 0:
             _publish_approval_changed(ws, at=now)
@@ -446,44 +479,119 @@ class LiveApprovalService:
 
     @staticmethod
     def guest_status(token: str) -> dict[str, Any]:
-        _row, ws, role, share_id = _require_live_review_share(token, require_write=False)
-        project = ws.project
-        current_head = project.history.edit_head_id()
-        current_digest = episode_audio_digest(project)
-        can_approve = role in _APPROVE_ROLES
-        store = _store_if_exists(project)
-        if not can_approve:
-            active_rows = store.list_active() if store is not None else []
-            if active_rows:
-                usable = _usable_share_ids(project)
-                if usable is not None:
+        with _open_live_review_share(token, require_write=False) as (
+            _row,
+            ws,
+            role,
+            share_id,
+            admitted,
+        ):
+            project = ws.project
+            current_head = project.history.edit_head_id()
+            current_digest = episode_audio_digest(project)
+            can_approve = role in _APPROVE_ROLES
+            store = _store_for(project, create=False, workspace_ref=admitted)
+            if not can_approve:
+                active_rows = store.list_active() if store is not None else []
+                if active_rows:
+                    usable = _usable_live_review_share_ids(project)
                     active_rows = [r for r in active_rows if r.share_id in usable]
-            if not active_rows:
+                if not active_rows:
+                    return {
+                        "status": "none",
+                        "can_approve": False,
+                        "reviewer_role": role.value,
+                        "reviewer_label": None,
+                        "approved_edit_head_id": None,
+                        "approved_at": None,
+                        "current_edit_head_id": current_head,
+                    }
+                statuses = [_row_status(r, current_digest) for r in active_rows]
+                latest = active_rows[0]
+                agg: ApprovalStatus = (
+                    "changed_since_approved" if "changed_since_approved" in statuses else "approved"
+                )
+                return {
+                    "status": agg,
+                    "can_approve": False,
+                    "reviewer_role": role.value,
+                    "reviewer_label": None,
+                    "approved_edit_head_id": latest.approved_edit_head_id,
+                    "approved_at": latest.approved_at,
+                    "current_edit_head_id": current_head,
+                }
+            stored = store.get(share_id) if store is not None else None
+            if stored is None or stored.revoked_at is not None:
                 return {
                     "status": "none",
-                    "can_approve": False,
+                    "can_approve": True,
                     "reviewer_role": role.value,
                     "reviewer_label": None,
                     "approved_edit_head_id": None,
                     "approved_at": None,
                     "current_edit_head_id": current_head,
                 }
-            statuses = [_row_status(r, current_digest) for r in active_rows]
-            latest = active_rows[0]
-            agg: ApprovalStatus = (
-                "changed_since_approved" if "changed_since_approved" in statuses else "approved"
-            )
             return {
-                "status": agg,
-                "can_approve": False,
+                "status": _row_status(stored, current_digest),
+                "can_approve": True,
                 "reviewer_role": role.value,
-                "reviewer_label": None,
-                "approved_edit_head_id": latest.approved_edit_head_id,
-                "approved_at": latest.approved_at,
+                "reviewer_label": stored.reviewer_label,
+                "approved_edit_head_id": stored.approved_edit_head_id,
+                "approved_at": stored.approved_at,
                 "current_edit_head_id": current_head,
             }
-        stored = store.get(share_id) if store is not None else None
-        if stored is None or stored.revoked_at is not None:
+
+    @staticmethod
+    def guest_approve(token: str, *, reviewer_name: str = "") -> dict[str, Any]:
+        with _open_live_review_share(token, require_write=True) as (
+            _row,
+            ws,
+            role,
+            share_id,
+            admitted,
+        ):
+            project = ws.project
+            current_head = project.history.edit_head_id()
+            current_digest = episode_audio_digest(project)
+            label = guest_display_name(reviewer_name)
+            now = datetime.now(UTC).isoformat()
+            store = _store_for(project, create=True, workspace_ref=admitted)
+            assert store is not None
+            stored = store.upsert(
+                share_id=share_id,
+                reviewer_label=label,
+                reviewer_role=role.value,
+                approved_edit_head_id=current_head,
+                approved_audio_digest=current_digest,
+                approved_at=now,
+            )
+            _publish_approval_changed(ws, at=now)
+            return {
+                "status": "approved",
+                "can_approve": True,
+                "reviewer_role": role.value,
+                "reviewer_label": stored.reviewer_label,
+                "approved_edit_head_id": stored.approved_edit_head_id,
+                "approved_at": stored.approved_at,
+                "current_edit_head_id": current_head,
+            }
+
+    @staticmethod
+    def guest_clear(token: str) -> dict[str, Any]:
+        with _open_live_review_share(token, require_write=True) as (
+            _row,
+            ws,
+            role,
+            share_id,
+            admitted,
+        ):
+            project = ws.project
+            current_head = project.history.edit_head_id()
+            now = datetime.now(UTC).isoformat()
+            store = _store_for(project, create=False, workspace_ref=admitted)
+            cleared = store.revoke(share_id=share_id, revoked_at=now) if store is not None else 0
+            if cleared > 0:
+                _publish_approval_changed(ws, at=now)
             return {
                 "status": "none",
                 "can_approve": True,
@@ -493,59 +601,3 @@ class LiveApprovalService:
                 "approved_at": None,
                 "current_edit_head_id": current_head,
             }
-        return {
-            "status": _row_status(stored, current_digest),
-            "can_approve": True,
-            "reviewer_role": role.value,
-            "reviewer_label": stored.reviewer_label,
-            "approved_edit_head_id": stored.approved_edit_head_id,
-            "approved_at": stored.approved_at,
-            "current_edit_head_id": current_head,
-        }
-
-    @staticmethod
-    def guest_approve(token: str, *, reviewer_name: str = "") -> dict[str, Any]:
-        _row, ws, role, share_id = _require_live_review_share(token, require_write=True)
-        project = ws.project
-        current_head = project.history.edit_head_id()
-        current_digest = episode_audio_digest(project)
-        label = guest_display_name(reviewer_name)
-        now = datetime.now(UTC).isoformat()
-        stored = _store_for(project).upsert(
-            share_id=share_id,
-            reviewer_label=label,
-            reviewer_role=role.value,
-            approved_edit_head_id=current_head,
-            approved_audio_digest=current_digest,
-            approved_at=now,
-        )
-        _publish_approval_changed(ws, at=now)
-        return {
-            "status": "approved",
-            "can_approve": True,
-            "reviewer_role": role.value,
-            "reviewer_label": stored.reviewer_label,
-            "approved_edit_head_id": stored.approved_edit_head_id,
-            "approved_at": stored.approved_at,
-            "current_edit_head_id": current_head,
-        }
-
-    @staticmethod
-    def guest_clear(token: str) -> dict[str, Any]:
-        _row, ws, role, share_id = _require_live_review_share(token, require_write=True)
-        project = ws.project
-        current_head = project.history.edit_head_id()
-        now = datetime.now(UTC).isoformat()
-        store = _store_if_exists(project)
-        cleared = store.revoke(share_id=share_id, revoked_at=now) if store is not None else 0
-        if cleared > 0:
-            _publish_approval_changed(ws, at=now)
-        return {
-            "status": "none",
-            "can_approve": True,
-            "reviewer_role": role.value,
-            "reviewer_label": None,
-            "approved_edit_head_id": None,
-            "approved_at": None,
-            "current_edit_head_id": current_head,
-        }
