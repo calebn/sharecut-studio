@@ -1,6 +1,36 @@
 import { sha256Hex } from "./upload/chunker";
 
 const KEY_HEX_CHARS = 32;
+const ALIAS_PREFIX = /^(Default|Communications) - /;
+
+function isAlias(id: string): boolean {
+  return id === "default" || id === "communications";
+}
+
+async function realDeviceId(
+  id: string,
+  group: string,
+  label: string,
+): Promise<string | null> {
+  if (!isAlias(id) || group === "") {
+    return null;
+  }
+  try {
+    const all = await navigator.mediaDevices?.enumerateDevices();
+    const same = (all ?? []).filter(
+      (d) =>
+        d.kind === "audioinput" && !isAlias(d.deviceId) && d.groupId === group,
+    );
+    if (same.length === 1) {
+      return same[0]?.deviceId ?? null;
+    }
+    const bare = label.replace(ALIAS_PREFIX, "");
+    const named = same.filter((d) => d.label === bare);
+    return named.length === 1 ? (named[0]?.deviceId ?? null) : null;
+  } catch {
+    return null;
+  }
+}
 
 export async function inputDeviceKey(
   stream: MediaStream | null | undefined,
@@ -19,12 +49,15 @@ export async function inputDeviceKey(
   }
   const id = settings.deviceId ?? "";
   const group = settings.groupId ?? "";
+  const real = await realDeviceId(id, group, track.label);
   const source =
-    id !== "" && id !== "default"
-      ? `id:${id}`
-      : group !== ""
-        ? `group:${group}|${track.label}`
-        : "";
+    real !== null
+      ? `id:${real}`
+      : id !== "" && id !== "default"
+        ? `id:${id}`
+        : group !== ""
+          ? `group:${group}|${track.label}`
+          : "";
   if (source === "") {
     return null;
   }
