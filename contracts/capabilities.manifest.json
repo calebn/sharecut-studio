@@ -3145,7 +3145,8 @@
         "keyboard": "Mod+E",
         "mcp": [
           "export_audio_tool",
-          "bounce_audio_tool"
+          "bounce_audio_tool",
+          "cancel_export_tool"
         ],
         "cli": "podcast pipeline export-audio",
         "skill": "podcast-master-export"
@@ -3609,6 +3610,7 @@
           "list_review_versions_tool",
           "set_active_review_version_tool",
           "create_review_share_tool",
+          "update_listen_link_tool",
           "revoke_record_room_tool"
         ],
         "cli": "podcast review",

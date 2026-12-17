@@ -40,15 +40,22 @@ export async function listHostShares(
   return res.json() as Promise<HostSharesResponse>;
 }
 
+export type CreateHostShareBody =
+  | {
+      listen: true;
+    }
+  | {
+      listen?: false;
+      role: ShareRole;
+      with_mcp?: boolean;
+      /** Play the current version for good instead of following the latest. */
+      freeze?: boolean;
+      review_version_id?: string | null;
+    };
+
 export async function createHostShare(
   projectPath: string,
-  body: {
-    role: ShareRole;
-    with_mcp?: boolean;
-    /** Play the current version for good instead of following the latest. */
-    freeze?: boolean;
-    review_version_id?: string | null;
-  },
+  body: CreateHostShareBody,
 ): Promise<HostShareRow> {
   if (isShareProjectKey(projectPath)) {
     throw new Error("Share management is not available for shared guests");
@@ -64,6 +71,110 @@ export async function createHostShare(
   );
   const data = (await res.json()) as { share: HostShareRow };
   return data.share;
+}
+
+export type HostListenUpdate = {
+  share: HostShareRow;
+  previousVersionId: string;
+  reviewVersionId: string;
+  restorableUntil: string | null;
+  restoreMs: number | null;
+  changed: boolean;
+};
+
+export type HostListenUndo = {
+  restored: boolean;
+  token: string;
+  reviewVersionId: string;
+  share: HostShareRow;
+};
+
+const LISTEN_REFUSAL_MESSAGES: ReadonlyMap<string, string> = new Map([
+  ["no_export", "Export the episode first, then make the link."],
+  [
+    "stale_export",
+    "The export needs redoing. Export again, then make the link.",
+  ],
+  ["export_running", "Wait for the export to finish, then make the link."],
+  ["frozen_review_view_unavailable", "This published version isn't available."],
+  [
+    "not_listen_link",
+    "Only the episode listen link can be updated to a new export.",
+  ],
+  ["listen_conflicts", "This episode already has a listen link."],
+]);
+
+export function listenActionMessage(err: unknown): string | null {
+  if (!(err instanceof ApiError) || err.code === null) return null;
+  return LISTEN_REFUSAL_MESSAGES.get(err.code) ?? null;
+}
+
+export async function updateHostListenLink(
+  projectPath: string,
+  shareToken: string,
+  options: HostRevokeOptions = { restorable: true },
+): Promise<HostListenUpdate> {
+  if (isShareProjectKey(projectPath)) {
+    throw new Error("Share management is not available for shared guests");
+  }
+  const res = await apiFetch(
+    HOST_KEY,
+    { host: `/api/shares/${encodeURIComponent(shareToken)}/listen-update` },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        path: projectPath,
+        restorable: options.restorable ?? true,
+      }),
+    },
+  );
+  const data = (await res.json()) as {
+    share: HostShareRow;
+    previous_version_id: string;
+    review_version_id: string;
+    restorable_until?: string | null;
+    restore_ms?: number | null;
+    changed: boolean;
+  };
+  return {
+    share: data.share,
+    previousVersionId: data.previous_version_id,
+    reviewVersionId: data.review_version_id,
+    restorableUntil: data.restorable_until ?? null,
+    restoreMs: data.restore_ms ?? null,
+    changed: data.changed,
+  };
+}
+
+export async function undoHostListenLink(
+  projectPath: string,
+  shareToken: string,
+): Promise<HostListenUndo> {
+  if (isShareProjectKey(projectPath)) {
+    throw new Error("Share management is not available for shared guests");
+  }
+  const res = await apiFetch(
+    HOST_KEY,
+    { host: `/api/shares/${encodeURIComponent(shareToken)}/listen-undo` },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: projectPath }),
+    },
+  );
+  const data = (await res.json()) as {
+    restored: boolean;
+    token: string;
+    review_version_id: string;
+    share: HostShareRow;
+  };
+  return {
+    restored: data.restored,
+    token: data.token,
+    reviewVersionId: data.review_version_id,
+    share: data.share,
+  };
 }
 
 /** `restoreMs` is the server's remaining undo window; null for a final revoke. */
@@ -90,6 +201,7 @@ const RESTORE_REFUSAL_STATUS = {
   restore_window_closed: 410,
   share_expired: 410,
   record_room_conflict: 409,
+  listen_conflicts: 409,
   share_not_found: 404,
   record_room_not_found: 404,
 } as const;

@@ -42,6 +42,7 @@ class ShareRegistryRow(TypedDict):
     require_sign_in: NotRequired[bool]
     follow_latest: NotRequired[bool]
     mcp_profile: NotRequired[str]
+    deliver_listen: NotRequired[bool]
 
 
 class ReviewActiveResult(TypedDict):
@@ -169,6 +170,9 @@ class PresentedShare(TypedDict):
     require_sign_in: NotRequired[bool]
     follow_latest: NotRequired[bool]
     mcp_profile: NotRequired[str]
+    deliver_listen: NotRequired[bool]
+    tracked: NotRequired[bool]
+    older: NotRequired[bool]
     warnings: NotRequired[list[ShareWarning]]
 
 

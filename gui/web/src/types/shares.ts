@@ -50,6 +50,9 @@ export type HostShareRow = {
   review_version_id?: string;
   review_version_label?: string | null;
   follow_latest?: boolean;
+  deliver_listen?: boolean;
+  tracked?: boolean;
+  older?: boolean;
   created_at?: string;
   last_used_at?: string | null;
   expires_at?: string | null;
@@ -75,15 +78,19 @@ export type MintedRecordRoom = HostRecordRoom & {
   linksStale: boolean;
 };
 
-/** The one usable Viewer link frozen on a version, if the host has made it. */
+/** The one usable tracked Deliver Listen link, if the host has made it. */
 export function listenRowOf(
   rows: readonly HostShareRow[],
 ): HostShareRow | undefined {
-  return rows.find(
-    (row) =>
-      row.usable &&
-      row.kind !== "record" &&
-      row.docs_role === "viewer" &&
-      row.follow_latest === false,
+  return (
+    rows.find((row) => row.usable && row.tracked === true) ??
+    rows.find(
+      (row) =>
+        row.usable &&
+        row.tracked === undefined &&
+        row.kind !== "record" &&
+        row.docs_role === "viewer" &&
+        row.follow_latest === false,
+    )
   );
 }

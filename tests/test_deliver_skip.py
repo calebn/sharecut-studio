@@ -234,10 +234,31 @@ def test_deliver_status_twins_and_guest_scoping(minimal_project: Path, sample_wa
     share = ShareService(ws)
     editor_caps = capabilities_for_role("editor", with_mcp=True)
     editor_token = share.create(review_version_id=version_id, capabilities=editor_caps)["token"]
-    viewer_token = share.create(
-        review_version_id=version_id, capabilities=capabilities_for_role("viewer")
-    )["token"]
-    # Creating viewer_token mints a live pinned Listen link, so content wins over listen skip.
+    from podcast_mcp.engines.mastering import MasterTarget
+    from podcast_mcp.engines.play_audit import master_fingerprint, write_mastered_hash
+    from podcast_mcp.export.render_record import cached_file_sha256
+    from podcast_mcp.models.history import baseline_entry_id
+    from podcast_mcp.services.pipeline import read_export_settings
+
+    mastered = ws.project.artifacts_dir() / "mastered.wav"
+    mastered.write_bytes(sample_wav.read_bytes())
+    mt = MasterTarget.from_defaults(ws.effective_config())
+    write_mastered_hash(ws.project, mt, master_fingerprint(ws.project, mt))
+    ep_wav = ws.project.export_dir() / "episode.wav"
+    ep_wav.parent.mkdir(parents=True, exist_ok=True)
+    ep_wav.write_bytes(sample_wav.read_bytes())
+    settings_res = read_export_settings(ws.path)
+    write_export_render(
+        ws.project,
+        baseline_entry_id(ws.project.history.entries),
+        [ep_wav],
+        export_id="exp-1",
+        finished_at="2026-12-16T00:00:00Z",
+        applied_settings=settings_res.get("settings"),
+        mastered_sha256=cached_file_sha256(mastered),
+    )
+    viewer_token = share.create_for_host(listen=True)["token"]
+    # Minting a tracked Listen link means content wins over listen skip.
     mcp_payload = json.loads(deliver_status_tool(str(ws.path)))
     assert [r["id"] for r in mcp_payload["rows"]] == [
         "episode",

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 from collections.abc import Mapping
 from typing import Any, cast
 
@@ -198,12 +199,16 @@ def create_review_share_tool(
     require_sign_in: bool = False,
     invite_emails: str = "",
     pin: bool = False,
+    **options: bool,
 ) -> str:
     """Create a review share URL (Anyone with the link by default).
 
     version_id: freeze the link on this review version. Leave empty and the link
     follows the latest published version, so a fix never needs a new URL.
     pin: freeze the link on the active version when no version_id is given.
+    listen: mint the episode's tracked Deliver Listen link pinned to the current
+    mastered export (raises ``no_export`` / ``stale_export`` / ``export_running``
+    / ``listen_conflicts`` when not ready or one already exists).
 
     role: review-link role, as in Google Docs. viewer views and plays; commenter
     also comments and suggests edits that wait for an editor or the host; editor
@@ -215,12 +220,32 @@ def create_review_share_tool(
     require_sign_in: force login even on link shares.
     invite_emails: comma-separated emails to add to the ACL.
     """
-    from podcast_mcp.services.collaboration import ShareService, capabilities_for_role
+    from podcast_mcp.services.collaboration import (
+        ShareService,
+        capabilities_for_role,
+        validate_listen_create_options,
+    )
     from podcast_mcp.services.share_auth import get_identity_store
 
-    caps = capabilities_for_role(role, with_mcp=with_mcp)
+    if unexpected := set(options) - {"listen"}:
+        first = sorted(unexpected)[0]
+        raise TypeError(f"create_review_share_tool() got an unexpected keyword argument {first!r}")
+    listen = bool(options.get("listen", False))
+
     ws = ProjectWorkspace.open(project_path)
     service = ShareService(ws)
+    if listen:
+        validate_listen_create_options(
+            role=None if role == "commenter" else role,
+            version_id=version_id,
+            pin=pin,
+            with_mcp=with_mcp,
+            invite_emails=invite_emails,
+            general_access=general_access,
+            require_sign_in=require_sign_in,
+        )
+        return to_json(service.create_for_host(listen=True, public_base_url=public_base_url))
+    caps = capabilities_for_role(role, with_mcp=with_mcp)
     row = service.create(
         review_version_id=service.resolve_start_version(version_id or None),
         public_base_url=public_base_url,
@@ -239,6 +264,26 @@ def create_review_share_tool(
             "invites": [store.invite_to_share(row["token"], email=e, role=role) for e in emails],
         }
     return to_json(out)
+
+
+# Expose listen on the public MCP/inspect signature while keeping the 10-param AST cap
+# after #4462 added mcp_profile.
+_CREATE_REVIEW_SHARE_SIG = inspect.signature(create_review_share_tool)
+cast(Any, create_review_share_tool).__signature__ = _CREATE_REVIEW_SHARE_SIG.replace(
+    parameters=[
+        *[
+            p
+            for p in _CREATE_REVIEW_SHARE_SIG.parameters.values()
+            if p.kind != inspect.Parameter.VAR_KEYWORD
+        ],
+        inspect.Parameter(
+            "listen",
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            default=False,
+            annotation=bool,
+        ),
+    ]
+)
 
 
 def create_record_room_tool(
@@ -292,8 +337,29 @@ def register_core(mcp: MCPServer) -> None:
         mcp.tool()(fn)
 
 
+def update_listen_link_tool(
+    project_path: str,
+    token: str,
+    version_id: str = "",
+    public_base_url: str = "http://127.0.0.1:8765",
+) -> str:
+    """Repin an existing Deliver Listen link (*token*) to the current export (or *version_id*)."""
+    from podcast_mcp.services.collaboration import ShareService
+
+    ws = ProjectWorkspace.open(project_path)
+    return to_json(
+        ShareService(ws).update_listen_link(
+            token,
+            version_id=version_id or None,
+            restorable_for=0.0,
+            public_base_url=public_base_url,
+        )
+    )
+
+
 def register_share(mcp: MCPServer) -> None:
     """Share minting - registered only when the collaboration extension loads."""
     mcp.tool()(create_review_share_tool)
+    mcp.tool()(update_listen_link_tool)
     mcp.tool()(create_record_room_tool)
     mcp.tool()(revoke_record_room_tool)

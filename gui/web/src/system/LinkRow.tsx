@@ -63,6 +63,19 @@ export type LinkRowProps = {
   making?: boolean;
   /** Shown while there is no link; the default says the first Copy makes it. */
   placeholder?: string;
+  /** Override the primary button's visible label (e.g. "Make link") & busy copy ("Making link…"). */
+  primaryLabel?: string;
+  primaryAriaLabel?: string;
+  busyLabel?: string;
+  /** Optional secondary action before More (e.g. Update link on an older Listen link). */
+  extraAction?: {
+    label: string;
+    ariaLabel: string;
+    busy?: boolean;
+    busyLabel?: string;
+    disabledReason?: string;
+    onClick: () => void;
+  };
   onCopy: () => void;
 };
 
@@ -85,6 +98,10 @@ export function LinkRow({
   disabledReason,
   making = false,
   placeholder = "Made when you copy it",
+  primaryLabel,
+  primaryAriaLabel,
+  busyLabel = "Making link…",
+  extraAction,
   onCopy,
 }: LinkRowProps) {
   const [moreOpen, setMoreOpen] = useState(false);
@@ -113,16 +130,23 @@ export function LinkRow({
     share || coarsePrimary
       ? "Select the link, then copy"
       : `Press ${capsOf({ key: "C", mod: true }).join(" ")}`;
+  const idleLabel = primaryLabel ?? (share ? "Share" : "Copy");
   const label =
     copyState === "copied"
       ? "Copied"
       : copyState === "blocked"
         ? blockedLabel
         : makingNow
-          ? "Making link…"
-          : share
-            ? "Share"
-            : "Copy";
+          ? busyLabel
+          : idleLabel;
+  const buttonAriaLabel =
+    copyState === "idle" && !makingNow && primaryAriaLabel
+      ? primaryAriaLabel
+      : makingNow && primaryLabel
+        ? busyLabel
+        : linkName
+          ? `${label} ${linkName}`
+          : undefined;
   const pinReason = unavailableReason(pin?.disabledReason);
   return (
     <div
@@ -209,15 +233,7 @@ export function LinkRow({
         <Button
           variant="default"
           disabledReason={makingNow ? undefined : disabledReason}
-          aria-label={
-            makingNow
-              ? linkName
-                ? `${label} ${linkName}`
-                : label
-              : linkName
-                ? `${label} ${linkName}`
-                : undefined
-          }
+          aria-label={buttonAriaLabel}
           aria-disabled={makingNow || undefined}
           aria-busy={makingNow || undefined}
           onClick={makingNow ? undefined : onCopy}
@@ -226,6 +242,26 @@ export function LinkRow({
           <SystemIcon name={iconOf("copyLink")} size={14} />
           {label}
         </Button>
+        {extraAction ? (
+          <Button
+            variant="default"
+            disabledReason={
+              extraAction.busy ? undefined : extraAction.disabledReason
+            }
+            aria-label={
+              extraAction.busy
+                ? (extraAction.busyLabel ?? extraAction.ariaLabel)
+                : extraAction.ariaLabel
+            }
+            aria-disabled={extraAction.busy || undefined}
+            aria-busy={extraAction.busy || undefined}
+            onClick={extraAction.busy ? undefined : extraAction.onClick}
+          >
+            {extraAction.busy
+              ? (extraAction.busyLabel ?? extraAction.label)
+              : extraAction.label}
+          </Button>
+        ) : null}
         {more.length > 0 ? (
           <Menu
             open={moreOpen}

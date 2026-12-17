@@ -95,7 +95,7 @@ An Undo or Redo with nothing to move to raises `CodedValueError` with code `noth
 
 Snapshot files and the project store's transcript cache are written atomically (a temp file in the same directory, then a replace), so a crash leaves the old file or the new one and never a truncated one. Normalized snapshot comparison state is cached in memory per `(resolved_path, file_stamp)` (`read_history_snapshot_normalized`) so warm commits avoid re-reading and re-dumping unchanged snapshot files while out-of-band modifications, corruption, or deletion still miss the cache and trigger `STATE_DIFFERS` / `SNAPSHOT_UNREADABLE`.
 
-History normally retains up to 400 recent snapshots. Pruning removes only the oldest
+History normally retains up to 400 recent snapshots (`HISTORY_ENTRY_LIMIT = 400`; `baseline_entry_id` identifies the preserved initial snapshot while `entries[0].label == "initial"` or fewer than 400 entries exist). Pruning removes only the oldest
 undo entries, keeps adjacent `before …` / `after …` edit pairs together, and never
 drops redo entries. If the cursor is old and its redo tail exceeds 400 entries, history
 temporarily exceeds the limit. Explicitly pruned snapshots are removed only after the

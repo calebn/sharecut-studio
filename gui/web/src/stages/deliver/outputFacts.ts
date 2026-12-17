@@ -1,3 +1,4 @@
+import type { DeliverExportStatus } from "../../api";
 import { needsMixFor } from "../../stage/frame/invite/inviteLogic";
 import type { OutputId } from "../../types/stage";
 import type { DeliverFiles, NamedExportFiles } from "./deliverFiles";
@@ -40,6 +41,8 @@ export function listenFactsOf(
     version: listen.review_version_label ?? null,
     opened: Boolean(listen.last_used_at),
     networkOnly: reachOf(options.tunnel, listen.url) === "network",
+    ...(listen.tracked === undefined ? {} : { tracked: listen.tracked }),
+    ...(listen.older === undefined ? {} : { older: listen.older }),
   };
 }
 
@@ -127,6 +130,7 @@ export function wholeEpisodeFacts({
 export function outputFactsOf({
   loading,
   whole,
+  exportStatus,
   exportBlocker,
   files,
   filesLoad,
@@ -143,6 +147,7 @@ export function outputFactsOf({
 }: {
   loading: boolean;
   whole: Pick<OutputFacts, "exportState" | "request" | "staleContext">;
+  exportStatus?: DeliverExportStatus | null;
   exportBlocker?: string;
   files?: DeliverFiles;
   filesLoad: ExportedFilesLoad;
@@ -160,6 +165,7 @@ export function outputFactsOf({
   return {
     loading,
     ...whole,
+    ...(exportStatus === undefined ? {} : { exportStatus }),
     ...(exportBlocker === undefined ? {} : { exportBlocker }),
     ...(files === undefined ? {} : { files }),
     filesLoad,

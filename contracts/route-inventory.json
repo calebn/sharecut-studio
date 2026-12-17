@@ -260,6 +260,12 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.export_routes:deliverables_export_status",
+      "method": "GET",
+      "path": "/api/export/deliverables/status"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.export_routes:list_export_files",
       "method": "GET",
       "path": "/api/export/files"
@@ -1341,6 +1347,18 @@
       "handler": "podcast_mcp.gui.routes.shares:revoke_host_record_room",
       "method": "POST",
       "path": "/api/shares/rooms/{session_id}/revoke"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.shares:undo_host_listen_link",
+      "method": "POST",
+      "path": "/api/shares/{share_token}/listen-undo"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.shares:update_host_listen_link",
+      "method": "POST",
+      "path": "/api/shares/{share_token}/listen-update"
     },
     {
       "gate": "host",

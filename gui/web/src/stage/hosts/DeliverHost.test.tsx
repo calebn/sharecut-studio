@@ -1054,8 +1054,10 @@ describe("Deliver host export while a save is in flight", () => {
 describe("Deliver host export while an edit is not saved", () => {
   const exportHeld = () => screen.getAllByRole("button", { name: "Export" })[0];
   const exportStarts = (spy: { mock: { calls: unknown[][] } }) =>
-    spy.mock.calls.filter(([url]) =>
-      String(url).includes("/api/export/deliverables"),
+    spy.mock.calls.filter(
+      ([url]) =>
+        String(url).includes("/api/export/deliverables") &&
+        !String(url).includes("/api/export/deliverables/status"),
     ).length;
 
   it("holds Export while an edit waits in the offline queue", async () => {

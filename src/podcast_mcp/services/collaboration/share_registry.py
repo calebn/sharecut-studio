@@ -28,6 +28,18 @@ from typing_extensions import TypedDict
 
 from podcast_mcp import settings
 from podcast_mcp.services.collaboration.share_capabilities import RECORD_ROLE_RECOVERY
+from podcast_mcp.services.collaboration.share_registry_listen import (
+    RepinOutcome,
+    apply_listen_schema,
+    insert_active_share_row,
+    rebase_workspace_rows,
+    repin_active_share,
+    require_no_live_listen,
+    row_to_share_dict,
+    sweep_due_repins,
+    undo_repin,
+    upsert_active_share_row,
+)
 from podcast_mcp.services.collaboration.share_results import ShareRegistryRow
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.coded_error import CodedValueError
@@ -106,7 +118,8 @@ CREATE TABLE IF NOT EXISTS active_shares (
   kind TEXT NOT NULL DEFAULT 'review',
   role TEXT,
   session_id TEXT,
-  participant_id TEXT
+  participant_id TEXT,
+  deliver_listen INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS cooldown_shares (
@@ -273,18 +286,28 @@ class ShareRegistryProtocol(Protocol):
     def demote_expired_unresolvable_active(self, *, now: datetime | None = None) -> int: ...
 
     def known_tokens(self) -> frozenset[str]: ...
-
     def backup_to_new(self, dest: Path) -> Path: ...
+    def repin_active_share(
+        self,
+        token: str,
+        *,
+        project_workspace: str,
+        new_version_id: str,
+        window: timedelta,
+        now: datetime | None = None,
+    ) -> RepinOutcome: ...
+    def undo_repin(
+        self, token: str, *, project_workspace: str, now: datetime | None = None
+    ) -> tuple[str, str]: ...
+    def sweep_repins(
+        self, *, project_workspace: str | None = None, now: datetime | None = None
+    ) -> int: ...
 
 
 def _apply_schema(connection: sqlite3.Connection) -> None:
     connection.execute("PRAGMA synchronous=NORMAL")
     connection.executescript(_SCHEMA)
-    cols = {
-        row["name"] for row in connection.execute("PRAGMA table_info(active_shares)").fetchall()
-    }
-    if "participant_id" not in cols:
-        connection.execute("ALTER TABLE active_shares ADD COLUMN participant_id TEXT")
+    apply_listen_schema(connection)
 
 
 def _decode_workspace(stored: str) -> str | None:
@@ -454,16 +477,12 @@ class SqliteShareRegistry:
         now = utc_now()
         created = str(share.get("created_at") or _iso(now))
         last_used = str(share.get("last_used_at") or created)
-        caps = share.get("capabilities") or []
         kind = str(share.get("kind") or SHARE_KIND_REVIEW)
         if kind not in SHARE_KINDS:
             raise CodedValueError(
                 f"unknown share kind {kind!r}. Use a supported share kind.",
                 code="share_kind_invalid",
             )
-        role = share.get("role")
-        session_id = share.get("session_id")
-        participant_id = share.get("participant_id")
         with self._ready_connection(), self._write_transaction():
             self._purge_expired_cooldown_unlocked(now)
             if self._is_reserved_unlocked(token, now):
@@ -472,28 +491,14 @@ class SqliteShareRegistry:
                     code="share_token_reserved",
                 )
             try:
-                self._conn.execute(
-                    """
-                    INSERT INTO active_shares (
-                      token, id, project_workspace, review_version_id,
-                      created_at, last_used_at, expires_at, capabilities,
-                      kind, role, session_id, participant_id
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    (
-                        token,
-                        str(share["id"]),
-                        host_platform.to_stored(str(share["project_workspace"])),
-                        str(share["review_version_id"]),
-                        created,
-                        last_used,
-                        share.get("expires_at"),
-                        json.dumps(caps),
-                        kind,
-                        None if role is None else str(role),
-                        None if session_id is None else str(session_id),
-                        None if participant_id is None else str(participant_id),
-                    ),
+                insert_active_share_row(
+                    self._conn,
+                    token=token,
+                    stored_workspace=host_platform.to_stored(str(share["project_workspace"])),
+                    row=share,
+                    created_at=created,
+                    last_used_at=last_used,
+                    default_kind=SHARE_KIND_REVIEW,
                 )
             except sqlite3.IntegrityError as exc:
                 raise CodedValueError(
@@ -502,32 +507,15 @@ class SqliteShareRegistry:
                 ) from exc
 
     def rebase_workspace(self, old: str, new: str) -> int:
-        """Point every active and cooldown row of workspace ``old`` at ``new`` (a moved folder).
-
-        Both tables change in one transaction, so a guest link never resolves to a folder that
-        is gone while its cooldown row names the new one. Returns the rows changed.
-        """
+        """Point every row of workspace ``old`` at ``new`` in one transaction."""
         old_stored, new_stored = host_platform.to_stored(old), host_platform.to_stored(new)
         with self._ready_connection(), self._write_transaction():
-            active = self._conn.execute(
-                "UPDATE active_shares SET project_workspace = ? WHERE project_workspace = ?",
-                (new_stored, old_stored),
-            )
-            cooldown = self._conn.execute(
-                "UPDATE cooldown_shares SET project_workspace = ? WHERE project_workspace = ?",
-                (new_stored, old_stored),
-            )
-            pending = self._conn.execute(
-                "UPDATE pending_revokes SET project_workspace = ? WHERE project_workspace = ?",
-                (new_stored, old_stored),
-            )
-            return (
-                int(active.rowcount or 0) + int(cooldown.rowcount or 0) + int(pending.rowcount or 0)
-            )
+            return rebase_workspace_rows(self._conn, old_stored, new_stored)
 
     def release_claim(self, token: str) -> bool:
         """Drop an active claim without cooldown (create rollback)."""
         with self._ready_connection(), self._write_transaction():
+            self._conn.execute("DELETE FROM pending_repins WHERE token = ?", (token,))
             cur = self._conn.execute("DELETE FROM active_shares WHERE token = ?", (token,))
             return int(cur.rowcount or 0) > 0
 
@@ -536,43 +524,16 @@ class SqliteShareRegistry:
         token = str(row.get("token") or "")
         if not token:
             return
-        caps = row.get("capabilities") or []
         kind = str(row.get("kind") or SHARE_KIND_REVIEW)
         if kind not in SHARE_KINDS:
             raise CodedValueError(
                 f"unknown share kind {kind!r}. Use a supported share kind.",
                 code="share_kind_invalid",
             )
-        role = row.get("role")
-        session_id = row.get("session_id")
-        participant_id = row.get("participant_id")
+        stored = host_platform.to_stored(str(row["project_workspace"]))
         with self._ready_connection(), self._write_transaction():
-            self._conn.execute(
-                """
-                UPDATE active_shares SET
-                  project_workspace = ?,
-                  review_version_id = ?,
-                  expires_at = ?,
-                  capabilities = ?,
-                  last_used_at = COALESCE(?, last_used_at),
-                  kind = ?,
-                  role = ?,
-                  session_id = ?,
-                  participant_id = ?
-                WHERE token = ?
-                """,
-                (
-                    host_platform.to_stored(str(row["project_workspace"])),
-                    str(row["review_version_id"]),
-                    row.get("expires_at"),
-                    json.dumps(caps),
-                    row.get("last_used_at"),
-                    kind,
-                    None if role is None else str(role),
-                    None if session_id is None else str(session_id),
-                    None if participant_id is None else str(participant_id),
-                    token,
-                ),
+            upsert_active_share_row(
+                self._conn, token=token, stored_workspace=stored, row=row, kind=kind
             )
 
     def touch_last_used(
@@ -683,6 +644,11 @@ class SqliteShareRegistry:
                 return []
             self._require_restorable([row for row, _ in rows], moment)
             self._require_no_live_room([row for row, _ in rows], moment)
+            require_no_live_listen(
+                self._conn,
+                rows[0][0]["project_workspace"],
+                [json.loads(row["snapshot_json"]) for row, _ in rows],
+            )
             for row, _ in rows:
                 self._reinstate(row)
             return [
@@ -777,15 +743,72 @@ class SqliteShareRegistry:
             return len(dead)
 
     def known_tokens(self) -> frozenset[str]:
-        """Every token the registry holds: active, cooldown and pending revoke."""
+        """Every token the registry holds: active, cooldown, pending revoke, and pending repin."""
         queries = (
             "SELECT token FROM active_shares",
             "SELECT token FROM cooldown_shares",
             "SELECT token FROM pending_revokes",
+            "SELECT token FROM pending_repins",
         )
         with self._ready_connection():
             return frozenset(
                 str(row["token"]) for query in queries for row in self._conn.execute(query)
+            )
+
+    def repin_active_share(
+        self,
+        token: str,
+        *,
+        project_workspace: str,
+        new_version_id: str,
+        window: timedelta,
+        now: datetime | None = None,
+    ) -> RepinOutcome:
+        moment, stored = now or utc_now(), host_platform.to_stored(project_workspace)
+        with self._ready_connection(), self._write_transaction():
+            return repin_active_share(
+                self._conn,
+                token=token,
+                stored_workspace=stored,
+                new_version_id=new_version_id,
+                window=window,
+                moment=moment,
+                parse_iso_fn=parse_iso,
+                iso_fn=_iso,
+                expired_error_factory=lambda: ShareExpiredError(
+                    "this link has expired and cannot be updated."
+                ),
+            )
+
+    def undo_repin(
+        self, token: str, *, project_workspace: str, now: datetime | None = None
+    ) -> tuple[str, str]:
+        moment, stored = now or utc_now(), host_platform.to_stored(project_workspace)
+        with self._ready_connection(), self._write_transaction():
+            return undo_repin(
+                self._conn,
+                token=token,
+                stored_workspace=stored,
+                moment=moment,
+                lease_held_fn=lease_held,
+                window_ended_fn=window_ended,
+                closed_error_factory=RestoreWindowClosedError,
+                is_reserved_fn=self._is_reserved_unlocked,
+            )
+
+    def sweep_repins(
+        self, *, project_workspace: str | None = None, now: datetime | None = None
+    ) -> int:
+        moment = now or utc_now()
+        stored = None if project_workspace is None else host_platform.to_stored(project_workspace)
+        with self._ready_connection(), self._write_transaction():
+            return sweep_due_repins(
+                self._conn,
+                stored_workspace=stored,
+                moment=moment,
+                lease_held_fn=lease_held,
+                window_ended_fn=window_ended,
+                decode_workspace_fn=_decode_workspace,
             )
 
     def _active_row(self, token: str, project_workspace: str) -> sqlite3.Row | None:
@@ -810,6 +833,7 @@ class SqliteShareRegistry:
         self, row: sqlite3.Row, reason: str, moment: datetime, cooldown_days: int
     ) -> None:
         token = row["token"]
+        self._conn.execute("DELETE FROM pending_repins WHERE token = ?", (token,))
         self._conn.execute("DELETE FROM active_shares WHERE token = ?", (token,))
         self._conn.execute(
             """
@@ -900,28 +924,14 @@ class SqliteShareRegistry:
         self._conn.execute("DELETE FROM pending_revokes WHERE token = ?", (token,))
         self._conn.execute("DELETE FROM cooldown_shares WHERE token = ?", (token,))
         try:
-            self._conn.execute(
-                """
-                INSERT INTO active_shares (
-                  token, id, project_workspace, review_version_id,
-                  created_at, last_used_at, expires_at, capabilities,
-                  kind, role, session_id, participant_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    token,
-                    snap.get("id"),
-                    row["project_workspace"],
-                    snap["review_version_id"],
-                    snap["created_at"],
-                    snap["last_used_at"],
-                    snap.get("expires_at"),
-                    json.dumps(snap.get("capabilities") or []),
-                    snap.get("kind") or SHARE_KIND_REVIEW,
-                    snap.get("role"),
-                    snap.get("session_id"),
-                    snap.get("participant_id"),
-                ),
+            insert_active_share_row(
+                self._conn,
+                token=token,
+                stored_workspace=row["project_workspace"],
+                row=snap,
+                created_at=snap["created_at"],
+                last_used_at=snap["last_used_at"],
+                default_kind=SHARE_KIND_REVIEW,
             )
         except sqlite3.IntegrityError as exc:
             raise RestoreWindowClosedError() from exc
@@ -958,29 +968,7 @@ class SqliteShareRegistry:
 
     @staticmethod
     def _active_row_to_dict(row: sqlite3.Row, workspace: str) -> ShareRegistryRow:
-        caps_raw = row["capabilities"]
-        try:
-            caps = json.loads(caps_raw)
-        except (TypeError, json.JSONDecodeError):
-            caps = []
-        out: ShareRegistryRow = {
-            "token": row["token"],
-            "id": row["id"],
-            "project_workspace": workspace,
-            "review_version_id": row["review_version_id"],
-            "created_at": row["created_at"],
-            "last_used_at": row["last_used_at"],
-            "expires_at": row["expires_at"],
-            "capabilities": caps if isinstance(caps, list) else [],
-            "kind": row["kind"] or SHARE_KIND_REVIEW,
-            "role": row["role"],
-            "session_id": row["session_id"],
-            "revoked": False,
-        }
-        participant_id = row["participant_id"]
-        if participant_id is not None:
-            out["participant_id"] = participant_id
-        return out
+        return row_to_share_dict(row, workspace, default_kind=SHARE_KIND_REVIEW)
 
 
 _registry_singleton: SqliteShareRegistry | None = None

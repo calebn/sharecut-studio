@@ -404,6 +404,10 @@ def _print_review_share_result(
         invites = [store.invite_to_share(row["token"], email=e, role=review_role) for e in invite]
         output = {**row, "invites": invites}
     typer.echo(json.dumps(output, indent=2))
+    _print_review_share_notes(row)
+
+
+def _print_review_share_notes(row: Mapping[str, Any]) -> None:
     for warning in row.get("warnings") or []:
         typer.echo(f"\nWarning: {warning.get('message') or warning['code']}", err=True)
     typer.echo(f"\nShare URL: {row['url']}", err=True)
@@ -438,6 +442,50 @@ def _print_review_share_result(
             )
 
 
+def _cli_create_listen_share(
+    *,
+    project: Path,
+    base_url: str,
+    role: str | None = None,
+    version: str | None = None,
+    pin: bool = False,
+    with_mcp: bool = False,
+    invite: list[str] | None = None,
+    general_access: str = "link",
+    require_sign_in: bool = False,
+    expires_at: str | None = None,
+) -> None:
+    from podcast_mcp.services.collaboration import validate_listen_create_options
+
+    try:
+        validate_listen_create_options(
+            role=role,
+            version_id=version,
+            pin=pin,
+            with_mcp=with_mcp,
+            invite_emails=invite,
+            general_access=general_access,
+            require_sign_in=require_sign_in,
+            expires_at=expires_at,
+        )
+    except CodedError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    ws = ProjectWorkspace.open(project)
+    try:
+        row = ShareService(ws).create_for_host(listen=True, public_base_url=base_url)
+    except (KeyError, ValueError, CodedError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(row, indent=2))
+    for warning in row.get("warnings") or []:
+        typer.echo(f"\nWarning: {warning.get('message') or warning['code']}", err=True)
+    typer.echo(f"\nShare URL: {row['url']}", err=True)
+    typer.echo(
+        f"Frozen on {row.get('review_version_label') or row['review_version_id']}.", err=True
+    )
+
+
 def review_share_cmd(
     project: Path = typer.Option(..., "--project"),
     version: str | None = typer.Option(
@@ -461,7 +509,7 @@ def review_share_cmd(
     kind: str = typer.Option(
         "review",
         "--kind",
-        help="review (listen link) or record (studio room)",
+        help="review, listen (tracked Deliver Listen link), or record (studio room)",
     ),
     session_id: str | None = typer.Option(
         None,
@@ -544,6 +592,20 @@ def review_share_cmd(
     if land_first:
         typer.echo("--land-first only applies with --kind record", err=True)
         raise typer.Exit(2)
+    if kind_key == "listen":
+        _cli_create_listen_share(
+            project=project,
+            base_url=base_url,
+            role=role,
+            version=version,
+            pin=pin,
+            with_mcp=with_mcp,
+            invite=invite,
+            general_access=general_access,
+            require_sign_in=require_sign_in,
+            expires_at=expires_at,
+        )
+        return
     if kind_key != "review":
         typer.echo(f"unknown share kind {kind!r}", err=True)
         raise typer.Exit(2)
@@ -566,7 +628,7 @@ def review_share_cmd(
             follow_latest=not (version or pin),
             mcp_profile=mcp_profile,
         )
-    except (KeyError, ValueError) as exc:
+    except (KeyError, ValueError, CodedError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
     _print_review_share_result(row, review_role, invite)
@@ -574,9 +636,52 @@ def review_share_cmd(
 
 def review_list_shares_cmd(
     project: Path = typer.Option(..., "--project"),
+    tracked: bool | None = typer.Option(
+        None,
+        "--tracked/--no-tracked",
+        help="Filter to tracked Deliver Listen links (or non-tracked links)",
+    ),
+    older: bool | None = typer.Option(
+        None,
+        "--older/--no-older",
+        help="Filter to tracked Deliver Listen links older than the current export",
+    ),
 ) -> None:
     ws = ProjectWorkspace.open(project)
-    typer.echo(json.dumps(ShareService(ws).list(), indent=2))
+    if tracked is None and older is None:
+        typer.echo(json.dumps(ShareService(ws).list(), indent=2))
+        return
+    typer.echo(json.dumps(ShareService(ws).list_presented(tracked=tracked, older=older), indent=2))
+
+
+def review_update_listen_link_cmd(
+    project: Path = typer.Option(..., "--project"),
+    token: str = typer.Option(..., "--token"),
+    version: str | None = typer.Option(
+        None,
+        "--version",
+        "--version-id",
+        help="Optional review version id to repin to (e.g., previous_version_id to undo)",
+    ),
+    base_url: str = typer.Option(
+        "http://127.0.0.1:8765",
+        "--base-url",
+        help="Public origin for the printed share URL",
+    ),
+) -> None:
+    """Repin an existing Deliver Listen link to the current export (or ``--version``)."""
+    ws = ProjectWorkspace.open(project)
+    try:
+        result = ShareService(ws).update_listen_link(
+            token,
+            version_id=version,
+            restorable_for=0.0,
+            public_base_url=base_url,
+        )
+    except (KeyError, ValueError, CodedError) as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(json.dumps(result, indent=2))
 
 
 def review_invite_share_cmd(
@@ -670,6 +775,7 @@ def register_share_cli(review_typer: typer.Typer | None = None) -> None:
     commands = (
         ("share", review_share_cmd),
         ("list-shares", review_list_shares_cmd),
+        ("update-listen-link", review_update_listen_link_cmd),
         ("invite-share", review_invite_share_cmd),
         ("revoke-invite", review_revoke_invite_cmd),
         ("revoke-share", review_revoke_share_cmd),

@@ -14,6 +14,7 @@ from podcast_mcp.export.daw_format import DawFormat
 from podcast_mcp.export.part import PartRequest
 from podcast_mcp.gui.response_schemas_media import (
     DawExportFormatsResponse,
+    ExportDeliverablesStatusResponse,
     ExportFileRevealResponse,
     ExportFileSaveCopyResponse,
     ExportFilesListResponse,
@@ -51,7 +52,11 @@ from podcast_mcp.services.collaboration import export_slot
 from podcast_mcp.services.document import ExportBusyError, TranscriptEmptyError, TranscriptService
 from podcast_mcp.services.jobs import JobManager
 from podcast_mcp.services.media import daw_format_blocker
-from podcast_mcp.services.pipeline import read_export_settings, validate_part_request
+from podcast_mcp.services.pipeline import (
+    deliver_export_status,
+    read_export_settings,
+    validate_part_request,
+)
 
 router = APIRouter()
 _HOST_GATE = [Depends(host_gate)]
@@ -170,6 +175,21 @@ def export_settings(
     project_path = resolve_project(body.path, request)
     response.headers["Cache-Control"] = "no-store"
     return read_export_settings(project_path, body.formats, body.target)
+
+
+@router.get(
+    "/api/export/deliverables/status",
+    dependencies=_HOST_GATE,
+    response_model=ExportDeliverablesStatusResponse,
+)
+def deliverables_export_status(
+    request: Request,
+    response: Response,
+    path: str = Query(...),
+) -> Mapping[str, object]:
+    ws = ProjectWorkspace.open(resolve_project(path, request), adopt=False)
+    response.headers["Cache-Control"] = "no-store"
+    return deliver_export_status(ws, server_export_running=_jobs(request).server_export_running(ws))
 
 
 @router.post(

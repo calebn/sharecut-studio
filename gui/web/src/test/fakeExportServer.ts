@@ -3,6 +3,7 @@ import type {
   ExportArchiveEntry,
   ExportedFileEntry,
 } from "../api/exportedFiles";
+import type { DeliverExportStatus } from "../api/exportStatus";
 import { READY } from "../stages/deliver/feedFixture";
 import type { FeedView } from "../types/feedView";
 import type {
@@ -168,6 +169,19 @@ export function fakeExportServer() {
     /** Tokens and room ids a restore was asked for, in order. */
     restoreRequests: [] as string[],
     restoreAnswer: null as Answer | null,
+    listenUpdateRequests: [] as string[],
+    listenUpdateAnswer: null as Answer | null,
+    listenUndoRequests: [] as string[],
+    listenUndoAnswer: null as Answer | null,
+    exportStatus: {
+      currency: "current",
+      needs_redoing: false,
+      marker_only_exporting: false,
+      export_id: "exp-1",
+      finished_at: "10:40",
+      applied_settings: null,
+      master_qc: null,
+    } as DeliverExportStatus,
     settle(job: PipelineJobSnapshot) {
       server.settled = job;
       for (const source of FakeEventSource.all) {
@@ -206,6 +220,76 @@ export function fakeExportServer() {
         typeof init?.body === "string" ? JSON.parse(init.body) : null;
       if (url.includes("/api/shares")) {
         const method = init?.method ?? "GET";
+        const listenOp =
+          /\/api\/shares\/([^/]+)\/(listen-update|listen-undo)/.exec(url);
+        if (listenOp) {
+          const token = decodeURIComponent(at(listenOp, 1));
+          const op = at(listenOp, 2);
+          if (op === "listen-update") {
+            server.listenUpdateRequests.push(token);
+            if (server.listenUpdateAnswer)
+              return json(server.listenUpdateAnswer, {});
+            const prevRow = server.shares.find((row) => row.token === token);
+            const prevVid = prevRow?.review_version_id ?? "v1";
+            const nextVid = `v-${server.listenUpdateRequests.length + 1}`;
+            const updated: HostShareRow = {
+              ...(prevRow ?? {
+                token,
+                url: `http://127.0.0.1:8765/r/${token}`,
+                kind: "review",
+                docs_role: "viewer",
+                mcp_url: null,
+                usable: true,
+                invite_closed: null,
+              }),
+              follow_latest: false,
+              deliver_listen: true,
+              tracked: true,
+              older: false,
+              review_version_id: nextVid,
+              review_version_label: "11:05",
+            };
+            server.shares = server.shares.map((r) =>
+              r.token === token ? updated : r,
+            );
+            return json(null, {
+              share: updated,
+              previous_version_id: prevVid,
+              review_version_id: nextVid,
+              restorable_until: new Date(
+                Date.now() + server.restoreMs,
+              ).toISOString(),
+              restore_ms: server.restoreMs,
+              changed: prevVid !== nextVid,
+            });
+          }
+          server.listenUndoRequests.push(token);
+          if (server.listenUndoAnswer) return json(server.listenUndoAnswer, {});
+          const curRow = server.shares.find((row) => row.token === token);
+          const restored: HostShareRow = {
+            ...(curRow ?? {
+              token,
+              url: `http://127.0.0.1:8765/r/${token}`,
+              kind: "review",
+              docs_role: "viewer",
+              mcp_url: null,
+              usable: true,
+              invite_closed: null,
+            }),
+            older: true,
+            review_version_id: "v1",
+            review_version_label: "10:40",
+          };
+          server.shares = server.shares.map((r) =>
+            r.token === token ? restored : r,
+          );
+          return json(null, {
+            restored: true,
+            token,
+            review_version_id: "v1",
+            share: restored,
+          });
+        }
         const target =
           /\/api\/shares\/(?:(rooms)\/)?([^/]+)\/(revoke|restore)/.exec(url);
         if (target) {
@@ -245,18 +329,24 @@ export function fakeExportServer() {
           server.shareRequests.push(body);
           if (server.shareAnswer) return json(server.shareAnswer, {});
           const token = `made-link-${server.shareRequests.length}`;
+          const isListen = Boolean(body?.listen);
           const row: HostShareRow = {
             token,
             url: `http://127.0.0.1:8765/r/${token}`,
             kind: "review",
-            docs_role: body?.role ?? "commenter",
-            mcp_url: body?.with_mcp
-              ? `http://127.0.0.1:8765/mcp/${token}/mcp`
-              : null,
+            docs_role: isListen ? "viewer" : (body?.role ?? "commenter"),
+            mcp_url:
+              !isListen && body?.with_mcp
+                ? `http://127.0.0.1:8765/mcp/${token}/mcp`
+                : null,
             usable: true,
             invite_closed: null,
-            review_version_label: "Share mix",
-            follow_latest: !body?.freeze,
+            review_version_id: isListen ? "v1" : undefined,
+            review_version_label: isListen ? "10:40" : "Share mix",
+            follow_latest: isListen ? false : !body?.freeze,
+            ...(isListen
+              ? { deliver_listen: true, tracked: true, older: false }
+              : {}),
             ...(server.shareWarnings ? { warnings: server.shareWarnings } : {}),
           };
           server.shares = [...server.shares, row];
@@ -294,6 +384,12 @@ export function fakeExportServer() {
           folder: server.folder,
           last_exported_at: server.lastExportedAt,
         });
+      }
+      if (
+        new URL(url, window.location.origin).pathname ===
+        "/api/export/deliverables/status"
+      ) {
+        return json(null, server.exportStatus);
       }
       if (
         new URL(url, window.location.origin).pathname ===

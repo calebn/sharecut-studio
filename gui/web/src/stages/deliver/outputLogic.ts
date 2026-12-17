@@ -1,3 +1,4 @@
+import type { DeliverExportStatus } from "../../api";
 import { capabilityOf } from "../../models";
 import { LOOKING_REASON } from "../../stage/frame/invite/inviteLogic";
 import type { StatusRowState } from "../../system/statusText";
@@ -28,6 +29,7 @@ type Attention = "act" | "wait" | "none";
 export type OutputVerbId =
   | "add-chapter"
   | "copy-listen-link"
+  | "update-listen-link"
   | "retry-links"
   | "refresh-mix"
   | "copy-notes"
@@ -67,6 +69,8 @@ export type ListenFacts =
       version: string | null;
       opened: boolean;
       networkOnly: boolean;
+      tracked?: boolean;
+      older?: boolean;
     };
 
 export type OutputFacts = {
@@ -74,6 +78,7 @@ export type OutputFacts = {
   exportState: ExportState;
   request: ExportRequest;
   staleContext: { namedFiles: boolean; loudnessChoice?: LoudnessId | null };
+  exportStatus?: DeliverExportStatus | null;
   exportBlocker?: string;
   files?: DeliverFiles;
   filesLoad: ExportedFilesLoad;
@@ -146,8 +151,31 @@ const exportingLine = (progress: number | null) =>
     ? "Exporting"
     : `Exporting · ${Math.floor(Math.min(1, Math.max(0, progress)) * 10) * 10}%`;
 
+export function formatLufsValue(lufs: number): string {
+  const abs = Math.abs(lufs);
+  const formatted = Number.isInteger(abs) ? String(abs) : abs.toFixed(1);
+  return `${lufs < 0 ? "−" : ""}${formatted} LUFS`;
+}
+
+export function formatListenExportTime(label: string): string {
+  if (/^\d{4}-\d{2}-\d{2}T/.test(label)) {
+    const parsed = new Date(label);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toLocaleTimeString([], {
+        hour: "numeric",
+        minute: "2-digit",
+      });
+    }
+  }
+  return label;
+}
+
 function episodeRow(facts: OutputFacts): RowBody {
   const state = facts.exportState;
+  const es = facts.exportStatus;
+  if (es?.marker_only_exporting && state.phase !== "running") {
+    return body("running", "Exporting", "wait");
+  }
   const blocked = (): RowBody | null => {
     if (!facts.exportBlocker) return null;
     if (facts.exportBlocker === "Wait for the settings to load.")
@@ -156,6 +184,10 @@ function episodeRow(facts: OutputFacts): RowBody {
       return body("queued", "Saving your changes", "wait");
     return body("needs-you", dropStop(facts.exportBlocker), "act");
   };
+  const loudnessNote =
+    es?.master_qc?.loudness_changed_lufs != null
+      ? ` · loudness changed to ${formatLufsValue(es.master_qc.loudness_changed_lufs)}`
+      : "";
   let result: RowBody;
   switch (state.phase) {
     case "running":
@@ -197,17 +229,46 @@ function episodeRow(facts: OutputFacts): RowBody {
         break;
       }
       const title = staleTitle(state, facts.staleContext);
-      const detail =
+      const causeSuffix =
         title === "Edited since export"
           ? changedDetail(staleCauses(state.exported, facts.request))
           : "";
+      const detail = `${causeSuffix}${loudnessNote}`;
       result = body("needs-you", `${title}${detail}`, "act");
       break;
     }
-    case "done":
-      result = blocked() ?? body("done", `Exported ${state.when}`, "none");
+    case "done": {
+      const blockerRow = blocked();
+      if (blockerRow) {
+        result = blockerRow;
+        break;
+      }
+      if (es?.currency === "needs_redoing") {
+        result = body(
+          "needs-you",
+          es.master_qc?.too_loud
+            ? "Too loud in places"
+            : "Export needs redoing",
+          "act",
+        );
+        break;
+      }
+      if (es?.master_qc?.too_loud) {
+        result = body(
+          "needs-you",
+          `Exported ${state.when} · too loud in places`,
+          "act",
+        );
+        break;
+      }
+      result = body("done", `Exported ${state.when}`, "none");
       break;
+    }
     case "unconfirmed":
+      if (es?.master_qc?.too_loud) {
+        result = body("needs-you", "Exported · too loud in places", "act");
+        break;
+      }
       result = body(
         "queued",
         "Current export settings could not be checked",
@@ -217,13 +278,50 @@ function episodeRow(facts: OutputFacts): RowBody {
     case "cancelled":
       result =
         blocked() ??
-        (state.when
-          ? body("done", `Exported ${state.when} · last run cancelled`, "none")
-          : persistedEpisode(facts));
+        (es?.currency === "needs_redoing"
+          ? body("needs-you", "Export needs redoing", "act")
+          : state.when
+            ? body(
+                "done",
+                `Exported ${state.when} · last run cancelled`,
+                "none",
+              )
+            : persistedEpisode(facts));
       break;
-    default:
-      result = blocked() ?? persistedEpisode(facts);
+    default: {
+      const blockerRow = blocked();
+      if (blockerRow) {
+        result = blockerRow;
+        break;
+      }
+      if (es?.currency === "needs_redoing") {
+        result = body(
+          "needs-you",
+          es.master_qc?.too_loud
+            ? "Too loud in places"
+            : "Export needs redoing",
+          "act",
+        );
+        break;
+      }
+      if (es?.currency === "edited") {
+        result = body("needs-you", `Edited since export${loudnessNote}`, "act");
+        break;
+      }
+      if (es?.master_qc?.too_loud && es.currency === "current") {
+        const persisted = persistedEpisode(facts);
+        result = body(
+          "needs-you",
+          persisted.state === "done"
+            ? `${persisted.status} · too loud in places`
+            : "Too loud in places",
+          "act",
+        );
+        break;
+      }
+      result = persistedEpisode(facts);
       break;
+    }
   }
   if (facts.episodeNeverNextWithoutExport && result.attention === "act") {
     return { ...result, attention: "none" };
@@ -252,6 +350,12 @@ const SHARE_LINK: OutputVerb = {
   id: "copy-listen-link",
   label: "Share link",
   name: "Share link to the episode",
+};
+
+const UPDATE_LINK: OutputVerb = {
+  id: "update-listen-link",
+  label: "Update link",
+  name: "Update link to the latest export",
 };
 
 function listenRow(
@@ -285,6 +389,14 @@ function listenRow(
         ? body("queued", "Optional · a link people can play", "act", linkVerb)
         : body("queued", "Optional · a link people can play", "none");
     default: {
+      if (listen.tracked && listen.older) {
+        const statusText = listen.version
+          ? `Plays the ${formatListenExportTime(listen.version)} export`
+          : "Plays an older export";
+        return exported
+          ? body("needs-you", statusText, "act", UPDATE_LINK)
+          : body("needs-you", statusText, "none", linkVerb);
+      }
       if (listen.networkOnly)
         return body(
           "needs-you",
@@ -292,6 +404,13 @@ function listenRow(
           "none",
           linkVerb,
         );
+      if (listen.tracked) {
+        const made = listen.version
+          ? `Plays the ${formatListenExportTime(listen.version)} export`
+          : "Link made";
+        const opened = listen.opened ? "opened" : "not opened yet";
+        return body("done", `${made} · ${opened}`, "none", linkVerb);
+      }
       const made = listen.version ? `Pinned to ${listen.version}` : "Link made";
       const opened = listen.opened ? "opened" : "not opened yet";
       return body("done", `${made} · ${opened}`, "none", linkVerb);
@@ -398,8 +517,16 @@ function holdsNothingOf(
       if (facts.feed.kind === "loading" || facts.feed.kind === "error") {
         return facts.deliverEmpty?.feed;
       }
-      if (facts.feed.kind === "no-show" || facts.feed.kind === "choose-show") {
-        return facts.deliverEmpty?.feed ?? true;
+      if (
+        facts.feed.kind === "no-show" ||
+        facts.feed.kind === "choose-show" ||
+        facts.feed.kind === "not-written" ||
+        facts.feed.kind === "write-failed"
+      ) {
+        return (
+          facts.deliverEmpty?.feed ??
+          (facts.feed.kind === "no-show" || facts.feed.kind === "choose-show")
+        );
       }
       return false;
     }

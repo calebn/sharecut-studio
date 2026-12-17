@@ -32,7 +32,9 @@ if TYPE_CHECKING:
         transcribe_run_config,
     )
     from podcast_mcp.services.pipeline.export_config import (
+        deliver_export_status,
         export_config_snapshot,
+        parse_export_target,
         read_export_settings,
         transcript_comparison_limits,
     )
@@ -40,7 +42,6 @@ if TYPE_CHECKING:
         TARGET_INTEGRATED_LUFS,
         ExportTarget,
         VariantExportResult,
-        VariantJobResult,
         completed_variant_files,
         current_source_digest,
     )
@@ -74,6 +75,7 @@ if TYPE_CHECKING:
         stale_stream_notices,
         validate_part_request,
     )
+    from podcast_mcp.services.pipeline.service_results import VariantJobResult
     from podcast_mcp.services.pipeline.step_selection import (
         check_steps,
         resolve_skip_steps,
@@ -110,6 +112,7 @@ __all__ = [
     "config_assignments",
     "config_store",
     "current_source_digest",
+    "deliver_export_status",
     "ensure_whisper_cached_for_run",
     "ensure_word_aligner_for_run",
     "ensure_word_aligner_override_supported_for_run",
@@ -121,6 +124,7 @@ __all__ = [
     "model_status",
     "models_for",
     "parse_config_assignments",
+    "parse_export_target",
     "persist_whisper_model",
     "pipeline_step_states",
     "prosody_params_for",
@@ -167,14 +171,16 @@ _MODULE_BY_NAME = {
     "ExportTarget": "export_variant",
     "TARGET_INTEGRATED_LUFS": "export_variant",
     "VariantExportResult": "export_variant",
-    "VariantJobResult": "export_variant",
+    "VariantJobResult": "service_results",
     "completed_variant_files": "export_variant",
     "current_source_digest": "export_variant",
+    "parse_export_target": "export_config",
     "export_config_snapshot": "export_config",
     "read_export_settings": "export_config",
     "transcript_comparison_limits": "export_config",
     "PipelineRunResult": "service",
     "PipelineService": "service",
+    "deliver_export_status": "export_config",
     "format_export_qc_lines": "service",
     "stale_stream_notices": "service",
     "validate_part_request": "service",

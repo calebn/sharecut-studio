@@ -308,9 +308,7 @@ describe("creating a link", () => {
     act(() => flow.create(LISTEN_CHOICES));
     await waitFor(() => expect(flow.copiedKey).toBe(`link:${liveRow.token}`));
     expect(createHostShare).toHaveBeenCalledWith(PATH, {
-      role: "viewer",
-      with_mcp: false,
-      freeze: true,
+      listen: true,
     });
     expect(announcement()).toBe("Listen link created and copied");
   });
@@ -328,9 +326,7 @@ describe("creating a link", () => {
     act(() => flow.refreshMix());
     await waitFor(() => expect(createHostShare).toHaveBeenCalledTimes(2));
     expect(createHostShare).toHaveBeenLastCalledWith(PATH, {
-      role: "viewer",
-      with_mcp: false,
-      freeze: true,
+      listen: true,
     });
   });
 

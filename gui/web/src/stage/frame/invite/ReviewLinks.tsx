@@ -1,3 +1,4 @@
+import { formatListenExportTime } from "../../../stages/deliver/outputLogic";
 import {
   reachOf,
   reviewMeta,
@@ -29,6 +30,8 @@ export function MadeLinkRow({
   compact = false,
   pinnedReason,
   linkName,
+  canUpdateListen = false,
+  listenNote,
 }: StopProps & {
   row: HostShareRow;
   highlight?: boolean;
@@ -37,11 +40,18 @@ export function MadeLinkRow({
   pinnedReason?: string;
   /** Names the link for assistive technology; the role by default. */
   linkName?: string;
+  canUpdateListen?: boolean;
+  listenNote?: string;
 }) {
   const { busy, copiedKey, blockedKey, tunnel, onCopy } = options;
   const role = roleLabel(row);
   const key = shareCopyKey("link", row.token);
   const busyReason = busy ? BUSY_REASON : undefined;
+  const trackedNote =
+    listenNote ??
+    (row.review_version_label
+      ? `Plays the ${formatListenExportTime(row.review_version_label)} export`
+      : reviewMeta(row));
   const more: LinkMoreItem[] = [
     row.mcp_url
       ? {
@@ -81,11 +91,27 @@ export function MadeLinkRow({
         copiedKey === key ? "copied" : blockedKey === key ? "blocked" : "idle"
       }
       reach={row.url ? reachOf(tunnel, row.url) : undefined}
-      note={reviewMeta(row)}
-      pin={{
-        pressed: row.follow_latest === false,
-        disabledReason: pinnedReason ?? SET_AT_MAKING,
-      }}
+      note={row.tracked ? trackedNote : reviewMeta(row)}
+      pin={
+        row.tracked
+          ? undefined
+          : {
+              pressed: row.follow_latest === false,
+              disabledReason: pinnedReason ?? SET_AT_MAKING,
+            }
+      }
+      extraAction={
+        row.tracked && row.older && canUpdateListen && options.onUpdateListen
+          ? {
+              label: "Update link",
+              ariaLabel: "Update link to the latest export",
+              busy: options.listenAction === "updating",
+              busyLabel: "Updating link…",
+              disabledReason: busyReason,
+              onClick: () => options.onUpdateListen?.(row.token),
+            }
+          : undefined
+      }
       more={more}
       highlight={highlight}
       share={share}

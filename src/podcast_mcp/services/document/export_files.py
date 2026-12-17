@@ -39,8 +39,7 @@ from podcast_mcp.export.transcript import (
 )
 from podcast_mcp.feed.inputs import feed_path
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.models.history import HISTORY_ROOT_ID, HistoryEntry
-from podcast_mcp.project.store import HISTORY_ENTRY_LIMIT
+from podcast_mcp.models.history import HISTORY_ENTRY_LIMIT, HISTORY_ROOT_ID, baseline_entry_id
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.feed import FeedService
 from podcast_mcp.services.document.transcript import TranscriptService
@@ -495,7 +494,9 @@ class ExportFilesService:
                     parts = read_export_parts(project)
                 if edit_head is None:
                     edit_head = project.history.edit_head_id()
-                    first_entry = _baseline_entry_id(project.history.entries)
+                    first_entry = baseline_entry_id(
+                        project.history.entries, entry_limit=HISTORY_ENTRY_LIMIT
+                    )
                 stem = stem_of(name, found_entry.format) if found_entry.format else name
                 recorded = parts.get(name_key(stem))
                 current = recorded is not None and _canonical_audio_current(
@@ -514,7 +515,7 @@ class ExportFilesService:
                     if edit_head is None:
                         edit_head = project.history.edit_head_id()
                         entries = project.history.entries
-                        first_entry = _baseline_entry_id(entries)
+                        first_entry = baseline_entry_id(entries, entry_limit=HISTORY_ENTRY_LIMIT)
                     current = _canonical_audio_current(record, found_entry, edit_head, first_entry)
             else:
                 current = True
@@ -554,20 +555,6 @@ class ExportFilesService:
                 return "Unmastered export"
             case "part":
                 return "Part"
-
-
-def _baseline_entry_id(entries: list[HistoryEntry]) -> str | None:
-    """The id of the entry that still holds the project's pre-edit state, or None.
-
-    That is the ``initial`` entry a workspace records when it is created, or, in a history
-    that was never pruned, its first entry (the state before the first recorded edit).
-    Once pruning has run, ``entries[0]`` can be an edited state, so it is no baseline.
-    """
-    if not entries:
-        return None
-    if entries[0].label == "initial" or len(entries) < HISTORY_ENTRY_LIMIT:
-        return entries[0].id
-    return None
 
 
 def _canonical_audio_current(

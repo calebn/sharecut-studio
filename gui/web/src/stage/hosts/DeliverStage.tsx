@@ -28,6 +28,7 @@ import {
 import { listenFactsOf } from "../../stages/deliver/outputFacts";
 import type { OptionalOutputId } from "../../stages/deliver/outputLogic";
 import { shareCopyKey, shareRowsOf } from "../../stages/deliver/shareLogic";
+import { useDeliverExportStatus } from "../../stages/deliver/useDeliverExportStatus";
 import { useDawStore } from "../../state/dawStore";
 import { StatusRow } from "../../system/StatusRow";
 import { lowConfidenceStops } from "../../transcript/lowConfidence";
@@ -253,6 +254,10 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
     access: hostFileAccess(),
     refreshKey: `${projectEpoch}|${project?.history.head_id}|${exportDoneAt}|${transcriptFlow.written}`,
   });
+  const exportStatus = useDeliverExportStatus(
+    state === "ready" ? projectPath : null,
+    `${projectEpoch}|${project?.history.head_id}|${exportDoneAt}|${exportFlow.run.kind}`,
+  );
   const exportRunning = exportFlow.run.kind === "running";
   const receipt = "receipt" in exportFlow.run ? exportFlow.run.receipt : null;
   const exportDone =
@@ -551,6 +556,7 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
           initialChapters={page.chapters}
           initialClips={page.clips}
           exportState={exportStateOf(exportFlow, nowSec, settingsPending)}
+          exportStatus={exportStatus}
           exportScope={
             isPartExport
               ? {
@@ -613,6 +619,8 @@ function DeliverStageAdapter({ loadFailure }: DeliverStageProps) {
                     share={share}
                     compact={phone}
                     showWarning
+                    variant="deliver"
+                    exportCurrency={exportStatus?.currency ?? null}
                     onStop={(token) => shareOptions.onStop(token, returnFocus)}
                   />
                 )

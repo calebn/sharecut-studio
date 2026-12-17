@@ -27,6 +27,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.episode import project_not_found
 from podcast_mcp.models.history import (
+    HISTORY_ENTRY_LIMIT,
     HistoryEntry,
     ProjectHistory,
     ProjectStateSnapshot,
@@ -46,7 +47,6 @@ from podcast_mcp.util.project_state import FileRevision, project_commit_lock, pr
 from podcast_mcp.util.workspace_admission import operation
 
 log = logging.getLogger(__name__)
-HISTORY_ENTRY_LIMIT = 400
 _GENERATED_SNAPSHOT_ID = re.compile(r"[0-9a-f]{12}\Z")
 
 

@@ -22,6 +22,7 @@ export function shareOptionsOf(
     onChoices: flow.setChoices,
     busy: flow.busy,
     creatingReview: flow.creatingReview,
+    listenAction: flow.listenAction,
     recovery: flow.recovery,
     refreshFor: flow.refreshFor,
     error: flow.error,
@@ -38,6 +39,7 @@ export function shareOptionsOf(
     onCopy: flow.copy,
     onShare: flow.share,
     onStop: flow.stop,
+    onUpdateListen: flow.updateListen,
     onCreateRecord: flow.createRecord,
     onReplaceInvite: flow.replaceInvite,
     onEndRoom: flow.endRoom,
@@ -56,6 +58,13 @@ export function listenVerbOf(
         return reload();
       case "refresh-mix":
         return options.onRefreshMix();
+      case "update-listen-link": {
+        const { listen } = shareRowsOf(options.rows);
+        if (listen && options.onUpdateListen) {
+          options.onUpdateListen(listen.token, { openBench: true });
+        }
+        return;
+      }
       case "copy-listen-link": {
         const { listen } = shareRowsOf(options.rows);
         if (viaShare) {

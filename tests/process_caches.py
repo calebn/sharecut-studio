@@ -25,6 +25,9 @@ ISOLATED: dict[str, str] = {
         "Keyed by the admitted FFmpeg pair and file stamp; tests patch encoder/muxer listings "
         "without changing that stamp and must start with fresh capability evidence."
     ),
+    "podcast_mcp.export.render_record:_SHA256_CACHE": (
+        "Keyed by resolved path, size, mtime_ns and ctime_ns; cleared so tests stubbing file hashing stay isolated."
+    ),
     "podcast_mcp.engines.gate_fill:_COMFORT_SPECTRA": (
         "Tests can instrument the source spectrum measurement without changing the media."
     ),

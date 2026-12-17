@@ -497,7 +497,7 @@ describe("Deliver host", () => {
     showOutput("listen");
     expect(screen.getByRole("heading", { name: "Listen link" })).toBeVisible();
     expect(
-      screen.getByRole("button", { name: "Copy listen link" }),
+      screen.getByRole("button", { name: "Make link to the episode" }),
     ).toBeVisible();
     expect(screen.queryByRole("heading", { name: "Share" })).toBeNull();
     expect(

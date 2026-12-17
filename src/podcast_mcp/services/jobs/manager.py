@@ -10,7 +10,7 @@ import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from podcast_mcp.export.daw_format import DawFormat
 from podcast_mcp.export.names import BOUNCES_DIRNAME
@@ -43,7 +43,6 @@ from podcast_mcp.services.pipeline import (
     PipelineRetryUnavailable,
     PipelineRunIntent,
     PipelineService,
-    VariantJobResult,
     model_spec,
     reconcile_pending,
     run_bootstrap,
@@ -110,15 +109,17 @@ class JobManager:
         return self._catalog.status(project_path)
 
     def export_running(self, ws: ProjectWorkspace) -> bool:
-        """Whether an export of *ws* is queued or writing right now, in this process or another.
+        """True when this process or an external marker is running an export for *ws*."""
+        return self.server_export_running(ws) or export_in_progress(ws.project.workspace_path())
 
-        This process's export jobs count from the moment they are queued; an export anywhere
-        else (the CLI, the stdio MCP) counts while it holds its marker (#2806).
-        """
-        jobs = self.status(str(ws.path))["jobs"]
-        if any(j["kind"] == "export" and j["status"] in LIVE_JOB_STATUSES for j in jobs):
-            return True
-        return export_in_progress(ws.project.workspace_path())
+    def server_export_running(self, ws: ProjectWorkspace) -> bool:
+        """Whether this server process holds a queued or running export job for *ws*."""
+        return self._catalog.live_export_job(ws.path) is not None
+
+    def cancel_export(self, project_path: Path) -> Job | None:
+        """Cancel this server's live export job for *project_path*, if any."""
+        job = self._catalog.live_export_job(project_path)
+        return self.cancel(job.id) if job is not None else None
 
     def recent_snapshots(self, *, limit: int = 10) -> list[JobSnapshot]:
         return self._catalog.recent_snapshots(limit=limit)
@@ -879,16 +880,7 @@ class JobManager:
                 v = svc.export_variant(
                     variant_target, cfg.get("formats"), cancel_check=cancel_check
                 )
-                out: VariantJobResult = {
-                    "file_ids": list(v.file_ids),
-                    "target": v.target.value,
-                    "master": v.master.to_record(),
-                    "edit_head_id": v.edit_head_id,
-                }
-                serialized = cast(dict[str, Any], dict(out))
-                if v.applied_settings is not None:
-                    serialized["applied_settings"] = v.applied_settings.to_record()
-                return "Export complete", serialized
+                return "Export complete", dict(v.job_result())
             canonical_export = svc.export_audio(cfg.get("formats"), cancel_check=cancel_check)
             return "Export complete", dict(canonical_export.job_result())
         if job.kind == "render_preview":

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import uuid
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import suppress
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +21,9 @@ from podcast_mcp.export.chapters import render_chapters_json
 from podcast_mcp.export.names import sanitize_export_stem
 from podcast_mcp.export.render_record import (
     audio_export_input_digest,
+    cached_file_sha256,
     can_reuse_audio,
+    canonical_settings_record,
     read_export_render,
     write_export_render,
 )
@@ -51,6 +55,63 @@ def _can_reuse_sidecar(dest: Path, content: str) -> bool:
         return False
 
 
+def _record_export_render(
+    project: EpisodeProject,
+    head: str,
+    audio_dests: list[Path],
+    recorded_inputs: Mapping[str, str],
+    defaults: EffectiveConfig,
+    specs: tuple[ExportFormatSpec, ...],
+    source_wav: Path,
+    *,
+    export_id: str | None = None,
+    finished_at: str | None = None,
+    applied_settings: Mapping[str, Any] | None = None,
+) -> None:
+    record_id = export_id or uuid.uuid4().hex
+    record_finished = finished_at or (
+        datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    )
+    record_settings = (
+        applied_settings
+        if applied_settings is not None
+        else canonical_settings_record(defaults, specs)
+    )
+    with suppress(OSError, ValueError):
+        write_export_render(
+            project,
+            head,
+            audio_dests,
+            audio_inputs=recorded_inputs,
+            export_id=record_id,
+            finished_at=record_finished,
+            applied_settings=record_settings,
+            mastered_sha256=cached_file_sha256(source_wav),
+        )
+
+
+def _sidecar_contents(
+    project: EpisodeProject, defaults: EffectiveConfig, export_cfg: dict[str, Any], stem: Path
+) -> dict[Path, str]:
+    sidecars: dict[Path, str] = {}
+    if project.transcripts or project.combined_transcript:
+        refreshed = tuple(
+            fmt
+            for fmt in TRANSCRIPT_FORMATS
+            if fmt != READABLE_TRANSCRIPT_FORMAT
+            and (fmt in ("md", "srt") or stem.with_name(f"{stem.name}.{fmt}").is_file())
+        )
+        rendered = render_transcript_formats(
+            project, defaults, refreshed, resolve_caption_limits(export_cfg)
+        )
+        for fmt, content in rendered.items():
+            sidecars[stem.with_name(f"{stem.name}.{fmt}")] = content
+    chapters_path = stem.with_name(f"{stem.name}.chapters.json")
+    if project.chapters:
+        sidecars[chapters_path] = render_chapters_json(project.chapters)
+    return sidecars
+
+
 @with_export_marker
 def export_episode_deliverables(
     project: EpisodeProject,
@@ -61,6 +122,9 @@ def export_episode_deliverables(
     cancel_check: Callable[[], bool] | None = None,
     persist_project: Callable[[], object] | None = None,
     capture_audio_plan: Callable[[tuple[ExportFormatSpec, ...]], None] | None = None,
+    export_id: str | None = None,
+    finished_at: str | None = None,
+    applied_settings: Mapping[str, Any] | None = None,
 ) -> list[Path]:
     """Publish episode audio, edited transcripts and chapters after all files are prepared.
 
@@ -88,22 +152,8 @@ def export_episode_deliverables(
     export_cfg = defaults.get("export", {})
     stem = project.export_dir() / sanitize_export_stem(project.name)
     specs = resolve_episode_audio_plan(export_cfg)
-    sidecars: dict[Path, str] = {}
-    if project.transcripts or project.combined_transcript:
-        refreshed = tuple(
-            fmt
-            for fmt in TRANSCRIPT_FORMATS
-            if fmt != READABLE_TRANSCRIPT_FORMAT
-            and (fmt in ("md", "srt") or stem.with_name(f"{stem.name}.{fmt}").is_file())
-        )
-        rendered = render_transcript_formats(
-            project, defaults, refreshed, resolve_caption_limits(export_cfg)
-        )
-        for fmt, content in rendered.items():
-            sidecars[stem.with_name(f"{stem.name}.{fmt}")] = content
     chapters_path = stem.with_name(f"{stem.name}.chapters.json")
-    if project.chapters:
-        sidecars[chapters_path] = render_chapters_json(project.chapters)
+    sidecars = _sidecar_contents(project, defaults, export_cfg, stem)
 
     audio_dests = [stem.with_name(f"{stem.name}.{spec.ext}") for spec in specs]
     destinations = audio_dests + list(sidecars)
@@ -176,8 +226,18 @@ def export_episode_deliverables(
         for dest, digest in zip(audio_dests, current_digests, strict=True)
         if digest is not None and dest_counts[dest] == 1
     }
-    with suppress(OSError, ValueError):
-        write_export_render(project, head, audio_dests, audio_inputs=recorded_inputs)
+    _record_export_render(
+        project,
+        head,
+        audio_dests,
+        recorded_inputs,
+        defaults,
+        specs,
+        source_wav,
+        export_id=export_id,
+        finished_at=finished_at,
+        applied_settings=applied_settings,
+    )
     # The feed file follows the audio it names. Imported here: the feed reads export names.
     from podcast_mcp.feed.writer import write_after_export
 

@@ -65,7 +65,7 @@ stateDiagram-v2
 | **Demote** | On revoke, or when the host-chosen `expires_at` has passed → move to cooldown with `reserved_until = now + 365d`, counted from when the link ends, not from its last use (single transaction). Idle time never demotes a link |
 | **Restorable revoke** | `ShareService.revoke(token, restorable_for=seconds)` and `revoke_room(session_id, restorable_for=seconds)` kill the link at once but keep it restorable. See [Restorable revoke](#restorable-revoke). Without `restorable_for` (every internal caller, MCP and the CLI) a revoke stays final, as above |
 | **Create rollback** | Sidecar write failure → `release_claim` (delete active, **no** cooldown) so flaky disk does not burn coolnames |
-| **Registry-only record link** | An active record row with no sidecar row (a process stopped between the claim and the sidecar write, or a row lost since) still opens but shows in no host listing. Minting a record room and ending a room demote it to cooldown like a revoke (`end_registry_only_share`, #2329); a restorable end ends it for good too, since it has no row to restore it from. Review links are left alone |
+| **Registry-only record link** | An active record row with no sidecar row (a process stopped between the claim and the sidecar write, or a row lost since) still opens but shows in no host listing. Minting a record room and ending a room demote it to cooldown like a revoke (`end_registry_only_share`, #2329); a restorable end ends it for good too, since it has no row to restore it from. Review links are left alone unless marked `deliver_listen`, which **Crash repair** heals into the sidecar |
 | **Remint** | Allowed only if token absent from active and (absent from cooldown or `reserved_until` passed) |
 | **Tunnel** | Advertise **usable** active tokens only (`list_usable_shares`; `usable_share_tokens` is its token set). The Studio tunnel re-advertises on mint, revoke, expiry and project switch with one `register` frame, with no reconnect ([host-online-relay.md](host-online-relay.md#studio-brings-the-tunnel-up-on-its-own)) |
 
@@ -159,7 +159,9 @@ permanently. On a parked token, the same call reports success and preserves the 
 - **Crash repair**: a pending row whose sidecar is not flagged is flagged again; a live registry
   row whose sidecar still says revoked and restorable is cleared, as is a restorable marker on a
   row that is neither pending nor active; a failed sidecar settle at finalize keeps the pending
-  row, and a lapsed lease is retried.
+  row, and a lapsed lease is retried. For Deliver Listen links (`deliver_listen = 1`), repair also
+  syncs `deliver_listen` and `review_version_id` from `active_shares` into missing or older-build
+  `shares.json` rows (and restores `tracked` in host listings).
 
 ### REST surface
 
@@ -169,9 +171,12 @@ refused `403 authz_denied` and cannot undo its own revoke. The body always names
 
 | Route | Body and answer |
 | --- | --- |
-| `POST /api/shares/{token}/revoke` | `restorable?: boolean` (default `false`, a final revoke). With `true`, a new review-link revoke parks for up to 10 s and the answer adds `restorable_until` (ISO time) and `restore_ms` (remaining milliseconds). The response for a final revoke or a record token is `{ revoked, token }` |
+| `POST /api/shares` | `{ path, role?, with_mcp?, review_version_id?, freeze?, listen? }` (`listen: true` mints/returns the tracked Viewer link pinned to the current mastered export; refused `409` with `no_export`/`stale_export`/`export_running`/`listen_conflicts`/`frozen_review_view_unavailable`) |
+| `POST /api/shares/{token}/listen-update` | `{ path }` repins a tracked Listen link to the current export's frozen version (checks readable snapshot; upserts `pending_repins`, writes sidecar after registry) and answers `{ share, previous_version_id, review_version_id, restorable_until, restore_ms, changed }`; `409` on `not_listen_link` / current-export codes / `frozen_review_view_unavailable`, `404` `share_not_found` |
+| `POST /api/shares/{token}/listen-undo` | `{ path }` compare-and-set undo of the latest repin while `restorable_until` is open and `review_version_id` still equals `set_version_id`; `410 restore_window_closed` otherwise |
+| `POST /api/shares/{token}/revoke` | `restorable?: boolean` (default `false`, a final revoke). With `true`, a new review-link revoke parks for up to 10 s and the answer adds `restorable_until` (ISO time) and `restore_ms` (remaining milliseconds). Stopping a tracked Listen link parks/revokes all sibling tracked rows together. The response for a final revoke or a record token is `{ revoked, token }` |
 | `POST /api/shares/rooms/{session_id}/revoke` | Same opt-in; answers `{ session_id, revoked: [tokens] }`, plus `restorable_until` and `restore_ms` when parked |
-| `POST /api/shares/{token}/restore` | Review link: `{ restored: true, token }`. A link that is already live answers success again |
+| `POST /api/shares/{token}/restore` | Review link: `{ restored: true, token }`. A link that is already live answers success again; restoring a parked tracked Listen link while another tracked Listen link is active refuses `409 listen_conflicts` |
 | `POST /api/shares/rooms/{session_id}/restore` | Record room, every token or none: `{ session_id, restored: [tokens] }` |
 
 Restore refusals carry `X-Sharecut-Error-Code`: `410 restore_window_closed` (the window ended or
@@ -198,9 +203,10 @@ and Undo toasts; counts only, never tokens.
 
 Tables (portable schema contract for a future relay backend):
 
-- `active_shares(token PRIMARY KEY, id, project_workspace, review_version_id, created_at, last_used_at, expires_at, capabilities, kind, role, session_id, participant_id)`; the per-workspace sidecar row also holds `follow_latest` (the link serves the active review version) and, for recovery links, `participant_id`: `id` is the random per-share id (`EditDecision.author`); `kind` is `review` \| `record` (default `review`)
+- `active_shares(token PRIMARY KEY, id, project_workspace, review_version_id, created_at, last_used_at, expires_at, capabilities, kind, role, session_id, participant_id, deliver_listen)`; the per-workspace sidecar row also mirrors `deliver_listen` plus `follow_latest` (the link serves the active review version) and, for recovery links, `participant_id`: `id` is the random per-share id (`EditDecision.author`); `kind` is `review` \| `record` (default `review`); `deliver_listen` (`INTEGER NOT NULL DEFAULT 0`, additive migration) marks the tracked Deliver Listen link
 - `cooldown_shares(token PRIMARY KEY, last_used_at, reserved_until, reason, project_workspace)`
-- `pending_revokes(token PRIMARY KEY, group_id, project_workspace, snapshot_json, revoked_at, restorable_until, finalize_lease_until)`: one row per link revoked with `restorable_for` and not yet finalized. `snapshot_json` is the full active row, so a restore returns the same token and `id`; `group_id` is the token of a single share or the `session_id` of a record room. Additive: no existing table changed
+- `pending_revokes(token PRIMARY KEY, group_id, project_workspace, snapshot_json, revoked_at, restorable_until, finalize_lease_until)`: one row per link revoked with `restorable_for` and not yet finalized. `snapshot_json` is the full active row (including `deliver_listen`), so a restore returns the same token and `id`; `group_id` is the token of a single share or the `session_id` of a record room. Additive: no existing table changed
+- `pending_repins(token PRIMARY KEY, project_workspace, previous_version_id, set_version_id, restorable_until, finalize_lease_until)`: additive compare-and-set undo tickets for GUI Listen link updates; deleted by revoke, replaced on a newer update, swept on `sweep_pending`, rewritten by `rebase_workspace`, counted in `known_tokens`, and backed up by `backup_to_new`. MCP `update_listen_link_tool` and CLI `podcast review update-listen-link` take an optional `version_id` (`--version`) and pass no window (`restorable_for=0`) so agents undo by passing `previous_version_id`
 - `recording_key_secret(singleton=1, secret BLOB)`: one random 32-byte host installation secret
 
 `project_workspace` names the episode folder. Callers pass its absolute resolved path and the registry stores `host_platform.to_stored` of it: the path relative to the home on an app-container host (iOS), so rows survive the container moving, and the resolved path elsewhere. It is decoded only where a row leaves the registry (`get_active`, `list_active_for_workspace`, `restore_group`, `list_pending`, `claim_due`), and a value that is not absolute or, in a container, not under the current home decodes to nothing. Such a row reads as absent: an active one stays invisible and keeps its slug reserved until it is revoked or passes its own `expires_at`, when the sweep demotes it to the normal cooldown (`demote_expired_unresolvable_active`), and a pending one is finalized by the sweep (`sweep_all_pending` calls `finalize_unresolvable_pending`). When the host moves the episode (`POST /api/project/move`), `rebase_workspace(old, new)` rewrites it on every active, cooldown and pending row in one transaction. The folder's `shares.json` does not carry the field, so there is nothing to rewrite there.
@@ -208,8 +214,8 @@ Tables (portable schema contract for a future relay backend):
 Access layer: `ShareRegistryProtocol` in `services/collaboration/share_registry.py` (`get_active`,
 `list_active_for_workspace`, `is_reserved`, `claim_active`, `rebase_workspace`, `release_claim`, `upsert_active_metadata`,
 `touch_last_used`, `demote_to_cooldown`, `purge_expired_cooldown`, `backup_to_new`,
-`begin_pending_revoke`, `restore_group`, `claim_due`, `complete_finalize`, `list_pending`, `finalize_unresolvable_pending`,
-`recording_key_secret`, `close`). Host backend: `SqliteShareRegistry` (WAL, `busy_timeout=5000`,
+`begin_pending_revoke`, `restore_group`, `claim_due`, `complete_finalize`, `list_pending`, `finalize_unresolvable_pending`, `repin_active_share`,
+`undo_repin`, `sweep_repins`, `recording_key_secret`, `close`). Host backend: `SqliteShareRegistry` (WAL, `busy_timeout=5000`,
 `BEGIN IMMEDIATE` on registry writes and singleton secret initialization). Wired through `services/collaboration/review_shares.py`
 and `services/collaboration/share.py`. Do **not** hand-edit the DB or invent a third index.
 

@@ -5,10 +5,11 @@ from typing import Any
 
 from mcp.server import MCPServer
 
-from podcast_mcp.export.part import parse_part_request
+from podcast_mcp.export.part import check_part_target, parse_part_request
 from podcast_mcp.mcp.args import JsonObject, JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.jobs import current_job_manager
 from podcast_mcp.services.pipeline import (
     OnnxOverrideUnsupportedError,
     PipelineService,
@@ -16,8 +17,11 @@ from podcast_mcp.services.pipeline import (
     ensure_word_aligner_for_run,
     ensure_word_aligner_override_supported_for_run,
     format_export_qc_lines,
+    parse_export_target,
     stale_stream_notices,
 )
+from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.export_marker import export_in_progress
 from podcast_mcp.util.model_missing import ModelMissing
 from podcast_mcp.util.project_state import current_cancel_check
 
@@ -290,6 +294,7 @@ def export_audio_tool(
     end_s: float | None = None,
     name: str | None = None,
     overwrite: bool = False,
+    target: str | None = None,
 ) -> str:
     """Encode mastered audio to export/ using pipeline.yaml formats, or ``formats`` objects.
 
@@ -301,6 +306,10 @@ def export_audio_tool(
     ``formats`` objects name an extension (``{"ext": "mp3"}``, ``{"ext": "flac"}``); a bare
     ``{"ext": "m4a"}`` is the 128 kbps AAC preset.
 
+    ``target`` exports a standalone one-off loudness copy (``"broadcast"``, ``"podcast"``,
+    or ``"streaming"``) without modifying the episode's own export files, master QC, or feed.
+    Refused with ``export_range_target_conflict`` when combined with a Part range.
+
     ``start_s`` and ``end_s`` (timeline seconds, given together) export that range as the next
     ``<Episode> - Part N``, or as ``name`` (the file name without extension; ``name`` and
     ``overwrite`` need a range): cut from the premix, mastered on its own to the export target, with
@@ -311,7 +320,10 @@ def export_audio_tool(
     but never the episode's files; ask the user before passing it. The result adds ``part``
     (``number``, ``name``, ``replaced``) and ``file_ids``.
     """
+    parsed_target = parse_export_target(target)
     part_request = parse_part_request(start_s, end_s, name, overwrite)
+    if part_request is not None:
+        check_part_target(parsed_target)
     ws = ProjectWorkspace.open(project_path)
     service = PipelineService(ws)
     if part_request is not None:
@@ -324,8 +336,39 @@ def export_audio_tool(
             cancel_check=current_cancel_check(),
         )
         return to_json(part.job_result())
+    if parsed_target is not None:
+        variant = service.export_variant(
+            parsed_target, formats, cancel_check=current_cancel_check()
+        )
+        return to_json(variant.job_result())
     result = service.export_audio(formats, cancel_check=current_cancel_check())
     return to_json(result.job_result())
+
+
+def cancel_export_tool(project_path: str) -> str:
+    """Cancel an in-flight export job running in the serving ShareCut Studio process.
+
+    Refuses with ``export_running_elsewhere`` when another process (CLI or stdio MCP) is
+    writing exports; stop it where that export was started.
+    """
+    ws = ProjectWorkspace.open(project_path, adopt=False)
+    jobs = current_job_manager()
+    cancelled = jobs.cancel_export(ws.path) if jobs is not None else None
+    if cancelled is not None:
+        return to_json(
+            {
+                "cancelled": True,
+                "job_id": cancelled.id,
+                "project_path": str(ws.path),
+            }
+        )
+    if export_in_progress(ws.project.workspace_path()):
+        raise CodedValueError(
+            "An export is running in another process and cannot be cancelled here. "
+            "Stop it where you started it.",
+            code="export_running_elsewhere",
+        )
+    return to_json({"cancelled": False, "status": "idle", "project_path": str(ws.path)})
 
 
 def bounce_audio_tool(
@@ -368,6 +411,7 @@ def register(mcp: MCPServer) -> None:
         render_preview,
         render_final,
         export_audio_tool,
+        cancel_export_tool,
         bounce_audio_tool,
     ):
         mcp.tool()(fn)

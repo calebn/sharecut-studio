@@ -459,6 +459,16 @@ class ShareCreateRequest(BaseModel):
     mcp_profile: str | None = None
     review_version_id: str | None = None
     freeze: bool = False
+    listen: bool = False
+
+
+class ListenUpdateRequest(BaseModel):
+    path: str
+    restorable: bool = True
+
+
+class ListenUndoRequest(BaseModel):
+    path: str
 
 
 class ShareRevokeRequest(BaseModel):

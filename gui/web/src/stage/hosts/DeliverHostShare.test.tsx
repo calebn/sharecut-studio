@@ -201,24 +201,24 @@ describe("Listen link on the Deliver stage", () => {
     expect(
       screen.queryByRole("button", { name: "Share a listen link" }),
     ).toBeNull();
-    expect(screen.getByText("Made when you copy it")).toBeVisible();
+    expect(screen.getByText("Not shared yet")).toBeVisible();
     await waitFor(() => expect(server.shareListRequests).toBe(1));
     await expectNoA11yViolations(container);
   });
 
-  it("makes a Viewer link frozen on the version current when first copied on first Copy, and copies it", async () => {
+  it("makes a tracked Listen link on first Make link, and copies it", async () => {
     seedDeliverView("listen");
     const writeText = installClipboard();
     render(<Host />);
-    const copy = listen().getByRole("button", { name: "Copy listen link" });
-    await waitFor(() => expect(copy).toBeEnabled());
+    const copy = listen().getByRole("button", {
+      name: "Make link to the episode",
+    });
+    await waitFor(() => expect(copy).not.toHaveAttribute("aria-disabled"));
     await userEvent.click(copy);
     await waitFor(() => expect(server.shareRequests).toHaveLength(1));
     expect(server.shareRequests[0]).toEqual({
       path: PATH,
-      role: "viewer",
-      with_mcp: false,
-      freeze: true,
+      listen: true,
     });
     expect(writeText).toHaveBeenCalledWith(
       "http://127.0.0.1:8765/r/made-link-1",
@@ -239,7 +239,9 @@ describe("Listen link on the Deliver stage", () => {
     server.shareWarnings = [{ code: "online_sharing_not_set_up" }];
     installClipboard();
     render(<Host />);
-    const copy = listen().getByRole("button", { name: "Copy listen link" });
+    const copy = listen().getByRole("button", {
+      name: "Make link to the episode",
+    });
     await waitFor(() => expect(copy).toBeEnabled());
     await userEvent.click(copy);
     const guide = await listen().findByRole("link", {
@@ -261,7 +263,9 @@ describe("Listen link on the Deliver stage", () => {
     server.shareWarnings = [{ code: "online_sharing_not_set_up" }];
     installClipboard();
     render(<Host />);
-    const copy = listen().getByRole("button", { name: "Copy listen link" });
+    const copy = listen().getByRole("button", {
+      name: "Make link to the episode",
+    });
     await waitFor(() => expect(copy).toBeEnabled());
     await userEvent.click(copy);
     const guide = "How to turn on online sharing (opens in a new tab)";
@@ -282,7 +286,9 @@ describe("Listen link on the Deliver stage", () => {
     seedDeliverView("listen");
     installClipboard();
     const { container } = render(<Host />);
-    const copy = listen().getByRole("button", { name: "Copy listen link" });
+    const copy = listen().getByRole("button", {
+      name: "Make link to the episode",
+    });
     await waitFor(() => expect(copy).toBeEnabled());
     await userEvent.click(copy);
     await listen().findByRole("button", { name: "Copied listen link" });
@@ -298,7 +304,9 @@ describe("Listen link on the Deliver stage", () => {
     server.shareWarnings = [{ code: "object_store_cors" }];
     installClipboard();
     const { container } = render(<Host />);
-    const copy = listen().getByRole("button", { name: "Copy listen link" });
+    const copy = listen().getByRole("button", {
+      name: "Make link to the episode",
+    });
     await waitFor(() => expect(copy).toBeEnabled());
     await userEvent.click(copy);
     await listen().findByRole("button", { name: "Copied listen link" });
@@ -359,7 +367,9 @@ describe("Listen link on the Deliver stage", () => {
   it("waits for the list before it can make a link, so it never makes a second", async () => {
     seedDeliverView("listen");
     render(<Host />);
-    const copy = listen().getByRole("button", { name: "Copy listen link" });
+    const copy = listen().getByRole("button", {
+      name: "Make link to the episode",
+    });
     expect(copy).toBeDisabled();
     await waitFor(() => expect(copy).toBeEnabled());
   });
@@ -386,7 +396,7 @@ describe("Listen link on the Deliver stage", () => {
     expect(
       screen.queryByRole("group", { name: /Stop sharing this/ }),
     ).toBeNull();
-    expect(await screen.findByText("Made when you copy it")).toBeVisible();
+    expect(await screen.findByText("Not shared yet")).toBeVisible();
     expect(await screen.findByText("Link stopped.")).toBeVisible();
     const heading = listen().getByRole("heading", { name: "Listen link" });
     expect(heading).toHaveFocus();
@@ -402,7 +412,9 @@ describe("Listen link on the Deliver stage", () => {
     seedDeliverView("listen");
     server.shareAnswer = { status: 409, code: "stale_mix", body: "stale" };
     render(<Host />);
-    const copy = listen().getByRole("button", { name: "Copy listen link" });
+    const copy = listen().getByRole("button", {
+      name: "Make link to the episode",
+    });
     await waitFor(() => expect(copy).toBeEnabled());
     await userEvent.click(copy);
     expect(await listen().findByText("Make a mix to share")).toBeVisible();
@@ -412,10 +424,100 @@ describe("Listen link on the Deliver stage", () => {
     );
     expect(refreshMix).toHaveBeenCalledWith("render.refreshMix");
     await waitFor(() => expect(server.shareRequests).toHaveLength(2));
-    expect(server.shareRequests[1]).toMatchObject({
-      role: "viewer",
-      freeze: true,
+    expect(server.shareRequests[1]).toEqual({
+      path: PATH,
+      listen: true,
     });
+  });
+
+  it("hides Make link when export is missing or needs redoing, and refuses stale_export", async () => {
+    seedDeliverView("listen");
+    server.exportStatus = {
+      ...server.exportStatus,
+      currency: "none",
+      needs_redoing: false,
+    };
+    const { unmount } = render(<Host />);
+    expect(
+      await listen().findByText(
+        "A listen link plays the exported episode. Export first.",
+      ),
+    ).toBeVisible();
+    expect(
+      listen().queryByRole("button", { name: "Make link to the episode" }),
+    ).toBeNull();
+    unmount();
+
+    server.exportStatus = {
+      ...server.exportStatus,
+      currency: "needs_redoing",
+      needs_redoing: true,
+    };
+    const view2 = render(<Host />);
+    expect(
+      await listen().findByText(
+        "A listen link plays the exported episode. Export again first.",
+      ),
+    ).toBeVisible();
+    view2.unmount();
+
+    server.exportStatus = {
+      ...server.exportStatus,
+      currency: "current",
+      needs_redoing: false,
+    };
+    server.shareAnswer = { status: 409, code: "stale_export", body: "stale" };
+    render(<Host />);
+    const makeBtn = await listen().findByRole("button", {
+      name: "Make link to the episode",
+    });
+    await waitFor(() => expect(makeBtn).toBeEnabled());
+    await userEvent.click(makeBtn);
+    expect(
+      await listen().findByText(
+        "The export needs redoing. Export again, then make the link.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("updates an older tracked listen link, offers Undo link update, and restores on Undo", async () => {
+    seedDeliverView("listen");
+    stubVisibleToast();
+    server.shares = [
+      hostShareRow({
+        token: "listen-1",
+        url: "http://127.0.0.1:8765/r/listen-1",
+        docs_role: "viewer",
+        follow_latest: false,
+        deliver_listen: true,
+        tracked: true,
+        older: true,
+        review_version_id: "v1",
+        review_version_label: "10:40",
+      }),
+    ];
+    render(<ToastedHost />);
+    expect(await listen().findByText("Plays the 10:40 export")).toBeVisible();
+    expect(
+      listen().queryByRole("button", { name: "Pin to this version" }),
+    ).toBeNull();
+    const updateBtn = listen().getByRole("button", {
+      name: "Update link to the latest export",
+    });
+    await userEvent.click(updateBtn);
+    await waitFor(() =>
+      expect(server.listenUpdateRequests).toEqual(["listen-1"]),
+    );
+    expect(await listen().findByText("Plays the 11:05 export")).toBeVisible();
+    expect(
+      await screen.findByText("Link now plays the latest export."),
+    ).toBeVisible();
+    const undoBtn = screen.getByRole("button", { name: "Undo link update" });
+    await userEvent.click(undoBtn);
+    await waitFor(() =>
+      expect(server.listenUndoRequests).toEqual(["listen-1"]),
+    );
+    expect(await listen().findByText("Plays the 10:40 export")).toBeVisible();
   });
 
   it("is absent when the share feature is off, and lists nothing", async () => {

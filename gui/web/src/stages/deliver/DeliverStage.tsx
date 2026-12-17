@@ -1,6 +1,4 @@
 import {
-  cloneElement,
-  isValidElement,
   type ReactNode,
   useCallback,
   useEffect,
@@ -45,7 +43,10 @@ import {
   readinessRows,
   sentenceStarts,
 } from "./deliverLogic";
-import type { DeliverStageProps } from "./deliverStageProps";
+import {
+  type DeliverStageProps,
+  withDawFormatFocus,
+} from "./deliverStageProps";
 import { EpisodeBench } from "./EpisodeBench";
 import { ExportFoot } from "./ExportFoot";
 import { FeedBench } from "./FeedBench";
@@ -78,6 +79,7 @@ export function DeliverStage({
   initialClips,
   saveTo,
   exportState,
+  exportStatus = null,
   exportScope,
   files,
   filesLoad = "ready",
@@ -237,6 +239,7 @@ export function DeliverStage({
     },
     facts: {
       loading,
+      exportStatus,
       exportBlocker: wholeBlocker,
       files,
       filesLoad,
@@ -573,6 +576,8 @@ export function DeliverStage({
     total,
     saveTo,
     exportState: shownState,
+    exportStatus,
+    onFixPeaks: () => onFix("edit", "peaks"),
     files,
     namedFiles,
     pendingCuts,
@@ -602,17 +607,9 @@ export function DeliverStage({
     focusPartInSeq,
     onFocusPartInHandled: () => setFocusPartInSeq(0),
   } as const;
-  const dawSessionEl =
-    dawFormatFocusSeq > 0 &&
-    isValidElement<{
-      focusFormatSeq?: number;
-      onFocusFormatHandled?: () => void;
-    }>(dawSession)
-      ? cloneElement(dawSession, {
-          focusFormatSeq: dawFormatFocusSeq,
-          onFocusFormatHandled: () => setDawFormatFocusSeq(0),
-        })
-      : dawSession;
+  const dawSessionEl = withDawFormatFocus(dawSession, dawFormatFocusSeq, () =>
+    setDawFormatFocusSeq(0),
+  );
   const after = afterExportOf(
     isPart || namedFiles ? undefined : files,
     shownState.phase === "done" ||

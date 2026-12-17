@@ -8,7 +8,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Literal, cast
 
-from podcast_mcp.export.render_record import export_render_path
+from podcast_mcp.export.render_record import inspect_export_currency
 from podcast_mcp.feed.grounded_copy_store import read_grounded_copy
 from podcast_mcp.feed.inputs import feed_path
 from podcast_mcp.models.episode import DELIVER_SKIP_OUTPUTS, DeliverSkipOutput, EpisodeProject
@@ -19,7 +19,6 @@ from podcast_mcp.services.document.deliver_results import (
     DeliverStatusView,
 )
 from podcast_mcp.services.document.feed import FeedService
-from podcast_mcp.util.atomic_json import load_json_object
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.export_marker import export_in_progress
 from podcast_mcp.util.guest_render import guest_render_enabled
@@ -52,12 +51,7 @@ def _has_live_listen_link(ws: ProjectWorkspace) -> bool:
     from podcast_mcp.services.collaboration import ShareService
 
     for row in ShareService(ws).list_presented():
-        if (
-            row.get("usable")
-            and row.get("kind") != "record"
-            and row.get("docs_role") == "viewer"
-            and row.get("follow_latest") is False
-        ):
+        if row.get("usable") and row.get("tracked") is True:
             return True
     return False
 
@@ -106,14 +100,17 @@ def _episode_status(
     has_audio = any(clip.source_end > clip.source_start for clip in project.clips)
     if not has_audio:
         return "queued", "No audio yet", False
-    if export_in_progress(ws.path):
+    currency = inspect_export_currency(
+        project, running=export_in_progress(project.workspace_path())
+    )
+    if currency.status == "running":
         return "running", "Exporting", False
-    record = load_json_object(export_render_path(project))
-    if not record:
+    if currency.status == "none":
         return "queued", "Never exported", allow_export
-    record_head = record.get("edit_head_id")
-    if isinstance(record_head, str) and record_head != project.history.edit_head_id():
+    if currency.status == "edited":
         return "needs-you", "Edited since export", allow_export
+    if currency.status == "needs_redoing":
+        return "needs-you", "Export needs redoing", allow_export
     return "done", "Exported", False
 
 
@@ -170,12 +167,7 @@ def _listen_row(
     from podcast_mcp.services.collaboration import ShareService
 
     for row in ShareService(ws).list_presented():
-        if (
-            row.get("usable")
-            and row.get("kind") != "record"
-            and row.get("docs_role") == "viewer"
-            and row.get("follow_latest") is False
-        ):
+        if row.get("usable") and row.get("tracked") is True:
             label = row.get("review_version_label")
             made = f"Pinned to {label}" if label else "Link made"
             opened = "opened" if row.get("last_used_at") else "not opened yet"

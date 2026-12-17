@@ -200,6 +200,20 @@ class JobCatalog:
                 return self._bootstrap_job
             return self._bootstrap_finished.get(job_id)
 
+    def live_export_job(self, project_path: Path | str) -> Job | None:
+        """Return the live server export job for *project_path*, if any."""
+        scope = str(Path(project_path).resolve())
+        with self._lock:
+            job = self._job
+            if (
+                job is not None
+                and job.kind == "export"
+                and job.status in LIVE_JOB_STATUSES
+                and job.project_path == scope
+            ):
+                return job
+            return None
+
     def assert_pipeline_slot_available(
         self, project_path: Path | str, *, busy_message: str
     ) -> None:

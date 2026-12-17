@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from podcast_mcp.gui.response_schemas import SegmentAddResultResponse
+from podcast_mcp.gui.schemas import ExportSettingsEvidence
 from podcast_mcp.models.episode import SegmentRef
 from podcast_mcp.segments.drift import DriftState
 from podcast_mcp.segments.model import SegmentFile, SegmentKind
@@ -266,6 +267,33 @@ class ExportFilesListResponse(BaseModel):
     archive: ExportArchiveInfoResponse | None
     last_exported_at: str | None = None
     folder: str | None = None
+
+
+class ExportMasterQcStatusResponse(BaseModel):
+    """Peak and loudness QC summary for ``GET /api/export/deliverables/status``."""
+
+    target_integrated_lufs: float | None = None
+    target_true_peak_db: float | None = None
+    qc_true_peak_tolerance_db: float
+    measured_integrated_lufs: float | None = None
+    measured_true_peak_db: float | None = None
+    too_loud: bool = False
+    loudness_changed_lufs: float | None = None
+
+
+class ExportDeliverablesStatusResponse(BaseModel):
+    """Wire payload for ``GET /api/export/deliverables/status``."""
+
+    exporting: bool
+    marker_only_exporting: bool
+    currency: Literal["running", "none", "unrecorded", "edited", "needs_redoing", "current"]
+    export_id: str | None = None
+    finished_at: str | None = None
+    edit_head_id: str | None = None
+    applied_settings: ExportSettingsEvidence | None = None
+    configured_settings: ExportSettingsEvidence | None = None
+    configured_unavailable_code: Literal["export_settings_unavailable"] | None = None
+    master_qc: ExportMasterQcStatusResponse | None = None
 
 
 class ExportJobStartedResponse(BaseModel):

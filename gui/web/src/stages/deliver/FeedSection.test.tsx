@@ -21,7 +21,7 @@ import {
   serve,
 } from "./feedFixture";
 import { FeedLive } from "./feedLiveStoryHost";
-import type { FeedAccess } from "./feedLogic";
+import { type FeedAccess, feedAccessOf } from "./feedLogic";
 import { useFocusRecovery } from "./useFocusRecovery";
 
 function setup(
@@ -890,7 +890,7 @@ describe("FeedSection", () => {
       );
     });
 
-    it("reads only for a Viewer or Commenter link", async () => {
+    it("reads only for a Viewer link and hides Edit chapters for a Commenter link", async () => {
       const { user, onAction } = setup(
         { ...DRIFTED, file: "stale" },
         { access: "viewer" },
@@ -916,6 +916,11 @@ describe("FeedSection", () => {
       );
       expect(screen.queryByRole("button", { name: /^Choose/ })).toBeNull();
       expect(onAction).not.toHaveBeenCalled();
+
+      setup(READY, { access: feedAccessOf("commenter") });
+      expect(
+        screen.queryByRole("button", { name: "Edit chapters" }),
+      ).toBeNull();
     });
 
     it("says why the listing did not load and offers another try", async () => {
