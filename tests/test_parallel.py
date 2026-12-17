@@ -327,5 +327,29 @@ def test_spare_core_workers_never_exceeds_the_items():
         assert spare_core_workers(4, item_count=0) == 1
 
 
+def test_spare_core_workers_skips_the_ram_read_when_the_items_fit_the_floor(monkeypatch):
+    def no_read():
+        raise AssertionError("RAM read for a count the floor already covers")
+
+    monkeypatch.setattr(parallel, "available_ram_bytes", no_read)
+    with _budget(16):
+        assert spare_core_workers(4, item_count=3, bytes_per_worker=GB) == 3
+        assert spare_core_workers(4, item_count=4, bytes_per_worker=GB) == 4
+
+
 def test_long_recording_decode_bytes_covers_a_three_hour_float32_decode_twice():
     assert long_recording_decode_bytes(16000) == 2 * 3 * 3600 * 16000 * 4
+
+
+def test_peer_profile_prefetch_runs_four_on_the_floor_and_scales_with_cores(monkeypatch):
+    from podcast_mcp.edits.windowed_source_cache import peer_profile_workers
+
+    monkeypatch.setattr(parallel, "available_ram_bytes", lambda: 64 * GB)
+    with _budget(4):
+        assert peer_profile_workers(6) == 4
+        assert peer_profile_workers(3) == 3
+    with _budget(8):
+        assert peer_profile_workers(10) == 8
+        assert peer_profile_workers(10, max_workers=2) == 2
+        monkeypatch.setattr(parallel, "available_ram_bytes", lambda: GB // 2)
+        assert peer_profile_workers(10) == 4

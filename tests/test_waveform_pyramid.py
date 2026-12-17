@@ -1839,10 +1839,13 @@ def test_wait_pyramid_jobs_bounds_blocked_jobs_and_shutdown(tmp_path):
 def test_pyramid_pool_exit_cancels_queued_jobs_before_python_exit(tmp_path):
     ran_marker = tmp_path / "queued_ran.flag"
     script = (
-        "import sys, threading, time\n"
+        "import dataclasses, sys, threading, time\n"
         "from pathlib import Path\n"
         "from unittest.mock import patch\n"
         "from podcast_mcp.engines import waveform_pyramid as wp\n"
+        "from podcast_mcp.util import hardware\n"
+        "floor = dataclasses.replace(hardware.cpu_only_profile(4), effective_cores=4)\n"
+        "hardware.use_hardware_profile(floor).__enter__()  # two workers, so job 3 queues\n"
         "root = Path(sys.argv[1])\n"
         "entered = threading.Event()\n"
         "def record(_ref, key, _audio, out, **_kw):\n"

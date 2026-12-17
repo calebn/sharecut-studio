@@ -315,13 +315,15 @@ def prefetch_peer_profiles(
         except (OSError, ValueError, SubprocessError):
             return
 
-    limit = (
-        max_workers
-        if max_workers and max_workers > 1
-        else spare_core_workers(
-            PROFILE_PREFETCH_FLOOR_WORKERS,
-            item_count=len(missing),
-            bytes_per_worker=long_recording_decode_bytes(RMS_SAMPLE_RATE),
-        )
+    run_parallel(missing, warm, max_workers=peer_profile_workers(len(missing), max_workers))
+
+
+def peer_profile_workers(missing: int, max_workers: int | None = None) -> int:
+    """Profiles decoded at once: the caller's count, else the floor's 4 scaled by cores and RAM."""
+    if max_workers and max_workers > 1:
+        return min(missing, max_workers)
+    return spare_core_workers(
+        PROFILE_PREFETCH_FLOOR_WORKERS,
+        item_count=missing,
+        bytes_per_worker=long_recording_decode_bytes(RMS_SAMPLE_RATE),
     )
-    run_parallel(missing, warm, max_workers=min(len(missing), limit))
