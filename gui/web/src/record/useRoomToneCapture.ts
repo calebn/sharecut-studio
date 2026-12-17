@@ -275,7 +275,10 @@ export function useRoomToneCapture(args: {
         throw new RoomToneDeliveryError("upload_failed");
       }
       controller.signal.throwIfAborted();
-      if (ack.landFailed) {
+      if (
+        ack.landFailed &&
+        roomToneSentOf(ack.landConflictReason) === "waiting"
+      ) {
         throw new RoomToneDeliveryError("land_failed");
       }
       if (!ack.fileAck) {

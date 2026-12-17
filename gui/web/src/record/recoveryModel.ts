@@ -82,9 +82,16 @@ export function canOfferLink(person: RecordSessionParticipant): boolean {
   );
 }
 
+export function asksHost(person: RecordSessionParticipant): boolean {
+  return person.room_tone?.state === "ask";
+}
+
 /** An ended session whose participants are not all received. */
 export function sessionOwesAudio(session: RecordSessionSummary): boolean {
-  return session.state === "ended" && session.participants.some(owesAudio);
+  return (
+    session.state === "ended" &&
+    session.participants.some((person) => owesAudio(person) || asksHost(person))
+  );
 }
 
 /** Every ended session still owing audio, oldest first, even when a newer session has opened or ended. */

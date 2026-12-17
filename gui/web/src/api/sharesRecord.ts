@@ -467,6 +467,7 @@ export type HostLandConflict = {
 
 export type HostSessionLand = {
   clips: unknown[];
+  roomToneAsks: unknown[];
   /** What is still unplaced after this land. */
   conflicts: HostLandConflict[];
 };
@@ -500,8 +501,14 @@ export async function landHostRecordSession(
       }),
     },
   );
-  const data = (await res.json()) as Partial<HostSessionLand>;
-  return { clips: data.clips ?? [], conflicts: data.conflicts ?? [] };
+  const data = (await res.json()) as Partial<HostSessionLand> & {
+    room_tone_asks?: unknown[];
+  };
+  return {
+    clips: data.clips ?? [],
+    roomToneAsks: data.room_tone_asks ?? [],
+    conflicts: data.conflicts ?? [],
+  };
 }
 
 export async function postHostRecordCommand(
@@ -573,9 +580,11 @@ export function hostRecordUploadTransport(
   };
 }
 
-export async function hostLandRecord(
-  projectPath: string,
-): Promise<{ clips: unknown[]; align_fallback?: boolean }> {
+export async function hostLandRecord(projectPath: string): Promise<{
+  clips: unknown[];
+  align_fallback?: boolean;
+  room_tone_asks?: unknown[];
+}> {
   const res = await apiFetch(
     HOST_KEY,
     { host: `/api/record/land?path=${encodeURIComponent(projectPath)}` },

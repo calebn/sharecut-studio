@@ -161,6 +161,8 @@ export const COMMAND_DESCRIPTIONS: Readonly<Record<string, string>> = {
   "track.clearRoomTone": "Takes the cut stretch of room tone off the track",
   "track.replaceRoomTone":
     "Gives the track the room tone a recording session kept",
+  "track.keepRoomTone":
+    "Keeps the track's room tone and leaves a new recording's room tone unused",
   "track.duckUnderSpeech": "Lowers every music track while people speak",
   "track.moveUp": "Moves the selected track one place higher in the list",
   "track.moveDown": "Moves the selected track one place lower in the list",

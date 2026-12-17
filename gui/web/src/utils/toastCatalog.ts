@@ -335,6 +335,8 @@ export const TOAST_COPY = {
   "roomTone.cutting": (label: string) => `Cutting room tone from ${label}…`,
   "roomTone.removed": (label: string) => `Removed room tone from ${label}`,
   "roomTone.removing": (label: string) => `Removing room tone from ${label}…`,
+  "roomTone.keeping": (label: string) => `Keeping the room tone on ${label}…`,
+  "roomTone.kept": (label: string) => `${label} keeps its room tone`,
   "roomTone.replaced": (label: string) =>
     `${label} now uses that session's room tone`,
   "roomTone.replacing": (label: string) => `Changing room tone on ${label}…`,

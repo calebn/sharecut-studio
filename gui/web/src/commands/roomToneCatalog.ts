@@ -33,4 +33,16 @@ export const ROOM_TONE_COMMANDS: Record<string, CommandDef> = {
     notes:
       "Gives the inspector track the room tone a record session kept (args { trackId?, sessionId, participantId }); the earlier bed returns with Undo. ReplaceRoomToneBed, one undo step",
   },
+  "track.keepRoomTone": {
+    id: "track.keepRoomTone",
+    announcesRefusal: true,
+    category: "edit",
+    label: "Keep current room tone",
+    variants: ["Keep current"],
+    keywords: ["ambience", "noise floor", "bed", "recorded", "session"],
+    when: "editStageTrackInspector",
+    paletteRunnable: false,
+    notes:
+      "Keeps the inspector track's room tone over a record session's new bed (args { trackId?, sessionId, participantId }); the new bed stays available to Use room tone from a session. KeepRoomToneBed, no project change and no undo step",
+  },
 };

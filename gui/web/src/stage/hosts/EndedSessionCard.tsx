@@ -10,6 +10,7 @@ import {
   type RecoveryStatus,
   recoveryDetail,
   recoveryName,
+  roomToneAskOf,
   showsRecoveryStatus,
 } from "../../record";
 import { reachOf } from "../../stages/deliver/shareLogic";
@@ -28,6 +29,7 @@ import {
   ToggleButton,
 } from "../../ui";
 import { BUSY_REASON } from "../../ui/disabledReason";
+import { RoomToneAskRow } from "../edit/RoomToneAskRow";
 import { localOnlyNoteOf } from "../frame/invite/inviteLogic";
 
 const DATE = new Intl.DateTimeFormat("en-GB", {
@@ -302,6 +304,7 @@ export function EndedSessionCard({
               reviewOpen && confirmReplaceId === p.participant_id;
             const reviewPanelId = `${baseId}-review-${p.participant_id}`;
             const manualCopy = manualCopyByParticipant?.[p.participant_id];
+            const roomToneAsk = roomToneAskOf(session.session_id, p);
 
             return (
               <li
@@ -351,6 +354,12 @@ export function EndedSessionCard({
                   <p className="stage-host-note stage-host-participant-detail">
                     {detail}
                   </p>
+                ) : null}
+                {roomToneAsk ? (
+                  <RoomToneAskRow
+                    ask={roomToneAsk}
+                    disabledReason={busy ? BUSY_REASON : undefined}
+                  />
                 ) : null}
                 {hasActions ? (
                   <div className="stage-host-actions stage-host-participant-actions">

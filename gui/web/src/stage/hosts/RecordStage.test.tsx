@@ -241,6 +241,7 @@ beforeEach(() => {
   vi.mocked(landHostRecordSession).mockResolvedValue({
     clips: [],
     conflicts: [],
+    roomToneAsks: [],
   });
   vi.mocked(refreshDocumentProject).mockReset();
   vi.mocked(refreshDocumentProject).mockResolvedValue(minimalProject());

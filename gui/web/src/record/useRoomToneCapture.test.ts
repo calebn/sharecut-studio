@@ -970,6 +970,33 @@ describe("useRoomToneCapture", () => {
       expect(result.current.sent).toBe("held");
     });
 
+    it.each([
+      ["room_tone_replace_needed", "held"],
+      ["room_tone_kept", "kept"],
+    ] as const)(
+      "reads %s as %s even when an older server also says land_failed",
+      async (reason, sent) => {
+        const transport = memoryUploadTransport();
+        const put = transport.put.bind(transport);
+        vi.spyOn(transport, "put").mockImplementation(async (args) => ({
+          ...(await put(args)),
+          landed: false,
+          land_failed: args.final === true,
+          land_conflict_reason: args.final === true ? reason : null,
+        }));
+        vi.spyOn(transport, "status").mockResolvedValue(statusWith([]));
+        const { result } = renderHook(() =>
+          useRoomToneCapture(hookArgs({ transport })),
+        );
+        act(() => result.current.record());
+        await until(() => delivered(result.current));
+        await settle();
+        expect(result.current.errorKind).toBeNull();
+        expect(result.current.delivery).toBe("sent");
+        expect(result.current.sent).toBe(sent);
+      },
+    );
+
     it("moves a held bed to kept when the host keeps the earlier one", async () => {
       const transport = memoryUploadTransport();
       transport.landOutcome = "held";

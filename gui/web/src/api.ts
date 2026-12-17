@@ -89,6 +89,7 @@ export {
   deleteSocialClip,
   duplicateSegment,
   extractRoomToneBedCommand,
+  keepRoomToneBedCommand,
   moveClips,
   moveSegment,
   pasteSegment,

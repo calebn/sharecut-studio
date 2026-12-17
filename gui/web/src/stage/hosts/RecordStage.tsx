@@ -18,6 +18,7 @@ import { useLandscape } from "../../hooks/useLandscape";
 import { useViewportClass } from "../../hooks/useViewportClass";
 import { slugText, uniqueTrackId } from "../../ingest/ingestFiles";
 import {
+  announceRoomToneAsks,
   COMMENTS_CLOSED_REASON,
   canOfferLink,
   clippingFromRows,
@@ -460,6 +461,7 @@ function RecordStageBody({
       );
       await refreshDocumentProject(projectPath).catch(() => undefined);
       refreshLastSession();
+      announceRoomToneAsks(result.roomToneAsks);
       if (result.conflicts.length > 0) {
         announceError(
           toastCopy(

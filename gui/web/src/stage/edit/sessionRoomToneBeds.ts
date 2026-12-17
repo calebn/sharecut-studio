@@ -1,6 +1,12 @@
 import { useMemo } from "react";
-import { useDawStore } from "../state/dawStore";
-import { useRecordSessions } from "./useRecordSessions";
+import { useRecordSessions } from "../../edit/useRecordSessions";
+import {
+  type RoomToneState,
+  recoveryName,
+  roomToneAskCopy,
+  roomToneStateOf,
+} from "../../record";
+import { useDawStore } from "../../state/dawStore";
 
 export type SessionBed = {
   key: string;
@@ -8,9 +14,24 @@ export type SessionBed = {
   participantId: string;
   label: string;
   matchesTrack: boolean;
+  state: RoomToneState | null;
+  askText: string | null;
+};
+
+const STATE_LABEL: Partial<Record<RoomToneState, string>> = {
+  saved: "current",
+  sending: "not saved yet",
+  failed: "not saved yet",
+  ask: "new, waiting for you",
+  kept: "kept",
 };
 
 type Sessions = ReturnType<typeof useRecordSessions>;
+
+function bedLabel(label: string, state: RoomToneState | null): string {
+  const note = state ? STATE_LABEL[state] : undefined;
+  return note ? `${label} (${note})` : label;
+}
 
 export function sessionRoomToneBeds(
   sessions: Sessions,
@@ -24,8 +45,16 @@ export function sessionRoomToneBeds(
               key: `${session.session_id}/${person.participant_id}`,
               sessionId: session.session_id,
               participantId: person.participant_id,
-              label: `${session.name ?? `Session ${session.planned_number}`}: ${person.display_name}`,
+              label: bedLabel(
+                `${session.name ?? `Session ${session.planned_number}`}: ${person.display_name}`,
+                roomToneStateOf(person.room_tone),
+              ),
               matchesTrack: person.room_tone.track_id === trackId,
+              state: roomToneStateOf(person.room_tone),
+              askText:
+                roomToneStateOf(person.room_tone) === "ask"
+                  ? roomToneAskCopy(recoveryName(person))
+                  : null,
             },
           ]
         : [],
