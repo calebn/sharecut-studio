@@ -1062,13 +1062,9 @@ describe("useProxyTransport", () => {
     expect(useDawStore.getState().statusAnnouncementSeq).toBe(statusSeq);
   });
 
-  it.each([
-    ["render hash", true],
-    ["clip timeline", true],
-    ["clip timeline", false],
-  ])(
-    "handles an audible %s change while playing is %s",
-    async (change, playing) => {
+  it.each([true, false])(
+    "swaps in the new manifest after an audible render hash change while playing is %s",
+    async (playing) => {
       const fixture = moveFixture();
       useDawStore.getState().setProject(fixture.base);
       renderHook(() => useProxyTransport());
@@ -1078,56 +1074,73 @@ describe("useProxyTransport", () => {
       engine.pause.mockClear();
       const project = structuredClone(fixture.base);
       project.history.head_id = "after-edit" as typeof project.history.head_id;
-      if (change === "clip timeline")
-        project.clips.tracks = fixture.moved.clips.tracks;
-      else project.render_status.proxy_hashes = { host: "new-render" };
+      project.render_status.proxy_hashes = { host: "new-render" };
       act(() => useDawStore.getState().setProject(project));
       await vi.waitFor(() =>
         expect(loadProxyManifest).toHaveBeenCalledTimes(2),
       );
       await act(async () => {});
-      expect(engine.pause).toHaveBeenCalled();
-      expect(useDawStore.getState().isPlaying).toBe(false);
+      expect(engine.pause).not.toHaveBeenCalled();
       const state = useDawStore.getState();
+      expect(state.isPlaying).toBe(playing);
       expect(state.audioError).toBeNull();
-      expect(state.statusAnnouncementSeq).toBe(statusSeq + Number(playing));
-      if (playing) {
-        const notice = "Playback paused because the episode changed.";
-        expect(state.statusAnnouncement).toBe(notice);
-        expect(state.feedbackToast?.message).toBe(notice);
-      }
+      expect(state.statusAnnouncementSeq).toBe(statusSeq);
     },
   );
 
-  it.each(["render hash", "clip"])(
-    "refuses an authored %s advance behind an empty cached manifest",
-    async (advance) => {
+  it.each([true, false])(
+    "reschedules without a fetch or a pause after a clip timeline change while playing is %s",
+    async (playing) => {
       const fixture = moveFixture();
       useDawStore.getState().setProject(fixture.base);
-      const cached = manifestFor(fixture.base);
       renderHook(() => useProxyTransport());
       await ready();
-      act(() => useDawStore.getState().setIsPlaying(true));
-      vi.mocked(loadProxyManifest).mockRejectedValue(new Error("offline"));
-      vi.mocked(loadOfflineSnapshot).mockResolvedValue({
-        manifest: cached,
-        saved_at: Date.now(),
-      });
+      if (playing) act(() => useDawStore.getState().setIsPlaying(true));
+      const statusSeq = useDawStore.getState().statusAnnouncementSeq;
+      engine.pause.mockClear();
       const project = structuredClone(fixture.base);
-      if (advance === "clip") project.clips.tracks = fixture.moved.clips.tracks;
-      else project.render_status.proxy_hashes = { host: "new-render" };
-      engine.setSnapshot.mockClear();
-      const { projectPath } = useDawStore.getState();
+      project.clips.tracks = fixture.moved.clips.tracks;
       act(() => useDawStore.getState().setProject(project));
-      await vi.waitFor(() =>
-        expect(useDawStore.getState().audioError).toBeTruthy(),
+      await act(async () => {});
+      expect(loadProxyManifest).toHaveBeenCalledOnce();
+      expect(engine.pause).not.toHaveBeenCalled();
+      expect(engine.setSnapshot.mock.lastCall?.[0].clipsByTrack).toEqual(
+        fixture.moved.clips.tracks,
       );
-      expect(useDawStore.getState().isPlaying).toBe(false);
-      expect(useDawStore.getState().playheadSec).toBe(26);
-      expect(engine.setSnapshot).not.toHaveBeenCalled();
-      expect(useDawStore.getState().projectPath).toBe(projectPath);
+      const state = useDawStore.getState();
+      expect(state.isPlaying).toBe(playing);
+      expect(state.audioError).toBeNull();
+      // #5991: an audible layout change while playing announces, never pauses.
+      expect(state.statusAnnouncementSeq).toBe(statusSeq + Number(playing));
+      if (playing) expect(state.statusAnnouncement).toBe("Episode updated.");
     },
   );
+
+  it("refuses an authored render hash advance behind an empty cached manifest", async () => {
+    const fixture = moveFixture();
+    useDawStore.getState().setProject(fixture.base);
+    const cached = manifestFor(fixture.base);
+    renderHook(() => useProxyTransport());
+    await ready();
+    act(() => useDawStore.getState().setIsPlaying(true));
+    vi.mocked(loadProxyManifest).mockRejectedValue(new Error("offline"));
+    vi.mocked(loadOfflineSnapshot).mockResolvedValue({
+      manifest: cached,
+      saved_at: Date.now(),
+    });
+    const project = structuredClone(fixture.base);
+    project.render_status.proxy_hashes = { host: "new-render" };
+    engine.setSnapshot.mockClear();
+    const { projectPath } = useDawStore.getState();
+    act(() => useDawStore.getState().setProject(project));
+    await vi.waitFor(() =>
+      expect(useDawStore.getState().audioError).toBeTruthy(),
+    );
+    expect(useDawStore.getState().isPlaying).toBe(false);
+    expect(useDawStore.getState().playheadSec).toBe(26);
+    expect(engine.setSnapshot).not.toHaveBeenCalled();
+    expect(useDawStore.getState().projectPath).toBe(projectPath);
+  });
 
   it("keeps playing for a head-only advance behind a cached manifest", async () => {
     const cached = manifestFor();
@@ -1216,160 +1229,6 @@ describe("useProxyTransport", () => {
     ];
     return { base, moved, queue, manifest: manifestFor(base) };
   }
-
-  it("admits a proven queued move before and after offline reload", async () => {
-    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-    const fixture = moveFixture();
-    useDawStore.getState().setProject(fixture.base);
-    vi.mocked(loadProxyManifest).mockResolvedValue(fixture.manifest);
-    const first = renderHook(() => useProxyTransport());
-    await ready();
-    vi.mocked(loadProxyManifest).mockRejectedValue(new Error("offline"));
-    vi.mocked(loadOfflineSnapshot).mockResolvedValue({
-      manifest: fixture.manifest,
-      project: fixture.moved,
-      saved_at: Date.now(),
-    });
-    vi.mocked(loadCommandQueue).mockResolvedValue(fixture.queue);
-    engine.setSnapshot.mockClear();
-    act(() => useDawStore.getState().setProject(fixture.moved));
-    await ready();
-    expect(engine.setSnapshot.mock.calls.at(-1)?.[0].clipsByTrack).toEqual(
-      fixture.moved.clips.tracks,
-    );
-    expect(useDawStore.getState().audioError).toBeNull();
-    first.unmount();
-    engine.setSnapshot.mockClear();
-    renderHook(() => useProxyTransport());
-    await ready();
-    expect(loadCommandQueue).toHaveBeenCalledTimes(2);
-    act(() => useDawStore.getState().setIsPlaying(true));
-    expect(engine.play).toHaveBeenCalled();
-  });
-
-  it.each(["missing", "unsupported", "variant"])(
-    "refuses a mismatched offline overlay with %s proof",
-    async (kind) => {
-      vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-      const fixture = moveFixture();
-      useDawStore.getState().setProject(fixture.moved);
-      let manifest = fixture.manifest;
-      if (kind === "variant") {
-        const id = "b".repeat(64);
-        manifest = {
-          ...manifest,
-          artifacts: {
-            [id]: { ...recordAt(manifest.tracks, "host"), hash: id },
-          },
-          occurrences: {
-            c: { artifactId: id, outputTrackId: "host", bakesMutes: true },
-          },
-        };
-      }
-      vi.mocked(loadProxyManifest).mockRejectedValue(new Error("offline"));
-      vi.mocked(loadOfflineSnapshot).mockResolvedValue({
-        manifest,
-        saved_at: Date.now(),
-      });
-      vi.mocked(loadCommandQueue).mockResolvedValue(
-        kind === "missing"
-          ? []
-          : kind === "unsupported"
-            ? [{ ...first(fixture.queue), type: "SplitClip" }]
-            : fixture.queue,
-      );
-      const { result } = renderHook(() => useProxyTransport());
-      await vi.waitFor(() =>
-        expect(useDawStore.getState().audioError).toBeTruthy(),
-      );
-      expect(result.current).toBe(true);
-      expect(engine.setSnapshot).not.toHaveBeenCalled();
-    },
-  );
-
-  it("rejects a delayed queue result after a share path switch", async () => {
-    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-    const fixture = moveFixture();
-    useDawStore.getState().setProject(fixture.moved);
-    vi.mocked(loadProxyManifest).mockRejectedValue(new Error("offline"));
-    vi.mocked(loadOfflineSnapshot).mockResolvedValue({
-      manifest: fixture.manifest,
-      saved_at: Date.now(),
-    });
-    let release!: (value: QueuedCommand[]) => void;
-    vi.mocked(loadCommandQueue).mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          release = resolve;
-        }),
-    );
-    const { result } = renderHook(() => useProxyTransport());
-    await vi.waitFor(() => expect(loadCommandQueue).toHaveBeenCalled());
-    act(() => useDawStore.getState().hydrate("/other", minimalProject()));
-    await act(async () => release(fixture.queue));
-    expect(result.current).toBe(false);
-    expect(engine.setSnapshot).not.toHaveBeenCalled();
-    expect(useDawStore.getState().audioError).toBeNull();
-  });
-
-  it.each(["HTTP 503", "invalid manifest"])(
-    "refuses a queued cached move after an online %s response",
-    async (failure) => {
-      const fixture = moveFixture();
-      useDawStore.getState().setProject(fixture.moved);
-      const api = await vi.importActual<typeof import("../api")>("../api");
-      vi.mocked(loadProxyManifest).mockImplementation(api.loadProxyManifest);
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async () =>
-          failure === "HTTP 503"
-            ? new Response("Unavailable", { status: 503 })
-            : Response.json({ tracks: {} }),
-        ),
-      );
-      vi.mocked(loadOfflineSnapshot).mockResolvedValue({
-        manifest: fixture.manifest,
-        project: fixture.moved,
-        saved_at: Date.now(),
-      });
-      vi.mocked(loadCommandQueue).mockResolvedValue(fixture.queue);
-      const { result } = renderHook(() => useProxyTransport());
-      await vi.waitFor(() =>
-        expect(useDawStore.getState().audioError).toBeTruthy(),
-      );
-      expect(navigator.onLine).toBe(true);
-      expect(result.current).toBe(true);
-      expect(engine.setSnapshot).not.toHaveBeenCalled();
-      expect(engine.play).not.toHaveBeenCalled();
-    },
-  );
-
-  it("refuses a cached move when the browser reconnects during queue loading", async () => {
-    const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-    const fixture = moveFixture();
-    useDawStore.getState().setProject(fixture.moved);
-    vi.mocked(loadProxyManifest).mockRejectedValue(new Error("offline"));
-    vi.mocked(loadOfflineSnapshot).mockResolvedValue({
-      manifest: fixture.manifest,
-      saved_at: Date.now(),
-    });
-    let release!: (value: QueuedCommand[]) => void;
-    vi.mocked(loadCommandQueue).mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          release = resolve;
-        }),
-    );
-    renderHook(() => useProxyTransport());
-    await vi.waitFor(() => expect(loadCommandQueue).toHaveBeenCalled());
-    online.mockReturnValue(true);
-    await act(async () => release(fixture.queue));
-    await vi.waitFor(() =>
-      expect(useDawStore.getState().audioError).toBeTruthy(),
-    );
-    expect(engine.setSnapshot).not.toHaveBeenCalled();
-    expect(engine.play).not.toHaveBeenCalled();
-  });
 
   it("pauses at zero on a start edge and returns a scan to the chosen speed", async () => {
     const onEnded = await playingEpisode(120);
@@ -1672,7 +1531,7 @@ describe("useProxyTransport", () => {
     expect(useDawStore.getState().audioError).toBe("Preview failed");
     expect(loadCommandQueue).not.toHaveBeenCalled();
   });
-  it("stops and refetches when an effect lands on a music track", async () => {
+  it("keeps playing and refetches when an effect lands on a music track", async () => {
     const [BEFORE, AFTER] = ["a".repeat(64), "b".repeat(64)];
     const music = sampleTrack({ id: "music", role: "music" });
     const base = minimalProject({
@@ -1780,96 +1639,157 @@ describe("useProxyTransport", () => {
     );
     await vi.waitFor(() => expect(loadProxyManifest).toHaveBeenCalledTimes(2));
     await act(async () => {});
-    expect(engine.pause).toHaveBeenCalled();
-    expect(useDawStore.getState().isPlaying).toBe(false);
+    expect(engine.pause).not.toHaveBeenCalled();
+    expect(useDawStore.getState().isPlaying).toBe(true);
     expect(useDawStore.getState().audioError).toBeNull();
   });
 
-  it("preserves the anchored playhead when a live ripple cut changes basisKey while playing", async () => {
-    const before = minimalProject({
-      tracks: [sampleTrack({ id: "host" })],
-      timeline_duration_sec: 60,
-      clips: {
-        tracks: {
-          host: [
-            {
-              id: "c1",
-              track_id: "host",
-              source_start: 0,
-              source_end: 60,
-              timeline_start: 0,
-              timeline_end: 60,
-              fade_in_ms: 0,
-              fade_out_ms: 0,
-              join_in_mode: "fade",
-              source_id: "src-host",
-              source_duration_sec: 60,
-              recording_key: "rk-host",
-            },
-          ],
-        },
-        clip_count: 1,
-      },
+  const guestEdit = (() => {
+    const row = (
+      id: string,
+      sourceStart: number,
+      sourceEnd: number,
+      timelineStart: number,
+    ) => ({
+      id,
+      track_id: "host",
+      source_start: sourceStart,
+      source_end: sourceEnd,
+      timeline_start: timelineStart,
+      timeline_end: timelineStart + sourceEnd - sourceStart,
+      fade_in_ms: 0,
+      fade_out_ms: 0,
+      join_in_mode: "fade" as const,
+      source_id: "src-host",
+      source_duration_sec: 60,
+      recording_key: "rk-host",
     });
-    const after = minimalProject({
-      tracks: [sampleTrack({ id: "host" })],
-      timeline_duration_sec: 55,
-      clips: {
-        tracks: {
-          host: [
-            {
-              id: "c1-a",
-              track_id: "host",
-              source_start: 0,
-              source_end: 5,
-              timeline_start: 0,
-              timeline_end: 5,
-              fade_in_ms: 0,
-              fade_out_ms: 0,
-              join_in_mode: "fade",
-              source_id: "src-host",
-              source_duration_sec: 60,
-              recording_key: "rk-host",
-            },
-            {
-              id: "c1-b",
-              track_id: "host",
-              source_start: 10,
-              source_end: 60,
-              timeline_start: 5,
-              timeline_end: 55,
-              fade_in_ms: 0,
-              fade_out_ms: 0,
-              join_in_mode: "fade",
-              source_id: "src-host",
-              source_duration_sec: 60,
-              recording_key: "rk-host",
-            },
-          ],
+    const project = (
+      clips: ReturnType<typeof row>[],
+      duration: number,
+      hashes: Record<string, string> = { host: "proxy-host" },
+    ) =>
+      minimalProject({
+        tracks: [sampleTrack({ id: "host" })],
+        timeline_duration_sec: duration,
+        clips: { tracks: { host: clips }, clip_count: clips.length },
+        render_status: {
+          needs_rerender: false,
+          reconciliation: { stale: false },
+          premix: { exists: false },
+          tracks: {},
+          proxy_hashes: hashes,
         },
-        clip_count: 2,
-      },
-    });
-    useDawStore.getState().hydrate(shareProjectKey("tok"), before, "comment");
+      });
+    return {
+      before: () => project([row("c1", 0, 60, 0)], 60),
+      cut: () => project([row("c1-a", 0, 5, 0), row("c1-b", 10, 60, 5)], 55),
+      moved: () => project([row("c1", 0, 60, 3)], 63),
+      fx: () => project([row("c1", 0, 60, 0)], 60, { host: "proxy-host-fx" }),
+    };
+  })();
+
+  async function playGuestAt(sec: number): Promise<void> {
+    useDawStore
+      .getState()
+      .hydrate(shareProjectKey("tok"), guestEdit.before(), "comment");
     useDawStore.getState().setAudioError(null);
     renderHook(() => useProxyTransport());
     await ready();
-
     act(() => {
-      useDawStore.getState().setPlayheadSec(26);
+      useDawStore.getState().setPlayheadSec(sec);
       useDawStore.getState().setIsPlaying(true);
     });
-    engine.pause.mockReturnValue(26);
+    engine.pause.mockClear();
     engine.seek.mockClear();
+  }
 
+  it("keeps playing and keeps the anchored playhead through a host cut", async () => {
+    await playGuestAt(26);
+    const fetches = vi.mocked(loadProxyManifest).mock.calls.length;
+    const tick = frames.at(-1);
     act(() => {
-      useDawStore.getState().setProject(after);
+      useDawStore.getState().setProject(guestEdit.cut());
+      tick?.(0);
     });
-    await vi.waitFor(() => expect(loadProxyManifest).toHaveBeenCalledTimes(2));
     await act(async () => {});
 
     expect(useDawStore.getState().playheadSec).toBe(21);
     expect(engine.seek).toHaveBeenLastCalledWith(21);
+    expect(useDawStore.getState().isPlaying).toBe(true);
+    expect(engine.pause).not.toHaveBeenCalled();
+    expect(useDawStore.getState().audioError).toBeNull();
+    expect(loadProxyManifest).toHaveBeenCalledTimes(fetches);
+    const snapshot = engine.setSnapshot.mock.lastCall?.[0];
+    expect(snapshot.clipsByTrack.host.map((c: { id: string }) => c.id)).toEqual(
+      ["c1-a", "c1-b"],
+    );
+  });
+
+  it("keeps playing when the host moves a clip", async () => {
+    await playGuestAt(26);
+    act(() => useDawStore.getState().setProject(guestEdit.moved()));
+    await act(async () => {});
+
+    expect(useDawStore.getState().isPlaying).toBe(true);
+    expect(engine.pause).not.toHaveBeenCalled();
+    expect(
+      engine.setSnapshot.mock.lastCall?.[0].clipsByTrack.host[0].timeline_start,
+    ).toBe(3);
+  });
+
+  it("keeps the old schedule playing while an artifact change fetches, then swaps", async () => {
+    await playGuestAt(26);
+    const next = guestEdit.fx();
+    let resolve: (m: ProxyManifest) => void = () => {};
+    vi.mocked(loadProxyManifest).mockImplementationOnce(
+      () => new Promise((r) => (resolve = r as typeof resolve)),
+    );
+    const calls = engine.setSnapshot.mock.calls.length;
+    act(() => useDawStore.getState().setProject(next));
+    await act(async () => {});
+
+    expect(useDawStore.getState().isPlaying).toBe(true);
+    expect(engine.pause).not.toHaveBeenCalled();
+    expect(engine.setSnapshot).toHaveBeenCalledTimes(calls);
+
+    await act(async () => resolve(manifestFor(next)));
+    expect(useDawStore.getState().isPlaying).toBe(true);
+    expect(engine.pause).not.toHaveBeenCalled();
+    expect(
+      engine.setSnapshot.mock.lastCall?.[0].manifest.project_basis,
+    ).toEqual(manifestFor(next).project_basis);
+  });
+
+  it("still stops with the error when the new artifact cannot be fetched", async () => {
+    await playGuestAt(26);
+    vi.mocked(loadProxyManifest).mockRejectedValueOnce(
+      new Error("manifest gone"),
+    );
+    act(() => useDawStore.getState().setProject(guestEdit.fx()));
+    await act(async () => {});
+
+    expect(useDawStore.getState().isPlaying).toBe(false);
+    expect(useDawStore.getState().audioError).toBe("manifest gone");
+  });
+
+  it("stops after ten seconds when the manifest never matches the project", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await playGuestAt(26);
+      vi.mocked(loadProxyManifest).mockResolvedValue(manifestFor());
+      vi.mocked(loadDocumentState).mockReturnValue(new Promise(() => {}));
+      act(() => useDawStore.getState().setProject(guestEdit.fx()));
+      await act(async () => {});
+      expect(useDawStore.getState().isPlaying).toBe(true);
+      await act(async () => {
+        vi.advanceTimersByTime(10_001);
+      });
+      expect(useDawStore.getState().isPlaying).toBe(false);
+      expect(useDawStore.getState().audioError).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("applies live same-basis edits and anchored seeks atomically without tearing down ProxyEngine", async () => {

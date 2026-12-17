@@ -4,7 +4,6 @@ import {
   isCutJoin,
   shellGapEdges,
 } from "../edit/joinRender";
-import { DocumentCommand } from "../types/documentCommands.generated";
 import { SPLIT_MICRO_FADE_MS } from "../types/limits.generated";
 import type { ClipRow, FadeCurve, ProjectView } from "../types/project";
 import { clipGainDb, dbToLinear } from "../utils/audio";
@@ -296,66 +295,8 @@ export function proxyBasisKey(basis: ProxyProjectBasis): string {
   ]);
 }
 
-/** The queue proves only local placements over the same authored audio. */
-export function isQueuedMoveOverlay(
-  manifest: ProxyManifest,
-  displayed: ProxyProjectBasis,
-  queue: readonly {
-    type: string;
-    payload: Record<string, unknown>;
-    structural_mode?: string;
-  }[],
-  trackIds: readonly string[],
-): boolean {
-  if (
-    Object.keys(manifest.artifacts).length !== 0 ||
-    Object.keys(manifest.occurrences).length !== 0 ||
-    queue.length === 0 ||
-    JSON.stringify(sortedMap(displayed.render_hashes)) !==
-      JSON.stringify(sortedMap(manifest.project_basis.render_hashes))
-  )
-    return false;
-  const clips = { ...manifest.project_basis.clips };
-  for (const command of queue) {
-    if (
-      command.type !== DocumentCommand.MoveClips ||
-      command.structural_mode === "propose" ||
-      !Array.isArray(command.payload.clips) ||
-      command.payload.clips.length === 0 ||
-      command.payload.clips.length > 10_000
-    )
-      return false;
-    const seen = new Set<string>();
-    for (const item of command.payload.clips) {
-      if (!item || typeof item !== "object" || Array.isArray(item))
-        return false;
-      const move = item as Record<string, unknown>;
-      if (
-        typeof move.clip_id !== "string" ||
-        seen.has(move.clip_id) ||
-        typeof move.track_id !== "string" ||
-        !trackIds.includes(move.track_id) ||
-        typeof move.timeline_start !== "number" ||
-        !Number.isFinite(move.timeline_start) ||
-        move.timeline_start < 0
-      )
-        return false;
-      const clip = clips[move.clip_id];
-      if (!clip) return false;
-      seen.add(move.clip_id);
-      clips[move.clip_id] = {
-        ...clip,
-        track_id: move.track_id,
-        timeline_start: move.timeline_start,
-        timeline_end:
-          move.timeline_start + (clip.timeline_end - clip.timeline_start),
-      };
-    }
-  }
-  return (
-    proxyBasisKey({ ...manifest.project_basis, clips }) ===
-    proxyBasisKey(displayed)
-  );
+export function proxyArtifactKey(basis: ProxyProjectBasis): string {
+  return JSON.stringify(sortedMap(basis.render_hashes));
 }
 
 /**
