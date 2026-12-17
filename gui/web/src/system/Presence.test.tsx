@@ -369,6 +369,46 @@ describe("Presence selections", () => {
     rerender(<Presence {...base} selections={[selection]} followed="maya" />);
     expect(container.querySelector(".sys-presence-sel")).toBeNull();
   });
+  it("renders editingRegions on a lane or across all lanes with its label", () => {
+    const { container, rerender } = setup({
+      editingRegions: [
+        {
+          id: "host:editing",
+          personId: "host",
+          laneId: "lane-2",
+          start: 2,
+          end: 10,
+          colorIndex: 1,
+          label: "Being edited",
+        },
+      ],
+    });
+    const band = container.querySelector<HTMLElement>(".sys-presence-editing");
+    expect(band).not.toBeNull();
+    expect(band?.style.getPropertyValue("--sys-presence-top")).toBe("120px");
+    expect(band?.style.getPropertyValue("--sys-presence-height")).toBe("104px");
+    expect(band?.textContent).toBe("Being edited");
+
+    rerender(
+      <Presence
+        {...base}
+        editingRegions={[
+          {
+            id: "host:editing",
+            personId: "host",
+            laneId: null,
+            start: 2,
+            end: 10,
+            colorIndex: 1,
+            label: "Being edited",
+          },
+        ]}
+      />,
+    );
+    const full = container.querySelector<HTMLElement>(".sys-presence-editing");
+    expect(full?.style.getPropertyValue("--sys-presence-top")).toBe("48px");
+    expect(full?.style.getPropertyValue("--sys-presence-height")).toBe("176px");
+  });
 });
 
 describe("Presence drawing", () => {

@@ -71,6 +71,8 @@ export type AppHeaderProps = HistoryButtonsProps & {
     version: string;
     /** True: the link plays whatever version is current. False: pinned. Omitted: not known yet. */
     followsLatest?: boolean;
+    /** Whether the host paused live updates on an unpinned live link. */
+    sharingPaused?: boolean;
     /** A following link's host published: shows the New version pill. */
     update?: NewVersionUpdate;
     role?: LinkRole;
@@ -613,6 +615,7 @@ export function AppHeader({
                 <VersionLine
                   label={guest.version}
                   followsLatest={guest.followsLatest}
+                  sharingPaused={guest.sharingPaused}
                   update={guest.update}
                 />
                 {guest.role ? (

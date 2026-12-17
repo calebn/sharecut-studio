@@ -92,6 +92,8 @@ class ReviewProjectViewResponse(BaseModel):
     review_version: GuestReviewVersionResponse
     frozen_review_view: bool
     link_follows_latest: bool
+    sharing_paused: bool = False
+    paused_at: str | None = None
     newer_version: GuestNewerVersionResponse | None = None
     comments: list[TimelineComment]
     tracks: list[TrackView]

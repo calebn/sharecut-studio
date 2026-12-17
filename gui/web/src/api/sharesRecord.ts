@@ -109,6 +109,26 @@ export function listenActionMessage(err: unknown): string | null {
   return LISTEN_REFUSAL_MESSAGES.get(err.code) ?? null;
 }
 
+export async function pauseHostShare(
+  projectPath: string,
+  shareToken: string,
+  paused: boolean,
+): Promise<{ share: HostShareRow }> {
+  if (isShareProjectKey(projectPath)) {
+    throw new Error("Share management is not available for shared guests");
+  }
+  const res = await apiFetch(
+    HOST_KEY,
+    { host: `/api/shares/${encodeURIComponent(shareToken)}/pause` },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: projectPath, paused }),
+    },
+  );
+  return (await res.json()) as { share: HostShareRow };
+}
+
 export async function updateHostListenLink(
   projectPath: string,
   shareToken: string,

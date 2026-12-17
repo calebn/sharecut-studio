@@ -373,10 +373,30 @@ def update_listen_link_tool(
     )
 
 
+def set_review_share_paused_tool(
+    project_path: str,
+    token: str,
+    paused: bool = True,
+    public_base_url: str = "http://127.0.0.1:8765",
+) -> str:
+    """Pause or resume live updates for an unpinned live review link (*token*).
+
+    paused: True to freeze the link on a snapshot while keeping comments live;
+    False to resume live sync without rotating or revoking the link.
+    """
+    from podcast_mcp.services.collaboration import ShareService
+
+    ws = ProjectWorkspace.open(project_path)
+    return to_json(
+        ShareService(ws).set_paused(token, paused=paused, public_base_url=public_base_url)
+    )
+
+
 def register_share(mcp: MCPServer) -> None:
     """Share minting - registered only when the collaboration extension loads."""
     mcp.tool()(create_review_share_tool)
     mcp.tool()(update_listen_link_tool)
+    mcp.tool()(set_review_share_paused_tool)
     mcp.tool()(create_record_room_tool)
     mcp.tool()(revoke_record_room_tool)
     mcp.tool()(review_approval_status_tool)

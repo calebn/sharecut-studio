@@ -658,6 +658,36 @@ def drop_share(project: EpisodeProject, token: str) -> bool:
     return found or released
 
 
+def update_sidecar_share_pause(
+    workspace: Path,
+    share_id: str,
+    *,
+    paused: bool,
+    paused_at: str | None,
+) -> None:
+    """Mirror pause state onto ``shares.json`` under ``_sidecar_lock``."""
+    if not share_id:
+        return
+    path = shares_path_for_workspace(workspace)
+    with _sidecar_lock:
+        rows = _load(path)
+        changed = False
+        for row in rows:
+            if str(row.get("id") or "") == share_id:
+                if paused:
+                    row["paused"] = True
+                    if paused_at is not None:
+                        row["paused_at"] = paused_at
+                    else:
+                        row.pop("paused_at", None)
+                else:
+                    row.pop("paused", None)
+                    row.pop("paused_at", None)
+                changed = True
+        if changed:
+            _save(path, rows)
+
+
 def touch_share_last_used(project: EpisodeProject, token: str) -> str | None:
     """Persist last_used_at on sidecar + registry when throttle allows."""
     return touch_share_last_used_for_workspace(project.workspace_path(), token)

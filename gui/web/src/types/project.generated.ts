@@ -407,6 +407,11 @@ export interface ShareCreateRequest {
   listen?: boolean;
 }
 
+export interface SharePauseRequest {
+  path: string;
+  paused?: boolean;
+}
+
 export interface ShareRestoreRequest {
   path: string;
 }

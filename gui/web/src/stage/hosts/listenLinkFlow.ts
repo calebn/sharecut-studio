@@ -1,12 +1,15 @@
+import { useCallback, useLayoutEffect, useState } from "react";
 import {
   type HostListenUpdate,
   type HostRevoked,
   listenActionMessage,
+  pauseHostShare,
   undoHostListenLink,
   updateHostListenLink,
 } from "../../api";
 import { useDawStore } from "../../state/dawStore";
 import { errorMessage } from "../../utils/apiError";
+import { toastCopy } from "../../utils/toastCatalog";
 import type { UndoCopy } from "./shareUndo";
 import { LISTEN_UPDATE_UNDO } from "./shareUndo";
 
@@ -145,4 +148,160 @@ export async function performListenUpdate<S>({
     }
     return null;
   }
+}
+
+export async function performSharePause<S>({
+  projectPath,
+  token,
+  paused,
+  label,
+  scope,
+  isCurrent,
+  load,
+  announce,
+  setError,
+}: {
+  projectPath: string;
+  token: string;
+  paused: boolean;
+  label: string;
+  scope: S;
+  isCurrent: (s: S) => boolean;
+  load: (s: S) => Promise<void>;
+  announce: (msg: string) => void;
+  setError: (msg: string | null) => void;
+}): Promise<boolean> {
+  try {
+    await pauseHostShare(projectPath, token, paused);
+    await load(scope);
+    if (isCurrent(scope)) {
+      announce(
+        paused
+          ? toastCopy("share.linkPaused", label)
+          : toastCopy("share.linkResumed", label),
+      );
+    }
+    return true;
+  } catch (err) {
+    if (isCurrent(scope)) setError(errorMessage(err));
+    return false;
+  }
+}
+
+export function useSharePauseAction<S>({
+  resetKey,
+  rows,
+  scopeNow,
+  begin,
+  finish,
+  isCurrent,
+  load,
+  announce,
+  setError,
+}: {
+  resetKey: string;
+  rows: () => readonly { token: string; docs_role?: string | null }[];
+  scopeNow: () => S & { projectPath: string };
+  begin: (s: S & { projectPath: string }, kind?: "visit" | "end") => unknown;
+  finish: (owner: never) => void;
+  isCurrent: (s: S & { projectPath: string }) => boolean;
+  load: (s: S & { projectPath: string }) => Promise<void>;
+  announce: (msg: string) => void;
+  setError: (msg: string | null) => void;
+}) {
+  const [pausingToken, setPausingToken] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    void resetKey;
+    setPausingToken(null);
+  }, [resetKey]);
+  const pause = useCallback(
+    (token: string, paused: boolean) => {
+      const scope = scopeNow();
+      const owner = begin(scope, "visit");
+      if (!owner) return false;
+      setPausingToken(token);
+      const row = rows().find((r) => r.token === token);
+      const label = row?.docs_role
+        ? `${row.docs_role.charAt(0).toUpperCase()}${row.docs_role.slice(1)} link`
+        : "Review link";
+      void performSharePause({
+        projectPath: scope.projectPath,
+        token,
+        paused,
+        label,
+        scope,
+        isCurrent,
+        load,
+        announce,
+        setError,
+      }).finally(() => {
+        setPausingToken((cur) => (cur === token ? null : cur));
+        finish(owner as never);
+      });
+      return true;
+    },
+    [announce, begin, finish, isCurrent, load, rows, scopeNow, setError],
+  );
+  return { pausingToken, pause };
+}
+
+export function useUpdateListenAction<S>({
+  scopeNow,
+  begin,
+  finish,
+  setListenAction,
+  isSameProject,
+  isCurrent,
+  load,
+  announceEnded,
+  setError,
+}: {
+  scopeNow: () => S & { projectPath: string };
+  begin: (s: S & { projectPath: string }, kind?: "visit" | "end") => unknown;
+  finish: (owner: never) => void;
+  setListenAction: (v: "making" | "updating" | null) => void;
+  isSameProject: (s: S & { projectPath: string }) => boolean;
+  isCurrent: (s: S & { projectPath: string }) => boolean;
+  load: (s: S & { projectPath: string }) => Promise<void>;
+  announceEnded: ListenUndoAnnouncer<S>;
+  setError: (msg: string | null) => void;
+}) {
+  return useCallback(
+    (
+      token: string,
+      options?: { openBench?: boolean; focusReturn?: () => HTMLElement | null },
+    ) => {
+      const scope = scopeNow();
+      const owner = begin(scope, "visit");
+      if (!owner) return false;
+      setListenAction("updating");
+      const pressedEl =
+        typeof document !== "undefined" ? document.activeElement : null;
+      void performListenUpdate({
+        projectPath: scope.projectPath,
+        token,
+        scope,
+        isSameProject,
+        isCurrent,
+        openBench: options?.openBench,
+        pressedEl,
+        focusReturn: options?.focusReturn,
+        load,
+        announceEnded,
+        setError,
+      }).finally(() => finish(owner as never));
+      return true;
+    },
+    [
+      announceEnded,
+      begin,
+      finish,
+      isCurrent,
+      isSameProject,
+      load,
+      scopeNow,
+      setError,
+      setListenAction,
+    ],
+  );
 }

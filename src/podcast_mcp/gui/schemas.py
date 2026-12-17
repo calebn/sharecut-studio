@@ -480,6 +480,11 @@ class ShareRestoreRequest(BaseModel):
     path: str
 
 
+class SharePauseRequest(BaseModel):
+    path: str
+    paused: bool = True
+
+
 class ShareRevokeResponse(BaseModel):
     revoked: bool
     token: str

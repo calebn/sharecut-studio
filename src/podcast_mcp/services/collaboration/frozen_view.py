@@ -112,26 +112,39 @@ class _ProjectHolder:
 
 
 class ShareFrozenState:
-    """Thread-safe dynamic frozen-view evaluator for one guest socket.
+    """Thread-safe dynamic frozen/paused evaluator for one guest socket.
 
-    Only a pinned Viewer or Commenter link can be frozen. Re-stats the pinned version's
-    ``timeline.json`` whenever the project file's revision moves. Never mutates the
-    caller's ``ProjectWorkspace``.
+    True while a pinned Viewer/Commenter is frozen OR an unpinned live share is paused.
+    Re-stats the pinned version's ``timeline.json`` whenever the project file moves.
+    Never mutates the caller's ``ProjectWorkspace``.
     """
 
     def __init__(self, row: Mapping[str, Any], ws: Any) -> None:
         self._base_row = dict(row)
+        self._token = str(row.get("token") or "")
         self._project_path = ws.path
         self._workspace = project_ref(ws.project)
         self._frozen_role = is_pinned_frozen(row)
+        self._is_unpinned_review = (
+            str(row.get("kind") or "review") == "review"
+            and bool(row.get("follow_latest"))
+            and not bool(row.get("deliver_listen"))
+        )
         self._lock = threading.Lock()
         self._cached_rev: Any = None
         self._cached_row: Mapping[str, Any] = self._base_row
         self._cached_holder = _ProjectHolder(ws.project)
 
     def is_frozen(self) -> bool:
-        if not self._frozen_role:
-            return False
+        if self._frozen_role:
+            return self._is_pinned_frozen_now()
+        if self._is_unpinned_review:
+            from podcast_mcp.services.collaboration.share_pause import is_token_paused_live
+
+            return is_token_paused_live(self._token)
+        return False
+
+    def _is_pinned_frozen_now(self) -> bool:
         from podcast_mcp.project.io import open_project
         from podcast_mcp.util.project_state import file_revision
 
@@ -234,11 +247,13 @@ LIVE_COMMENTS = LIVE_HISTORY | {ViewProjection.COMMENTS}
 def refuse_frozen_command(
     row: Mapping[str, Any], ws: Any, command_type: str, caps: Sequence[str] | None
 ) -> None:
-    """Refuse a document command a frozen guest's role may run: it aims at the live timeline."""
+    """Refuse a document command when the link is pinned frozen or host-paused."""
+    from podcast_mcp.services.collaboration.share_pause import refuse_if_paused
     from podcast_mcp.services.document_sync import document_command_types_for_caps
 
     if command_type in document_command_types_for_caps(list(caps or [])):
         refuse_if_frozen(row, ws, "Editing or suggesting")
+        refuse_if_paused(row, "Editing or suggesting")
 
 
 def frozen_projection(snapshot: Mapping[str, Any], projection: ViewProjection) -> Mapping[str, Any]:

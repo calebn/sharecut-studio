@@ -23,10 +23,22 @@ export type PresenceSelection = {
   colorIndex: number;
 };
 
+export type PresenceEditingRegionBox = {
+  id: string;
+  personId: string;
+  /** Null highlights across all rows; a track id highlights that row only. */
+  laneId: string | null;
+  start: number;
+  end: number;
+  colorIndex: number;
+  label: string;
+};
+
 export type PresenceProps = {
   /** From `presenceFlags`. Keep the array stable: a new one redraws the overlay. */
   flags: readonly PresenceFlag[];
   selections?: readonly PresenceSelection[];
+  editingRegions?: readonly PresenceEditingRegionBox[];
   /** Each lane's top and height in px from the top of the ruler: `laneRows`. */
   rows: readonly LaneRowBox[];
   /** The person you follow draws no selection: you already see what they see. */
@@ -74,6 +86,7 @@ const groupTitle = (flag: PresenceFlag) => {
 export const Presence = memo(function Presence({
   flags,
   selections = [],
+  editingRegions = [],
   rows,
   followed = null,
   start,
@@ -84,6 +97,7 @@ export const Presence = memo(function Presence({
   onGoTo,
   onGroup,
 }: PresenceProps) {
+  const first = rows[0];
   const last = rows.at(-1);
   return (
     <div
@@ -99,6 +113,48 @@ export const Presence = memo(function Presence({
         } as CSSProperties
       }
     >
+      {editingRegions.map((region) => {
+        const row =
+          region.laneId === null
+            ? undefined
+            : rows.find((item) => item.id === region.laneId);
+        if (region.laneId !== null && row === undefined) return null;
+        const top = row?.top ?? first?.top;
+        const bottom = row
+          ? row.top + row.height
+          : last
+            ? last.top + last.height
+            : undefined;
+        if (top === undefined || bottom === undefined) return null;
+        const box = selectionBox(
+          region.start,
+          region.end,
+          start,
+          pxPerSecond,
+          width,
+        );
+        if (box === null) return null;
+        return (
+          <div
+            key={region.id}
+            className="sys-presence-editing"
+            data-person={region.personId}
+            data-clip-start={box.startVisible ? undefined : ""}
+            data-clip-end={box.endVisible ? undefined : ""}
+            style={
+              {
+                "--sys-presence-color": presenceColorVar(region.colorIndex),
+                "--sys-presence-top": px(top),
+                "--sys-presence-height": px(bottom - top),
+                "--sys-presence-left": px(box.left),
+                "--sys-presence-right": px(box.right),
+              } as CSSProperties
+            }
+          >
+            <span className="sys-presence-editing-tag">{region.label}</span>
+          </div>
+        );
+      })}
       {selections.map((selection) => {
         const row = rows.find((item) => item.id === selection.laneId);
         if (row === undefined || selection.personId === followed) return null;

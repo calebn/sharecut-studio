@@ -37,6 +37,7 @@ from podcast_mcp.gui.routes.guest_ws_common import (
     guest_ws_reject,
     guest_ws_share_row,
 )
+from podcast_mcp.gui.routes.review_ws_pause import GuestDocPumpDeps, spawn_guest_doc_pump
 from podcast_mcp.gui.routes.session import apply_ws_client_message
 from podcast_mcp.gui.routes.share_common import (
     audio_slot as _audio_slot,
@@ -77,8 +78,6 @@ from podcast_mcp.services.collaboration import (
     admitted_share_workspace,
     episode_peaks,
     frozen_guest_document_state,
-    frozen_guest_event,
-    frozen_snapshot_for,
     guest_progress_hub,
     guest_words,
     has_capability,
@@ -117,6 +116,7 @@ from podcast_mcp.services.collaboration import (
     share_proxy_manifest,
     share_set_action_done,
     share_upload_media,
+    snapshot_for_share,
 )
 from podcast_mcp.services.document import (
     PENDING_PREVIEW_PAD_DEFAULT_SEC,
@@ -640,7 +640,7 @@ def get_review_feed(token: str) -> dict[str, Any]:
     _rate_limit(token, "read")
     with guest_boundary(log, "review request"):
         row, ws = require_share_cap(token, CAP_VIEW)
-        frozen = frozen_snapshot_for(row, ws)
+        frozen = snapshot_for_share(row, ws)
         service = (
             FeedService(ws)
             if frozen is None
@@ -882,7 +882,7 @@ def _resolve_review_ws(
             raise
         return GuestWsClose(WS_CLOSE_RELOCATING, WS_CLOSE_RELOCATING_REASON)
     except CodedValueError as exc:
-        if exc.code != "frozen_review_view_unavailable":
+        if exc.code not in {"frozen_review_view_unavailable", "paused_review_view_unavailable"}:
             raise
         failure = guest_ws_error(exc, logger=log, operation="review availability")
         return GuestWsClose(failure.close_code, failure.close_reason)
@@ -1085,7 +1085,7 @@ async def daw_ws(
         # After subscribe, before the hello snapshots (#695): a foreign write in between
         # is in the snapshots or published by the watcher.
         frozen_state = ShareFrozenState(row, ws_proj)
-        await participant.run_in_threadpool(frozen_snapshot_for, row, ws_proj)
+        await participant.run_in_threadpool(snapshot_for_share, row, ws_proj)
         async with cross_process_lease(ws_proj):
             try:
                 if not participant.is_draining and participant.is_admitting():
@@ -1162,28 +1162,27 @@ async def daw_ws(
                                 await guard.close(1011, "presence pump failed")
                             raise
 
-                    async def _pump_document() -> None:
-                        assert q_doc is not None and guard is not None
-                        try:
-                            while True:
-                                event = await q_doc.get()
-                                frozen_now = await participant.run_in_threadpool(
-                                    frozen_state.is_frozen
-                                )
-                                shown = frozen_guest_event(event) if frozen_now else event
-                                await guard.send_json(
-                                    sanitize_guest_document_event(shown, viewer=viewer)
-                                )
-                        except (asyncio.CancelledError, WorkspaceQuiescingError):
-                            return
-                        except Exception:
-                            log.exception("guest document pump failed share=%s", share_id)
-                            with contextlib.suppress(Exception):
-                                await guard.close(1011, "document pump failed")
-                            raise
-
                     conn.spawn(_pump_session())
-                    conn.spawn(_pump_document())
+                    spawn_guest_doc_pump(
+                        conn,
+                        q_doc,
+                        deps=GuestDocPumpDeps(
+                            token,
+                            share_id,
+                            seat,
+                            viewer,
+                            ws_proj,
+                            session_svc,
+                            doc_svc,
+                            frozen_state,
+                            participant.run_in_threadpool,
+                            guard.send_json,
+                            _guest_session_frame,
+                        ),
+                        close_ws=guard.close,
+                        ws_quiescing_exc=WorkspaceQuiescingError,
+                        logger=log,
+                    )
                     conn.spawn(_pump_guest_progress(share_id, guard, q_progress))
                     while (
                         not guard.closed

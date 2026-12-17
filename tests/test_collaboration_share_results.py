@@ -179,6 +179,8 @@ def test_typeddict_required_and_optional_keys() -> None:
             "follow_latest",
             "mcp_profile",
             "deliver_listen",
+            "paused",
+            "paused_at",
         }
     )
 
@@ -293,6 +295,8 @@ def test_typeddict_required_and_optional_keys() -> None:
             "follow_latest",
             "mcp_profile",
             "deliver_listen",
+            "paused",
+            "paused_at",
             "tracked",
             "older",
             "warnings",
@@ -370,7 +374,7 @@ def test_typeddict_required_and_optional_keys() -> None:
             "capabilities",
         }
     )
-    assert ShareProjectView.__optional_keys__ == frozenset()
+    assert ShareProjectView.__optional_keys__ == frozenset({"sharing_paused", "paused_at"})
 
     assert SharePendingPreviewInfo.__required_keys__ == frozenset(
         {

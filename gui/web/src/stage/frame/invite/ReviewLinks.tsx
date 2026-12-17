@@ -52,7 +52,20 @@ export function MadeLinkRow({
     (row.review_version_label
       ? `Plays the ${formatListenExportTime(row.review_version_label)} export`
       : reviewMeta(row));
+  const pausingThis = options.pausingToken === row.token;
   const more: LinkMoreItem[] = [
+    ...(!row.tracked && row.follow_latest === true && options.onPause
+      ? [
+          {
+            id: "pause",
+            label: row.paused ? "Resume sharing" : "Pause sharing",
+            checked: Boolean(row.paused),
+            disabledReason:
+              busyReason ?? (pausingThis ? "Updating link…" : undefined),
+            onSelect: () => options.onPause?.(row.token, !row.paused),
+          },
+        ]
+      : []),
     row.mcp_url
       ? {
           id: "mcp",

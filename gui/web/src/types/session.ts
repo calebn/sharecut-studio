@@ -58,11 +58,19 @@ export interface PresenceTransport {
   stamped_ns?: number;
 }
 
+export interface PresenceEditingRegion {
+  start_sec: number;
+  end_sec: number;
+  track_id?: string | null;
+  label?: string | null;
+}
+
 export interface PresenceMeta {
   display_name?: string | null;
   color_index?: number;
   cursor?: PresenceCursor | null;
   selection?: SessionSelection | null;
+  editing?: PresenceEditingRegion | null;
   viewport?: PresenceViewport | null;
   transport?: PresenceTransport | null;
   following?: string | null;

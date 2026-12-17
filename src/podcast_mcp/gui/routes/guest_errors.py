@@ -52,6 +52,9 @@ def guest_http_error(
         "job_running",
         "frozen_review_view_unavailable",
         "live_approval_pinned_link",
+        "paused_review_view_unavailable",
+        "share_paused",
+        "share_pause_not_live",
     }:
         status = 409
     elif isinstance(cause, HostSetupError) or refusal.code == "feed_write_failed":

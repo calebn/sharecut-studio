@@ -175,6 +175,7 @@ refused `403 authz_denied` and cannot undo its own revoke. The body always names
 | `POST /api/shares` | `{ path, role?, with_mcp?, review_version_id?, freeze?, listen? }` (`listen: true` mints/returns the tracked Viewer link pinned to the current mastered export; refused `409` with `no_export`/`stale_export`/`export_running`/`listen_conflicts`/`frozen_review_view_unavailable`) |
 | `POST /api/shares/{token}/listen-update` | `{ path }` repins a tracked Listen link to the current export's frozen version (checks readable snapshot; upserts `pending_repins`, writes sidecar after registry) and answers `{ share, previous_version_id, review_version_id, restorable_until, restore_ms, changed }`; `409` on `not_listen_link` / current-export codes / `frozen_review_view_unavailable`, `404` `share_not_found` |
 | `POST /api/shares/{token}/listen-undo` | `{ path }` compare-and-set undo of the latest repin while `restorable_until` is open and `review_version_id` still equals `set_version_id`; `410 restore_window_closed` otherwise |
+| `POST /api/shares/{token}/pause` | `{ path, paused? }` pauses (`paused=true`, default) or resumes (`paused=false`) live updates for an unpinned live review link without revoking or rotating it: freezes timeline + proxy snapshot under `artifacts/review/paused/<share_id>/`, keeps live comments working, strips live host presence (`selection`, `transport`, `editing`, `playhead_sec`), refuses non-comment guest commands with `409 share_paused`, and broadcasts WS state sync; `409 share_pause_not_live` on pinned/Listen/record links, `404 share_not_found` |
 | `POST /api/shares/{token}/revoke` | `restorable?: boolean` (default `false`, a final revoke). With `true`, a new review-link revoke parks for up to 10 s and the answer adds `restorable_until` (ISO time) and `restore_ms` (remaining milliseconds). Stopping a tracked Listen link parks/revokes all sibling tracked rows together. The response for a final revoke or a record token is `{ revoked, token }` |
 | `POST /api/shares/rooms/{session_id}/revoke` | Same opt-in; answers `{ session_id, revoked: [tokens] }`, plus `restorable_until` and `restore_ms` when parked |
 | `POST /api/shares/{token}/restore` | Review link: `{ restored: true, token }`. A link that is already live answers success again; restoring a parked tracked Listen link while another tracked Listen link is active refuses `410 restore_window_closed` |
@@ -204,7 +205,7 @@ and Undo toasts; counts only, never tokens.
 
 Tables (portable schema contract for a future relay backend):
 
-- `active_shares(token PRIMARY KEY, id, project_workspace, review_version_id, created_at, last_used_at, expires_at, capabilities, kind, role, session_id, participant_id, deliver_listen)`; the per-workspace sidecar row also mirrors `deliver_listen` plus `follow_latest` (the link serves the active review version) and, for recovery links, `participant_id`: `id` is the random per-share id (`EditDecision.author`); `kind` is `review` \| `record` (default `review`); `deliver_listen` (`INTEGER NOT NULL DEFAULT 0`, additive migration) marks the tracked Deliver Listen link
+- `active_shares(token PRIMARY KEY, id, project_workspace, review_version_id, created_at, last_used_at, expires_at, capabilities, kind, role, session_id, participant_id, deliver_listen, paused, paused_at)`; the per-workspace sidecar row also mirrors `deliver_listen`, `paused`, `paused_at` plus `follow_latest` (the link serves the active review version) and, for recovery links, `participant_id`: `id` is the random per-share id (`EditDecision.author`); `kind` is `review` \| `record` (default `review`); `deliver_listen` (`INTEGER NOT NULL DEFAULT 0`, additive migration) marks the tracked Deliver Listen link; `paused` (`INTEGER NOT NULL DEFAULT 0`, additive migration) and `paused_at` (`TEXT`) track whether live updates are temporarily paused on an unpinned live review link
 - `cooldown_shares(token PRIMARY KEY, last_used_at, reserved_until, reason, project_workspace)`
 - `pending_revokes(token PRIMARY KEY, group_id, project_workspace, snapshot_json, revoked_at, restorable_until, finalize_lease_until)`: one row per link revoked with `restorable_for` and not yet finalized. `snapshot_json` is the full active row (including `deliver_listen`), so a restore returns the same token and `id`; `group_id` is the token of a single share or the `session_id` of a record room. Additive: no existing table changed
 - `pending_repins(token PRIMARY KEY, project_workspace, previous_version_id, set_version_id, restorable_until, finalize_lease_until)`: additive compare-and-set undo tickets for GUI Listen link updates; deleted by revoke, replaced on a newer update, swept on `sweep_pending`, rewritten by `rebase_workspace`, counted in `known_tokens`, and backed up by `backup_to_new`. MCP `update_listen_link_tool` and CLI `podcast review update-listen-link` take an optional `version_id` (`--version`) and pass no window (`restorable_for=0`) so agents undo by passing `previous_version_id`
@@ -216,7 +217,7 @@ Access layer: `ShareRegistryProtocol` in `services/collaboration/share_registry.
 `list_active_for_workspace`, `is_reserved`, `claim_active`, `rebase_workspace`, `release_claim`, `upsert_active_metadata`,
 `touch_last_used`, `demote_to_cooldown`, `purge_expired_cooldown`, `backup_to_new`,
 `begin_pending_revoke`, `restore_group`, `claim_due`, `complete_finalize`, `list_pending`, `finalize_unresolvable_pending`, `repin_active_share`,
-`undo_repin`, `sweep_repins`, `recording_key_secret`, `close`). Host backend: `SqliteShareRegistry` (WAL, `busy_timeout=5000`,
+`undo_repin`, `sweep_repins`, `mark_deliver_listen`, `set_paused`, `recording_key_secret`, `close`). Host backend: `SqliteShareRegistry` (WAL, `busy_timeout=5000`,
 `BEGIN IMMEDIATE` on registry writes and singleton secret initialization). Wired through `services/collaboration/review_shares.py`
 and `services/collaboration/share.py`. Do **not** hand-edit the DB or invent a third index.
 
@@ -535,13 +536,7 @@ enforced-by:
 
 Only a **pinned** Viewer or Commenter link (a share row with `follow_latest=False`,
 minted with `freeze: true` or a `review_version_id` pin) and a Deliver Listen
-link get the frozen published snapshot. An **unpinned** (`follow_latest=True`)
-Viewer, Commenter or Editor link is live: the live project and document state,
-live WebSocket deltas, live host and peer presence, and live audio through
-`ProxyEngine`. An unpinned Commenter can **Suggest a cut** again; a Viewer stays
-listen-only. A pinned link keeps `frozen_review_view` (`403`) on document
-commands, `?v=` exact-version audio, no host presence and live comments. See
-[Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605).
+link get the frozen published snapshot. An **unpinned** (`follow_latest=True`) Viewer, Commenter or Editor link is live: the live project and document state, live WebSocket deltas, live host and peer presence (including the calm `"Being edited"` region indicator while the host holds an active edit selection/range, cleared on idle/blur/pause/disconnect), and live audio through `ProxyEngine`. The host can temporarily **Pause sharing** (`POST /api/shares/{token}/pause`, CLI `podcast review pause-share`, MCP `set_review_share_paused_tool`) to hold the link at a frozen timeline/proxy snapshot (`"Updates paused"`) without revoking or rotating it while keeping live comments open; **Resume sharing** restores live sync without reloading. An unpinned Commenter can **Suggest a cut** again while live; a Viewer stays listen-only. A pinned link keeps `frozen_review_view` (`403`) on document commands, `?v=` exact-version audio, no host presence (never showing `"Being edited"`) and live comments, and refuses Pause sharing (`409 share_pause_not_live`). See [Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605).
 
 **Live episode approvals (`#5998`):** Unpinned (`follow_latest=True`) full review
 links carry a live approval state stored per `share_id` in `artifacts/session/sync.db`

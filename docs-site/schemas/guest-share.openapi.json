@@ -15305,12 +15305,28 @@
               }
             ]
           },
+          "paused_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused At"
+          },
           "reads_transcript_words": {
             "title": "Reads Transcript Words",
             "type": "boolean"
           },
           "review_version": {
             "$ref": "#/components/schemas/GuestReviewVersionResponse"
+          },
+          "sharing_paused": {
+            "default": false,
+            "title": "Sharing Paused",
+            "type": "boolean"
           },
           "timeline_duration_sec": {
             "title": "Timeline Duration Sec",

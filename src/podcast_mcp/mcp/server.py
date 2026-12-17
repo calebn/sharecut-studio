@@ -215,6 +215,7 @@ from podcast_mcp.mcp.tools.review import (  # noqa: E402, F401
     revoke_record_room_tool,
     select_session_take_tool,
     set_active_review_version_tool,
+    set_review_share_paused_tool,
     skip_session_suggestion_tool,
     update_listen_link_tool,
 )

@@ -53,6 +53,7 @@ class PresenceMetaDict(TypedDict):
     color_index: NotRequired[int | None]
     cursor: NotRequired[dict[str, Any] | None]
     selection: NotRequired[dict[str, Any] | None]
+    editing: NotRequired[dict[str, Any] | None]
     viewport: NotRequired[dict[str, Any] | None]
     transport: NotRequired[dict[str, Any] | None]
     following: NotRequired[str | None]

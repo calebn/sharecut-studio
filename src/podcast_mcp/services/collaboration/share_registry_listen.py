@@ -10,6 +10,7 @@ from typing import Any
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.services.collaboration.share_registry_pause import pause_fields_from_row
 from podcast_mcp.services.collaboration.share_results import ShareRegistryRow
 from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
 
@@ -261,8 +262,8 @@ def insert_active_share_row(
     conn.execute(
         "INSERT INTO active_shares (token, id, project_workspace, review_version_id,"
         " created_at, last_used_at, expires_at, capabilities, kind, role,"
-        " session_id, participant_id, deliver_listen)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " session_id, participant_id, deliver_listen, paused, paused_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             token,
             None if row.get("id") is None else str(row.get("id")),
@@ -277,6 +278,10 @@ def insert_active_share_row(
             None if session_id is None else str(session_id),
             None if participant_id is None else str(participant_id),
             1 if row.get("deliver_listen") else 0,
+            1 if row.get("paused") else 0,
+            None
+            if not row.get("paused") or row.get("paused_at") is None
+            else str(row["paused_at"]),
         ),
     )
 
@@ -307,6 +312,11 @@ def row_to_share_dict(row: sqlite3.Row, workspace: str, *, default_kind: str) ->
         out["participant_id"] = participant_id
     if row["deliver_listen"]:
         out["deliver_listen"] = True
+    paused_fields = pause_fields_from_row(row)
+    if paused_fields:
+        out["paused"] = True
+        if "paused_at" in paused_fields:
+            out["paused_at"] = paused_fields["paused_at"]
     return out
 
 
@@ -337,11 +347,21 @@ def upsert_active_share_row(
         row.get("participant_id"),
     )
     listen_flag = None if "deliver_listen" not in row else (1 if row.get("deliver_listen") else 0)
+    paused_flag = None if "paused" not in row else (1 if row.get("paused") else 0)
+    paused_at = (
+        None
+        if "paused" not in row
+        else (
+            None if not row.get("paused") or row.get("paused_at") is None else str(row["paused_at"])
+        )
+    )
     conn.execute(
         "UPDATE active_shares SET project_workspace = ?, review_version_id = ?,"
         " expires_at = ?, capabilities = ?, last_used_at = COALESCE(?, last_used_at),"
         " kind = ?, role = ?, session_id = ?, participant_id = ?,"
-        " deliver_listen = COALESCE(?, deliver_listen) WHERE token = ?",
+        " deliver_listen = COALESCE(?, deliver_listen),"
+        " paused = COALESCE(?, paused),"
+        " paused_at = CASE WHEN ? IS NULL THEN paused_at ELSE ? END WHERE token = ?",
         (
             stored_workspace,
             str(row["review_version_id"]),
@@ -353,6 +373,9 @@ def upsert_active_share_row(
             None if session_id is None else str(session_id),
             None if participant_id is None else str(participant_id),
             listen_flag,
+            paused_flag,
+            paused_flag,
+            paused_at,
             token,
         ),
     )

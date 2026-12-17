@@ -1,12 +1,24 @@
 import type { DocumentSnapshot } from "../document/projectPatch";
-import { isFrozenReviewKey, rememberFrozenReview } from "../frozenReview";
+import {
+  isFrozenReviewKey,
+  isSharingPausedKey,
+  onSharingPausedChange,
+  rememberFrozenReview,
+  rememberSharingPaused,
+} from "../frozenReview";
 import { isShareProjectKey, shareProjectKey } from "../shareMode";
 import type { ProjectMeta } from "../types/pipeline";
 import type { HistoryDiff } from "../types/project";
 import { withAbortTimeout } from "../utils/abortTimeout";
 import { apiFetch, HOST_KEY } from "./http";
 
-export { isFrozenReviewKey, rememberFrozenReview };
+export {
+  isFrozenReviewKey,
+  isSharingPausedKey,
+  onSharingPausedChange,
+  rememberFrozenReview,
+  rememberSharingPaused,
+};
 
 const bootstrapVersionIds = new Map<string, string>();
 /** The version id the review page loaded on, for telling a later change apart; null when the bootstrap read never succeeded. */
@@ -20,6 +32,8 @@ type ReviewBootstrap = {
   guest_mode?: string;
   reads_transcript_words: boolean;
   frozen_review_view?: boolean;
+  sharing_paused?: boolean;
+  paused_at?: string | null;
   meta: { name?: string };
   review_version?: { id?: string } | null;
 };
@@ -37,6 +51,7 @@ export async function loadReviewBootstrap(
   const versionId = body.review_version?.id;
   if (versionId) bootstrapVersionIds.set(token, versionId);
   rememberFrozenReview(token, body.frozen_review_view);
+  rememberSharingPaused(token, body.sharing_paused);
   return body;
 }
 
@@ -45,6 +60,8 @@ export type ReviewVersionStatus = {
   versionId: string | null;
   label: string | null;
   followsLatest: boolean;
+  sharingPaused?: boolean;
+  pausedAt?: string | null;
   newer: { id: string; label: string | null } | null;
 };
 
@@ -61,13 +78,19 @@ export async function loadReviewVersionStatus(
     review_version?: { id?: string; label?: string | null } | null;
     link_follows_latest?: boolean;
     frozen_review_view?: boolean;
+    sharing_paused?: boolean;
+    paused_at?: string | null;
     newer_version?: { id?: string; label?: string | null } | null;
   };
+  rememberFrozenReview(token, body.frozen_review_view);
+  rememberSharingPaused(token, body.sharing_paused);
   const newer = body.newer_version;
   return {
     versionId: body.review_version?.id ?? null,
     label: body.review_version?.label ?? null,
     followsLatest: body.link_follows_latest === true,
+    sharingPaused: body.sharing_paused === true,
+    pausedAt: body.paused_at ?? null,
     newer: newer?.id ? { id: newer.id, label: newer.label ?? null } : null,
   };
 }

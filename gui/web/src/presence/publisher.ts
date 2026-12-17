@@ -27,6 +27,7 @@ export function createPresenceThrottle(opts: ThrottleOpts = {}) {
   let lastRate: number | undefined;
   let lastFollowing: string | null | undefined;
   let lastSelectionJson = "";
+  let lastEditingJson = "";
   let lastUiEdgeJson = "";
 
   const emit = (partial: Partial<PresenceMeta>) => {
@@ -64,6 +65,8 @@ export function createPresenceThrottle(opts: ThrottleOpts = {}) {
         ("following" in partial && partial.following !== lastFollowing) ||
         ("selection" in partial &&
           JSON.stringify(partial.selection) !== lastSelectionJson) ||
+        ("editing" in partial &&
+          JSON.stringify(partial.editing) !== lastEditingJson) ||
         ("ui" in partial &&
           JSON.stringify([
             partial.ui?.tab,
@@ -84,6 +87,9 @@ export function createPresenceThrottle(opts: ThrottleOpts = {}) {
       }
       if ("selection" in partial) {
         lastSelectionJson = JSON.stringify(partial.selection);
+      }
+      if ("editing" in partial) {
+        lastEditingJson = JSON.stringify(partial.editing);
       }
       if ("ui" in partial) {
         lastUiEdgeJson = JSON.stringify([

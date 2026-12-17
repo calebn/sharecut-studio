@@ -43,6 +43,8 @@ class ShareRegistryRow(TypedDict):
     follow_latest: NotRequired[bool]
     mcp_profile: NotRequired[str]
     deliver_listen: NotRequired[bool]
+    paused: NotRequired[bool]
+    paused_at: NotRequired[str | None]
 
 
 class ReviewActiveResult(TypedDict):
@@ -171,6 +173,8 @@ class PresentedShare(TypedDict):
     follow_latest: NotRequired[bool]
     mcp_profile: NotRequired[str]
     deliver_listen: NotRequired[bool]
+    paused: NotRequired[bool]
+    paused_at: NotRequired[str | None]
     tracked: NotRequired[bool]
     older: NotRequired[bool]
     warnings: NotRequired[list[ShareWarning]]
@@ -254,6 +258,8 @@ class ShareProjectView(TypedDict):
     review_version: GuestReviewVersion
     frozen_review_view: bool
     link_follows_latest: bool
+    sharing_paused: NotRequired[bool]
+    paused_at: NotRequired[str | None]
     newer_version: GuestNewerVersion | None
     comments: list[dict[str, Any]]
     tracks: list[dict[str, Any]]

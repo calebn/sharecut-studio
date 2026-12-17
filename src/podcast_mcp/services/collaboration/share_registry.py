@@ -27,20 +27,10 @@ from coolname import generate_slug
 from typing_extensions import TypedDict
 
 from podcast_mcp import settings
+from podcast_mcp.services.collaboration import share_registry_listen as _srl
+from podcast_mcp.services.collaboration import share_registry_pause as _srp
 from podcast_mcp.services.collaboration.share_capabilities import RECORD_ROLE_RECOVERY
-from podcast_mcp.services.collaboration.share_registry_listen import (
-    RepinOutcome,
-    apply_listen_schema,
-    insert_active_share_row,
-    mark_deliver_listen_row,
-    rebase_workspace_rows,
-    repin_active_share,
-    require_no_live_listen,
-    row_to_share_dict,
-    sweep_due_repins,
-    undo_repin,
-    upsert_active_share_row,
-)
+from podcast_mcp.services.collaboration.share_registry_listen import RepinOutcome
 from podcast_mcp.services.collaboration.share_results import ShareRegistryRow
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.coded_error import CodedValueError
@@ -304,12 +294,16 @@ class ShareRegistryProtocol(Protocol):
         self, *, project_workspace: str | None = None, now: datetime | None = None
     ) -> int: ...
     def mark_deliver_listen(self, token: str, *, project_workspace: str) -> bool: ...
+    def set_paused(
+        self, token: str, *, project_workspace: str, paused: bool, paused_at: str | None = None
+    ) -> ShareRegistryRow: ...
 
 
 def _apply_schema(connection: sqlite3.Connection) -> None:
     connection.execute("PRAGMA synchronous=NORMAL")
     connection.executescript(_SCHEMA)
-    apply_listen_schema(connection)
+    _srl.apply_listen_schema(connection)
+    _srp.apply_pause_schema(connection)
 
 
 def _decode_workspace(stored: str) -> str | None:
@@ -493,7 +487,7 @@ class SqliteShareRegistry:
                     code="share_token_reserved",
                 )
             try:
-                insert_active_share_row(
+                _srl.insert_active_share_row(
                     self._conn,
                     token=token,
                     stored_workspace=host_platform.to_stored(str(share["project_workspace"])),
@@ -512,7 +506,7 @@ class SqliteShareRegistry:
         """Point every row of workspace ``old`` at ``new`` in one transaction."""
         old_stored, new_stored = host_platform.to_stored(old), host_platform.to_stored(new)
         with self._ready_connection(), self._write_transaction():
-            return rebase_workspace_rows(self._conn, old_stored, new_stored)
+            return _srl.rebase_workspace_rows(self._conn, old_stored, new_stored)
 
     def release_claim(self, token: str) -> bool:
         """Drop an active claim without cooldown (create rollback)."""
@@ -534,7 +528,7 @@ class SqliteShareRegistry:
             )
         stored = host_platform.to_stored(str(row["project_workspace"]))
         with self._ready_connection(), self._write_transaction():
-            upsert_active_share_row(
+            _srl.upsert_active_share_row(
                 self._conn, token=token, stored_workspace=stored, row=row, kind=kind
             )
 
@@ -646,7 +640,7 @@ class SqliteShareRegistry:
                 return []
             self._require_restorable([row for row, _ in rows], moment)
             self._require_no_live_room([row for row, _ in rows], moment)
-            require_no_live_listen(
+            _srl.require_no_live_listen(
                 self._conn,
                 rows[0][0]["project_workspace"],
                 [json.loads(row["snapshot_json"]) for row, _ in rows],
@@ -769,7 +763,7 @@ class SqliteShareRegistry:
     ) -> RepinOutcome:
         moment, stored = now or utc_now(), host_platform.to_stored(project_workspace)
         with self._ready_connection(), self._write_transaction():
-            return repin_active_share(
+            return _srl.repin_active_share(
                 self._conn,
                 token=token,
                 stored_workspace=stored,
@@ -788,7 +782,7 @@ class SqliteShareRegistry:
     ) -> tuple[str, str]:
         moment, stored = now or utc_now(), host_platform.to_stored(project_workspace)
         with self._ready_connection(), self._write_transaction():
-            return undo_repin(
+            return _srl.undo_repin(
                 self._conn,
                 token=token,
                 stored_workspace=stored,
@@ -805,7 +799,7 @@ class SqliteShareRegistry:
         moment = now or utc_now()
         stored = None if project_workspace is None else host_platform.to_stored(project_workspace)
         with self._ready_connection(), self._write_transaction():
-            return sweep_due_repins(
+            return _srl.sweep_due_repins(
                 self._conn,
                 stored_workspace=stored,
                 moment=moment,
@@ -818,7 +812,15 @@ class SqliteShareRegistry:
         """Copy ``deliver_listen = 1`` onto an active row repaired from sidecar."""
         stored = host_platform.to_stored(project_workspace)
         with self._ready_connection(), self._write_transaction():
-            return mark_deliver_listen_row(self._conn, token=token, stored_workspace=stored)
+            return _srl.mark_deliver_listen_row(self._conn, token=token, stored_workspace=stored)
+
+    def set_paused(
+        self, token: str, *, project_workspace: str, paused: bool, paused_at: str | None = None
+    ) -> ShareRegistryRow:
+        stored = host_platform.to_stored(project_workspace)
+        with self._ready_connection(), self._write_transaction():
+            row = _srp.set_active_share_paused(self._conn, token, stored, paused, paused_at)
+            return self._active_row_to_dict(row, project_workspace)
 
     def _active_row(self, token: str, project_workspace: str) -> sqlite3.Row | None:
         found: sqlite3.Row | None = self._conn.execute(
@@ -933,7 +935,7 @@ class SqliteShareRegistry:
         self._conn.execute("DELETE FROM pending_revokes WHERE token = ?", (token,))
         self._conn.execute("DELETE FROM cooldown_shares WHERE token = ?", (token,))
         try:
-            insert_active_share_row(
+            _srl.insert_active_share_row(
                 self._conn,
                 token=token,
                 stored_workspace=row["project_workspace"],
@@ -977,7 +979,7 @@ class SqliteShareRegistry:
 
     @staticmethod
     def _active_row_to_dict(row: sqlite3.Row, workspace: str) -> ShareRegistryRow:
-        return row_to_share_dict(row, workspace, default_kind=SHARE_KIND_REVIEW)
+        return _srl.row_to_share_dict(row, workspace, default_kind=SHARE_KIND_REVIEW)
 
 
 _registry_singleton: SqliteShareRegistry | None = None

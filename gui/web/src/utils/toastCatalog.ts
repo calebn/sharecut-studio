@@ -373,6 +373,8 @@ export const TOAST_COPY = {
   "share.notDoneDetail": (notDone: string, detail: string) =>
     `${notDone}. ${detail}`,
   "share.openInvite": "Open Invite",
+  "share.linkPaused": (name: string) => `${name} updates paused.`,
+  "share.linkResumed": (name: string) => `${name} live updates resumed.`,
   "share.recordLinksNotCreated": "Record links were not created",
   "speaker.movedRange": (label: string) =>
     `Moved the range to ${label}. Use Undo to restore it.`,
