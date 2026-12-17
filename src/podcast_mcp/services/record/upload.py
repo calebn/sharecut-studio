@@ -1439,6 +1439,9 @@ class RecordUploadService:
             parse_session_id(session_id), parse_participant_id(participant_id), sha_prefix
         )
 
+    def clear_session_room_tone_landed(self, session_id: str) -> int:
+        return self._store.clear_session_room_tone_landed(parse_session_id(session_id))
+
     def mark_land_held(
         self, *, session_id: str, participant_id: str, file_sha256: str, reason: str
     ) -> bool:

@@ -345,7 +345,9 @@ def purge_session_land_rollbacks(project: EpisodeProject, session_id: str) -> No
     """
     try:
         with operation(project_ref(project)), room_land_lock(project.workspace_path(), session_id):
-            purged = RecordUploadService(project).clear_session_land_rollbacks(session_id)
+            uploads = RecordUploadService(project)
+            purged = uploads.clear_session_land_rollbacks(session_id)
+            uploads.clear_session_room_tone_landed(session_id)
     except Exception:
         log.exception(
             "could not purge deferred land rollbacks session=%s; if a rollback was pending, %s",
