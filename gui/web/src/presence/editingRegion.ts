@@ -1,4 +1,3 @@
-import { seamById } from "../edit/seam";
 import type { ProjectView, Selection } from "../types/project";
 import type { PresenceEditingRegion } from "../types/session";
 import { transcriptWordRange } from "../utils/transcript";
@@ -57,9 +56,13 @@ export function selectionToEditingRegion(
     };
   }
   if (sel.kind === "seam") {
-    const seam = seamById(project, sel.id);
-    if (!seam) return null;
-    const t = seam.left.timeline_end;
+    const boundary = project.edit_boundaries?.find((row) => row.id === sel.id);
+    if (!boundary) return null;
+    const left = (project.clips.tracks[boundary.track_id] ?? []).find(
+      (c) => c.id === boundary.left_clip_id,
+    );
+    const t = left ? left.timeline_end : boundary.timeline_join_sec;
+    if (!Number.isFinite(t)) return null;
     return {
       start_sec: t,
       end_sec: t,

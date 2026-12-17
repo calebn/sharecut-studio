@@ -156,6 +156,33 @@ describe("project API facade", () => {
       label: "Cut 1",
       followsLatest: false,
       newer: { id: "v2", label: "Cut 2" },
+      sharingPaused: false,
+      pausedAt: null,
+    });
+  });
+
+  it("reports paused state on loadReviewVersionStatus when sharing_paused is set", async () => {
+    const body = {
+      capabilities: ["view"],
+      meta: {},
+      review_version: { id: "v1", label: "Cut 1" },
+      link_follows_latest: false,
+      sharing_paused: true,
+      paused_at: "2026-12-17T08:00:00+00:00",
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })),
+    );
+
+    await loadReviewBootstrap("tok-paused");
+    expect(await loadReviewVersionStatus("tok-paused")).toEqual({
+      versionId: "v1",
+      label: "Cut 1",
+      followsLatest: false,
+      newer: null,
+      sharingPaused: true,
+      pausedAt: "2026-12-17T08:00:00+00:00",
     });
   });
 
