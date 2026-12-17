@@ -143,7 +143,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `UpdateSocialClipDetails` | `id` (string) | `approved` (boolean \| null), `title` (string \| null) |
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 
-_Generated 110 command types._
+_Generated 111 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`
