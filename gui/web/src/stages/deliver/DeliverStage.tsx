@@ -581,7 +581,8 @@ export function DeliverStage({
     hasTranscriptSection: Boolean(transcript),
     manifest: episodeManifestOf({
       part: settings.part,
-      named: Boolean(hostedLoudness && hostedLoudness.choice !== null),
+      named:
+        !isPart && Boolean(hostedLoudness && hostedLoudness.choice !== null),
       hasTranscriptSection: Boolean(transcript),
       chaptersCount: chapters.length,
       clips,

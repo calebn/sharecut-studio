@@ -380,23 +380,33 @@ function bodyOf(
   return facts.clips ? clipsRow(facts.clips) : null;
 }
 
-function localHoldsNothing(
+function holdsNothingOf(
   id: OptionalOutputId,
   facts: OutputFacts,
 ): boolean | undefined {
   switch (id) {
     case "chapters":
       return facts.chapters === 0;
-    case "listen":
-      return facts.listen ? facts.listen.kind === "none" : undefined;
-    case "feed":
-      return facts.feed
-        ? facts.feed.kind === "no-show" || facts.feed.kind === "choose-show"
-        : undefined;
+    case "listen": {
+      if (!facts.listen) return facts.deliverEmpty?.listen;
+      if (facts.listen.kind === "none") return true;
+      if (facts.listen.kind === "made") return false;
+      return facts.deliverEmpty?.listen ?? facts.listen.kind === "needs-mix";
+    }
+    case "feed": {
+      if (!facts.feed) return facts.deliverEmpty?.feed;
+      if (facts.feed.kind === "loading" || facts.feed.kind === "error") {
+        return facts.deliverEmpty?.feed;
+      }
+      if (facts.feed.kind === "no-show" || facts.feed.kind === "choose-show") {
+        return facts.deliverEmpty?.feed ?? true;
+      }
+      return false;
+    }
     case "clips":
       return facts.clips
         ? facts.clips.total === 0 && !facts.clips.finding
-        : undefined;
+        : facts.deliverEmpty?.clips;
   }
 }
 
@@ -408,8 +418,7 @@ export function outputRows(facts: OutputFacts): OutputRow[] {
     if (id === "episode" || facts.loading) {
       return [{ id, title: OUTPUT_TITLE[id], need: NEED[id], ...row }];
     }
-    const holdsNothing =
-      facts.deliverEmpty?.[id] ?? localHoldsNothing(id, facts);
+    const holdsNothing = holdsNothingOf(id, facts);
     const skipped =
       Boolean(facts.deliverSkip?.includes(id)) && Boolean(holdsNothing);
     if (skipped) {

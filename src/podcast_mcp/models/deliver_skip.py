@@ -31,10 +31,3 @@ def omit_empty_deliver_skip(section: Any, handler: SerializerFunctionWrapHandler
     if not section.deliver_skip:
         data.pop("deliver_skip", None)
     return data
-
-
-def omit_none_edit_head(version: Any, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-    data: dict[str, Any] = handler(version)
-    if version.edit_head_id is None:
-        data.pop("edit_head_id", None)
-    return data
