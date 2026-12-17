@@ -189,13 +189,34 @@ function directAnchorFromCoveringClip(
   return bestTimeline;
 }
 
+function overlapsSource(a: ClipRow, b: ClipRow): boolean {
+  return (
+    b.source_start < a.source_end - TIME_EPS_SEC &&
+    b.source_end > a.source_start + TIME_EPS_SEC
+  );
+}
+
+function otherClipIdsOnTrack(
+  clip: ClipRow,
+  trackClips: readonly ClipRow[],
+): Set<string> {
+  const ids = new Set<string>();
+  for (const other of trackClips) {
+    if (other.id !== clip.id) ids.add(other.id);
+  }
+  return ids;
+}
+
 function cutBoundsFromCoveringClip(
   clip: ClipRow,
+  prevTrackClips: readonly ClipRow[],
   nextClips: readonly ClipRow[],
   playheadSec: number,
 ): { beforeEnd: number | null; afterStart: number | null } {
-  const matching = nextClips.filter((candidate) =>
-    sameClipSource(clip, candidate),
+  const otherPrevIds = otherClipIdsOnTrack(clip, prevTrackClips);
+  const matching = nextClips.filter(
+    (candidate) =>
+      sameClipSource(clip, candidate) && !otherPrevIds.has(candidate.id),
   );
   if (matching.length === 0) return { beforeEnd: null, afterStart: null };
 
@@ -203,7 +224,10 @@ function cutBoundsFromCoveringClip(
   let before: ClipRow | null = null;
   let after: ClipRow | null = null;
   for (const candidate of matching) {
-    if (candidate.source_end <= sourceSec + TIME_EPS_SEC) {
+    if (
+      candidate.source_start >= clip.source_start - TIME_EPS_SEC &&
+      candidate.source_end <= sourceSec + TIME_EPS_SEC
+    ) {
       if (
         before === null ||
         candidate.source_end > before.source_end + TIME_EPS_SEC ||
@@ -214,7 +238,10 @@ function cutBoundsFromCoveringClip(
         before = candidate;
       }
     }
-    if (candidate.source_start >= sourceSec - TIME_EPS_SEC) {
+    if (
+      candidate.source_start >= sourceSec - TIME_EPS_SEC &&
+      candidate.source_end <= clip.source_end + TIME_EPS_SEC
+    ) {
       if (
         after === null ||
         candidate.source_start < after.source_start - TIME_EPS_SEC ||
@@ -233,55 +260,57 @@ function cutBoundsFromCoveringClip(
   };
 }
 
-function survivingClipForEnd(
+function survivingTimelineEndForClip(
   prevClip: ClipRow,
+  prevTrackClips: readonly ClipRow[],
   nextClips: readonly ClipRow[],
-): ClipRow | null {
-  const matching = nextClips.filter((candidate) =>
-    sameClipSource(prevClip, candidate),
+): number | null {
+  const otherPrevIds = otherClipIdsOnTrack(prevClip, prevTrackClips);
+  const matching = nextClips.filter(
+    (candidate) =>
+      sameClipSource(prevClip, candidate) &&
+      !otherPrevIds.has(candidate.id) &&
+      overlapsSource(prevClip, candidate),
   );
   if (matching.length === 0) return null;
 
-  const byId = matching.find(
-    (candidate) =>
-      candidate.id === prevClip.id &&
-      candidate.source_start <= prevClip.source_end + TIME_EPS_SEC,
-  );
-  if (byId) return byId;
+  const endIn = (candidate: ClipRow): number =>
+    clipTimelineAt(
+      candidate,
+      Math.min(candidate.source_end, prevClip.source_end),
+    );
+
+  const byId = matching.find((candidate) => candidate.id === prevClip.id);
+  if (byId) return endIn(byId);
 
   let bestBeforeEnd: ClipRow | null = null;
   for (const candidate of matching) {
-    if (
-      candidate.source_start < prevClip.source_end - TIME_EPS_SEC &&
-      candidate.source_end <= prevClip.source_end + TIME_EPS_SEC
-    ) {
+    if (candidate.source_end <= prevClip.source_end + TIME_EPS_SEC) {
       if (
         bestBeforeEnd === null ||
         candidate.source_end > bestBeforeEnd.source_end + TIME_EPS_SEC ||
         (Math.abs(candidate.source_end - bestBeforeEnd.source_end) <=
           TIME_EPS_SEC &&
-          Math.abs(candidate.timeline_end - prevClip.timeline_end) <
-            Math.abs(bestBeforeEnd.timeline_end - prevClip.timeline_end))
+          Math.abs(endIn(candidate) - prevClip.timeline_end) <
+            Math.abs(endIn(bestBeforeEnd) - prevClip.timeline_end))
       ) {
         bestBeforeEnd = candidate;
       }
     }
   }
-  if (bestBeforeEnd) return bestBeforeEnd;
+  if (bestBeforeEnd) return endIn(bestBeforeEnd);
 
   let fallback: ClipRow | null = null;
   for (const candidate of matching) {
-    if (candidate.source_start <= prevClip.source_end + TIME_EPS_SEC) {
-      if (
-        fallback === null ||
-        Math.abs(candidate.timeline_end - prevClip.timeline_end) <
-          Math.abs(fallback.timeline_end - prevClip.timeline_end)
-      ) {
-        fallback = candidate;
-      }
+    if (
+      fallback === null ||
+      Math.abs(endIn(candidate) - prevClip.timeline_end) <
+        Math.abs(endIn(fallback) - prevClip.timeline_end)
+    ) {
+      fallback = candidate;
     }
   }
-  return fallback;
+  return fallback ? endIn(fallback) : null;
 }
 
 /**
@@ -355,21 +384,29 @@ export function anchoredPlayheadAfterProject(
 
   let bestPreceding: {
     prevClip: ClipRow;
-    surviving: ClipRow;
+    survivingEnd: number;
   } | null = null;
+  let maxPrecedingSurvivingEnd = 0;
 
   for (const trackId of trackIds) {
-    for (const clip of prevTracks[trackId] ?? []) {
+    const prevTrackClips = prevTracks[trackId] ?? [];
+    const nextTrackClips = nextTracks[trackId] ?? [];
+    for (const clip of prevTrackClips) {
       if (clip.timeline_end > playheadSec + TIME_EPS_SEC) continue;
-      if (
-        bestPreceding !== null &&
-        clip.timeline_end <= bestPreceding.prevClip.timeline_end
-      ) {
-        continue;
+      const survivingEnd = survivingTimelineEndForClip(
+        clip,
+        prevTrackClips,
+        nextTrackClips,
+      );
+      if (survivingEnd === null) continue;
+      if (survivingEnd > maxPrecedingSurvivingEnd) {
+        maxPrecedingSurvivingEnd = survivingEnd;
       }
-      const surviving = survivingClipForEnd(clip, nextTracks[trackId] ?? []);
-      if (surviving) {
-        bestPreceding = { prevClip: clip, surviving };
+      if (
+        bestPreceding === null ||
+        clip.timeline_end > bestPreceding.prevClip.timeline_end
+      ) {
+        bestPreceding = { prevClip: clip, survivingEnd };
       }
     }
   }
@@ -379,28 +416,43 @@ export function anchoredPlayheadAfterProject(
   // into a silent hole or already-played clip; fall back to `afterFloor` only when no
   // later surviving audio exists.
   if (cutCoverings.length > 0) {
-    let afterFloor = bestPreceding ? bestPreceding.surviving.timeline_end : 0;
-    let nextSurvivingStart: number | null = null;
+    let afterFloor = maxPrecedingSurvivingEnd;
+    const cutAfterStarts: number[] = [];
 
     for (const { trackId, clip } of cutCoverings) {
       const { beforeEnd, afterStart } = cutBoundsFromCoveringClip(
         clip,
+        prevTracks[trackId] ?? [],
         nextTracks[trackId] ?? [],
         playheadSec,
       );
       if (beforeEnd !== null && beforeEnd > afterFloor) {
         afterFloor = beforeEnd;
       }
-      if (
-        afterStart !== null &&
-        (nextSurvivingStart === null || afterStart < nextSurvivingStart)
-      ) {
+      if (afterStart !== null) {
+        cutAfterStarts.push(afterStart);
+      }
+    }
+
+    let nextSurvivingStart: number | null = null;
+    for (const afterStart of cutAfterStarts) {
+      if (afterStart < afterFloor - TIME_EPS_SEC) continue;
+      if (nextSurvivingStart === null || afterStart < nextSurvivingStart) {
         nextSurvivingStart = afterStart;
       }
     }
 
     for (const trackId of trackIds) {
       for (const clip of nextTracks[trackId] ?? []) {
+        if (
+          clip.timeline_start < afterFloor - TIME_EPS_SEC &&
+          afterFloor < clip.timeline_end - TIME_EPS_SEC
+        ) {
+          if (nextSurvivingStart === null || afterFloor < nextSurvivingStart) {
+            nextSurvivingStart = afterFloor;
+          }
+          continue;
+        }
         if (clip.timeline_start < afterFloor - TIME_EPS_SEC) continue;
         if (
           nextSurvivingStart === null ||
@@ -419,7 +471,7 @@ export function anchoredPlayheadAfterProject(
       0,
       playheadSec - bestPreceding.prevClip.timeline_end,
     );
-    return finalize(bestPreceding.surviving.timeline_end + offset);
+    return finalize(bestPreceding.survivingEnd + offset);
   }
 
   if (playheadSec > nextDuration) {

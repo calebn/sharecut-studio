@@ -54,8 +54,16 @@ export function pendingDocumentRecovery(
     ? recovery.promise
     : null;
 }
-function show(project: ProjectView): ProjectView {
+const localOriginProjects = new WeakSet<ProjectView>();
+
+/** True when `project` was produced by this tab's own preview, draft, or command reply. */
+export function isLocalOriginProject(project: ProjectView | null): boolean {
+  return project !== null && localOriginProjects.has(project);
+}
+
+function show(project: ProjectView, localOrigin = false): ProjectView {
   const displayed = overlayDocumentDrafts(project);
+  if (localOrigin) localOriginProjects.add(displayed);
   useDawStore.getState().setProject(displayed);
   return displayed;
 }
@@ -67,7 +75,7 @@ function show(project: ProjectView): ProjectView {
  */
 export function redisplayDrafts(): void {
   const basis = useDawStore.getState().projectEditBasis();
-  if (basis) show(basis);
+  if (basis) show(basis, true);
 }
 /**
  * Hold `held` over the latest project until `endPreview(key, owner)`, and show
@@ -92,7 +100,7 @@ export function showPreview(
     return;
   }
   const basis = useDawStore.getState().projectEditBasis();
-  if (basis) show(now(basis));
+  if (basis) show(now(basis), true);
 }
 /** Drop a preview that newer authoritative data has outdated; show that data. */
 export function supersedePreview(key: string, owner: symbol): void {
@@ -110,14 +118,14 @@ export function endPreview(
 ): void {
   if (!clearPreviewDraft(key, owner) || !revert) return;
   const basis = useDawStore.getState().projectEditBasis();
-  if (basis) show(revert(basis));
+  if (basis) show(revert(basis), true);
 }
-export function refreshDocumentDisplay(): void {
+export function refreshDocumentDisplay(localOrigin = false): void {
   if (
     documentAuthority.project &&
     documentAuthority.path === useDawStore.getState().projectPath
   )
-    show(documentAuthority.project);
+    show(documentAuthority.project, localOrigin);
 }
 export function recoverDocument(
   minimum = currentDocumentSeq(),
@@ -237,6 +245,7 @@ export function applyDocumentSnapshot(
     commandType?: string;
     scope?: DocumentScope;
     hydrationSeq?: number;
+    localOrigin?: boolean;
   },
 ): ProjectView | null {
   const scope =
@@ -251,7 +260,7 @@ export function applyDocumentSnapshot(
       useDawStore.getState().projectEditBasis(),
       snap,
     );
-    return next ? show(next) : null;
+    return next ? show(next, opts?.localOrigin) : null;
   }
   const seq = snap.server_seq;
   if (!Number.isSafeInteger(seq) || seq < 0)
@@ -366,7 +375,7 @@ export function applyDocumentSnapshot(
     documentAuthority.nonCacheToken = token;
     documentAuthority.nonCacheFile = documentAuthority.file;
   }
-  const displayed = show(next);
+  const displayed = show(next, opts?.localOrigin);
   scheduleTranscriptDetailHydrate(next);
   return displayed;
 }
@@ -454,11 +463,11 @@ export function applyDocumentResult(
       : null;
   const snap = snapshotFromResult(result);
   const next = snap
-    ? applyDocumentSnapshot(snap, { scope })
+    ? applyDocumentSnapshot(snap, { scope, localOrigin: true })
     : useDawStore.getState().project;
   if (commandId) retireCommandDraft(commandId, snap?.server_seq);
   if (!snap) return next;
-  refreshDocumentDisplay();
+  refreshDocumentDisplay(true);
   return next;
 }
 /** A snapshot dropped during recovery must not retire its draft: the stale authority would repaint. */
