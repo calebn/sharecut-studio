@@ -1,0 +1,363 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as api from "../../api";
+import { useDawStore } from "../../state/dawStore";
+import { expectNoA11yViolations } from "../../test/a11y";
+import type { GroundedCopyList } from "../../types/groundedCopy";
+import { FeedSection } from "./FeedSection";
+import { READY, serve } from "./feedFixture";
+import { GroundedCopyTray } from "./GroundedCopyTray";
+import { type GroundedCopyData, useGroundedCopy } from "./useGroundedCopy";
+
+const SAMPLE_LIST: GroundedCopyList = {
+  show_notes: [
+    {
+      id: "sn_good",
+      kind: "bullet",
+      at_sec: 4,
+      clock: "0:04",
+      text: "Tested 3 studio microphones and cut background noise by 40%.",
+      source_quote:
+        "tested three studio microphones and cut noise by 40 percent",
+      status: "pending",
+      grounding_issues: [],
+      grounded: true,
+      created_at: "2026-12-17T00:00:00Z",
+      decided_at: null,
+      author: "agent",
+    },
+    {
+      id: "sn_link",
+      kind: "link_callout",
+      at_sec: 60,
+      clock: "1:00",
+      text: "Acoustic checklist link at sharecut.studio/guide.",
+      source_quote:
+        "I will put a link in the show notes to sharecut.studio/guide",
+      status: "pending",
+      grounding_issues: [],
+      grounded: true,
+      created_at: "2026-12-17T00:00:00Z",
+      decided_at: null,
+      author: "agent",
+    },
+    {
+      id: "sn_bad",
+      kind: "bullet",
+      at_sec: 4,
+      clock: "0:04",
+      text: "Sponsored by FakeCorp with 99% off.",
+      source_quote: null,
+      status: "pending",
+      grounding_issues: [
+        {
+          kind: "unsupported_number",
+          token: "99%",
+          message: "Number '99%' does not appear in the transcript.",
+        },
+        {
+          kind: "unsupported_name",
+          token: "FakeCorp",
+          message:
+            "Name or reference 'FakeCorp' is not supported by the transcript or roster.",
+        },
+      ],
+      grounded: false,
+      created_at: "2026-12-17T00:00:00Z",
+      decided_at: null,
+      author: "agent",
+    },
+  ],
+  clip_copy: [
+    {
+      id: "cc_pending",
+      clip_id: "clip_approved",
+      title: "How 3 studio microphones cut noise 40%",
+      post: "Maya tested 3 studio microphones and cut background noise by 40%.",
+      start_sec: 4,
+      end_sec: 12,
+      clock: "0:04-0:12",
+      status: "pending",
+      grounding_issues: [],
+      grounded: true,
+      created_at: "2026-12-17T00:00:00Z",
+      decided_at: null,
+      author: "agent",
+    },
+    {
+      id: "cc_accepted",
+      clip_id: "clip_done",
+      title: "Noise floor checklist",
+      post: "Check the studio noise checklist before hitting record.",
+      start_sec: 20,
+      end_sec: 32,
+      clock: "0:20-0:32",
+      status: "accepted",
+      grounding_issues: [],
+      grounded: true,
+      created_at: "2026-12-17T00:00:00Z",
+      decided_at: "2026-12-17T00:01:00Z",
+      author: "agent",
+    },
+  ],
+  link_callouts_detected: [],
+  approved_clips: [],
+  notes_pinned: true,
+  intro_pinned: false,
+};
+
+function makeCopy(overrides: Partial<GroundedCopyData> = {}): GroundedCopyData {
+  return {
+    load: "ready",
+    data: SAMPLE_LIST,
+    busy: false,
+    problem: null,
+    accept: vi.fn(),
+    reject: vi.fn(),
+    recheck: vi.fn(),
+    refresh: vi.fn(),
+    dismissProblem: vi.fn(),
+    ...overrides,
+  };
+}
+
+function HookHarness({
+  projectPath,
+  onFeedUpdated,
+}: {
+  projectPath: string;
+  onFeedUpdated: () => void;
+}) {
+  const copy = useGroundedCopy(projectPath, { onFeedUpdated });
+  return (
+    <GroundedCopyTray copy={copy} onCopyText={vi.fn()} onPlayAt={vi.fn()} />
+  );
+}
+
+describe("GroundedCopyTray", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    useDawStore.setState({ announceStatus: vi.fn() });
+  });
+
+  it("renders timestamped bullets, link callouts, grounding flags, clip copy, and pinned notice cleanly", async () => {
+    const user = userEvent.setup();
+    const copy = makeCopy();
+    const onPlayAt = vi.fn();
+    const onCopyText = vi.fn();
+    const { container } = render(
+      <GroundedCopyTray
+        copy={copy}
+        onPlayAt={onPlayAt}
+        onCopyText={onCopyText}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        /Your show notes are pinned\. Accepting bullets saves them/i,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Link callout")).toBeInTheDocument();
+    expect(
+      screen.getByText("Number '99%' does not appear in the transcript."),
+    ).toBeInTheDocument();
+
+    // Timestamp jumps/plays at the bullet's exact second.
+    await user.click(screen.getByRole("button", { name: "Play from 1:00" }));
+    expect(onPlayAt).toHaveBeenCalledWith(60);
+
+    // Ungrounded bullet's Accept button is disabled with explanation and does not trigger accept.
+    const badCard = screen
+      .getByText("Sponsored by FakeCorp with 99% off.")
+      .closest("li");
+    expect(badCard).not.toBeNull();
+    const badAccept = within(badCard as HTMLElement).getByRole("button", {
+      name: "Accept",
+    });
+    expect(badAccept).toBeDisabled();
+    await user.click(badAccept);
+    expect(copy.accept).not.toHaveBeenCalled();
+
+    // Rejecting the ungrounded bullet works.
+    await user.click(
+      within(badCard as HTMLElement).getByRole("button", { name: "Reject" }),
+    );
+    expect(copy.reject).toHaveBeenCalledWith(["sn_bad"]);
+
+    // Accept all grounded batches all grounded pending bullets + clip copy.
+    await user.click(
+      screen.getByRole("button", { name: "Accept all grounded (3)" }),
+    );
+    expect(copy.accept).toHaveBeenCalledWith([
+      "sn_good",
+      "sn_link",
+      "cc_pending",
+    ]);
+
+    // Check grounding button triggers recheck.
+    await user.click(screen.getByRole("button", { name: "Check grounding" }));
+    expect(copy.recheck).toHaveBeenCalledTimes(1);
+
+    // Accepted clip copy offers one-click Copy post.
+    await user.click(screen.getByRole("button", { name: "Copy post" }));
+    expect(onCopyText).toHaveBeenCalledWith(
+      "Noise floor checklist\n\nCheck the studio noise checklist before hitting record.",
+      "clip copy",
+    );
+
+    await expectNoA11yViolations(container);
+  });
+
+  it("hides the grounded copy tray for non-host links in FeedSection", () => {
+    const copy = makeCopy();
+    const served = serve(READY);
+    const { rerender } = render(
+      <FeedSection
+        view={served.view}
+        itemXml={served.itemXml}
+        access="editor"
+        onAction={vi.fn()}
+        onOpenSource={vi.fn()}
+        groundedCopy={copy}
+      />,
+    );
+    expect(
+      screen.queryByRole("heading", {
+        name: "Proposed show notes and clip copy",
+      }),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <FeedSection
+        view={served.view}
+        itemXml={served.itemXml}
+        access="host"
+        onAction={vi.fn()}
+        onOpenSource={vi.fn()}
+        groundedCopy={copy}
+      />,
+    );
+    expect(
+      screen.getByRole("heading", {
+        name: "Proposed show notes and clip copy",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("loads proposals via useGroundedCopy, accepts them, and refreshes the feed listing", async () => {
+    const user = userEvent.setup();
+    const afterAccept: GroundedCopyList = {
+      ...SAMPLE_LIST,
+      show_notes: SAMPLE_LIST.show_notes.map((n) =>
+        n.id === "sn_good" ? { ...n, status: "accepted" } : n,
+      ),
+    };
+    vi.spyOn(api, "loadGroundedCopy").mockResolvedValue(SAMPLE_LIST);
+    const decideSpy = vi.spyOn(api, "decideGroundedCopy").mockResolvedValue({
+      decision: {
+        accepted_ids: ["sn_good"],
+        rejected_ids: [],
+        notes_pinned: true,
+        intro_pinned: false,
+        feed_notes_html: "<p>Notes</p>",
+      },
+      groundedCopy: afterAccept,
+      feed: serve(READY),
+    });
+    const onFeedUpdated = vi.fn();
+
+    render(<HookHarness projectPath="/tmp/ep" onFeedUpdated={onFeedUpdated} />);
+
+    const goodCard = (
+      await screen.findByText(
+        "Tested 3 studio microphones and cut background noise by 40%.",
+      )
+    ).closest("li");
+    expect(goodCard).not.toBeNull();
+    await user.click(
+      within(goodCard as HTMLElement).getByRole("button", { name: "Accept" }),
+    );
+
+    await waitFor(() => {
+      expect(decideSpy).toHaveBeenCalledWith("/tmp/ep", {
+        accept_ids: ["sn_good"],
+      });
+      expect(onFeedUpdated).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getByText("Reviewed show notes (1)")).toBeInTheDocument();
+  });
+
+  it("shows accepted Highlights and Links mentioned in FeedListing when unpinned, and keeps pinned notes intact", () => {
+    const acceptedList: GroundedCopyList = {
+      ...SAMPLE_LIST,
+      show_notes: SAMPLE_LIST.show_notes.map((n) =>
+        n.id === "sn_good" || n.id === "sn_link"
+          ? { ...n, status: "accepted" }
+          : n,
+      ),
+      notes_pinned: false,
+    };
+    const copy = makeCopy({ data: acceptedList });
+    const unpinned = serve(READY);
+    const { rerender } = render(
+      <FeedSection
+        view={unpinned.view}
+        itemXml={unpinned.itemXml}
+        access="host"
+        onAction={vi.fn()}
+        onOpenSource={vi.fn()}
+        groundedCopy={copy}
+      />,
+    );
+    const listing = screen.getByRole("article", {
+      name: "How it will look in a podcast app",
+    });
+    expect(within(listing).getByText("Highlights")).toBeInTheDocument();
+    expect(within(listing).getByText("Links mentioned")).toBeInTheDocument();
+    expect(
+      within(listing).getByText(
+        "Tested 3 studio microphones and cut background noise by 40%.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(listing).getByText(
+        "Acoustic checklist link at sharecut.studio/guide.",
+      ),
+    ).toBeInTheDocument();
+
+    // When item.notes is pinned, FeedListing keeps the pinned notes text untouched.
+    const pinnedView = {
+      ...unpinned.view,
+      item: {
+        ...unpinned.view.item,
+        "item.notes": {
+          value: "Host custom pinned show notes.",
+          source: {
+            kind: "pinned" as const,
+            by: "person" as const,
+            drifted: true,
+          },
+        },
+      },
+    };
+    rerender(
+      <FeedSection
+        view={pinnedView}
+        itemXml={unpinned.itemXml}
+        access="host"
+        onAction={vi.fn()}
+        onOpenSource={vi.fn()}
+        groundedCopy={copy}
+      />,
+    );
+    expect(
+      within(listing).getByText("Host custom pinned show notes."),
+    ).toBeInTheDocument();
+    expect(within(listing).queryByText("Highlights")).not.toBeInTheDocument();
+    expect(
+      within(listing).queryByText("Links mentioned"),
+    ).not.toBeInTheDocument();
+  });
+});

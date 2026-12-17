@@ -157,7 +157,14 @@ export {
   startBounceJob,
   startExportJob,
 } from "./api/exportJobs";
-export { loadFeed, sendFeedEdit, sendFeedWrite } from "./api/feed";
+export {
+  decideGroundedCopy,
+  loadFeed,
+  loadGroundedCopy,
+  recheckGroundedCopy,
+  sendFeedEdit,
+  sendFeedWrite,
+} from "./api/feed";
 export type {
   HistoryPreview,
   HistoryTarget,
