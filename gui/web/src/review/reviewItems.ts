@@ -405,15 +405,20 @@ function entryOf(
   const target = firstId ? eligibleWords?.get(firstId) : undefined;
   const risk = riskOf(edit);
   const agentSlug = edit.type === "command" ? agentSlugOf(edit.author) : null;
-  const agent = agentSlug === null ? undefined : agentDisplayName(agentSlug);
+  const agent =
+    agentSlug === null
+      ? undefined
+      : { slug: agentSlug, name: agentDisplayName(agentSlug) };
   const notes =
     edit.type === "command"
       ? [
-          ...(edit.changes_since
-            ? [
-                `The episode changed since this was proposed (${plural(edit.changes_since, "edit", "edits")}).`,
-              ]
-            : []),
+          ...(edit.changes_since === null
+            ? ["The episode changed since this was proposed."]
+            : edit.changes_since
+              ? [
+                  `The episode changed since this was proposed (${plural(edit.changes_since, "edit", "edits")}).`,
+                ]
+              : []),
           ...(edit.overrides_audio_checks ? ["Overrides audio checks."] : []),
         ]
       : [];
@@ -468,7 +473,7 @@ function entryOf(
             }
           : {}),
         ...(edit.why ? { why: edit.why } : {}),
-        ...(agent ? { suggestedBy: agent } : {}),
+        ...(agent ? { suggestedBy: agent.name } : {}),
         ...(notes.length ? { notes } : {}),
         ...(first
           ? {

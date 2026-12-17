@@ -1,6 +1,6 @@
 # Episode project format
 
-**Canonical spec:** [episode-format-v2.md](episode-format-v2.md) (version `2.20`. Versions `2.0` through `2.19` open and are saved as `2.20`. The `podcast episode upgrade` command copies those workspaces to new `2.20` ones).
+**Canonical spec:** [episode-format-v2.md](episode-format-v2.md) (version `2.20`. Versions `2.0` through `2.19` open and are saved as `2.20`. The `podcast episode upgrade` command copies those workspaces to new `2.20` ones). Version `2.20` is additive (`editorial.edit_decisions[].command_proposal`, written only for a held agent command, #3125). A build older than `2.20` refuses a file this build saved, even when it holds no held command.
 
 Primary file: `episode.sharecut` in the episode workspace directory.
 

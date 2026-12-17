@@ -61,7 +61,7 @@ from podcast_mcp.services.document.boundary import (
     TrimBoundaryTarget,
     boundary_context,
 )
-from podcast_mcp.services.document_sync import DocumentSyncService
+from podcast_mcp.services.document_sync import DocumentSyncService, proposals
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.handlers import proposals as proposal_handlers
 from podcast_mcp.services.document_sync.projection_delta import split
@@ -815,9 +815,11 @@ CASES: dict[str, Case] = {
             "command_type": "RenameProject",
             "proposed_command_id": "held",
             "payload": {"name": "renamed"},
-            "summary": "Rename the project",
         },
-        seams=lambda mp: mp.setattr(proposal_handlers, "agent_slug_of", lambda _author: "agent"),
+        seams=lambda mp: (
+            mp.setattr(proposal_handlers, "agent_slug_of", lambda _author: "agent"),
+            mp.setattr(proposals, "hold_rewrite", lambda command, gate: (command, gate)),
+        ),
     ),
     "ProposeDucking": Case(lambda r, t: {"track_ids": [t.track]}, roles=NON_DIALOGUE),
     "ProposeEnvelope": Case(

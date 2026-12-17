@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+import logging
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -18,43 +19,42 @@ from podcast_mcp.models.actor import (
 )
 from podcast_mcp.models.agent_policy import Verdict
 from podcast_mcp.project.history.session import mutation_epilogue
-from podcast_mcp.services.document import EditService
 from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.commands import (
+    PROGRAMMATIC_COMMAND,
     DocumentCommand,
     DocumentCommandType,
     TrustedCommandContext,
 )
 from podcast_mcp.services.document_sync.edit_handler_results import HeldEditSummary
-from podcast_mcp.services.document_sync.errors import DocumentConflictError
+from podcast_mcp.services.document_sync.expected_file import check_expected_file
 from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.services.document_sync.policy import Gate, agent_reads_its_own_column
-from podcast_mcp.services.document_sync.registry import COMMANDS
 from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 
 if TYPE_CHECKING:
     from podcast_mcp.services.document_sync import service_results as sr
     from podcast_mcp.services.document_sync.service import DocumentSyncService
 
-DECIDING_COMMANDS = frozenset({"ApproveEdits", "RejectEdits", "ApplySuggestedActions"})
+log = logging.getLogger(__name__)
+
+DECIDING_COMMANDS = frozenset({"ApproveEdits", "RejectEdits"})
 
 
 def hold_rewrite(command: DocumentCommand, gate: Gate) -> tuple[DocumentCommand, Gate]:
+    if command.type == "ProposeCommand":
+        raise CodedPermissionError(
+            "only the gate holds an agent command for the host", code="actor_not_permitted"
+        )
     if gate.verdict is not Verdict.HOLD:
         return command, gate
-    payload = dict(validate_payload(command.type, command.payload))
-    summary = COMMANDS[command.type].describe(payload)
     held = replace(
         command,
         type="ProposeCommand",
         payload={
             "command_type": command.type,
             "proposed_command_id": command.command_id,
-            "payload": payload,
-            "summary": summary.text,
-            "span": list(summary.span) if summary.span else None,
-            "track_ids": list(summary.track_ids),
-            "overrides_audio_checks": payload.get("override_audio_checks") is True,
+            "payload": dict(validate_payload(command.type, command.payload)),
         },
     )
     return held, replace(gate, verdict=Verdict.ALLOW)
@@ -63,22 +63,16 @@ def hold_rewrite(command: DocumentCommand, gate: Gate) -> tuple[DocumentCommand,
 def audit_outcome(result: Mapping[str, Any]) -> Literal["applied", "unchanged", "held"]:
     if result.get("status") == "held":
         return "held"
-    return "unchanged" if result.get("unchanged") is True else "applied"
+    if result.get("unchanged") is True or result.get("approved_ids") == []:
+        return "unchanged"
+    return "applied"
 
 
-def leave_agent_items_to_the_host(command: DocumentCommand, project: EpisodeProject) -> None:
+def leave_held_commands_to_the_host(command: DocumentCommand, project: EpisodeProject) -> None:
     if command.type not in DECIDING_COMMANDS:
         return
-    agent_ids = {e.id for e in project.edit_decisions if agent_slug_of(e.author) is not None}
-    named = command.payload.get("ids")
-    if named is None and command.type == "ApplySuggestedActions":
-        if agent_ids:
-            command.payload = {
-                **command.payload,
-                "ids": [e.id for e in project.edit_decisions if e.id not in agent_ids],
-            }
-        return
-    if agent_ids.intersection(map(str, named or [])):
+    held = {e.id for e in project.edit_decisions if e.command_proposal is not None}
+    if held.intersection(map(str, command.payload.get("ids") or [])):
         raise CodedPermissionError(
             "the host decides edits an agent proposed", code="host_decides_agent_proposals"
         )
@@ -128,10 +122,34 @@ def hold_for_test(
         return svc.submit(command, actor=actor)
 
 
-def approve_proposals(
+def approve_held(
     svc: DocumentSyncService,
     command: DocumentCommand,
     *,
+    actor: SubmitActor,
+    intent: Intent | None,
+    trusted_context: TrustedCommandContext,
+) -> Mapping[str, Any] | None:
+    from podcast_mcp.services.document_sync.service import _file_wire, existing_document_command
+
+    with svc._project_ownership():
+        store = svc._existing_store()
+        if not approves_commands(command, actor, svc.ws.project) or (
+            store is not None and existing_document_command(store, command) is not None
+        ):
+            return None
+        check_expected_file(
+            command.expected_file,
+            _file_wire(svc.ws.loaded_file_revision),
+            project_path=svc.ws.path,
+        )
+        command.expected_file = None
+        return _approve_each(svc, command, actor, intent, trusted_context)
+
+
+def _approve_each(
+    svc: DocumentSyncService,
+    command: DocumentCommand,
     actor: SubmitActor,
     intent: Intent | None,
     trusted_context: TrustedCommandContext,
@@ -145,19 +163,23 @@ def approve_proposals(
     before = {e.id for e in project.edit_decisions}
     report = _Report()
 
-    def submit(inner: DocumentCommand) -> Mapping[str, Any]:
+    def submit(
+        inner: DocumentCommand, context: TrustedCommandContext, credit: str | None = None
+    ) -> Mapping[str, Any]:
         return _result_of(
             svc._submit(
                 inner,
                 actor=actor,
                 intent=intent,
                 audience="host",
-                trusted_context=trusted_context,
+                trusted_context=context,
                 include_snapshot=False,
+                wait_for_room_tone=False,
+                credit=credit,
             )
         )
 
-    for number, run in enumerate(_runs([e for e in project.edit_decisions if e.id in requested])):
+    for run in _runs([e for e in project.edit_decisions if e.id in requested]):
         if run[0].command_proposal is None:
             result = submit(
                 DocumentCommand(
@@ -166,9 +188,10 @@ def approve_proposals(
                     client_id=command.client_id,
                     role=command.role,
                     client_seq=None,
-                    command_id=f"{command.command_id}:{number}",
+                    command_id=f"{command.command_id}:{run[0].id}",
                     causation_id=command.command_id,
-                )
+                ),
+                trusted_context,
             )
             report.count += int(result.get("count") or 0)
             report.held += result.get("held") or []
@@ -177,7 +200,7 @@ def approve_proposals(
                 if key in result:
                     report.asked.setdefault(key, result[key])
         else:
-            _replay_held(svc, run[0], command, submit, report)
+            _replay_held(run[0], command, submit, report)
     after = {e.id for e in svc.ws.project.edit_decisions}
     stayed = {h["id"] for h in report.held} | set(report.asked.get("confirm_ids") or [])
     decided: dict[str, Any] = {
@@ -193,34 +216,54 @@ def approve_proposals(
 
 
 def _replay_held(
-    svc: DocumentSyncService,
     item: EditDecision,
     command: DocumentCommand,
-    submit: Any,
+    submit: Callable[..., Mapping[str, Any]],
     report: _Report,
 ) -> None:
     proposal = item.command_proposal
     assert proposal is not None
+
+    def stays(reason: str, code: str) -> None:
+        report.held.append(
+            {"id": item.id, "label": proposal.summary, "reason": reason, "code": code}
+        )
+
+    if verdict("host_agent", proposal.command_type) is not Verdict.HOLD:
+        stays(
+            f"{proposal.command_type} is not a command the host holds for agents",
+            "command_not_held",
+        )
+        return
     inner = DocumentCommand(
         type=cast(DocumentCommandType, proposal.command_type),
         payload=dict(proposal.payload),
         client_id=command.client_id,
         role=command.role,
         client_seq=None,
-        command_id=f"{proposal.proposed_command_id}:approved",
+        command_id=f"{command.command_id}:{item.id}",
         causation_id=command.command_id,
     )
     proposer = HostAgent(
         AgentSlug(agent_slug_of(item.author) or DEFAULT_AGENT_SLUG), command.client_id
     )
+    settled: list[bool] = []
     try:
-        with acting_as(proposer), mutation_epilogue(lambda p: settle_command(p, item.id)):
-            submit(inner)
-    except (DocumentConflictError, CodedValueError) as exc:
-        report.held.append(
-            {"id": item.id, "label": proposal.summary, "reason": str(exc), "code": exc.code}
+        with (
+            acting_as(proposer),
+            mutation_epilogue(lambda p: settled.append(settle_command(p, item.id))),
+        ):
+            result = submit(inner, PROGRAMMATIC_COMMAND, item.author)
+    except Exception as exc:
+        log.warning("held command %s could not be replayed", item.id, exc_info=True)
+        stays(str(exc), getattr(exc, "code", "replay_failed"))
+        return
+    if True not in settled:
+        first: Mapping[str, Any] = next(iter(result.get("held") or []), {})
+        stays(
+            first.get("reason") or "the command changed nothing, so the item stays to be rejected",
+            first.get("code") or "replay_not_applied",
         )
         return
     report.count += 1
-    if any(e.id == item.id for e in svc.ws.project.edit_decisions):
-        EditService(svc.ws).settle_command(item.id)
+    report.held += result.get("held") or []

@@ -11637,11 +11637,6 @@
             "title": "Command Type",
             "type": "string"
           },
-          "overrides_audio_checks": {
-            "default": false,
-            "title": "Overrides Audio Checks",
-            "type": "boolean"
-          },
           "payload": {
             "additionalProperties": true,
             "description": "The held command's own payload, checked at hold time.",
@@ -11653,41 +11648,11 @@
             "minLength": 1,
             "title": "Proposed Command Id",
             "type": "string"
-          },
-          "span": {
-            "anyOf": [
-              {
-                "maxItems": 2,
-                "minItems": 2,
-                "prefixItems": [
-                  {
-                    "type": "number"
-                  },
-                  {
-                    "type": "number"
-                  }
-                ],
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Timeline seconds the held command covers, when it has a span.",
-            "title": "Span"
-          },
-          "track_ids": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Track Ids",
-            "type": "array"
           }
         },
         "required": [
           "command_type",
-          "proposed_command_id",
-          "summary"
+          "proposed_command_id"
         ],
         "title": "ProposeCommandPayload",
         "type": "object"

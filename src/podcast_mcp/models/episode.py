@@ -54,6 +54,7 @@ from podcast_mcp.models.pending_ops import (
     DuckingProposal,
     EditTimebase,
     EnvelopeProposal,
+    command_proposal_matches_type,
 )
 from podcast_mcp.models.project_format import (
     SUPPORTED_PROJECT_VERSION,
@@ -820,12 +821,7 @@ class EditDecision(BaseModel):
     _serialize_triage = model_serializer(mode="wrap")(
         lambda self, handler: serialize_edit_triage(self, handler)
     )
-
-    @model_validator(mode="after")
-    def _command_proposal_matches_type(self) -> EditDecision:
-        if (self.type == EditDecisionType.COMMAND) != (self.command_proposal is not None):
-            raise ValueError("command_proposal is set if and only if type is command")
-        return self
+    _command_proposal_matches_type = model_validator(mode="after")(command_proposal_matches_type)
 
 
 class CommentActionItem(BaseModel):

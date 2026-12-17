@@ -5,11 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
-from podcast_mcp.edits.command_proposals import (
-    APPROVE_OPERATION,
-    PROPOSE_OPERATION,
-    settle_command,
-)
+from podcast_mcp.edits.command_proposals import PROPOSE_OPERATION
 from podcast_mcp.edits.command_proposals import (
     propose_command as domain_propose_command,
 )
@@ -159,14 +155,4 @@ class PendingOpsServiceMixin:
             ),
             operation=PROPOSE_OPERATION,
             params={"command_type": command_type},
-        )
-
-    def settle_command(self, edit_id: str) -> bool:
-        return bool(
-            self._mutate_op(
-                "approve command",
-                lambda p: settle_command(p, edit_id),
-                operation=APPROVE_OPERATION,
-                params={"id": edit_id},
-            )
         )

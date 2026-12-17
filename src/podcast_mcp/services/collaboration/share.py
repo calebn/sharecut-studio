@@ -1623,7 +1623,7 @@ def sanitize_guest_project_view(
             if isinstance(row, dict)
             else row
             for row in out["pending_edits"]
-            if not (isinstance(row, dict) and str(row.get("author") or "").startswith("agent:"))
+            if not (isinstance(row, dict) and row.get("type") == "command")
         ]
     if "render_status" in out:
         out["render_status"] = _sanitize_guest_render_status(out.get("render_status"))

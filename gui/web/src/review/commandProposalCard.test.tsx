@@ -35,7 +35,7 @@ describe("a held agent command in the Review Queue", () => {
   it("lists as a proposal credited to the agent", () => {
     const { item, content } = entryOf();
     expect(item.kind).toBe("proposal");
-    expect(item.agent).toBe("Claude Code");
+    expect(item.agent).toEqual({ slug: "claude-code", name: "Claude Code" });
     expect(content.card.title).toBe("Silence the intro music");
     expect(content.card.suggestedBy).toBe("Claude Code");
     expect(content.card.change).toEqual({ start: 12, end: 15 });
@@ -43,7 +43,10 @@ describe("a held agent command in the Review Queue", () => {
   });
 
   it("names an unknown agent plainly", () => {
-    expect(entryOf({ author: "agent:other-tool" }).item.agent).toBe("Agent");
+    expect(entryOf({ author: "agent:other-tool" }).item.agent).toEqual({
+      slug: "other-tool",
+      name: "Agent",
+    });
   });
 
   it("warns when the episode changed since the proposal and when it overrides audio checks", () => {
@@ -54,6 +57,12 @@ describe("a held agent command in the Review Queue", () => {
     expect(content.card.notes).toEqual([
       "The episode changed since this was proposed (2 edits).",
       "Overrides audio checks.",
+    ]);
+  });
+
+  it("says the episode changed without a count when the count is unknown", () => {
+    expect(entryOf({ changes_since: null }).content.card.notes).toEqual([
+      "The episode changed since this was proposed.",
     ]);
   });
 
@@ -118,5 +127,36 @@ describe("a held agent command in the Review Queue", () => {
     expect(
       screen.getByRole("button", { name: "Approve from Cursor" }),
     ).toBeInTheDocument();
+  });
+
+  it("keeps two unknown agents in separate approve-all batches", async () => {
+    const entries = reviewEntriesOf([
+      held({ id: "cmd_1", author: "agent:tool-a" }),
+      held({ id: "cmd_2", author: "agent:tool-b", timeline_start: 20 }),
+    ]);
+    const onBulkIds = vi.fn();
+    render(
+      <ReviewQueue
+        items={entries.map((e) => e.item)}
+        content={(item) => {
+          const found = entries.find((e) => e.item.id === item.id);
+          if (!found) throw new Error("unknown item");
+          return found.content;
+        }}
+        selectedId={null}
+        filter="all"
+        onFilter={vi.fn()}
+        onSelect={vi.fn()}
+        onVerb={vi.fn()}
+        onKeep={vi.fn()}
+        onBulkIds={onBulkIds}
+      />,
+    );
+    const buttons = screen.getAllByRole("button", {
+      name: "Approve from Agent",
+    });
+    expect(buttons).toHaveLength(2);
+    await userEvent.click(buttons[1] as HTMLElement);
+    expect(onBulkIds).toHaveBeenCalledWith(["edit:cmd_2"]);
   });
 });

@@ -225,7 +225,7 @@ export interface PendingEditView {
   point_count?: number | null;
   command_type?: string;
   overrides_audio_checks?: boolean;
-  changes_since?: number;
+  changes_since?: number | null;
 }
 
 export type RestoreState =
