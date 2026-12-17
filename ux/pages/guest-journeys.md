@@ -299,7 +299,7 @@ flowchart TD
    "Room tone sent to the host. The host will choose whether to use it." or "Room tone
    sent. The host kept the earlier room tone." (the host's side, under the live room as soon as the bed is held and again on the ended card: "Ava recorded new room tone
    in this session. Your current room tone stays until you choose." with **Use new room tone**
-   and **Keep current**; neither is a failed save, so the guest sees no error and the poll
+   and **Keep current**, which disappears while the guest re-records and returns once the new tone is held; neither is a failed save, so the guest sees no error and the poll
    stops). A guest who switches microphones after recording the bed is asked in the
    same row, "You switched microphones. Record room tone again on this one?", with
    **Record again** and **Keep**; a new take on the other microphone is held for the host
