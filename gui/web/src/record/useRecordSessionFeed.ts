@@ -15,16 +15,6 @@ type Loaded = {
 
 const NONE: readonly RecordSessionSummary[] = [];
 
-/**
- * The host's record sessions for the open project, read while `enabled` and
- * again whenever `refreshKey` changes or `refresh` is called. Every read keeps
- * the last good answer on screen until a newer one lands, and an answer from a
- * superseded read is dropped. While an ended session still owes audio the list
- * is read again every few seconds, and while a room is open every ten, paused
- * while the tab is hidden; once nothing is owed or open (or a read fails with
- * neither) it stops, and it stops on unmount. A failed first
- * read shows nothing. Empty before the first answer and when `enabled` is false.
- */
 export function useRecordSessionFeed(
   projectPath: string | null,
   enabled: boolean,
