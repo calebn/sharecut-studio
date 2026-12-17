@@ -396,6 +396,10 @@ async def complete_record_upload_part(
     result: dict[str, Any] = dict(ack)
     if (result.get("newly_acked") or result.get("rearmed")) and meta.workspace is not None:
         await _land_after_ack(uploader, meta=meta, parsed_kind=parsed_kind, result=result)
+    elif meta.final and parsed_kind == UPLOAD_KIND_ROOM_TONE:
+        reason = _waiting_reason(uploader, meta=meta, parsed_kind=parsed_kind)
+        if reason is not None:
+            result["land_conflict_reason"] = reason
     return result
 
 
