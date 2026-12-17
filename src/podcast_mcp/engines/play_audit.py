@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig, mix_peak_ceiling_db
+from podcast_mcp.engines import audio_identity as identity
 from podcast_mcp.engines.bleed_restore import RESTORE_RENDER_REV
 from podcast_mcp.engines.clips_ops import MuteIndex, clips_for_track, crossfade_borrow_sec
 from podcast_mcp.engines.debleed_pipeline import debleed_payload
@@ -32,7 +33,6 @@ from podcast_mcp.util.hashing import short_digest
 from podcast_mcp.util.project_state import FileRevision, file_revision, project_state_lock
 from podcast_mcp.util.tracks import (
     dialogue_track_ids,
-    recording_audio_path,
     stem_path,
     tracks_with_audio,
 )
@@ -69,12 +69,20 @@ def track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effec
 
 
 def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: EffectiveConfig) -> str:
+    payload = track_audio_payload(project, track_id, defaults=defaults)
+    return short_digest(json.dumps(payload, sort_keys=True, separators=(",", ":")))
+
+
+def track_audio_payload(
+    project: EpisodeProject, track_id: str, *, defaults: EffectiveConfig, stable: bool = False
+) -> dict[str, Any]:
+    """A track's render inputs; ``stable`` drops revisions, edit ids, file stamps and absolute paths."""
     track = project.track_by_id(track_id)
     chain = next((c for c in project.processing_chains if c.track_id == track_id), None)
     env = project.volume_envelope_for(track_id)
     edits = [
         {
-            "id": e.id,
+            **({} if stable else {"id": e.id}),
             "start": e.start,
             "end": e.end,
             "type": e.type.value,
@@ -92,7 +100,9 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
     hole_joins = _clips_with_hole_blend(project, track_clips, mutes, defaults)
     for c in track_clips:
         if c.source_id not in media_by_source:
-            media_by_source[c.source_id] = _selected_media_identity(project, track, c)
+            media_by_source[c.source_id] = _selected_media_identity(
+                project, track, c, stable=stable
+            )
         clip_payload: dict[str, Any] = {
             "source_id": c.source_id,
             "media": media_by_source[c.source_id],
@@ -129,7 +139,7 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
             clip_payload["ignored_words"] = ignored_regions
         clips.append(clip_payload)
     payload: dict[str, Any] = {
-        "render_rev": RENDER_SEMANTICS_REV,
+        **({} if stable else {"render_rev": RENDER_SEMANTICS_REV}),
         "track_id": track_id,
         "timeline_empty": bool(track and track.timeline_empty),
         "gain_db": track.gain_db if track else 0.0,
@@ -138,7 +148,7 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
         "muted": False,
         "edits": edits,
         "clips": clips,
-        "media": _selected_media_identity(project, track) if not clips else None,
+        "media": _selected_media_identity(project, track, stable=stable) if not clips else None,
         "chain": chain.model_dump() if chain else None,
         "envelope": envelope_audio_payload(env),
     }
@@ -150,7 +160,7 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
         # curve, so stems hashed before the curve was read stay valid (#4922).
         payload["crossfade_curve"] = curve
     if any("timing" in clip for clip in clips) and (
-        hole_tone := _hole_room_tone_identity(project, track_id)
+        hole_tone := _hole_room_tone_identity(project, track_id, stable=stable)
     ):
         # Only a timing hole reads the pool or the bed, and only while one exists, so
         # stems hashed before either was a key input stay valid.
@@ -163,22 +173,31 @@ def _track_render_hash(project: EpisodeProject, track_id: str, *, defaults: Effe
         from podcast_mcp.engines.gate_fill import gate_fill_payload
 
         # Only while set, so stems hashed before gate fill existed stay valid.
-        payload["gate_fill"] = gate_fill_payload(project, track)
+        payload["gate_fill"] = (
+            identity.stable_gate_fill_payload(project, track)
+            if stable
+            else gate_fill_payload(project, track)
+        )
     if track is not None and (track.debleed is not None or track.debleed_disabled):
-        payload["debleed"] = debleed_payload(project, track)
+        payload["debleed"] = (
+            identity.stable_debleed_payload(project, track)
+            if stable
+            else debleed_payload(project, track)
+        )
     if any(c.auto_reduction and c.bleed_restore is not None for c in track_clips):
+        paths = identity.restore_media_paths(project, track_id, defaults=defaults)
         payload["bleed_restore_policy"] = {
             "revision": RESTORE_RENDER_REV,
-            "media": {
-                str(path): _media_revision(path)
-                for path in _restore_media_paths(project, track_id, defaults=defaults)
-            },
+            "media": identity.stable_media_map(project, paths)
+            if stable
+            else {str(path): _media_revision(path) for path in paths},
         }
-    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-    return short_digest(raw)
+    return payload
 
 
-def _hole_room_tone_identity(project: EpisodeProject, track_id: str) -> dict[str, Any] | None:
+def _hole_room_tone_identity(
+    project: EpisodeProject, track_id: str, *, stable: bool = False
+) -> dict[str, Any] | None:
     """The room-tone pool and recorded bed a timing hole of ``track_id`` fills from, None
     when it has neither."""
     from podcast_mcp.engines.room_tone import room_tone_pool_digest, room_tone_source_id
@@ -195,7 +214,11 @@ def _hole_room_tone_identity(project: EpisodeProject, track_id: str) -> dict[str
             except ValueError:
                 bed["path"] = source.path
             else:
-                bed.update(path=str(path), revision=_media_revision(path))
+                bed.update(
+                    identity.stable_media_identity(project, path)
+                    if stable
+                    else {"path": str(path), "revision": _media_revision(path)}
+                )
     pool = room_tone_pool_digest(project, track_id)
     return {"pool": pool, "bed": bed} if pool or bed else None
 
@@ -228,36 +251,6 @@ def _media_revision(path: Path) -> FileRevision | None:
         return None
 
 
-def _restore_media_paths(
-    project: EpisodeProject, track_id: str, *, defaults: EffectiveConfig
-) -> list[Path]:
-    from podcast_mcp.engines.debleed_pipeline import current_debleed_path
-    from podcast_mcp.engines.gate_fill import current_gate_fill_path
-
-    _ = defaults
-    paths = set()
-    for clip in clips_for_track(project, track_id):
-        paths.add(
-            recording_audio_path(project, track_id, clip.source_id, from_project=True).resolve()
-        )
-        for region in clip.mute_regions:
-            if region.fill is not None:
-                paths.add(
-                    recording_audio_path(
-                        project, track_id, region.fill.source_id, from_project=True
-                    ).resolve()
-                )
-    track = project.track_by_id(track_id)
-    if track is not None:
-        fill = current_gate_fill_path(project, track)
-        if fill is not None:
-            paths.add(fill.resolve())
-        debleed = current_debleed_path(project, track)
-        if debleed is not None:
-            paths.add(debleed.resolve())
-    return sorted(paths)
-
-
 @dataclass(frozen=True)
 class RenderDependencies:
     fingerprint: str
@@ -276,7 +269,7 @@ class RenderDependencies:
             (path, _media_revision(path))
             for path in sorted(
                 {
-                    *_restore_media_paths(project, track_id, defaults=defaults),
+                    *identity.restore_media_paths(project, track_id, defaults=defaults),
                     *(path.resolve() for path in paths),
                 }
             )
@@ -298,7 +291,7 @@ class RenderDependencies:
 
 
 def _selected_media_identity(
-    project: EpisodeProject, track: Track | None, clip: Clip | None = None
+    project: EpisodeProject, track: Track | None, clip: Clip | None = None, *, stable: bool = False
 ) -> dict[str, Any]:
     from podcast_mcp.engines.timeline_render import resolve_clip_audio_path
     from podcast_mcp.util.tracks import track_audio_path
@@ -312,6 +305,9 @@ def _selected_media_identity(
             else track_audio_path(project, track.id)
         )
         extra = {"audio_stream": 0} if has_several_audio_streams(path) else {}
+        if stable:
+            source_id = getattr(clip, "source_id", None)
+            return {**identity.stable_media_identity(project, path, source_id=source_id), **extra}
         return {"path": str(path), "revision": _media_revision(path), **extra}
     except (ValueError, OSError) as exc:
         return {"unresolved": type(exc).__name__, "source_id": getattr(clip, "source_id", None)}

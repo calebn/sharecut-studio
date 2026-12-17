@@ -14,10 +14,10 @@ from filelock import Timeout
 
 from podcast_mcp.edits.transcript_search import search_transcript
 from podcast_mcp.engines.audio import delay_frames
+from podcast_mcp.engines.audio_identity import restore_media_paths
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.media_probe import has_several_audio_streams
 from podcast_mcp.engines.play_audit import (
-    _restore_media_paths,
     clear_invalidations_if_current,
     premix_path,
     publish_stem,
@@ -597,7 +597,7 @@ class _PlayStems(_PlayCache):
             return
         try:
             sources = {
-                *_restore_media_paths(render_project, track_id, defaults=self._defaults),
+                *restore_media_paths(render_project, track_id, defaults=self._defaults),
                 recording_audio_path(render_project, track_id, None, from_project=True),
             }
             newest = max(path.stat().st_ctime_ns for path in sources)
