@@ -35,6 +35,7 @@ from podcast_mcp.util.asset_sources import (
 )
 from podcast_mcp.util.model_manifest import PinnedSnapshot, _byte_bar, download_pinned_snapshot
 from podcast_mcp.util.progress import CancelledProgress, progress_task
+from polling import wait_for
 from test_asset_sources import _Opener, _serve
 
 MIB = 1024 * 1024
@@ -923,6 +924,7 @@ def test_two_simultaneous_identical_requests_make_one_run(blocked_run) -> None:
     gate.set()
     assert results[0][0] is results[1][0]
     assert sorted(adopted for _, adopted in results) == [False, True]
+    assert wait_for(lambda: len(calls) >= 1, timeout=5.0)
     assert len(calls) == 1
 
 
