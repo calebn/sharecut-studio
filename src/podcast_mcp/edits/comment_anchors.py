@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Sequence
 
-from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.session_timeline import SessionTimeline, map_timeline_spans_over_clips
 from podcast_mcp.models import CommentSourceAnchor, EpisodeProject, TimelineComment, TrackRole
 from podcast_mcp.models.episode import RangeInterval
 from podcast_mcp.util.intervals import merge_intervals
@@ -40,7 +40,10 @@ def _collect_point_anchors(
     anchors: list[CommentSourceAnchor] = []
     seen: set[tuple[str, str | None, float]] = set()
     for tid in candidates:
-        spans = tl.lane_clip_spans(tid)
+        spans = sorted(
+            tl.lane_clip_spans(tid),
+            key=lambda s: (float(s.timeline_start), float(s.timeline_end)),
+        )
         # Half-open [timeline_start, timeline_end) prefers the incoming clip at an edit seam.
         chosen = next(
             (
@@ -104,24 +107,23 @@ def _collect_span_anchors(
                 if ov_end <= ov_start + _EPS:
                     continue
                 clip = clip_span.clip
-                for src_a, src_b, tl_a in clip.virtual_pieces():
-                    tl_p_end = clip.source_to_timeline(src_b)
-                    if tl_p_end is None:
-                        continue
-                    p_start = max(ov_start, tl_a)
-                    p_end = min(ov_end, tl_p_end)
-                    if p_end <= p_start + _EPS:
-                        continue
-                    mapped_s = (
-                        src_a if abs(p_start - tl_a) <= _EPS else clip.timeline_to_source(p_start)
+                for mapped_s, mapped_e in map_timeline_spans_over_clips(
+                    [clip], [(ov_start, ov_end)]
+                ):
+                    src_s = round(
+                        min(
+                            max(float(mapped_s), float(clip_span.source_start)),
+                            float(clip_span.source_end),
+                        ),
+                        6,
                     )
-                    mapped_e = (
-                        src_b if abs(p_end - tl_p_end) <= _EPS else clip.timeline_to_source(p_end)
+                    src_e = round(
+                        min(
+                            max(float(mapped_e), float(clip_span.source_start)),
+                            float(clip_span.source_end),
+                        ),
+                        6,
                     )
-                    if mapped_s is None or mapped_e is None:
-                        continue
-                    src_s = round(min(max(mapped_s, src_a), src_b), 6)
-                    src_e = round(min(max(mapped_e, src_a), src_b), 6)
                     if src_e <= src_s + _EPS:
                         continue
                     key = (tid, clip.source_id, src_s, src_e)
