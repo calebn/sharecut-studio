@@ -51,3 +51,22 @@ def replace_room_tone_bed_tool(
     if track_id is not None:
         payload["track_id"] = track_id
     return to_json(submit_host_command_result(project_path, "ReplaceRoomToneBed", payload))
+
+
+def keep_room_tone_bed_tool(project_path: str, session_id: str, participant_id: str) -> str:
+    """Keep the track's current room tone and leave a session's new bed unused, the answer to the ask.
+
+    A recorded or assigned bed is never swapped for a later session's bed on its own: landing holds
+    the new one until the host chooses. This keeps the current bed (``kept: true``); the project and
+    its History do not change, and the new bed stays in the record store, so
+    ``replace_room_tone_bed_tool`` can still give it to a track later. The reply says
+    ``kept: false`` with a ``reason`` of ``no_bed`` (nothing was recorded) or ``not_waiting``
+    (the bed already landed, or has not been held for the host).
+    """
+    return to_json(
+        submit_host_command_result(
+            project_path,
+            "KeepRoomToneBed",
+            {"session_id": session_id, "participant_id": participant_id},
+        )
+    )

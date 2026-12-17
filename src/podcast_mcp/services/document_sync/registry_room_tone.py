@@ -39,4 +39,13 @@ ROOM_TONE_COMMAND_SPECS: dict[str, CommandSpec] = {
         cli=named("podcast track room-tone replace"),
         agent=HOLD,
     ),
+    "KeepRoomToneBed": CommandSpec(
+        payload=p.KeepRoomToneBedPayload,
+        handler=edits.keep_room_tone_bed,
+        host_only_reason="answers the host's own record store, which a share link never reaches",
+        gui=GUI_SENT,
+        mcp=named("keep_room_tone_bed_tool"),
+        cli=named("podcast track room-tone keep"),
+        agent=HOLD,
+    ),
 }

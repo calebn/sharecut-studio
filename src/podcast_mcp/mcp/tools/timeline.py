@@ -10,6 +10,7 @@ from podcast_mcp.mcp.tools._chapter_tools import add_chapter_tool, update_chapte
 from podcast_mcp.mcp.tools._room_tone_tools import (
     clear_extracted_room_tone_bed_tool,
     extract_room_tone_bed_tool,
+    keep_room_tone_bed_tool,
     replace_room_tone_bed_tool,
 )
 from podcast_mcp.models import Clip, EditMode, FadeCurve
@@ -982,6 +983,7 @@ def register(mcp: MCPServer) -> None:
         extract_room_tone_bed_tool,
         clear_extracted_room_tone_bed_tool,
         replace_room_tone_bed_tool,
+        keep_room_tone_bed_tool,
         add_chapter_tool,
         update_chapter_tool,
         remove_chapter_tool,

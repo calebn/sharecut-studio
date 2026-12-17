@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Generic, TypeVar
@@ -11,15 +11,20 @@ from podcast_mcp.engines.room_tone import room_tone_source_id
 from podcast_mcp.models import EpisodeProject, Track
 from podcast_mcp.services.record.landing import room_land_lock, wav_pcm_info
 from podcast_mcp.services.record.landing_math import duration_s
+from podcast_mcp.services.record.landing_results import RoomToneAsk
 from podcast_mcp.services.record.landing_rollback import capture_prior
 from podcast_mcp.services.record.landing_room_tone import (
+    bed_replace_ask,
     is_session_bed,
+    room_tone_bed_owner,
     room_tone_bed_rel,
     room_tone_raw_rel,
 )
 from podcast_mcp.services.record.sessions import load_session_recovery_state
 from podcast_mcp.services.record.track_match import resolve_session_tracks
 from podcast_mcp.services.record.upload import (
+    ROOM_TONE_HELD_REASON,
+    ROOM_TONE_KEPT_REASON,
     ROOM_TONE_SEGMENT_INDEX,
     ROOM_TONE_TAKE_INDEX,
     RecordUploadService,
@@ -124,6 +129,61 @@ def replace_session_bed(
             raise
         landed()
         return SessionBedReplace(None, committed)
+
+
+def keep_session_bed(
+    project: EpisodeProject, *, session_id: str, participant_id: str
+) -> str | None:
+    """Tell landing the host keeps the track's bed: the refusal reason, or None once it is kept."""
+    sid, pid = session_id, participant_id
+    with operation(project_ref(project)), room_land_lock(project.workspace_path(), sid):
+        uploads = RecordUploadService(project)
+        row = next(iter(uploads.room_tone_status(session_id=sid, participant_id=pid)), None)
+        if row is None or not row.get("file_ack") or not row.get("file_sha256"):
+            return "no_bed"
+        reason = row.get("land_conflict_reason")
+        if reason == ROOM_TONE_KEPT_REASON:
+            return None
+        if reason != ROOM_TONE_HELD_REASON:
+            return "not_waiting"
+        uploads.mark_land_held(
+            session_id=sid,
+            participant_id=pid,
+            file_sha256=str(row["file_sha256"]),
+            reason=ROOM_TONE_KEPT_REASON,
+        )
+        return None
+
+
+def staged_bed_replace_ask(project: EpisodeProject, track_id: str, rel: str) -> bool:
+    """Whether accepting a staged bed at ``rel`` would swap a bed the host did not give up."""
+    owner = room_tone_bed_owner(rel)
+    return owner is not None and bed_replace_ask(
+        project, track_id, owner[0], owner[1], same_device=True
+    )
+
+
+def hold_staged_beds(
+    project: EpisodeProject, asked: Sequence[Mapping[str, str]]
+) -> list[RoomToneAsk]:
+    """Mark the staged beds an Accept left off the track as waiting for the host."""
+    uploads = RecordUploadService(project)
+    asks: list[RoomToneAsk] = []
+    for bed in asked:
+        owner = room_tone_bed_owner(bed["path"])
+        if owner is None:
+            continue
+        sid, pid = owner
+        row = next(iter(uploads.room_tone_status(session_id=sid, participant_id=pid)), None)
+        if row is not None and row.get("file_sha256"):
+            uploads.mark_land_held(
+                session_id=sid,
+                participant_id=pid,
+                file_sha256=str(row["file_sha256"]),
+                reason=ROOM_TONE_HELD_REASON,
+            )
+        asks.append({"session_id": sid, "participant_id": pid, "track_id": bed["track_id"]})
+    return asks
 
 
 def prior_bed_path(project: EpisodeProject, *, track_id: str, rel: str) -> str | None:

@@ -28,6 +28,7 @@ from podcast_mcp.project.store import ProjectStore, WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.document import HistoryService
+from podcast_mcp.services.record import landing_room_tone_beds
 from podcast_mcp.services.record.commands import RecordCommand
 from podcast_mcp.services.record.control import RecordControlService
 from podcast_mcp.services.record.landing import (
@@ -3180,14 +3181,13 @@ def test_missing_acked_room_tone_lands_only_with_registered_bed(
     assert beds_final[0]["land_failed"] is True
 
 
-def test_overlapping_sessions_room_tone_keep_own_verified_bytes(
+def test_overlapping_sessions_room_tone_hold_the_loser_and_keep_the_winners_bytes(
     minimal_project, sample_wav, tmp_workspace, monkeypatch
 ):
-    """Two sessions landing the same participant's room tone must not clobber
-    each other's raw bytes; each session's landed row keeps its own file."""
+    """Two sessions landing the same participant's room tone at once: the first to commit
+    keeps the track, the other is held for the host and its copy is not left in raw/."""
     from podcast_mcp.engines.room_tone import room_tone_source_id
     from podcast_mcp.engines.track_ids import slug_track_id
-    from podcast_mcp.services.record import landing
     from podcast_mcp.util.hashing import sha256_file
 
     _isolate()
@@ -3217,7 +3217,7 @@ def test_overlapping_sessions_room_tone_keep_own_verified_bytes(
 
     copied_event = threading.Event()
     resume_event = threading.Event()
-    real_copy_room_tone = landing.copy_room_tone
+    real_copy_room_tone = landing_room_tone_beds.copy_room_tone
 
     def _paced_copy_room_tone(project, acked, session_id, participant_id):
         rel = real_copy_room_tone(project, acked, session_id, participant_id)
@@ -3226,7 +3226,7 @@ def test_overlapping_sessions_room_tone_keep_own_verified_bytes(
             assert resume_event.wait(timeout=5), "test main thread never resumed session A"
         return rel
 
-    monkeypatch.setattr(landing, "copy_room_tone", _paced_copy_room_tone)
+    monkeypatch.setattr(landing_room_tone_beds, "copy_room_tone", _paced_copy_room_tone)
 
     result_a: dict[str, Any] = {}
 
@@ -3251,31 +3251,34 @@ def test_overlapping_sessions_room_tone_keep_own_verified_bytes(
 
     status_a = uploader.room_tone_status(session_id=room_a["session_id"])
     status_b = uploader.room_tone_status(session_id=room_b["session_id"])
-    assert status_a[0]["landed"] is True
+    assert status_a[0]["landed"] is False
     assert status_a[0]["land_failed"] is False
+    assert status_a[0]["land_conflict_reason"] == "room_tone_replace_needed"
     assert status_b[0]["landed"] is True
     assert status_b[0]["land_failed"] is False
 
     raw_room_tone = Path(ws.project.workspace_dir) / "raw" / "room-tone"
     bed_a = raw_room_tone / room_a["session_id"] / f"{HOST_PARTICIPANT_ID}.wav"
     bed_b = raw_room_tone / room_b["session_id"] / f"{HOST_PARTICIPANT_ID}.wav"
-    assert sha256_file(bed_a) == hash_a
+    assert not bed_a.exists()
     assert sha256_file(bed_b) == hash_b
+    assert hash_a != hash_b
     assert list(raw_room_tone.rglob("*.tmp")) == []
 
     track_id = slug_track_id(HOST_PARTICIPANT_ID)
     track = ws.project.track_by_id(track_id)
     assert track is not None and track.room_tone is not None
-    assert track.room_tone.path == f"raw/room-tone/{room_a['session_id']}/{HOST_PARTICIPANT_ID}.wav"
+    assert track.room_tone.path == f"raw/room-tone/{room_b['session_id']}/{HOST_PARTICIPANT_ID}.wav"
     src = next(s for s in ws.project.sources if s.id == room_tone_source_id(track_id))
     assert src.path == track.room_tone.path
+    assert [ask["session_id"] for ask in result_a["out"]["room_tone_asks"]] == [
+        room_a["session_id"]
+    ]
 
 
-def test_later_session_room_tone_does_not_rewrite_landed_bed(
+def test_later_session_room_tone_keeps_recorded_bed_and_asks(
     minimal_project, sample_wav, tmp_workspace, monkeypatch
 ):
-    """A later session's room-tone landing must not touch an earlier session's
-    already-landed bed on disk, only the track/source that owns the last commit."""
     from podcast_mcp.engines.track_ids import slug_track_id
     from podcast_mcp.util.hashing import sha256_file
 
@@ -3306,25 +3309,65 @@ def test_later_session_room_tone_does_not_rewrite_landed_bed(
 
     room_b = ShareService(ws).create_record_room()
     _consent_room(ws, room_b)
-    _ingest_bed(room_b["session_id"], 960)
-    RecordLandingService(ws).land(align=lambda _p: None)
+    hash_b = _ingest_bed(room_b["session_id"], 960)
+    copies: list[str] = []
+    real_copy = landing_room_tone_beds.copy_room_tone
 
-    track = ws.project.track_by_id(slug_track_id(HOST_PARTICIPANT_ID))
+    def _spy(project, acked, session_id, participant_id):
+        copies.append(session_id)
+        return real_copy(project, acked, session_id, participant_id)
+
+    monkeypatch.setattr(landing_room_tone_beds, "copy_room_tone", _spy)
+    landed_b = RecordLandingService(ws).land(align=lambda _p: None)
+
+    track_id = slug_track_id(HOST_PARTICIPANT_ID)
+    rel_a = f"raw/room-tone/{room_a['session_id']}/{HOST_PARTICIPANT_ID}.wav"
+    track = ws.project.track_by_id(track_id)
     assert track is not None and track.room_tone is not None
-    assert track.room_tone.path == f"raw/room-tone/{room_b['session_id']}/{HOST_PARTICIPANT_ID}.wav"
+    assert track.room_tone.path == rel_a
+    assert landed_b["room_tone_asks"] == [
+        {
+            "session_id": room_b["session_id"],
+            "participant_id": HOST_PARTICIPANT_ID,
+            "track_id": track_id,
+        }
+    ]
+    assert copies == []
+    root = Path(ws.project.workspace_dir) / "raw" / "room-tone"
+    assert not (root / room_b["session_id"] / f"{HOST_PARTICIPANT_ID}.wav").exists()
+    assert sha256_file(root / room_a["session_id"] / f"{HOST_PARTICIPANT_ID}.wav") == hash_a
 
     status_a = uploader.room_tone_status(session_id=room_a["session_id"])
     assert status_a[0]["landed"] is True
     assert status_a[0]["land_failed"] is False
+    held = uploader.room_tone_status(session_id=room_b["session_id"])[0]
+    assert held["landed"] is False
+    assert held["land_failed"] is False
+    assert held["land_conflict_reason"] == "room_tone_replace_needed"
 
-    bed_a = (
-        Path(ws.project.workspace_dir)
-        / "raw"
-        / "room-tone"
-        / room_a["session_id"]
-        / f"{HOST_PARTICIPANT_ID}.wav"
+    again = RecordLandingService(ws).land(align=lambda _p: None)
+    assert again["room_tone_asks"] == []
+    assert copies == []
+
+    stopped = RecordLandingService(ws).land_session()
+    assert stopped["conflicts"] == []
+    still = uploader.room_tone_status(session_id=room_b["session_id"])[0]
+    assert still["land_failed"] is False
+    assert still["land_conflict_reason"] == "room_tone_replace_needed"
+
+    from podcast_mcp.services.document.room_tone_bed import RoomToneBedService
+
+    reply = RoomToneBedService(ws).replace_room_tone_bed(
+        session_id=room_b["session_id"], participant_id=HOST_PARTICIPANT_ID
     )
-    assert sha256_file(bed_a) == hash_a
+    assert reply["replaced"] is True
+    track = ws.project.track_by_id(track_id)
+    assert track is not None and track.room_tone is not None
+    assert (
+        track.room_tone.path
+        == f"raw/room-tone/{room_b['session_id']}/{HOST_PARTICIPANT_ID}-{hash_b[:12]}.wav"
+    )
+    assert uploader.room_tone_status(session_id=room_b["session_id"])[0]["landed"] is True
 
 
 def test_segment_reack_during_project_commit_rolls_back_stale_clip(

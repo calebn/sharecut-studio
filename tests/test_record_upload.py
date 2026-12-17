@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import podcast_mcp.gui.routes.record_upload_http as upload_http
-import podcast_mcp.services.record.landing as landing_module
+import podcast_mcp.services.record.landing_room_tone_beds as beds_module
 from podcast_mcp.edits.record_placement import upsert_source
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import (
@@ -1230,7 +1230,7 @@ class _SentBed:
         self.sha = room.bed()["file_sha256"]
         real_land = RecordLandingService.land
         real_clear = RecordUploadService._clear_room_tone
-        real_copy = landing_module.copy_room_tone
+        real_copy = beds_module.copy_room_tone
 
         def land(service, **kwargs):
             self.lands += 1
@@ -1245,7 +1245,7 @@ class _SentBed:
             return real_copy(*args, **kwargs)
 
         monkeypatch.setattr(RecordLandingService, "land", land)
-        monkeypatch.setattr(landing_module, "copy_room_tone", copy)
+        monkeypatch.setattr(beds_module, "copy_room_tone", copy)
         monkeypatch.setattr(RecordUploadService, "_clear_room_tone", clear)
 
     def acked(self) -> Path:

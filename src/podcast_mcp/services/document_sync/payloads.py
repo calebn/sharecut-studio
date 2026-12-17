@@ -121,6 +121,9 @@ from podcast_mcp.services.document_sync.payloads_room_tone import (
     ExtractRoomToneBedPayload as ExtractRoomToneBedPayload,
 )
 from podcast_mcp.services.document_sync.payloads_room_tone import (
+    KeepRoomToneBedCommand as KeepRoomToneBedCommand,
+)
+from podcast_mcp.services.document_sync.payloads_room_tone import (
     ReplaceRoomToneBedCommand as ReplaceRoomToneBedCommand,
 )
 from podcast_mcp.services.document_sync.payloads_room_tone import (
@@ -1721,6 +1724,7 @@ DocumentCommandBody = Annotated[
     | ExtractRoomToneBedCommand
     | ClearExtractedRoomToneBedCommand
     | ReplaceRoomToneBedCommand
+    | KeepRoomToneBedCommand
     | ApplyAutoEditsCommand
     | ProposeTightenCommand
     | ApplyEditPlanCommand

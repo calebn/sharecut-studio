@@ -18,6 +18,7 @@ from podcast_mcp.services.record.landing_results import (
     DiscardTakeResult,
     LandMutation,
     LandResult,
+    RoomToneAsk,
 )
 from podcast_mcp.services.record.landing_rollback import PriorRegistration, prior_to_json
 from podcast_mcp.services.record.track_match import TrackMatch
@@ -34,6 +35,7 @@ FULL_ORDER = [
     "drift_ms",
     "drift",
     "deferred_rollbacks_pending",
+    "room_tone_asks",
 ]
 EMPTY_ORDER = [
     "session_id",
@@ -44,6 +46,7 @@ EMPTY_ORDER = [
     "drift_ms",
     "drift",
     "deferred_rollbacks_pending",
+    "room_tone_asks",
     "staged",
 ]
 ROWS = list[dict[str, Any]]
@@ -65,12 +68,13 @@ def test_module_shape():
     assert "from typing_extensions import TypedDict" in source
 
 
-def test_module_defines_only_the_four_types():
+def test_module_defines_only_the_five_types():
     tree = ast.parse(Path(results.__file__).read_text(encoding="utf-8"))
     assert [type(n) for n in tree.body] == [
         ast.ImportFrom,
         ast.ImportFrom,
         ast.ImportFrom,
+        ast.ClassDef,
         ast.ClassDef,
         ast.ClassDef,
         ast.ClassDef,
@@ -87,7 +91,13 @@ def test_module_defines_only_the_four_types():
         ("podcast_mcp.services.record.landing_rollback", [("PriorRegistration", None)]),
     ]
     names = [n.name for n in tree.body if isinstance(n, ast.ClassDef)]
-    assert names == ["LandResult", "DiscardTakeResult", "LandMutation", "DeferredLandItem"]
+    assert names == [
+        "RoomToneAsk",
+        "LandResult",
+        "DiscardTakeResult",
+        "LandMutation",
+        "DeferredLandItem",
+    ]
 
 
 def _annotations(module, wanted):
@@ -131,6 +141,7 @@ def test_hints_are_pinned():
         "drift_ms": float | None,
         "drift": ROWS,
         "deferred_rollbacks_pending": int | None,
+        "room_tone_asks": list[RoomToneAsk],
     }
     assert list(LandResult.__annotations__) == FULL_ORDER
     assert list(DiscardTakeResult.__annotations__) == [*FULL_ORDER, "discarded_take"]

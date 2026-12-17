@@ -24,7 +24,7 @@ from podcast_mcp.services.document import (
     CommentReplyResult,
 )
 from podcast_mcp.services.jobs import JobSnapshot
-from podcast_mcp.services.record import LandConflictEntry
+from podcast_mcp.services.record import LandConflictEntry, RoomToneAsk
 from podcast_mcp.util.host_platform import MediaTools, Transcription
 
 
@@ -351,6 +351,7 @@ class RecordLandResultSummary(BaseModel):
     drift_ms: float | None = None
     drift: list[dict[str, Any]]
     deferred_rollbacks_pending: int | None = None
+    room_tone_asks: list[RoomToneAsk] | None = None
     conflicts: list[LandConflictEntry] | None = None
 
 

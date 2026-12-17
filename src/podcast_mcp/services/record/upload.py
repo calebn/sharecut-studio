@@ -16,6 +16,22 @@ from typing import IO, Any, Literal, NamedTuple
 
 from podcast_mcp.models import EpisodeProject, record_artifacts_dir
 from podcast_mcp.services.record.state import ROOM_TONE_DURATION_SEC
+from podcast_mcp.services.record.upload_marks import (
+    ROOM_TONE_HELD_REASON as ROOM_TONE_HELD_REASON,
+)
+from podcast_mcp.services.record.upload_marks import (
+    ROOM_TONE_KEPT_REASON as ROOM_TONE_KEPT_REASON,
+)
+from podcast_mcp.services.record.upload_marks import (
+    ROOM_TONE_SEGMENT_INDEX as ROOM_TONE_SEGMENT_INDEX,
+)
+from podcast_mcp.services.record.upload_marks import (
+    ROOM_TONE_TAKE_INDEX as ROOM_TONE_TAKE_INDEX,
+)
+from podcast_mcp.services.record.upload_marks import (
+    ROOM_TONE_WAITING_REASONS,
+    LandMarks,
+)
 from podcast_mcp.services.record.upload_results import UploadFileRow, UploadPartAck, UploadStatus
 from podcast_mcp.services.record.upload_sweep import (
     pending_record_upload_bytes,
@@ -49,9 +65,6 @@ RECORD_UPLOAD_PENDING_QUOTA = 2 * RECORD_UPLOAD_MAX_ASSEMBLED
 RECORD_UPLOAD_COPY_CHUNK = 1024 * 1024
 UPLOAD_KIND_KEEPER = "keeper"
 UPLOAD_KIND_ROOM_TONE = "room_tone"
-# Reserved take so room-tone rows never collide with sequential keepers.
-ROOM_TONE_TAKE_INDEX = 2_147_483_647
-ROOM_TONE_SEGMENT_INDEX = 0
 # The one-minute bed plus slack for a late stop; sent as 30 s parts, so no part nears the part cap.
 ROOM_TONE_MAX_DURATION_SEC = ROOM_TONE_DURATION_SEC + 10
 ROOM_TONE_MAX_PCM_BYTES = KEEPER_SAMPLE_RATE * 2 * ROOM_TONE_MAX_DURATION_SEC
@@ -344,7 +357,7 @@ _NOTE_LAND_ROLLBACK_FAILURE_SQL = (
 )
 
 
-class RecordUploadStore:
+class RecordUploadStore(LandMarks):
     def __init__(self, db_path: Path, *, workspace_ref: WorkspaceRef | Path | None = None) -> None:
         self.db_path = db_path
         with open_store_operation(db_path, workspace_ref) as admitted:
@@ -651,88 +664,6 @@ class RecordUploadStore:
                     ROOM_TONE_TAKE_INDEX,
                 ),
             )
-
-    def mark_landed(
-        self,
-        *,
-        session_id: str,
-        take_index: int,
-        participant_id: str,
-        segment_index: int,
-        expected_sha256: str | None = None,
-    ) -> bool:
-        now = time.time_ns()
-        with store_access(self._workspace_ref, self._lock):
-            cursor = self._conn.execute(
-                """
-                UPDATE record_upload_files
-                SET landed_ns = ?, land_failed_ns = NULL, land_conflict_reason = NULL
-                WHERE session_id = ? AND take_index = ? AND participant_id = ?
-                  AND segment_index = ? AND (? IS NULL OR file_sha256 = ?)
-                """,
-                (
-                    now,
-                    session_id,
-                    take_index,
-                    participant_id,
-                    segment_index,
-                    expected_sha256,
-                    expected_sha256,
-                ),
-            )
-            return cursor.rowcount == 1
-
-    def rearm_room_tone(self, session_id: str, participant_id: str, file_sha256: str) -> bool:
-        with store_access(self._workspace_ref, self._lock):
-            cursor = self._conn.execute(
-                "UPDATE record_upload_files SET land_failed_ns = NULL, land_conflict_reason = NULL "
-                "WHERE session_id = ? AND take_index = ? AND participant_id = ? "
-                "AND segment_index = ? AND file_sha256 = ? AND acked_ns IS NOT NULL "
-                "AND landed_ns IS NULL AND land_failed_ns IS NOT NULL",
-                (
-                    session_id,
-                    ROOM_TONE_TAKE_INDEX,
-                    participant_id,
-                    ROOM_TONE_SEGMENT_INDEX,
-                    file_sha256,
-                ),
-            )
-            return cursor.rowcount == 1
-
-    def mark_land_failed(
-        self,
-        *,
-        session_id: str,
-        take_index: int,
-        participant_id: str,
-        segment_index: int,
-        expected_sha256: str | None = None,
-        reason: str | None = None,
-    ) -> bool:
-        now = time.time_ns()
-        with store_access(self._workspace_ref, self._lock):
-            cursor = self._conn.execute(
-                """
-                UPDATE record_upload_files
-                SET land_failed_ns = ?,
-                    landed_ns = NULL,
-                    land_conflict_reason = COALESCE(?, land_conflict_reason)
-                WHERE session_id = ? AND take_index = ? AND participant_id = ?
-                  AND segment_index = ? AND acked_ns IS NOT NULL
-                  AND (? IS NULL OR file_sha256 = ?)
-                """,
-                (
-                    now,
-                    reason,
-                    session_id,
-                    take_index,
-                    participant_id,
-                    segment_index,
-                    expected_sha256,
-                    expected_sha256,
-                ),
-            )
-            return cursor.rowcount == 1
 
     def file_row(
         self,
@@ -1452,6 +1383,18 @@ class RecordUploadService:
             participant_id=parse_participant_id(participant_id),
             segment_index=parse_upload_index(segment_index, name="segment_index"),
             expected_sha256=expected_sha256,
+            reason=reason,
+        )
+
+    def mark_land_held(
+        self, *, session_id: str, participant_id: str, file_sha256: str, reason: str
+    ) -> bool:
+        if reason not in ROOM_TONE_WAITING_REASONS:
+            raise RecordUploadError(f"not a held room-tone reason: {reason}")
+        return self._store.mark_land_held(
+            session_id=parse_session_id(session_id),
+            participant_id=parse_participant_id(participant_id),
+            file_sha256=file_sha256,
             reason=reason,
         )
 

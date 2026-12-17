@@ -5,6 +5,12 @@ from typing_extensions import TypedDict
 from podcast_mcp.services.record.landing_rollback import PriorRegistration
 
 
+class RoomToneAsk(TypedDict):
+    session_id: str
+    participant_id: str
+    track_id: str
+
+
 class LandResult(TypedDict):
     session_id: str
     clips: list[dict[str, Any]]
@@ -15,6 +21,7 @@ class LandResult(TypedDict):
     drift_ms: float | None
     drift: list[dict[str, Any]]
     deferred_rollbacks_pending: int | None
+    room_tone_asks: list[RoomToneAsk]
 
 
 class DiscardTakeResult(LandResult):

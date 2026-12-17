@@ -126,6 +126,10 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Use room tone from a session",
     tooltip: "Give this track the room tone a recording session kept",
   },
+  "daw.track.keepRoomTone": {
+    label: "Keep current room tone",
+    tooltip: "Keep this track's room tone and leave a new recording's unused",
+  },
   "daw.track.duckUnderSpeech": {
     label: "Duck music under speech",
     tooltip: "Lower every music track while people speak",
@@ -728,6 +732,7 @@ export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {
   trackInspector: "daw.track.setVolume",
   SourceCard: "daw.media.import",
   PrepareView: "daw.track.extractBleed",
+  RecordStage: "daw.room.pause",
   trackHeader: "daw.track.soloToggle",
   trackHeadersWell: "daw.track.deselectAll",
   "trackHeaders.soloChip": "daw.track.clearSolo",
@@ -752,7 +757,6 @@ export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {
   "home.help": "daw.ui.toggleCommandPalette",
   deliverShare: "daw.render.refreshMix",
   inviteSheet: "daw.share.manage",
-  RecordStage: "daw.room.pause",
   HostMcpDialog: "daw.mcp.connect",
   HelpDialog: "daw.help.diagnosticsBundle",
   "home.models": "daw.models.open",

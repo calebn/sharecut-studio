@@ -1,4 +1,4 @@
-"""Room-tone bed document command payloads: cut one from a track, take it off, or replace it."""
+"""Room-tone bed document command payloads: cut one from a track, take it off, replace it, or keep the current one."""
 
 from __future__ import annotations
 
@@ -33,6 +33,11 @@ class ReplaceRoomToneBedPayload(BaseModel):
     )
 
 
+class KeepRoomToneBedPayload(BaseModel):
+    session_id: str = Field(description="The record session that holds the room-tone bed.")
+    participant_id: str = Field(description="The participant who recorded that bed.")
+
+
 class ExtractRoomToneBedCommand(DocumentCommandEnvelope):
     type: Literal["ExtractRoomToneBed"] = "ExtractRoomToneBed"
     payload: ExtractRoomToneBedPayload
@@ -46,3 +51,8 @@ class ClearExtractedRoomToneBedCommand(DocumentCommandEnvelope):
 class ReplaceRoomToneBedCommand(DocumentCommandEnvelope):
     type: Literal["ReplaceRoomToneBed"] = "ReplaceRoomToneBed"
     payload: ReplaceRoomToneBedPayload
+
+
+class KeepRoomToneBedCommand(DocumentCommandEnvelope):
+    type: Literal["KeepRoomToneBed"] = "KeepRoomToneBed"
+    payload: KeepRoomToneBedPayload

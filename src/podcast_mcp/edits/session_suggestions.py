@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -40,6 +40,8 @@ from podcast_mcp.models import (
 from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
 
 SUGGESTION_STATUSES = ("pending", "skipped", "accepted")
+
+BedAsks = Callable[[EpisodeProject, str, str], bool]
 
 
 def session_suggestion_id(session_id: str) -> str:
@@ -373,12 +375,15 @@ def accept_session_suggestion(
     take_index: int | None = None,
     override_audio_checks: bool = False,
     defaults: EffectiveConfig,
+    bed_asks: BedAsks | None = None,
 ) -> dict[str, Any]:
     """Place a staged session on the timeline: an insert opens its span, a replace swaps a range.
 
     Both find their place again from the suggestion's anchors, so edits since staging move it
     with the audio. Dialogue tracks ripple; other tracks stay where they are and are named in
-    ``unmoved_track_ids``. ``take_index`` picks the take of a replace.
+    ``unmoved_track_ids``. ``take_index`` picks the take of a replace. An insert leaves a
+    room-tone bed off its track when ``bed_asks`` says the track's bed is the host's to give up,
+    and the caller's ``bed_asks`` records it.
     """
     row = find_session_suggestion(project, suggestion_id)
     _require_pending(row)
@@ -391,7 +396,7 @@ def accept_session_suggestion(
             defaults=defaults,
         )
     _require_no_take(row, take_index)
-    return _accept_insert(project, row, defaults=defaults)
+    return _accept_insert(project, row, defaults=defaults, bed_asks=bed_asks)
 
 
 def _require_no_take(row: SessionSuggestion, take_index: int | None) -> None:
@@ -428,7 +433,11 @@ def _insert_plan(project: EpisodeProject, row: SessionSuggestion) -> tuple[float
 
 
 def _accept_insert(
-    project: EpisodeProject, row: SessionSuggestion, *, defaults: EffectiveConfig
+    project: EpisodeProject,
+    row: SessionSuggestion,
+    *,
+    defaults: EffectiveConfig,
+    bed_asks: BedAsks | None = None,
 ) -> dict[str, Any]:
     at_sec, span = _insert_plan(project, row)
     ripple_ids = ripple_track_ids(project)
@@ -444,6 +453,8 @@ def _accept_insert(
     )
     placed = _place_takes(project, row.takes, at_sec)
     for bed in row.room_tone:
+        if bed_asks is not None and bed_asks(project, bed.track_id, bed.path):
+            continue
         place_room_tone(
             project,
             track_id=bed.track_id,

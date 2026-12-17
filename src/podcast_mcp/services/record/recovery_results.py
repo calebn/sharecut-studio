@@ -4,6 +4,8 @@ from typing import Any, Literal
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.services.record.landing_results import RoomToneAsk
+
 RecoveryStatus = Literal["incomplete", "sending", "received", "needs_attention", "not_recorded"]
 LandConflictMode = Literal["skip", "add", "replace"]
 
@@ -35,4 +37,5 @@ class SessionLandResult(TypedDict):
     drift_ms: float | None
     drift: list[dict[str, Any]]
     deferred_rollbacks_pending: int | None
+    room_tone_asks: list[RoomToneAsk]
     conflicts: list[LandConflictEntry]

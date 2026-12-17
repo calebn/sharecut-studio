@@ -545,6 +545,12 @@ def replace_room_tone_bed(ws: ProjectWorkspace, p: dict[str, Any]) -> RoomToneBe
     )
 
 
+def keep_room_tone_bed(ws: ProjectWorkspace, p: dict[str, Any]) -> RoomToneBedReply:
+    return RoomToneBedService(ws).keep_room_tone_bed(
+        session_id=p["session_id"], participant_id=p["participant_id"]
+    )
+
+
 def apply_auto_edits(ws: ProjectWorkspace, p: dict[str, Any]) -> ApplyAutoEditsResult:
     return {"operation": "apply_auto_edits", "applied_count": EditService(ws).apply_auto()}
 

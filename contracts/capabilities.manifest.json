@@ -1027,6 +1027,36 @@
       }
     },
     {
+      "id": "daw.track.keepRoomTone",
+      "label": "Keep current room tone",
+      "effect": "session",
+      "service": "RoomToneBedService (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "editStageTrackInspector"
+      ],
+      "surfaces": {
+        "command": "track.keepRoomTone",
+        "gui": [
+          "trackInspector",
+          "RecordStage"
+        ],
+        "mcp": [
+          "keep_room_tone_bed_tool"
+        ],
+        "cli": "podcast track room-tone keep",
+        "skill": "podcast-record-session"
+      },
+      "omit": {
+        "keyboard_reason": "Host action in the track inspector and on the session card; also MCP and CLI"
+      },
+      "tooltip": "Keep this track's room tone and leave a new recording's unused",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.track.duckUnderSpeech",
       "label": "Duck music under speech",
       "effect": "project",

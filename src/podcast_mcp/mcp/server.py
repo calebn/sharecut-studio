@@ -248,6 +248,7 @@ from podcast_mcp.mcp.tools.timeline import (  # noqa: E402, F401
     fade_joins_tool,
     fill_with_room_tone_tool,
     insert_gap_tool,
+    keep_room_tone_bed_tool,
     list_applied_edits_tool,
     list_chapters_tool,
     list_clips_tool,

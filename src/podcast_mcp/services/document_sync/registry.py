@@ -112,6 +112,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
         "ExtractRoomToneBed": ROOM_TONE_COMMAND_SPECS["ExtractRoomToneBed"],
         "ClearExtractedRoomToneBed": ROOM_TONE_COMMAND_SPECS["ClearExtractedRoomToneBed"],
         "ReplaceRoomToneBed": ROOM_TONE_COMMAND_SPECS["ReplaceRoomToneBed"],
+        "KeepRoomToneBed": ROOM_TONE_COMMAND_SPECS["KeepRoomToneBed"],
         "ApproveEdits": CommandSpec(
             payload=p.ApproveEditsPayload,
             handler=edits.approve_edits,

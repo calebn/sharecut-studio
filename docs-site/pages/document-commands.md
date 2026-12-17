@@ -67,6 +67,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `ImportMediaBatch` | `batch_id` (string), `items` (array[object]) | — |
 | `InsertGap` | `at_time` (number) | `duration_sec` (number) |
 | `InsertSegment` | `at` (number \| start \| end), `segment_id` (string) | `expected_revision` (string \| null), `placement` (ripple \| own_lane), `version` (integer \| null) |
+| `KeepRoomToneBed` | `participant_id` (string), `session_id` (string) | — |
 | `LabelSpeakerWindow` | `end_sec` (number), `start_sec` (number), `track_id` (string) | — |
 | `MoveByText` | `destination_query` (string), `source_query` (string) | `position` (string) |
 | `MoveClips` | `clips` (array[object]) | — |
