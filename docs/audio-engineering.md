@@ -1793,24 +1793,32 @@ reuse the accepted generation without saving or rendering. Preparation failures
 log a host warning and preserve best-effort sharing. Later edits can require a new
 generation. Standalone `ensure_track_proxy` still grants no aggregate authority.
 
-The manifest's project basis records the history head as provenance. The client
-matches on the render hashes and complete clip rows. `select_manifest` includes
+The manifest's project basis records the history head as provenance. A host client
+matches on the render hashes and complete clip rows. A live guest matches on the
+render hashes alone (the artifact key). `select_manifest` includes
 a primary proxy for every dialogue track and for each other track whose primary
 media a clip plays. An explicit source ID that resolves to the same media uses
 that primary proxy. A distinct source uses a recording proxy, and a restored
 clip uses its occurrence proxy. `_ensure` captures the selected artifacts.
-`project_basis` combines each track's `proxy_render_hash`, `track_render_hash`,
-and selected artifacts in its `render_hashes` entry. A role change preserves
+`project_basis` combines each track's `proxy_render_hash`, `track_artifact_hash`
+(clip media, gate fill, de-bleed and restore state; no placement, fades, gains,
+joins or envelope) and the selected artifacts in its `render_hashes` entry. The
+selected artifacts name each recording clip with its source, so pointing a clip at
+another take, or adding or splitting a clip on a take, changes the entry, while a
+trim, move or fade of an ordinary clip does not. A role change preserves
 the key when it leaves the inputs and selection the same. An effect on a music
 track whose media a clip plays changes the music entry. Suppressed words
 enter `proxy_render_hash` only on a gated track, since only the transcript gate reads
 them, so suppressing a word on an ungated track leaves its artifacts and the key as
 they were.
 
-The client admits one complete playback snapshot. Changed or unavailable variant generations pause timeline
-audio until a matching snapshot arrives. An offline legacy-only exception
-requires exact replay of validated, locally queued MoveClips geometry; an empty
-variant map alone does not permit a mismatched project.
+The client admits one complete playback snapshot. A host whose basis changes
+pauses timeline audio until a matching snapshot arrives. A live guest keeps
+playing: a layout-only change (cut, move, trim, fade) leaves the artifact key
+alone and reschedules in place from the new clip rows, and an artifact change
+fetches the new manifest while the old schedule plays, then swaps at the playhead.
+A guest stops only when the new audio cannot be fetched or the manifest still
+does not match the project after 10 s.
 
 If the manifest for an Editor link or an older live Viewer or Commenter link
 reports `proxy_artifact_damaged` and the guest has no fresh saved manifest,

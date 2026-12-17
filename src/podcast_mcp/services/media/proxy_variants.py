@@ -15,7 +15,7 @@ from typing import Any
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.play_audit import proxy_render_hash
-from podcast_mcp.engines.proxy_artifact_hash import track_artifact_hash
+from podcast_mcp.engines.proxy_artifact_hash import recording_bindings, track_artifact_hash
 from podcast_mcp.engines.session_timeline import origin_resolver
 from podcast_mcp.engines.source_proxy_audio import (
     SourceProxyInputs,
@@ -119,7 +119,7 @@ def project_basis(project: EpisodeProject, defaults: EffectiveConfig) -> ProxyPr
                         proxy_render_hash(project, tid, defaults=defaults),
                         track_artifact_hash(project, tid, defaults=defaults),
                         tid in selection.legacy,
-                        sorted({key[1] for key in selection.recordings.values() if key[0] == tid}),
+                        recording_bindings(selection.recordings, tid),
                         sorted(cid for cid, context in restored_by.items() if context == tid),
                     ]
                 )

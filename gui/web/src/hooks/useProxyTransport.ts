@@ -742,16 +742,10 @@ export function useProxyTransport(): boolean {
       engine.play(playheadSecRef.current);
       const tick = () => {
         const state = useDawStore.getState();
-        if (
-          cancelled ||
-          !state.isPlaying ||
-          state.sourcePreview ||
-          state.playheadSeekRevision !== appliedSeekRevision.current
-        ) {
-          return;
+        if (cancelled || !state.isPlaying || state.sourcePreview) return;
+        if (state.playheadSeekRevision === appliedSeekRevision.current) {
+          setPlayheadSec(engine.currentTimeSec(), "playback");
         }
-        const t = engine.currentTimeSec();
-        setPlayheadSec(t, "playback");
         rafRef.current = requestAnimationFrame(tick);
       };
       rafRef.current = requestAnimationFrame(tick);

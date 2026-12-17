@@ -18,6 +18,13 @@ from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.hashing import short_digest
 
 
+def recording_bindings(
+    recordings: dict[str, tuple[str, str]], track_id: str
+) -> list[tuple[str, str]]:
+    """The (clip id, source id) of each recording clip read through ``track_id``."""
+    return sorted((cid, key[1]) for cid, key in recordings.items() if key[0] == track_id)
+
+
 def track_artifact_hash(
     project: EpisodeProject, track_id: str, *, defaults: EffectiveConfig
 ) -> str:
