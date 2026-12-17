@@ -141,9 +141,9 @@ SHARED_FIELDS: dict[str, str] = {
         "comments duration_s offset_s segment_index source_id take_index track_id track_label"
     ),
     "TimelineComment": (
-        "action_items author body created_at edit_decision_id id replies resolved resolved_at "
-        "resolved_by review_version_id timeline_end timeline_spans timeline_start track_ids "
-        "updated_at"
+        "action_items anchored_revision audio_removed author body created_at edit_decision_id "
+        "id replies resolved resolved_at resolved_by review_version_id source_anchors "
+        "timeline_end timeline_spans timeline_start track_ids updated_at"
     ),
     "TrackDebleed": ("config_hash path reduction_db regime source_sha256 spans"),
     "Transcript": (

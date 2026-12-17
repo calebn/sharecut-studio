@@ -3439,6 +3439,49 @@
         "title": "CommentResponse",
         "type": "object"
       },
+      "CommentSourceAnchor": {
+        "description": "Source-recording interval anchoring a review comment across timeline edits (#3127).",
+        "properties": {
+          "source_end": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source End"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "source_start": {
+            "minimum": 0.0,
+            "title": "Source Start",
+            "type": "number"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_id",
+          "source_start"
+        ],
+        "title": "CommentSourceAnchor",
+        "type": "object"
+      },
       "CorrectTranscriptPhraseCommand": {
         "properties": {
           "causation_id": {
@@ -20649,7 +20692,7 @@
         "type": "object"
       },
       "TimelineComment": {
-        "description": "Review feedback anchored to the session/timeline clock.",
+        "description": "Review feedback anchored to the session/timeline clock (and source recordings).",
         "properties": {
           "action_items": {
             "items": {
@@ -20657,6 +20700,22 @@
             },
             "title": "Action Items",
             "type": "array"
+          },
+          "anchored_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchored Revision"
+          },
+          "audio_removed": {
+            "default": false,
+            "title": "Audio Removed",
+            "type": "boolean"
           },
           "author": {
             "title": "Author",
@@ -20729,6 +20788,14 @@
               }
             ],
             "title": "Review Version Id"
+          },
+          "source_anchors": {
+            "items": {
+              "$ref": "#/components/schemas/CommentSourceAnchor"
+            },
+            "maxItems": 256,
+            "title": "Source Anchors",
+            "type": "array"
           },
           "timeline_end": {
             "anyOf": [

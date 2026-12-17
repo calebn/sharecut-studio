@@ -401,6 +401,14 @@ export interface CommentResponse {
   comment: TimelineComment;
 }
 
+/** Source-recording interval anchoring a review comment across timeline edits (#3127). */
+export interface CommentSourceAnchor {
+  track_id: string;
+  source_id?: string | null;
+  source_start: number;
+  source_end?: number | null;
+}
+
 export interface Credit {
   name: string;
   role: string;
@@ -3299,7 +3307,7 @@ export interface TakeTrackWire {
   segments: number;
 }
 
-/** Review feedback anchored to the session/timeline clock. */
+/** Review feedback anchored to the session/timeline clock (and source recordings). */
 export interface TimelineComment {
   id: string;
   body: string;
@@ -3310,6 +3318,9 @@ export interface TimelineComment {
   timeline_end?: number | null;
   timeline_spans?: Array<RangeInterval>;
   track_ids?: Array<string>;
+  source_anchors?: Array<CommentSourceAnchor>;
+  anchored_revision?: string | null;
+  audio_removed?: boolean;
   action_items?: Array<CommentActionItem>;
   replies?: Array<CommentReply>;
   resolved?: boolean;

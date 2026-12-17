@@ -18,6 +18,9 @@ Agents treat comments as a **first-class work queue** via MCP (preferred) or CLI
 | `resolved` / `resolved_by` / `resolved_at` | Whole-comment done state |
 | `review_version_id` | Optional stamp when a review mix version is active |
 | `edit_decision_id` | Optional link to one pending `EditDecision` — **at most one thread per decision** |
+| `source_anchors[]` | Underlying `(track_id, source_id, source_start, source_end)` anchors resolved through `SessionTimeline` so comments stay attached to their audio across cuts, moves, inserts, and undos |
+| `anchored_revision` | Project revision stamp when `source_anchors` were recorded |
+| `audio_removed` | `true` when cuts removed all anchored source audio; comment remains pinned at the cut point until undone or resolved |
 
 Comment and reply **body** text is capped at **8000** characters (`COMMENT_BODY_MAX` in
 `edits/comments.py`). Guest public review also exposes

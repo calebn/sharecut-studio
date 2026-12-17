@@ -203,6 +203,25 @@ def _check_comments(comments: list[TimelineComment], violations: list[str]) -> N
                 f"review.comments[{idx}] ({comment.id!r}): "
                 "timeline_end must be finite and >= timeline_start"
             )
+        for anchor_idx, anchor in enumerate(comment.source_anchors):
+            if not _is_nonempty_id(anchor.track_id):
+                violations.append(
+                    f"review.comments[{idx}].source_anchors[{anchor_idx}]: track_id must be non-empty"
+                )
+            s_ok = _is_finite(anchor.source_start) and anchor.source_start >= 0
+            if not s_ok:
+                violations.append(
+                    f"review.comments[{idx}].source_anchors[{anchor_idx}]: "
+                    "source_start must be finite and >= 0"
+                )
+            if anchor.source_end is not None and (
+                not _is_finite(anchor.source_end)
+                or (s_ok and anchor.source_end < anchor.source_start)
+            ):
+                violations.append(
+                    f"review.comments[{idx}].source_anchors[{anchor_idx}]: "
+                    "source_end must be finite and >= source_start"
+                )
 
 
 def project_invariant_violations(project: EpisodeProject) -> list[str]:
