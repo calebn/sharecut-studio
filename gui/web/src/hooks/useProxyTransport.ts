@@ -139,6 +139,10 @@ export function useProxyTransport(): boolean {
   const lastAcceptedRef = useRef<ProxyManifest | null>(null);
   const prevEngineRetryRef = useRef(0);
   const rafRef = useRef<number | null>(null);
+  const lastSnapshotRef = useRef<{
+    project: ProjectView;
+    accepted: NonNullable<typeof accepted>;
+  } | null>(null);
   const appliedSeekRevision = useRef(playheadSeekRevision);
   const playheadSecRef = useRef(playheadSec);
   useEffect(() => {
@@ -380,6 +384,7 @@ export function useProxyTransport(): boolean {
       engineRef.current?.dispose();
       engineRef.current = null;
       pendingManifest.current = null;
+      lastSnapshotRef.current = null;
     };
   }, [projectPath, projectEpoch, frozenReview, hasSourceAudio, engineRetry]);
 
@@ -545,7 +550,14 @@ export function useProxyTransport(): boolean {
 
   useEffect(() => {
     if (!active || !project || !accepted) return;
-    engineRef.current?.setSnapshot({
+    const prev = lastSnapshotRef.current;
+    const layoutUpdate =
+      prev !== null &&
+      prev.accepted.path === accepted.path &&
+      prev.accepted.epoch === accepted.epoch &&
+      (prev.project !== project || prev.accepted !== accepted);
+    lastSnapshotRef.current = { project, accepted };
+    const snap = {
       manifest: accepted.manifest,
       clipsByTrack: proxyClipsByTrack(project, accepted.manifest),
       tracks: project.tracks,
@@ -557,7 +569,21 @@ export function useProxyTransport(): boolean {
       ),
       durationSec: project.timeline_duration_sec ?? Number.POSITIVE_INFINITY,
       playUntilSec: sourcePreview === null ? playUntilSec : null,
-    });
+    };
+    const state = useDawStore.getState();
+    const anchoredSeekSec =
+      layoutUpdate &&
+      state.isPlaying &&
+      state.sourcePreview === null &&
+      appliedSeekRevision.current !== state.playheadSeekRevision
+        ? state.playheadSec
+        : undefined;
+    if (anchoredSeekSec !== undefined) {
+      appliedSeekRevision.current = state.playheadSeekRevision;
+      engineRef.current?.setSnapshot(snap, { seekSec: anchoredSeekSec });
+    } else {
+      engineRef.current?.setSnapshot(snap);
+    }
   }, [project, accepted, active, playUntilSec, sourcePreview]);
 
   useEffect(() => {

@@ -24,6 +24,7 @@ const nodeTestFiles = [
   "src/audio/transport/transportClock.test.ts",
   "src/audio/transport/transportSupply.test.ts",
   "src/audio/transport/transportLayout.test.ts",
+  "src/audio/transport/transportLayoutCrossfade.test.ts",
 ];
 
 export default defineConfig({

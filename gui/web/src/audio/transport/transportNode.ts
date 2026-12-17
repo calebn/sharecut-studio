@@ -160,9 +160,12 @@ export class SignedRateTransport {
     return this.hasFailed;
   }
 
-  setLayout(layout: TransportLayout): void {
+  setLayout(layout: TransportLayout, opts?: { seekSec?: number }): void {
     const ok = layout.tracks.every((t) => t.segments.every(isValidSegment));
     check(ok, "layout segment");
+    const hasSeek = opts?.seekSec !== undefined;
+    const seekFrame = hasSeek ? secToFrame(opts.seekSec!, this.sampleRate) : 0;
+    if (hasSeek) check(Number.isFinite(seekFrame), "seek");
     if (this.inert) return;
     const { gainById } = this;
     const tracks = layout.tracks.map((t) => {
@@ -176,7 +179,12 @@ export class SignedRateTransport {
     const seq = ++this.lastSeq;
     this.layouts.push({ seq, ids });
     if (this.layouts.length > 16) this.layouts.shift();
-    this.post({ type: "layout", seq, layout: { tracks } });
+    if (hasSeek) {
+      this.clock.noteCommand(seq, "seek", seekFrame);
+      this.post({ type: "layout", seq, layout: { tracks }, seekFrame });
+    } else {
+      this.post({ type: "layout", seq, layout: { tracks } });
+    }
   }
 
   load(segmentId: number, startFrame: number, channels: Float32Array[]): void {

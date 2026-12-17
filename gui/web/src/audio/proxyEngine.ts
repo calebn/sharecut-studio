@@ -37,6 +37,10 @@ export interface TrackInfo {
   muted: boolean;
 }
 
+export interface ProxySnapshotOptions {
+  readonly seekSec?: number;
+}
+
 export interface ProxyPlaybackSnapshot {
   readonly manifest: ProxyManifest;
   readonly clipsByTrack: Readonly<Record<string, readonly ClipRow[]>>;
@@ -199,8 +203,15 @@ export class ProxyEngine {
       .catch(() => false);
   }
 
-  setSnapshot(snapshot: ProxyPlaybackSnapshot): void {
+  setSnapshot(
+    snapshot: ProxyPlaybackSnapshot,
+    opts?: ProxySnapshotOptions,
+  ): void {
     if (this.phase === "disposed") return;
+    const seekSec =
+      opts?.seekSec !== undefined && Number.isFinite(opts.seekSec)
+        ? opts.seekSec
+        : undefined;
     this.snapshot = snapshot;
     const boundsEnd = proxyBounds(
       snapshot.durationSec,
@@ -216,6 +227,7 @@ export class ProxyEngine {
         this.originSec = this.clampToBounds(this.originSec);
         this.command((t) => t.setBounds(0, boundsEnd));
       }
+      if (seekSec !== undefined) this.seek(seekSec);
       return;
     }
     let built: ProxyLayout;
@@ -242,9 +254,19 @@ export class ProxyEngine {
     this.keyInputs = inputs;
     this.built = built;
     this.boundsEndSec = built.bounds.endSec;
-    this.originSec = this.clampToBounds(this.originSec);
+    this.originSec = this.clampToBounds(seekSec ?? this.originSec);
     this.supplier.setTable(built.table);
     this.refreshGains(true);
+    if (seekSec !== undefined) {
+      const ok = this.command((t) => {
+        t.setBounds(0, built.bounds.endSec);
+        t.setLayout(built.layout, { seekSec });
+        if (this.playing) t.play();
+        this.playSeq = t.seq;
+      });
+      if (ok) this.pitchStretch.reset();
+      return;
+    }
     this.command((t) => {
       t.setBounds(0, built.bounds.endSec);
       t.setLayout(built.layout);
