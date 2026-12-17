@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_serializer
 
 from podcast_mcp.models.comment_anchors import CommentTimeMention
 from podcast_mcp.models.episode import CommentActionItem, CommentReply
@@ -24,3 +26,10 @@ class CommentReplyResult(_CommentResult):
     comment_id: str
     reply: CommentReply
     time_mentions: list[CommentTimeMention] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def _serialize_reply_result(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if not self.time_mentions:
+            data.pop("time_mentions", None)
+        return data
