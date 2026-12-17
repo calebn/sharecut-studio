@@ -8,9 +8,16 @@ from typing import Any
 
 import typer
 
+from podcast_mcp.feed.grounded_copy import ProposalStatus
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import FeedService, describe_fields
+from podcast_mcp.services.document import FeedService, GroundedCopyService, describe_fields
 from podcast_mcp.util.coded_error import CodedValueError
+
+_STATUS_MAP: dict[str, ProposalStatus] = {
+    "pending": "pending",
+    "accepted": "accepted",
+    "rejected": "rejected",
+}
 
 feed_app = typer.Typer(help="The podcast listing: show notes, chapters, people and the feed.")
 
@@ -210,3 +217,104 @@ def feed_write_cmd(project: Path = _PROJECT) -> None:
         return
     for path in result.written:
         typer.echo(f"Wrote {path}")
+
+
+copy_app = typer.Typer(
+    name="copy",
+    help="Transcript-grounded show-note bullets and approved-clip copy proposals.",
+)
+feed_app.add_typer(copy_app, name="copy")
+
+
+@copy_app.command("list")
+def feed_copy_list_cmd(
+    project: Path = _PROJECT,
+    status: str | None = typer.Option(
+        None, "--status", help="Filter by pending, accepted, or rejected"
+    ),
+    no_callouts: bool = typer.Option(
+        False, "--no-callouts", help="Skip scanning the transcript for link callouts"
+    ),
+) -> None:
+    """List pending and decided show-note bullets, clip copy, and detected link callouts."""
+    status_filter: ProposalStatus | None = None
+    if status is not None:
+        status_filter = _STATUS_MAP.get(status)
+        if status_filter is None:
+            raise typer.BadParameter("status must be pending, accepted, or rejected")
+    data = GroundedCopyService(ProjectWorkspace.open(project)).list_proposals(
+        status=status_filter,
+        detect_callouts=not no_callouts,
+    )
+    typer.echo(json.dumps(data, indent=2, ensure_ascii=False))
+
+
+@copy_app.command("propose")
+def feed_copy_propose_cmd(
+    project: Path = _PROJECT,
+    from_file: Path | None = typer.Option(
+        None,
+        "--from-file",
+        help="JSON file with optional 'show_notes' and/or 'clip_copy' arrays",
+    ),
+    include_callouts: bool = typer.Option(
+        True,
+        "--include-callouts/--no-callouts",
+        help="Auto-include explicit 'link in the notes' callouts from the transcript",
+    ),
+    replace_pending: bool = typer.Option(
+        False, "--replace-pending", help="Replace existing pending proposals"
+    ),
+) -> None:
+    """Validate and save pending show-note bullets and/or approved-clip copy proposals."""
+    payload: dict[str, Any] = {}
+    if from_file is not None:
+        payload = json.loads(from_file.read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            raise typer.BadParameter("input file must contain a JSON object")
+    data = GroundedCopyService(ProjectWorkspace.open(project)).propose(
+        show_notes=payload.get("show_notes"),
+        clip_copy=payload.get("clip_copy"),
+        include_detected_callouts=include_callouts,
+        replace_pending=replace_pending,
+        author="person",
+    )
+    typer.echo(json.dumps(data, indent=2, ensure_ascii=False))
+
+
+@copy_app.command("check")
+def feed_copy_check_cmd(
+    project: Path = _PROJECT,
+    ids: list[str] | None = typer.Option(None, "--id", help="Proposal id(s) to re-check"),
+) -> None:
+    """Re-run transcript grounding checks on stored show-note and clip-copy proposals."""
+    data = GroundedCopyService(ProjectWorkspace.open(project)).check(ids=ids)
+    typer.echo(json.dumps(data, indent=2, ensure_ascii=False))
+
+
+@copy_app.command("accept")
+def feed_copy_accept_cmd(
+    ids: list[str] = typer.Argument(..., help="Proposal id(s) to accept"),
+    project: Path = _PROJECT,
+    allow_ungrounded: bool = typer.Option(
+        False,
+        "--allow-ungrounded",
+        help="Accept even when grounding checks flagged issues",
+    ),
+) -> None:
+    """Accept pending show-note or clip-copy proposal(s) without overwriting pinned feed text."""
+    data = GroundedCopyService(ProjectWorkspace.open(project)).decide(
+        accept_ids=ids,
+        allow_ungrounded=allow_ungrounded,
+    )
+    typer.echo(json.dumps(data, indent=2, ensure_ascii=False))
+
+
+@copy_app.command("reject")
+def feed_copy_reject_cmd(
+    ids: list[str] = typer.Argument(..., help="Proposal id(s) to reject"),
+    project: Path = _PROJECT,
+) -> None:
+    """Reject pending show-note or clip-copy proposal(s)."""
+    data = GroundedCopyService(ProjectWorkspace.open(project)).decide(reject_ids=ids)
+    typer.echo(json.dumps(data, indent=2, ensure_ascii=False))

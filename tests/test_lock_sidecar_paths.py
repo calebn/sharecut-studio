@@ -7,6 +7,7 @@ from pathlib import Path
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.project_state import (
     asr_cache_lock_path,
+    grounded_copy_lock_path,
     play_cache_lock_path,
     project_commit_lock_path,
     prosody_lock_path,
@@ -44,6 +45,7 @@ def test_lock_sidecars_keep_their_names_on_disk(tmp_path: Path) -> None:
         _rel(play_cache_lock_path(artifacts / "play_cache"), root)
         == "artifacts/play_cache/.cache.lock"
     )
+    assert _rel(grounded_copy_lock_path(root), root) == "artifacts/deliver/.grounded_copy.lock"
     assert _rel(record_land_lock_path(root, "room1"), root) == "artifacts/record/land-room1.lock"
     assert (
         _rel(prosody_lock_path(project.transcripts_dir() / "prosody", "host"), root)

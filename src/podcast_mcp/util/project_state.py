@@ -24,6 +24,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.util.file_locks import (
     file_lock_holder_pid,
+    hold_shared_file_lock,
     shared_file_lock,
     shared_file_lock_held,
 )
@@ -169,6 +170,18 @@ def waveform_lock_path(peaks_dir: Path) -> Path:
 def play_cache_lock_path(play_cache_dir: Path) -> Path:
     """Lock for ``artifacts/play_cache/`` lease refresh and pruning; stores nothing."""
     return play_cache_dir / ".cache.lock"
+
+
+def grounded_copy_lock_path(workspace: Path) -> Path:
+    """Writer lock for ``artifacts/deliver/grounded_copy.json``; stores nothing."""
+    return workspace_artifacts_dir(workspace.resolve()) / "deliver" / ".grounded_copy.lock"
+
+
+@contextmanager
+def grounded_copy_lock(workspace: Path, *, timeout: float = 10.0) -> Iterator[None]:
+    """Serialize ``artifacts/deliver/grounded_copy.json`` writes across threads and processes."""
+    with hold_shared_file_lock(grounded_copy_lock_path(workspace), timeout=timeout):
+        yield
 
 
 def record_land_lock_path(workspace_dir: Path, session_id: str) -> Path:

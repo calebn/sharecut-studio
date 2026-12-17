@@ -492,15 +492,15 @@ def _long_description(_: Resolution, found: Found) -> Iterable[Finding]:
 
 
 def _notes_parts(res: Resolution) -> NotesParts:
-    audio = res.inputs.files.audio
-    intro = res.value("item.intro")
+    audio, intro = res.inputs.files.audio, res.value("item.intro")
+    name = audio.name if audio else None
+    href = transcript_href(res.media_template, name, res.value("item.transcript") or ())
     return NotesParts(
-        intro=intro if isinstance(intro, str) else None,
-        chapters=res.value("item.chapters") or (),
-        credits=res.value("item.person") or (),
-        transcript_href=transcript_href(
-            res.media_template, audio.name if audio else None, res.value("item.transcript") or ()
-        ),
+        intro if isinstance(intro, str) else None,
+        res.value("item.chapters") or (),
+        res.value("item.person") or (),
+        href,
+        res.inputs.show_note_bullets,
     )
 
 
