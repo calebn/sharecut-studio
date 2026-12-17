@@ -18,6 +18,7 @@ Canonical registry for Podcast MCP agent skills, MCP tools, pipeline steps, and 
 | `word_boundary_synthetic` | `tests/fixtures/word_boundary_synthetic/` | 2.5 s tone bursts | Exact by construction (hand-computed) | Word-boundary metric/harness correctness |
 | `lab_bleed` | `tests/fixtures/lab_bleed/` | ~0.9 MB, 11 short clips | Owner listening labels | Reviewed real-microphone bleed mutes (`test_lab_bleed_fixtures.py`) |
 | `lab_tighten` | `tests/fixtures/lab_tighten/` | ~1.7 MB, 2 × 25 s × 3 tracks | Seeded faster-whisper `base` ASR labels plus a separate owner-verdict table for the clips heard | Real fillers, backchannels and pauses for Tighten Find hits; openable projects (`test_lab_tighten_fixtures.py`) |
+| `transcript_reference` | `tests/fixtures/transcript_reference/` | 2 JSON word lists (2 × 25 s), no audio | Owner-proofread reference transcripts (Whisper `large-v3-turbo` draft edited by the owner; a floor on true error) | Hand-checked lab WER baseline for the shipped transcription defaults (`test_transcript_reference_fixture.py`) |
 
 ### Source sessions: provenance and development/holdout status
 
@@ -31,7 +32,7 @@ a fix.
 
 | Source session | Fixtures and uses | Conditions and people | Rights | Status |
 |----------------|-------------------|-----------------------|--------|--------|
-| Sharecut Podcast Lab (private `calebn/sharecut-podcast-lab`, rev `3b414c4c`) | `lab_bleed`, `lab_tighten`, the Lab runs behind `word_onset.py` and `breath_detect.py` constants | One 2026 Zoom call: three gated per-participant tracks (Caleb, Audra, Lana), real bleed on Caleb's mic | Owner-authorized short clips; the full tape stays private | **Development** (thresholds cite it; every Lab excerpt is the same session) |
+| Sharecut Podcast Lab (private `calebn/sharecut-podcast-lab`, rev `3b414c4c`) | `lab_bleed`, `lab_tighten`, `transcript_reference`, the Lab runs behind `word_onset.py` and `breath_detect.py` constants | One 2026 Zoom call: three gated per-participant tracks (Caleb, Audra, Lana), real bleed on Caleb's mic | Owner-authorized short clips; the full tape stays private | **Development** (thresholds cite it; every Lab excerpt is the same session) |
 | LibriSpeech `dev-clean` utterances `1988-147956-0023`, `5338-24640-0003`, `6241-61943-0003` | `word_boundary`, `aligned_dialogue`, `sharecut_ux_demo` (same audio) | Read audiobook speech, three speakers, no conversation, no breath labels | CC BY 4.0 | **Development** |
 | Mini LibriSpeech `dev-clean-2` utterances | `asr_gold` | Read speech, WER pin only | CC BY 4.0 | **Development** |
 | AMI meeting `ES2002a` word labels | `ami_bleed_60s` (labels real, audio synthetic) | Meeting overlap timings on generated tones | CC BY 4.0 | **Development** (synthetic audio) |
