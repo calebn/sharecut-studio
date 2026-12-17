@@ -31,7 +31,11 @@ import {
   proxyClipsByTrack,
 } from "../audio/proxyMath";
 import { TransportUnavailableError } from "../audio/transport/transportNode";
-import { recoverDocument } from "../document/applyDocumentUpdate";
+import {
+  isLocalOriginProject,
+  recoverDocument,
+} from "../document/applyDocumentUpdate";
+import { hasDocumentDrafts } from "../document/pendingDrafts";
 import {
   loadCommandQueue,
   loadOfflineSnapshot,
@@ -39,6 +43,7 @@ import {
 } from "../services/offlineQueue/offlineStore";
 import { isShareProjectKey, shareTokenFromKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
+import { documentActivityBusy } from "../state/documentSendOrder";
 import { useHostBackCount } from "../state/hostReach";
 import {
   noteGuestManifestUpdating,
@@ -48,6 +53,7 @@ import { setProxyPitchStretchAvailable } from "../state/playbackSpeed";
 import { reportStorageFailure, reportStorageOk } from "../state/storageHealth";
 import { pauseFromSystem } from "../state/systemPlayhead";
 import { transportAvailability } from "../state/transportAvailability";
+import type { FeedbackToast } from "../state/types";
 import { useDaw } from "../state/useDaw";
 import type { ProjectView } from "../types/project";
 import {
@@ -67,6 +73,17 @@ import { isSavedCopyFresh } from "../utils/savedCopyAge";
 import { toastCopy } from "../utils/toastCatalog";
 
 function noop(): void {}
+
+function hasActionableToast(toast: FeedbackToast | null): boolean {
+  return (
+    toast !== null &&
+    (toast.undo !== null ||
+      toast.reverse !== null ||
+      toast.reopen !== undefined ||
+      toast.action !== null ||
+      toast.gesture)
+  );
+}
 
 function audibleSnapshotKey(
   project: ProjectView,
@@ -663,12 +680,17 @@ export function useProxyTransport(): boolean {
       isGuest &&
       !frozenReview &&
       state.isPlaying &&
-      state.sourcePreview === null
+      state.sourcePreview === null &&
+      !isLocalOriginProject(project) &&
+      !hasDocumentDrafts() &&
+      !documentActivityBusy(projectPath) &&
+      !hasActionableToast(state.feedbackToast)
     ) {
       state.announceStatus(toastCopy("playback.episodeUpdated"));
     }
   }, [
     project,
+    projectPath,
     accepted,
     active,
     playUntilSec,

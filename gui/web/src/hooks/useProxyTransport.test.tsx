@@ -9,7 +9,12 @@ import { leavePlaybackSession } from "../audio/playbackSession";
 import { ProxyEngine } from "../audio/proxyEngine";
 import type { ProxyManifest } from "../audio/proxyMath";
 import { TransportUnavailableError } from "../audio/transport/transportNode";
-import { applyDocumentSnapshot } from "../document/applyDocumentUpdate";
+import {
+  applyDocumentResult,
+  applyDocumentSnapshot,
+  endPreview,
+  showPreview,
+} from "../document/applyDocumentUpdate";
 import {
   documentAuthority,
   resetDocumentAuthority,
@@ -2000,6 +2005,103 @@ describe("useProxyTransport", () => {
     expect(useDawStore.getState().isPlaying).toBe(true);
     expect(useDawStore.getState().statusAnnouncement).toBe("Episode updated.");
     expect(useDawStore.getState().statusAnnouncementSeq).toBe(seqBefore + 1);
+  });
+
+  it("does not clobber an Editor guest's own Undo or drag-preview toasts with Episode updated", async () => {
+    const base = minimalProject({
+      tracks: [sampleTrack({ id: "host", fader_db: 0 })],
+      timeline_duration_sec: 60,
+    });
+    useDawStore
+      .getState()
+      .hydrate(shareProjectKey("tok"), base, "edit", [
+        "play",
+        "comment",
+        "suggest",
+        "edit",
+      ]);
+    useDawStore.getState().setAudioError(null);
+    applyDocumentSnapshot({
+      server_seq: 1,
+      state_token: "tok-1",
+      project: base,
+    });
+    renderHook(() => useProxyTransport());
+    await ready();
+    act(() => useDawStore.getState().setIsPlaying(true));
+
+    // 1. Live drag preview (showPreview / endPreview) must not emit Episode updated.
+    const owner = Symbol("fader-drag");
+    const dragSeq = useDawStore.getState().statusAnnouncementSeq;
+    act(() => {
+      useDawStore.getState().announceStatus("Host −3.0 dB", { gesture: true });
+      showPreview(
+        "fader:host",
+        owner,
+        (p) => ({
+          ...p,
+          tracks: p.tracks.map((t) => ({ ...t, fader_db: -3 })),
+        }),
+        (p) => ({
+          ...p,
+          tracks: p.tracks.map((t) => ({ ...t, fader_db: -3 })),
+        }),
+        () => true,
+      );
+    });
+    await act(async () => {});
+    expect(useDawStore.getState().feedbackToast?.gesture).toBe(true);
+    expect(useDawStore.getState().statusAnnouncement).toBe("Host −3.0 dB");
+    expect(useDawStore.getState().statusAnnouncementSeq).toBe(dragSeq + 1);
+    act(() => {
+      endPreview("fader:host", owner, (p) => ({
+        ...p,
+        tracks: p.tracks.map((t) => ({ ...t, fader_db: 0 })),
+      }));
+      useDawStore.getState().endGestureFeedback();
+    });
+    await act(async () => {});
+    expect(useDawStore.getState().statusAnnouncement).not.toBe(
+      "Episode updated.",
+    );
+
+    // 2. Editor guest's own committed command result must preserve their Undo toast.
+    const ownResult = structuredClone(base);
+    ownResult.tracks[0]!.fader_db = -4;
+    act(() => {
+      applyDocumentResult({
+        server_seq: 2,
+        state_token: "tok-2",
+        project: ownResult,
+        command: { command_id: "cmd-own-1" },
+      });
+      useDawStore
+        .getState()
+        .announceStatus("Adjusted Host volume", { undo: "h-own-1" as never });
+    });
+    await act(async () => {});
+    expect(useDawStore.getState().feedbackToast?.message).toBe(
+      "Adjusted Host volume",
+    );
+    expect(useDawStore.getState().feedbackToast?.undo).toBe("h-own-1");
+
+    // 3. Once the Undo toast is dismissed, a remote host update still announces Episode updated.
+    act(() =>
+      useDawStore
+        .getState()
+        .dismissFeedbackToast(useDawStore.getState().feedbackToast!.id),
+    );
+    const remoteUpdate = structuredClone(ownResult);
+    remoteUpdate.tracks[0]!.fader_db = -6;
+    act(() => {
+      applyDocumentSnapshot({
+        server_seq: 3,
+        state_token: "tok-3",
+        project: remoteUpdate,
+      });
+    });
+    await act(async () => {});
+    expect(useDawStore.getState().statusAnnouncement).toBe("Episode updated.");
   });
 
   it("tracks manifest updating state and automatically resyncs after an offline audio block when host returns", async () => {

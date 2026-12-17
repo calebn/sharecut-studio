@@ -827,4 +827,306 @@ describe("anchoredPlayheadAfterProject", () => {
     });
     expect(anchoredPlayheadAfterProject(deletePrev, deleteNext, 25)).toBe(32);
   });
+
+  it("does not falsely match adjacent-source clips, honors max surviving preceding end, and resists teaser/recap repeats", () => {
+    // 1. Adjacent-source split clips: deleting a0 [0, 10) (source 0..10) + b0 [10, 20) at 15s
+    // leaves a1 [0, 20) (source 10..30). Must jump to 0 (start of unheard a1), not EOF 20.
+    const adjPrev = minimalProject({
+      tracks: [sampleTrack({ id: "alice" }), sampleTrack({ id: "bob" })],
+      timeline_duration_sec: 40,
+      clips: {
+        tracks: {
+          alice: [
+            clip({
+              id: "a0",
+              track_id: "alice",
+              source_id: "src-a",
+              recording_key: "rk-a",
+              source_start: 0,
+              source_end: 10,
+              timeline_start: 0,
+              timeline_end: 10,
+            }),
+            clip({
+              id: "a1",
+              track_id: "alice",
+              source_id: "src-a",
+              recording_key: "rk-a",
+              source_start: 10,
+              source_end: 30,
+              timeline_start: 20,
+              timeline_end: 40,
+            }),
+          ],
+          bob: [
+            clip({
+              id: "b0",
+              track_id: "bob",
+              source_id: "src-b",
+              recording_key: "rk-b",
+              source_start: 0,
+              source_end: 10,
+              timeline_start: 10,
+              timeline_end: 20,
+            }),
+          ],
+        },
+        clip_count: 3,
+      },
+    });
+    const adjNext = minimalProject({
+      tracks: [sampleTrack({ id: "alice" }), sampleTrack({ id: "bob" })],
+      timeline_duration_sec: 20,
+      clips: {
+        tracks: {
+          alice: [
+            clip({
+              id: "a1",
+              track_id: "alice",
+              source_id: "src-a",
+              recording_key: "rk-a",
+              source_start: 10,
+              source_end: 30,
+              timeline_start: 0,
+              timeline_end: 20,
+            }),
+          ],
+          bob: [],
+        },
+        clip_count: 1,
+      },
+    });
+    expect(anchoredPlayheadAfterProject(adjPrev, adjNext, 15)).toBe(0);
+
+    // 2. Outward right-edge trim of preceding clip must not shift playhead sitting in gap.
+    const gapPrev = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 30,
+      clips: {
+        tracks: {
+          host: [
+            clip({
+              id: "c1",
+              source_start: 0,
+              source_end: 10,
+              timeline_start: 0,
+              timeline_end: 10,
+            }),
+          ],
+        },
+        clip_count: 1,
+      },
+    });
+    const gapExtended = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 30,
+      clips: {
+        tracks: {
+          host: [
+            clip({
+              id: "c1",
+              source_start: 0,
+              source_end: 15,
+              timeline_start: 0,
+              timeline_end: 15,
+            }),
+          ],
+        },
+        clip_count: 1,
+      },
+    });
+    expect(anchoredPlayheadAfterProject(gapPrev, gapExtended, 12)).toBeNull();
+
+    // 3. Multi-track max surviving preceding end: trimming a0 [10, 24)->[10, 18) and deleting
+    // a1 [24, 35) while peer bob b0 [19, 23) survives must jump to b2 at 36s, not rewind to 19s.
+    const shrinkPrev = minimalProject({
+      tracks: [sampleTrack({ id: "alice" }), sampleTrack({ id: "bob" })],
+      timeline_duration_sec: 50,
+      clips: {
+        tracks: {
+          alice: [
+            clip({
+              id: "a0",
+              track_id: "alice",
+              source_id: "src-a",
+              recording_key: "rk-a",
+              source_start: 10,
+              source_end: 24,
+              timeline_start: 10,
+              timeline_end: 24,
+            }),
+            clip({
+              id: "a1",
+              track_id: "alice",
+              source_id: "src-a",
+              recording_key: "rk-a",
+              source_start: 24,
+              source_end: 35,
+              timeline_start: 24,
+              timeline_end: 35,
+            }),
+          ],
+          bob: [
+            clip({
+              id: "b0",
+              track_id: "bob",
+              source_id: "src-b0",
+              recording_key: "rk-b0",
+              source_start: 0,
+              source_end: 4,
+              timeline_start: 19,
+              timeline_end: 23,
+            }),
+            clip({
+              id: "b2",
+              track_id: "bob",
+              source_id: "src-b2",
+              recording_key: "rk-b2",
+              source_start: 0,
+              source_end: 14,
+              timeline_start: 36,
+              timeline_end: 50,
+            }),
+          ],
+        },
+        clip_count: 4,
+      },
+    });
+    const shrinkNext = minimalProject({
+      tracks: [sampleTrack({ id: "alice" }), sampleTrack({ id: "bob" })],
+      timeline_duration_sec: 50,
+      clips: {
+        tracks: {
+          alice: [
+            clip({
+              id: "a0",
+              track_id: "alice",
+              source_id: "src-a",
+              recording_key: "rk-a",
+              source_start: 10,
+              source_end: 18,
+              timeline_start: 10,
+              timeline_end: 18,
+            }),
+          ],
+          bob: shrinkPrev.clips.tracks.bob!,
+        },
+        clip_count: 3,
+      },
+    });
+    expect(anchoredPlayheadAfterProject(shrinkPrev, shrinkNext, 25)).toBe(36);
+
+    // 4a. Cold-open teaser repeat: ripple-cutting [30, 40) inside main [10, 70) at 32s must
+    // land at 30s, never teleporting back to teaser [0, 10).
+    const teaserPrev = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 70,
+      clips: {
+        tracks: {
+          host: [
+            clip({
+              id: "teaser",
+              source_start: 25,
+              source_end: 35,
+              timeline_start: 0,
+              timeline_end: 10,
+            }),
+            clip({
+              id: "main",
+              source_start: 0,
+              source_end: 60,
+              timeline_start: 10,
+              timeline_end: 70,
+            }),
+          ],
+        },
+        clip_count: 2,
+      },
+    });
+    const teaserNext = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 60,
+      clips: {
+        tracks: {
+          host: [
+            teaserPrev.clips.tracks.host![0]!,
+            clip({
+              id: "main-a",
+              source_start: 0,
+              source_end: 20,
+              timeline_start: 10,
+              timeline_end: 30,
+            }),
+            clip({
+              id: "main-b",
+              source_start: 30,
+              source_end: 60,
+              timeline_start: 30,
+              timeline_end: 60,
+            }),
+          ],
+        },
+        clip_count: 3,
+      },
+    });
+    expect(anchoredPlayheadAfterProject(teaserPrev, teaserNext, 32)).toBe(30);
+
+    // 4b. Outro recap repeat: lift-cutting [20, 30) of main [0, 30) at 27s with c2 [30, 50)
+    // and recap [50, 60) (source 15..25) must jump to c2 at 30s, never skipping to EOF 60s.
+    const recapPrev = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 60,
+      clips: {
+        tracks: {
+          host: [
+            clip({
+              id: "main",
+              source_start: 0,
+              source_end: 30,
+              timeline_start: 0,
+              timeline_end: 30,
+            }),
+            clip({
+              id: "c2",
+              source_id: "src-2",
+              recording_key: "rk-2",
+              source_start: 0,
+              source_end: 20,
+              timeline_start: 30,
+              timeline_end: 50,
+            }),
+            clip({
+              id: "recap",
+              source_start: 15,
+              source_end: 25,
+              timeline_start: 50,
+              timeline_end: 60,
+            }),
+          ],
+        },
+        clip_count: 3,
+      },
+    });
+    const recapNext = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 60,
+      clips: {
+        tracks: {
+          host: [
+            clip({
+              id: "main",
+              source_start: 0,
+              source_end: 20,
+              timeline_start: 0,
+              timeline_end: 20,
+            }),
+            recapPrev.clips.tracks.host![1]!,
+            recapPrev.clips.tracks.host![2]!,
+          ],
+        },
+        clip_count: 3,
+      },
+    });
+    expect(anchoredPlayheadAfterProject(recapPrev, recapNext, 27)).toBe(30);
+  });
 });
