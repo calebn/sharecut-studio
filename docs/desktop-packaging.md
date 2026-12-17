@@ -55,16 +55,17 @@ extension. Tauri's `fileAssociations` has no document icon option, so Finder wou
 `.sharecut` files with a blank icon. For a release that claims the extension the
 generator also writes a property list beside the overlay (`<overlay>.Info.plist`) and
 names it in the overlay's `bundle.macOS.infoPlist` by absolute path, since the Tauri CLI
-reads that path from its own working directory and merges it after the shared
-`Info.plist`. It repeats the `CFBundleDocumentTypes` entry Tauri writes (a merged key
-replaces the whole array) and adds `CFBundleTypeIconSystemGenerated`, so macOS draws the
-document icon from the app icon, the approved Two tracks tile, as Apple recommends since
-macOS 11 (#6013). On Windows the NSIS installer registers the executable's icon for the
-extension; the MSI installer's ProgId names no icon, so an MSI install may still show a
-blank one (not yet checked on Windows). Linux association is best effort, since the bundler registers no
-shared MIME glob for the extension; the app still opens a path passed on its command
-line. Signed-build proof (cold launch, launch while running, update over an installed
-copy, Windows registry and Launch Services checks) belongs to the Mac and Windows lane.
+resolves that path from `src-tauri`, not from the overlay, and merges it after the
+shared `Info.plist`. It repeats the `CFBundleDocumentTypes` entry Tauri writes (a merged
+key replaces the whole array) and adds `CFBundleTypeIconSystemGenerated`, so macOS draws
+the document icon from the app icon, the approved Two tracks tile, as Apple recommends
+since macOS 11 (#6013). On Windows the NSIS installer registers the executable's icon
+for the extension; the MSI installer's ProgId names no icon, so an MSI install may still
+show a blank one (not yet checked on Windows). Linux association is best effort, since
+the bundler registers no shared MIME glob for the extension; the app still opens a path
+passed on its command line. Signed-build proof (cold launch, launch while running,
+update over an installed copy, Windows registry and Launch Services checks) belongs to
+the Mac and Windows lane.
 
 ```bash
 podcast config check --mode distributor --distribution-profile ./distribution.json
