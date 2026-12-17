@@ -1,11 +1,17 @@
 import { TIME_EPS_SEC } from "../types/limits.generated";
 import type { ClipRow, ProjectView } from "../types/project";
-import { clipTimelineToSource, clipTimingSteps } from "./clipTiming";
+import {
+  clipTimelineToSource,
+  clipTimingSteps,
+  clipVirtualPieces,
+  pieceTimelineEnd,
+} from "./clipTiming";
 import { originTrackId, sourceSecInClipToTimeline } from "./timebase";
 
 const ANCHOR_EPS_SEC = 0.001;
 
 function timingStepsEqual(a: ClipRow["timing"], b: ClipRow["timing"]): boolean {
+  if ((a?.drift_ppm ?? 0) !== (b?.drift_ppm ?? 0)) return false;
   const stepsA = clipTimingSteps({ timing: a });
   const stepsB = clipTimingSteps({ timing: b });
   if (stepsA.length !== stepsB.length) return false;
@@ -57,23 +63,41 @@ function clipsGeometryEqual(
 
 function preferredTrackIds(
   prev: ProjectView,
+  next: ProjectView,
   prevTracks: Record<string, ClipRow[]>,
+  nextTracks: Record<string, ClipRow[]>,
 ): string[] {
-  const dialogue = prev.tracks
-    .filter((t) => t.role === "dialogue" && (prevTracks[t.id]?.length ?? 0) > 0)
-    .map((t) => t.id);
+  const hasClips = (trackId: string): boolean =>
+    (prevTracks[trackId]?.length ?? 0) > 0 ||
+    (nextTracks[trackId]?.length ?? 0) > 0;
+
+  const seenDialogue = new Set<string>();
+  const dialogue: string[] = [];
+  for (const track of [...prev.tracks, ...next.tracks]) {
+    if (
+      track.role === "dialogue" &&
+      hasClips(track.id) &&
+      !seenDialogue.has(track.id)
+    ) {
+      seenDialogue.add(track.id);
+      dialogue.push(track.id);
+    }
+  }
   if (dialogue.length > 0) return dialogue;
 
   const seen = new Set<string>();
   const all: string[] = [];
-  for (const track of prev.tracks) {
-    if ((prevTracks[track.id]?.length ?? 0) > 0 && !seen.has(track.id)) {
+  for (const track of [...prev.tracks, ...next.tracks]) {
+    if (hasClips(track.id) && !seen.has(track.id)) {
       seen.add(track.id);
       all.push(track.id);
     }
   }
-  for (const trackId of Object.keys(prevTracks)) {
-    if ((prevTracks[trackId]?.length ?? 0) > 0 && !seen.has(trackId)) {
+  for (const trackId of [
+    ...Object.keys(prevTracks),
+    ...Object.keys(nextTracks),
+  ]) {
+    if (hasClips(trackId) && !seen.has(trackId)) {
       seen.add(trackId);
       all.push(trackId);
     }
@@ -91,6 +115,35 @@ function sameClipSource(a: ClipRow, b: ClipRow): boolean {
   return originTrackId(a) === originTrackId(b);
 }
 
+function clipHoleAt(
+  clip: ClipRow,
+  timelineSec: number,
+): { sourceSec: number; offsetSec: number } | null {
+  if (!clip.timing) return null;
+  const t = Math.min(
+    Math.max(timelineSec, clip.timeline_start),
+    clip.timeline_end,
+  );
+  const pieces = clipVirtualPieces(clip);
+  for (let i = 0; i + 1 < pieces.length; i += 1) {
+    const before = pieces[i]!;
+    const after = pieces[i + 1]!;
+    const holeStart = pieceTimelineEnd(before);
+    const holeEnd = after.tlA;
+    if (
+      holeEnd > holeStart + TIME_EPS_SEC &&
+      t >= holeStart - TIME_EPS_SEC &&
+      t < holeEnd - TIME_EPS_SEC
+    ) {
+      return {
+        sourceSec: after.srcA,
+        offsetSec: Math.max(0, t - holeStart),
+      };
+    }
+  }
+  return null;
+}
+
 function clipSourceAt(clip: ClipRow, timelineSec: number): number {
   const t = Math.min(
     Math.max(timelineSec, clip.timeline_start),
@@ -98,10 +151,12 @@ function clipSourceAt(clip: ClipRow, timelineSec: number): number {
   );
   if (clip.timing) {
     if (t >= clip.timeline_end - TIME_EPS_SEC) return clip.source_end;
-    const mapped =
-      clipTimelineToSource(clip, t) ??
-      clipTimelineToSource(clip, t + TIME_EPS_SEC);
+    const mapped = clipTimelineToSource(clip, t);
     if (mapped !== null) return mapped;
+    const hole = clipHoleAt(clip, t);
+    if (hole !== null) return hole.sourceSec;
+    const nudged = clipTimelineToSource(clip, t + TIME_EPS_SEC);
+    if (nudged !== null) return nudged;
   }
   return clip.source_start + (t - clip.timeline_start);
 }
@@ -116,6 +171,28 @@ function clipTimelineAt(clip: ClipRow, sourceSec: number): number {
     clip.source_end,
   );
   return clip.timeline_start + (clamped - clip.source_start);
+}
+
+function clipTimelineAtHole(
+  clip: ClipRow,
+  hole: { sourceSec: number; offsetSec: number },
+): number {
+  if (clip.timing) {
+    const pieces = clipVirtualPieces(clip);
+    for (let i = 0; i + 1 < pieces.length; i += 1) {
+      const before = pieces[i]!;
+      const after = pieces[i + 1]!;
+      const holeStart = pieceTimelineEnd(before);
+      const holeEnd = after.tlA;
+      if (
+        holeEnd > holeStart + TIME_EPS_SEC &&
+        Math.abs(after.srcA - hole.sourceSec) <= TIME_EPS_SEC
+      ) {
+        return Math.min(holeStart + hole.offsetSec, holeEnd);
+      }
+    }
+  }
+  return clipTimelineAt(clip, hole.sourceSec);
 }
 
 function coveringClipOnTrack(
@@ -141,17 +218,44 @@ function coveringClipOnTrack(
   return edgeMatch;
 }
 
+function isUnmergedOtherPrevClip(
+  clip: ClipRow,
+  candidate: ClipRow,
+  prevTrackClips: readonly ClipRow[],
+): boolean {
+  if (candidate.id === clip.id) return false;
+  const prevOther = prevTrackClips.find((other) => other.id === candidate.id);
+  if (!prevOther) return false;
+  // Separate occurrences from `prev` (e.g., cold-open teasers or outro recaps) stay
+  // within their prior source bounds. Allow a clip that expanded outside its prior
+  // bounds to absorb `clip`'s source range (e.g., Undo / heal-join merges).
+  const expandedIntoClip =
+    overlapsSource(clip, candidate) &&
+    (candidate.source_start < prevOther.source_start - TIME_EPS_SEC ||
+      candidate.source_end > prevOther.source_end + TIME_EPS_SEC);
+  return !expandedIntoClip;
+}
+
 function directAnchorFromCoveringClip(
   clip: ClipRow,
+  prevTrackClips: readonly ClipRow[],
   nextClips: readonly ClipRow[],
   playheadSec: number,
 ): number | null {
-  const matching = nextClips.filter((candidate) =>
-    sameClipSource(clip, candidate),
+  const matching = nextClips.filter(
+    (candidate) =>
+      sameClipSource(clip, candidate) &&
+      !isUnmergedOtherPrevClip(clip, candidate, prevTrackClips),
   );
   if (matching.length === 0) return null;
 
-  const sourceSec = clipSourceAt(clip, playheadSec);
+  const hole = clipHoleAt(clip, playheadSec);
+  const sourceSec = hole ? hole.sourceSec : clipSourceAt(clip, playheadSec);
+  const mapIn = (candidate: ClipRow): number =>
+    hole
+      ? clipTimelineAtHole(candidate, hole)
+      : clipTimelineAt(candidate, sourceSec);
+
   const byId = matching.find(
     (n) =>
       n.id === clip.id &&
@@ -159,7 +263,7 @@ function directAnchorFromCoveringClip(
       sourceSec <= n.source_end + TIME_EPS_SEC,
   );
   if (byId) {
-    return clipTimelineAt(byId, sourceSec);
+    return mapIn(byId);
   }
 
   const strictMatches = matching.filter(
@@ -176,10 +280,10 @@ function directAnchorFromCoveringClip(
         );
   if (directPool.length === 0) return null;
 
-  let bestTimeline = clipTimelineAt(directPool[0]!, sourceSec);
+  let bestTimeline = mapIn(directPool[0]!);
   let bestDist = Math.abs(bestTimeline - playheadSec);
   for (let i = 1; i < directPool.length; i += 1) {
-    const timeline = clipTimelineAt(directPool[i]!, sourceSec);
+    const timeline = mapIn(directPool[i]!);
     const dist = Math.abs(timeline - playheadSec);
     if (dist < bestDist) {
       bestTimeline = timeline;
@@ -196,27 +300,16 @@ function overlapsSource(a: ClipRow, b: ClipRow): boolean {
   );
 }
 
-function otherClipIdsOnTrack(
-  clip: ClipRow,
-  trackClips: readonly ClipRow[],
-): Set<string> {
-  const ids = new Set<string>();
-  for (const other of trackClips) {
-    if (other.id !== clip.id) ids.add(other.id);
-  }
-  return ids;
-}
-
 function cutBoundsFromCoveringClip(
   clip: ClipRow,
   prevTrackClips: readonly ClipRow[],
   nextClips: readonly ClipRow[],
   playheadSec: number,
 ): { beforeEnd: number | null; afterStart: number | null } {
-  const otherPrevIds = otherClipIdsOnTrack(clip, prevTrackClips);
   const matching = nextClips.filter(
     (candidate) =>
-      sameClipSource(clip, candidate) && !otherPrevIds.has(candidate.id),
+      sameClipSource(clip, candidate) &&
+      !isUnmergedOtherPrevClip(clip, candidate, prevTrackClips),
   );
   if (matching.length === 0) return { beforeEnd: null, afterStart: null };
 
@@ -265,11 +358,10 @@ function survivingTimelineEndForClip(
   prevTrackClips: readonly ClipRow[],
   nextClips: readonly ClipRow[],
 ): number | null {
-  const otherPrevIds = otherClipIdsOnTrack(prevClip, prevTrackClips);
   const matching = nextClips.filter(
     (candidate) =>
       sameClipSource(prevClip, candidate) &&
-      !otherPrevIds.has(candidate.id) &&
+      !isUnmergedOtherPrevClip(prevClip, candidate, prevTrackClips) &&
       overlapsSource(prevClip, candidate),
   );
   if (matching.length === 0) return null;
@@ -360,11 +452,11 @@ export function anchoredPlayheadAfterProject(
     return null;
   }
 
-  const trackIds = preferredTrackIds(prev, prevTracks);
+  const trackIds = preferredTrackIds(prev, next, prevTracks, nextTracks);
   const cutCoverings: Array<{ trackId: string; clip: ClipRow }> = [];
 
-  // Pass 1: if any covering clip's source moment survived directly on its track,
-  // stay anchored to that surviving speech before falling back to cut bounds.
+  // Pass 1a: if any covering clip's source moment survived directly on its own track,
+  // stay anchored to that surviving speech before falling back to cross-track moves or cut bounds.
   for (const trackId of trackIds) {
     const covering = coveringClipOnTrack(
       prevTracks[trackId] ?? [],
@@ -373,6 +465,7 @@ export function anchoredPlayheadAfterProject(
     if (!covering) continue;
     const direct = directAnchorFromCoveringClip(
       covering,
+      prevTracks[trackId] ?? [],
       nextTracks[trackId] ?? [],
       playheadSec,
     );
@@ -380,6 +473,23 @@ export function anchoredPlayheadAfterProject(
       return finalize(direct);
     }
     cutCoverings.push({ trackId, clip: covering });
+  }
+
+  // Pass 1b: if a covering clip was moved to another track (e.g. MoveClips / "Move range to speaker"),
+  // follow its surviving source moment onto the destination track.
+  for (const { trackId, clip } of cutCoverings) {
+    for (const otherTrackId of trackIds) {
+      if (otherTrackId === trackId) continue;
+      const moved = directAnchorFromCoveringClip(
+        clip,
+        prevTracks[otherTrackId] ?? [],
+        nextTracks[otherTrackId] ?? [],
+        playheadSec,
+      );
+      if (moved !== null) {
+        return finalize(moved);
+      }
+    }
   }
 
   let bestPreceding: {

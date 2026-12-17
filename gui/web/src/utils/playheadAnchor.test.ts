@@ -1070,6 +1070,9 @@ describe("anchoredPlayheadAfterProject", () => {
       },
     });
     expect(anchoredPlayheadAfterProject(teaserPrev, teaserNext, 32)).toBe(30);
+    // Even when playheadSec inside the cut shares sourceSec (27) with teaser [25..35],
+    // Pass 1 must exclude the unmerged teaser and jump to 30, never 2s.
+    expect(anchoredPlayheadAfterProject(teaserPrev, teaserNext, 37)).toBe(30);
 
     // 4b. Outro recap repeat: lift-cutting [20, 30) of main [0, 30) at 27s with c2 [30, 50)
     // and recap [50, 60) (source 15..25) must jump to c2 at 30s, never skipping to EOF 60s.
@@ -1128,5 +1131,181 @@ describe("anchoredPlayheadAfterProject", () => {
       },
     });
     expect(anchoredPlayheadAfterProject(recapPrev, recapNext, 27)).toBe(30);
+    // Even when playheadSec inside the cut shares sourceSec (22) with recap [15..25],
+    // Pass 1 must exclude the unmerged recap and jump to c2 at 30, never 57s.
+    expect(anchoredPlayheadAfterProject(recapPrev, recapNext, 22)).toBe(30);
+  });
+
+  it("preserves Undo/heal-join merges, follows cross-track moves, and handles positive ClipTiming step holes", () => {
+    // 1. Undo / heal-join merging split c1a [0, 20) + c1b [20, 60) back into c1a [0, 60):
+    // playhead at 35s (in c1b) stays anchored at 35s via healed c1a.
+    const splitPrev = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 60,
+      clips: {
+        tracks: {
+          host: [
+            clip({
+              id: "c1a",
+              source_start: 0,
+              source_end: 20,
+              timeline_start: 0,
+              timeline_end: 20,
+            }),
+            clip({
+              id: "c1b",
+              source_start: 20,
+              source_end: 60,
+              timeline_start: 20,
+              timeline_end: 60,
+            }),
+          ],
+        },
+        clip_count: 2,
+      },
+    });
+    const healedNext = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 60,
+      clips: {
+        tracks: {
+          host: [
+            clip({
+              id: "c1a",
+              source_start: 0,
+              source_end: 60,
+              timeline_start: 0,
+              timeline_end: 60,
+            }),
+          ],
+        },
+        clip_count: 1,
+      },
+    });
+    expect(anchoredPlayheadAfterProject(splitPrev, healedNext, 35)).toBeNull();
+
+    // 2. Cross-track move onto an empty dialogue track (and one with an earlier clip):
+    // moving b1 [10, 30) from bob to alice at [12, 32) shifts playhead 15 -> 17.
+    const movePrev = minimalProject({
+      tracks: [sampleTrack({ id: "alice" }), sampleTrack({ id: "bob" })],
+      timeline_duration_sec: 40,
+      clips: {
+        tracks: {
+          alice: [],
+          bob: [
+            clip({
+              id: "b1",
+              track_id: "bob",
+              source_id: "src-b",
+              recording_key: "rk-b",
+              source_start: 0,
+              source_end: 20,
+              timeline_start: 10,
+              timeline_end: 30,
+            }),
+          ],
+        },
+        clip_count: 1,
+      },
+    });
+    const moveNext = minimalProject({
+      tracks: [sampleTrack({ id: "alice" }), sampleTrack({ id: "bob" })],
+      timeline_duration_sec: 40,
+      clips: {
+        tracks: {
+          alice: [
+            clip({
+              id: "b1",
+              track_id: "alice",
+              source_id: "src-b",
+              recording_key: "rk-b",
+              source_start: 0,
+              source_end: 20,
+              timeline_start: 12,
+              timeline_end: 32,
+            }),
+          ],
+          bob: [],
+        },
+        clip_count: 1,
+      },
+    });
+    expect(anchoredPlayheadAfterProject(movePrev, moveNext, 15)).toBe(17);
+
+    // 3. Positive ClipTiming step hole ({ at: 10, delta_sec: 5 } -> alignment hole [10, 15)):
+    // an unrelated tail trim [55, 65) must NOT jump playhead from 12s to 17s.
+    const holePrev = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 65,
+      clips: {
+        tracks: {
+          host: [
+            clip({
+              id: "c1",
+              source_start: 0,
+              source_end: 60,
+              timeline_start: 0,
+              timeline_end: 65,
+              timing: {
+                method: "step",
+                micro_fade_ms: 5,
+                steps: [{ at: 10, delta_sec: 5 }],
+              },
+            }),
+          ],
+        },
+        clip_count: 1,
+      },
+    });
+    const holeTailTrim = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 55,
+      clips: {
+        tracks: {
+          host: [
+            clip({
+              id: "c1",
+              source_start: 0,
+              source_end: 50,
+              timeline_start: 0,
+              timeline_end: 55,
+              timing: {
+                method: "step",
+                micro_fade_ms: 5,
+                steps: [{ at: 10, delta_sec: 5 }],
+              },
+            }),
+          ],
+        },
+        clip_count: 1,
+      },
+    });
+    expect(anchoredPlayheadAfterProject(holePrev, holeTailTrim, 12)).toBeNull();
+
+    // Upstream shift of a clip containing a positive step hole preserves offset within the hole.
+    const holeShifted = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 61,
+      clips: {
+        tracks: {
+          host: [
+            clip({
+              id: "c1",
+              source_start: 4,
+              source_end: 60,
+              timeline_start: 0,
+              timeline_end: 61,
+              timing: {
+                method: "step",
+                micro_fade_ms: 5,
+                steps: [{ at: 10, delta_sec: 5 }],
+              },
+            }),
+          ],
+        },
+        clip_count: 1,
+      },
+    });
+    expect(anchoredPlayheadAfterProject(holePrev, holeShifted, 12)).toBe(8);
   });
 });

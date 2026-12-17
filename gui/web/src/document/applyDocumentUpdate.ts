@@ -62,8 +62,11 @@ export function isLocalOriginProject(project: ProjectView | null): boolean {
 }
 
 function show(project: ProjectView, localOrigin = false): ProjectView {
+  if (localOrigin) localOriginProjects.add(project);
   const displayed = overlayDocumentDrafts(project);
-  if (localOrigin) localOriginProjects.add(displayed);
+  if (localOrigin || localOriginProjects.has(project)) {
+    localOriginProjects.add(displayed);
+  }
   useDawStore.getState().setProject(displayed);
   return displayed;
 }
