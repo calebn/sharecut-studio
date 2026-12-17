@@ -6,7 +6,7 @@ import { LiveRoomToneAsks } from "./LiveRoomToneAsks";
 
 const session = (
   state: "open" | "ended",
-  roomTone: SessionRoomTone,
+  roomTone: SessionRoomTone | null,
 ): RecordSessionSummary => ({
   session_id: "s2",
   number: 2,
@@ -37,29 +37,15 @@ const session = (
 const publish = (next: RecordSessionSummary) =>
   act(() => useRecordHostStore.getState().setRecoverySessions("/p", [next]));
 const ASK: SessionRoomTone = { state: "ask", track_id: "t_ava" };
-const SENDING: SessionRoomTone = { state: "sending", track_id: "t_ava" };
+const GONE = null;
 
 describe("LiveRoomToneAsks", () => {
   beforeEach(() => {
     useRecordHostStore.getState().setRecoverySessions(null, []);
   });
 
-  it("keeps the row, buttons off, while the guest re-records, then enables it again", () => {
-    publish(session("open", ASK));
-    render(<LiveRoomToneAsks busy={false} />);
-    const keep = () => screen.getByRole("button", { name: "Keep current" });
-    expect(keep()).toBeEnabled();
-    publish(session("open", SENDING));
-    expect(keep()).toHaveAttribute(
-      "title",
-      "Wait for the new take to finish saving.",
-    );
-    publish(session("open", ASK));
-    expect(keep()).not.toHaveAttribute("title");
-  });
-
   it("shows nothing for a guest who never asked, and drops the row once the room ends or the ask is answered", () => {
-    publish(session("open", SENDING));
+    publish(session("open", GONE));
     const { container } = render(<LiveRoomToneAsks busy={false} />);
     expect(container).toBeEmptyDOMElement();
     publish(session("open", ASK));
@@ -69,6 +55,16 @@ describe("LiveRoomToneAsks", () => {
     publish(session("open", ASK));
     publish(session("ended", ASK));
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it("drops the row while the guest re-records and brings it back once the new tone is held", () => {
+    publish(session("open", ASK));
+    const { container } = render(<LiveRoomToneAsks busy={false} />);
+    expect(screen.getByRole("button", { name: "Keep current" })).toBeEnabled();
+    publish(session("open", GONE));
+    expect(container).toBeEmptyDOMElement();
+    publish(session("open", ASK));
+    expect(screen.getByRole("button", { name: "Keep current" })).toBeEnabled();
   });
 
   it("turns the buttons off while the room is busy", () => {
