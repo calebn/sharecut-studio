@@ -50,7 +50,8 @@ No WER threshold is set. The owner sets it from this baseline, per the
 
 The audio is not committed. Rebuild it in a scratch folder outside the
 repository: convert the `lab_tighten` FLAC tracks to WAV into `raw/`. For
-window A, keep only the caleb track. Then run, with `<scratch>` the case folder and `<window>` `a` or `b`:
+window A, keep only the caleb track. Then run the command below. `<scratch>` is the folder that holds `raw/`, and
+`<window>` is `a` or `b`:
 
 ```bash
 uv run python scripts/benchmark_transcribe_backends.py --scorecard \
