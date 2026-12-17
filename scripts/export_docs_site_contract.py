@@ -44,7 +44,7 @@ _ROUTE_NOTES: dict[tuple[str, str], tuple[str, str]] = {
         "Review-share project JSON: capabilities, guest mode, review version",
     ),
     ("GET", "/api/review/{token}/approval"): (
-        "view",
+        "play + view",
         "Live episode approval status for an unpinned review link (none, approved, changed_since_approved)",
     ),
     ("POST", "/api/review/{token}/approval"): (
