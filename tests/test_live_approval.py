@@ -23,6 +23,7 @@ from podcast_mcp.models import (
     AutomationPoint,
     Clip,
     EpisodeProject,
+    MediaAsset,
     ReviewMixVersion,
     SourceRecording,
     Track,
@@ -30,6 +31,7 @@ from podcast_mcp.models import (
     Transcript,
     TranscriptWord,
 )
+from podcast_mcp.project.io import open_project
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
@@ -57,7 +59,14 @@ def _make_workspace(tmp_path: Path) -> ProjectWorkspace:
 
         def _seed(proj: EpisodeProject) -> None:
             proj.sources.append(SourceRecording(id="src-1", path="raw/host.wav", duration_sec=60.0))
-            proj.timeline.tracks.append(Track(id="host", label="Host", role=TrackRole.DIALOGUE))
+            proj.timeline.tracks.append(
+                Track(
+                    id="host",
+                    label="Host",
+                    role=TrackRole.DIALOGUE,
+                    media=MediaAsset(path="raw/host.wav", duration_sec=60.0),
+                )
+            )
             proj.timeline.clips.append(
                 Clip(
                     id="c1",
@@ -252,13 +261,19 @@ def test_live_approval_authz_roles_pinned_and_ws_broadcast(
         LiveApprovalService.guest_clear(viewer["token"])
     assert exc_v_del.value.code == "share_capability_required"
 
-    # Pinned link is refused on read & write with live_approval_pinned_link.
-    with pytest.raises(CodedValueError) as exc_pin:
-        LiveApprovalService.guest_status(pinned["token"])
-    assert exc_pin.value.code == "live_approval_pinned_link"
-    with pytest.raises(CodedValueError) as exc_pin_w:
-        LiveApprovalService.guest_approve(pinned["token"])
-    assert exc_pin_w.value.code == "live_approval_pinned_link"
+    # Pinned link supports ReviewMixVersion approval independently of live edits.
+    v_pin_before = LiveApprovalService.guest_status(pinned["token"])
+    assert v_pin_before["status"] == "none"
+    assert v_pin_before["can_approve"] is True
+    assert v_pin_before["pinned"] is True
+    assert v_pin_before["version_id"] == "v1"
+    assert v_pin_before["version_label"] == "Cut 1"
+    p_approved = LiveApprovalService.guest_approve(pinned["token"], reviewer_name="Pinned Guest")
+    assert p_approved["status"] == "approved"
+    assert p_approved["pinned"] is True
+    assert p_approved["version_id"] == "v1"
+    assert p_approved["version_label"] == "Cut 1"
+    LiveApprovalService.guest_clear(pinned["token"])
 
     # Listen-only link (no review role) is refused with live_approval_unavailable.
     with pytest.raises(CodedPermissionError) as exc_listen:
@@ -325,10 +340,38 @@ def test_live_approval_http_routes_and_gates(
     assert r_v_post.status_code == 403
     assert r_v_post.headers.get("X-Sharecut-Error-Code") == "share_capability_required"
 
-    # Pinned link returns 409 live_approval_pinned_link.
+    # Pinned link returns 200 and approves its ReviewMixVersion cleanly while live edits leave it approved.
     r_pin = client.get(f"/api/review/{pinned['token']}/approval")
-    assert r_pin.status_code == 409
-    assert r_pin.headers.get("X-Sharecut-Error-Code") == "live_approval_pinned_link"
+    assert r_pin.status_code == 200
+    assert r_pin.json()["pinned"] is True
+    assert r_pin.json()["version_id"] == "v1"
+    assert r_pin.json()["version_label"] == "Cut 1"
+    r_pin_post = client.post(
+        f"/api/review/{pinned['token']}/approval",
+        json={"reviewer_name": "Pinned Reviewer"},
+    )
+    assert r_pin_post.status_code == 200
+    assert r_pin_post.json()["status"] == "approved"
+    assert r_pin_post.json()["pinned"] is True
+
+    # Host edit to live draft does not invalidate the pinned v1 approval.
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.mutate(
+            "before fader",
+            "after fader",
+            lambda p: setattr(p.timeline.tracks[0], "fader_db", -2.0),
+        )
+    assert client.get(f"/api/review/{pinned['token']}/approval").json()["status"] == "approved"
+    r_host_pin = client.get("/api/review-approvals", params={"path": str(ws.path)}).json()
+    assert r_host_pin["status"] == "approved"
+    assert r_host_pin["approvals"][0]["pinned"] is True
+    assert r_host_pin["approvals"][0]["version_label"] == "Cut 1"
+    client.delete(
+        "/api/review-approvals",
+        params={"path": str(ws.path), "share_id": pinned["id"]},
+    )
+    with write_grant(WriteGrantKind.DISPATCHER):
+        HistoryService(ws).undo()
 
     # Real Deliver Listen link (deliver_listen=True, caps=["play", "view"]) returns 403 live_approval_unavailable.
     from podcast_mcp.services.collaboration.review_shares import create_listen_share
@@ -525,3 +568,395 @@ def test_live_approval_fail_closed_filtering_quiescence_and_cross_process_watche
     drain_cached_stores_under(ws.project.workspace_path(), deadline=time.monotonic() + 5.0)
     with pytest.raises(sqlite3.ProgrammingError):
         held_store.list_active()
+
+
+def test_live_approval_audio_basis_copy_move_touch_and_changed_bands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+    import shutil
+    import wave
+
+    from podcast_mcp.config.defaults import load_defaults
+    from podcast_mcp.engines.clips_ops import (
+        clips_for_track,
+        remove_timeline_range_from_clips,
+        set_track_clips,
+    )
+
+    defaults = load_defaults()
+
+    monkeypatch.setenv("PODCAST_SHARE_REGISTRY", str(tmp_path / "share_registry.sqlite"))
+    ws_dir = tmp_path / "orig_ep"
+    (ws_dir / "raw").mkdir(parents=True)
+    for wav_name in ("host.wav", "guest.wav"):
+        with wave.open(str(ws_dir / "raw" / wav_name), "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(8000)
+            out.writeframes(bytes(range(256)) * (8000 * 2 * 12 // 256))
+
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = ProjectWorkspace.create(ws_dir, name="Basis Ep")
+
+        def _seed(proj: EpisodeProject) -> None:
+            proj.sources = [
+                SourceRecording(id="src-h", path="raw/host.wav", duration_sec=12.0),
+                SourceRecording(id="src-g", path="raw/guest.wav", duration_sec=12.0),
+            ]
+            proj.timeline.tracks = [
+                Track(
+                    id="host",
+                    label="Host",
+                    role=TrackRole.DIALOGUE,
+                    media=MediaAsset(path="raw/host.wav", duration_sec=12.0),
+                ),
+                Track(
+                    id="guest",
+                    label="Guest",
+                    role=TrackRole.DIALOGUE,
+                    media=MediaAsset(path="raw/guest.wav", duration_sec=12.0),
+                ),
+            ]
+            proj.timeline.clips = [
+                Clip(
+                    id="ch1",
+                    track_id="host",
+                    source_id="src-h",
+                    source_start=0.0,
+                    source_end=12.0,
+                    timeline_start=0.0,
+                ),
+                Clip(
+                    id="cg1",
+                    track_id="guest",
+                    source_id="src-g",
+                    source_start=0.0,
+                    source_end=12.0,
+                    timeline_start=0.0,
+                ),
+            ]
+            proj.timeline.duration_sec = 12.0
+            proj.review.versions.append(
+                ReviewMixVersion(
+                    id="v1",
+                    label="Cut 1",
+                    created_at="2026-12-17T00:00:00Z",
+                    audio_relpath="artifacts/review/v1/mix.wav",
+                )
+            )
+            proj.review.active_version_id = "v1"
+
+        ws.mutate("seed", "seed", _seed)
+
+    share = _mint_share(ws, role="commenter", follow_latest=True, with_mcp=True)
+    token = share["token"]
+    app_approved = LiveApprovalService.guest_approve(token, reviewer_name="Sam")
+    assert app_approved["changed_bands"] == []
+
+    # Copy, touch mtimes, and move workspace -> content-stable audio_basis keeps approval!
+    copied_dir = tmp_path / "relocated" / "copied_ep"
+    shutil.copytree(ws_dir, copied_dir, copy_function=shutil.copy2)
+    for item in copied_dir.rglob("*.wav"):
+        os.utime(item, (1_800_000_000, 1_800_000_000))
+    _, copied_proj = open_project(copied_dir / "episode.sharecut")
+    copied_proj.meta.workspace_dir = str(copied_dir.resolve())
+    assert LiveApprovalService.audio_digest(copied_proj) == LiveApprovalService.audio_digest(
+        ws.project
+    )
+
+    # Ripple cut [2.0, 4.0) on Host + fader change on Guest -> source-term changed_bands cleanly scoped.
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.mutate(
+            "before cut host",
+            "after cut host",
+            lambda p: set_track_clips(
+                p,
+                "host",
+                remove_timeline_range_from_clips(
+                    clips_for_track(p, "host"), 2.0, 4.0, defaults=defaults
+                ),
+            ),
+        )
+        ws.mutate(
+            "before guest fader",
+            "after guest fader",
+            lambda p: setattr(p.timeline.tracks[1], "fader_db", -2.5),
+        )
+
+    guest_changed = LiveApprovalService.guest_status(token)
+    assert guest_changed["status"] == "changed_since_approved"
+    summaries = [b["summary"] for b in guest_changed["changed_bands"]]
+    assert "Host · raw/host.wav 0:02-0:04" in summaries
+    assert "Guest: level/FX changed" in summaries
+    assert all(str(tmp_path) not in s for s in summaries)
+
+    host_changed = LiveApprovalService.host_status(ws)
+    assert [b["summary"] for b in host_changed["changed_bands"]] == summaries
+    assert host_changed["approvals"][0]["changed_bands"] == guest_changed["changed_bands"]
+
+    # HTTP, host MCP, guest MCP, and CLI parity for changed_bands.
+    client = TestClient(create_app())
+    r_guest = client.get(f"/api/review/{token}/approval").json()
+    assert [b["summary"] for b in r_guest["changed_bands"]] == summaries
+    r_host = client.get("/api/review-approvals", params={"path": str(ws.path)}).json()
+    assert [b["summary"] for b in r_host["changed_bands"]] == summaries
+
+    set_remote_mcp_context(resolve_remote_mcp_context(token, query_profile="review"))
+    try:
+        mcp_guest = call_tool("guest_get_review_approval", {})
+        assert [b["summary"] for b in mcp_guest["changed_bands"]] == summaries
+    finally:
+        clear_remote_mcp_context()
+
+    mcp_host = json.loads(review_approval_status_tool(str(ws.path)))
+    assert [b["summary"] for b in mcp_host["changed_bands"]] == summaries
+
+    cli_out = CliRunner().invoke(
+        cli_app, ["review", "approval", "status", "--project", str(ws.path)]
+    )
+    assert cli_out.exit_code == 0, cli_out.output
+    assert [b["summary"] for b in json.loads(cli_out.output)["changed_bands"]] == summaries
+
+    # Undo both edits restores approved and clears changed_bands.
+    with write_grant(WriteGrantKind.DISPATCHER):
+        HistoryService(ws).undo()
+        HistoryService(ws).undo()
+    restored = LiveApprovalService.guest_status(token)
+    assert restored["status"] == "approved"
+    assert restored["changed_bands"] == []
+
+
+def test_live_approval_pinned_viewer_isolation_and_missing_version_fail_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_SHARE_REGISTRY", str(tmp_path / "share_registry.sqlite"))
+    ws = _make_workspace(tmp_path)
+    pinned_commenter = _mint_share(ws, role="commenter", follow_latest=False)
+    pinned_viewer = _mint_share(ws, role="viewer", follow_latest=False)
+    live_viewer = _mint_share(ws, role="viewer", follow_latest=True)
+
+    # Pinned commenter approves v1 -> pinned viewer sees approved, live viewer stays none.
+    LiveApprovalService.guest_approve(pinned_commenter["token"], reviewer_name="Alex")
+    pv_status = LiveApprovalService.guest_status(pinned_viewer["token"])
+    assert pv_status["status"] == "approved"
+    assert pv_status["can_approve"] is False
+    assert pv_status["pinned"] is True
+    assert pv_status["version_id"] == "v1"
+    assert pv_status["version_label"] == "Cut 1"
+    assert LiveApprovalService.guest_status(live_viewer["token"])["status"] == "none"
+
+    # Pinned link whose version was pruned fails closed with 409 frozen_review_view_unavailable.
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.mutate("prune v1", "prune v1", lambda p: p.review.versions.clear())
+    with pytest.raises(CodedValueError) as exc_missing:
+        LiveApprovalService.guest_status(pinned_commenter["token"])
+    assert exc_missing.value.code == "frozen_review_view_unavailable"
+
+
+def test_live_approval_store_additive_migration_preserves_readonly_reads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+
+    from podcast_mcp.services.collaboration import live_approval as la_mod
+    from podcast_mcp.services.session_sync import sync_db_path
+
+    monkeypatch.setenv("PODCAST_SHARE_REGISTRY", str(tmp_path / "share_registry.sqlite"))
+    ws = _make_workspace(tmp_path)
+    commenter = _mint_share(ws, role="commenter", follow_latest=True)
+
+    # Seed legacy schema without approved_basis_json column.
+    db_path = sync_db_path(ws.project)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path))
+    conn.execute(
+        """
+        CREATE TABLE review_approvals (
+          share_id TEXT PRIMARY KEY,
+          reviewer_label TEXT NOT NULL,
+          reviewer_role TEXT NOT NULL,
+          approved_edit_head_id TEXT NOT NULL,
+          approved_audio_digest TEXT NOT NULL,
+          approved_at TEXT NOT NULL,
+          revoked_at TEXT
+        )
+        """
+    )
+    conn.execute(
+        """
+        INSERT INTO review_approvals (
+          share_id, reviewer_label, reviewer_role,
+          approved_edit_head_id, approved_audio_digest, approved_at, revoked_at
+        ) VALUES (?, 'Legacy Reviewer', 'commenter', 'h0', 'old-digest', '2026-12-17T00:00:00Z', NULL)
+        """,
+        (commenter["id"],),
+    )
+    conn.commit()
+    conn.close()
+
+    # create=False read never modifies schema and gracefully degrades changed_bands to [].
+    host_read = LiveApprovalService.host_status(ws)
+    assert host_read["status"] == "changed_since_approved"
+    assert host_read["changed_bands"] == []
+    assert (
+        LiveApprovalService.guest_status(commenter["token"])["status"] == "changed_since_approved"
+    )
+    conn_check = sqlite3.connect(str(db_path))
+    cols_before = {
+        r[1] for r in conn_check.execute("PRAGMA table_info(review_approvals)").fetchall()
+    }
+    conn_check.close()
+    assert "approved_basis_json" not in cols_before
+
+    # Subsequent in-process write upgrades the cached read store seamlessly without draining.
+    la_mod.LiveApprovalService.guest_approve(commenter["token"], reviewer_name="Sam")
+    # Re-verify upsert when cached store already has column and get(missing) -> None.
+    upgraded_store = la_mod.open_approval_store(ws.project, create=False)
+    assert upgraded_store is not None
+    assert upgraded_store.get("missing-share") is None
+    conn_after = sqlite3.connect(str(db_path))
+    cols_after = {
+        r[1] for r in conn_after.execute("PRAGMA table_info(review_approvals)").fetchall()
+    }
+    conn_after.close()
+    assert "approved_basis_json" in cols_after
+
+
+def test_live_approval_edge_branches_dedupe_pinned_viewer_filter_and_cli_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+
+    from podcast_mcp.services.collaboration import live_approval as la_mod
+    from podcast_mcp.services.collaboration import live_approval_store as store_mod
+    from podcast_mcp.services.session_sync import sync_db_path
+
+    monkeypatch.setenv("PODCAST_SHARE_REGISTRY", str(tmp_path / "share_registry.sqlite"))
+    ws = _make_workspace(tmp_path)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.mutate(
+            "add v2",
+            "add v2",
+            lambda p: p.review.versions.append(
+                ReviewMixVersion(
+                    id="v2",
+                    label="Cut 2",
+                    created_at="2026-12-17T01:00:00Z",
+                    audio_relpath="artifacts/review/v2/mix.wav",
+                )
+            ),
+        )
+
+    c1 = _mint_share(ws, role="commenter", follow_latest=True)
+    c2 = _mint_share(ws, role="editor", follow_latest=True)
+    revoked = _mint_share(ws, role="commenter", follow_latest=True)
+    pinned_v2 = ShareService(ws).create(
+        review_version_id="v2",
+        capabilities=capabilities_for_role("commenter"),
+        follow_latest=False,
+    )
+    pinned_v1_viewer = _mint_share(ws, role="viewer", follow_latest=False)
+    pinned_v2_viewer = ShareService(ws).create(
+        review_version_id="v2",
+        capabilities=capabilities_for_role("viewer"),
+        follow_latest=False,
+    )
+
+    LiveApprovalService.guest_approve(c1["token"], reviewer_name="Pat")
+    LiveApprovalService.guest_approve(c2["token"], reviewer_name="Lee")
+    LiveApprovalService.guest_approve(revoked["token"], reviewer_name="Revoked")
+    ShareService(ws).revoke(revoked["token"])
+    LiveApprovalService.guest_approve(pinned_v2["token"], reviewer_name="PinnedV2")
+
+    # Pinned v1 viewer must NOT inherit live or pinned-v2 approvals, whereas pinned-v2 viewer sees it.
+    assert LiveApprovalService.guest_status(pinned_v1_viewer["token"])["status"] == "none"
+    assert LiveApprovalService.guest_status(pinned_v2_viewer["token"])["status"] == "approved"
+
+    # Trigger change on Host -> host_status dedupes identical Host band across c1 & c2.
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.mutate(
+            "mute host",
+            "mute host",
+            lambda p: setattr(p.timeline.tracks[0], "muted", True),
+        )
+    host_changed = LiveApprovalService.host_status(ws)
+    assert len(host_changed["changed_bands"]) == 1
+    assert host_changed["changed_bands"][0]["summary"] == "Host: level/FX changed"
+
+    # Corrupt approved_basis_json gracefully degrades without crashing; pruning v2 shows pinned unavailable on host.
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.mutate("prune versions", "prune versions", lambda p: p.review.versions.clear())
+    assert la_mod._parse_basis_json("{bad-json") is None
+    assert la_mod._parse_basis_json("[1,2]") is None
+    host_pruned = LiveApprovalService.host_status(ws)
+    assert any(
+        b["summary"] == "Published version is unavailable" for b in host_pruned["changed_bands"]
+    )
+
+    # CLI error exit branch coverage (status and clear handle CodedError -> exit 1).
+    runner = CliRunner()
+    assert (
+        runner.invoke(
+            cli_app,
+            ["review", "approval", "clear", "--project", str(ws.path), "--share-id", "missing-id"],
+        ).exit_code
+        == 0
+    )
+    monkeypatch.setattr(
+        LiveApprovalService,
+        "host_status",
+        staticmethod(lambda *_a, **_kw: (_ for _ in ()).throw(CodedValueError("boom", code="bad"))),
+    )
+    monkeypatch.setattr(
+        LiveApprovalService,
+        "host_clear",
+        staticmethod(lambda *_a, **_kw: (_ for _ in ()).throw(CodedValueError("boom", code="bad"))),
+    )
+    assert (
+        runner.invoke(
+            cli_app, ["review", "approval", "status", "--project", str(ws.path)]
+        ).exit_code
+        == 1
+    )
+    assert (
+        runner.invoke(cli_app, ["review", "approval", "clear", "--project", str(ws.path)]).exit_code
+        == 1
+    )
+
+    # HTTP DELETE route + UnknownShareError + sync_fingerprint coverage.
+    import time
+
+    from podcast_mcp.config.defaults import load_defaults
+    from podcast_mcp.services.session_sync import drain_cached_stores_under
+
+    client = TestClient(create_app())
+    assert client.delete(f"/api/review/{c1['token']}/approval").status_code == 200
+    with pytest.raises(la_mod.UnknownShareError):
+        la_mod.LiveApprovalService.guest_status("unknown-token-xyz")
+
+    ws_empty = _make_workspace(tmp_path / "empty_sync")
+    assert la_mod.LiveApprovalService.sync_fingerprint(ws_empty.project) is None
+    assert (
+        la_mod._changed_bands_for_live_row(
+            store_mod.StoredApprovalRow("s", "L", "commenter", "h", "d", "t", None, None),
+            ws_empty.project,
+            defaults=load_defaults(),
+            current_digest="d",
+        )
+        == []
+    )
+
+    # Corrupt existing sync.db raises OperationalError even when create=False (fails closed when file exists);
+    # absent sync.db returns None cleanly.
+    db_path = sync_db_path(ws.project)
+    drain_cached_stores_under(ws.project.workspace_path(), deadline=time.monotonic() + 5.0)
+    monkeypatch.setattr(
+        store_mod,
+        "cached_store",
+        lambda *_a, **_kw: (_ for _ in ()).throw(sqlite3.OperationalError("boom")),
+    )
+    assert db_path.is_file()
+    with pytest.raises(sqlite3.OperationalError):
+        store_mod.open_approval_store(ws.project, create=False)
+    assert store_mod.open_approval_store(ws_empty.project, create=False) is None

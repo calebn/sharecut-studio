@@ -1,36 +1,49 @@
-"""Live episode approval state stored in ``artifacts/session/sync.db``.
+"""Live and pinned-version episode approval state stored in ``artifacts/session/sync.db``.
 
-Each unpinned live review link has at most one active approval row keyed by its
-opaque ``share_id`` (never by raw share token). Approvals never mutate
-``EpisodeProject`` or the undo history stack; instead they record the server's
-current ``edit_head_id`` and canonical audio-content digest so the first edit to
-approved audio automatically flips status to ``changed_since_approved`` without
-blocking the host, while comments, show notes, chapters, and preview rebuilds
-leave approval intact.
+Each review link (unpinned live or pinned non-Deliver-Listen) has at most one
+active approval row keyed by its opaque ``share_id`` (never by raw share token).
+Approvals never mutate ``EpisodeProject`` or the undo history stack; instead,
+live approvals record the server's ``edit_head_id``, content-stable
+``audio_basis`` digest, and compact per-track/source basis metadata so edits to
+heard audio flip status to ``changed_since_approved`` with human-readable
+source-term ``changed_bands`` without blocking the host, while comments, show
+notes, chapters, track label renames, project copies, touches, and moves leave
+approval intact. Pinned review links approve their published ``ReviewMixVersion``
+digest independently of subsequent live draft edits.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import sqlite3
-import threading
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from typing_extensions import TypedDict
 
-from podcast_mcp.engines.mute_regions import IgnoredWordRegions, mute_regions_payload
-from podcast_mcp.models import EpisodeProject
+from podcast_mcp.config.defaults import EffectiveConfig, load_defaults
+from podcast_mcp.engines.audio_basis import audio_basis
+from podcast_mcp.engines.audio_basis_diff import (
+    ChangedBand,
+    capture_audio_basis_snapshot,
+    diff_audio_basis,
+)
+from podcast_mcp.models import EpisodeProject, ReviewMixVersion
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration.live_approval_store import (
+    ReviewApprovalStore,
+    StoredApprovalRow,
+    open_approval_store,
+)
 from podcast_mcp.services.collaboration.review_shares import (
     SHARE_KIND_REVIEW,
+    effective_review_version_id,
     list_usable_shares,
 )
+from podcast_mcp.services.collaboration.review_versions import get_version
 from podcast_mcp.services.collaboration.share import (
     admitted_share_workspace,
     lookup_share,
@@ -41,24 +54,14 @@ from podcast_mcp.services.collaboration.share_capabilities import (
     review_role_for_capabilities,
     share_id_of,
 )
-from podcast_mcp.services.session_sync import (
-    cached_store,
-    connect_session_db,
-    get_hub,
-    guest_display_name,
-    open_store_operation,
-    register_workspace_store,
-    store_access,
-    sync_db_path,
-)
+from podcast_mcp.services.session_sync import get_hub, guest_display_name
 from podcast_mcp.util.coded_error import (
+    CodedKeyError,
     CodedPermissionError,
     CodedValueError,
     UnknownShareError,
 )
-from podcast_mcp.util.sqlite_open import close_sqlite_connection, sqlite_connection_finalizer
-from podcast_mcp.util.sqlite_tx import immediate_transaction
-from podcast_mcp.util.workspace_admission import WorkspaceRef, project_ref
+from podcast_mcp.util.workspace_admission import WorkspaceRef
 
 ApprovalStatus = Literal["none", "approved", "changed_since_approved"]
 
@@ -70,6 +73,10 @@ class LiveApprovalItem(TypedDict):
     status: Literal["approved", "changed_since_approved"]
     approved_edit_head_id: str
     approved_at: str
+    pinned: bool
+    version_id: str | None
+    version_label: str | None
+    changed_bands: list[ChangedBand]
 
 
 class HostLiveApprovalResult(TypedDict):
@@ -77,6 +84,7 @@ class HostLiveApprovalResult(TypedDict):
     current_edit_head_id: str
     approved_count: int
     changed_count: int
+    changed_bands: list[ChangedBand]
     approvals: list[LiveApprovalItem]
 
 
@@ -92,312 +100,198 @@ class GuestLiveApprovalResult(TypedDict):
     approved_edit_head_id: str | None
     approved_at: str | None
     current_edit_head_id: str
+    pinned: bool
+    version_id: str | None
+    version_label: str | None
+    changed_bands: list[ChangedBand]
 
 
 REVIEW_APPROVAL_CHANGED_EVENT = "ReviewApprovalChanged"
 
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS review_approvals (
-  share_id TEXT PRIMARY KEY,
-  reviewer_label TEXT NOT NULL,
-  reviewer_role TEXT NOT NULL,
-  approved_edit_head_id TEXT NOT NULL,
-  approved_audio_digest TEXT NOT NULL,
-  approved_at TEXT NOT NULL,
-  revoked_at TEXT
-);
-"""
-
 _APPROVE_ROLES = frozenset({ReviewRole.COMMENTER, ReviewRole.EDITOR})
+_PINNED_VERSION_PREFIX = "version:"
+_store_for = open_approval_store
+__all__ = [
+    "REVIEW_APPROVAL_CHANGED_EVENT",
+    "ApprovalStatus",
+    "ChangedBand",
+    "GuestLiveApprovalResult",
+    "HostLiveApprovalClearResult",
+    "HostLiveApprovalResult",
+    "LiveApprovalItem",
+    "LiveApprovalService",
+    "ReviewApprovalStore",
+    "StoredApprovalRow",
+    "episode_audio_digest",
+]
 
 
-@dataclass(frozen=True)
-class StoredApprovalRow:
-    share_id: str
-    reviewer_label: str
-    reviewer_role: str
-    approved_edit_head_id: str
-    approved_audio_digest: str
-    approved_at: str
-    revoked_at: str | None
+def episode_audio_digest(
+    project: EpisodeProject, *, defaults: EffectiveConfig | None = None
+) -> str:
+    """Content-stable ``audio_basis`` digest across copies, touches, and workspace moves.
 
-
-def episode_audio_digest(project: EpisodeProject) -> str:
-    """Deterministic SHA-256 digest of audio-affecting project layers.
-
-    Excludes comments, replies, pending suggestions, transcript text, chapters,
-    show notes/feed, social clips, render cache artifacts, and history entries so
-    non-audio activity never invalidates a live approval, while any edit to heard
-    audio (clips, tracks, gain/fader/mute, FX, envelopes, bleed alignment, sources)
-    flips ``approved`` to ``changed_since_approved`` and Undo back to the approved
-    audio state restores ``approved``.
+    Includes heard audio, gains/mutes, FX, envelopes, fades, bleed settings, and
+    ``IgnoredWordRegions`` while excluding comments, replies, transcript text,
+    chapters, show notes, track label renames, render revisions, and file stamps.
     """
-    sources = sorted(
-        (
-            {
-                "id": src.id,
-                "path": src.path,
-                "offset_sec": src.offset_sec,
-                "duration_sec": src.duration_sec,
-                "sample_rate": src.sample_rate,
-                "channels": src.channels,
-            }
-            for src in project.sources
-        ),
-        key=lambda item: str(item["id"]),
-    )
-    tracks = [
-        {
-            "id": tr.id,
-            "role": tr.role.value,
-            "media": tr.media.model_dump(mode="json") if tr.media is not None else None,
-            "room_tone": tr.room_tone.model_dump(mode="json") if tr.room_tone is not None else None,
-            "gate_fill": tr.gate_fill.model_dump(mode="json") if tr.gate_fill is not None else None,
-            "gain_db": tr.gain_db,
-            "fader_db": tr.fader_db,
-            "muted": tr.muted,
-            "debleed": tr.debleed.model_dump(mode="json") if tr.debleed is not None else None,
-            "debleed_disabled": tr.debleed_disabled,
-            "timeline_empty": tr.timeline_empty,
-        }
-        for tr in project.timeline.tracks
-    ]
-    ignored_lookup = IgnoredWordRegions(project)
-    clips = [
-        {
-            **clip.model_dump(mode="json"),
-            "ignored_words": mute_regions_payload(ignored_lookup.for_clip(clip)),
-        }
-        for clip in project.timeline.clips
-    ]
-    payload = {
-        "sources": sources,
-        "timeline": {
-            "duration_sec": project.timeline.duration_sec,
-            "join_fade_max_ms": project.timeline.join_fade_max_ms,
-            "tracks": tracks,
-            "clips": clips,
-        },
-        "mix": project.mix.model_dump(mode="json"),
-    }
-    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(raw).hexdigest()
+    cfg = defaults if defaults is not None else load_defaults()
+    return audio_basis(project, defaults=cfg)
 
 
-class ReviewApprovalStore:
-    """Thread-safe SQLite store for ``review_approvals`` inside ``sync.db``.
-
-    Follows the same workspace admission, WAL setup retry (#1932), and quiescence
-    registration contract as ``SyncStore`` so workspace moves and drains stay safe.
-    """
-
-    def __init__(
-        self,
-        db_path: Path,
-        *,
-        create: bool = True,
-        workspace_ref: WorkspaceRef | Path | None = None,
-    ) -> None:
-        self.db_path = db_path
-        self._lock = threading.RLock()
-        with open_store_operation(db_path, workspace_ref) as admitted:
-            self._workspace_ref = admitted
-            if create:
-                db_path.parent.mkdir(parents=True, exist_ok=True)
-            self._conn = connect_session_db(
-                db_path,
-                create=create,
-                schema=_SCHEMA,
-            )
-        self._connection_finalizer = sqlite_connection_finalizer(self, self._conn, lock=self._lock)
-        register_workspace_store(self, self._workspace_ref)
-
-    def close(self) -> None:
-        with self._lock:
-            close_sqlite_connection(self._conn, self._connection_finalizer)
-
-    def get(self, share_id: str) -> StoredApprovalRow | None:
-        with store_access(self._workspace_ref, self._lock):
-            row = self._conn.execute(
-                """
-                SELECT share_id, reviewer_label, reviewer_role,
-                       approved_edit_head_id, approved_audio_digest,
-                       approved_at, revoked_at
-                FROM review_approvals
-                WHERE share_id = ?
-                """,
-                (share_id,),
-            ).fetchone()
-            return _row_from_sqlite(row)
-
-    def list_active(self) -> list[StoredApprovalRow]:
-        with store_access(self._workspace_ref, self._lock):
-            rows = self._conn.execute(
-                """
-                SELECT share_id, reviewer_label, reviewer_role,
-                       approved_edit_head_id, approved_audio_digest,
-                       approved_at, revoked_at
-                FROM review_approvals
-                WHERE revoked_at IS NULL
-                ORDER BY approved_at DESC, share_id ASC
-                """
-            ).fetchall()
-            out: list[StoredApprovalRow] = []
-            for row in rows:
-                parsed = _row_from_sqlite(row)
-                if parsed is not None:
-                    out.append(parsed)
-            return out
-
-    def list_all_stamps(self) -> list[tuple[str, str, str | None, str]]:
-        """Lightweight metadata tuples for cross-process change detection."""
-        with store_access(self._workspace_ref, self._lock):
-            rows = self._conn.execute(
-                """
-                SELECT share_id, approved_at, revoked_at, approved_audio_digest
-                FROM review_approvals
-                ORDER BY share_id ASC
-                """
-            ).fetchall()
-            return [
-                (
-                    str(r["share_id"]),
-                    str(r["approved_at"]),
-                    None if r["revoked_at"] is None else str(r["revoked_at"]),
-                    str(r["approved_audio_digest"]),
-                )
-                for r in rows
-            ]
-
-    def upsert(
-        self,
-        *,
-        share_id: str,
-        reviewer_label: str,
-        reviewer_role: str,
-        approved_edit_head_id: str,
-        approved_audio_digest: str,
-        approved_at: str,
-    ) -> StoredApprovalRow:
-        with store_access(self._workspace_ref, self._lock):
-            with immediate_transaction(self._conn):
-                self._conn.execute(
-                    """
-                    INSERT INTO review_approvals (
-                      share_id, reviewer_label, reviewer_role,
-                      approved_edit_head_id, approved_audio_digest,
-                      approved_at, revoked_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, NULL)
-                    ON CONFLICT(share_id) DO UPDATE SET
-                      reviewer_label = excluded.reviewer_label,
-                      reviewer_role = excluded.reviewer_role,
-                      approved_edit_head_id = excluded.approved_edit_head_id,
-                      approved_audio_digest = excluded.approved_audio_digest,
-                      approved_at = excluded.approved_at,
-                      revoked_at = NULL
-                    """,
-                    (
-                        share_id,
-                        reviewer_label,
-                        reviewer_role,
-                        approved_edit_head_id,
-                        approved_audio_digest,
-                        approved_at,
-                    ),
-                )
-            return StoredApprovalRow(
-                share_id=share_id,
-                reviewer_label=reviewer_label,
-                reviewer_role=reviewer_role,
-                approved_edit_head_id=approved_edit_head_id,
-                approved_audio_digest=approved_audio_digest,
-                approved_at=approved_at,
-                revoked_at=None,
-            )
-
-    def revoke(self, *, share_id: str | None, revoked_at: str) -> int:
-        with store_access(self._workspace_ref, self._lock), immediate_transaction(self._conn):
-            if share_id is not None:
-                cur = self._conn.execute(
-                    """
-                    UPDATE review_approvals
-                    SET revoked_at = ?
-                    WHERE share_id = ? AND revoked_at IS NULL
-                    """,
-                    (revoked_at, share_id),
-                )
-            else:
-                cur = self._conn.execute(
-                    """
-                    UPDATE review_approvals
-                    SET revoked_at = ?
-                    WHERE revoked_at IS NULL
-                    """,
-                    (revoked_at,),
-                )
-            return int(cur.rowcount or 0)
+def _pinned_version_digest(version: ReviewMixVersion) -> str:
+    token = version.sha256 or version.edit_head_id or version.created_at
+    return f"{_PINNED_VERSION_PREFIX}{version.id}:{token}"
 
 
-def _row_from_sqlite(row: sqlite3.Row | None) -> StoredApprovalRow | None:
-    if row is None:
-        return None
-    return StoredApprovalRow(
-        share_id=str(row["share_id"]),
-        reviewer_label=str(row["reviewer_label"]),
-        reviewer_role=str(row["reviewer_role"]),
-        approved_edit_head_id=str(row["approved_edit_head_id"]),
-        approved_audio_digest=str(row["approved_audio_digest"]),
-        approved_at=str(row["approved_at"]),
-        revoked_at=(None if row["revoked_at"] is None else str(row["revoked_at"])),
-    )
-
-
-def _store_for(
-    project: EpisodeProject,
-    *,
-    create: bool = True,
-    workspace_ref: WorkspaceRef | Path | None = None,
-) -> ReviewApprovalStore | None:
-    db_path = sync_db_path(project)
-    ws_ref = workspace_ref or project_ref(project)
+def _resolve_pinned_version(project: EpisodeProject, row: Mapping[str, Any]) -> ReviewMixVersion:
+    vid = effective_review_version_id(project, row)
     try:
-        return cached_store(
-            db_path,
-            kind="review_approvals",
-            create=create,
-            workspace_ref=ws_ref,
-            factory=lambda: ReviewApprovalStore(db_path, create=create, workspace_ref=ws_ref),
-        )
-    except sqlite3.OperationalError:
-        if not create and not db_path.is_file():
-            return None
-        raise
+        return get_version(project, vid)
+    except (CodedKeyError, ValueError) as exc:
+        raise CodedValueError(
+            "This version's published timeline isn't available right now. Ask the host to republish.",
+            code="frozen_review_view_unavailable",
+        ) from exc
+
+
+def _parse_basis_json(raw: str | None) -> Mapping[str, Any] | None:
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return None
+    return parsed if isinstance(parsed, Mapping) else None
 
 
 def _row_status(
-    row: StoredApprovalRow, current_digest: str
+    row: StoredApprovalRow, expected_digest: str
 ) -> Literal["approved", "changed_since_approved"]:
-    if row.approved_audio_digest == current_digest:
+    if row.approved_audio_digest == expected_digest:
         return "approved"
     return "changed_since_approved"
 
 
-def _row_payload(row: StoredApprovalRow, current_digest: str) -> LiveApprovalItem:
+def _pinned_changed_band(summary: str) -> list[ChangedBand]:
+    return [
+        {
+            "track_id": "",
+            "track_label": "Version",
+            "kind": "audio",
+            "source_id": None,
+            "source": None,
+            "source_intervals": [],
+            "summary": summary,
+        }
+    ]
+
+
+def _changed_bands_for_live_row(
+    row: StoredApprovalRow,
+    project: EpisodeProject,
+    *,
+    defaults: EffectiveConfig,
+    current_digest: str,
+) -> list[ChangedBand]:
+    if row.approved_audio_digest == current_digest:
+        return []
+    return diff_audio_basis(
+        _parse_basis_json(row.approved_basis_json),
+        project,
+        defaults=defaults,
+        approved_digest=row.approved_audio_digest,
+        current_digest=current_digest,
+    )
+
+
+def _dedupe_bands(groups: Sequence[Sequence[ChangedBand]]) -> list[ChangedBand]:
+    out: list[ChangedBand] = []
+    seen: set[tuple[Any, ...]] = set()
+    for bands in groups:
+        for band in bands:
+            key = (
+                band["track_id"],
+                band["kind"],
+                band["source_id"],
+                band["source"],
+                tuple((iv[0], iv[1]) for iv in band["source_intervals"]),
+                band["summary"],
+            )
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(band)
+    return out
+
+
+def _evaluate_row(
+    row: StoredApprovalRow,
+    share_row: Mapping[str, Any],
+    project: EpisodeProject,
+    *,
+    defaults: EffectiveConfig,
+    live_digest: str,
+) -> LiveApprovalItem:
+    is_pinned = not bool(share_row.get("follow_latest"))
+    if is_pinned:
+        meta = _parse_basis_json(row.approved_basis_json) or {}
+        try:
+            ver = _resolve_pinned_version(project, share_row)
+            expected = _pinned_version_digest(ver)
+            status = _row_status(row, expected)
+            bands = (
+                []
+                if status == "approved"
+                else _pinned_changed_band(f"Published version changed to {ver.label}")
+            )
+            version_id: str | None = ver.id
+            version_label: str | None = ver.label
+        except CodedValueError:
+            status = "changed_since_approved"
+            version_id = str(meta.get("pinned_version_id") or "") or None
+            version_label = str(meta.get("pinned_version_label") or "") or None
+            bands = _pinned_changed_band("Published version is unavailable")
+        return {
+            "share_id": row.share_id,
+            "reviewer_label": row.reviewer_label,
+            "reviewer_role": row.reviewer_role,
+            "status": status,
+            "approved_edit_head_id": row.approved_edit_head_id,
+            "approved_at": row.approved_at,
+            "pinned": True,
+            "version_id": version_id,
+            "version_label": version_label,
+            "changed_bands": bands,
+        }
+
+    status = _row_status(row, live_digest)
+    bands = (
+        []
+        if status == "approved"
+        else _changed_bands_for_live_row(
+            row, project, defaults=defaults, current_digest=live_digest
+        )
+    )
     return {
         "share_id": row.share_id,
         "reviewer_label": row.reviewer_label,
         "reviewer_role": row.reviewer_role,
-        "status": _row_status(row, current_digest),
+        "status": status,
         "approved_edit_head_id": row.approved_edit_head_id,
         "approved_at": row.approved_at,
+        "pinned": False,
+        "version_id": None,
+        "version_label": None,
+        "changed_bands": bands,
     }
 
 
 @contextmanager
-def _open_live_review_share(
+def _open_review_share(
     token: str, *, require_write: bool
 ) -> Iterator[tuple[Mapping[str, object], ProjectWorkspace, ReviewRole, str, WorkspaceRef]]:
-    """Validate live-review approval authz and fence the workspace against moves."""
+    """Validate review approval authz and fence the workspace against moves."""
     try:
         with admitted_share_workspace(token, kind=SHARE_KIND_REVIEW) as admitted:
             row = lookup_share(token, kind=SHARE_KIND_REVIEW)
@@ -409,11 +303,6 @@ def _open_live_review_share(
                 raise CodedPermissionError(
                     "Live approval is available only on review links.",
                     code="live_approval_unavailable",
-                )
-            if not row.get("follow_latest"):
-                raise CodedValueError(
-                    "Pinned review links do not support live approval.",
-                    code="live_approval_pinned_link",
                 )
             if require_write and role not in _APPROVE_ROLES:
                 raise CodedPermissionError(
@@ -438,31 +327,30 @@ def _publish_approval_changed(ws: ProjectWorkspace, *, at: str) -> None:
     )
 
 
-def _usable_live_review_share_ids(project: EpisodeProject) -> set[str]:
-    """Return active, token-backed, unpinned live review share IDs (fail-closed)."""
-    rows = list_usable_shares(project)
+def _usable_review_shares(project: EpisodeProject) -> Mapping[str, Mapping[str, Any]]:
+    """Return active, token-backed, non-Deliver-Listen review shares keyed by share ID."""
     return {
-        str(r["id"])
-        for r in rows
-        if r.get("id") and r.get("token") and r.get("follow_latest") and not r.get("deliver_listen")
+        str(r["id"]): r
+        for r in list_usable_shares(project)
+        if r.get("id") and r.get("token") and not r.get("deliver_listen")
     }
 
 
 class LiveApprovalService:
-    """Host and live-guest operations for episode live approval state."""
+    """Host and guest operations for live and pinned-version episode approvals."""
 
     @staticmethod
-    def audio_digest(project: EpisodeProject) -> str:
-        return episode_audio_digest(project)
+    def audio_digest(project: EpisodeProject, *, defaults: EffectiveConfig | None = None) -> str:
+        return episode_audio_digest(project, defaults=defaults)
 
     @staticmethod
     def sync_fingerprint(
         project: EpisodeProject, *, workspace_ref: WorkspaceRef | Path | None = None
     ) -> str | None:
-        """Compact read-only digest of stored approvals + usable live share IDs.
+        """Compact read-only digest of stored approvals + usable review share IDs.
 
         Never creates ``sync.db``. Used by ``CrossProcessWatcher`` so open host and
-        live guest tabs receive ``ReviewApprovalChanged`` when a share is revoked
+        guest tabs receive ``ReviewApprovalChanged`` when a share is revoked
         (including restorable Stop sharing) or restored, or when CLI/stdio MCP clears
         an approval from another process.
         """
@@ -472,7 +360,7 @@ class LiveApprovalService:
         stamps = store.list_all_stamps()
         if not stamps:
             return None
-        usable = sorted(_usable_live_review_share_ids(project))
+        usable = sorted(_usable_review_shares(project))
         payload = json.dumps({"rows": stamps, "usable": usable}, separators=(",", ":")).encode(
             "utf-8"
         )
@@ -481,14 +369,19 @@ class LiveApprovalService:
     @staticmethod
     def host_status(ws: ProjectWorkspace) -> HostLiveApprovalResult:
         project = ws.project
+        defaults = ws.effective_config()
         current_head = project.history.edit_head_id()
-        current_digest = episode_audio_digest(project)
+        live_digest = episode_audio_digest(project, defaults=defaults)
         store = _store_for(project, create=False)
         active_rows = store.list_active() if store is not None else []
-        if active_rows:
-            usable = _usable_live_review_share_ids(project)
-            active_rows = [r for r in active_rows if r.share_id in usable]
-        items = [_row_payload(r, current_digest) for r in active_rows]
+        usable = _usable_review_shares(project) if active_rows else {}
+        items = [
+            _evaluate_row(
+                r, usable[r.share_id], project, defaults=defaults, live_digest=live_digest
+            )
+            for r in active_rows
+            if r.share_id in usable
+        ]
         approved_count = sum(1 for item in items if item["status"] == "approved")
         changed_count = sum(1 for item in items if item["status"] == "changed_since_approved")
         status: ApprovalStatus
@@ -503,6 +396,7 @@ class LiveApprovalService:
             "current_edit_head_id": current_head,
             "approved_count": approved_count,
             "changed_count": changed_count,
+            "changed_bands": _dedupe_bands([item["changed_bands"] for item in items]),
             "approvals": items,
         }
 
@@ -522,30 +416,49 @@ class LiveApprovalService:
             "current_edit_head_id": status["current_edit_head_id"],
             "approved_count": status["approved_count"],
             "changed_count": status["changed_count"],
+            "changed_bands": status["changed_bands"],
             "approvals": status["approvals"],
             "cleared": cleared,
         }
 
     @staticmethod
     def guest_status(token: str) -> GuestLiveApprovalResult:
-        with _open_live_review_share(token, require_write=False) as (
-            _row,
+        with _open_review_share(token, require_write=False) as (
+            row,
             ws,
             role,
             share_id,
             admitted,
         ):
             project = ws.project
+            defaults = ws.effective_config()
             current_head = project.history.edit_head_id()
-            current_digest = episode_audio_digest(project)
+            is_pinned = not bool(row.get("follow_latest"))
+            ver = _resolve_pinned_version(project, row) if is_pinned else None
+            version_id = ver.id if ver is not None else None
+            version_label = ver.label if ver is not None else None
+            expected_digest = (
+                _pinned_version_digest(ver)
+                if ver is not None
+                else episode_audio_digest(project, defaults=defaults)
+            )
             can_approve = role in _APPROVE_ROLES
             store = _store_for(project, create=False, workspace_ref=admitted)
             if not can_approve:
                 active_rows = store.list_active() if store is not None else []
-                if active_rows:
-                    usable = _usable_live_review_share_ids(project)
-                    active_rows = [r for r in active_rows if r.share_id in usable]
-                if not active_rows:
+                usable = _usable_review_shares(project) if active_rows else {}
+                matching: list[StoredApprovalRow] = []
+                for stored_row in active_rows:
+                    peer = usable.get(stored_row.share_id)
+                    if peer is None:
+                        continue
+                    peer_pinned = not bool(peer.get("follow_latest"))
+                    if peer_pinned != is_pinned:
+                        continue
+                    if is_pinned and effective_review_version_id(project, peer) != version_id:
+                        continue
+                    matching.append(stored_row)
+                if not matching:
                     return {
                         "status": "none",
                         "can_approve": False,
@@ -554,11 +467,26 @@ class LiveApprovalService:
                         "approved_edit_head_id": None,
                         "approved_at": None,
                         "current_edit_head_id": current_head,
+                        "pinned": is_pinned,
+                        "version_id": version_id,
+                        "version_label": version_label,
+                        "changed_bands": [],
                     }
-                statuses = [_row_status(r, current_digest) for r in active_rows]
-                latest = active_rows[0]
+                evaluated = [
+                    _evaluate_row(
+                        r,
+                        usable[r.share_id],
+                        project,
+                        defaults=defaults,
+                        live_digest=expected_digest,
+                    )
+                    for r in matching
+                ]
+                latest = matching[0]
                 agg: ApprovalStatus = (
-                    "changed_since_approved" if "changed_since_approved" in statuses else "approved"
+                    "changed_since_approved"
+                    if any(item["status"] == "changed_since_approved" for item in evaluated)
+                    else "approved"
                 )
                 return {
                     "status": agg,
@@ -568,7 +496,12 @@ class LiveApprovalService:
                     "approved_edit_head_id": latest.approved_edit_head_id,
                     "approved_at": latest.approved_at,
                     "current_edit_head_id": current_head,
+                    "pinned": is_pinned,
+                    "version_id": version_id,
+                    "version_label": version_label,
+                    "changed_bands": _dedupe_bands([item["changed_bands"] for item in evaluated]),
                 }
+
             stored = store.get(share_id) if store is not None else None
             if stored is None or stored.revoked_at is not None:
                 return {
@@ -579,29 +512,66 @@ class LiveApprovalService:
                     "approved_edit_head_id": None,
                     "approved_at": None,
                     "current_edit_head_id": current_head,
+                    "pinned": is_pinned,
+                    "version_id": version_id,
+                    "version_label": version_label,
+                    "changed_bands": [],
                 }
+            evaluated_self = _evaluate_row(
+                stored,
+                row,
+                project,
+                defaults=defaults,
+                live_digest=expected_digest,
+            )
             return {
-                "status": _row_status(stored, current_digest),
+                "status": evaluated_self["status"],
                 "can_approve": True,
                 "reviewer_role": role.value,
                 "reviewer_label": stored.reviewer_label,
                 "approved_edit_head_id": stored.approved_edit_head_id,
                 "approved_at": stored.approved_at,
                 "current_edit_head_id": current_head,
+                "pinned": is_pinned,
+                "version_id": version_id,
+                "version_label": version_label,
+                "changed_bands": evaluated_self["changed_bands"],
             }
 
     @staticmethod
     def guest_approve(token: str, *, reviewer_name: str = "") -> GuestLiveApprovalResult:
-        with _open_live_review_share(token, require_write=True) as (
-            _row,
+        with _open_review_share(token, require_write=True) as (
+            row,
             ws,
             role,
             share_id,
             admitted,
         ):
             project = ws.project
+            defaults = ws.effective_config()
             current_head = project.history.edit_head_id()
-            current_digest = episode_audio_digest(project)
+            is_pinned = not bool(row.get("follow_latest"))
+            if is_pinned:
+                ver = _resolve_pinned_version(project, row)
+                version_id: str | None = ver.id
+                version_label: str | None = ver.label
+                approved_digest = _pinned_version_digest(ver)
+                approved_head = ver.edit_head_id or current_head
+                basis_json = json.dumps(
+                    {"pinned_version_id": ver.id, "pinned_version_label": ver.label},
+                    sort_keys=True,
+                    separators=(",", ":"),
+                )
+            else:
+                version_id = None
+                version_label = None
+                approved_digest = episode_audio_digest(project, defaults=defaults)
+                approved_head = current_head
+                basis_json = json.dumps(
+                    capture_audio_basis_snapshot(project, defaults=defaults),
+                    sort_keys=True,
+                    separators=(",", ":"),
+                )
             label = guest_display_name(reviewer_name)
             now = datetime.now(UTC).isoformat()
             store = _store_for(project, create=True, workspace_ref=admitted)
@@ -610,9 +580,10 @@ class LiveApprovalService:
                 share_id=share_id,
                 reviewer_label=label,
                 reviewer_role=role.value,
-                approved_edit_head_id=current_head,
-                approved_audio_digest=current_digest,
+                approved_edit_head_id=approved_head,
+                approved_audio_digest=approved_digest,
                 approved_at=now,
+                approved_basis_json=basis_json,
             )
             _publish_approval_changed(ws, at=now)
             return {
@@ -623,12 +594,16 @@ class LiveApprovalService:
                 "approved_edit_head_id": stored.approved_edit_head_id,
                 "approved_at": stored.approved_at,
                 "current_edit_head_id": current_head,
+                "pinned": is_pinned,
+                "version_id": version_id,
+                "version_label": version_label,
+                "changed_bands": [],
             }
 
     @staticmethod
     def guest_clear(token: str) -> GuestLiveApprovalResult:
-        with _open_live_review_share(token, require_write=True) as (
-            _row,
+        with _open_review_share(token, require_write=True) as (
+            row,
             ws,
             role,
             share_id,
@@ -636,6 +611,8 @@ class LiveApprovalService:
         ):
             project = ws.project
             current_head = project.history.edit_head_id()
+            is_pinned = not bool(row.get("follow_latest"))
+            ver = _resolve_pinned_version(project, row) if is_pinned else None
             now = datetime.now(UTC).isoformat()
             store = _store_for(project, create=False, workspace_ref=admitted)
             cleared = store.revoke(share_id=share_id, revoked_at=now) if store is not None else 0
@@ -649,4 +626,8 @@ class LiveApprovalService:
                 "approved_edit_head_id": None,
                 "approved_at": None,
                 "current_edit_head_id": current_head,
+                "pinned": is_pinned,
+                "version_id": ver.id if ver is not None else None,
+                "version_label": ver.label if ver is not None else None,
+                "changed_bands": [],
             }

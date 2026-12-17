@@ -23,6 +23,16 @@ guest_router = APIRouter()
 ApprovalStatus = Literal["none", "approved", "changed_since_approved"]
 
 
+class LiveApprovalChangedBand(BaseModel):
+    track_id: str
+    track_label: str
+    kind: Literal["audio", "level_fx", "timing"]
+    source_id: str | None = None
+    source: str | None = None
+    source_intervals: list[list[float]] = Field(default_factory=list)
+    summary: str
+
+
 class LiveApprovalEntry(BaseModel):
     share_id: str
     reviewer_label: str
@@ -30,6 +40,10 @@ class LiveApprovalEntry(BaseModel):
     status: Literal["approved", "changed_since_approved"]
     approved_edit_head_id: str
     approved_at: str
+    pinned: bool = False
+    version_id: str | None = None
+    version_label: str | None = None
+    changed_bands: list[LiveApprovalChangedBand] = Field(default_factory=list)
 
 
 class HostLiveApprovalResponse(BaseModel):
@@ -37,6 +51,7 @@ class HostLiveApprovalResponse(BaseModel):
     current_edit_head_id: str
     approved_count: int
     changed_count: int
+    changed_bands: list[LiveApprovalChangedBand] = Field(default_factory=list)
     approvals: list[LiveApprovalEntry]
     cleared: int | None = None
 
@@ -53,6 +68,10 @@ class GuestLiveApprovalResponse(BaseModel):
     approved_edit_head_id: str | None = None
     approved_at: str | None = None
     current_edit_head_id: str
+    pinned: bool = False
+    version_id: str | None = None
+    version_label: str | None = None
+    changed_bands: list[LiveApprovalChangedBand] = Field(default_factory=list)
 
 
 @host_router.get("/api/review-approvals", response_model=HostLiveApprovalResponse)

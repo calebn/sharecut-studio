@@ -1,3 +1,4 @@
+import type { LiveApprovalChangedBand } from "../api";
 import type { LiveApprovalModel } from "../hooks/useLiveApproval";
 import { Button, Pill } from "../ui";
 import { SystemIcon } from "./SystemIcon";
@@ -6,10 +7,22 @@ export type LiveApprovalBarProps = {
   model: LiveApprovalModel;
 };
 
+const MAX_DISPLAYED_BANDS = 3;
+
+function formatReviewerNames(
+  approvals: Extract<LiveApprovalModel, { kind: "host" }>["approvals"],
+): string[] {
+  return approvals.map((a) =>
+    a.pinned && a.version_label
+      ? `${a.reviewer_label} (${a.version_label})`
+      : a.reviewer_label,
+  );
+}
+
 function hostDetail(
   model: Extract<LiveApprovalModel, { kind: "host" }>,
 ): string {
-  const names = model.approvals.map((a) => a.reviewer_label);
+  const names = formatReviewerNames(model.approvals);
   if (model.status === "approved") {
     return names.length === 1
       ? `Approved by ${names[0]}`
@@ -24,13 +37,61 @@ function hostDetail(
   return `${model.changedCount} approvals predate recent edits`;
 }
 
+function changedBandsSummary(
+  bands: readonly LiveApprovalChangedBand[] | undefined,
+): { text: string; title?: string } | null {
+  if (!bands || bands.length === 0) return null;
+  const full = bands.map((b) => b.summary).join(" · ");
+  if (bands.length <= MAX_DISPLAYED_BANDS) {
+    return { text: full };
+  }
+  const head = bands
+    .slice(0, MAX_DISPLAYED_BANDS)
+    .map((b) => b.summary)
+    .join(" · ");
+  return {
+    text: `${head} (+${bands.length - MAX_DISPLAYED_BANDS} more)`,
+    title: full,
+  };
+}
+
+function guestDetailText(
+  model: Extract<LiveApprovalModel, { kind: "guest" }>,
+): string {
+  const target =
+    model.pinned && model.versionLabel ? model.versionLabel : "the current cut";
+  if (model.status === "approved") {
+    return model.canApprove
+      ? `You approved ${target}`
+      : model.pinned && model.versionLabel
+        ? `Episode approved for ${model.versionLabel}`
+        : "Episode approved for the current cut";
+  }
+  if (model.status === "changed_since_approved") {
+    if (model.pinned) return "Published version changed after approval";
+    return model.canApprove
+      ? "Audio was edited after your approval"
+      : "Audio was edited after approval";
+  }
+  return model.pinned && model.versionLabel
+    ? `Ready to approve ${model.versionLabel}?`
+    : "Ready to approve this episode?";
+}
+
 /**
- * Calm episode-level live approval bar shown in Review for unpinned live guests
- * and for hosts once an approval exists. Never blocks host edits or delivery.
+ * Calm episode-level live and pinned-version approval bar shown in Review for
+ * guests and for hosts once an approval exists. Never blocks host edits or delivery.
  */
 export function LiveApprovalBar({ model }: LiveApprovalBarProps) {
   if (model.kind === "host") {
     const isApproved = model.status === "approved";
+    const bands = isApproved
+      ? null
+      : changedBandsSummary(
+          model.changedBands && model.changedBands.length > 0
+            ? model.changedBands
+            : model.approvals.flatMap((a) => a.changed_bands ?? []),
+        );
     return (
       <section
         className="sys-live-approval"
@@ -49,6 +110,11 @@ export function LiveApprovalBar({ model }: LiveApprovalBarProps) {
             <span>{isApproved ? "Approved" : "Changed since approved"}</span>
           </Pill>
           <span className="sys-live-approval-detail">{hostDetail(model)}</span>
+          {bands ? (
+            <span className="sys-live-approval-bands" title={bands.title}>
+              {bands.text}
+            </span>
+          ) : null}
         </div>
         <div className="sys-live-approval-actions">
           <Button
@@ -62,6 +128,11 @@ export function LiveApprovalBar({ model }: LiveApprovalBarProps) {
       </section>
     );
   }
+
+  const bands =
+    model.status === "changed_since_approved"
+      ? changedBandsSummary(model.changedBands)
+      : null;
 
   return (
     <section
@@ -77,9 +148,7 @@ export function LiveApprovalBar({ model }: LiveApprovalBarProps) {
               <span>Approved</span>
             </Pill>
             <span className="sys-live-approval-detail">
-              {model.canApprove
-                ? "You approved the current cut"
-                : "Episode approved for the current cut"}
+              {guestDetailText(model)}
             </span>
           </>
         ) : model.status === "changed_since_approved" ? (
@@ -89,14 +158,17 @@ export function LiveApprovalBar({ model }: LiveApprovalBarProps) {
               <span>Changed since approved</span>
             </Pill>
             <span className="sys-live-approval-detail">
-              {model.canApprove
-                ? "Audio was edited after your approval"
-                : "Audio was edited after approval"}
+              {guestDetailText(model)}
             </span>
+            {bands ? (
+              <span className="sys-live-approval-bands" title={bands.title}>
+                {bands.text}
+              </span>
+            ) : null}
           </>
         ) : (
           <span className="sys-live-approval-detail">
-            Ready to approve this episode?
+            {guestDetailText(model)}
           </span>
         )}
       </div>

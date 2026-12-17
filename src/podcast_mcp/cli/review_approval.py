@@ -12,7 +12,7 @@ from podcast_mcp.services.collaboration import LiveApprovalService
 from podcast_mcp.util.coded_error import CodedError, describe_error
 
 approval_app = typer.Typer(
-    help="Inspect or clear live episode approval state across active review links.",
+    help="Inspect or clear episode review approval state across active review links.",
 )
 
 
@@ -20,7 +20,7 @@ approval_app = typer.Typer(
 def review_approval_status_cmd(
     project: Path = typer.Option(..., "--project", help="Path to episode.sharecut"),
 ) -> None:
-    """Show live approval status (none, approved, or changed_since_approved)."""
+    """Show episode approval status (none, approved, or changed_since_approved) and changed bands."""
     ws = ProjectWorkspace.open(project)
     try:
         result = LiveApprovalService.host_status(ws)
@@ -36,10 +36,10 @@ def review_approval_clear_cmd(
     share_id: str | None = typer.Option(
         None,
         "--share-id",
-        help="Clear only one share's approval; omit to clear all live approvals.",
+        help="Clear only one share's approval; omit to clear all episode approvals.",
     ),
 ) -> None:
-    """Clear live approval state without modifying episode audio or history."""
+    """Clear episode approval state without modifying episode audio or history."""
     ws = ProjectWorkspace.open(project)
     try:
         result = LiveApprovalService.host_clear(ws, share_id=share_id)

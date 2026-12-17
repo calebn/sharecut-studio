@@ -51,7 +51,6 @@ def guest_http_error(
     if isinstance(cause, (StaleWaveformKeyError, ModelMissing)) or refusal.code in {
         "job_running",
         "frozen_review_view_unavailable",
-        "live_approval_pinned_link",
         "paused_review_view_unavailable",
         "share_paused",
         "share_pause_not_live",

@@ -96,15 +96,14 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
         "(requires edit; omits listen links and clips)."
     ),
     "guest_get_review_approval": (
-        "Live episode approval status for this unpinned review link "
-        "(none, approved, or changed_since_approved)."
+        "Episode approval status for this review link "
+        "(none, approved, or changed_since_approved, with source-term changed_bands)."
     ),
     "guest_approve_review": (
-        "Approve or re-approve the current episode audio revision on this unpinned live review link "
-        "(requires Commenter or Editor role)."
+        "Approve or re-approve the current episode cut (live link) or published "
+        "version (pinned link) on this review link (requires Commenter or Editor role)."
     ),
     "guest_clear_review_approval": (
-        "Withdraw this unpinned live review link's episode approval "
-        "(requires Commenter or Editor role)."
+        "Withdraw this review link's episode approval (requires Commenter or Editor role)."
     ),
 }
