@@ -39,6 +39,7 @@ import { RefineGateWaiver } from "./RefineGateWaiver";
 import { type BulkProgress, BulkRow, GroupHeader } from "./ReviewGroupHeader";
 
 export type { BulkProgress };
+
 import {
   type ReviewDetailKind,
   reviewCompletenessOf,
@@ -702,9 +703,7 @@ export function ReviewQueue({
                 onClick={() => onFilter(id)}
               >
                 {icon}
-                <span className={icon ? "sr-only" : undefined}>
-                  {label}
-                </span>{" "}
+                <span className={icon ? "sr-only" : undefined}>{label}</span>{" "}
                 <span className="sys-mono">{counts[id] ?? "—"}</span>
               </ToggleButton>
             ))}
