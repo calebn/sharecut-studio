@@ -8,7 +8,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Literal, cast
 
-from podcast_mcp.export.render_record import inspect_export_currency
+from podcast_mcp.export.render_record import edit_head_matches_record, inspect_export_currency
 from podcast_mcp.feed.grounded_copy_store import read_grounded_copy
 from podcast_mcp.feed.inputs import feed_path
 from podcast_mcp.models.episode import DELIVER_SKIP_OUTPUTS, DeliverSkipOutput, EpisodeProject
@@ -107,6 +107,11 @@ def _episode_status(
         return "running", "Exporting", False
     if currency.status == "none":
         return "queued", "Never exported", allow_export
+    if currency.status == "unrecorded":
+        record_head = (currency.record or {}).get("edit_head_id")
+        if isinstance(record_head, str) and not edit_head_matches_record(project, record_head):
+            return "needs-you", "Edited since export", allow_export
+        return "done", "Exported", False
     if currency.status == "edited":
         return "needs-you", "Edited since export", allow_export
     if currency.status == "needs_redoing":

@@ -32,6 +32,7 @@ from podcast_mcp.services.collaboration.share_registry_listen import (
     RepinOutcome,
     apply_listen_schema,
     insert_active_share_row,
+    mark_deliver_listen_row,
     rebase_workspace_rows,
     repin_active_share,
     require_no_live_listen,
@@ -302,6 +303,7 @@ class ShareRegistryProtocol(Protocol):
     def sweep_repins(
         self, *, project_workspace: str | None = None, now: datetime | None = None
     ) -> int: ...
+    def mark_deliver_listen(self, token: str, *, project_workspace: str) -> bool: ...
 
 
 def _apply_schema(connection: sqlite3.Connection) -> None:
@@ -648,6 +650,7 @@ class SqliteShareRegistry:
                 self._conn,
                 rows[0][0]["project_workspace"],
                 [json.loads(row["snapshot_json"]) for row, _ in rows],
+                closed_error_factory=RestoreWindowClosedError,
             )
             for row, _ in rows:
                 self._reinstate(row)
@@ -810,6 +813,12 @@ class SqliteShareRegistry:
                 window_ended_fn=window_ended,
                 decode_workspace_fn=_decode_workspace,
             )
+
+    def mark_deliver_listen(self, token: str, *, project_workspace: str) -> bool:
+        """Copy ``deliver_listen = 1`` onto an active row repaired from sidecar."""
+        stored = host_platform.to_stored(project_workspace)
+        with self._ready_connection(), self._write_transaction():
+            return mark_deliver_listen_row(self._conn, token=token, stored_workspace=stored)
 
     def _active_row(self, token: str, project_workspace: str) -> sqlite3.Row | None:
         found: sqlite3.Row | None = self._conn.execute(

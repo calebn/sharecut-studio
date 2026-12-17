@@ -102,6 +102,16 @@ def test_set_deliver_skip_persists_undoes_and_keeps_edit_head_after_export(
     assert ws.project.history.edit_head_id() == head_before
     assert DeliverService(ws).status(role="host").rows[0].status == "Exported"
 
+    # An unrecorded export_render.json (no export_id/mastered_sha256) still detects edits.
+    submit_host_command_result(
+        minimal_project, "RenameProject", {"name": "Episode 2"}, client_id="ui"
+    )
+    ws.reload()
+    edited_status = DeliverService(ws).status(role="host")
+    assert edited_status.rows[0].id == "episode"
+    assert edited_status.rows[0].state == "needs-you"
+    assert edited_status.rows[0].status == "Edited since export"
+
 
 def test_content_wins_without_clearing_skip(minimal_project: Path) -> None:
     ws = ProjectWorkspace.open(minimal_project)

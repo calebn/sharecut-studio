@@ -74,6 +74,8 @@ def require_no_live_listen(
     conn: sqlite3.Connection,
     stored_workspace: str,
     snapshots: list[dict[str, object]],
+    *,
+    closed_error_factory: Callable[[str], Exception] | None = None,
 ) -> None:
     """Refuse restoring parked Listen link(s) while another tracked Listen link is live."""
     if not any(bool(snap.get("deliver_listen")) for snap in snapshots):
@@ -83,9 +85,20 @@ def require_no_live_listen(
         (stored_workspace,),
     ).fetchone()
     if live is not None:
-        raise ListenConflictsError(
-            "Another listen link is already active for this episode. Stop sharing it before restoring this one."
+        make_err = ListenConflictsError if closed_error_factory is None else closed_error_factory
+        raise make_err(
+            "Another listen link is already live for this episode. Stop sharing it before restoring this one."
         )
+
+
+def mark_deliver_listen_row(conn: sqlite3.Connection, *, token: str, stored_workspace: str) -> bool:
+    """Set ``deliver_listen = 1`` on an active row when repairing from sidecar."""
+    cur = conn.execute(
+        "UPDATE active_shares SET deliver_listen = 1"
+        " WHERE token = ? AND project_workspace = ? AND deliver_listen = 0",
+        (token, stored_workspace),
+    )
+    return int(cur.rowcount or 0) > 0
 
 
 def repin_active_share(

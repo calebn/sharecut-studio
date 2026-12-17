@@ -295,7 +295,7 @@ export function EpisodeFile({
           message={`Export settings did not load: ${options.settingsError}. Export uses this project's saved formats.`}
         />
       ) : null}
-      {!hideSettings && options.loudness !== false ? captionNote : null}
+      {hideSettings ? null : captionNote}
       <EpisodeLoudness
         settings={settings}
         hostedLoudness={hostedLoudness}

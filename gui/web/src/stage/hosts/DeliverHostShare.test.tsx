@@ -435,7 +435,6 @@ describe("Listen link on the Deliver stage", () => {
     server.exportStatus = {
       ...server.exportStatus,
       currency: "none",
-      needs_redoing: false,
     };
     const { unmount } = render(<Host />);
     expect(
@@ -451,7 +450,6 @@ describe("Listen link on the Deliver stage", () => {
     server.exportStatus = {
       ...server.exportStatus,
       currency: "needs_redoing",
-      needs_redoing: true,
     };
     const view2 = render(<Host />);
     expect(
@@ -464,7 +462,6 @@ describe("Listen link on the Deliver stage", () => {
     server.exportStatus = {
       ...server.exportStatus,
       currency: "current",
-      needs_redoing: false,
     };
     server.shareAnswer = { status: 409, code: "stale_export", body: "stale" };
     render(<Host />);

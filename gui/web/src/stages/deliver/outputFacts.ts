@@ -233,14 +233,22 @@ export function resolveOpen({
   visible,
   next,
   loading,
+  personOpened = true,
 }: {
   view: OutputId | null;
   stored: OutputId | null;
   visible: readonly OutputId[];
   next: OutputId | null;
   loading: boolean;
+  personOpened?: boolean;
 }): OutputId | null {
-  if (view && visible.includes(view)) return view;
+  if (
+    view &&
+    (personOpened || !stored || !visible.includes(stored)) &&
+    visible.includes(view)
+  ) {
+    return view;
+  }
   if (stored && visible.includes(stored)) return stored;
   if (loading) return null;
   if (next && visible.includes(next)) return next;

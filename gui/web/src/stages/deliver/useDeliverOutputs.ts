@@ -41,17 +41,22 @@ export function useDeliverOutputs({
     const timer = window.setTimeout(() => setStalled(true), STILL_LOADING_MS);
     return () => window.clearTimeout(timer);
   }, [waiting]);
+  const visibleIds = rows.map((row) => row.id);
   const open = resolveOpen({
     view: view.open,
     stored,
-    visible: rows.map((row) => row.id),
+    visible: visibleIds,
     next,
     loading: waiting && !stalled,
+    personOpened: view.personOpened,
   });
+  const storedHidden = stored !== null && !visibleIds.includes(stored);
+  const viewHidden = view.open !== null && !visibleIds.includes(view.open);
   useEffect(() => {
     if (!enabled || open === null || open === view.open) return;
+    if (viewHidden || (view.open === null && storedHidden)) return;
     setDeliverView({ open });
-  }, [enabled, open, view.open, setDeliverView]);
+  }, [enabled, open, view.open, storedHidden, viewHidden, setDeliverView]);
   const openOutput = useCallback(
     (
       id: OutputId,

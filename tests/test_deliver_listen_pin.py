@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
@@ -34,6 +35,7 @@ from podcast_mcp.services.collaboration import (
     ReviewService,
     ShareService,
     backup_share_registry,
+    default_share_registry_db_path,
     get_share_registry,
     list_shares,
 )
@@ -206,11 +208,22 @@ def test_listen_link_pin_repin_undo_and_conflict(minimal_project: Path, sample_w
     ReviewService(ws).set_active(str(active_ver["id"]))
 
     share = ShareService(ws)
-    client = TestClient(create_app(served_project=ws.path))
+    app = create_app(served_project=ws.path)
+    client = TestClient(app)
 
     # Ordinary frozen viewer link from Invite is NOT tracked as Deliver Listen link.
     invite_viewer = share.create_for_host(role="viewer", freeze=True)
     assert invite_viewer["tracked"] is False
+
+    # Conflicting review fields on POST /api/shares with listen=True return 409 listen_conflicts.
+    for bad_payload in (
+        {"path": str(ws.path), "listen": True, "role": "editor"},
+        {"path": str(ws.path), "listen": True, "mcp_profile": "edit"},
+        {"path": str(ws.path), "listen": True, "freeze": True},
+    ):
+        bad = client.post("/api/shares", json=bad_payload)
+        assert bad.status_code == 409
+        assert bad.headers["x-sharecut-error-code"] == "listen_conflicts"
 
     # Without an export, Listen link creation is refused with 409 no_export.
     no_exp = client.post("/api/shares", json={"path": str(ws.path), "listen": True})
@@ -218,6 +231,12 @@ def test_listen_link_pin_repin_undo_and_conflict(minimal_project: Path, sample_w
     assert no_exp.headers["x-sharecut-error-code"] == "no_export"
 
     _record_current_export(ws, sample_wav, export_id="exp-1", finished_at="10:40")
+    # Queued/running server export job (without disk marker) blocks mint via JobManager.export_running.
+    with patch.object(app.state.jobs, "export_running", return_value=True):
+        running_mint = client.post("/api/shares", json={"path": str(ws.path), "listen": True})
+        assert running_mint.status_code == 409
+        assert running_mint.headers["x-sharecut-error-code"] == "export_running"
+
     created = client.post("/api/shares", json={"path": str(ws.path), "listen": True})
     assert created.status_code == 200, created.text
     listen = created.json()["share"]
@@ -231,16 +250,28 @@ def test_listen_link_pin_repin_undo_and_conflict(minimal_project: Path, sample_w
     # Active review mix version stayed on Rough cut (set_active=False).
     ws.reload()
     assert ws.project.review.active_version_id == active_ver["id"]
+    version_count_before = len(ws.project.review.versions)
 
-    # Second Deliver Listen link is refused with 409 listen_conflicts.
+    # Get-or-create: second Deliver Listen link returns the same live token and creates no version.
     dup = client.post("/api/shares", json={"path": str(ws.path), "listen": True})
-    assert dup.status_code == 409
-    assert dup.headers["x-sharecut-error-code"] == "listen_conflicts"
+    assert dup.status_code == 200, dup.text
+    assert dup.json()["share"]["token"] == token
+    assert dup.json()["share"]["review_version_id"] == v1_id
+    ws.reload()
+    assert len(ws.project.review.versions) == version_count_before
 
-    # Re-export with changed master marks tracked Listen link older=True.
+    # Re-export with changed master marks tracked Listen link older=True; Get-or-create returns it.
     _record_current_export(
         ws, sample_wav, export_id="exp-2", finished_at="11:05", bytes_salt=b"newer"
     )
+    existing_while_older = client.post("/api/shares", json={"path": str(ws.path), "listen": True})
+    assert existing_while_older.status_code == 200
+    assert existing_while_older.json()["share"]["token"] == token
+    assert existing_while_older.json()["share"]["older"] is True
+    with patch.object(app.state.jobs, "export_running", return_value=True):
+        running_upd = client.post(f"/api/shares/{token}/listen-update", json={"path": str(ws.path)})
+        assert running_upd.status_code == 409
+        assert running_upd.headers["x-sharecut-error-code"] == "export_running"
     filtered = client.get(
         "/api/shares", params={"path": str(ws.path), "tracked": "true", "older": "true"}
     )
@@ -299,7 +330,7 @@ def test_listen_stop_undo_repair_and_twins(
     _record_current_export(ws, sample_wav, export_id="exp-1", finished_at="10:40")
 
     cli_create = CliRunner().invoke(
-        cli_app, ["--no-progress", "review", "share", "--project", str(ws.path), "--kind", "listen"]
+        cli_app, ["--no-progress", "review", "share", "--project", str(ws.path), "--listen"]
     )
     assert cli_create.exit_code == 0, cli_create.output
     token = json.JSONDecoder().raw_decode(cli_create.output)[0]["token"]
@@ -314,6 +345,16 @@ def test_listen_stop_undo_repair_and_twins(
     sidecar.write_text(json.dumps(raw), encoding="utf-8")
     rows = ShareService(ws).list_presented(tracked=True)
     assert [r["token"] for r in rows] == [token]
+
+    # Reverse repair: older build zeroing active_shares.deliver_listen while sidecar keeps it.
+    reg = get_share_registry()
+    with sqlite3.connect(default_share_registry_db_path()) as conn:
+        conn.execute("UPDATE active_shares SET deliver_listen = 0 WHERE token = ?", (token,))
+        conn.commit()
+    repaired_rows = ShareService(ws).list_presented(tracked=True)
+    assert [r["token"] for r in repaired_rows] == [token]
+    repaired_active = reg.get_active(token)
+    assert repaired_active is not None and repaired_active["deliver_listen"] is True
 
     # Backup preserves deliver_listen & pending_repins schema cleanly.
     _record_current_export(ws, sample_wav, export_id="exp-2", finished_at="10:45", bytes_salt=b"v2")
@@ -341,10 +382,10 @@ def test_listen_stop_undo_repair_and_twins(
     revoked = share.revoke(token, restorable_for=10.0)
     assert revoked["revoked"] is True
 
-    # While parked, creating a new Listen link succeeds, and then restoring old one hits ListenConflictsError.
+    # While parked, creating a new Listen link succeeds, and restoring the old one hits RestoreWindowClosedError.
     replacement = json.loads(create_review_share_tool(str(ws.path), listen=True))
     rep_token = replacement["token"]
-    with pytest.raises(ListenConflictsError):
+    with pytest.raises(RestoreWindowClosedError):
         share.restore(token)
 
     # Hard revoke replacement, verify registry clean and update_listen_link_tool works on a fresh link.
@@ -356,6 +397,8 @@ def test_listen_stop_undo_repair_and_twins(
         create_review_share_tool(str(ws.path), role="editor", listen=True)
     with pytest.raises(ListenConflictsError):
         create_review_share_tool(str(ws.path), pin=True, listen=True)
+    with pytest.raises(ListenConflictsError):
+        create_review_share_tool(str(ws.path), with_mcp=True, mcp_profile="edit", listen=True)
     cli_conflict = CliRunner().invoke(
         cli_app,
         [
@@ -364,13 +407,27 @@ def test_listen_stop_undo_repair_and_twins(
             "share",
             "--project",
             str(ws.path),
-            "--kind",
-            "listen",
+            "--listen",
             "--pin",
         ],
     )
     assert cli_conflict.exit_code != 0
     assert "Listen links" in cli_conflict.output
+    cli_prof_conflict = CliRunner().invoke(
+        cli_app,
+        [
+            "--no-progress",
+            "review",
+            "share",
+            "--project",
+            str(ws.path),
+            "--listen",
+            "--mcp-profile",
+            "edit",
+        ],
+    )
+    assert cli_prof_conflict.exit_code != 0
+    assert "Listen links" in cli_prof_conflict.output
 
     mcp_res = json.loads(create_review_share_tool(str(ws.path), listen=True))
     _record_current_export(ws, sample_wav, export_id="exp-4", finished_at="10:55", bytes_salt=b"v4")

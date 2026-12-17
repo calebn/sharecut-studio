@@ -225,6 +225,7 @@ def create_review_share_tool(
         capabilities_for_role,
         validate_listen_create_options,
     )
+    from podcast_mcp.services.jobs import current_job_manager
     from podcast_mcp.services.share_auth import get_identity_store
 
     if unexpected := set(options) - {"listen"}:
@@ -240,11 +241,19 @@ def create_review_share_tool(
             version_id=version_id,
             pin=pin,
             with_mcp=with_mcp,
+            mcp_profile=mcp_profile,
             invite_emails=invite_emails,
             general_access=general_access,
             require_sign_in=require_sign_in,
         )
-        return to_json(service.create_for_host(listen=True, public_base_url=public_base_url))
+        jobs = current_job_manager()
+        return to_json(
+            service.create_for_host(
+                listen=True,
+                public_base_url=public_base_url,
+                export_running=(None if jobs is None else jobs.export_running(ws)),
+            )
+        )
     caps = capabilities_for_role(role, with_mcp=with_mcp)
     row = service.create(
         review_version_id=service.resolve_start_version(version_id or None),
@@ -345,14 +354,17 @@ def update_listen_link_tool(
 ) -> str:
     """Repin an existing Deliver Listen link (*token*) to the current export (or *version_id*)."""
     from podcast_mcp.services.collaboration import ShareService
+    from podcast_mcp.services.jobs import current_job_manager
 
     ws = ProjectWorkspace.open(project_path)
+    jobs = current_job_manager()
     return to_json(
         ShareService(ws).update_listen_link(
             token,
             version_id=version_id or None,
             restorable_for=0.0,
             public_base_url=public_base_url,
+            export_running=(None if jobs is None else jobs.export_running(ws)),
         )
     )
 

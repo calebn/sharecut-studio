@@ -360,6 +360,7 @@ def _cli_create_record_share(
 
 
 _mcp_profile_ctx: ContextVar[str | None] = ContextVar("cli_review_mcp_profile", default=None)
+_listen_ctx: ContextVar[bool] = ContextVar("cli_review_listen", default=False)
 
 _extra_profile_app = typer.Typer()
 
@@ -371,26 +372,33 @@ def _mcp_profile_opt_spec(
         "--mcp-profile",
         help="Scope the remote MCP URL to a named profile (edit, transcript, review, pipeline, full)",
     ),
+    listen: bool = typer.Option(
+        False,
+        "--listen",
+        help="Mint the tracked Deliver Listen link pinned to the current mastered export",
+    ),
 ) -> None:
     pass
 
 
-_MCP_PROFILE_PARAM = typer.main.get_command(_extra_profile_app).params[0]
+_EXTRA_SHARE_PARAMS = typer.main.get_command(_extra_profile_app).params
 
 
 class _ReviewShareCommand(TyperCommand):
-    """Attach ``--mcp-profile`` while staying within the review command parameter cap."""
+    """Attach ``--mcp-profile`` and ``--listen`` while staying within the parameter cap."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self.params.append(_MCP_PROFILE_PARAM)
+        self.params.extend(_EXTRA_SHARE_PARAMS)
 
     def invoke(self, ctx: Any) -> Any:
-        token = _mcp_profile_ctx.set(ctx.params.pop("mcp_profile", None))
+        profile_token = _mcp_profile_ctx.set(ctx.params.pop("mcp_profile", None))
+        listen_token = _listen_ctx.set(bool(ctx.params.pop("listen", False)))
         try:
             return super().invoke(ctx)
         finally:
-            _mcp_profile_ctx.reset(token)
+            _listen_ctx.reset(listen_token)
+            _mcp_profile_ctx.reset(profile_token)
 
 
 def _print_review_share_result(
@@ -463,27 +471,18 @@ def _cli_create_listen_share(
             version_id=version,
             pin=pin,
             with_mcp=with_mcp,
+            mcp_profile=_mcp_profile_ctx.get() or "full",
             invite_emails=invite,
             general_access=general_access,
             require_sign_in=require_sign_in,
             expires_at=expires_at,
         )
-    except CodedError as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(1) from exc
-    ws = ProjectWorkspace.open(project)
-    try:
+        ws = ProjectWorkspace.open(project)
         row = ShareService(ws).create_for_host(listen=True, public_base_url=base_url)
     except (KeyError, ValueError, CodedError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
-    typer.echo(json.dumps(row, indent=2))
-    for warning in row.get("warnings") or []:
-        typer.echo(f"\nWarning: {warning.get('message') or warning['code']}", err=True)
-    typer.echo(f"\nShare URL: {row['url']}", err=True)
-    typer.echo(
-        f"Frozen on {row.get('review_version_label') or row['review_version_id']}.", err=True
-    )
+    _print_review_share_result(row, "viewer", None)
 
 
 def review_share_cmd(
@@ -571,6 +570,11 @@ def review_share_cmd(
     """Create a review link (Anyone with the link; login-free by default)."""
     mcp_profile = _mcp_profile_ctx.get()
     kind_key = (kind or "review").strip().lower()
+    if _listen_ctx.get():
+        if kind_key not in ("review", "listen"):
+            typer.echo("--listen cannot be combined with --kind record", err=True)
+            raise typer.Exit(2)
+        kind_key = "listen"
     if kind_key == "record":
         if mcp_profile is not None:
             typer.echo("--mcp-profile only applies with --kind review", err=True)
@@ -664,19 +668,14 @@ def review_update_listen_link_cmd(
         help="Optional review version id to repin to (e.g., previous_version_id to undo)",
     ),
     base_url: str = typer.Option(
-        "http://127.0.0.1:8765",
-        "--base-url",
-        help="Public origin for the printed share URL",
+        "http://127.0.0.1:8765", "--base-url", help="Public origin for the printed share URL"
     ),
 ) -> None:
     """Repin an existing Deliver Listen link to the current export (or ``--version``)."""
     ws = ProjectWorkspace.open(project)
     try:
         result = ShareService(ws).update_listen_link(
-            token,
-            version_id=version,
-            restorable_for=0.0,
-            public_base_url=base_url,
+            token, version_id=version, restorable_for=0.0, public_base_url=base_url
         )
     except (KeyError, ValueError, CodedError) as exc:
         typer.echo(str(exc), err=True)
@@ -760,12 +759,7 @@ def review_backup_registry_cmd(
     except OSError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
-    typer.echo(
-        json.dumps(
-            {"source": str(src), "backup": str(out)},
-            indent=2,
-        )
-    )
+    typer.echo(json.dumps({"source": str(src), "backup": str(out)}, indent=2))
 
 
 def register_share_cli(review_typer: typer.Typer | None = None) -> None:

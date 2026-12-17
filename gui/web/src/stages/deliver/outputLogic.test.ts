@@ -1102,8 +1102,8 @@ describe("deliver skip", () => {
     const markerRunning = outputRows(
       facts({
         exportStatus: {
+          exporting: false,
           currency: "running",
-          needs_redoing: false,
           marker_only_exporting: true,
           export_id: null,
           finished_at: null,
@@ -1124,8 +1124,8 @@ describe("deliver skip", () => {
     const needsRedo = outputRows(
       facts({
         exportStatus: {
+          exporting: false,
           currency: "needs_redoing",
-          needs_redoing: true,
           marker_only_exporting: false,
           export_id: "e1",
           finished_at: "10:40",
@@ -1148,21 +1148,19 @@ describe("deliver skip", () => {
           exported: WROTE,
         },
         exportStatus: {
+          exporting: false,
           currency: "current",
-          needs_redoing: false,
           marker_only_exporting: false,
           export_id: "e1",
           finished_at: "10:40",
           applied_settings: null,
           master_qc: {
-            failed: true,
             too_loud: true,
-            measured_lufs: -15.8,
+            measured_integrated_lufs: -15.8,
             measured_true_peak_db: -0.8,
-            target_lufs: -16.0,
+            target_integrated_lufs: -16.0,
             target_true_peak_db: -1.5,
-            lufs_tolerance_lu: 0.5,
-            true_peak_tolerance_db: 0.3,
+            qc_true_peak_tolerance_db: 0.3,
             loudness_changed_lufs: null,
           },
         },
@@ -1189,21 +1187,19 @@ describe("deliver skip", () => {
           staleReason: "other",
         },
         exportStatus: {
+          exporting: false,
           currency: "edited",
-          needs_redoing: false,
           marker_only_exporting: false,
           export_id: "e1",
           finished_at: "10:40",
           applied_settings: null,
           master_qc: {
-            failed: false,
             too_loud: false,
-            measured_lufs: -16.0,
+            measured_integrated_lufs: -16.0,
             measured_true_peak_db: -1.6,
-            target_lufs: -16.0,
+            target_integrated_lufs: -16.0,
             target_true_peak_db: -1.5,
-            lufs_tolerance_lu: 0.5,
-            true_peak_tolerance_db: 0.3,
+            qc_true_peak_tolerance_db: 0.3,
             loudness_changed_lufs: -14.0,
           },
         },

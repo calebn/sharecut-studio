@@ -45,6 +45,7 @@ from podcast_mcp.services.collaboration import (
     ShareExpiredError,
     ShareService,
     share_public_origin,
+    validate_listen_create_options,
 )
 from podcast_mcp.services.record import RecordLandingError, RecordStateError
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
@@ -115,6 +116,11 @@ def list_host_shares(
     }
 
 
+def _export_running(request: Request, ws: ProjectWorkspace) -> bool | None:
+    jobs = getattr(request.app.state, "jobs", None)
+    return None if jobs is None else bool(jobs.export_running(ws))
+
+
 @router.post(
     "/api/shares",
     response_model=HostShareResponse,
@@ -135,9 +141,17 @@ def create_host_share(
         "freeze": body.freeze,
         "public_base_url": origin,
     }
-    if body.listen:
-        kwargs["listen"] = True
     try:
+        if body.listen:
+            validate_listen_create_options(
+                role=(body.role.value if "role" in body.model_fields_set else None),
+                version_id=body.review_version_id,
+                pin=body.freeze,
+                with_mcp=body.with_mcp,
+                mcp_profile=(body.mcp_profile or "full"),
+            )
+            kwargs["listen"] = True
+            kwargs["export_running"] = _export_running(request, ws)
         share = ShareService(ws).create_for_host(**kwargs)
     except MixUnavailableError as exc:
         raise coded_http_error(409, str(exc), code=exc.code) from exc
@@ -214,6 +228,7 @@ def update_host_listen_link(
             share_token,
             restorable_for=RESTORABLE_REVOKE_SEC if body.restorable else 0.0,
             public_base_url=origin,
+            export_running=_export_running(request, ws),
         )
     except KeyError as exc:
         raise coded_exception_error(404, exc, code="share_not_found") from exc
