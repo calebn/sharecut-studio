@@ -58,6 +58,16 @@ export const TOAST_COPY = {
   "deliver.exportSubjectFailed": (subject: string) =>
     `Couldn't export ${subject}. Try Export again.`,
   "deliver.exporting": (subject: string) => `Exporting ${subject}…`,
+  "deliver.groundedCopyAccepted": (count: number, notesPinned: boolean) => {
+    const base = `Accepted ${count} ${plural(count, "proposal")}.`;
+    return notesPinned ? `${base} Pinned show notes were kept.` : base;
+  },
+  "deliver.groundedCopyChecked": (flagged: number) =>
+    flagged === 0
+      ? "All proposals match the transcript."
+      : `${flagged} ${plural(flagged, "proposal")} need grounding review.`,
+  "deliver.groundedCopyRejected": (count: number) =>
+    `Rejected ${count} ${plural(count, "proposal")}.`,
   "deliver.undoNeedsEditor": "Undo needs Editor access",
   "ducking.lowering": "Lowering music under speech...",
   "ducking.queued":
