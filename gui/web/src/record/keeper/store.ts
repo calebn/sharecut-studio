@@ -412,6 +412,18 @@ export function roomToneWavPath(
   ].join("/");
 }
 
+export function roomToneDevicePath(
+  sessionId: string,
+  participantId: string,
+): string {
+  return [
+    KEEPER_OPFS_ROOT,
+    assertSafePart(sessionId),
+    "room-tone",
+    `${assertSafePart(participantId)}.device.json`,
+  ].join("/");
+}
+
 export function maxWavIndex(names: string[]): number {
   let max = -1;
   for (const name of names) {

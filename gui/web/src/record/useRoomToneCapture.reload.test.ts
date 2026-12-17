@@ -1,6 +1,10 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { MemorySink } from "./keeper/store";
+import {
+  MemorySink,
+  roomToneDevicePath,
+  roomToneWavPath,
+} from "./keeper/store";
 import { ROOM_TONE_DURATION_SEC } from "./types";
 import { memoryUploadTransport } from "./upload/transport";
 import { useRoomToneCapture } from "./useRoomToneCapture";
@@ -64,5 +68,48 @@ describe("the bed's input after a page reload", () => {
     act(() => second.result.current.resend());
     await waitFor(() => expect(second.result.current.delivery).toBe("saved"));
     expect(transport.inputDevices.at(-1)).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  it("sends no key when the saved one belongs to other bytes", async () => {
+    const sink = new MemorySink();
+    const transport = memoryUploadTransport();
+    const first = renderHook(() =>
+      useRoomToneCapture(hookArgs(sink, transport, micOf("mic-a"))),
+    );
+    transport.failNext = true;
+    act(() => first.result.current.record());
+    await waitFor(() => expect(first.result.current.status).toBe("error"));
+    first.unmount();
+    await sink.write(
+      roomToneWavPath("room1", "p_a"),
+      new Uint8Array(44 + 16).fill(7),
+    );
+
+    const second = renderHook(() =>
+      useRoomToneCapture(hookArgs(sink, transport, micOf("mic-a"))),
+    );
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    act(() => second.result.current.resend());
+    await waitFor(() => expect(second.result.current.delivery).toBe("saved"));
+    expect(transport.inputDevices.at(-1)).toBeUndefined();
+  });
+
+  it("drops the saved key with the bed", async () => {
+    const sink = new MemorySink();
+    const transport = memoryUploadTransport();
+    const { result } = renderHook(() =>
+      useRoomToneCapture(hookArgs(sink, transport, micOf("mic-a"))),
+    );
+    act(() => result.current.record());
+    await waitFor(() => expect(result.current.delivery).toBe("saved"));
+    expect(await sink.read(roomToneDevicePath("room1", "p_a"))).not.toBeNull();
+    await act(async () => {
+      result.current.skip();
+    });
+    await waitFor(async () =>
+      expect(await sink.read(roomToneDevicePath("room1", "p_a"))).toBeNull(),
+    );
   });
 });
