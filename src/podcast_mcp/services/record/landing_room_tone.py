@@ -16,6 +16,7 @@ from podcast_mcp.services.record.upload import (
     parse_session_id,
 )
 from podcast_mcp.util.atomic_json import copy_file_atomic
+from podcast_mcp.util.hashing import sha256_file
 
 _BED_PATH = re.compile(r"raw/room-tone/(?P<sid>[^/]+)/(?P<pid>[^/]+?)(?:-[0-9a-f]{12})?\.wav")
 
@@ -128,9 +129,12 @@ def session_bed_asks(
     if is_session_bed(path, session_id, participant_id):
         if not (Path(project.workspace_dir) / path).is_file():
             return True
-        held = upload.landed_input_device(
-            session_id, participant_id, bed_sha_prefix(path, session_id, participant_id)
+        prefix = bed_sha_prefix(path, session_id, participant_id) or sha256_file(
+            Path(project.workspace_dir) / path
         )
+        if str(bed.get("file_sha256") or "").startswith(prefix):
+            return False
+        held = upload.landed_input_device(session_id, participant_id, prefix)
         if held is not None and input_device is not None:
             same_device = held == input_device
     return bed_replace_ask(project, track_id, session_id, participant_id, same_device=same_device)

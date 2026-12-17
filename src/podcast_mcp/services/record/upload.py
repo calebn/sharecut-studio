@@ -674,7 +674,13 @@ class RecordUploadStore(LandMarks):
                   file_sha256 = excluded.file_sha256,
                   byte_length = excluded.byte_length,
                   acked_ns = excluded.acked_ns,
-                  input_device = excluded.input_device,
+                  input_device = COALESCE(
+                    excluded.input_device,
+                    CASE
+                      WHEN record_upload_files.file_sha256 = excluded.file_sha256
+                      THEN record_upload_files.input_device
+                    END
+                  ),
                   landed_ns = CASE
                     WHEN excluded.take_index = ? THEN NULL
                     ELSE record_upload_files.landed_ns
@@ -1427,7 +1433,7 @@ class RecordUploadService:
         )
 
     def landed_input_device(
-        self, session_id: str, participant_id: str, sha_prefix: str | None = None
+        self, session_id: str, participant_id: str, sha_prefix: str
     ) -> str | None:
         return self._store.landed_input_device(
             parse_session_id(session_id), parse_participant_id(participant_id), sha_prefix

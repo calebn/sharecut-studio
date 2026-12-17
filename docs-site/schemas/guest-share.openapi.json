@@ -13089,7 +13089,6 @@
           "input_device": {
             "anyOf": [
               {
-                "maxLength": 64,
                 "type": "string"
               },
               {

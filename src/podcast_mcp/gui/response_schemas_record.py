@@ -359,7 +359,7 @@ class RecordUploadCommitRequest(BaseModel):
     clipping: str | None = Field(default=None, max_length=CLIPPING_PARAM_MAX_CHARS)
     clipping_truncated: bool = False
     kind: Literal["keeper", "room_tone"] | None = None
-    input_device: str | None = Field(default=None, max_length=64)
+    input_device: str | None = None
 
 
 class RecordUploadRevokedResponse(BaseModel):
