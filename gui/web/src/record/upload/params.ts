@@ -15,6 +15,7 @@ export function recordUploadSearchParams(args: {
   clippingTruncated?: boolean;
   kind?: string;
   expectedParts?: number;
+  inputDevice?: string;
   extra?: Record<string, string>;
 }): URLSearchParams {
   const q = new URLSearchParams({
@@ -40,6 +41,9 @@ export function recordUploadSearchParams(args: {
   }
   if (args.expectedParts != null) {
     q.set("expected_parts", String(args.expectedParts));
+  }
+  if (args.inputDevice) {
+    q.set("input_device", args.inputDevice);
   }
   return q;
 }

@@ -35,6 +35,7 @@ import {
   type RoomToneConfirmOutcome,
   useRoomToneConfirm,
 } from "./useRoomToneConfirm";
+import { useRoomToneMicSwitch } from "./useRoomToneMicSwitch";
 
 class RoomToneDeliveryError extends Error {
   readonly kind: "land_failed" | "upload_failed";
@@ -66,6 +67,8 @@ export function useRoomToneCapture(args: {
   error: string | null;
   errorKind: RoomToneErrorKind | null;
   canResend: boolean;
+  micSwitched: boolean;
+  keepMicSwitch: () => void;
   ready: boolean;
   captureReady: boolean;
   /** Seconds left of the take and how much of it is used; full while idle. */
@@ -87,6 +90,16 @@ export function useRoomToneCapture(args: {
   const [error, setError] = useState<string | null>(null);
   const [errorKind, setErrorKind] = useState<RoomToneErrorKind | null>(null);
   const [confirmSha, setConfirmSha] = useState<string | null>(null);
+  const {
+    bedDevice,
+    noteBed,
+    forgetBed,
+    switched: micSwitched,
+    keep: keepMicSwitch,
+  } = useRoomToneMicSwitch({
+    stream: args.stream,
+    recorded: status === "recorded",
+  });
   const confirmShaRef = useRef<string | null>(null);
   const inflight = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -244,10 +257,11 @@ export function useRoomToneCapture(args: {
     uploaded.current = false;
     owed.current = false;
     recoveredKey.current = null;
+    forgetBed();
     clearOutcome();
     setDelivery("device");
     setStatus("idle");
-  }, [clearOutcome, participantId, sessionId]);
+  }, [clearOutcome, forgetBed, participantId, sessionId]);
 
   const deliver = useCallback(
     async (controller: AbortController, wav: Uint8Array) => {
@@ -265,6 +279,7 @@ export function useRoomToneCapture(args: {
         ack = await uploadRoomToneWav({
           wav,
           transport: args.transport,
+          inputDevice: bedDevice.current,
           signal: controller.signal,
         });
         sha = await sha256Hex(wav);
@@ -292,7 +307,7 @@ export function useRoomToneCapture(args: {
       setSent(roomToneSentOf(ack.landConflictReason));
       watch(sha);
     },
-    [args.canUpload, args.transport, watch],
+    [args.canUpload, args.transport, bedDevice, watch],
   );
 
   const failDelivery = useCallback(
@@ -508,6 +523,7 @@ export function useRoomToneCapture(args: {
           });
           controller.signal.throwIfAborted();
           await stale;
+          await noteBed(stream);
           controller.signal.throwIfAborted();
           if (encoded.durationSec < ROOM_TONE_MIN_SEC) {
             if (abortRef.current === controller) {
@@ -565,6 +581,7 @@ export function useRoomToneCapture(args: {
       deliver,
       failDelivery,
       keepOwed,
+      noteBed,
     ],
   );
 
@@ -760,6 +777,8 @@ export function useRoomToneCapture(args: {
     canResend:
       status === "error" &&
       (errorKind === "land_failed" || errorKind === "upload_failed"),
+    micSwitched,
+    keepMicSwitch,
     ready: roomToneReady(status),
     captureReady,
     clock,

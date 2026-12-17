@@ -29,6 +29,12 @@ export type DeviceTone = {
   label: string;
   canResend?: boolean;
   resendLabel?: string;
+  micSwitch?: {
+    message: string;
+    recordLabel: string;
+    keepLabel: string;
+    onKeep: () => void;
+  };
   /** The line under the title: where the bed went, or why it failed. */
   message?: string;
   /** While capturing, 0 to 1 of the take used; drawn as the row's bar. */

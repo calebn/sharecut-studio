@@ -5,6 +5,7 @@ import type { RecordUploadTransport } from "./transport";
 export async function uploadRoomToneWav(args: {
   wav: Uint8Array;
   transport: RecordUploadTransport;
+  inputDevice?: string | null;
   signal?: AbortSignal;
 }): Promise<{
   fileAck: boolean;
@@ -25,6 +26,7 @@ export async function uploadRoomToneWav(args: {
       ackedParts: [],
       fileAck: false,
       kind: "room_tone",
+      inputDevice: args.inputDevice ?? undefined,
       signal: args.signal,
     });
   return { fileAck, landed, landFailed, landConflictReason };

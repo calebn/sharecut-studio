@@ -1,0 +1,10 @@
+.sys-device-tone-switch {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.sys-device-tone-switch > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

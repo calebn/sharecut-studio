@@ -98,6 +98,71 @@ describe("useRoomToneCapture", () => {
     expect(result.current.delivery).toBe("saved");
   });
 
+  describe("the input the bed was recorded on", () => {
+    const micOf = (deviceId: string) =>
+      ({
+        getAudioTracks: () => [
+          { getSettings: () => ({ deviceId }), label: "" },
+        ],
+      }) as unknown as MediaStream;
+
+    it("sends an opaque key of the input with the final part", async () => {
+      const transport = memoryUploadTransport();
+      const { result } = renderHook(() =>
+        useRoomToneCapture(hookArgs({ transport, stream: micOf("mic-a") })),
+      );
+      act(() => result.current.record());
+      await waitFor(() => expect(result.current.delivery).toBe("saved"));
+      expect(transport.inputDevices).toHaveLength(1);
+      expect(transport.inputDevices[0]).toMatch(/^[0-9a-f]{32}$/);
+      expect(transport.inputDevices[0]).not.toContain("mic-a");
+    });
+
+    it("sends nothing when the browser names no input", async () => {
+      const transport = memoryUploadTransport();
+      const { result } = renderHook(() =>
+        useRoomToneCapture(hookArgs({ transport })),
+      );
+      act(() => result.current.record());
+      await waitFor(() => expect(result.current.delivery).toBe("saved"));
+      expect(transport.inputDevices).toEqual([undefined]);
+    });
+
+    it("asks once the live mic is not the bed's, and recording again answers it", async () => {
+      const transport = memoryUploadTransport();
+      const first = micOf("mic-a");
+      const second = micOf("mic-b");
+      const { result, rerender } = renderHook(
+        ({ stream }) => useRoomToneCapture(hookArgs({ transport, stream })),
+        { initialProps: { stream: first } },
+      );
+      act(() => result.current.record());
+      await waitFor(() => expect(result.current.delivery).toBe("saved"));
+      expect(result.current.micSwitched).toBe(false);
+
+      rerender({ stream: second });
+      await waitFor(() => expect(result.current.micSwitched).toBe(true));
+
+      act(() => result.current.record());
+      await waitFor(() => expect(transport.puts).toBe(2));
+      await waitFor(() => expect(result.current.delivery).toBe("saved"));
+      expect(result.current.micSwitched).toBe(false);
+      expect(transport.inputDevices[0]).not.toBe(transport.inputDevices[1]);
+    });
+
+    it("keeps the bed's input when sending it again", async () => {
+      const transport = memoryUploadTransport();
+      const { result } = renderHook(() =>
+        useRoomToneCapture(hookArgs({ transport, stream: micOf("mic-a") })),
+      );
+      act(() => result.current.record());
+      await waitFor(() => expect(result.current.delivery).toBe("saved"));
+      act(() => result.current.resend());
+      await waitFor(() => expect(transport.puts).toBe(2));
+      expect(transport.inputDevices[1]).toBe(transport.inputDevices[0]);
+    });
+  });
+
   describe("capturing a missing bed for a round", () => {
     const emptyStatus: RecordUploadStatus = {
       session_id: "room1",
