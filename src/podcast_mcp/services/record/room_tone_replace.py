@@ -11,14 +11,13 @@ from podcast_mcp.engines.room_tone import room_tone_source_id
 from podcast_mcp.models import EpisodeProject, Track
 from podcast_mcp.services.record.landing import room_land_lock, wav_pcm_info
 from podcast_mcp.services.record.landing_math import duration_s
-from podcast_mcp.services.record.landing_results import RoomToneAsk
 from podcast_mcp.services.record.landing_rollback import capture_prior
 from podcast_mcp.services.record.landing_room_tone import (
-    bed_replace_ask,
     is_session_bed,
     room_tone_bed_owner,
     room_tone_bed_rel,
     room_tone_raw_rel,
+    session_bed_asks,
 )
 from podcast_mcp.services.record.sessions import load_session_recovery_state
 from podcast_mcp.services.record.track_match import resolve_session_tracks
@@ -146,44 +145,40 @@ def keep_session_bed(
             return None
         if reason != ROOM_TONE_HELD_REASON:
             return "not_waiting"
-        uploads.mark_land_held(
+        changed = uploads.mark_land_held(
             session_id=sid,
             participant_id=pid,
             file_sha256=str(row["file_sha256"]),
             reason=ROOM_TONE_KEPT_REASON,
         )
-        return None
+        return None if changed else "not_waiting"
 
 
 def staged_bed_replace_ask(project: EpisodeProject, track_id: str, rel: str) -> bool:
     """Whether accepting a staged bed at ``rel`` would swap a bed the host did not give up."""
     owner = room_tone_bed_owner(rel)
-    return owner is not None and bed_replace_ask(
-        project, track_id, owner[0], owner[1], same_device=True
-    )
+    return owner is not None and session_bed_asks(project, track_id, owner[0], owner[1])
 
 
-def hold_staged_beds(
-    project: EpisodeProject, asked: Sequence[Mapping[str, str]]
-) -> list[RoomToneAsk]:
+def hold_staged_beds(project: EpisodeProject, asked: Sequence[Mapping[str, str]]) -> None:
     """Mark the staged beds an Accept left off the track as waiting for the host."""
     uploads = RecordUploadService(project)
-    asks: list[RoomToneAsk] = []
+    ws_dir = Path(project.workspace_dir)
     for bed in asked:
         owner = room_tone_bed_owner(bed["path"])
         if owner is None:
             continue
         sid, pid = owner
-        row = next(iter(uploads.room_tone_status(session_id=sid, participant_id=pid)), None)
-        if row is not None and row.get("file_sha256"):
+        with room_land_lock(project.workspace_path(), sid):
+            staged = ws_dir / bed["path"]
+            if not staged.is_file():
+                continue
             uploads.mark_land_held(
                 session_id=sid,
                 participant_id=pid,
-                file_sha256=str(row["file_sha256"]),
+                file_sha256=sha256_file(staged),
                 reason=ROOM_TONE_HELD_REASON,
             )
-        asks.append({"session_id": sid, "participant_id": pid, "track_id": bed["track_id"]})
-    return asks
 
 
 def prior_bed_path(project: EpisodeProject, *, track_id: str, rel: str) -> str | None:

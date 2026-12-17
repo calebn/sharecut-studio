@@ -10,12 +10,14 @@ import pytest
 from podcast_mcp.edits.record_placement import place_room_tone
 from podcast_mcp.engines.track_ids import slug_track_id
 from podcast_mcp.models import RoomToneOrigin, load_project, save_project
+from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.document_sync.host_submit import (
     host_command_result,
     submit_host_document_command,
 )
 from podcast_mcp.services.record import ROOM_TONE_HELD_REASON, ROOM_TONE_KEPT_REASON
+from podcast_mcp.services.record import landing as landing_module
 from podcast_mcp.services.record.landing import RecordLandingService, pending_rows
 from podcast_mcp.services.record.landing_room_tone import (
     bed_replace_ask,
@@ -31,7 +33,12 @@ from podcast_mcp.services.record.upload import (
     RecordUploadService,
     RecordUploadStore,
 )
-from test_record_upload import INSERT_TARGET, _answer, _HostRoom
+from test_record_upload import (
+    INSERT_TARGET,
+    _answer,
+    _HostRoom,
+    _land_does_not_complete,
+)
 
 HOST = "p_host"
 HOST_TRACK = slug_track_id(HOST)
@@ -374,19 +381,229 @@ def test_a_removed_person_with_a_held_bed_still_holds_the_track_and_a_kept_one_d
     assert pending() == []
 
 
-def test_staged_accept_keeps_the_bed_and_asks(minimal_project, sample_wav, tmp_workspace):
+def _staged_room(minimal_project, sample_wav, with_first_bed: bool) -> tuple[_HostRoom, _HostRoom]:
     first = _HostRoom(minimal_project, sample_wav, None)
-    first.upload("room_tone", 64)
+    if with_first_bed:
+        first.upload("room_tone", 64)
     staged = _NextRoom(first, INSERT_TARGET)
     staged.take()
     assert staged.upload("keeper", 200)["landed"] is True
-    assert _answer(staged.upload("room_tone", 96)) == (True, True, False)
-    staged.ws.reload()
-    [suggestion] = staged.ws.project.editorial.session_suggestions
+    return first, staged
 
-    _command(staged, "AcceptSessionSuggestion", suggestion_id=suggestion.id)
+
+def _accept(room: _HostRoom) -> dict[str, Any]:
+    room.ws.reload()
+    [suggestion] = room.ws.project.editorial.session_suggestions
+    return _command(room, "AcceptSessionSuggestion", suggestion_id=suggestion.id)
+
+
+def _suggestion_beds(room: _HostRoom) -> list[str]:
+    room.ws.reload()
+    [suggestion] = room.ws.project.editorial.session_suggestions
+    return [bed.track_id for bed in suggestion.room_tone]
+
+
+def test_a_staged_bed_that_would_replace_a_recorded_bed_is_held_at_land(
+    minimal_project, sample_wav, tmp_workspace
+):
+    first, staged = _staged_room(minimal_project, sample_wav, True)
+
+    reply = staged.upload("room_tone", 96)
+
+    assert _answer(reply) == (True, False, False)
+    assert reply["land_conflict_reason"] == ROOM_TONE_HELD_REASON
+    assert _row(staged)["land_conflict_reason"] == ROOM_TONE_HELD_REASON
+    assert not (
+        Path(staged.ws.project.workspace_dir) / room_tone_raw_rel(_sid(staged), HOST)
+    ).exists()
+    assert _suggestion_beds(staged) == []
+    _accept(staged)
+    assert _bed_path(first) == room_tone_raw_rel(_sid(first), HOST)
+    assert _replace(staged)["replaced"] is True
+    assert _bed_path(staged) == room_tone_bed_rel(_sid(staged), HOST, _row(staged)["file_sha256"])
+
+
+def test_a_staged_bed_with_no_recorded_bed_on_the_track_still_stages_and_lands(
+    minimal_project, sample_wav, tmp_workspace
+):
+    _first, staged = _staged_room(minimal_project, sample_wav, False)
+
+    assert _answer(staged.upload("room_tone", 96)) == (True, True, False)
+    assert _suggestion_beds(staged) == [HOST_TRACK]
+
+
+def test_staged_accept_holds_a_bed_whose_track_gained_a_recorded_bed_after_staging(
+    minimal_project, sample_wav, tmp_workspace
+):
+    _first, staged = _staged_room(minimal_project, sample_wav, False)
+    assert _answer(staged.upload("room_tone", 96)) == (True, True, False)
+    _manual_bed(staged)
+
+    _accept(staged)
+
+    assert _bed_path(staged) == "raw/manual-bed.wav"
+    row = _row(staged)
+    assert (row["landed"], row["land_failed"]) == (True, False) or (
+        row["land_conflict_reason"] == ROOM_TONE_HELD_REASON
+    )
+    assert row["land_conflict_reason"] == ROOM_TONE_HELD_REASON
+
+
+def test_a_speech_held_accept_holds_nothing(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    _first, staged = _staged_room(minimal_project, sample_wav, False)
+    assert _answer(staged.upload("room_tone", 96)) == (True, True, False)
+    _manual_bed(staged)
+    from podcast_mcp.services.document import session_suggestion as accept_module
+
+    def held(ws, _label, _operation, mutate, _params):
+        mutate(ws.project.model_copy(deep=True))
+        return {"needs_confirmation": {"message": "cuts speech"}}
+
+    monkeypatch.setattr(accept_module, "mutate_unless_cut_speech_held", held)
+    before = _row(staged)
+
+    result = _accept(staged)
+
+    assert "needs_confirmation" in result
+    after = _row(staged)
+    assert after.get("land_conflict_reason") == before.get("land_conflict_reason")
+    assert after.get("land_conflict_reason") != ROOM_TONE_HELD_REASON
+    assert after["landed"] is True
+
+
+def test_accept_does_not_hold_a_bed_the_guest_re_sent_after_staging(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    _first, staged = _staged_room(minimal_project, sample_wav, False)
+    assert _answer(staged.upload("room_tone", 96)) == (True, True, False)
+    _manual_bed(staged)
+    _land_does_not_complete(monkeypatch)
+    staged.upload("room_tone", 128)
+    resent = _row(staged)["file_sha256"]
+
+    _accept(staged)
+
+    row = _row(staged)
+    assert row["file_sha256"] == resent
+    assert row.get("land_conflict_reason") != ROOM_TONE_HELD_REASON
+
+
+def test_keep_says_not_waiting_when_no_row_changed(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    _first, second = _two_sessions(minimal_project, sample_wav)
+    second.upload("room_tone", 96)
+    monkeypatch.setattr(RecordUploadService, "mark_land_held", lambda self, **_kwargs: False)
+
+    kept = _keep(second)
+
+    assert kept["kept"] is False and kept["reason"] == "not_waiting"
+    assert _row(second)["land_conflict_reason"] == ROOM_TONE_HELD_REASON
+
+
+def test_a_raced_hold_keeps_a_bed_file_history_still_uses(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    first = _HostRoom(minimal_project, sample_wav, None)
+    assert _answer(first.upload("room_tone", 64)) == (True, True, False)
+    rel = room_tone_raw_rel(_sid(first), HOST)
+    real = landing_module.copy_room_tone_beds
+
+    def racing(*args: Any, **kwargs: Any):
+        copied = real(*args, **kwargs)
+        with write_grant(WriteGrantKind.DISPATCHER):
+            first.ws.reload()
+            first.ws.mutate("assign bed", "assigned bed", _assign_manual_bed)
+        return copied
+
+    monkeypatch.setattr(landing_module, "copy_room_tone_beds", racing)
+    reply = first.upload("room_tone", 128)
+
+    assert (reply["landed"], reply["land_failed"]) == (False, False)
+    assert reply["land_conflict_reason"] == ROOM_TONE_HELD_REASON
+    assert _row(first)["land_conflict_reason"] == ROOM_TONE_HELD_REASON
+    assert (Path(first.ws.project.workspace_dir) / rel).is_file()
+    head = load_project(Path(first.path)).history.head_id()
+    submit_host_document_command(Path(first.path), "UndoHistory", {"expected_head_id": head})
+    assert _bed_path(first) == rel
+
+
+def _assign_manual_bed(project) -> None:
+    place_room_tone(
+        project,
+        track_id=HOST_TRACK,
+        label="Host",
+        rel="raw/manual-bed.wav",
+        duration_s=1.0,
+        sample_rate=48000,
+        channels=1,
+    )
+
+
+@pytest.mark.parametrize("failure", [RuntimeError, FileNotFoundError])
+def test_a_land_that_raises_after_holding_the_bed_does_not_report_it_failed(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch, failure
+):
+    _first, second = _two_sessions(minimal_project, sample_wav)
+    real = landing_module.copy_room_tone_beds
+
+    def holds_then_raises(*args: Any, **kwargs: Any):
+        real(*args, **kwargs)
+        raise failure("land blew up")
+
+    monkeypatch.setattr(landing_module, "copy_room_tone_beds", holds_then_raises)
+
+    reply = second.upload("room_tone", 96)
+
+    assert (reply["landed"], reply["land_failed"]) == (False, False)
+    assert reply["land_conflict_reason"] == ROOM_TONE_HELD_REASON
+    row = _row(second)
+    assert (row["landed"], row["land_failed"]) == (False, False)
+
+
+def test_mark_pending_land_failed_skips_held_rows(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch
+):
+    _first, second = _two_sessions(minimal_project, sample_wav)
+    second.upload("room_tone", 96)
+    second.take()
+    _land_does_not_complete(monkeypatch)
+    second.upload("keeper", 200)
+    marked: list[tuple[str, int, str]] = []
+
+    def spy(self: RecordUploadService, **kwargs: Any) -> bool:
+        marked.append((kwargs["session_id"], kwargs["take_index"], kwargs["participant_id"]))
+        return True
+
+    monkeypatch.setattr(RecordUploadService, "mark_land_failed", spy)
+
+    RecordLandingService(second.ws, session_id=_sid(second))._mark_pending_land_failed()
+
+    assert marked == [(_sid(second), 0, HOST)]
+
+
+def test_undo_of_use_new_reports_the_session_bed_as_kept(
+    minimal_project, sample_wav, tmp_workspace
+):
+    first, second = _two_sessions(minimal_project, sample_wav)
+    second.upload("room_tone", 96)
+
+    def summary() -> str | None:
+        project = load_project(Path(second.path))
+        found = room_tone_summary(
+            _row(second), HOST_TRACK, project=project, session_id=_sid(second)
+        )
+        return None if found is None else found["state"]
+
+    assert _replace(second)["replaced"] is True
+    assert summary() == "saved"
+
+    head = load_project(Path(first.path)).history.head_id()
+    submit_host_document_command(Path(first.path), "UndoHistory", {"expected_head_id": head})
 
     assert _bed_path(first) == room_tone_raw_rel(_sid(first), HOST)
-    row = _row(staged)
-    assert (row["landed"], row["land_failed"]) == (False, False)
-    assert row["land_conflict_reason"] == ROOM_TONE_HELD_REASON
+    assert summary() == "kept"
+    assert _replace(second)["replaced"] is True
+    assert summary() == "saved"

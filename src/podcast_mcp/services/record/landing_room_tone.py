@@ -95,6 +95,16 @@ def bed_replace_ask(
     )
 
 
+def session_bed_asks(
+    project: EpisodeProject, track_id: str, session_id: str, participant_id: str
+) -> bool:
+    """Whether landing this session's bed for ``participant_id`` waits for the host.
+
+    PR4: a same-session bed is the guest's own redo; PR5 passes the input device.
+    """
+    return bed_replace_ask(project, track_id, session_id, participant_id, same_device=True)
+
+
 def copy_room_tone(
     project: EpisodeProject, acked: Path, session_id: str, participant_id: str
 ) -> str:

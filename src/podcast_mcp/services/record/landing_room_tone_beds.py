@@ -11,7 +11,11 @@ from podcast_mcp.engines.room_tone import room_tone_source_id
 from podcast_mcp.models import EpisodeProject, StagedRoomTone
 from podcast_mcp.services.record.landing_math import duration_s
 from podcast_mcp.services.record.landing_results import RoomToneAsk
-from podcast_mcp.services.record.landing_room_tone import bed_replace_ask, copy_room_tone
+from podcast_mcp.services.record.landing_room_tone import (
+    copy_room_tone,
+    room_tone_raw_rel,
+    session_bed_asks,
+)
 from podcast_mcp.services.record.upload import ROOM_TONE_HELD_REASON, RecordUploadService
 from podcast_mcp.util.progress import ProgressTask
 
@@ -36,7 +40,6 @@ def copy_room_tone_beds(
     rows: Sequence[dict[str, Any]],
     names: Mapping[str, str],
     *,
-    staged: bool,
     progress: ProgressTask,
     gate: Callable[[dict[str, Any]], Path | None],
     track_of: Callable[[str], str],
@@ -51,11 +54,12 @@ def copy_room_tone_beds(
             progress.advance()
             continue
         track_id = track_of(pid)
-        if not staged and bed_replace_ask(project, track_id, session_id, pid, same_device=True):
+        if session_bed_asks(project, track_id, session_id, pid):
             asks.append(hold_bed(upload, session_id, row, track_id))
             progress.advance()
             continue
         sample_rate, channels, samples = pcm_info(acked)
+        existed = (Path(project.workspace_dir) / room_tone_raw_rel(session_id, pid)).is_file()
         copied.append(
             {
                 "participant_id": pid,
@@ -67,6 +71,7 @@ def copy_room_tone_beds(
                 "rel": copy_room_tone(project, acked, session_id, pid),
                 "file_sha256": row.get("file_sha256"),
                 "label": names.get(pid) or pid,
+                "existed": existed,
             }
         )
         progress.advance()

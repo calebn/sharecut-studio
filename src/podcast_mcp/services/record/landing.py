@@ -87,9 +87,9 @@ from podcast_mcp.services.record.landing_rollback import (
     revert_registration,
 )
 from podcast_mcp.services.record.landing_room_tone import (
-    bed_replace_ask,
     room_tone_missing,
     room_tone_waits_on_host,
+    session_bed_asks,
 )
 from podcast_mcp.services.record.landing_room_tone_beds import (
     copy_room_tone_beds,
@@ -1086,7 +1086,6 @@ class RecordLandingService:
                 self.session_id,
                 pending_room_tone,
                 names,
-                staged=staged,
                 progress=progress,
                 gate=lambda row: self._gate_acked(row, roles),
                 track_of=self._track_id_for,
@@ -1923,9 +1922,7 @@ class RecordLandingService:
                 continue
             track_id, item["label"] = _track_for(matches, item)
             pid = str(item["participant_id"])
-            if not staged and bed_replace_ask(
-                project, track_id, self.session_id, pid, same_device=True
-            ):
+            if not staged and session_bed_asks(project, track_id, self.session_id, pid):
                 raced.append({**item, "track_id": track_id})
                 continue
             rel = str(item["rel"])
@@ -1961,7 +1958,11 @@ class RecordLandingService:
     def _discard_copy(self, item: dict[str, Any]) -> None:
         rel = str(item["rel"])
         project = self.workspace.project
-        if any(source.path == rel for source in project.sources):
+        if item.get("existed") or any(source.path == rel for source in project.sources):
+            return
+        if any(
+            track.room_tone is not None and track.room_tone.path == rel for track in project.tracks
+        ):
             return
         try:
             (Path(project.workspace_dir) / rel).unlink(missing_ok=True)

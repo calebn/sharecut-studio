@@ -772,6 +772,8 @@ def list_record_sessions(
                 public_base_url=public_base_url,
             ),
             room_tone_rows,
+            project,
+            sid,
         )
         target = (
             stored.target_kind
