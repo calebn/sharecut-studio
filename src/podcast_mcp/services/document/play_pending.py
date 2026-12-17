@@ -259,15 +259,13 @@ class _PlayPending(_PlayCompose, _PlayHeadroom):
 
         trim = self.mix_trim_db(lock_timeout=lock_timeout)
         tracks = [track for track in self.project.tracks if track.media is not None]
-        workers = min(
-            resolve_worker_count(
+        # The configured count caps the items first, so a count of 1 never reads free RAM.
+        workers = spare_core_workers(
+            WARM_FLOOR_WORKERS,
+            item_count=resolve_worker_count(
                 self._defaults.get("performance", {}).get("max_workers"), len(tracks)
             ),
-            spare_core_workers(
-                WARM_FLOOR_WORKERS,
-                item_count=len(tracks),
-                bytes_per_worker=long_recording_decode_bytes(WAVEFORM_SAMPLE_RATE),
-            ),
+            bytes_per_worker=long_recording_decode_bytes(WAVEFORM_SAMPLE_RATE),
         )
         if workers > 1:
             # The detector is built unlocked on first use: build it once here, not once per worker.

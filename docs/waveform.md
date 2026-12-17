@@ -381,8 +381,8 @@ Guest routes (`gui/routes/review_share.py`, services
   media that predates the eager hooks, and the viewer polls it. The build pool
   dedupes by `(slug, key)` with two workers on the 4-core floor machine (more on
   a machine with more cores, see [pipeline.md](pipeline.md)), so a guest can
-  cause at most one build per missing ref, and at most `cpu_budget() / 2`
-  decodes at once. A failed key reports `decode-failed` until its retry
+  cause at most one build per missing ref, and at most two decodes at once,
+  or `cpu_budget() / 2` on a machine with more than 4 cores. A failed key reports `decode-failed` until its retry
   window ends. GC runs once per process per project and deletes only
   week-old orphans.
 - `GET /api/review/{token}/daw/waveform/tiles/{key}?ref=&level=&start=&count=`:
