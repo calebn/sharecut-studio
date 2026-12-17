@@ -233,6 +233,48 @@ def authorize_guest_record_upload(
     return ws, session_id, pid, _before_guest_ingest
 
 
+def _waiting_reason(
+    uploader: RecordUploadService,
+    *,
+    meta: RecordUploadPartMeta,
+    parsed_kind: str,
+) -> str | None:
+    """The host-wait reason on this upload's current room-tone row, else None."""
+    if parsed_kind != UPLOAD_KIND_ROOM_TONE:
+        return None
+    row = next(
+        iter(
+            uploader.room_tone_status(
+                session_id=meta.session_id, participant_id=meta.participant_id
+            )
+        ),
+        None,
+    )
+    if (
+        row is None
+        or row.get("file_sha256") != meta.file_sha256
+        or not room_tone_waits_on_host(row)
+    ):
+        return None
+    return str(row["land_conflict_reason"])
+
+
+def _report_failed(
+    uploader: RecordUploadService,
+    *,
+    meta: RecordUploadPartMeta,
+    parsed_kind: str,
+    result: dict[str, Any],
+    reason: str | None,
+) -> None:
+    waiting = _waiting_reason(uploader, meta=meta, parsed_kind=parsed_kind)
+    result["landed"] = False
+    result["land_failed"] = waiting is None
+    reason = waiting or reason
+    if reason is not None:
+        result["land_conflict_reason"] = reason
+
+
 async def _land_after_ack(
     uploader: RecordUploadService,
     *,
@@ -306,10 +348,7 @@ async def _land_after_ack(
             expected_sha256=meta.file_sha256,
             reason=reason,
         )
-        result["landed"] = False
-        result["land_failed"] = True
-        if reason is not None:
-            result["land_conflict_reason"] = reason
+        _report_failed(uploader, meta=meta, parsed_kind=parsed_kind, result=result, reason=reason)
     except Exception:
         log.exception("record land after ack failed")
         uploader.mark_land_failed(
@@ -319,8 +358,7 @@ async def _land_after_ack(
             segment_index=status_segment,
             expected_sha256=meta.file_sha256,
         )
-        result["landed"] = False
-        result["land_failed"] = True
+        _report_failed(uploader, meta=meta, parsed_kind=parsed_kind, result=result, reason=None)
 
 
 async def complete_record_upload_part(

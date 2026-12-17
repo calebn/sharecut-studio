@@ -8,6 +8,8 @@ from typing import Any, Literal
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.models import EpisodeProject
+from podcast_mcp.services.record.landing_room_tone import is_session_bed
 from podcast_mcp.services.record.upload import (
     ROOM_TONE_HELD_REASON,
     ROOM_TONE_KEPT_REASON,
@@ -40,13 +42,36 @@ def session_upload_facts(
     return tombstones, segments, room_tone
 
 
-def room_tone_summary(row: Mapping[str, Any], track_id: str | None) -> RoomToneSummary | None:
-    """A kept bed's state for the host: ``saved`` once landed, ``ask`` while the host chooses."""
+def _another_bed_holds(
+    project: EpisodeProject | None, track_id: str | None, session_id: str, participant_id: str
+) -> bool:
+    track = project.track_by_id(track_id) if project is not None and track_id else None
+    return (
+        track is not None
+        and track.room_tone is not None
+        and track.room_tone_origin is None
+        and not is_session_bed(track.room_tone.path, session_id, participant_id)
+    )
+
+
+def room_tone_summary(
+    row: Mapping[str, Any],
+    track_id: str | None,
+    *,
+    project: EpisodeProject | None = None,
+    session_id: str | None = None,
+) -> RoomToneSummary | None:
+    """A kept bed's state for the host: ``saved`` once on the track, ``ask`` while the host chooses."""
     if not row.get("file_ack"):
         return None
     reason = row.get("land_conflict_reason")
+    landed_elsewhere = bool(row.get("landed")) and _another_bed_holds(
+        project, track_id, session_id or "", str(row.get("participant_id", ""))
+    )
     state: Literal["sending", "saved", "failed", "ask", "kept"] = (
-        "saved"
+        "kept"
+        if landed_elsewhere
+        else "saved"
         if row.get("landed")
         else "kept"
         if reason == ROOM_TONE_KEPT_REASON
@@ -60,13 +85,21 @@ def room_tone_summary(row: Mapping[str, Any], track_id: str | None) -> RoomToneS
 
 
 def with_room_tone(
-    people: Sequence[dict[str, Any]], rows: Sequence[Mapping[str, Any]]
+    people: Sequence[dict[str, Any]],
+    rows: Sequence[Mapping[str, Any]],
+    project: EpisodeProject,
+    session_id: str,
 ) -> list[dict[str, Any]]:
     by_person = {str(row["participant_id"]): row for row in rows}
     return [
         dict(
             person,
-            room_tone=room_tone_summary(by_person[person["participant_id"]], person["track_id"])
+            room_tone=room_tone_summary(
+                by_person[person["participant_id"]],
+                person["track_id"],
+                project=project,
+                session_id=session_id,
+            )
             if person["participant_id"] in by_person
             else None,
         )

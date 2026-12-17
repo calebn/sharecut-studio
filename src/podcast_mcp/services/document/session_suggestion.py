@@ -179,7 +179,8 @@ class SessionSuggestionService:
                 },
             ),
         )
-        hold_staged_beds(self.ws.project, asked)
+        if "needs_confirmation" not in result:
+            hold_staged_beds(self.ws.project, asked)
         return result
 
     def _require_refine_clear(self, row: SessionSuggestion) -> None:
