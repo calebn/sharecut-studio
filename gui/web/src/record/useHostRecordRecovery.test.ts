@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useDawStore } from "../state/dawStore";
 import { useRecordHostStore } from "./hostStore";
-import { RECOVERY_POLL_MS } from "./recoveryModel";
+import { LIVE_POLL_MS, RECOVERY_POLL_MS } from "./recoveryModel";
 import type { RecordSessionParticipant, RecordSessionSummary } from "./types";
 
 const loadHostRecordSessions = vi.fn();
@@ -216,6 +216,45 @@ describe("useHostRecordRecovery", () => {
       useRecordHostStore.getState().recoverySessions[0]?.participants[0]
         ?.room_tone?.state,
     ).toBe("ask");
+    unmount();
+  });
+
+  it("pauses the live poll while the tab is hidden and stops once the room ends", async () => {
+    const open = {
+      ...endedSession([participant()]),
+      state: "open" as const,
+      landed: false,
+      ended_at: null,
+    };
+    loadHostRecordSessions
+      .mockResolvedValueOnce([open])
+      .mockResolvedValueOnce([open])
+      .mockResolvedValue([endedSession([participant()])]);
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    const { unmount } = renderHook(() =>
+      useHostRecordRecovery("/tmp/ep.sharecut", true),
+    );
+    await flushMicrotasks();
+    await act(async () => {
+      vi.advanceTimersByTime(LIVE_POLL_MS * 3);
+    });
+    expect(loadHostRecordSessions).toHaveBeenCalledTimes(1);
+    hidden.mockReturnValue(false);
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await flushMicrotasks();
+    expect(loadHostRecordSessions).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      vi.advanceTimersByTime(LIVE_POLL_MS);
+    });
+    await flushMicrotasks();
+    expect(loadHostRecordSessions).toHaveBeenCalledTimes(3);
+    await act(async () => {
+      vi.advanceTimersByTime(LIVE_POLL_MS * 4);
+    });
+    expect(loadHostRecordSessions).toHaveBeenCalledTimes(3);
+    hidden.mockRestore();
     unmount();
   });
 });
