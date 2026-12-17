@@ -15,7 +15,7 @@ from podcast_mcp.models.project_format import (
 )
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 
-NEWER = ["99.0", "2.17", "2.16.0"]
+NEWER = ["99.0", "2.18", "2.17.0"]
 UNSUPPORTED = ["two", None, "2.1.5"]
 COMMAND = {
     "client_id": "c",
