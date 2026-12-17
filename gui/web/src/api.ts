@@ -241,6 +241,17 @@ export {
   subscribeLinkDoubt,
 } from "./api/linkState";
 export type {
+  GuestLiveApprovalResponse,
+  HostLiveApprovalResponse,
+} from "./api/liveApproval";
+export {
+  approveGuestLiveReview,
+  clearGuestLiveApproval,
+  clearHostLiveApprovals,
+  getGuestLiveApproval,
+  getHostLiveApprovals,
+} from "./api/liveApproval";
+export type {
   ImportMediaBatchItemInput,
   ImportMediaBatchPayload,
   MediaBatchCancelResult,

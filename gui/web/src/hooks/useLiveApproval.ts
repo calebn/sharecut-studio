@@ -8,7 +8,7 @@ import {
   getGuestLiveApproval,
   getHostLiveApprovals,
   type HostLiveApprovalResponse,
-} from "../api/liveApproval";
+} from "../api";
 import { isGuestSession, isShareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { useLiveApprovalRevision } from "../state/liveApprovalSync";
