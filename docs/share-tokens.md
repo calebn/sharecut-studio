@@ -538,14 +538,15 @@ Only a **pinned** Viewer or Commenter link (a share row with `follow_latest=Fals
 minted with `freeze: true` or a `review_version_id` pin) and a Deliver Listen
 link get the frozen published snapshot. An **unpinned** (`follow_latest=True`) Viewer, Commenter or Editor link is live: the live project and document state, live WebSocket deltas, live host and peer presence (including the calm `"Being edited"` region indicator while the host holds an active edit selection/range, cleared on idle/blur/pause/disconnect), and live audio through `ProxyEngine`. The host can temporarily **Pause sharing** (`POST /api/shares/{token}/pause`, CLI `podcast review pause-share`, MCP `set_review_share_paused_tool`) to hold the link at a frozen timeline/proxy snapshot (`"Updates paused"`) without revoking or rotating it while keeping live comments open; **Resume sharing** restores live sync without reloading. An unpinned Commenter can **Suggest a cut** again while live; a Viewer stays listen-only. A pinned link keeps `frozen_review_view` (`403`) on document commands, `?v=` exact-version audio, no host presence (never showing `"Being edited"`) and live comments, and refuses Pause sharing (`409 share_pause_not_live`). See [Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605).
 
-**Live episode approvals (`#5998`):** Unpinned (`follow_latest=True`) full review
-links carry a live approval state stored per `share_id` in `artifacts/session/sync.db`
-(`services/collaboration/live_approval.py`), never in `episode.sharecut` or undo
-history:
+**Live and pinned episode approvals (`#5998`, `#6019`):** Non-Deliver-Listen review
+links (both live `follow_latest=True` and pinned `follow_latest=False` links to a
+published `ReviewMixVersion`) carry an approval state stored per `share_id` in
+`artifacts/session/sync.db` (`services/collaboration/live_approval_store.py` &
+`live_approval.py`), never in `episode.sharecut` or undo history:
 - **Roles:** `viewer`, `commenter`, and `editor` can read status (`GET /api/review/{token}/approval`, guest MCP `guest_get_review_approval`; `can_approve=False` for `viewer`). Only `commenter` and `editor` can approve, re-approve, or withdraw (`POST`/`DELETE /api/review/{token}/approval`, guest MCP `guest_approve_review` / `guest_clear_review_approval`); a `viewer` write is refused with `403 share_capability_required`.
-- **Pinned & Listen links:** Pinned links (`follow_latest=False`) are refused with `409 live_approval_pinned_link`; Deliver Listen and non-review links are refused with `403 live_approval_unavailable`.
-- **Change detection:** Each approval records the server-computed `approved_edit_head_id` and `episode_audio_digest(project)` over audio-affecting layers (`sources`, `timeline` audio fields + `clips`, `mix`). Any audio edit flips status from `approved` to `changed_since_approved` immediately (and Undo restores `approved`), while comments, show notes, chapters, and track label renames leave approval intact. Approval is informational and never blocks host edits or delivery.
-- **Host parity:** Hosts inspect and clear live approvals via `GET/DELETE /api/review-approvals` (`host_gate`), host MCP `review_approval_status_tool` / `clear_review_approval_tool`, and CLI `podcast review approval status|clear`. Changes broadcast `ReviewApprovalChanged` over `SessionHub`.
+- **Pinned & Listen links:** Pinned links (`follow_latest=False`) approve their pinned `ReviewMixVersion` (`version:<id>:<sha256_or_head_or_created>`) independently of live draft edits (`pinned=True`, `version_id`, `version_label`) and report `changed_since_approved` only if that version itself changes or disappears (`409 frozen_review_view_unavailable` when unresolvable). Deliver Listen and non-review links are refused with `403 live_approval_unavailable`.
+- **Change detection & source-term changed bands:** For live links, each approval records `approved_edit_head_id`, content-stable `episode_audio_digest(project)` (`engines/audio_basis.py` — surviving workspace copies, moves, file touches, and app updates), and a compact approved basis snapshot in `approved_basis_json`. Any heard-audio edit flips status from `approved` to `changed_since_approved` immediately (and Undo restores `approved`), while `engines/audio_basis_diff.py` reports concise source-term `changed_bands` (e.g. `Host · raw/host.wav 0:02-0:04`, `Guest: level/FX changed` without flagging downstream ripple-shifted clips or leaking OS paths). Comments, show notes, chapters, and track label renames leave approval intact. Approval is informational and never blocks host edits or delivery.
+- **Host parity:** Hosts inspect and clear live and pinned approvals via `GET/DELETE /api/review-approvals` (`host_gate`), host MCP `review_approval_status_tool` / `clear_review_approval_tool`, and CLI `podcast review approval status|clear`. Changes broadcast `ReviewApprovalChanged` over `SessionHub`.
 
 ### Decision: Guest powers follow the share's capabilities
 
@@ -559,7 +560,7 @@ evidence:
 - #1004 owner: "if someone has edit ability, they are trusted to approve." and "the host can undo it from History."
 - #1006, #1011: a 2026-10-03 Chromium run found no guest transcript Select and guest MCP cuts that only proposed; both fixed
 - #3786 owner (Caleb, 2026-11-12), asked "Tell me if listen-only guests should get the transcript too.": "Yes, I think it's useful still"
-- #5998 owner amendment (Caleb, 2026-12-17): Commenters can record live episode approval sign-off ("it doesn't actually have an immediate effect, just gives a sign off, that sounds fine"); Viewers stay listen-only; pending-edit approval (`ApproveEdits`) remains Editor-only.
+- #5998, #6019 owner amendments (Caleb, 2026-12-17): Commenters can record episode approval sign-off on live and pinned review links (not Deliver Listen) ("it doesn't actually have an immediate effect, just gives a sign off, that sounds fine"); Viewers stay listen-only; pending-edit approval (`ApproveEdits`) remains Editor-only.
 enforced-by:
 - tests/test_live_approval.py::test_live_approval_authz_roles_pinned_and_ws_broadcast
 - tests/test_guest_document_gate.py::test_only_editors_decide_pending_suggestions
@@ -574,7 +575,7 @@ enforced-by:
 supersedes: D-exact-range-guests-propose
 -->
 
-An Editor edits and approves pending edits (`ApproveEdits`), a Commenter only suggests edits (and, per the 2026-12-17 amendment, may record non-blocking **Approve episode** sign-off on an unpinned live review link), and a Viewer stays listen-only on every surface. The role is read from the share's capabilities
+An Editor edits and approves pending edits (`ApproveEdits`), a Commenter only suggests edits (and, per the 2026-12-17 amendments, may record non-blocking **Approve episode** sign-off on a live or pinned review link, excluding Deliver Listen), and a Viewer stays listen-only on every surface. The role is read from the share's capabilities
 (`review_role_for_capabilities`). No new permission level exists for this.
 
 Selected-range edits (transcript words or a timeline range) follow the share's
@@ -613,7 +614,7 @@ version or timeline is unavailable asks the guest to get a new link from the
 host. The host can publish a new mix and send a new pinned link. See
 [Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605).
 
-| Role | Reads the transcript (timed words) | Transcript **Select** | Range Cut / Mute (DAW, transcript, guest MCP) | Retime a pending edit | Approve / Reject pending edits | Approve episode (live unpinned link) |
+| Role | Reads the transcript (timed words) | Transcript **Select** | Range Cut / Mute (DAW, transcript, guest MCP) | Retime a pending edit | Approve / Reject pending edits | Approve episode (live & pinned review links, excl. Listen) |
 |--------------|-----|-----|-----|-----|-----|-----|
 | Editor | Yes, with confidence and unsure words | Yes | **Cut** / **Mute** apply at once, one History step | Any pending edit | Any, exact range proposals included | Yes (**Approve episode** / **Re-approve episode** / **Withdraw**) |
 | Commenter | Yes, with confidence and unsure words | Yes | **Suggest cut** / **Suggest mute** create a pending edit for review | Only its own suggestions (pending edits its share authored) | Refused | Yes (**Approve episode** / **Re-approve episode** / **Withdraw**) |

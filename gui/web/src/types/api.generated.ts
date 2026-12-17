@@ -1284,6 +1284,10 @@ export interface GuestLiveApprovalResponse {
   approved_edit_head_id?: string | null;
   approved_at?: string | null;
   current_edit_head_id: string;
+  pinned?: boolean;
+  version_id?: string | null;
+  version_label?: string | null;
+  changed_bands?: Array<LiveApprovalChangedBand>;
 }
 
 /** Summary of the latest published review version when a pinned link is behind. */
@@ -1458,6 +1462,7 @@ export interface HostLiveApprovalResponse {
   current_edit_head_id: string;
   approved_count: number;
   changed_count: number;
+  changed_bands?: Array<LiveApprovalChangedBand>;
   approvals: Array<LiveApprovalEntry>;
   cleared?: number | null;
 }
@@ -1737,6 +1742,16 @@ export interface LinkCalloutHit {
   matched_phrase: string;
 }
 
+export interface LiveApprovalChangedBand {
+  track_id: string;
+  track_label: string;
+  kind: "audio" | "level_fx" | "timing";
+  source_id?: string | null;
+  source?: string | null;
+  source_intervals?: Array<Array<number>>;
+  summary: string;
+}
+
 export interface LiveApprovalEntry {
   share_id: string;
   reviewer_label: string;
@@ -1744,6 +1759,10 @@ export interface LiveApprovalEntry {
   status: "approved" | "changed_since_approved";
   approved_edit_head_id: string;
   approved_at: string;
+  pinned?: boolean;
+  version_id?: string | null;
+  version_label?: string | null;
+  changed_bands?: Array<LiveApprovalChangedBand>;
 }
 
 /** Wire payload for ``GET /mcp/{token}``. */

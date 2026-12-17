@@ -243,6 +243,7 @@ export {
 export type {
   GuestLiveApprovalResponse,
   HostLiveApprovalResponse,
+  LiveApprovalChangedBand,
 } from "./api/liveApproval";
 export {
   approveGuestLiveReview,

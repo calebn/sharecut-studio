@@ -122,11 +122,11 @@ describe("useLiveApproval", () => {
     );
   });
 
-  it("stays hidden for pinned/frozen review links, offline saved copies, and Viewer links with no approval", async () => {
+  it("supports pinned/frozen review links while staying hidden for Deliver Listen links, offline saved copies, and Viewer links with no approval", async () => {
     const key = shareProjectKey("tok");
     const proj = minimalProject({ tracks: [sampleTrack({ id: "host" })] });
 
-    // Pinned/frozen review link -> never fetches.
+    // Pinned/frozen review link -> fetches and surfaces pinned version approval + changed_bands.
     rememberFrozenReview("tok", true);
     useDawStore
       .getState()
@@ -138,10 +138,44 @@ describe("useLiveApproval", () => {
         "action",
         "suggest",
       ]);
+    vi.mocked(api.getGuestLiveApproval).mockResolvedValueOnce({
+      status: "changed_since_approved",
+      can_approve: true,
+      reviewer_role: "commenter",
+      reviewer_label: "Alex",
+      approved_edit_head_id: "h1",
+      approved_at: "2026-12-17T00:00:00Z",
+      current_edit_head_id: "h2",
+      pinned: true,
+      version_id: "v1",
+      version_label: "Cut 1",
+      changed_bands: [
+        {
+          track_id: "host",
+          track_label: "Host",
+          kind: "audio",
+          source_id: "src-1",
+          source: "raw/host.wav",
+          source_intervals: [[2, 4]],
+          summary: "Host · raw/host.wav 0:02-0:04",
+        },
+      ],
+    });
     const frozen = renderHook(() => useLiveApproval(true));
-    expect(frozen.result.current).toBeNull();
-    expect(api.getGuestLiveApproval).not.toHaveBeenCalled();
+    await vi.waitFor(() =>
+      expect(frozen.result.current).toMatchObject({
+        kind: "guest",
+        status: "changed_since_approved",
+        canApprove: true,
+        pinned: true,
+        versionId: "v1",
+        versionLabel: "Cut 1",
+        changedBands: [{ summary: "Host · raw/host.wav 0:02-0:04" }],
+      }),
+    );
+    expect(api.getGuestLiveApproval).toHaveBeenCalledTimes(1);
     frozen.unmount();
+    vi.mocked(api.getGuestLiveApproval).mockClear();
 
     // Offline saved copy (shareCapabilities === null) -> never fetches.
     rememberFrozenReview("tok", false);
@@ -229,7 +263,7 @@ describe("useLiveApproval", () => {
     );
   });
 
-  it("isolates approval state across episode switches, ignores stale GETs after mutation, and latches pinned 409 links", async () => {
+  it("isolates approval state across episode switches, ignores stale GETs after mutation, and latches Deliver Listen 403 links", async () => {
     const { ApiError } = await import("../utils/apiError");
     const epA = "/tmp/live-approval/ep-a/episode.sharecut";
     const epB = "/tmp/live-approval/ep-b/episode.sharecut";
@@ -344,49 +378,39 @@ describe("useLiveApproval", () => {
     expect(raceHook.result.current?.status).toBe("approved");
     raceHook.unmount();
 
-    // Pinned Editor link (frozenReview=false, 409 live_approval_pinned_link) latches and stops polling on edits.
+    // Deliver Listen link (403 live_approval_unavailable) latches and stops polling on edits.
     vi.mocked(api.getGuestLiveApproval).mockClear();
-    const pinnedEditorKey = shareProjectKey("pinned-ed");
-    rememberFrozenReview("pinned-ed", false);
-    useDawStore
-      .getState()
-      .hydrate(pinnedEditorKey, proj, "edit", [
-        "play",
-        "view",
-        "comment",
-        "reply",
-        "action",
-        "suggest",
-        "edit",
-      ]);
+    const listenKey = shareProjectKey("listen-tok");
+    rememberFrozenReview("listen-tok", true);
+    useDawStore.getState().hydrate(listenKey, proj, "view", ["play", "view"]);
     vi.mocked(api.getGuestLiveApproval).mockRejectedValueOnce(
       new ApiError(
-        "Pinned links do not support live approval.",
-        "live_approval_pinned_link",
-        409,
+        "Episode approval is available only on review links.",
+        "live_approval_unavailable",
+        403,
       ),
     );
-    const pinHook = renderHook(() => useLiveApproval(true));
+    const listenHook = renderHook(() => useLiveApproval(true));
     await vi.waitFor(() =>
       expect(api.getGuestLiveApproval).toHaveBeenCalledTimes(1),
     );
     await act(async () => {
       await Promise.resolve();
     });
-    expect(pinHook.result.current).toBeNull();
-    // Simulate a project edit (track gain change) -> must NOT re-poll 409.
+    expect(listenHook.result.current).toBeNull();
+    // Simulate a project edit (track gain change) -> must NOT re-poll 403.
     act(() => {
       useDawStore.getState().hydrate(
-        pinnedEditorKey,
+        listenKey,
         minimalProject({
           tracks: [sampleTrack({ id: "host", gain_db: 2 })],
         }),
-        "edit",
-        ["play", "view", "comment", "reply", "action", "suggest", "edit"],
+        "view",
+        ["play", "view"],
       );
     });
     await Promise.resolve();
     expect(api.getGuestLiveApproval).toHaveBeenCalledTimes(1);
-    pinHook.unmount();
+    listenHook.unmount();
   });
 });

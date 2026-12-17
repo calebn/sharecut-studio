@@ -8153,9 +8153,21 @@
             "title": "Can Approve",
             "type": "boolean"
           },
+          "changed_bands": {
+            "items": {
+              "$ref": "#/components/schemas/LiveApprovalChangedBand"
+            },
+            "title": "Changed Bands",
+            "type": "array"
+          },
           "current_edit_head_id": {
             "title": "Current Edit Head Id",
             "type": "string"
+          },
+          "pinned": {
+            "default": false,
+            "title": "Pinned",
+            "type": "boolean"
           },
           "reviewer_label": {
             "anyOf": [
@@ -8180,6 +8192,28 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Id"
+          },
+          "version_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version Label"
           }
         },
         "required": [
@@ -10166,6 +10200,67 @@
           "end_sec"
         ],
         "title": "LabelSpeakerWindowPayload",
+        "type": "object"
+      },
+      "LiveApprovalChangedBand": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "audio",
+              "level_fx",
+              "timing"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Id"
+          },
+          "source_intervals": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "Source Intervals",
+            "type": "array"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          },
+          "track_label": {
+            "title": "Track Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_id",
+          "track_label",
+          "kind",
+          "summary"
+        ],
+        "title": "LiveApprovalChangedBand",
         "type": "object"
       },
       "McpEndpointDiscoveryResponse": {

@@ -8,6 +8,7 @@ import {
   getGuestLiveApproval,
   getHostLiveApprovals,
   type HostLiveApprovalResponse,
+  type LiveApprovalChangedBand,
 } from "../api";
 import { isGuestSession, isShareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
@@ -24,6 +25,10 @@ export type LiveApprovalModel =
       status: GuestLiveApprovalResponse["status"];
       canApprove: boolean;
       reviewerLabel: string | null;
+      pinned?: boolean;
+      versionId?: string | null;
+      versionLabel?: string | null;
+      changedBands?: LiveApprovalChangedBand[];
       busy: boolean;
       onApprove: () => void;
       onClear: () => void;
@@ -33,6 +38,7 @@ export type LiveApprovalModel =
       status: HostLiveApprovalResponse["status"];
       approvedCount: number;
       changedCount: number;
+      changedBands?: LiveApprovalChangedBand[];
       approvals: HostLiveApprovalResponse["approvals"];
       busy: boolean;
       onClear: (shareId?: string) => void;
@@ -54,12 +60,11 @@ function projectRevisionKey(project: ProjectView | null): string {
 }
 
 export function useLiveApproval(guestShare = false): LiveApprovalModel | null {
-  const { project, projectPath, guestMode, frozenReview } = useDawStore(
+  const { project, projectPath, guestMode } = useDawStore(
     useShallow((s) => ({
       project: s.project,
       projectPath: s.projectPath,
       guestMode: s.guestMode,
-      frozenReview: s.frozenReview,
     })),
   );
   const readsSavedCopy = useReadsSavedCopy();
@@ -67,8 +72,7 @@ export function useLiveApproval(guestShare = false): LiveApprovalModel | null {
   const enabled =
     Boolean(projectPath) &&
     project !== null &&
-    (!guest ||
-      (isShareProjectKey(projectPath) && !frozenReview && !readsSavedCopy));
+    (!guest || (isShareProjectKey(projectPath) && !readsSavedCopy));
   const wsRevision = useLiveApprovalRevision(enabled ? projectPath : null);
   const projectKey = useMemo(() => projectRevisionKey(project), [project]);
 
@@ -134,8 +138,7 @@ export function useLiveApproval(guestShare = false): LiveApprovalModel | null {
         if (isAbortError(error)) return;
         if (
           error instanceof ApiError &&
-          (error.code === "live_approval_pinned_link" ||
-            error.code === "live_approval_unavailable")
+          error.code === "live_approval_unavailable"
         ) {
           if (scopeRef.current === expectedScope) {
             setUnsupportedScope(expectedScope);
@@ -292,6 +295,10 @@ export function useLiveApproval(guestShare = false): LiveApprovalModel | null {
       status: guestState.status,
       canApprove: guestState.can_approve,
       reviewerLabel: guestState.reviewer_label ?? null,
+      pinned: Boolean(guestState.pinned),
+      versionId: guestState.version_id ?? null,
+      versionLabel: guestState.version_label ?? null,
+      changedBands: guestState.changed_bands ?? [],
       busy,
       onApprove: onGuestApprove,
       onClear: onGuestClear,
@@ -312,6 +319,7 @@ export function useLiveApproval(guestShare = false): LiveApprovalModel | null {
     status: hostState.status,
     approvedCount: hostState.approved_count,
     changedCount: hostState.changed_count,
+    changedBands: hostState.changed_bands ?? [],
     approvals: hostState.approvals,
     busy,
     onClear: onHostClear,

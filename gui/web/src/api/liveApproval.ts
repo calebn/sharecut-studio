@@ -1,10 +1,15 @@
 import type {
   GuestLiveApprovalResponse,
   HostLiveApprovalResponse,
+  LiveApprovalChangedBand,
 } from "../types/api.generated";
 import { apiFetch } from "./http";
 
-export type { GuestLiveApprovalResponse, HostLiveApprovalResponse };
+export type {
+  GuestLiveApprovalResponse,
+  HostLiveApprovalResponse,
+  LiveApprovalChangedBand,
+};
 
 export async function getHostLiveApprovals(
   projectPath: string,

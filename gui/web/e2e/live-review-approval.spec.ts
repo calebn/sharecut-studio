@@ -239,9 +239,10 @@ test.describe("Live review episode approvals", () => {
     });
   });
 
-  test("hides live approval controls on a pinned (frozen) review link", async ({
+  test("allows pinned review links to approve their published version independently of live edits", async ({
     browser,
   }) => {
+    test.setTimeout(90_000);
     await withShareableProject(async (projectPath) => {
       await withBrowserPages(
         browser,
@@ -251,6 +252,7 @@ test.describe("Live review episode approvals", () => {
           const pinnedPage = pinnedGuest!;
 
           await openHostShare(hostPage, projectPath);
+          await goToStage(hostPage, "review");
           const pinnedToken = await createReviewShare(
             hostPage,
             projectPath,
@@ -259,8 +261,45 @@ test.describe("Live review episode approvals", () => {
           );
 
           await openGuestShare(pinnedPage, pinnedToken);
-          await expect(approvalBar(pinnedPage)).toHaveCount(0);
+          const pinnedBar = approvalBar(pinnedPage);
+          await expect(
+            pinnedBar.getByRole("button", { name: "Approve episode" }),
+          ).toBeVisible({ timeout: LIVE_SYNC_TIMEOUT_MS });
+          await pinnedBar
+            .getByRole("button", { name: "Approve episode" })
+            .click();
+          await expect(pinnedBar).toHaveAttribute(
+            "data-approval-status",
+            "approved",
+            { timeout: LIVE_SYNC_TIMEOUT_MS },
+          );
           await expectPageAxeClean(pinnedPage);
+
+          const hostBar = approvalBar(hostPage);
+          await expect(hostBar).toHaveAttribute(
+            "data-approval-status",
+            "approved",
+            { timeout: LIVE_SYNC_TIMEOUT_MS },
+          );
+
+          // Live audio edit on the host draft does NOT invalidate the pinned version's approval.
+          await postDocumentCommand(
+            hostPage,
+            "e2e-approval-host",
+            "SetTrackMute",
+            { track_id: "reference", muted: true },
+            projectPath,
+          );
+          await expect(pinnedBar).toHaveAttribute(
+            "data-approval-status",
+            "approved",
+            { timeout: LIVE_SYNC_TIMEOUT_MS },
+          );
+          await expect(hostBar).toHaveAttribute(
+            "data-approval-status",
+            "approved",
+            { timeout: LIVE_SYNC_TIMEOUT_MS },
+          );
         },
       );
     });
