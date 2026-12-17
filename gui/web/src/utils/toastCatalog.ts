@@ -215,6 +215,7 @@ export const TOAST_COPY = {
   "pending.savedOffline": "Saved. It sends when you reconnect.",
   "pending.sourceStartFocusFailed":
     "Source start could not be focused. Try Inspect again.",
+  "playback.episodeUpdated": "Episode updated.",
   "playback.pausedEpisodeChanged":
     "Playback paused because the episode changed.",
   "prepare.cancelSplitFailed": "Could not cancel splitting. Try again.",

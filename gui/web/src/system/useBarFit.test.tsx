@@ -46,6 +46,7 @@ describe("barFitKey", () => {
     ["error label", { errorLabel: "Audio failed to load" }],
     ["status message", { status: "Mix out of date" }],
     ["guest controls", { guest: true }],
+    ["live sync status", { liveSync: "offline" }],
     ["followed name", { following: follow("Cal") }],
     ["follow detail", { following: { ...props.following, detail: "in Edit" } }],
     ["Hear availability", { hearMenu: undefined }],

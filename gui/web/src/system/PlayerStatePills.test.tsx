@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { expectNoA11yViolations } from "../test/a11y";
 import { Player, type PlayerProps } from "./Player";
 
 const base: PlayerProps = {
@@ -83,5 +84,33 @@ describe("Player mix pills", () => {
     expect(pill).toHaveAccessibleDescription(
       "It plays edited stems meanwhile. Disk full",
     );
+  });
+
+  it("renders Synced, Updating, and Offline liveSync pills cleanly across forms and passes axe", async () => {
+    const synced = render(<Player {...base} guest liveSync="synced" />);
+    expect(screen.getByText("Synced")).toBeInTheDocument();
+    await expectNoA11yViolations(synced.container);
+    synced.unmount();
+
+    const updating = render(<Player {...base} guest liveSync="updating" />);
+    expect(screen.getByText("Updating…")).toBeInTheDocument();
+    await expectNoA11yViolations(updating.container);
+    updating.unmount();
+
+    // Does not duplicate when state="mix-updating" already renders "Updating mix".
+    const dedup = render(
+      <Player {...base} guest state="mix-updating" liveSync="updating" />,
+    );
+    expect(screen.getByText("Updating mix")).toBeInTheDocument();
+    expect(screen.queryByText("Updating…")).toBeNull();
+    dedup.unmount();
+
+    const offline = render(
+      <Player {...base} form="dock" guest liveSync="offline" />,
+    );
+    expect(
+      screen.getByText("Offline — playing last version"),
+    ).toBeInTheDocument();
+    await expectNoA11yViolations(offline.container);
   });
 });

@@ -19,17 +19,24 @@ import {
   canRefreshMix,
   canReviewPendingEdit,
   isShareProjectKey,
+  shareTokenFromKey,
 } from "../../shareMode";
 import {
   listenMiddleOf,
   listenScriptOf,
 } from "../../stages/guest/listenLayout";
 import { useDawStore } from "../../state/dawStore";
+import { useHostCause } from "../../state/hostReach";
+import {
+  resolveLiveSyncStatus,
+  useLiveReviewSync,
+} from "../../state/liveReviewSync";
 import {
   effectiveChosen,
   playbackSpeedRefusal,
   useProxyPitchStretchAvailable,
 } from "../../state/playbackSpeed";
+import { useReadsSavedCopy } from "../../state/savedCopy";
 import { transportAvailability } from "../../state/transportAvailability";
 import { useDaw } from "../../state/useDaw";
 import type { PlayerProps } from "../../system/Player";
@@ -195,6 +202,11 @@ export function usePlayerProps(
         }
       : transportTimecode(playheadSec, duration);
   const guest = isShareProjectKey(projectPath) || guestMode !== null;
+  const shareToken =
+    guest && !frozenReview ? shareTokenFromKey(projectPath) : null;
+  const hostCause = useHostCause(shareToken);
+  const liveSyncSnapshot = useLiveReviewSync(shareToken);
+  const readsSavedCopy = useReadsSavedCopy() && guestMode === null;
   const leader = followingClientId
     ? rosterEntry(sessionClients, followingClientId)
     : undefined;
@@ -218,12 +230,23 @@ export function usePlayerProps(
   const hasAudioError =
     audioError !== null && audioError !== NO_PREVIEW_ERROR && !frameRecovery;
   const [, setRebuildTick] = useState(0);
+  const guestOffline =
+    guest &&
+    !frozenReview &&
+    (readsSavedCopy ||
+      hostCause !== null ||
+      liveSyncSnapshot.deviceOffline ||
+      liveSyncSnapshot.wsConnected === false);
   const rebuildingUntil =
-    guest && !frozenReview
+    guest && !frozenReview && !guestOffline
       ? project?.render_status.premix.rebuilding_until
       : undefined;
   const guestRebuilding =
-    guest && !frozenReview && project != null && guestMixRebuilding(project);
+    guest &&
+    !frozenReview &&
+    !guestOffline &&
+    project != null &&
+    guestMixRebuilding(project);
   useEffect(() => {
     if (!guestRebuilding || rebuildingUntil === undefined) return;
     const delayMs = Math.min(
@@ -267,6 +290,19 @@ export function usePlayerProps(
         : renderPreviewBusy || guestRebuilding || mixUpdatePending
           ? "mix-updating"
           : "ready";
+  const liveSync = resolveLiveSyncStatus({
+    guest,
+    frozenReview,
+    hasProject: project != null,
+    guestActive: guestMode !== null,
+    readsSavedCopy,
+    hostCause,
+    sync: liveSyncSnapshot,
+    guestRebuilding,
+    mixBehind,
+    hasAudioError,
+    frameRecovery,
+  });
   const soloIds = Object.keys(soloTracks).filter((id) => soloTracks[id]);
   const soloNames = useMemo(
     () =>
@@ -361,6 +397,7 @@ export function usePlayerProps(
       ? () => runPointerCommand("track.clearSolo")
       : undefined,
     guest,
+    liveSync,
     peaks: guest ? reviewPeaks : undefined,
     following: followingClientId
       ? {

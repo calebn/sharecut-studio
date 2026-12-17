@@ -46,6 +46,7 @@ describe("range.kept", () => {
 describe("toastCatalog", () => {
   it("resolves static copy entries verbatim", () => {
     expect(toastCopy("feedback.undoExpired")).toBe("Too late to undo.");
+    expect(toastCopy("playback.episodeUpdated")).toBe("Episode updated.");
     expect(toastCopy("playback.pausedEpisodeChanged")).toBe(
       "Playback paused because the episode changed.",
     );

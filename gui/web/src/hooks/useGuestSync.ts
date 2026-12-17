@@ -32,7 +32,12 @@ import { createRosterRequester } from "../session/rosterRequest";
 import type { WsSender } from "../session/wsSend";
 import { shareTokenFromKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
-import { subscribeHostBack, watchHostReach } from "../state/hostReach";
+import {
+  noteReviewAnswer,
+  subscribeHostBack,
+  watchHostReach,
+} from "../state/hostReach";
+import { noteGuestWsState } from "../state/liveReviewSync";
 import { loadOutbox, setOutboxDrainRequester } from "../state/outboxStore";
 import { reportStorageFailure, reportStorageOk } from "../state/storageHealth";
 import { SANITY_POLL_MS } from "../state/syncCadence";
@@ -170,6 +175,7 @@ export function useGuestSync(
 
     let sessionSnapshot: SessionState | null = null;
     let sessionResyncing = false;
+    let hadClose = false;
     const handleGuestFrame = (msg: GuestMsg, ctx: PlaneSocketContext) => {
       if (!isCurrentDocumentScope(scope)) {
         return;
@@ -263,6 +269,9 @@ export function useGuestSync(
       onOpen: (ctx) => {
         wsOpenRef.current = true;
         sendRef.current = ctx.send;
+        if (hadClose) noteReviewAnswer(token);
+        hadClose = false;
+        noteGuestWsState(token, true);
         setWsReady(true);
         stopPoll();
         requestGuestDrainLazy(token);
@@ -292,6 +301,10 @@ export function useGuestSync(
         // The server closes with 4403 when the link was turned off; the page
         // only asks for one confirming check, it never ends on this alone.
         if (isTerminalWsClose(event.code)) reportLinkDoubt(token);
+        if (event.code !== 3000) {
+          hadClose = true;
+          noteGuestWsState(token, false);
+        }
         sessionSnapshot = null;
         sessionResyncing = false;
         wsOpenRef.current = false;
@@ -328,6 +341,7 @@ export function useGuestSync(
       wsOpenRef.current = false;
       sendRef.current = null;
       rosterRequester.dispose();
+      noteGuestWsState(token, null);
       setWsReady(false);
     };
   }, [projectPath, enabled, projectEpoch, connectId, applySession]);
