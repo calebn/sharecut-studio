@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import plistlib
 import re
 import subprocess
 import sys
@@ -21,6 +22,7 @@ from podcast_mcp.config.distribution import (
     distribution_profile_from_mapping,
     icon_name,
     load_distribution_profile,
+    macos_document_types_plist,
     runtime_distribution_metadata,
     tauri_distribution_overlay,
 )
@@ -822,6 +824,58 @@ def test_project_file_association_overlay_keeps_the_base_bundle_keys() -> None:
     assert merged["bundle"]["macOS"] == base["bundle"]["macOS"]
     assert merged["bundle"]["targets"] == base["bundle"]["targets"]
     assert merged["bundle"]["fileAssociations"][0]["ext"] == ["sharecut"]
+
+
+def test_release_document_type_asks_macos_to_draw_the_document_icon() -> None:
+    raw = _valid_profile() | {"project_file_association": True}
+    profile = distribution_profile_from_mapping(raw)
+    assert macos_document_types_plist(load_distribution_profile()) is None
+    assert macos_document_types_plist(profile) == {
+        "CFBundleDocumentTypes": [
+            {
+                "CFBundleTypeExtensions": ["sharecut"],
+                "LSItemContentTypes": ["test.example.studio.project"],
+                "CFBundleTypeName": "ShareCut project",
+                "CFBundleTypeRole": "Editor",
+                "LSHandlerRank": "Default",
+                "CFBundleTypeIconSystemGenerated": 1,
+            }
+        ]
+    }
+    exported = tauri_distribution_overlay(profile)["bundle"]["fileAssociations"][0]
+    assert exported["exportedType"]["identifier"] == "test.example.studio.project"
+
+
+def test_generator_writes_the_document_type_plist_beside_a_release_overlay(
+    tmp_path: Path,
+) -> None:
+    profile = tmp_path / "distribution.json"
+    out = tmp_path / "overlay.json"
+    script = ROOT / "scripts" / "generate_distribution_config.py"
+    for claims in (False, True):
+        profile.write_text(
+            json.dumps(_valid_profile() | {"project_file_association": claims}), encoding="utf-8"
+        )
+        done = subprocess.run(
+            [sys.executable, str(script), "--profile", str(profile), "--output", str(out)],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        assert done.returncode == 0, done.stderr
+        if not claims:
+            assert "bundle" not in json.loads(out.read_text(encoding="utf-8"))
+            assert not (tmp_path / "overlay.Info.plist").exists()
+    overlay = json.loads(out.read_text(encoding="utf-8"))
+    plist = Path(overlay["bundle"]["macOS"]["infoPlist"])
+    assert plist.is_absolute() and plist == (tmp_path / "overlay.Info.plist").resolve()
+    written = plistlib.loads(plist.read_bytes())
+    assert written == macos_document_types_plist(
+        distribution_profile_from_mapping(_valid_profile() | {"project_file_association": True})
+    )
+    base = json.loads((ROOT / "gui" / "desktop" / "src-tauri" / "tauri.conf.json").read_text())
+    merged = _merge_patch(base, overlay)
+    assert merged["bundle"]["macOS"] == base["bundle"]["macOS"] | {"infoPlist": str(plist)}
 
 
 @pytest.mark.parametrize("value", ["true", 1, None, "yes"])

@@ -393,19 +393,46 @@ def tauri_distribution_overlay(profile: DistributionProfile) -> dict[str, Any]:
         "plugins": plugins,
     }
     if profile.project_file_association:
-        overlay["bundle"] = {
-            "fileAssociations": [
-                {
-                    "ext": [PROJECT_FILE_EXTENSION],
-                    "name": "ShareCut project",
-                    "description": "ShareCut Studio episode",
-                    "role": "Editor",
-                    "mimeType": "application/vnd.sharecut.project+json",
-                    "exportedType": {
-                        "identifier": f"{profile.bundle_identifier}.project",
-                        "conformsTo": ["public.json"],
-                    },
-                }
-            ]
-        }
+        overlay["bundle"] = {"fileAssociations": [_project_file_association(profile)]}
     return overlay
+
+
+def _project_file_association(profile: DistributionProfile) -> dict[str, Any]:
+    return {
+        "ext": [PROJECT_FILE_EXTENSION],
+        "name": "ShareCut project",
+        "description": "ShareCut Studio episode",
+        "role": "Editor",
+        "mimeType": "application/vnd.sharecut.project+json",
+        "exportedType": {
+            "identifier": f"{profile.bundle_identifier}.project",
+            "conformsTo": ["public.json"],
+        },
+    }
+
+
+def macos_document_types_plist(profile: DistributionProfile) -> dict[str, Any] | None:
+    """The release build's macOS document types, with a document icon the system draws.
+
+    Tauri writes ``CFBundleDocumentTypes`` from ``fileAssociations`` but has no document
+    icon option, so Finder shows .sharecut files with a blank icon. macOS 11 and later
+    draws a document icon from the app icon when the type sets
+    ``CFBundleTypeIconSystemGenerated``; the approved symbol is then used as is (#6013).
+    A merged Info.plist replaces a top-level key whole, so this repeats the entry Tauri
+    writes and adds that key. ``None`` when the profile does not claim the extension.
+    """
+    if not profile.project_file_association:
+        return None
+    association = _project_file_association(profile)
+    return {
+        "CFBundleDocumentTypes": [
+            {
+                "CFBundleTypeExtensions": association["ext"],
+                "LSItemContentTypes": [association["exportedType"]["identifier"]],
+                "CFBundleTypeName": association["name"],
+                "CFBundleTypeRole": association["role"],
+                "LSHandlerRank": "Default",
+                "CFBundleTypeIconSystemGenerated": 1,
+            }
+        ]
+    }
