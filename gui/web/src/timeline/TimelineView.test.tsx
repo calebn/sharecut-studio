@@ -219,6 +219,26 @@ describe("TimelineView follow auto-fit", () => {
     );
   });
 
+  it("scales --marker-row-height and --marker-lane-height with the root font size (#3074)", () => {
+    const previous = document.documentElement.style.fontSize;
+    document.documentElement.style.fontSize = "32px";
+    try {
+      const { container } = render(
+        <DawProvider
+          projectPath="/tmp/p.json"
+          initialProject={minimalProject()}
+        >
+          <TimelineView />
+        </DawProvider>,
+      );
+      const area = container.querySelector(".timeline-area") as HTMLElement;
+      expect(area.style.getPropertyValue("--marker-row-height")).toBe("48px");
+      expect(area.style.getPropertyValue("--marker-lane-height")).toBe("48px");
+    } finally {
+      document.documentElement.style.fontSize = previous;
+    }
+  });
+
   it("flags compact lane density when lanes sit at the 72px floor", () => {
     // jsdom measures a 0px stage, so a fit-mode lane stays at LANE_HEIGHT
     // (72px), below COMPACT_LANE_HEIGHT: headers switch to one row plus the

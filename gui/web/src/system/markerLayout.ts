@@ -26,6 +26,9 @@ export type LaneMarker =
 
 const MARKER_GLYPH_PX = 16;
 const BRACKET_PX = 6;
+/** `.sys-marker-hit` inline gap (`var(--space-1)`), so drawn `[ ]` spans at least 20 px (1.25 glyphs). */
+const CLIP_GAP_PX = 4;
+const CLIP_MIN_PX = 2 * BRACKET_PX + 2 * CLIP_GAP_PX;
 const STACK_CHIP_GAP_PX = 2;
 const STACK_CHIP_PX = 40;
 const MARKER_REACH_PX = 14;
@@ -96,6 +99,7 @@ function footprint(
   unit: number,
 ): Footprint {
   const glyph = MARKER_GLYPH_PX * unit;
+  const clipMin = CLIP_MIN_PX * unit;
   const x0 = xAtTime(marker.start, start, pxPerSecond);
   const x1 = xAtTime(markerEnd(marker), start, pxPerSecond);
   switch (marker.kind) {
@@ -112,7 +116,7 @@ function footprint(
             x1: x0,
           };
     case "clip":
-      return { marker, l: x0, r: Math.max(x1, x0 + glyph), x0, x1 };
+      return { marker, l: x0, r: Math.max(x1, x0 + clipMin), x0, x1 };
   }
 }
 
@@ -138,6 +142,7 @@ export function layoutMarkers(
   const unit = rootFontPx / 16;
   const glyph = MARKER_GLYPH_PX * unit;
   const bracketPx = BRACKET_PX * unit;
+  const clipMin = CLIP_MIN_PX * unit;
   const chipGap = STACK_CHIP_GAP_PX * unit;
   const chipWidth = STACK_CHIP_PX * unit;
   const reachMax = MARKER_REACH_PX * unit;
@@ -150,26 +155,40 @@ export function layoutMarkers(
     .filter((foot) => foot !== pinned)
     .sort((a, b) => a.l - b.l || a.marker.id.localeCompare(b.marker.id));
 
+  const chipFitsInside = (head: Footprint) =>
+    head.marker.kind === "clip" &&
+    head.l + glyph + chipGap + chipWidth + chipGap <= head.r - bracketPx;
+  const chipLeftOf = (head: Footprint) =>
+    head.marker.kind === "clip" && !chipFitsInside(head)
+      ? head.r + chipGap
+      : head.l + glyph + chipGap;
+
   type Group = { head: Footprint; rest: Footprint[] };
   const groups: Group[] = [];
-  for (const foot of feet) {
-    const last = groups.at(-1);
-    if (last) {
-      const reach =
-        last.head.l +
-        (last.rest.length > 0 ? glyph + chipGap + chipWidth : glyph);
-      if (foot.l < reach) {
-        last.rest.push(foot);
-        continue;
+  const groupCovers = (group: Group, foot: Footprint) => {
+    const chipLeft = chipLeftOf(group.head);
+    const chipRight = chipLeft + chipWidth;
+    if (group.head.marker.kind === "clip") {
+      const hasChip = group.rest.length > 0;
+      const inside = chipFitsInside(group.head);
+      const startReach =
+        hasChip && inside
+          ? chipRight
+          : group.head.r <= group.head.l + clipMin
+            ? group.head.r
+            : group.head.l + glyph;
+      if (foot.l < startReach) return true;
+      if (foot.l < group.head.r && foot.l + glyph > group.head.r - bracketPx) {
+        return true;
       }
+      return hasChip && !inside && foot.l < chipRight && foot.r > chipLeft;
     }
-    const bracket = groups.find(
-      ({ head }) =>
-        head.marker.kind === "clip" &&
-        foot.l < head.x1 &&
-        foot.l + glyph > head.x1 - bracketPx,
-    );
-    if (bracket) bracket.rest.push(foot);
+    const reach = group.rest.length > 0 ? chipRight : group.head.l + glyph;
+    return foot.l < reach;
+  };
+  for (const foot of feet) {
+    const owner = groups.find((group) => groupCovers(group, foot));
+    if (owner) owner.rest.push(foot);
     else groups.push({ head: foot, rest: [] });
   }
 
@@ -232,12 +251,14 @@ export function layoutMarkers(
       groups[index + 1]?.head.l ?? width,
       pinned && pinned.l > head.l ? pinned.l : width,
     );
-    const chipLeft = head.l + glyph + chipGap;
+    const chipInside =
+      rest.length > 0 && (head.marker.kind !== "clip" || chipFitsInside(head));
+    const chipLeft = chipLeftOf(head);
     const titleEnd =
       rest.length > 0
         ? Math.max(head.l + glyph, chipLeft)
         : chapterLimit(head, next, nextLeft);
-    items.push(place(head, titleEnd, rest.length > 0));
+    items.push(place(head, titleEnd, chipInside));
     if (rest.length > 0) {
       items.push({
         type: "stack",
@@ -246,7 +267,8 @@ export function layoutMarkers(
           .map((foot) => foot.marker),
         l: chipLeft,
         r: chipLeft + chipWidth,
-        glyphEnd: head.l + glyph,
+        glyphEnd:
+          head.marker.kind === "clip" && !chipInside ? head.r : head.l + glyph,
       });
     }
   });

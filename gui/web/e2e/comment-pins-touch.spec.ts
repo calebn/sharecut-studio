@@ -162,6 +162,11 @@ test("phone: at a 32 px root every pixel of a pin's drawing hits that pin", asyn
       page.evaluate(() => getComputedStyle(document.documentElement).fontSize),
     )
     .toBe("32px");
+  await expect
+    .poll(
+      async () => (await page.locator(".sys-markers").boundingBox())?.height,
+    )
+    .toBe(48);
   await page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => resolve(null))),
   );
@@ -169,15 +174,33 @@ test("phone: at a 32 px root every pixel of a pin's drawing hits that pin", asyn
     const strays: string[] = [];
     for (const hit of hits) {
       const rect = hit.getBoundingClientRect();
-      const y = rect.top + rect.height / 2;
-      for (let x = rect.left + 1; x < rect.right - 1; x += 2) {
-        const owner = document
-          .elementFromPoint(x, y)
-          ?.closest(".sys-marker-hit");
-        if (owner !== hit) {
-          strays.push(
-            `${hit.getAttribute("aria-label")} at ${x} owned by ${owner?.getAttribute("aria-label") ?? "nothing"}`,
-          );
+      const lane = hit.closest(".sys-markers")?.getBoundingClientRect();
+      const bubble = hit
+        .querySelector(".sys-marker-bubble")
+        ?.getBoundingClientRect();
+      if (
+        lane &&
+        bubble &&
+        (bubble.top < lane.top || bubble.bottom > lane.bottom)
+      ) {
+        strays.push(
+          `${hit.getAttribute("aria-label")} bubble ${bubble.top}..${bubble.bottom} outside lane ${lane.top}..${lane.bottom}`,
+        );
+      }
+      for (const y of [
+        rect.top + 1,
+        rect.top + rect.height / 2,
+        rect.bottom - 1,
+      ]) {
+        for (let x = rect.left + 1; x < rect.right - 1; x += 2) {
+          const owner = document
+            .elementFromPoint(x, y)
+            ?.closest(".sys-marker-hit");
+          if (owner !== hit) {
+            strays.push(
+              `${hit.getAttribute("aria-label")} at (${x}, ${y}) owned by ${owner?.getAttribute("aria-label") ?? "nothing"}`,
+            );
+          }
         }
       }
     }

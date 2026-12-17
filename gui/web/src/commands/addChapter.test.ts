@@ -107,6 +107,18 @@ describe("edit.addChapter", () => {
     expect(api.addChapter).not.toHaveBeenCalled();
   });
 
+  it("treats explicit { title: undefined } as omitted and picks the next chapter title (#3074)", async () => {
+    vi.mocked(api.addChapter).mockResolvedValue("h1" as HistoryEntryId);
+    useDawStore.getState().setPlayheadSec(12);
+    const result = await execute(
+      "edit.addChapter",
+      { title: undefined } as never,
+      { skipWhen: true },
+    );
+    expect(result).toEqual({ status: "ok" });
+    expect(api.addChapter).toHaveBeenCalledWith("/tmp/p.json", 12, "Chapter 1");
+  });
+
   it("adds Chapter N at the playhead, selects it and offers Undo", async () => {
     vi.mocked(api.addChapter).mockResolvedValue("h1" as HistoryEntryId);
     useDawStore.getState().setPlayheadSec(12.34);
@@ -167,7 +179,7 @@ describe("edit.addChapter", () => {
     expect(useDawStore.getState().chapterAddPending).toBe(false);
   });
 
-  it.each(["", "   ", "\ufeff\u0085\u001f", null, 7, undefined])(
+  it.each(["", "   ", "\ufeff\u0085\u001f", null, 7])(
     "refuses explicit invalid title %s before any request",
     async (title) => {
       const result = await execute(

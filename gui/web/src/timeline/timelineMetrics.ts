@@ -20,8 +20,8 @@ import {
   COMPACT_LANE_HEIGHT,
   LANE_HEIGHT,
   MARKER_LANE_HEIGHT,
-  MARKER_ROW_HEIGHT,
   MAX_FIT_LANE_HEIGHT,
+  markerRowHeight,
 } from "../utils/layout";
 import type { ClippingFlag } from "./clippingFlags";
 
@@ -198,6 +198,10 @@ export function markerRows(input: {
   };
 }
 
-export function markerLaneHeight(rows: MarkerRows): number {
-  return (1 + Number(rows.clipping)) * MARKER_ROW_HEIGHT;
+export function markerLaneHeight(
+  rows: MarkerRows,
+  rootFontPx?: number,
+): number {
+  const rowHeight = markerRowHeight(rootFontPx);
+  return rows.clipping ? 2 * rowHeight : rowHeight;
 }

@@ -287,6 +287,18 @@ describe("chapter content", () => {
     );
   });
 
+  it("snaps a typed Time to the 0.1 s grid (#2960)", async () => {
+    open();
+    await typeScrub("Time", "12.345");
+    expect(updateChapter).toHaveBeenCalledExactlyOnceWith(
+      "/tmp/p.json",
+      5,
+      "Opening",
+      12.3,
+      "Opening",
+    );
+  });
+
   it("offers neither Apply nor Seek", () => {
     open();
     expect(screen.getByRole("textbox", { name: "Title" })).toBeVisible();

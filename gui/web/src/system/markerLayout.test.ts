@@ -103,8 +103,8 @@ describe("layoutMarkers", () => {
     expect(last[0]).toMatchObject({ left: 144, titleEnd: 360 });
   });
 
-  it("centres a point comment on its time and gives every glyph 16 px", () => {
-    const [pin, bar, flag] = layoutMarkers(
+  it("centres a point comment on its time and gives pins/flags 16 px and clips 20 px minimum", () => {
+    const [pin, bar, clip] = layoutMarkers(
       [
         { kind: "comment", id: "p", start: 10, author: "Maya" },
         { kind: "comment", id: "q", start: 20, end: 20.2, author: "Maya" },
@@ -114,10 +114,10 @@ describe("layoutMarkers", () => {
       10,
       400,
     );
-    expect([pin, bar, flag].map((i) => [i?.left, i?.right])).toEqual([
+    expect([pin, bar, clip].map((i) => [i?.left, i?.right])).toEqual([
       [92, 108],
       [200, 216],
-      [300, 316],
+      [300, 320],
     ]);
   });
 
@@ -208,7 +208,7 @@ describe("layoutMarkers", () => {
     ]);
   });
 
-  it("folds a marker that lands on a bracket's end glyph into the bracket's chip", () => {
+  it("folds a marker that lands on a narrow bracket's end glyph into a chip after the bracket (#3074)", () => {
     const items = layoutMarkers(
       [
         { kind: "clip", id: "c", start: 10, end: 20, title: "C" },
@@ -219,10 +219,50 @@ describe("layoutMarkers", () => {
       360,
     );
     expect(summary(items)).toEqual([
-      ["c", 60, 120, 14, 14],
-      ["stack", 78, 118, 1, 14],
+      ["c", 60, 120, 14, 1],
+      ["stack", 122, 162, 1, 14],
     ]);
-    expect(items[0]).toMatchObject({ stacked: true });
+    expect(items[0]).toMatchObject({ stacked: false });
+  });
+
+  it("keeps a +1 chip off a narrow phone clip's end bracket and protects a 1.25-glyph tiny bracket from adjacent pins (#3074)", () => {
+    const phoneNarrow = layoutMarkers(
+      [
+        { kind: "clip", id: "c", start: 6, end: 15, title: "Phone" },
+        { kind: "comment", id: "in", start: 14.5, author: "A" },
+      ],
+      0,
+      6,
+      360,
+    );
+    expect(summary(phoneNarrow)).toEqual([
+      ["c", 36, 90, 14, 1],
+      ["stack", 92, 132, 1, 14],
+    ]);
+
+    const tinyCluster = layoutMarkers(
+      [
+        { kind: "clip", id: "clip", start: 24.0, end: 24.3, title: "Tiny" },
+        { kind: "comment", id: "c1", start: 25.7, author: "A" },
+        { kind: "comment", id: "c2", start: 26.0, author: "B" },
+        { kind: "comment", id: "c3", start: 26.3, author: "C" },
+        { kind: "comment", id: "c4", start: 27.0, author: "D" },
+      ],
+      0,
+      10,
+      400,
+    );
+    expect(summary(tinyCluster)).toEqual([
+      ["clip", 240, 260, 14, 1],
+      ["stack", 262, 302, 1, 14],
+    ]);
+    const stack = tinyCluster[1];
+    expect(stack?.type === "stack" && stack.hidden.map((m) => m.id)).toEqual([
+      "c1",
+      "c2",
+      "c3",
+      "c4",
+    ]);
   });
 
   it("draws markers at their time on a lane wider than 1024 px", () => {
