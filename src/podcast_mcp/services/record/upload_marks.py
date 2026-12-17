@@ -95,6 +95,13 @@ class LandMarks:
             ).fetchone()
         return None if row is None or row["input_device"] is None else str(row["input_device"])
 
+    def clear_session_room_tone_landed(self, session_id: str) -> int:
+        with store_access(self._workspace_ref, self._lock):
+            cur = self._conn.execute(
+                "DELETE FROM record_room_tone_landed WHERE session_id = ?", (session_id,)
+            )
+        return int(cur.rowcount)
+
     def rearm_room_tone(self, session_id: str, participant_id: str, file_sha256: str) -> bool:
         with store_access(self._workspace_ref, self._lock):
             cursor = self._conn.execute(
