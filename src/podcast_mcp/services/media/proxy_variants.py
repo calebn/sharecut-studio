@@ -14,7 +14,8 @@ from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.engines.play_audit import proxy_render_hash, track_render_hash
+from podcast_mcp.engines.play_audit import proxy_render_hash
+from podcast_mcp.engines.proxy_artifact_hash import track_artifact_hash
 from podcast_mcp.engines.session_timeline import origin_resolver
 from podcast_mcp.engines.source_proxy_audio import (
     SourceProxyInputs,
@@ -100,11 +101,10 @@ def project_basis(project: EpisodeProject, defaults: EffectiveConfig) -> ProxyPr
     """The project state a manifest's artifacts are built from.
 
     ``render_hashes`` holds, per track a manifest's artifacts read, a digest of
-    ``proxy_render_hash`` (a legacy artifact's own input), ``track_render_hash`` (the clip
-    media, gate fill and restore state a recording or occurrence reads) and the part of
-    ``select_manifest`` that names the track as an artifact's context: whether it has a legacy
-    artifact, which recordings and which restored clips read it. File contents and binaries are
-    left to the artifacts' own input hashes.
+    ``proxy_render_hash`` (a legacy artifact's own input), ``track_artifact_hash`` (clip media,
+    gate fill and restore state, no layout) and the part of ``select_manifest`` that names the
+    track as an artifact's context (a legacy artifact, the recordings and restored clips that
+    read it). File contents and binaries are left to the artifacts' own input hashes.
     """
     origin = origin_resolver(project)
     selection = select_manifest(project, origin=origin)
@@ -117,7 +117,7 @@ def project_basis(project: EpisodeProject, defaults: EffectiveConfig) -> ProxyPr
                 json.dumps(
                     [
                         proxy_render_hash(project, tid, defaults=defaults),
-                        track_render_hash(project, tid, defaults=defaults),
+                        track_artifact_hash(project, tid, defaults=defaults),
                         tid in selection.legacy,
                         sorted({key[1] for key in selection.recordings.values() if key[0] == tid}),
                         sorted(cid for cid, context in restored_by.items() if context == tid),

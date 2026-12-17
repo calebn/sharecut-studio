@@ -20,13 +20,13 @@ import { ProxyEngine } from "../audio/proxyEngine";
 import {
   chunkRefKey,
   type ImmutableChunkRef,
-  isQueuedMoveOverlay,
   LegacyProxyOccurrencesError,
   manifestChunkRefs,
   type ProxyManifest,
   type ProxyManifestMode,
   parseProxyManifest,
   projectProxyBasis,
+  proxyArtifactKey,
   proxyBasisKey,
   proxyClipsByTrack,
 } from "../audio/proxyMath";
@@ -37,7 +37,6 @@ import {
 } from "../document/applyDocumentUpdate";
 import { hasDocumentDrafts } from "../document/pendingDrafts";
 import {
-  loadCommandQueue,
   loadOfflineSnapshot,
   mergeOfflineSnapshot,
 } from "../services/offlineQueue/offlineStore";
@@ -102,6 +101,11 @@ function audibleSnapshotKey(
   ]);
 }
 
+const WAITING_FOR_SNAPSHOT =
+  "Audio is waiting for a matching project snapshot.";
+
+const MISMATCH_GRACE_MS = 10_000;
+
 /** An audition stops where it was asked to, or at the episode end if that comes first. */
 function finishAudition(atSec: number): void {
   const state = useDawStore.getState();
@@ -155,7 +159,8 @@ export function useProxyTransport(): boolean {
     () => (project ? projectProxyBasis(project) : null),
     [project],
   );
-  const basisKey = basis ? proxyBasisKey(basis) : "";
+  const keyOf = isGuest ? proxyArtifactKey : proxyBasisKey;
+  const basisKey = basis ? keyOf(basis) : "";
   const [accepted, setAccepted] = useState<{
     path: string;
     epoch: number;
@@ -201,7 +206,7 @@ export function useProxyTransport(): boolean {
     accepted !== null &&
     accepted.path === projectPath &&
     accepted.epoch === projectEpoch &&
-    accepted.key === basisKey;
+    (isGuest || accepted.key === basisKey);
   const timelineActive = active && sourcePreview === null;
 
   const block = useEffectEvent((error: unknown): void => {
@@ -217,15 +222,24 @@ export function useProxyTransport(): boolean {
       state.setPlayheadSec(engine.pause(), "playback");
     else engine?.pause();
     if (!state.sourcePreview) state.setIsPlaying(false);
-    const message = errorMessage(
-      error,
-      "Audio is waiting for a matching project snapshot.",
-    );
+    const message = errorMessage(error, WAITING_FOR_SNAPSHOT);
     ownedErrorRef.current = message;
     state.setAudioError(message);
     manifestByModeRef.current.clear();
     acceptedKeyRef.current = null;
     setAccepted(null);
+  });
+
+  const blockLiveGuest = useEffectEvent((error: unknown): void => {
+    const state = useDawStore.getState();
+    const wasPlaying =
+      isGuest &&
+      acceptedKeyRef.current !== null &&
+      state.isPlaying &&
+      state.sourcePreview === null;
+    block(error);
+    if (wasPlaying)
+      state.announceStatus(toastCopy("playback.pausedEpisodeChanged"));
   });
 
   const handleFailure = useEffectEvent(
@@ -368,6 +382,7 @@ export function useProxyTransport(): boolean {
 
   useLayoutEffect(() => {
     if (
+      !isGuest &&
       accepted &&
       accepted.path === projectPath &&
       accepted.epoch === projectEpoch &&
@@ -375,11 +390,11 @@ export function useProxyTransport(): boolean {
     ) {
       const state = useDawStore.getState();
       const wasPlaying = state.isPlaying && state.sourcePreview === null;
-      block(new Error("Audio is waiting for a matching project snapshot."));
+      block(new Error(WAITING_FOR_SNAPSHOT));
       if (wasPlaying)
         state.announceStatus(toastCopy("playback.pausedEpisodeChanged"));
     }
-  }, [accepted, projectPath, projectEpoch, basisKey]);
+  }, [accepted, isGuest, projectPath, projectEpoch, basisKey]);
 
   useEffect(() => {
     if (!projectPath || frozenReview || !hasSourceAudio) {
@@ -468,7 +483,6 @@ export function useProxyTransport(): boolean {
   useEffect(() => {
     const project = useDawStore.getState().project;
     if (!projectPath || frozenReview || !project || !hasSourceAudio) return;
-    const basis = projectProxyBasis(project);
     const generation = ++requestGeneration.current;
     const current = () => {
       const state = useDawStore.getState();
@@ -477,7 +491,7 @@ export function useProxyTransport(): boolean {
         state.projectPath === projectPath &&
         state.projectEpoch === projectEpoch &&
         state.project !== null &&
-        proxyBasisKey(projectProxyBasis(state.project)) === basisKey
+        keyOf(projectProxyBasis(state.project)) === basisKey
       );
     };
     const modeCacheKey = `${projectPath}|${projectEpoch}|${basisKey}|${proxyMode}`;
@@ -487,6 +501,7 @@ export function useProxyTransport(): boolean {
       markedUpdating = updating;
       noteGuestManifestUpdating(shareToken, updating);
     };
+    let mismatchTimer: ReturnType<typeof setTimeout> | null = null;
     void (async () => {
       try {
         if (!engineRef.current) return;
@@ -498,7 +513,7 @@ export function useProxyTransport(): boolean {
           (pendingManifest.current.mode ?? "edited") === proxyMode
             ? pendingManifest.current
             : null);
-        if (!manifest || proxyBasisKey(manifest.project_basis) !== basisKey) {
+        if (!manifest || keyOf(manifest.project_basis) !== basisKey) {
           setUpdating(true);
           try {
             const raw = await loadProxyManifest(projectPath, proxyMode);
@@ -530,27 +545,22 @@ export function useProxyTransport(): boolean {
           }
         }
         if (!current()) return;
-        let matched = proxyBasisKey(manifest.project_basis) === basisKey;
-        if (!matched && cachedFallback && navigator.onLine === false) {
-          const token = shareTokenFromKey(projectPath);
-          const queue = token ? await loadCommandQueue(token) : [];
-          if (!current()) return;
-          matched =
-            navigator.onLine === false &&
-            isQueuedMoveOverlay(
-              manifest,
-              basis,
-              queue,
-              project.tracks.map((track) => track.id),
-            );
-        }
+        const matched = keyOf(manifest.project_basis) === basisKey;
         if (!matched && !cachedFallback) {
           pendingManifest.current = manifest;
+          if (isGuest && acceptedKeyRef.current !== null)
+            mismatchTimer = setTimeout(() => {
+              if (!current()) return;
+              blockLiveGuest(new Error(WAITING_FOR_SNAPSHOT));
+              setUpdating(false);
+            }, MISMATCH_GRACE_MS);
           await recoverDocument();
           if (!current()) return;
         }
-        if (!matched)
-          throw new Error("Audio is waiting for a matching project snapshot.");
+        if (!matched) {
+          if (mismatchTimer !== null) return;
+          throw new Error(WAITING_FOR_SNAPSHOT);
+        }
         if (!current()) return;
         const displayed = useDawStore.getState().project;
         if (!displayed) return;
@@ -587,8 +597,7 @@ export function useProxyTransport(): boolean {
               matchesSavedProject: (saved) => {
                 try {
                   return (
-                    proxyBasisKey(projectProxyBasis(saved as ProjectView)) ===
-                    basisKey
+                    keyOf(projectProxyBasis(saved as ProjectView)) === basisKey
                   );
                 } catch {
                   return false;
@@ -607,12 +616,16 @@ export function useProxyTransport(): boolean {
             .catch(() => undefined);
         }
       } catch (error) {
-        if (current()) block(error);
+        if (current()) blockLiveGuest(error);
       } finally {
-        if (generation === requestGeneration.current) setUpdating(false);
+        // A live guest waiting out an artifact mismatch stays "updating" until
+        // the key resolves, the grace timer blocks, or the effect re-runs.
+        if (generation === requestGeneration.current && mismatchTimer === null)
+          setUpdating(false);
       }
     })();
     return () => {
+      if (mismatchTimer !== null) clearTimeout(mismatchTimer);
       requestGeneration.current += 1;
       setUpdating(false);
     };
@@ -625,10 +638,13 @@ export function useProxyTransport(): boolean {
     refresh,
     frozenReview,
     shareToken,
+    isGuest,
+    keyOf,
   ]);
 
   useEffect(() => {
     if (!active || !project || !accepted) return;
+    if (accepted.key !== basisKey) return;
     const prev = lastSnapshotRef.current;
     const layoutUpdate =
       prev !== null &&
@@ -697,6 +713,7 @@ export function useProxyTransport(): boolean {
     sourcePreview,
     isGuest,
     frozenReview,
+    basisKey,
   ]);
 
   useEffect(() => {
@@ -725,7 +742,12 @@ export function useProxyTransport(): boolean {
       engine.play(playheadSecRef.current);
       const tick = () => {
         const state = useDawStore.getState();
-        if (cancelled || !state.isPlaying || state.sourcePreview) {
+        if (
+          cancelled ||
+          !state.isPlaying ||
+          state.sourcePreview ||
+          state.playheadSeekRevision !== appliedSeekRevision.current
+        ) {
           return;
         }
         const t = engine.currentTimeSec();

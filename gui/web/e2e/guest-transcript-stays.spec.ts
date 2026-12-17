@@ -85,10 +85,7 @@ const clock = (page: Page) => page.locator(".sys-player-now");
 const seconds = async (page: Page) =>
   parseTimecodeSec(await clock(page).innerText());
 
-test("a guest sees why playback paused after a host cut", async ({
-  browser,
-  page,
-}) => {
+test("a guest keeps playing through a host cut", async ({ browser, page }) => {
   await withGuest(
     browser,
     page,
@@ -117,14 +114,12 @@ test("a guest sees why playback paused after a host cut", async ({
       await expect(feedback.getByText(notice)).toHaveCount(0);
 
       await hostEdit(page, projectPath, "cut", 0);
-      await expect(play).toBeVisible();
-      await expect(feedback.getByText(notice)).toBeVisible();
+      const playing = await seconds(guest);
+      await expect.poll(() => seconds(guest)).toBeGreaterThan(playing);
       await expect(
-        guest.getByRole("status").filter({ hasText: notice }),
-      ).toHaveCount(1);
-      const paused = await seconds(guest);
-      await play.click();
-      await expect.poll(() => seconds(guest)).toBeGreaterThan(paused);
+        guest.getByRole("button", { name: "Pause", exact: true }),
+      ).toBeVisible();
+      await expect(feedback.getByText(notice)).toHaveCount(0);
     },
   );
 });

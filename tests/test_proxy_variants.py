@@ -152,7 +152,7 @@ def test_project_basis_tracks_selected_secondary_recording(workspace, monkeypatc
 
     # Hold the engine digests constant to exercise the manifest selection term itself.
     monkeypatch.setattr(pv, "proxy_render_hash", lambda *_args, **_kwargs: "proxy")
-    monkeypatch.setattr(pv, "track_render_hash", lambda *_args, **_kwargs: "track")
+    monkeypatch.setattr(pv, "track_artifact_hash", lambda *_args, **_kwargs: "track")
 
     assert pv.select_manifest(project).recordings == {"selected": ("host", "take-a")}
     first = pv.project_basis(project, defaults)
@@ -171,7 +171,7 @@ def test_project_basis_tracks_selected_restored_clip_id(workspace, monkeypatch):
 
     # Keep engine digests fixed so only the selected occurrence ID can affect the key.
     monkeypatch.setattr(pv, "proxy_render_hash", lambda *_args, **_kwargs: "proxy")
-    monkeypatch.setattr(pv, "track_render_hash", lambda *_args, **_kwargs: "track")
+    monkeypatch.setattr(pv, "track_artifact_hash", lambda *_args, **_kwargs: "track")
 
     assert pv.select_manifest(project).restored == ("first",)
     first = pv.project_basis(project, defaults)
@@ -1077,7 +1077,7 @@ def test_basis_explicit_geometry_and_registry_free(workspace, monkeypatch):
     assert moved.clips["a"].timeline_end == 3
     ws.project.tracks[0].gain_db = 3
     assert (
-        pv.project_basis(ws.project, defaults=load_defaults()).render_hashes != moved.render_hashes
+        pv.project_basis(ws.project, defaults=load_defaults()).render_hashes == moved.render_hashes
     )
 
 
@@ -1885,7 +1885,6 @@ def test_comment_saved_while_building_does_not_fail_the_manifest(
     ("edit", "code"),
     [
         ("clip_move", "proxy_inputs_changed"),
-        ("gain", "proxy_inputs_changed"),
         ("mute", "bleed_restore_inputs_changed"),
         ("source_change", "bleed_restore_inputs_changed"),
     ],

@@ -12,13 +12,13 @@ import {
   chunkFileStartSec,
   chunkIndexForSource,
   episodeEndSec,
-  isQueuedMoveOverlay,
   LegacyProxyOccurrencesError,
   manifestChunkRefs,
   offsetInChunk,
   type ProxyManifest,
   parseProxyManifest,
   projectProxyBasis,
+  proxyArtifactKey,
   proxyBasisKey,
   proxyClipsByTrack,
 } from "./proxyMath";
@@ -879,80 +879,6 @@ describe("manifest boundary and occurrence scheduling", () => {
       proxyBasisKey({ ...basis, clips: { a: { ...clipA } } }),
     );
   });
-
-  it("accepts exactly an ordered placement replay and refuses authored or unsupported changes", () => {
-    const c = clip({ id: "a" });
-    const basis = projectProxyBasis(
-      minimalProject({ clips: { tracks: { host: [c] }, clip_count: 1 } }),
-    );
-    const m = { ...manifest(), project_basis: basis };
-    const clipA = recordAt(basis.clips, "a");
-    const moved = {
-      ...basis,
-      clips: {
-        a: {
-          ...clipA,
-          track_id: "guest",
-          timeline_start: 12,
-          timeline_end: 22,
-        },
-      },
-    };
-    const queue = [
-      {
-        type: "MoveClips",
-        payload: {
-          clips: [{ clip_id: "a", track_id: "host", timeline_start: 3 }],
-        },
-      },
-      {
-        type: "MoveClips",
-        payload: {
-          clips: [{ clip_id: "a", track_id: "guest", timeline_start: 12 }],
-        },
-      },
-    ];
-    expect(isQueuedMoveOverlay(m, moved, queue, ["host", "guest"])).toBe(true);
-    expect(
-      isQueuedMoveOverlay(m, moved, queue.toReversed(), ["host", "guest"]),
-    ).toBe(false);
-    expect(isQueuedMoveOverlay(m, moved, [], ["host", "guest"])).toBe(false);
-    expect(
-      isQueuedMoveOverlay(
-        m,
-        { ...moved, render_hashes: { host: "changed" } },
-        queue,
-        ["host", "guest"],
-      ),
-    ).toBe(false);
-    expect(
-      isQueuedMoveOverlay(
-        m,
-        {
-          ...moved,
-          clips: { a: { ...moved.clips.a, source_id: "secondary" } },
-        },
-        queue,
-        ["host", "guest"],
-      ),
-    ).toBe(false);
-    expect(
-      isQueuedMoveOverlay(
-        m,
-        moved,
-        [{ type: "Restore", payload: {} }],
-        ["host", "guest"],
-      ),
-    ).toBe(false);
-    expect(
-      isQueuedMoveOverlay(
-        { ...m, artifacts: { variant: recordAt(m.tracks, "host") } },
-        moved,
-        queue,
-        ["host", "guest"],
-      ),
-    ).toBe(false);
-  });
 });
 
 describe("proxy audio identity", () => {
@@ -1003,32 +929,26 @@ describe("proxy audio identity", () => {
     for (const next of changed) expect(proxyBasisKey(next)).not.toBe(key);
   });
 
-  it("isQueuedMoveOverlay ignores a differing history_head_id", () => {
+  it("proxyArtifactKey follows the render hashes alone", () => {
     const basis = audible();
     const clipA = recordAt(basis.clips, "a");
-    const m = { ...manifest(), project_basis: basis };
-    const moved = {
-      ...basis,
-      history_head_id: "after-comment",
-      clips: {
-        ...basis.clips,
-        a: {
-          ...clipA,
-          track_id: "guest",
-          timeline_start: 12,
-          timeline_end: 22,
+    const key = proxyArtifactKey(basis);
+    expect(
+      proxyArtifactKey({
+        ...basis,
+        history_head_id: "after-cut",
+        clips: {
+          ...basis.clips,
+          a: { ...clipA, track_id: "guest", timeline_start: 12 },
         },
-      },
-    };
-    const queue = [
-      {
-        type: "MoveClips",
-        payload: {
-          clips: [{ clip_id: "a", track_id: "guest", timeline_start: 12 }],
-        },
-      },
-    ];
-    expect(isQueuedMoveOverlay(m, moved, queue, ["host", "guest"])).toBe(true);
+      }),
+    ).toBe(key);
+    expect(
+      proxyArtifactKey({
+        ...basis,
+        render_hashes: { ...basis.render_hashes, host: "h2" },
+      }),
+    ).not.toBe(key);
   });
 });
 
