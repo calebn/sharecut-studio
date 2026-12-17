@@ -3409,28 +3409,7 @@
         "type": "object"
       },
       "CommentReplyResult": {
-        "additionalProperties": false,
-        "properties": {
-          "comment_id": {
-            "title": "Comment Id",
-            "type": "string"
-          },
-          "reply": {
-            "$ref": "#/components/schemas/CommentReply"
-          },
-          "time_mentions": {
-            "items": {
-              "$ref": "#/components/schemas/CommentTimeMention"
-            },
-            "title": "Time Mentions",
-            "type": "array"
-          }
-        },
-        "required": [
-          "comment_id",
-          "reply"
-        ],
-        "title": "CommentReplyResult",
+        "additionalProperties": true,
         "type": "object"
       },
       "CommentResponse": {

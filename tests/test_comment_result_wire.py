@@ -99,3 +99,28 @@ def test_comment_sync_handlers_return_plain_dicts(minimal_project):
 
     deleted = COMMANDS["DeleteComment"].handler(ws, {"comment_id": cid})
     assert deleted == {"deleted": True, "id": cid}
+
+
+def test_comment_reply_result_omits_empty_and_emits_populated_time_mentions() -> None:
+    from podcast_mcp.models.comment_anchors import CommentSourceAnchor, CommentTimeMention
+    from podcast_mcp.models.episode import CommentReply
+    from podcast_mcp.services.document.comment_results import CommentReplyResult
+
+    reply = CommentReply(
+        id="r1", body="Check 0:02", author="bot", created_at="2026-12-17T00:00:00Z"
+    )
+    empty = CommentReplyResult(comment_id="c1", reply=reply)
+    assert set(empty.model_dump()) == {"comment_id", "reply"}
+
+    mention = CommentTimeMention(
+        char_start=6,
+        char_end=10,
+        original_text="0:02",
+        reply_id="r1",
+        timeline_sec=2.0,
+        source_anchors=[CommentSourceAnchor(track_id="host", source_start=2.0)],
+    )
+    populated = CommentReplyResult(comment_id="c1", reply=reply, time_mentions=[mention])
+    dumped = populated.model_dump()
+    assert set(dumped) == {"comment_id", "reply", "time_mentions"}
+    assert dumped["time_mentions"][0]["original_text"] == "0:02"
