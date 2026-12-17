@@ -391,7 +391,11 @@ export interface CommentReply {
   created_at: string;
 }
 
-export type CommentReplyResult = Record<string, unknown>;
+export interface CommentReplyResult {
+  comment_id: string;
+  reply: CommentReply;
+  time_mentions?: Array<CommentTimeMention>;
+}
 
 /** Wire payload for ``POST /api/comments`` and ``PATCH /api/comments/{comment_id}``. */
 export interface CommentResponse {

@@ -124,3 +124,5 @@ def test_comment_reply_result_omits_empty_and_emits_populated_time_mentions() ->
     dumped = populated.model_dump()
     assert set(dumped) == {"comment_id", "reply", "time_mentions"}
     assert dumped["time_mentions"][0]["original_text"] == "0:02"
+    schema = CommentReplyResult.model_json_schema(mode="serialization")
+    assert set(schema["properties"]) == {"comment_id", "reply", "time_mentions"}
