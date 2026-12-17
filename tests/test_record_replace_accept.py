@@ -13,7 +13,7 @@ from typer.testing import CliRunner
 from podcast_mcp.cli.main import app as cli_app
 from podcast_mcp.edits.audio_check_override import OVERRIDE_PARAM, audio_check_override
 from podcast_mcp.edits.comment_remap import remap_interval_for_replace
-from podcast_mcp.edits.comments import add_comment
+from podcast_mcp.edits.comments import add_comment, comments_for_view, list_comments
 from podcast_mcp.edits.insert_anchor import capture_range_anchors
 from podcast_mcp.edits.record_placement import upsert_source
 from podcast_mcp.edits.ripple import (
@@ -699,6 +699,19 @@ def test_comments_are_kept_and_mapped_by_the_replace_rules_and_a_squeezed_chapte
         (5.0, "c4.0"),
         (7.0, "c6.0"),
     ]
+    live_by_id = {
+        c.id: (c.timeline_start, c.timeline_end, c.audio_removed) for c in list_comments(ws.project)
+    }
+    assert live_by_id["equal"] == (2.0, 5.0, False)
+    assert live_by_id["endto"] == (2.0, 5.0, False)
+    assert live_by_id["straddle"] == (1.0, 6.0, False)
+    assert live_by_id["inside"] == (2.0, None, False)
+    view_by_id = {
+        c["id"]: (c["timeline_start"], c["timeline_end"], c.get("audio_removed", False))
+        for c in comments_for_view(ws.project)
+    }
+    assert view_by_id["equal"] == (2.0, 5.0, False)
+    assert view_by_id["straddle"] == (1.0, 6.0, False)
 
 
 def test_a_shorter_replace_pulls_later_comments_back_and_keeps_inside_ones(ws) -> None:

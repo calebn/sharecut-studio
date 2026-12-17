@@ -16,7 +16,16 @@ from podcast_mcp.edits.comments import (
     resolve_comment,
     update_comment,
 )
-from podcast_mcp.edits.timeline_ops import insert_gap, move_segment
+from podcast_mcp.edits.timeline_ops import (
+    _write_punch_delete,
+    copy_segment,
+    duplicate_segment,
+    insert_gap,
+    move_clips,
+    move_segment,
+    paste_segment,
+    roll_clip_join,
+)
 from podcast_mcp.models import (
     Clip,
     CommentSourceAnchor,
@@ -371,3 +380,173 @@ def test_session_wide_comments_prefer_dialogue_tracks_over_unrippled_music(tmp_p
         p, body="outro bed", author="rev", timeline_start=10.0, comment_id="bed"
     )
     assert [a.track_id for a in over_music_only.source_anchors] == ["music"]
+
+
+def test_seam_point_comment_binds_to_incoming_clip_and_cross_track_source(tmp_path: Path) -> None:
+    defaults = load_defaults()
+    p = _project(tmp_path, duration=10.0)
+    p.sources.append(
+        SourceRecording(
+            id="guest-seg",
+            path="raw/guest.wav",
+            duration_sec=10.0,
+            sample_rate=48000,
+            channels=1,
+        )
+    )
+    # Contiguous seam at t=5.0 on lane "host", with incoming clip carrying cross-track source_id.
+    p.timeline.clips = [
+        Clip(id="c1", track_id="host", source_start=0.0, source_end=5.0, timeline_start=0.0),
+        Clip(
+            id="c2",
+            track_id="host",
+            source_id="guest-seg",
+            source_start=2.0,
+            source_end=7.0,
+            timeline_start=5.0,
+        ),
+        Clip(id="c-guest", track_id="guest", source_start=0.0, source_end=10.0, timeline_start=0.0),
+    ]
+
+    seam_pt = add_comment(
+        p, body="at seam", author="host", timeline_start=5.0, track_ids=["host"], comment_id="seam"
+    )
+    assert seam_pt.source_anchors == [
+        CommentSourceAnchor(track_id="host", source_id="guest-seg", source_start=2.0)
+    ]
+
+    cross_span = add_comment(
+        p,
+        body="spans seam",
+        author="host",
+        timeline_start=4.0,
+        timeline_end=7.0,
+        track_ids=["host"],
+        comment_id="span-seam",
+    )
+    assert cross_span.source_anchors == [
+        CommentSourceAnchor(track_id="host", source_id=None, source_start=4.0, source_end=5.0),
+        CommentSourceAnchor(
+            track_id="host", source_id="guest-seg", source_start=2.0, source_end=4.0
+        ),
+    ]
+
+    # Insert gap right at seam t=5.0 -> seam point travels with incoming clip c2 to t=7.0
+    insert_gap(p, 5.0, 2.0, defaults=defaults, shift_anchors=True)
+    by_id = {c.id: c for c in list_comments(p)}
+    assert (by_id["seam"].timeline_start, by_id["seam"].audio_removed) == pytest.approx(
+        (7.0, False)
+    )
+
+    # Cut [0, 7.0) removing c1 + gap -> seam comment on c2 survives at t=0.0 with audio_removed=False
+    ripple_cut(p, 0.0, 7.0, use_inaudible_opt=False)
+    by_id2 = {c.id: c for c in list_comments(p)}
+    assert (by_id2["seam"].timeline_start, by_id2["seam"].audio_removed) == pytest.approx(
+        (0.0, False)
+    )
+
+
+def test_right_edge_point_and_duplicate_segment_seam_resolution(tmp_path: Path) -> None:
+    defaults = load_defaults()
+    p = _project(tmp_path, duration=10.0)
+    p.sources.append(
+        SourceRecording(
+            id="intro-seg",
+            path="raw/intro.wav",
+            duration_sec=2.0,
+            sample_rate=48000,
+            channels=1,
+        )
+    )
+    eof_pt = add_comment(
+        p, body="at eof", author="host", timeline_start=10.0, track_ids=["host"], comment_id="eof"
+    )
+    assert eof_pt.source_anchors[0].source_start == 10.0
+
+    # Adding another clip with a distinct source_id on the same track keeps right-edge point valid
+    p.timeline.clips.append(
+        Clip(
+            id="c-intro",
+            track_id="host",
+            source_id="intro-seg",
+            source_start=0.0,
+            source_end=2.0,
+            timeline_start=12.0,
+        )
+    )
+    resolved_eof = resolve_comment_from_anchors(p, eof_pt)
+    assert (resolved_eof.timeline_start, resolved_eof.audio_removed) == pytest.approx((10.0, False))
+
+    # Duplicate segment + split/gap at seam t=5.0 shifts seam comment on incoming half cleanly
+    p.timeline.clips = [
+        Clip(id="c-host", track_id="host", source_start=0.0, source_end=10.0, timeline_start=0.0),
+        Clip(id="c-guest", track_id="guest", source_start=0.0, source_end=10.0, timeline_start=0.0),
+    ]
+    duplicate_segment(p, 6.0, 8.0, 0.0, defaults=defaults)
+    seam_c = add_comment(
+        p, body="dup seam", author="host", timeline_start=2.0, track_ids=["host"], comment_id="ds"
+    )
+    insert_gap(p, 2.0, 1.5, defaults=defaults, shift_anchors=True)
+    assert seam_c.timeline_start == 2.0
+    assert resolve_comment_from_anchors(p, seam_c).timeline_start == pytest.approx(3.5)
+
+
+def test_clip_edit_ops_sync_anchors_and_punch_delete_pins(tmp_path: Path) -> None:
+    defaults = load_defaults()
+    p = _project(tmp_path, duration=12.0)
+    add_comment(
+        p, body="in move", author="host", timeline_start=2.0, track_ids=["host"], comment_id="mc"
+    )
+    add_comment(
+        p,
+        body="in punch",
+        author="host",
+        timeline_start=4.5,
+        timeline_end=5.5,
+        track_ids=["host"],
+        comment_id="pc",
+    )
+
+    # move_clips shifts c-host by +3.0 -> stored comments sync, resolve_comment & update_comment see live 5.0
+    move_clips(
+        p, [{"clip_id": "c-host", "timeline_start": 3.0, "track_id": "host"}], defaults=defaults
+    )
+    assert next(c for c in p.comments if c.id == "mc").timeline_start == pytest.approx(5.0)
+    res = resolve_comment(p, "mc", by="host")
+    assert res.timeline_start == pytest.approx(5.0)
+    # Moving back to pre-move coordinate (2.0) would fail if compared against stale stored 2.0
+    p.timeline.clips.append(
+        Clip(id="c-early", track_id="host", source_start=0.0, source_end=3.0, timeline_start=0.0)
+    )
+    moved_back = update_comment(p, "mc", timeline_start=2.0)
+    assert moved_back.source_anchors[0].source_start == pytest.approx(2.0)
+
+    # roll_clip_join, paste_segment, duplicate_segment keep comments synced
+    p.timeline.clips = [
+        Clip(id="c1", track_id="host", source_start=0.0, source_end=5.0, timeline_start=0.0),
+        Clip(id="c2", track_id="host", source_start=5.0, source_end=12.0, timeline_start=5.0),
+        Clip(id="c-guest", track_id="guest", source_start=0.0, source_end=12.0, timeline_start=0.0),
+    ]
+    copied = copy_segment(p, 1.0, 2.0)
+    paste_segment(
+        p, 0.0, copied["duration"], copied["extracts"], mode=EditMode.RIPPLE, defaults=defaults
+    )
+    assert next(c for c in p.comments if c.id == "mc").timeline_start == pytest.approx(3.0)
+    roll_clip_join(p, "c1", "c2", 0.5, defaults=defaults)
+    assert list_comments(p)[0].audio_removed is False
+
+    # _write_punch_delete pins removed audio comment to punch_start
+    pin_id = add_comment(
+        p,
+        body="will punch",
+        author="host",
+        timeline_start=7.5,
+        timeline_end=8.5,
+        track_ids=["host"],
+        comment_id="punch-target",
+    ).id
+    _write_punch_delete(p, "host", 7.0, 9.0, record_log=False, defaults=defaults)
+    punched = next(c for c in p.comments if c.id == pin_id)
+    assert (punched.timeline_start, punched.timeline_end, punched.audio_removed) == pytest.approx(
+        (7.0, None, True)
+    )
