@@ -7,7 +7,7 @@ from contextlib import nullcontext
 from typing import TypeVar
 
 from podcast_mcp.util.batch_scope import BatchState, carried, snapshot
-from podcast_mcp.util.hardware import cpu_budget
+from podcast_mcp.util.hardware import available_ram_bytes, cpu_budget
 from podcast_mcp.util.process import current_niceness, low_priority
 from podcast_mcp.util.workspace_admission import borrow_workspace_operations
 
@@ -28,6 +28,48 @@ def resolve_worker_count(configured: int | None, item_count: int) -> int:
         auto = min(8, cpu_budget() + 2)
         return max(1, min(auto, item_count))
     return max(1, min(int(configured), item_count))
+
+
+# The published minimum-spec machine has 4 cores (#4461). A fixed worker cap tuned there is
+# scaled by ``spare_core_workers`` on a machine with more, so recommended-spec machines get faster.
+FLOOR_CORES = 4
+# Share of the RAM free now that extra whole-recording decodes may take (as the transcribe pool).
+SPARE_RAM_FRACTION = 0.7
+# The long-episode target (#4461): a 3-hour recording.
+LONG_RECORDING_SEC = 3 * 3600
+
+
+def long_recording_decode_bytes(sample_rate: int) -> int:
+    """Peak bytes one worker needs to decode a 3-hour recording to float32 mono at ``sample_rate``.
+
+    Twice the samples: the decoded array plus the decoder's buffers while it is built.
+    """
+    return 2 * LONG_RECORDING_SEC * int(sample_rate) * 4
+
+
+def spare_core_workers(
+    floor_workers: int,
+    *,
+    item_count: int | None = None,
+    bytes_per_worker: int | None = None,
+) -> int:
+    """Workers for heavy local work whose count was tuned on the 4-core floor machine.
+
+    ``floor_workers`` is the count the floor runs (and any machine runs at least, as before).
+    A machine with more cores runs proportionally more, ``cpu_budget() * floor_workers // 4``,
+    so 8 cores double it. Workers above ``floor_workers`` are added only while 70% of the RAM
+    free now holds ``bytes_per_worker`` for each worker; when the platform will not say how much
+    is free, none are added. Never more than ``item_count``.
+    """
+    floor = max(1, floor_workers)
+    workers = max(floor, cpu_budget() * floor // FLOOR_CORES)
+    if workers > floor and bytes_per_worker:
+        free = available_ram_bytes()
+        by_memory = 0 if free is None else int(free * SPARE_RAM_FRACTION) // bytes_per_worker
+        workers = max(floor, min(workers, by_memory))
+    if item_count is not None:
+        workers = min(workers, max(1, item_count))
+    return workers
 
 
 def run_parallel(

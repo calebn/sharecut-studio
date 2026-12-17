@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import threading
 from pathlib import Path
 
@@ -14,6 +15,8 @@ from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.models.episode import ProcessingChain, ProcessingEffect
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.document import play_pending
+from podcast_mcp.util import parallel
+from podcast_mcp.util.hardware import cpu_only_profile, use_hardware_profile
 from podcast_mcp.util.project_state import render_lock, render_lock_held
 
 WINDOW = (0.5, 1.5)
@@ -209,7 +212,13 @@ def test_a_track_that_fails_to_warm_is_swallowed_and_the_rest_still_warm(
     assert sorted(pools) == ["t0", "t1", "t2"]
 
 
-def test_the_warm_never_runs_more_than_three_tracks_at_once(minimal_project, monkeypatch) -> None:
+def _machine(cores: int):
+    return use_hardware_profile(dataclasses.replace(cpu_only_profile(cores), effective_cores=cores))
+
+
+def test_the_warm_runs_three_tracks_at_once_on_the_floor_machine(
+    minimal_project, monkeypatch
+) -> None:
     ws = _batch_workspace(minimal_project, 6)
     cap = 3
     lock = threading.Lock()
@@ -250,11 +259,41 @@ def test_the_warm_never_runs_more_than_three_tracks_at_once(minimal_project, mon
 
     monkeypatch.setattr(play_pending, "record_room_tone_pool", leave)
 
-    _play(ws, 8).warm_pending_preview()
+    with _machine(4):
+        _play(ws, 8).warm_pending_preview()
 
     assert release.is_set()
     assert asked == [cap]
     assert max(peak) == cap
+
+
+def _asked_workers(ws, monkeypatch, *, cores: int, free_ram: int | None) -> list[int]:
+    asked: list[int] = []
+    monkeypatch.setattr(
+        play_pending,
+        "map_in_order",
+        lambda items, fn, *, max_workers, **kw: asked.append(max_workers),
+    )
+    monkeypatch.setattr(parallel, "available_ram_bytes", lambda: free_ram)
+    with _machine(cores):
+        _play(ws, 8).warm_pending_preview()
+    return asked
+
+
+def test_a_machine_with_spare_cores_and_ram_warms_more_tracks_at_once(
+    minimal_project, monkeypatch
+) -> None:
+    ws = _batch_workspace(minimal_project, 6)
+
+    assert _asked_workers(ws, monkeypatch, cores=8, free_ram=64 * 2**30) == [6]
+
+
+def test_spare_cores_without_the_free_ram_keep_the_floor_count(
+    minimal_project, monkeypatch
+) -> None:
+    ws = _batch_workspace(minimal_project, 6)
+
+    assert _asked_workers(ws, monkeypatch, cores=16, free_ram=2**30) == [3]
 
 
 def test_the_warm_records_match_a_serial_warm(minimal_project) -> None:

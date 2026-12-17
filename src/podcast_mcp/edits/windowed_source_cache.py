@@ -36,7 +36,11 @@ from podcast_mcp.engines.windowed_rms import (
 )
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.util.batch_scope import scoped_by_file, scoped_by_file_if_held
-from podcast_mcp.util.parallel import run_parallel
+from podcast_mcp.util.parallel import (
+    long_recording_decode_bytes,
+    run_parallel,
+    spare_core_workers,
+)
 from podcast_mcp.util.process import SubprocessError
 from podcast_mcp.util.project_state import file_revision
 from podcast_mcp.util.tracks import track_audio_path
@@ -48,6 +52,9 @@ MIN_WINDOWED_RECORDING_SEC = 60.0
 MAX_WINDOWED_RECORDING_FRACTION = 0.5
 MAX_WINDOWED_EFFECTS_PER_RECORDING = 8
 MAX_MERGED_EFFECT_SPAN_SEC = 60.0
+# Peer profiles prefetched at once on the 4-core floor machine; each decodes a whole recording,
+# so a machine with more cores and free RAM runs more (#4461).
+PROFILE_PREFETCH_FLOOR_WORKERS = 4
 
 _H = TypeVar("_H")
 
@@ -308,5 +315,13 @@ def prefetch_peer_profiles(
         except (OSError, ValueError, SubprocessError):
             return
 
-    limit = max_workers if max_workers and max_workers > 1 else 4
+    limit = (
+        max_workers
+        if max_workers and max_workers > 1
+        else spare_core_workers(
+            PROFILE_PREFETCH_FLOOR_WORKERS,
+            item_count=len(missing),
+            bytes_per_worker=long_recording_decode_bytes(RMS_SAMPLE_RATE),
+        )
+    )
     run_parallel(missing, warm, max_workers=min(len(missing), limit))

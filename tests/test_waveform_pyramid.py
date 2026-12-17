@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import logging
 import os
 import secrets
@@ -51,6 +52,7 @@ from podcast_mcp.engines.waveform_pyramid import (
     write_pyramid,
     write_synthetic_pyramid,
 )
+from podcast_mcp.util.hardware import cpu_only_profile, use_hardware_profile
 from podcast_mcp.util.process import run
 
 
@@ -1866,3 +1868,14 @@ def test_pyramid_pool_exit_cancels_queued_jobs_before_python_exit(tmp_path):
     assert res.returncode == 0, res.stderr
     assert time.monotonic() - started < 5.0
     assert not ran_marker.exists()
+
+
+def test_pyramid_pool_runs_two_builds_on_the_floor_machine_and_more_with_more_cores():
+    sizes = {}
+    for cores in (4, 12):
+        profile = dataclasses.replace(cpu_only_profile(cores), effective_cores=cores)
+        wp._shutdown_pyramid_pool()
+        with use_hardware_profile(profile):
+            sizes[cores] = wp._pyramid_pool()._max_workers
+        wp._shutdown_pyramid_pool()
+    assert sizes == {4: 2, 12: 6}

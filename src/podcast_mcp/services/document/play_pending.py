@@ -48,7 +48,12 @@ from podcast_mcp.util.atomic_render import render_atomic
 from podcast_mcp.util.batch_scope import batch_scope
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import short_digest
-from podcast_mcp.util.parallel import map_in_order, resolve_worker_count
+from podcast_mcp.util.parallel import (
+    long_recording_decode_bytes,
+    map_in_order,
+    resolve_worker_count,
+    spare_core_workers,
+)
 from podcast_mcp.util.process import run
 from podcast_mcp.util.project_state import (
     RENDER_LOCK_TIMEOUT_SEC,
@@ -64,8 +69,9 @@ from .play_support import PlayResult
 
 log = logging.getLogger(__name__)
 
-# Most tracks the warm decodes at once: each decodes its whole recording.
-WARM_MAX_WORKERS = 3
+# Tracks the warm decodes at once on the 4-core floor machine: each decodes its whole recording.
+# A machine with more cores and free RAM warms more at once (#4461).
+WARM_FLOOR_WORKERS = 3
 
 # The pad range the GUI routes validate against, from the one place the service validates it.
 PENDING_PREVIEW_PAD_DEFAULT_SEC = DEFAULT_PAD_SEC
@@ -257,7 +263,11 @@ class _PlayPending(_PlayCompose, _PlayHeadroom):
             resolve_worker_count(
                 self._defaults.get("performance", {}).get("max_workers"), len(tracks)
             ),
-            WARM_MAX_WORKERS,
+            spare_core_workers(
+                WARM_FLOOR_WORKERS,
+                item_count=len(tracks),
+                bytes_per_worker=long_recording_decode_bytes(WAVEFORM_SAMPLE_RATE),
+            ),
         )
         if workers > 1:
             # The detector is built unlocked on first use: build it once here, not once per worker.
