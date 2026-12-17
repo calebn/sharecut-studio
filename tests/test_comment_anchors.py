@@ -673,8 +673,11 @@ def test_time_mentions_parsing_filtering_and_forward_mapping(tmp_path: Path) -> 
             ("0:20", 20.0, False),
         ]
 
-        # Reply mentions append with reply_id
+        # Reply mentions append with reply_id and return on CommentReplyResult
         reply_res = svc.add_reply("tm-c", body="Also hear 0:25", author="guest")
+        assert [(m.reply_id, m.original_text, m.timeline_sec) for m in reply_res.time_mentions] == [
+            (reply_res.reply.id, "0:25", 25.0)
+        ]
         listed = svc.get("tm-c")
         assert [(m.reply_id, m.original_text, m.timeline_sec) for m in listed.time_mentions] == [
             (None, "0:06", 6.0),
@@ -756,27 +759,82 @@ def test_time_mentions_punch_replace_invariants_and_2_18_upgrade(tmp_path: Path)
     assert punched.time_mentions[0].audio_removed is True
     assert punched.time_mentions[0].timeline_sec == pytest.approx(4.0)
 
-    # Replace re-anchors removed mention onto new replacement clip
-    p.sources.append(
+    # Replace re-anchors live in-range comments & out-of-range in-range-mention comments,
+    # without resurrecting pre-existing audio_removed comments or mentions pinned at from_sec.
+    p_rep = _project(tmp_path / "rep", duration=15.0)
+    p_rep.sources.append(
         SourceRecording(
             id="rep-src", path="raw/rep.wav", duration_sec=3.0, sample_rate=48000, channels=1
         )
     )
-    remap_review_anchors_for_replace(p, 4.0, 7.0, 3.0)
-    p.timeline.clips.append(
+    add_comment(
+        p_rep,
+        body="In-range 0:05",
+        author="host",
+        timeline_start=4.5,
+        timeline_end=6.0,
+        track_ids=["host"],
+        comment_id="in-range",
+    )
+    add_comment(
+        p_rep,
+        body="Outside comment referencing 0:05",
+        author="host",
+        timeline_start=11.0,
+        track_ids=["host"],
+        comment_id="outside-ref",
+    )
+    add_comment(
+        p_rep,
+        body="Prior cut 0:03",
+        author="host",
+        timeline_start=3.0,
+        track_ids=["host"],
+        comment_id="prior-removed",
+    )
+    ripple_cut(p_rep, 2.5, 4.0, use_inaudible_opt=False)
+    prior_before = next(item for item in p_rep.comments if item.id == "prior-removed")
+    assert prior_before.audio_removed is True
+    assert prior_before.time_mentions[0].audio_removed is True
+
+    from_sec, to_sec = 2.5, 5.5
+    touched_ids = {
+        item.id
+        for item in p_rep.review.comments
+        if not item.audio_removed
+        and (item.timeline_start if item.timeline_end is None else item.timeline_end) >= from_sec
+        and item.timeline_start <= to_sec
+    }
+    touched_mention_keys = {
+        (item.id, m.reply_id, m.char_start, m.char_end)
+        for item in p_rep.review.comments
+        for m in item.time_mentions
+        if not m.audio_removed and from_sec <= m.timeline_sec <= to_sec
+    }
+    assert "prior-removed" not in touched_ids
+    assert "outside-ref" not in touched_ids
+    assert any(k[0] == "outside-ref" for k in touched_mention_keys)
+    remap_review_anchors_for_replace(p_rep, from_sec, to_sec, 3.0)
+    ripple_cut(p_rep, from_sec, to_sec, use_inaudible_opt=False)
+    p_rep.timeline.clips.append(
         Clip(
             id="c-rep",
             track_id="host",
             source_id="rep-src",
             source_start=0.0,
             source_end=3.0,
-            timeline_start=4.0,
+            timeline_start=from_sec,
         )
     )
-    reanchor_comments_for_replace(p, {"punch-m"})
-    rebound = next(item for item in p.comments if item.id == "punch-m")
-    assert rebound.time_mentions[0].audio_removed is False
-    assert rebound.time_mentions[0].source_anchors[0].source_id == "rep-src"
+    reanchor_comments_for_replace(p_rep, touched_ids, touched_mention_keys=touched_mention_keys)
+    by_id = {item.id: item for item in p_rep.comments}
+    assert by_id["in-range"].audio_removed is False
+    assert by_id["in-range"].time_mentions[0].audio_removed is False
+    assert by_id["in-range"].time_mentions[0].source_anchors[0].source_id == "rep-src"
+    assert by_id["outside-ref"].time_mentions[0].audio_removed is False
+    assert by_id["outside-ref"].time_mentions[0].source_anchors[0].source_id == "rep-src"
+    assert by_id["prior-removed"].audio_removed is True
+    assert by_id["prior-removed"].time_mentions[0].audio_removed is True
 
     # Model validation + structural invariants
     with pytest.raises(ValueError, match="char_end must be > char_start"):

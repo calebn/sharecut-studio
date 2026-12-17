@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { loadDocumentState } from "../api/project";
 import { useDawStore } from "../state/dawStore";
 import { enqueueInbound, pendingInboundCount } from "../sync/inboundQueue";
-import { minimalProject } from "../test/fixtures";
+import { minimalProject, sampleComment } from "../test/fixtures";
 import { DocumentCommand } from "../types/documentCommands.generated";
 import { HISTORY_ROOT_ID, parseHistoryEntryId } from "../types/project";
 import { documentClientId } from "../utils/documentClient";
@@ -10,6 +10,7 @@ import { MAX_CONTENT_PX } from "../utils/timelineZoom.generated";
 import {
   applyDocumentResult,
   applyDocumentSnapshot,
+  mergeReturnedReply,
   pendingDocumentRecovery,
   recoverDocument,
   refreshDocumentDisplay,
@@ -371,4 +372,27 @@ it("does not restart a failed attempt when its recovery phase remains active", a
   await vi.waitFor(() => expect(pendingDocumentRecovery(scope)).toBeNull());
   expect(documentAuthority.phase.kind).toBe("recovering");
   expect(loadDocumentState).toHaveBeenCalledTimes(1);
+});
+
+it("merges returned reply time_mentions without duplicating existing ones", () => {
+  useDawStore.getState().hydrate(
+    "/tmp/merge-reply-mentions.sharecut",
+    minimalProject({
+      comments: [sampleComment({ id: "c1", replies: [], time_mentions: [] })],
+    }),
+  );
+  const reply = { id: "r1", author: "Ana", body: "Hear 0:12", created_at: "" };
+  const mention = {
+    char_start: 5,
+    char_end: 9,
+    original_text: "0:12",
+    reply_id: "r1",
+    timeline_sec: 12,
+    audio_removed: false,
+  };
+  mergeReturnedReply("c1", reply, [mention]);
+  mergeReturnedReply("c1", reply, [mention]);
+  const updated = useDawStore.getState().project?.comments[0];
+  expect(updated?.replies).toHaveLength(1);
+  expect(updated?.time_mentions).toEqual([mention]);
 });

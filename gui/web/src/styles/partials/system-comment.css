@@ -432,4 +432,10 @@ button.sys-comment-time-chip:hover {
   .sys-comment-action {
     min-block-size: var(--touch-min);
   }
+
+  button.sys-comment-time-chip {
+    min-inline-size: var(--touch-min);
+    min-block-size: var(--touch-min);
+    justify-content: center;
+  }
 }

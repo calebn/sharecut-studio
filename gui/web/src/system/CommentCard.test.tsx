@@ -405,11 +405,16 @@ describe("CommentCard touch floor", () => {
   it("declares the touch minimum after every base rule for the row and action rows", () => {
     const floor = css.lastIndexOf("@media (pointer: coarse) {");
     const block = css.slice(floor);
-    for (const selector of ["button.sys-comment-main", ".sys-comment-action"]) {
+    for (const selector of [
+      "button.sys-comment-main",
+      ".sys-comment-action",
+      "button.sys-comment-time-chip",
+    ]) {
       expect(block).toContain(selector);
       expect(css.lastIndexOf(`\n${selector}`)).toBeLessThan(floor);
     }
     expect(block).toContain("min-block-size: var(--touch-min)");
+    expect(block).toContain("min-inline-size: var(--touch-min)");
   });
 
   it("renders the title row as a plain div with no dead modifier class", () => {

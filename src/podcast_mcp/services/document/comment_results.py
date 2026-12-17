@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
+from podcast_mcp.models.comment_anchors import CommentTimeMention
 from podcast_mcp.models.episode import CommentActionItem, CommentReply
 
 
@@ -22,3 +23,4 @@ class CommentActionItemResult(_CommentResult):
 class CommentReplyResult(_CommentResult):
     comment_id: str
     reply: CommentReply
+    time_mentions: list[CommentTimeMention] = Field(default_factory=list)

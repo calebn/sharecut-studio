@@ -5,6 +5,7 @@ import { flushInbound } from "../sync/inboundQueue";
 import {
   type CombinedUtterance,
   type CommentReply,
+  type CommentTimeMention,
   historyEditChanged,
   type ProjectView,
   type TimelineComment,
@@ -410,17 +411,34 @@ export function mergeReturnedComment(comment: TimelineComment): void {
 export function mergeReturnedReply(
   commentId: string,
   reply: CommentReply,
+  timeMentions: readonly CommentTimeMention[] = [],
 ): void {
   const previous = useDawStore.getState().projectEditBasis();
   if (!previous) return;
   applyDocumentSnapshot(
     {
-      comments: previous.comments.map((comment) =>
-        comment.id !== commentId ||
-        comment.replies.some((item) => item.id === reply.id)
-          ? comment
-          : { ...comment, replies: [...comment.replies, reply] },
-      ),
+      comments: previous.comments.map((comment) => {
+        if (comment.id !== commentId) return comment;
+        const already = comment.replies.some((item) => item.id === reply.id);
+        const existingMentions = comment.time_mentions ?? [];
+        const newMentions = timeMentions.filter(
+          (m) =>
+            !existingMentions.some(
+              (em) =>
+                (em.reply_id ?? null) === (m.reply_id ?? null) &&
+                em.char_start === m.char_start &&
+                em.char_end === m.char_end,
+            ),
+        );
+        if (already && newMentions.length === 0) return comment;
+        return {
+          ...comment,
+          ...(already ? {} : { replies: [...comment.replies, reply] }),
+          ...(newMentions.length > 0
+            ? { time_mentions: [...existingMentions, ...newMentions] }
+            : {}),
+        };
+      }),
     },
     { force: true },
   );

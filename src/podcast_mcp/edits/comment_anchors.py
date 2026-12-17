@@ -335,9 +335,17 @@ def sync_comments_after_punch(project: EpisodeProject, punch_start: float) -> No
     project.review.comments = updated
 
 
-def reanchor_comments_for_replace(project: EpisodeProject, touched_ids: Collection[str]) -> None:
+def reanchor_comments_for_replace(
+    project: EpisodeProject,
+    touched_ids: Collection[str],
+    *,
+    touched_mention_keys: Collection[tuple[str, str | None, int, int]] | None = None,
+) -> None:
     """Rebind source anchors on replaced-range comments after replacement takes land."""
-    if not project.review.comments or not touched_ids:
+    mention_comment_ids = (
+        {key[0] for key in touched_mention_keys} if touched_mention_keys else set()
+    )
+    if not project.review.comments or (not touched_ids and not mention_comment_ids):
         return
     from podcast_mcp.edits.comment_time_mentions import reanchor_mentions_for_replace
 
@@ -345,18 +353,28 @@ def reanchor_comments_for_replace(project: EpisodeProject, touched_ids: Collecti
     revision = current_project_revision(project)
     updated: list[TimelineComment] = []
     for comment in project.review.comments:
-        if comment.id not in touched_ids:
+        in_touched_comments = comment.id in touched_ids
+        in_touched_mentions = comment.id in mention_comment_ids
+        if not in_touched_comments and not in_touched_mentions:
             updated.append(comment)
             continue
         patch: dict[str, object] = {}
         if comment.time_mentions:
             rebound = reanchor_mentions_for_replace(
-                project, tl, comment.body, comment.replies, comment.time_mentions
+                project,
+                tl,
+                comment.body,
+                comment.replies,
+                comment.time_mentions,
+                comment_id=comment.id,
+                touched_mention_keys=touched_mention_keys,
             )
             if rebound != comment.time_mentions:
                 patch["time_mentions"] = rebound
-        can_reanchor_comment = (comment.source_anchors or comment.audio_removed) and not (
-            comment.timeline_end is None and comment.timeline_spans
+        can_reanchor_comment = (
+            in_touched_comments
+            and (comment.source_anchors or comment.audio_removed)
+            and not (comment.timeline_end is None and comment.timeline_spans)
         )
         if can_reanchor_comment:
             anchors = anchor_interval_to_sources(

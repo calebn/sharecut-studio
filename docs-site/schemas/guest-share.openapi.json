@@ -3417,6 +3417,13 @@
           },
           "reply": {
             "$ref": "#/components/schemas/CommentReply"
+          },
+          "time_mentions": {
+            "items": {
+              "$ref": "#/components/schemas/CommentTimeMention"
+            },
+            "title": "Time Mentions",
+            "type": "array"
           }
         },
         "required": [

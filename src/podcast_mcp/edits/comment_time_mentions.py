@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 
 from podcast_mcp.edits.comment_anchors import (
     anchor_interval_to_sources,
@@ -144,14 +144,20 @@ def remap_removed_mentions_for_cut(
     return out
 
 
+MentionKey = tuple[str, str | None, int, int]
+
+
 def reanchor_mentions_for_replace(
     project: EpisodeProject,
     tl: SessionTimeline,
     body: str,
     replies: Sequence[CommentReply],
     mentions: Sequence[CommentTimeMention],
+    *,
+    comment_id: str = "",
+    touched_mention_keys: Collection[MentionKey] | None = None,
 ) -> list[CommentTimeMention]:
-    """Rebind removed ``mentions`` onto replacement audio at their remapped timeline position."""
+    """Rebind replaced ``mentions`` onto replacement audio at their remapped timeline position."""
     if not mentions:
         return []
     reply_bodies = {reply.id: reply.body for reply in replies}
@@ -170,6 +176,15 @@ def reanchor_mentions_for_replace(
                 if mention.audio_removed or mention.timeline_sec != new_sec
                 else mention
             )
+            continue
+        key: MentionKey = (comment_id, mention.reply_id, mention.char_start, mention.char_end)
+        should_rebind = (
+            key in touched_mention_keys
+            if touched_mention_keys is not None
+            else not mention.audio_removed
+        )
+        if not should_rebind:
+            out.append(mention)
             continue
         anchors = anchor_interval_to_sources(
             project,

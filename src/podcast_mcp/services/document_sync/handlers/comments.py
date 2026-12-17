@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.edits.comment_anchors import resolve_comment_from_anchors
 from podcast_mcp.models import EpisodeProject, TimelineComment
 from podcast_mcp.models.episode import RangeInterval
 from podcast_mcp.services.app import ProjectWorkspace
@@ -145,7 +146,14 @@ def guest_comment_repeat(
                 continue
             if prior_reply.author != who or parent.id != comment_id:
                 raise CodedValueError("reply id already exists", code="comment_exists")
-            return CommentReplyResult(comment_id=comment_id, reply=prior_reply)
+            resolved_parent = resolve_comment_from_anchors(project, parent)
+            return CommentReplyResult(
+                comment_id=comment_id,
+                reply=prior_reply,
+                time_mentions=[
+                    m for m in resolved_parent.time_mentions if m.reply_id == prior_reply.id
+                ],
+            )
         if f"reply:{stored_id}" in project.document_sync.guest_post_receipts:
             raise CodedValueError("This reply was already posted", code="comment_exists")
     return None

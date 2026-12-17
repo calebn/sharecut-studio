@@ -18,6 +18,7 @@ import {
 import { DocumentCommand } from "../types/documentCommands.generated";
 import type {
   CommentReply,
+  CommentTimeMention,
   HistoryEntryId,
   TimelineComment,
 } from "../types/project";
@@ -155,14 +156,22 @@ export async function sendGuestPost(
             signal,
           },
         );
-        return readLanded<{ comment_id: string; reply: CommentReply }>(
+        return readLanded<{
+          comment_id: string;
+          reply: CommentReply;
+          time_mentions?: CommentTimeMention[];
+        }>(
           await res.json(),
           (value) =>
             typeof value.comment_id === "string" && isRecord(value.reply),
         );
       },
     );
-    mergeReturnedReply(data.comment_id, data.reply);
+    if (Array.isArray(data.time_mentions) && data.time_mentions.length > 0) {
+      mergeReturnedReply(data.comment_id, data.reply, data.time_mentions);
+    } else {
+      mergeReturnedReply(data.comment_id, data.reply);
+    }
     return { status: "sent", comment: null };
   } catch (error) {
     return classifyFailure(error);

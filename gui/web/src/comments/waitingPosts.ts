@@ -53,6 +53,13 @@ export function withWaitingPosts(
     ...c,
     id: slotOf(c.id),
     replies: c.replies.map((r) => ({ ...r, id: slotOf(r.id) })),
+    ...(c.time_mentions
+      ? {
+          time_mentions: c.time_mentions.map((m) =>
+            m.reply_id == null ? m : { ...m, reply_id: slotOf(m.reply_id) },
+          ),
+        }
+      : {}),
   }));
   const slots = new Set(landed.map((c) => c.id));
   const waiting = new Map<string, { row: OutboxRow; state: WaitingState }>();
