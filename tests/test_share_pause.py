@@ -723,7 +723,9 @@ def test_sqlite_registry_is_authoritative_over_sidecar_pause_drift(
             entry["paused_at"] = "1999-01-01T00:00:00+00:00"
     shares_path.write_text(json.dumps(raw), encoding="utf-8")
 
-    assert lookup_share(token)["paused"] is False
+    looked_up = lookup_share(token)
+    assert looked_up["paused"] is False
+    assert "paused_at" not in looked_up
     listed = {r["id"]: r for r in list_shares(load_project(world.path))}
     assert listed[share_id]["paused"] is False
     assert "paused_at" not in listed[share_id]
@@ -742,7 +744,9 @@ def test_sqlite_registry_is_authoritative_over_sidecar_pause_drift(
         paused_at="2026-12-17T10:05:00+00:00",
     )
 
-    assert lookup_share(token)["paused"] is True
+    looked_up2 = lookup_share(token)
+    assert looked_up2["paused"] is True
+    assert looked_up2["paused_at"] == "2026-12-17T10:05:00+00:00"
     listed2 = {r["id"]: r for r in list_shares(load_project(world.path))}
     assert listed2[share_id]["paused"] is True
     assert listed2[share_id]["paused_at"] == "2026-12-17T10:05:00+00:00"

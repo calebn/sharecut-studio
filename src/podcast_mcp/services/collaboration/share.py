@@ -1304,9 +1304,9 @@ def lookup_share(token: str, *, kind: str | None = None) -> Mapping[str, Any]:
             touch_share_last_used_for_workspace(resolved_workspace, token)
             side = sidecar_share(resolved_workspace, str(row.get("id") or ""))
             if side is not None and share_holds_media(side):
-                # Sidecar holds general_access / require_sign_in; the token lives only
-                # in the registry row. A restored link whose sidecar still carries the
-                # pending revoke keeps its policy.
+                # Sidecar holds general_access, require_sign_in, and pending revoke policy;
+                # the registry owns token and pause state.
+                side = {k: v for k, v in side.items() if k not in ("paused", "paused_at")}
                 row = {**side, **row, "token": token, "revoked": False}
         except Exception:
             log.debug("share last_used touch failed for %s", share_log_id(row), exc_info=True)
