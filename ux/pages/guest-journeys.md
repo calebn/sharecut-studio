@@ -293,7 +293,10 @@ flowchart TD
    tone sent to the host. It is saved to the project with your first take." (the bed
    waits for the first take of an insert or replace session; that is not a failed save),
    "Room tone sent to the host. The host will choose whether to use it." or "Room tone
-   sent. The host kept the earlier room tone.". The page never says "uploaded". If the
+   sent. The host kept the earlier room tone." (the host's side: "Ava recorded new room tone
+   in this session. Your current room tone stays until you choose." with **Use new room tone**
+   and **Keep current**; neither is a failed save, so the guest sees no error and the poll
+   stops). The page never says "uploaded". If the
    host received the bed but could not save it, the guest sees "Your room tone reached the
    host but was not saved to the project."; if it could not be sent at all, "Your room tone
    could not be sent. It is still saved on this device." Both offer **Send again**
