@@ -157,6 +157,12 @@ export {
   startBounceJob,
   startExportJob,
 } from "./api/exportJobs";
+export type {
+  DeliverExportStatus,
+  ExportCurrencyKind,
+  ExportMasterQcStatus,
+} from "./api/exportStatus";
+export { readDeliverExportStatus } from "./api/exportStatus";
 export {
   decideGroundedCopy,
   loadFeed,
@@ -360,7 +366,10 @@ export {
   type SessionTakes,
 } from "./api/sessionTakes";
 export type {
+  CreateHostShareBody,
   HostLandConflict,
+  HostListenUndo,
+  HostListenUpdate,
   HostRevoked,
   HostRevokeOptions,
   HostSessionLand,
@@ -373,6 +382,7 @@ export {
   hostLandRecord,
   hostRecordUploadTransport,
   landHostRecordSession,
+  listenActionMessage,
   listHostShares,
   loadGuestIceServers,
   loadHostIceServers,
@@ -387,6 +397,8 @@ export {
   revokeHostRoom,
   revokeHostShare,
   revokeRecordRecoveryLink,
+  undoHostListenLink,
+  updateHostListenLink,
 } from "./api/sharesRecord";
 export type { SplitSpeakersRequest } from "./api/speakerSplit";
 export { startSplitSpeakersJob } from "./api/speakerSplit";

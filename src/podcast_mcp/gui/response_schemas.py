@@ -297,6 +297,9 @@ class HostShareRowResponse(BaseModel):
     general_access: str | None = None
     require_sign_in: bool | None = None
     follow_latest: bool | None = None
+    deliver_listen: bool | None = None
+    tracked: bool = False
+    older: bool = False
     created_at: str | None = None
     last_used_at: str | None = None
     expires_at: str | None = None
@@ -313,6 +316,26 @@ class HostSharesListResponse(BaseModel):
 class HostShareResponse(BaseModel):
     """Wire payload for ``POST /api/shares`` and ``POST /api/shares/record/{source_token}/replace``."""
 
+    share: HostShareRowResponse
+
+
+class HostListenUpdateResponse(BaseModel):
+    """Wire payload for ``POST /api/shares/{share_token}/listen-update``."""
+
+    share: HostShareRowResponse
+    previous_version_id: str
+    review_version_id: str
+    restorable_until: str | None = None
+    restore_ms: int | None = None
+    changed: bool
+
+
+class HostListenUndoResponse(BaseModel):
+    """Wire payload for ``POST /api/shares/{share_token}/listen-undo``."""
+
+    restored: bool
+    token: str
+    review_version_id: str
     share: HostShareRowResponse
 
 

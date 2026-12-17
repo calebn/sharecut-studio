@@ -193,6 +193,8 @@ export interface ReverseAction {
   run: () => Promise<boolean | string>;
   /** Announced after `run` succeeds. */
   done: string;
+  /** Accessible name when "Undo" alone would match another control (e.g. "Undo link update"). */
+  undoAriaLabel?: string;
   /** Share restores expire on the server even while the toast holds focus. */
   share?: {
     projectPath: string;

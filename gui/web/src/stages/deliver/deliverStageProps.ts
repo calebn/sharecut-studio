@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { cloneElement, isValidElement, type ReactNode } from "react";
+import type { DeliverExportStatus } from "../../api";
 import type { StageId } from "../../types/stage";
 import type { ClipWord } from "./clipTrim";
 import type { DeliverFiles, NamedExportFiles } from "./deliverFiles";
@@ -29,6 +30,7 @@ export type DeliverStageProps = {
   initialClips: readonly Clip[];
   saveTo?: string;
   exportState: ExportState;
+  exportStatus?: DeliverExportStatus | null;
   exportScope?: ExportScope;
   files?: DeliverFiles;
   filesLoad?: ExportedFilesLoad;
@@ -90,3 +92,23 @@ export type DeliverStageProps = {
   onBackToOrigin?: () => void;
   onRetry?: () => void;
 };
+
+export function withDawFormatFocus(
+  dawSession: ReactNode,
+  focusSeq: number,
+  onHandled: () => void,
+): ReactNode {
+  if (
+    focusSeq <= 0 ||
+    !isValidElement<{
+      focusFormatSeq?: number;
+      onFocusFormatHandled?: () => void;
+    }>(dawSession)
+  ) {
+    return dawSession;
+  }
+  return cloneElement(dawSession, {
+    focusFormatSeq: focusSeq,
+    onFocusFormatHandled: onHandled,
+  });
+}

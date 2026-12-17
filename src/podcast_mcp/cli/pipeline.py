@@ -10,12 +10,14 @@ import typer
 
 from podcast_mcp.cli.cancel import CANCELLED_EXIT_CODE, sigint_cancel
 from podcast_mcp.cli.context import get_progress
-from podcast_mcp.export.part import PartExport, parse_part_request
+from podcast_mcp.export.part import PartExport, check_part_target, parse_part_request
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.pipeline import (
     AudioExportResult,
     PipelineRunResult,
     PipelineService,
+    VariantExportResult,
+    parse_export_target,
     stale_stream_notices,
 )
 from podcast_mcp.util.progress import CancelledProgress
@@ -270,7 +272,13 @@ def export_audio_cmd(
         "--overwrite",
         help="Replace every file of an earlier export with this name (never the episode's own files)",
     ),
+    target: str | None = typer.Option(
+        None,
+        "--target",
+        help="Export a standalone one-off loudness copy: broadcast, podcast, or streaming.",
+    ),
 ) -> None:
+    parsed_target = parse_export_target(target)
     try:
         part_request = parse_part_request(start, end, name, overwrite)
     except ValueError as exc:
@@ -278,6 +286,8 @@ def export_audio_cmd(
             flag for flag, value in (("--start", start), ("--end", end)) if value is None
         )
         raise typer.BadParameter(f"{exc} Missing {missing}.") from exc
+    if part_request is not None:
+        check_part_target(parsed_target)
     ws = ProjectWorkspace.open(project)
     parsed: list[dict[str, Any]] | None = None
     if formats:
@@ -287,7 +297,7 @@ def export_audio_cmd(
         parsed = raw
     with sigint_cancel() as cancel_requested:
         service = PipelineService(ws)
-        result: AudioExportResult | PartExport
+        result: AudioExportResult | PartExport | VariantExportResult
         try:
             if part_request is not None:
                 result = service.export_part(
@@ -298,14 +308,23 @@ def export_audio_cmd(
                     overwrite=part_request.overwrite,
                     cancel_check=cancel_requested,
                 )
+            elif parsed_target is not None:
+                result = service.export_variant(
+                    parsed_target, parsed, cancel_check=cancel_requested
+                )
             else:
                 result = service.export_audio(parsed, cancel_check=cancel_requested)
         except CancelledProgress:
             typer.echo("Export cancelled. Files from an earlier export are unchanged.", err=True)
             raise typer.Exit(CANCELLED_EXIT_CODE) from None
         if cancel_requested():
+            exported_count = (
+                len(result.file_ids)
+                if isinstance(result, VariantExportResult)
+                else len(result.paths)
+            )
             typer.echo(
-                f"Cancel came too late. Exported {len(result.paths)} files to export/.", err=True
+                f"Cancel came too late. Exported {exported_count} files to export/.", err=True
             )
     typer.echo(json.dumps(result.job_result(), indent=2))
 

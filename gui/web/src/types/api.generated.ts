@@ -709,6 +709,26 @@ export interface ExportArchiveInfoResponse {
   ticket: string;
 }
 
+/** Wire payload for ``GET /api/export/deliverables/status``. */
+export interface ExportDeliverablesStatusResponse {
+  exporting: boolean;
+  marker_only_exporting: boolean;
+  currency:
+    | "running"
+    | "none"
+    | "unrecorded"
+    | "edited"
+    | "needs_redoing"
+    | "current";
+  export_id?: string | null;
+  finished_at?: string | null;
+  edit_head_id?: string | null;
+  applied_settings?: ExportSettingsEvidence | null;
+  configured_settings?: ExportSettingsEvidence | null;
+  configured_unavailable_code?: "export_settings_unavailable" | null;
+  master_qc?: ExportMasterQcStatusResponse | null;
+}
+
 /** Wire payload for ``POST /api/export/files/reveal``. */
 export interface ExportFileRevealResponse {
   revealed: boolean;
@@ -731,6 +751,17 @@ export interface ExportFilesListResponse {
 export interface ExportJobStartedResponse {
   job_id: string;
   job: SlotJobSnapshot | BootstrapJobSnapshot;
+}
+
+/** Peak and loudness QC summary for ``GET /api/export/deliverables/status``. */
+export interface ExportMasterQcStatusResponse {
+  target_integrated_lufs?: number | null;
+  target_true_peak_db?: number | null;
+  qc_true_peak_tolerance_db: number;
+  measured_integrated_lufs?: number | null;
+  measured_true_peak_db?: number | null;
+  too_loud?: boolean;
+  loudness_changed_lufs?: number | null;
 }
 
 export interface ExportMasterTarget {
@@ -1374,6 +1405,24 @@ export interface HistoryPreviewViewResponse {
   view: ProjectView;
 }
 
+/** Wire payload for ``POST /api/shares/{share_token}/listen-undo``. */
+export interface HostListenUndoResponse {
+  restored: boolean;
+  token: string;
+  review_version_id: string;
+  share: HostShareRowResponse;
+}
+
+/** Wire payload for ``POST /api/shares/{share_token}/listen-update``. */
+export interface HostListenUpdateResponse {
+  share: HostShareRowResponse;
+  previous_version_id: string;
+  review_version_id: string;
+  restorable_until?: string | null;
+  restore_ms?: number | null;
+  changed: boolean;
+}
+
 export interface HostMcpActivityResponse {
   mounted: boolean;
   last_request_at: string | null;
@@ -1440,6 +1489,9 @@ export interface HostShareRowResponse {
   general_access?: string | null;
   require_sign_in?: boolean | null;
   follow_latest?: boolean | null;
+  deliver_listen?: boolean | null;
+  tracked?: boolean;
+  older?: boolean;
   created_at?: string | null;
   last_used_at?: string | null;
   expires_at?: string | null;
@@ -3638,6 +3690,7 @@ export interface ApiRouteResponses {
     | DocumentPatchSnapshotBodyResponse
     | DocumentResyncSnapshotResponse;
   readonly "GET /api/export/daw/formats": DawExportFormatsResponse;
+  readonly "GET /api/export/deliverables/status": ExportDeliverablesStatusResponse;
   readonly "GET /api/export/files": ExportFilesListResponse;
   readonly "GET /api/features": FeaturesManifestResponse;
   readonly "GET /api/feed": FeedServedResponse;
@@ -3838,6 +3891,8 @@ export interface ApiRouteResponses {
   readonly "POST /api/shares/record/{source_token}/replace": HostShareResponse;
   readonly "POST /api/shares/rooms/{session_id}/restore": RoomRestoreResponse;
   readonly "POST /api/shares/rooms/{session_id}/revoke": RoomRevokeResponse;
+  readonly "POST /api/shares/{share_token}/listen-undo": HostListenUndoResponse;
+  readonly "POST /api/shares/{share_token}/listen-update": HostListenUpdateResponse;
   readonly "POST /api/shares/{share_token}/restore": ShareRestoreResponse;
   readonly "POST /api/shares/{share_token}/revoke": ShareRevokeResponse;
   readonly "POST /api/speaker/move-lane-span": SpeakerMoveLaneSpanResponse;

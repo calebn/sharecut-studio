@@ -1071,5 +1071,175 @@ describe("deliver skip", () => {
       skipped: true,
       status: "Skipped for this episode",
     });
+
+    const unskippedDraftFeed = outputRows(
+      facts({
+        feed: served(FIRST_RUN),
+        deliverSkip: ["feed"],
+        deliverEmpty: { feed: false },
+      }),
+    );
+    expect(unskippedDraftFeed.find((r) => r.id === "feed")).toMatchObject({
+      holdsNothing: false,
+      skipped: false,
+    });
+
+    const emptyFirstRunFeed = outputRows(
+      facts({
+        feed: served(FIRST_RUN),
+        deliverSkip: ["feed"],
+        deliverEmpty: { feed: true },
+      }),
+    );
+    expect(emptyFirstRunFeed.find((r) => r.id === "feed")).toMatchObject({
+      holdsNothing: true,
+      skipped: true,
+      status: "Skipped for this episode",
+    });
+  });
+
+  it("surfaces Slice 7C export currency, peak alerts, loudness delta, and older Listen link Update verb", () => {
+    const markerRunning = outputRows(
+      facts({
+        exportStatus: {
+          currency: "running",
+          needs_redoing: false,
+          marker_only_exporting: true,
+          export_id: null,
+          finished_at: null,
+          applied_settings: null,
+          master_qc: null,
+        },
+      }),
+    );
+    expect(markerRunning.find((r) => r.id === "episode")).toMatchObject({
+      state: "running",
+      status: "Exporting",
+      attention: "wait",
+    });
+    expect(
+      markerRunning.find((r) => r.id === "episode")?.progress,
+    ).toBeUndefined();
+
+    const needsRedo = outputRows(
+      facts({
+        exportStatus: {
+          currency: "needs_redoing",
+          needs_redoing: true,
+          marker_only_exporting: false,
+          export_id: "e1",
+          finished_at: "10:40",
+          applied_settings: null,
+          master_qc: null,
+        },
+      }),
+    );
+    expect(needsRedo.find((r) => r.id === "episode")).toMatchObject({
+      state: "needs-you",
+      status: "Export needs redoing",
+      attention: "act",
+    });
+
+    const tooLoud = outputRows(
+      facts({
+        exportState: {
+          phase: "done",
+          when: "2 h ago",
+          exported: WROTE,
+        },
+        exportStatus: {
+          currency: "current",
+          needs_redoing: false,
+          marker_only_exporting: false,
+          export_id: "e1",
+          finished_at: "10:40",
+          applied_settings: null,
+          master_qc: {
+            failed: true,
+            too_loud: true,
+            measured_lufs: -15.8,
+            measured_true_peak_db: -0.8,
+            target_lufs: -16.0,
+            target_true_peak_db: -1.5,
+            lufs_tolerance_lu: 0.5,
+            true_peak_tolerance_db: 0.3,
+            loudness_changed_lufs: null,
+          },
+        },
+      }),
+    );
+    expect(tooLoud.find((r) => r.id === "episode")).toMatchObject({
+      state: "needs-you",
+      status: "Exported 2 h ago · too loud in places",
+      attention: "act",
+    });
+
+    const loudnessChanged = outputRows(
+      facts({
+        exportState: {
+          phase: "stale",
+          when: "2 h ago",
+          exported: {
+            ...WROTE,
+            settings: {
+              ...WROTE.settings,
+              loudness: "streaming",
+            },
+          },
+          staleReason: "other",
+        },
+        exportStatus: {
+          currency: "edited",
+          needs_redoing: false,
+          marker_only_exporting: false,
+          export_id: "e1",
+          finished_at: "10:40",
+          applied_settings: null,
+          master_qc: {
+            failed: false,
+            too_loud: false,
+            measured_lufs: -16.0,
+            measured_true_peak_db: -1.6,
+            target_lufs: -16.0,
+            target_true_peak_db: -1.5,
+            lufs_tolerance_lu: 0.5,
+            true_peak_tolerance_db: 0.3,
+            loudness_changed_lufs: -14.0,
+          },
+        },
+      }),
+    );
+    expect(loudnessChanged.find((r) => r.id === "episode")?.status).toBe(
+      "Export is out of date · loudness changed to −14 LUFS",
+    );
+
+    const olderListen = outputRows(
+      facts({
+        exportState: {
+          phase: "done",
+          when: "11:05",
+          exported: WROTE,
+          settingsStatus: "match",
+        },
+        listen: {
+          kind: "made",
+          version: "10:40",
+          opened: false,
+          networkOnly: false,
+          tracked: true,
+          older: true,
+        },
+      }),
+    );
+    expect(olderListen.find((r) => r.id === "listen")).toMatchObject({
+      state: "needs-you",
+      status: "Plays the 10:40 export",
+      attention: "act",
+      verb: {
+        id: "update-listen-link",
+        label: "Update link",
+        name: "Update link to the latest export",
+      },
+    });
   });
 });

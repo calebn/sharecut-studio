@@ -60,6 +60,7 @@ type Props = {
   onUndo?: () => void;
   /** The action's name when "Undo" is not enough ("Undo all" on a merged toast). */
   undoLabel?: string;
+  undoAriaLabel?: string;
   actionLabel?: string;
   onAction?: () => void;
   actionDisabledReason?: string;
@@ -139,6 +140,7 @@ function ToastCard({
   progress,
   onUndo,
   undoLabel = "Undo",
+  undoAriaLabel,
   actionLabel,
   onAction,
   actionDisabledReason,
@@ -328,6 +330,7 @@ function ToastCard({
       {onUndo ? (
         <Button
           disabledReason={undoDisabledReason}
+          aria-label={undoAriaLabel}
           aria-describedby={
             undoNote === undefined ? messageId : `${messageId} ${noteId}`
           }

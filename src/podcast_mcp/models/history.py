@@ -14,6 +14,19 @@ HISTORY_ROOT_ID = "root"
 never names an entry; a caller that saw an empty history sends it, and the guard refuses
 once any entry exists instead of treating "no head" as "do not check"."""
 
+HISTORY_ENTRY_LIMIT = 400
+
+
+def baseline_entry_id(
+    entries: list[HistoryEntry], *, entry_limit: int = HISTORY_ENTRY_LIMIT
+) -> str | None:
+    """Id of the entry still holding the pre-edit state before pruning moved ``entries[0]``."""
+    if not entries:
+        return None
+    if entries[0].label == "initial" or len(entries) < entry_limit:
+        return entries[0].id
+    return None
+
 
 class HistoryEntry(BaseModel):
     id: str

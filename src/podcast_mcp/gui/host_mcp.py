@@ -35,7 +35,7 @@ from podcast_mcp.gui.host_mcp_cancel import (
     parse_mcp_post_body,
 )
 from podcast_mcp.mcp.server import mcp
-from podcast_mcp.services.jobs import JobSlotBusyError
+from podcast_mcp.services.jobs import JobSlotBusyError, bind_job_manager
 from podcast_mcp.util.mcp_call_tool import CallNext, wrap_call_tool
 from podcast_mcp.util.mcp_profiles import (
     DEFAULT_MCP_PROFILE,
@@ -522,7 +522,8 @@ class _BindRequestApp:
         effective_receive: Receive = receive if replay_receive is None else replay_receive
 
         try:
-            await self._inner(scope, effective_receive, inner_send)
+            with bind_job_manager(getattr(self._app.state, "jobs", None)):
+                await self._inner(scope, effective_receive, inner_send)
         finally:
             if handle is not None and registry is not None:
                 registry.unregister(handle)

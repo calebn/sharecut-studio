@@ -22,6 +22,7 @@ export type ShareFlow = {
   /** One action runs at a time; a second is dropped while this is true. */
   busy: boolean;
   creatingReview: boolean;
+  listenAction?: "making" | "updating" | null;
   recovery: ShareCreateRecovery;
   /** The choices of the create that needs Refresh mix: the row that asked shows "Make a mix to share". */
   refreshFor: { choices: ShareChoices; listen: boolean } | null;
@@ -56,6 +57,10 @@ export type ShareFlow = {
     text: string | null,
   ) => void;
   stop: (token: string, focus?: () => HTMLElement | null) => boolean;
+  updateListen?: (
+    token: string,
+    options?: { openBench?: boolean; focusReturn?: () => HTMLElement | null },
+  ) => boolean;
   createRecord: () => void;
   replaceInvite: (sourceToken: string) => void;
   endRoom: (sessionId: string, focus?: () => HTMLElement | null) => boolean;

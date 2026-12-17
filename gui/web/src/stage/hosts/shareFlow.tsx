@@ -8,16 +8,10 @@ import {
   useState,
 } from "react";
 import {
-  createHostRecordRoom,
   createHostShare,
   type HostRevoked,
   listHostShares,
   replaceHostRecordInvite,
-  restoreHostRoom,
-  restoreHostShare,
-  restoreRefusal,
-  revokeHostRoom,
-  revokeHostShare,
 } from "../../api";
 import { execute } from "../../commands/execute";
 import type { ExecuteResult } from "../../commands/types";
@@ -27,7 +21,6 @@ import {
   FEATURE_TUNNEL_STATUS,
 } from "../../extensions/features";
 import {
-  createdRoomNotes,
   END_ROOM_UNCHECKED_REASON,
   earlierRoomEndable,
   RECORD_END_RUNNING,
@@ -49,11 +42,15 @@ import {
 } from "../../stages/deliver/shareLogic";
 import { useDawStore } from "../../state/dawStore";
 import { shareUndoOpen, UNDO_STILL_OPEN } from "../../state/shareUndoOpen";
-import type { ReverseAction } from "../../state/types";
 import type { HostShareRow } from "../../types/shares";
 import { isValidFocusTarget } from "../../ui/focusTarget";
 import { errorMessage } from "../../utils/apiError";
 import { useStableCallback } from "../../utils/useStableCallback";
+import {
+  dismissShareUndoToast,
+  focusCopyIfOnTrigger,
+  performListenUpdate,
+} from "./listenLinkFlow";
 import {
   ANOTHER_CHANGE,
   type EndResult,
@@ -72,15 +69,17 @@ import {
   useEndFocusReturn,
   useWholeLinkCopy,
 } from "./shareListeners";
+import { performCreateRecord } from "./shareRecordFlow";
 import {
+  buildShareUndoReverse,
   LINK_UNDO,
-  refusalCopy,
+  restoreEndingTarget,
+  revokeEndingTarget,
   roomUndoCopy,
   type UndoCopy,
   undoDwellMs,
 } from "./shareUndo";
 import {
-  ABANDONED,
   type Carry,
   type CreateRequest,
   copyWhenMade,
@@ -121,6 +120,9 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
   const [choices, setChoices] = useState<ShareChoices>(SHARE_DEFAULTS);
   const [busy, setBusy] = useState(false);
   const [creatingReview, setCreatingReview] = useState(false);
+  const [listenAction, setListenAction] = useState<
+    "making" | "updating" | null
+  >(null);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [linkWarning, setLinkWarning] = useState<ShareLinkWarning | null>(null);
@@ -292,6 +294,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       if (isSameProject(owner.scope)) {
         setBusy(false);
         setCreatingReview(false);
+        setListenAction(null);
       }
     },
     [isSameProject],
@@ -389,6 +392,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     clearCopiedTimer();
     setBusy(busyOwner.current !== null);
     setCreatingReview(false);
+    setListenAction(null);
     setError(null);
     setStatus(null);
     setLinkWarning(null);
@@ -544,16 +548,25 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
   );
 
   const startCreate = useCallback(
-    (request: CreateRequest) =>
+    (request: CreateRequest, pressedEl: Element | null = null) =>
       finishCreate(
         request,
-        createHostShare(request.scope.projectPath, {
-          role: request.choices.role,
-          with_mcp: request.choices.withMcp,
-          ...(request.choices.freeze ? { freeze: true } : {}),
+        createHostShare(
+          request.scope.projectPath,
+          request.listen
+            ? { listen: true }
+            : {
+                role: request.choices.role,
+                with_mcp: request.choices.withMcp,
+                ...(request.choices.freeze ? { freeze: true } : {}),
+              },
+        ).then((created) => {
+          if (request.listen && !request.viaShare && isCurrent(request.scope))
+            focusCopyIfOnTrigger(pressedEl);
+          return created;
         }),
       ),
-    [finishCreate],
+    [finishCreate, isCurrent],
   );
 
   const create = useStableCallback(
@@ -564,15 +577,21 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
         listen: override !== undefined,
         ...(createOptions?.viaShare ? { viaShare: true } : {}),
       };
+      if (request.listen) dismissShareUndoToast();
       const owner = begin(
         request.scope,
         request.listen ? "visit" : "create-review",
       );
       if (!owner) return;
+      if (request.listen) setListenAction("making");
+      const pressedEl =
+        request.listen && typeof document !== "undefined"
+          ? document.activeElement
+          : null;
       staleRequest.current = null;
       setRecovery({ kind: "idle" });
       // The mint starts here, in the click, so the copy keeps its gesture.
-      void startCreate(request)
+      void startCreate(request, pressedEl)
         .catch((err) => {
           if (isCurrent(request.scope)) setError(errorMessage(err));
         })
@@ -652,18 +671,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     }
     const owner = begin(scope);
     if (!owner) return;
-    const made = (async () => {
-      await holdCreate(scope.projectPath);
-      // The hold can take seconds; a closed sheet or another project owns nothing now.
-      if (!isCurrent(scope) || busyOwner.current !== owner) throw ABANDONED;
-      return createHostRecordRoom(scope.projectPath);
-    })();
     const turn = beginCopy();
-    const copying = copyWhenMade(
-      made,
-      () => isCurrent(scope),
-      (room) => room.guest.url,
-    );
     const report = visitReporter(
       announceAfterVisit,
       scope,
@@ -671,40 +679,18 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       false,
       RECORD_LINES,
     );
-    void (async () => {
-      try {
-        const room = await made;
-        readHostRoom()?.recheck();
-        const carry = { notes: createdRoomNotes(room) };
-        if (!isCurrent(scope)) {
-          report.notCopied(carry);
-          return;
-        }
-        await deliverRecordInviteUrl({
-          scope,
-          turn,
-          token: room.guest.token,
-          url: room.guest.url,
-          copiedLine: RECORD_LINES.copied,
-          plainLine: RECORD_LINES.plain,
-          refusedMessage: `Your browser would not copy the guest link. Use Copy guest link, or copy it by hand: ${room.guest.url}`,
-          copying,
-          report,
-          carry,
-          callbacks: deliveryCallbacks(),
-        });
-        await load(scope);
-        const { notes } = carry;
-        if (notes.length > 0 && isCurrent(scope)) {
-          setError((now) => [now, ...notes].filter(Boolean).join(" "));
-        }
-      } catch (err) {
-        if (isCurrent(scope)) setError(errorMessage(err));
-        else if (err !== ABANDONED) report.failed(err);
-      } finally {
-        finish(owner);
-      }
-    })();
+    void performCreateRecord({
+      scope,
+      turn,
+      holdCreate,
+      isCurrent: () => isCurrent(scope),
+      isStillOwned: () => busyOwner.current === owner,
+      readHostRoom,
+      report,
+      callbacks: deliveryCallbacks(),
+      load,
+      setError,
+    }).finally(() => finish(owner));
   }, [
     announceAfterVisit,
     begin,
@@ -862,27 +848,16 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
         }
         return;
       }
-      const reverse: ReverseAction = {
-        done: copy.restored,
-        share: {
-          projectPath: scope.projectPath,
-          projectEpoch: scope.projectEpoch,
-          deadline: Date.now() + dwellMs,
-        },
-        run: async () => {
-          try {
-            await restore();
-          } catch (err) {
-            const code = restoreRefusal(err);
-            if (code === null) throw err;
-            return refusalCopy(code, what);
-          } finally {
-            onSettled?.();
-          }
-          relist(scope);
-          return true;
-        },
-      };
+      const reverse = buildShareUndoReverse({
+        copy,
+        what,
+        projectPath: scope.projectPath,
+        projectEpoch: scope.projectEpoch,
+        dwellMs,
+        restore,
+        onSettled,
+        relist: () => relist(scope),
+      });
       announceStatus(copy.ended, { dwellMs, reverse, returnFocus: focus });
     },
     [announceStatus, relist],
@@ -920,9 +895,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       try {
         let ended: HostRevoked;
         try {
-          ended = await (target.kind === "link"
-            ? revokeHostShare(path, target.token, { restorable: true })
-            : revokeHostRoom(path, target.sessionId, { restorable: true }));
+          ended = await revokeEndingTarget(path, target);
         } catch (err) {
           if (room === null || !goneIsEnded || !isRoomGone(err)) throw err;
           // Already ended elsewhere: forget it here, with nothing to undo.
@@ -942,23 +915,22 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
             null;
           endFocus.current = { target, heading, trigger, fallback };
         }
-        announceEnded(
+        const undoCopy =
           target.kind === "link"
             ? LINK_UNDO
-            : // The note belongs to Undo: with no Undo shown there is nothing to qualify.
-              roomUndoCopy(
+            : roomUndoCopy(
                 undoDwellMs(ended.restoreMs) === null ? 0 : ended.notRestorable,
-              ),
+              );
+        announceEnded(
+          undoCopy,
           target.kind,
           ended,
-          async () => {
-            if (target.kind === "link") {
-              await restoreHostShare(path, target.token);
-              return;
-            }
-            await restoreHostRoom(path, target.sessionId);
-            useRecordHostStore.getState().liftEnded(target.sessionId);
-          },
+          () =>
+            restoreEndingTarget(
+              path,
+              target,
+              useRecordHostStore.getState().liftEnded,
+            ),
           scope,
           () => {
             if (!isSameProject(scope)) return null;
@@ -1067,6 +1039,35 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     [end],
   );
 
+  const updateListen = useCallback(
+    (
+      token: string,
+      options?: { openBench?: boolean; focusReturn?: () => HTMLElement | null },
+    ) => {
+      const scope = scopeNow();
+      const owner = begin(scope, "visit");
+      if (!owner) return false;
+      setListenAction("updating");
+      const pressedEl =
+        typeof document !== "undefined" ? document.activeElement : null;
+      void performListenUpdate({
+        projectPath: scope.projectPath,
+        token,
+        scope,
+        isSameProject,
+        isCurrent,
+        openBench: options?.openBench,
+        pressedEl,
+        focusReturn: options?.focusReturn,
+        load,
+        announceEnded,
+        setError,
+      }).finally(() => finish(owner));
+      return true;
+    },
+    [announceEnded, begin, finish, isCurrent, isSameProject, load, scopeNow],
+  );
+
   const endRoom = useCallback(
     (sessionId: string, focus?: () => HTMLElement | null) =>
       end({ kind: "room", sessionId }, focus),
@@ -1082,6 +1083,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       setChoices,
       busy,
       creatingReview,
+      listenAction,
       recovery,
       refreshFor,
       error,
@@ -1098,6 +1100,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       copy,
       share: shareUrl,
       stop,
+      updateListen,
       createRecord,
       replaceInvite,
       endRoom,
@@ -1110,6 +1113,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       choices,
       busy,
       creatingReview,
+      listenAction,
       recovery,
       refreshFor,
       error,
@@ -1126,6 +1130,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       copy,
       shareUrl,
       stop,
+      updateListen,
       createRecord,
       replaceInvite,
       endRoom,

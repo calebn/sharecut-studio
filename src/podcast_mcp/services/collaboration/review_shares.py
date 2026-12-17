@@ -147,6 +147,7 @@ def _claim_and_save_share(project: EpisodeProject, template: dict[str, Any]) -> 
             rows.append(dict(row))
             _save(path, rows)
     except Exception:
+        # Release without the slug cooldown - flaky disk must not burn coolnames.
         reg.release_claim(token)
         raise
     return row
@@ -204,6 +205,45 @@ def create_review_share(
     return _claim_and_save_share(project, template)
 
 
+def create_listen_share(
+    project: EpisodeProject,
+    *,
+    review_version_id: str,
+    capabilities: list[str] | None = None,
+    expires_at: str | None = None,
+    general_access: str = "link",
+    require_sign_in: bool = False,
+) -> ShareRegistryRow:
+    """Create a tracked Deliver Listen link (``deliver_listen=True``)."""
+    from podcast_mcp.services.collaboration.review_versions import get_version
+    from podcast_mcp.services.share_auth import normalize_general_access
+
+    assert SHARE_TOKEN_IS_GLOBALLY_UNIQUE
+    validate_expires_at(expires_at)
+    ga = normalize_general_access(general_access)
+    get_version(project, review_version_id)
+    caps_out = normalize_capabilities(capabilities)
+    created = _now_iso()
+    template: dict[str, Any] = {
+        "id": uuid.uuid4().hex[:12],
+        "project_workspace": str(Path(project.workspace_dir).resolve()),
+        "review_version_id": review_version_id,
+        "created_at": created,
+        "last_used_at": created,
+        "expires_at": expires_at,
+        "capabilities": caps_out,
+        "general_access": ga,
+        "require_sign_in": bool(require_sign_in),
+        "revoked": False,
+        "kind": SHARE_KIND_REVIEW,
+        "role": None,
+        "session_id": None,
+        "follow_latest": False,
+        "deliver_listen": True,
+    }
+    return _claim_and_save_share(project, template)
+
+
 def create_share(
     project: EpisodeProject,
     *,
@@ -250,6 +290,7 @@ def create_share(
         require_sign_in=require_sign_in,
     )
     created = _now_iso()
+    # Mint + claim with retry on reservation races; UNIQUE before sidecar write.
     template: dict[str, Any] = {
         "id": uuid.uuid4().hex[:12],
         "project_workspace": str(Path(project.workspace_dir).resolve()),
@@ -295,17 +336,86 @@ def list_shares(project: EpisodeProject) -> list[dict[str, Any]]:
 
 
 def list_shares_for_workspace(workspace: Path) -> list[dict[str, Any]]:
-    """Host view: sidecar rows plus the token of each still-active share from the registry."""
-    tokens = {
-        str(row["id"]): str(row["token"])
+    """Host view: sidecar rows plus the token and live listen/version metadata from registry."""
+    active_by_id = {
+        str(row["id"]): row
         for row in get_share_registry().list_active_for_workspace(str(workspace.resolve()))
     }
     rows = []
     for row in _load(shares_path_for_workspace(workspace)):
         row.pop("token", None)
-        token = tokens.get(str(row.get("id") or ""))
-        rows.append({**row, "token": token} if token else row)
+        active = active_by_id.get(str(row.get("id") or ""))
+        if active is not None:
+            merged = {
+                **row,
+                "token": str(active["token"]),
+                "review_version_id": str(active["review_version_id"]),
+            }
+            if active.get("deliver_listen"):
+                merged["deliver_listen"] = True
+            rows.append(merged)
+        else:
+            rows.append(row)
     return rows
+
+
+def update_listen_sidecar_version(workspace: Path, share_id: str, version_id: str) -> None:
+    """Update ``review_version_id`` and ensure ``deliver_listen=True`` on a sidecar row."""
+    _rewrite_rows(
+        workspace,
+        lambda: [share_id],
+        lambda row: {**row, "review_version_id": version_id, "deliver_listen": True},
+    )
+
+
+def repair_listen_sidecar(workspace: Path, active_rows: Iterable[ShareRegistryRow]) -> None:
+    """Heal ``shares.json`` for active ``deliver_listen`` registry rows after crashes/old writes."""
+    tracked = [row for row in active_rows if row.get("deliver_listen") and row.get("id")]
+    if not tracked:
+        return
+    path = shares_path_for_workspace(workspace)
+    with _sidecar_lock:
+        rows = _load(path)
+        by_id = {str(r.get("id") or ""): i for i, r in enumerate(rows)}
+        changed = False
+        for reg_row in tracked:
+            sid = str(reg_row["id"])
+            idx = by_id.get(sid)
+            if idx is None:
+                rows.append(
+                    {
+                        "id": sid,
+                        "review_version_id": reg_row["review_version_id"],
+                        "created_at": reg_row["created_at"],
+                        "last_used_at": reg_row["last_used_at"],
+                        "expires_at": reg_row["expires_at"],
+                        "capabilities": list(reg_row.get("capabilities") or []),
+                        "general_access": "link",
+                        "require_sign_in": False,
+                        "revoked": False,
+                        "kind": SHARE_KIND_REVIEW,
+                        "role": None,
+                        "session_id": None,
+                        "follow_latest": False,
+                        "deliver_listen": True,
+                    }
+                )
+                by_id[sid] = len(rows) - 1
+                changed = True
+            else:
+                current = rows[idx]
+                updates: dict[str, Any] = {}
+                if not current.get("deliver_listen"):
+                    updates["deliver_listen"] = True
+                if current.get("revoked"):
+                    updates["revoked"] = False
+                if current.get("review_version_id") != reg_row["review_version_id"]:
+                    updates["review_version_id"] = reg_row["review_version_id"]
+                if updates:
+                    rows[idx] = {**current, **updates}
+                    changed = True
+        if changed:
+            _save(path, rows)
 
 
 def sidecar_share(workspace: Path, share_id: str) -> Mapping[str, Any] | None:

@@ -19,7 +19,7 @@ documentation annotation, not the runtime share gate.
 
 > **Auto-generated** from [`contracts/capabilities.manifest.json`](https://github.com/calebn/sharecut-studio/blob/main/contracts/capabilities.manifest.json). Do not edit by hand — run `make schema-export`.
 
-**189** capabilities · **152** ShareCut Studio commands · **76** keyed · **237** MCP tools · **19** skills on rows (+ **19** hub skills).
+**189** capabilities · **152** ShareCut Studio commands · **76** keyed · **239** MCP tools · **19** skills on rows (+ **19** hub skills).
 
 Keyboard chords: [UX shortcuts](https://ux.sharecut.studio/#/shortcuts). Document plane: [Document commands](#/document-commands). Guest MCP allowlist: [Remote MCP](#/remote-mcp).
 
@@ -131,7 +131,7 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Manage models… | view | `models.open` | — (sheet from Home or Commands and shortcuts) | — | `home.models`, `ModelsSheet`, `SettingsSheet` | `model_download`, `model_download_status` | `podcast setup` | — | yes | none · none |
 | Segment library | view | `segment.library` | — (sheet from Home, from Commands and shortcuts in a project, and from Settings) | — | `SettingsSheet`, `SegmentLibrarySheet` | — | — | — | yes | none · none |
 | Settings… | view | `settings.open` | — (sheet from the app menu; native Cmd+, (macOS) / Ctrl+, (Linux) in the desktop app menu) | — | `SettingsSheet` | — | — | — | yes | none · none |
-| Export deliverables… | project | `export.deliverables` | `Mod+E` | — | `deliverStage` | `export_audio_tool`, `bounce_audio_tool` | `podcast pipeline export-audio` | `podcast-master-export` | — | none · none |
+| Export deliverables… | project | `export.deliverables` | `Mod+E` | — | `deliverStage` | `export_audio_tool`, `bounce_audio_tool`, `cancel_export_tool` | `podcast pipeline export-audio` | `podcast-master-export` | — | none · none |
 | Export transcript… | project | `export.transcript` | — (Deliver page action (deliver/episode/transcript), reached from Commands and shortcuts) | — | `deliverTranscript` | `export_transcript`, `list_exported_transcripts` | `podcast transcript export` | `podcast-transcript-workflow` | yes | none · none |
 | Export DAW session | view | `export.dawSession` | — (Deliver page action (deliver/episode/daw), reached from Commands and shortcuts) | — | — | — | — | — | yes | none · none |
 | New project… | project | `project.new` | — (Mod+N opens a browser window; New project is in Commands and shortcuts and on Home) | — | — | `episode_create` | `podcast episode init` | — | yes | none · none |
@@ -206,7 +206,7 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Timeline / FX / reconcile | project | `strip_silence_tool`, `ripple_delete_text_tool`, `move_segment_tool`, `move_by_text_tool`, `insert_gap_tool`, `fade_joins_tool`, +50 | `podcast edit`, `podcast bleed diagnose`, `podcast bleed topology` | `podcast-audio-cleanup` | yes |
 | Social clips | project | `propose_social_clips_tool`, `list_social_clips_tool`, `approve_social_clips_tool`, `reject_social_clips_tool`, `social_clip_report_tool`, `export_social_clips_tool` | `podcast clips` | `podcast-social-clips` | yes |
 | Timeline comments | project | `add_comment_tool`, `list_comments_tool`, `get_comment_tool`, `update_comment_tool`, `resolve_comment_tool`, `add_comment_action_tool`, +3 | `podcast comment` | `podcast-timeline-comments` | — |
-| Review versions / share | project | `publish_review_version_tool`, `list_review_versions_tool`, `set_active_review_version_tool`, `create_review_share_tool`, `revoke_record_room_tool` | `podcast review` | `podcast-timeline-comments` | yes |
+| Review versions / share | project | `publish_review_version_tool`, `list_review_versions_tool`, `set_active_review_version_tool`, `create_review_share_tool`, `update_listen_link_tool`, `revoke_record_room_tool` | `podcast review` | `podcast-timeline-comments` | yes |
 | Pipeline / master / bounce | project | `pipeline_run`, `pipeline_get_config_tool`, `pipeline_set_config_tool`, `pipeline_analyze_tool`, `set_envelope`, `render_final` | `podcast pipeline` | `podcast-pipeline-run` | yes |
 | History | project | `history_list`, `history_status_tool`, `history_diff_tool`, `history_restore_tool`, `history_snapshot_save_tool`, `history_snapshot_rename_tool`, +2 | `podcast history` | `podcast-history` | yes |
 | Play / audition | session | `play_transcript_query_tool`, `audition_context_tool`, `play_compose_tool`, `play_ab_tool`, `play_ab_wavs_tool`, `play_pending_preview_tool` | `podcast play` | `podcast-play-audition` | yes |

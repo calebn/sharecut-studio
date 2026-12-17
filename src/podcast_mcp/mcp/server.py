@@ -166,6 +166,7 @@ from podcast_mcp.mcp.tools.kits import (  # noqa: E402, F401
 from podcast_mcp.mcp.tools.pipeline import (  # noqa: E402, F401
     apply_ducking_tool,
     bounce_audio_tool,
+    cancel_export_tool,
     export_audio_tool,
     pipeline_analyze_tool,
     pipeline_get_config_tool,
@@ -213,6 +214,7 @@ from podcast_mcp.mcp.tools.review import (  # noqa: E402, F401
     select_session_take_tool,
     set_active_review_version_tool,
     skip_session_suggestion_tool,
+    update_listen_link_tool,
 )
 from podcast_mcp.mcp.tools.segments import (  # noqa: E402, F401
     segment_drift_tool,

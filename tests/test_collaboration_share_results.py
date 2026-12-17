@@ -172,7 +172,14 @@ def test_typeddict_required_and_optional_keys() -> None:
         }
     )
     assert ShareRegistryRow.__optional_keys__ == frozenset(
-        {"participant_id", "general_access", "require_sign_in", "follow_latest", "mcp_profile"}
+        {
+            "participant_id",
+            "general_access",
+            "require_sign_in",
+            "follow_latest",
+            "mcp_profile",
+            "deliver_listen",
+        }
     )
 
     assert ReviewActiveResult.__required_keys__ == frozenset({"active_version_id"})
@@ -285,6 +292,9 @@ def test_typeddict_required_and_optional_keys() -> None:
             "require_sign_in",
             "follow_latest",
             "mcp_profile",
+            "deliver_listen",
+            "tracked",
+            "older",
             "warnings",
         }
     )

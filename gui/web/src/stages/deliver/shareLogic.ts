@@ -174,6 +174,17 @@ const REFRESH_MIX_MESSAGES: ReadonlyMap<string, string> = new Map([
 const STALE_MASTER_MESSAGE =
   "The mastered mix is out of date. Export a new master before creating a review link.";
 
+const LISTEN_REFUSAL_BY_CODE: ReadonlyMap<string, string> = new Map([
+  ["no_export", "Export the episode first, then make the link."],
+  [
+    "stale_export",
+    "The export needs redoing. Export again, then make the link.",
+  ],
+  ["export_running", "Wait for the export to finish, then make the link."],
+  ["frozen_review_view_unavailable", "This published version isn't available."],
+  ["listen_conflicts", "This episode already has a listen link."],
+]);
+
 /** What a failed create means: Refresh mix will fix it, only an export will, or it is just an error. */
 export function createRecoveryOf(
   err: unknown,
@@ -187,6 +198,8 @@ export function createRecoveryOf(
     if (err.code === "stale_master") {
       return { kind: "stale_master", message: STALE_MASTER_MESSAGE };
     }
+    const listen = LISTEN_REFUSAL_BY_CODE.get(err.code);
+    if (listen) return { kind: "stale_master", message: listen };
   }
   return { kind: "error" };
 }
@@ -295,6 +308,7 @@ export type ShareOptions = {
   /** One action runs at a time; the buttons wait. */
   busy: boolean;
   creatingReview?: boolean;
+  listenAction?: "making" | "updating" | null;
   recovery: ShareCreateRecovery;
   /** The choices of the create that needs Refresh mix. */
   refreshFor: { choices: ShareChoices; listen: boolean } | null;
@@ -335,6 +349,10 @@ export type ShareOptions = {
   ) => void;
   /** `false` when the press was ignored (an earlier end's Undo is still open). `focus` is where Undo returns focus. */
   onStop: (token: string, focus?: () => HTMLElement | null) => boolean | void;
+  onUpdateListen?: (
+    token: string,
+    options?: { openBench?: boolean; focusReturn?: () => HTMLElement | null },
+  ) => boolean | void;
   onCreateRecord: () => void;
   onReplaceInvite: (sourceToken: string) => void;
   onEndRoom: (

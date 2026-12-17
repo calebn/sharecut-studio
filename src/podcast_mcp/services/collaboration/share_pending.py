@@ -23,6 +23,7 @@ from podcast_mcp.services.collaboration.review_shares import (
     effective_review_version_id,
     list_shares,
     mark_shares_pending,
+    repair_listen_sidecar,
     settle_shares_pending,
     sidecar_share,
 )
@@ -164,9 +165,12 @@ def _settle_sidecar(ws: ProjectWorkspace, share_ids: Sequence[str], *, restored:
 
 
 def sweep(ws: ProjectWorkspace, *, now: datetime | None = None) -> int:
-    """Heal crash states, then finalize every due group of this workspace. Returns groups done."""
-    reconcile(ws, now=now or utc_now())
-    claimed = get_share_registry().claim_due(now=now, project_workspace=workspace_key(ws))
+    """Heal crash states, then finalize every due group and repin window of this workspace."""
+    moment = now or utc_now()
+    reconcile(ws, now=moment)
+    registry = get_share_registry()
+    registry.sweep_repins(project_workspace=workspace_key(ws), now=moment)
+    claimed = registry.claim_due(now=now, project_workspace=workspace_key(ws))
     return _finalize_all(ws, claimed)
 
 
@@ -189,9 +193,12 @@ def reconcile(ws: ProjectWorkspace, *, now: datetime) -> None:
     """Make the sidecar agree with the registry after a crash between the two writes."""
     key = workspace_key(ws)
     registry = get_share_registry()
+    workspace = ws.project.workspace_path()
+    active_rows = registry.list_active_for_workspace(key)
+    repair_listen_sidecar(workspace, active_rows)
     sidecar = {str(row.get("id")): row for row in list_shares(ws.project)}
     pending = registry.list_pending(key)
-    active_ids = {str(row["id"]) for row in registry.list_active_for_workspace(key)}
+    active_ids = {str(row["id"]) for row in active_rows}
     _reflag_unmarked(ws, pending, sidecar, now)
     pending_ids = {str(p["id"]) for p in pending}
     flagged = [

@@ -27,6 +27,7 @@ from podcast_mcp.models.episode import EpisodeProject, ExactRangeTarget
 from podcast_mcp.models.history import HISTORY_ROOT_ID, StepOwners
 from podcast_mcp.project.io import EPISODE_PROJECT_FILENAME, adopt_retired_entry_file, open_project
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration import listen_link as _ll
 from podcast_mcp.services.collaboration import share_pending
 from podcast_mcp.services.collaboration import share_results as _sr
 from podcast_mcp.services.collaboration.frozen_view import (
@@ -70,7 +71,6 @@ from podcast_mcp.services.collaboration.share_capabilities import (
     guest_reads_transcript_words,
     has_capability,
     is_live_record_role,
-    is_recovery_record_role,
     record_capabilities_for_role,
     review_role_for_capabilities,
     share_author,
@@ -290,6 +290,7 @@ def present_share(
     public_base_url: str | None = None,
     version_label: str | None = None,
     invite_closed: bool | None = None,
+    older: bool | None = None,
 ) -> _sr.PresentedShare:
     """Add host-facing url / role fields to a sidecar or create row."""
     base = (public_base_url or _DEFAULT_SHARE_ORIGIN).rstrip("/")
@@ -298,6 +299,7 @@ def present_share(
     cap_list = caps if isinstance(caps, list) else None
     kind = str(row.get("kind") or SHARE_KIND_REVIEW)
     prefix = "rec" if kind == SHARE_KIND_RECORD else "r"
+    tracked = kind == SHARE_KIND_REVIEW and bool(row.get("deliver_listen"))
     presented = {
         **row,
         "url": f"{base}/{prefix}/{token}" if token else None,
@@ -313,6 +315,8 @@ def present_share(
         ),
         "usable": share_is_usable(row),
         "invite_closed": invite_closed,
+        "tracked": tracked,
+        "older": bool(older) if tracked and older is not None else False,
     }
     presented.pop("project_workspace", None)
     presented.pop("room_not_restorable", None)
@@ -397,98 +401,55 @@ class ShareService:
             mcp_profile=mcp_profile,
         )
         register_share_globally(row)
-        try:
-            upload_review_version_to_object_store(self.ws, review_version_id)
-        except Exception:
-            log.warning(
-                "object storage upload failed for review version %s; guests will stream locally",
-                review_version_id,
-                exc_info=True,
-            )
-        if has_capability(row.get("capabilities"), CAP_VIEW):
-            try:
-                from podcast_mcp.services.media import ensure_and_upload_all_proxies
-
-                ensure_and_upload_all_proxies(self.ws)
-            except Exception:
-                log.warning(
-                    "Proxy ensure/upload failed for share; guests may fall back to WAV",
-                    exc_info=True,
-                )
+        self._upload_listen_media(row, review_version_id)
         ver = get_version(self.ws.project, review_version_id)
         presented = present_share(row, public_base_url=public_base_url, version_label=ver.label)
-        warnings = [*self._object_store_warnings(row, public_base_url), *online_sharing_warnings()]
+        warnings = [*self._object_store_warnings(row, public_base_url), *self._online_warnings()]
         if warnings:
             presented["warnings"] = warnings
         return presented
 
+    def _online_warnings(self) -> list[_sr.ShareWarning]:
+        return online_sharing_warnings()
+
+    def _upload_listen_media(self, row: Mapping[str, Any], review_version_id: str) -> None:
+        from podcast_mcp.services.collaboration.listen_link import upload_listen_media
+
+        upload_listen_media(self.ws, dict(row), review_version_id)
+
     def _object_store_warnings(
         self, row: Mapping[str, Any], public_base_url: str | None
     ) -> list[_sr.ShareWarning]:
-        """Warn when a live review link's proxy chunks are blocked by bucket CORS."""
-        if not has_capability(row.get("capabilities"), CAP_VIEW):
-            return []
-        try:
-            from podcast_mcp.services.collaboration.share_page import share_public_origin
-            from podcast_mcp.services.media import (
-                cached_guest_cors,
-                cors_blocked_message,
-                cors_rule,
-                presigned_proxy_urls,
-            )
-            from podcast_mcp.util.tracks import dialogue_track_ids
+        from podcast_mcp.services.collaboration.listen_link import object_store_warnings_for_share
 
-            self.ws.reload()
-            served_row = {**row, "review_version_id": self._served_version_id(row)}
-            if frozen_snapshot_for(served_row, self.ws) is not None:
-                return []
-            origin = share_public_origin(public_base_url)
-            for tid in dialogue_track_ids(self.ws.project):
-                urls = presigned_proxy_urls(self.ws.project, tid, expires_at=row.get("expires_at"))
-                if not urls:
-                    continue
-                probe = cached_guest_cors(urls[0], origin)
-                if not probe.blocked:
-                    return []
-                return [
-                    {
-                        "code": "object_store_cors",
-                        "message": cors_blocked_message(origin),
-                        "origin": origin,
-                        "rule": cors_rule(origin),
-                    }
-                ]
-        except Exception:
-            log.debug("object-store CORS check failed; skipping warning", exc_info=True)
-        return []
+        return cast(
+            list[_sr.ShareWarning],
+            object_store_warnings_for_share(
+                self.ws, dict(row), public_base_url, self._served_version_id(row)
+            ),
+        )
 
     def list(self) -> list[dict[str, Any]]:
         self.sweep_pending()
         return list_shares(self.ws.project)
 
-    def list_presented(self, *, public_base_url: str | None = None) -> Sequence[_sr.PresentedShare]:
-        from podcast_mcp.services.collaboration.review_versions import list_versions
-
+    def list_presented(
+        self,
+        *,
+        public_base_url: str | None = None,
+        tracked: bool | None = None,
+        older: bool | None = None,
+    ) -> Sequence[_sr.PresentedShare]:
         self.sweep_pending()
-        labels = {v.id: v.label for v in list_versions(self.ws.project)}
-        presented: list[_sr.PresentedShare] = []
-        for row in list_shares(self.ws.project):
-            if not row.get("token"):
-                # Revoked or demoted: the registry no longer holds a link for it.
-                continue
-            kind = str(row.get("kind") or SHARE_KIND_REVIEW)
-            if kind == SHARE_KIND_RECORD and is_recovery_record_role(row.get("role")):
-                continue
-            label = labels.get(self._served_version_id(row)) if kind == SHARE_KIND_REVIEW else None
-            presented.append(
-                present_share(
-                    row,
-                    public_base_url=public_base_url,
-                    version_label=label,
-                    invite_closed=(self._invite_closed(row) if kind == SHARE_KIND_RECORD else None),
-                )
-            )
-        return presented
+        return _ll.present_share_rows(
+            self.ws,
+            public_base_url=public_base_url,
+            tracked=tracked,
+            older=older,
+            invite_closed=self._invite_closed,
+            served_version_id=self._served_version_id,
+            rows=list_shares(self.ws.project),
+        )
 
     def _served_version_id(self, row: Mapping[str, Any]) -> str:
         return effective_review_version_id(self.ws.project, row)
@@ -515,20 +476,51 @@ class ShareService:
         review_version_id: str | None = None,
         freeze: bool = False,
         public_base_url: str | None = None,
+        listen: bool = False,
+        export_running: bool | None = None,
     ) -> _sr.PresentedShare:
-        """Mint a link share from a review role; publish a mix when none exists.
-
-        The link follows the active version unless ``review_version_id`` names one
-        or ``freeze`` pins it to the version it starts on.
-        """
+        """Mint a link share from a review role (or tracked Deliver Listen link when *listen*)."""
         caps = capabilities_for_role(role, with_mcp=with_mcp)
         with _create_for_host_lock:
+            if listen:
+                return _ll.create_listen_link(
+                    self.ws, public_base_url=public_base_url, export_running=export_running
+                )
             return self.create(
                 review_version_id=self.resolve_start_version(review_version_id),
                 public_base_url=public_base_url,
                 capabilities=caps,
                 follow_latest=not (review_version_id or freeze),
                 mcp_profile=mcp_profile,
+            )
+
+    def update_listen_link(
+        self,
+        token: str,
+        *,
+        version_id: str | None = None,
+        restorable_for: float = 10.0,
+        public_base_url: str | None = None,
+        export_running: bool | None = None,
+        now: datetime | None = None,
+    ) -> Any:
+        with _create_for_host_lock:
+            return _ll.update_listen_link(
+                self.ws,
+                token,
+                version_id=version_id,
+                restorable_for=restorable_for,
+                public_base_url=public_base_url,
+                export_running=export_running,
+                now=now,
+            )
+
+    def undo_listen_link_update(
+        self, token: str, *, public_base_url: str | None = None, now: datetime | None = None
+    ) -> Any:
+        with _create_for_host_lock:
+            return _ll.undo_listen_link_update(
+                self.ws, token, public_base_url=public_base_url, now=now
             )
 
     def resolve_start_version(self, review_version_id: str | None = None) -> str:
@@ -1198,7 +1190,7 @@ class ShareService:
                         stopped["restorable_until"] = until
                     return stopped
                 if is_review:
-                    return self._park_share(token, restorable_for, now)
+                    return self._park_share(token, restorable_for, now, list(rows))
             elif parked is not None:
                 if is_review:
                     parked = share_pending.pending_row(self.ws, token)
@@ -1217,7 +1209,7 @@ class ShareService:
                     role = None if row.get("role") is None else str(row["role"])
                     version_id = self._served_version_id(row) or None
                     break
-            if revoke_share(self.ws.project, token):
+            if _ll.revoke_tracked_group(self.ws.project, token, rows, revoke_fn=revoke_share):
                 if kind == SHARE_KIND_REVIEW:
                     share_pending.delete_review_effects(self.ws, [version_id or ""])
                 elif kind == SHARE_KIND_RECORD and is_live_record_role(role):
@@ -1228,8 +1220,17 @@ class ShareService:
                 raise KeyError("share not found")
             return stopped
 
-    def _park_share(self, token: str, window: float, now: datetime | None) -> _sr.RevokedShare:
-        pending = share_pending.park(self.ws, [token], group_id=token, window_sec=window, now=now)
+    def _park_share(
+        self,
+        token: str,
+        window: float,
+        now: datetime | None,
+        rows: Sequence[Mapping[str, Any]] | None = None,
+    ) -> _sr.RevokedShare:
+        tokens = _ll.tracked_revoke_tokens(
+            self.ws.project, token, rows or list_shares(self.ws.project)
+        )
+        pending = share_pending.park(self.ws, tokens, group_id=token, window_sec=window, now=now)
         if not pending:
             raise KeyError("share not found")
         self._arm_sweep_timer(window)
@@ -2623,7 +2624,6 @@ def resolve_share_audio_redirect(token: str) -> str | None:
     """Ensure object storage upload (lazy) and return a presigned URL when available."""
     from podcast_mcp.services.media import (
         presigned_review_audio_url,
-        upload_review_version_to_object_store,
     )
 
     row, ws = open_share_workspace(token)

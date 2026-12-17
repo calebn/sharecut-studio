@@ -432,9 +432,10 @@ podcast pipeline export-audio --project episode.sharecut
 podcast pipeline export-audio --project episode.sharecut \
   --formats '[{"ext":"opus","codec":"libopus","bitrate_kbps":96}]'
 podcast pipeline export-audio --project episode.sharecut --formats '[{"ext":"m4a"}]'
+podcast pipeline export-audio --project episode.sharecut --target streaming
 ```
 
-MCP: `export_audio_tool` with optional `formats` (same array shape).
+MCP: `export_audio_tool` with optional `formats` (same array shape) and optional `target` (named variant loudness target; refused with `export_range_target_conflict` if combined with `start_s`/`end_s`). Cancel running exports in Studio via `cancel_export_tool` on the host MCP (answers `{"cancelled": true, "job_ids": [...]}` or `{"cancelled": false}` when idle, or raises `export_running_elsewhere` when an external process holds `artifacts/exporting/`).
 
 Both print `{"paths": [...], "master": {...}}`: the written files and `master_qc.json`, so the configured `target_integrated_lufs` / `target_true_peak_db` sit next to what the master measured.
 

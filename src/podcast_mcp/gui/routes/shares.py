@@ -8,6 +8,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 
 from podcast_mcp.gui.response_schemas import (
+    HostListenUndoResponse,
+    HostListenUpdateResponse,
     HostRecordRoomResponse,
     HostShareResponse,
     HostSharesListResponse,
@@ -18,6 +20,8 @@ from podcast_mcp.gui.routes.deps import (
     resolve_project,
 )
 from podcast_mcp.gui.schemas import (
+    ListenUndoRequest,
+    ListenUpdateRequest,
     RecordInviteReplaceRequest,
     RecordRoomCreateRequest,
     RecordRoomRestoreRequest,
@@ -32,7 +36,9 @@ from podcast_mcp.gui.schemas import (
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
+    ListenConflictsError,
     MixUnavailableError,
+    NotListenLinkError,
     RecordRoomConflictError,
     RecordStaleLinksError,
     RestoreWindowClosedError,
@@ -41,6 +47,7 @@ from podcast_mcp.services.collaboration import (
     share_public_origin,
 )
 from podcast_mcp.services.record import RecordLandingError, RecordStateError
+from podcast_mcp.util.coded_error import CodedError, CodedValueError
 
 router = APIRouter()
 
@@ -59,10 +66,27 @@ def _restore_ms(restorable_until: str | None) -> int | None:
 
 
 def _restore_refusal(
-    exc: RestoreWindowClosedError | ShareExpiredError | RecordRoomConflictError,
+    exc: RestoreWindowClosedError
+    | ShareExpiredError
+    | RecordRoomConflictError
+    | ListenConflictsError,
 ) -> HTTPException:
-    status = 409 if isinstance(exc, RecordRoomConflictError) else 410
+    status = 409 if isinstance(exc, (RecordRoomConflictError, ListenConflictsError)) else 410
     return coded_http_error(status, str(exc), code=exc.code)
+
+
+def _listen_error(exc: CodedError | CodedValueError | ValueError) -> HTTPException:
+    code = getattr(exc, "code", None)
+    if code in {
+        "no_export",
+        "stale_export",
+        "export_running",
+        "listen_conflicts",
+        "not_listen_link",
+        "frozen_review_view_unavailable",
+    }:
+        return coded_http_error(409, str(exc), code=str(code))
+    return coded_exception_error(400, exc, code=str(code or "share_create_invalid"))
 
 
 @router.get(
@@ -73,12 +97,20 @@ def _restore_refusal(
 def list_host_shares(
     path: str,
     request: Request,
+    tracked: bool | None = None,
+    older: bool | None = None,
 ) -> dict[str, Any]:
     project_path = resolve_project(path, request)
     ws = ProjectWorkspace.open(project_path)
     origin = _origin(request)
+    service = ShareService(ws)
+    shares = (
+        service.list_presented(public_base_url=origin)
+        if tracked is None and older is None
+        else service.list_presented(public_base_url=origin, tracked=tracked, older=older)
+    )
     return {
-        "shares": ShareService(ws).list_presented(public_base_url=origin),
+        "shares": shares,
         "public_origin": origin,
     }
 
@@ -95,17 +127,22 @@ def create_host_share(
     project_path = resolve_project(body.path, request)
     ws = ProjectWorkspace.open(project_path)
     origin = _origin(request)
+    kwargs: dict[str, Any] = {
+        "role": body.role,
+        "with_mcp": body.with_mcp,
+        "mcp_profile": body.mcp_profile,
+        "review_version_id": body.review_version_id,
+        "freeze": body.freeze,
+        "public_base_url": origin,
+    }
+    if body.listen:
+        kwargs["listen"] = True
     try:
-        share = ShareService(ws).create_for_host(
-            role=body.role,
-            with_mcp=body.with_mcp,
-            mcp_profile=body.mcp_profile,
-            review_version_id=body.review_version_id,
-            freeze=body.freeze,
-            public_base_url=origin,
-        )
+        share = ShareService(ws).create_for_host(**kwargs)
     except MixUnavailableError as exc:
         raise coded_http_error(409, str(exc), code=exc.code) from exc
+    except (CodedValueError, CodedError) as exc:
+        raise _listen_error(exc) from exc
     except ValueError as exc:
         raise coded_exception_error(400, exc, code="share_create_invalid") from exc
     except KeyError as exc:
@@ -152,11 +189,63 @@ def restore_host_share(
     ws = ProjectWorkspace.open(project_path)
     try:
         out = ShareService(ws).restore(share_token)
-    except (RestoreWindowClosedError, ShareExpiredError) as exc:
+    except (RestoreWindowClosedError, ShareExpiredError, ListenConflictsError) as exc:
         raise _restore_refusal(exc) from exc
     except KeyError as exc:
         raise coded_exception_error(404, exc, code="share_not_found") from exc
     return ShareRestoreResponse(restored=out["restored"], token=out["token"])
+
+
+@router.post(
+    "/api/shares/{share_token}/listen-update",
+    response_model=HostListenUpdateResponse,
+    response_model_exclude_unset=True,
+)
+def update_host_listen_link(
+    share_token: str,
+    body: ListenUpdateRequest,
+    request: Request,
+) -> dict[str, Any]:
+    project_path = resolve_project(body.path, request)
+    ws = ProjectWorkspace.open(project_path)
+    origin = _origin(request)
+    try:
+        out = ShareService(ws).update_listen_link(
+            share_token,
+            restorable_for=RESTORABLE_REVOKE_SEC if body.restorable else 0.0,
+            public_base_url=origin,
+        )
+    except KeyError as exc:
+        raise coded_exception_error(404, exc, code="share_not_found") from exc
+    except (CodedValueError, CodedError) as exc:
+        raise _listen_error(exc) from exc
+    except ValueError as exc:
+        raise coded_exception_error(400, exc, code="share_update_invalid") from exc
+    until = out.get("restorable_until")
+    return {**out, "restore_ms": _restore_ms(until)}
+
+
+@router.post(
+    "/api/shares/{share_token}/listen-undo",
+    response_model=HostListenUndoResponse,
+    response_model_exclude_unset=True,
+)
+def undo_host_listen_link(
+    share_token: str,
+    body: ListenUndoRequest,
+    request: Request,
+) -> dict[str, Any]:
+    project_path = resolve_project(body.path, request)
+    ws = ProjectWorkspace.open(project_path)
+    origin = _origin(request)
+    try:
+        return ShareService(ws).undo_listen_link_update(share_token, public_base_url=origin)
+    except RestoreWindowClosedError as exc:
+        raise _restore_refusal(exc) from exc
+    except KeyError as exc:
+        raise coded_exception_error(404, exc, code="share_not_found") from exc
+    except NotListenLinkError as exc:
+        raise _listen_error(exc) from exc
 
 
 @router.post(

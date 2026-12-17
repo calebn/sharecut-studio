@@ -70,7 +70,7 @@ from podcast_mcp.util.coded_error import (
     CodedPermissionError,
     CodedValueError,
 )
-from podcast_mcp.util.export_marker import merge_base_marker
+from podcast_mcp.util.export_marker import export_marker, merge_base_marker
 from podcast_mcp.util.model_missing import ModelMissing
 from podcast_mcp.util.owned_stage import owned_stage_supported
 from podcast_mcp.util.progress import (
@@ -619,6 +619,7 @@ class PipelineService:
                 prefer_parent=True,
             ) as prog,
             merge_base_marker(self.ws.project),
+            export_marker(self.ws.project),
         ):
             with render_lock(self.ws.project, cancel_check=cancel_check):
                 # Checkpoint after the wait: a render that held the lock may have committed

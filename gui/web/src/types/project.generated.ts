@@ -230,6 +230,15 @@ export interface KitSaveRequest {
   expected_content_sha256?: string | null;
 }
 
+export interface ListenUndoRequest {
+  path: string;
+}
+
+export interface ListenUpdateRequest {
+  path: string;
+  restorable?: boolean;
+}
+
 export interface PipelineAnalyzeRequest {
   path: string;
   apply?: boolean;
@@ -395,6 +404,7 @@ export interface ShareCreateRequest {
   mcp_profile?: string | null;
   review_version_id?: string | null;
   freeze?: boolean;
+  listen?: boolean;
 }
 
 export interface ShareRestoreRequest {

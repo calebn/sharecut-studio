@@ -5,6 +5,7 @@ import {
   useLayoutEffect,
   useRef,
 } from "react";
+import type { DeliverExportStatus } from "../../api";
 import { formatBytes, ModelNeedRow, useModelNeedFocus } from "../../models";
 import { ScrubField } from "../../system/ScrubField";
 import { Skeleton } from "../../system/Skeleton";
@@ -32,11 +33,19 @@ import {
   exportBlocker,
   FORMATS,
   type FormatId,
-  LOUDNESS,
   partSeconds,
   plural,
   staleTitle,
 } from "./deliverLogic";
+import { EpisodeLoudness } from "./EpisodeLoudness";
+import { formatLufsValue } from "./outputLogic";
+
+function formatDbValue(db: number): string {
+  const abs = Math.abs(db);
+  const num = Number.isInteger(abs) ? String(abs) : abs.toFixed(1);
+  return `${db < 0 ? "−" : ""}${num} dB`;
+}
+
 import { ExportButton } from "./ExportButton";
 import { ExportedFiles } from "./ExportedFiles";
 import { InThisExport, type InThisExportProps } from "./InThisExport";
@@ -66,6 +75,8 @@ type Props = {
   onChangeFolder?: () => void;
   onExport: () => void;
   onCancel?: () => void;
+  exportStatus?: DeliverExportStatus | null;
+  onFixPeaks?: () => void;
   focusPartInSeq?: number;
   onFocusPartInHandled?: () => void;
   manifest?: InThisExportProps;
@@ -90,6 +101,8 @@ export function EpisodeFile({
   onChangeFolder,
   onExport,
   onCancel,
+  exportStatus = null,
+  onFixPeaks,
   focusPartInSeq = 0,
   onFocusPartInHandled,
   manifest,
@@ -198,29 +211,6 @@ export function EpisodeFile({
         ? settings.formats.filter((f) => f !== id)
         : [...settings.formats, id],
     });
-  const loudnessButtons =
-    options.loudness === false
-      ? null
-      : LOUDNESS.map((entry) => (
-          <ToggleButton
-            key={entry.id}
-            quiet
-            pressed={
-              (hostedLoudness ? hostedLoudness.choice : settings.loudness) ===
-              entry.id
-            }
-            onClick={() =>
-              hostedLoudness
-                ? hostedLoudness.onChoice(entry.id)
-                : onSettings({ ...settings, loudness: entry.id })
-            }
-          >
-            {entry.label}
-            <span className="sys-mono dv-chip-size">
-              {String(entry.lufs).replace("-", "−")}
-            </span>
-          </ToggleButton>
-        ));
   const captionNote = (
     <p className="dv-note" id={loudnessNote}>
       {note}
@@ -305,46 +295,16 @@ export function EpisodeFile({
           message={`Export settings did not load: ${options.settingsError}. Export uses this project's saved formats.`}
         />
       ) : null}
-      {hideSettings || hostedLoudness ? null : (
-        <>
-          {captionNote}
-          {projectLoudnessNote}
-        </>
-      )}
-      {!hideSettings &&
-      options.loudness !== false &&
-      (hostedLoudness ? !options.loading : !options.loudnessNote) ? (
-        <div className="dv-field">
-          <span className="dv-field-label">Loudness</span>
-          {hostedLoudness ? (
-            <div
-              className="dv-chips"
-              role="group"
-              aria-label="Loudness"
-              aria-describedby={loudnessNote}
-            >
-              <ToggleButton
-                quiet
-                pressed={hostedLoudness.choice === null}
-                onClick={() => hostedLoudness.onChoice(null)}
-              >
-                Project default
-              </ToggleButton>
-              {loudnessButtons}
-            </div>
-          ) : (
-            <SegmentedControl label="Loudness">
-              {loudnessButtons}
-            </SegmentedControl>
-          )}
-        </div>
-      ) : null}
-      {!hideSettings && hostedLoudness ? (
-        <>
-          {projectLoudnessNote}
-          {captionNote}
-        </>
-      ) : null}
+      {!hideSettings && options.loudness !== false ? captionNote : null}
+      <EpisodeLoudness
+        settings={settings}
+        hostedLoudness={hostedLoudness}
+        partMode={part !== null}
+        options={options}
+        loudnessNoteId={loudnessNote}
+        projectLoudnessNote={projectLoudnessNote}
+        onSettings={onSettings}
+      />
 
       {hideSettings || options.range === false ? null : (
         <>
@@ -537,13 +497,29 @@ export function EpisodeFile({
           }
         />
       ) : null}
+      {exportStatus?.marker_only_exporting &&
+      exportState.phase !== "running" ? (
+        <div className="dv-section">
+          <StatusRow
+            state="running"
+            title="Exporting"
+            detail="An export is running in another window."
+          />
+        </div>
+      ) : null}
       {exportState.phase === "stale" ? (
         <StatusRow
           state="needs-you"
-          title={staleTitle(exportState, {
-            namedFiles: Boolean(namedFiles),
-            loudnessChoice: hostedLoudness?.choice,
-          })}
+          title={(() => {
+            const base = staleTitle(exportState, {
+              namedFiles: Boolean(namedFiles),
+              loudnessChoice: hostedLoudness?.choice,
+            });
+            const changed = exportStatus?.master_qc?.loudness_changed_lufs;
+            return changed != null
+              ? `${base} · loudness changed to ${formatLufsValue(changed)}`
+              : base;
+          })()}
           detail={exportState.summary ?? `Last export ${exportState.when}`}
           action={{
             label: "Export again",
@@ -552,6 +528,45 @@ export function EpisodeFile({
             focusKey: "export:stale-rerun",
             focusThen: "export:cancel export:primary export:run",
           }}
+        />
+      ) : null}
+      {exportState.phase !== "running" &&
+      exportState.phase !== "failed" &&
+      exportState.phase !== "confirming" &&
+      exportState.phase !== "needs-model" &&
+      exportStatus?.currency === "needs_redoing" ? (
+        <StatusRow
+          state="needs-you"
+          title={
+            exportStatus.master_qc?.too_loud
+              ? "Too loud in places"
+              : "Export needs redoing"
+          }
+          detail="Export again so the episode files are complete."
+          action={{
+            label: "Export again",
+            onAction: onExport,
+            disabledReason: blocker,
+            focusKey: "export:needs-redo",
+          }}
+        />
+      ) : null}
+      {exportStatus?.master_qc?.too_loud &&
+      exportStatus.master_qc.measured_true_peak_db != null &&
+      exportStatus.master_qc.target_true_peak_db != null ? (
+        <StatusRow
+          state="needs-you"
+          title="Too loud in places"
+          detail={`Loudest point ${formatDbValue(exportStatus.master_qc.measured_true_peak_db)}, over the ${formatDbValue(exportStatus.master_qc.target_true_peak_db)} limit`}
+          action={
+            onFixPeaks
+              ? {
+                  label: "Fix",
+                  name: "Fix loudest point",
+                  onAction: onFixPeaks,
+                }
+              : undefined
+          }
         />
       ) : null}
       {exportState.phase === "done" || exportState.phase === "unconfirmed" ? (
