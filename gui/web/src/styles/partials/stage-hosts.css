@@ -232,6 +232,13 @@
   flex: none;
 }
 
+.stage-host-record-asks {
+  flex: none;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
 .stage-host-record-notices:not(:empty) {
   display: flex;
   flex-direction: column;
