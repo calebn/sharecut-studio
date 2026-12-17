@@ -5109,6 +5109,32 @@
       }
     },
     {
+      "id": "daw.feed.groundedCopy",
+      "label": "Grounded show notes",
+      "effect": "project",
+      "service": "GroundedCopyService (list / propose / check / decide); pending proposals live in artifacts/deliver/grounded_copy.json and feed notes_html / clip export sidecars once accepted without overwriting pinned text",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast feed copy",
+        "mcp": [
+          "list_grounded_copy_tool",
+          "propose_grounded_copy_tool",
+          "decide_grounded_copy_tool"
+        ],
+        "skill": "podcast-show-notes"
+      },
+      "omit": {
+        "keyboard_reason": "CLI, MCP and skill workflow (Deliver stage review UI lands in #4459 Slice 2); no keyboard command"
+      },
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
       "id": "daw.deliver.status",
       "label": "Read Deliver status",
       "effect": "view",

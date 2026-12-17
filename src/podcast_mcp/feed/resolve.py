@@ -427,7 +427,7 @@ def resolve(inputs: FeedInputs, pins: Mapping[str, Pin]) -> FeedView:
         findings=[],
         file="none",
     )
-    notes = notes_html(view)
+    notes = notes_html(view, bullets=inputs.show_note_bullets)
     findings.extend(_notes_length_findings(notes))
     findings.sort(key=lambda f: _SEVERITY_RANK[f.severity])
     view = view.model_copy(update={"notes_html": notes, "findings": findings})

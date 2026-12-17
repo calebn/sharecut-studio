@@ -489,6 +489,9 @@ def export_social_clips(
     id_set = set(ids) if ids else None
     stems: set[str] = set()
 
+    from podcast_mcp.feed.grounded_copy_store import read_accepted_clip_copy_by_clip_id
+
+    accepted_copy = read_accepted_clip_copy_by_clip_id(project.workspace_path())
     try:
         for clip in project.social_clip_candidates:
             if id_set and clip.id not in id_set:
@@ -509,6 +512,16 @@ def export_social_clips(
             publish_completed_file(staged, wav_out)
             clip.exported_path = str(wav_out.relative_to(project.workspace_path()))
             sidecar = clip.model_dump()
+            copy = accepted_copy.get(clip.id)
+            if copy is not None:
+                sidecar["title_suggestion"] = copy.title
+                sidecar["caption_suggestion"] = copy.post
+                sidecar["accepted_copy"] = {
+                    "id": copy.id,
+                    "title": copy.title,
+                    "post": copy.post,
+                    "grounded": copy.grounded,
+                }
             sidecar["exported_wav"] = str(wav_out)
             write_text_atomic(json_out, json.dumps(sidecar, indent=2), creation_mode=0o644)
             exported.append({"id": clip.id, "wav": str(wav_out), "json": str(json_out)})

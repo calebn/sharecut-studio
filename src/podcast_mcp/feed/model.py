@@ -12,6 +12,7 @@ from typing import Annotated, Any, Generic, Literal, Protocol, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from podcast_mcp.feed.grounded_copy import ShowNoteEntry
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.feed import FieldValue, Pin, PinAuthor
 
@@ -354,3 +355,5 @@ class FeedInputs:
     show_problems: tuple[str, ...] = ()
     # Why the show this episode is linked to cannot be used, when its file is unreadable.
     show_unreadable: str | None = None
+    # Accepted transcript-grounded show-note bullets & link callouts (#4459).
+    show_note_bullets: tuple[ShowNoteEntry, ...] = ()

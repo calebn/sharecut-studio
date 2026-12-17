@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from mcp.server import MCPServer
 from pydantic import BeforeValidator
 
+from podcast_mcp.feed.grounded_copy import ProposalStatus
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import FeedService, FeedViewKind
+from podcast_mcp.services.document import FeedService, FeedViewKind, GroundedCopyService
 
 
 def _text(value: object) -> object:
@@ -88,7 +89,80 @@ def feed_write(project_path: str) -> str:
     )
 
 
+def list_grounded_copy_tool(
+    project_path: str,
+    status: ProposalStatus | None = None,
+    detect_callouts: bool = True,
+) -> str:
+    """List pending and decided transcript-grounded show-note bullets and approved-clip copy.
+
+    Also returns detected explicit 'link in the notes' callouts from the audible timeline
+    transcript, approved social clips ready for copy, and whether ``item.notes`` or
+    ``item.intro`` are currently pinned. Use this before ``propose_grounded_copy_tool``.
+    """
+    result = GroundedCopyService(ProjectWorkspace.open(project_path)).list_proposals(
+        status=status,
+        detect_callouts=detect_callouts,
+    )
+    return to_json(result)
+
+
+def propose_grounded_copy_tool(
+    project_path: str,
+    show_notes: list[dict[str, Any]] | None = None,
+    clip_copy: list[dict[str, Any]] | None = None,
+    include_detected_callouts: bool = True,
+    replace_pending: bool = False,
+) -> str:
+    """Propose transcript-grounded show-note bullets and/or copy for approved social clips.
+
+    Each item in ``show_notes`` is ``{"at_sec": <timeline_sec>, "text": "...", "kind": "bullet" | "link_callout", "source_quote": "..."}``.
+    Each item in ``clip_copy`` is ``{"clip_id": "<approved_clip_id>", "title": "...", "post": "..."}``.
+    Every proposal is checked against the audible timeline transcript and flags any unsupported
+    name, number, claim, or out-of-range timestamp. Proposals remain ``pending`` until the host
+    accepts them via ``decide_grounded_copy_tool`` and never overwrite pinned ``item.notes`` or
+    ``item.intro``.
+    """
+    result = GroundedCopyService(ProjectWorkspace.open(project_path)).propose(
+        show_notes=show_notes,
+        clip_copy=clip_copy,
+        include_detected_callouts=include_detected_callouts,
+        replace_pending=replace_pending,
+        author="agent",
+    )
+    return to_json(result)
+
+
+def decide_grounded_copy_tool(
+    project_path: str,
+    accept_ids: list[str] | None = None,
+    reject_ids: list[str] | None = None,
+    allow_ungrounded: bool = False,
+) -> str:
+    """Accept or reject pending grounded show-note bullets and approved-clip copy proposals.
+
+    Accepted show-note bullets feed ``feed_read(..., "notes_html")`` and ``feed_write`` without
+    overwriting pinned ``item.notes`` or ``item.intro``. Accepted clip copy updates the approved
+    clip's title and enriches exported clip JSON sidecars. Refuses ungrounded proposals unless
+    ``allow_ungrounded=True``.
+    """
+    result = GroundedCopyService(ProjectWorkspace.open(project_path)).decide(
+        accept_ids=accept_ids or (),
+        reject_ids=reject_ids or (),
+        allow_ungrounded=allow_ungrounded,
+    )
+    return to_json(result)
+
+
 def register(mcp: MCPServer) -> None:
-    """Register the podcast listing tools on the MCP server."""
-    for fn in (feed_read, feed_set, feed_unset, feed_write):
+    """Register the podcast listing and grounded-copy tools on the MCP server."""
+    for fn in (
+        feed_read,
+        feed_set,
+        feed_unset,
+        feed_write,
+        list_grounded_copy_tool,
+        propose_grounded_copy_tool,
+        decide_grounded_copy_tool,
+    ):
         mcp.tool()(fn)

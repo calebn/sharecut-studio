@@ -125,6 +125,7 @@ if TYPE_CHECKING:
         build_golden_ear,
         score_golden_ear,
     )
+    from podcast_mcp.services.document.grounded_copy import GroundedCopyService
     from podcast_mcp.services.document.history import (
         HISTORY_RERENDER_ERRORS,
         HistoryService,
@@ -379,6 +380,7 @@ __all__ = [
     "FillRoomToneApplied",
     "FillRoomToneUnchanged",
     "GateOverreach",
+    "GroundedCopyService",
     "HistoryDiffResult",
     "HistoryListResult",
     "HistoryMoveRerenderedResult",
@@ -611,6 +613,7 @@ _MODULE_BY_NAME = {
     "chapter_update_for": "update_chapter",
     "FeedFieldPinResult": "feed_results",
     "FeedService": "feed",
+    "GroundedCopyService": "grounded_copy",
     "FeedViewKind": "feed",
     "FillRoomToneApplied": "fill_room_tone_results",
     "FillRoomToneUnchanged": "fill_room_tone_results",

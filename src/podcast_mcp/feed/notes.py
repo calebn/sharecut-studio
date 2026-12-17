@@ -7,6 +7,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from podcast_mcp.feed.grounded_copy import ShowNoteEntry
 from podcast_mcp.feed.model import (
     TRANSCRIPT_FORMAT_BY_EXTENSION,
     Credit,
@@ -59,13 +60,22 @@ class NotesParts:
     chapters: Sequence[FeedChapter]
     credits: Sequence[Credit]
     transcript_href: str | None
+    bullets: Sequence[ShowNoteEntry] = ()
 
 
 def compose_notes(parts: NotesParts) -> str:
-    """The intro with live chapters, credits and a transcript link. Nothing here is stored."""
+    """The intro with accepted highlights/links, live chapters, credits and a transcript link."""
     blocks: list[str] = []
     if parts.intro:
         blocks.append(f"<p>{_text(parts.intro)}</p>")
+    highlights = [b for b in parts.bullets if b.kind == "bullet"]
+    if highlights:
+        items = "".join(f"<li>{clock(b.at)} {_text(b.text)}</li>" for b in highlights)
+        blocks.append(f"<p>Highlights</p><ul>{items}</ul>")
+    links = [b for b in parts.bullets if b.kind == "link_callout"]
+    if links:
+        items = "".join(f"<li>{clock(b.at)} {_text(b.text)}</li>" for b in links)
+        blocks.append(f"<p>Links mentioned</p><ul>{items}</ul>")
     if parts.chapters:
         items = "".join(f"<li>{clock(c.at)} {_text(c.title)}</li>" for c in parts.chapters)
         blocks.append(f"<p>Chapters</p><ol>{items}</ol>")
@@ -83,7 +93,7 @@ def pinned_notes_html(text: str) -> str:
     return "".join(f"<p>{_text(line)}</p>" for line in text.splitlines() if line.strip())
 
 
-def notes_html(view: FeedView) -> str:
+def notes_html(view: FeedView, *, bullets: Sequence[ShowNoteEntry] = ()) -> str:
     """The notes a view carries: the pinned text, or the composition of its own facts."""
     pinned = view.item.get(NOTES_KEY)
     if pinned is not None and isinstance(pinned.value, str):
@@ -103,5 +113,6 @@ def notes_html(view: FeedView) -> str:
                 audio.file if isinstance(audio, Measured) else None,
                 view.sections.transcripts.value or (),
             ),
+            bullets=bullets,
         )
     )

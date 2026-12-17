@@ -19,7 +19,7 @@ documentation annotation, not the runtime share gate.
 
 > **Auto-generated** from [`contracts/capabilities.manifest.json`](https://github.com/calebn/sharecut-studio/blob/main/contracts/capabilities.manifest.json). Do not edit by hand — run `make schema-export`.
 
-**188** capabilities · **152** ShareCut Studio commands · **76** keyed · **234** MCP tools · **18** skills on rows (+ **19** hub skills).
+**189** capabilities · **152** ShareCut Studio commands · **76** keyed · **237** MCP tools · **19** skills on rows (+ **19** hub skills).
 
 Keyboard chords: [UX shortcuts](https://ux.sharecut.studio/#/shortcuts). Document plane: [Document commands](#/document-commands). Guest MCP allowlist: [Remote MCP](#/remote-mcp).
 
@@ -223,6 +223,7 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Read podcast listing | view | `feed_read` | `podcast feed show` | `podcast-rss-feed` | — |
 | Edit podcast listing | project | `feed_set`, `feed_unset` | `podcast feed set` | `podcast-rss-feed` | — |
 | Write podcast feed file | project | `feed_write` | `podcast feed write` | `podcast-rss-feed` | — |
+| Grounded show notes | project | `list_grounded_copy_tool`, `propose_grounded_copy_tool`, `decide_grounded_copy_tool` | `podcast feed copy` | `podcast-show-notes` | — |
 | Read Deliver status | view | `deliver_status_tool` | `podcast deliver status` | — | — |
 
 ## Hub skills

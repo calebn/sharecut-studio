@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from podcast_mcp.export.names import sanitize_export_stem
+from podcast_mcp.feed.grounded_copy_store import read_accepted_show_note_entries
 from podcast_mcp.feed.model import (
     TRANSCRIPT_FORMAT_BY_EXTENSION,
     ExportFile,
@@ -111,4 +112,5 @@ def gather_inputs(project: EpisodeProject, shows: ShowSource) -> FeedInputs:
         show_art=_file(art) if art else None,
         show_problems=tuple(dict.fromkeys(problems)),
         show_unreadable=unreadable,
+        show_note_bullets=read_accepted_show_note_entries(project.workspace_path()),
     )

@@ -703,6 +703,7 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     tooltip:
       "Write the episode's feed file next to the exported audio; refused while the feed has a blocker",
   },
+  "daw.feed.groundedCopy": { label: "Grounded show notes" },
   "daw.deliver.status": {
     label: "Read Deliver status",
     tooltip:
