@@ -673,3 +673,61 @@ for (const role of ["guest", "producer"] as const) {
     });
   }
 }
+
+test("host sees inline notice when a guest declines or leaves before a take, clearing on rejoin and Dismiss", async ({
+  browser,
+}) => {
+  await withRoom(
+    browser,
+    LAPTOP,
+    async ({ host, guest, token, projectPath }) => {
+      await installMicProbe(guest);
+      await openRecordLink(guest, token);
+      const dialog = guest.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      await fillDisplayNameField(guest, "Jon");
+      await guest.getByRole("button", { name: "Allow microphone" }).click();
+      await expect(guest.locator(".sys-join-meter")).toBeAttached();
+      await dialog.getByRole("button", { name: "Not now" }).click();
+      await expect(dialog).toHaveCount(0);
+
+      await expect
+        .poll(() => guestConsent(host, projectPath, "Jon"), {
+          timeout: ROOM_TIMEOUT_MS,
+        })
+        .toBe(false);
+
+      const strip = host.locator(".stage-host-record-notices");
+      await expect(strip.getByText("Jon declined")).toBeVisible();
+      await expect(roomTile(host, "Jon")).toHaveCount(0);
+      await expect(host.getByRole("alert")).toHaveCount(0);
+
+      // Rejoin clears "Jon declined" automatically and restores Jon's tile.
+      await guest.getByRole("button", { name: "Join recording" }).click();
+      const rejoinDialog = guest.getByRole("dialog");
+      await expect(rejoinDialog).toBeVisible();
+      const headphones = rejoinDialog.getByRole("button", {
+        name: /headphones/i,
+      });
+      if ((await headphones.getAttribute("aria-pressed")) !== "true") {
+        await headphones.click();
+      }
+      await rejoinDialog
+        .getByRole("button", { name: "Join and record" })
+        .click();
+      await expect(roomTile(host, "Jon")).toBeVisible({
+        timeout: ROOM_TIMEOUT_MS,
+      });
+      await expect(strip.getByText("Jon declined")).toHaveCount(0);
+
+      // Leaving before a take frees the Invite slot and shows "Jon left", cleared by Dismiss.
+      await guest.getByRole("button", { name: "Leave" }).click();
+      await expect(roomTile(host, "Jon")).toHaveCount(0, {
+        timeout: ROOM_TIMEOUT_MS,
+      });
+      await expect(strip.getByText("Jon left")).toBeVisible();
+      await strip.getByRole("button", { name: "Dismiss Jon left" }).click();
+      await expect(strip.getByText("Jon left")).toHaveCount(0);
+    },
+  );
+});

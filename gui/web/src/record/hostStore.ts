@@ -1,5 +1,11 @@
 import { create } from "zustand";
 import { timelineViewportRegistry } from "../state/timelineViewportRegistry";
+import {
+  dismissGoneGuestKey,
+  EMPTY_GONE_GUESTS,
+  type GoneGuestState,
+  reconcileGoneGuests,
+} from "./goneGuestNotices";
 import type { TakeClipping } from "./keeper/clipRegions";
 import type { ByteSink } from "./keeper/store";
 import {
@@ -64,6 +70,9 @@ type RecordHostState = {
   resetConnection: () => void;
   beginStart: () => void;
   finishStartRisk: (verified: boolean) => void;
+  /** Notices for recorded guests whose tiles became Invite slots (declined or left pre-take). */
+  goneGuests: GoneGuestState;
+  dismissGoneGuest: (key: string) => void;
   /** Host-wide record sessions snapshot published by `useHostRecordRecovery`. */
   recoverySessions: readonly RecordSessionSummary[];
   recoverySessionsProject: string | null;
@@ -152,6 +161,7 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
           snapshot: null,
           receivedAtMs: null,
           preRoll: null,
+          goneGuests: EMPTY_GONE_GUESTS,
           recoveryRefreshTick,
         };
       }
@@ -208,6 +218,7 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
         snapshot,
         receivedAtMs: snapshot ? performance.now() : null,
         preRoll: keepPreRoll ? state.preRoll : null,
+        goneGuests: reconcileGoneGuests(state.goneGuests, snapshot),
       };
     }),
   setConnected: (connected) =>
@@ -223,7 +234,13 @@ export const useRecordHostStore = create<RecordHostState>((set) => ({
       dropped: false,
       recordAttachFailed: false,
       recordSettled: false,
+      goneGuests: EMPTY_GONE_GUESTS,
     }),
+  goneGuests: EMPTY_GONE_GUESTS,
+  dismissGoneGuest: (key) =>
+    set((state) => ({
+      goneGuests: dismissGoneGuestKey(state.goneGuests, key),
+    })),
   beginStart: () => set({ startPending: true }),
   finishStartRisk: (verified) =>
     set((state) => ({

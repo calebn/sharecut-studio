@@ -1,0 +1,37 @@
+import type { RecordParticipant } from "./types";
+
+export const HOST_PARTICIPANT_ID = "p_host";
+
+export type ParticipantPresence =
+  | "cantRecord"
+  | "declined"
+  | "left"
+  | "joining"
+  | "live";
+
+export function presenceOf(
+  person: RecordParticipant,
+  you: boolean,
+): ParticipantPresence {
+  if (you) {
+    return "live";
+  }
+  if (
+    person.connected &&
+    person.role !== "producer" &&
+    person.consented !== true &&
+    person.storage_blocked === true
+  ) {
+    return "cantRecord";
+  }
+  if (person.consented === false) {
+    return "declined";
+  }
+  if (!person.connected) {
+    return "left";
+  }
+  if (person.consented === null && person.role !== "producer") {
+    return "joining";
+  }
+  return "live";
+}

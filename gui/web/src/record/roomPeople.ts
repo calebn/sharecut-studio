@@ -1,8 +1,9 @@
 import type { RoomSaving } from "../system/roomTileModel";
 import type { RoomPerson } from "../system/roomViewModel";
-import type { RecordParticipant, RecordSnapshot } from "./types";
+import { HOST_PARTICIPANT_ID, presenceOf } from "./participantPresence";
+import type { RecordSnapshot } from "./types";
 
-export const HOST_PARTICIPANT_ID = "p_host";
+export { HOST_PARTICIPANT_ID };
 
 type RoomPeopleOptions = {
   /** The viewer's own participant id; null when the viewer is nobody in the room yet. */
@@ -20,30 +21,6 @@ type RoomPeopleOptions = {
 };
 
 const SPEAKING_FRACTION = 0.2;
-
-function presenceOf(person: RecordParticipant, you: boolean) {
-  if (you) {
-    return "live" as const;
-  }
-  if (
-    person.connected &&
-    person.role !== "producer" &&
-    person.consented !== true &&
-    person.storage_blocked === true
-  ) {
-    return "cantRecord" as const;
-  }
-  if (person.consented === false) {
-    return "declined" as const;
-  }
-  if (!person.connected) {
-    return "left" as const;
-  }
-  if (person.consented === null && person.role !== "producer") {
-    return "joining" as const;
-  }
-  return "live" as const;
-}
 
 export function roomPeople(
   snapshot: RecordSnapshot | null,

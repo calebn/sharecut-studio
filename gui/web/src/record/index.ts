@@ -15,6 +15,11 @@ export {
   unsavedOf,
 } from "./endRoom";
 export {
+  filterRosterAnnouncement,
+  GONE_GUEST_SEEN_MS,
+  type GoneGuestNotice,
+} from "./goneGuestNotices";
+export {
   CREATE_HELD_UNCHECKED,
   END_ROOM_UNCHECKED_REASON,
   earlierRoomEndable,
@@ -121,6 +126,7 @@ export {
 } from "./types";
 export { UploadStatus } from "./UploadStatus";
 export { useEndRoom } from "./useEndRoom";
+export { useGoneGuestNotices } from "./useGoneGuestNotices";
 export { useHostRecordRecovery } from "./useHostRecordRecovery";
 export {
   type HostRoom,

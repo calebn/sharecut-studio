@@ -9,6 +9,7 @@ import type { PersonData } from "./Person";
 import type { RecordFace } from "./RecordButton";
 import type { DockSeat, LeaveExit, RecordDockMode } from "./RecordDock";
 import type { RoomAlertInput } from "./roomAlertModel";
+import { isGone, isRecorded } from "./roomGone";
 import {
   clockText,
   type RoomPhase,
@@ -140,20 +141,7 @@ export function roomViewerWidth(
 /** The host's room holds at most four recorded people, the host included. */
 const RECORDED_CAP = 4;
 
-/** Producers listen; everyone else is recorded. */
-const isRecorded = (person: RoomPerson) => person.role !== "producer";
-
-/**
- * For a host who can invite: a guest who declined frees their place, and so does one who
- * left before the take, but a guest who drops during or after a take keeps their tile.
- */
-const isGone = (person: RoomPerson, phase: RoomPhase) =>
-  !person.you &&
-  (person.presence === "declined" ||
-    (person.presence === "left" &&
-      (phase.kind === "waiting" ||
-        phase.kind === "countdown" ||
-        phase.kind === "preroll")));
+export { isGone, isRecorded };
 
 /** The id when the caller has one; otherwise role and name, which collide for two guests called "Guest". */
 const personKey = (entry: RoomPerson) =>
