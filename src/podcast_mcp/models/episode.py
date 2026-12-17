@@ -50,6 +50,7 @@ from podcast_mcp.models.feed import FeedSection
 from podcast_mcp.models.history import ProjectHistory
 from podcast_mcp.models.pending_ops import (
     ChapterProposal,
+    CommandProposal,
     DuckingProposal,
     EditTimebase,
     EnvelopeProposal,
@@ -64,9 +65,7 @@ from podcast_mcp.models.project_format import (
     serialize_transcript_word,
     write_json_chunks_atomic,
 )
-from podcast_mcp.models.review_mix import (
-    ReviewMixVersion as ReviewMixVersion,
-)
+from podcast_mcp.models.review_mix import ReviewMixVersion as ReviewMixVersion
 from podcast_mcp.models.words_revision import (
     bump_words_revision,
     bumps_words_revision,
@@ -106,6 +105,7 @@ class EditDecisionType(StrEnum):
     ADD_CHAPTER = "add_chapter"
     APPLY_DUCKING = "apply_ducking"
     SET_ENVELOPE = "set_envelope"
+    COMMAND = "command"
 
 
 class CutIntent(StrEnum):
@@ -814,11 +814,18 @@ class EditDecision(BaseModel):
     chapter_proposal: ChapterProposal | None = None
     ducking_proposal: DuckingProposal | None = None
     envelope_proposal: EnvelopeProposal | None = None
+    command_proposal: CommandProposal | None = None
     triage_rationale: str | None = None
     triage_source: Literal["agent", "human"] | None = None
     _serialize_triage = model_serializer(mode="wrap")(
         lambda self, handler: serialize_edit_triage(self, handler)
     )
+
+    @model_validator(mode="after")
+    def _command_proposal_matches_type(self) -> EditDecision:
+        if (self.type == EditDecisionType.COMMAND) != (self.command_proposal is not None):
+            raise ValueError("command_proposal is set if and only if type is command")
+        return self
 
 
 class CommentActionItem(BaseModel):
@@ -1768,10 +1775,7 @@ def record_artifacts_dir(workspace: Path | str) -> Path:
 
 def project_not_found(path: Path | str) -> CodedFileNotFoundError:
     """The refusal for a project file that does not exist (raise it)."""
-    return CodedFileNotFoundError(
-        f"Project not found: {path}",
-        code="project_not_found",
-    )
+    return CodedFileNotFoundError(f"Project not found: {path}", code="project_not_found")
 
 
 class ProjectUnreadableError(CodedError, ValueError):

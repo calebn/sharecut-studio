@@ -8,6 +8,7 @@ from typing import Any
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.edits.command_proposals import changes_since
 from podcast_mcp.edits.cut_policy import review_fields
 from podcast_mcp.edits.pending_preview import preview_window_for_edit
 from podcast_mcp.edits.range_target import range_is_current
@@ -49,6 +50,9 @@ class _ProposalFields(TypedDict, total=False):
     ducking_depth_db: float | None
     ducking_region_count: int | None
     point_count: int | None
+    command_type: str
+    overrides_audio_checks: bool
+    changes_since: int
 
 
 class PendingEditTimelineRow(TypedDict, total=False):
@@ -91,6 +95,9 @@ class PendingEditTimelineRow(TypedDict, total=False):
     ducking_depth_db: float | None
     ducking_region_count: int | None
     point_count: int | None
+    command_type: str
+    overrides_audio_checks: bool
+    changes_since: int
     why: str | None
 
 
@@ -134,6 +141,9 @@ def _resolve_track_ids(
         )
         ids = list(raw)
         return (ids[0] if ids else ""), ids
+    if decision.type == EditDecisionType.COMMAND:
+        ids = list(decision.track_ids or ([decision.track_id] if decision.track_id else []))
+        return (ids[0] if ids else ""), ids
     if decision.type == EditDecisionType.SET_ENVELOPE:
         env = decision.envelope_proposal
         tid = env.track_id if env is not None else (decision.track_id or "")
@@ -142,7 +152,18 @@ def _resolve_track_ids(
     return (decision.track_id or ""), ids
 
 
-def _proposal_fields(decision: EditDecision) -> _ProposalFields:
+def _proposal_fields(project: EpisodeProject, decision: EditDecision) -> _ProposalFields:
+    if decision.type == EditDecisionType.COMMAND and decision.command_proposal is not None:
+        held = decision.command_proposal
+        return {
+            "kind": "proposal",
+            "sound_kind": None,
+            "label": held.summary,
+            "suggested_action": None,
+            "command_type": held.command_type,
+            "overrides_audio_checks": held.overrides_audio_checks,
+            "changes_since": changes_since(project, held),
+        }
     if decision.type == EditDecisionType.ADD_CHAPTER:
         ch = decision.chapter_proposal
         return {
@@ -267,7 +288,7 @@ def _map_decision_spans(
             timebase=str(decision.timebase),
             exact_range_track_ids=target.track_ids,
         )
-    if decision.type in _PENDING_OP_TYPES:
+    if decision.type in _PENDING_OP_TYPES or decision.type == EditDecisionType.COMMAND:
         return _timeline_span_for_op(decision)
     if type_val == "split" or decision.timebase == "timeline":
         at = float(decision.start)
@@ -342,7 +363,7 @@ def _map_one_decision(
         "why": why_line(decision, speaker_name=speaker_names.get(track_id)),
     }
     row.update(_unsure_fields(unsure_words, decision.id))
-    row.update(_proposal_fields(decision))
+    row.update(_proposal_fields(project, decision))
     return row
 
 

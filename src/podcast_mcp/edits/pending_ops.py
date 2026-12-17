@@ -78,7 +78,10 @@ def is_pending_op(decision: EditDecision) -> bool:
 
 def is_non_source(decision: EditDecision) -> bool:
     """True when ``decision`` is a split or pending op that has no source-cut audio offer."""
-    return decision.type == EditDecisionType.SPLIT or decision.type in PENDING_OP_TYPES
+    return (
+        decision.type in (EditDecisionType.SPLIT, EditDecisionType.COMMAND)
+        or decision.type in PENDING_OP_TYPES
+    )
 
 
 def require_track_id(decision: EditDecision) -> str:

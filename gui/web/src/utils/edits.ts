@@ -4,6 +4,7 @@ const PROPOSAL_OP_TYPES = new Set([
   "add_chapter",
   "apply_ducking",
   "set_envelope",
+  "command",
 ]);
 
 /** True when `type` is a reviewable chapter, ducking, or envelope proposal. */
@@ -23,5 +24,6 @@ export function isNonSplitTimelineOp(
 
 /** Tracks a pending edit shows on: `track_ids` when set, else `track_id` alone (empty for trackless proposals). */
 export function pendingEditTrackIds(e: PendingEditView): readonly string[] {
+  if (e.type === "command") return [];
   return e.track_ids?.length ? e.track_ids : e.track_id ? [e.track_id] : [];
 }

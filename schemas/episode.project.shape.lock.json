@@ -1,5 +1,5 @@
 {
-  "project_version": "2.19",
+  "project_version": "2.20",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -885,6 +885,41 @@
           ],
           "type": "object"
         },
+        "CommandProposal": {
+          "additionalProperties": false,
+          "properties": {
+            "base_head_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "command_type": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "overrides_audio_checks": {
+              "default": false,
+              "type": "boolean"
+            },
+            "payload": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "proposed_command_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "summary": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "command_type",
+            "proposed_command_id",
+            "base_head_id",
+            "summary"
+          ],
+          "type": "object"
+        },
         "CommentActionItem": {
           "properties": {
             "completed_at": {
@@ -1513,6 +1548,17 @@
               ],
               "default": null
             },
+            "command_proposal": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CommandProposal"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "crossfade_ms": {
               "default": 10,
               "type": "integer"
@@ -1722,7 +1768,8 @@
             "split",
             "add_chapter",
             "apply_ducking",
-            "set_envelope"
+            "set_envelope",
+            "command"
           ],
           "type": "string"
         },
@@ -1894,7 +1941,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.19",
+              "default": "2.20",
               "type": "string"
             }
           },
@@ -5960,6 +6007,41 @@
           ],
           "type": "object"
         },
+        "CommandProposal": {
+          "additionalProperties": false,
+          "properties": {
+            "base_head_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "command_type": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "overrides_audio_checks": {
+              "default": false,
+              "type": "boolean"
+            },
+            "payload": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "proposed_command_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "summary": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "command_type",
+            "proposed_command_id",
+            "base_head_id",
+            "summary"
+          ],
+          "type": "object"
+        },
         "CommentActionItem": {
           "properties": {
             "completed_at": {
@@ -6588,6 +6670,17 @@
               ],
               "default": null
             },
+            "command_proposal": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CommandProposal"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "crossfade_ms": {
               "default": 10,
               "type": "integer"
@@ -6797,7 +6890,8 @@
             "split",
             "add_chapter",
             "apply_ducking",
-            "set_envelope"
+            "set_envelope",
+            "command"
           ],
           "type": "string"
         },
@@ -6969,7 +7063,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.19",
+              "default": "2.20",
               "type": "string"
             }
           },
@@ -10266,6 +10360,7 @@
     "ClipTiming": "ignore",
     "CombinedTranscript": "ignore",
     "CombinedUtterance": "ignore",
+    "CommandProposal": "forbid",
     "CommentActionItem": "ignore",
     "CommentReply": "ignore",
     "CommentSourceAnchor": "ignore",

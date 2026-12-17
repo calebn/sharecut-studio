@@ -115,6 +115,7 @@ from podcast_mcp.models.history import (
 )
 from podcast_mcp.models.pending_ops import (
     ChapterProposal,
+    CommandProposal,
     DuckingProposal,
     EditTimebase,
     EnvelopePoint,
@@ -148,6 +149,7 @@ __all__ = [
     "ClipMuteRegion",
     "CombinedTranscript",
     "CombinedUtterance",
+    "CommandProposal",
     "CommentActionItem",
     "CommentReply",
     "CommentSourceAnchor",

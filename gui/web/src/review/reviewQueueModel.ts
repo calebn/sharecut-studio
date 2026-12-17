@@ -41,6 +41,7 @@ export type ReviewItem = {
   result?: ReviewResult;
   /** A guest's own suggestion: it sits in the "Your suggestions" group, whatever its kind. */
   mine?: true;
+  agent?: string;
 };
 
 export const YOUR_SUGGESTIONS = "Your suggestions";
@@ -61,7 +62,19 @@ export type ReviewGroup = {
   bulk: BulkAction | null;
   /** Items in the group that stay for individual decisions (unsure, blocked). */
   held: number;
+  byAgent?: readonly { name: string; ids: readonly string[] }[];
 };
+
+function agentBatches(items: readonly ReviewItem[]): ReviewGroup["byAgent"] {
+  const named = new Map<string, string[]>();
+  for (const item of items) {
+    if (item.agent)
+      named.set(item.agent, [...(named.get(item.agent) ?? []), item.id]);
+  }
+  return named.size === 0
+    ? undefined
+    : [...named].map(([name, ids]) => ({ name, ids }));
+}
 
 const kind = (
   group: string,
@@ -179,6 +192,9 @@ export function groupQueue(items: readonly ReviewItem[]): ReviewGroup[] {
         kind,
         label: QUEUE_KIND[kind].group,
         items: inKind,
+        ...(kind === "proposal" && agentBatches(inKind)
+          ? { byAgent: agentBatches(inKind) }
+          : {}),
         held: QUEUE_KIND[kind].bulk
           ? inKind.filter(
               (i) =>

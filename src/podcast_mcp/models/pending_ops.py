@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import Any
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -113,3 +114,14 @@ class EnvelopeProposal(BaseModel):
         if value is not None:
             _check_unique_point_ids(value, "expected_points")
         return value
+
+
+class CommandProposal(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    command_type: str = Field(min_length=1)
+    payload: dict[str, Any] = Field(default_factory=dict)
+    proposed_command_id: str = Field(min_length=1)
+    base_head_id: str = Field(min_length=1)
+    summary: str
+    overrides_audio_checks: bool = False

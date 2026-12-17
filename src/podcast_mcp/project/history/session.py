@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
@@ -46,6 +48,19 @@ from podcast_mcp.util.workspace_admission import project_ref
 
 T = TypeVar("T")
 log = logging.getLogger(__name__)
+
+_epilogue: ContextVar[list[Callable[[EpisodeProject], object]] | None] = ContextVar(
+    "mutation_epilogue", default=None
+)
+
+
+@contextmanager
+def mutation_epilogue(fn: Callable[[EpisodeProject], object]) -> Iterator[None]:
+    token = _epilogue.set([fn])
+    try:
+        yield
+    finally:
+        _epilogue.reset(token)
 
 
 @dataclass(frozen=True)
@@ -133,6 +148,8 @@ def _run_mutation_locked(
     ):
         inputs_before = combined_inputs_key(project)
         result = mutate(project)
+        if pending_epilogue := _epilogue.get():
+            pending_epilogue.pop()(project)
         override = active_override()
         if override is not None:
             for record in project.editorial.edit_log[log_len_before:]:

@@ -7,6 +7,7 @@ from typing import Any
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import cut_application
 from podcast_mcp.edits.audio_check_override import active_override
+from podcast_mcp.edits.command_proposals import require_editable
 from podcast_mcp.edits.inaudible_cuts import CutWordIndex, optimize_source_cut_range
 from podcast_mcp.edits.pending_ops import is_pending_op
 from podcast_mcp.models import CutIntent, EditDecision, EditDecisionType, EpisodeProject
@@ -75,6 +76,7 @@ def update_pending_edit(
     edit = next((e for e in project.edit_decisions if e.id == edit_id), None)
     if edit is None:
         raise CodedKeyError(f"edit decision not found: {edit_id}", code="edit_not_found")
+    require_editable(edit)
 
     if edit.exact_range is not None:
         raise CodedValueError(

@@ -7,7 +7,6 @@ import {
   useState,
 } from "react";
 import { focusComposerFromKey } from "../commands/composerFocus";
-import { useNowSec } from "../hooks/useNowSec";
 import { useTriggerEffect } from "../hooks/useTriggerEffect";
 import { ModelNeedRow } from "../models";
 import {
@@ -17,7 +16,6 @@ import {
   UNREADABLE_NOTE,
 } from "../stage/frame/attentionLabel";
 import type { DecisionCardProps } from "../system/DecisionCard";
-import { type DecisionKind, KIND_META } from "../system/decisionKinds";
 import { QueueRow, type QueueRowProps } from "../system/QueueRow";
 import { Skeleton } from "../system/Skeleton";
 import { StatusRow } from "../system/StatusRow";
@@ -25,7 +23,6 @@ import { SystemIcon } from "../system/SystemIcon";
 import { formatSpan, hasCutsSaved } from "../system/seconds";
 import type { TakeSwitcherProps } from "../system/TakeSwitcher";
 import { hintOf, iconOf, verbOf } from "../system/verbDisplay";
-import type { VerbId } from "../system/verbs";
 import {
   Button,
   EmptyState,
@@ -37,9 +34,11 @@ import {
 } from "../ui";
 import { isUnavailable, useDisabledReasonNote } from "../ui/disabledReason";
 import type { ModelNeeded } from "../utils/apiError";
-import { formatTimeShort } from "../utils/time";
 import type { ConflictSuggestion } from "./conflictRows";
 import { RefineGateWaiver } from "./RefineGateWaiver";
+import { type BulkProgress, BulkRow, GroupHeader } from "./ReviewGroupHeader";
+
+export type { BulkProgress };
 import {
   type ReviewDetailKind,
   reviewCompletenessOf,
@@ -94,6 +93,7 @@ export type ReviewContent = {
     | "time"
     | "speaker"
     | "suggestedBy"
+    | "notes"
     | "excerpt"
     | "waveform"
     | "why"
@@ -112,14 +112,6 @@ export type ReviewContent = {
       context?: UnsureContext;
     };
   };
-};
-
-/** `done` is absent when the host reports no count: the row then says how long it has run. */
-export type BulkProgress = {
-  kind: DecisionKind;
-  total: number;
-  done?: number;
-  startedAtSec?: number;
 };
 
 export type QueueJob = {
@@ -195,96 +187,6 @@ const FILTERS: readonly {
     icon: <SystemIcon name="triangle-alert" size={14} />,
   },
 ];
-
-const GERUND: Partial<Record<VerbId, string>> = {
-  cut: "Cutting",
-  shorten: "Shortening",
-  lower: "Lowering",
-};
-
-const ELAPSED_AFTER_SEC = 2;
-
-/** Shown even after the group has left the queue, because a decision hides it at once. */
-function BulkRow({ running }: { running: BulkProgress }) {
-  const { done, startedAtSec, total } = running;
-  const { verb: id } = KIND_META[running.kind];
-  const nowSec = useNowSec(startedAtSec !== undefined);
-  const elapsed = Math.max(0, nowSec - (startedAtSec ?? nowSec));
-  return (
-    <StatusRow
-      state="running"
-      density="inline"
-      title={`${GERUND[id] ?? verbOf(id).label} ${total}${done === undefined ? "…" : ""}`}
-      detail={
-        done !== undefined
-          ? `${done} done`
-          : elapsed >= ELAPSED_AFTER_SEC
-            ? `${formatTimeShort(elapsed)} so far`
-            : undefined
-      }
-      progress={done === undefined ? undefined : done / total}
-    />
-  );
-}
-
-function GroupHeader({
-  group,
-  running,
-  canDecide,
-  onBulk,
-  count,
-}: {
-  group: ReviewGroup;
-  running?: BulkProgress;
-  canDecide: boolean;
-  onBulk?: (group: ReviewGroup) => void;
-  count: number | null;
-}) {
-  const meta = KIND_META[group.kind];
-  if (running) return <BulkRow running={running} />;
-  const bulk = canDecide ? group.bulk : null;
-  const verb = bulk ? verbOf(bulk.verb) : null;
-  const heldId = `rv-held-${group.kind}`;
-  const bulkLabel =
-    bulk && verb
-      ? bulk.ids.length === 1
-        ? verb.label
-        : `${verb.label} all ${bulk.ids.length}`
-      : "";
-  return (
-    <div className="rv-group-head">
-      <SystemIcon name={meta.icon} size={16} />
-      <span className="rv-group-name">{group.label}</span>
-      <span className="sys-mono rv-group-count">
-        {count ?? "Count unavailable"}
-      </span>
-      {bulk && verb?.icon ? (
-        <>
-          {hasCutsSaved(bulk.savedSeconds) ? (
-            <span className="sys-mono">{formatSpan(bulk.savedSeconds)}</span>
-          ) : null}
-          <Button
-            className="rv-bulk"
-            aria-label={
-              bulk.ids.length === 1 ? `${bulkLabel} this one` : bulkLabel
-            }
-            aria-describedby={group.held > 0 ? heldId : undefined}
-            onClick={() => onBulk?.(group)}
-            title={`${bulkLabel}${hintOf(verbOf("applyAll"))}`}
-          >
-            <SystemIcon name={verb.icon} size={14} />
-            {bulkLabel}
-          </Button>
-        </>
-      ) : null}
-      {group.held > 0 && canDecide ? (
-        <span id={heldId} className="sys-mono">
-          {group.held} to decide one by one
-        </span>
-      ) : null}
-    </div>
-  );
-}
 
 /** A guest cut a newer host edit overlaps: Hear it, suggest it again, or drop it. */
 function SuggestionRow({
@@ -800,7 +702,9 @@ export function ReviewQueue({
                 onClick={() => onFilter(id)}
               >
                 {icon}
-                <span className={icon ? "sr-only" : undefined}>{label}</span>{" "}
+                <span className={icon ? "sr-only" : undefined}>
+                  {label}
+                </span>{" "}
                 <span className="sys-mono">{counts[id] ?? "—"}</span>
               </ToggleButton>
             ))}
@@ -1080,6 +984,7 @@ export function ReviewQueue({
               running={running}
               canDecide={canDecide}
               onBulk={onBulk}
+              onBulkIds={onBulkIds}
               count={reviewSubsetCount(
                 group.items.length,
                 detailKind,

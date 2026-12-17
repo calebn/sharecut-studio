@@ -71,7 +71,11 @@ def test_only_expected_premix_keys_are_optional():
         "rebuilding_until",
     }
     assert set(AppliedEditWire.__optional_keys__) == {"triage_rationale", "triage_source"}
-    assert set(SuggestedEdit.__optional_keys__) == {"triage_rationale", "triage_source"}
+    assert set(SuggestedEdit.__optional_keys__) == {
+        "triage_rationale",
+        "triage_source",
+        "command_proposal",
+    }
     for td in (
         TrackRenderStatus,
         ImpactSegment,

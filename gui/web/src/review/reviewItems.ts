@@ -13,6 +13,7 @@ import type {
   TranscriptCheckStatus,
   TranscriptWordView,
 } from "../types/project";
+import { agentDisplayName, agentSlugOf } from "../utils/agentDisplayName";
 import { isPendingProposalOp } from "../utils/edits";
 import { pendingTypeLabel } from "../utils/pendingEditLabels";
 import { formatTimeShort } from "../utils/time";
@@ -403,6 +404,19 @@ function entryOf(
     first && wordIdOf(first.track_id, first.source_id, first.word_index);
   const target = firstId ? eligibleWords?.get(firstId) : undefined;
   const risk = riskOf(edit);
+  const agentSlug = edit.type === "command" ? agentSlugOf(edit.author) : null;
+  const agent = agentSlug === null ? undefined : agentDisplayName(agentSlug);
+  const notes =
+    edit.type === "command"
+      ? [
+          ...(edit.changes_since
+            ? [
+                `The episode changed since this was proposed (${plural(edit.changes_since, "edit", "edits")}).`,
+              ]
+            : []),
+          ...(edit.overrides_audio_checks ? ["Overrides audio checks."] : []),
+        ]
+      : [];
   const speaker = edit.track_id
     ? {
         id: edit.track_id,
@@ -423,6 +437,7 @@ function entryOf(
       suggested,
       ...(risk ? { risk } : {}),
       ...(speaker ? { speaker } : {}),
+      ...(agent ? { agent } : {}),
       ...(rawWords.length ? { unsure: true } : {}),
       ...(eligibleWords !== undefined && rawWords.length > 0 && !first
         ? { blocked: true }
@@ -453,6 +468,8 @@ function entryOf(
             }
           : {}),
         ...(edit.why ? { why: edit.why } : {}),
+        ...(agent ? { suggestedBy: agent } : {}),
+        ...(notes.length ? { notes } : {}),
         ...(first
           ? {
               unsure: {

@@ -190,5 +190,6 @@ class SuggestedEdit(TypedDict):
     chapter_proposal: dict[str, Any] | None
     ducking_proposal: dict[str, Any] | None
     envelope_proposal: dict[str, Any] | None
+    command_proposal: NotRequired[dict[str, Any] | None]
     triage_rationale: NotRequired[str | None]
     triage_source: NotRequired[Literal["agent", "human"] | None]

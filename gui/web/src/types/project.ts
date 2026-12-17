@@ -223,6 +223,9 @@ export interface PendingEditView {
   ducking_depth_db?: number | null;
   ducking_region_count?: number | null;
   point_count?: number | null;
+  command_type?: string;
+  overrides_audio_checks?: boolean;
+  changes_since?: number;
 }
 
 export type RestoreState =

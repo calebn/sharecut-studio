@@ -43,6 +43,7 @@ export type DecisionCardProps = {
   speaker?: { name: string; colorIndex?: number };
   /** Who proposed it, when a guest did: "Rosa". */
   suggestedBy?: string;
+  notes?: readonly string[];
   excerpt?: ReactNode;
   /** With `audition`, which plays the change it frames. */
   waveform?: Omit<SuggestionWaveformProps, "icon" | "readOnly">;
@@ -263,6 +264,7 @@ export function DecisionCard(props: DecisionCardProps) {
     time,
     speaker,
     suggestedBy,
+    notes,
     excerpt,
     waveform,
     why,
@@ -481,6 +483,11 @@ export function DecisionCard(props: DecisionCardProps) {
           </>
         ) : null}
         {why ? <p className="sys-decision-why">{why}</p> : null}
+        {notes?.map((note) => (
+          <p key={note} className="sys-decision-why">
+            {note}
+          </p>
+        ))}
         {confidence === undefined ? null : (
           <DotMeter label="Confidence" value={confidence} />
         )}

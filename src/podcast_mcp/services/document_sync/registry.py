@@ -100,6 +100,7 @@ from podcast_mcp.services.document_sync.registry_bleed import BLEED_COMMAND_SPEC
 from podcast_mcp.services.document_sync.registry_comments import COMMENT_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_deliver import DELIVER_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_history import HISTORY_COMMAND_SPECS
+from podcast_mcp.services.document_sync.registry_proposals import PROPOSAL_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_room_tone import ROOM_TONE_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_social_clips import SOCIAL_CLIP_COMMAND_SPECS
 from podcast_mcp.util.coded_error import CodedValueError
@@ -108,6 +109,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
     {
         **COMMENT_COMMAND_SPECS,
         **HISTORY_COMMAND_SPECS,
+        **PROPOSAL_COMMAND_SPECS,
         **BLEED_COMMAND_SPECS,
         "ExtractRoomToneBed": ROOM_TONE_COMMAND_SPECS["ExtractRoomToneBed"],
         "ClearExtractedRoomToneBed": ROOM_TONE_COMMAND_SPECS["ClearExtractedRoomToneBed"],
