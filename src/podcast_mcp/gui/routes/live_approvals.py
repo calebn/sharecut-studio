@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from typing import Literal
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, Body, Query, Request
 from pydantic import BaseModel, Field
 
 from podcast_mcp.gui.routes.deps import require_authz, resolve_project
@@ -58,7 +59,7 @@ class GuestLiveApprovalResponse(BaseModel):
 def get_host_review_approvals(
     request: Request,
     path: str = Query(..., description="Path to episode.sharecut"),
-) -> dict[str, object]:
+) -> Mapping[str, object]:
     require_authz(request)
     project_path = resolve_project(path, request)
     ws = ProjectWorkspace.open(project_path)
@@ -73,7 +74,7 @@ def delete_host_review_approvals(
         default=None,
         description="Optional share id to clear; omit to clear all live approvals.",
     ),
-) -> dict[str, object]:
+) -> Mapping[str, object]:
     require_authz(request)
     project_path = resolve_project(path, request)
     ws = ProjectWorkspace.open(project_path)
@@ -81,7 +82,7 @@ def delete_host_review_approvals(
 
 
 @guest_router.get("/api/review/{token}/approval", response_model=GuestLiveApprovalResponse)
-def get_guest_review_approval(token: str) -> dict[str, object]:
+def get_guest_review_approval(token: str) -> Mapping[str, object]:
     rate_limit_share(token, "read")
     with guest_boundary(log, "guest review approval status"):
         check_share_token(token)
@@ -91,17 +92,16 @@ def get_guest_review_approval(token: str) -> dict[str, object]:
 @guest_router.post("/api/review/{token}/approval", response_model=GuestLiveApprovalResponse)
 def post_guest_review_approval(
     token: str,
-    body: GuestLiveApprovalRequest | None = None,
-) -> dict[str, object]:
+    body: GuestLiveApprovalRequest = Body(default_factory=GuestLiveApprovalRequest),
+) -> Mapping[str, object]:
     rate_limit_share(token, "mutate")
     with guest_boundary(log, "guest review approval set"):
         check_share_token(token)
-        reviewer_name = body.reviewer_name if body is not None else ""
-        return LiveApprovalService.guest_approve(token, reviewer_name=reviewer_name)
+        return LiveApprovalService.guest_approve(token, reviewer_name=body.reviewer_name)
 
 
 @guest_router.delete("/api/review/{token}/approval", response_model=GuestLiveApprovalResponse)
-def delete_guest_review_approval(token: str) -> dict[str, object]:
+def delete_guest_review_approval(token: str) -> Mapping[str, object]:
     rate_limit_share(token, "mutate")
     with guest_boundary(log, "guest review approval clear"):
         check_share_token(token)

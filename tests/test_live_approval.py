@@ -279,7 +279,8 @@ def test_live_approval_authz_roles_pinned_and_ws_broadcast(
         assert v_approved["reviewer_label"] is None
         LiveApprovalService.guest_approve(editor["token"], reviewer_name="Pat")
         LiveApprovalService.guest_clear(commenter["token"])
-        loop.run_until_complete(asyncio.sleep(0))
+        loop.call_soon(loop.stop)
+        loop.run_forever()
         events: list[dict[str, Any]] = []
         while not queue.empty():
             events.append(queue.get_nowait())
@@ -503,7 +504,8 @@ def test_live_approval_fail_closed_filtering_quiescence_and_cross_process_watche
         store.revoke(share_id=None, revoked_at="2026-12-17T10:00:00+00:00")
         watcher.tick()
 
-        loop.run_until_complete(asyncio.sleep(0))
+        loop.call_soon(loop.stop)
+        loop.run_forever()
         events: list[dict[str, Any]] = []
         while not queue.empty():
             events.append(queue.get_nowait())

@@ -249,6 +249,16 @@ PROBES: dict[tuple[str, str], Probe] = {
     ("GET", "/r/{token}"): Probe(SHARE_PAGE),
     ("GET", "/rec/{token}"): Probe(SHARE_PAGE),
     ("GET", "/api/review/{token}/project"): Probe(_review("share_project_view")),
+    ("GET", "/api/review/{token}/approval"): Probe(
+        Site(collaboration.LiveApprovalService, "guest_status")
+    ),
+    ("POST", "/api/review/{token}/approval"): Probe(
+        Site(collaboration.LiveApprovalService, "guest_approve"),
+        {"json": {"reviewer_name": "Sam"}},
+    ),
+    ("DELETE", "/api/review/{token}/approval"): Probe(
+        Site(collaboration.LiveApprovalService, "guest_clear")
+    ),
     ("GET", "/api/review/{token}/features"): Probe(_review("share_features_manifest")),
     ("GET", "/api/review/{token}/audio"): Probe(_review("share_audio_path")),
     ("GET", "/api/review/{token}/peaks"): Probe(_review("review_peaks_target"), no_store=True),
@@ -496,6 +506,12 @@ SOCKETS: dict[str, Site] = {
 }
 TOOLS: dict[str, tuple[Site | None, dict[str, object]]] = {
     "guest_get_review_summary": (Site(remote_tools, "share_project_view"), {}),
+    "guest_get_review_approval": (Site(collaboration.LiveApprovalService, "guest_status"), {}),
+    "guest_approve_review": (
+        Site(collaboration.LiveApprovalService, "guest_approve"),
+        {"reviewer_name": "Sam"},
+    ),
+    "guest_clear_review_approval": (Site(collaboration.LiveApprovalService, "guest_clear"), {}),
     "guest_get_project": (Site(remote_tools, "share_daw_project_view"), {}),
     "guest_get_session_presence": (Site(collaboration, "SessionControlService"), {}),
     "guest_list_clips": (Site(remote_tools, "share_daw_project_view"), {}),
