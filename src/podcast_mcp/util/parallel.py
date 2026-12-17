@@ -59,16 +59,19 @@ def spare_core_workers(
     A machine with more cores runs proportionally more, ``cpu_budget() * floor_workers // 4``,
     so 8 cores double it. Workers above ``floor_workers`` are added only while 70% of the RAM
     free now holds ``bytes_per_worker`` for each worker; when the platform will not say how much
-    is free, none are added. Never more than ``item_count``.
+    is free, none are added. Never more than ``item_count``, and RAM is not read when the
+    items already hold the count at or under ``floor_workers``. Each caller budgets against
+    the same free RAM on its own; they rarely run at once.
     """
     floor = max(1, floor_workers)
     workers = max(floor, cpu_budget() * floor // FLOOR_CORES)
+    if item_count is not None:
+        workers = min(workers, max(1, item_count))
+        floor = min(floor, workers)
     if workers > floor and bytes_per_worker:
         free = available_ram_bytes()
         by_memory = 0 if free is None else int(free * SPARE_RAM_FRACTION) // bytes_per_worker
         workers = max(floor, min(workers, by_memory))
-    if item_count is not None:
-        workers = min(workers, max(1, item_count))
     return workers
 
 
