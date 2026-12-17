@@ -13,6 +13,7 @@ from podcast_mcp.services.record.landing import room_land_lock, wav_pcm_info
 from podcast_mcp.services.record.landing_math import duration_s
 from podcast_mcp.services.record.landing_rollback import capture_prior
 from podcast_mcp.services.record.landing_room_tone import (
+    bed_sha_prefix,
     is_session_bed,
     room_tone_bed_owner,
     room_tone_bed_rel,
@@ -161,8 +162,20 @@ def staged_bed_replace_ask(project: EpisodeProject, track_id: str, rel: str) -> 
         return False
     uploads = RecordUploadService(project)
     row = next(iter(uploads.room_tone_status(session_id=owner[0], participant_id=owner[1])), None)
+    sid, pid = owner
+    prefix = bed_sha_prefix(rel, sid, pid)
+    device: str | None = None
+    if prefix is not None:
+        if row is not None and str(row.get("file_sha256") or "").startswith(prefix):
+            device = row.get("input_device")
+        else:
+            device = uploads.landed_input_device(sid, pid, prefix)
     return session_bed_asks(
-        project, uploads, track_id, owner[0], {"participant_id": owner[1], **(row or {})}
+        project,
+        uploads,
+        track_id,
+        sid,
+        {"participant_id": pid, "file_sha256": prefix, "input_device": device},
     )
 
 

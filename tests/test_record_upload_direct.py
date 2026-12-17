@@ -656,8 +656,11 @@ def test_direct_upload_end_to_end_multipart_wav_and_cleanup(
     assert k1 not in store.objects
 
 
+@pytest.mark.parametrize(
+    ("sent", "stored"), [("a1b2c3d4e5f60718", "a1b2c3d4e5f60718"), ("x" * 65, None)]
+)
 def test_direct_commit_of_a_room_tone_carries_the_input_device(
-    minimal_project: Path, sample_wav: Path, monkeypatch: pytest.MonkeyPatch
+    minimal_project: Path, sample_wav: Path, monkeypatch: pytest.MonkeyPatch, sent, stored
 ) -> None:
     reset_record_runtime_for_tests()
     ws = _seed_premix(minimal_project, sample_wav)
@@ -697,7 +700,7 @@ def test_direct_commit_of_a_room_tone_carries_the_input_device(
             "file_sha256": sha256_hex(wav),
             "final": True,
             "kind": "room_tone",
-            "input_device": "a1b2c3d4e5f60718",
+            "input_device": sent,
         },
         headers=headers,
     )
@@ -705,7 +708,7 @@ def test_direct_commit_of_a_room_tone_carries_the_input_device(
     assert committed.status_code == 200, committed.text
     assert committed.json()["file_ack"] is True
     rows = RecordUploadService(ws.project).room_tone_status(session_id=room["session_id"])
-    assert [row["input_device"] for row in rows] == ["a1b2c3d4e5f60718"]
+    assert [row.get("input_device") for row in rows] == [stored]
 
 
 def test_direct_upload_commit_security_limits_and_cleanup_error(
