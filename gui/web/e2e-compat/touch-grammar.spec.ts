@@ -315,6 +315,12 @@ test("at 390x844 by default, one finger dragging a selected clip's trim end trim
   if (!before) throw new Error("no clip at 50 s");
   const finger = await newFinger(context, page, browserName);
   const commands = watchCommands(page);
+  const trimCommitted = waitForDocumentCommand(
+    page,
+    projectPath,
+    "TrimClipEdge",
+    (payload) => payload.clip_id === before.id && payload.edge === "out",
+  );
   await finger.tap(
     await centerOf(page, `${lane} .clip-block[data-clip-id="${before.id}"]`),
   );
@@ -327,6 +333,7 @@ test("at 390x844 by default, one finger dragging a selected clip's trim end trim
   await finger.slide({ x: handle.x - 30, y: handle.y }, 8, 20);
   await finger.up();
   await page.clock.runFor(900);
+  await trimCommitted;
   await inspectSelection(page);
   await frame(page, info, `grammar-default-trim-drag-${browserName}`);
   const row = {
