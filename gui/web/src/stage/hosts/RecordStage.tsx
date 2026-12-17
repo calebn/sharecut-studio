@@ -728,7 +728,7 @@ function RecordStageBody({
         notesDisabledReason: liveTakeOpen(state)
           ? undefined
           : COMMENTS_CLOSED_REASON,
-        selfName: host?.display_name ?? "Host",
+        selfId: host?.participant_id ?? "p_host",
         onSendNote: (note) =>
           room.liveComments.postNote(
             note.text,

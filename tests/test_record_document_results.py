@@ -121,6 +121,7 @@ def test_record_service_signal_wire_parity(minimal_project) -> None:
             "take_index",
             "recording_ms",
             "pressed_wall_ms",
+            "created_ns",
             "author",
             "body",
             "landed",

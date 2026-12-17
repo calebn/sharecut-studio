@@ -135,6 +135,7 @@ class RecordLiveCommentResponse(BaseModel):
     take_index: int
     recording_ms: int
     pressed_wall_ms: int
+    created_ns: int = 0
     author: str
     body: str
     # True once the comment is on the timeline; the room keeps listing it (#5637).

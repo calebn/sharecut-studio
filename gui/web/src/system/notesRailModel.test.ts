@@ -2,19 +2,30 @@ import { describe, expect, it } from "vitest";
 import {
   canSendNote,
   isRestrictedNote,
+  type MarkerNoteItem,
   type NoteItem,
   noteSnippet,
   notesByTake,
   sortNotes,
+  type TextNoteItem,
   visibleNotes,
 } from "./notesRailModel";
 
-const note = (over: Partial<NoteItem> & { id: string }): NoteItem => ({
+const note = (over: Partial<TextNoteItem> & { id: string }): TextNoteItem => ({
   kind: "note",
-  author: { name: "Rosa" },
+  author: { id: "p_rosa", name: "Rosa" },
   text: "Hi",
   time: "12:04",
   visibility: "everyone",
+  ...over,
+});
+
+const marker = (
+  over: Partial<MarkerNoteItem> & { id: string },
+): MarkerNoteItem => ({
+  kind: "marker",
+  author: { id: "p_jon", name: "Jon" },
+  time: "12:04",
   ...over,
 });
 
@@ -67,7 +78,7 @@ describe("sortNotes", () => {
     expect(notesByTake([])).toEqual([]);
   });
 
-  it("keeps arrival order on a tie, without comparing ids as strings", () => {
+  it("keeps arrival order on a tie without seq, without comparing ids as strings", () => {
     const sorted = sortNotes([
       note({ id: "n10", time: "12:04" }),
       note({ id: "n2", time: "12:04" }),
@@ -75,6 +86,23 @@ describe("sortNotes", () => {
       note({ id: "s1", time: null }),
     ]);
     expect(sorted.map((item) => item.id)).toEqual(["s2", "s1", "n10", "n2"]);
+  });
+
+  it("breaks equal-time and session-level ties deterministically by seq", () => {
+    const sorted = sortNotes([
+      note({ id: "eq-3", time: "12:04", seq: 300 }),
+      note({ id: "s-2", time: null, seq: 20 }),
+      note({ id: "eq-1", time: "12:04", seq: 100 }),
+      note({ id: "s-1", time: null, seq: 10 }),
+      note({ id: "eq-2", time: "12:04", seq: 200 }),
+    ]);
+    expect(sorted.map((item) => item.id)).toEqual([
+      "s-1",
+      "s-2",
+      "eq-1",
+      "eq-2",
+      "eq-3",
+    ]);
   });
 
   it("reads hours and does not mix up 10:00 and 9:00", () => {
@@ -98,47 +126,76 @@ describe("sortNotes", () => {
 
 describe("visibleNotes", () => {
   const items: NoteItem[] = [
+    marker({ id: "mark", author: { id: "p_jon", name: "Jon" } }),
     note({
-      id: "mark",
-      kind: "marker",
-      text: undefined,
-      author: { name: "Jon" },
+      id: "all",
+      visibility: "everyone",
+      author: { id: "p_rosa", name: "Rosa" },
     }),
-    note({ id: "all", visibility: "everyone", author: { name: "Rosa" } }),
-    note({ id: "hosts", visibility: "hosts", author: { name: "Rosa" } }),
-    note({ id: "mine", visibility: "hosts", author: { name: "Maya" } }),
+    note({
+      id: "hosts",
+      visibility: "hosts",
+      author: { id: "p_rosa", name: "Rosa" },
+    }),
+    note({
+      id: "mine",
+      visibility: "hosts",
+      author: { id: "p_maya", name: "Maya" },
+    }),
   ];
 
   it("shows hosts and producers every row", () => {
-    expect(visibleNotes(items, "host", "Maya")).toHaveLength(4);
-    expect(visibleNotes(items, "producer", "Jon")).toHaveLength(4);
+    expect(visibleNotes(items, "host", "p_maya")).toHaveLength(4);
+    expect(visibleNotes(items, "producer", "p_jon")).toHaveLength(4);
   });
 
   it("shows a guest the markers, everyone-notes and their own notes", () => {
-    expect(visibleNotes(items, "guest", "Maya").map((item) => item.id)).toEqual(
-      ["mark", "all", "mine"],
-    );
+    expect(
+      visibleNotes(items, "guest", "p_maya").map((item) => item.id),
+    ).toEqual(["mark", "all", "mine"]);
   });
 
   it("hides another guest's hosts-only note from a guest", () => {
-    expect(visibleNotes(items, "guest", "Sam").map((item) => item.id)).toEqual([
-      "mark",
-      "all",
-    ]);
-  });
-
-  it("matches the guest's own name ignoring surrounding spaces", () => {
     expect(
-      visibleNotes(
-        [note({ id: "p", visibility: "hosts", author: { name: "Maya" } })],
-        "guest",
-        "  Maya ",
-      ).map((item) => item.id),
-    ).toEqual(["p"]);
+      visibleNotes(items, "guest", "p_sam").map((item) => item.id),
+    ).toEqual(["mark", "all"]);
   });
 
-  it("shows a guest nothing private when they have no name", () => {
-    expect(visibleNotes(items, "guest", "  ").map((item) => item.id)).toEqual([
+  it("keeps two namesakes apart by stable author.id and never matches display name", () => {
+    const namesakeItems: NoteItem[] = [
+      note({
+        id: "alex-1-hosts",
+        visibility: "hosts",
+        author: { id: "p_alex_1", name: "Alex" },
+      }),
+      note({
+        id: "alex-2-hosts",
+        visibility: "hosts",
+        author: { id: "p_alex_2", name: "Alex" },
+      }),
+    ];
+    expect(
+      visibleNotes(namesakeItems, "guest", "p_alex_1").map((item) => item.id),
+    ).toEqual(["alex-1-hosts"]);
+    expect(
+      visibleNotes(namesakeItems, "guest", "Alex").map((item) => item.id),
+    ).toEqual([]);
+  });
+
+  it("falls back to mine === true only when author.id is absent", () => {
+    const legacyMine = note({
+      id: "legacy",
+      visibility: "hosts",
+      author: { name: "Alex" },
+      mine: true,
+    });
+    expect(
+      visibleNotes([legacyMine], "guest", "").map((item) => item.id),
+    ).toEqual(["legacy"]);
+  });
+
+  it("shows a guest nothing private when selfId is empty", () => {
+    expect(visibleNotes(items, "guest", "").map((item) => item.id)).toEqual([
       "mark",
       "all",
     ]);
@@ -147,13 +204,10 @@ describe("visibleNotes", () => {
 
 describe("noteSnippet and restriction", () => {
   it("reads a marker as Marker and a note as its text", () => {
-    expect(
-      noteSnippet(note({ id: "m", kind: "marker", text: undefined })),
-    ).toBe("Marker");
+    expect(noteSnippet(marker({ id: "m" }))).toBe("Marker");
     expect(noteSnippet(note({ id: "n", text: "  Keep this.  " }))).toBe(
       "Keep this.",
     );
-    expect(noteSnippet(note({ id: "e", text: undefined }))).toBe("");
   });
 
   it("restricts only a hosts-only text note", () => {
@@ -161,9 +215,7 @@ describe("noteSnippet and restriction", () => {
     expect(isRestrictedNote(note({ id: "e", visibility: "everyone" }))).toBe(
       false,
     );
-    expect(
-      isRestrictedNote(note({ id: "m", kind: "marker", text: undefined })),
-    ).toBe(false);
+    expect(isRestrictedNote(marker({ id: "m" }))).toBe(false);
   });
 });
 

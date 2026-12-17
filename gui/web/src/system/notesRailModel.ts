@@ -4,17 +4,19 @@
  * set of rules about who sees what.
  */
 
-type NoteKind = "marker" | "note";
 /** "hosts" is host and producers; guests never see it unless they wrote it. */
-type NoteVisibility = "everyone" | "hosts";
+export type NoteVisibility = "everyone" | "hosts";
 export type NoteViewer = "host" | "producer" | "guest";
 
-export type NoteItem = {
+export type NoteAuthor = {
+  id?: string;
+  name: string;
+  colorIndex?: number;
+};
+
+type NoteItemBase = {
   id: string;
-  kind: NoteKind;
-  author: { name: string; colorIndex?: number };
-  /** The typed words. Markers carry none. */
-  text?: string;
+  author: NoteAuthor;
   /** "12:04" on the recording clock. Null for a session-level note. */
   time: string | null;
   /**
@@ -24,13 +26,26 @@ export type NoteItem = {
    */
   take?: number;
   /**
-   * Notes only. Visibility applies to text notes; a marker is always shown to
-   * everyone, so markers carry none.
+   * Creation sequence (server `created_ns`) used to tie-break rows with the
+   * same take and clock time.
    */
-  visibility?: NoteVisibility;
+  seq?: number;
   /** Written by the viewer, by participant id (so a namesake is not mistaken for them). Unset when unknown. */
   mine?: boolean;
 };
+
+export type MarkerNoteItem = NoteItemBase & {
+  kind: "marker";
+};
+
+export type TextNoteItem = NoteItemBase & {
+  kind: "note";
+  /** The typed words. */
+  text: string;
+  visibility: NoteVisibility;
+};
+
+export type NoteItem = MarkerNoteItem | TextNoteItem;
 
 /** What the composer hands to `onSend`. */
 export type NoteDraft = {
@@ -49,12 +64,16 @@ function clockSeconds(time: string): number {
 
 /**
  * Chronological, take by take: a session-level note (no time) lands at the
- * session start, so it sorts first. Equal times keep the order the items arrive in, so ids are
- * never compared as strings ("n10" before "n2").
+ * session start, so it sorts first. Equal times tie-break by `seq` when both
+ * items carry a finite sequence number, and otherwise keep the order the items
+ * arrive in, so ids are never compared as strings ("n10" before "n2").
  */
 export function sortNotes(items: readonly NoteItem[]): NoteItem[] {
   return [...items].sort(
-    (a, b) => (a.take ?? 0) - (b.take ?? 0) || compareTime(a.time, b.time),
+    (a, b) =>
+      (a.take ?? 0) - (b.take ?? 0) ||
+      compareTime(a.time, b.time) ||
+      compareSeq(a.seq, b.seq),
   );
 }
 
@@ -79,23 +98,38 @@ function compareTime(a: string | null, b: string | null): number {
   return left < right ? -1 : 1;
 }
 
+function compareSeq(a: number | undefined, b: number | undefined): number {
+  if (
+    typeof a !== "number" ||
+    !Number.isFinite(a) ||
+    typeof b !== "number" ||
+    !Number.isFinite(b)
+  ) {
+    return 0;
+  }
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
+
 /**
  * Hosts and producers see every row. A guest sees the markers, the notes sent
- * to everyone, and their own notes. Hosts-only notes stay out of a guest's list
- * so the guest never sees a row they cannot act on.
+ * to everyone, and their own notes (matched by stable participant id, or
+ * `mine === true` when `author.id` is absent). Hosts-only notes stay out of a
+ * guest's list so the guest never sees a row they cannot act on.
  */
 export function visibleNotes(
   items: readonly NoteItem[],
   viewer: NoteViewer,
-  selfName: string,
+  selfId: string,
 ): NoteItem[] {
   if (viewer !== "guest") return [...items];
-  const self = selfName.trim();
   return items.filter(
     (item) =>
       item.kind === "marker" ||
       item.visibility === "everyone" ||
-      (self !== "" && item.author.name.trim() === self),
+      (item.author.id !== undefined
+        ? selfId !== "" && item.author.id === selfId
+        : item.mine === true),
   );
 }
 
@@ -106,7 +140,7 @@ export function isRestrictedNote(item: NoteItem): boolean {
 
 /** The row's one line. A marker says so; a note is its text. */
 export function noteSnippet(item: NoteItem): string {
-  return item.kind === "marker" ? "Marker" : (item.text ?? "").trim();
+  return item.kind === "marker" ? "Marker" : item.text.trim();
 }
 
 /** Send stays off until the draft has a word that is not only spaces. */

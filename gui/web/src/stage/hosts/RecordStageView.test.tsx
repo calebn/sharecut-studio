@@ -33,7 +33,7 @@ describe("RecordStageView", () => {
             people: [HOST, AVA],
             phase: { kind: "waiting" },
             notes: [],
-            selfName: "Maya",
+            selfId: "p_host",
             lookingIn: 0,
             onSendNote: () => {},
             onStartTake: () => {},

@@ -81,13 +81,13 @@ const NOTES: NoteItem[] = [
   {
     id: "m1",
     kind: "marker",
-    author: { name: "Rosa Diaz", colorIndex: 2 },
+    author: { id: "p_rosa", name: "Rosa Diaz", colorIndex: 2 },
     time: "12:01",
   },
   {
     id: "n1",
     kind: "note",
-    author: { name: "Rosa Diaz", colorIndex: 2 },
+    author: { id: "p_rosa", name: "Rosa Diaz", colorIndex: 2 },
     text: "Jon's mic drops out here.",
     time: "12:02",
     visibility: "everyone",
@@ -95,7 +95,7 @@ const NOTES: NoteItem[] = [
   {
     id: "n2",
     kind: "note",
-    author: { name: "Rosa Diaz", colorIndex: 2 },
+    author: { id: "p_rosa", name: "Rosa Diaz", colorIndex: 2 },
     text: "Lift Jon before the break.",
     time: "12:06",
     visibility: "hosts",
@@ -103,7 +103,7 @@ const NOTES: NoteItem[] = [
   {
     id: "n3",
     kind: "note",
-    author: { name: "Jon", colorIndex: 3 },
+    author: { id: "p_jon", name: "Jon", colorIndex: 3 },
     text: "My own note, kept for me.",
     time: "12:07",
     visibility: "hosts",
@@ -124,7 +124,7 @@ const meta: Meta<typeof RoomView> = {
     lookingIn: 0,
     phase: LIVE,
     notes: [],
-    selfName: "Jon",
+    selfId: "p_jon",
     onSendNote: fn(),
     onInvite: fn(),
     onStartTake: fn(),
@@ -389,7 +389,7 @@ export const ProducerWaiting: Story = {
     seat: "producer",
     people: [HOST, JON_YOU, ANNEKE_GUEST, ROSA_YOU],
     phase: WAITING,
-    selfName: "Rosa Diaz",
+    selfId: "p_rosa",
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -407,7 +407,7 @@ export const ProducerLive: Story = {
     seat: "producer",
     people: [HOST, JON_YOU, ANNEKE_GUEST, ROSA_YOU],
     notes: NOTES,
-    selfName: "Rosa Diaz",
+    selfId: "p_rosa",
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -430,7 +430,7 @@ export const ProducerLeftListener: Story = {
   args: {
     seat: "host",
     people: [MAYA_YOU, ANNEKE_GUEST, ROSA_PRODUCER, PAT_PRODUCER_LEFT],
-    selfName: "Maya Okafor",
+    selfId: "p_host",
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -612,7 +612,7 @@ export const ProducerPhone: Story = {
     ...phone,
     seat: "producer",
     people: [HOST, JON_YOU, ANNEKE_GUEST, ROSA_YOU],
-    selfName: "Rosa Diaz",
+    selfId: "p_rosa",
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -651,7 +651,7 @@ export const HostEmpty: Story = {
     seat: "host",
     people: [MAYA_YOU],
     phase: { kind: "waiting" },
-    selfName: "Maya Okafor",
+    selfId: "p_host",
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -669,7 +669,7 @@ export const HostWaitingTwoGuests: Story = {
     seat: "host",
     people: [MAYA_YOU, JON_YOU, ANNEKE_GUEST],
     phase: { kind: "waiting" },
-    selfName: "Maya Okafor",
+    selfId: "p_host",
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -688,7 +688,7 @@ export const HostWaitingConsentPending: Story = {
     seat: "host",
     people: [MAYA_YOU, JON_JOINING, ANNEKE_GUEST],
     phase: { kind: "waiting" },
-    selfName: "Maya Okafor",
+    selfId: "p_host",
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -704,7 +704,7 @@ export const HostCountdown: Story = {
     seat: "host",
     people: [MAYA_YOU, JON_YOU, ANNEKE_GUEST],
     phase: { kind: "countdown", secondsLeft: 42 },
-    selfName: "Maya Okafor",
+    selfId: "p_host",
   },
   play: async ({ canvasElement }) => {
     await expect(
@@ -740,7 +740,7 @@ export const HostPreRoll: Story = {
     seat: "host",
     people: [MAYA_YOU, JON_YOU, ANNEKE_GUEST],
     phase: PRE_ROLL,
-    selfName: "Maya Okafor",
+    selfId: "p_host",
   },
   play: async (context) => {
     await preRollPlay?.(context);
@@ -762,7 +762,7 @@ export const ProducerPreRoll: Story = {
     seat: "producer",
     people: [HOST, JON_YOU, ANNEKE_GUEST, ROSA_YOU],
     phase: PRE_ROLL,
-    selfName: "Rosa Diaz",
+    selfId: "p_rosa",
   },
   play: preRollPlay,
 };
@@ -773,7 +773,7 @@ export const HostPreRollPhone: Story = {
     viewerWidth: "phone",
     people: [MAYA_YOU, JON_YOU, ANNEKE_GUEST],
     phase: PRE_ROLL,
-    selfName: "Maya Okafor",
+    selfId: "p_host",
   },
   play: preRollPlay,
 };
@@ -782,7 +782,7 @@ export const HostLive: Story = {
   args: {
     seat: "host",
     people: [MAYA_YOU, JON_YOU, ANNEKE_GUEST, JOSS_GUEST],
-    selfName: "Maya Okafor",
+    selfId: "p_host",
     unreadNotes: 2,
   },
   play: async ({ canvasElement }) => {
@@ -805,7 +805,7 @@ export const HostLiveNotesOpen: Story = {
   args: {
     seat: "host",
     people: [MAYA_YOU, JON_YOU, ANNEKE_GUEST],
-    selfName: "Maya Okafor",
+    selfId: "p_host",
     defaultNotesOpen: true,
     notes: NOTES,
   },
@@ -824,7 +824,7 @@ export const HostEmbedded: Story = {
     seat: "host",
     embedded: true,
     people: [MAYA_YOU, JON_YOU, ANNEKE_GUEST],
-    selfName: "Maya Okafor",
+    selfId: "p_host",
     defaultNotesOpen: true,
     notes: NOTES,
     takes: <p className="sys-takes-empty">Takes list goes here.</p>,
@@ -852,7 +852,7 @@ const hostEndRoom: Partial<RoomViewProps> = {
   seat: "host",
   embedded: true,
   people: [MAYA_YOU, JON_YOU, ANNEKE_GUEST],
-  selfName: "Maya Okafor",
+  selfId: "p_host",
   sessionName: "Session 3",
   notes: NOTES,
   takes: <p className="sys-takes-empty">Takes list goes here.</p>,
@@ -991,7 +991,7 @@ export const HostEmbeddedPhoneWideTarget: Story = {
     seat: "host",
     embedded: true,
     people: [MAYA_YOU, JON_YOU],
-    selfName: "Maya Okafor",
+    selfId: "p_host",
     sessionName: "Session 3",
     target: (
       <SessionTargetChip
@@ -1027,7 +1027,7 @@ export const HostPaused: Story = {
     seat: "host",
     people: [MAYA_YOU, JON_YOU, ANNEKE_GUEST],
     phase: { kind: "paused", clockSec: 1230 },
-    selfName: "Maya Okafor",
+    selfId: "p_host",
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -1047,7 +1047,7 @@ export const HostSaving: Story = {
       ANNEKE_SAVING(4),
     ],
     phase: { kind: "saving", savedPeople: 1, totalPeople: 3 },
-    selfName: "Maya Okafor",
+    selfId: "p_host",
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -1066,7 +1066,7 @@ export const HostSaved: Story = {
     seat: "host",
     people: [{ ...MAYA_YOU, saving: "saved" }, ...SAVED_GUESTS],
     phase: { kind: "saved" },
-    selfName: "Maya Okafor",
+    selfId: "p_host",
   },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -1079,7 +1079,7 @@ export const HostSolo: Story = {
   args: {
     seat: "host",
     people: [MAYA_YOU],
-    selfName: "Maya Okafor",
+    selfId: "p_host",
     onInvite: undefined,
   },
   play: async ({ canvasElement }) => {
@@ -1097,7 +1097,7 @@ export const HostPhone: Story = {
     seat: "host",
     people: [MAYA_YOU, JON_YOU],
     phase: { kind: "waiting" },
-    selfName: "Maya Okafor",
+    selfId: "p_host",
     notes: [],
   },
   play: async ({ canvasElement }) => {
@@ -1114,7 +1114,7 @@ export const HostPhoneLive: Story = {
     ...phone,
     seat: "host",
     people: [MAYA_YOU, JON_YOU, ANNEKE_GUEST, JOSS_GUEST],
-    selfName: "Maya Okafor",
+    selfId: "p_host",
   },
   play: async ({ canvasElement }) => {
     await expect(tileCount(canvasElement)).toBe(4);
@@ -1142,7 +1142,7 @@ export const HostPhoneLiveUnread: Story = {
     ...phone,
     seat: "host",
     people: [MAYA_YOU, JON_YOU],
-    selfName: "Maya Okafor",
+    selfId: "p_host",
     defaultNotesOpen: true,
     collapseNotesInTake: true,
     unreadStore: seenUpTo(["m1", "n1"]),
@@ -1168,7 +1168,7 @@ export const HostPhoneNotesSheet: Story = {
     ...phone,
     seat: "host",
     people: [MAYA_YOU, JON_YOU],
-    selfName: "Maya Okafor",
+    selfId: "p_host",
   },
   parameters: isolatedStoryParameters,
   play: async ({ canvasElement, viewMode }) => {
@@ -1193,7 +1193,7 @@ export const HostLandscape: Story = {
     viewerWidth: "phone-landscape",
     notes: NOTES,
     people: [MAYA_YOU, JON_YOU, ANNEKE_GUEST],
-    selfName: "Maya Okafor",
+    selfId: "p_host",
   },
   tags: ["wide-only"],
   parameters: landscapeParameters,
@@ -1218,7 +1218,7 @@ const hostLandscapeArgs: Partial<RoomViewProps> = {
   embedded: true,
   viewerWidth: "phone-landscape",
   people: [MAYA_YOU, JON_YOU, ANNEKE_GUEST],
-  selfName: "Maya Okafor",
+  selfId: "p_host",
   sessionName: "Session 3",
   notes: [],
   defaultNotesOpen: true,
@@ -1410,7 +1410,7 @@ export const ProducerNotNow: Story = {
   args: {
     seat: "producer",
     people: [HOST, JON_YOU, ANNEKE_GUEST],
-    selfName: "Rosa Diaz",
+    selfId: "p_rosa",
     declined: { onJoin: fn() },
   },
   play: async ({ canvasElement }) => {
@@ -1432,7 +1432,7 @@ export const ProducerNotNowPhone: Story = {
     seat: "producer",
     viewerWidth: "phone",
     people: [HOST, JON_YOU, ANNEKE_GUEST],
-    selfName: "Rosa Diaz",
+    selfId: "p_rosa",
     notes: NOTES,
     declined: { onJoin: fn() },
   },

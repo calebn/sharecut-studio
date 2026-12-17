@@ -23,8 +23,8 @@ export type NotesRailProps = {
   items: NoteItem[];
   /** Who is looking: a guest sees only what `visibleNotes` lets through. */
   viewer: NoteViewer;
-  /** The viewer's own name, so a guest keeps their own comments. */
-  selfName: string;
+  /** The viewer's own participant id, so a guest keeps their own comments. */
+  selfId: string;
   draft: string;
   onDraftChange: (draft: string) => void;
   /** The pinned time chip, or null for a session-level comment. */
@@ -55,7 +55,7 @@ export type NotesRailProps = {
 export function NotesRail({
   items,
   viewer,
-  selfName,
+  selfId,
   draft,
   onDraftChange,
   draftTime,
@@ -77,7 +77,7 @@ export function NotesRail({
   const reasonId = useId();
   const settingHelpId = useId();
   const settingOn = guestsSeeNotes === true;
-  const rows = sortNotes(visibleNotes(items, viewer, selfName));
+  const rows = sortNotes(visibleNotes(items, viewer, selfId));
   const blockedReason = unavailableReason(disabledReason);
   const canSend = canSendNote(draft) && blockedReason === undefined;
   const reason = blockedReason ?? WRITE_REASON;

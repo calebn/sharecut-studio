@@ -10,6 +10,7 @@ class RecordSnapshotComment(TypedDict):
     take_index: int
     recording_ms: int
     pressed_wall_ms: int
+    created_ns: int
     author: str
     body: str
     landed: bool

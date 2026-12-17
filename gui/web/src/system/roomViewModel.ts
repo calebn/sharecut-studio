@@ -57,7 +57,7 @@ export type RoomViewInput = {
   invite?: boolean;
   canRecord?: boolean;
   notes?: NoteItem[];
-  selfName?: string;
+  selfId?: string;
   /** A guest's own work that leaving would cut off. */
   device?: DeviceWork;
 };
@@ -235,9 +235,9 @@ function guestsCantRecord(people: RoomPerson[]): RoomAlertInput[] {
 export function notePeek(
   notes: readonly NoteItem[],
   role: RoomRole,
-  selfName: string,
+  selfId: string,
 ): NotePeek | null {
-  const latest = sortNotes(visibleNotes(notes, role, selfName)).at(-1);
+  const latest = sortNotes(visibleNotes(notes, role, selfId)).at(-1);
   if (!latest) return null;
   return {
     author: latest.author.name,
@@ -437,7 +437,7 @@ export function roomViewModel(input: RoomViewInput): RoomViewModel {
   const peek =
     viewerWidth === "phone" ||
     (viewerWidth === "phone-landscape" && role === "host")
-      ? notePeek(input.notes ?? [], role, input.selfName ?? "")
+      ? notePeek(input.notes ?? [], role, input.selfId ?? "")
       : null;
   const columns = gridColumns(viewerWidth, tiles.length);
 

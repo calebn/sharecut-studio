@@ -14,13 +14,13 @@ const ITEMS: NoteItem[] = [
   {
     id: "m1",
     kind: "marker",
-    author: { name: "Rosa Diaz", colorIndex: 2 },
+    author: { id: "p_rosa", name: "Rosa Diaz", colorIndex: 2 },
     time: "12:01",
   },
   {
     id: "n1",
     kind: "note",
-    author: { name: "Maya Chen" },
+    author: { id: "p_maya", name: "Maya Chen" },
     text: "Keep the laugh",
     time: "12:04",
     visibility: "everyone",
@@ -28,7 +28,7 @@ const ITEMS: NoteItem[] = [
   {
     id: "n2",
     kind: "note",
-    author: { name: "Rosa Diaz" },
+    author: { id: "p_rosa", name: "Rosa Diaz" },
     text: "Jon's level is low",
     time: "12:06",
     visibility: "hosts",
@@ -36,7 +36,7 @@ const ITEMS: NoteItem[] = [
   {
     id: "n3",
     kind: "note",
-    author: { name: "Maya Chen" },
+    author: { id: "p_maya", name: "Maya Chen" },
     text: "Cold open first",
     time: null,
     visibility: "everyone",
@@ -47,7 +47,7 @@ function setup(over: Partial<NotesRailProps> = {}) {
   const props: NotesRailProps = {
     items: ITEMS,
     viewer: "host",
-    selfName: "Maya Chen",
+    selfId: "p_maya",
     draft: "",
     onDraftChange: vi.fn(),
     draftTime: "12:08",
@@ -125,7 +125,7 @@ describe("NotesRail", () => {
   });
 
   it("hides a hosts-only note from a guest who did not write it", () => {
-    setup({ viewer: "guest", selfName: "Sam" });
+    setup({ viewer: "guest", selfId: "p_sam" });
     expect(screen.queryByText("Jon's level is low")).toBeNull();
     expect(screen.getByText("Keep the laugh")).toBeVisible();
   });

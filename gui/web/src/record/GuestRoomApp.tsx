@@ -712,7 +712,7 @@ function GuestRoomSession({
         viewerWidth={viewerWidth}
         alerts={slow ? [{ kind: "connecting", onAction: onRetry }] : []}
         notes={[]}
-        selfName=""
+        selfId=""
         onSendNote={() => false}
       />
     );
@@ -758,7 +758,7 @@ function GuestRoomSession({
         viewerWidth={viewerWidth}
         alerts={alerts}
         notes={noteItems(snapshot, me?.participant_id)}
-        selfName={me?.display_name ?? name}
+        selfId={me?.participant_id ?? ""}
         focusTitle={retried || (producer && !!me)}
         {...liveGuestsSeeNotes}
         onSendNote={(note) =>

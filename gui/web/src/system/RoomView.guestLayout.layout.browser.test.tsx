@@ -71,7 +71,7 @@ async function render(
       title: "Aligned dialogue",
       people: [ME],
       notes: [],
-      selfName: "Ava",
+      selfId: "p_ava",
       onSendNote: noop,
       onSelfPress: noop,
       onLeave: noop,

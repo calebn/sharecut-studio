@@ -30,7 +30,7 @@ export function GuestLoadingView({
       viewerWidth={viewerWidth}
       alerts={slow ? [{ kind: "connecting", onAction: onRetry }] : []}
       notes={[]}
-      selfName=""
+      selfId=""
       onSendNote={() => false}
     />
   );
