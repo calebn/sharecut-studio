@@ -9,8 +9,10 @@ function streamOf(
   return { getAudioTracks: () => [track] };
 }
 
-const key = (settings: MediaTrackSettings, label = "") =>
-  inputDeviceKey(streamOf(settings, label) as MediaStream);
+const SALT = "s1|p1";
+
+const key = (settings: MediaTrackSettings, label = "", salt = SALT) =>
+  inputDeviceKey(streamOf(settings, label) as MediaStream, salt);
 
 describe("inputDeviceKey", () => {
   it("is a truncated hex digest of the browser's device id", async () => {
@@ -24,6 +26,19 @@ describe("inputDeviceKey", () => {
     const value = await key({ deviceId: "secret-id" }, "My Studio Mic");
     expect(value).not.toContain("secret");
     expect(value).not.toContain("Studio");
+  });
+
+  it("differs between sessions and participants and matches within one", async () => {
+    const mic = { deviceId: "mic-a" };
+    const first = await key(mic, "", "s1|p1");
+    expect(await key(mic, "", "s1|p1")).toBe(first);
+    expect(await key(mic, "", "s2|p1")).not.toBe(first);
+    expect(await key(mic, "", "s1|p2")).not.toBe(first);
+  });
+
+  it("is null for the default id with no group, whatever the label", async () => {
+    expect(await key({ deviceId: "default" }, "Built-in")).toBeNull();
+    expect(await key({ deviceId: "", groupId: "" }, "Built-in")).toBeNull();
   });
 
   it("falls back to the group and label for the default or an empty id", async () => {
@@ -46,12 +61,15 @@ describe("inputDeviceKey", () => {
   it("is null when the browser tells nothing", async () => {
     expect(await key({})).toBeNull();
     expect(await key({ deviceId: "default" })).toBeNull();
-    expect(await inputDeviceKey(null)).toBeNull();
-    expect(await inputDeviceKey({} as MediaStream)).toBeNull();
+    expect(await inputDeviceKey(null, SALT)).toBeNull();
+    expect(await inputDeviceKey({} as MediaStream, SALT)).toBeNull();
     expect(
-      await inputDeviceKey({
-        getAudioTracks: () => [],
-      } as unknown as MediaStream),
+      await inputDeviceKey(
+        {
+          getAudioTracks: () => [],
+        } as unknown as MediaStream,
+        SALT,
+      ),
     ).toBeNull();
   });
 
@@ -63,7 +81,10 @@ describe("inputDeviceKey", () => {
       label: "",
     } as unknown as MediaStreamTrack;
     expect(
-      await inputDeviceKey({ getAudioTracks: () => [track] } as MediaStream),
+      await inputDeviceKey(
+        { getAudioTracks: () => [track] } as MediaStream,
+        SALT,
+      ),
     ).toBeNull();
   });
 });
