@@ -13086,6 +13086,18 @@
             "title": "Final",
             "type": "boolean"
           },
+          "input_device": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Device"
+          },
           "join_offset_ms": {
             "anyOf": [
               {
