@@ -3,6 +3,7 @@ import { type DeliverFiles, filesOfKinds } from "./deliverFiles";
 import { FeedSection } from "./FeedSection";
 import { EMPTY_VIEW, type FeedAccess, type OpenSource } from "./feedLogic";
 import type { FeedData } from "./useFeed";
+import type { GroundedCopyData } from "./useGroundedCopy";
 
 export type FeedBenchProps = {
   data: FeedData;
@@ -13,6 +14,8 @@ export type FeedBenchProps = {
   exportBlockedReason?: string;
   focusField?: { key: FieldKey; seq: number } | null;
   onFocusFieldHandled?: () => void;
+  groundedCopy?: GroundedCopyData;
+  onPlayAt?: (atSec: number) => void;
 };
 
 export function FeedBench({
@@ -24,6 +27,8 @@ export function FeedBench({
   exportBlockedReason,
   focusField,
   onFocusFieldHandled,
+  groundedCopy,
+  onPlayAt,
 }: FeedBenchProps) {
   return (
     <FeedSection
@@ -43,6 +48,8 @@ export function FeedBench({
       files={files && filesOfKinds(files, ["feed"], filesRunning)}
       focusField={focusField}
       onFocusFieldHandled={onFocusFieldHandled}
+      groundedCopy={groundedCopy}
+      onPlayAt={onPlayAt}
     />
   );
 }

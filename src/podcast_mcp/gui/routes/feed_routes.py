@@ -9,13 +9,24 @@ from typing import Any
 
 from fastapi import APIRouter, Query, Request
 
+from podcast_mcp.feed.grounded_copy import ProposalStatus
 from podcast_mcp.feed.urls import is_local_art
-from podcast_mcp.gui.response_schemas import FeedServedResponse
+from podcast_mcp.gui.response_schemas import (
+    FeedServedResponse,
+    GroundedCopyCheckResponse,
+    GroundedCopyDecideResponse,
+    GroundedCopyListResponse,
+)
 from podcast_mcp.gui.routes.deps import coded_exception_error, resolve_project
 from podcast_mcp.gui.routes.project import pin_served_if_allowed
-from podcast_mcp.gui.schemas import FeedEditRequest, FeedWriteRequest
+from podcast_mcp.gui.schemas import (
+    FeedEditRequest,
+    FeedWriteRequest,
+    GroundedCopyCheckRequest,
+    GroundedCopyDecideRequest,
+)
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import FeedService
+from podcast_mcp.services.document import FeedService, GroundedCopyService
 from podcast_mcp.util.coded_error import CodedValueError
 
 router = APIRouter()
@@ -104,3 +115,76 @@ def write_feed_file(
         status = 500 if exc.code == "feed_write_failed" else 400
         raise coded_exception_error(status, exc, code="feed_write_refused") from exc
     return served(FeedService(ProjectWorkspace.open(project_path)))
+
+
+@router.get(
+    "/api/feed/grounded-copy",
+    response_model=GroundedCopyListResponse,
+)
+def get_grounded_copy(
+    request: Request,
+    path: str = Query(..., description="Path to episode.sharecut"),
+    status: ProposalStatus | None = Query(None, description="Optional status filter"),
+    detect_callouts: bool = Query(True, description="Include detected link callouts"),
+) -> dict[str, Any]:
+    """List pending and decided grounded show-note bullets and approved-clip copy."""
+    project_path = resolve_project(path, request)
+    pin_served_if_allowed(request, project_path)
+    service = GroundedCopyService(ProjectWorkspace.open(project_path))
+    try:
+        return dict(service.list_proposals(status=status, detect_callouts=detect_callouts))
+    except CodedValueError as exc:
+        raise coded_exception_error(400, exc, code="grounded_copy_invalid") from exc
+
+
+@router.post(
+    "/api/feed/grounded-copy/decide",
+    response_model=GroundedCopyDecideResponse,
+    response_model_exclude_unset=True,
+)
+def decide_grounded_copy(
+    body: GroundedCopyDecideRequest,
+    request: Request,
+) -> dict[str, Any]:
+    """Accept or reject grounded show-note or clip-copy proposals as the host."""
+    project_path = resolve_project(body.path, request)
+    pin_served_if_allowed(request, project_path)
+    ws = ProjectWorkspace.open(project_path)
+    service = GroundedCopyService(ws)
+    try:
+        decision = service.decide(
+            accept_ids=body.accept_ids,
+            reject_ids=body.reject_ids,
+            allow_ungrounded=body.allow_ungrounded,
+        )
+    except CodedValueError as exc:
+        status = 404 if exc.code in {"proposal_not_found", "social_clip_not_found"} else 400
+        raise coded_exception_error(status, exc, code="grounded_copy_decide_refused") from exc
+    return {
+        "decision": dict(decision),
+        "groundedCopy": dict(service.list_proposals()),
+        "feed": served(FeedService(ProjectWorkspace.open(project_path))),
+    }
+
+
+@router.post(
+    "/api/feed/grounded-copy/check",
+    response_model=GroundedCopyCheckResponse,
+)
+def check_grounded_copy(
+    body: GroundedCopyCheckRequest,
+    request: Request,
+) -> dict[str, Any]:
+    """Re-verify stored grounded show-note and clip-copy proposals against the transcript."""
+    project_path = resolve_project(body.path, request)
+    pin_served_if_allowed(request, project_path)
+    ws = ProjectWorkspace.open(project_path)
+    service = GroundedCopyService(ws)
+    try:
+        checked = service.check(ids=body.ids)
+    except CodedValueError as exc:
+        raise coded_exception_error(400, exc, code="grounded_copy_check_failed") from exc
+    return {
+        "checked": dict(checked),
+        "groundedCopy": dict(service.list_proposals()),
+    }

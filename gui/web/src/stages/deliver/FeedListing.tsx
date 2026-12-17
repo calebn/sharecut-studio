@@ -2,6 +2,7 @@ import { useId } from "react";
 import { formatBytes } from "../../models";
 import { PersonAvatar } from "../../system/Person";
 import type { FeedEdit, FeedView } from "../../types/feedView";
+import type { ShowNoteBulletProposal } from "../../types/groundedCopy";
 import { Button } from "../../ui";
 import { chapterClock } from "../../utils/chapterRules";
 import { chapterTitle } from "../../utils/chapterTitle";
@@ -34,6 +35,7 @@ type Props = {
   edit: EditControls;
   onEdit: OnEdit;
   onOpenSource: (owner: SourceOwner) => void;
+  acceptedNotes?: readonly ShowNoteBulletProposal[];
 };
 
 function Badge({
@@ -98,15 +100,25 @@ function Drift({
   );
 }
 
-export function FeedListing({ view, edit, onEdit, onOpenSource }: Props) {
+export function FeedListing({
+  view,
+  edit,
+  onEdit,
+  onOpenSource,
+  acceptedNotes = [],
+}: Props) {
   const { item, sections } = view;
   const notes = textFact(item, KEY.notes);
   const locked = edit.locked === true;
   const open = (owner: SourceOwner) => () => onOpenSource(owner);
   const openUnlessLocked = (owner: SourceOwner) =>
     locked ? null : open(owner);
+  const highlightsId = useId();
+  const linksId = useId();
   const chaptersId = useId();
   const withId = useId();
+  const highlights = acceptedNotes.filter((b) => b.kind === "bullet");
+  const links = acceptedNotes.filter((b) => b.kind === "link_callout");
   const keepMine = (value: string): FeedEdit => ({
     op: "set",
     key: KEY.notes,
@@ -220,6 +232,40 @@ export function FeedListing({ view, edit, onEdit, onOpenSource }: Props) {
               edit={edit}
               onEdit={onEdit}
             />
+            {highlights.length > 0 ? (
+              <div
+                className="fd-block"
+                role="group"
+                aria-labelledby={highlightsId}
+              >
+                <h4 id={highlightsId} className="fd-label">
+                  Highlights
+                </h4>
+                <ul className="fd-chapters">
+                  {highlights.map((bullet) => (
+                    <li key={bullet.id}>
+                      <span className="fd-time">{bullet.clock}</span>
+                      {bullet.text}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {links.length > 0 ? (
+              <div className="fd-block" role="group" aria-labelledby={linksId}>
+                <h4 id={linksId} className="fd-label">
+                  Links mentioned
+                </h4>
+                <ul className="fd-chapters">
+                  {links.map((bullet) => (
+                    <li key={bullet.id}>
+                      <span className="fd-time">{bullet.clock}</span>
+                      {bullet.text}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             <div className="fd-block" role="group" aria-labelledby={chaptersId}>
               <div className="fd-block-head fd-block-head--inline">
                 <h4 id={chaptersId} className="fd-label">

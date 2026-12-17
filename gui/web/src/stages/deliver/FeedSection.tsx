@@ -48,7 +48,9 @@ import {
   writeLine,
   xmlLines,
 } from "./feedLogic";
+import { GroundedCopyTray } from "./GroundedCopyTray";
 import { ShowHostNote, ShowSetup } from "./ShowSetup";
+import type { GroundedCopyData } from "./useGroundedCopy";
 import { useNeedsFocus } from "./useNeedsFocus";
 
 type Props = {
@@ -73,6 +75,10 @@ type Props = {
   files?: FileListProps;
   focusField?: { key: FieldKey; seq: number } | null;
   onFocusFieldHandled?: () => void;
+  /** Host-only grounded show-note and approved-clip copy proposals (#4459). */
+  groundedCopy?: GroundedCopyData;
+  /** Play/audition from a timeline timestamp in seconds. */
+  onPlayAt?: (atSec: number) => void;
 };
 
 type Pane = "listing" | "xml";
@@ -98,6 +104,8 @@ export function FeedSection({
   files,
   focusField = null,
   onFocusFieldHandled,
+  groundedCopy,
+  onPlayAt,
 }: Props) {
   const [pane, setPane] = useState<Pane>("listing");
   const [moreOpen, setMoreOpen] = useState(false);
@@ -401,12 +409,26 @@ export function FeedSection({
             onCancel={() => setAsking(null)}
           />
         )}
+        {isHostFeed(access) && groundedCopy ? (
+          <GroundedCopyTray
+            copy={groundedCopy}
+            onPlayAt={onPlayAt}
+            onCopyText={(text, what) => void copy(text, what)}
+          />
+        ) : null}
         {pane === "listing" ? (
           <FeedListing
             view={view}
             edit={edit}
             onEdit={onEdit}
             onOpenSource={onOpenSource}
+            acceptedNotes={
+              isHostFeed(access)
+                ? (groundedCopy?.data?.show_notes.filter(
+                    (n) => n.status === "accepted",
+                  ) ?? [])
+                : []
+            }
           />
         ) : (
           <pre

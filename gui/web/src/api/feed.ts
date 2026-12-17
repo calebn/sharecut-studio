@@ -1,6 +1,11 @@
 import { isShareProjectKey } from "../shareMode";
 import { DocumentCommand } from "../types/documentCommands.generated";
 import type { FeedEdit, PinAuthor, Served } from "../types/feedView";
+import type {
+  GroundedCopyCheckResponse,
+  GroundedCopyDecideResponse,
+  GroundedCopyList,
+} from "../types/groundedCopy";
 import { submitDocumentCommand } from "./documentEdits";
 import { apiFetch, HOST_KEY } from "./http";
 
@@ -85,4 +90,52 @@ export async function sendFeedWrite(projectPath: string): Promise<Served> {
       post(isShareProjectKey(projectPath) ? {} : { path: projectPath }),
     ),
   );
+}
+
+export async function loadGroundedCopy(
+  projectPath: string,
+  signal?: AbortSignal,
+): Promise<GroundedCopyList> {
+  const res = await apiFetch(
+    HOST_KEY,
+    { host: `/api/feed/grounded-copy?path=${encodeURIComponent(projectPath)}` },
+    { signal },
+  );
+  return (await res.json()) as GroundedCopyList;
+}
+
+export async function decideGroundedCopy(
+  projectPath: string,
+  body: {
+    accept_ids?: readonly string[];
+    reject_ids?: readonly string[];
+    allow_ungrounded?: boolean;
+  },
+): Promise<GroundedCopyDecideResponse> {
+  const res = await apiFetch(
+    HOST_KEY,
+    { host: "/api/feed/grounded-copy/decide" },
+    post({
+      path: projectPath,
+      accept_ids: body.accept_ids ?? [],
+      reject_ids: body.reject_ids ?? [],
+      allow_ungrounded: body.allow_ungrounded ?? false,
+    }),
+  );
+  return (await res.json()) as GroundedCopyDecideResponse;
+}
+
+export async function recheckGroundedCopy(
+  projectPath: string,
+  ids?: readonly string[],
+): Promise<GroundedCopyCheckResponse> {
+  const res = await apiFetch(
+    HOST_KEY,
+    { host: "/api/feed/grounded-copy/check" },
+    post({
+      path: projectPath,
+      ...(ids ? { ids } : {}),
+    }),
+  );
+  return (await res.json()) as GroundedCopyCheckResponse;
 }

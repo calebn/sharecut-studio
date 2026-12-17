@@ -6,6 +6,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from podcast_mcp.feed.grounded_copy import (
+    ClipCopyProposal,
+    LinkCalloutHit,
+    ShowNoteBulletProposal,
+)
 from podcast_mcp.feed.model import FeedView
 from podcast_mcp.models.episode import TimelineComment
 from podcast_mcp.segments.kit import KitAddStatus, KitEntry
@@ -85,6 +90,65 @@ class FeedServedResponse(BaseModel):
 
     view: FeedView
     item_xml: str = Field(alias="itemXml")
+
+
+class GroundedCopyApprovedClipResponse(BaseModel):
+    """One approved social clip summary returned by ``GET /api/feed/grounded-copy``."""
+
+    id: str
+    start_sec: float
+    end_sec: float
+    clock: str
+    title_suggestion: str | None = None
+    speaker: str | None = None
+
+
+class GroundedCopyListResponse(BaseModel):
+    """Wire payload for ``GET /api/feed/grounded-copy``."""
+
+    show_notes: list[ShowNoteBulletProposal]
+    clip_copy: list[ClipCopyProposal]
+    link_callouts_detected: list[LinkCalloutHit]
+    approved_clips: list[GroundedCopyApprovedClipResponse]
+    notes_pinned: bool
+    intro_pinned: bool
+
+
+class GroundedCopyDecideSummaryResponse(BaseModel):
+    """Decision summary nested in ``POST /api/feed/grounded-copy/decide``."""
+
+    accepted_ids: list[str]
+    rejected_ids: list[str]
+    notes_pinned: bool
+    intro_pinned: bool
+    feed_notes_html: str
+
+
+class GroundedCopyDecideResponse(BaseModel):
+    """Wire payload for ``POST /api/feed/grounded-copy/decide``."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    decision: GroundedCopyDecideSummaryResponse
+    grounded_copy: GroundedCopyListResponse = Field(alias="groundedCopy")
+    feed: FeedServedResponse
+
+
+class GroundedCopyCheckSummaryResponse(BaseModel):
+    """Re-check summary nested in ``POST /api/feed/grounded-copy/check``."""
+
+    show_notes: list[ShowNoteBulletProposal]
+    clip_copy: list[ClipCopyProposal]
+    ungrounded_count: int
+
+
+class GroundedCopyCheckResponse(BaseModel):
+    """Wire payload for ``POST /api/feed/grounded-copy/check``."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    checked: GroundedCopyCheckSummaryResponse
+    grounded_copy: GroundedCopyListResponse = Field(alias="groundedCopy")
 
 
 class BootstrapWhisperModelChoiceResponse(BaseModel):
@@ -460,6 +524,12 @@ __all__ = [
     "DeliverOutputRowResponse",
     "DeliverStatusResponse",
     "FeedServedResponse",
+    "GroundedCopyApprovedClipResponse",
+    "GroundedCopyCheckResponse",
+    "GroundedCopyCheckSummaryResponse",
+    "GroundedCopyDecideResponse",
+    "GroundedCopyDecideSummaryResponse",
+    "GroundedCopyListResponse",
     "HostRecordRoomPayload",
     "HostRecordRoomResponse",
     "HostShareResponse",

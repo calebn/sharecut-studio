@@ -262,6 +262,22 @@ class FeedWriteRequest(BaseModel):
     path: str
 
 
+class GroundedCopyDecideRequest(BaseModel):
+    """Accept or reject pending grounded show-note or approved-clip copy proposals."""
+
+    path: str
+    accept_ids: list[str] = Field(default_factory=list)
+    reject_ids: list[str] = Field(default_factory=list)
+    allow_ungrounded: bool = False
+
+
+class GroundedCopyCheckRequest(BaseModel):
+    """Re-check stored grounded show-note and clip-copy proposals against the transcript."""
+
+    path: str
+    ids: list[str] | None = None
+
+
 class SegmentSaveRequest(BaseModel):
     """Save clips of an episode into the segment library as a copy."""
 

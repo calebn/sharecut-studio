@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from pathlib import Path
 from types import MappingProxyType
 from typing import Literal, cast
 
 from podcast_mcp.export.render_record import export_render_path
+from podcast_mcp.feed.grounded_copy_store import read_grounded_copy
 from podcast_mcp.feed.inputs import feed_path
 from podcast_mcp.models.episode import DELIVER_SKIP_OUTPUTS, DeliverSkipOutput, EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
@@ -60,6 +62,17 @@ def _has_live_listen_link(ws: ProjectWorkspace) -> bool:
     return False
 
 
+def _grounded_show_note_counts(workspace: Path) -> tuple[int, int]:
+    """Return ``(pending_count, non_rejected_count)`` for stored grounded show-note proposals."""
+    try:
+        doc = read_grounded_copy(workspace)
+    except CodedValueError:
+        return 0, 0
+    pending = sum(1 for note in doc.show_notes if note.status == "pending")
+    active = sum(1 for note in doc.show_notes if note.status != "rejected")
+    return pending, active
+
+
 def deliver_outputs_empty(
     ws: ProjectWorkspace,
     *,
@@ -67,12 +80,14 @@ def deliver_outputs_empty(
 ) -> Mapping[DeliverSkipOutput, bool]:
     """Return whether each optional Deliver output currently holds nothing."""
     project = ws.project
+    _, active_grounded_notes = _grounded_show_note_counts(project.workspace_path())
     empty: dict[DeliverSkipOutput, bool] = {
         "chapters": len(project.editorial.chapters) == 0,
         "feed": (
             not feed_path(project).is_file()
             and not project.feed.pins
             and project.feed.show_id is None
+            and active_grounded_notes == 0
         ),
     }
     if include_host_only:
@@ -189,6 +204,24 @@ def _listen_row(
     )
 
 
+def _make_feed_row(
+    *,
+    state: Literal["queued", "running", "done", "needs-you"],
+    status: str,
+    skipped: bool,
+    holds_nothing: bool,
+) -> DeliverOutputRowView:
+    return DeliverOutputRowView(
+        id="feed",
+        title=_TITLES["feed"],
+        need="optional",
+        state=state,
+        status=status,
+        skipped=skipped,
+        holds_nothing=holds_nothing,
+    )
+
+
 def _feed_row(
     ws: ProjectWorkspace,
     *,
@@ -197,10 +230,7 @@ def _feed_row(
 ) -> tuple[DeliverOutputRowView, bool]:
     if skipped:
         return (
-            DeliverOutputRowView(
-                id="feed",
-                title=_TITLES["feed"],
-                need="optional",
+            _make_feed_row(
                 state="queued",
                 status="Skipped for this episode",
                 skipped=True,
@@ -211,12 +241,43 @@ def _feed_row(
     view = FeedService(ws).read()
     blockers = sum(1 for f in view.findings if f.severity == "blocker")
     warnings = sum(1 for f in view.findings if f.severity == "warn")
-    if view.show.kind == "none":
+    pending_notes, _ = _grounded_show_note_counts(ws.project.workspace_path())
+    pending_label = (
+        f"{_plural(pending_notes, 'note proposal')} to review" if pending_notes > 0 else ""
+    )
+
+    def _finish(
+        state: Literal["queued", "running", "done", "needs-you"],
+        status: str,
+        wants_next: bool,
+    ) -> tuple[DeliverOutputRowView, bool]:
+        if pending_label:
+            status = f"{status} · {pending_label}"
+            state = "needs-you"
+            wants_next = True
         return (
-            DeliverOutputRowView(
-                id="feed",
-                title=_TITLES["feed"],
-                need="optional",
+            _make_feed_row(
+                state=state,
+                status=status,
+                skipped=False,
+                holds_nothing=holds_nothing,
+            ),
+            wants_next,
+        )
+
+    if view.show.kind == "none":
+        if pending_label:
+            return (
+                _make_feed_row(
+                    state="needs-you",
+                    status=pending_label,
+                    skipped=False,
+                    holds_nothing=holds_nothing,
+                ),
+                True,
+            )
+        return (
+            _make_feed_row(
                 state="queued",
                 status="Optional · name your show once, then it fills in",
                 skipped=False,
@@ -225,73 +286,26 @@ def _feed_row(
             False,
         )
     if view.show.kind == "choose":
-        return (
-            DeliverOutputRowView(
-                id="feed",
-                title=_TITLES["feed"],
-                need="optional",
-                state="queued",
-                status="Choose a show",
-                skipped=False,
-                holds_nothing=holds_nothing,
-            ),
-            False,
-        )
+        return _finish("queued", "Choose a show", False)
     if view.file == "none":
         detail = _plural(blockers, "blocker") if blockers > 0 else "Needs an export first"
-        return (
-            DeliverOutputRowView(
-                id="feed",
-                title=_TITLES["feed"],
-                need="optional",
-                state="needs-you" if blockers > 0 else "queued",
-                status=f"Feed file not written · {detail}",
-                skipped=False,
-                holds_nothing=holds_nothing,
-            ),
+        return _finish(
+            "needs-you" if blockers > 0 else "queued",
+            f"Feed file not written · {detail}",
             blockers > 0,
         )
     if view.file == "stale":
-        return (
-            DeliverOutputRowView(
-                id="feed",
-                title=_TITLES["feed"],
-                need="optional",
-                state="needs-you",
-                status="Feed file is out of date",
-                skipped=False,
-                holds_nothing=holds_nothing,
-            ),
-            True,
-        )
+        return _finish("needs-you", "Feed file is out of date", True)
     if blockers > 0:
-        return (
-            DeliverOutputRowView(
-                id="feed",
-                title=_TITLES["feed"],
-                need="optional",
-                state="needs-you",
-                status=f"Feed file is up to date · {_plural(blockers, 'blocker')}",
-                skipped=False,
-                holds_nothing=holds_nothing,
-            ),
+        return _finish(
+            "needs-you",
+            f"Feed file is up to date · {_plural(blockers, 'blocker')}",
             True,
         )
     status = "Feed file is up to date"
     if warnings > 0:
         status += f" · {warnings} worth fixing"
-    return (
-        DeliverOutputRowView(
-            id="feed",
-            title=_TITLES["feed"],
-            need="optional",
-            state="done",
-            status=status,
-            skipped=False,
-            holds_nothing=holds_nothing,
-        ),
-        False,
-    )
+    return _finish("done", status, False)
 
 
 def _clips_row(
