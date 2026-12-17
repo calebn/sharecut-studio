@@ -32,7 +32,7 @@ export function useGoneGuestNotices(
   setFocused: (key: string, focused: boolean) => void;
 } {
   const goneGuests = useRecordHostStore((s) => s.goneGuests);
-  const dismiss = useRecordHostStore((s) => s.dismissGoneGuest);
+  const storeDismiss = useRecordHostStore((s) => s.dismissGoneGuest);
 
   const goneKeysNow = useMemo(() => {
     const keys = new Set<string>();
@@ -53,6 +53,7 @@ export function useGoneGuestNotices(
     () => goneGuests.active.filter((item) => goneKeysNow.has(item.key)),
     [goneGuests.active, goneKeysNow],
   );
+  const noticeKeySig = notices.map((item) => item.key).join("\0");
 
   const ownedLeftTexts = useMemo(
     () => new Set(goneGuests.ownedLeftByParticipant.values()),
@@ -94,32 +95,52 @@ export function useGoneGuestNotices(
     });
   }, []);
 
+  const dismiss = useCallback(
+    (key: string) => {
+      setHoveredKeys((prev) => {
+        if (!prev.has(key)) return prev;
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+      setFocusedKeys((prev) => {
+        if (!prev.has(key)) return prev;
+        const next = new Set(prev);
+        next.delete(key);
+        return next;
+      });
+      storeDismiss(key);
+    },
+    [storeDismiss],
+  );
+
   // Track remaining visible dwell per notice so hovering/focusing/hiding pauses without losing progress.
   const remainingRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
     const remaining = remainingRef.current;
-    const activeKeys = new Set(notices.map((item) => item.key));
+    const activeKeys = noticeKeySig ? noticeKeySig.split("\0") : [];
+    const activeSet = new Set(activeKeys);
     for (const key of remaining.keys()) {
-      if (!activeKeys.has(key)) remaining.delete(key);
+      if (!activeSet.has(key)) remaining.delete(key);
     }
-    if (!visible || notices.length === 0) return;
+    if (!visible || activeKeys.length === 0) return;
 
     const startedAt = new Map<string, number>();
     const timers: ReturnType<typeof setTimeout>[] = [];
     const now = Date.now();
 
-    for (const notice of notices) {
-      if (hoveredKeys.has(notice.key) || focusedKeys.has(notice.key)) {
+    for (const key of activeKeys) {
+      if (hoveredKeys.has(key) || focusedKeys.has(key)) {
         continue;
       }
-      const left = remaining.get(notice.key) ?? GONE_GUEST_SEEN_MS;
-      remaining.set(notice.key, left);
-      startedAt.set(notice.key, now);
+      const left = remaining.get(key) ?? GONE_GUEST_SEEN_MS;
+      remaining.set(key, left);
+      startedAt.set(key, now);
       timers.push(
         setTimeout(() => {
-          remaining.delete(notice.key);
-          dismiss(notice.key);
+          remaining.delete(key);
+          dismiss(key);
         }, left),
       );
     }
@@ -134,7 +155,7 @@ export function useGoneGuestNotices(
         }
       }
     };
-  }, [notices, visible, hoveredKeys, focusedKeys, dismiss]);
+  }, [noticeKeySig, visible, hoveredKeys, focusedKeys, dismiss]);
 
   return { notices, ownedLeftTexts, dismiss, setHovered, setFocused };
 }

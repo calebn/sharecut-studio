@@ -1,4 +1,5 @@
 import { type ReactNode, type Ref, useEffect, useRef } from "react";
+import { pointerKindFromPointerType } from "../../hooks/usePointerType";
 import type { RecordSessionSummary } from "../../record";
 import type { ShellBreakpoint } from "../../state/types";
 import { RoomView, type RoomViewProps } from "../../system/RoomView";
@@ -216,21 +217,29 @@ function RecordNoticeRow({
   action,
   onHoverChange,
   onFocusChange,
-}: RecordNotice) {
+}: Omit<RecordNotice, "key">) {
   const rowRef = useRef<HTMLParagraphElement>(null);
   const hoverRef = useRef(onHoverChange);
+  const focusRef = useRef(onFocusChange);
   useEffect(() => {
     hoverRef.current = onHoverChange;
   }, [onHoverChange]);
+  useEffect(() => {
+    focusRef.current = onFocusChange;
+  }, [onFocusChange]);
   const trackHover = onHoverChange !== undefined;
   useEffect(() => {
     const el = rowRef.current;
     if (!el || !trackHover) return;
     const enter = (event: PointerEvent) => {
-      if (event.pointerType !== "touch") hoverRef.current?.(true);
+      if (pointerKindFromPointerType(event.pointerType) !== "coarse") {
+        hoverRef.current?.(true);
+      }
     };
     const leave = (event: PointerEvent) => {
-      if (event.pointerType !== "touch") hoverRef.current?.(false);
+      if (pointerKindFromPointerType(event.pointerType) !== "coarse") {
+        hoverRef.current?.(false);
+      }
     };
     el.addEventListener("pointerenter", enter);
     el.addEventListener("pointerleave", leave);
@@ -240,6 +249,13 @@ function RecordNoticeRow({
       hoverRef.current?.(false);
     };
   }, [trackHover]);
+  const trackFocus = onFocusChange !== undefined;
+  useEffect(() => {
+    if (!trackFocus) return;
+    return () => {
+      focusRef.current?.(false);
+    };
+  }, [trackFocus]);
 
   return (
     <p ref={rowRef} className="stage-host-note">
@@ -301,8 +317,8 @@ export function RecordStageView({
         <>
           <div className="stage-host-record-live">
             <div className="stage-host-record-notices" aria-live="polite">
-              {notices.map((notice) => (
-                <RecordNoticeRow key={notice.key ?? notice.text} {...notice} />
+              {notices.map(({ key, ...row }) => (
+                <RecordNoticeRow key={key ?? row.text} {...row} />
               ))}
               {srNotes.map(({ key, text }) => (
                 <p key={key} className="sr-only">
