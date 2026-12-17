@@ -1613,12 +1613,11 @@ def sanitize_guest_project_view(
     if isinstance(out.get("pending_edits"), list):
         # Word text, indices and scores follow the grant to select words, not to read them;
         # the count alone says a cut needs a look. Host-internal reasons map across all modes.
-        drop_words = words is not GuestWords.SELECTABLE
         out["pending_edits"] = [
             {
                 k: (guest_edit_reason(v) if k == "reason" else v)
                 for k, v in row.items()
-                if not (drop_words and k == "unsure_words")
+                if not (words is not GuestWords.SELECTABLE and k == "unsure_words")
             }
             if isinstance(row, dict)
             else row
