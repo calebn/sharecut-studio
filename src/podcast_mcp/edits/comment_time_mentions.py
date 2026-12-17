@@ -3,14 +3,21 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
+from typing import Protocol
 
-from podcast_mcp.edits.comment_anchors import (
+from podcast_mcp.edits.comment_anchor_points import (
     anchor_interval_to_sources,
     resolve_point_anchors,
 )
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import CommentReply, CommentTimeMention, EpisodeProject
+
+
+class _RemappedIntervalLike(Protocol):
+    @property
+    def start(self) -> float: ...
+
 
 # Match standalone m:ss, mm:ss, or h:mm:ss timestamps; reject AM/PM, decimals,
 # version numbers, and colon-adjacent strings (e.g. URLs/ports).
@@ -118,17 +125,17 @@ def resolve_comment_time_mentions(
 def remap_removed_mentions_for_cut(
     mentions: Sequence[CommentTimeMention],
     cuts: Sequence[tuple[float, float]],
+    remap_interval: Callable[[float, float | None, float, float], _RemappedIntervalLike | None],
 ) -> list[CommentTimeMention]:
     """Pin removed time mentions at the cut point and shift later/existing pins across cuts."""
     if not mentions or not cuts:
         return list(mentions)
-    from podcast_mcp.edits.comment_remap import remap_interval_for_cut
 
     out = list(mentions)
     for cut_start, cut_end in sorted(cuts, key=lambda r: r[0], reverse=True):
         next_out: list[CommentTimeMention] = []
         for mention in out:
-            remapped = remap_interval_for_cut(mention.timeline_sec, None, cut_start, cut_end)
+            remapped = remap_interval(mention.timeline_sec, None, cut_start, cut_end)
             if remapped is None:
                 if mention.source_anchors or mention.audio_removed:
                     next_out.append(

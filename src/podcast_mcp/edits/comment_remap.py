@@ -83,7 +83,9 @@ def remap_comments_for_cut(
     out: list[TimelineComment] = []
     for c in comments:
         mentions = (
-            remap_removed_mentions_for_cut(c.time_mentions, [(cut_start, cut_end)])
+            remap_removed_mentions_for_cut(
+                c.time_mentions, [(cut_start, cut_end)], remap_interval_for_cut
+            )
             if c.time_mentions
             else c.time_mentions
         )
