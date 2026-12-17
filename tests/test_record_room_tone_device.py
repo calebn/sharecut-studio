@@ -132,6 +132,34 @@ def test_a_retake_asks_again_when_the_landed_bed_file_is_gone_from_the_project(
     assert retake["land_conflict_reason"] == ROOM_TONE_HELD_REASON
 
 
+def test_an_identical_resend_of_held_bytes_carries_the_held_reason(
+    minimal_project, sample_wav, tmp_workspace
+):
+    room = _room(minimal_project, sample_wav)
+    room.upload("room_tone", 64, input_device=MIC_A)
+    first = room.upload("room_tone", 96, input_device=MIC_B)
+    assert first["land_conflict_reason"] == ROOM_TONE_HELD_REASON
+
+    again = room.upload("room_tone", 96, input_device=MIC_B)
+
+    assert _answer(again) == ASKED
+    assert again["land_conflict_reason"] == ROOM_TONE_HELD_REASON
+
+
+def test_ending_the_room_drops_its_landed_ledger(minimal_project, sample_wav, tmp_workspace):
+    from podcast_mcp.services.collaboration.share_pending import end_room
+
+    room = _room(minimal_project, sample_wav)
+    room.upload("room_tone", 64, input_device=MIC_A)
+    sha = _row(room)["file_sha256"]
+    uploads = RecordUploadService(room.ws.project)
+    assert uploads.landed_input_device(_sid(room), HOST, sha[:12]) == MIC_A
+
+    end_room(room.ws, _sid(room))
+
+    assert uploads.landed_input_device(_sid(room), HOST, sha[:12]) is None
+
+
 def test_the_landed_ledger_survives_a_revoke_and_names_the_microphone(
     minimal_project, sample_wav, tmp_workspace
 ):

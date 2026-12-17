@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { inputDeviceKey } from "./roomToneDevice";
 
 function streamOf(
@@ -86,5 +86,91 @@ describe("inputDeviceKey", () => {
         SALT,
       ),
     ).toBeNull();
+  });
+});
+
+describe("inputDeviceKey for the default input", () => {
+  const listed = (devices: Partial<MediaDeviceInfo>[] | Error) => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        enumerateDevices:
+          devices instanceof Error
+            ? vi.fn().mockRejectedValue(devices)
+            : vi
+                .fn()
+                .mockResolvedValue(
+                  devices.map((d) => ({ kind: "audioinput", ...d })),
+                ),
+      },
+    });
+  };
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, "mediaDevices");
+  });
+
+  it("gives the default entry and the same mic picked explicitly one key", async () => {
+    listed([
+      { deviceId: "default", groupId: "g1", label: "Default - Studio Mic" },
+      { deviceId: "abc123", groupId: "g1", label: "Studio Mic" },
+    ]);
+    const viaDefault = await key(
+      { deviceId: "default", groupId: "g1" },
+      "Default - Studio Mic",
+    );
+    const explicit = await key(
+      { deviceId: "abc123", groupId: "g1" },
+      "Studio Mic",
+    );
+    expect(viaDefault).toMatch(/^[0-9a-f]{32}$/);
+    expect(viaDefault).toBe(explicit);
+  });
+
+  it("resolves the communications entry the same way", async () => {
+    listed([
+      {
+        deviceId: "communications",
+        groupId: "g1",
+        label: "Communications - Headset",
+      },
+      { deviceId: "hs1", groupId: "g1", label: "Headset" },
+    ]);
+    expect(
+      await key(
+        { deviceId: "communications", groupId: "g1" },
+        "Communications - Headset",
+      ),
+    ).toBe(await key({ deviceId: "hs1", groupId: "g1" }, "Headset"));
+  });
+
+  it("narrows several inputs of one group by the label", async () => {
+    listed([
+      { deviceId: "default", groupId: "g1", label: "Default - Mic B" },
+      { deviceId: "a", groupId: "g1", label: "Mic A" },
+      { deviceId: "b", groupId: "g1", label: "Mic B" },
+    ]);
+    expect(
+      await key({ deviceId: "default", groupId: "g1" }, "Default - Mic B"),
+    ).toBe(await key({ deviceId: "b", groupId: "g1" }, "Mic B"));
+  });
+
+  it("keeps the group and label key when the browser cannot say which input it is", async () => {
+    listed([
+      { deviceId: "default", groupId: "g1", label: "Default - Mic" },
+      { deviceId: "a", groupId: "g1", label: "Mic A" },
+      { deviceId: "b", groupId: "g1", label: "Mic B" },
+    ]);
+    const unresolved = await key(
+      { deviceId: "default", groupId: "g1" },
+      "Default - Mic",
+    );
+    listed(new Error("denied"));
+    expect(
+      await key({ deviceId: "default", groupId: "g1" }, "Default - Mic"),
+    ).toBe(unresolved);
+    expect(unresolved).not.toBe(
+      await key({ deviceId: "a", groupId: "g1" }, "Mic A"),
+    );
   });
 });
