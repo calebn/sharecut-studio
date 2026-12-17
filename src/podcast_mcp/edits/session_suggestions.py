@@ -630,8 +630,16 @@ def _apply_replace(
     replaced_comment_ids = {
         c.id
         for c in project.review.comments
-        if (c.timeline_start if c.timeline_end is None else c.timeline_end) >= from_sec - SPAN_EPS_S
+        if not c.audio_removed
+        and (c.timeline_start if c.timeline_end is None else c.timeline_end)
+        >= from_sec - SPAN_EPS_S
         and c.timeline_start <= to_sec + SPAN_EPS_S
+    }
+    replaced_mention_keys = {
+        (c.id, m.reply_id, m.char_start, m.char_end)
+        for c in project.review.comments
+        for m in c.time_mentions
+        if not m.audio_removed and from_sec - SPAN_EPS_S <= m.timeline_sec <= to_sec + SPAN_EPS_S
     }
     clamped = remap_review_anchors_for_replace(project, from_sec, to_sec, length)
     shift_pending_decisions_for_replace(project, to_sec, delta, set(ripple_ids))
@@ -665,7 +673,11 @@ def _apply_replace(
         else []
     )
     placed = _place_takes(project, takes, from_sec)
-    reanchor_comments_for_replace(project, replaced_comment_ids)
+    reanchor_comments_for_replace(
+        project,
+        replaced_comment_ids,
+        touched_mention_keys=replaced_mention_keys,
+    )
     comments = _place_comments(project, takes, from_sec)
     refresh_timeline_duration(project)
     comments_not_placed = sum(len(take.comments) for take in row.takes if take.take_index != chosen)

@@ -173,7 +173,12 @@ class CommentService:
             reply = add_reply(p, comment_id, body=body, author=author, reply_id=reply_id)
             if record_guest_receipt:
                 p.document_sync.guest_post_receipts[f"reply:{reply.id}"] = True
-            return CommentReplyResult(comment_id=comment_id, reply=reply)
+            resolved = resolve_comment_from_anchors(p, get_comment(p, comment_id))
+            return CommentReplyResult(
+                comment_id=comment_id,
+                reply=reply,
+                time_mentions=[m for m in resolved.time_mentions if m.reply_id == reply.id],
+            )
 
         return self.ws.mutate(
             "before add comment reply",

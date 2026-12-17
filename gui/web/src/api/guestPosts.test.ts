@@ -120,6 +120,32 @@ describe("sendGuestPost", () => {
     expect(merged.reply).toHaveBeenCalledWith("c1", expect.anything());
   });
 
+  it("forwards returned reply time_mentions into mergeReturnedReply", async () => {
+    const mentions = [
+      {
+        char_start: 0,
+        char_end: 4,
+        original_text: "0:10",
+        reply_id: "g-s-1",
+        timeline_sec: 10,
+        audio_removed: false,
+      },
+    ];
+    answer = async () =>
+      json(200, {
+        comment_id: "c1",
+        reply: { id: "g-s-1", body: "0:10" },
+        time_mentions: mentions,
+      });
+    const outcome = await sendGuestPost("tok", replyRow, "c1");
+    expect(outcome).toMatchObject({ status: "sent" });
+    expect(merged.reply).toHaveBeenCalledWith(
+      "c1",
+      { id: "g-s-1", body: "0:10" },
+      mentions,
+    );
+  });
+
   it("does not send a reply whose comment has no server id yet", async () => {
     expect(await sendGuestPost("tok", replyRow)).toMatchObject({
       status: "retry",

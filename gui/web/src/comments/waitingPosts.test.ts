@@ -77,4 +77,31 @@ describe("withWaitingPosts", () => {
       0,
     );
   });
+
+  it("rewrites guest-prefixed reply_id in time_mentions so reply chips stay bound", () => {
+    const landed = sampleComment({
+      id: "c1",
+      replies: [
+        {
+          id: `g-share1-${KEY}`,
+          author: "Ana",
+          body: "Check 0:12",
+          created_at: "",
+        },
+      ],
+      time_mentions: [
+        {
+          char_start: 6,
+          char_end: 10,
+          original_text: "0:12",
+          reply_id: `g-share1-${KEY}`,
+          timeline_sec: 12,
+          audio_removed: false,
+        },
+      ],
+    });
+    const merged = withWaitingPosts([landed], view([]));
+    expect(merged.comments[0]?.replies[0]?.id).toBe(`g-${KEY}`);
+    expect(merged.comments[0]?.time_mentions?.[0]?.reply_id).toBe(`g-${KEY}`);
+  });
 });
