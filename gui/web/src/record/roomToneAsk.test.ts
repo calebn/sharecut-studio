@@ -47,6 +47,19 @@ describe("room tone ask", () => {
     });
   });
 
+  it("names the session when one is given", () => {
+    expect(roomToneAskCopy("Ava", "Session 2")).toBe(
+      "Ava recorded new room tone in Session 2. Your current room tone stays until you choose.",
+    );
+  });
+
+  it("does not count an ask with no track as audio still owed", () => {
+    expect(asksHost(person({ state: "ask", track_id: null }))).toBe(false);
+    expect(
+      sessionsOwingAudio([session(person({ state: "ask", track_id: null }))]),
+    ).toHaveLength(0);
+  });
+
   it("shows nothing for an ask without a track, or for another state", () => {
     expect(
       roomToneAskOf("s1", person({ state: "ask", track_id: null })),

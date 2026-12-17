@@ -20,7 +20,8 @@ export function useHostRecordRecovery(
   const projectEpoch = useDawStore((s) => s.projectEpoch);
   const historyHead = useDawStore((s) => s.project?.history?.head_id ?? "");
   const refreshTick = useRecordHostStore((s) => s.recoveryRefreshTick);
-  const refreshKey = `${projectEpoch}:${historyHead}:${refreshTick}`;
+  const rev = useDawStore((s) => s.recordSessionsRev);
+  const refreshKey = `${projectEpoch}:${historyHead}:${refreshTick}:${rev}`;
 
   const { sessions, loaded } = useRecordSessionFeed(
     projectPath,

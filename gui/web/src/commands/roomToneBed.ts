@@ -154,6 +154,9 @@ async function change(
               : await clearExtractedRoomToneBedCommand(projectPath, track.id);
       const live = useDawStore.getState();
       if (outcome.done) {
+        if (verb.wanted === "keep" || verb.wanted === "replace") {
+          live.bumpRecordSessions();
+        }
         live.announceStatus(
           toastCopy(verb.doneKey, label),
           verb.wanted === "keep" ? undefined : { undo: outcome.historyHead },
