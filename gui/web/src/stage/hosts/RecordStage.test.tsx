@@ -846,6 +846,196 @@ describe("Record stage", () => {
     });
   });
 
+  describe("who declined or left", () => {
+    const jonGuest = () =>
+      recordParticipant({
+        participant_id: "p_jon",
+        role: "guest",
+        display_name: "Jon",
+      });
+    const annekeGuest = () =>
+      recordParticipant({
+        participant_id: "p_anneke",
+        role: "guest",
+        display_name: "Anneke",
+      });
+
+    it("shows an inline notice when a declined guest frees an Invite slot, without using RoomAlert or adding a tile, and clears on Dismiss", async () => {
+      setRoom({
+        participants: [hostPerson(), { ...jonGuest(), consented: null }],
+        server_time_ns: 1,
+      });
+      const { baseElement } = mount();
+      await waitFor(() => expect(screen.getByText("Jon")).toBeInTheDocument());
+      expect(screen.getAllByRole("button", { name: /^Invite/ })).toHaveLength(
+        2,
+      );
+
+      act(() =>
+        setRoom({
+          participants: [hostPerson(), { ...jonGuest(), consented: false }],
+          server_time_ns: 2,
+        }),
+      );
+
+      const strip = document.querySelector(
+        ".stage-host-record-notices",
+      ) as HTMLElement;
+      expect(within(strip).getByText("Jon declined")).toBeVisible();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.getAllByRole("button", { name: /^Invite/ })).toHaveLength(
+        3,
+      );
+      await expectNoA11yViolations(baseElement);
+
+      await userEvent.click(
+        within(strip).getByRole("button", { name: "Dismiss Jon declined" }),
+      );
+      expect(within(strip).queryByText("Jon declined")).toBeNull();
+
+      // Still gone on a later snapshot: stays dismissed.
+      act(() =>
+        setRoom({
+          participants: [
+            hostPerson(),
+            { ...jonGuest(), consented: false, connected: false },
+          ],
+          server_time_ns: 3,
+        }),
+      );
+      expect(within(strip).queryByText("Jon declined")).toBeNull();
+    });
+
+    it("clears the notice when the person rejoins on the same id or a fresh tab", async () => {
+      setRoom({
+        participants: [hostPerson(), jonGuest(), annekeGuest()],
+        server_time_ns: 1,
+      });
+      mount();
+      await waitFor(() => expect(record()).toBeEnabled());
+
+      act(() =>
+        setRoom({
+          participants: [
+            hostPerson(),
+            { ...jonGuest(), consented: false },
+            { ...annekeGuest(), connected: false },
+          ],
+          server_time_ns: 2,
+        }),
+      );
+      const strip = document.querySelector(
+        ".stage-host-record-notices",
+      ) as HTMLElement;
+      expect(within(strip).getByText("Jon declined")).toBeVisible();
+      expect(within(strip).getByText("Anneke left")).toBeVisible();
+
+      // Jon accepts on same id; Anneke rejoins in a new tab with a new participant_id.
+      act(() =>
+        setRoom({
+          participants: [
+            hostPerson(),
+            { ...jonGuest(), consented: true },
+            { ...annekeGuest(), connected: false },
+            recordParticipant({
+              participant_id: "p_anneke_new",
+              role: "guest",
+              display_name: "Anneke",
+              consented: null,
+            }),
+          ],
+          server_time_ns: 3,
+        }),
+      );
+      expect(within(strip).queryByText("Jon declined")).toBeNull();
+      expect(within(strip).queryByText("Anneke left")).toBeNull();
+    });
+
+    it("does not duplicate a pre-take guest leave in sr-only notes, even on Dismiss or take start, while keeping mid-take drops on their tile", async () => {
+      setRoom({
+        participants: [hostPerson(), annekeGuest()],
+        server_time_ns: 1,
+      });
+      mount();
+      await waitFor(() => expect(record()).toBeEnabled());
+
+      act(() =>
+        setRoom({
+          participants: [hostPerson(), { ...annekeGuest(), connected: false }],
+          server_time_ns: 2,
+        }),
+      );
+      const strip = document.querySelector(
+        ".stage-host-record-notices",
+      ) as HTMLElement;
+      expect(within(strip).getByText("Anneke left")).toBeVisible();
+      const srTexts = () =>
+        [...strip.querySelectorAll(".sr-only")].map((el) => el.textContent);
+      expect(srTexts()).not.toContain("Anneke left");
+
+      // Dismissing does not resurrect the sr-only duplicate.
+      await userEvent.click(
+        within(strip).getByRole("button", { name: "Dismiss Anneke left" }),
+      );
+      expect(within(strip).queryByText("Anneke left")).toBeNull();
+      expect(srTexts()).not.toContain("Anneke left");
+
+      // Starting a take does not re-announce the earlier pre-take leave either.
+      act(() =>
+        setRoom({
+          participants: [
+            hostPerson(),
+            { ...annekeGuest(), connected: false },
+            jonGuest(),
+          ],
+          state: "recording",
+          take_index: 0,
+          server_time_ns: 3,
+        }),
+      );
+      expect(srTexts()).not.toContain("Anneke left");
+
+      // Dropping during a take keeps Jon's tile (no inline notice) and still announces via sr-only.
+      act(() =>
+        setRoom({
+          participants: [
+            hostPerson(),
+            { ...annekeGuest(), connected: false },
+            { ...jonGuest(), connected: false },
+          ],
+          state: "recording",
+          take_index: 0,
+          server_time_ns: 4,
+        }),
+      );
+      expect(strip.querySelectorAll(".stage-host-note")).toHaveLength(0);
+      expect(srTexts()).toContain("Jon left");
+    });
+
+    it("keeps a dismissed notice cleared across RecordStage remounts", async () => {
+      setRoom({
+        participants: [hostPerson(), { ...jonGuest(), consented: false }],
+        server_time_ns: 1,
+      });
+      const first = mount();
+      const strip = document.querySelector(
+        ".stage-host-record-notices",
+      ) as HTMLElement;
+      expect(within(strip).getByText("Jon declined")).toBeVisible();
+      await userEvent.click(
+        within(strip).getByRole("button", { name: "Dismiss Jon declined" }),
+      );
+      expect(within(strip).queryByText("Jon declined")).toBeNull();
+      first.unmount();
+
+      mount();
+      const remountedStrip = document.querySelector(
+        ".stage-host-record-notices",
+      ) as HTMLElement;
+      expect(within(remountedStrip).queryByText("Jon declined")).toBeNull();
+    });
+  });
+
   it("does not make a host alone in the room wait for a guest", async () => {
     setRoom({ participants: [hostPerson()] });
     const { baseElement } = mount();

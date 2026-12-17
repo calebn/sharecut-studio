@@ -27,6 +27,7 @@ import {
   deviceTone,
   END_ROOM_UNCHECKED_REASON,
   endedSessionsToDisplay,
+  filterRosterAnnouncement,
   HEARING_COPY,
   HOST_MIC_STILL_WAITING_COPY,
   HOST_PARTICIPANT_ID,
@@ -50,6 +51,7 @@ import {
   StorageHeadroomWarning,
   takeInputs,
   useEndRoom,
+  useGoneGuestNotices,
   useHostRoomContext,
   useHostRosterAnnouncer,
   useInputPeakDb,
@@ -779,6 +781,11 @@ function RecordStageBody({
       }
     : null;
 
+  const goneGuests = useGoneGuestNotices(people, phase);
+  const rosterText = filterRosterAnnouncement(
+    rosterAnnouncement.text,
+    goneGuests.ownedLeftTexts,
+  );
   // Failures live in the Alert slot (roomAlerts); the two always-on lines
   // are for screen readers only, as on the guest page.
   const srNotes: SrNote[] = [];
@@ -788,12 +795,14 @@ function RecordStageBody({
   if (cap.hearing) {
     srNotes.push({ key: HEARING_COPY, text: HEARING_COPY });
   }
-  for (const [kind, heard] of [
-    ["looking-in", lookingInAnnouncement],
-    ["roster", rosterAnnouncement],
-  ] as const) {
-    if (heard.text)
-      srNotes.push({ key: `${kind}-${heard.seq}`, text: heard.text });
+  if (lookingInAnnouncement.text) {
+    srNotes.push({
+      key: `looking-in-${lookingInAnnouncement.seq}`,
+      text: lookingInAnnouncement.text,
+    });
+  }
+  if (rosterText) {
+    srNotes.push({ key: `roster-${rosterAnnouncement.seq}`, text: rosterText });
   }
   const notices: RecordNotice[] = [];
   const note = (text: string) => notices.push({ text });
@@ -817,6 +826,20 @@ function RecordStageBody({
   }
   if (room.doneNotice) {
     note(room.doneNotice);
+  }
+  for (const gone of goneGuests.notices) {
+    notices.push({
+      key: `gone-${gone.key}`,
+      text: gone.text,
+      action: {
+        label: "Dismiss",
+        ariaLabel: `Dismiss ${gone.text}`,
+        variant: "link",
+        onClick: () => goneGuests.dismiss(gone.key),
+      },
+      onHoverChange: (hovered) => goneGuests.setHovered(gone.key, hovered),
+      onFocusChange: (focused) => goneGuests.setFocused(gone.key, focused),
+    });
   }
 
   const toneAvailable = state === "lobby" || state === "stopped";

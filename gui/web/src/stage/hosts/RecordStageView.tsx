@@ -1,8 +1,8 @@
-import type { ReactNode, Ref } from "react";
+import { type ReactNode, type Ref, useEffect, useRef } from "react";
 import type { RecordSessionSummary } from "../../record";
 import type { ShellBreakpoint } from "../../state/types";
 import { RoomView, type RoomViewProps } from "../../system/RoomView";
-import { Button } from "../../ui";
+import { Button, type ButtonVariant } from "../../ui";
 import {
   EndedSessionCard,
   type EndedSessionCardProps,
@@ -15,8 +15,16 @@ import { PendingTargetNote } from "./PendingTargetNote";
 export type SrNote = { key: string; text: string };
 
 export type RecordNotice = {
+  key?: string;
   text: string;
-  action?: { label: string; onClick: () => void };
+  action?: {
+    label: string;
+    ariaLabel?: string;
+    variant?: ButtonVariant;
+    onClick: () => void;
+  };
+  onHoverChange?: (hovered: boolean) => void;
+  onFocusChange?: (focused: boolean) => void;
 };
 
 export type RecordLookup = "checking" | "none" | "found" | "failed";
@@ -203,6 +211,54 @@ function EmptyRoom({
   );
 }
 
+function RecordNoticeRow({
+  text,
+  action,
+  onHoverChange,
+  onFocusChange,
+}: RecordNotice) {
+  const rowRef = useRef<HTMLParagraphElement>(null);
+  const hoverRef = useRef(onHoverChange);
+  useEffect(() => {
+    hoverRef.current = onHoverChange;
+  }, [onHoverChange]);
+  const trackHover = onHoverChange !== undefined;
+  useEffect(() => {
+    const el = rowRef.current;
+    if (!el || !trackHover) return;
+    const enter = (event: PointerEvent) => {
+      if (event.pointerType !== "touch") hoverRef.current?.(true);
+    };
+    const leave = (event: PointerEvent) => {
+      if (event.pointerType !== "touch") hoverRef.current?.(false);
+    };
+    el.addEventListener("pointerenter", enter);
+    el.addEventListener("pointerleave", leave);
+    return () => {
+      el.removeEventListener("pointerenter", enter);
+      el.removeEventListener("pointerleave", leave);
+      hoverRef.current?.(false);
+    };
+  }, [trackHover]);
+
+  return (
+    <p ref={rowRef} className="stage-host-note">
+      <span>{text}</span>
+      {action ? (
+        <Button
+          variant={action.variant}
+          aria-label={action.ariaLabel}
+          onFocus={onFocusChange ? () => onFocusChange(true) : undefined}
+          onBlur={onFocusChange ? () => onFocusChange(false) : undefined}
+          onClick={action.onClick}
+        >
+          {action.label}
+        </Button>
+      ) : null}
+    </p>
+  );
+}
+
 export function RecordStageView({
   shell,
   state,
@@ -245,13 +301,8 @@ export function RecordStageView({
         <>
           <div className="stage-host-record-live">
             <div className="stage-host-record-notices" aria-live="polite">
-              {notices.map(({ text, action }) => (
-                <p key={text} className="stage-host-note">
-                  {text}
-                  {action ? (
-                    <Button onClick={action.onClick}>{action.label}</Button>
-                  ) : null}
-                </p>
+              {notices.map((notice) => (
+                <RecordNoticeRow key={notice.key ?? notice.text} {...notice} />
               ))}
               {srNotes.map(({ key, text }) => (
                 <p key={key} className="sr-only">
