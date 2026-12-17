@@ -99,6 +99,8 @@ export function useRoomToneCapture(args: {
   } = useRoomToneMicSwitch({
     stream: args.stream,
     recorded: status === "recorded",
+    sessionId: args.sessionId,
+    participantId: args.participantId,
   });
   const confirmShaRef = useRef<string | null>(null);
   const inflight = useRef(false);
@@ -523,8 +525,6 @@ export function useRoomToneCapture(args: {
           });
           controller.signal.throwIfAborted();
           await stale;
-          await noteBed(stream);
-          controller.signal.throwIfAborted();
           if (encoded.durationSec < ROOM_TONE_MIN_SEC) {
             if (abortRef.current === controller) {
               setStatus("too_short");
@@ -543,6 +543,8 @@ export function useRoomToneCapture(args: {
             setStatus("too_loud");
             return;
           }
+          await noteBed(stream);
+          controller.signal.throwIfAborted();
           pendingWav.current = encoded.wav;
           if (args.canUpload) {
             setStatus("recorded");

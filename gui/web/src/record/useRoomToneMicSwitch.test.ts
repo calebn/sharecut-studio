@@ -7,11 +7,13 @@ function streamOf(deviceId: string): MediaStream {
   return { getAudioTracks: () => [track] } as unknown as MediaStream;
 }
 
+const IDS = { sessionId: "s1", participantId: "p1" };
+
 describe("useRoomToneMicSwitch", () => {
   it("names the input the bed was recorded on", async () => {
     const mic = streamOf("a");
     const { result } = renderHook(() =>
-      useRoomToneMicSwitch({ stream: mic, recorded: true }),
+      useRoomToneMicSwitch({ stream: mic, recorded: true, ...IDS }),
     );
     let key: string | null = null;
     await act(async () => {
@@ -26,7 +28,7 @@ describe("useRoomToneMicSwitch", () => {
     const first = streamOf("a");
     const second = streamOf("b");
     const { result, rerender } = renderHook(
-      ({ stream }) => useRoomToneMicSwitch({ stream, recorded: true }),
+      ({ stream }) => useRoomToneMicSwitch({ stream, recorded: true, ...IDS }),
       { initialProps: { stream: first } },
     );
     await act(async () => {
@@ -49,7 +51,8 @@ describe("useRoomToneMicSwitch", () => {
     const first = streamOf("a");
     const second = streamOf("b");
     const { result, rerender } = renderHook(
-      ({ stream, recorded }) => useRoomToneMicSwitch({ stream, recorded }),
+      ({ stream, recorded }) =>
+        useRoomToneMicSwitch({ stream, recorded, ...IDS }),
       { initialProps: { stream: first, recorded: true } },
     );
     rerender({ stream: second, recorded: true });
@@ -68,7 +71,7 @@ describe("useRoomToneMicSwitch", () => {
     const first = streamOf("a");
     const second = streamOf("b");
     const { result, rerender } = renderHook(
-      ({ stream }) => useRoomToneMicSwitch({ stream, recorded: true }),
+      ({ stream }) => useRoomToneMicSwitch({ stream, recorded: true, ...IDS }),
       { initialProps: { stream: first } },
     );
     await act(async () => {
