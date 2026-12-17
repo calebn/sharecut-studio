@@ -431,7 +431,7 @@ def macos_document_types_plist(profile: DistributionProfile) -> dict[str, Any] |
                 "LSItemContentTypes": [association["exportedType"]["identifier"]],
                 "CFBundleTypeName": association["name"],
                 "CFBundleTypeRole": association["role"],
-                "LSHandlerRank": "Default",
+                "LSHandlerRank": association.get("rank", "Default"),
                 "CFBundleTypeIconSystemGenerated": 1,
             }
         ]

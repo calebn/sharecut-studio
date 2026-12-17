@@ -55,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     document_types = macos_document_types_plist(profile)
     if document_types is not None:
-        # The Tauri CLI reads infoPlist from its own working directory, so the path is absolute.
+        # Absolute: the Tauri CLI resolves infoPlist from src-tauri, not from this overlay.
         plist_path = args.output.with_suffix(".Info.plist").resolve()
         plist_path.write_bytes(plistlib.dumps(document_types))
         overlay["bundle"]["macOS"] = {"infoPlist": str(plist_path)}
