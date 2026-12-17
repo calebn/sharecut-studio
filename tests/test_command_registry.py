@@ -51,6 +51,7 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
     "UndoHistory": ("UndoHistoryPayload", "history.undo_history", "editor", "refuse"),
     "RedoHistory": ("RedoHistoryPayload", "history.redo_history", "editor", "refuse"),
     "RestoreHistory": ("RestoreHistoryPayload", "history.restore_history", "host", "refuse"),
+    "ProposeCommand": ("ProposeCommandPayload", "proposals.propose_command", "host", "refuse"),
     "SaveSnapshot": ("SaveSnapshotPayload", "history.save_snapshot", "host", "allow"),
     "RenameSnapshot": ("RenameSnapshotPayload", "history.rename_snapshot", "host", "hold"),
     "DeleteSnapshot": ("DeleteSnapshotPayload", "history.delete_snapshot", "host", "hold"),
@@ -404,7 +405,7 @@ def _agent_label(rule: AgentRule) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 111
+    assert len(SNAPSHOT) == 112
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))

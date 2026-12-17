@@ -5,6 +5,14 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
+from podcast_mcp.edits.command_proposals import (
+    APPROVE_OPERATION,
+    PROPOSE_OPERATION,
+    settle_command,
+)
+from podcast_mcp.edits.command_proposals import (
+    propose_command as domain_propose_command,
+)
 from podcast_mcp.edits.edit_reasons import (
     NL_CHAPTER_REASON,
     NL_DUCKING_REASON,
@@ -122,4 +130,43 @@ class PendingOpsServiceMixin:
             ),
             operation="propose_envelope",
             params={"track_id": track_id, "point_count": len(points)},
+        )
+
+    def propose_command(
+        self,
+        *,
+        command_type: str,
+        payload: Mapping[str, Any],
+        proposed_command_id: str,
+        summary: str,
+        overrides_audio_checks: bool,
+        span: Sequence[float] | None,
+        track_ids: Sequence[str],
+        author: str,
+    ) -> EditDecision:
+        return self._mutate_op(
+            "propose command",
+            lambda p: domain_propose_command(
+                p,
+                command_type=command_type,
+                payload=payload,
+                proposed_command_id=proposed_command_id,
+                summary=summary,
+                overrides_audio_checks=overrides_audio_checks,
+                span=span,
+                track_ids=track_ids,
+                author=author,
+            ),
+            operation=PROPOSE_OPERATION,
+            params={"command_type": command_type},
+        )
+
+    def settle_command(self, edit_id: str) -> bool:
+        return bool(
+            self._mutate_op(
+                "approve command",
+                lambda p: settle_command(p, edit_id),
+                operation=APPROVE_OPERATION,
+                params={"id": edit_id},
+            )
         )

@@ -1,0 +1,122 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { DecisionCard } from "../system/DecisionCard";
+import { expectNoA11yViolations } from "../test/a11y";
+import { pendingEditView } from "../test/fixtures";
+import { ReviewQueue } from "./ReviewQueue";
+import { reviewEntriesOf } from "./reviewItems";
+
+const held = (over: Parameters<typeof pendingEditView>[0] = {}) =>
+  pendingEditView({
+    id: "cmd_1",
+    type: "command",
+    kind: "proposal",
+    author: "agent:claude-code",
+    label: "Silence the intro music",
+    track_id: "",
+    timeline_start: 12,
+    timeline_end: 15,
+    review_required: true,
+    applied: false,
+    command_type: "SetEnvelope",
+    changes_since: 0,
+    overrides_audio_checks: false,
+    ...over,
+  });
+
+const entryOf = (over: Parameters<typeof held>[0] = {}) => {
+  const [entry] = reviewEntriesOf([held(over)]);
+  if (!entry) throw new Error("not listed");
+  return entry;
+};
+
+describe("a held agent command in the Review Queue", () => {
+  it("lists as a proposal credited to the agent", () => {
+    const { item, content } = entryOf();
+    expect(item.kind).toBe("proposal");
+    expect(item.agent).toBe("Claude Code");
+    expect(content.card.title).toBe("Silence the intro music");
+    expect(content.card.suggestedBy).toBe("Claude Code");
+    expect(content.card.change).toEqual({ start: 12, end: 15 });
+    expect(content.card.notes).toBeUndefined();
+  });
+
+  it("names an unknown agent plainly", () => {
+    expect(entryOf({ author: "agent:other-tool" }).item.agent).toBe("Agent");
+  });
+
+  it("warns when the episode changed since the proposal and when it overrides audio checks", () => {
+    const { content } = entryOf({
+      changes_since: 2,
+      overrides_audio_checks: true,
+    });
+    expect(content.card.notes).toEqual([
+      "The episode changed since this was proposed (2 edits).",
+      "Overrides audio checks.",
+    ]);
+  });
+
+  it("renders the card with the author, the span, the notes and passes axe", async () => {
+    const { content } = entryOf({
+      changes_since: 1,
+      overrides_audio_checks: true,
+    });
+    const { container } = render(
+      <DecisionCard
+        kind="proposal"
+        verb="approve"
+        keepLabel="Reject"
+        onVerb={vi.fn()}
+        onKeep={vi.fn()}
+        title={content.card.title}
+        time={content.card.time}
+        suggestedBy={content.card.suggestedBy}
+        notes={content.card.notes}
+        change={content.card.change}
+      />,
+    );
+    expect(screen.getByText("Silence the intro music")).toBeInTheDocument();
+    expect(screen.getByText("Suggested by Claude Code")).toBeInTheDocument();
+    expect(
+      screen.getByText("The episode changed since this was proposed (1 edit)."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Overrides audio checks.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Approve/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Reject/ })).toBeInTheDocument();
+    await expectNoA11yViolations(container);
+  });
+
+  it("offers Approve all by author in the group header", async () => {
+    const entries = reviewEntriesOf([
+      held({ id: "cmd_1" }),
+      held({ id: "cmd_2", timeline_start: 20, timeline_end: 22 }),
+      held({ id: "cmd_3", author: "agent:cursor" }),
+    ]);
+    const onBulkIds = vi.fn();
+    render(
+      <ReviewQueue
+        items={entries.map((e) => e.item)}
+        content={(item) => {
+          const found = entries.find((e) => e.item.id === item.id);
+          if (!found) throw new Error("unknown item");
+          return found.content;
+        }}
+        selectedId={null}
+        filter="all"
+        onFilter={vi.fn()}
+        onSelect={vi.fn()}
+        onVerb={vi.fn()}
+        onKeep={vi.fn()}
+        onBulkIds={onBulkIds}
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Approve all 2 from Claude Code" }),
+    );
+    expect(onBulkIds).toHaveBeenCalledWith(["edit:cmd_1", "edit:cmd_2"]);
+    expect(
+      screen.getByRole("button", { name: "Approve from Cursor" }),
+    ).toBeInTheDocument();
+  });
+});

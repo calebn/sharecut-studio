@@ -567,6 +567,8 @@ a held report (`hold_blocked` or `skip_unsure`). A guest's `label` and `reason` 
 words of a held-cut refusal, and a row never carries the hold code. A reply that asks to confirm
 cutting other speech carries no count and no `review_result`. A retry returns the same fact.
 
+**Held agent commands (#3125, dormant).** The gate verdict `HOLD` rewrites the command to the host-only `ProposeCommand` (same `command_id`, `client_id` and `causation_id`, author `agent:<slug>` from the gate) and continues the normal path, so a hold is one `propose command` history step that appends a `command` `EditDecision` carrying a `CommandProposal` (`command_type`, `payload`, `proposed_command_id`, `base_head_id`, `summary`, `overrides_audio_checks`). A retried hold returns the stored reply and adds no second item; its audit row has outcome `held`. `ApproveEdits` from a host person naming such an item replays it as an inner `DocumentCommand` with `command_id` `<proposed_command_id>:approved` through a nested `_submit` as the approver (the audit row names the host; the history step names the proposer) and removes and archives the item in the same step; a `DocumentConflictError` or coded refusal leaves it pending and reports it in `held`. `RejectEdits` removes it. `UpdatePendingEdit` on it answers `held_command_not_editable`. A guest Editor cannot decide an agent-authored item (`host_decides_agent_proposals`), and guest projections drop every pending row whose author starts `agent:`. Nothing reaches this path yet: `HOST_AGENT_GATE_ROW` stays `host_person`, and only `DocumentSyncService.hold_for_test` flips the agent onto its own policy column.
+
 ### Document command types
 
 Every command type has one `CommandSpec` in `services/document_sync/registry.py`: its payload

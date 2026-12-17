@@ -63,6 +63,7 @@ from podcast_mcp.services.document.boundary import (
 )
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
+from podcast_mcp.services.document_sync.handlers import proposals as proposal_handlers
 from podcast_mcp.services.document_sync.projection_delta import split
 from podcast_mcp.services.document_sync.registry import COMMANDS
 from podcast_mcp.services.media import (
@@ -809,6 +810,15 @@ CASES: dict[str, Case] = {
         }
     ),
     "ProposeChapter": _once(lambda r, t: {"time": 1.0, "title": "Intro"}),
+    "ProposeCommand": _once(
+        lambda r, t: {
+            "command_type": "RenameProject",
+            "proposed_command_id": "held",
+            "payload": {"name": "renamed"},
+            "summary": "Rename the project",
+        },
+        seams=lambda mp: mp.setattr(proposal_handlers, "agent_slug_of", lambda _author: "agent"),
+    ),
     "ProposeDucking": Case(lambda r, t: {"track_ids": [t.track]}, roles=NON_DIALOGUE),
     "ProposeEnvelope": Case(
         lambda r, t: {
@@ -1091,6 +1101,7 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
         [
             "ApplyEditPlan",
             "ProposeChapter",
+            "ProposeCommand",
             "ProposeDucking",
             "ProposeEnvelope",
             "ProposeTighten",

@@ -14,7 +14,7 @@ from podcast_mcp.util.coded_error import CodedValueError
 
 _TABLE_PREFIX_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
-AuditOutcome = Literal["applied", "unchanged"]
+AuditOutcome = Literal["applied", "unchanged", "held"]
 
 AUDIT_COLUMNS: tuple[str, ...] = (
     "actor_kind",
@@ -375,7 +375,9 @@ def audit_from_row(row: sqlite3.Row) -> CommandAudit | None:
     actor_kind = row["actor_kind"] if isinstance(row["actor_kind"], str) else None
     actor_author = row["actor_author"] if isinstance(row["actor_author"], str) else None
     raw_outcome = row["outcome"]
-    outcome: AuditOutcome | None = raw_outcome if raw_outcome in ("applied", "unchanged") else None
+    outcome: AuditOutcome | None = (
+        raw_outcome if raw_outcome in ("applied", "unchanged", "held") else None
+    )
     before_pair = _decode_file_pair(row["file_before"])
     after_pair = _decode_file_pair(row["file_after"])
     file_before = (

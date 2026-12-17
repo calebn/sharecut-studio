@@ -141,6 +141,7 @@ def _check_edit_decisions(decisions: list[EditDecision], violations: list[str]) 
                 EditDecisionType.ADD_CHAPTER,
                 EditDecisionType.APPLY_DUCKING,
                 EditDecisionType.SET_ENVELOPE,
+                EditDecisionType.COMMAND,
             ):
                 if decision.end < decision.start:
                     violations.append(

@@ -300,6 +300,12 @@ SAMPLES: dict[str, Sample] = {
     "CutRange": _static(start=6.0, end=7.0, mode="gap"),
     "RippleDeleteText": _static(query="welcome"),
     "RenameProject": _static(name="Renamed"),
+    "ProposeCommand": _static(
+        command_type="RenameProject",
+        proposed_command_id="held-sample",
+        payload={"name": "Renamed"},
+        summary="Rename the project",
+    ),
     "SetRecordSessionName": _static(session_id="missing", name="Take"),
     "AcceptSessionSuggestion": _static(suggestion_id="missing"),
     "SkipSessionSuggestion": _static(suggestion_id="missing"),

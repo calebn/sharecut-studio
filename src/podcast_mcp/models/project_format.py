@@ -21,7 +21,7 @@ if TYPE_CHECKING:
         TranscriptWord,
     )
 
-SUPPORTED_PROJECT_VERSION = "2.19"
+SUPPORTED_PROJECT_VERSION = "2.20"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -135,6 +135,10 @@ def _add_comment_time_mentions(data: dict[str, Any]) -> None:
     del data
 
 
+def _add_command_proposals(data: dict[str, Any]) -> None:
+    del data
+
+
 # One entry per released format: the version it moves to, and the edit that moves a document
 # there. Shared by `podcast episode upgrade` and the in-memory migration in `load_project`.
 STEPS: dict[str, tuple[str, Step]] = {
@@ -157,6 +161,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.16": ("2.17", _add_deliver_skip_and_version_edit_head),
     "2.17": ("2.18", _add_comment_source_anchors),
     "2.18": ("2.19", _add_comment_time_mentions),
+    "2.19": ("2.20", _add_command_proposals),
 }
 
 
@@ -461,6 +466,8 @@ def serialize_edit_triage(
         data.pop("triage_rationale", None)
     if record.triage_source is None:
         data.pop("triage_source", None)
+    if getattr(record, "command_proposal", False) is None:
+        data.pop("command_proposal", None)
     return data
 
 

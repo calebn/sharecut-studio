@@ -168,7 +168,7 @@ def test_flipping_the_host_agent_row_gives_every_command_its_matrix_verdict(
 ) -> None:
     monkeypatch.setattr(gate_policy, "HOST_AGENT_GATE_ROW", "host_agent")
     expected = policy_matrix("required")[(command_type, "host_agent")]
-    if expected in (Verdict.REFUSE, Verdict.HOLD):
+    if expected is Verdict.REFUSE:
         with pytest.raises(PermissionError) as raised:
             open_gate(HOST_AGENT, command_type, None)
         assert raised.value.code == "actor_not_permitted"
@@ -241,14 +241,16 @@ def _submit_as_agent(svc: DocumentSyncService, command_type: str, **override: An
 
 def _without_pending(project_file: Path) -> str:
     project = load_project(project_file)
-    return project.model_dump_json(exclude={"history", "document_sync", "meta", "edit_decisions"})
+    return project.model_dump_json(
+        exclude={
+            "history": True,
+            "document_sync": True,
+            "meta": True,
+            "editorial": {"edit_decisions"},
+        }
+    )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=PermissionError,
-    reason="PR 5 adds the hold mechanism and PR 6 flips the host agent onto its own column",
-)
 def test_a_held_agent_command_leaves_the_timeline_and_adds_one_agent_item(
     flipped: Callable[[], DocumentSyncService],
 ) -> None:

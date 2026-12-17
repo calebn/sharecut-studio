@@ -59,6 +59,9 @@ SHARED_FIELDS: dict[str, str] = {
     "ClipTiming": ("drift_ppm evidence kind method steps"),
     "CombinedTranscript": ("utterances"),
     "CombinedUtterance": ("end source_id speaker start text track_id"),
+    "CommandProposal": (
+        "base_head_id command_type overrides_audio_checks payload proposed_command_id summary"
+    ),
     "CommentActionItem": ("completed_at completed_by done id text"),
     "CommentReply": ("author body created_at id"),
     "CommentSourceAnchor": ("source_end source_id source_start track_id"),

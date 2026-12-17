@@ -349,7 +349,7 @@ export interface ClipTiming {
 export interface CommandAuditWire {
   actor_kind: string | null;
   actor_author: string | null;
-  outcome: "applied" | "unchanged" | null;
+  outcome: "applied" | "unchanged" | "held" | null;
   file_before: Record<string, number> | null;
   file_after: Record<string, number> | null;
 }

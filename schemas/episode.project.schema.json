@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.19" },
+    "version": { "const": "2.20" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -1234,7 +1234,7 @@
         "source_timeline_span": { "anyOf": [{ "$ref": "#/$defs/RangeInterval" }, { "type": "null" }], "default": null, "description": "Timeline placement witness for a source-aware ordinary transcript cut; does not grant exact-range approval" },
         "id": { "type": "string" },
         "track_id": { "type": ["string", "null"], "default": null },
-        "type": { "enum": ["remove", "mute", "split", "add_chapter", "apply_ducking", "set_envelope"] },
+        "type": { "enum": ["remove", "mute", "split", "add_chapter", "apply_ducking", "set_envelope", "command"] },
         "start": { "type": "number" },
         "end": { "type": "number" },
         "crossfade_ms": { "type": "integer" },
@@ -1277,6 +1277,11 @@
         "envelope_proposal": {
           "anyOf": [{ "$ref": "#/$defs/EnvelopeProposal" }, { "type": "null" }],
           "default": null
+        },
+        "command_proposal": {
+          "anyOf": [{ "$ref": "#/$defs/CommandProposal" }, { "type": "null" }],
+          "default": null,
+          "description": "An agent command held for the host's approval; set exactly when type is command (format 2.20)."
         },
         "triage_rationale": {
           "type": ["string", "null"],
@@ -1345,6 +1350,19 @@
           "default": null
         },
         "point_count": { "type": ["integer", "null"], "minimum": 0, "default": null }
+      }
+    },
+    "CommandProposal": {
+      "type": "object",
+      "required": ["command_type", "proposed_command_id", "base_head_id", "summary"],
+      "additionalProperties": false,
+      "properties": {
+        "command_type": { "type": "string", "minLength": 1 },
+        "payload": { "type": "object", "default": {} },
+        "proposed_command_id": { "type": "string", "minLength": 1 },
+        "base_head_id": { "type": "string" },
+        "summary": { "type": "string" },
+        "overrides_audio_checks": { "type": "boolean", "default": false }
       }
     },
     "BoundPad": {

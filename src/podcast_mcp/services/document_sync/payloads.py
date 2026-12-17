@@ -108,6 +108,7 @@ from podcast_mcp.services.document_sync.payloads_media import (
 from podcast_mcp.services.document_sync.payloads_media import (
     ImportMediaBatchPayload as ImportMediaBatchPayload,
 )
+from podcast_mcp.services.document_sync.payloads_proposals import ProposeCommandCommand
 from podcast_mcp.services.document_sync.payloads_room_tone import (
     ClearExtractedRoomToneBedCommand as ClearExtractedRoomToneBedCommand,
 )
@@ -1725,6 +1726,7 @@ DocumentCommandBody = Annotated[
     | ClearExtractedRoomToneBedCommand
     | ReplaceRoomToneBedCommand
     | KeepRoomToneBedCommand
+    | ProposeCommandCommand
     | ApplyAutoEditsCommand
     | ProposeTightenCommand
     | ApplyEditPlanCommand

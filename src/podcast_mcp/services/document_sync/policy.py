@@ -9,7 +9,9 @@ surface (DAW, transcript, guest MCP); only the host's own agents are told apart 
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -35,6 +37,7 @@ AUTHORED_COMMANDS: frozenset[str] = frozenset(
         "ProposeEnvelope",
         "EditSelectedRange",
         "ShortenWordGaps",
+        "ProposeCommand",
         *STRUCTURAL_COMMANDS,
     }
 )
@@ -76,6 +79,17 @@ class Gate:
 HOST_GATE = Gate("host_person", Verdict.ALLOW, None, None, None)
 HOST_AGENT_GATE_ROW: ActorClass = "host_person"
 
+_agent_row: ContextVar[ActorClass | None] = ContextVar("agent_gate_row", default=None)
+
+
+@contextmanager
+def agent_reads_its_own_column() -> Iterator[None]:
+    token = _agent_row.set("host_agent")
+    try:
+        yield
+    finally:
+        _agent_row.reset(token)
+
 
 def open_gate(
     actor: SubmitActor,
@@ -98,17 +112,17 @@ def open_gate(
         found = authorize_document_command(actor.capabilities, command_type)
         row = actor_class(actor)
     else:
-        row = HOST_AGENT_GATE_ROW if isinstance(actor, HostAgent) else actor_class(actor)
+        row = (
+            _agent_row.get() or HOST_AGENT_GATE_ROW
+            if isinstance(actor, HostAgent)
+            else actor_class(actor)
+        )
         found = verdict(row, command_type)
         if found is Verdict.REFUSE:
             raise CodedPermissionError(
                 f"{author_of(actor)} may not run document command: {command_type}",
                 code="actor_not_permitted",
             )
-    if found is Verdict.HOLD:
-        raise CodedPermissionError(
-            "held commands are not yet supported", code="actor_not_permitted"
-        )
     return Gate(
         row,
         found,

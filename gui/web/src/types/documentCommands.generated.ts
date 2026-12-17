@@ -45,6 +45,7 @@ export type DocumentCommandType =
   | "PasteSegment"
   | "PrecorrectTranscript"
   | "ProposeChapter"
+  | "ProposeCommand"
   | "ProposeDucking"
   | "ProposeEnvelope"
   | "ProposeSocialClips"
@@ -159,6 +160,7 @@ export const DocumentCommand = {
   PasteSegment: "PasteSegment",
   PrecorrectTranscript: "PrecorrectTranscript",
   ProposeChapter: "ProposeChapter",
+  ProposeCommand: "ProposeCommand",
   ProposeDucking: "ProposeDucking",
   ProposeEnvelope: "ProposeEnvelope",
   ProposeSocialClips: "ProposeSocialClips",

@@ -5158,7 +5158,8 @@
           "split",
           "add_chapter",
           "apply_ducking",
-          "set_envelope"
+          "set_envelope",
+          "command"
         ],
         "title": "EditDecisionType",
         "type": "string"
@@ -11527,6 +11528,168 @@
           "title"
         ],
         "title": "ProposeChapterPayload",
+        "type": "object"
+      },
+      "ProposeCommandCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/ProposeCommandPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "ProposeCommand",
+            "default": "ProposeCommand",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "ProposeCommandCommand",
+        "type": "object"
+      },
+      "ProposeCommandPayload": {
+        "properties": {
+          "command_type": {
+            "description": "The held command's type.",
+            "title": "Command Type",
+            "type": "string"
+          },
+          "overrides_audio_checks": {
+            "default": false,
+            "title": "Overrides Audio Checks",
+            "type": "boolean"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "description": "The held command's own payload, checked at hold time.",
+            "title": "Payload",
+            "type": "object"
+          },
+          "proposed_command_id": {
+            "description": "The command id the held command was sent with.",
+            "minLength": 1,
+            "title": "Proposed Command Id",
+            "type": "string"
+          },
+          "span": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Timeline seconds the held command covers, when it has a span.",
+            "title": "Span"
+          },
+          "track_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Track Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "command_type",
+          "proposed_command_id",
+          "summary"
+        ],
+        "title": "ProposeCommandPayload",
         "type": "object"
       },
       "ProposeDuckingCommand": {
@@ -24869,6 +25032,7 @@
                     "PasteSegment": "#/components/schemas/PasteSegmentCommand",
                     "PrecorrectTranscript": "#/components/schemas/PrecorrectTranscriptCommand",
                     "ProposeChapter": "#/components/schemas/ProposeChapterCommand",
+                    "ProposeCommand": "#/components/schemas/ProposeCommandCommand",
                     "ProposeDucking": "#/components/schemas/ProposeDuckingCommand",
                     "ProposeEnvelope": "#/components/schemas/ProposeEnvelopeCommand",
                     "ProposeSocialClips": "#/components/schemas/ProposeSocialClipsCommand",
@@ -25197,6 +25361,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/KeepRoomToneBedCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ProposeCommandCommand"
                   },
                   {
                     "$ref": "#/components/schemas/ApplyAutoEditsCommand"

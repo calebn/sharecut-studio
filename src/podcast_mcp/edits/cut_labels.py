@@ -15,6 +15,8 @@ def speakers_by_track(project: EpisodeProject) -> dict[str, str]:
 def cut_label(project: EpisodeProject, edit: EditDecision) -> str:
     """People's name for a pending edit: whose, what kind and where in the recording."""
     speakers = speakers_by_track(project)
+    if edit.command_proposal is not None:
+        return edit.command_proposal.summary
     if edit.type == EditDecisionType.ADD_CHAPTER:
         title = edit.chapter_proposal.title if edit.chapter_proposal else "chapter"
         return f"Chapter “{title}” at {clock_label(edit.start)}"

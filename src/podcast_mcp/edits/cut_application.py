@@ -1244,7 +1244,7 @@ def approve_edits(
 
     published = project
     project = _cut_copy(project)
-    id_set = set(ids)
+    id_set = set(ids) - {e.id for e in project.edit_decisions if e.command_proposal is not None}
     applied_ids: set[str] = set()
     to_apply = [e for e in project.edit_decisions if e.id in id_set]
     unplayed = sorted(unplayed_pending_ids(project, id_set))

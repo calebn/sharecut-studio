@@ -26,7 +26,7 @@ from podcast_mcp.edits.range_target import RangeChangedError
 from podcast_mcp.edits.transcript_correct import TranscriptTextChangedError
 from podcast_mcp.edits.transcript_timing import TranscriptTimingChangedError
 from podcast_mcp.models import EpisodeProject, SavedDocumentCommand
-from podcast_mcp.models.actor import Guest, Intent, SubmitActor, acting_as
+from podcast_mcp.models.actor import Guest, HostAgent, Intent, SubmitActor, acting_as
 from podcast_mcp.models.history import StepOwners
 from podcast_mcp.project.history import StaleHistoryError
 from podcast_mcp.project.precorrect_report import precorrect_report_reference
@@ -37,6 +37,7 @@ from podcast_mcp.services.document import (
     HistoryListResult,
     HistoryService,
 )
+from podcast_mcp.services.document_sync import proposals
 from podcast_mcp.services.document_sync import service_results as sr
 from podcast_mcp.services.document_sync.actor import (
     audit_kind,
@@ -743,6 +744,9 @@ class DocumentSyncService:
                 raise failure from exc
             raise
 
+    def hold_for_test(self, command: DocumentCommand, actor: HostAgent) -> sr.DocumentSubmitResult:
+        return proposals.hold_for_test(self, command, actor)
+
     def submit_system(
         self,
         label: str,
@@ -862,6 +866,7 @@ class DocumentSyncService:
             intent,
             share_checked_comment=trusted_context.share_checked_comment,
         )
+        command, gate = proposals.hold_rewrite(command, gate)
         if isinstance(actor, Guest):
             from podcast_mcp.services.document_sync.capabilities import (
                 authorize_document_payload,
@@ -870,6 +875,7 @@ class DocumentSyncService:
 
             authorize_document_payload(actor.capabilities, command.type, command.payload)
             command.payload = dict(stamp_guest_payload(command.type, command.payload))
+            proposals.leave_agent_items_to_the_host(command, self.ws.project)
         if command.type in _APPLIES_CUTS:
             from podcast_mcp.engines.room_tone import APPROVE_POOL_WAIT_SEC, await_room_tone_pools
 
@@ -945,18 +951,24 @@ class DocumentSyncService:
                         exc_info=True,
                     )
             head_before = self.ws.project.history.head_id()
-            result_payload = self._apply_saving_command(
-                command,
-                base_server_seq=_journal_server_seq(store),
-                gate=gate,
-                trusted_context=trusted_context,
+            result_payload = (
+                proposals.approve_proposals(
+                    self, command, actor=actor, intent=intent, trusted_context=trusted_context
+                )
+                if proposals.approves_commands(command, actor, self.ws.project)
+                else self._apply_saving_command(
+                    command,
+                    base_server_seq=_journal_server_seq(store),
+                    gate=gate,
+                    trusted_context=trusted_context,
+                )
             )
             head_after = self.ws.project.history.head_id()
             file_after = _file_wire(self.ws.loaded_file_revision)
             audit = CommandAudit(
                 actor_kind=audit_kind(actor),
                 actor_author=gate.audit_author,
-                outcome="unchanged" if result_payload.get("unchanged") is True else "applied",
+                outcome=proposals.audit_outcome(result_payload),
                 file_before={"mtime_ns": file_before["mtime_ns"], "size": file_before["size"]}
                 if file_before
                 else None,

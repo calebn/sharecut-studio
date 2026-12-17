@@ -93,6 +93,7 @@ DocumentCommandType = Literal[
     "ClearExtractedRoomToneBed",
     "ReplaceRoomToneBed",
     "KeepRoomToneBed",
+    "ProposeCommand",
     "ApplyAutoEdits",
     "ProposeTighten",
     "ApplyEditPlan",
