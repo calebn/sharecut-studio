@@ -404,7 +404,7 @@ def _agent_label(rule: AgentRule) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 110
+    assert len(SNAPSHOT) == 111
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))
