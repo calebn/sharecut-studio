@@ -138,9 +138,15 @@ podcast record assign-track --project episode.sharecut --participant p_ab12cd34 
    to be retried; a later land retries it once its backoff (30 s, doubling up
    to 30 min) has passed, or undo the `record_land` step through history.
    Optional room-tone WAVs
-   land atomically at `raw/room-tone/{session}/{participant}.wav` on
-   `track.room_tone` (the older shared `raw/room-tone/{participant}.wav`
-   path still works for existing projects). Each landed source carries
+   land atomically at `raw/room-tone/{session}/{participant}-{sha12}.wav` on
+   `track.room_tone` (a retake gets its own file; the earlier
+   `raw/room-tone/{session}/{participant}.wav` and the older shared
+   `raw/room-tone/{participant}.wav` paths still work for existing projects).
+   A guest's redo in the same session lands without asking only on the same
+   microphone (the page sends an opaque `input_device`); another or an unknown
+   microphone waits for the host like another session's bed (`room_tone`
+   state `ask`), and the guest is offered "Record room tone again on this one?"
+   when they switch microphones after recording. Each landed source carries
    `clipping_regions` (sample peak at or above -1 dBFS from the encoder;
    recovered crash segments and older clients have none), and `list_clips`
    reports `clipping_regions` per clip: the source spans inside that clip's

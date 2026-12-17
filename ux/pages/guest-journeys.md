@@ -297,7 +297,10 @@ flowchart TD
    sent. The host kept the earlier room tone." (the host's side: "Ava recorded new room tone
    in this session. Your current room tone stays until you choose." with **Use new room tone**
    and **Keep current**; neither is a failed save, so the guest sees no error and the poll
-   stops). The page never says "uploaded". If the
+   stops). A guest who switches microphones after recording the bed is asked in the
+   same row, "You switched microphones. Record room tone again on this one?", with
+   **Record again** and **Keep**; a new take on the other microphone is held for the host
+   like any later bed, and a reload forgets the question. The page never says "uploaded". If the
    host received the bed but could not save it, the guest sees "Your room tone reached the
    host but was not saved to the project."; if it could not be sent at all, "Your room tone
    could not be sent. It is still saved on this device." Both offer **Send again**
