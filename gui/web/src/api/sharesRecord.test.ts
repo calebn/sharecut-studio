@@ -550,6 +550,7 @@ describe("host record recovery API", () => {
           reason: "partial_already_placed",
         },
       ],
+      roomToneAsks: [],
     });
     expect(String(first(first(hostFetch.mock.calls)))).toContain(
       "/api/record/sessions/sess-1/land",
