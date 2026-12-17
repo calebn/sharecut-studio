@@ -47,14 +47,14 @@ Every comment write surface — MCP tools (except read-only `list_comments_tool`
 
 | Tool | Purpose |
 |------|---------|
-| `add_comment_tool` | Create instant/span; `track_ids` / `action_texts` optional string lists; `edit_decision_id` opens the unique Ask thread for a pending cut |
-| `list_comments_tool` | Queue filters: `include_resolved=false`, `open_actions_only=true` |
-| `get_comment_tool` | Fetch one by id |
-| `update_comment_tool` | Body / tracks / timeline anchor |
+| `add_comment_tool` | Create instant/span; records `source_anchors` + `time_mentions` from `body` timestamps; `track_ids` / `action_texts` optional string lists; `edit_decision_id` opens the unique Ask thread for a pending cut |
+| `list_comments_tool` | Live-projected `timeline_start`/`timeline_end`, `audio_removed`, and `time_mentions` (root + replies); queue filters: `include_resolved=false`, `open_actions_only=true`, `audio_removed_only=true` |
+| `get_comment_tool` | Fetch one by id with live-projected `timeline_start`/`timeline_end`, `audio_removed`, and `time_mentions` (root + replies) |
+| `update_comment_tool` | Body / tracks / timeline anchor; refreshes root `time_mentions` (keeping reply mentions) and re-anchors when bounds/tracks change; returns live-projected fields |
 | `add_comment_action_tool` | Append a TODO |
-| `add_comment_reply_tool` | Append a flat reply under a comment |
+| `add_comment_reply_tool` | Append a flat reply under a comment; extracts `time_mentions` from reply timestamps and returns them on `time_mentions` when present |
 | `set_comment_action_done_tool` | Check/uncheck; pass `by` |
-| `resolve_comment_tool` | Resolve or reopen; pass `by` |
+| `resolve_comment_tool` | Resolve or reopen; pass `by`; returns live-projected `timeline_start`/`timeline_end`, `audio_removed`, and `time_mentions` |
 | `delete_comment_tool` | Remove (undoable) |
 
 All mutations route through the document dispatcher into `CommentService` → `ProjectWorkspace.mutate` (history-safe). Times are **timeline** seconds (`TOOL_TIMEBASE`).
@@ -72,6 +72,7 @@ podcast comment add --project episode.sharecut \
   --edit-decision-id cut1
 
 podcast comment list --project episode.sharecut --open-only
+podcast comment list --project episode.sharecut --audio-removed-only
 podcast comment get --project episode.sharecut --id <cid>
 podcast comment update --project episode.sharecut --id <cid> --body "…"
 podcast comment add-action --project episode.sharecut --id <cid> --text "Re-check"
@@ -80,6 +81,8 @@ podcast comment done --project episode.sharecut --id <cid> --action-id <aid> --b
 podcast comment resolve --project episode.sharecut --id <cid> --by caleb
 podcast comment delete --project episode.sharecut --id <cid>
 ```
+
+`list`, `get`, `add`, `update`, `reply`, and `resolve` emit live-projected `timeline_start`/`timeline_end`, `audio_removed` (when true), and live `time_mentions` across both comment bodies and replies (and `reply` includes `time_mentions` when the reply text contains anchored timestamps). Pass `--audio-removed-only` on `list` to show only comments whose anchored audio was removed by cuts.
 
 ## Agent workflow
 

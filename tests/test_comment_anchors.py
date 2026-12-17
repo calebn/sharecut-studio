@@ -865,3 +865,201 @@ def test_time_mentions_punch_replace_invariants_and_2_18_upgrade(tmp_path: Path)
     loaded = load_project(saved)
     assert loaded.version == "2.19"
     assert loaded.comments[0].time_mentions == []
+
+
+def test_cli_mcp_and_guest_parity_for_live_comments_and_audio_removed_only(
+    tmp_path: Path, sample_wav: Path
+) -> None:
+    from typer.testing import CliRunner
+
+    from actors import CLI_PERSON
+    from podcast_mcp.cli.comment import comment_app
+    from podcast_mcp.mcp import server as mcp_server
+    from podcast_mcp.models.actor import acting_as
+    from podcast_mcp.services.collaboration.review import ReviewService
+    from podcast_mcp.services.collaboration.share import ShareService
+    from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
+
+    p = _project(tmp_path, duration=20.0)
+    (tmp_path / "artifacts").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "artifacts" / "premix.wav").write_bytes(sample_wav.read_bytes())
+    project_file = save_project(p)
+    project_str = str(project_file)
+
+    def _cli(*args: str):
+        with acting_as(CLI_PERSON):
+            result = CliRunner().invoke(comment_app, [*args, "--project", project_str])
+        assert result.exit_code == 0, result.output
+        return json.loads(result.output)
+
+    # Create one comment via MCP (with root time mention 0:08) and add a reply with 0:14
+    with write_grant(WriteGrantKind.DISPATCHER):
+        added_mcp = json.loads(
+            mcp_server.add_comment_tool(
+                project_str,
+                body="Check 0:08 pacing",
+                author="host",
+                timeline_start=12.0,
+                track_ids=["host"],
+            )
+        )
+        cid_mcp = added_mcp["id"]
+        assert added_mcp["timeline_start"] == pytest.approx(12.0)
+        assert [
+            (m["original_text"], m["timeline_sec"], m["audio_removed"])
+            for m in added_mcp["time_mentions"]
+        ] == [("0:08", 8.0, False)]
+
+        reply_mcp = json.loads(
+            mcp_server.add_comment_reply_tool(
+                project_str,
+                cid_mcp,
+                body="Also compare 0:14",
+                author="guest",
+            )
+        )
+        assert [
+            (m["original_text"], m["timeline_sec"], m["audio_removed"])
+            for m in reply_mcp["time_mentions"]
+        ] == [("0:14", 14.0, False)]
+
+    # Create a second comment via CLI whose span will be cut
+    cli_added = _cli(
+        "add",
+        "--author",
+        "caleb",
+        "--start",
+        "5.0",
+        "--end",
+        "6.0",
+        "--tracks",
+        "host",
+        "--body",
+        "Remove stumble at 0:05",
+    )
+    cid_cli = cli_added["id"]
+    cli_reply = _cli("reply", "--id", cid_cli, "--author", "guest", "--body", "See 0:16")
+    assert [m["timeline_sec"] for m in cli_reply["time_mentions"]] == [16.0]
+
+    # Publish a live-following review share so guest_list_comments works without modifying remote_mcp
+    ws = ProjectWorkspace.open(project_file)
+    ver = ReviewService(ws).publish(label="Live pass")
+    share = ShareService(ws).create(
+        review_version_id=ver["id"],
+        public_base_url="https://share.example",
+        capabilities=["play", "view", "comment", "reply", "mcp"],
+        follow_latest=True,
+    )
+
+    def _guest_comments() -> dict[str, dict]:
+        resp = handle_mcp_jsonrpc(
+            share["token"],
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "guest_list_comments", "arguments": {}},
+            },
+        )
+        assert resp is not None and "error" not in resp
+        rows = json.loads(resp["result"]["content"][0]["text"])
+        return {row["id"]: row for row in rows}
+
+    # Before any cuts: audio-removed-only is empty on CLI and MCP
+    assert _cli("list", "--audio-removed-only") == []
+    assert json.loads(mcp_server.list_comments_tool(project_str, audio_removed_only=True)) == []
+
+    # 1) Ripple cut [0.0, 2.0) before everything -> live positions & mentions shift -2s
+    ws = ProjectWorkspace.open(project_file)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.mutate(
+            "before early cut",
+            "after early cut",
+            lambda proj: ripple_cut(proj, 0.0, 2.0, use_inaudible_opt=False),
+        )
+
+    got_mcp = json.loads(mcp_server.get_comment_tool(project_str, cid_mcp))
+    got_cli = _cli("get", "--id", cid_mcp)
+    assert got_mcp["timeline_start"] == pytest.approx(10.0)
+    assert got_cli["timeline_start"] == pytest.approx(10.0)
+    assert [m["timeline_sec"] for m in got_mcp["time_mentions"]] == pytest.approx([6.0, 12.0])
+    assert [m["timeline_sec"] for m in got_cli["time_mentions"]] == pytest.approx([6.0, 12.0])
+
+    # Guest remote MCP sees exact same live projection
+    guest_map = _guest_comments()
+    assert guest_map[cid_mcp]["timeline_start"] == pytest.approx(10.0)
+    assert [m["timeline_sec"] for m in guest_map[cid_mcp]["time_mentions"]] == pytest.approx(
+        [6.0, 12.0]
+    )
+
+    # 2) Cut [2.5, 4.5) removing cid_cli (was [3.0, 4.0) after -2s) -> audio_removed=True
+    ws = ProjectWorkspace.open(project_file)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.mutate(
+            "before remove comment audio",
+            "after remove comment audio",
+            lambda proj: ripple_cut(proj, 2.5, 4.5, use_inaudible_opt=False),
+        )
+
+    removed_cli = _cli("list", "--audio-removed-only")
+    removed_mcp = json.loads(mcp_server.list_comments_tool(project_str, audio_removed_only=True))
+    assert [r["id"] for r in removed_cli] == [cid_cli]
+    assert [r["id"] for r in removed_mcp] == [cid_cli]
+    assert removed_cli[0]["audio_removed"] is True
+    assert removed_mcp[0]["audio_removed"] is True
+    assert removed_cli[0]["timeline_start"] == pytest.approx(2.5)
+    assert removed_cli[0]["time_mentions"][0]["audio_removed"] is True
+    assert removed_cli[0]["time_mentions"][1]["timeline_sec"] == pytest.approx(12.0)
+
+    # Resolve preserves live projection + audio_removed
+    with write_grant(WriteGrantKind.DISPATCHER):
+        resolved_mcp = json.loads(mcp_server.resolve_comment_tool(project_str, cid_cli, by="host"))
+    assert resolved_mcp["resolved"] is True
+    assert resolved_mcp["audio_removed"] is True
+    assert resolved_mcp["timeline_start"] == pytest.approx(2.5)
+
+    # --open-only --audio-removed-only excludes resolved comment
+    assert _cli("list", "--open-only", "--audio-removed-only") == []
+    assert (
+        json.loads(
+            mcp_server.list_comments_tool(
+                project_str, include_resolved=False, audio_removed_only=True
+            )
+        )
+        == []
+    )
+
+    guest_map_removed = _guest_comments()
+    assert guest_map_removed[cid_cli]["audio_removed"] is True
+    assert guest_map_removed[cid_cli]["time_mentions"][0]["audio_removed"] is True
+
+    # 3) Undo resolve + removing cut -> audio_removed_only clears back to []
+    ws = ProjectWorkspace.open(project_file)
+    history = HistoryService(ws)
+    with write_grant(WriteGrantKind.DISPATCHER):
+        history.undo()  # undo resolve
+        history.undo()  # undo cut removing cid_cli audio
+    assert _cli("list", "--audio-removed-only") == []
+    assert json.loads(mcp_server.list_comments_tool(project_str, audio_removed_only=True)) == []
+    restored_cli = _cli("get", "--id", cid_cli)
+    assert "audio_removed" not in restored_cli
+    assert (restored_cli["timeline_start"], restored_cli["timeline_end"]) == pytest.approx(
+        (3.0, 4.0)
+    )
+    assert [(m["timeline_sec"], m["audio_removed"]) for m in restored_cli["time_mentions"]] == [
+        (pytest.approx(3.0), False),
+        (pytest.approx(14.0), False),
+    ]
+    assert "audio_removed" not in _guest_comments()[cid_cli]
+
+    # Update body via MCP refreshes root mention while keeping reply mention
+    with write_grant(WriteGrantKind.DISPATCHER):
+        updated_mcp = json.loads(
+            mcp_server.update_comment_tool(project_str, cid_mcp, body="Check 0:04 instead")
+        )
+    assert [
+        (m["reply_id"], m["original_text"], m["timeline_sec"]) for m in updated_mcp["time_mentions"]
+    ] == [
+        (None, "0:04", pytest.approx(4.0)),
+        (reply_mcp["reply"]["id"], "0:14", pytest.approx(12.0)),
+    ]

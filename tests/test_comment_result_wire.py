@@ -126,3 +126,20 @@ def test_comment_reply_result_omits_empty_and_emits_populated_time_mentions() ->
     assert dumped["time_mentions"][0]["original_text"] == "0:02"
     schema = CommentReplyResult.model_json_schema(mode="serialization")
     assert set(schema["properties"]) == {"comment_id", "reply", "time_mentions"}
+
+
+def test_comment_cli_list_audio_removed_only_default_wire(minimal_project):
+    added = _cli(
+        minimal_project,
+        "add",
+        "--body",
+        "Plain note without timestamps",
+        "--author",
+        "agent",
+        "--start",
+        "1.0",
+    )
+    assert "time_mentions" not in added
+    assert "audio_removed" not in added
+    assert "source_anchors" not in added
+    assert _cli(minimal_project, "list", "--audio-removed-only") == []

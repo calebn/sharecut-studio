@@ -178,12 +178,15 @@ def list_comments(
     *,
     include_resolved: bool = True,
     open_actions_only: bool = False,
+    audio_removed_only: bool = False,
 ) -> list[TimelineComment]:
     rows = comments_with_resolved_anchors(project)
     if not include_resolved:
         rows = [c for c in rows if not c.resolved]
     if open_actions_only:
         rows = [c for c in rows if any(not item.done for item in c.action_items)]
+    if audio_removed_only:
+        rows = [c for c in rows if c.audio_removed]
     rows.sort(key=lambda c: (c.timeline_start, c.created_at))
     return rows
 
