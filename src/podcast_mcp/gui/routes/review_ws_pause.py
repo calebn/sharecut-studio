@@ -50,6 +50,41 @@ def spawn_guest_doc_pump(
     )
 
 
+_PAUSE_WATCH_POLL_SEC = 1.0
+
+
+async def _push_pause_transition(deps: GuestDocPumpDeps, *, frozen_now: bool) -> None:
+    fresh = await deps.run_in_threadpool(lookup_share, deps.token, kind=SHARE_KIND_REVIEW)
+    sharing_paused = bool(fresh.get("paused"))
+    paused_at = fresh.get("paused_at") if sharing_paused else None
+    await deps.send_json(
+        deps.build_session_frame(deps.session_svc.roster_event(), seat=deps.seat, frozen=frozen_now)
+    )
+    snap = await deps.run_in_threadpool(
+        frozen_guest_document_state, fresh, deps.ws_proj, deps.doc_svc, "shell"
+    )
+    await deps.send_json(
+        sanitize_guest_document_event(
+            {
+                "type": "Snapshot",
+                "plane": "document",
+                "sharing_paused": sharing_paused,
+                "paused_at": paused_at,
+                **snap,
+            },
+            viewer=deps.viewer,
+        )
+    )
+    await deps.send_json(
+        {
+            "type": "SharePauseState",
+            "plane": "document",
+            "sharing_paused": sharing_paused,
+            "paused_at": paused_at,
+        }
+    )
+
+
 async def run_guest_doc_pump(
     q_doc: asyncio.Queue[dict[str, Any]],
     deps: GuestDocPumpDeps,
@@ -60,31 +95,25 @@ async def run_guest_doc_pump(
 ) -> None:
     """Forward document plane events to a guest WS, freezing/resuming on pause toggles."""
     try:
+        last_frozen = await deps.run_in_threadpool(deps.frozen_state.is_frozen)
         while True:
-            event = await q_doc.get()
+            try:
+                event = await asyncio.wait_for(q_doc.get(), timeout=_PAUSE_WATCH_POLL_SEC)
+            except TimeoutError:
+                now_frozen = await deps.run_in_threadpool(deps.frozen_state.is_frozen)
+                if now_frozen != last_frozen:
+                    last_frozen = now_frozen
+                    await _push_pause_transition(deps, frozen_now=now_frozen)
+                continue
             if event.get("type") == "SharePauseState":
                 if event.get("share_id") != deps.share_id:
                     continue
-                fresh = await deps.run_in_threadpool(
-                    lookup_share, deps.token, kind=SHARE_KIND_REVIEW
-                )
-                frozen_now = await deps.run_in_threadpool(deps.frozen_state.is_frozen)
-                await deps.send_json(
-                    deps.build_session_frame(
-                        deps.session_svc.roster_event(), seat=deps.seat, frozen=frozen_now
-                    )
-                )
-                snap = await deps.run_in_threadpool(
-                    frozen_guest_document_state, fresh, deps.ws_proj, deps.doc_svc, "shell"
-                )
-                await deps.send_json(
-                    sanitize_guest_document_event(
-                        {"type": "Snapshot", "plane": "document", **snap},
-                        viewer=deps.viewer,
-                    )
-                )
+                now_frozen = await deps.run_in_threadpool(deps.frozen_state.is_frozen)
+                last_frozen = now_frozen
+                await _push_pause_transition(deps, frozen_now=now_frozen)
                 continue
             frozen_now = await deps.run_in_threadpool(deps.frozen_state.is_frozen)
+            last_frozen = frozen_now
             shown = frozen_guest_event(event) if frozen_now else event
             await deps.send_json(sanitize_guest_document_event(shown, viewer=deps.viewer))
     except (asyncio.CancelledError, ws_quiescing_exc):

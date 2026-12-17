@@ -16,6 +16,7 @@ from podcast_mcp.edits.review_gate import ShareSource
 from podcast_mcp.services.collaboration import (
     CAP_PLAY,
     CAP_VIEW,
+    SHARE_KIND_REVIEW,
     GuestEditImpactRequest,
     GuestExportRequest,
     GuestJobRequest,
@@ -50,8 +51,10 @@ from podcast_mcp.services.collaboration import (
     guest_word_timing_context,
     has_capability,
     lookup_guest_job,
+    lookup_share,
     open_share_workspace,
     refuse_frozen_command,
+    require_share_edit,
     share_add_comment,
     share_add_reply,
     share_audition_context_info,
@@ -60,6 +63,7 @@ from podcast_mcp.services.collaboration import (
     share_project_view,
     share_set_action_done,
     share_upload_media,
+    snapshot_for_share,
 )
 from podcast_mcp.services.document_sync import (
     COMMENT_BODY_MAX,
@@ -70,7 +74,7 @@ from podcast_mcp.services.document_sync import (
 )
 from podcast_mcp.services.media import UploadChunkDone, UploadChunkPending, UploadChunkStaged
 from podcast_mcp.services.remote_mcp.allowlist import context_tool_allowed
-from podcast_mcp.services.remote_mcp.context import get_remote_mcp_context
+from podcast_mcp.services.remote_mcp.context import RemoteMcpContext, get_remote_mcp_context
 from podcast_mcp.services.remote_mcp.results import (
     GuestAudioInfoResult,
     GuestCommentResult,
@@ -114,6 +118,18 @@ def _require_tool(name: str) -> None:
         raise CodedPermissionError(msg, code="share_capability_required")
 
 
+def _fresh_share_row(ctx: RemoteMcpContext) -> Mapping[str, Any] | None:
+    token = getattr(ctx, "token", None)
+    return lookup_share(token, kind=SHARE_KIND_REVIEW) if token else getattr(ctx, "row", None)
+
+
+def _require_live_edit_share(ctx: RemoteMcpContext) -> tuple[Mapping[str, Any] | None, Any]:
+    token = getattr(ctx, "token", None)
+    if not token:
+        return getattr(ctx, "row", None), ctx.workspace
+    return require_share_edit(token)
+
+
 def guest_get_review_summary() -> Mapping[str, Any]:
     """Project summary (no host paths)."""
     _require_tool("guest_get_review_summary")
@@ -136,7 +152,9 @@ def guest_get_session_presence() -> Mapping[str, Any]:
         raise CodedPermissionError("share does not allow view", code="share_capability_required")
     from podcast_mcp.services.collaboration import SessionControlService
 
-    return SessionControlService(ctx.workspace).guest_presence(ctx.capabilities)
+    row = _fresh_share_row(ctx)
+    frozen = snapshot_for_share(row, ctx.workspace) is not None if row is not None else False
+    return SessionControlService(ctx.workspace).guest_presence(ctx.capabilities, frozen=frozen)
 
 
 def guest_list_clips() -> Any:
@@ -391,7 +409,7 @@ def guest_render_preview() -> GuestJobEnvelopeResult:
     from podcast_mcp.services.jobs import GUEST_RENDER_KINDS, guest_job_view
 
     require_guest_render()
-    ws = get_remote_mcp_context().workspace
+    _, ws = _require_live_edit_share(get_remote_mcp_context())
     share_id = getattr(ws, "share_author", None)
     # A busy job slot (``JobSlotBusyError``) is a refusal the guest sees, not a caps deny (-32003).
     job = _shared_jobs().start_render_preview(ws.path, share_id=share_id)
@@ -443,9 +461,8 @@ def guest_pipeline_run(req: GuestPipelineRunRequest) -> Mapping[str, Any]:
     """Start a pipeline run on the host's working-set config (requires ``edit`` + the opt-in)."""
     _require_tool("guest_pipeline_run")
     require_guest_render()
-    return guest_start_pipeline_run(
-        _shared_jobs(), get_remote_mcp_context().workspace, **req.model_dump()
-    )
+    _, ws = _require_live_edit_share(get_remote_mcp_context())
+    return guest_start_pipeline_run(_shared_jobs(), ws, **req.model_dump())
 
 
 def guest_export_start(req: GuestExportRequest) -> Mapping[str, Any]:
@@ -453,7 +470,8 @@ def guest_export_start(req: GuestExportRequest) -> Mapping[str, Any]:
     _require_tool("guest_export_start")
     require_guest_render()
     ctx = get_remote_mcp_context()
-    return guest_start_export(_shared_jobs(), ctx.workspace, ctx.author, req.formats)
+    _, ws = _require_live_edit_share(ctx)
+    return guest_start_export(_shared_jobs(), ws, ctx.author, req.formats)
 
 
 def guest_speaker_split(req: GuestSpeakerSplitRequest) -> Mapping[str, Any]:
@@ -461,8 +479,9 @@ def guest_speaker_split(req: GuestSpeakerSplitRequest) -> Mapping[str, Any]:
     _require_tool("guest_speaker_split")
     require_guest_render()
     ctx = get_remote_mcp_context()
+    _, ws = _require_live_edit_share(ctx)
     return guest_start_speaker_split(
-        _shared_jobs(), ctx.workspace, ctx.author, token=ctx.token, **req.model_dump()
+        _shared_jobs(), ws, ctx.author, token=ctx.token, **req.model_dump()
     )
 
 
@@ -470,14 +489,15 @@ def guest_speaker_move_lane_span(req: GuestSpeakerMoveLaneSpanRequest) -> Mappin
     """Move a timeline range between two lanes of one speaker split (requires ``edit``)."""
     _require_tool("guest_speaker_move_lane_span")
     ctx = get_remote_mcp_context()
-    return guest_move_lane_span(ctx.workspace, ctx.author, **req.model_dump())
+    _, ws = _require_live_edit_share(ctx)
+    return guest_move_lane_span(ws, ctx.author, **req.model_dump())
 
 
 def guest_edit_impact(req: GuestEditImpactRequest) -> Mapping[str, Any]:
     """Seconds cut, edits applied and pending, and the segments behind them (requires ``edit``)."""
     _require_tool("guest_edit_impact")
     ctx = get_remote_mcp_context()
-    return guest_edit_impact_view(ctx.workspace, markdown=req.markdown, row=ctx.row)
+    return guest_edit_impact_view(ctx.workspace, markdown=req.markdown, row=_fresh_share_row(ctx))
 
 
 def guest_social_clips(req: GuestSocialClipsRequest) -> Mapping[str, Any]:
@@ -485,7 +505,10 @@ def guest_social_clips(req: GuestSocialClipsRequest) -> Mapping[str, Any]:
     _require_tool("guest_social_clips")
     ctx = get_remote_mcp_context()
     return guest_social_clip_view(
-        ctx.workspace, approved=req.approved, review_required=req.review_required, row=ctx.row
+        ctx.workspace,
+        approved=req.approved,
+        review_required=req.review_required,
+        row=_fresh_share_row(ctx),
     )
 
 
@@ -493,7 +516,8 @@ def guest_deliver_status() -> Mapping[str, Any]:
     """Deliver status rows, skips, and Next for this episode (requires ``edit``; omits listen and clips)."""
     _require_tool("guest_deliver_status")
     ctx = get_remote_mcp_context()
-    return guest_deliver_status_view(ctx.workspace, row=ctx.row)
+    row, ws = _require_live_edit_share(ctx)
+    return guest_deliver_status_view(ws, row=row)
 
 
 def _job_tools(
@@ -542,15 +566,17 @@ guest_speaker_status, guest_speaker_job, guest_speaker_job_cancel = _job_tools("
 def guest_transcript_vocabulary_get() -> Mapping[str, Any]:
     """The project's transcript vocabulary: terms, guest names and revision."""
     _require_tool("guest_transcript_vocabulary_get")
-    return guest_vocabulary(get_remote_mcp_context().workspace)
+    _, ws = _require_live_edit_share(get_remote_mcp_context())
+    return guest_vocabulary(ws)
 
 
 def guest_transcript_vocabulary_put(req: GuestVocabularyPutRequest) -> Mapping[str, Any]:
     """Save the vocabulary against the revision last read (requires ``edit``)."""
     _require_tool("guest_transcript_vocabulary_put")
     ctx = get_remote_mcp_context()
+    _, ws = _require_live_edit_share(ctx)
     return guest_save_vocabulary(
-        ctx.workspace,
+        ws,
         ctx.author,
         terms=req.terms,
         guest_names=req.guest_names,
@@ -561,15 +587,17 @@ def guest_transcript_vocabulary_put(req: GuestVocabularyPutRequest) -> Mapping[s
 def guest_transcript_refine_status() -> Mapping[str, Any]:
     """The transcript check: pending, done or waived (the host's notes are not shown)."""
     _require_tool("guest_transcript_refine_status")
-    return guest_refine_status(get_remote_mcp_context().workspace)
+    _, ws = _require_live_edit_share(get_remote_mcp_context())
+    return guest_refine_status(ws)
 
 
 def guest_transcript_refine_done(req: GuestRefineDoneRequest) -> Mapping[str, Any]:
     """Mark the transcript checked as this share (requires ``edit``)."""
     _require_tool("guest_transcript_refine_done")
     ctx = get_remote_mcp_context()
+    _, ws = _require_live_edit_share(ctx)
     return guest_refine_done(
-        ctx.workspace,
+        ws,
         ShareSource(ctx.author),
         notes=req.notes,
         expected_fingerprint=req.expected_fingerprint,
@@ -580,7 +608,8 @@ def guest_transcript_refine_waive(req: GuestRefineWaiveRequest) -> Mapping[str, 
     """Waive the transcript check as this share, with a short reason (requires ``edit``)."""
     _require_tool("guest_transcript_refine_waive")
     ctx = get_remote_mcp_context()
-    return guest_refine_waive(ctx.workspace, ShareSource(ctx.author), reason=req.reason)
+    _, ws = _require_live_edit_share(ctx)
+    return guest_refine_waive(ws, ShareSource(ctx.author), reason=req.reason)
 
 
 def guest_transcript_replacement_preview(
@@ -588,8 +617,9 @@ def guest_transcript_replacement_preview(
 ) -> Mapping[str, Any]:
     """Preview a find-and-replace on the transcript; writes nothing."""
     _require_tool("guest_transcript_replacement_preview")
+    _, ws = _require_live_edit_share(get_remote_mcp_context())
     return guest_replacement_preview(
-        get_remote_mcp_context().workspace,
+        ws,
         search=req.search,
         replacement=req.replacement,
         match_case=req.match_case,
@@ -601,8 +631,9 @@ def guest_transcript_word_timing_context(
 ) -> Mapping[str, Any]:
     """The audio context of one word, checked against the word the guest last saw."""
     _require_tool("guest_transcript_word_timing_context")
+    _, ws = _require_live_edit_share(get_remote_mcp_context())
     return guest_word_timing_context(
-        get_remote_mcp_context().workspace,
+        ws,
         target=req.target.model_dump(),
         expected_text=req.expected_word.text,
         expected_start=req.expected_word.start,
@@ -614,8 +645,9 @@ def guest_transcript_export(req: GuestTranscriptExportRequest) -> Mapping[str, A
     """Write or preview transcript formats, including the paragraph-style readable.txt, in the project's export folder."""
     _require_tool("guest_transcript_export")
     ctx = get_remote_mcp_context()
+    _, ws = _require_live_edit_share(ctx)
     return guest_export_transcript(
-        ctx.workspace,
+        ws,
         ctx.author,
         formats=req.formats,
         dry_run=req.dry_run,

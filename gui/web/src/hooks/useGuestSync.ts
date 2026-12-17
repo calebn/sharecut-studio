@@ -11,6 +11,7 @@ import {
   pollSnapshotAlreadyApplied,
 } from "../document/cursor";
 import type { DocumentSnapshot } from "../document/projectPatch";
+import { rememberSharingPaused } from "../frozenReview";
 import { applyServerClock } from "../presence/clock";
 import {
   handlePresenceWsFrame,
@@ -79,6 +80,8 @@ type GuestMsg = PresenceCarryingFrame & {
   plane?: string;
   server_time_ns?: number;
   server_seq?: number;
+  sharing_paused?: boolean;
+  paused_at?: string | null;
   client_id?: string;
   prev_seq?: number;
   command?: {
@@ -187,6 +190,10 @@ export function useGuestSync(
       if (msg.type === "ReviewApprovalChanged") {
         noteLiveApprovalChanged(projectPath);
         return;
+      }
+      if (msg.plane === "document" && typeof msg.sharing_paused === "boolean") {
+        rememberSharingPaused(token, msg.sharing_paused);
+        if (msg.type === "SharePauseState") return;
       }
       if (msg.plane === "progress" || msg.type === "progress") {
         const job = guestProgressToJob(

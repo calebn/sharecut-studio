@@ -165,6 +165,7 @@ export function usePresencePublisher(
       }
     };
     let editingIdleTimer: number | null = null;
+    let lastEditingKey: string | null = null;
     const clearEditingIdle = () => {
       if (editingIdleTimer !== null) {
         window.clearTimeout(editingIdleTimer);
@@ -173,6 +174,7 @@ export function usePresencePublisher(
     };
     const clearEditing = (immediate = false) => {
       clearEditingIdle();
+      lastEditingKey = null;
       push({ editing: null }, immediate);
     };
     const publishEditing = (s: DawStore) => {
@@ -185,10 +187,14 @@ export function usePresencePublisher(
         clearEditing();
         return;
       }
+      const nextKey = JSON.stringify(region);
+      if (nextKey === lastEditingKey) return;
+      lastEditingKey = nextKey;
       clearEditingIdle();
       push({ editing: region });
       editingIdleTimer = window.setTimeout(() => {
         editingIdleTimer = null;
+        lastEditingKey = null;
         if (mounted) push({ editing: null });
       }, EDITING_IDLE_MS);
     };
@@ -270,6 +276,8 @@ export function usePresencePublisher(
       }
       if (s.selection !== prev.selection) {
         publishSelection(s);
+      } else if (s.selection !== null && s.project !== prev.project) {
+        publishEditing(s);
       }
       if (
         followChanged ||

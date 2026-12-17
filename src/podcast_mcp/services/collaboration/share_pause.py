@@ -32,13 +32,18 @@ from podcast_mcp.services.collaboration.share_registry import (
     utc_now,
 )
 from podcast_mcp.util.atomic_json import write_json_atomic
-from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
+from podcast_mcp.util.coded_error import CodedFileNotFoundError, CodedKeyError, CodedValueError
+from podcast_mcp.util.workspace_paths import resolve_within
 
 log = logging.getLogger(__name__)
 
 PAUSED_META_NAME = "meta.json"
+PAUSED_PREMIX_NAME = "premix.wav"
+PAUSED_PROXY_DIR = "proxy"
 PAUSED_SNAPSHOT_FORMAT = 1
 _SAFE_SHARE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_SAFE_TRACK_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+_PROXY_HASH_RE = re.compile(r"^(?:[0-9a-f]{16}|[0-9a-f]{64})$")
 
 
 class SharePauseNotLiveError(CodedValueError):
@@ -101,24 +106,88 @@ def cleanup_paused_snapshot(project: EpisodeProject, share_id: str | None) -> No
         shutil.rmtree(directory, ignore_errors=True)
 
 
-def _snapshot_proxy_tracks(ws: ProjectWorkspace) -> Mapping[str, Mapping[str, Any]]:
+def _copy_snapshot_file(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists():
+        dst.unlink()
+    shutil.copy2(src, dst)
+
+
+def _proxy_descriptor_meta(artifact: Any, *, include_context: bool = False) -> Mapping[str, Any]:
+    out: dict[str, Any] = {
+        "hash": artifact.hash,
+        "chunk_sec": float(artifact.chunk_sec),
+        "overlap_ms": int(artifact.overlap_ms),
+        "chunk_count": int(artifact.chunk_count),
+        "duration_sec": float(artifact.duration_sec),
+    }
+    if include_context:
+        out["context_track_id"] = str(artifact.context_track_id)
+    return out
+
+
+def _preserve_proxy_chunks(ws: ProjectWorkspace, directory: Path, artifacts: Sequence[Any]) -> None:
+    from podcast_mcp.services.media import accepted_proxy_chunk_path
+
+    proxy_root = directory / PAUSED_PROXY_DIR
+    seen: set[tuple[str, str]] = set()
+    for art in artifacts:
+        tid = str(art.context_track_id)
+        proxy_hash = str(art.hash)
+        if (tid, proxy_hash) in seen:
+            continue
+        seen.add((tid, proxy_hash))
+        dst_dir = resolve_within(proxy_root, f"{tid}/{proxy_hash}")
+        for idx in range(int(art.chunk_count)):
+            try:
+                src = accepted_proxy_chunk_path(ws, tid, idx, expected_hash=proxy_hash)
+            except (CodedValueError, FileNotFoundError, OSError):
+                continue
+            if src.is_file():
+                _copy_snapshot_file(src, dst_dir / f"{idx:05d}.mp3")
+
+
+def _snapshot_proxy_manifest(ws: ProjectWorkspace, directory: Path) -> Mapping[str, Any] | None:
     from podcast_mcp.services.media import ensure_proxy_manifest
 
     try:
         generation = ensure_proxy_manifest(ws)
     except (CodedValueError, FileNotFoundError, OSError):
         log.debug("Skipping proxy manifest capture for paused snapshot", exc_info=True)
-        return {}
+        return None
+    artifacts = [*generation.tracks.values(), *generation.artifacts.values()]
+    _preserve_proxy_chunks(ws, directory, artifacts)
     return {
-        tid: {
-            "hash": art.hash,
-            "chunk_sec": art.chunk_sec,
-            "overlap_ms": art.overlap_ms,
-            "chunk_count": art.chunk_count,
-            "duration_sec": art.duration_sec,
-        }
-        for tid, art in generation.tracks.items()
+        "revision": generation.revision,
+        "project_basis": generation.project_basis.model_dump(mode="json"),
+        "tracks": {tid: _proxy_descriptor_meta(art) for tid, art in generation.tracks.items()},
+        "artifacts": {
+            key: _proxy_descriptor_meta(art, include_context=True)
+            for key, art in generation.artifacts.items()
+        },
+        "occurrences": {
+            key: {
+                "artifactId": occ.artifact_id,
+                "outputTrackId": occ.output_track_id,
+                "bakesMutes": occ.bakes_mutes,
+            }
+            for key, occ in generation.occurrences.items()
+        },
     }
+
+
+def _snapshot_premix_audio(ws: ProjectWorkspace, directory: Path) -> bool:
+    from podcast_mcp.services.document import PlayService
+
+    try:
+        src = PlayService(ws).resolve_transport_path("premix", rerender=False).path
+    except (CodedFileNotFoundError, CodedValueError, FileNotFoundError, OSError):
+        log.debug("Skipping premix capture for paused snapshot", exc_info=True)
+        return False
+    if not src.is_file():
+        return False
+    _copy_snapshot_file(src, directory / PAUSED_PREMIX_NAME)
+    return True
 
 
 def capture_paused_snapshot(
@@ -128,15 +197,18 @@ def capture_paused_snapshot(
     row: Mapping[str, Any],
     paused_at: str,
 ) -> Path:
-    """Freeze the live guest ProjectView and proxy metadata before marking a link paused."""
+    """Freeze the live guest ProjectView, proxy chunks, and premix before pausing a link."""
     from podcast_mcp.services.document_sync import ViewProjection, dump_projection_locked
 
     directory = paused_snapshot_dir(ws.project, share_id)
+    if directory.exists():
+        shutil.rmtree(directory, ignore_errors=True)
     directory.mkdir(parents=True, exist_ok=True)
     dumped, _ = dump_projection_locked(ws, projection=ViewProjection.FULL.value, audience="guest")
     snapshot = build_timeline_snapshot(dumped)
     review_version_id = effective_review_version_id(ws.project, row)
-    proxy_tracks = _snapshot_proxy_tracks(ws)
+    proxy_manifest = _snapshot_proxy_manifest(ws, directory)
+    has_premix = _snapshot_premix_audio(ws, directory)
     write_json_atomic(directory / TIMELINE_SNAPSHOT_NAME, dict(snapshot))
     write_json_atomic(
         directory / PAUSED_META_NAME,
@@ -144,7 +216,8 @@ def capture_paused_snapshot(
             "format": PAUSED_SNAPSHOT_FORMAT,
             "paused_at": paused_at,
             "review_version_id": review_version_id,
-            "proxy_tracks": proxy_tracks,
+            "has_premix": has_premix,
+            "proxy_manifest": proxy_manifest,
         },
     )
     return directory
@@ -182,64 +255,176 @@ def paused_meta_for(row: Mapping[str, Any], ws: Any) -> Mapping[str, Any] | None
     return loaded if isinstance(loaded, dict) else None
 
 
+def _hydrate_proxy_descriptor(
+    token: str,
+    track_id: str,
+    desc: Mapping[str, Any],
+) -> Mapping[str, Any]:
+    proxy_hash = str(desc.get("hash") or "")
+    chunk_count = int(desc.get("chunk_count") or 0)
+    return {
+        "hash": proxy_hash,
+        "chunk_sec": float(desc.get("chunk_sec") or 0.0),
+        "overlap_ms": int(desc.get("overlap_ms") or 0),
+        "chunk_count": chunk_count,
+        "duration_sec": float(desc.get("duration_sec") or 0.0),
+        "urls": [
+            f"/api/review/{token}/daw/proxy/{track_id}/{proxy_hash}/{i}" for i in range(chunk_count)
+        ],
+    }
+
+
 def paused_proxy_manifest_for(
     row: Mapping[str, Any],
     ws: Any,
     *,
     token: str,
 ) -> Mapping[str, Any] | None:
-    """Serve frozen proxy descriptors recorded when the live link paused (if any)."""
+    """Serve the frozen proxy manifest recorded when the live link paused (if any)."""
     if not is_share_paused(row):
         return None
     meta = paused_meta_for(row, ws)
     if meta is None:
         raise PausedViewUnavailableError("The paused snapshot of this link cannot be read.")
-    raw_tracks = meta.get("proxy_tracks")
-    if not isinstance(raw_tracks, Mapping):
-        return {"tracks": {}}
-    tracks_out: dict[str, dict[str, Any]] = {}
-    for tid, desc in raw_tracks.items():
-        if not isinstance(tid, str) or not isinstance(desc, Mapping):
-            continue
-        proxy_hash = str(desc.get("hash") or "")
-        chunk_count = int(desc.get("chunk_count") or 0)
-        tracks_out[tid] = {
-            "hash": proxy_hash,
-            "chunk_sec": float(desc.get("chunk_sec") or 0.0),
-            "overlap_ms": int(desc.get("overlap_ms") or 0),
-            "chunk_count": chunk_count,
-            "duration_sec": float(desc.get("duration_sec") or 0.0),
-            "urls": [
-                f"/api/review/{token}/daw/proxy/{tid}/{proxy_hash}/{i}" for i in range(chunk_count)
-            ],
-        }
-    return {"tracks": tracks_out}
+    raw_manifest = meta.get("proxy_manifest")
+    if not isinstance(raw_manifest, Mapping):
+        return None
+    raw_tracks = raw_manifest.get("tracks")
+    raw_artifacts = raw_manifest.get("artifacts")
+    raw_occurrences = raw_manifest.get("occurrences")
+    tracks_out = {
+        tid: _hydrate_proxy_descriptor(token, tid, desc)
+        for tid, desc in (raw_tracks.items() if isinstance(raw_tracks, Mapping) else ())
+        if isinstance(tid, str) and isinstance(desc, Mapping)
+    }
+    artifacts_out = {
+        key: _hydrate_proxy_descriptor(token, str(desc.get("context_track_id") or key), desc)
+        for key, desc in (raw_artifacts.items() if isinstance(raw_artifacts, Mapping) else ())
+        if isinstance(key, str) and isinstance(desc, Mapping)
+    }
+    return {
+        "revision": str(raw_manifest.get("revision") or ""),
+        "project_basis": dict(raw_manifest.get("project_basis") or {})
+        if isinstance(raw_manifest.get("project_basis"), Mapping)
+        else {},
+        "tracks": tracks_out,
+        "artifacts": artifacts_out,
+        "occurrences": dict(raw_occurrences) if isinstance(raw_occurrences, Mapping) else {},
+    }
 
 
-def paused_proxy_hash_allowed(
-    row: Mapping[str, Any], ws: Any, track_id: str, proxy_hash: str | None
-) -> bool:
-    """Verify a chunk hash belongs to the paused proxy snapshot when paused."""
+def _find_paused_descriptor(
+    raw_manifest: Mapping[str, Any], track_id: str, proxy_hash: str
+) -> tuple[bool, Mapping[str, Any] | None]:
+    has_track = False
+    raw_tracks = raw_manifest.get("tracks")
+    if isinstance(raw_tracks, Mapping):
+        desc = raw_tracks.get(track_id)
+        if isinstance(desc, Mapping):
+            has_track = True
+            if str(desc.get("hash") or "") == proxy_hash:
+                return True, desc
+    raw_artifacts = raw_manifest.get("artifacts")
+    if isinstance(raw_artifacts, Mapping):
+        for desc in raw_artifacts.values():
+            if not isinstance(desc, Mapping):
+                continue
+            if str(desc.get("context_track_id") or "") == track_id:
+                has_track = True
+                if str(desc.get("hash") or "") == proxy_hash:
+                    return True, desc
+    return has_track, None
+
+
+def paused_proxy_chunk_path(
+    row: Mapping[str, Any],
+    ws: Any,
+    track_id: str,
+    chunk_idx: int,
+    *,
+    proxy_hash: str | None,
+) -> Path | None:
+    """Resolve a frozen proxy chunk when *row* is paused, or ``None`` when live."""
+    from podcast_mcp.services.media import accepted_proxy_chunk_path
+
+    if not is_share_paused(row):
+        return None
+    bad_idx = isinstance(chunk_idx, bool) or chunk_idx < 0
+    if (
+        not _SAFE_TRACK_ID_RE.fullmatch(track_id)
+        or bad_idx
+        or proxy_hash is None
+        or not _PROXY_HASH_RE.fullmatch(proxy_hash)
+    ):
+        raise CodedKeyError("Proxy chunk is not available", code="proxy_not_found")
     meta = paused_meta_for(row, ws)
     if meta is None:
-        return True
-    tracks = meta.get("proxy_tracks")
-    if not isinstance(tracks, Mapping) or track_id not in tracks:
-        return False
-    desc = tracks.get(track_id)
-    if not isinstance(desc, Mapping):
-        return False
-    return proxy_hash is not None and str(desc.get("hash") or "") == proxy_hash
+        raise PausedViewUnavailableError("The paused snapshot of this link cannot be read.")
+    raw_manifest = meta.get("proxy_manifest")
+    if not isinstance(raw_manifest, Mapping):
+        return accepted_proxy_chunk_path(ws, track_id, chunk_idx, expected_hash=proxy_hash)
+    has_track, desc = _find_paused_descriptor(raw_manifest, track_id, proxy_hash)
+    if desc is None:
+        if has_track:
+            raise CodedKeyError(
+                "Proxy generation is no longer available", code="proxy_generation_unavailable"
+            )
+        raise CodedKeyError("Proxy chunk is not available", code="proxy_not_found")
+    if chunk_idx >= int(desc.get("chunk_count") or 0):
+        raise CodedKeyError("Proxy chunk is not available", code="proxy_not_found")
+    share_id = str(row.get("id") or "")
+    proxy_root = paused_snapshot_dir(ws.project, share_id) / PAUSED_PROXY_DIR
+    preserved = resolve_within(proxy_root, f"{track_id}/{proxy_hash}/{chunk_idx:05d}.mp3")
+    if preserved.is_file():
+        return preserved
+    return accepted_proxy_chunk_path(ws, track_id, chunk_idx, expected_hash=proxy_hash)
 
 
-def require_paused_proxy_chunk_allowed(
-    row: Mapping[str, Any], ws: Any, track_id: str, proxy_hash: str | None
-) -> None:
-    """Raise ``proxy_generation_unavailable`` if *row* is paused with a different hash."""
-    if is_share_paused(row) and not paused_proxy_hash_allowed(row, ws, track_id, proxy_hash):
-        raise CodedKeyError(
-            "Proxy generation is no longer available", code="proxy_generation_unavailable"
-        )
+def paused_premix_audio_path(
+    row: Mapping[str, Any], ws: Any, *, requested_version_id: str | None = None
+) -> Path | None:
+    """Return preserved premix WAV path for a paused share when captured, else ``None``."""
+    if requested_version_id is not None or not is_share_paused(row):
+        return None
+    share_id = str(row.get("id") or "")
+    if not _SAFE_SHARE_ID_RE.fullmatch(share_id):
+        return None
+    premix = paused_snapshot_dir(ws.project, share_id) / PAUSED_PREMIX_NAME
+    return premix if premix.is_file() else None
+
+
+def resolve_snapshot_proxy_chunk_path(
+    row: Mapping[str, Any], ws: Any, track_id: str, chunk_idx: int, *, proxy_hash: str | None
+) -> Path:
+    """Return paused snapshot proxy chunk if paused, else live accepted chunk."""
+    from podcast_mcp.services.media import accepted_proxy_chunk_path
+
+    paused_chunk = paused_proxy_chunk_path(row, ws, track_id, chunk_idx, proxy_hash=proxy_hash)
+    if paused_chunk is not None:
+        return paused_chunk
+    return accepted_proxy_chunk_path(ws, track_id, chunk_idx, expected_hash=proxy_hash)
+
+
+def resolve_snapshot_audio_path(
+    row: Mapping[str, Any],
+    ws: Any,
+    *,
+    kind_norm: str,
+    requested_version_id: str | None,
+    resolve_version: Any,
+) -> Path | None:
+    """Resolve frozen/paused audio path (refusing live stems), or ``None`` if live."""
+    from podcast_mcp.services.collaboration.frozen_view import refuse_if_frozen
+    from podcast_mcp.services.collaboration.review_versions import version_audio_path
+
+    if snapshot_for_share(row, ws) is None:
+        return None
+    if kind_norm != "premix":
+        refuse_if_frozen(row, ws, "Live stem audio")
+        refuse_if_paused(row, "Live stem audio")
+    return paused_premix_audio_path(
+        row, ws, requested_version_id=requested_version_id
+    ) or version_audio_path(ws.project, resolve_version())
 
 
 def snapshot_for_share(row: Mapping[str, Any], ws: Any) -> TimelineSnapshot | None:
@@ -289,6 +474,14 @@ def refuse_if_paused(row: Mapping[str, Any], what: str) -> None:
         raise SharePausedError(
             f"{what} isn't available while the host paused live updates on this link."
         )
+
+
+def refuse_frozen_or_paused(row: Mapping[str, Any], ws: Any, what: str) -> None:
+    """Refuse live-timeline actions when the link is pinned frozen or host-paused."""
+    from podcast_mcp.services.collaboration.frozen_view import refuse_if_frozen
+
+    refuse_if_frozen(row, ws, what)
+    refuse_if_paused(row, what)
 
 
 def refuse_paused_command(row: Mapping[str, Any], command_type: str) -> None:

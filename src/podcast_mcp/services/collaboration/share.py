@@ -1407,7 +1407,9 @@ def require_share_edit(token: str) -> tuple[Mapping[str, Any], ProjectWorkspace]
     if not edit_commands_allowed(row.get("capabilities")):
         raise CodedPermissionError("share does not allow edit", code="share_capability_required")
     _sp.refuse_if_paused(row, "Editing")
-    return open_resolved_share_workspace(row)
+    opened = open_resolved_share_workspace(row)
+    refuse_if_frozen(opened[0], opened[1], "Editing")
+    return opened
 
 
 def require_share_command(
@@ -1722,10 +1724,10 @@ def _strip_live_presence_meta(meta: Mapping[str, Any]) -> Mapping[str, Any]:
 
 def _strip_host_client_presence(client: Mapping[str, Any]) -> Mapping[str, Any]:
     out = dict(client)
-    if "playhead_sec" in out:
-        out["playhead_sec"] = None
-    meta = out.get("meta")
-    if isinstance(meta, Mapping):
+    for key in ("playhead_sec", *_FROZEN_STRIPPED_META_KEYS):
+        if key in out:
+            out[key] = None
+    if isinstance(meta := out.get("meta"), Mapping):
         out["meta"] = _strip_live_presence_meta(meta)
     return out
 
@@ -2062,7 +2064,7 @@ def share_daw_waveform_snap(
     from podcast_mcp.services.document import AnalysisService
 
     row, ws = require_share_command(token, "EditSelectedRange")
-    refuse_if_frozen(row, ws, "Snapping to the live waveform")
+    _sp.refuse_frozen_or_paused(row, ws, "Snapping to the live waveform")
     return AnalysisService(ws).waveform_snap_window(
         track_id=track_id,
         start=start,
@@ -2142,14 +2144,13 @@ def share_proxy_chunk_path(
     *,
     proxy_hash: str | None = None,
 ) -> Path:
-    from podcast_mcp.services.media import accepted_proxy_chunk_path
-
     row, ws = require_share_cap(token, CAP_VIEW)
     if not has_capability(row.get("capabilities"), CAP_PLAY):
         raise CodedPermissionError("share does not allow play", code="share_capability_required")
     refuse_if_frozen(row, ws, "Live stem proxies")
-    _sp.require_paused_proxy_chunk_allowed(row, ws, track_id, proxy_hash)
-    return accepted_proxy_chunk_path(ws, track_id, chunk_idx, expected_hash=proxy_hash)
+    return _sp.resolve_snapshot_proxy_chunk_path(
+        row, ws, track_id, chunk_idx, proxy_hash=proxy_hash
+    )
 
 
 def share_selected_range_audio(token: str, target: ExactRangeTarget) -> Path:
@@ -2157,8 +2158,7 @@ def share_selected_range_audio(token: str, target: ExactRangeTarget) -> Path:
     from podcast_mcp.services.document import PlayService
 
     row, ws = require_share_cap(token, CAP_VIEW)
-    refuse_if_frozen(row, ws, "Playing a selected range")
-    _sp.refuse_if_paused(row, "Playing a selected range")
+    _sp.refuse_frozen_or_paused(row, ws, "Playing a selected range")
     mix = share_daw_audio_path(token, kind="premix")
     defaults = ws.effective_config()
     with ws.transaction() as project:
@@ -2193,13 +2193,16 @@ def share_daw_audio_path(
     if kind_norm == "review":
         vid = _resolve_requested_version_id(row, requested_version_id)
         return version_audio_path(ws.project, vid)
-    if _sp.snapshot_for_share(row, ws) is not None:
-        # Frozen/paused snapshots hold the timeline at snapshot time; live stems do not.
-        if kind_norm != "premix":
-            refuse_if_frozen(row, ws, "Live stem audio")
-            _sp.refuse_if_paused(row, "Live stem audio")
-        vid = _resolve_requested_version_id(row, requested_version_id)
-        return version_audio_path(ws.project, vid)
+    if (
+        snap_audio := _sp.resolve_snapshot_audio_path(
+            row,
+            ws,
+            kind_norm=kind_norm,
+            requested_version_id=requested_version_id,
+            resolve_version=lambda: _resolve_requested_version_id(row, requested_version_id),
+        )
+    ) is not None:
+        return snap_audio
     if kind_norm in ("stem", "processed") and track_id:
         known = {t.id for t in ws.project.tracks}
         if track_id not in known:
@@ -2216,8 +2219,7 @@ def _require_pending_preview_caps(token: str) -> tuple[Mapping[str, Any], Projec
     row, ws = require_share_cap(token, CAP_PLAY)
     if not has_capability(row.get("capabilities"), CAP_VIEW):
         raise CodedPermissionError("share does not allow view", code="share_capability_required")
-    refuse_if_frozen(row, ws, "Previewing live audio")
-    _sp.refuse_if_paused(row, "Previewing live audio")
+    _sp.refuse_frozen_or_paused(row, ws, "Previewing live audio")
     return row, ws
 
 

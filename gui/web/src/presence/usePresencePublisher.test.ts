@@ -553,7 +553,9 @@ describe("usePresencePublisher", () => {
     act(() => {
       window.dispatchEvent(new Event("blur"));
     });
-    expect((sent.at(-1)?.meta as { editing?: unknown }).editing).toBeNull();
+    expect(
+      (sent.at(-1)?.meta as { editing?: unknown } | undefined)?.editing,
+    ).toBeNull();
 
     // Selecting again publishes, then clears after idle timeout
     act(() =>
@@ -571,14 +573,88 @@ describe("usePresencePublisher", () => {
       }),
     );
     expect(
-      (sent.at(-1)?.meta as { editing?: { start_sec: number } }).editing
-        ?.start_sec,
+      (sent.at(-1)?.meta as { editing?: { start_sec: number } } | undefined)
+        ?.editing?.start_sec,
     ).toBe(3);
+
+    // Updating selected clip geometry updates editing bounds and resets idle timer
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+      useDawStore.setState({
+        selection: { kind: "clip", id: "c1", trackId: "host" },
+        project: {
+          ...minimalProject(),
+          clips: {
+            clip_count: 1,
+            tracks: {
+              host: [
+                {
+                  id: "c1",
+                  track_id: "host",
+                  source_id: "s1",
+                  source_start: 0,
+                  source_end: 4,
+                  timeline_start: 1,
+                  timeline_end: 5,
+                  kind: "speech",
+                  muted: false,
+                } as never,
+              ],
+            },
+          },
+        },
+      });
+    });
+    expect(
+      (
+        sent.at(-1)?.meta as
+          | { editing?: { start_sec: number; end_sec: number } }
+          | undefined
+      )?.editing,
+    ).toEqual({
+      start_sec: 1,
+      end_sec: 5,
+      track_id: "host",
+      label: "Being edited",
+    });
+
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+      useDawStore.setState({
+        project: {
+          ...minimalProject(),
+          clips: {
+            clip_count: 1,
+            tracks: {
+              host: [
+                {
+                  id: "c1",
+                  track_id: "host",
+                  source_id: "s1",
+                  source_start: 0,
+                  source_end: 6,
+                  timeline_start: 1,
+                  timeline_end: 7,
+                  kind: "speech",
+                  muted: false,
+                } as never,
+              ],
+            },
+          },
+        },
+      });
+    });
+    expect(
+      (sent.at(-1)?.meta as { editing?: { end_sec: number } } | undefined)
+        ?.editing?.end_sec,
+    ).toBe(7);
 
     act(() => {
       vi.advanceTimersByTime(15_000);
     });
-    expect((sent.at(-1)?.meta as { editing?: unknown }).editing).toBeNull();
+    expect(
+      (sent.at(-1)?.meta as { editing?: unknown } | undefined)?.editing,
+    ).toBeNull();
 
     // Guest mode never publishes editing region
     const guestSent: Record<string, unknown>[] = [];

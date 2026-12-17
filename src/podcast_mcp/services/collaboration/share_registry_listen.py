@@ -314,9 +314,9 @@ def row_to_share_dict(row: sqlite3.Row, workspace: str, *, default_kind: str) ->
         out["deliver_listen"] = True
     paused_fields = pause_fields_from_row(row)
     if paused_fields:
-        out["paused"] = True
-        if "paused_at" in paused_fields:
-            out["paused_at"] = paused_fields["paused_at"]
+        out["paused"] = bool(paused_fields.get("paused"))
+        if paused_fields.get("paused_at") is not None:
+            out["paused_at"] = str(paused_fields["paused_at"])
     return out
 
 
