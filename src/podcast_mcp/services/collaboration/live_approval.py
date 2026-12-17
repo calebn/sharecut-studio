@@ -22,6 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from podcast_mcp.engines.mute_regions import IgnoredWordRegions, mute_regions_payload
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.review_shares import (
@@ -127,7 +128,14 @@ def episode_audio_digest(project: EpisodeProject) -> str:
         }
         for tr in project.timeline.tracks
     ]
-    clips = [clip.model_dump(mode="json") for clip in project.timeline.clips]
+    ignored_lookup = IgnoredWordRegions(project)
+    clips = [
+        {
+            **clip.model_dump(mode="json"),
+            "ignored_words": mute_regions_payload(ignored_lookup.for_clip(clip)),
+        }
+        for clip in project.timeline.clips
+    ]
     payload = {
         "sources": sources,
         "timeline": {

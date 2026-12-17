@@ -27,6 +27,8 @@ from podcast_mcp.models import (
     SourceRecording,
     Track,
     TrackRole,
+    Transcript,
+    TranscriptWord,
 )
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
@@ -68,6 +70,16 @@ def _make_workspace(tmp_path: Path) -> ProjectWorkspace:
                 )
             )
             proj.timeline.duration_sec = 60.0
+            proj.transcript_data.per_track.append(
+                Transcript(
+                    track_id="host",
+                    source_id="src-1",
+                    words=[
+                        TranscriptWord(text="hello", start=1.0, end=1.5),
+                        TranscriptWord(text="um", start=2.0, end=2.3),
+                    ],
+                )
+            )
             proj.review.versions.append(
                 ReviewMixVersion(
                     id="v1",
@@ -129,7 +141,12 @@ def test_live_approval_lifecycle_non_audio_vs_audio_and_undo(
     assert host_view["changed_count"] == 0
     assert host_view["approvals"][0]["share_id"] == share["id"]
 
-    # Non-audio edits (comments + resolve + track label rename) keep status == approved.
+    # Non-audio edits (comments + resolve + track label rename + word text/suppressed) keep status == approved.
+    def _edit_text_and_suppressed(p: EpisodeProject) -> None:
+        p.timeline.tracks[0].label = "Main Host"
+        p.transcript_data.per_track[0].words[0].text = "Hello"
+        p.transcript_data.per_track[0].words[0].suppressed = True
+
     with write_grant(WriteGrantKind.DISPATCHER):
         ws.mutate(
             "before comment",
@@ -143,10 +160,23 @@ def test_live_approval_lifecycle_non_audio_vs_audio_and_undo(
             lambda p: resolve_comment(p, comment_id, resolved=True, by="Host"),
         )
         ws.mutate(
-            "before rename track",
-            "after rename track",
-            lambda p: setattr(p.timeline.tracks[0], "label", "Main Host"),
+            "before rename track and text",
+            "after rename track and text",
+            _edit_text_and_suppressed,
         )
+    assert LiveApprovalService.guest_status(token)["status"] == "approved"
+    assert LiveApprovalService.host_status(ws)["status"] == "approved"
+
+    # Muting a word via ignored=True (SetTranscriptWordsIgnored) alters heard audio -> changed_since_approved, and Undo restores approved.
+    def _ignore_word(p: EpisodeProject) -> None:
+        p.transcript_data.per_track[0].words[1].ignored = True
+
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.mutate("before ignore word", "after ignore word", _ignore_word)
+    assert LiveApprovalService.guest_status(token)["status"] == "changed_since_approved"
+    assert LiveApprovalService.host_status(ws)["status"] == "changed_since_approved"
+    with write_grant(WriteGrantKind.DISPATCHER):
+        HistoryService(ws).undo()
     assert LiveApprovalService.guest_status(token)["status"] == "approved"
     assert LiveApprovalService.host_status(ws)["status"] == "approved"
 
