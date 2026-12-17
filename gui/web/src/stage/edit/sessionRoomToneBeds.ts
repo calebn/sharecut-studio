@@ -38,27 +38,25 @@ export function sessionRoomToneBeds(
   trackId: string,
 ): SessionBed[] {
   const beds = sessions.flatMap((session) =>
-    session.participants.flatMap((person) =>
-      person.room_tone
-        ? [
-            {
-              key: `${session.session_id}/${person.participant_id}`,
-              sessionId: session.session_id,
-              participantId: person.participant_id,
-              label: bedLabel(
-                `${session.name ?? `Session ${session.planned_number}`}: ${recoveryName(person)}`,
-                roomToneStateOf(person.room_tone),
-              ),
-              matchesTrack: person.room_tone.track_id === trackId,
-              state: roomToneStateOf(person.room_tone),
-              askText:
-                roomToneStateOf(person.room_tone) === "ask"
-                  ? roomToneAskCopy(recoveryName(person))
-                  : null,
-            },
-          ]
-        : [],
-    ),
+    session.participants.flatMap((person) => {
+      if (!person.room_tone) return [];
+      const state = roomToneStateOf(person.room_tone);
+      const sessionName = session.name ?? `Session ${session.planned_number}`;
+      return [
+        {
+          key: `${session.session_id}/${person.participant_id}`,
+          sessionId: session.session_id,
+          participantId: person.participant_id,
+          label: bedLabel(`${sessionName}: ${recoveryName(person)}`, state),
+          matchesTrack: person.room_tone.track_id === trackId,
+          state,
+          askText:
+            state === "ask"
+              ? roomToneAskCopy(recoveryName(person), sessionName)
+              : null,
+        },
+      ];
+    }),
   );
   return [
     ...beds.filter((b) => b.matchesTrack),
@@ -72,9 +70,10 @@ export function useSessionRoomToneBeds(
 ): SessionBed[] {
   const projectPath = useDawStore((s) => s.projectPath);
   const headId = useDawStore((s) => s.project?.history?.head_id ?? "");
+  const rev = useDawStore((s) => s.recordSessionsRev);
   const sessions = useRecordSessions(
     projectPath,
-    enabled && trackId ? `h:${headId}` : "",
+    enabled && trackId ? `h:${headId}:${rev}` : "",
     enabled,
   );
   return useMemo(

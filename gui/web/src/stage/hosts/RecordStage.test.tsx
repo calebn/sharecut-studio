@@ -43,6 +43,7 @@ import {
   parseKeeperMeta,
 } from "../../record/keeper/store";
 import { MIC_DENIED_COPY, MIC_RETRY_LABEL } from "../../record/micPermission";
+import { ROOM_TONE_ASKED_TOAST } from "../../record/roomToneAsk";
 import {
   RECORD_ROOM_RECONNECTING_COPY,
   ROOM_TONE_PROMPT_COPY,
@@ -1925,6 +1926,52 @@ describe("Record stage", () => {
         "Replaced Ava's partial audio on the timeline.",
       );
       await expectNoA11yViolations(baseElement);
+    });
+
+    it("announces the room tone ask once when a placed recording lands a held bed", async () => {
+      const conflictSession = {
+        ...ended,
+        target_kind: "end" as const,
+        participants: [
+          {
+            ...first(ended.participants),
+            recovery_status: "needs_attention" as const,
+            missing_takes: [0],
+            landed_takes: [],
+            land_failed_takes: [0],
+            conflict_reason: "partial_already_placed" as const,
+          },
+        ],
+      };
+      vi.mocked(loadHostRecordSessions).mockResolvedValue([conflictSession]);
+      vi.mocked(landHostRecordSession).mockResolvedValue({
+        clips: [],
+        conflicts: [],
+        roomToneAsks: [
+          { session_id: "old", participant_id: "p_g", track_id: "t1" },
+        ],
+      });
+      const announce = vi.fn();
+      const original = useDawStore.getState().announceStatus;
+      useDawStore.setState({ announceStatus: announce });
+      onTestFinished(() => useDawStore.setState({ announceStatus: original }));
+
+      mount();
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Review Ava's recording" }),
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: "Add alongside" }),
+      );
+      await waitFor(() => expect(landHostRecordSession).toHaveBeenCalled());
+
+      await waitFor(() =>
+        expect(
+          announce.mock.calls.filter(
+            ([text]) => text === ROOM_TONE_ASKED_TOAST,
+          ),
+        ).toHaveLength(1),
+      );
     });
   });
 

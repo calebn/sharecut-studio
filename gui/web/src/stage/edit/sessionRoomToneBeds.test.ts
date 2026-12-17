@@ -41,8 +41,25 @@ describe("sessionRoomToneBeds", () => {
       "s3",
     ]);
     expect(beds.find((b) => b.sessionId === "s3")?.askText).toBe(
-      "Ava recorded new room tone in this session. Your current room tone stays until you choose.",
+      "Ava recorded new room tone in Session 4. Your current room tone stays until you choose.",
     );
+  });
+
+  it("tells two asking sessions for one person apart", () => {
+    const twice = [
+      { ...sessions[3], name: "Intro" },
+      { ...sessions[3], session_id: "s9", name: null, planned_number: 9 },
+    ] as unknown as Sessions;
+    const asks = sessionRoomToneBeds(twice, "t1").map((b) => b.askText);
+    expect(asks[0]).toContain("in Intro.");
+    expect(asks[1]).toContain("in Session 9.");
+    expect(asks[0]).not.toBe(asks[1]);
+  });
+
+  it("labels a kept bed as kept and gives it no ask row", () => {
+    const [kept] = sessionRoomToneBeds([sessions[4]] as Sessions, "t1");
+    expect(kept?.label).toBe("Session 5: Ava (kept)");
+    expect(kept?.askText).toBeNull();
   });
 
   it("adds no label for a state it does not know", () => {

@@ -18,8 +18,8 @@ export function roomToneStateOf(
   return ROOM_TONE_ASK_STATES.find((known) => known === state) ?? null;
 }
 
-export function roomToneAskCopy(name: string): string {
-  return `${name} recorded new room tone in this session. Your current room tone stays until you choose.`;
+export function roomToneAskCopy(name: string, session?: string): string {
+  return `${name} recorded new room tone in ${session ?? "this session"}. Your current room tone stays until you choose.`;
 }
 
 export const ROOM_TONE_USE_NEW_LABEL = "Use new room tone";

@@ -485,6 +485,7 @@ export interface DawState extends HistoryPreviewSliceState {
   renderPreviewManual: boolean;
   renderPreviewOwnJobId: string | null;
   mixRefreshFailed: MixRefreshFailure | null;
+  recordSessionsRev: number;
   renderPreviewCancelledJob: string | null;
   /** Audio import / track ingest in flight. */
   ingestBusy: boolean;
@@ -695,6 +696,7 @@ export interface DawState extends HistoryPreviewSliceState {
   setRenderPreviewBusy: (on: boolean, manual?: boolean) => void;
   setRenderPreviewOwnJobId: (id: string | null) => void;
   setMixRefreshFailed: (failure: MixRefreshFailure | null) => void;
+  bumpRecordSessions: () => void;
   setRenderPreviewCancelledJob: (jobId: string | null) => void;
   setIngestBusy: (on: boolean, fileCount?: number) => void;
   setIngestDropTrackId: (trackId: string | null) => void;

@@ -83,7 +83,7 @@ export function canOfferLink(person: RecordSessionParticipant): boolean {
 }
 
 export function asksHost(person: RecordSessionParticipant): boolean {
-  return person.room_tone?.state === "ask";
+  return person.room_tone?.state === "ask" && person.room_tone.track_id != null;
 }
 
 /** An ended session whose participants are not all received. */
