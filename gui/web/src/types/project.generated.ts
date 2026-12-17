@@ -195,6 +195,20 @@ export interface FeedWriteRequest {
   path: string;
 }
 
+/** Re-check stored grounded show-note and clip-copy proposals against the transcript. */
+export interface GroundedCopyCheckRequest {
+  path: string;
+  ids?: Array<string> | null;
+}
+
+/** Accept or reject pending grounded show-note or approved-clip copy proposals. */
+export interface GroundedCopyDecideRequest {
+  path: string;
+  accept_ids?: Array<string>;
+  reject_ids?: Array<string>;
+  allow_ungrounded?: boolean;
+}
+
 /** Add a checked, waiting ``.sharecutkit`` upload to the library (a newer kit becomes the next version). */
 export interface KitImportCommit {
   token: string;

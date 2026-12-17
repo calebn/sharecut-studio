@@ -22,6 +22,8 @@ export type FeedData = {
   act: (fix: Fix) => void;
   /** Reads the listing again without blanking it, such as after an export. */
   refresh: () => void;
+  /** Replaces the listing atomically with a fresh response returned by a sibling route. */
+  applyServed?: (next: Served) => void;
   dismissProblem: () => void;
 };
 
@@ -197,6 +199,14 @@ export function useFeed(
       setLoad((now) => (now === "error" ? "loading" : now));
       void read(true);
     }, [read]),
+    applyServed: useCallback(
+      (next: Served) => {
+        latestRead.current += 1;
+        show(next);
+        setLoad("ready");
+      },
+      [show],
+    ),
     dismissProblem: useCallback(() => setProblem(null), []),
   };
 }

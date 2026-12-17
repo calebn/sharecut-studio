@@ -128,9 +128,19 @@ def test_deliver_outputs_empty_and_feed_row_reflect_grounded_show_notes(tmp_path
     assert "1 note proposal to review" in row_pending.status
     assert row_pending.holds_nothing is False
 
-    # Accepting the proposal keeps feed non-empty (holds accepted bullets) and clears pending state.
+    # Guest editors must never see host-only pending grounded-copy review prompts.
+    assert deliver_outputs_empty(ws, include_host_only=False)["feed"] is True
+    editor_status = DeliverService(ws).status(role="editor")
+    editor_feed = next(r for r in editor_status.rows if r.id == "feed")
+    assert editor_feed.state == "queued"
+    assert "proposal" not in editor_feed.status
+    assert editor_feed.holds_nothing is True
+    assert editor_status.next != "feed"
+
+    # Accepting the proposal keeps feed non-empty for both host and editor and clears pending state.
     svc.decide(accept_ids=[pid])
     assert deliver_outputs_empty(ws)["feed"] is False
+    assert deliver_outputs_empty(ws, include_host_only=False)["feed"] is False
     row_accepted = next(r for r in DeliverService(ws).status(role="host").rows if r.id == "feed")
     assert row_accepted.state == "queued"
     assert "proposal" not in row_accepted.status

@@ -300,6 +300,22 @@ export interface ClipBleedRestore {
   regions: Array<SourceSpan>;
 }
 
+export interface ClipCopyProposal {
+  id: string;
+  clip_id: string;
+  title: string;
+  post: string;
+  start_sec: number;
+  end_sec: number;
+  clock: string;
+  status?: "pending" | "accepted" | "rejected";
+  grounding_issues?: Array<GroundingIssue>;
+  grounded?: boolean;
+  created_at: string;
+  decided_at?: string | null;
+  author?: string;
+}
+
 export interface ClipGeometry {
   id: string;
   source_start: number;
@@ -879,6 +895,66 @@ export interface FolderPickSelectedResponse {
 
 export interface GeneratingWaveformEntry {
   status?: "generating";
+}
+
+/** One approved social clip summary returned by ``GET /api/feed/grounded-copy``. */
+export interface GroundedCopyApprovedClipResponse {
+  id: string;
+  start_sec: number;
+  end_sec: number;
+  clock: string;
+  title_suggestion?: string | null;
+  speaker?: string | null;
+}
+
+/** Wire payload for ``POST /api/feed/grounded-copy/check``. */
+export interface GroundedCopyCheckResponse {
+  checked: GroundedCopyCheckSummaryResponse;
+  groundedCopy: GroundedCopyListResponse;
+}
+
+/** Re-check summary nested in ``POST /api/feed/grounded-copy/check``. */
+export interface GroundedCopyCheckSummaryResponse {
+  show_notes: Array<ShowNoteBulletProposal>;
+  clip_copy: Array<ClipCopyProposal>;
+  ungrounded_count: number;
+}
+
+/** Wire payload for ``POST /api/feed/grounded-copy/decide``. */
+export interface GroundedCopyDecideResponse {
+  decision: GroundedCopyDecideSummaryResponse;
+  groundedCopy: GroundedCopyListResponse;
+  feed: FeedServedResponse;
+}
+
+/** Decision summary nested in ``POST /api/feed/grounded-copy/decide``. */
+export interface GroundedCopyDecideSummaryResponse {
+  accepted_ids: Array<string>;
+  rejected_ids: Array<string>;
+  notes_pinned: boolean;
+  intro_pinned: boolean;
+  feed_notes_html: string;
+}
+
+/** Wire payload for ``GET /api/feed/grounded-copy``. */
+export interface GroundedCopyListResponse {
+  show_notes: Array<ShowNoteBulletProposal>;
+  clip_copy: Array<ClipCopyProposal>;
+  link_callouts_detected: Array<LinkCalloutHit>;
+  approved_clips: Array<GroundedCopyApprovedClipResponse>;
+  notes_pinned: boolean;
+  intro_pinned: boolean;
+}
+
+export interface GroundingIssue {
+  kind:
+    | "unsupported_name"
+    | "unsupported_number"
+    | "unsupported_claim"
+    | "timestamp_out_of_range"
+    | "missing_evidence";
+  token: string;
+  message: string;
 }
 
 /** Cross-track clip skew summary in an audition window. */
@@ -1557,6 +1633,15 @@ export interface LandConflictEntry {
   participant_id: string;
   segment_index: number;
   reason: string;
+}
+
+export interface LinkCalloutHit {
+  at_sec: number;
+  end_sec: number;
+  clock: string;
+  speaker: string;
+  excerpt: string;
+  matched_phrase: string;
 }
 
 /** Wire payload for ``GET /mcp/{token}``. */
@@ -2996,6 +3081,21 @@ export interface ShowChoice {
   title: string;
 }
 
+export interface ShowNoteBulletProposal {
+  id: string;
+  kind?: "bullet" | "link_callout";
+  at_sec: number;
+  clock: string;
+  text: string;
+  source_quote?: string | null;
+  status?: "pending" | "accepted" | "rejected";
+  grounding_issues?: Array<GroundingIssue>;
+  grounded?: boolean;
+  created_at: string;
+  decided_at?: string | null;
+  author?: string;
+}
+
 export interface ShowSuggestion {
   language: string;
   hosts: Array<Credit>;
@@ -3541,6 +3641,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/export/files": ExportFilesListResponse;
   readonly "GET /api/features": FeaturesManifestResponse;
   readonly "GET /api/feed": FeedServedResponse;
+  readonly "GET /api/feed/grounded-copy": GroundedCopyListResponse;
   readonly "GET /api/handoff/ping": HandoffPingResponse;
   readonly "GET /api/health": HealthResponse;
   readonly "GET /api/history/diff":
@@ -3654,6 +3755,8 @@ export interface ApiRouteResponses {
   readonly "POST /api/export/files/reveal": ExportFileRevealResponse;
   readonly "POST /api/export/files/save-copy": ExportFileSaveCopyResponse;
   readonly "POST /api/feed/edit": FeedServedResponse;
+  readonly "POST /api/feed/grounded-copy/check": GroundedCopyCheckResponse;
+  readonly "POST /api/feed/grounded-copy/decide": GroundedCopyDecideResponse;
   readonly "POST /api/feed/write": FeedServedResponse;
   readonly "POST /api/handoff/cancel": HandoffCancelResponse;
   readonly "POST /api/kits": KitAddResultResponse;

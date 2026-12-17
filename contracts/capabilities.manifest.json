@@ -5112,7 +5112,7 @@
       "id": "daw.feed.groundedCopy",
       "label": "Grounded show notes",
       "effect": "project",
-      "service": "GroundedCopyService (list / propose / check / decide); pending proposals live in artifacts/deliver/grounded_copy.json and feed notes_html / clip export sidecars once accepted without overwriting pinned text",
+      "service": "GroundedCopyService (Deliver › Show notes and feed GroundedCopyTray via /api/feed/grounded-copy*, CLI, MCP); pending proposals live in artifacts/deliver/grounded_copy.json and feed notes_html / clip export sidecars once accepted without overwriting pinned text",
       "industry_standard_key": false,
       "gates": [
         "hostProjectLoaded"
@@ -5127,7 +5127,7 @@
         "skill": "podcast-show-notes"
       },
       "omit": {
-        "keyboard_reason": "CLI, MCP and skill workflow (Deliver stage review UI lands in #4459 Slice 2); no keyboard command"
+        "keyboard_reason": "Reviewed from Deliver › Show notes and feed, CLI, MCP, and skill; no global keyboard shortcut"
       },
       "presence": {
         "cursor": "none",

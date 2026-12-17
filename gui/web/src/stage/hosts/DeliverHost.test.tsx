@@ -1114,18 +1114,18 @@ describe("Deliver host export while an edit is not saved", () => {
         },
       ],
     };
-    const fetched = vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
-      (input instanceof Request ? input.url : String(input)).includes(
-        "/api/feed",
-      )
+    const fetched = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      return url.includes("/api/feed") &&
+        !url.includes("/api/feed/grounded-copy")
         ? Promise.resolve(
             new Response(
               JSON.stringify({ view: unexported, itemXml: "<item/>" }),
               { status: 200, headers: { "Content-Type": "application/json" } },
             ),
           )
-        : standard(input, init),
-    );
+        : standard(input, init);
+    });
     vi.stubGlobal("fetch", fetched);
     network.mode = "down";
     render(<DeliverStage />);

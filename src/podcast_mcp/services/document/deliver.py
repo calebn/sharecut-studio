@@ -62,15 +62,15 @@ def _has_live_listen_link(ws: ProjectWorkspace) -> bool:
     return False
 
 
-def _grounded_show_note_counts(workspace: Path) -> tuple[int, int]:
-    """Return ``(pending_count, non_rejected_count)`` for stored grounded show-note proposals."""
+def _grounded_show_note_counts(workspace: Path) -> tuple[int, int, int]:
+    """Return ``(pending, accepted, non_rejected)`` for stored grounded show-note proposals."""
     try:
         doc = read_grounded_copy(workspace)
     except CodedValueError:
-        return 0, 0
+        return 0, 0, 0
     pending = sum(1 for note in doc.show_notes if note.status == "pending")
-    active = sum(1 for note in doc.show_notes if note.status != "rejected")
-    return pending, active
+    accepted = sum(1 for note in doc.show_notes if note.status == "accepted")
+    return pending, accepted, pending + accepted
 
 
 def deliver_outputs_empty(
@@ -80,14 +80,15 @@ def deliver_outputs_empty(
 ) -> Mapping[DeliverSkipOutput, bool]:
     """Return whether each optional Deliver output currently holds nothing."""
     project = ws.project
-    _, active_grounded_notes = _grounded_show_note_counts(project.workspace_path())
+    _, accepted_notes, active_notes = _grounded_show_note_counts(project.workspace_path())
+    grounded_count = active_notes if include_host_only else accepted_notes
     empty: dict[DeliverSkipOutput, bool] = {
         "chapters": len(project.editorial.chapters) == 0,
         "feed": (
             not feed_path(project).is_file()
             and not project.feed.pins
             and project.feed.show_id is None
-            and active_grounded_notes == 0
+            and grounded_count == 0
         ),
     }
     if include_host_only:
@@ -227,6 +228,7 @@ def _feed_row(
     *,
     skipped: bool,
     holds_nothing: bool,
+    include_host_only: bool = True,
 ) -> tuple[DeliverOutputRowView, bool]:
     if skipped:
         return (
@@ -241,7 +243,9 @@ def _feed_row(
     view = FeedService(ws).read()
     blockers = sum(1 for f in view.findings if f.severity == "blocker")
     warnings = sum(1 for f in view.findings if f.severity == "warn")
-    pending_notes, _ = _grounded_show_note_counts(ws.project.workspace_path())
+    pending_notes = (
+        _grounded_show_note_counts(ws.project.workspace_path())[0] if include_host_only else 0
+    )
     pending_label = (
         f"{_plural(pending_notes, 'note proposal')} to review" if pending_notes > 0 else ""
     )
@@ -447,6 +451,7 @@ class DeliverService:
                 self.ws,
                 skipped=is_skipped("feed"),
                 holds_nothing=empty["feed"],
+                include_host_only=is_host,
             )
             rows.append(feed_row)
             next_candidates.append(("feed", feed_next))

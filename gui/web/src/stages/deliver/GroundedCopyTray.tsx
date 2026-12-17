@@ -212,10 +212,12 @@ export function GroundedCopyTray({ copy, onPlayAt, onCopyText }: Props) {
     return null;
   }
 
-  const pendingNotes = data.show_notes.filter((n) => n.status === "pending");
-  const decidedNotes = data.show_notes.filter((n) => n.status !== "pending");
-  const pendingClips = data.clip_copy.filter((c) => c.status === "pending");
-  const acceptedClips = data.clip_copy.filter((c) => c.status === "accepted");
+  const showNotes = Array.isArray(data.show_notes) ? data.show_notes : [];
+  const clipCopy = Array.isArray(data.clip_copy) ? data.clip_copy : [];
+  const pendingNotes = showNotes.filter((n) => n.status === "pending");
+  const decidedNotes = showNotes.filter((n) => n.status !== "pending");
+  const pendingClips = clipCopy.filter((c) => c.status === "pending");
+  const acceptedClips = clipCopy.filter((c) => c.status === "accepted");
 
   if (
     pendingNotes.length === 0 &&
@@ -226,9 +228,22 @@ export function GroundedCopyTray({ copy, onPlayAt, onCopyText }: Props) {
     return null;
   }
 
+  const groundedClipCountByTarget = new Map<string, number>();
+  for (const clip of pendingClips) {
+    if (!clip.grounded) continue;
+    groundedClipCountByTarget.set(
+      clip.clip_id,
+      (groundedClipCountByTarget.get(clip.clip_id) ?? 0) + 1,
+    );
+  }
   const groundedPendingIds = [
     ...pendingNotes.filter((n) => n.grounded).map((n) => n.id),
-    ...pendingClips.filter((c) => c.grounded).map((c) => c.id),
+    ...pendingClips
+      .filter(
+        (c) =>
+          c.grounded && (groundedClipCountByTarget.get(c.clip_id) ?? 0) === 1,
+      )
+      .map((c) => c.id),
   ];
   const pendingTotal = pendingNotes.length + pendingClips.length;
 

@@ -360,4 +360,82 @@ describe("GroundedCopyTray", () => {
       within(listing).queryByText("Links mentioned"),
     ).not.toBeInTheDocument();
   });
+
+  it("excludes ambiguous duplicate clip_id proposals from Accept all grounded", async () => {
+    const user = userEvent.setup();
+    const copy = makeCopy({
+      data: {
+        ...SAMPLE_LIST,
+        clip_copy: [
+          SAMPLE_LIST.clip_copy[0]!,
+          {
+            ...SAMPLE_LIST.clip_copy[0]!,
+            id: "cc_pending_alt",
+            title: "Alternate title for same clip",
+          },
+        ],
+      },
+    });
+    render(
+      <GroundedCopyTray copy={copy} onPlayAt={vi.fn()} onCopyText={vi.fn()} />,
+    );
+    // Only the 2 grounded show notes are unambiguous; the 2 competing clip_approved options stay individual.
+    await user.click(
+      screen.getByRole("button", { name: "Accept all grounded (2)" }),
+    );
+    expect(copy.accept).toHaveBeenCalledWith(["sn_good", "sn_link"]);
+  });
+
+  it("recovers from load failure on Try again, clears state on path switch, and announces visible feedback", async () => {
+    const user = userEvent.setup();
+    const announce = vi.fn();
+    useDawStore.setState({ announceStatus: announce });
+
+    const loadSpy = vi
+      .spyOn(api, "loadGroundedCopy")
+      .mockRejectedValueOnce(new Error("Temporary error"))
+      .mockResolvedValueOnce(SAMPLE_LIST)
+      .mockResolvedValueOnce({
+        ...SAMPLE_LIST,
+        show_notes: [],
+        clip_copy: [],
+      });
+    const recheckSpy = vi.spyOn(api, "recheckGroundedCopy").mockResolvedValue({
+      checked: { show_notes: [], clip_copy: [], ungrounded_count: 0 },
+      groundedCopy: SAMPLE_LIST,
+    });
+
+    const { rerender } = render(
+      <HookHarness projectPath="/tmp/ep-a" onFeedUpdated={vi.fn()} />,
+    );
+
+    expect(
+      await screen.findByText("Could not load proposed show notes"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByText(
+        "Tested 3 studio microphones and cut background noise by 40%.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("Could not load proposed show notes"),
+    ).not.toBeInTheDocument();
+
+    // Check grounding emits visible status feedback (no { toast: false }).
+    await user.click(screen.getByRole("button", { name: "Check grounding" }));
+    await waitFor(() => expect(recheckSpy).toHaveBeenCalledTimes(1));
+    expect(announce).toHaveBeenCalledWith(
+      "All proposals match the transcript.",
+    );
+
+    // Switching projects immediately hides project A proposals.
+    rerender(<HookHarness projectPath="/tmp/ep-b" onFeedUpdated={vi.fn()} />);
+    expect(
+      screen.queryByText(
+        "Tested 3 studio microphones and cut background noise by 40%.",
+      ),
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(loadSpy).toHaveBeenCalledTimes(3));
+  });
 });
