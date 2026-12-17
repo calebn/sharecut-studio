@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import {
   type HostListenUpdate,
   type HostRevoked,
@@ -209,17 +209,19 @@ export function useSharePauseAction<S>({
   announce: (msg: string) => void;
   setError: (msg: string | null) => void;
 }) {
-  const [pausingToken, setPausingToken] = useState<string | null>(null);
-  useLayoutEffect(() => {
-    void resetKey;
-    setPausingToken(null);
-  }, [resetKey]);
+  const [pausingState, setPausingState] = useState<{
+    token: string;
+    key: string;
+  } | null>(null);
+  const pausingToken =
+    pausingState && pausingState.key === resetKey ? pausingState.token : null;
   const pause = useCallback(
     (token: string, paused: boolean) => {
       const scope = scopeNow();
       const owner = begin(scope, "visit");
       if (!owner) return false;
-      setPausingToken(token);
+      const opKey = resetKey;
+      setPausingState({ token, key: opKey });
       const row = rows().find((r) => r.token === token);
       const label = row?.docs_role
         ? `${row.docs_role.charAt(0).toUpperCase()}${row.docs_role.slice(1)} link`
@@ -235,12 +237,24 @@ export function useSharePauseAction<S>({
         announce,
         setError,
       }).finally(() => {
-        setPausingToken((cur) => (cur === token ? null : cur));
+        setPausingState((cur) =>
+          cur && cur.token === token && cur.key === opKey ? null : cur,
+        );
         finish(owner as never);
       });
       return true;
     },
-    [announce, begin, finish, isCurrent, load, rows, scopeNow, setError],
+    [
+      announce,
+      begin,
+      finish,
+      isCurrent,
+      load,
+      resetKey,
+      rows,
+      scopeNow,
+      setError,
+    ],
   );
   return { pausingToken, pause };
 }
