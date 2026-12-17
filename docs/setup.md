@@ -836,6 +836,7 @@ read pipeline settings.
 | `PODCAST_CONFIG_DIR` | `~/.config/podcast_mcp` | Directory for the OAuth client files, the recent episodes list, the podcast show files (`shows/`), the segment library (`segments/`) and the show kit library (`kits/`, see [segments](segments.md#show-kit)). |
 | `PODCAST_WORKSPACE_ROOT` | `~/ShareCut` | Folder that holds episodes Home creates when no folder is named. It must be a full path (`~` is expanded); a relative one is refused when Home creates an episode. |
 | `PODCAST_MCP_PROJECT` |  | Project path the MCP tools use when none is passed. |
+| `PODCAST_MCP_PROFILE` | `full` | Default MCP tool profile (edit, transcript, review, pipeline, full). |
 | `PODCAST_MCP_PIPELINE_DEFAULTS` |  | Pipeline defaults YAML replacing the shipped one. |
 | `PODCAST_SHARE_REGISTRY` | `~/.podcast_mcp/share_registry.sqlite` | Share registry database file. |
 | `PODCAST_SHARE_IDENTITY` | `~/.podcast_mcp/share_identity.sqlite` | Share identity database file. |
@@ -1198,11 +1199,17 @@ Guests use `/r/{token}` or `/rec/{token}` only (no `?project=` paths). `--role v
 ```bash
 podcast gui --project episode.sharecut --no-open
 podcast review share --project episode.sharecut \
-  --role commenter --with-mcp \
+  --role commenter --with-mcp --mcp-profile edit \
   --base-url https://share.example.com
 # Cursor: { "mcpServers": { "podcast-remote": { "url": "<printed MCP URL>" } } }
-# Claude.ai: Connectors → paste MCP URL (/mcp/{token}/mcp), leave OAuth blank (authless)
+# Claude.ai: Connectors → paste MCP URL (/mcp/{token}/mcp?profile=edit), leave OAuth blank (authless)
 ```
+
+Local MCP also supports named **tool profiles** (`edit`, `transcript`, `review`, `pipeline`, `full` default) to keep scoped sessions within Cursor's **40-tool** client limit:
+
+- Stdio: `podcast-mcp --profile edit` or `PODCAST_MCP_PROFILE=edit`
+- Studio Streamable HTTP: `http://127.0.0.1:8765/mcp?profile=edit`
+- Remote share MCP: `--mcp-profile edit` at mint time or `?profile=edit` query parameter (can only narrow the share's minted profile and role caps, never widen). See [mcp-setup.md](mcp-setup.md#tool-profiles) and `contracts/capabilities.manifest.json` (`mcp_profiles`).
 
 ## Debugging the CLI
 

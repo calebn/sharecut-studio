@@ -378,6 +378,7 @@ export interface ShareCreateRequest {
   path: string;
   role?: ReviewRole;
   with_mcp?: boolean;
+  mcp_profile?: string | null;
   review_version_id?: string | null;
   freeze?: boolean;
 }

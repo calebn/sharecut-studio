@@ -249,4 +249,16 @@ Covered without a dedicated capability row (hubs / deprecated aliases):
 - `podcast-vocal-compression`
 - `sharecut-poteto`
 
+## MCP tool profiles
+
+Scoped MCP profiles keep both local (`podcast-mcp --profile <name>`, `/mcp?profile=<name>`) and remote (`/mcp/<token>/mcp?profile=<name>`) servers within the **40-tool** client cap. Default: `full`.
+
+| Profile | Host tools | Remote tools | Description |
+| ------- | ---------- | ------------ | ----------- |
+| `edit` | 39 | 21 | Dialogue and timeline editing: NL cuts, clip operations, pending edit approve/reject, audition preview, and undo/redo. |
+| `transcript` | 39 | 19 | Transcript workflow: ASR transcription, reconcile, precorrect, refine, word fixes, speaker attribution, and transcript exports. |
+| `review` | 39 | 17 | Collaborative review: shares, review versions, timeline comments/actions, session suggestions, audition playback, and Studio session sync. |
+| `pipeline` | 39 | 21 | Audio pipeline: ingest/alignment, cleanup/FX, bleed reduction, room tone, diagnostics, loudness check, render, and audio export. |
+| `full` | all | all allowed | All registered MCP tools (default). |
+
 <!-- /capabilities:generated -->

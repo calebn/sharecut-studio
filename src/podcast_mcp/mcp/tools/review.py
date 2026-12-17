@@ -193,6 +193,7 @@ def create_review_share_tool(
     public_base_url: str = "http://127.0.0.1:8765",
     role: str = "commenter",
     with_mcp: bool = False,
+    mcp_profile: str = "full",
     general_access: str = "link",
     require_sign_in: bool = False,
     invite_emails: str = "",
@@ -208,6 +209,8 @@ def create_review_share_tool(
     also comments and suggests edits that wait for an editor or the host; editor
     also edits directly and approves or rejects suggestions.
     with_mcp: also mint an MCP URL ({base}/mcp/{token}/mcp) with the role's powers.
+    mcp_profile: scope the minted MCP URL to a named profile (edit, transcript,
+    review, pipeline, or full default). Requires with_mcp=True when not full.
     general_access: link (default) or restricted (ACL + sign-in).
     require_sign_in: force login even on link shares.
     invite_emails: comma-separated emails to add to the ACL.
@@ -225,6 +228,7 @@ def create_review_share_tool(
         general_access=general_access,
         require_sign_in=require_sign_in,
         follow_latest=not (version_id or pin),
+        mcp_profile=mcp_profile,
     )
     out: Mapping[str, Any] = row
     emails = [e.strip() for e in invite_emails.split(",") if e.strip()]

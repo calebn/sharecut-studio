@@ -118,6 +118,17 @@ PODCAST_MCP_PROJECT=/absolute/path/to/episode.sharecut \
 The same command path works for Claude Desktop, Cursor, Windsurf, and Cline.
 Restart or reload the MCP client after updating its configuration.
 
+## Tool profiles
+
+`full` exposes every tool by default. To stay within client tool-count caps
+(40 tools maximum per scoped profile: `edit`, `transcript`, `review`, `pipeline`):
+
+- **Stdio:** pass `--profile edit` (or set `PODCAST_MCP_PROFILE=edit`).
+- **GUI Streamable HTTP:** connect to `http://127.0.0.1:8765/mcp?profile=edit`
+  (or set `PODCAST_MCP_PROFILE`).
+- **Remote share links:** mint with `podcast review share --with-mcp --mcp-profile edit`
+  or append `?profile=edit` to `/mcp/{token}/mcp`.
+
 ## Troubleshooting
 
 - If the client reports `command not found` or `spawn ENOENT`, configure the

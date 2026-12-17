@@ -311,6 +311,45 @@ connectors are cloud-connected and cannot reach `127.0.0.1`; use the stdio mode
 for this local GUI, or a publicly reachable remote MCP connector when that is
 appropriate.
 
+## Tool profiles
+
+`full` exposes every registered tool by default (well above client limits on the
+host server and slightly above on remote MCP). Because major MCP clients cap
+the number of enabled tools—most strictly **Cursor's 40-tool hard limit**—both
+local and remote transports support named workflow profiles whose scoped tool
+sets all stay under **40 tools** (`contracts/capabilities.manifest.json` →
+`mcp_profiles`):
+
+| Profile | Host tools | Remote tools | Focus |
+| ------- | ---------- | ------------ | ----- |
+| `edit` | 39 | 21 | Dialogue & timeline editing, NL cuts, pending review approve/reject, preview audio, undo/redo |
+| `transcript` | 39 | 19 | ASR transcription, reconcile, precorrect, refine, speaker attribution, transcript exports |
+| `review` | 39 | 17 | Review shares & versions, timeline comments/actions, audition play, Studio session sync |
+| `pipeline` | 39 | 21 | Pipeline config/analyze/run, ingest/align, cleanup/FX, debleed, room tone, render/export |
+| `full` *(default)* | All | All allowed | Unfiltered server tool list |
+
+- **Local stdio:** pass `--profile <name>` or set `PODCAST_MCP_PROFILE=<name>`:
+
+```json
+{
+  "mcpServers": {
+    "sharecut": {
+      "command": "/path/to/sharecut-studio/.venv/bin/podcast-mcp",
+      "args": ["--profile", "edit"]
+    }
+  }
+}
+```
+
+- **GUI Streamable HTTP:** append `?profile=<name>` to the endpoint URL (e.g.
+  `http://127.0.0.1:8765/mcp?profile=edit`), or set `PODCAST_MCP_PROFILE`. An
+  unknown profile returns HTTP `400` (`mcp_profile_unknown`).
+- **Remote share MCP:** pass `--mcp-profile <name>` to `podcast review share`
+  (or `mcp_profile` to `create_review_share_tool` / `POST /api/shares`), or
+  append `?profile=<name>` to `/mcp/{token}/mcp`. Query narrowing is intersected
+  with both the share's role capabilities and its minted `mcp_profile`, so a guest
+  URL can narrow a `full` link (`?profile=edit`) but never widen a scoped share.
+
 ## Downloading a missing model
 
 When an action needs a model that is not installed, its tool refuses with

@@ -19,8 +19,10 @@ from typing import Any, cast
 
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.collaboration.share_capabilities import (
+    CAP_MCP,
     RECORD_ROLE_PRESETS,
     RECORD_ROLE_RECOVERY,
+    has_capability,
     is_live_record_role,
     is_recovery_record_role,
     normalize_capabilities,
@@ -40,6 +42,7 @@ from podcast_mcp.services.collaboration.share_results import ShareRegistryRow
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.datetime_utils import now_iso as _now_iso
+from podcast_mcp.util.mcp_profiles import DEFAULT_MCP_PROFILE, normalize_mcp_profile
 
 _SHARES_NAME = "shares.json"
 _sidecar_lock = threading.Lock()
@@ -87,6 +90,120 @@ def validate_expires_at(expires_at: str | None) -> None:
         )
 
 
+def _validate_record_share_args(
+    *,
+    review_version_id: str,
+    role: str | None,
+    session_id: str | None,
+    participant_id: str | None,
+    ga: str,
+    require_sign_in: bool,
+) -> tuple[str, str | None, list[str]]:
+    if review_version_id != RECORD_REVIEW_VERSION_SENTINEL:
+        raise CodedValueError(
+            "record shares must use an empty review_version_id. Leave review_version_id empty.",
+            code="invalid_record_request",
+        )
+    record_role = str(role or "").strip().lower()
+    if record_role not in RECORD_ROLE_PRESETS:
+        raise CodedValueError(
+            "record shares require role guest, producer, or recovery.",
+            code="invalid_record_request",
+        )
+    if not session_id:
+        raise CodedValueError(
+            "record shares require session_id. Pass the recording session id.",
+            code="invalid_record_request",
+        )
+    if record_role == RECORD_ROLE_RECOVERY:
+        pid = str(participant_id or "").strip()
+        if not pid:
+            raise CodedValueError(
+                "recovery shares require participant_id. Pass the recorded participant id.",
+                code="invalid_record_request",
+            )
+        participant_id = pid
+    elif participant_id is not None:
+        raise CodedValueError(
+            "live record shares do not bind participant_id.",
+            code="invalid_record_request",
+        )
+    if ga != "link" or require_sign_in:
+        raise CodedValueError(
+            "record links do not support restricted access yet. Share it with anyone who has the link.",
+            code="invalid_record_request",
+        )
+    return record_role, participant_id, record_capabilities_for_role(record_role)
+
+
+def _claim_and_save_share(project: EpisodeProject, template: dict[str, Any]) -> ShareRegistryRow:
+    reg = get_share_registry()
+    row = cast(ShareRegistryRow, claim_with_mint_retry(template, registry=reg))
+    token = str(row["token"])
+    try:
+        path = shares_path(project)
+        with _sidecar_lock:
+            rows = _load(path)
+            rows.append(dict(row))
+            _save(path, rows)
+    except Exception:
+        reg.release_claim(token)
+        raise
+    return row
+
+
+def create_review_share(
+    project: EpisodeProject,
+    *,
+    review_version_id: str,
+    capabilities: list[str] | None = None,
+    expires_at: str | None = None,
+    general_access: str = "link",
+    require_sign_in: bool = False,
+    follow_latest: bool = False,
+    mcp_profile: str | None = None,
+) -> ShareRegistryRow:
+    """Create and persist a review share row (optionally scoped by *mcp_profile*)."""
+    from podcast_mcp.services.collaboration.review_versions import get_version
+    from podcast_mcp.services.share_auth import normalize_general_access
+
+    profile_norm = normalize_mcp_profile(mcp_profile)
+    validate_expires_at(expires_at)
+    ga = normalize_general_access(general_access)
+    get_version(project, review_version_id)
+    caps_out = normalize_capabilities(capabilities)
+    if profile_norm != DEFAULT_MCP_PROFILE and not has_capability(caps_out, CAP_MCP):
+        raise CodedValueError(
+            "mcp_profile requires --with-mcp / mcp capability.",
+            code="share_capability_required",
+        )
+    stored_profile = (
+        profile_norm
+        if (has_capability(caps_out, CAP_MCP) or profile_norm != DEFAULT_MCP_PROFILE)
+        else None
+    )
+    created = _now_iso()
+    template: dict[str, Any] = {
+        "id": uuid.uuid4().hex[:12],
+        "project_workspace": str(Path(project.workspace_dir).resolve()),
+        "review_version_id": review_version_id,
+        "created_at": created,
+        "last_used_at": created,
+        "expires_at": expires_at,
+        "capabilities": caps_out,
+        "general_access": ga,
+        "require_sign_in": bool(require_sign_in),
+        "revoked": False,
+        "kind": SHARE_KIND_REVIEW,
+        "role": None,
+        "session_id": None,
+        "follow_latest": bool(follow_latest),
+    }
+    if stored_profile is not None:
+        template["mcp_profile"] = stored_profile
+    return _claim_and_save_share(project, template)
+
+
 def create_share(
     project: EpisodeProject,
     *,
@@ -101,7 +218,6 @@ def create_share(
     participant_id: str | None = None,
     follow_latest: bool = False,
 ) -> ShareRegistryRow:
-    from podcast_mcp.services.collaboration.review_versions import get_version
     from podcast_mcp.services.share_auth import normalize_general_access
 
     assert SHARE_TOKEN_IS_GLOBALLY_UNIQUE  # documented contract
@@ -109,55 +225,31 @@ def create_share(
         raise CodedValueError(
             f"unknown share kind {kind!r}. Use a supported share kind.", code="share_kind_invalid"
         )
-    validate_expires_at(expires_at)
-    ga = normalize_general_access(general_access)
     if kind == SHARE_KIND_REVIEW:
         if participant_id is not None:
             raise CodedValueError(
                 "review shares do not accept participant_id.", code="invalid_record_request"
             )
-        get_version(project, review_version_id)
-        caps_out = normalize_capabilities(capabilities)
-    else:
-        if review_version_id != RECORD_REVIEW_VERSION_SENTINEL:
-            raise CodedValueError(
-                "record shares must use an empty review_version_id. Leave review_version_id empty.",
-                code="invalid_record_request",
-            )
-        record_role = str(role or "").strip().lower()
-        if record_role not in RECORD_ROLE_PRESETS:
-            raise CodedValueError(
-                "record shares require role guest, producer, or recovery.",
-                code="invalid_record_request",
-            )
-        if not session_id:
-            raise CodedValueError(
-                "record shares require session_id. Pass the recording session id.",
-                code="invalid_record_request",
-            )
-        if record_role == RECORD_ROLE_RECOVERY:
-            pid = str(participant_id or "").strip()
-            if not pid:
-                raise CodedValueError(
-                    "recovery shares require participant_id. Pass the recorded participant id.",
-                    code="invalid_record_request",
-                )
-            participant_id = pid
-        elif participant_id is not None:
-            raise CodedValueError(
-                "live record shares do not bind participant_id.",
-                code="invalid_record_request",
-            )
-        if ga != "link" or require_sign_in:
-            raise CodedValueError(
-                "record links do not support restricted access yet. Share it with anyone who has the link.",
-                code="invalid_record_request",
-            )
-        role = record_role
-        caps_out = record_capabilities_for_role(role)
+        return create_review_share(
+            project,
+            review_version_id=review_version_id,
+            capabilities=capabilities,
+            expires_at=expires_at,
+            general_access=general_access,
+            require_sign_in=require_sign_in,
+            follow_latest=follow_latest,
+        )
+    validate_expires_at(expires_at)
+    ga = normalize_general_access(general_access)
+    record_role, pid, caps_out = _validate_record_share_args(
+        review_version_id=review_version_id,
+        role=role,
+        session_id=session_id,
+        participant_id=participant_id,
+        ga=ga,
+        require_sign_in=require_sign_in,
+    )
     created = _now_iso()
-    reg = get_share_registry()
-    # Mint + claim with retry on reservation races; UNIQUE before sidecar write.
     template: dict[str, Any] = {
         "id": uuid.uuid4().hex[:12],
         "project_workspace": str(Path(project.workspace_dir).resolve()),
@@ -170,31 +262,13 @@ def create_share(
         "require_sign_in": bool(require_sign_in),
         "revoked": False,
         "kind": kind,
-        "role": role,
+        "role": record_role,
         "session_id": session_id,
-        "follow_latest": bool(follow_latest) and kind == SHARE_KIND_REVIEW,
+        "follow_latest": False,
     }
-    if participant_id is not None:
-        template["participant_id"] = participant_id
-    row = cast(
-        ShareRegistryRow,
-        claim_with_mint_retry(
-            template,
-            registry=reg,
-        ),
-    )
-    token = str(row["token"])
-    try:
-        path = shares_path(project)
-        with _sidecar_lock:
-            rows = _load(path)
-            rows.append(dict(row))
-            _save(path, rows)
-    except Exception:
-        # Release without the slug cooldown - flaky disk must not burn coolnames.
-        reg.release_claim(token)
-        raise
-    return row
+    if pid is not None:
+        template["participant_id"] = pid
+    return _claim_and_save_share(project, template)
 
 
 def effective_review_version_id(project: EpisodeProject, row: Mapping[str, Any]) -> str:

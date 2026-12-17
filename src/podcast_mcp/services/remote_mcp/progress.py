@@ -134,7 +134,12 @@ def rpc_progress_token(message: dict[str, Any]) -> Any:
     return mcp_progress_token(params)
 
 
-async def iter_mcp_sse(token: str, body: dict[str, Any]) -> AsyncIterator[str]:
+async def iter_mcp_sse(
+    token: str,
+    body: dict[str, Any],
+    *,
+    profile: str | None = None,
+) -> AsyncIterator[str]:
     """Yield SSE frames: notifications as they happen, then the JSON-RPC result."""
     from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc, internal_error
 
@@ -142,7 +147,9 @@ async def iter_mcp_sse(token: str, body: dict[str, Any]) -> AsyncIterator[str]:
     queue: asyncio.Queue[Any] = asyncio.Queue(maxsize=_MCP_SSE_QUEUE_MAX)
     sink = McpProgressSink(loop, queue)
     yield ": progress\n\n"
-    fut = run_guest_mcp_call(lambda: handle_mcp_jsonrpc(token, body, progress_sink=sink))
+    fut = run_guest_mcp_call(
+        lambda: handle_mcp_jsonrpc(token, body, progress_sink=sink, profile=profile)
+    )
     result: JsonRpcResponse | None = None
     err: BaseException | None = None
 

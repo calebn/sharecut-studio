@@ -99,6 +99,7 @@ def create_host_share(
         share = ShareService(ws).create_for_host(
             role=body.role,
             with_mcp=body.with_mcp,
+            mcp_profile=body.mcp_profile,
             review_version_id=body.review_version_id,
             freeze=body.freeze,
             public_base_url=origin,

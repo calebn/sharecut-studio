@@ -41,6 +41,7 @@ from podcast_mcp.services.collaboration.frozen_view import (
     require_frozen_timeline,
 )
 from podcast_mcp.services.collaboration.review_shares import (
+    create_review_share,
     create_share,
     drop_share,
     effective_review_version_id,
@@ -113,6 +114,7 @@ from podcast_mcp.util.coded_error import (
     CodedValueError,
 )
 from podcast_mcp.util.file_locks import file_lock_holder_pid, shared_file_lock
+from podcast_mcp.util.mcp_profiles import mcp_url_query_suffix
 from podcast_mcp.util.project_state import (
     FileRevision,
     LockContention,
@@ -303,11 +305,9 @@ def present_share(
         "record_role": row.get("role") if kind == SHARE_KIND_RECORD else None,
         "session_id": row.get("session_id") if kind == SHARE_KIND_RECORD else None,
         "guest_mode": guest_mode(cap_list) if kind == SHARE_KIND_REVIEW else None,
-        "docs_role": (
-            review_role_for_capabilities(cap_list) if kind == SHARE_KIND_REVIEW else None
-        ),
+        "docs_role": review_role_for_capabilities(cap_list) if kind == SHARE_KIND_REVIEW else None,
         "mcp_url": (
-            f"{base}/mcp/{token}/mcp"
+            f"{base}/mcp/{token}/mcp{mcp_url_query_suffix(row.get('mcp_profile'))}"
             if (kind == SHARE_KIND_REVIEW and token and has_capability(cap_list, CAP_MCP))
             else None
         ),
@@ -372,6 +372,7 @@ class ShareService:
         general_access: str = "link",
         require_sign_in: bool = False,
         follow_latest: bool = False,
+        mcp_profile: str | None = None,
     ) -> _sr.PresentedShare:
         """Mint a review link on *review_version_id*.
 
@@ -383,12 +384,9 @@ class ShareService:
         from podcast_mcp.util.share_accounts import require_share_accounts_for_restricted
 
         ga = normalize_general_access(general_access)
-        require_share_accounts_for_restricted(
-            general_access=ga,
-            require_sign_in=require_sign_in,
-        )
+        require_share_accounts_for_restricted(general_access=ga, require_sign_in=require_sign_in)
 
-        row = create_share(
+        row = create_review_share(
             self.ws.project,
             review_version_id=review_version_id,
             capabilities=capabilities,
@@ -396,6 +394,7 @@ class ShareService:
             general_access=ga,
             require_sign_in=require_sign_in,
             follow_latest=follow_latest,
+            mcp_profile=mcp_profile,
         )
         register_share_globally(row)
         try:
@@ -417,11 +416,7 @@ class ShareService:
                     exc_info=True,
                 )
         ver = get_version(self.ws.project, review_version_id)
-        presented = present_share(
-            row,
-            public_base_url=public_base_url,
-            version_label=ver.label,
-        )
+        presented = present_share(row, public_base_url=public_base_url, version_label=ver.label)
         warnings = [*self._object_store_warnings(row, public_base_url), *online_sharing_warnings()]
         if warnings:
             presented["warnings"] = warnings
@@ -516,6 +511,7 @@ class ShareService:
         *,
         role: str = "commenter",
         with_mcp: bool = False,
+        mcp_profile: str | None = None,
         review_version_id: str | None = None,
         freeze: bool = False,
         public_base_url: str | None = None,
@@ -532,6 +528,7 @@ class ShareService:
                 public_base_url=public_base_url,
                 capabilities=caps,
                 follow_latest=not (review_version_id or freeze),
+                mcp_profile=mcp_profile,
             )
 
     def resolve_start_version(self, review_version_id: str | None = None) -> str:

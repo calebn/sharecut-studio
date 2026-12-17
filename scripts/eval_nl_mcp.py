@@ -1457,23 +1457,28 @@ async def _verify_round_trips(client: Client, root_dir: Path, fixture_dir: Path)
     }
 
 
-def _make_client(transport: EvalTransport) -> Client:
+def _make_client(transport: EvalTransport, *, profile: str | None = None) -> Client:
     if transport == "stdio":
+        args = ["-m", "podcast_mcp.mcp.server"]
+        if profile is not None:
+            args.extend(["--profile", profile])
         params = StdioServerParameters(
             command=sys.executable,
-            args=["-m", "podcast_mcp.mcp.server"],
+            args=args,
             env=dict(os.environ),
         )
         return Client(params)
     from podcast_mcp.mcp import server as mcp_server
 
-    return Client(mcp_server.mcp)
+    target = mcp_server.mcp if profile is None else mcp_server.create_mcp_server(profile=profile)
+    return Client(target)
 
 
 async def _run_eval_async(
     *,
     mode: EvalMode = "offline",
     transport: EvalTransport = "stdio",
+    profile: str | None = None,
     fixture_dir: Path = DEFAULT_FIXTURE_DIR,
     live_provider: Literal["auto", "openai", "anthropic"] = "auto",
     live_model: str | None = None,
@@ -1503,7 +1508,7 @@ async def _run_eval_async(
         project_str = str(project_path)
         seen_ids: set[str] = {d.id for d in load_project(project_path).edit_decisions}
 
-        async with _make_client(transport) as client:
+        async with _make_client(transport, profile=profile) as client:
             live_tools: list[Tool] | None = (
                 _select_live_tools((await client.list_tools()).tools) if mode == "live" else None
             )
@@ -1619,6 +1624,7 @@ def run_eval(
     *,
     mode: EvalMode = "offline",
     transport: EvalTransport = "stdio",
+    profile: str | None = None,
     fixture_dir: Path = DEFAULT_FIXTURE_DIR,
     live_provider: Literal["auto", "openai", "anthropic"] = "auto",
     live_model: str | None = None,
@@ -1631,6 +1637,7 @@ def run_eval(
         _run_eval_async(
             mode=mode,
             transport=transport,
+            profile=profile,
             fixture_dir=fixture_dir,
             live_provider=live_provider,
             live_model=live_model,
@@ -1686,6 +1693,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="MCP client transport (default: stdio)",
     )
     parser.add_argument(
+        "--profile",
+        default=None,
+        help="Optional MCP tool profile passed to podcast-mcp (e.g. edit, full)",
+    )
+    parser.add_argument(
         "--live-provider",
         choices=("auto", "openai", "anthropic"),
         default="auto",
@@ -1726,6 +1738,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         report = run_eval(
             mode=mode,
             transport=transport,
+            profile=args.profile,
             live_provider=live_provider,
             live_model=args.live_model,
             case_indices=case_indices,

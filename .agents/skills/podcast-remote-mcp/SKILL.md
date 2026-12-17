@@ -31,13 +31,15 @@ Connect a remote MCP client (e.g. Cursor) to a **review share token** so an agen
    A `Tunnel failed (auth: …)` or `(config: …)` line exits 1 — fix the host token or
    relay URL and rerun ([host-online-relay.md](../../docs/host-online-relay.md) § Tunnel status).
 4. Publish a review version if needed: `podcast review publish-version …` (refused with no mix yet or while the premix is stale; run `render_preview` first)
-5. Create a share with `--with-mcp` **and** the role the agent should have:
+5. Create a share with `--with-mcp` **and** the role the agent should have (add `--mcp-profile edit|transcript|review|pipeline|full` to keep the tool count under Cursor's 40-tool cap; `full` is default):
 
 ```bash
 podcast review share --project … \
   --role commenter --with-mcp \
   --base-url https://share.example.com
 ```
+
+You can also append `?profile=edit` to `/mcp/{token}/mcp` at connect time (narrows tool exposure within the link's minted `mcp_profile` and role caps; unknown profiles return HTTP `400`).
 
 Roles are Viewer (view, play), Commenter (default; also comment and suggest
 edits) and Editor (also edit directly and approve suggestions), as in Google
