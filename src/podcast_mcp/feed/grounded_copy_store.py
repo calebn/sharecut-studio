@@ -2,7 +2,8 @@
 
 Lives at ``artifacts/deliver/grounded_copy.json`` under ``grounded_copy_lock``
 (``artifacts/deliver/.grounded_copy.lock``), written atomically. Read-only helpers never
-create the file or directory when absent.
+create the file or directory when absent, and every ancestor from the workspace root is
+checked against symlinks and containment before locking, reading, or writing.
 """
 
 from __future__ import annotations
@@ -21,7 +22,11 @@ from podcast_mcp.feed.grounded_copy import (
 )
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.project_state import grounded_copy_lock, workspace_artifacts_dir
+from podcast_mcp.util.project_state import (
+    grounded_copy_lock,
+    grounded_copy_lock_path,
+    workspace_artifacts_dir,
+)
 
 log = logging.getLogger(__name__)
 
@@ -31,18 +36,32 @@ def grounded_copy_path(workspace: Path) -> Path:
     return workspace_artifacts_dir(workspace.resolve()) / "deliver" / "grounded_copy.json"
 
 
-def _reject_symlink(path: Path) -> None:
-    if path.is_symlink():
-        raise CodedValueError(
-            "grounded copy store path cannot be a symlink",
-            code="grounded_copy_unsafe_path",
-        )
+def _validate_store_ancestry(workspace: Path) -> tuple[Path, Path]:
+    """Fail closed if any store directory, lock, or JSON path is a symlink or escapes workspace."""
+    root = workspace.resolve()
+    artifacts = workspace_artifacts_dir(root)
+    deliver = artifacts / "deliver"
+    lock_file = grounded_copy_lock_path(root)
+    store_file = deliver / "grounded_copy.json"
+    for candidate in (artifacts, deliver, lock_file, store_file):
+        if candidate.is_symlink():
+            raise CodedValueError(
+                "grounded copy store path cannot be a symlink",
+                code="grounded_copy_unsafe_path",
+            )
+        if candidate.exists():
+            resolved = candidate.resolve()
+            if not resolved.is_relative_to(root):
+                raise CodedValueError(
+                    "grounded copy store path must remain inside the episode workspace",
+                    code="grounded_copy_unsafe_path",
+                )
+    return root, store_file
 
 
 def read_grounded_copy(workspace: Path) -> GroundedCopyDocument:
     """Read the episode's grounded-copy document, returning an empty one when absent."""
-    path = grounded_copy_path(workspace)
-    _reject_symlink(path)
+    _, path = _validate_store_ancestry(workspace)
     if not path.is_file():
         return GroundedCopyDocument()
     try:
@@ -60,11 +79,9 @@ def mutate_grounded_copy(
     fn: Callable[[GroundedCopyDocument], GroundedCopyDocument],
 ) -> GroundedCopyDocument:
     """Read-modify-write ``artifacts/deliver/grounded_copy.json`` atomically under its lock."""
-    root = workspace.resolve()
-    path = grounded_copy_path(root)
+    root, _ = _validate_store_ancestry(workspace)
     with grounded_copy_lock(root):
-        _reject_symlink(path.parent)
-        _reject_symlink(path)
+        _, path = _validate_store_ancestry(root)
         current = read_grounded_copy(root)
         updated = fn(current)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -78,13 +95,13 @@ def mutate_grounded_copy(
 
 def read_accepted_show_note_entries(workspace: Path) -> tuple[ShowNoteEntry, ...]:
     """Read accepted show-note bullets ordered by timestamp for ``feed.inputs`` (best-effort)."""
-    path = grounded_copy_path(workspace)
-    if path.is_symlink() or not path.is_file():
-        return ()
     try:
+        _, path = _validate_store_ancestry(workspace)
+        if not path.is_file():
+            return ()
         doc = read_grounded_copy(workspace)
     except CodedValueError:
-        log.warning("Ignoring unreadable grounded copy store at %s", path)
+        log.warning("Ignoring unsafe or unreadable grounded copy store in %s", workspace)
         return ()
     accepted = [b for b in doc.show_notes if b.status == "accepted"]
     accepted.sort(key=lambda b: (b.at_sec, b.id))
@@ -93,13 +110,13 @@ def read_accepted_show_note_entries(workspace: Path) -> tuple[ShowNoteEntry, ...
 
 def read_accepted_clip_copy_by_clip_id(workspace: Path) -> dict[str, ClipCopyProposal]:
     """Return the latest accepted ``ClipCopyProposal`` per ``clip_id`` for clip exports."""
-    path = grounded_copy_path(workspace)
-    if path.is_symlink() or not path.is_file():
-        return {}
     try:
+        _, path = _validate_store_ancestry(workspace)
+        if not path.is_file():
+            return {}
         doc = read_grounded_copy(workspace)
     except CodedValueError:
-        log.warning("Ignoring unreadable grounded copy store at %s", path)
+        log.warning("Ignoring unsafe or unreadable grounded copy store in %s", workspace)
         return {}
     by_clip: dict[str, ClipCopyProposal] = {}
     for item in doc.clip_copy:

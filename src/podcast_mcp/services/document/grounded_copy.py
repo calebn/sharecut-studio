@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import logging
+import math
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+from podcast_mcp.clips.social import _clean_clip_title
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.export.transcript import TimelineUtterance, format_clock, timeline_utterances
 from podcast_mcp.feed.grounded_copy import (
@@ -16,6 +18,7 @@ from podcast_mcp.feed.grounded_copy import (
     BulletKind,
     ClipCopyProposal,
     GroundedCopyDocument,
+    GroundingIssue,
     ProposalStatus,
     ShowNoteBulletProposal,
     check_bullet_grounding,
@@ -27,16 +30,55 @@ from podcast_mcp.feed.grounded_copy import (
 )
 from podcast_mcp.feed.grounded_copy_store import mutate_grounded_copy, read_grounded_copy
 from podcast_mcp.feed.notes import INTRO_KEY, NOTES_KEY
+from podcast_mcp.models import SocialClipCandidate
 from podcast_mcp.project.transcript_context import load_transcript_context
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.feed import FeedService
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.workspace_admission import operation, project_ref
 
 log = logging.getLogger(__name__)
 
 
 def _now_iso() -> str:
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
+
+
+def _parse_at_sec(raw_val: Any) -> float:
+    if isinstance(raw_val, bool):
+        raise CodedValueError(
+            f"invalid at_sec timestamp: {raw_val!r}",
+            code="invalid_timestamp",
+        )
+    try:
+        at_sec = float(raw_val)
+    except (TypeError, ValueError) as exc:
+        raise CodedValueError(
+            f"invalid at_sec timestamp: {raw_val!r}",
+            code="invalid_timestamp",
+        ) from exc
+    if not math.isfinite(at_sec) or at_sec < 0.0:
+        raise CodedValueError(
+            f"at_sec timestamp must be a finite number >= 0, got {raw_val!r}",
+            code="invalid_timestamp",
+        )
+    return at_sec
+
+
+def _validate_mapping_items(items: Sequence[Any] | None, *, field: str) -> list[Mapping[str, Any]]:
+    if items is None:
+        return []
+    if isinstance(items, str | bytes):
+        raise CodedValueError(f"{field!r} must be a list of objects", code="invalid_payload")
+    out: list[Mapping[str, Any]] = []
+    for entry in items:
+        if not isinstance(entry, Mapping):
+            raise CodedValueError(
+                f"every item in {field!r} must be a JSON object",
+                code="invalid_payload",
+            )
+        out.append(entry)
+    return out
 
 
 class GroundedCopyService:
@@ -106,17 +148,11 @@ class GroundedCopyService:
                 "every show-note bullet must include a timeline timestamp 'at_sec'",
                 code="missing_timestamp",
             )
-        try:
-            at_sec = float(raw["at_sec"])
-        except (TypeError, ValueError) as exc:
-            raise CodedValueError(
-                f"invalid at_sec timestamp: {raw['at_sec']!r}",
-                code="invalid_timestamp",
-            ) from exc
-        text = clean_plain_copy(str(raw.get("text", "")), max_chars=MAX_BULLET_CHARS)
+        at_sec = _parse_at_sec(raw["at_sec"])
+        text = clean_plain_copy(str(raw.get("text", "")), max_chars=MAX_BULLET_CHARS, field="text")
         quote_raw = raw.get("source_quote")
         source_quote = (
-            clean_plain_copy(str(quote_raw), max_chars=240)
+            clean_plain_copy(str(quote_raw), max_chars=240, field="source_quote")
             if isinstance(quote_raw, str) and quote_raw.strip()
             else None
         )
@@ -127,7 +163,7 @@ class GroundedCopyService:
             duration_sec=duration_sec,
             allowed_names=allowed_names,
         )
-        at_rounded = round(max(0.0, at_sec), 2) if at_sec == at_sec else 0.0
+        at_rounded = round(at_sec, 2)
         prop_id = make_proposal_id("sn", kind, f"{at_rounded:.2f}", text.lower())
         return ShowNoteBulletProposal(
             id=prop_id,
@@ -167,8 +203,14 @@ class GroundedCopyService:
                 f"social clip {clip_id!r} must be approved before proposing clip copy",
                 code="clip_not_approved",
             )
-        title = clean_plain_copy(str(raw.get("title", "")), max_chars=MAX_CLIP_TITLE_CHARS)
-        post = clean_plain_copy(str(raw.get("post", "")), max_chars=MAX_CLIP_POST_CHARS)
+        title = clean_plain_copy(
+            str(raw.get("title", "")), max_chars=MAX_CLIP_TITLE_CHARS, field="title"
+        )
+        if title:
+            _clean_clip_title(title)
+        post = clean_plain_copy(
+            str(raw.get("post", "")), max_chars=MAX_CLIP_POST_CHARS, field="post"
+        )
         issues = check_clip_copy_grounding(
             title,
             post,
@@ -200,41 +242,45 @@ class GroundedCopyService:
         detect_callouts: bool = True,
     ) -> dict[str, Any]:
         """List stored show-note and clip-copy proposals alongside pin & approved-clip status."""
-        doc = read_grounded_copy(self.ws.project.workspace_path())
-        show_notes = [
-            b.model_dump(mode="json")
-            for b in doc.show_notes
-            if status is None or b.status == status
-        ]
-        clip_copy = [
-            c.model_dump(mode="json") for c in doc.clip_copy if status is None or c.status == status
-        ]
-        pins = self.ws.project.feed.pins
-        approved_clips = [
-            {
-                "id": c.id,
-                "start_sec": round(float(c.start), 2),
-                "end_sec": round(float(c.end), 2),
-                "clock": f"{format_clock(c.start)}-{format_clock(c.end)}",
-                "title_suggestion": c.title_suggestion,
-                "speaker": c.speaker,
+        with operation(project_ref(self.ws.project)):
+            self.ws.reload()
+            doc = read_grounded_copy(self.ws.project.workspace_path())
+            show_notes = [
+                b.model_dump(mode="json")
+                for b in doc.show_notes
+                if status is None or b.status == status
+            ]
+            clip_copy = [
+                c.model_dump(mode="json")
+                for c in doc.clip_copy
+                if status is None or c.status == status
+            ]
+            pins = self.ws.project.feed.pins
+            approved_clips = [
+                {
+                    "id": c.id,
+                    "start_sec": round(float(c.start), 2),
+                    "end_sec": round(float(c.end), 2),
+                    "clock": f"{format_clock(c.start)}-{format_clock(c.end)}",
+                    "title_suggestion": c.title_suggestion,
+                    "speaker": c.speaker,
+                }
+                for c in self.ws.project.social_clip_candidates
+                if c.approved
+            ]
+            callouts = (
+                [h.model_dump(mode="json") for h in detect_link_callouts(self._utterances())]
+                if detect_callouts
+                else []
+            )
+            return {
+                "show_notes": show_notes,
+                "clip_copy": clip_copy,
+                "link_callouts_detected": callouts,
+                "approved_clips": approved_clips,
+                "notes_pinned": NOTES_KEY in pins,
+                "intro_pinned": INTRO_KEY in pins,
             }
-            for c in self.ws.project.social_clip_candidates
-            if c.approved
-        ]
-        callouts = (
-            [h.model_dump(mode="json") for h in detect_link_callouts(self._utterances())]
-            if detect_callouts
-            else []
-        )
-        return {
-            "show_notes": show_notes,
-            "clip_copy": clip_copy,
-            "link_callouts_detected": callouts,
-            "approved_clips": approved_clips,
-            "notes_pinned": NOTES_KEY in pins,
-            "intro_pinned": INTRO_KEY in pins,
-        }
 
     def propose(
         self,
@@ -246,134 +292,195 @@ class GroundedCopyService:
         author: str = "agent",
     ) -> dict[str, Any]:
         """Validate and persist pending show-note bullets and/or approved-clip copy proposals."""
-        utterances = self._utterances()
-        duration_sec = self._duration_sec(utterances)
-        allowed_names = self._allowed_names()
-        now = _now_iso()
+        note_rows = _validate_mapping_items(show_notes, field="show_notes")
+        clip_rows = _validate_mapping_items(clip_copy, field="clip_copy")
+        with operation(project_ref(self.ws.project)):
+            self.ws.reload()
+            utterances = self._utterances()
+            duration_sec = self._duration_sec(utterances)
+            allowed_names = self._allowed_names()
+            now = _now_iso()
 
-        note_inputs: list[Mapping[str, Any]] = list(show_notes or ())
-        if include_detected_callouts and show_notes is not None:
-            existing_times = [
-                float(item["at_sec"])
-                for item in note_inputs
-                if "at_sec" in item and isinstance(item["at_sec"], int | float)
+            existing_doc = read_grounded_copy(self.ws.project.workspace_path())
+            stored_note_times = [
+                n.at_sec
+                for n in existing_doc.show_notes
+                if not (replace_pending and n.status == "pending")
             ]
-            note_inputs.extend(
-                extract_link_callout_bullets(utterances, existing_at_secs=existing_times)
-            )
-        elif include_detected_callouts and show_notes is None and clip_copy is None:
-            note_inputs.extend(extract_link_callout_bullets(utterances))
 
-        new_notes = [
-            self._validated_show_note(
-                raw,
-                utterances,
-                duration_sec=duration_sec,
-                allowed_names=allowed_names,
-                author=author,
-                now=now,
-            )
-            for raw in note_inputs
-        ]
-        new_clips = [
-            self._validated_clip_copy(
-                raw,
-                utterances,
-                allowed_names=allowed_names,
-                author=author,
-                now=now,
-            )
-            for raw in (clip_copy or ())
-        ]
-
-        def _apply(doc: GroundedCopyDocument) -> GroundedCopyDocument:
-            kept_notes = [
-                n for n in doc.show_notes if not (replace_pending and n.status == "pending")
-            ]
-            seen_note_ids = {n.id for n in kept_notes}
-            for note_item in new_notes:
-                if note_item.id in seen_note_ids:
-                    kept_notes = [note_item if n.id == note_item.id else n for n in kept_notes]
-                else:
-                    kept_notes.append(note_item)
-                    seen_note_ids.add(note_item.id)
-            kept_notes.sort(key=lambda n: (n.at_sec, n.id))
-
-            kept_clips = [
-                c for c in doc.clip_copy if not (replace_pending and c.status == "pending")
-            ]
-            seen_clip_ids = {c.id for c in kept_clips}
-            for clip_item in new_clips:
-                if clip_item.id in seen_clip_ids:
-                    kept_clips = [clip_item if c.id == clip_item.id else c for c in kept_clips]
-                else:
-                    kept_clips.append(clip_item)
-                    seen_clip_ids.add(clip_item.id)
-            return GroundedCopyDocument(show_notes=kept_notes, clip_copy=kept_clips)
-
-        mutate_grounded_copy(self.ws.project.workspace_path(), _apply)
-        return {
-            "proposed_show_notes": [n.model_dump(mode="json") for n in new_notes],
-            "proposed_clip_copy": [c.model_dump(mode="json") for c in new_clips],
-            "ungrounded_count": sum(1 for n in new_notes if not n.grounded)
-            + sum(1 for c in new_clips if not c.grounded),
-            "notes_pinned": NOTES_KEY in self.ws.project.feed.pins,
-        }
-
-    def check(self, *, ids: Sequence[str] | None = None) -> dict[str, Any]:
-        """Re-check stored proposals against the current audible timeline transcript."""
-        utterances = self._utterances()
-        duration_sec = self._duration_sec(utterances)
-        allowed_names = self._allowed_names()
-        id_filter = set(ids) if ids else None
-
-        def _recheck(doc: GroundedCopyDocument) -> GroundedCopyDocument:
-            next_notes: list[ShowNoteBulletProposal] = []
-            for note_item in doc.show_notes:
-                if id_filter is not None and note_item.id not in id_filter:
-                    next_notes.append(note_item)
-                    continue
-                issues = check_bullet_grounding(
-                    note_item.text,
-                    note_item.at_sec,
+            new_notes = [
+                self._validated_show_note(
+                    raw,
                     utterances,
                     duration_sec=duration_sec,
                     allowed_names=allowed_names,
+                    author=author,
+                    now=now,
                 )
-                next_notes.append(
-                    note_item.model_copy(
-                        update={"grounding_issues": issues, "grounded": len(issues) == 0}
+                for raw in note_rows
+            ]
+            if include_detected_callouts and (show_notes is not None or clip_copy is None):
+                detected_rows = extract_link_callout_bullets(
+                    utterances,
+                    existing_at_secs=[*stored_note_times, *(n.at_sec for n in new_notes)],
+                )
+                new_notes.extend(
+                    self._validated_show_note(
+                        raw,
+                        utterances,
+                        duration_sec=duration_sec,
+                        allowed_names=allowed_names,
+                        author=author,
+                        now=now,
                     )
+                    for raw in detected_rows
                 )
-            next_clips: list[ClipCopyProposal] = []
-            for clip_item in doc.clip_copy:
-                if id_filter is not None and clip_item.id not in id_filter:
-                    next_clips.append(clip_item)
-                    continue
-                issues = check_clip_copy_grounding(
-                    clip_item.title,
-                    clip_item.post,
-                    clip_item.start_sec,
-                    clip_item.end_sec,
+            new_clips = [
+                self._validated_clip_copy(
+                    raw,
                     utterances,
                     allowed_names=allowed_names,
+                    author=author,
+                    now=now,
                 )
-                next_clips.append(
-                    clip_item.model_copy(
-                        update={"grounding_issues": issues, "grounded": len(issues) == 0}
-                    )
-                )
-            return GroundedCopyDocument(show_notes=next_notes, clip_copy=next_clips)
+                for raw in clip_rows
+            ]
 
-        updated = mutate_grounded_copy(self.ws.project.workspace_path(), _recheck)
-        notes = [n for n in updated.show_notes if id_filter is None or n.id in id_filter]
-        clips = [c for c in updated.clip_copy if id_filter is None or c.id in id_filter]
-        return {
-            "show_notes": [n.model_dump(mode="json") for n in notes],
-            "clip_copy": [c.model_dump(mode="json") for c in clips],
-            "ungrounded_count": sum(1 for n in notes if not n.grounded)
-            + sum(1 for c in clips if not c.grounded),
-        }
+            saved_notes: list[ShowNoteBulletProposal] = []
+            saved_clips: list[ClipCopyProposal] = []
+
+            def _apply(doc: GroundedCopyDocument) -> GroundedCopyDocument:
+                saved_notes.clear()
+                saved_clips.clear()
+                kept_notes = [
+                    n for n in doc.show_notes if not (replace_pending and n.status == "pending")
+                ]
+                by_note_id = {n.id: n for n in kept_notes}
+                for note_item in new_notes:
+                    prior = by_note_id.get(note_item.id)
+                    if prior is not None and prior.status != "pending":
+                        # Never demote an already-accepted or already-rejected proposal back to pending.
+                        saved_notes.append(prior)
+                        continue
+                    if prior is not None:
+                        kept_notes = [note_item if n.id == note_item.id else n for n in kept_notes]
+                    else:
+                        kept_notes.append(note_item)
+                    by_note_id[note_item.id] = note_item
+                    saved_notes.append(note_item)
+                kept_notes.sort(key=lambda n: (n.at_sec, n.id))
+
+                kept_clips = [
+                    c for c in doc.clip_copy if not (replace_pending and c.status == "pending")
+                ]
+                by_clip_id = {c.id: c for c in kept_clips}
+                for clip_item in new_clips:
+                    prior_clip = by_clip_id.get(clip_item.id)
+                    if prior_clip is not None and prior_clip.status != "pending":
+                        saved_clips.append(prior_clip)
+                        continue
+                    if prior_clip is not None:
+                        kept_clips = [clip_item if c.id == clip_item.id else c for c in kept_clips]
+                    else:
+                        kept_clips.append(clip_item)
+                    by_clip_id[clip_item.id] = clip_item
+                    saved_clips.append(clip_item)
+                return GroundedCopyDocument(show_notes=kept_notes, clip_copy=kept_clips)
+
+            mutate_grounded_copy(self.ws.project.workspace_path(), _apply)
+            return {
+                "proposed_show_notes": [n.model_dump(mode="json") for n in saved_notes],
+                "proposed_clip_copy": [c.model_dump(mode="json") for c in saved_clips],
+                "ungrounded_count": sum(1 for n in saved_notes if not n.grounded)
+                + sum(1 for c in saved_clips if not c.grounded),
+                "notes_pinned": NOTES_KEY in self.ws.project.feed.pins,
+            }
+
+    def check(self, *, ids: Sequence[str] | None = None) -> dict[str, Any]:
+        """Re-check stored proposals against the current audible timeline transcript and clips."""
+        with operation(project_ref(self.ws.project)):
+            self.ws.reload()
+            utterances = self._utterances()
+            duration_sec = self._duration_sec(utterances)
+            allowed_names = self._allowed_names()
+            clips_by_id = {c.id: c for c in self.ws.project.social_clip_candidates}
+            id_filter = set(ids) if ids else None
+
+            def _recheck(doc: GroundedCopyDocument) -> GroundedCopyDocument:
+                next_notes: list[ShowNoteBulletProposal] = []
+                for note_item in doc.show_notes:
+                    if id_filter is not None and note_item.id not in id_filter:
+                        next_notes.append(note_item)
+                        continue
+                    issues = check_bullet_grounding(
+                        note_item.text,
+                        note_item.at_sec,
+                        utterances,
+                        duration_sec=duration_sec,
+                        allowed_names=allowed_names,
+                    )
+                    next_notes.append(
+                        note_item.model_copy(
+                            update={"grounding_issues": issues, "grounded": len(issues) == 0}
+                        )
+                    )
+                next_clips: list[ClipCopyProposal] = []
+                for clip_item in doc.clip_copy:
+                    if id_filter is not None and clip_item.id not in id_filter:
+                        next_clips.append(clip_item)
+                        continue
+                    live_clip = clips_by_id.get(clip_item.clip_id)
+                    if live_clip is None or not live_clip.approved:
+                        missing_msg = (
+                            f"Social clip {clip_item.clip_id!r} no longer exists."
+                            if live_clip is None
+                            else f"Social clip {clip_item.clip_id!r} is no longer approved."
+                        )
+                        clip_issues = [
+                            GroundingIssue(
+                                kind="missing_evidence",
+                                token=clip_item.clip_id,
+                                message=missing_msg,
+                            )
+                        ]
+                        next_clips.append(
+                            clip_item.model_copy(
+                                update={"grounding_issues": clip_issues, "grounded": False}
+                            )
+                        )
+                        continue
+                    start_sec = round(float(live_clip.start), 2)
+                    end_sec = round(float(live_clip.end), 2)
+                    clip_issues = check_clip_copy_grounding(
+                        clip_item.title,
+                        clip_item.post,
+                        start_sec,
+                        end_sec,
+                        utterances,
+                        allowed_names=allowed_names,
+                    )
+                    next_clips.append(
+                        clip_item.model_copy(
+                            update={
+                                "start_sec": start_sec,
+                                "end_sec": end_sec,
+                                "clock": f"{format_clock(start_sec)}-{format_clock(end_sec)}",
+                                "grounding_issues": clip_issues,
+                                "grounded": len(clip_issues) == 0,
+                            }
+                        )
+                    )
+                return GroundedCopyDocument(show_notes=next_notes, clip_copy=next_clips)
+
+            updated = mutate_grounded_copy(self.ws.project.workspace_path(), _recheck)
+            notes = [n for n in updated.show_notes if id_filter is None or n.id in id_filter]
+            clips = [c for c in updated.clip_copy if id_filter is None or c.id in id_filter]
+            return {
+                "show_notes": [n.model_dump(mode="json") for n in notes],
+                "clip_copy": [c.model_dump(mode="json") for c in clips],
+                "ungrounded_count": sum(1 for n in notes if not n.grounded)
+                + sum(1 for c in clips if not c.grounded),
+            }
 
     def _decide_show_notes(
         self,
@@ -429,6 +536,7 @@ class GroundedCopyService:
         *,
         accept_set: set[str],
         reject_set: set[str],
+        clips_by_id: Mapping[str, SocialClipCandidate],
         utterances: Sequence[TimelineUtterance],
         allowed_names: Sequence[str],
         allow_ungrounded: bool,
@@ -441,11 +549,34 @@ class GroundedCopyService:
         newly_accepted_targets: set[str] = set()
         for item in items:
             if item.id in accept_set:
+                if item.clip_id in newly_accepted_targets:
+                    raise CodedValueError(
+                        f"cannot accept multiple clip-copy proposals for clip {item.clip_id!r} at once",
+                        code="conflicting_decision",
+                    )
+                live_clip = clips_by_id.get(item.clip_id)
+                if live_clip is None:
+                    raise CodedValueError(
+                        f"social clip not found: {item.clip_id!r}",
+                        code="social_clip_not_found",
+                    )
+                if not live_clip.approved:
+                    raise CodedValueError(
+                        f"social clip {item.clip_id!r} must be approved before accepting clip copy",
+                        code="clip_not_approved",
+                    )
+                clean_title = clean_plain_copy(
+                    item.title, max_chars=MAX_CLIP_TITLE_CHARS, field="title"
+                )
+                if clean_title:
+                    _clean_clip_title(clean_title)
+                start_sec = round(float(live_clip.start), 2)
+                end_sec = round(float(live_clip.end), 2)
                 issues = check_clip_copy_grounding(
-                    item.title,
+                    clean_title,
                     item.post,
-                    item.start_sec,
-                    item.end_sec,
+                    start_sec,
+                    end_sec,
                     utterances,
                     allowed_names=allowed_names,
                 )
@@ -457,6 +588,10 @@ class GroundedCopyService:
                     )
                 accepted_item = item.model_copy(
                     update={
+                        "title": clean_title,
+                        "start_sec": start_sec,
+                        "end_sec": end_sec,
+                        "clock": f"{format_clock(start_sec)}-{format_clock(end_sec)}",
                         "status": "accepted",
                         "decided_at": now,
                         "grounding_issues": issues,
@@ -507,70 +642,81 @@ class GroundedCopyService:
                 code="empty_decision",
             )
 
-        utterances = self._utterances()
-        duration_sec = self._duration_sec(utterances)
-        allowed_names = self._allowed_names()
-        now = _now_iso()
-        accepted_clips: list[ClipCopyProposal] = []
-        accepted_ids: list[str] = []
-        rejected_ids: list[str] = []
-
-        def _decide(doc: GroundedCopyDocument) -> GroundedCopyDocument:
-            known_ids = {n.id for n in doc.show_notes} | {c.id for c in doc.clip_copy}
-            missing = sorted((accept_set | reject_set) - known_ids)
-            if missing:
-                raise CodedValueError(
-                    f"unknown proposal id(s): {missing}",
-                    code="proposal_not_found",
-                )
-            next_notes, note_acc, note_rej = self._decide_show_notes(
-                doc.show_notes,
-                accept_set=accept_set,
-                reject_set=reject_set,
-                utterances=utterances,
-                duration_sec=duration_sec,
-                allowed_names=allowed_names,
-                allow_ungrounded=allow_ungrounded,
-                now=now,
-            )
-            next_clips, clip_objs, clip_acc, clip_rej = self._decide_clip_copy(
-                doc.clip_copy,
-                accept_set=accept_set,
-                reject_set=reject_set,
-                utterances=utterances,
-                allowed_names=allowed_names,
-                allow_ungrounded=allow_ungrounded,
-                now=now,
-            )
-            accepted_ids.extend(note_acc)
-            accepted_ids.extend(clip_acc)
-            rejected_ids.extend(note_rej)
-            rejected_ids.extend(clip_rej)
-            accepted_clips.extend(clip_objs)
-            return GroundedCopyDocument(show_notes=next_notes, clip_copy=next_clips)
-
-        mutate_grounded_copy(self.ws.project.workspace_path(), _decide)
-
-        if accepted_clips:
-            from podcast_mcp.services.document_sync import submit_host_command_result
-
-            clips_by_id = {c.id: c for c in self.ws.project.social_clip_candidates}
-            for accepted in accepted_clips:
-                clip = clips_by_id.get(accepted.clip_id)
-                if clip is not None and clip.approved and clip.title_suggestion != accepted.title:
-                    submit_host_command_result(
-                        str(self.ws.project.workspace_path()),
-                        "UpdateSocialClipDetails",
-                        {"id": accepted.clip_id, "title": accepted.title},
-                    )
+        with operation(project_ref(self.ws.project)):
             self.ws.reload()
+            utterances = self._utterances()
+            duration_sec = self._duration_sec(utterances)
+            allowed_names = self._allowed_names()
+            clips_by_id = {c.id: c for c in self.ws.project.social_clip_candidates}
+            now = _now_iso()
+            accepted_clips: list[ClipCopyProposal] = []
+            accepted_ids: list[str] = []
+            rejected_ids: list[str] = []
 
-        feed_view = FeedService(self.ws).read()
-        pins = self.ws.project.feed.pins
-        return {
-            "accepted_ids": accepted_ids,
-            "rejected_ids": rejected_ids,
-            "notes_pinned": NOTES_KEY in pins,
-            "intro_pinned": INTRO_KEY in pins,
-            "feed_notes_html": feed_view.notes_html,
-        }
+            def _decide(doc: GroundedCopyDocument) -> GroundedCopyDocument:
+                accepted_clips.clear()
+                accepted_ids.clear()
+                rejected_ids.clear()
+                known_ids = {n.id for n in doc.show_notes} | {c.id for c in doc.clip_copy}
+                missing = sorted((accept_set | reject_set) - known_ids)
+                if missing:
+                    raise CodedValueError(
+                        f"unknown proposal id(s): {missing}",
+                        code="proposal_not_found",
+                    )
+                next_notes, note_acc, note_rej = self._decide_show_notes(
+                    doc.show_notes,
+                    accept_set=accept_set,
+                    reject_set=reject_set,
+                    utterances=utterances,
+                    duration_sec=duration_sec,
+                    allowed_names=allowed_names,
+                    allow_ungrounded=allow_ungrounded,
+                    now=now,
+                )
+                next_clips, clip_objs, clip_acc, clip_rej = self._decide_clip_copy(
+                    doc.clip_copy,
+                    accept_set=accept_set,
+                    reject_set=reject_set,
+                    clips_by_id=clips_by_id,
+                    utterances=utterances,
+                    allowed_names=allowed_names,
+                    allow_ungrounded=allow_ungrounded,
+                    now=now,
+                )
+                accepted_ids.extend(note_acc)
+                accepted_ids.extend(clip_acc)
+                rejected_ids.extend(note_rej)
+                rejected_ids.extend(clip_rej)
+                accepted_clips.extend(clip_objs)
+                return GroundedCopyDocument(show_notes=next_notes, clip_copy=next_clips)
+
+            mutate_grounded_copy(self.ws.project.workspace_path(), _decide)
+
+            if accepted_clips:
+                from podcast_mcp.services.document_sync import submit_host_command_result
+
+                for accepted in accepted_clips:
+                    clip = clips_by_id.get(accepted.clip_id)
+                    if (
+                        clip is not None
+                        and clip.approved
+                        and accepted.title
+                        and clip.title_suggestion != accepted.title
+                    ):
+                        submit_host_command_result(
+                            str(self.ws.project.workspace_path()),
+                            "UpdateSocialClipDetails",
+                            {"id": accepted.clip_id, "title": accepted.title},
+                        )
+                self.ws.reload()
+
+            feed_view = FeedService(self.ws).read()
+            pins = self.ws.project.feed.pins
+            return {
+                "accepted_ids": accepted_ids,
+                "rejected_ids": rejected_ids,
+                "notes_pinned": NOTES_KEY in pins,
+                "intro_pinned": INTRO_KEY in pins,
+                "feed_notes_html": feed_view.notes_html,
+            }

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -11,7 +12,26 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from podcast_mcp.export.transcript import TimelineUtterance, format_clock
+from podcast_mcp.feed.grounded_copy_lexicon import (
+    LINK_CALLOUT_PATTERNS as _LINK_CALLOUT_PATTERNS,
+)
+from podcast_mcp.feed.grounded_copy_lexicon import (
+    META_FRAMING_WORDS as _META_FRAMING_WORDS,
+)
+from podcast_mcp.feed.grounded_copy_lexicon import (
+    NUMBER_WORDS as _NUMBER_WORDS,
+)
+from podcast_mcp.feed.grounded_copy_lexicon import (
+    ONES_WORDS as _ONES_WORDS,
+)
+from podcast_mcp.feed.grounded_copy_lexicon import (
+    STOP_WORDS as _STOP_WORDS,
+)
+from podcast_mcp.feed.grounded_copy_lexicon import (
+    TENS_WORDS as _TENS_WORDS,
+)
 from podcast_mcp.util.chapter_clock import chapter_clock
+from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.hashing import short_digest
 
 GroundingIssueKind = Literal[
@@ -104,251 +124,8 @@ class ShowNoteEntry:
     kind: BulletKind = "bullet"
 
 
-_LINK_CALLOUT_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(
-        r"\b(?:links?|linked|linking)\s+(?:to\s+(?:it|that|this|them)\s+)?in\s+the\s+(?:show\s+|episode\s+)?notes\b",
-        re.IGNORECASE,
-    ),
-    re.compile(
-        r"\b(?:put|drop|add|include|leave|throw)\s+(?:a\s+link|links?|that|it|this)\s+in\s+the\s+(?:show\s+|episode\s+)?notes\b",
-        re.IGNORECASE,
-    ),
-    re.compile(
-        r"\b(?:link|links|linked)\s+(?:below|in\s+the\s+description)\b",
-        re.IGNORECASE,
-    ),
-    re.compile(
-        r"\b(?:check|see|find)\s+(?:it|that|the\s+link|links?)\s+in\s+the\s+(?:show\s+|episode\s+)?notes\b",
-        re.IGNORECASE,
-    ),
-    re.compile(
-        r"\b(?:in\s+the\s+show\s+notes|in\s+the\s+episode\s+notes)\b",
-        re.IGNORECASE,
-    ),
-)
-
-_STOP_WORDS = frozenset(
-    {
-        "a",
-        "about",
-        "after",
-        "again",
-        "all",
-        "also",
-        "am",
-        "an",
-        "and",
-        "any",
-        "are",
-        "as",
-        "at",
-        "be",
-        "because",
-        "been",
-        "before",
-        "being",
-        "between",
-        "both",
-        "but",
-        "by",
-        "can",
-        "could",
-        "did",
-        "do",
-        "does",
-        "doing",
-        "don",
-        "down",
-        "during",
-        "each",
-        "few",
-        "for",
-        "from",
-        "get",
-        "got",
-        "had",
-        "has",
-        "have",
-        "having",
-        "he",
-        "her",
-        "here",
-        "hers",
-        "him",
-        "his",
-        "how",
-        "if",
-        "in",
-        "into",
-        "is",
-        "it",
-        "its",
-        "just",
-        "like",
-        "make",
-        "many",
-        "may",
-        "me",
-        "might",
-        "more",
-        "most",
-        "much",
-        "my",
-        "no",
-        "nor",
-        "not",
-        "now",
-        "of",
-        "off",
-        "on",
-        "once",
-        "only",
-        "or",
-        "other",
-        "our",
-        "out",
-        "over",
-        "own",
-        "really",
-        "same",
-        "she",
-        "should",
-        "so",
-        "some",
-        "such",
-        "than",
-        "that",
-        "the",
-        "their",
-        "them",
-        "then",
-        "there",
-        "these",
-        "they",
-        "this",
-        "those",
-        "through",
-        "to",
-        "too",
-        "under",
-        "until",
-        "up",
-        "very",
-        "was",
-        "we",
-        "were",
-        "what",
-        "when",
-        "where",
-        "which",
-        "while",
-        "who",
-        "why",
-        "will",
-        "with",
-        "would",
-        "you",
-        "your",
-    }
-)
-
-_META_FRAMING_WORDS = frozenset(
-    {
-        "bullet",
-        "callout",
-        "clip",
-        "covers",
-        "cover",
-        "describe",
-        "describes",
-        "discuss",
-        "discusses",
-        "discussion",
-        "episode",
-        "explain",
-        "explains",
-        "guest",
-        "highlight",
-        "highlights",
-        "host",
-        "hosts",
-        "key",
-        "link",
-        "linked",
-        "links",
-        "listen",
-        "mention",
-        "mentioned",
-        "mentions",
-        "note",
-        "notes",
-        "podcast",
-        "point",
-        "resource",
-        "share",
-        "shares",
-        "show",
-        "speaker",
-        "story",
-        "takeaway",
-        "talk",
-        "talks",
-        "topic",
-        "walk",
-        "walks",
-    }
-)
-
-_NUMBER_WORDS: dict[str, str] = {
-    "zero": "0",
-    "one": "1",
-    "first": "1",
-    "two": "2",
-    "second": "2",
-    "three": "3",
-    "third": "3",
-    "four": "4",
-    "fourth": "4",
-    "five": "5",
-    "fifth": "5",
-    "six": "6",
-    "sixth": "6",
-    "seven": "7",
-    "seventh": "7",
-    "eight": "8",
-    "eighth": "8",
-    "nine": "9",
-    "ninth": "9",
-    "ten": "10",
-    "tenth": "10",
-    "eleven": "11",
-    "twelve": "12",
-    "thirteen": "13",
-    "fourteen": "14",
-    "fifteen": "15",
-    "sixteen": "16",
-    "seventeen": "17",
-    "eighteen": "18",
-    "nineteen": "19",
-    "twenty": "20",
-    "thirty": "30",
-    "forty": "40",
-    "fifty": "50",
-    "sixty": "60",
-    "seventy": "70",
-    "eighty": "80",
-    "ninety": "90",
-    "hundred": "100",
-    "thousand": "1000",
-    "million": "1000000",
-    "billion": "1000000000",
-    "half": "0.5",
-    "quarter": "0.25",
-    "dozen": "12",
-}
-
 _DIGIT_RE = re.compile(
-    r"(?<![A-Za-z0-9_])[$€£]?\d+(?:,\d{3})*(?:\.\d+)?(?:%|(?:x|X|k|K|m|M|b|B|st|nd|rd|th)?\b)"
+    r"(?<![A-Za-z0-9_])([$€£]?\d+(?:,\d{3})*(?:\.\d+)?)(%|(?:st|nd|rd|th)(?![A-Za-z0-9])|[A-Za-z]+)?"
 )
 _URL_OR_DOMAIN_RE = re.compile(
     r"\b(?:https?://[^\s,)\]]+|(?:[A-Za-z0-9-]+\.)+(?:com|org|net|io|dev|ai|co|app|studio|edu|gov|tv|fm)(?:/[^\s,)\]]*)?)\b",
@@ -365,9 +142,25 @@ def make_proposal_id(prefix: str, *parts: str) -> str:
     return f"{prefix}_{short_digest('|'.join(parts), 10)}"
 
 
-def clean_plain_copy(text: str, *, max_chars: int) -> str:
-    """Normalize whitespace and trim to ``max_chars`` on a word boundary."""
-    collapsed = " ".join(text.split()).strip()
+def refuse_lone_surrogates(text: str, *, field: str = "text") -> None:
+    """Reject lone UTF-16 surrogates cleanly with a coded error before serialization."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise CodedValueError(
+            f"{field} contains invalid Unicode surrogate characters",
+            code="invalid_text",
+        ) from exc
+
+
+def clean_plain_copy(text: str, *, max_chars: int, field: str = "text") -> str:
+    """Reject lone surrogates, strip control/format chars, normalize whitespace, and trim."""
+    refuse_lone_surrogates(text, field=field)
+    stripped = "".join(
+        " " if ch in "\r\n\t" else ("" if unicodedata.category(ch) in ("Cc", "Cf") else ch)
+        for ch in text
+    )
+    collapsed = " ".join(stripped.split()).strip()
     if len(collapsed) <= max_chars:
         return collapsed
     cut = collapsed[: max_chars - 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
@@ -426,35 +219,26 @@ def extract_link_callout_bullets(
 
 
 def _stem(word: str) -> str:
-    w = word.lower().strip("'-")
-    if w.endswith("'s"):
-        w = w[:-2]
+    w = word.lower().removesuffix("'s").strip("'-")
     for suffix in ("ingly", "edly", "ing", "ied", "ies", "ed", "es", "ly", "s"):
         if len(w) > len(suffix) + 2 and w.endswith(suffix):
             base = w[: -len(suffix)]
-            if suffix == "ies":
-                return base + "y"
-            if suffix == "ied":
+            if suffix in ("ies", "ied"):
                 return base + "y"
             return base
     return w
 
 
-def _canonical_number(raw: str) -> str:
-    cleaned = raw.strip().lower().lstrip("$€£").replace(",", "")
-    if cleaned.endswith(("st", "nd", "rd", "th")) and cleaned[:-2].isdigit():
-        cleaned = cleaned[:-2]
-    if cleaned.endswith("%"):
-        cleaned = cleaned[:-1]
-    if cleaned.endswith("x") and len(cleaned) > 1:
-        cleaned = cleaned[:-1]
+def _canonical_number(num_part: str, suffix: str) -> str:
+    cleaned = num_part.strip().lower().lstrip("$€£").replace(",", "")
+    suf = suffix.lower()
     mult = 1.0
-    if cleaned.endswith("k") and len(cleaned) > 1:
-        cleaned, mult = cleaned[:-1], 1_000.0
-    elif cleaned.endswith("m") and len(cleaned) > 1:
-        cleaned, mult = cleaned[:-1], 1_000_000.0
-    elif cleaned.endswith("b") and len(cleaned) > 1:
-        cleaned, mult = cleaned[:-1], 1_000_000_000.0
+    if suf == "k":
+        mult = 1_000.0
+    elif suf == "m":
+        mult = 1_000_000.0
+    elif suf == "b":
+        mult = 1_000_000_000.0
     try:
         val = float(cleaned) * mult
     except ValueError:
@@ -474,49 +258,81 @@ def _extract_numbers(text: str, *, ignore_clocks: Iterable[str] = ()) -> list[tu
     scrubbed = re.sub(r"\b\d{1,2}:\d{2}(?::\d{2})?\b", " ", scrubbed)
     found: list[tuple[str, str]] = []
     for match in _DIGIT_RE.finditer(scrubbed):
+        num_part = match.group(1)
+        suffix = match.group(2) or ""
         raw = match.group(0)
-        found.append((raw, _canonical_number(raw)))
+        found.append((raw, _canonical_number(num_part, suffix)))
     words = [m.group(0).lower() for m in _WORD_RE.finditer(scrubbed)]
-    for word in words:
+    for idx, word in enumerate(words):
+        if "-" in word:
+            parts = word.split("-")
+            if len(parts) == 2 and parts[0] in _TENS_WORDS and parts[1] in _ONES_WORDS:
+                found.append((word, str(_TENS_WORDS[parts[0]] + _ONES_WORDS[parts[1]])))
+                continue
+        if word in _TENS_WORDS and idx + 1 < len(words) and words[idx + 1] in _ONES_WORDS:
+            found.append(
+                (f"{word} {words[idx + 1]}", str(_TENS_WORDS[word] + _ONES_WORDS[words[idx + 1]]))
+            )
+            continue
         if word in _NUMBER_WORDS:
+            if idx > 0 and words[idx - 1] in _TENS_WORDS and word in _ONES_WORDS:
+                continue
             found.append((word, _NUMBER_WORDS[word]))
     return found
 
 
-def _transcript_lexicon(
+def _absorb_chunk(
+    chunk: str,
+    raw_tokens: set[str],
+    stems: set[str],
+    numbers: set[str],
+    phrases: set[str],
+) -> None:
+    low = chunk.lower()
+    phrases.add(low)
+    for url in _URL_OR_DOMAIN_RE.findall(chunk):
+        raw_tokens.add(url.lower().rstrip(".,;:!?"))
+    for handle in _HANDLE_RE.findall(chunk):
+        raw_tokens.add(handle.lower())
+    for w in _WORD_RE.findall(chunk):
+        wl = w.lower()
+        raw_tokens.add(wl)
+        if wl.endswith("'s"):
+            raw_tokens.add(wl[:-2])
+        stems.add(_stem(wl))
+    for _, canon in _extract_numbers(chunk):
+        numbers.add(canon)
+
+
+def _utterance_lexicon(
     utterances: Sequence[TimelineUtterance],
-    allowed_names: Iterable[str] = (),
 ) -> tuple[set[str], set[str], set[str], set[str]]:
-    """Build ``(raw_lower_tokens, stemmed_tokens, number_values, phrase_texts)``."""
+    """Build lexicon strictly from spoken utterance text (excluding speaker/roster names)."""
     raw_tokens: set[str] = set()
     stems: set[str] = set()
     numbers: set[str] = set()
     phrases: set[str] = set()
-
-    def absorb(chunk: str) -> None:
-        low = chunk.lower()
-        phrases.add(low)
-        for url in _URL_OR_DOMAIN_RE.findall(chunk):
-            raw_tokens.add(url.lower().rstrip(".,;:!?"))
-        for handle in _HANDLE_RE.findall(chunk):
-            raw_tokens.add(handle.lower())
-        for w in _WORD_RE.findall(chunk):
-            wl = w.lower()
-            raw_tokens.add(wl)
-            if wl.endswith("'s"):
-                raw_tokens.add(wl[:-2])
-            stems.add(_stem(wl))
-        for _, canon in _extract_numbers(chunk):
-            numbers.add(canon)
-
     for u in utterances:
-        absorb(u.text)
+        _absorb_chunk(u.text, raw_tokens, stems, numbers, phrases)
+    return raw_tokens, stems, numbers, phrases
+
+
+def _roster_lexicon(
+    utterances: Sequence[TimelineUtterance],
+    allowed_names: Iterable[str] = (),
+) -> tuple[set[str], set[str], set[str]]:
+    """Build grounded name tokens/stems/phrases from speaker labels and episode/show roster."""
+    raw_tokens: set[str] = set()
+    stems: set[str] = set()
+    numbers: set[str] = set()
+    phrases: set[str] = set()
+    for u in utterances:
         if u.speaker:
-            absorb(u.speaker)
+            _absorb_chunk(u.speaker, raw_tokens, stems, numbers, phrases)
     for name in allowed_names:
         if name:
-            absorb(name)
-    return raw_tokens, stems, numbers, phrases
+            _absorb_chunk(name, raw_tokens, stems, numbers, phrases)
+    return raw_tokens, stems, phrases
 
 
 def _sentence_starts(text: str) -> set[int]:
@@ -552,7 +368,6 @@ def _extract_name_candidates(text: str) -> list[str]:
         words = span.split()
         is_start = m.start() in starts
         if len(words) >= 2:
-            # Drop leading sentence-start stop word ("The Acme Corp" -> "Acme Corp").
             if is_start and words[0].lower() in (_STOP_WORDS | _META_FRAMING_WORDS):
                 span = " ".join(words[1:])
                 words = span.split()
@@ -565,6 +380,10 @@ def _extract_name_candidates(text: str) -> list[str]:
     return candidates
 
 
+def _phrase_contains_word(phrase: str, needle: str) -> bool:
+    return re.search(rf"(?<![A-Za-z0-9]){re.escape(needle)}(?![A-Za-z0-9])", phrase) is not None
+
+
 def _is_name_supported(
     candidate: str,
     raw_tokens: set[str],
@@ -572,30 +391,31 @@ def _is_name_supported(
     phrases: set[str],
 ) -> bool:
     low = candidate.lower().rstrip(".,;:!?")
-    if low in raw_tokens or any(low in p for p in phrases):
+    if low in raw_tokens or any(_phrase_contains_word(p, low) for p in phrases):
         return True
-    if low.endswith("'s") and low[:-2] in raw_tokens:
+    base = low.removesuffix("'s")
+    if base != low and base in raw_tokens:
         return True
-    parts = [w.lower().rstrip("'s") for w in _WORD_RE.findall(candidate)]
+    parts = [w.lower().removesuffix("'s") for w in _WORD_RE.findall(candidate)]
     if not parts:
         return True
-    # Every substantive part of a multi-word proper noun must appear in the grounded lexicon.
     meaningful = [p for p in parts if p not in _STOP_WORDS]
     if not meaningful:
         return True
     return all(p in raw_tokens or _stem(p) in stems for p in meaningful)
 
 
-def _content_stems(text: str) -> list[tuple[str, str]]:
+def _content_stems(text: str, *, exclude_stems: set[str] | None = None) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     seen: set[str] = set()
+    skip = exclude_stems or set()
     for m in _WORD_RE.finditer(text):
         raw = m.group(0)
         low = raw.lower()
         if len(low) < 3 or low in _STOP_WORDS or low in _META_FRAMING_WORDS or low in _NUMBER_WORDS:
             continue
         st = _stem(low)
-        if st in _STOP_WORDS or st in _META_FRAMING_WORDS or st in seen:
+        if st in _STOP_WORDS or st in _META_FRAMING_WORDS or st in skip or st in seen:
             continue
         seen.add(st)
         out.append((raw, st))
@@ -620,12 +440,11 @@ def _check_text_against_window(
     require_local_numbers: bool = False,
 ) -> list[GroundingIssue]:
     issues: list[GroundingIssue] = []
-    local_raw, local_stems, local_nums, local_phrases = _transcript_lexicon(
-        local_utterances, allowed_names
-    )
-    ep_raw, ep_stems, ep_nums, ep_phrases = _transcript_lexicon(episode_utterances, allowed_names)
+    local_raw, local_stems, local_nums, local_phrases = _utterance_lexicon(local_utterances)
+    ep_raw, ep_stems, ep_nums, ep_phrases = _utterance_lexicon(episode_utterances)
+    roster_raw, roster_stems, roster_phrases = _roster_lexicon(episode_utterances, allowed_names)
 
-    # 1. Numbers
+    # 1. Numbers (strictly from spoken utterances, never roster names)
     allowed_nums = local_nums if require_local_numbers else (local_nums | ep_nums)
     seen_num: set[str] = set()
     for raw_num, canon in _extract_numbers(text, ignore_clocks=ignore_clocks):
@@ -641,10 +460,10 @@ def _check_text_against_window(
             )
         )
 
-    # 2. Proper names, domains, handles, acronyms
-    name_raw = local_raw if require_local_numbers else ep_raw
-    name_stems = local_stems if require_local_numbers else ep_stems
-    name_phrases = local_phrases if require_local_numbers else ep_phrases
+    # 2. Proper names, domains, handles, acronyms (spoken utterances + speaker/glossary roster)
+    name_raw = (local_raw if require_local_numbers else ep_raw) | roster_raw
+    name_stems = (local_stems if require_local_numbers else ep_stems) | roster_stems
+    name_phrases = (local_phrases if require_local_numbers else ep_phrases) | roster_phrases
     flagged_name_stems: set[str] = set()
     for cand in _extract_name_candidates(text):
         if _is_name_supported(cand, name_raw, name_stems, name_phrases):
@@ -660,8 +479,9 @@ def _check_text_against_window(
         for w in _WORD_RE.findall(cand):
             flagged_name_stems.add(_stem(w))
 
-    # 3. Local claim grounding (meaningful content word overlap)
-    content = _content_stems(text)
+    # 3. Local claim grounding: exclude roster-only names so mentioning Maya/show title alone cannot mask a fabricated claim.
+    roster_only_stems = roster_stems - local_stems
+    content = _content_stems(text, exclude_stems=roster_only_stems)
     if content:
         matched_local = [raw for raw, st in content if st in local_stems]
         missing_everywhere = [
@@ -670,7 +490,7 @@ def _check_text_against_window(
             if st not in local_stems and st not in ep_stems and st not in flagged_name_stems
         ]
         ratio = len(matched_local) / len(content)
-        if len(matched_local) == 0 or (len(content) >= 3 and ratio < 0.25 and missing_everywhere):
+        if len(matched_local) == 0 or (len(content) >= 3 and ratio < 0.35 and missing_everywhere):
             sample = ", ".join(missing_everywhere[:4] or [raw for raw, _ in content[:3]])
             issues.append(
                 GroundingIssue(
@@ -704,12 +524,17 @@ def check_bullet_grounding(
         ]
     max_end = max((u.end for u in utterances), default=0.0)
     upper = max(max_end, duration_sec or 0.0)
-    if not math.isfinite(at_sec) or at_sec < 0.0 or (upper > 0.0 and at_sec > upper + 1.0):
+    if (
+        isinstance(at_sec, bool)
+        or not math.isfinite(at_sec)
+        or at_sec < 0.0
+        or (upper > 0.0 and at_sec > upper + 1.0)
+    ):
         return [
             GroundingIssue(
                 kind="timestamp_out_of_range",
                 token=str(at_sec),
-                message=f"Timestamp {at_sec:.1f}s is outside the episode timeline (0-{upper:.1f}s).",
+                message=f"Timestamp {at_sec!r} is outside the episode timeline (0-{upper:.1f}s).",
             )
         ]
     local = _window_utterances(

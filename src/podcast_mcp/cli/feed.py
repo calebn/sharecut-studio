@@ -269,12 +269,28 @@ def feed_copy_propose_cmd(
     """Validate and save pending show-note bullets and/or approved-clip copy proposals."""
     payload: dict[str, Any] = {}
     if from_file is not None:
-        payload = json.loads(from_file.read_text(encoding="utf-8"))
-        if not isinstance(payload, dict):
-            raise typer.BadParameter("input file must contain a JSON object")
+        try:
+            raw_payload = json.loads(from_file.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise CodedValueError(
+                f"Cannot read JSON proposal file {from_file}: {exc}",
+                code="invalid_input_file",
+            ) from exc
+        if not isinstance(raw_payload, dict):
+            raise CodedValueError(
+                "input file must contain a JSON object",
+                code="invalid_input_file",
+            )
+        payload = raw_payload
+    show_notes = payload.get("show_notes")
+    clip_copy = payload.get("clip_copy")
+    if show_notes is not None and not isinstance(show_notes, list):
+        raise CodedValueError("'show_notes' must be a JSON list", code="invalid_input_file")
+    if clip_copy is not None and not isinstance(clip_copy, list):
+        raise CodedValueError("'clip_copy' must be a JSON list", code="invalid_input_file")
     data = GroundedCopyService(ProjectWorkspace.open(project)).propose(
-        show_notes=payload.get("show_notes"),
-        clip_copy=payload.get("clip_copy"),
+        show_notes=show_notes,
+        clip_copy=clip_copy,
         include_detected_callouts=include_callouts,
         replace_pending=replace_pending,
         author="person",

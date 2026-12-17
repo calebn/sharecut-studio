@@ -99,3 +99,34 @@ def test_cli_feed_copy_workflow(tmp_path: Path) -> None:
     res_reject = runner.invoke(app, ["feed", "copy", "reject", "-p", proj, ids[1]])
     assert res_reject.exit_code == 0, res_reject.output
     assert ids[1] in json.loads(res_reject.output)["rejected_ids"]
+
+
+def test_cli_feed_copy_propose_from_file_errors_are_clean_coded_errors(tmp_path: Path) -> None:
+    ws = _make_episode(tmp_path)
+    proj = str(ws.project.workspace_path())
+
+    missing = runner.invoke(
+        app,
+        ["feed", "copy", "propose", "-p", proj, "--from-file", str(tmp_path / "missing.json")],
+    )
+    assert missing.exit_code == 1
+    assert "Traceback" not in missing.output
+    assert "invalid_input_file" in missing.output
+
+    bad_json = tmp_path / "bad.json"
+    bad_json.write_text("{not json", encoding="utf-8")
+    res_bad = runner.invoke(
+        app, ["feed", "copy", "propose", "-p", proj, "--from-file", str(bad_json)]
+    )
+    assert res_bad.exit_code == 1
+    assert "Traceback" not in res_bad.output
+    assert "invalid_input_file" in res_bad.output
+
+    bad_shape = tmp_path / "bad_shape.json"
+    bad_shape.write_text(json.dumps({"show_notes": "not-a-list"}), encoding="utf-8")
+    res_shape = runner.invoke(
+        app, ["feed", "copy", "propose", "-p", proj, "--from-file", str(bad_shape)]
+    )
+    assert res_shape.exit_code == 1
+    assert "Traceback" not in res_shape.output
+    assert "invalid_input_file" in res_shape.output
