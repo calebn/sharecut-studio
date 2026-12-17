@@ -228,4 +228,165 @@ describe("useLiveApproval", () => {
       "Cleared live approval.",
     );
   });
+
+  it("isolates approval state across episode switches, ignores stale GETs after mutation, and latches pinned 409 links", async () => {
+    const { ApiError } = await import("../utils/apiError");
+    const epA = "/tmp/live-approval/ep-a/episode.sharecut";
+    const epB = "/tmp/live-approval/ep-b/episode.sharecut";
+    const proj = minimalProject({ tracks: [sampleTrack({ id: "host" })] });
+
+    // Episode A is approved on host.
+    useDawStore.getState().hydrate(epA, proj);
+    vi.mocked(api.getHostLiveApprovals).mockResolvedValueOnce({
+      status: "approved",
+      current_edit_head_id: "h1",
+      approved_count: 1,
+      changed_count: 0,
+      approvals: [
+        {
+          share_id: "s1",
+          reviewer_label: "Sam",
+          reviewer_role: "commenter",
+          status: "approved",
+          approved_edit_head_id: "h1",
+          approved_at: "2026-12-17T00:00:00Z",
+        },
+      ],
+    });
+    const hostHook = renderHook(() => useLiveApproval(false));
+    await vi.waitFor(() => expect(hostHook.result.current?.kind).toBe("host"));
+
+    // Switch directly to Episode B whose GET fails (5xx): Episode A's bar must NEVER leak.
+    vi.mocked(api.getHostLiveApprovals).mockRejectedValueOnce(
+      new Error("500 internal error"),
+    );
+    act(() => {
+      useDawStore.getState().hydrate(epB, proj);
+    });
+    expect(hostHook.result.current).toBeNull();
+    await vi.waitFor(() =>
+      expect(api.getHostLiveApprovals).toHaveBeenCalledTimes(2),
+    );
+    expect(hostHook.result.current).toBeNull();
+    hostHook.unmount();
+
+    // Slow GET started before onApprove must not overwrite the newer mutation state.
+    const key = shareProjectKey("race-tok");
+    rememberFrozenReview("race-tok", false);
+    useDawStore
+      .getState()
+      .hydrate(key, proj, "comment", [
+        "play",
+        "view",
+        "comment",
+        "reply",
+        "action",
+        "suggest",
+      ]);
+
+    let resolveSlowGet!: (v: api.GuestLiveApprovalResponse) => void;
+    vi.mocked(api.getGuestLiveApproval)
+      .mockResolvedValueOnce({
+        status: "none",
+        can_approve: true,
+        reviewer_role: "commenter",
+        reviewer_label: null,
+        approved_edit_head_id: null,
+        approved_at: null,
+        current_edit_head_id: "h1",
+      })
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSlowGet = resolve;
+          }),
+      );
+    vi.mocked(api.approveGuestLiveReview).mockResolvedValueOnce({
+      status: "approved",
+      can_approve: true,
+      reviewer_role: "commenter",
+      reviewer_label: "Sam",
+      approved_edit_head_id: "h1",
+      approved_at: "2026-12-17T00:00:00Z",
+      current_edit_head_id: "h1",
+    });
+
+    const raceHook = renderHook(() => useLiveApproval(true));
+    await vi.waitFor(() =>
+      expect(raceHook.result.current?.status).toBe("none"),
+    );
+    // Start a slow background GET via WS event, then approve before the GET settles.
+    act(() => noteLiveApprovalChanged(key));
+    await vi.waitFor(() =>
+      expect(api.getGuestLiveApproval).toHaveBeenCalledTimes(2),
+    );
+    act(() => {
+      if (raceHook.result.current?.kind === "guest") {
+        raceHook.result.current.onApprove();
+      }
+    });
+    await vi.waitFor(() =>
+      expect(raceHook.result.current?.status).toBe("approved"),
+    );
+    // Now resolve the older GET with status="none" -> must be ignored!
+    await act(async () => {
+      resolveSlowGet({
+        status: "none",
+        can_approve: true,
+        reviewer_role: "commenter",
+        reviewer_label: null,
+        approved_edit_head_id: null,
+        approved_at: null,
+        current_edit_head_id: "h1",
+      });
+      await Promise.resolve();
+    });
+    expect(raceHook.result.current?.status).toBe("approved");
+    raceHook.unmount();
+
+    // Pinned Editor link (frozenReview=false, 409 live_approval_pinned_link) latches and stops polling on edits.
+    vi.mocked(api.getGuestLiveApproval).mockClear();
+    const pinnedEditorKey = shareProjectKey("pinned-ed");
+    rememberFrozenReview("pinned-ed", false);
+    useDawStore
+      .getState()
+      .hydrate(pinnedEditorKey, proj, "edit", [
+        "play",
+        "view",
+        "comment",
+        "reply",
+        "action",
+        "suggest",
+        "edit",
+      ]);
+    vi.mocked(api.getGuestLiveApproval).mockRejectedValueOnce(
+      new ApiError(
+        "Pinned links do not support live approval.",
+        "live_approval_pinned_link",
+        409,
+      ),
+    );
+    const pinHook = renderHook(() => useLiveApproval(true));
+    await vi.waitFor(() =>
+      expect(api.getGuestLiveApproval).toHaveBeenCalledTimes(1),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(pinHook.result.current).toBeNull();
+    // Simulate a project edit (track gain change) -> must NOT re-poll 409.
+    act(() => {
+      useDawStore.getState().hydrate(
+        pinnedEditorKey,
+        minimalProject({
+          tracks: [sampleTrack({ id: "host", gain_db: 2 })],
+        }),
+        "edit",
+        ["play", "view", "comment", "reply", "action", "suggest", "edit"],
+      );
+    });
+    await Promise.resolve();
+    expect(api.getGuestLiveApproval).toHaveBeenCalledTimes(1);
+    pinHook.unmount();
+  });
 });

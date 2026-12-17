@@ -628,7 +628,7 @@ Timeline comments from `review.comments[]` (session clock). Always-on pins/range
 
 When an episode has an unpinned live review link (or the host has any recorded live guest approvals), Review renders `LiveApprovalBar` above the Queue region (`gui/web/src/system/LiveApprovalBar.tsx`, backed by `useLiveApproval` and `GET/POST/DELETE /api/review/{token}/approval` or `GET/DELETE /api/review-approvals`):
 
-- **Live Commenter / Editor guest:** Sees 1-tap **Approve** (`not_approved`), **Approved** with **Withdraw** (`approved`), or **Changed since approved** with **Re-approve** and **Withdraw** (`changed_since_approved`). Audio edits flip `approved` to `changed_since_approved` immediately and Undo restores `approved`; comments, show notes, chapters, and track label renames keep approval intact.
+- **Live Commenter / Editor guest:** Sees 1-tap **Approve episode** (`none`), **Approved** with **Withdraw** (`approved`), or **Changed since approved** with **Re-approve episode** and **Withdraw** (`changed_since_approved`). Audio edits flip `approved` to `changed_since_approved` immediately and Undo restores `approved`; comments, show notes, chapters, and track label renames keep approval intact.
 - **Live Viewer guest:** Sees read-only approval status when approved or changed since approved, with no write button (`can_approve=false`).
 - **Pinned / Listen links:** Hidden (live approval applies only to unpinned review links).
 - **Host:** Sees a compact summary of live approvals across active links (`Approved` or `Changed since approved`) with a **Clear** action per entry or for all approvals. Approval never blocks host edits or delivery.
