@@ -66,7 +66,6 @@ def _make_workspace(tmp_path: Path) -> ProjectWorkspace:
                     source_start=0.0,
                     source_end=60.0,
                     timeline_start=0.0,
-                    timeline_end=60.0,
                 )
             )
             proj.timeline.duration_sec = 60.0
