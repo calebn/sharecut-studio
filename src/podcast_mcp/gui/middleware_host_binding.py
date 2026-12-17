@@ -47,6 +47,7 @@ _PROTECTED_PREFIXES = (
     "/api/session",
     "/api/comments",
     "/api/shares",
+    "/api/review-approvals",
     "/api/record",
     "/api/feed",
     "/api/speaker",

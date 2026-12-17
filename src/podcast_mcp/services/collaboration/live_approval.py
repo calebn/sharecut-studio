@@ -20,7 +20,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal, TypedDict
 
 from podcast_mcp.engines.mute_regions import IgnoredWordRegions, mute_regions_payload
 from podcast_mcp.models import EpisodeProject
@@ -59,6 +59,38 @@ from podcast_mcp.util.sqlite_tx import immediate_transaction
 from podcast_mcp.util.workspace_admission import WorkspaceRef, project_ref
 
 ApprovalStatus = Literal["none", "approved", "changed_since_approved"]
+
+
+class LiveApprovalItem(TypedDict):
+    share_id: str
+    reviewer_label: str
+    reviewer_role: str
+    status: Literal["approved", "changed_since_approved"]
+    approved_edit_head_id: str
+    approved_at: str
+
+
+class HostLiveApprovalResult(TypedDict):
+    status: ApprovalStatus
+    current_edit_head_id: str
+    approved_count: int
+    changed_count: int
+    approvals: list[LiveApprovalItem]
+
+
+class HostLiveApprovalClearResult(HostLiveApprovalResult):
+    cleared: int
+
+
+class GuestLiveApprovalResult(TypedDict):
+    status: ApprovalStatus
+    can_approve: bool
+    reviewer_role: str
+    reviewer_label: str | None
+    approved_edit_head_id: str | None
+    approved_at: str | None
+    current_edit_head_id: str
+
 
 REVIEW_APPROVAL_CHANGED_EVENT = "ReviewApprovalChanged"
 
@@ -348,7 +380,7 @@ def _row_status(
     return "changed_since_approved"
 
 
-def _row_payload(row: StoredApprovalRow, current_digest: str) -> dict[str, Any]:
+def _row_payload(row: StoredApprovalRow, current_digest: str) -> LiveApprovalItem:
     return {
         "share_id": row.share_id,
         "reviewer_label": row.reviewer_label,
@@ -362,7 +394,7 @@ def _row_payload(row: StoredApprovalRow, current_digest: str) -> dict[str, Any]:
 @contextmanager
 def _open_live_review_share(
     token: str, *, require_write: bool
-) -> Iterator[tuple[Mapping[str, Any], ProjectWorkspace, ReviewRole, str, WorkspaceRef]]:
+) -> Iterator[tuple[Mapping[str, object], ProjectWorkspace, ReviewRole, str, WorkspaceRef]]:
     """Validate live-review approval authz and fence the workspace against moves."""
     try:
         with admitted_share_workspace(token, kind=SHARE_KIND_REVIEW) as admitted:
@@ -445,7 +477,7 @@ class LiveApprovalService:
         return hashlib.sha256(payload).hexdigest()
 
     @staticmethod
-    def host_status(ws: ProjectWorkspace) -> dict[str, Any]:
+    def host_status(ws: ProjectWorkspace) -> HostLiveApprovalResult:
         project = ws.project
         current_head = project.history.edit_head_id()
         current_digest = episode_audio_digest(project)
@@ -473,20 +505,27 @@ class LiveApprovalService:
         }
 
     @staticmethod
-    def host_clear(ws: ProjectWorkspace, *, share_id: str | None = None) -> dict[str, Any]:
+    def host_clear(
+        ws: ProjectWorkspace, *, share_id: str | None = None
+    ) -> HostLiveApprovalClearResult:
         target = (share_id or "").strip() or None
         now = datetime.now(UTC).isoformat()
         store = _store_for(ws.project, create=False)
         cleared = store.revoke(share_id=target, revoked_at=now) if store is not None else 0
         if cleared > 0:
             _publish_approval_changed(ws, at=now)
+        status = LiveApprovalService.host_status(ws)
         return {
-            **LiveApprovalService.host_status(ws),
+            "status": status["status"],
+            "current_edit_head_id": status["current_edit_head_id"],
+            "approved_count": status["approved_count"],
+            "changed_count": status["changed_count"],
+            "approvals": status["approvals"],
             "cleared": cleared,
         }
 
     @staticmethod
-    def guest_status(token: str) -> dict[str, Any]:
+    def guest_status(token: str) -> GuestLiveApprovalResult:
         with _open_live_review_share(token, require_write=False) as (
             _row,
             ws,
@@ -550,7 +589,7 @@ class LiveApprovalService:
             }
 
     @staticmethod
-    def guest_approve(token: str, *, reviewer_name: str = "") -> dict[str, Any]:
+    def guest_approve(token: str, *, reviewer_name: str = "") -> GuestLiveApprovalResult:
         with _open_live_review_share(token, require_write=True) as (
             _row,
             ws,
@@ -585,7 +624,7 @@ class LiveApprovalService:
             }
 
     @staticmethod
-    def guest_clear(token: str) -> dict[str, Any]:
+    def guest_clear(token: str) -> GuestLiveApprovalResult:
         with _open_live_review_share(token, require_write=True) as (
             _row,
             ws,
