@@ -593,12 +593,15 @@ rewrite that preserves all four stat fields is not detected by this check.
 
 `audio_basis` (`engines/audio_basis.py`) is a second, looser fingerprint of what a listener
 hears. It digests `track_audio_payload(..., stable=True)` of every audible track plus the mix
-gains and mutes. The stable payload leaves out the render and mix revisions, edit ids, device,
+gains, mutes and the premix peak ceiling. The stable payload leaves out the render revision, edit ids, device,
 inode, ctime, mtime and absolute paths. It names media by `source_id`, workspace-relative
 path, size and `media_content_digest` (SHA-256 over the size and three 1 MiB windows: start,
-middle and end, or the whole file when it is smaller; cached by path, size and mtime). Derived
+middle and end, or the whole file at 3 MiB or less; cached by path, size and mtime). An edit
+that keeps the size and falls between the windows is not seen, and neither is a same-size,
+same-mtime rewrite within one process. Derived
 files (de-bleed, gate fill, bleed Restore media, a hole's room-tone bed) are named the same
-way. A `cp -a` copy, a touch, a moved project folder or an app update keeps the basis. A clip
+way. A `cp -a` copy, a touch (a gate-filled track loses its fill when its media stamp no longer
+matches the fill's, as a render does), a moved project folder or an app update keeps the basis. A clip
 cut, move, trim, fade or gain, a music-bed gain or move, an FX change, a mute or a fader move
 changes it, and an undo returns the same value. Chapters and comments do not enter it. Stem
 hashes still use `track_render_hash`, which `track_audio_payload(..., stable=False)` keeps
