@@ -504,6 +504,53 @@ test.describe("host phone", () => {
       );
     }
   });
+
+  test("390x844: at the peek detent the composer input and Post stay visible inside the sheet and above the dock", async ({
+    browser,
+  }: {
+    browser: Browser;
+  }) => {
+    test.slow();
+    await inRoom(
+      browser,
+      { host: phoneAt(390, 844), guest: LAPTOP },
+      async ({ host, guest, projectPath, room }) => {
+        await joinAsGuest(guest, room.guest.token, "Ava");
+        await ensureHostRecordCommand(host, projectPath, "Start", "recording");
+        await peek(host).tap();
+        await expect(panel(host)).toBeVisible();
+        await setDetent(host, "peek");
+        await expectRestsOnDock(host);
+
+        const input = panel(host).getByRole("textbox", {
+          name: "Add a comment",
+        });
+        const post = panel(host).getByRole("button", { name: "Post" });
+        await expect(input).toBeVisible();
+        await expect(post).toBeVisible();
+
+        const sheetBox = await panel(host).boundingBox();
+        const dockBox = await dock(host).boundingBox();
+        const viewport = host.viewportSize();
+        expect(sheetBox).not.toBeNull();
+        expect(dockBox).not.toBeNull();
+        expect(viewport).not.toBeNull();
+        for (const box of [
+          await input.boundingBox(),
+          await post.boundingBox(),
+        ]) {
+          expect(box).not.toBeNull();
+          expect(box!.y).toBeGreaterThanOrEqual(sheetBox!.y);
+          expect(box!.y + box!.height).toBeLessThanOrEqual(
+            sheetBox!.y + sheetBox!.height,
+          );
+          expect(box!.x).toBeGreaterThanOrEqual(0);
+          expect(box!.x + box!.width).toBeLessThanOrEqual(viewport!.width);
+          expect(box!.y + box!.height).toBeLessThanOrEqual(dockBox!.y + 1);
+        }
+      },
+    );
+  });
 });
 
 test.describe("guest phone", () => {

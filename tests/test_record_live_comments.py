@@ -881,3 +881,27 @@ def test_room_comment_rows_keep_unlanded_and_cap_landed(monkeypatch: pytest.Monk
     ]
     kept = live_comments._room_comment_rows(rows)
     assert [r["comment_id"] for r in kept] == ["b", "c", "d", "e"]
+
+
+def test_snapshot_comments_carry_monotonic_created_ns(minimal_project, sample_wav) -> None:
+    _isolate()
+    ws = _seed(minimal_project, sample_wav)
+    room = ShareService(ws).create_record_room()
+    svc, guest = _consent_room(ws, room)
+    svc.submit(_cmd("Start"), now_wall_ms=0)
+    # Two comments at the exact same recording_ms; created_ns breaks the tie in creation order.
+    for cid, body in (("first", "First"), ("second", "Second")):
+        svc.submit(
+            _cmd(
+                "Comment",
+                pid=guest,
+                role="guest",
+                payload=_comment_payload(cid, body=body, pressed=5_000),
+            ),
+            now_wall_ms=10_000,
+            capabilities=["join", "monitor", "comment"],
+        )
+    comments = svc.snapshot()["comments"]
+    assert [c["id"] for c in comments] == ["live-first", "live-second"]
+    assert all(isinstance(c["created_ns"], int) and c["created_ns"] > 0 for c in comments)
+    assert comments[0]["created_ns"] < comments[1]["created_ns"]

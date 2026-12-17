@@ -1,4 +1,4 @@
-import type { NoteItem } from "../system/notesRailModel";
+import type { NoteAuthor, NoteItem } from "../system/notesRailModel";
 import { clockText } from "../system/roomPhase";
 import { MARKER_BODY } from "./liveCommentQueue";
 import type { RecordSnapshot } from "./types";
@@ -10,10 +10,14 @@ export function noteItems(
   if (!snapshot) {
     return [];
   }
-  const byId = new Map(
+  const byId = new Map<string, NoteAuthor>(
     snapshot.participants.map((person, index) => [
       person.participant_id,
-      { name: person.display_name, colorIndex: index },
+      {
+        id: person.participant_id,
+        name: person.display_name,
+        colorIndex: index,
+      },
     ]),
   );
   const comments = snapshot.comments ?? [];
@@ -23,25 +27,29 @@ export function noteItems(
     snapshot.take_index > 0 ||
     new Set(comments.map((comment) => comment.take_index)).size > 1;
   return comments.map((comment) => {
-    const marker = comment.body === MARKER_BODY;
-    const item: NoteItem = {
+    const base = {
       id: comment.id,
-      kind: marker ? "marker" : "note",
-      author: byId.get(comment.author) ?? { name: comment.author },
+      author: byId.get(comment.author) ?? {
+        id: comment.author,
+        name: comment.author,
+      },
       time: clockText(comment.recording_ms / 1000),
+      ...(severalTakes ? { take: comment.take_index + 1 } : {}),
+      ...(typeof comment.created_ns === "number"
+        ? { seq: comment.created_ns }
+        : {}),
     };
-    if (severalTakes) {
-      item.take = comment.take_index + 1;
+    if (comment.body === MARKER_BODY) {
+      return { ...base, kind: "marker" };
     }
-    if (!marker) {
-      if (selfId !== undefined) {
-        item.mine = comment.author === selfId;
-      }
-      item.text = comment.body;
-      item.visibility =
+    return {
+      ...base,
+      kind: "note",
+      ...(selfId !== undefined ? { mine: comment.author === selfId } : {}),
+      text: comment.body,
+      visibility:
         comment.visibility ??
-        (snapshot.guests_see_notes === true ? "everyone" : "hosts");
-    }
-    return item;
+        (snapshot.guests_see_notes === true ? "everyone" : "hosts"),
+    };
   });
 }

@@ -62,7 +62,7 @@ function Devices(args: DeviceSheetProps) {
         phase={{ kind: "waiting", host: "Maya" }}
         viewerWidth={args.viewerWidth === "phone" ? "phone" : "desktop"}
         notes={[]}
-        selfName="Anneke"
+        selfId="p_anneke"
         onSendNote={fn()}
       />
       <DeviceSheet

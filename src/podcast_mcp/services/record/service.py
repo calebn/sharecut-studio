@@ -738,6 +738,7 @@ class RecordSessionService(LeaveGrace, leaves=_LEAVES):
                 "take_index": row["take_index"],
                 "recording_ms": row["recording_ms"],
                 "pressed_wall_ms": row["pressed_wall_ms"],
+                "created_ns": int(row["created_ns"]),
                 "author": row["author"],
                 "body": row["body"],
                 "landed": row["landed_ns"] is not None,

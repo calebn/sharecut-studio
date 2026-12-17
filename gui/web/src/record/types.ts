@@ -5,7 +5,10 @@ import { SAVE_STATE_COPY } from "./saveStatus";
 export type { LiveComment } from "./liveCommentQueue";
 
 /** A live comment as the room lists it, saved takes' comments included (#5637). */
-export type RoomComment = LiveComment & { landed?: boolean };
+export type RoomComment = LiveComment & {
+  landed?: boolean;
+  created_ns?: number;
+};
 
 export type RecordRole = "host" | "guest" | "producer";
 export type RecordRoomState = "lobby" | "recording" | "paused" | "stopped";

@@ -689,8 +689,8 @@ describe("noteItems", () => {
         ],
       }),
     );
-    expect(items[0]?.author).toEqual({ name: "Bo", colorIndex: 2 });
-    expect(items[1]?.author).toEqual({ name: "gone" });
+    expect(items[0]?.author).toEqual({ id: "b", name: "Bo", colorIndex: 2 });
+    expect(items[1]?.author).toEqual({ id: "gone", name: "gone" });
   });
 
   it("maps markers and notes onto the recording clock", () => {
@@ -721,13 +721,13 @@ describe("noteItems", () => {
       {
         id: "1",
         kind: "marker",
-        author: { name: "Bo", colorIndex: 1 },
+        author: { id: "p_g", name: "Bo", colorIndex: 1 },
         time: "12:04",
       },
       {
         id: "2",
         kind: "note",
-        author: { name: "Hana", colorIndex: 0 },
+        author: { id: "p_host", name: "Hana", colorIndex: 0 },
         time: "0:05",
         text: "Retake this",
         visibility: "hosts",

@@ -64,7 +64,7 @@ function Join({ phase, roomWidth = "desktop", ...args }: StoryArgs) {
         phase={phase}
         viewerWidth={roomWidth}
         notes={[]}
-        selfName=""
+        selfId=""
         onSendNote={fn()}
       />
       <JoinSheet

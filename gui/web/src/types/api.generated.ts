@@ -2156,6 +2156,7 @@ export interface RecordLiveCommentResponse {
   take_index: number;
   recording_ms: number;
   pressed_wall_ms: number;
+  created_ns?: number;
   author: string;
   body: string;
   landed?: boolean;

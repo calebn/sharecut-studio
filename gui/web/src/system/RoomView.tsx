@@ -87,8 +87,8 @@ export type RoomViewProps = {
   /** Owned by the caller so a remount keeps what the host has seen. Phone only; absent counts nothing. */
   unreadStore?: UnreadStore;
   notes: NoteItem[];
-  /** The viewer's own name, so a guest keeps their own comments. */
-  selfName: string;
+  /** The viewer's own participant id, so a guest keeps their own comments. */
+  selfId: string;
   /** `false` keeps the draft: the comment could not be sent (say, the take just ended). */
   onSendNote: (note: NoteDraft) => boolean | void;
   unreadNotes?: number;
@@ -207,7 +207,7 @@ export function RoomView({
   collapseNotesInTake = false,
   unreadStore,
   notes,
-  selfName,
+  selfId,
   onSendNote,
   unreadNotes = 0,
   onInvite,
@@ -313,7 +313,7 @@ export function RoomView({
     invite: onInvite !== undefined,
     canRecord: onStartTake !== undefined && onStopTake !== undefined,
     notes,
-    selfName,
+    selfId,
     device,
   });
   useFrameAlertList(alertsInFrame ? roomAlertItems(model.alerts) : []);
@@ -360,7 +360,7 @@ export function RoomView({
   useRoomSheetFloor(rootRef, commentsSheetOpen, embedded);
   const unread = useUnreadNotes({
     notes,
-    selfName,
+    selfId,
     loading,
     sheetOpen: model.sheetOpen,
     commentsShowing:
@@ -375,7 +375,7 @@ export function RoomView({
     <NotesRail
       items={notes}
       viewer={seat}
-      selfName={selfName}
+      selfId={selfId}
       draft={draft}
       onDraftChange={setDraft}
       draftTime={draftTime}

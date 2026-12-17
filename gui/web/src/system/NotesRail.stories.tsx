@@ -15,13 +15,13 @@ import { Sheet } from "./Sheet";
 const MARKER_ROSA: NoteItem = {
   id: "m1",
   kind: "marker",
-  author: { name: "Rosa Diaz", colorIndex: 2 },
+  author: { id: "p_rosa", name: "Rosa Diaz", colorIndex: 2 },
   time: "12:01",
 };
 const NOTE_MAYA: NoteItem = {
   id: "n1",
   kind: "note",
-  author: { name: "Maya Chen", colorIndex: 0 },
+  author: { id: "p_maya", name: "Maya Chen", colorIndex: 0 },
   text: "Jon's mic drops out here.",
   time: "12:02",
   visibility: "everyone",
@@ -29,7 +29,7 @@ const NOTE_MAYA: NoteItem = {
 const NOTE_ROSA: NoteItem = {
   id: "n2",
   kind: "note",
-  author: { name: "Rosa Diaz", colorIndex: 2 },
+  author: { id: "p_rosa", name: "Rosa Diaz", colorIndex: 2 },
   text: "Can we keep the laugh in this take?",
   time: "12:04",
   visibility: "everyone",
@@ -37,13 +37,13 @@ const NOTE_ROSA: NoteItem = {
 const MARKER_MAYA: NoteItem = {
   id: "m2",
   kind: "marker",
-  author: { name: "Maya Chen", colorIndex: 0 },
+  author: { id: "p_maya", name: "Maya Chen", colorIndex: 0 },
   time: "12:09",
 };
 const SESSION_MAYA: NoteItem = {
   id: "n3",
   kind: "note",
-  author: { name: "Maya Chen", colorIndex: 0 },
+  author: { id: "p_maya", name: "Maya Chen", colorIndex: 0 },
   text: "Start with the cold open, then the interview.",
   time: null,
   visibility: "everyone",
@@ -51,7 +51,7 @@ const SESSION_MAYA: NoteItem = {
 const PRIVATE_ROSA: NoteItem = {
   id: "n4",
   kind: "note",
-  author: { name: "Rosa Diaz", colorIndex: 2 },
+  author: { id: "p_rosa", name: "Rosa Diaz", colorIndex: 2 },
   text: "Jon's level is low, lift him before the break.",
   time: "12:06",
   visibility: "hosts",
@@ -72,7 +72,7 @@ const meta: Meta<typeof NotesRail> = {
   args: {
     items: [],
     viewer: "host",
-    selfName: "Maya Chen",
+    selfId: "p_maya",
     draft: "",
     onDraftChange: fn(),
     draftTime: null,
@@ -96,7 +96,7 @@ const meta: Meta<typeof NotesRail> = {
       ...viewportStoryParameters.docs,
       description: {
         component:
-          'The Comments rail: a 320 px column in the Record room. Markers and comments are one chronological list of QueueRow comment rows (the same row Review uses, so a comment looks the same before and after it lands). A marker reads "Marker" with the comment-pin glyph; a comment shows its text, clamped to one line with the full text as its title. A session-level comment has no time chip. A hosts-only comment carries a lock. The composer is one field with the time chip at its left (clear it to make a session comment) and the post arrow inside: Enter posts, Shift+Enter starts a new line. The field grows with a comment that wraps, up to six lines, then scrolls; the chip and the arrow stay on its last line. Post is off until the draft has words, and says why. The "Everyone" toggle appears for host and producers only; guests see markers, everyone-comments and their own.\n\n**Motion.** None in this slice. The new row settling into the list and the post arrow come later.',
+          'The Comments rail: a 320 px column in the Record room. Markers and comments are one chronological list of QueueRow comment rows (the same row Review uses, so a comment looks the same before and after it lands). A marker reads "Marker" with the comment-pin glyph; a comment shows its text, clamped to one line with the full text as its title. A session-level comment has no time chip. A hosts-only comment carries a lock. The composer is one field with the time chip at its left (clear it to make a session comment) and the post arrow inside: Enter posts, Shift+Enter starts a new line. The field grows with a comment that wraps, up to six lines, then scrolls; the chip and the arrow stay on its last line. Post is off until the draft has words, and says why. The "Everyone" toggle appears for host and producers only; text notes default to host and producers only unless the room setting or per-note toggle widens them, while markers and a guest\'s own notes always stay visible.\n\n**Motion.** None in this slice. The new row settling into the list and the post arrow come later.',
       },
     },
   },
@@ -114,7 +114,7 @@ function LiveRail({
   draft,
   draftTime,
   everyone,
-  selfName,
+  selfId,
   onSend,
   onEveryoneChange,
   ...rest
@@ -126,7 +126,7 @@ function LiveRail({
   return (
     <NotesRail
       {...rest}
-      selfName={selfName}
+      selfId={selfId}
       items={list}
       draft={text}
       onDraftChange={setText}
@@ -148,7 +148,11 @@ function LiveRail({
           {
             id: `sent-${prev.length + 1}`,
             kind: "note",
-            author: { name: selfName, colorIndex: 0 },
+            author: {
+              id: selfId,
+              name: selfId === "p_rosa" ? "Rosa Diaz" : "Maya Chen",
+              colorIndex: 0,
+            },
             text: note.text,
             time: note.time,
             visibility: note.everyone ? "everyone" : "hosts",
@@ -329,18 +333,28 @@ export const PrivateToHost: Story = {
 };
 
 export const GuestViewerSettingOff: Story = {
-  args: { items: [MARKER_ROSA, NOTE_MAYA], viewer: "guest" },
+  args: {
+    items: [MARKER_ROSA, { ...NOTE_MAYA, visibility: "hosts" }, PRIVATE_ROSA],
+    viewer: "guest",
+    selfId: "p_maya",
+  },
   render: (args) => <LiveRail {...args} />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(
       canvas.getByRole("button", { name: /Jon's mic drops out here/ }),
     ).toBeVisible();
+    await expect(canvas.getByRole("button", { name: /Marker/ })).toBeVisible();
+    await expect(canvas.queryByText(/Jon's level is low/)).toBeNull();
   },
 };
 
 export const GuestViewerSettingOn: Story = {
-  args: { items: [MARKER_ROSA, NOTE_MAYA, NOTE_ROSA], viewer: "guest" },
+  args: {
+    items: [MARKER_ROSA, NOTE_MAYA, NOTE_ROSA, PRIVATE_ROSA],
+    viewer: "guest",
+    selfId: "p_maya",
+  },
   render: (args) => <LiveRail {...args} />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
@@ -352,6 +366,7 @@ export const GuestViewerSettingOn: Story = {
         name: /Can we keep the laugh in this take/,
       }),
     ).toBeVisible();
+    await expect(canvas.queryByText(/Jon's level is low/)).toBeNull();
   },
 };
 

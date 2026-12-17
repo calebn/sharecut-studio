@@ -81,7 +81,7 @@ for (const count of [2, 4]) {
                 viewerWidth="desktop"
                 people={[...others.slice(0, count - 1), me]}
                 notes={[]}
-                selfName="Ava"
+                selfId="p_ava"
                 defaultNotesOpen={railOpen}
                 onSelfPress={devices}
                 onSendNote={send}

@@ -86,7 +86,7 @@ async function openCommentsSheet(width: number, height: number) {
       people: [ME, GUEST],
       phase: { kind: "live", take: 1, clockSec: 60 },
       notes: [],
-      selfName: "Maya",
+      selfId: "p_host",
       lookingIn: 0,
       defaultNotesOpen: false,
       collapseNotesInTake: true,

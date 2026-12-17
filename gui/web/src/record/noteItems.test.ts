@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { sortNotes } from "../system/notesRailModel";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
 import { noteItems } from "./noteItems";
 
@@ -129,24 +130,68 @@ describe("noteItems visibility", () => {
         row("m", "Marker", "hosts"),
       ],
     });
-    expect(noteItems(offSnap, "p_host").map((i) => i.visibility)).toEqual([
-      "everyone",
-      "hosts",
-      "hosts",
-      "hosts",
-      undefined,
-    ]);
+    expect(
+      noteItems(offSnap, "p_host").map((i) =>
+        i.kind === "note" ? i.visibility : undefined,
+      ),
+    ).toEqual(["everyone", "hosts", "hosts", "hosts", undefined]);
 
     const onSnap = recordSnapshot({
       ...offSnap,
       guests_see_notes: true,
     });
-    expect(noteItems(onSnap, "p_host").map((i) => i.visibility)).toEqual([
-      "everyone",
-      "hosts",
-      "everyone",
-      "everyone",
-      undefined,
+    expect(
+      noteItems(onSnap, "p_host").map((i) =>
+        i.kind === "note" ? i.visibility : undefined,
+      ),
+    ).toEqual(["everyone", "hosts", "everyone", "everyone", undefined]);
+  });
+});
+
+describe("noteItems author.id and created_ns seq", () => {
+  it("populates author.id from participant_id or fallback author string and maps created_ns to seq", () => {
+    const items = noteItems(
+      recordSnapshot({
+        participants: [host, guest],
+        comments: [
+          { ...comment("1", "p_host", "First"), created_ns: 100 },
+          { ...comment("2", "gone", "Fallback"), created_ns: 200 },
+          { ...comment("3", "p_g", "Marker"), created_ns: 300 },
+        ],
+      }),
+      "p_host",
+    );
+    expect(items.map((item) => item.author)).toEqual([
+      { id: "p_host", name: "Hana", colorIndex: 0 },
+      { id: "gone", name: "gone" },
+      { id: "p_g", name: "Bo", colorIndex: 1 },
     ]);
+    expect(items.map((item) => item.seq)).toEqual([100, 200, 300]);
+  });
+
+  it("sorts shuffled equal-time comments deterministically by created_ns", () => {
+    const items = noteItems(
+      recordSnapshot({
+        participants: [host, guest],
+        comments: [
+          {
+            ...comment("c", "p_g", "Third"),
+            recording_ms: 5000,
+            created_ns: 30,
+          },
+          {
+            ...comment("a", "p_host", "First"),
+            recording_ms: 5000,
+            created_ns: 10,
+          },
+          {
+            ...comment("b", "p_g", "Second"),
+            recording_ms: 5000,
+            created_ns: 20,
+          },
+        ],
+      }),
+    );
+    expect(sortNotes(items).map((item) => item.id)).toEqual(["a", "b", "c"]);
   });
 });

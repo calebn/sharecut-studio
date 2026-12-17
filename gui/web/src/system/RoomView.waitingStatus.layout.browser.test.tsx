@@ -45,7 +45,7 @@ it.each([
           ]}
           lookingIn={0}
           notes={[]}
-          selfName="Ava"
+          selfId="p_ava"
           onSendNote={() => {}}
           onSelfPress={devices}
           onLeave={leave}

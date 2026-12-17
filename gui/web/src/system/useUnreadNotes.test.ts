@@ -1,22 +1,25 @@
 import { act, renderHook } from "@testing-library/react";
 import { StrictMode } from "react";
 import { describe, expect, it } from "vitest";
-import type { NoteItem } from "./notesRailModel";
+import type { MarkerNoteItem, TextNoteItem } from "./notesRailModel";
 import { UnreadStore, useUnreadNotes } from "./useUnreadNotes";
 
-const note = (id: string, over: Partial<NoteItem> = {}): NoteItem => ({
+const note = (id: string, over: Partial<TextNoteItem> = {}): TextNoteItem => ({
   id,
   kind: "note",
-  author: { name: "Ava" },
+  author: { id: "p_ava", name: "Ava" },
   text: `text ${id}`,
   time: "0:01",
   visibility: "everyone",
   ...over,
 });
-const marker = (id: string, name = "Ava"): NoteItem => ({
+const marker = (
+  id: string,
+  author: MarkerNoteItem["author"] = { id: "p_ava", name: "Ava" },
+): MarkerNoteItem => ({
   id,
   kind: "marker",
-  author: { name },
+  author,
   time: "0:01",
 });
 const fresh = (): UnreadStore => new UnreadStore();
@@ -24,7 +27,7 @@ const fresh = (): UnreadStore => new UnreadStore();
 type Args = Parameters<typeof useUnreadNotes>[0];
 const base = (over: Partial<Args> = {}): Args => ({
   notes: [],
-  selfName: "Maya",
+  selfId: "p_maya",
   loading: false,
   sheetOpen: false,
   commentsShowing: false,
@@ -75,36 +78,50 @@ describe("useUnreadNotes", () => {
   it("does not pulse again for a rerender that adds nothing", () => {
     const view = harness({ notes: [] });
     view.update({ notes: [note("1")] });
-    view.update({ selfName: "Maya" });
+    view.update({ selfId: "p_maya" });
     expect(view.pulseKey).toBe(1);
   });
 
-  it("ignores the host's own comments, by mine and by name", () => {
+  it("ignores the host's own comments, by mine and by author.id", () => {
     const view = harness({});
     view.update({ notes: [note("1", { mine: true })] });
     view.update({
       notes: [
         note("1", { mine: true }),
-        note("2", { author: { name: "Maya" } }),
+        note("2", { author: { id: "p_maya", name: "Maya" } }),
       ],
     });
     expect(view.count).toBe(0);
     expect(view.pulseKey).toBe(0);
   });
 
-  it("takes a namesake of the host for the host only when mine is unknown", () => {
-    const named = (mine?: boolean) =>
-      note("1", { author: { name: "Host" }, mine });
-    const view = harness({ selfName: "Host" });
-    view.update({ notes: [named()] });
-    expect(view.count).toBe(0);
-    view.update({ notes: [named(), { ...named(false), id: "2" }] });
+  it("counts a namesake guest's comment as unread for p_alex_1 while ignoring p_alex_1's own", () => {
+    const view = harness({ selfId: "p_alex_1" });
+    view.update({
+      notes: [
+        note("1", { author: { id: "p_alex_1", name: "Alex" } }),
+        note("2", { author: { id: "p_alex_2", name: "Alex" } }),
+      ],
+    });
+    expect(view.count).toBe(1);
+    expect(view.pulseKey).toBe(1);
+  });
+
+  it("honors explicit mine=false even when author.id matches", () => {
+    const view = harness({ selfId: "p_host" });
+    view.update({
+      notes: [
+        note("1", { author: { id: "p_host", name: "Host" }, mine: false }),
+      ],
+    });
     expect(view.count).toBe(1);
   });
 
   it("ignores markers, anyone's", () => {
     const view = harness({});
-    view.update({ notes: [marker("1"), marker("2", "Maya")] });
+    view.update({
+      notes: [marker("1"), marker("2", { id: "p_maya", name: "Maya" })],
+    });
     expect(view.count).toBe(0);
     expect(view.pulseKey).toBe(0);
   });

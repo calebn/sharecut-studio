@@ -41,7 +41,7 @@ const renderRoom = (rest: Partial<RoomViewProps> = {}) => {
     people: [HOST, JON],
     phase: LIVE,
     notes: [] as NoteItem[],
-    selfName: "Jon",
+    selfId: "p_jon",
     onSendNote,
     ...more,
     lookingIn: more.lookingIn ?? 0,
@@ -94,7 +94,7 @@ describe("RoomView", () => {
         people={[HOST, JON]}
         phase={LIVE}
         notes={[]}
-        selfName="Jon"
+        selfId="p_jon"
         onSendNote={vi.fn()}
         target={<span>Starts the episode</span>}
         embedded
@@ -112,7 +112,7 @@ describe("RoomView", () => {
       lookingIn: 0,
       phase: LIVE,
       notes: [],
-      selfName: "Host",
+      selfId: "p_host",
       onSendNote: vi.fn(),
       target: <span>Starts the episode</span>,
     };
@@ -180,7 +180,7 @@ describe("RoomView", () => {
     const { unmount } = renderRoom({
       seat: "producer",
       people: [HOST, JON, ROSA],
-      selfName: "Rosa Diaz",
+      selfId: "p_rosa",
     });
     expect(screen.getByLabelText("Add a comment")).toBeInTheDocument();
     expect(
@@ -190,7 +190,7 @@ describe("RoomView", () => {
     renderRoom({
       seat: "producer",
       people: [HOST, JON, ROSA],
-      selfName: "Rosa Diaz",
+      selfId: "p_rosa",
       noteVisibility: false,
     });
     expect(screen.queryByRole("button", { name: "Everyone" })).toBeNull();
@@ -200,7 +200,7 @@ describe("RoomView", () => {
     const { rerender, onSendNote } = renderRoom({
       seat: "producer",
       people: [HOST, JON, ROSA],
-      selfName: "Rosa Diaz",
+      selfId: "p_rosa",
       guestsSeeNotes: false,
     });
     const everyoneButton = () =>
@@ -221,7 +221,7 @@ describe("RoomView", () => {
         lookingIn={0}
         phase={{ kind: "live", clockSec: 724 }}
         notes={[]}
-        selfName="Rosa Diaz"
+        selfId="p_rosa"
         onSendNote={onSendNote}
         guestsSeeNotes={true}
       />,
@@ -235,7 +235,7 @@ describe("RoomView", () => {
         lookingIn={0}
         phase={{ kind: "live", clockSec: 724 }}
         notes={[]}
-        selfName="Rosa Diaz"
+        selfId="p_rosa"
         onSendNote={onSendNote}
         guestsSeeNotes={false}
       />,
@@ -248,7 +248,7 @@ describe("RoomView", () => {
     renderRoom({
       seat: "producer",
       people: [HOST, JON, ROSA],
-      selfName: "Rosa Diaz",
+      selfId: "p_rosa",
       guestsSeeNotes: true,
       onGuestsSeeNotesChange,
       guestsSeeNotesError: "Could not save",
@@ -396,7 +396,7 @@ describe("RoomView", () => {
         people={[HOST, JON]}
         phase={{ kind: "waiting", host: "Maya" }}
         notes={[]}
-        selfName="Jon"
+        selfId="p_jon"
         onSendNote={vi.fn()}
       />,
     );
@@ -409,7 +409,7 @@ describe("RoomView", () => {
         people={[HOST, JON]}
         phase={LIVE}
         notes={[]}
-        selfName="Jon"
+        selfId="p_jon"
         onSendNote={vi.fn()}
       />,
     );
@@ -420,7 +420,7 @@ describe("RoomView", () => {
     renderRoom({
       seat: "producer",
       people: [HOST, JON, ROSA],
-      selfName: "Rosa Diaz",
+      selfId: "p_rosa",
     });
     expect(screen.getByText("You, listening")).toBeInTheDocument();
     expect(screen.getByRole("list", { name: "Listening" })).toBeInTheDocument();
@@ -441,7 +441,7 @@ describe("RoomView", () => {
           presence: "left",
         },
       ],
-      selfName: "Maya Okafor",
+      selfId: "p_host",
     });
     const row = screen.getByRole("list", { name: "Listening" });
     expect(within(row).getAllByRole("listitem")).toHaveLength(1);
@@ -457,7 +457,7 @@ describe("RoomView", () => {
         { ...JON, you: false },
         { ...ROSA, you: false, presence: "left" },
       ],
-      selfName: "Maya Okafor",
+      selfId: "p_host",
     });
     expect(screen.queryByRole("list", { name: "Listening" })).toBeNull();
   });
@@ -513,7 +513,7 @@ describe("RoomView", () => {
           people={[HOST, JON]}
           phase={LIVE}
           notes={[]}
-          selfName="Jon"
+          selfId="p_jon"
           onSendNote={vi.fn()}
           lookingIn={1}
         />,
@@ -569,7 +569,7 @@ describe("RoomView", () => {
         people={[HOST, ROSA]}
         phase={{ kind: "live", take: 1, clockSec: 730 }}
         notes={[]}
-        selfName="Rosa Diaz"
+        selfId="p_rosa"
         onSendNote={onSendNote}
       />,
     );
@@ -582,7 +582,7 @@ describe("RoomView", () => {
         people={[HOST, ROSA]}
         phase={{ kind: "live", take: 2, clockSec: 10 }}
         notes={[]}
-        selfName="Rosa Diaz"
+        selfId="p_rosa"
         onSendNote={onSendNote}
       />,
     );
@@ -709,7 +709,7 @@ describe("RoomView as the host", () => {
     renderRoom({
       seat: "host",
       people: [HOST_YOU],
-      selfName: "Maya Okafor",
+      selfId: "p_host",
       phase: { kind: "waiting" },
       onInvite: vi.fn(),
       onStartTake: vi.fn(),
@@ -781,7 +781,7 @@ describe("RoomView as the host", () => {
         people={[HOST_YOU]}
         phase={{ kind: "paused", clockSec: 800 }}
         notes={[]}
-        selfName="Maya Okafor"
+        selfId="p_host"
         onSendNote={vi.fn()}
         onStartTake={vi.fn()}
         onStopTake={vi.fn()}
@@ -886,7 +886,7 @@ describe("RoomView as the host", () => {
           people={[HOST, JON]}
           phase={waiting}
           notes={[]}
-          selfName="Jon"
+          selfId="p_jon"
           onSendNote={vi.fn()}
           declined={{ onJoin: vi.fn() }}
         />,
@@ -943,7 +943,7 @@ describe("RoomView as the host", () => {
         lookingIn: 0,
         phase: LIVE,
         notes: [],
-        selfName: "Jon",
+        selfId: "p_jon",
         onSendNote: vi.fn(),
         viewerWidth: "phone",
       };
@@ -1153,7 +1153,7 @@ describe("RoomView as the host", () => {
             people={[{ ...HOST, you: true }]}
             phase={LIVE}
             notes={[]}
-            selfName="Maya"
+            selfId="p_host"
             onSendNote={vi.fn()}
             endRoom={{ busy: false, onEnd: vi.fn() }}
           />,
@@ -1288,7 +1288,7 @@ describe("RoomView as the host", () => {
         people={[HOST, JON]}
         phase={LIVE}
         notes={[]}
-        selfName="Jon"
+        selfId="p_jon"
         onSendNote={vi.fn()}
         focusTitle
       />,
@@ -1647,7 +1647,7 @@ describe("RoomView phone layout (3834 PR 7)", () => {
     renderRoom({
       seat: "producer",
       people: [HOST, ROSA],
-      selfName: "Rosa Diaz",
+      selfId: "p_rosa",
       viewerWidth: "phone",
     });
     expect(commentsButtons()).toHaveLength(1);
@@ -1747,7 +1747,7 @@ describe("RoomView, host phone Comments sheet during a take (#4660)", () => {
       collapseNotesInTake: true,
       unreadStore: new UnreadStore(),
       notes: [],
-      selfName: "Maya Okafor",
+      selfId: "p_host",
       onSendNote: vi.fn(),
       takes: <p>Saved take list</p>,
       ...over,
@@ -1995,8 +1995,15 @@ describe("RoomView, host phone Comments sheet during a take (#4660)", () => {
   });
 
   it("counts a guest who shares the host's display name", () => {
-    const view = hostPhone({ selfName: "Jon" });
-    view.update({ notes: [{ ...guestNote("1"), mine: false }] });
+    const view = hostPhone({ selfId: "p_host" });
+    view.update({
+      notes: [
+        {
+          ...guestNote("1"),
+          author: { id: "p_jon", name: "Maya Okafor", colorIndex: 3 },
+        },
+      ],
+    });
     expect(badge()).toHaveTextContent("1");
   });
 
@@ -2045,7 +2052,7 @@ describe("RoomView, host phone Comments sheet during a take (#4660)", () => {
       lookingIn: 0,
       phase: LIVE,
       viewerWidth: "phone" as const,
-      selfName: "Jon",
+      selfId: "p_jon",
       onSendNote: vi.fn(),
     };
     view.rerender(<RoomView {...props} notes={[guestNote("1")]} />);

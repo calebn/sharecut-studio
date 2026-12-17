@@ -30,12 +30,12 @@ const BADGE_CAP = 99;
 function unseenOthers(
   notes: readonly NoteItem[],
   store: UnreadStore,
-  selfName: string,
+  selfId: string,
 ): number {
   let count = 0;
   for (const item of notes) {
     if (item.kind !== "note" || store.has(item.id)) continue;
-    if (item.mine ?? item.author.name === selfName) continue;
+    if (item.mine ?? (selfId !== "" && item.author.id === selfId)) continue;
     count += 1;
   }
   return count;
@@ -47,7 +47,7 @@ export function unreadBadgeText(count: number): string {
 
 type UnreadInput = {
   notes: readonly NoteItem[];
-  selfName: string;
+  selfId: string;
   loading: boolean;
   sheetOpen: boolean;
   commentsShowing: boolean;
@@ -60,7 +60,7 @@ type UnreadInput = {
  */
 export function useUnreadNotes({
   notes,
-  selfName,
+  selfId,
   loading,
   sheetOpen,
   commentsShowing,
@@ -68,7 +68,7 @@ export function useUnreadNotes({
 }: UnreadInput): { count: number; pulseKey: number } {
   const active = !loading ? store : undefined;
   const total =
-    active?.seeded === true ? unseenOthers(notes, active, selfName) : 0;
+    active?.seeded === true ? unseenOthers(notes, active, selfId) : 0;
   const count = sheetOpen ? 0 : total;
 
   useEffect(() => {

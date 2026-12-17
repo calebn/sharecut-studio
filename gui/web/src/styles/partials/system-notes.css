@@ -172,3 +172,27 @@
 .sys-sheet-bottom .sys-notes-list {
   max-block-size: 16rem;
 }
+
+/* In the phone peek strip (max 7.5rem), keep only the composer field visible so
+   the comment input and Post button remain unclipped above the dock. */
+.bottom-sheet--peek.sys-room-comments .sys-sheet-scroll,
+.bottom-sheet--peek.sys-room-comments .sys-sheet-rows {
+  padding-block: 0;
+}
+
+.bottom-sheet--peek.sys-room-comments .sys-notes {
+  padding-block: var(--space-1);
+  gap: 0;
+}
+
+.bottom-sheet--peek.sys-room-comments .sys-notes-input {
+  padding-block: var(--space-1);
+}
+
+.bottom-sheet--peek.sys-room-comments .sys-room-view-tabs,
+.bottom-sheet--peek.sys-room-comments .sys-notes-setting,
+.bottom-sheet--peek.sys-room-comments .sys-notes-history,
+.bottom-sheet--peek.sys-room-comments .sys-notes-everyone,
+.bottom-sheet--peek.sys-room-comments .sys-notes-composer > .sys-notes-quiet {
+  display: none;
+}

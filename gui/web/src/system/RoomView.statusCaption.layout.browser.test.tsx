@@ -54,7 +54,7 @@ it.each([
           viewerWidth="phone"
           people={people}
           notes={[]}
-          selfName="Ava"
+          selfId="p_ava"
           onSelfPress={() => {}}
           onSendNote={() => {}}
           onLeave={() => {}}
