@@ -57,7 +57,9 @@ function trackActionNeedsRoom(frame: HTMLElement): boolean {
     tokenHeightPx(
       frame,
       coarse ? "--action-bar-height-touch" : "--action-bar-height",
-    ) + 2;
+    ) +
+    2 +
+    tokenHeightPx(frame, "--lane-height");
   return needed > 2 && available < needed;
 }
 

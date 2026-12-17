@@ -125,6 +125,7 @@ const STACKED_EDIT_TOKENS = [
   "--stage-stacked-lanes-min",
   "--stage-stacked-lanes-want",
   "--stage-stacked-script-floor",
+  "--stage-stacked-script-folded-min",
 ];
 
 const PREPARE_TOKENS = ["--prepare-list-min"];

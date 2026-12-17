@@ -176,6 +176,7 @@
     var(--lane-height)
   );
   --stage-stacked-script-floor: 8rem;
+  --stage-stacked-script-folded-min: calc(var(--touch-fixed) + 1.5rem);
   /* What the Edit stage keeps above an open inspector sheet so the page still
      reads as the page: the app header (a phone's sheet starts below it, so
      bottom-sheet.css zeroes --sheet-header-clearance there), the row the surface switch and Mix
