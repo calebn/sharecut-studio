@@ -6,6 +6,8 @@ import errno
 import gc
 import mmap
 import os
+import socket
+import tempfile
 import threading
 import time
 import types
@@ -103,10 +105,19 @@ def _spool_files() -> list[Path]:
     return [p for p in decoded_source._spool_directory().rglob("*.f32")]
 
 
-@posix_only
-def test_the_descriptor_count_ignores_garbage_an_earlier_test_left_holding_a_file(
-    tmp_path: Path,
-) -> None:
+def _fds_on(path: Path) -> int:
+    target = os.stat(path)
+    found = 0
+    for name in os.listdir("/dev/fd"):
+        try:
+            held = os.fstat(int(name))
+        except (OSError, ValueError):
+            continue
+        found += (held.st_dev, held.st_ino) == (target.st_dev, target.st_ino)
+    return found
+
+
+def _hold_garbage_then_collect(tmp_path: Path) -> tuple[int, int, int]:
     class Cycle:
         def __init__(self) -> None:
             self.itself = self
@@ -116,13 +127,43 @@ def test_the_descriptor_count_ignores_garbage_an_earlier_test_left_holding_a_fil
     gc.disable()
     try:
         Cycle()
-        raw = len(os.listdir("/dev/fd"))
-        counted = _fds()
-        assert counted < raw
+        before = _fds_on(tmp_path / "held")
+        _fds()
+        after = _fds_on(tmp_path / "held")
         gc.collect()
-        assert counted == len(os.listdir("/dev/fd"))
+        return before, after, _fds_on(tmp_path / "held")
     finally:
         gc.enable()
+
+
+@posix_only
+def test_the_descriptor_count_ignores_garbage_an_earlier_test_left_holding_a_file(
+    tmp_path: Path,
+) -> None:
+    assert _hold_garbage_then_collect(tmp_path) == (1, 0, 0)
+
+
+@posix_only
+def test_the_descriptor_check_ignores_other_threads_churning_descriptors(
+    tmp_path: Path,
+) -> None:
+    stop = threading.Event()
+
+    def churn() -> None:
+        while not stop.is_set():
+            with tempfile.TemporaryFile():
+                a, b = socket.socketpair()
+                a.close()
+                b.close()
+
+    thread = threading.Thread(target=churn)
+    thread.start()
+    try:
+        for _ in range(20):
+            assert _hold_garbage_then_collect(tmp_path) == (1, 0, 0)
+    finally:
+        stop.set()
+        thread.join()
 
 
 @posix_only
