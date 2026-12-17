@@ -3,12 +3,18 @@
 from __future__ import annotations
 
 import json
+import math
 import wave
 from pathlib import Path
 
 import pytest
 
-from podcast_mcp.feed.grounded_copy_store import grounded_copy_path, read_grounded_copy
+from podcast_mcp.feed.grounded_copy_store import (
+    grounded_copy_path,
+    mutate_grounded_copy,
+    read_accepted_show_note_entries,
+    read_grounded_copy,
+)
 from podcast_mcp.models import (
     Clip,
     EpisodeProject,
@@ -19,7 +25,12 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.document import ClipService, FeedService, GroundedCopyService
+from podcast_mcp.services.document import (
+    ClipService,
+    FeedService,
+    GroundedCopyService,
+    PublishedFeedService,
+)
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -269,3 +280,183 @@ def test_store_rejects_symlinks_and_check_revalidates(tmp_path: Path) -> None:
     with pytest.raises(CodedValueError) as sym_exc:
         read_grounded_copy(ws.project.workspace_path())
     assert sym_exc.value.code == "grounded_copy_unsafe_path"
+
+
+def test_subsequent_propose_preserves_decided_bullets_and_link_callouts(tmp_path: Path) -> None:
+    ws = _make_episode(tmp_path)
+    svc = GroundedCopyService(ws)
+    feed = FeedService(ws)
+
+    first = svc.propose(
+        show_notes=[
+            {
+                "at_sec": 4.0,
+                "text": "Tested 3 studio microphones and cut background noise by 40%.",
+            }
+        ],
+        include_detected_callouts=True,
+    )
+    bullet_id = first["proposed_show_notes"][0]["id"]
+    callout_id = first["proposed_show_notes"][1]["id"]
+    svc.decide(accept_ids=[callout_id], reject_ids=[bullet_id])
+
+    # A second propose() with include_detected_callouts=True AND re-submitting the same bullet
+    # must NOT reset already-accepted or already-rejected items back to pending.
+    svc.propose(
+        show_notes=[
+            {
+                "at_sec": 4.0,
+                "text": "Tested 3 studio microphones and cut background noise by 40%.",
+            },
+            {
+                "at_sec": 60.0,
+                "text": "Acoustic checklist available at sharecut.studio/guide.",
+            },
+        ],
+        include_detected_callouts=True,
+    )
+    doc = read_grounded_copy(ws.project.workspace_path())
+    status_by_id = {n.id: n.status for n in doc.show_notes}
+    assert status_by_id[callout_id] == "accepted"
+    assert status_by_id[bullet_id] == "rejected"
+    notes_html = feed.present("notes_html")
+    assert isinstance(notes_html, str)
+    assert "Links mentioned" in notes_html
+
+
+@pytest.mark.parametrize("bad_ts", [math.inf, -math.inf, math.nan, -5.0, True, False, "nope"])
+def test_propose_rejects_invalid_timestamps(tmp_path: Path, bad_ts: object) -> None:
+    ws = _make_episode(tmp_path)
+    svc = GroundedCopyService(ws)
+    with pytest.raises(CodedValueError) as exc_info:
+        svc.propose(
+            show_notes=[{"at_sec": bad_ts, "text": "Maya tested 3 studio microphones."}],
+            include_detected_callouts=False,
+        )
+    assert exc_info.value.code == "invalid_timestamp"
+
+
+def test_parent_symlink_traversal_fails_closed_before_lock_creation(tmp_path: Path) -> None:
+    ws = _make_episode(tmp_path)
+    outside = tmp_path / "outside_dir"
+    outside.mkdir()
+    root = ws.project.workspace_path()
+    artifacts = root / "artifacts"
+    artifacts.mkdir(parents=True, exist_ok=True)
+    deliver = artifacts / "deliver"
+    deliver.symlink_to(outside)
+
+    with pytest.raises(CodedValueError) as read_exc:
+        read_grounded_copy(root)
+    assert read_exc.value.code == "grounded_copy_unsafe_path"
+    assert read_accepted_show_note_entries(root) == ()
+
+    with pytest.raises(CodedValueError) as mut_exc:
+        mutate_grounded_copy(root, lambda doc: doc)
+    assert mut_exc.value.code == "grounded_copy_unsafe_path"
+    assert not (outside / ".grounded_copy.lock").exists()
+    assert not (outside / "grounded_copy.json").exists()
+
+    # Also fail closed when artifacts/ itself is a symlink outside the workspace.
+    deliver.unlink()
+    artifacts.rmdir()
+    artifacts.symlink_to(outside)
+    with pytest.raises(CodedValueError) as art_exc:
+        mutate_grounded_copy(root, lambda doc: doc)
+    assert art_exc.value.code == "grounded_copy_unsafe_path"
+    assert not (outside / "deliver").exists()
+
+
+def test_published_feed_service_does_not_leak_live_grounded_notes(tmp_path: Path) -> None:
+    ws = _make_episode(tmp_path)
+    svc = GroundedCopyService(ws)
+    proposed = svc.propose(
+        show_notes=[
+            {
+                "at_sec": 4.0,
+                "text": "Tested 3 studio microphones and cut background noise by 40%.",
+            }
+        ],
+        include_detected_callouts=True,
+    )
+    svc.decide(accept_ids=[n["id"] for n in proposed["proposed_show_notes"]])
+
+    live_html = FeedService(ws).present("notes_html")
+    assert isinstance(live_html, str)
+    assert "Highlights" in live_html
+    assert "Links mentioned" in live_html
+
+    frozen_html = PublishedFeedService(ws, chapters=()).present("notes_html")
+    assert isinstance(frozen_html, str)
+    assert "Highlights" not in frozen_html
+    assert "Links mentioned" not in frozen_html
+
+
+def test_clip_copy_decide_and_check_enforce_live_clip_state_and_conflict_guard(
+    tmp_path: Path,
+) -> None:
+    ws = _make_episode(tmp_path)
+    svc = GroundedCopyService(ws)
+
+    # Propose two distinct valid options for the same approved clip (one with a Cf char in title).
+    proposed = svc.propose(
+        clip_copy=[
+            {
+                "clip_id": "clip_approved",
+                "title": "How 3 studio microphones\u200b cut noise by 40%",
+                "post": "Maya tested 3 studio microphones and cut background noise by 40%.",
+            },
+            {
+                "clip_id": "clip_approved",
+                "title": "3 studio microphones cut noise 40%",
+                "post": "Tested 3 studio microphones and cut noise by 40%.",
+            },
+        ],
+        include_detected_callouts=False,
+    )
+    id1 = proposed["proposed_clip_copy"][0]["id"]
+    id2 = proposed["proposed_clip_copy"][1]["id"]
+    assert "\u200b" not in proposed["proposed_clip_copy"][0]["title"]
+
+    # Accepting two copy proposals for the same clip in one batch is refused.
+    with pytest.raises(CodedValueError) as conflict_exc:
+        svc.decide(accept_ids=[id1, id2])
+    assert conflict_exc.value.code == "conflicting_decision"
+
+    # Retime clip_approved to 60-68s (different transcript span) -> check() flags stale copy.
+    ws.reload()
+    target_clip = next(c for c in ws.project.social_clip_candidates if c.id == "clip_approved")
+    target_clip.start = 60.0
+    target_clip.end = 68.0
+    save_project(ws.project)
+
+    checked = svc.check(ids=[id1])
+    assert checked["ungrounded_count"] == 1
+    assert checked["clip_copy"][0]["start_sec"] == 60.0
+    with pytest.raises(CodedValueError) as stale_exc:
+        svc.decide(accept_ids=[id1])
+    assert stale_exc.value.code == "ungrounded_proposal"
+
+    # Unapproving the clip makes decide() refuse with clip_not_approved and check() flag missing.
+    ws.reload()
+    target_clip = next(c for c in ws.project.social_clip_candidates if c.id == "clip_approved")
+    target_clip.start = 4.0
+    target_clip.end = 12.0
+    target_clip.approved = False
+    save_project(ws.project)
+    with pytest.raises(CodedValueError) as unapproved_exc:
+        svc.decide(accept_ids=[id1])
+    assert unapproved_exc.value.code == "clip_not_approved"
+    assert svc.check(ids=[id1])["clip_copy"][0]["grounding_issues"][0]["kind"] == (
+        "missing_evidence"
+    )
+
+    # Deleting the clip makes decide() refuse with social_clip_not_found.
+    ws.reload()
+    ws.project.social_clip_candidates = [
+        c for c in ws.project.social_clip_candidates if c.id != "clip_approved"
+    ]
+    save_project(ws.project)
+    with pytest.raises(CodedValueError) as deleted_exc:
+        svc.decide(accept_ids=[id1])
+    assert deleted_exc.value.code == "social_clip_not_found"

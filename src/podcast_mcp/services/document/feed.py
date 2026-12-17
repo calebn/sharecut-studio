@@ -115,7 +115,11 @@ class FeedService:
         self._chapters: list[dict[str, Any]] | None = None
 
     def _inputs(self, project: EpisodeProject) -> FeedInputs:
-        return gather_inputs(project, self.shows)
+        return gather_inputs(
+            project,
+            self.shows,
+            include_grounded_notes=self._chapters is None,
+        )
 
     def read(self) -> FeedView:
         with _progress("read", "Reading the listing"):

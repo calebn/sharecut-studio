@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import math
 
+import pytest
+
 from podcast_mcp.export.transcript import TimelineUtterance
 from podcast_mcp.feed.grounded_copy import (
     check_bullet_grounding,
     check_clip_copy_grounding,
+    clean_plain_copy,
     detect_link_callouts,
     extract_link_callout_bullets,
 )
+from podcast_mcp.util.coded_error import CodedValueError
 
 
 def _sample_utterances() -> list[TimelineUtterance]:
@@ -172,3 +176,103 @@ def test_clip_copy_grounding_scopes_strictly_to_clip_span() -> None:
     assert check_clip_copy_grounding("", "Some post", 5.0, 18.0, utterances)[0].kind == (
         "missing_evidence"
     )
+
+
+def test_attached_unit_numbers_and_compound_number_words() -> None:
+    utterances = [
+        TimelineUtterance(
+            speaker="Maya",
+            text=(
+                "We recorded at 48 kilohertz for forty-five minutes with twenty three guests "
+                "and measured 12 milliseconds of latency."
+            ),
+            start=10.0,
+            end=28.0,
+        ),
+    ]
+    # Matching attached units and compound digits <-> words pass.
+    assert (
+        check_bullet_grounding(
+            "Recorded at 48kHz for 45 minutes with 23 guests at 12ms latency.",
+            at_sec=15.0,
+            utterances=utterances,
+            duration_sec=60.0,
+            allowed_names=["Maya"],
+        )
+        == []
+    )
+    # Fabricated attached-unit numbers and compound number words are flagged.
+    bad = check_bullet_grounding(
+        "Boosted gain by 99dB with 500ms latency across 50GB in sixty-two seconds.",
+        at_sec=15.0,
+        utterances=utterances,
+        duration_sec=60.0,
+        allowed_names=["Maya"],
+    )
+    bad_nums = {i.token for i in bad if i.kind == "unsupported_number"}
+    assert {"99dB", "500ms", "50GB", "sixty-two"} <= bad_nums
+
+
+def test_word_boundary_names_possessive_suffix_and_roster_claim_guard() -> None:
+    utterances = [
+        TimelineUtterance(
+            speaker="Maya",
+            text=(
+                "We tried again rapidly using WordPress and RSS feeds for our studio microphone test."
+            ),
+            start=5.0,
+            end=20.0,
+        ),
+    ]
+    # Acronym substring inside longer words ('AI' in 'again', 'API' in 'rapidly') must NOT match.
+    bad_acronyms = check_bullet_grounding(
+        "Used AI and API tools for our studio microphone test.",
+        at_sec=10.0,
+        utterances=utterances,
+        duration_sec=60.0,
+        allowed_names=["Maya", "Studio Craft"],
+    )
+    bad_names = {i.token for i in bad_acronyms if i.kind == "unsupported_name"}
+    assert {"AI", "API"} <= bad_names
+
+    # Trailing 's' on WordPress / RSS is preserved while possessive "'s" is stripped cleanly.
+    ok_names = check_bullet_grounding(
+        "Tested WordPress's plugin and RSS feeds for our studio microphone test.",
+        at_sec=10.0,
+        utterances=utterances,
+        duration_sec=60.0,
+        allowed_names=["Maya", "Studio Craft"],
+    )
+    assert [i for i in ok_names if i.kind == "unsupported_name"] == []
+
+    # Mentioning a speaker or project title alone cannot mask a fabricated claim.
+    fabricated_bullet = check_bullet_grounding(
+        "Maya invented quantum teleportation.",
+        at_sec=10.0,
+        utterances=utterances,
+        duration_sec=60.0,
+        allowed_names=["Maya", "Studio Craft"],
+    )
+    assert any(i.kind == "unsupported_claim" for i in fabricated_bullet)
+
+    fabricated_clip = check_clip_copy_grounding(
+        title="Studio Craft secret",
+        post="Maya invented quantum teleportation.",
+        start_sec=5.0,
+        end_sec=20.0,
+        utterances=utterances,
+        allowed_names=["Maya", "Studio Craft"],
+    )
+    assert any(i.kind == "unsupported_claim" for i in fabricated_clip)
+
+
+def test_bool_timestamp_rejected_and_clean_plain_copy_sanitizes_control_and_surrogates() -> None:
+    utterances = _sample_utterances()
+    assert (
+        check_bullet_grounding("Valid text", True, utterances, duration_sec=240.0)[0].kind
+        == "timestamp_out_of_range"
+    )
+    assert clean_plain_copy("Hello\u200b \x07world\nnow", max_chars=80) == "Hello world now"
+    with pytest.raises(CodedValueError) as exc_info:
+        clean_plain_copy("bad\ud800surrogate", max_chars=80, field="text")
+    assert exc_info.value.code == "invalid_text"

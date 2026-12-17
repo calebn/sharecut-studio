@@ -89,7 +89,12 @@ def linked_show_id(project: EpisodeProject, summaries: Sequence[ShowSummary]) ->
     return project.feed.show_id or (summaries[0].id if len(summaries) == 1 else None)
 
 
-def gather_inputs(project: EpisodeProject, shows: ShowSource) -> FeedInputs:
+def gather_inputs(
+    project: EpisodeProject,
+    shows: ShowSource,
+    *,
+    include_grounded_notes: bool = True,
+) -> FeedInputs:
     summaries = tuple(shows.shows())
     problems = list(shows.problems())
     show_id = linked_show_id(project, summaries)
@@ -112,5 +117,9 @@ def gather_inputs(project: EpisodeProject, shows: ShowSource) -> FeedInputs:
         show_art=_file(art) if art else None,
         show_problems=tuple(dict.fromkeys(problems)),
         show_unreadable=unreadable,
-        show_note_bullets=read_accepted_show_note_entries(project.workspace_path()),
+        show_note_bullets=(
+            read_accepted_show_note_entries(project.workspace_path())
+            if include_grounded_notes
+            else ()
+        ),
     )
