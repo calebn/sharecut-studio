@@ -12,11 +12,6 @@ const RETAKING_REASON = "Wait for the new take to finish saving.";
 
 type Row = { key: string; ask: RoomToneAskView; retaking: boolean };
 
-/**
- * The ask a guest's held room tone raises while the room is still open. A row
- * stays on screen, its buttons off, while that guest re-records room tone, so
- * a retake does not make it vanish and return.
- */
 export function LiveRoomToneAsks({ busy }: { busy: boolean }) {
   const sessions = useRecordHostStore((s) => s.recoverySessions);
   const seen = useRef(new Map<string, RoomToneAskView>());

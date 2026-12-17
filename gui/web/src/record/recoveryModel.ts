@@ -95,7 +95,6 @@ export function sessionOwesAudio(session: RecordSessionSummary): boolean {
   );
 }
 
-/** Each guest on an open session whose new room tone is held for the host to choose. */
 export function liveRoomToneAsks(
   sessions: readonly RecordSessionSummary[],
 ): { session: RecordSessionSummary; person: RecordSessionParticipant }[] {
