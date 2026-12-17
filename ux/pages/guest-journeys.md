@@ -303,7 +303,7 @@ flowchart TD
    stops). A guest who switches microphones after recording the bed is asked in the
    same row, "You switched microphones. Record room tone again on this one?", with
    **Record again** and **Keep**; a new take on the other microphone is held for the host
-   like any later bed, and a reload forgets the question. The page never says "uploaded". If the
+   like any later bed, and a reload forgets the question but not the microphone, so sending the same recording again after a reload is still known to come from the same microphone. The page never says "uploaded". If the
    host received the bed but could not save it, the guest sees "Your room tone reached the
    host but was not saved to the project."; if it could not be sent at all, "Your room tone
    could not be sent. It is still saved on this device." Both offer **Send again**
