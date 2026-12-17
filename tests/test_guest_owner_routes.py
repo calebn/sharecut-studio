@@ -206,6 +206,7 @@ def test_the_registry_rows_are_editor_twins_under_the_daw_prefix() -> None:
         "speaker_move_lane_span",
         "edit_impact",
         "social_clips",
+        "deliver_status",
     }
     for name, row in GUEST_OWNER_ROUTES.items():
         assert row.name == name

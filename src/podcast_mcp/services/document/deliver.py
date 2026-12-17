@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from types import MappingProxyType
 from typing import Literal, cast
 
 from podcast_mcp.export.render_record import export_render_path
@@ -63,7 +64,7 @@ def deliver_outputs_empty(
     ws: ProjectWorkspace,
     *,
     include_host_only: bool = True,
-) -> dict[DeliverSkipOutput, bool]:
+) -> Mapping[DeliverSkipOutput, bool]:
     """Return whether each optional Deliver output currently holds nothing."""
     project = ws.project
     empty: dict[DeliverSkipOutput, bool] = {
@@ -77,7 +78,7 @@ def deliver_outputs_empty(
     if include_host_only:
         empty["listen"] = not _has_live_listen_link(ws)
         empty["clips"] = len(project.social.clip_candidates) == 0
-    return empty
+    return MappingProxyType(empty)
 
 
 def _episode_status(

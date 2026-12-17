@@ -239,7 +239,7 @@ def _assemble_project_view_fields(
     is_host = audience == "host"
     raw_skip = list(project.editorial.deliver_skip)
     deliver_skip = raw_skip if is_host else [o for o in raw_skip if o in {"chapters", "feed"}]
-    deliver_empty = deliver_outputs_empty(ws, include_host_only=is_host)
+    deliver_empty = dict(deliver_outputs_empty(ws, include_host_only=is_host))
 
     fields: dict[str, Any] = {
         "project_path": str(project_path.resolve()),
