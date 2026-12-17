@@ -1,0 +1,343 @@
+"""Tests for source-recording comment anchoring and forward mapping (#3127)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.comment_anchors import resolve_comment_from_anchors
+from podcast_mcp.edits.comments import (
+    add_comment,
+    comments_for_view,
+    list_comments,
+    resolve_comment,
+    update_comment,
+)
+from podcast_mcp.edits.timeline_ops import insert_gap, move_segment
+from podcast_mcp.models import (
+    Clip,
+    CommentSourceAnchor,
+    EditMode,
+    EpisodeProject,
+    MediaAsset,
+    SourceRecording,
+    Track,
+    TrackRole,
+    load_project,
+    save_project,
+)
+from podcast_mcp.models.episode import RangeInterval
+from podcast_mcp.project.invariants import project_invariant_violations
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document import CommentService, HistoryService
+from ripple_helpers import ripple_cut, trim
+
+
+def _project(tmp_path: Path, duration: float = 12.0) -> EpisodeProject:
+    project = EpisodeProject.create("comment anchors", str(tmp_path))
+    project.timeline.tracks = [
+        Track(
+            id="host",
+            label="Host",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(
+                path="raw/host.wav", duration_sec=duration, sample_rate=48000, channels=1
+            ),
+        ),
+        Track(
+            id="guest",
+            label="Guest",
+            role=TrackRole.DIALOGUE,
+            media=MediaAsset(
+                path="raw/guest.wav", duration_sec=duration, sample_rate=48000, channels=1
+            ),
+        ),
+    ]
+    project.timeline.clips = [
+        Clip(
+            id="c-host", track_id="host", source_start=0.0, source_end=duration, timeline_start=0.0
+        ),
+        Clip(
+            id="c-guest",
+            track_id="guest",
+            source_start=0.0,
+            source_end=duration,
+            timeline_start=0.0,
+        ),
+    ]
+    project.timeline.duration_sec = duration
+    return project
+
+
+def test_add_comment_records_source_anchors_and_revision(tmp_path: Path) -> None:
+    p = _project(tmp_path)
+    pt = add_comment(
+        p, body="point", author="host", timeline_start=4.25, track_ids=["host"], comment_id="pt"
+    )
+    span = add_comment(
+        p,
+        body="span",
+        author="guest",
+        timeline_start=6.0,
+        timeline_end=7.5,
+        comment_id="sp",
+    )
+
+    assert pt.audio_removed is False
+    assert pt.anchored_revision is not None
+    assert pt.source_anchors == [
+        CommentSourceAnchor(track_id="host", source_id=None, source_start=4.25, source_end=None)
+    ]
+    assert span.source_anchors == [
+        CommentSourceAnchor(track_id="host", source_id=None, source_start=6.0, source_end=7.5),
+        CommentSourceAnchor(track_id="guest", source_id=None, source_start=6.0, source_end=7.5),
+    ]
+
+
+def test_forward_mapping_follows_ripple_move_insert_and_undo(tmp_path: Path) -> None:
+    defaults = load_defaults()
+    p = _project(tmp_path, duration=12.0)
+    ws = ProjectWorkspace.open(save_project(p))
+    svc = CommentService(ws)
+    history = HistoryService(ws)
+
+    with write_grant(WriteGrantKind.DISPATCHER):
+        moved_pt = svc.add(
+            body="inside moved clip",
+            author="host",
+            timeline_start=2.5,
+            track_ids=["host"],
+            comment_id="moved-pt",
+        )
+        assert moved_pt.source_anchors[0].source_start == 2.5
+
+        svc.add(
+            body="later span",
+            author="host",
+            timeline_start=9.0,
+            timeline_end=10.0,
+            track_ids=["host"],
+            comment_id="later-span",
+        )
+
+        # Cut [0.5, 1.5) -> both comments shift left by 1.0s
+        ws.mutate(
+            "before ripple",
+            "after ripple",
+            lambda proj: ripple_cut(proj, 0.5, 1.5, use_inaudible_opt=False),
+        )
+        after_cut = {c.id: (c.timeline_start, c.timeline_end, c.audio_removed) for c in svc.list()}
+        assert after_cut["moved-pt"] == pytest.approx((1.5, None, False))
+        assert after_cut["later-span"] == pytest.approx((8.0, 9.0, False))
+
+        # Move segment [1.0, 2.0) (containing moved-pt at 1.5) to 5.0 -> moved-pt travels
+        ws.mutate(
+            "before move",
+            "after move",
+            lambda proj: move_segment(proj, 1.0, 2.0, 5.0, defaults=defaults),
+        )
+        moved_view = {c["id"]: c["timeline_start"] for c in comments_for_view(ws.project)}
+        assert moved_view["moved-pt"] == pytest.approx(4.5)
+        assert svc.get("moved-pt").timeline_start == pytest.approx(4.5)
+
+        # Insert 1.5s gap before moved-pt -> shifts to 6.0
+        ws.mutate(
+            "before insert gap",
+            "after insert gap",
+            lambda proj: insert_gap(proj, 2.0, 1.5, defaults=defaults, shift_anchors=True),
+        )
+        assert svc.get("moved-pt").timeline_start == pytest.approx(6.0)
+
+        # Undo gap + move + cut restores original coordinates via both CommentService and view
+        history.undo()
+        assert svc.get("moved-pt").timeline_start == pytest.approx(4.5)
+        history.undo()
+        assert svc.get("moved-pt").timeline_start == pytest.approx(1.5)
+        history.undo()
+        assert svc.get("moved-pt").timeline_start == pytest.approx(2.5)
+        assert svc.get("later-span").timeline_end == pytest.approx(10.0)
+
+        # Redo cut again moves them back forward
+        history.redo()
+        assert svc.get("moved-pt").timeline_start == pytest.approx(1.5)
+
+
+def test_cut_removing_audio_pins_comment_with_audio_removed_until_resolved_or_undone(
+    tmp_path: Path,
+) -> None:
+    p = _project(tmp_path, duration=12.0)
+    ws = ProjectWorkspace.open(save_project(p))
+    svc = CommentService(ws)
+    history = HistoryService(ws)
+
+    with write_grant(WriteGrantKind.DISPATCHER):
+        svc.add(
+            body="fix stumble",
+            author="guest",
+            timeline_start=5.0,
+            timeline_end=6.0,
+            track_ids=["host"],
+            comment_id="cut-target",
+        )
+
+        # Cut removes [4.5, 6.5) -> entire anchored span is gone; comment stays pinned at 4.5
+        ws.mutate(
+            "before cut",
+            "after cut",
+            lambda proj: ripple_cut(proj, 4.5, 6.5, use_inaudible_opt=False),
+        )
+        pinned = svc.get("cut-target")
+        assert pinned.audio_removed is True
+        assert pinned.timeline_start == pytest.approx(4.5)
+        assert pinned.timeline_end is None
+        assert pinned.timeline_spans == []
+        assert comments_for_view(ws.project)[0]["audio_removed"] is True
+
+        # Earlier cut [1.0, 2.0) shifts the pinned cut-point coordinate from 4.5 to 3.5
+        ws.mutate(
+            "before earlier cut",
+            "after earlier cut",
+            lambda proj: ripple_cut(proj, 1.0, 2.0, use_inaudible_opt=False),
+        )
+        shifted_pin = svc.get("cut-target")
+        assert shifted_pin.audio_removed is True
+        assert shifted_pin.timeline_start == pytest.approx(3.5)
+
+        # Resolving preserves audio_removed=True
+        resolved = svc.resolve("cut-target", by="host")
+        assert resolved.resolved is True
+        assert resolved.audio_removed is True
+
+        # Undoing cuts brings audio back and clears audio_removed
+        history.undo()  # undo resolve
+        history.undo()  # undo earlier cut
+        history.undo()  # undo removing cut
+        restored = svc.get("cut-target")
+        assert restored.audio_removed is False
+        assert (restored.timeline_start, restored.timeline_end) == pytest.approx((5.0, 6.0))
+
+
+def test_partial_trim_and_extension_update_resolved_comment_bounds(tmp_path: Path) -> None:
+    p = _project(tmp_path, duration=10.0)
+    add_comment(
+        p,
+        body="edge trim",
+        author="host",
+        timeline_start=7.0,
+        timeline_end=9.0,
+        track_ids=["host"],
+        comment_id="trim-c",
+    )
+
+    # Non-ripple trim right edge of c-host back from 10.0 to 8.0 -> span shrinks to [7.0, 8.0]
+    trim(p, "c-host", "out", 8.0, mode=EditMode.GAP)
+    [c] = list_comments(p)
+    assert (c.timeline_start, c.timeline_end, c.audio_removed) == pytest.approx((7.0, 8.0, False))
+
+    # Extend edge back out -> comment regains full [7.0, 9.0] because source_anchors kept 7..9!
+    trim(p, "c-host", "out", 9.5, mode=EditMode.GAP)
+    [c2] = list_comments(p)
+    assert (c2.timeline_start, c2.timeline_end, c2.audio_removed) == pytest.approx(
+        (7.0, 9.0, False)
+    )
+
+
+def test_multi_source_disambiguation_and_multi_track_partial_cut(tmp_path: Path) -> None:
+    p = _project(tmp_path, duration=10.0)
+    # Place an inserted segment on host at [10.0, 14.0) with its own source_id
+    p.sources.append(
+        SourceRecording(
+            id="seg-intro",
+            path="raw/seg.wav",
+            duration_sec=4.0,
+            sample_rate=48000,
+            channels=1,
+        )
+    )
+    p.timeline.clips.append(
+        Clip(
+            id="c-seg",
+            track_id="host",
+            source_id="seg-intro",
+            source_start=0.0,
+            source_end=4.0,
+            timeline_start=10.0,
+        )
+    )
+    p.timeline.duration_sec = 14.0
+
+    seg_pt = add_comment(
+        p,
+        body="in seg",
+        author="host",
+        timeline_start=11.5,
+        track_ids=["host"],
+        comment_id="seg-pt",
+    )
+    assert seg_pt.source_anchors == [
+        CommentSourceAnchor(track_id="host", source_id="seg-intro", source_start=1.5)
+    ]
+
+    both_tracks = add_comment(
+        p,
+        body="both lanes",
+        author="host",
+        timeline_start=2.0,
+        timeline_end=4.0,
+        comment_id="both",
+    )
+    assert len(both_tracks.source_anchors) == 2
+
+    # Trim c-host [0, 10) down to [0, 1.0) on host only; guest still has [2.0, 4.0)
+    trim(p, "c-host", "out", 1.0, mode=EditMode.GAP)
+    resolved_seg = resolve_comment_from_anchors(p, seg_pt)
+    assert resolved_seg.timeline_start == pytest.approx(11.5)
+
+    by_id = {c.id: c for c in list_comments(p)}
+    assert by_id["both"].audio_removed is False
+    assert (by_id["both"].timeline_start, by_id["both"].timeline_end) == pytest.approx((2.0, 4.0))
+
+    # Update comment body keeps source_anchors; update timeline_start re-anchors
+    update_comment(p, "seg-pt", body="renamed")
+    assert next(c for c in p.comments if c.id == "seg-pt").source_anchors == seg_pt.source_anchors
+    moved = update_comment(p, "seg-pt", timeline_start=12.25, timeline_end=13.0)
+    assert moved.source_anchors == [
+        CommentSourceAnchor(
+            track_id="host", source_id="seg-intro", source_start=2.25, source_end=3.0
+        )
+    ]
+
+    # Resolve preserves audio_removed on resolved comment
+    resolve_comment(p, "seg-pt", by="host")
+    assert project_invariant_violations(p) == []
+
+
+def test_source_anchor_invariants_and_2_18_persistence_round_trip(tmp_path: Path) -> None:
+    p = _project(tmp_path)
+    c = add_comment(
+        p,
+        body="persist me",
+        author="host",
+        timeline_start=1.0,
+        timeline_end=2.5,
+        timeline_spans=[RangeInterval(start=1.0, end=2.5)],
+        track_ids=["host"],
+        comment_id="persist",
+    )
+    path = save_project(p)
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    assert raw["version"] == "2.18"
+    assert raw["review"]["comments"][0]["source_anchors"][0]["source_start"] == 1.0
+    assert load_project(path).comments[0].source_anchors == c.source_anchors
+
+    # Invariants detect bad track_id or inverted source interval
+    p.comments[0].source_anchors.append(
+        CommentSourceAnchor(track_id="", source_start=3.0, source_end=1.0)
+    )
+    violations = project_invariant_violations(p)
+    assert any("track_id must be non-empty" in msg for msg in violations)
+    assert any("source_end must be finite and >= source_start" in msg for msg in violations)

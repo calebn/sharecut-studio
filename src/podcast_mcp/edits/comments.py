@@ -6,6 +6,12 @@ import uuid
 from itertools import pairwise
 from typing import Any
 
+from podcast_mcp.edits.comment_anchors import (
+    anchor_interval_to_sources,
+    comments_with_resolved_anchors,
+    current_project_revision,
+    resolve_comment_from_anchors,
+)
 from podcast_mcp.models import (
     CommentActionItem,
     CommentReply,
@@ -136,6 +142,13 @@ def add_comment(
         if t and t.strip()
     ]
     created = _now_iso()
+    source_anchors = anchor_interval_to_sources(
+        project,
+        timeline_start,
+        end,
+        timeline_spans=spans,
+        track_ids=tracks,
+    )
     comment = TimelineComment(
         id=cid,
         body=text,
@@ -145,6 +158,9 @@ def add_comment(
         timeline_end=end,
         timeline_spans=spans,
         track_ids=tracks,
+        source_anchors=source_anchors,
+        anchored_revision=current_project_revision(project),
+        audio_removed=False,
         action_items=items,
         review_version_id=review_version_id or project.review.active_version_id,
         edit_decision_id=linked,
@@ -160,7 +176,7 @@ def list_comments(
     include_resolved: bool = True,
     open_actions_only: bool = False,
 ) -> list[TimelineComment]:
-    rows = list(project.comments)
+    rows = comments_with_resolved_anchors(project)
     if not include_resolved:
         rows = [c for c in rows if not c.resolved]
     if open_actions_only:
@@ -186,21 +202,35 @@ def update_comment(
     timeline_end: float | None = None,
 ) -> TimelineComment:
     comment = get_comment(project, comment_id)
+    reanchored = False
     if body is not None:
         comment.body = _require_body(body)
     if track_ids is not None:
         comment.track_ids = _validate_tracks(project, track_ids)
+        reanchored = True
     if timeline_start is not None:
         if timeline_start < 0:
             raise CodedValueError("timeline_start must be >= 0", code="invalid_range")
         comment.timeline_start = timeline_start
+        reanchored = True
     if timeline_end is not None or timeline_start is not None:
         comment.timeline_spans = []
         end_val = timeline_end if timeline_end is not None else comment.timeline_end
         comment.timeline_end = _normalize_end(comment.timeline_start, end_val)
+        reanchored = True
+    if reanchored:
+        comment.source_anchors = anchor_interval_to_sources(
+            project,
+            comment.timeline_start,
+            comment.timeline_end,
+            timeline_spans=comment.timeline_spans,
+            track_ids=comment.track_ids,
+        )
+        comment.anchored_revision = current_project_revision(project)
+        comment.audio_removed = False
     comment.updated_at = _now_iso()
     project.comments.sort(key=lambda c: (c.timeline_start, c.created_at))
-    return comment
+    return resolve_comment_from_anchors(project, comment)
 
 
 def resolve_comment(

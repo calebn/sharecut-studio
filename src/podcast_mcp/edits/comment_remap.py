@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from podcast_mcp.edits.chapter_rules import collapse_shared_seconds
+from podcast_mcp.edits.comment_anchors import sync_comment_anchors
 from podcast_mcp.engines.envelope_fades import shift_fade_point_id
 from podcast_mcp.models import (
     ChapterMarker,
@@ -82,6 +83,17 @@ def remap_comments_for_cut(
     for c in comments:
         remapped = remap_interval_for_cut(c.timeline_start, c.timeline_end, cut_start, cut_end)
         if remapped is None:
+            if c.source_anchors or c.audio_removed:
+                out.append(
+                    c.model_copy(
+                        update={
+                            "timeline_start": max(0.0, cut_start),
+                            "timeline_end": None,
+                            "timeline_spans": [],
+                            "audio_removed": True,
+                        }
+                    )
+                )
             continue
         out.append(
             c.model_copy(
@@ -138,6 +150,7 @@ def remap_review_anchors_for_cuts(
     each cut's coordinates remain valid after later (higher) cuts are applied.
     """
     if not cuts:
+        sync_comment_anchors(project)
         return
     comments = list(project.review.comments)
     chapters = list(project.editorial.chapters)
@@ -146,6 +159,7 @@ def remap_review_anchors_for_cuts(
         chapters = remap_chapters_for_cut(chapters, cut_start, cut_end, collapse=collapse)
     project.review.comments = comments
     project.editorial.chapters = chapters
+    sync_comment_anchors(project)
 
 
 def _after_close(value: float, at_time: float, duration_sec: float) -> float:
@@ -250,6 +264,7 @@ def shift_review_anchors_for_insert(
         ch.model_copy(update={"time": start_after_insert(ch.time, at_time, duration_sec)})
         for ch in project.editorial.chapters
     ]
+    sync_comment_anchors(project)
 
 
 def _decision_tracks_match(

@@ -13,6 +13,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.edits.comment_anchors import sync_comment_anchors
 from podcast_mcp.edits.comment_remap import (
     chapter_fates_for_cut,
     remap_interval_for_cut,
@@ -146,6 +147,7 @@ def capture_anchors(
         if (e if e is not None else s) < start - _ANCHOR_EPS or s > end + _ANCHOR_EPS:
             continue
         moved = remap_interval_for_cut(s, e, start, end)
+        keep_anchored = moved is None and (bool(comment.source_anchors) or comment.audio_removed)
         out.append(
             AnchorBefore(
                 kind="comment",
@@ -153,9 +155,11 @@ def capture_anchors(
                 index=index,
                 start=s - start,
                 end=None if e is None else e - start,
-                post_start=None if moved is None else moved.start - start,
+                post_start=0.0
+                if keep_anchored
+                else (None if moved is None else moved.start - start),
                 post_end=None if moved is None or moved.end is None else moved.end - start,
-                comment=_rebased(comment, start) if moved is None else None,
+                comment=(_rebased(comment, start) if moved is None and not keep_anchored else None),
             )
         )
     fates = chapter_fates_for_cut(chapters, start, end, collapse=collapse)
@@ -581,6 +585,7 @@ def _restore_anchors(project: EpisodeProject, inverse: ReinsertClips, at: float)
                     }
                 ),
             )
+    sync_comment_anchors(project)
 
 
 def _insert_time_index(chapters: Sequence[ChapterMarker], at_time: float) -> int:

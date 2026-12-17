@@ -1,5 +1,5 @@
 {
-  "project_version": "2.17",
+  "project_version": "2.18",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -949,6 +949,45 @@
           ],
           "type": "object"
         },
+        "CommentSourceAnchor": {
+          "properties": {
+            "source_end": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source_start": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "track_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "track_id",
+            "source_start"
+          ],
+          "type": "object"
+        },
         "ConcreteEditableSnapshot": {
           "properties": {
             "editorial": {
@@ -1806,7 +1845,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.17",
+              "default": "2.18",
               "type": "string"
             }
           },
@@ -4064,6 +4103,21 @@
               },
               "type": "array"
             },
+            "anchored_revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "audio_removed": {
+              "default": false,
+              "type": "boolean"
+            },
             "author": {
               "type": "string"
             },
@@ -4129,6 +4183,13 @@
                 }
               ],
               "default": null
+            },
+            "source_anchors": {
+              "items": {
+                "$ref": "#/$defs/CommentSourceAnchor"
+              },
+              "maxItems": 256,
+              "type": "array"
             },
             "timeline_end": {
               "anyOf": [
@@ -5908,6 +5969,45 @@
           ],
           "type": "object"
         },
+        "CommentSourceAnchor": {
+          "properties": {
+            "source_end": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source_start": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "track_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "track_id",
+            "source_start"
+          ],
+          "type": "object"
+        },
         "ConcreteEditableSnapshot": {
           "properties": {
             "editorial": {
@@ -6765,7 +6865,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.17",
+              "default": "2.18",
               "type": "string"
             }
           },
@@ -9119,6 +9219,21 @@
               },
               "type": "array"
             },
+            "anchored_revision": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "audio_removed": {
+              "default": false,
+              "type": "boolean"
+            },
             "author": {
               "type": "string"
             },
@@ -9184,6 +9299,13 @@
                 }
               ],
               "default": null
+            },
+            "source_anchors": {
+              "items": {
+                "$ref": "#/$defs/CommentSourceAnchor"
+              },
+              "maxItems": 256,
+              "type": "array"
             },
             "timeline_end": {
               "anyOf": [
@@ -10036,6 +10158,7 @@
     "CombinedUtterance": "ignore",
     "CommentActionItem": "ignore",
     "CommentReply": "ignore",
+    "CommentSourceAnchor": "ignore",
     "ConcreteEditableSnapshot": "ignore",
     "CutSpeech": "ignore",
     "CutSpeechTrack": "ignore",

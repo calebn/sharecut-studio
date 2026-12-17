@@ -451,6 +451,7 @@ def move_segment(
         clips = clips_for_track(project, tid)
         merged = place_clips_at(clips, extracted_by_track[tid], insert_point)
         set_track_clips(project, tid, merged)
+    remap_review_anchors_for_cuts(project, [])
     update_timeline_duration(project)
     return change_summary(
         project,
@@ -1192,7 +1193,7 @@ def _write_trim_clip_edge(
     clips_before = apply_trim_geometry(project, plan, defaults=defaults)
     if plan.removal is not None:
         apply_batch_transcript_removes(project, list(plan.removal.spans), clips_before)
-        remap_review_anchors_for_cuts(project, list(plan.removal.spans))
+    remap_review_anchors_for_cuts(project, list(plan.removal.spans) if plan.removal else [])
     restore_archived_words(project, {move.track_id for move in plan.moves})
     clip = next(c for c in project.clips if c.id == plan.clip_id)
     clip_ids = [move.clip_id for move in plan.moves]

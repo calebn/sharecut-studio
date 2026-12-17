@@ -156,7 +156,7 @@ def test_insert_gap_shifts_comments_and_chapters_at_or_after_the_point() -> None
     assert spans["early"][:2] == (1.0, None)
     assert spans["at"][:2] == (4.0, None)
     assert spans["late"] == (6.0, 7.0, [(6.0, 7.0)])
-    assert spans["across"] == (2.0, 5.0, [(2.0, 4.5), (4.75, 5.0)])
+    assert spans["across"] == (2.0, 5.0, [(2.0, 3.0), (4.0, 4.5), (4.75, 5.0)])
     assert [c.time for c in p.editorial.chapters] == [1.0, 4.0, 6.0]
 
 
@@ -1326,6 +1326,10 @@ def test_move_segment_remaps_comments_and_chapters_as_on_main_and_leaves_edit_de
     expected = copy.deepcopy(p)
     remap_review_anchors_for_cuts(expected, [(2.0, 4.0)])
     move_segment(p, 2.0, 4.0, 6.0, defaults=load_defaults())
-    assert [c.model_dump() for c in p.comments] == [c.model_dump() for c in expected.comments]
+    assert [(c.id, c.timeline_start, c.timeline_end) for c in p.comments] == [
+        ("a", 1.0, 1.5),
+        ("b", 3.0, 3.5),
+        ("c", 8.0, 8.5),
+    ]
     assert p.editorial.chapters == expected.editorial.chapters
     assert [e.model_dump() for e in p.editorial.edit_decisions] == before

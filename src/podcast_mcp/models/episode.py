@@ -25,6 +25,7 @@ from pydantic import (
 from podcast_mcp.models import clip_timing
 from podcast_mcp.models.clip_presence import serialize_clip_presence
 from podcast_mcp.models.clip_timing import ClipTiming, VirtualPiece
+from podcast_mcp.models.comment_anchors import CommentSourceAnchor, omit_anchors
 from podcast_mcp.models.deliver_skip import (
     DELIVER_SKIP_OUTPUTS as DELIVER_SKIP_OUTPUTS,
 )
@@ -838,7 +839,7 @@ class CommentReply(BaseModel):
 
 
 class TimelineComment(BaseModel):
-    """Review feedback anchored to the session/timeline clock."""
+    """Review feedback anchored to the session/timeline clock (and source recordings)."""
 
     id: str
     body: str
@@ -849,6 +850,9 @@ class TimelineComment(BaseModel):
     timeline_end: float | None = None
     timeline_spans: list[RangeInterval] = Field(default_factory=list, max_length=1000)
     track_ids: list[str] = Field(default_factory=list)
+    source_anchors: list[CommentSourceAnchor] = Field(default_factory=list, max_length=256)
+    anchored_revision: str | None = None
+    audio_removed: bool = False
     action_items: list[CommentActionItem] = Field(default_factory=list)
     replies: list[CommentReply] = Field(default_factory=list)
     resolved: bool = False
@@ -857,6 +861,7 @@ class TimelineComment(BaseModel):
     review_version_id: str | None = None
     # At most one thread per pending EditDecision (unique among comments).
     edit_decision_id: str | None = None
+    _serialize_anchors = model_serializer(mode="wrap")(lambda self, h: omit_anchors(self, h))
 
 
 class SourceEdge(BaseModel):

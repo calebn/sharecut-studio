@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import builtins
 
+from podcast_mcp.edits.comment_anchors import resolve_comment_from_anchors
 from podcast_mcp.edits.comments import (
     add_action_item,
     add_comment,
@@ -42,7 +43,9 @@ class CommentService:
         )
 
     def get(self, comment_id: str) -> TimelineComment:
-        return get_comment(self.ws.project, comment_id)
+        return resolve_comment_from_anchors(
+            self.ws.project, get_comment(self.ws.project, comment_id)
+        )
 
     def add(
         self,
