@@ -1085,11 +1085,12 @@ class _HostRoom:
         _host_cmd(self.svc, "Start", now=1000)
         _host_cmd(self.svc, "Stop", now=2000)
 
-    def upload(self, kind: str, samples: int = 64) -> dict:
+    def upload(self, kind: str, samples: int = 64, input_device: str | None = None) -> dict:
         data, digest, wav_hash = _pcm_part(samples)
         res = self.client.post(
             "/api/record/upload",
             params={
+                **({"input_device": input_device} if input_device else {}),
                 "path": self.path,
                 "take_index": 0,
                 "segment_index": 0,

@@ -41,6 +41,8 @@ from test_record_upload import (
 )
 
 HOST = "p_host"
+MIC_A = "a1b2c3d4e5f60718"
+MIC_B = "0f1e2d3c4b5a6978"
 HOST_TRACK = slug_track_id(HOST)
 
 
@@ -82,6 +84,10 @@ def _row(room: _HostRoom) -> dict[str, Any]:
     return row
 
 
+def _landed_rel(room: _HostRoom) -> str:
+    return room_tone_bed_rel(_sid(room), HOST, _row(room)["file_sha256"])
+
+
 def _two_sessions(minimal_project, sample_wav) -> tuple[_HostRoom, _HostRoom]:
     first = _HostRoom(minimal_project, sample_wav, None)
     assert _answer(first.upload("room_tone", 64)) == (True, True, False)
@@ -116,10 +122,8 @@ def test_a_held_bed_is_answered_as_held_and_not_as_failed(
     row = _row(second)
     assert (row["landed"], row["land_failed"]) == (False, False)
     assert row["land_conflict_reason"] == ROOM_TONE_HELD_REASON
-    assert _bed_path(first) == room_tone_raw_rel(_sid(first), HOST)
-    assert not (
-        Path(second.ws.project.workspace_dir) / room_tone_raw_rel(_sid(second), HOST)
-    ).exists()
+    assert _bed_path(first) == _landed_rel(first)
+    assert not (Path(second.ws.project.workspace_dir) / _landed_rel(second)).exists()
 
 
 def test_a_held_bed_stays_held_when_the_guest_sends_the_same_take_again(
@@ -176,7 +180,7 @@ def test_an_extracted_bed_is_still_replaced_silently_by_a_recorded_one(
     reply = second.upload("room_tone", 96)
 
     assert _answer(reply) == (True, True, False)
-    assert _bed_path(second) == room_tone_raw_rel(_sid(second), HOST)
+    assert _bed_path(second) == _landed_rel(second)
     assert "land_conflict_reason" not in reply
 
 
@@ -272,7 +276,7 @@ def test_keep_stops_the_ask_and_leaves_the_track_alone(minimal_project, sample_w
     assert (row["landed"], row["land_failed"]) == (False, False)
     again = RecordLandingService(second.ws, session_id=_sid(second)).land()
     assert again["room_tone_asks"] == []
-    assert _bed_path(first) == room_tone_raw_rel(_sid(first), HOST)
+    assert _bed_path(first) == _landed_rel(first)
     summary = room_tone_summary(row, HOST_TRACK)
     assert summary is not None and summary["state"] == "kept"
     assert _keep(second)["kept"] is True
@@ -310,10 +314,10 @@ def test_a_replace_placed_bed_is_the_same_sessions_own_so_a_later_land_does_not_
     minimal_project, sample_wav, tmp_workspace
 ):
     first, second = _two_sessions(minimal_project, sample_wav)
-    second.upload("room_tone", 96)
+    second.upload("room_tone", 96, input_device=MIC_A)
     _replace(second)
 
-    retake = second.upload("room_tone", 128)
+    retake = second.upload("room_tone", 128, input_device=MIC_A)
 
     assert _answer(retake) == (True, True, False)
     assert first.ws.project.track_by_id(HOST_TRACK) is not None
@@ -413,12 +417,10 @@ def test_a_staged_bed_that_would_replace_a_recorded_bed_is_held_at_land(
     assert _answer(reply) == (True, False, False)
     assert reply["land_conflict_reason"] == ROOM_TONE_HELD_REASON
     assert _row(staged)["land_conflict_reason"] == ROOM_TONE_HELD_REASON
-    assert not (
-        Path(staged.ws.project.workspace_dir) / room_tone_raw_rel(_sid(staged), HOST)
-    ).exists()
+    assert not (Path(staged.ws.project.workspace_dir) / _landed_rel(staged)).exists()
     assert _suggestion_beds(staged) == []
     _accept(staged)
-    assert _bed_path(first) == room_tone_raw_rel(_sid(first), HOST)
+    assert _bed_path(first) == _landed_rel(first)
     assert _replace(staged)["replaced"] is True
     assert _bed_path(staged) == room_tone_bed_rel(_sid(staged), HOST, _row(staged)["file_sha256"])
 
@@ -508,7 +510,7 @@ def test_a_raced_hold_keeps_a_bed_file_history_still_uses(
 ):
     first = _HostRoom(minimal_project, sample_wav, None)
     assert _answer(first.upload("room_tone", 64)) == (True, True, False)
-    rel = room_tone_raw_rel(_sid(first), HOST)
+    rel = _landed_rel(first)
     real = landing_module.copy_room_tone_beds
 
     def racing(*args: Any, **kwargs: Any):
@@ -603,7 +605,7 @@ def test_undo_of_use_new_reports_the_session_bed_as_kept(
     head = load_project(Path(first.path)).history.head_id()
     submit_host_document_command(Path(first.path), "UndoHistory", {"expected_head_id": head})
 
-    assert _bed_path(first) == room_tone_raw_rel(_sid(first), HOST)
+    assert _bed_path(first) == _landed_rel(first)
     assert summary() == "kept"
     assert _replace(second)["replaced"] is True
     assert summary() == "saved"

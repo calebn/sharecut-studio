@@ -11,6 +11,7 @@ from podcast_mcp.edits.session_suggestions import session_suggestion_for
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.record.upload import (
     ROOM_TONE_WAITING_REASONS,
+    RecordUploadService,
     parse_participant_id,
     parse_session_id,
 )
@@ -95,20 +96,50 @@ def bed_replace_ask(
     )
 
 
-def session_bed_asks(
-    project: EpisodeProject, track_id: str, session_id: str, participant_id: str
-) -> bool:
-    """Whether landing this session's bed for ``participant_id`` waits for the host.
+def bed_sha_prefix(path: str, session_id: str, participant_id: str) -> str | None:
+    """The 12 hex digits a content-addressed bed path carries, None for the older fixed path."""
+    if path == room_tone_raw_rel(session_id, participant_id) or not is_session_bed(
+        path, session_id, participant_id
+    ):
+        return None
+    return path[-len("012345678901.wav") : -len(".wav")]
 
-    PR4: a same-session bed is the guest's own redo; PR5 passes the input device.
+
+def session_bed_asks(
+    project: EpisodeProject,
+    upload: RecordUploadService,
+    track_id: str,
+    session_id: str,
+    bed: Mapping[str, Any],
+) -> bool:
+    """Whether landing this session's bed (an upload row or a copied item) waits for the host.
+
+    A redo of the track's own bed from this session lands only on the same input device: the
+    device the bed landed on is read back from the store, and an unknown device on either side
+    asks. A bed whose file is gone from the project asks too, since nothing proves it matches.
     """
-    return bed_replace_ask(project, track_id, session_id, participant_id, same_device=True)
+    track = project.track_by_id(track_id)
+    if track is None or track.room_tone is None or track.room_tone_origin is not None:
+        return False
+    participant_id = str(bed["participant_id"])
+    input_device = bed.get("input_device")
+    path = track.room_tone.path
+    same_device: bool | None = None
+    if is_session_bed(path, session_id, participant_id):
+        if not (Path(project.workspace_dir) / path).is_file():
+            return True
+        held = upload.landed_input_device(
+            session_id, participant_id, bed_sha_prefix(path, session_id, participant_id)
+        )
+        if held is not None and input_device is not None:
+            same_device = held == input_device
+    return bed_replace_ask(project, track_id, session_id, participant_id, same_device=same_device)
 
 
 def copy_room_tone(
-    project: EpisodeProject, acked: Path, session_id: str, participant_id: str
+    project: EpisodeProject, acked: Path, session_id: str, participant_id: str, sha256: str
 ) -> str:
     ws = Path(project.workspace_dir)
-    rel = room_tone_raw_rel(session_id, participant_id)
+    rel = room_tone_bed_rel(session_id, participant_id, sha256)
     copy_file_atomic(acked, ws / rel)
     return rel

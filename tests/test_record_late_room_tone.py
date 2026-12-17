@@ -17,6 +17,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share import ShareService
 from podcast_mcp.services.record.commands import RecordCommand
 from podcast_mcp.services.record.landing import RecordLandingService
+from podcast_mcp.services.record.landing_room_tone import room_tone_bed_owner
 from podcast_mcp.services.record.service import (
     RecordSessionService,
     apply_record_ws_message,
@@ -182,7 +183,10 @@ def test_a_late_guests_room_tone_is_delivered_exactly_like_an_on_time_guests(
     assert _without_guest(rows[on_time], on_time) == _without_guest(rows[late], late)
 
     root = Path(ws.project.workspace_dir)
-    raw = {guest: root / f"raw/room-tone/{sid}/{guest}.wav" for guest in (on_time, late)}
+    raw = {
+        guest: root / ws.project.track_by_id(slug_track_id(guest)).room_tone.path
+        for guest in (on_time, late)
+    }
     assert raw[on_time].read_bytes() == raw[late].read_bytes()
     assert _wav_facts(raw[on_time]) == (1, 2, KEEPER_SAMPLE_RATE, KEEPER_SAMPLE_RATE * BED_SEC)
     assert _wav_facts(raw[late]) == _wav_facts(raw[on_time])
@@ -202,7 +206,8 @@ def test_a_late_guests_room_tone_is_delivered_exactly_like_an_on_time_guests(
         assert track is not None and track.room_tone is not None
         source = ws.project.source_by_id(room_tone_source_id(track.id))
         assert source is not None
-        assert track.room_tone.path == source.path == f"raw/room-tone/{sid}/{guest}.wav"
+        assert track.room_tone.path == source.path
+        assert room_tone_bed_owner(source.path) == (sid, guest)
         beds[guest] = (track, source, room_tone_bed(ws.project, track.id))
     for field in ("duration_sec", "sample_rate", "channels"):
         assert getattr(beds[on_time][0].room_tone, field, None) == getattr(

@@ -6,6 +6,7 @@ import json
 import tokenize
 import typing
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -352,7 +353,7 @@ def test_ingest_route_copies_the_ack(monkeypatch, newly_acked):
     keys = list(sent)
     out = asyncio.run(
         record_upload_http.ingest_record_upload_request(
-            None,
+            SimpleNamespace(query_params={}),
             uploader,
             session_id="room1",
             participant_id="p_aa",

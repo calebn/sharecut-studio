@@ -12,7 +12,9 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Any, Literal, NamedTuple
+from typing import IO, Any, Literal, NamedTuple, Unpack
+
+from typing_extensions import TypedDict
 
 from podcast_mcp.models import EpisodeProject, record_artifacts_dir
 from podcast_mcp.services.record.state import ROOM_TONE_DURATION_SEC
@@ -99,7 +101,17 @@ CREATE TABLE IF NOT EXISTS record_upload_files (
   landed_ns INTEGER,
   land_failed_ns INTEGER,
   land_conflict_reason TEXT,
+  input_device TEXT,
   PRIMARY KEY (session_id, take_index, participant_id, segment_index)
+);
+
+CREATE TABLE IF NOT EXISTS record_room_tone_landed (
+  session_id TEXT NOT NULL,
+  participant_id TEXT NOT NULL,
+  file_sha256 TEXT NOT NULL,
+  input_device TEXT,
+  landed_ns INTEGER NOT NULL,
+  PRIMARY KEY (session_id, participant_id, file_sha256)
 );
 
 CREATE TABLE IF NOT EXISTS record_land_rollbacks (
@@ -133,7 +145,13 @@ _FILE_COLUMN_MIGRATIONS: dict[str, str] = {
     "expected_parts": "INTEGER",
     "land_failed_ns": "INTEGER",
     "land_conflict_reason": "TEXT",
+    "input_device": "TEXT",
 }
+
+
+class UploadPartExtras(TypedDict, total=False):
+    input_device: str
+
 
 _INGEST_LOCKS: KeyedLocks[tuple[str, str, str], threading.Lock] = KeyedLocks(threading.Lock)
 
@@ -290,6 +308,15 @@ def parse_session_id(value: str) -> str:
     if not _SAFE_SESSION.fullmatch(sid) or sid in {".", ".."}:
         raise RecordUploadError("invalid session_id")
     return sid
+
+
+_INPUT_DEVICE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+
+
+def parse_input_device(value: str | None) -> str | None:
+    """An opaque input-device key, or None when absent or malformed; never a refusal."""
+    text = (value or "").strip()
+    return text if _INPUT_DEVICE.fullmatch(text) else None
 
 
 def parse_upload_kind(value: str | None) -> str:
@@ -632,6 +659,7 @@ class RecordUploadStore(LandMarks):
         segment_index: int,
         file_sha256: str,
         byte_length: int,
+        input_device: str | None = None,
     ) -> None:
         now = time.time_ns()
         with store_access(self._workspace_ref, self._lock):
@@ -639,13 +667,14 @@ class RecordUploadStore(LandMarks):
                 """
                 INSERT INTO record_upload_files (
                   session_id, take_index, participant_id, segment_index,
-                  file_sha256, byte_length, acked_ns
-                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                  file_sha256, byte_length, acked_ns, input_device
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(session_id, take_index, participant_id, segment_index)
                 DO UPDATE SET
                   file_sha256 = excluded.file_sha256,
                   byte_length = excluded.byte_length,
                   acked_ns = excluded.acked_ns,
+                  input_device = excluded.input_device,
                   landed_ns = CASE
                     WHEN excluded.take_index = ? THEN NULL
                     ELSE record_upload_files.landed_ns
@@ -661,6 +690,7 @@ class RecordUploadStore(LandMarks):
                     file_sha256,
                     byte_length,
                     now,
+                    input_device,
                     ROOM_TONE_TAKE_INDEX,
                 ),
             )
@@ -874,7 +904,8 @@ class RecordUploadStore(LandMarks):
             file_sql = """
                 SELECT take_index, participant_id, segment_index, file_sha256, byte_length,
                        expected_parts, acked_ns, join_offset_ms, clipping_regions,
-                       clipping_truncated, landed_ns, land_failed_ns, land_conflict_reason
+                       clipping_truncated, landed_ns, land_failed_ns, land_conflict_reason,
+                       input_device
                 FROM record_upload_files
                 WHERE session_id = ? AND participant_id = ?
                 """
@@ -889,7 +920,8 @@ class RecordUploadStore(LandMarks):
             file_sql = """
                 SELECT take_index, participant_id, segment_index, file_sha256, byte_length,
                        expected_parts, acked_ns, join_offset_ms, clipping_regions,
-                       clipping_truncated, landed_ns, land_failed_ns, land_conflict_reason
+                       clipping_truncated, landed_ns, land_failed_ns, land_conflict_reason,
+                       input_device
                 FROM record_upload_files
                 WHERE session_id = ?
                 """
@@ -951,6 +983,8 @@ class RecordUploadStore(LandMarks):
                 slot["expected_parts"] = int(row["expected_parts"])
             if row["land_conflict_reason"] is not None:
                 slot["land_conflict_reason"] = str(row["land_conflict_reason"])
+            if row["input_device"] is not None:
+                slot["input_device"] = str(row["input_device"])
         return list(segments.values())
 
 
@@ -1019,6 +1053,7 @@ class RecordUploadService:
         kind: str | None = None,
         clipping: str | None = None,
         clipping_truncated: bool = False,
+        **extras: Unpack[UploadPartExtras],
     ) -> UploadPartAck:
         sid = parse_session_id(session_id)
         pid = parse_participant_id(participant_id)
@@ -1042,6 +1077,7 @@ class RecordUploadService:
                 expected_parts=expected_parts,
                 clipping=clipping,
                 clipping_truncated=clipping_truncated,
+                **extras,
             )
 
     def _ingest_part_locked(
@@ -1061,6 +1097,7 @@ class RecordUploadService:
         upload_kind: str,
         clipping: str | None = None,
         clipping_truncated: bool = False,
+        **extras: Unpack[UploadPartExtras],
     ) -> UploadPartAck:
         if upload_kind == UPLOAD_KIND_ROOM_TONE:
             take = ROOM_TONE_TAKE_INDEX
@@ -1216,6 +1253,9 @@ class RecordUploadService:
                 segment_index=segment,
                 file_sha256=str(file_sha256),
                 kind=upload_kind,
+                input_device=extras.get("input_device")
+                if upload_kind == UPLOAD_KIND_ROOM_TONE
+                else None,
             )
             rearmed = not newly_acked and self._resend_room_tone(sid, pid, upload_kind, file_sha256)
         existing = self._store.file_row(
@@ -1386,6 +1426,13 @@ class RecordUploadService:
             reason=reason,
         )
 
+    def landed_input_device(
+        self, session_id: str, participant_id: str, sha_prefix: str | None = None
+    ) -> str | None:
+        return self._store.landed_input_device(
+            parse_session_id(session_id), parse_participant_id(participant_id), sha_prefix
+        )
+
     def mark_land_held(
         self, *, session_id: str, participant_id: str, file_sha256: str, reason: str
     ) -> bool:
@@ -1473,6 +1520,7 @@ class RecordUploadService:
         segment_index: int,
         file_sha256: str,
         kind: str = UPLOAD_KIND_KEEPER,
+        input_device: str | None = None,
     ) -> bool:
         existing = self._store.file_row(
             session_id=session_id,
@@ -1556,6 +1604,7 @@ class RecordUploadService:
             segment_index=segment_index,
             file_sha256=digest,
             byte_length=total_pcm + 44,
+            input_device=input_device,
         )
         for row in parts:
             self._part_path(

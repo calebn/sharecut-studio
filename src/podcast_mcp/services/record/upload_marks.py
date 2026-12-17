@@ -49,7 +49,53 @@ class LandMarks:
                     expected_sha256,
                 ),
             )
-            return cursor.rowcount == 1
+            landed = cursor.rowcount == 1
+            if landed and take_index == ROOM_TONE_TAKE_INDEX:
+                self._note_room_tone_landed(session_id, participant_id, segment_index, now)
+            return landed
+
+    def _note_room_tone_landed(
+        self, session_id: str, participant_id: str, segment_index: int, landed_ns: int
+    ) -> None:
+        self._conn.execute(
+            """
+            INSERT INTO record_room_tone_landed (
+              session_id, participant_id, file_sha256, input_device, landed_ns
+            )
+            SELECT session_id, participant_id, file_sha256, input_device, ?
+            FROM record_upload_files
+            WHERE session_id = ? AND take_index = ? AND participant_id = ?
+              AND segment_index = ? AND file_sha256 IS NOT NULL
+            ON CONFLICT(session_id, participant_id, file_sha256)
+            DO UPDATE SET input_device = excluded.input_device, landed_ns = excluded.landed_ns
+            """,
+            (landed_ns, session_id, ROOM_TONE_TAKE_INDEX, participant_id, segment_index),
+        )
+
+    def landed_input_device(
+        self, session_id: str, participant_id: str, sha_prefix: str | None = None
+    ) -> str | None:
+        """The input device the person's landed bed was recorded on, None when unknown.
+
+        ``sha_prefix`` picks the bed a content-addressed path names; without it the newest.
+        """
+        with store_access(self._workspace_ref, self._lock):
+            row = self._conn.execute(
+                """
+                SELECT input_device FROM record_room_tone_landed
+                WHERE session_id = ? AND participant_id = ?
+                  AND (? IS NULL OR substr(file_sha256, 1, ?) = ?)
+                ORDER BY landed_ns DESC LIMIT 1
+                """,
+                (
+                    session_id,
+                    participant_id,
+                    sha_prefix,
+                    len(sha_prefix or ""),
+                    sha_prefix,
+                ),
+            ).fetchone()
+        return None if row is None or row["input_device"] is None else str(row["input_device"])
 
     def rearm_room_tone(self, session_id: str, participant_id: str, file_sha256: str) -> bool:
         with store_access(self._workspace_ref, self._lock):

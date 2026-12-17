@@ -157,7 +157,13 @@ def keep_session_bed(
 def staged_bed_replace_ask(project: EpisodeProject, track_id: str, rel: str) -> bool:
     """Whether accepting a staged bed at ``rel`` would swap a bed the host did not give up."""
     owner = room_tone_bed_owner(rel)
-    return owner is not None and session_bed_asks(project, track_id, owner[0], owner[1])
+    if owner is None:
+        return False
+    uploads = RecordUploadService(project)
+    row = next(iter(uploads.room_tone_status(session_id=owner[0], participant_id=owner[1])), None)
+    return session_bed_asks(
+        project, uploads, track_id, owner[0], {"participant_id": owner[1], **(row or {})}
+    )
 
 
 def hold_staged_beds(project: EpisodeProject, asked: Sequence[Mapping[str, str]]) -> None:
