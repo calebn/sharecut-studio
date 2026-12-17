@@ -548,6 +548,7 @@ describe("command governance", () => {
       "record.start",
       "record.roomTone",
       "record.setPreRoll",
+      "record.setGuestsSeeNotes",
       "record.setTarget",
       "record.pause",
       "record.resume",

@@ -127,6 +127,8 @@ export const COMMAND_DESCRIPTIONS: Readonly<Record<string, string>> = {
     "Records a minute of the quiet room, for filling gaps later",
   "record.setPreRoll":
     "Turns the 3-second countdown before the first take on or off",
+  "record.setGuestsSeeNotes":
+    "Turns whether guests see other people's live comments on or off",
   "record.pause": "Holds the recording without ending it",
   "record.resume": "Carries on a paused recording",
   "record.stop": "Ends the recording and saves it",

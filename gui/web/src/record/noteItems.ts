@@ -38,7 +38,9 @@ export function noteItems(
         item.mine = comment.author === selfId;
       }
       item.text = comment.body;
-      item.visibility = "everyone";
+      item.visibility =
+        comment.visibility ??
+        (snapshot.guests_see_notes === true ? "everyone" : "hosts");
     }
     return item;
   });

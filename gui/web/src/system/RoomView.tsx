@@ -127,10 +127,15 @@ export type RoomViewProps = {
   /** Why comments cannot be posted now (no take is open); the composer is disabled with this reason. */
   notesDisabledReason?: string;
   /**
-   * Whether the Everyone toggle shows. Defaults on for the host and off for a
-   * producer, whose comments carry no visibility on the wire.
+   * Whether the Everyone toggle shows. Defaults on for the host and producers.
    */
   noteVisibility?: boolean;
+  /** Room-wide setting: whether guests see other people's live comments. */
+  guestsSeeNotes?: boolean;
+  /** When set, shows the "Guests see comments" room setting control in the Comments rail. */
+  onGuestsSeeNotesChange?: (enabled: boolean) => void;
+  guestsSeeNotesBusy?: boolean;
+  guestsSeeNotesError?: string | null;
   /** The Session target chip, shown in the header beside the status pill. */
   target?: ReactNode;
   /** A bare page: the room fills 100dvh and clears the top safe area. */
@@ -228,6 +233,10 @@ export function RoomView({
   takes,
   notesDisabledReason,
   noteVisibility,
+  guestsSeeNotes,
+  onGuestsSeeNotesChange,
+  guestsSeeNotesBusy,
+  guestsSeeNotesError,
   target,
   page = false,
   statusKnown = true,
@@ -283,7 +292,14 @@ export function RoomView({
       phase.kind === "reconnecting");
   const notesOpen = notesChoice ?? (collapsed ? false : defaultNotesOpen);
   const [draft, setDraft] = useState("");
-  const [everyone, setEveryone] = useState(false);
+  const defaultEveryone = guestsSeeNotes === true;
+  const [everyone, setEveryone] = useState(defaultEveryone);
+  const [syncedGuestsSeeNotes, setSyncedGuestsSeeNotes] =
+    useState(defaultEveryone);
+  if (syncedGuestsSeeNotes !== defaultEveryone) {
+    setSyncedGuestsSeeNotes(defaultEveryone);
+    setEveryone(defaultEveryone);
+  }
   const [detent, setDetent] = useState<DrawerDetent>("half");
   // The chip pins the live clock; clearing it makes the next comment a session comment.
   const [timeCleared, setTimeCleared] = useState<string | null>(null);
@@ -353,7 +369,8 @@ export function RoomView({
   });
 
   const closeSheet = useCallback(() => setNotesChoice(false), []);
-  const showEveryone = noteVisibility ?? seat === "host";
+  const showEveryone =
+    noteVisibility ?? (seat === "host" || seat === "producer");
   const rail = (
     <NotesRail
       items={notes}
@@ -366,6 +383,10 @@ export function RoomView({
       everyone={everyone}
       onEveryoneChange={showEveryone ? setEveryone : undefined}
       disabledReason={notesDisabledReason}
+      guestsSeeNotes={guestsSeeNotes}
+      onGuestsSeeNotesChange={onGuestsSeeNotesChange}
+      guestsSeeNotesBusy={guestsSeeNotesBusy}
+      guestsSeeNotesError={guestsSeeNotesError}
       onSend={(note) => {
         if (onSendNote(note) === false) return;
         setDraft("");

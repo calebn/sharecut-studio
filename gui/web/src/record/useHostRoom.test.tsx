@@ -5,11 +5,17 @@ import { executePointerCommand } from "../commands/pointer";
 import { RecordStage } from "../stage/hosts/RecordStage";
 import { deferred } from "../test/deferred";
 import { recordParticipant, recordSnapshot } from "../test/fixtures";
+import { toastCopy } from "../utils/toastCatalog";
 import { HostRoomProvider } from "./hostRoomContext";
 import { useRecordHostStore } from "./hostStore";
 import { useHostRoom } from "./useHostRoom";
 
 const send = vi.fn();
+const submitTransport = vi.fn();
+
+vi.mock("./hostTransport", () => ({
+  submitHostRecordTransport: (...args: unknown[]) => submitTransport(...args),
+}));
 
 vi.mock("../commands/pointer", async (importActual) => ({
   ...(await importActual<typeof import("../commands/pointer")>()),
@@ -60,6 +66,8 @@ describe("useHostRoom", () => {
     vi.mocked(loadHostRecordState).mockClear();
     vi.mocked(loadHostRecordState).mockResolvedValue(null);
     send.mockClear();
+    submitTransport.mockReset();
+    submitTransport.mockResolvedValue(undefined);
     vi.mocked(executePointerCommand).mockReset();
     vi.mocked(executePointerCommand).mockResolvedValue({ status: "ok" });
     useRecordHostStore.setState({
@@ -510,5 +518,95 @@ describe("useHostRoom", () => {
     render(<Harness />);
     await act(async () => undefined);
     expect(loadHostRecordState).not.toHaveBeenCalled();
+  });
+
+  describe("setGuestsSeeNotes edge cases", () => {
+    it("announces an error toast when SetGuestsSeeNotes rejects while More sheet is closed", async () => {
+      useRecordHostStore.setState({
+        snapshot: recordSnapshot({
+          session_id: "room-a",
+          guests_see_notes: false,
+          participants: [host],
+        }),
+      });
+      useDawStore.setState({ statusAnnouncement: "" });
+      submitTransport.mockRejectedValueOnce(new Error("Room closed"));
+      const { result } = renderHook(() => useHostRoom({}, { hydrate: false }));
+      await act(async () => {
+        result.current.setGuestsSeeNotes(true);
+      });
+      expect(submitTransport).toHaveBeenCalledWith("SetGuestsSeeNotes", {
+        enabled: true,
+      });
+      expect(result.current.guestsSeeNotesError).toBeNull();
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        toastCopy("record.guestsSeeNotesFailed", "Room closed"),
+      );
+      expect(useDawStore.getState().feedbackToast?.tone).toBe("error");
+    });
+
+    it("ignores an in-flight SetGuestsSeeNotes failure after switching projects or sessions", async () => {
+      const pending = deferred<void>();
+      submitTransport.mockReturnValueOnce(pending.promise);
+      useRecordHostStore.setState({
+        snapshot: recordSnapshot({
+          session_id: "room-a",
+          guests_see_notes: false,
+          participants: [host],
+        }),
+      });
+      useDawStore.setState({ projectPath: "/p", statusAnnouncement: "" });
+      const { result } = renderHook(() => useHostRoom({}, { hydrate: false }));
+      act(() => {
+        result.current.setMoreSheetOpen(true);
+        result.current.setGuestsSeeNotes(true);
+      });
+      expect(result.current.transportBusy).toBe(true);
+
+      act(() => {
+        useDawStore.setState({ projectPath: "/q" });
+        useRecordHostStore.setState({
+          snapshot: recordSnapshot({
+            session_id: "room-b",
+            guests_see_notes: false,
+            participants: [host],
+          }),
+        });
+      });
+      await act(async () => {
+        pending.reject(new Error("Stale failure"));
+      });
+      expect(result.current.guestsSeeNotesError).toBeNull();
+      expect(useDawStore.getState().statusAnnouncement).toBe("");
+      expect(result.current.transportBusy).toBe(false);
+    });
+
+    it("clears guestsSeeNotesError when snapshot.guests_see_notes changes externally", async () => {
+      useRecordHostStore.setState({
+        snapshot: recordSnapshot({
+          session_id: "room-a",
+          guests_see_notes: false,
+          participants: [host],
+        }),
+      });
+      submitTransport.mockRejectedValueOnce(new Error("Temporary error"));
+      const { result } = renderHook(() => useHostRoom({}, { hydrate: false }));
+      await act(async () => {
+        result.current.setMoreSheetOpen(true);
+        result.current.setGuestsSeeNotes(true);
+      });
+      expect(result.current.guestsSeeNotesError).toBe("Temporary error");
+
+      act(() => {
+        useRecordHostStore.setState({
+          snapshot: recordSnapshot({
+            session_id: "room-a",
+            guests_see_notes: true,
+            participants: [host],
+          }),
+        });
+      });
+      expect(result.current.guestsSeeNotesError).toBeNull();
+    });
   });
 });

@@ -280,6 +280,8 @@ export const TOAST_COPY = {
   "range.suggestionSent": "Range suggestion sent for host review",
   "record.changeTrackFailed": (reason: string) =>
     `Could not change the track: ${reason}`,
+  "record.guestsSeeNotesFailed": (reason: string) =>
+    `Could not update Guests see comments: ${reason}`,
   "record.micStopped": "Your mic stopped. Open Record to reconnect it.",
   "record.placeRecordingFailed": (name: string, reason: string) =>
     `Could not place ${name}'s recording: ${reason}`,

@@ -142,6 +142,7 @@ describe("paletteCommands", () => {
     ["invite", "share.manage"],
     ["reverses", "history.undo"],
     ["countdown", "record.setPreRoll"],
+    ["visibility", "record.setGuestsSeeNotes"],
   ])("finds what people call it: %s → %s", (query, id) => {
     expect(searchPaletteCommands(rowsNow(), query).map((r) => r.id)).toContain(
       id,

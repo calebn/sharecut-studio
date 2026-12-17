@@ -106,3 +106,47 @@ describe("noteItems across takes", () => {
     expect(items.map((item) => item.take)).toEqual([1]);
   });
 });
+
+describe("noteItems visibility", () => {
+  const row = (
+    id: string,
+    body: string,
+    visibility?: "everyone" | "hosts" | null,
+  ) => ({
+    ...comment(id, "p_host", body),
+    visibility,
+  });
+
+  it("maps explicit comment.visibility and falls back to guests_see_notes when omitted or null", () => {
+    const offSnap = recordSnapshot({
+      participants: [host, guest],
+      guests_see_notes: false,
+      comments: [
+        row("e", "To everyone", "everyone"),
+        row("h", "To hosts", "hosts"),
+        row("u", "Unpinned", undefined),
+        row("n", "Null visibility", null),
+        row("m", "Marker", "hosts"),
+      ],
+    });
+    expect(noteItems(offSnap, "p_host").map((i) => i.visibility)).toEqual([
+      "everyone",
+      "hosts",
+      "hosts",
+      "hosts",
+      undefined,
+    ]);
+
+    const onSnap = recordSnapshot({
+      ...offSnap,
+      guests_see_notes: true,
+    });
+    expect(noteItems(onSnap, "p_host").map((i) => i.visibility)).toEqual([
+      "everyone",
+      "hosts",
+      "everyone",
+      "everyone",
+      undefined,
+    ]);
+  });
+});

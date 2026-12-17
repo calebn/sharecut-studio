@@ -2142,6 +2142,10 @@
         "recordRoomOpen"
       ],
       "surfaces": {
+        "command": "record.setGuestsSeeNotes",
+        "gui": [
+          "RecordStage"
+        ],
         "cli": "podcast record guests-see-notes",
         "mcp": [
           "record_guests_see_notes_tool"
@@ -2149,7 +2153,7 @@
         "skill": "podcast-record-session"
       },
       "omit": {
-        "keyboard_reason": "host CLI/MCP only",
+        "keyboard_reason": "chords in a later PR",
         "guest": true
       },
       "tooltip": "Let guests see other people's live comments",

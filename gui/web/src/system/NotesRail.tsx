@@ -1,6 +1,6 @@
 import { type KeyboardEvent, useId, useRef } from "react";
 import { ToggleButton } from "../ui";
-import { unavailableReason } from "../ui/disabledReason";
+import { BUSY_REASON, unavailableReason } from "../ui/disabledReason";
 import { WRITE_REASON } from "./composerBlock";
 import { isImeKey } from "./imeKey";
 import {
@@ -39,6 +39,12 @@ export type NotesRailProps = {
   onSelect?: (id: string) => void;
   /** Why comments cannot be posted now. The composer is disabled and the line shows the reason. */
   disabledReason?: string;
+  /** Room-wide setting: whether guests see other people's live comments. */
+  guestsSeeNotes?: boolean;
+  /** When set, shows the "Guests see comments" room setting control (producers). */
+  onGuestsSeeNotesChange?: (enabled: boolean) => void;
+  guestsSeeNotesBusy?: boolean;
+  guestsSeeNotesError?: string | null;
 };
 
 /**
@@ -60,11 +66,17 @@ export function NotesRail({
   paused = false,
   onSelect,
   disabledReason,
+  guestsSeeNotes,
+  onGuestsSeeNotesChange,
+  guestsSeeNotesBusy = false,
+  guestsSeeNotesError,
 }: NotesRailProps) {
   const fieldId = useId();
   const input = useRef<HTMLTextAreaElement>(null);
   useGrowingField(input, draft);
   const reasonId = useId();
+  const settingHelpId = useId();
+  const settingOn = guestsSeeNotes === true;
   const rows = sortNotes(visibleNotes(items, viewer, selfName));
   const blockedReason = unavailableReason(disabledReason);
   const canSend = canSendNote(draft) && blockedReason === undefined;
@@ -109,6 +121,43 @@ export function NotesRail({
   );
   return (
     <section className="sys-notes" aria-label="Comments">
+      {onGuestsSeeNotesChange ? (
+        <div className="sys-notes-setting">
+          <ToggleButton
+            quiet
+            className="sys-notes-guests-toggle"
+            pressed={settingOn}
+            aria-disabled={guestsSeeNotesBusy || undefined}
+            aria-describedby={settingHelpId}
+            title={
+              guestsSeeNotesBusy
+                ? BUSY_REASON
+                : "Off: guests see their own comments and everyone’s markers. On: they also see other people’s comments."
+            }
+            onClick={() => {
+              if (!guestsSeeNotesBusy) {
+                onGuestsSeeNotesChange(!settingOn);
+              }
+            }}
+          >
+            Guests see comments
+          </ToggleButton>
+          <p id={settingHelpId} className="sys-notes-quiet">
+            {guestsSeeNotesBusy
+              ? BUSY_REASON
+              : settingOn
+                ? "On: guests also see other people’s comments."
+                : "Off: guests see their own comments and everyone’s markers."}
+          </p>
+          <div role="status">
+            {guestsSeeNotesError ? (
+              <p className="inline-error pipeline-error">
+                {guestsSeeNotesError}
+              </p>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
       <div className="sys-notes-history">
         {rows.length === 0 ? (
           <p className="sys-notes-quiet">

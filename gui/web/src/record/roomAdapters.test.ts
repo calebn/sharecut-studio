@@ -730,7 +730,7 @@ describe("noteItems", () => {
         author: { name: "Hana", colorIndex: 0 },
         time: "0:05",
         text: "Retake this",
-        visibility: "everyone",
+        visibility: "hosts",
       },
     ]);
   });

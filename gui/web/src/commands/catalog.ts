@@ -703,6 +703,15 @@ export const COMMANDS: Record<string, CommandDef> = {
     notes:
       "Turn the 3 second countdown before the first take on or off (args { enabled? }; no args toggles). New rooms keep the choice",
   },
+  "record.setGuestsSeeNotes": {
+    id: "record.setGuestsSeeNotes",
+    category: "ui",
+    label: "Guests see comments",
+    keywords: ["comments", "notes", "guests", "visibility", "everyone"],
+    when: "recordRoomOpen",
+    notes:
+      "Turn whether guests see other people's live comments on or off (args { enabled? }; no args toggles)",
+  },
   "record.setTarget": {
     id: "record.setTarget",
     category: "ui",

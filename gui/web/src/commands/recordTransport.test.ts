@@ -109,6 +109,30 @@ describe("record transport command failures", () => {
     );
   });
 
+  it("record.setGuestsSeeNotes toggles snapshot.guests_see_notes and honors explicit enabled", async () => {
+    submit.mockResolvedValue(undefined);
+    useRecordHostStore.setState({
+      snapshot: recordSnapshot({ state: "lobby", guests_see_notes: false }),
+    });
+    expect(await execute("record.setGuestsSeeNotes")).toEqual({ status: "ok" });
+    expect(submit).toHaveBeenLastCalledWith("SetGuestsSeeNotes", {
+      enabled: true,
+    });
+    useRecordHostStore.setState({
+      snapshot: recordSnapshot({ state: "lobby", guests_see_notes: true }),
+    });
+    expect(await execute("record.setGuestsSeeNotes")).toEqual({ status: "ok" });
+    expect(submit).toHaveBeenLastCalledWith("SetGuestsSeeNotes", {
+      enabled: false,
+    });
+    expect(
+      await execute("record.setGuestsSeeNotes", { enabled: true }),
+    ).toEqual({ status: "ok" });
+    expect(submit).toHaveBeenLastCalledWith("SetGuestsSeeNotes", {
+      enabled: true,
+    });
+  });
+
   it("clears a previous error on success", async () => {
     useRecordHostStore.getState().setTransportError("old");
     submit.mockResolvedValue(undefined);
@@ -162,6 +186,7 @@ describe("record transport command failures", () => {
     const ROOM_COMMANDS = [
       ...TRANSPORT_COMMANDS.map(([id]) => id),
       "record.setPreRoll",
+      "record.setGuestsSeeNotes",
       "record.setTarget",
       "record.land",
     ];
@@ -184,7 +209,7 @@ describe("record transport command failures", () => {
       },
     );
 
-    it.each(["record.pause", "record.setPreRoll"])(
+    it.each(["record.pause", "record.setPreRoll", "record.setGuestsSeeNotes"])(
       "%s still runs when the connection is unknown",
       async (id) => {
         useRecordHostStore.setState({ snapshot: null, connected: false });

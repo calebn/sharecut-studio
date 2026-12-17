@@ -59,9 +59,13 @@ const idleUpload: RecordUploadProgress = {
 };
 
 type Overrides = {
+  bootstrap?: Partial<GuestRoom["bootstrap"]>;
   snapshot?: Partial<ReturnType<typeof recordSnapshot>>;
   me?: typeof me;
   producer?: boolean;
+  connected?: boolean;
+  error?: string | null;
+  failure?: { code: string } | null;
   mic?: Partial<GuestRoom["mic"]>;
   output?: Partial<GuestRoom["output"]>;
   deviceId?: string;
@@ -112,7 +116,10 @@ function ackedTakes(segments: number, take = 0) {
 function fakeRoom(over: Overrides = {}) {
   const self = over.me ?? me;
   const room = {
-    bootstrap: { build: { capture: true, monitor: false, upload: true } },
+    bootstrap: {
+      build: { capture: true, monitor: false, upload: true },
+      ...over.bootstrap,
+    },
     bootError: null,
     producer: over.producer ?? false,
     episodeName: "Shot of Truth",
@@ -125,12 +132,12 @@ function fakeRoom(over: Overrides = {}) {
     }),
     me: self,
     send: vi.fn(() => true),
-    connected: true,
+    connected: over.connected ?? true,
     consented: self.consented ?? null,
     declineHere: vi.fn(),
     clearDecline: vi.fn(),
-    error: null,
-    failure: null,
+    error: over.error ?? null,
+    failure: over.failure ?? null,
     clearError: vi.fn(),
     accessEnded: over.accessEnded ?? false,
     inviteClosed: false,
@@ -2043,5 +2050,142 @@ describe("GuestRoomApp Leave unsent-segments dialog and ended-link recovery noti
     expect(
       screen.getByRole("button", { name: "Save my recording" }),
     ).toBeInTheDocument();
+  });
+
+  it("lets a comment-capable producer toggle Guests see comments, shows WS errors, and clears on snapshot change", async () => {
+    const prodMe = {
+      ...me,
+      participant_id: "p_prod",
+      role: "producer" as const,
+      display_name: "Rosa",
+    };
+    const room = fakeRoom({
+      producer: true,
+      me: prodMe,
+      bootstrap: { capabilities: ["monitor", "comment"] },
+      snapshot: {
+        guests_see_notes: false,
+        participants: [host, prodMe],
+      },
+    });
+    const { rerender } = render(<GuestRoomApp token="t" />);
+    const toggle = () =>
+      screen.getByRole("button", { name: "Guests see comments" });
+    expect(toggle()).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(toggle());
+    expect(room.send).toHaveBeenCalledWith("SetGuestsSeeNotes", {
+      enabled: true,
+    });
+    expect(toggle()).toHaveAttribute("aria-disabled", "true");
+
+    room.error = "forbidden";
+    room.failure = { code: "forbidden" };
+    rerender(<GuestRoomApp token="t" />);
+    const commentsRegion = () =>
+      screen.getByRole("region", { name: "Comments" });
+    expect(within(commentsRegion()).getByRole("status")).toHaveTextContent(
+      "The host's room doesn't allow that action.",
+    );
+    expect(toggle()).not.toHaveAttribute("aria-disabled");
+
+    room.snapshot = { ...room.snapshot, guests_see_notes: true };
+    rerender(<GuestRoomApp token="t" />);
+    expect(toggle()).toHaveAttribute("aria-pressed", "true");
+    expect(within(commentsRegion()).getByRole("status")).toBeEmptyDOMElement();
+  });
+
+  it("hides Guests see comments from guests and from producers without comment capability", () => {
+    const guestRoom = fakeRoom({ producer: false });
+    const { unmount } = render(<GuestRoomApp token="t" />);
+    expect(
+      screen.queryByRole("button", { name: "Guests see comments" }),
+    ).toBeNull();
+    expect(screen.queryByRole("button", { name: "Everyone" })).toBeNull();
+    expect(guestRoom.liveComments.postNote).not.toHaveBeenCalled();
+    unmount();
+
+    fakeRoom({
+      producer: true,
+      me: { ...me, participant_id: "p_prod", role: "producer" },
+      bootstrap: { capabilities: ["monitor"] },
+    });
+    render(<GuestRoomApp token="t" />);
+    expect(
+      screen.queryByRole("button", { name: "Guests see comments" }),
+    ).toBeNull();
+  });
+
+  it("sends per-note visibility for producers synced with guests_see_notes and maps comment visibility", async () => {
+    const prodMe = {
+      ...me,
+      participant_id: "p_prod",
+      role: "producer" as const,
+      display_name: "Rosa",
+    };
+    const room = fakeRoom({
+      producer: true,
+      me: prodMe,
+      bootstrap: { capabilities: ["monitor", "comment"] },
+      snapshot: {
+        guests_see_notes: true,
+        participants: [host, prodMe],
+        comments: [
+          {
+            id: "c1",
+            take_index: 0,
+            recording_ms: 1000,
+            pressed_wall_ms: 1,
+            author: host.participant_id,
+            body: "Hosts only",
+            visibility: "hosts",
+          },
+          {
+            id: "c2",
+            take_index: 0,
+            recording_ms: 2000,
+            pressed_wall_ms: 2,
+            author: prodMe.participant_id,
+            body: "Fallback visible",
+          },
+        ],
+      },
+    });
+    render(<GuestRoomApp token="t" />);
+    expect(
+      screen.getByRole("button", {
+        name: /Hosts only.*Host and producers only/,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", {
+        name: /Fallback visible.*Host and producers only/,
+      }),
+    ).toBeNull();
+
+    const everyone = screen.getByRole("button", { name: "Everyone" });
+    expect(everyone).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(everyone);
+    expect(everyone).toHaveAttribute("aria-pressed", "false");
+    await userEvent.type(
+      screen.getByLabelText("Add a comment"),
+      "Private producer note",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Post" }));
+    expect(room.liveComments.postNote).toHaveBeenCalledWith(
+      "Private producer note",
+      "hosts",
+    );
+  });
+
+  it("sends undefined visibility when a guest posts a comment", async () => {
+    const room = fakeRoom({ producer: false });
+    render(<GuestRoomApp token="t" />);
+    await userEvent.click(screen.getByRole("button", { name: "Comments" }));
+    await userEvent.type(screen.getByLabelText("Add a comment"), "Guest note");
+    await userEvent.click(screen.getByRole("button", { name: "Post" }));
+    expect(room.liveComments.postNote).toHaveBeenCalledWith(
+      "Guest note",
+      undefined,
+    );
   });
 });

@@ -19,7 +19,7 @@ documentation annotation, not the runtime share gate.
 
 > **Auto-generated** from [`contracts/capabilities.manifest.json`](https://github.com/calebn/sharecut-studio/blob/main/contracts/capabilities.manifest.json). Do not edit by hand — run `make schema-export`.
 
-**187** capabilities · **151** ShareCut Studio commands · **76** keyed · **233** MCP tools · **18** skills on rows (+ **19** hub skills).
+**187** capabilities · **152** ShareCut Studio commands · **76** keyed · **233** MCP tools · **18** skills on rows (+ **19** hub skills).
 
 Keyboard chords: [UX shortcuts](https://ux.sharecut.studio/#/shortcuts). Document plane: [Document commands](#/document-commands). Guest MCP allowlist: [Remote MCP](#/remote-mcp).
 
@@ -114,6 +114,7 @@ Effect `project` changes the saved project, review state, transcripts or artifac
 | Start recording | project | `record.start` | — (chords in a later PR) | — | `RecordStage` | `record_start_tool` | `podcast record start` | `podcast-record-session` | yes | none · none |
 | Capture room tone | project | `record.roomTone` | — (chords in a later PR) | — | `RecordStage` | `record_room_tone_tool` | `podcast record room-tone` | `podcast-record-session` | yes | none · none |
 | Quiet please countdown | project | `record.setPreRoll` | — (chords in a later PR) | — | `RecordStage` | `record_pre_roll_tool` | `podcast record pre-roll` | `podcast-record-session` | yes | none · none |
+| Guests see comments | project | `record.setGuestsSeeNotes` | — (chords in a later PR) | — | `RecordStage` | `record_guests_see_notes_tool` | `podcast record guests-see-notes` | `podcast-record-session` | yes | none · none |
 | Set session target | project | `record.setTarget` | — (Reached from the session target chip in the Record room) | — | — | `record_target_tool` | `podcast record target` | `podcast-record-session` | yes | none · none |
 | Pause recording | project | `record.pause` | — (chords in a later PR) | — | `RecordStage` | `record_pause_tool` | `podcast record pause` | `podcast-record-session` | yes | none · none |
 | Resume recording | project | `record.resume` | — (chords in a later PR) | — | `RecordStage` | `record_resume_tool` | `podcast record resume` | `podcast-record-session` | yes | none · none |
@@ -188,7 +189,6 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Label | Effect | MCP | CLI | Skill | Host-only |
 | ----- | ------ | --- | --- | ----- | --------- |
 | Apply suggested actions | project | `apply_suggested_actions_tool` | `podcast edit apply-suggested` | `podcast-tighten-dialogue` | yes |
-| Guests see comments | project | `record_guests_see_notes_tool` | `podcast record guests-see-notes` | `podcast-record-session` | yes |
 | Discard recording take | project | `record_discard_take_tool` | `podcast record discard-take` | `podcast-record-session` | yes |
 | Show who lands on which track | session | `record_tracks_tool` | `podcast record tracks` | `podcast-record-session` | yes |
 | Move a person to a track | project | `record_assign_track_tool` | `podcast record assign-track` | `podcast-record-session` | yes |

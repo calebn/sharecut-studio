@@ -5,6 +5,8 @@ export const HOST_COMMENT_QUEUE_TOKEN = "host";
 export const LIVE_COMMENT_QUEUE_MAX = 500;
 export const LIVE_COMMENT_ID_PREFIX = "live-";
 
+export type LiveCommentVisibility = "everyone" | "hosts";
+
 export type LiveComment = {
   id: string;
   take_index: number;
@@ -12,6 +14,7 @@ export type LiveComment = {
   pressed_wall_ms: number;
   author: string;
   body: string;
+  visibility?: LiveCommentVisibility | null;
 };
 
 export function commentsQueueKey(token: string): string {
@@ -29,9 +32,10 @@ export function buildLiveComment(opts: {
   author: string;
   pressedWallMs?: number;
   id?: string;
+  visibility?: LiveCommentVisibility;
 }): LiveComment {
   const body = opts.body.trim() || MARKER_BODY;
-  return {
+  const comment: LiveComment = {
     id: opts.id || newCommentId(),
     take_index: opts.takeIndex,
     recording_ms: Math.max(0, Math.round(opts.recordingMs)),
@@ -39,6 +43,10 @@ export function buildLiveComment(opts: {
     author: opts.author,
     body,
   };
+  if (opts.visibility !== undefined && body !== MARKER_BODY) {
+    comment.visibility = opts.visibility;
+  }
+  return comment;
 }
 
 function mergeById(rows: LiveComment[]): LiveComment[] {
@@ -130,6 +138,7 @@ export function postLiveComment(
     takeIndex: number;
     recordingMs: number;
     author: string;
+    visibility?: LiveCommentVisibility;
   },
 ): LiveComment | null {
   const comment = buildLiveComment(opts);
