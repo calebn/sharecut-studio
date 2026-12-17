@@ -22,7 +22,7 @@ def review_pause_share_cmd(
         "http://127.0.0.1:8765", "--base-url", help="Public origin for the printed share URL"
     ),
 ) -> None:
-    """Pause or resume live updates for an unpinned review share link."""
+    """Pause or resume live updates on a live review link."""
     ws = ProjectWorkspace.open(project)
     try:
         result = ShareService(ws).set_paused(token, paused=not resume, public_base_url=base_url)

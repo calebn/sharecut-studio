@@ -192,7 +192,7 @@ def test_pause_freezes_timeline_proxies_and_edits_while_keeping_comments_live(
     assert resumed.status_code == 200, resumed.text
     assert not resumed.json()["share"].get("paused")
     assert not snap_dir.exists()
-    assert share_project_view(token)["sharing_paused"] is False
+    assert not share_project_view(token).get("sharing_paused")
     assert _clip_count(_project(world, "live_editor")) > before_clips
     assert _suggest(world, "live_editor", word=MOODY).status_code == 200
 
@@ -354,7 +354,7 @@ def test_cli_and_mcp_pause_resume_share_parity(world: AlignedShareWorld) -> None
     )
     assert res_resume.exit_code == 0, res_resume.output
     assert not json.loads(res_resume.stdout).get("paused")
-    assert share_project_view(token)["sharing_paused"] is False
+    assert not share_project_view(token).get("sharing_paused")
 
     mcp_paused = json.loads(set_review_share_paused_tool(str(world.path), token, paused=True))
     assert mcp_paused["paused"] is True

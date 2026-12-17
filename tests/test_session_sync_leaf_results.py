@@ -76,6 +76,7 @@ def test_typeddict_required_and_optional_keys() -> None:
             "viewport",
             "transport",
             "following",
+            "editing",
             "ui",
         }
     )
