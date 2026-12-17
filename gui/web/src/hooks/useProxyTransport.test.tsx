@@ -1861,6 +1861,95 @@ describe("useProxyTransport", () => {
     expect(engine.seek).toHaveBeenLastCalledWith(21);
   });
 
+  it("applies live same-basis edits and anchored seeks atomically without tearing down ProxyEngine", async () => {
+    const before = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 60,
+      clips: {
+        tracks: {
+          host: [
+            {
+              id: "c1",
+              track_id: "host",
+              source_start: 0,
+              source_end: 60,
+              timeline_start: 0,
+              timeline_end: 60,
+              fade_in_ms: 0,
+              fade_out_ms: 0,
+              join_in_mode: "fade",
+              source_id: "src-host",
+              source_duration_sec: 60,
+              recording_key: "rk-host",
+              timing: { method: "step", micro_fade_ms: 5, steps: [] },
+            },
+          ],
+        },
+        clip_count: 1,
+      },
+    });
+    const after = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 60,
+      clips: {
+        tracks: {
+          host: [
+            {
+              id: "c1",
+              track_id: "host",
+              source_start: 0,
+              source_end: 60,
+              timeline_start: 0,
+              timeline_end: 60,
+              fade_in_ms: 0,
+              fade_out_ms: 0,
+              join_in_mode: "fade",
+              source_id: "src-host",
+              source_duration_sec: 60,
+              recording_key: "rk-host",
+              timing: {
+                method: "step",
+                micro_fade_ms: 5,
+                steps: [{ at: 10, delta_sec: -2 }],
+              },
+            },
+          ],
+        },
+        clip_count: 1,
+      },
+    });
+    useDawStore.getState().hydrate(shareProjectKey("tok"), before, "comment");
+    useDawStore.getState().setAudioError(null);
+    renderHook(() => useProxyTransport());
+    await ready();
+    const engineBuilds = vi.mocked(ProxyEngine).mock.calls.length;
+
+    act(() => {
+      useDawStore.getState().setPlayheadSec(26);
+      useDawStore.getState().setIsPlaying(true);
+    });
+    engine.setSnapshot.mockClear();
+    engine.seek.mockClear();
+    engine.pause.mockClear();
+
+    act(() => {
+      useDawStore.getState().setProject(after);
+    });
+    await act(async () => {});
+
+    expect(vi.mocked(ProxyEngine)).toHaveBeenCalledTimes(engineBuilds);
+    expect(engine.dispose).not.toHaveBeenCalled();
+    expect(engine.pause).not.toHaveBeenCalled();
+    expect(useDawStore.getState().isPlaying).toBe(true);
+    const anchored = useDawStore.getState().playheadSec;
+    expect(anchored).not.toBe(26);
+    expect(engine.setSnapshot).toHaveBeenCalledTimes(1);
+    expect(engine.setSnapshot.mock.calls[0]?.[1]).toEqual({
+      seekSec: anchored,
+    });
+    expect(engine.seek).not.toHaveBeenCalled();
+  });
+
   it("falls back to 1x and marks live speed unavailable if the pitch-stretch worklet fails", async () => {
     try {
       useDawStore.getState().setPlaybackSpeed(1.5);

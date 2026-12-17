@@ -1,6 +1,7 @@
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HOST, makeCtx, manifest, snapshot } from "../test/proxyEngineRig";
+import { clipRow } from "../test/proxyFixtures";
 import { ProxyEngine, type ProxyPlaybackSnapshot } from "./proxyEngine";
 import type { SignedRateCore } from "./transport/transportProcessor.js";
 import processorSource from "./transport/transportProcessor.js?raw";
@@ -34,10 +35,10 @@ interface Processor {
   process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean;
 }
 
-function wire() {
+function wire(sr = SR) {
   const outbound: unknown[] = [];
   const sandbox: Record<string, unknown> = {
-    sampleRate: SR,
+    sampleRate: sr,
     currentFrame: 0,
   };
   let proc: Processor | null = null;
@@ -75,6 +76,8 @@ function wire() {
   const R = new Float32Array(Q);
   return {
     core: () => (proc as Processor).core,
+    outL: () => L.slice(),
+    outR: () => R.slice(),
     step() {
       (proc as Processor).process([], [[L, R]]);
       sandbox.currentFrame = (sandbox.currentFrame as number) + Q;
@@ -247,6 +250,83 @@ describe("ProxyEngine on the real transport core", () => {
     w.flush();
     expect(onEnded).toHaveBeenCalledWith(2, "end");
     expect(engine.currentTimeSec()).toBe(2);
+    engine.dispose();
+  });
+
+  it("crossfades a live ProxyEngine setSnapshot update (and atomic seekSec) on the real worklet", async () => {
+    const c = makeCtx(48000);
+    Object.assign(c.ctx, {
+      audioWorklet: { addModule: async () => undefined },
+    });
+    const w = wire(48000);
+    const sr = 48000;
+    const pcmLen = Math.round(4.4 * sr);
+    const fill = new Float32Array(pcmLen).fill(0.8);
+    const engine = new ProxyEngine(
+      c.audio,
+      async () => new ArrayBuffer(1),
+      {
+        onFailure: vi.fn(),
+        onEnded: vi.fn(),
+        onSinkStopped: vi.fn(),
+        onSystemPlay: vi.fn(),
+      },
+      {
+        decode: async () => ({
+          length: pcmLen,
+          numberOfChannels: 1,
+          getChannelData: () => fill.slice(),
+        }),
+      },
+    );
+    const clip = clipRow({
+      id: "c1",
+      source_start: 0,
+      source_end: 4,
+      timeline_start: 0,
+      timeline_end: 4,
+    });
+    const baseSnap = snapshot({
+      manifest,
+      clipsByTrack: { host: [clip] },
+      tracks: [HOST],
+      durationSec: 4,
+    });
+    engine.setSnapshot(baseSnap);
+    await engine.ready;
+    engine.play(0.5);
+    // Supply requested chunks through real ChunkSupplier.
+    w.flush();
+    await vi.waitFor(() => expect(w.core().missing()).toEqual([]));
+    // Settle play fade-in.
+    for (let i = 0; i < 4; i++) w.step();
+    const before = w.outL();
+    expect(before[Q - 1]).toBeCloseTo(0.8, 3);
+
+    // Apply live envelope attenuation + atomic anchored seekSec without pausing/tearing down.
+    engine.setSnapshot(
+      snapshot({
+        manifest,
+        clipsByTrack: { host: [clip] },
+        tracks: [HOST],
+        volumeByTrack: {
+          host: [
+            { time: 0, value: 0.2 },
+            { time: 4, value: 0.2 },
+          ],
+        },
+        durationSec: 4,
+      }),
+      { seekSec: 1.5 },
+    );
+    expect(engine.currentTimeSec()).toBeCloseTo(1.5, 4);
+    w.step();
+    const first = w.outL();
+    // Smooth continuity from 0.8 (no step click!).
+    expect(Math.abs(first[0]! - before[Q - 1]!)).toBeLessThan(0.01);
+    expect(first.every(Number.isFinite)).toBe(true);
+    for (let i = 0; i < 8; i++) w.step();
+    expect(w.outL()[Q - 1]).toBeCloseTo(0.16, 3);
     engine.dispose();
   });
 });

@@ -598,6 +598,25 @@ describe("SignedRateTransport", () => {
     expect(sent(node).at(-1)).toMatchObject({ type: "rate", rate: 4 });
   });
 
+  it("setLayout with seekSec updates clock, posts seekFrame, and rejects non-finite seekSec", async () => {
+    const { t, node } = await ready();
+    t.setBounds(0, 100);
+    t.setLayout(layout, { seekSec: 2.5 });
+    expect(t.currentTimeSec()).toBeCloseTo(2.5, 6);
+    expect(sent(node).at(-1)).toMatchObject({
+      type: "layout",
+      seekFrame: 2.5 * SR,
+    });
+    const before = node.port.postMessage.mock.calls.length;
+    expect(() => t.setLayout(layout, { seekSec: Number.NaN })).toThrow(
+      RangeError,
+    );
+    expect(node.port.postMessage.mock.calls.length).toBe(before);
+    // Omitting seekSec keeps the plain layout message shape.
+    t.setLayout(layout);
+    expect("seekFrame" in (sent(node).at(-1) as object)).toBe(false);
+  });
+
   it("dispose posts stop, disconnects, and is idempotent", async () => {
     const { t, node } = await ready();
     t.dispose();

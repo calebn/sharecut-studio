@@ -102,6 +102,7 @@ describe("transportProcessor worklet", () => {
       needGridSec: protocol.NEED_GRID_SEC,
       requestTtlSec: protocol.REQUEST_TTL_SEC,
       xfadeSec: protocol.XFADE_SEC,
+      layoutXfadeSec: protocol.LAYOUT_XFADE_SEC,
       glideSec: protocol.GLIDE_SEC,
       declickFrames: protocol.DECLICK_FRAMES,
       tickQuanta: protocol.TICK_QUANTA,
@@ -639,6 +640,65 @@ describe("transportProcessor worklet", () => {
     h.send({ type: "stop" });
     expect(h.proc.port.close).toHaveBeenCalledOnce();
     expect(h.step()).toBe(false);
+  });
+
+  it("layout with seekFrame crossfades atomically and emits an immediate tick", () => {
+    const h = boot({ tickQuanta: 100 });
+    const src1 = new Float32Array(20000).fill(0.75);
+    const src2 = new Float32Array(20000).fill(-0.5);
+    h.send(layoutMsg(1, 20000));
+    h.send({
+      type: "load",
+      seq: 2,
+      window: { segmentId: 1, startFrame: 0, channels: [src1] },
+    });
+    h.send({ type: "bounds", seq: 3, startFrame: 0, endFrame: 20000 });
+    h.send({ type: "seek", seq: 4, frame: 5000 });
+    h.send({ type: "play", seq: 5 });
+    for (let q = 0; q < 8; q++) h.step();
+    const prevLast = h.outL[Q - 1]!;
+    expect(prevLast).toBeCloseTo(0.75, 4);
+
+    // Non-finite seekFrame is ignored by VALID.layout without mutating layout.
+    const ticksBefore = h.ofType("tick").length;
+    h.send({
+      ...layoutMsg(6, 20000),
+      seekFrame: Number.NaN,
+    });
+    h.step();
+    expect(h.outL[0]).toBeCloseTo(0.75, 4);
+
+    // Valid atomic layout + seekFrame crossfades smoothly and triggers immediate tick.
+    const nextLayout = {
+      tracks: [
+        {
+          id: "a",
+          segments: [
+            {
+              id: 2,
+              startFrame: 0,
+              endFrame: 20000,
+              channels: 1,
+              env: new Float64Array(0),
+            },
+          ],
+        },
+      ],
+    };
+    h.send({ type: "layout", seq: 7, layout: nextLayout, seekFrame: 12000 });
+    h.send({
+      type: "load",
+      seq: 8,
+      window: { segmentId: 2, startFrame: 0, channels: [src2] },
+    });
+    h.step();
+    expect(Math.abs(h.outL[0]! - prevLast)).toBeLessThan(0.01);
+    const newTicks = h.ofType("tick").slice(ticksBefore);
+    expect(
+      newTicks.some((t) => t.layoutSeq === 7 && t.frame === 12000 + Q),
+    ).toBe(true);
+    for (let q = 0; q < 10; q++) h.step();
+    expect(h.outL[Q - 1]).toBeCloseTo(-0.5, 4);
   });
 
   it("file contains no import statement", () => {

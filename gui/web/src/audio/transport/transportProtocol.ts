@@ -5,6 +5,7 @@ export const BEHIND_SEC = 30;
 export const NEED_GRID_SEC = 10;
 export const REQUEST_TTL_SEC = 2;
 export const XFADE_SEC = 0.005;
+export const LAYOUT_XFADE_SEC = 0.018;
 export const GLIDE_SEC = 0.01;
 export const DECLICK_FRAMES = 64;
 export const TICK_QUANTA = 8;
@@ -74,7 +75,12 @@ export interface RenderReport {
 }
 
 export type ToProcessor =
-  | { type: "layout"; seq: number; layout: { tracks: LayoutTrack[] } }
+  | {
+      type: "layout";
+      seq: number;
+      layout: { tracks: LayoutTrack[] };
+      seekFrame?: number;
+    }
   | { type: "load"; seq: number; window: PcmWindow }
   | { type: "gains"; seq: number; gains: number[]; master: number }
   | { type: "bounds"; seq: number; startFrame: number; endFrame: number }

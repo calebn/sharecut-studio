@@ -15,6 +15,7 @@ export declare const CORE_DEFAULTS: Readonly<{
   needGridSec: number;
   requestTtlSec: number;
   xfadeSec: number;
+  layoutXfadeSec: number;
   glideSec: number;
   declickFrames: number;
   tickQuanta: number;
@@ -25,6 +26,7 @@ export interface CoreOptions {
   sampleRate: number;
   budgetBytes?: number;
   xfadeFrames?: number;
+  layoutXfadeFrames?: number;
   glideFrames?: number;
   aheadFrames?: number;
   behindFrames?: number;
@@ -49,9 +51,13 @@ export declare function planWindow(
   gridFrames: number,
 ): { lo: number; hi: number };
 
+export interface SetLayoutOptions {
+  seekFrame?: number;
+}
+
 export declare class SignedRateCore {
   constructor(opts: CoreOptions);
-  setLayout(layout: { tracks: LayoutTrack[] }): void;
+  setLayout(layout: { tracks: LayoutTrack[] }, opts?: SetLayoutOptions): void;
   load(w: PcmWindow): { evicted: WindowKey[]; overBudget: boolean };
   setGains(gains: ArrayLike<number>, master: number): void;
   setBounds(startFrame: number, endFrame: number): void;

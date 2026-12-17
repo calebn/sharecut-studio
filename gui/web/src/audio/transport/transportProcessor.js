@@ -9,6 +9,7 @@ export const CORE_DEFAULTS = Object.freeze({
   needGridSec: 10,
   requestTtlSec: 2,
   xfadeSec: 0.005,
+  layoutXfadeSec: 0.018,
   glideSec: 0.01,
   declickFrames: 64,
   tickQuanta: 8,
@@ -40,6 +41,46 @@ function framesOr(value, fallback) {
 
 function sounding(state) {
   return state === "playing" || state === "stopping";
+}
+
+function layoutFadeWeight(pos, len) {
+  return 0.5 * (1 - Math.cos((Math.PI * (pos + 1)) / (len + 1)));
+}
+
+function layoutMetrics(layout) {
+  const seen = new Set();
+  let count = 0;
+  let minStart = Number.POSITIVE_INFINITY;
+  let maxEnd = Number.NEGATIVE_INFINITY;
+  for (const t of layout.tracks) {
+    for (const s of t.segments) {
+      const start = Math.round(s.startFrame);
+      const end = Math.round(s.endFrame);
+      if (seen.has(s.id) || end <= start) continue;
+      seen.add(s.id);
+      count++;
+      if (start < minStart) minStart = start;
+      if (end > maxEnd) maxEnd = end;
+    }
+  }
+  return { count, span: count > 0 ? maxEnd - minStart : 0 };
+}
+
+function segsSpan(segs) {
+  if (segs.length === 0) return 0;
+  let minStart = Number.POSITIVE_INFINITY;
+  let maxEnd = Number.NEGATIVE_INFINITY;
+  for (const s of segs) {
+    if (s.start < minStart) minStart = s.start;
+    if (s.end > maxEnd) maxEnd = s.end;
+  }
+  return maxEnd - minStart;
+}
+
+function sameEnv(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
 }
 
 function glider(value) {
@@ -130,6 +171,12 @@ export class SignedRateCore {
     const sec = (v, s) => framesOr(v, Math.round(s * sr));
     this.budgetBytes = framesOr(opts.budgetBytes, d.budgetBytes);
     this.xfadeFrames = sec(opts.xfadeFrames, d.xfadeSec);
+    this.layoutXfadeFrames =
+      opts.layoutXfadeFrames !== undefined
+        ? framesOr(opts.layoutXfadeFrames, Math.round(d.layoutXfadeSec * sr))
+        : opts.xfadeFrames === 0
+          ? 0
+          : Math.round(d.layoutXfadeSec * sr);
     this.glideFrames = sec(opts.glideFrames, d.glideSec);
     this.aheadFrames = sec(opts.aheadFrames, d.aheadSec);
     this.behindFrames = sec(opts.behindFrames, d.behindSec);
@@ -151,6 +198,16 @@ export class SignedRateCore {
     this._master = glider(1);
     this._amp = glider(0);
     this._fadeLeft = 0;
+    this._fadePos = 0;
+    this._layoutTailL = new Float32Array(0);
+    this._layoutTailR = new Float32Array(0);
+    this._layoutTailAltL = new Float32Array(0);
+    this._layoutTailAltR = new Float32Array(0);
+    this._layoutFadeLen = 0;
+    this._layoutFadeLeft = 0;
+    this._layoutFadePos = 0;
+    this._clampedFrom = null;
+    this._hasLayout = false;
     this._pendingSeek = null;
     this._pendingRate = null;
     this._pendingEdge = null;
@@ -175,7 +232,133 @@ export class SignedRateCore {
     return this._pendingSeek !== null || this._pendingRate !== null;
   }
 
-  setLayout(layout) {
+  _sameLayout(layout) {
+    if (layout.tracks.length !== this._tracks.length) return false;
+    const seen = new Set();
+    for (let ti = 0; ti < layout.tracks.length; ti++) {
+      const next = layout.tracks[ti];
+      const prev = this._tracks[ti];
+      if (next.id !== prev.id) return false;
+      let si = 0;
+      for (const s of next.segments) {
+        const start = Math.round(s.startFrame);
+        const end = Math.round(s.endFrame);
+        if (seen.has(s.id) || end <= start) continue;
+        seen.add(s.id);
+        const old = prev.segs[si++];
+        if (
+          !old ||
+          old.id !== s.id ||
+          old.start !== start ||
+          old.end !== end ||
+          !sameEnv(old.env, s.env)
+        )
+          return false;
+      }
+      if (si !== prev.segs.length) return false;
+    }
+    return true;
+  }
+
+  _clearLayoutFade() {
+    this._layoutFadeLen = 0;
+    this._layoutFadeLeft = 0;
+    this._layoutFadePos = 0;
+  }
+
+  _captureLayoutTail(frames) {
+    if (this._layoutTailAltL.length < frames) {
+      this._layoutTailAltL = new Float32Array(frames);
+      this._layoutTailAltR = new Float32Array(frames);
+    }
+    const dstL = this._layoutTailAltL;
+    const dstR = this._layoutTailAltR;
+    const justFaded = this._fadeLeft > 0 && this._fadePos === 0;
+    const snapCur =
+      this._clampedFrom !== null
+        ? { ...this._clampedFrom }
+        : justFaded
+          ? { ...this.prev }
+          : { ...this.cur };
+    const snapPrev = { ...this.prev };
+    let fadeLeft = this._clampedFrom !== null || justFaded ? 0 : this._fadeLeft;
+    const snapTracks = this._tracks.map((t) => ({
+      id: t.id,
+      segs: t.segs,
+      gain: { ...t.gain },
+      starved: t.starved,
+      last: Float64Array.from(t.last),
+      decay: Float64Array.from(t.decay),
+      decayLeft: t.decayLeft,
+      recoverLeft: t.recoverLeft,
+    }));
+    const oldTailL = this._layoutTailL;
+    const oldTailR = this._layoutTailR;
+    const oldLen = this._layoutFadeLen;
+    let oldPos = this._layoutFadePos;
+    let oldLeft = this._layoutFadeLeft;
+    for (let j = 0; j < frames; j++) {
+      const g = fadeLeft > 0 ? 1 - fadeLeft / this.xfadeFrames : 1;
+      let sumL = 0;
+      let sumR = 0;
+      for (let ti = 0; ti < snapTracks.length; ti++) {
+        this._trackFrame(snapTracks[ti], ti, g, null, snapCur, snapPrev);
+        sumL += this._v[0];
+        sumR += this._v[1];
+      }
+      if (oldLeft > 0) {
+        const w = layoutFadeWeight(oldPos, oldLen);
+        sumL = oldTailL[oldPos] * (1 - w) + sumL * w;
+        sumR = oldTailR[oldPos] * (1 - w) + sumR * w;
+        oldPos++;
+        oldLeft--;
+      }
+      dstL[j] = Number.isFinite(sumL) ? sumL : 0;
+      dstR[j] = Number.isFinite(sumR) ? sumR : 0;
+      snapCur.pos += snapCur.rate;
+      if (fadeLeft > 0) {
+        snapPrev.pos += snapPrev.rate;
+        fadeLeft--;
+      }
+    }
+    this._layoutTailAltL = this._layoutTailL;
+    this._layoutTailAltR = this._layoutTailR;
+    this._layoutTailL = dstL;
+    this._layoutTailR = dstR;
+  }
+
+  setLayout(layout, opts) {
+    const hasSeek = opts?.seekFrame !== undefined;
+    if (hasSeek && !Number.isFinite(opts.seekFrame))
+      throw new RangeError("seek frame not finite");
+    const clampedSeek = hasSeek ? this._clamp(opts.seekFrame) : 0;
+    const nextMeta = layoutMetrics(layout);
+    const oldSpan = segsSpan(this._segs);
+    const boundsOk = this._end - this._start > 1;
+    const same = this._sameLayout(layout);
+    const changed = !same || (hasSeek && clampedSeek !== this.cur.pos);
+    const livePrev =
+      this._hasLayout &&
+      ((this._segs.length > 0 && oldSpan > 1) || this._layoutFadeLeft > 0);
+    const liveNext = nextMeta.count > 0 && nextMeta.span > 1;
+    const shouldFade =
+      sounding(this.state) &&
+      this.layoutXfadeFrames > 0 &&
+      boundsOk &&
+      livePrev &&
+      liveNext &&
+      changed;
+    const reuseSameFrameTail =
+      shouldFade && this._layoutFadeLeft > 0 && this._layoutFadePos === 0;
+    if (shouldFade) {
+      if (!reuseSameFrameTail) this._captureLayoutTail(this.layoutXfadeFrames);
+      this._fadeLeft = 0;
+      this._fadePos = 0;
+      this._applyPending(false);
+    } else if (!same || !sounding(this.state) || !liveNext) {
+      this._clearLayoutFade();
+    }
+    this._clampedFrom = null;
     const old = this._segById;
     const byId = new Map();
     const req = new Map();
@@ -208,6 +391,17 @@ export class SignedRateCore {
     this._segById = byId;
     this._requested = req;
     this.quantumPeaks = new Float32Array(this._tracks.length * 2 + 2);
+    this._hasLayout = true;
+    if (hasSeek) {
+      this._pendingEdge = null;
+      if (this.state === "parked") this.state = "stopped";
+      this._setCursor(this.cur, clampedSeek, this.cur.rate);
+    }
+    if (shouldFade && !reuseSameFrameTail) {
+      this._layoutFadeLen = this.layoutXfadeFrames;
+      this._layoutFadeLeft = this.layoutXfadeFrames;
+      this._layoutFadePos = 0;
+    }
   }
 
   load(w) {
@@ -318,9 +512,22 @@ export class SignedRateCore {
   setBounds(startFrame, endFrame) {
     if (!Number.isFinite(startFrame) || !(endFrame >= startFrame))
       throw new RangeError("invalid bounds");
+    const prevPos = this.cur.pos;
     this._start = startFrame;
     this._end = endFrame;
     this.cur.pos = this._clamp(this.cur.pos);
+    if (
+      sounding(this.state) &&
+      this.cur.pos !== prevPos &&
+      this._clampedFrom === null
+    ) {
+      this._clampedFrom = {
+        pos: prevPos,
+        rate: this.cur.rate,
+        k: this.cur.k,
+        dir: this.cur.dir,
+      };
+    }
     if (this._pendingSeek !== null)
       this._pendingSeek = this._clamp(this._pendingSeek);
   }
@@ -333,9 +540,15 @@ export class SignedRateCore {
     if (!Number.isFinite(frame)) throw new RangeError("seek frame not finite");
     const f = this._clamp(frame);
     this._pendingEdge = null;
+    this._clampedFrom = null;
     if (this.state === "parked") this.state = "stopped";
     if (!sounding(this.state)) this._setCursor(this.cur, f, this.cur.rate);
-    else if (this._fadeLeft > 0) this._pendingSeek = f;
+    else if (this._layoutFadeLeft > 0 && this._layoutFadePos === 0) {
+      this._fadeLeft = 0;
+      this._fadePos = 0;
+      this._pendingSeek = null;
+      this._setCursor(this.cur, f, this.cur.rate);
+    } else if (this._fadeLeft > 0) this._pendingSeek = f;
     else this._beginFade(f, this.cur.rate);
   }
 
@@ -362,7 +575,11 @@ export class SignedRateCore {
   }
 
   pause() {
-    if (this.state === "priming") this.state = "stopped";
+    if (this.state === "priming") {
+      this.state = "stopped";
+      this._clearLayoutFade();
+      this._clampedFrom = null;
+    }
     if (this.state !== "playing") return;
     this.state = "stopping";
     aim(this._amp, 0, this.xfadeFrames);
@@ -396,6 +613,7 @@ export class SignedRateCore {
     this.prev = old;
     this._setCursor(this.cur, pos, rate);
     this._fadeLeft = this.xfadeFrames;
+    this._fadePos = 0;
   }
 
   _applyPending(fade) {
@@ -412,6 +630,9 @@ export class SignedRateCore {
   _settle(state) {
     this.state = state;
     this._fadeLeft = 0;
+    this._fadePos = 0;
+    this._clearLayoutFade();
+    this._clampedFrom = null;
     for (const t of this._tracks) aim(t.gain, t.gain.target, 0);
     aim(this._master, this._master.target, 0);
     this._applyPending(false);
@@ -487,14 +708,14 @@ export class SignedRateCore {
     }
   }
 
-  _trackFrame(t, trackIndex, g, report) {
+  _trackFrame(t, trackIndex, g, report, cur = this.cur, prev = this.prev) {
     const v = this._v;
     this._miss = false;
-    this._trackAt(t, this.cur, v);
+    this._trackAt(t, cur, v);
     const miss = this._miss;
     if (g < 1) {
       const pv = this._pv;
-      this._trackAt(t, this.prev, pv);
+      this._trackAt(t, prev, pv);
       for (let c = 0; c < 2; c++) v[c] = pv[c] * (1 - g) + v[c] * g;
     }
     const { declickFrames: D, xfadeFrames: X } = this;
@@ -502,7 +723,8 @@ export class SignedRateCore {
       t.starved = true;
       t.decay.set(t.last);
       t.decayLeft = D;
-      report.starved.push({ trackIndex, trackId: t.id, frame: this.cur.pos });
+      if (report !== null)
+        report.starved.push({ trackIndex, trackId: t.id, frame: cur.pos });
     } else if (!miss && t.starved) {
       t.starved = false;
       t.recoverLeft = Math.round(X - ((X - t.recoverLeft) * t.decayLeft) / D);
@@ -518,6 +740,7 @@ export class SignedRateCore {
   }
 
   _frame(outL, outR, i, report) {
+    this._clampedFrom = null;
     const fading = this._fadeLeft > 0;
     const amp = stepGlide(this._amp);
     const k = stepGlide(this._master) * amp;
@@ -533,6 +756,14 @@ export class SignedRateCore {
       peaks[2 * ti + 1] = Math.max(peaks[2 * ti + 1], Math.abs(v[1]));
       sumL += v[0];
       sumR += v[1];
+    }
+    if (this._layoutFadeLeft > 0) {
+      const p = this._layoutFadePos;
+      const w = layoutFadeWeight(p, this._layoutFadeLen);
+      sumL = this._layoutTailL[p] * (1 - w) + sumL * w;
+      sumR = this._layoutTailR[p] * (1 - w) + sumR * w;
+      this._layoutFadePos++;
+      this._layoutFadeLeft--;
     }
     outL[i] = sumL * k;
     outR[i] = sumR * k;
@@ -553,7 +784,11 @@ export class SignedRateCore {
     c.pos = this._clamp(np);
     if (!fading) return;
     this.prev.pos = this._clamp(this.prev.pos + this.prev.rate);
-    if (--this._fadeLeft === 0) this._applyPending(true);
+    this._fadePos++;
+    if (--this._fadeLeft === 0) {
+      this._fadePos = 0;
+      this._applyPending(true);
+    }
   }
 
   _park(report, side) {
@@ -626,7 +861,10 @@ if (
     every(w.channels, (c) => validPcm(c, w.channels[0].length)) &&
     w.channels.length > 0;
   const VALID = {
-    layout: (m) => obj(m.layout) && every(m.layout.tracks, validTrack),
+    layout: (m) =>
+      obj(m.layout) &&
+      every(m.layout.tracks, validTrack) &&
+      maybe(m.seekFrame, fin),
     load: (m) => validWindow(m.window),
     gains: (m) => every(m.gains, fin) && fin(m.master),
     bounds: (m) =>
@@ -638,7 +876,7 @@ if (
     config: (m) => maybe(m.tickQuanta, posInt) && maybe(m.budgetBytes, posNum),
   };
   const APPLY = {
-    layout: (p, m) => p.layout(m.layout, m.seq),
+    layout: (p, m) => p.layout(m.layout, m.seq, m.seekFrame),
     load: (p, m) => p.evicted(p.core.load(m.window)),
     gains: (p, m) => p.core.setGains(m.gains, m.master),
     bounds: (p, m) => {
@@ -707,10 +945,14 @@ if (
       this.tickDue = true;
     }
 
-    layout(layout, seq) {
-      this.core.setLayout(layout);
+    layout(layout, seq, seekFrame) {
+      this.core.setLayout(
+        layout,
+        seekFrame !== undefined ? { seekFrame } : undefined,
+      );
       this.layoutSeq = seq;
       this.acc = new Float32Array(this.core.quantumPeaks.length);
+      if (seekFrame !== undefined) this.tickDue = true;
     }
 
     evicted({ evicted: keys, overBudget }) {
