@@ -22,7 +22,7 @@ Host product surfaces (GUI / keys / host MCP / skills): [Capabilities](#/capabil
 | Caps | Tools |
 |------|-------|
 | `play` | `guest_audio_info`, `guest_get_review_summary`, `guest_list_comments` |
-| `play` + `view` | `guest_audition_context`, `guest_pending_preview` |
+| `play` + `view` | `guest_audition_context`, `guest_get_review_approval`, `guest_pending_preview` |
 | `+view` | `guest_get_project`, `guest_get_session_presence`, `guest_list_applied_edits`, `guest_list_clips`, `guest_list_pending_edits`, `guest_render_status`, `guest_search_transcript` |
 | `+comment` / `reply` | `guest_add_comment`, `guest_add_reply` |
 | `+action` | `guest_set_action_done` |

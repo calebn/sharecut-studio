@@ -43,6 +43,18 @@ _ROUTE_NOTES: dict[tuple[str, str], tuple[str, str]] = {
         "token",
         "Review-share project JSON: capabilities, guest mode, review version",
     ),
+    ("GET", "/api/review/{token}/approval"): (
+        "view",
+        "Live episode approval status for an unpinned review link (none, approved, changed_since_approved)",
+    ),
+    ("POST", "/api/review/{token}/approval"): (
+        "Commenter or Editor",
+        "Approve or re-approve the current live episode audio revision on an unpinned review link",
+    ),
+    ("DELETE", "/api/review/{token}/approval"): (
+        "Commenter or Editor",
+        "Withdraw this unpinned live review link's approval",
+    ),
     ("GET", "/api/review/{token}/features"): ("view", "Extension / feature manifest"),
     ("GET", "/api/review/{token}/audio"): ("play", "Frozen review mix (link previews, agents)"),
     ("GET", "/api/review/{token}/peaks"): (
@@ -311,6 +323,9 @@ _ROUTE_NOTES: dict[tuple[str, str], tuple[str, str]] = {
 _ROUTE_AGENT: dict[tuple[str, str], str] = {
     ("POST", "/api/review/{token}/daw/range-audio"): "http-only: contextual range playback",
     ("GET", "/api/review/{token}/project"): "guest_get_review_summary",
+    ("GET", "/api/review/{token}/approval"): "guest_get_review_approval",
+    ("POST", "/api/review/{token}/approval"): "guest_approve_review",
+    ("DELETE", "/api/review/{token}/approval"): "guest_clear_review_approval",
     ("GET", "/api/review/{token}/features"): "http-only: extension manifest for ShareCut Studio",
     ("GET", "/api/review/{token}/audio"): "guest_audio_info",
     ("GET", "/api/review/{token}/peaks"): "http-only: ShareCut Studio overview strip",

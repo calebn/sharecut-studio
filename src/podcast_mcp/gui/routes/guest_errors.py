@@ -51,6 +51,7 @@ def guest_http_error(
     if isinstance(cause, (StaleWaveformKeyError, ModelMissing)) or refusal.code in {
         "job_running",
         "frozen_review_view_unavailable",
+        "live_approval_pinned_link",
     }:
         status = 409
     elif isinstance(cause, HostSetupError) or refusal.code == "feed_write_failed":

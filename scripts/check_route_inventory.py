@@ -61,6 +61,7 @@ HOST_HELPERS: dict[str, str] = {
 AUTHZ_CALLS = frozenset({"require_authz", "authorize_client"})
 GUEST_MODULES = frozenset(
     {
+        "podcast_mcp.gui.routes.live_approvals",
         "podcast_mcp.gui.routes.review_editor",
         "podcast_mcp.gui.routes.review_share",
         "podcast_mcp.gui.routes.record_share",

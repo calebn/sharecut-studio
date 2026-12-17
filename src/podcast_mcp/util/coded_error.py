@@ -58,6 +58,8 @@ _GUEST_MESSAGES = {
     "feed_write_failed": "The feed file could not be written on the host's computer. Ask the host to check that its disk has space and is not read-only, then try again.",
     "frozen_review_view": "This version is a published copy. Ask the host for the latest version to do that.",
     "frozen_review_view_unavailable": "This version's published timeline isn't available right now. Ask the host to republish.",
+    "live_approval_pinned_link": "Pinned review links cannot record live approval. Ask the host for a live review link.",
+    "live_approval_unavailable": "Live approval is available only on live review links.",
     "gate_text_too_long": "That note is too long. Shorten it and try again.",
     "guest_render_disabled": "Heavy rendering on shared links is turned off on this host. Ask the host to enable it.",
     "invalid_audio": "This upload is not a playable audio file. Choose a supported audio file and try again.",

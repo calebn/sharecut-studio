@@ -781,6 +781,10 @@ def register_share_cli(review_typer: typer.Typer | None = None) -> None:
                 app.command(name, cls=_ReviewShareCommand)(callback)
             else:
                 app.command(name)(callback)
+    if "approval" not in {group.name for group in app.registered_groups}:
+        from podcast_mcp.cli.review_approval import approval_app
+
+        app.add_typer(approval_app, name="approval")
 
 
 def register_share_cli_on_host(typer_root: object) -> None:

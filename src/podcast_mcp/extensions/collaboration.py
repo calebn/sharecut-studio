@@ -60,6 +60,7 @@ class CollaborationExtension:
 
         from podcast_mcp.gui.middleware_share_identity import ShareIdentityMiddleware
         from podcast_mcp.gui.routes import (
+            live_approvals,
             record_share,
             record_upload_direct,
             remote_mcp,
@@ -72,6 +73,7 @@ class CollaborationExtension:
 
         registry.add_middleware(ShareIdentityMiddleware, source=self.name)
         for router in (
+            live_approvals.guest_router,
             review_editor.router,
             review_share.router,
             record_share.router,
@@ -79,7 +81,7 @@ class CollaborationExtension:
             remote_mcp.router,
         ):
             registry.add_router(router, source=self.name, feature_id=None)
-        for router in (shares.router, tunnel.router):
+        for router in (live_approvals.host_router, shares.router, tunnel.router):
             registry.add_router(
                 router,
                 source=self.name,

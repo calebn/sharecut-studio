@@ -1276,6 +1276,16 @@ export interface GuestJobsStatus {
   jobs: Array<GuestJob>;
 }
 
+export interface GuestLiveApprovalResponse {
+  status: "none" | "approved" | "changed_since_approved";
+  can_approve: boolean;
+  reviewer_role: string;
+  reviewer_label?: string | null;
+  approved_edit_head_id?: string | null;
+  approved_at?: string | null;
+  current_edit_head_id: string;
+}
+
 /** Summary of the latest published review version when a pinned link is behind. */
 export interface GuestNewerVersionResponse {
   id: string;
@@ -1441,6 +1451,15 @@ export interface HostListenUpdateResponse {
   restorable_until?: string | null;
   restore_ms?: number | null;
   changed: boolean;
+}
+
+export interface HostLiveApprovalResponse {
+  status: "none" | "approved" | "changed_since_approved";
+  current_edit_head_id: string;
+  approved_count: number;
+  changed_count: number;
+  approvals: Array<LiveApprovalEntry>;
+  cleared?: number | null;
 }
 
 export interface HostMcpActivityResponse {
@@ -1714,6 +1733,15 @@ export interface LinkCalloutHit {
   speaker: string;
   excerpt: string;
   matched_phrase: string;
+}
+
+export interface LiveApprovalEntry {
+  share_id: string;
+  reviewer_label: string;
+  reviewer_role: string;
+  status: "approved" | "changed_since_approved";
+  approved_edit_head_id: string;
+  approved_at: string;
 }
 
 /** Wire payload for ``GET /mcp/{token}``. */
@@ -3705,6 +3733,8 @@ export interface ApiRouteResponses {
   readonly "DELETE /api/rec/{token}/upload": RecordUploadRevokedResponse;
   readonly "DELETE /api/record/sessions/{session_id}/recovery-link/{participant_id}": RecordRevokedRecoveryLinksResponse;
   readonly "DELETE /api/record/upload": RecordUploadRevokedResponse;
+  readonly "DELETE /api/review-approvals": HostLiveApprovalResponse;
+  readonly "DELETE /api/review/{token}/approval": GuestLiveApprovalResponse;
   readonly "DELETE /api/review/{token}/daw/media/upload/{batch_id}": MediaUploadCancelResponse;
   readonly "DELETE /api/segments/import/{staged_id}": SegmentImportCancelResponse;
   readonly "DELETE /api/segments/{segment_id}": SegmentRemovedResponse;
@@ -3759,6 +3789,8 @@ export interface ApiRouteResponses {
   readonly "GET /api/record/state": RecordStateResponse;
   readonly "GET /api/record/tracks": RecordTracksResponse;
   readonly "GET /api/record/upload": RecordUploadStatusResponse;
+  readonly "GET /api/review-approvals": HostLiveApprovalResponse;
+  readonly "GET /api/review/{token}/approval": GuestLiveApprovalResponse;
   readonly "GET /api/review/{token}/daw/audition-context": GuestAuditionContextResponse;
   readonly "GET /api/review/{token}/daw/deliver/status": GuestDeliverStatusResponse;
   readonly "GET /api/review/{token}/daw/document/state": GuestDocumentStateResponse;
@@ -3885,6 +3917,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/record/sessions/{session_id}/land": SessionLandResult;
   readonly "POST /api/record/sessions/{session_id}/recovery-link": RecordRecoveryLinkResponse;
   readonly "POST /api/record/upload": RecordUploadPartResponse;
+  readonly "POST /api/review/{token}/approval": GuestLiveApprovalResponse;
   readonly "POST /api/review/{token}/comments": CommentResponse;
   readonly "POST /api/review/{token}/comments/{comment_id}/actions/{action_id}/done": CommentActionItemResult;
   readonly "POST /api/review/{token}/comments/{comment_id}/replies": CommentReplyResult;

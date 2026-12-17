@@ -203,6 +203,7 @@ from podcast_mcp.mcp.tools.record import (  # noqa: E402, F401
 )
 from podcast_mcp.mcp.tools.review import (  # noqa: E402, F401
     accept_session_suggestion_tool,
+    clear_review_approval_tool,
     create_record_room_tool,
     create_review_share_tool,
     hear_session_suggestion_tool,
@@ -210,6 +211,7 @@ from podcast_mcp.mcp.tools.review import (  # noqa: E402, F401
     list_session_suggestions_tool,
     list_session_takes_tool,
     publish_review_version_tool,
+    review_approval_status_tool,
     revoke_record_room_tool,
     select_session_take_tool,
     set_active_review_version_tool,

@@ -6,6 +6,7 @@ import { afterEach, vi } from "vitest";
 import { resetServerClock } from "../presence/clock";
 import { resetLoadingClockForTests } from "../stage/frame/loadingClock";
 import { resetHostReach } from "../state/hostReach";
+import { resetLiveApprovalSync } from "../state/liveApprovalSync";
 import { resetLiveReviewSync } from "../state/liveReviewSync";
 import { resetPublishKeyForTests } from "../state/publishKey";
 import { resetFeedbackRepeatForTests } from "../state/uiSlice";
@@ -68,6 +69,7 @@ afterEach(() => {
   resetPublishKeyForTests();
   resetBarFocusCarryForTests();
   resetHostReach();
+  resetLiveApprovalSync();
   resetLiveReviewSync();
   resetLoadingClockForTests();
   resetQuestions();

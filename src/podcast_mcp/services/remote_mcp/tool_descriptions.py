@@ -95,4 +95,16 @@ TOOL_DESCRIPTIONS: dict[str, str] = {
         "Deliver status rows (episode, chapters, feed), skip list, and Next "
         "(requires edit; omits listen links and clips)."
     ),
+    "guest_get_review_approval": (
+        "Live episode approval status for this unpinned review link "
+        "(none, approved, or changed_since_approved)."
+    ),
+    "guest_approve_review": (
+        "Approve or re-approve the current episode audio revision on this unpinned live review link "
+        "(requires Commenter or Editor role)."
+    ),
+    "guest_clear_review_approval": (
+        "Withdraw this unpinned live review link's episode approval "
+        "(requires Commenter or Editor role)."
+    ),
 }
