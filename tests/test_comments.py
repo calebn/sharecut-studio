@@ -83,7 +83,23 @@ def test_add_list_resolve_action(minimal_project, sample_wav, tmp_workspace):
     assert resolved.resolved_by == "caleb"
 
     assert list_comments(proj, include_resolved=False) == []
+    assert list_comments(proj, audio_removed_only=True) == []
     assert delete_comment(proj, c.id)
+
+
+def test_list_comments_audio_removed_only_filter(minimal_project):
+    proj = load_project(minimal_project)
+    live = add_comment(proj, body="Live", author="a", timeline_start=1.0, comment_id="c-live")
+    removed = add_comment(
+        proj, body="Removed", author="a", timeline_start=2.0, comment_id="c-removed"
+    )
+    removed.audio_removed = True
+    assert live.audio_removed is False
+
+    assert [c.id for c in list_comments(proj, audio_removed_only=True)] == ["c-removed"]
+    save_project(proj, minimal_project)
+    ws = ProjectWorkspace.open(minimal_project)
+    assert [c.id for c in CommentService(ws).list(audio_removed_only=True)] == ["c-removed"]
 
 
 def test_instant_comment_normalizes_equal_end(minimal_project):

@@ -35,11 +35,13 @@ class CommentService:
         *,
         include_resolved: bool = True,
         open_actions_only: bool = False,
+        audio_removed_only: bool = False,
     ) -> builtins.list[TimelineComment]:
         return list_comments(
             self.ws.project,
             include_resolved=include_resolved,
             open_actions_only=open_actions_only,
+            audio_removed_only=audio_removed_only,
         )
 
     def get(self, comment_id: str) -> TimelineComment:

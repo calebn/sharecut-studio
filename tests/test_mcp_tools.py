@@ -60,6 +60,8 @@ def test_comment_tools_mcp(tmp_path):
 
     open_rows = json.loads(mcp_server.list_comments_tool(path, include_resolved=False))
     assert open_rows == []
+    removed_rows = json.loads(mcp_server.list_comments_tool(path, audio_removed_only=True))
+    assert removed_rows == []
 
     deleted = json.loads(mcp_server.delete_comment_tool(path, cid))
     assert deleted["deleted"] is True

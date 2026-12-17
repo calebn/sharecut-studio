@@ -62,11 +62,16 @@ def comment_list_cmd(
     open_actions: bool = typer.Option(
         False, "--open-actions", help="Only comments with incomplete action items"
     ),
+    audio_removed_only: bool = typer.Option(
+        False, "--audio-removed-only", help="Only comments whose anchored audio was removed"
+    ),
 ) -> None:
+    """List timeline comments with live-projected timeline_start/end, audio_removed, and time_mentions."""
     ws = ProjectWorkspace.open(project)
     rows = CommentService(ws).list(
         include_resolved=include_resolved,
         open_actions_only=open_actions,
+        audio_removed_only=audio_removed_only,
     )
     typer.echo(json.dumps([r.model_dump() for r in rows], indent=2))
 
@@ -76,6 +81,7 @@ def comment_get_cmd(
     project: Path = typer.Option(..., "--project"),
     comment_id: str = typer.Option(..., "--id"),
 ) -> None:
+    """Fetch one comment with live-projected timeline_start/end, audio_removed, and time_mentions."""
     ws = ProjectWorkspace.open(project)
     try:
         comment = CommentService(ws).get(comment_id)
@@ -90,10 +96,11 @@ def comment_update_cmd(
     project: Path = typer.Option(..., "--project"),
     comment_id: str = typer.Option(..., "--id"),
     body: str | None = typer.Option(None, "--body"),
-    start: float | None = typer.Option(None, "--start"),
-    end: float | None = typer.Option(None, "--end"),
-    tracks: str | None = typer.Option(None, "--tracks"),
+    start: float | None = typer.Option(None, "--start", help="Live timeline start seconds"),
+    end: float | None = typer.Option(None, "--end", help="Live timeline end seconds"),
+    tracks: str | None = typer.Option(None, "--tracks", help="Comma-separated track ids"),
 ) -> None:
+    """Update comment body, tracks, and/or live timeline anchor (refreshes root time_mentions)."""
     track_ids = [x.strip() for x in tracks.split(",") if x.strip()] if tracks is not None else None
     _run_comment_command(
         project,
@@ -128,6 +135,7 @@ def comment_reply_cmd(
     body: str = typer.Option(..., "--body"),
     author: str = typer.Option(..., "--author"),
 ) -> None:
+    """Append a flat reply (extracts source-anchored time_mentions from reply timestamps)."""
     _run_comment_command(
         project,
         "AddReply",
