@@ -198,7 +198,7 @@ export type RecordSessionParticipant = {
 };
 
 export type SessionRoomTone = {
-  state: "sending" | "saved" | "failed";
+  state: "sending" | "saved" | "failed" | "ask" | "kept";
   track_id: string | null;
 };
 

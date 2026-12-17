@@ -258,7 +258,7 @@ export type RoomToneBedOutcome =
 
 export function roomToneBedOutcome(
   reply: Record<string, unknown>,
-  doneKey: "extracted" | "cleared" | "replaced",
+  doneKey: "extracted" | "cleared" | "replaced" | "kept",
 ): RoomToneBedOutcome {
   const result = commandResult(reply);
   if (!isSuggestionRecord(result))

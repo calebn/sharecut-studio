@@ -843,12 +843,16 @@ describe("track content", () => {
           within(picker)
             .getAllByRole("option")
             .map((o) => o.textContent),
-        ).toEqual(["Choose a session", "Cold open: Host", "Session 1: Ava"]);
+        ).toEqual([
+          "Choose a session",
+          "Cold open: Host (current)",
+          "Session 1: Ava (current)",
+        ]);
         const use = screen.getByRole("button", { name: "Use this room tone" });
         expect(use).toBeDisabled();
         expect(use).toHaveAttribute("title", "Choose a session first");
 
-        await user.selectOptions(picker, "Session 1: Ava");
+        await user.selectOptions(picker, "Session 1: Ava (current)");
         expect(replaceRoomToneBedCommand).not.toHaveBeenCalled();
         await user.click(use);
 

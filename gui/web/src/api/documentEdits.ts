@@ -1102,6 +1102,24 @@ export async function replaceRoomToneBedCommand(
   );
 }
 
+export type KeepRoomToneBedArgs = {
+  sessionId: string;
+  participantId: string;
+};
+
+export async function keepRoomToneBedCommand(
+  projectPath: string,
+  args: KeepRoomToneBedArgs,
+): Promise<RoomToneBedOutcome> {
+  return roomToneBedOutcome(
+    await submitDocumentCommand(projectPath, DocumentCommand.KeepRoomToneBed, {
+      session_id: args.sessionId,
+      participant_id: args.participantId,
+    }),
+    "kept",
+  );
+}
+
 export async function reorderTrackCommand(
   projectPath: string,
   trackId: string,

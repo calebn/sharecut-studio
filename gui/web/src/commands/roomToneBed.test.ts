@@ -12,6 +12,7 @@ vi.mock("../api", async (importOriginal) => ({
   extractRoomToneBedCommand: vi.fn(),
   clearExtractedRoomToneBedCommand: vi.fn(),
   replaceRoomToneBedCommand: vi.fn(),
+  keepRoomToneBedCommand: vi.fn(),
 }));
 
 const HEAD = "h1" as HistoryEntryId;
@@ -33,6 +34,7 @@ describe("room tone commands", () => {
     vi.mocked(api.extractRoomToneBedCommand).mockReset();
     vi.mocked(api.clearExtractedRoomToneBedCommand).mockReset();
     vi.mocked(api.replaceRoomToneBedCommand).mockReset();
+    vi.mocked(api.keepRoomToneBedCommand).mockReset();
     useDawStore.setState({ selection: null, feedbackToast: null });
   });
 
@@ -301,5 +303,49 @@ describe("room tone commands", () => {
       ).toMatchObject({ status: "disabled", reason: "boom" });
       expect(toastText()).toContain("Use room tone from a session failed");
     });
+  });
+
+  it("keeps the current room tone without offering Undo", async () => {
+    load({ id: "host", label: "Host" });
+    vi.mocked(api.keepRoomToneBedCommand).mockResolvedValue({
+      done: true,
+      historyHead: null,
+    });
+    expect(
+      await execute(
+        "track.keepRoomTone",
+        { trackId: "host", sessionId: "s2", participantId: "p_a" },
+        { skipWhen: true },
+      ),
+    ).toEqual({ status: "ok" });
+    expect(api.keepRoomToneBedCommand).toHaveBeenCalledWith("/tmp/ep.json", {
+      sessionId: "s2",
+      participantId: "p_a",
+    });
+    expect(toastText()).toBe("Host keeps its room tone");
+    expect(useDawStore.getState().feedbackToast?.undo ?? null).toBeNull();
+  });
+
+  it("says why a keep did nothing and asks for a session first", async () => {
+    load({ id: "host", label: "Host" });
+    vi.mocked(api.keepRoomToneBedCommand).mockResolvedValue({
+      done: false,
+      reason: "not_waiting",
+    });
+    await execute(
+      "track.keepRoomTone",
+      { trackId: "host", sessionId: "s2", participantId: "p_a" },
+      { skipWhen: true },
+    );
+    expect(toastText()).toBe(
+      "Host has no new room tone from that session waiting for a choice",
+    );
+    expect(
+      await execute(
+        "track.keepRoomTone",
+        { trackId: "host" },
+        { skipWhen: true },
+      ),
+    ).toEqual({ status: "disabled", reason: "Choose a session's room tone" });
   });
 });

@@ -1,6 +1,7 @@
 import { useState } from "react";
-import type { SessionBed } from "../../edit/sessionRoomToneBeds";
 import { CommandButton, Field } from "../../ui";
+import { RoomToneAskRow } from "./RoomToneAskRow";
+import type { SessionBed } from "./sessionRoomToneBeds";
 
 export function RoomToneFromSession({
   trackId,
@@ -13,8 +14,21 @@ export function RoomToneFromSession({
 }) {
   const [picked, setPicked] = useState("");
   const bed = beds.find((b) => b.key === picked);
+  const asks = beds.filter((b) => b.matchesTrack && b.askText !== null);
   return (
     <div>
+      {asks.map((b) => (
+        <RoomToneAskRow
+          key={b.key}
+          ask={{
+            trackId,
+            sessionId: b.sessionId,
+            participantId: b.participantId,
+            text: b.askText ?? "",
+          }}
+          disabledReason={disabledReason}
+        />
+      ))}
       <Field label="Use room tone from…">
         {(control) => (
           <select

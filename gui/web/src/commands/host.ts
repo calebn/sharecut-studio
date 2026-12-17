@@ -20,6 +20,7 @@ import {
 } from "../extensions/features";
 import {
   activeGuestLink,
+  announceRoomToneAsks,
   assertCreateAllowed,
   CreateHeld,
   copyText,
@@ -562,6 +563,7 @@ export function registerHostCommands(): void {
       const n = Array.isArray(result.clips) ? result.clips.length : 0;
       await refreshDocumentProject(s.projectPath);
       useDawStore.getState().announceStatus(toastCopy("host.landedClips", n));
+      announceRoomToneAsks(result.room_tone_asks);
       return { status: "ok" };
     });
   });

@@ -1,6 +1,7 @@
 import {
   clearExtractedRoomToneBedCommand,
   extractRoomToneBedCommand,
+  keepRoomToneBedCommand,
   replaceRoomToneBedCommand,
 } from "../api";
 import { canManageProjects } from "../shareMode";
@@ -52,13 +53,24 @@ const REPLACE_REASONS: Record<string, string> = {
     "is not a voice track, so it cannot take that session's room tone",
 };
 
+const KEEP_REASONS: Record<string, string> = {
+  no_bed: "has no saved room tone from that session to decide about",
+  not_waiting: "has no new room tone from that session waiting for a choice",
+};
+
+type RoomToneWish = "extract" | "clear" | "replace" | "keep";
+
 export function roomToneBedReason(
   label: string,
   reason: string,
-  wanted: "extract" | "clear" | "replace" = "extract",
+  wanted: RoomToneWish = "extract",
 ): string {
   const why =
-    (wanted === "replace" ? REPLACE_REASONS[reason] : undefined) ??
+    (wanted === "replace"
+      ? REPLACE_REASONS[reason]
+      : wanted === "keep"
+        ? KEEP_REASONS[reason]
+        : undefined) ??
     REASONS[reason] ??
     "could not be changed";
   return `${label} ${why}`;
@@ -67,7 +79,7 @@ export function roomToneBedReason(
 export function roomToneBedBlocker(
   track: { media_path?: string | null } | undefined,
   host: boolean,
-  wanted: "extract" | "clear" | "replace" = "extract",
+  wanted: RoomToneWish = "extract",
 ): string | null {
   if (!host) return "Only the host can change room tone";
   if (!track) return "Select a track";
@@ -102,17 +114,25 @@ function sessionBed(args: Record<string, unknown>) {
 async function change(
   args: Record<string, unknown>,
   verb: {
-    busyKey: "roomTone.cutting" | "roomTone.removing" | "roomTone.replacing";
-    doneKey: "roomTone.cut" | "roomTone.removed" | "roomTone.replaced";
+    busyKey:
+      | "roomTone.cutting"
+      | "roomTone.removing"
+      | "roomTone.replacing"
+      | "roomTone.keeping";
+    doneKey:
+      | "roomTone.cut"
+      | "roomTone.removed"
+      | "roomTone.replaced"
+      | "roomTone.kept";
     failAction: string;
-    wanted: "extract" | "clear" | "replace";
+    wanted: RoomToneWish;
   },
 ): Promise<ExecuteResult> {
   const { s, track } = target(args);
   const session = sessionBed(args);
   const blocker =
     roomToneBedBlocker(track, canManageProjects(s.projectPath), verb.wanted) ??
-    (verb.wanted === "replace" && !session
+    ((verb.wanted === "replace" || verb.wanted === "keep") && !session
       ? "Choose a session's room tone"
       : null);
   if (blocker || !track) return { status: "disabled", reason: blocker! };
@@ -127,14 +147,17 @@ async function change(
               ...session,
               trackId: track.id,
             })
-          : verb.wanted === "extract"
-            ? await extractRoomToneBedCommand(projectPath, track.id)
-            : await clearExtractedRoomToneBedCommand(projectPath, track.id);
+          : verb.wanted === "keep" && session
+            ? await keepRoomToneBedCommand(projectPath, session)
+            : verb.wanted === "extract"
+              ? await extractRoomToneBedCommand(projectPath, track.id)
+              : await clearExtractedRoomToneBedCommand(projectPath, track.id);
       const live = useDawStore.getState();
       if (outcome.done) {
-        live.announceStatus(toastCopy(verb.doneKey, label), {
-          undo: outcome.historyHead,
-        });
+        live.announceStatus(
+          toastCopy(verb.doneKey, label),
+          verb.wanted === "keep" ? undefined : { undo: outcome.historyHead },
+        );
         return { status: "ok" };
       }
       const reason = roomToneBedReason(label, outcome.reason, verb.wanted);
@@ -178,6 +201,14 @@ export function registerRoomToneBedCommands(): void {
       busyKey: "roomTone.replacing",
       doneKey: "roomTone.replaced",
       failAction: "Use room tone from a session",
+    }),
+  );
+  registerCommand("track.keepRoomTone", (args) =>
+    change(args, {
+      wanted: "keep",
+      busyKey: "roomTone.keeping",
+      doneKey: "roomTone.kept",
+      failAction: "Keep the current room tone",
     }),
   );
 }

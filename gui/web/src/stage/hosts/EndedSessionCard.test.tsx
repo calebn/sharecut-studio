@@ -794,4 +794,43 @@ describe("EndedSessionCard", () => {
       await expectNoA11yViolations(container);
     });
   });
+
+  describe("room tone ask", () => {
+    const asking = (state: "ask" | "kept" | "saved" | "later") =>
+      mount({
+        participants: [
+          person({
+            room_tone: {
+              state: state as "ask",
+              track_id: "t1",
+            },
+          }),
+        ],
+      });
+
+    it("asks before a new session's room tone replaces the current one", () => {
+      asking("ask");
+      expect(
+        screen.getByText(
+          "Ava recorded new room tone in this session. Your current room tone stays until you choose.",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Use new room tone" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Keep current" }),
+      ).toBeInTheDocument();
+    });
+
+    it.each(["kept", "saved", "later"] as const)(
+      "shows no ask for the %s state",
+      (state) => {
+        asking(state);
+        expect(
+          screen.queryByRole("button", { name: "Keep current" }),
+        ).not.toBeInTheDocument();
+      },
+    );
+  });
 });
