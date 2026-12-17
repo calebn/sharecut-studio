@@ -10,6 +10,7 @@ from typing import Any
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines.clips_ops import clips_for_track
 from podcast_mcp.models import EpisodeProject, Track
+from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.tracks import recording_audio_path
 
 WINDOW_BYTES = 1 << 20
@@ -32,11 +33,11 @@ def _sampled_digest(path: Path, size: int) -> str:
 
 def media_content_digest(path: Path) -> str:
     """Sampled content digest of ``path``, read again only when its path, size or mtime changes."""
-    stat = path.stat()
-    key = (str(path), stat.st_size, stat.st_mtime_ns)
+    stamp = file_stamp(path)
+    key = (str(path), stamp.size, stamp.mtime_ns)
     cached = _digests.get(key)
     if cached is None:
-        cached = _sampled_digest(path, stat.st_size)
+        cached = _sampled_digest(path, stamp.size)
         if len(_digests) >= _CACHE_LIMIT:
             _digests.clear()
         _digests[key] = cached
