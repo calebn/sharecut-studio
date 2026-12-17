@@ -6,6 +6,7 @@ import type {
 
 /** How often a session list that still owes audio is read again; nothing polls once every person is received. */
 export const RECOVERY_POLL_MS = 5000;
+export const LIVE_POLL_MS = 10_000;
 
 /** What each status reads as, beside a person's name. */
 export const RECOVERY_LABEL: Readonly<Record<RecoveryStatus, string>> = {
@@ -92,6 +93,19 @@ export function sessionOwesAudio(session: RecordSessionSummary): boolean {
     session.state === "ended" &&
     session.participants.some((person) => owesAudio(person) || asksHost(person))
   );
+}
+
+/** Each guest on an open session whose new room tone is held for the host to choose. */
+export function liveRoomToneAsks(
+  sessions: readonly RecordSessionSummary[],
+): { session: RecordSessionSummary; person: RecordSessionParticipant }[] {
+  return sessions
+    .filter((session) => session.state === "open")
+    .flatMap((session) =>
+      session.participants
+        .filter(asksHost)
+        .map((person) => ({ session, person })),
+    );
 }
 
 /** Every ended session still owing audio, oldest first, even when a newer session has opened or ended. */

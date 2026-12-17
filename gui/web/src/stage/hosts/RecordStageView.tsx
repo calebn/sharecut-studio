@@ -10,6 +10,7 @@ import {
 } from "./EndedSessionCard";
 import { HostBody } from "./HostBody";
 import type { HostState, LoadFailure } from "./hostModels";
+import { LiveRoomToneAsks } from "./LiveRoomToneAsks";
 import { PendingTargetNote } from "./PendingTargetNote";
 
 /** A screen-reader-only note; a new key makes the live region speak it again. */
@@ -328,6 +329,7 @@ export function RecordStageView({
               {storage}
             </div>
             <RoomView {...room} embedded alertsInFrame />
+            <LiveRoomToneAsks busy={busy} />
           </div>
           {endedCards && endedCards.length > 0
             ? endedCards.map((card) => (
