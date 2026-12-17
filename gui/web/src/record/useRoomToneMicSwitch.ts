@@ -15,6 +15,7 @@ export function useRoomToneMicSwitch(args: {
 }): {
   bedDevice: RefObject<string | null>;
   noteBed: (stream: MediaStream | null) => Promise<string | null>;
+  restoreBed: (key: string) => void;
   forgetBed: () => void;
   switched: boolean;
   keep: () => void;
@@ -50,6 +51,13 @@ export function useRoomToneMicSwitch(args: {
     [salt],
   );
 
+  const restoreBed = useCallback((key: string) => {
+    if (bedDevice.current === null) {
+      bedDevice.current = key;
+      setBed(key);
+    }
+  }, []);
+
   const forgetBed = useCallback(() => {
     bedDevice.current = null;
     setBed(null);
@@ -61,6 +69,7 @@ export function useRoomToneMicSwitch(args: {
   return {
     bedDevice,
     noteBed,
+    restoreBed,
     forgetBed,
     switched:
       recorded &&

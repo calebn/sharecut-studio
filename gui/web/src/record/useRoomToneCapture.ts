@@ -8,7 +8,7 @@ import {
 import { errorMessage } from "../utils/apiError";
 import { encodeRoomToneWav } from "./encodeRoomTone";
 import type { ByteSink } from "./keeper/store";
-import { removeBestEffort, roomToneWavPath } from "./keeper/store";
+import { roomToneWavPath } from "./keeper/store";
 import {
   type RoomToneClock,
   type RoomToneDelivery,
@@ -20,6 +20,7 @@ import {
   roomToneSentOf,
   roomToneTooLoud,
 } from "./roomTone";
+import { removeBed, restoreBedKey, saveBedKey } from "./roomToneBed";
 import {
   ROOM_TONE_DURATION_SEC,
   ROOM_TONE_GONE_COPY,
@@ -93,6 +94,7 @@ export function useRoomToneCapture(args: {
   const {
     bedDevice,
     noteBed,
+    restoreBed,
     forgetBed,
     switched: micSwitched,
     keep: keepMicSwitch,
@@ -188,10 +190,7 @@ export function useRoomToneCapture(args: {
       return;
     }
     // Disposable bed: a refused delete must not block revoke or status.
-    await removeBestEffort(
-      args.sink,
-      roomToneWavPath(args.sessionId, args.participantId),
-    );
+    await removeBed(args.sink, args.sessionId, args.participantId);
   }, [args.participantId, args.sessionId, args.sink]);
 
   const revokeRemote = useCallback(
@@ -411,6 +410,7 @@ export function useRoomToneCapture(args: {
           settled = true;
           return;
         }
+        await restoreBedKey(sink, sessionId, participantId, wav, restoreBed);
         const [remote, sha] = await Promise.all([
           transport.status(controller.signal),
           sha256Hex(wav),
@@ -457,6 +457,7 @@ export function useRoomToneCapture(args: {
     captureReady,
     failDelivery,
     participantId,
+    restoreBed,
     sessionId,
     sink,
     status,
@@ -504,10 +505,7 @@ export function useRoomToneCapture(args: {
             uploaded.current
               ? args.transport?.revokeRoomTone?.(controller.signal)
               : undefined,
-            removeBestEffort(
-              args.sink,
-              roomToneWavPath(args.sessionId, args.participantId),
-            ),
+            removeBed(args.sink, args.sessionId, args.participantId),
           ])
         : Promise.resolve();
       void stale.catch(() => undefined);
@@ -536,14 +534,15 @@ export function useRoomToneCapture(args: {
           controller.signal.throwIfAborted();
           if (roomToneTooLoud(encoded.samples)) {
             pendingWav.current = null;
-            await removeBestEffort(sink, path);
+            await removeBed(sink, sessionId, participantId);
             if (abortRef.current !== controller) {
               return;
             }
             setStatus("too_loud");
             return;
           }
-          await noteBed(stream);
+          const key = await noteBed(stream);
+          await saveBedKey(sink, sessionId, participantId, encoded.wav, key);
           controller.signal.throwIfAborted();
           pendingWav.current = encoded.wav;
           if (args.canUpload) {
@@ -742,6 +741,7 @@ export function useRoomToneCapture(args: {
           return;
         }
         pendingWav.current = wav;
+        await restoreBedKey(sink, sessionId, participantId, wav, restoreBed);
         await deliver(controller, wav);
       } catch (err) {
         if (controller.signal.aborted || abortRef.current !== controller) {
@@ -765,6 +765,7 @@ export function useRoomToneCapture(args: {
     failDelivery,
     keepOwed,
     participantId,
+    restoreBed,
     sessionId,
     sink,
     transport,
