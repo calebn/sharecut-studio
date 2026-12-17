@@ -336,7 +336,11 @@ export class SignedRateCore {
     const oldSpan = segsSpan(this._segs);
     const boundsOk = this._end - this._start > 1;
     const same = this._sameLayout(layout);
-    const changed = !same || (hasSeek && clampedSeek !== this.cur.pos);
+    const effectivePos = (
+      this._clampedFrom ??
+      (this._fadeLeft > 0 && this._fadePos === 0 ? this.prev : this.cur)
+    ).pos;
+    const changed = !same || (hasSeek && clampedSeek !== effectivePos);
     const livePrev =
       this._hasLayout &&
       ((this._segs.length > 0 && oldSpan > 1) || this._layoutFadeLeft > 0);
@@ -395,7 +399,23 @@ export class SignedRateCore {
     if (hasSeek) {
       this._pendingEdge = null;
       if (this.state === "parked") this.state = "stopped";
-      this._setCursor(this.cur, clampedSeek, this.cur.rate);
+      if (
+        !shouldFade &&
+        !(
+          same &&
+          sounding(this.state) &&
+          this._fadeLeft > 0 &&
+          this._fadePos > 0
+        )
+      ) {
+        this._fadeLeft = 0;
+        this._fadePos = 0;
+        this._pendingSeek = clampedSeek;
+        this._applyPending(false);
+      } else {
+        this._pendingSeek = null;
+        this._setCursor(this.cur, clampedSeek, this.cur.rate);
+      }
     }
     if (shouldFade && !reuseSameFrameTail) {
       this._layoutFadeLen = this.layoutXfadeFrames;
@@ -546,8 +566,8 @@ export class SignedRateCore {
     else if (this._layoutFadeLeft > 0 && this._layoutFadePos === 0) {
       this._fadeLeft = 0;
       this._fadePos = 0;
-      this._pendingSeek = null;
-      this._setCursor(this.cur, f, this.cur.rate);
+      this._pendingSeek = f;
+      this._applyPending(false);
     } else if (this._fadeLeft > 0) this._pendingSeek = f;
     else this._beginFade(f, this.cur.rate);
   }

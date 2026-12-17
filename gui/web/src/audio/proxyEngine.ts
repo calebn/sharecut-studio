@@ -264,7 +264,7 @@ export class ProxyEngine {
         if (this.playing) t.play();
         this.playSeq = t.seq;
       });
-      if (ok) this.pitchStretch.reset();
+      if (ok && !this.playing) this.pitchStretch.reset();
       return;
     }
     this.command((t) => {
