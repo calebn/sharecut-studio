@@ -592,6 +592,19 @@ still rejects missing media. Replacing selected media or changing a
 clip's source therefore rebuilds its stem before export remixes the premix. An in-place
 rewrite that preserves all four stat fields is not detected by this check.
 
+`audio_basis` (`engines/audio_basis.py`) is a second, looser fingerprint of what a listener
+hears. It digests `track_audio_payload(..., stable=True)` of every audible track plus the mix
+gains and mutes. The stable payload leaves out the render and mix revisions, edit ids, device,
+inode, ctime, mtime and absolute paths. It names media by `source_id`, workspace-relative
+path, size and `media_content_digest` (SHA-256 over the size and three 1 MiB windows: start,
+middle and end, or the whole file when it is smaller; cached by path, size and mtime). Derived
+files (de-bleed, gate fill, bleed Restore media, a hole's room-tone bed) are named the same
+way. A `cp -a` copy, a touch, a moved project folder or an app update keeps the basis. A clip
+cut, move, trim, fade or gain, a music-bed gain or move, an FX change, a mute or a fader move
+changes it, and an undo returns the same value. Chapters and comments do not enter it. Stem
+hashes still use `track_render_hash`, which `track_audio_payload(..., stable=False)` keeps
+byte for byte.
+
 Transcript-gated stems and source proxies also hash gate-driving word timing,
 suppression and ownership metadata, selected peer media, and persisted source
 scope. Caption timing alone does not stale ungated audio. Refresh reconciles

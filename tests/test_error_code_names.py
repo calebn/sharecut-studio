@@ -80,7 +80,7 @@ def test_a_source_id_from_the_project_is_an_inconsistency_one_from_a_request_a_m
 
 def test_the_restore_audit_reads_a_clip_with_a_missing_source_as_an_inconsistency() -> None:
     from podcast_mcp.config.defaults import EffectiveConfig
-    from podcast_mcp.engines.play_audit import _restore_media_paths
+    from podcast_mcp.engines.audio_identity import restore_media_paths
     from podcast_mcp.models import Clip, EpisodeProject, Track, TrackRole
 
     project = EpisodeProject.create("t", "/tmp/ws")
@@ -96,7 +96,7 @@ def test_the_restore_audit_reads_a_clip_with_a_missing_source_as_an_inconsistenc
         )
     )
     with pytest.raises(CodedValueError) as raised:
-        _restore_media_paths(project, "host", defaults=EffectiveConfig())
+        restore_media_paths(project, "host", defaults=EffectiveConfig())
     assert raised.value.code == "clip_source_missing"
     assert not names_missing_target(raised.value)
 
