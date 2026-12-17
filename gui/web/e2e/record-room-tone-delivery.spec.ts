@@ -276,7 +276,7 @@ test("a later session's room tone waits for the host, Use new room tone lands it
         await inspectTrack(host, "reference");
         await expect(
           host.getByText(
-            "reference recorded new room tone in this session. Your current room tone stays until you choose.",
+            /^reference recorded new room tone in Session \d+\. Your current room tone stays until you choose\.$/,
           ),
         ).toBeVisible();
         await host.getByRole("button", { name: "Use new room tone" }).click();
