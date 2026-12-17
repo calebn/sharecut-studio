@@ -1118,7 +1118,10 @@ def _full_state(ws: ProjectWorkspace) -> dict:
             [t.track_id, t.source_id, [w.model_dump() for w in t.words]]
             for t in project.transcripts
         ],
-        "comments": [c.model_dump(exclude={"created_at", "updated_at"}) for c in project.comments],
+        "comments": [
+            c.model_dump(exclude={"created_at", "updated_at", "anchored_revision"})
+            for c in project.comments
+        ],
         "clips": [c.model_dump() for c in project.clips],
     }
 

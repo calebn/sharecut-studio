@@ -341,3 +341,33 @@ def test_source_anchor_invariants_and_2_18_persistence_round_trip(tmp_path: Path
     violations = project_invariant_violations(p)
     assert any("track_id must be non-empty" in msg for msg in violations)
     assert any("source_end must be finite and >= source_start" in msg for msg in violations)
+
+
+def test_session_wide_comments_prefer_dialogue_tracks_over_unrippled_music(tmp_path: Path) -> None:
+    p = _project(tmp_path, duration=8.0)
+    p.timeline.tracks.append(
+        Track(
+            id="music",
+            label="Music",
+            role=TrackRole.MUSIC,
+            media=MediaAsset(
+                path="raw/music.wav", duration_sec=12.0, sample_rate=48000, channels=1
+            ),
+        )
+    )
+    p.timeline.clips.append(
+        Clip(id="c-music", track_id="music", source_start=0.0, source_end=12.0, timeline_start=0.0)
+    )
+    p.timeline.duration_sec = 12.0
+
+    # Session-wide over both dialogue and music anchors to dialogue lanes
+    over_dialogue = add_comment(
+        p, body="in dialogue", author="rev", timeline_start=4.0, comment_id="diag"
+    )
+    assert {a.track_id for a in over_dialogue.source_anchors} == {"host", "guest"}
+
+    # Session-wide over music-only region falls back to music track
+    over_music_only = add_comment(
+        p, body="outro bed", author="rev", timeline_start=10.0, comment_id="bed"
+    )
+    assert [a.track_id for a in over_music_only.source_anchors] == ["music"]

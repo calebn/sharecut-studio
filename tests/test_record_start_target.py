@@ -813,6 +813,10 @@ def test_a_pending_source_remove_still_approves_after_a_start_lands(
 def test_closing_a_gap_clamps_what_straddles_or_sits_inside_it() -> None:
     project = _gap_project()
     ids = [t.id for t in project.tracks]
+    project.clips[0] = project.clips[0].model_copy(update={"source_end": 3.0})
+    project.clips[1] = project.clips[1].model_copy(
+        update={"timeline_start": 9.0, "source_end": 1.0}
+    )
     add_comment(project, body="s", author="r", timeline_start=6.0, timeline_end=7.5, comment_id="s")
     add_comment(project, body="in", author="r", timeline_start=5.0, comment_id="in")
     add_comment(
@@ -852,10 +856,6 @@ def test_closing_a_gap_clamps_what_straddles_or_sits_inside_it() -> None:
                 AutomationPoint(id="j", time=8.0, value=1.0),
             ],
         )
-    )
-    project.clips[0] = project.clips[0].model_copy(update={"source_end": 3.0})
-    project.clips[1] = project.clips[1].model_copy(
-        update={"timeline_start": 9.0, "source_end": 1.0}
     )
 
     assert close_session_gap(project, 5.0, 7.0, ids, defaults=load_defaults()) is True
