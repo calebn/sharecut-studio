@@ -50,8 +50,8 @@ def generate() -> str:
         "",
         "export const CAPABILITY_COPY: Record<string, CapabilityCopy> = "
         + re.sub(
-            r'\{\n\s+("label": "(?:[^"\\\n]|\\.)*")\n\s+\}',
-            r"{ \1 }",
+            r'\{\n\s+("label": "(?:[^"\\\n]|\\.)*"(?:,\n\s+"tooltip": "(?:[^"\\\n]|\\.)*")?)\n\s+\}',
+            lambda m: "{ " + re.sub(r",\n\s+\"tooltip\"", ', "tooltip"', m.group(1)) + " }",
             json.dumps(by_id, indent=2, ensure_ascii=False),
         )
         + ";",

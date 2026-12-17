@@ -37,10 +37,7 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Hear the original while held",
     tooltip: "Hold A with no suggestion selected to hear the original",
   },
-  "daw.presence.follow": {
-    label: "Follow",
-    tooltip: "Follow this person",
-  },
+  "daw.presence.follow": { label: "Follow", tooltip: "Follow this person" },
   "daw.presence.goTo": {
     label: "Go to where they are",
     tooltip: "Open their stage and move to their playhead, once",
@@ -85,14 +82,8 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
   },
   "daw.navigation.nudgePlayheadBack": { label: "Nudge playhead back" },
   "daw.navigation.nudgePlayheadForward": { label: "Nudge playhead forward" },
-  "daw.navigation.goToStart": {
-    label: "Go to start",
-    tooltip: "Go to start",
-  },
-  "daw.navigation.goToEnd": {
-    label: "Go to end",
-    tooltip: "Go to end",
-  },
+  "daw.navigation.goToStart": { label: "Go to start", tooltip: "Go to start" },
+  "daw.navigation.goToEnd": { label: "Go to end", tooltip: "Go to end" },
   "daw.edit.bladeCut": {
     label: "Split at playhead",
     tooltip: "Split at the playhead, or Alt-click at the pointer",
@@ -102,10 +93,7 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     tooltip:
       "Cut the selection, or with only a caret in the Script, the word before it",
   },
-  "daw.track.remove": {
-    label: "Remove track",
-    tooltip: "Remove track",
-  },
+  "daw.track.remove": { label: "Remove track", tooltip: "Remove track" },
   "daw.track.splitSpeakers": {
     label: "Split speakers…",
     tooltip: "Split this track into one track per speaker",
@@ -134,14 +122,8 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Duck music under speech",
     tooltip: "Lower every music track while people speak",
   },
-  "daw.track.reorder": {
-    label: "Reorder track",
-    tooltip: "Reorder track",
-  },
-  "daw.track.moveUp": {
-    label: "Move track up",
-    tooltip: "Move track up",
-  },
+  "daw.track.reorder": { label: "Reorder track", tooltip: "Reorder track" },
+  "daw.track.moveUp": { label: "Move track up", tooltip: "Move track up" },
   "daw.track.moveDown": {
     label: "Move track down",
     tooltip: "Move track down",
@@ -182,22 +164,13 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Set track volume",
     tooltip: "Set track volume",
   },
-  "daw.view.zoomIn": {
-    label: "Zoom in",
-    tooltip: "Zoom in",
-  },
-  "daw.view.zoomOut": {
-    label: "Zoom out",
-    tooltip: "Zoom out",
-  },
+  "daw.view.zoomIn": { label: "Zoom in", tooltip: "Zoom in" },
+  "daw.view.zoomOut": { label: "Zoom out", tooltip: "Zoom out" },
   "daw.view.zoomToSelection": {
     label: "Zoom to selection",
     tooltip: "Zoom the timeline to the selection",
   },
-  "daw.view.fit": {
-    label: "Fit session width",
-    tooltip: "Fit session width",
-  },
+  "daw.view.fit": { label: "Fit session width", tooltip: "Fit session width" },
   "daw.view.followPlayhead": {
     label: "Back to playhead",
     tooltip: "Follow the playhead again during playback",
@@ -207,26 +180,14 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     tooltip:
       "Scroll the timeline back to the selection (seeks the playhead on the phone)",
   },
-  "daw.stage.record": {
-    label: "Go to Record",
-    tooltip: "Go to Record",
-  },
-  "daw.stage.prepare": {
-    label: "Go to Prepare",
-    tooltip: "Go to Prepare",
-  },
+  "daw.stage.record": { label: "Go to Record", tooltip: "Go to Record" },
+  "daw.stage.prepare": { label: "Go to Prepare", tooltip: "Go to Prepare" },
   "daw.stage.edit": {
     label: "Go to Edit",
     tooltip: "Go to Edit; again on Edit, scroll to the playhead",
   },
-  "daw.stage.review": {
-    label: "Go to Review",
-    tooltip: "Go to Review",
-  },
-  "daw.stage.deliver": {
-    label: "Go to Deliver",
-    tooltip: "Go to Deliver",
-  },
+  "daw.stage.review": { label: "Go to Review", tooltip: "Go to Review" },
+  "daw.stage.deliver": { label: "Go to Deliver", tooltip: "Go to Deliver" },
   "daw.stage.deliverEpisode": {
     label: "Deliver: Episode file",
     tooltip: "Open Deliver at Episode file",
@@ -251,18 +212,12 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Take the hand-off",
     tooltip: "Take the hand-off",
   },
-  "daw.edit.history": {
-    label: "Open history",
-    tooltip: "Open history",
-  },
+  "daw.edit.history": { label: "Open history", tooltip: "Open history" },
   "daw.view.toggleScript": {
     label: "Show or hide Script",
     tooltip: "Show or hide Script",
   },
-  "daw.view.scriptFocus": {
-    label: "Script focus",
-    tooltip: "Script focus",
-  },
+  "daw.view.scriptFocus": { label: "Script focus", tooltip: "Script focus" },
   "daw.view.waveformZoomIn": {
     label: "Waveform amplitude zoom in",
     tooltip: "Waveform amplitude zoom in",
@@ -291,14 +246,8 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Decrease track height",
     tooltip: "Decrease track height",
   },
-  "daw.history.undo": {
-    label: "Undo",
-    tooltip: "Undo",
-  },
-  "daw.history.redo": {
-    label: "Redo",
-    tooltip: "Redo",
-  },
+  "daw.history.undo": { label: "Undo", tooltip: "Undo" },
+  "daw.history.redo": { label: "Redo", tooltip: "Redo" },
   "daw.history.preview": {
     label: "View this point",
     tooltip: "View an earlier point without changing the project",
@@ -319,18 +268,9 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Commands and shortcuts",
     tooltip: "Commands and shortcuts",
   },
-  "daw.render.refreshMix": {
-    label: "Refresh mix",
-    tooltip: "Refresh mix",
-  },
-  "daw.export.bounce": {
-    label: "Export full mix",
-    tooltip: "Export full mix",
-  },
-  "daw.share.manage": {
-    label: "Share…",
-    tooltip: "Share…",
-  },
+  "daw.render.refreshMix": { label: "Refresh mix", tooltip: "Refresh mix" },
+  "daw.export.bounce": { label: "Export full mix", tooltip: "Export full mix" },
+  "daw.share.manage": { label: "Share…", tooltip: "Share…" },
   "daw.record.createRoom": {
     label: "Create record room",
     tooltip: "Create record room",
@@ -339,10 +279,7 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Copy guest link",
     tooltip: "Copy guest link",
   },
-  "daw.record.start": {
-    label: "Start recording",
-    tooltip: "Start recording",
-  },
+  "daw.record.start": { label: "Start recording", tooltip: "Start recording" },
   "daw.record.roomTone": {
     label: "Capture room tone",
     tooltip: "Capture room tone",
@@ -359,18 +296,12 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Set session target",
     tooltip: "Set where this session lands",
   },
-  "daw.record.pause": {
-    label: "Pause recording",
-    tooltip: "Pause recording",
-  },
+  "daw.record.pause": { label: "Pause recording", tooltip: "Pause recording" },
   "daw.record.resume": {
     label: "Resume recording",
     tooltip: "Resume recording",
   },
-  "daw.record.stop": {
-    label: "Stop recording",
-    tooltip: "Stop recording",
-  },
+  "daw.record.stop": { label: "Stop recording", tooltip: "Stop recording" },
   "daw.record.land": {
     label: "Land recording on timeline",
     tooltip: "Land recording on timeline",
@@ -417,10 +348,7 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Record room state",
     tooltip: "Record room state",
   },
-  "daw.record.marker": {
-    label: "Record marker",
-    tooltip: "Record marker",
-  },
+  "daw.record.marker": { label: "Record marker", tooltip: "Record marker" },
   "daw.room.mute": {
     label: "Mute your mic in the room",
     tooltip: "Mute or unmute your mic in the room",
@@ -429,18 +357,12 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Record",
     tooltip: "Start a take from the keyboard",
   },
-  "daw.room.stop": {
-    label: "Stop take",
-    tooltip: "Hold to stop the take",
-  },
+  "daw.room.stop": { label: "Stop take", tooltip: "Hold to stop the take" },
   "daw.room.pause": {
     label: "Pause or resume take",
     tooltip: "Pause or resume the take",
   },
-  "daw.mcp.connect": {
-    label: "Connect agent…",
-    tooltip: "Connect agent…",
-  },
+  "daw.mcp.connect": { label: "Connect agent…", tooltip: "Connect agent…" },
   "daw.help.diagnosticsBundle": {
     label: "Report a problem…",
     tooltip: "Create a sanitized diagnostics bundle",
@@ -479,26 +401,11 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Export DAW session",
     tooltip: "Opens Deliver at Editable DAW session",
   },
-  "daw.project.new": {
-    label: "New project…",
-    tooltip: "New project…",
-  },
-  "daw.project.open": {
-    label: "Open project…",
-    tooltip: "Open project…",
-  },
-  "daw.project.home": {
-    label: "All projects",
-    tooltip: "All projects",
-  },
-  "daw.track.add": {
-    label: "New track",
-    tooltip: "New track",
-  },
-  "daw.media.import": {
-    label: "Import audio…",
-    tooltip: "Import audio…",
-  },
+  "daw.project.new": { label: "New project…", tooltip: "New project…" },
+  "daw.project.open": { label: "Open project…", tooltip: "Open project…" },
+  "daw.project.home": { label: "All projects", tooltip: "All projects" },
+  "daw.track.add": { label: "New track", tooltip: "New track" },
+  "daw.media.import": { label: "Import audio…", tooltip: "Import audio…" },
   "agent.episode": { label: "Episode / track CRUD" },
   "agent.transcript": { label: "Transcript layers" },
   "agent.edits": { label: "Edit decisions / NL cuts" },
@@ -618,10 +525,7 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     tooltip:
       "Preview literal replacements across all source transcripts, then apply all of them, or one chosen match, as one undoable pass.",
   },
-  "daw.range.play": {
-    label: "Play range",
-    tooltip: "Play range",
-  },
+  "daw.range.play": { label: "Play range", tooltip: "Play range" },
   "daw.range.cut": {
     label: "Cut selected range",
     tooltip: "Cut selected range",
@@ -655,10 +559,7 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Export selected range",
     tooltip: "Export selected range",
   },
-  "daw.range.arm": {
-    label: "Select a range",
-    tooltip: "Select a range",
-  },
+  "daw.range.arm": { label: "Select a range", tooltip: "Select a range" },
   "daw.edit.split": {
     label: "Split",
     tooltip:
