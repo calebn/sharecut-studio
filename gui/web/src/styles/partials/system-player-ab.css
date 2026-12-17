@@ -20,3 +20,32 @@
 .sys-player-host[data-fit-at-least~="6"] .sys-player-mix-action {
   display: none;
 }
+
+.sys-player-host[data-fit-at-least~="8"] .sys-player-sync,
+html[data-frame-short] .sys-player-host > .sys-player .sys-player-sync {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  min-inline-size: 0;
+  min-block-size: 0;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@container sys-player (max-width: 22rem) {
+  .sys-player-host > .sys-player .sys-player-sync {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    min-inline-size: 0;
+    min-block-size: 0;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

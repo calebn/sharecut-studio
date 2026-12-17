@@ -1,10 +1,13 @@
 import { type MouseEvent, useId } from "react";
+import type { LiveSyncStatus } from "../state/liveReviewSync";
 import { Button, Pill } from "../ui";
 import { MIX_FAILED_HINT, MIX_FAILED_LABEL } from "../utils/staleRender";
 import type { PlayerProps } from "./Player";
 import { SystemIcon } from "./SystemIcon";
 
 export type MixActionProp = {
+  /** Live sync status for an unpinned live review guest (absent for hosts and pinned links). */
+  liveSync?: LiveSyncStatus;
   mixAction?: {
     kind: "retry" | "refresh";
     reason?: string;
@@ -18,6 +21,7 @@ type StatePillsProps = Pick<
   | "state"
   | "errorLabel"
   | "guest"
+  | "liveSync"
   | "following"
   | "onUnfollow"
   | "onClearSolo"
@@ -32,6 +36,7 @@ export function PlayerStatePills({
   state,
   errorLabel = "Audio error",
   guest,
+  liveSync,
   following,
   onUnfollow,
   onClearSolo,
@@ -114,6 +119,35 @@ export function PlayerStatePills({
         <Pill className="sys-player-pill sys-player-mix" title="Updating mix">
           <SystemIcon name="progress-ring" size={12} progress={0.3} />
           <span className="sys-player-pill-text">Updating mix</span>
+        </Pill>
+      ) : null}
+      {liveSync === "offline" ? (
+        <Pill
+          tone="warning"
+          className="sys-player-pill sys-player-sync sys-player-sync--offline"
+          title="Offline — playing last version"
+        >
+          <SystemIcon name="cloud-off" size={12} />
+          <span className="sys-player-pill-text">
+            Offline — playing last version
+          </span>
+        </Pill>
+      ) : liveSync === "updating" && state !== "mix-updating" ? (
+        <Pill
+          className="sys-player-pill sys-player-sync sys-player-sync--updating"
+          title="Updating…"
+        >
+          <SystemIcon name="progress-ring" size={12} progress={0.3} />
+          <span className="sys-player-pill-text">Updating…</span>
+        </Pill>
+      ) : liveSync === "synced" &&
+        (state === undefined || state === "ready") ? (
+        <Pill
+          className="sys-player-pill sys-player-sync sys-player-sync--synced"
+          title="Synced with live episode"
+        >
+          <SystemIcon name="check" size={12} />
+          <span className="sys-player-pill-text">Synced</span>
         </Pill>
       ) : null}
       {mixAction?.kind === "retry" ? (

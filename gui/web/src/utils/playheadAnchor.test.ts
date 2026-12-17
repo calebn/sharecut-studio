@@ -418,4 +418,144 @@ describe("anchoredPlayheadAfterProject", () => {
 
     expect(anchoredPlayheadAfterProject(prev, next, 45)).toBe(40);
   });
+
+  it("shifts playhead right when an upstream insertion pushes audio later", () => {
+    const prev = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 60,
+      clips: { tracks: { host: [clip()] }, clip_count: 1 },
+    });
+    const next = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 70,
+      clips: {
+        tracks: {
+          host: [
+            clip({
+              id: "intro",
+              source_id: "src-intro",
+              recording_key: "rk-intro",
+              source_start: 0,
+              source_end: 10,
+              timeline_start: 0,
+              timeline_end: 10,
+            }),
+            clip({
+              id: "c1",
+              source_start: 0,
+              source_end: 60,
+              timeline_start: 10,
+              timeline_end: 70,
+            }),
+          ],
+        },
+        clip_count: 2,
+      },
+    });
+    expect(anchoredPlayheadAfterProject(prev, next, 22)).toBe(32);
+  });
+
+  it("jumps to the next surviving audio on a lift/gap cut or whole-clip deletion spanning the playhead", () => {
+    const prev = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 60,
+      clips: { tracks: { host: [clip()] }, clip_count: 1 },
+    });
+    // Non-ripple lift cut removes [20, 30), leaving a silent hole before [30, 60).
+    const lifted = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 60,
+      clips: {
+        tracks: {
+          host: [
+            clip({
+              id: "c1-a",
+              source_start: 0,
+              source_end: 20,
+              timeline_start: 0,
+              timeline_end: 20,
+            }),
+            clip({
+              id: "c1-b",
+              source_start: 30,
+              source_end: 60,
+              timeline_start: 30,
+              timeline_end: 60,
+            }),
+          ],
+        },
+        clip_count: 2,
+      },
+    });
+    expect(anchoredPlayheadAfterProject(prev, lifted, 25)).toBe(30);
+
+    // Whole-clip deletion of clipA + clipB leaves clipC rippled to [0, 10): lands at 0 (clipC start).
+    const multiPrev = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 30,
+      clips: {
+        tracks: {
+          host: [
+            clip({
+              id: "a",
+              source_id: "src-a",
+              recording_key: "rk-a",
+              source_start: 0,
+              source_end: 10,
+              timeline_start: 0,
+              timeline_end: 10,
+            }),
+            clip({
+              id: "b",
+              source_id: "src-b",
+              recording_key: "rk-b",
+              source_start: 0,
+              source_end: 10,
+              timeline_start: 10,
+              timeline_end: 20,
+            }),
+            clip({
+              id: "c",
+              source_id: "src-c",
+              recording_key: "rk-c",
+              source_start: 0,
+              source_end: 10,
+              timeline_start: 20,
+              timeline_end: 30,
+            }),
+          ],
+        },
+        clip_count: 3,
+      },
+    });
+    const multiNext = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 10,
+      clips: {
+        tracks: {
+          host: [
+            clip({
+              id: "c",
+              source_id: "src-c",
+              recording_key: "rk-c",
+              source_start: 0,
+              source_end: 10,
+              timeline_start: 0,
+              timeline_end: 10,
+            }),
+          ],
+        },
+        clip_count: 1,
+      },
+    });
+    expect(anchoredPlayheadAfterProject(multiPrev, multiNext, 15)).toBe(0);
+
+    // Duration-only shrink below playhead still clamps cleanly.
+    const shrunkDuration = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 18,
+      clips: prev.clips,
+    });
+    expect(anchoredPlayheadAfterProject(prev, shrunkDuration, 40)).toBe(18);
+  });
 });

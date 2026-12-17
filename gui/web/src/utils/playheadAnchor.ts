@@ -215,8 +215,11 @@ function anchorFromCoveringClip(
       }
     }
   }
-  if (before) return before.timeline_end;
+  // Prefer the surviving audio that follows the cut (same point as `before.timeline_end`
+  // on a ripple cut; jumps past the silent hole on a lift/gap cut). Fall back to the
+  // surviving end when the cut removed the tail of the clip.
   if (after) return after.timeline_start;
+  if (before) return before.timeline_end;
   return null;
 }
 
@@ -285,10 +288,11 @@ export function anchoredPlayheadAfterProject(
   }
   const prevTracks = prev.clips?.tracks ?? {};
   const nextTracks = next.clips?.tracks ?? {};
-  if (clipsGeometryEqual(prevTracks, nextTracks)) {
-    return null;
-  }
-
+  const rawPrevDuration = prev.timeline_duration_sec;
+  const prevDuration =
+    typeof rawPrevDuration === "number" && Number.isFinite(rawPrevDuration)
+      ? Math.max(0, rawPrevDuration)
+      : 0;
   const rawDuration = next.timeline_duration_sec;
   const nextDuration =
     typeof rawDuration === "number" && Number.isFinite(rawDuration)
@@ -306,6 +310,16 @@ export function anchoredPlayheadAfterProject(
     }
     return clamped;
   };
+
+  if (clipsGeometryEqual(prevTracks, nextTracks)) {
+    if (
+      prevDuration > nextDuration &&
+      playheadSec > nextDuration + ANCHOR_EPS_SEC
+    ) {
+      return finalize(nextDuration);
+    }
+    return null;
+  }
 
   const trackIds = preferredTrackIds(prev, prevTracks);
   let deletedCoveringStart: number | null = null;
@@ -349,6 +363,27 @@ export function anchoredPlayheadAfterProject(
       if (surviving) {
         bestPreceding = { prevClip: clip, surviving };
       }
+    }
+  }
+
+  if (deletedCoveringStart !== null) {
+    // `bestPreceding.surviving.timeline_end` is already in `next` coordinates; when no
+    // earlier clip survived, the first surviving clip in `next` (>= 0) is the next audio.
+    const afterFloor = bestPreceding ? bestPreceding.surviving.timeline_end : 0;
+    let nextSurvivingStart: number | null = null;
+    for (const trackId of trackIds) {
+      for (const clip of nextTracks[trackId] ?? []) {
+        if (clip.timeline_start < afterFloor - TIME_EPS_SEC) continue;
+        if (
+          nextSurvivingStart === null ||
+          clip.timeline_start < nextSurvivingStart
+        ) {
+          nextSurvivingStart = clip.timeline_start;
+        }
+      }
+    }
+    if (nextSurvivingStart !== null) {
+      return finalize(nextSurvivingStart);
     }
   }
 

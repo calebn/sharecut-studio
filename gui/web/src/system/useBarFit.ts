@@ -156,6 +156,7 @@ interface FitProps {
   errorLabel?: string;
   status?: string;
   guest?: boolean;
+  liveSync?: string;
   following?: { name: string; detail?: string };
   hearMenu?: unknown;
   onComment?: unknown;
@@ -181,6 +182,7 @@ export function barFitKey(props: FitProps): string {
     props.errorLabel,
     props.status,
     props.guest ? "guest" : "host",
+    props.liveSync ?? "",
     props.following?.name,
     props.following?.detail,
     props.hearMenu ? "hear" : "",

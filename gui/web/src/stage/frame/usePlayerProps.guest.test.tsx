@@ -6,6 +6,11 @@ import { rememberFrozenReview } from "../../frozenReview";
 import { AUTO_MIX_PREF_KEY } from "../../hooks/autoMixPref";
 import { editHeadOf } from "../../hooks/useAutoRefreshMix";
 import { useDawStore } from "../../state/dawStore";
+import { noteReviewTransportFailure } from "../../state/hostReach";
+import {
+  noteGuestManifestUpdating,
+  noteGuestWsState,
+} from "../../state/liveReviewSync";
 import {
   minimalProject,
   pipelineJobSnapshot,
@@ -311,5 +316,45 @@ describe("usePlayerProps status for a guest", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("exposes Synced, Updating, and Offline liveSync states for unpinned live guests only", () => {
+    // Unpinned live guest starts Synced when fresh.
+    join("comment");
+    expect(props().liveSync).toBe("synced");
+
+    // In-flight manifest fetch flips liveSync to updating.
+    act(() => noteGuestManifestUpdating("tok", true));
+    expect(props().liveSync).toBe("updating");
+    act(() => noteGuestManifestUpdating("tok", false));
+    expect(props().liveSync).toBe("synced");
+
+    // Rebuilding mix flips state to mix-updating and liveSync to updating.
+    join("comment", true, REBUILDING);
+    expect(props().state).toBe("mix-updating");
+    expect(props().liveSync).toBe("updating");
+
+    // WS drop flips liveSync to offline and suppresses mix-updating while offline.
+    act(() => noteGuestWsState("tok", false));
+    expect(props().liveSync).toBe("offline");
+    expect(props().state).toBe("ready");
+    act(() => noteGuestWsState("tok", true));
+
+    // Host unreachable also reports offline.
+    act(() => {
+      noteReviewTransportFailure("tok");
+      noteReviewTransportFailure("tok");
+    });
+    expect(props().liveSync).toBe("offline");
+
+    // Pinned/frozen review never gets liveSync.
+    rememberFrozenReview("tok", true);
+    join("comment");
+    expect(props().liveSync).toBeUndefined();
+
+    // Host never gets liveSync.
+    rememberFrozenReview("tok", false);
+    join(null);
+    expect(props().liveSync).toBeUndefined();
   });
 });

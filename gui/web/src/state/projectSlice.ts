@@ -3,7 +3,9 @@ import { resetDocumentAuthority } from "../document/authorityState";
 import { isFrozenReviewKey, onFrozenReviewChange } from "../frozenReview";
 import { resetServerClock } from "../presence/clock";
 import { isShareProjectKey } from "../shareMode";
+import { TIME_EPS_SEC } from "../types/limits.generated";
 import type { PipelineJobSnapshot } from "../types/pipeline";
+import type { ProjectView } from "../types/project";
 import { anchoredPlayheadAfterProject } from "../utils/playheadAnchor";
 import { waveformViewState } from "../utils/waveformViewPref";
 import { sessionSecOf } from "../utils/zoom";
@@ -71,6 +73,29 @@ function takeAvailabilityFlipPatch(
   return sameProjectRatePatch(s, projectPath, was);
 }
 
+function anchoredPlayheadPatch(
+  state: Pick<DawStore, "isPlaying" | "sourcePreview" | "playheadSeekRevision">,
+  nextProject: ProjectView | null,
+  anchored: number | null,
+): Partial<DawStore> {
+  if (anchored === null) return {};
+  const rawDuration = nextProject?.timeline_duration_sec;
+  const nextDuration =
+    typeof rawDuration === "number" && Number.isFinite(rawDuration)
+      ? Math.max(0, rawDuration)
+      : null;
+  const truncatedToEnd =
+    nextDuration !== null &&
+    anchored >= nextDuration - TIME_EPS_SEC &&
+    state.isPlaying &&
+    !state.sourcePreview;
+  return {
+    playheadSec: anchored,
+    playheadSeekRevision: state.playheadSeekRevision + 1,
+    ...(truncatedToEnd ? { isPlaying: false } : {}),
+  };
+}
+
 export const createProjectSlice: StateCreator<
   DawStore,
   [],
@@ -117,12 +142,7 @@ export const createProjectSlice: StateCreator<
         return {
           project,
           afterCut,
-          ...(anchored !== null
-            ? {
-                playheadSec: anchored,
-                playheadSeekRevision: state.playheadSeekRevision + 1,
-              }
-            : {}),
+          ...anchoredPlayheadPatch(state, project, anchored),
           ...chapterFollowPatch(state, project),
           ...transcriptSelectionFollowPatch(state, project),
           ...appliedMuteFollowPatch(state, project),
@@ -196,12 +216,7 @@ export const createProjectSlice: StateCreator<
         ...(samePath
           ? {
               ...flipPatch,
-              ...(anchored !== null
-                ? {
-                    playheadSec: anchored,
-                    playheadSeekRevision: prev.playheadSeekRevision + 1,
-                  }
-                : {}),
+              ...anchoredPlayheadPatch(prev, initialProject, anchored),
               ...chapterFollowPatch(prev, initialProject),
               ...transcriptSelectionFollowPatch(prev, initialProject),
               ...appliedMuteFollowPatch(prev, initialProject),

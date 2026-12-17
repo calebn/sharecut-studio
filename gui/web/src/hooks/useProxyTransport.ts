@@ -39,6 +39,8 @@ import {
 } from "../services/offlineQueue/offlineStore";
 import { isShareProjectKey, shareTokenFromKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
+import { useHostBackCount } from "../state/hostReach";
+import { noteGuestManifestUpdating } from "../state/liveReviewSync";
 import { setProxyPitchStretchAvailable } from "../state/playbackSpeed";
 import { reportStorageFailure, reportStorageOk } from "../state/storageHealth";
 import { pauseFromSystem } from "../state/systemPlayhead";
@@ -62,6 +64,23 @@ import { isSavedCopyFresh } from "../utils/savedCopyAge";
 import { toastCopy } from "../utils/toastCatalog";
 
 function noop(): void {}
+
+function audibleSnapshotKey(
+  project: ProjectView,
+  clipsByTrack: Readonly<Record<string, readonly unknown[]>>,
+  volumeByTrack: Readonly<Record<string, readonly unknown[]>>,
+): string {
+  return JSON.stringify([
+    clipsByTrack,
+    volumeByTrack,
+    project.tracks.map((track) => [
+      track.id,
+      track.gain_db,
+      track.fader_db ?? 0,
+      track.muted,
+    ]),
+  ]);
+}
 
 /** An audition stops where it was asked to, or at the episode end if that comes first. */
 function finishAudition(atSec: number): void {
@@ -143,6 +162,7 @@ export function useProxyTransport(): boolean {
     project: ProjectView;
     accepted: NonNullable<typeof accepted>;
   } | null>(null);
+  const lastAudibleKeyRef = useRef<string | null>(null);
   const appliedSeekRevision = useRef(playheadSeekRevision);
   const playheadSecRef = useRef(playheadSec);
   useEffect(() => {
@@ -151,6 +171,9 @@ export function useProxyTransport(): boolean {
   // A frozen review plays the published WAV through the audio element (#3605): the live
   // stem proxies would play the live edit, and the server refuses their manifest.
   const frozenReview = isFrozenReviewKey(projectPath);
+  const shareToken =
+    isGuest && !frozenReview ? shareTokenFromKey(projectPath) : null;
+  const hostBackCount = useHostBackCount(shareToken);
   const ownsTimeline =
     !!projectPath && !frozenReview && sourcePreview === null && hasSourceAudio;
   const active =
@@ -299,6 +322,25 @@ export function useProxyTransport(): boolean {
     if (isPlaying) retryBlockedProxy();
   }, [isPlaying]);
 
+  const resyncAfterReconnect = useEffectEvent((): void => {
+    if (!ownsTimeline || !shareToken || active) return;
+    if (ownedErrorRef.current === null || engineFaultRef.current !== null)
+      return;
+    if (!engineRef.current) return;
+    setRefresh((value) => value + 1);
+  });
+
+  useEffect(() => {
+    if (hostBackCount > 0) resyncAfterReconnect();
+  }, [hostBackCount]);
+
+  useEffect(() => {
+    if (!shareToken) return;
+    const onOnline = () => resyncAfterReconnect();
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [shareToken]);
+
   useLayoutEffect(() => {
     if (
       accepted &&
@@ -385,6 +427,7 @@ export function useProxyTransport(): boolean {
       engineRef.current = null;
       pendingManifest.current = null;
       lastSnapshotRef.current = null;
+      lastAudibleKeyRef.current = null;
     };
   }, [projectPath, projectEpoch, frozenReview, hasSourceAudio, engineRetry]);
 
@@ -413,6 +456,12 @@ export function useProxyTransport(): boolean {
       );
     };
     const modeCacheKey = `${projectPath}|${projectEpoch}|${basisKey}|${proxyMode}`;
+    let markedUpdating = false;
+    const setUpdating = (updating: boolean) => {
+      if (!shareToken || markedUpdating === updating) return;
+      markedUpdating = updating;
+      noteGuestManifestUpdating(shareToken, updating);
+    };
     void (async () => {
       try {
         if (!engineRef.current) return;
@@ -425,6 +474,7 @@ export function useProxyTransport(): boolean {
             ? pendingManifest.current
             : null);
         if (!manifest || proxyBasisKey(manifest.project_basis) !== basisKey) {
+          setUpdating(true);
           try {
             const raw = await loadProxyManifest(projectPath, proxyMode);
             if (!current()) return;
@@ -533,10 +583,13 @@ export function useProxyTransport(): boolean {
         }
       } catch (error) {
         if (current()) block(error);
+      } finally {
+        if (generation === requestGeneration.current) setUpdating(false);
       }
     })();
     return () => {
       requestGeneration.current += 1;
+      setUpdating(false);
     };
   }, [
     projectPath,
@@ -546,6 +599,7 @@ export function useProxyTransport(): boolean {
     hasSourceAudio,
     refresh,
     frozenReview,
+    shareToken,
   ]);
 
   useEffect(() => {
@@ -557,16 +611,28 @@ export function useProxyTransport(): boolean {
       prev.accepted.epoch === accepted.epoch &&
       (prev.project !== project || prev.accepted !== accepted);
     lastSnapshotRef.current = { project, accepted };
+    const clipsByTrack = proxyClipsByTrack(project, accepted.manifest);
+    const volumeByTrack = Object.fromEntries(
+      project.tracks.map((track) => [
+        track.id,
+        sortedVolumePoints(project.envelopes, track.id),
+      ]),
+    );
+    const nextAudibleKey = audibleSnapshotKey(
+      project,
+      clipsByTrack,
+      volumeByTrack,
+    );
+    const audibleChanged =
+      layoutUpdate &&
+      lastAudibleKeyRef.current !== null &&
+      lastAudibleKeyRef.current !== nextAudibleKey;
+    lastAudibleKeyRef.current = nextAudibleKey;
     const snap = {
       manifest: accepted.manifest,
-      clipsByTrack: proxyClipsByTrack(project, accepted.manifest),
+      clipsByTrack,
       tracks: project.tracks,
-      volumeByTrack: Object.fromEntries(
-        project.tracks.map((track) => [
-          track.id,
-          sortedVolumePoints(project.envelopes, track.id),
-        ]),
-      ),
+      volumeByTrack,
       durationSec: project.timeline_duration_sec ?? Number.POSITIVE_INFINITY,
       playUntilSec: sourcePreview === null ? playUntilSec : null,
     };
@@ -584,7 +650,24 @@ export function useProxyTransport(): boolean {
     } else {
       engineRef.current?.setSnapshot(snap);
     }
-  }, [project, accepted, active, playUntilSec, sourcePreview]);
+    if (
+      audibleChanged &&
+      isGuest &&
+      !frozenReview &&
+      state.isPlaying &&
+      state.sourcePreview === null
+    ) {
+      state.announceStatus(toastCopy("playback.episodeUpdated"));
+    }
+  }, [
+    project,
+    accepted,
+    active,
+    playUntilSec,
+    sourcePreview,
+    isGuest,
+    frozenReview,
+  ]);
 
   useEffect(() => {
     engineRef.current?.setPlaybackRate(playbackRate);

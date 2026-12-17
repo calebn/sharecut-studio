@@ -23,11 +23,16 @@ import {
 import { shareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import {
+  noteReviewAnswer,
+  noteReviewTransportFailure,
+} from "../state/hostReach";
+import { useLiveReviewSync } from "../state/liveReviewSync";
+import {
   playbackSpeedAvailable,
   resetProxyPitchStretchForTests,
 } from "../state/playbackSpeed";
 import { first, recordAt } from "../test/at";
-import { minimalProject, sampleTrack } from "../test/fixtures";
+import { minimalProject, sampleComment, sampleTrack } from "../test/fixtures";
 import { hostProxyManifest } from "../test/proxyManifest";
 import { ApiError } from "../utils/apiError";
 import {
@@ -1948,6 +1953,95 @@ describe("useProxyTransport", () => {
       seekSec: anchored,
     });
     expect(engine.seek).not.toHaveBeenCalled();
+    expect(useDawStore.getState().statusAnnouncement).toBe("Episode updated.");
+  });
+
+  it("announces Episode updated on a live audible envelope edit for unpinned guests, never for comments or hosts", async () => {
+    const base = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 60,
+    });
+    useDawStore.getState().hydrate(shareProjectKey("tok"), base, "comment");
+    useDawStore.getState().setAudioError(null);
+    renderHook(() => useProxyTransport());
+    await ready();
+    act(() => useDawStore.getState().setIsPlaying(true));
+
+    // Comment-only update must not announce Episode updated.
+    const seqBefore = useDawStore.getState().statusAnnouncementSeq;
+    const withComment = structuredClone(base);
+    withComment.comments = [
+      sampleComment({
+        id: "cm1",
+        author: "Host",
+        body: "Nice take",
+        timeline_start: 5,
+      }),
+    ];
+    act(() => useDawStore.getState().setProject(withComment));
+    await act(async () => {});
+    expect(useDawStore.getState().statusAnnouncementSeq).toBe(seqBefore);
+
+    // Audible envelope edit while playing announces Episode updated without pausing.
+    const withEnv = structuredClone(withComment);
+    withEnv.envelopes = [
+      {
+        track_id: "host",
+        parameter: "volume",
+        points: [
+          { id: "p1", time: 0, value: 0.6 },
+          { id: "p2", time: 10, value: 0.6 },
+        ],
+      },
+    ];
+    act(() => useDawStore.getState().setProject(withEnv));
+    await act(async () => {});
+    expect(useDawStore.getState().isPlaying).toBe(true);
+    expect(useDawStore.getState().statusAnnouncement).toBe("Episode updated.");
+    expect(useDawStore.getState().statusAnnouncementSeq).toBe(seqBefore + 1);
+  });
+
+  it("tracks manifest updating state and automatically resyncs after an offline audio block when host returns", async () => {
+    let resolveManifest: ((m: ProxyManifest) => void) | null = null;
+    vi.mocked(loadProxyManifest).mockImplementationOnce(
+      () =>
+        new Promise<ProxyManifest>((resolve) => {
+          resolveManifest = resolve;
+        }),
+    );
+    const { result: sync } = renderHook(() => useLiveReviewSync("tok"));
+    renderHook(() => useProxyTransport());
+    await vi.waitFor(() => expect(sync.current.manifestUpdating).toBe(true));
+
+    act(() => resolveManifest?.(manifestFor()));
+    await ready();
+    await vi.waitFor(() => expect(sync.current.manifestUpdating).toBe(false));
+
+    // Simulate an offline chunk fetch failure -> blocks with audioError, engine stays alive.
+    const engineBuilds = vi.mocked(ProxyEngine).mock.calls.length;
+    const onFailure = vi.mocked(ProxyEngine).mock.calls.at(-1)?.[2].onFailure;
+    act(() => {
+      noteReviewTransportFailure("tok");
+      noteReviewTransportFailure("tok");
+      onFailure?.(new ApiError("Offline", NETWORK_ERROR_CODE), {
+        kind: "track",
+        artifactId: "host",
+        hash: "a".repeat(16),
+        index: 0,
+        url: "/chunk/0",
+      });
+    });
+    expect(useDawStore.getState().audioError).toBe("Failed to load audio");
+    expect(engine.dispose).not.toHaveBeenCalled();
+
+    // When host answers again, proxy resyncs automatically without tearing down ProxyEngine.
+    vi.mocked(loadProxyManifest).mockClear();
+    act(() => noteReviewAnswer("tok"));
+    await vi.waitFor(() => expect(loadProxyManifest).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() =>
+      expect(useDawStore.getState().audioError).toBeNull(),
+    );
+    expect(vi.mocked(ProxyEngine)).toHaveBeenCalledTimes(engineBuilds);
   });
 
   it("falls back to 1x and marks live speed unavailable if the pitch-stretch worklet fails", async () => {

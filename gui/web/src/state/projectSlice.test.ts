@@ -117,4 +117,46 @@ describe("projectSlice playhead anchoring", () => {
     expect(useDawStore.getState().playheadSec).toBe(25);
     expect(useDawStore.getState().playheadSeekRevision).toBe(revBefore);
   });
+
+  it("settles cleanly at the new end and pauses when an edit truncates past a playing playhead", () => {
+    const before = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 60,
+      clips: { tracks: { host: [clip()] }, clip_count: 1 },
+    });
+    const truncated = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 15,
+      clips: {
+        tracks: {
+          host: [clip({ id: "c1", source_end: 15, timeline_end: 15 })],
+        },
+        clip_count: 1,
+      },
+    });
+    useDawStore
+      .getState()
+      .hydrate(shareProjectKey("live-tok"), before, "comment");
+    useDawStore.getState().setPlayheadSec(40);
+    useDawStore.getState().setIsPlaying(true);
+
+    useDawStore.getState().setProject(truncated);
+
+    expect(useDawStore.getState().playheadSec).toBe(15);
+    expect(useDawStore.getState().isPlaying).toBe(false);
+  });
+
+  it("keeps playing when an upstream cut anchors playhead inside the surviving duration", () => {
+    const { before, after } = beforeAndAfterCut();
+    useDawStore
+      .getState()
+      .hydrate(shareProjectKey("live-tok"), before, "comment");
+    useDawStore.getState().setPlayheadSec(25);
+    useDawStore.getState().setIsPlaying(true);
+
+    useDawStore.getState().setProject(after);
+
+    expect(useDawStore.getState().playheadSec).toBe(20);
+    expect(useDawStore.getState().isPlaying).toBe(true);
+  });
 });

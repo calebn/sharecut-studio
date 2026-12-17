@@ -6,6 +6,7 @@ import {
   noteReviewAnswer,
   noteReviewTransportFailure,
 } from "../state/hostReach";
+import { useLiveReviewSync } from "../state/liveReviewSync";
 import { FakeWebSocket } from "../test/fakeWebSocket";
 import { minimalProject } from "../test/fixtures";
 import { useGuestSync } from "./useGuestSync";
@@ -78,4 +79,39 @@ it("sends a kept comment when the host answers again, with no edit waiting", asy
   store.outbox.mockResolvedValue([{ id: "k1" }]);
   await hostLeavesAndReturns();
   expect(vi.mocked(requestGuestDrainLazy).mock.calls).toEqual([["tok9"]]);
+});
+
+it("tracks live WS offline/online status, keeps project intact on drop, and ignores code 3000 resync closes", async () => {
+  store.queue.mockResolvedValue([]);
+  const { result: sync } = renderHook(() => useLiveReviewSync("tok9"));
+  renderHook(() => useGuestSync("share:tok9", vi.fn(), vi.fn(), true));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(sync.current.wsConnected).toBe(true);
+  const projectBefore = useDawStore.getState().project;
+
+  // Intentional resync close (3000) does not flash offline; openPlaneSocket reconnects.
+  const firstSock = FakeWebSocket.instances[0]!;
+  await act(async () => {
+    firstSock.onclose?.({ code: 3000 } as CloseEvent);
+    await vi.advanceTimersByTimeAsync(2000);
+  });
+  expect(sync.current.wsConnected).toBe(true);
+
+  // Unexpected network close (1006) on the active socket marks offline while keeping loaded project intact.
+  const activeSock = FakeWebSocket.instances.at(-1)!;
+  act(() => {
+    noteReviewTransportFailure("tok9");
+    noteReviewTransportFailure("tok9");
+    activeSock.onclose?.({ code: 1006 } as CloseEvent);
+  });
+  expect(sync.current.wsConnected).toBe(false);
+  expect(useDawStore.getState().project).toBe(projectBefore);
+
+  // Reconnect restores wsConnected and clears hostReach away state.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  expect(sync.current.wsConnected).toBe(true);
 });
