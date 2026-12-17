@@ -323,6 +323,14 @@ the page clip and viewport, and checks reading position after deliberate departu
 
 Host MCP installs a choke-point wrap on `add_tool` / `call_tool` so every tool opens `progress_task` and binds a reporter (best-effort `notifications/progress` when MCP Context is available). When Studio is in-process, that wrap also fans into the job manager as above. Guest remote MCP (`/mcp/{token}/mcp`) reads `params._meta.progressToken` and, when set, streams `notifications/progress` over Streamable HTTP SSE before the JSON-RPC result, plus the token-scoped guest WS plane — not host SSE. Domain code uses `resolve_progress()` / `progress_task` — do not hardcode `NullProgress()` at MCP edges. See [progress.md](progress.md).
 
+## Local host MCP
+
+`gui/host_mcp.py` mounts the official SDK Streamable HTTP server at `POST http://127.0.0.1:8765/mcp` (loopback-only, DNS-rebinding protected, stateless without `Mcp-Session-Id`; `GET`/`HEAD` return `405 Allow: POST`). Tools run against `app.state.served_project` and respect `?profile=<name>` tool filtering; see [mcp-setup.md](mcp-setup.md) for client configuration.
+
+- **Modern cancellation (`MCP-Protocol-Version: 2026-07-28`):** clients cancel by closing the active `POST /mcp` request stream (`watch_disconnect` cancels the handler and cooperative `current_cancel_check()` renders). Separate `notifications/cancelled` POSTs under `2026-07-28` are rejected explicitly with HTTP `400` (`mcp_cancel_unsupported_protocol`).
+- **Legacy cancellation (`notifications/cancelled` POST):** `gui/host_mcp_cancel.py` tracks in-flight legacy requests in a per-app bounded registry (`HostMcpCancelRegistry`, `max_entries=256`, `ttl_seconds=3600`; saturated requests fail closed with `429` `mcp_cancel_capacity_exceeded`) keyed by `(served_project, profile, client_scope, request_id)` and cleans entries on completion, client disconnect, TTL expiry, and shutdown. Clients isolate reused `requestId` values with `?client=<id>` or `X-MCP-Client-Id` / `X-Sharecut-Client`.
+- **Explicit outcomes:** a unique match returns `202 Accepted` and cancels the original `tools/call` with JSON-RPC error `-32800` (`Request cancelled`); unmatched or completed IDs return `404` (`mcp_cancel_not_found`), ambiguous concurrent shared IDs return `409` (`mcp_cancel_ambiguous`) without touching any call, and missing/invalid IDs return `400` (`mcp_cancel_invalid_request_id`). Stdio MCP and guest `/mcp/{token}/mcp` stay unchanged.
+
 ## Render preview and history
 
 `render_preview` records history snapshots (`operation: render_preview`) so envelope changes from `mix_with_music` are undoable.
