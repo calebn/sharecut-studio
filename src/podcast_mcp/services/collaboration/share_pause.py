@@ -266,8 +266,8 @@ def apply_pause_to_project_view(
 ) -> Mapping[str, Any]:
     """Attach ``sharing_paused`` / ``paused_at`` and paused duration to ``ShareProjectView``."""
     paused = None if frozen is not None else paused_snapshot_for(row, ws)
-    out["sharing_paused"] = paused is not None
     if paused is not None:
+        out["sharing_paused"] = True
         out["timeline_duration_sec"] = float(paused["view"]["timeline_duration_sec"])
         if row.get("paused_at"):
             out["paused_at"] = str(row["paused_at"])
