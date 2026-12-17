@@ -313,6 +313,24 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.feed_routes:get_grounded_copy",
+      "method": "GET",
+      "path": "/api/feed/grounded-copy"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.feed_routes:check_grounded_copy",
+      "method": "POST",
+      "path": "/api/feed/grounded-copy/check"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.feed_routes:decide_grounded_copy",
+      "method": "POST",
+      "path": "/api/feed/grounded-copy/decide"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.feed_routes:write_feed_file",
       "method": "POST",
       "path": "/api/feed/write"

@@ -92,6 +92,28 @@ export async function sendFeedWrite(projectPath: string): Promise<Served> {
   );
 }
 
+function normalizeGroundedCopyList(raw: unknown): GroundedCopyList {
+  if (
+    typeof raw !== "object" ||
+    raw === null ||
+    !Array.isArray((raw as { show_notes?: unknown }).show_notes) ||
+    !Array.isArray((raw as { clip_copy?: unknown }).clip_copy)
+  ) {
+    throw new Error("Unexpected grounded-copy response from server.");
+  }
+  const obj = raw as Partial<GroundedCopyList>;
+  return {
+    show_notes: obj.show_notes ?? [],
+    clip_copy: obj.clip_copy ?? [],
+    link_callouts_detected: Array.isArray(obj.link_callouts_detected)
+      ? obj.link_callouts_detected
+      : [],
+    approved_clips: Array.isArray(obj.approved_clips) ? obj.approved_clips : [],
+    notes_pinned: Boolean(obj.notes_pinned),
+    intro_pinned: Boolean(obj.intro_pinned),
+  };
+}
+
 export async function loadGroundedCopy(
   projectPath: string,
   signal?: AbortSignal,
@@ -101,7 +123,7 @@ export async function loadGroundedCopy(
     { host: `/api/feed/grounded-copy?path=${encodeURIComponent(projectPath)}` },
     { signal },
   );
-  return (await res.json()) as GroundedCopyList;
+  return normalizeGroundedCopyList(await res.json());
 }
 
 export async function decideGroundedCopy(
@@ -122,7 +144,11 @@ export async function decideGroundedCopy(
       allow_ungrounded: body.allow_ungrounded ?? false,
     }),
   );
-  return (await res.json()) as GroundedCopyDecideResponse;
+  const raw = (await res.json()) as GroundedCopyDecideResponse;
+  return {
+    ...raw,
+    groundedCopy: normalizeGroundedCopyList(raw.groundedCopy),
+  };
 }
 
 export async function recheckGroundedCopy(
@@ -137,5 +163,9 @@ export async function recheckGroundedCopy(
       ...(ids ? { ids } : {}),
     }),
   );
-  return (await res.json()) as GroundedCopyCheckResponse;
+  const raw = (await res.json()) as GroundedCopyCheckResponse;
+  return {
+    ...raw,
+    groundedCopy: normalizeGroundedCopyList(raw.groundedCopy),
+  };
 }

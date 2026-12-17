@@ -315,6 +315,16 @@ export function fakeExportServer() {
         server.cancelRequests.push(body);
         return json(server.cancelAnswer, { job: server.started });
       }
+      if (url.includes("/api/feed/grounded-copy")) {
+        return json(null, {
+          show_notes: [],
+          clip_copy: [],
+          link_callouts_detected: [],
+          approved_clips: [],
+          notes_pinned: false,
+          intro_pinned: false,
+        });
+      }
       if (url.includes("/api/feed") || url.endsWith("/feed")) {
         return json(null, { view: server.feed, itemXml: "<item/>" });
       }

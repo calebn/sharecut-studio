@@ -4,7 +4,6 @@ import {
 } from "../../stages/deliver/DeliverStage";
 import type { FeedBenchProps } from "../../stages/deliver/FeedBench";
 import { useFeed } from "../../stages/deliver/useFeed";
-import { useGroundedCopy } from "../../stages/deliver/useGroundedCopy";
 import type { Fix } from "../../types/feedView";
 
 type Props = Omit<BodyProps, "feed"> & {
@@ -23,10 +22,6 @@ export function DeliverFeedScope({
   ...body
 }: Props) {
   const data = useFeed(projectPath, { access: "host", refreshKey, onCommand });
-  const groundedCopy = useGroundedCopy(projectPath, {
-    refreshKey,
-    onFeedUpdated: data.refresh,
-  });
   return (
     <DeliverStageBody
       key={bodyKey}
@@ -37,7 +32,8 @@ export function DeliverFeedScope({
           ? {
               data,
               access: "host",
-              groundedCopy,
+              projectPath,
+              groundedCopyRefreshKey: refreshKey,
               onPlayAt: body.onPlayFrom,
               ...bench,
             }

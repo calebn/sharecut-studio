@@ -3,7 +3,7 @@ import { type DeliverFiles, filesOfKinds } from "./deliverFiles";
 import { FeedSection } from "./FeedSection";
 import { EMPTY_VIEW, type FeedAccess, type OpenSource } from "./feedLogic";
 import type { FeedData } from "./useFeed";
-import type { GroundedCopyData } from "./useGroundedCopy";
+import { type GroundedCopyData, useGroundedCopy } from "./useGroundedCopy";
 
 export type FeedBenchProps = {
   data: FeedData;
@@ -14,6 +14,8 @@ export type FeedBenchProps = {
   exportBlockedReason?: string;
   focusField?: { key: FieldKey; seq: number } | null;
   onFocusFieldHandled?: () => void;
+  projectPath?: string | null;
+  groundedCopyRefreshKey?: string;
   groundedCopy?: GroundedCopyData;
   onPlayAt?: (atSec: number) => void;
 };
@@ -27,9 +29,23 @@ export function FeedBench({
   exportBlockedReason,
   focusField,
   onFocusFieldHandled,
+  projectPath = null,
+  groundedCopyRefreshKey,
   groundedCopy,
   onPlayAt,
 }: FeedBenchProps) {
+  const loadedCopy = useGroundedCopy(
+    access === "host" && !groundedCopy ? projectPath : null,
+    {
+      refreshKey: groundedCopyRefreshKey,
+      onFeedServed: data.applyServed,
+      onFeedUpdated: data.refresh,
+    },
+  );
+  const activeCopy =
+    access === "host"
+      ? (groundedCopy ?? (projectPath ? loadedCopy : undefined))
+      : undefined;
   return (
     <FeedSection
       view={data.served?.view ?? EMPTY_VIEW}
@@ -48,7 +64,7 @@ export function FeedBench({
       files={files && filesOfKinds(files, ["feed"], filesRunning)}
       focusField={focusField}
       onFocusFieldHandled={onFocusFieldHandled}
-      groundedCopy={groundedCopy}
+      groundedCopy={activeCopy}
       onPlayAt={onPlayAt}
     />
   );

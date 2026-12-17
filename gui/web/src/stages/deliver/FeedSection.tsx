@@ -423,10 +423,11 @@ export function FeedSection({
             onEdit={onEdit}
             onOpenSource={onOpenSource}
             acceptedNotes={
-              isHostFeed(access)
-                ? (groundedCopy?.data?.show_notes.filter(
+              isHostFeed(access) &&
+              Array.isArray(groundedCopy?.data?.show_notes)
+                ? groundedCopy.data.show_notes.filter(
                     (n) => n.status === "accepted",
-                  ) ?? [])
+                  )
                 : []
             }
           />

@@ -6,6 +6,7 @@ import {
 } from "../../api";
 import { isShareProjectKey } from "../../shareMode";
 import { useDawStore } from "../../state/dawStore";
+import type { Served } from "../../types/feedView";
 import type { GroundedCopyList } from "../../types/groundedCopy";
 import { errorMessage } from "../../utils/apiError";
 
@@ -23,7 +24,20 @@ export type GroundedCopyData = {
 
 type Options = {
   refreshKey?: string;
+  onFeedServed?: (next: Served) => void;
   onFeedUpdated?: () => void;
+};
+
+type ViewState = {
+  path: string | null;
+  load: "loading" | "ready" | "error";
+  data: GroundedCopyList | null;
+  problem: string | null;
+};
+
+type BusyState = {
+  path: string | null;
+  count: number;
 };
 
 function plural(count: number, noun: string): string {
@@ -32,48 +46,64 @@ function plural(count: number, noun: string): string {
 
 /**
  * Host-only state for pending and decided grounded show-note bullets and approved-clip copy.
- * Reads never overwrite a newer decision; mutations run one at a time and refresh the listing.
+ * Reads never overwrite a newer decision; mutations serialize with an in-flight counter,
+ * scope state strictly to the active project path, and apply fresh feed responses atomically.
  */
 export function useGroundedCopy(
   projectPath: string | null,
-  { refreshKey, onFeedUpdated }: Options = {},
+  { refreshKey, onFeedServed, onFeedUpdated }: Options = {},
 ): GroundedCopyData {
   const hostPath =
     projectPath !== null && !isShareProjectKey(projectPath)
       ? projectPath
       : null;
-  const [load, setLoad] = useState<"loading" | "ready" | "error">(
-    hostPath ? "loading" : "ready",
-  );
-  const [data, setData] = useState<GroundedCopyList | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [view, setView] = useState<ViewState>(() => ({
+    path: hostPath,
+    load: hostPath ? "loading" : "ready",
+    data: null,
+    problem: null,
+  }));
+  const [busyState, setBusyState] = useState<BusyState>(() => ({
+    path: hostPath,
+    count: 0,
+  }));
   const chain = useRef<Promise<void>>(Promise.resolve());
   const latestRead = useRef(0);
   const pathRef = useRef(hostPath);
-  const onFeedUpdatedRef = useRef(onFeedUpdated);
-  onFeedUpdatedRef.current = onFeedUpdated;
+  const callbacksRef = useRef({ onFeedServed, onFeedUpdated });
+  useEffect(() => {
+    callbacksRef.current = { onFeedServed, onFeedUpdated };
+  }, [onFeedServed, onFeedUpdated]);
 
   const read = useCallback(
-    async (quiet: boolean) => {
-      if (hostPath === null) {
-        setData(null);
-        setLoad("ready");
-        return;
-      }
+    async (quiet: boolean, signal?: AbortSignal) => {
+      if (hostPath === null) return;
       const mine = ++latestRead.current;
       try {
-        const next = await loadGroundedCopy(hostPath);
-        if (mine !== latestRead.current || pathRef.current !== hostPath) return;
-        setData(next);
-        setLoad("ready");
+        const next = await loadGroundedCopy(hostPath, signal);
+        if (
+          signal?.aborted ||
+          mine !== latestRead.current ||
+          pathRef.current !== hostPath
+        )
+          return;
+        setView({ path: hostPath, load: "ready", data: next, problem: null });
       } catch (error) {
-        if (mine !== latestRead.current || pathRef.current !== hostPath) return;
+        if (
+          signal?.aborted ||
+          mine !== latestRead.current ||
+          pathRef.current !== hostPath
+        )
+          return;
         if (!quiet) {
-          setProblem(
-            errorMessage(error) || "Could not load show-note proposals.",
-          );
-          setLoad("error");
+          const msg =
+            errorMessage(error) || "Could not load show-note proposals.";
+          setView((prev) => ({
+            path: hostPath,
+            load: prev.path === hostPath && prev.data ? "ready" : "error",
+            data: prev.path === hostPath ? prev.data : null,
+            problem: msg,
+          }));
         }
       }
     },
@@ -87,10 +117,13 @@ export function useGroundedCopy(
     const mine = ++latestRead.current;
     void loadGroundedCopy(hostPath, controller.signal)
       .then((next) => {
-        if (mine !== latestRead.current || pathRef.current !== hostPath) return;
-        setData(next);
-        setProblem(null);
-        setLoad("ready");
+        if (
+          controller.signal.aborted ||
+          mine !== latestRead.current ||
+          pathRef.current !== hostPath
+        )
+          return;
+        setView({ path: hostPath, load: "ready", data: next, problem: null });
       })
       .catch((error: unknown) => {
         if (
@@ -99,10 +132,14 @@ export function useGroundedCopy(
           pathRef.current !== hostPath
         )
           return;
-        setProblem(
-          errorMessage(error) || "Could not load show-note proposals.",
-        );
-        setLoad("error");
+        const msg =
+          errorMessage(error) || "Could not load show-note proposals.";
+        setView((prev) => ({
+          path: hostPath,
+          load: prev.path === hostPath && prev.data ? "ready" : "error",
+          data: prev.path === hostPath ? prev.data : null,
+          problem: msg,
+        }));
       });
     return () => {
       controller.abort();
@@ -119,9 +156,13 @@ export function useGroundedCopy(
     const mine = ++latestRead.current;
     void loadGroundedCopy(hostPath, controller.signal)
       .then((next) => {
-        if (mine !== latestRead.current || pathRef.current !== hostPath) return;
-        setData(next);
-        setLoad("ready");
+        if (
+          controller.signal.aborted ||
+          mine !== latestRead.current ||
+          pathRef.current !== hostPath
+        )
+          return;
+        setView({ path: hostPath, load: "ready", data: next, problem: null });
       })
       .catch(() => {
         // Quiet refresh keeps the last good view visible.
@@ -134,18 +175,34 @@ export function useGroundedCopy(
   const enqueue = useCallback(
     (task: () => Promise<void>) => {
       if (hostPath === null) return;
-      setProblem(null);
-      setBusy(true);
+      const targetPath = hostPath;
+      setView((prev) =>
+        prev.path === targetPath ? { ...prev, problem: null } : prev,
+      );
+      setBusyState((prev) => ({
+        path: targetPath,
+        count: prev.path === targetPath ? prev.count + 1 : 1,
+      }));
       latestRead.current += 1;
       chain.current = chain.current.then(async () => {
-        if (pathRef.current !== hostPath) return;
         try {
+          if (pathRef.current !== targetPath) return;
           await task();
         } catch (error) {
-          if (pathRef.current !== hostPath) return;
-          setProblem(errorMessage(error) || "Could not update proposal.");
+          if (pathRef.current !== targetPath) return;
+          const msg = errorMessage(error) || "Could not update proposal.";
+          setView((prev) => ({
+            path: targetPath,
+            load: prev.path === targetPath && prev.data ? "ready" : "error",
+            data: prev.path === targetPath ? prev.data : null,
+            problem: msg,
+          }));
         } finally {
-          if (pathRef.current === hostPath) setBusy(false);
+          setBusyState((prev) =>
+            prev.path === targetPath
+              ? { path: targetPath, count: Math.max(0, prev.count - 1) }
+              : prev,
+          );
         }
       });
     },
@@ -159,14 +216,20 @@ export function useGroundedCopy(
         const res = await decideGroundedCopy(hostPath, { accept_ids: ids });
         if (pathRef.current !== hostPath) return;
         latestRead.current += 1;
-        setData(res.groundedCopy);
-        setLoad("ready");
-        onFeedUpdatedRef.current?.();
+        setView({
+          path: hostPath,
+          load: "ready",
+          data: res.groundedCopy,
+          problem: null,
+        });
+        if (callbacksRef.current.onFeedServed)
+          callbacksRef.current.onFeedServed(res.feed);
+        else callbacksRef.current.onFeedUpdated?.();
         const count = res.decision.accepted_ids.length;
         const msg = res.decision.notes_pinned
           ? `Accepted ${plural(count, "proposal")}. Pinned show notes were kept.`
           : `Accepted ${plural(count, "proposal")}.`;
-        useDawStore.getState().announceStatus(msg, { toast: false });
+        useDawStore.getState().announceStatus(msg);
       });
     },
     [hostPath, enqueue],
@@ -179,15 +242,19 @@ export function useGroundedCopy(
         const res = await decideGroundedCopy(hostPath, { reject_ids: ids });
         if (pathRef.current !== hostPath) return;
         latestRead.current += 1;
-        setData(res.groundedCopy);
-        setLoad("ready");
-        onFeedUpdatedRef.current?.();
+        setView({
+          path: hostPath,
+          load: "ready",
+          data: res.groundedCopy,
+          problem: null,
+        });
+        if (callbacksRef.current.onFeedServed)
+          callbacksRef.current.onFeedServed(res.feed);
+        else callbacksRef.current.onFeedUpdated?.();
         const count = res.decision.rejected_ids.length;
         useDawStore
           .getState()
-          .announceStatus(`Rejected ${plural(count, "proposal")}.`, {
-            toast: false,
-          });
+          .announceStatus(`Rejected ${plural(count, "proposal")}.`);
       });
     },
     [hostPath, enqueue],
@@ -199,28 +266,44 @@ export function useGroundedCopy(
       const res = await recheckGroundedCopy(hostPath);
       if (pathRef.current !== hostPath) return;
       latestRead.current += 1;
-      setData(res.groundedCopy);
-      setLoad("ready");
+      setView({
+        path: hostPath,
+        load: "ready",
+        data: res.groundedCopy,
+        problem: null,
+      });
       const flagged = res.checked.ungrounded_count;
       const msg =
         flagged === 0
           ? "All proposals match the transcript."
           : `${plural(flagged, "proposal")} need grounding review.`;
-      useDawStore.getState().announceStatus(msg, { toast: false });
+      useDawStore.getState().announceStatus(msg);
     });
   }, [hostPath, enqueue]);
 
+  const samePath = view.path === hostPath;
+  const effectiveLoad: "loading" | "ready" | "error" =
+    hostPath === null ? "ready" : samePath ? view.load : "loading";
+  const effectiveData = hostPath !== null && samePath ? view.data : null;
+  const effectiveProblem = hostPath !== null && samePath ? view.problem : null;
+  const effectiveBusy =
+    hostPath !== null && busyState.path === hostPath && busyState.count > 0;
+
   return {
-    load,
-    data,
-    busy,
-    problem,
+    load: effectiveLoad,
+    data: effectiveData,
+    busy: effectiveBusy,
+    problem: effectiveProblem,
     accept,
     reject,
     recheck,
     refresh: useCallback(() => {
-      void read(true);
+      void read(false);
     }, [read]),
-    dismissProblem: useCallback(() => setProblem(null), []),
+    dismissProblem: useCallback(() => {
+      setView((prev) =>
+        prev.path === hostPath ? { ...prev, problem: null } : prev,
+      );
+    }, [hostPath]),
   };
 }
