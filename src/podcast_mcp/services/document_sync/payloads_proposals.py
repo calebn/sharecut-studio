@@ -15,12 +15,6 @@ class ProposeCommandPayload(BaseModel):
     payload: dict[str, Any] = Field(
         default_factory=dict, description="The held command's own payload, checked at hold time."
     )
-    summary: str = Field(description="What the host reads in the Review Queue.")
-    span: tuple[float, float] | None = Field(
-        default=None, description="Timeline seconds the held command covers, when it has a span."
-    )
-    track_ids: list[str] = Field(default_factory=list)
-    overrides_audio_checks: bool = False
 
 
 class ProposeCommandCommand(DocumentCommandEnvelope):

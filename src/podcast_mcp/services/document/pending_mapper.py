@@ -52,7 +52,7 @@ class _ProposalFields(TypedDict, total=False):
     point_count: int | None
     command_type: str
     overrides_audio_checks: bool
-    changes_since: int
+    changes_since: int | None
 
 
 class PendingEditTimelineRow(TypedDict, total=False):
@@ -97,7 +97,7 @@ class PendingEditTimelineRow(TypedDict, total=False):
     point_count: int | None
     command_type: str
     overrides_audio_checks: bool
-    changes_since: int
+    changes_since: int | None
     why: str | None
 
 

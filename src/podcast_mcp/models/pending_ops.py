@@ -125,3 +125,9 @@ class CommandProposal(BaseModel):
     base_head_id: str = Field(min_length=1)
     summary: str
     overrides_audio_checks: bool = False
+
+
+def command_proposal_matches_type(decision: Any) -> Any:
+    if (decision.type == "command") != (decision.command_proposal is not None):
+        raise ValueError("command_proposal is set if and only if type is command")
+    return decision

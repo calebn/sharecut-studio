@@ -12,6 +12,7 @@ from podcast_mcp.models import (
     EditTimebase,
     EpisodeProject,
 )
+from podcast_mcp.models.history import HISTORY_ROOT_ID
 from podcast_mcp.util.coded_error import CodedValueError
 
 PROPOSE_OPERATION = "propose_command"
@@ -86,13 +87,16 @@ def settle_command(project: EpisodeProject, edit_id: str) -> bool:
     return True
 
 
-def changes_since(project: EpisodeProject, proposal: CommandProposal) -> int:
+def changes_since(project: EpisodeProject, proposal: CommandProposal) -> int | None:
     history = project.history
     seen = history.entries[: history.cursor + 1]
     ids = [entry.id for entry in seen]
-    if proposal.base_head_id not in ids:
-        return 0
-    after = seen[ids.index(proposal.base_head_id) + 1 :]
+    if proposal.base_head_id == HISTORY_ROOT_ID:
+        after = seen
+    elif proposal.base_head_id in ids:
+        after = seen[ids.index(proposal.base_head_id) + 1 :]
+    else:
+        return None
     return sum(1 for entry in after if entry.operation not in _UNCOUNTED_OPERATIONS)
 
 

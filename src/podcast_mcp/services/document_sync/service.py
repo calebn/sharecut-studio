@@ -859,6 +859,8 @@ class DocumentSyncService:
         audience: str,
         trusted_context: TrustedCommandContext,
         include_snapshot: bool = True,
+        wait_for_room_tone: bool = True,
+        credit: str | None = None,
     ) -> sr.DocumentSubmitResult:
         gate = open_gate(
             actor,
@@ -866,7 +868,8 @@ class DocumentSyncService:
             intent,
             share_checked_comment=trusted_context.share_checked_comment,
         )
-        command, gate = proposals.hold_rewrite(command, gate)
+        gate = replace(gate, edit_author=credit) if credit else gate
+        held, held_gate = proposals.hold_rewrite(command, gate)
         if isinstance(actor, Guest):
             from podcast_mcp.services.document_sync.capabilities import (
                 authorize_document_payload,
@@ -875,8 +878,8 @@ class DocumentSyncService:
 
             authorize_document_payload(actor.capabilities, command.type, command.payload)
             command.payload = dict(stamp_guest_payload(command.type, command.payload))
-            proposals.leave_agent_items_to_the_host(command, self.ws.project)
-        if command.type in _APPLIES_CUTS:
+            proposals.leave_held_commands_to_the_host(command, self.ws.project)
+        if held.type in _APPLIES_CUTS and wait_for_room_tone:
             from podcast_mcp.engines.room_tone import APPROVE_POOL_WAIT_SEC, await_room_tone_pools
 
             await_room_tone_pools(self.ws.project, wait_sec=APPROVE_POOL_WAIT_SEC)
@@ -896,25 +899,30 @@ class DocumentSyncService:
             from podcast_mcp.services.document_sync.payloads import validate_payload
 
             command.payload = dict(validate_payload(command.type, command.payload))
-        snap_proj = projection_for_command(command.type).value
         existing_store = self._existing_store()
         is_retry = (
             (spec := COMMANDS.get(command.type)) is not None
             and spec.preview is not None
             and not command.payload.get("dry_run")
             and existing_store is not None
-            and existing_document_command(existing_store, command) is not None
+            and existing_document_command(existing_store, held) is not None
         )
         planned = None if is_retry else dry_run_result(self.ws, command)
         if planned is not None:
             seq = _journal_server_seq(existing_store) if existing_store is not None else 0
             return build_dry_run_reply(command, planned, server_seq=seq, audience=audience)
+        command, gate = held, held_gate
+        snap_proj = projection_for_command(command.type).value
         rerender_lock = (
             render_lock(self.ws.project, timeout=REQUEST_RENDER_LOCK_TIMEOUT_SEC)
             if command.type in {"UndoHistory", "RedoHistory"} and command.payload.get("rerender")
             else nullcontext()
         )
         need_snapshot = include_snapshot or get_hub().listener_count(self._project_key) > 0
+        head_before = self.ws.project.history.head_id()
+        approved = proposals.approve_held(
+            self, command, actor=actor, intent=intent, trusted_context=trusted_context
+        )
         with rerender_lock, self._journal_write_lock() as store:
             command = history_handlers.resolve_unguarded_history_command(
                 command, self.ws.project, trusted_context
@@ -950,18 +958,11 @@ class DocumentSyncService:
                         "Document predecessor projection failed; falling back to shell",
                         exc_info=True,
                     )
-            head_before = self.ws.project.history.head_id()
-            result_payload = (
-                proposals.approve_proposals(
-                    self, command, actor=actor, intent=intent, trusted_context=trusted_context
-                )
-                if proposals.approves_commands(command, actor, self.ws.project)
-                else self._apply_saving_command(
-                    command,
-                    base_server_seq=_journal_server_seq(store),
-                    gate=gate,
-                    trusted_context=trusted_context,
-                )
+            result_payload = approved or self._apply_saving_command(
+                command,
+                base_server_seq=_journal_server_seq(store),
+                gate=gate,
+                trusted_context=trusted_context,
             )
             head_after = self.ws.project.history.head_id()
             file_after = _file_wire(self.ws.loaded_file_revision)

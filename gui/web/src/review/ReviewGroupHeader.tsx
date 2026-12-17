@@ -99,9 +99,9 @@ export function GroupHeader({
         </>
       ) : null}
       {canDecide
-        ? group.byAgent?.map(({ name, ids }) => (
+        ? group.byAgent?.map(({ slug, name, ids }) => (
             <Button
-              key={name}
+              key={slug}
               className="rv-bulk"
               onClick={() => onBulkIds?.(ids)}
             >

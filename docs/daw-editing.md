@@ -94,7 +94,7 @@ Select on timeline or list
 **Shared inspector chrome (every type):**
 
 - **Header:** type badge + short label + source (agent reason / tool). An agent's suggestion carries `author: agent:<slug>`, and the History panel names the agent on each step it wrote ("by Claude Code", "by Cursor", else "by Agent")
-- **Held agent command:** a pending row of type `command` (inside the `proposal` kind) shows the command's summary, the time span it touches, a `Suggested by <agent>` chip (`agentDisplayName`), "The episode changed since this was proposed (N edits)." from `changes_since`, "Overrides audio checks." when set, and Approve / Reject. The Proposals group header adds `Approve all N from <agent>` per author. Dormant until the host agent is held (#3125).
+- **Held agent command:** a pending row of type `command` (inside the `proposal` kind) shows the command's summary, the time span it touches, a `Suggested by <agent>` chip (`agentDisplayName`), "The episode changed since this was proposed (N edits)." from `changes_since`, "Overrides audio checks." when set, and Approve / Reject. The Proposals group header adds `Approve all N from <agent>` per author. `Approve all N from <agent>` batches by agent slug, so two agents that share the generic name stay separate. Dormant until the host agent is held (#3125).
 - **Primary actions:** Enable/bypass (or Include/exclude for pending cuts), Delete/remove, Reset
 - **Secondary:** numeric params with units; scrubbers where time-based
 - **Footer:** Audition around selection (session transport + Full mix / Edited stems / Original play modes)

@@ -41,7 +41,7 @@ export type ReviewItem = {
   result?: ReviewResult;
   /** A guest's own suggestion: it sits in the "Your suggestions" group, whatever its kind. */
   mine?: true;
-  agent?: string;
+  agent?: { slug: string; name: string };
 };
 
 export const YOUR_SUGGESTIONS = "Your suggestions";
@@ -62,18 +62,21 @@ export type ReviewGroup = {
   bulk: BulkAction | null;
   /** Items in the group that stay for individual decisions (unsure, blocked). */
   held: number;
-  byAgent?: readonly { name: string; ids: readonly string[] }[];
+  byAgent?: readonly { slug: string; name: string; ids: readonly string[] }[];
 };
 
 function agentBatches(items: readonly ReviewItem[]): ReviewGroup["byAgent"] {
-  const named = new Map<string, string[]>();
-  for (const item of items) {
-    if (item.agent)
-      named.set(item.agent, [...(named.get(item.agent) ?? []), item.id]);
+  const bySlug = new Map<
+    string,
+    { slug: string; name: string; ids: string[] }
+  >();
+  for (const { agent, id } of items) {
+    if (agent) {
+      const batch = bySlug.get(agent.slug) ?? { ...agent, ids: [] };
+      bySlug.set(agent.slug, { ...batch, ids: [...batch.ids, id] });
+    }
   }
-  return named.size === 0
-    ? undefined
-    : [...named].map(([name, ids]) => ({ name, ids }));
+  return bySlug.size === 0 ? undefined : [...bySlug.values()];
 }
 
 const kind = (
