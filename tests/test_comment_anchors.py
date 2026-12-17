@@ -38,6 +38,7 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
+from podcast_mcp.models.clip_timing import ClipTiming, QuietSpan, TimingStep
 from podcast_mcp.models.episode import RangeInterval
 from podcast_mcp.project.invariants import project_invariant_violations
 from podcast_mcp.project.store import WriteGrantKind, write_grant
@@ -550,3 +551,64 @@ def test_clip_edit_ops_sync_anchors_and_punch_delete_pins(tmp_path: Path) -> Non
     assert (punched.timeline_start, punched.timeline_end, punched.audio_removed) == pytest.approx(
         (7.0, None, True)
     )
+
+
+def test_clip_timing_steps_and_drift_preserve_span_and_point_anchors(tmp_path: Path) -> None:
+    p = _project(tmp_path, duration=10.0)
+    # Clip with both negative step (skip [5.0, 5.5)) and positive step (hold 0.5s at 8.0) + drift
+    timing = ClipTiming(
+        drift_ppm=500.0,
+        steps=[
+            TimingStep(at=5.0, delta_sec=-0.5, quiet=QuietSpan(start_s=5.0, end_s=5.5)),
+            TimingStep(at=8.0, delta_sec=0.5),
+        ],
+    )
+    c_host = Clip(
+        id="c-host",
+        track_id="host",
+        source_start=0.0,
+        source_end=10.0,
+        timeline_start=0.0,
+        timing=timing,
+    )
+    p.timeline.clips = [
+        c_host,
+        Clip(id="c-guest", track_id="guest", source_start=0.0, source_end=10.0, timeline_start=0.0),
+    ]
+    p.timeline.duration_sec = c_host.timeline_end
+
+    # Straddling both negative step and positive step on aligned clip + out-of-order clip list
+    straddle = add_comment(
+        p,
+        body="straddles timing steps",
+        author="host",
+        timeline_start=1.0,
+        timeline_end=8.5,
+        track_ids=["host"],
+        comment_id="timed-span",
+    )
+    assert len(straddle.source_anchors) >= 2
+    assert (straddle.timeline_start, straddle.timeline_end) == pytest.approx((1.0, 8.5), abs=1e-4)
+    [listed] = list_comments(p)
+    assert (listed.timeline_start, listed.timeline_end, listed.audio_removed) == (
+        pytest.approx(1.0, abs=1e-4),
+        pytest.approx(8.5, abs=1e-4),
+        False,
+    )
+
+    # Out-of-order clips at a seam still prefer the incoming clip [5.0, 10.0)
+    p2 = _project(tmp_path, duration=10.0)
+    p2.timeline.clips = [
+        Clip(id="c-late", track_id="host", source_start=5.0, source_end=10.0, timeline_start=5.0),
+        Clip(id="c-early", track_id="host", source_start=0.0, source_end=5.0, timeline_start=0.0),
+    ]
+    seam = add_comment(
+        p2,
+        body="unordered seam",
+        author="host",
+        timeline_start=5.0,
+        track_ids=["host"],
+        comment_id="us",
+    )
+    ripple_cut(p2, 0.0, 5.0, use_inaudible_opt=False)
+    assert resolve_comment_from_anchors(p2, seam).audio_removed is False
