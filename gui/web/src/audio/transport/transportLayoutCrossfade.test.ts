@@ -471,4 +471,88 @@ describe("SignedRateCore live layout crossfade", () => {
     expect(Math.max(...resumed)).toBeLessThanOrEqual(0);
     expect(resumed[resumed.length - 1]).toBeCloseTo(-0.5, 5);
   });
+
+  it("drains pending rate when seek arrives during a same-frame layout crossfade", () => {
+    const sr = 48000;
+    const len = sr;
+    const core = makePlaying(sr, len, [[seg(1, 0, len)]]);
+    put(core, 1, 0, dc(len, 0.5));
+    core.seek(4000);
+    core.play({ prime: false });
+    render(core, 1024);
+
+    // Same-frame batch: setLayout -> setRate(2) -> setRate(1.5) (queues _pendingRate) -> seek(8000).
+    core.setLayout({ tracks: tracksOf([seg(2, 0, len)]) });
+    put(core, 2, 0, dc(len, -0.5));
+    core.setRate(2);
+    core.setRate(1.5);
+    expect(core.pending).toBe(true);
+    core.seek(8000);
+
+    // _pendingRate and _pendingSeek must both drain cleanly; core.pending must not wedge.
+    expect(core.pending).toBe(false);
+    expect(core.rate).toBe(1.5);
+    expect(core.position).toBe(8000);
+    const out = render(core, 10 * Q).L;
+    expect(allFinite(out)).toBe(true);
+    expect(core.pending).toBe(false);
+    expect(core.rate).toBe(1.5);
+    expect(core.position).toBe(8000 + 10 * Q * 1.5);
+    expect(out[out.length - 1]).toBeCloseTo(-0.5, 5);
+  });
+
+  it("clears in-flight seek fade and pending seek on non-faded setLayout with seekFrame", () => {
+    const sr = 48000;
+    const len = sr;
+
+    // 1. Swapping to empty layout with seekFrame while seek + pendingSeek are armed.
+    const emptyCore = makePlaying(sr, len, [[seg(1, 0, len)]]);
+    put(emptyCore, 1, 0, dc(len, 0.5));
+    emptyCore.seek(4000);
+    emptyCore.play({ prime: false });
+    render(emptyCore, 1024);
+    emptyCore.seek(20000);
+    emptyCore.seek(30000);
+    expect(emptyCore.pending).toBe(true);
+    emptyCore.setLayout({ tracks: [] }, { seekFrame: 0 });
+    expect(emptyCore.pending).toBe(false);
+    expect(emptyCore.position).toBe(0);
+    const emptyOut = render(emptyCore, 4 * Q).L;
+    expect(emptyOut.every((v) => v === 0)).toBe(true);
+    expect(emptyCore.position).toBe(4 * Q);
+
+    // 2. Non-faded (layoutXfadeFrames: 0) layout swap with seekFrame does not blend stale prev cursor.
+    const noFade = makePlaying(sr, len, [[seg(1, 0, len)]], {
+      xfadeFrames: 240,
+      layoutXfadeFrames: 0,
+    });
+    const pcm1 = new Float32Array(len).fill(0.8);
+    pcm1.fill(-0.4, 15000, 25000);
+    put(noFade, 1, 0, pcm1);
+    noFade.seek(4000);
+    noFade.play({ prime: false });
+    render(noFade, 1024);
+    noFade.seek(20000); // arms _fadeLeft = 240 with prev at 5024 (+0.8)
+    noFade.setLayout(
+      { tracks: tracksOf([seg(2, 0, len)]) },
+      { seekFrame: 10000 },
+    );
+    put(noFade, 2, 0, dc(len, -0.3));
+    const noFadeOut = render(noFade, 2 * Q).L;
+    expect(noFadeOut.every((v) => Math.abs(v - -0.3) < 1e-6)).toBe(true);
+
+    // 3. Same-layout atomic seek returning to the pre-seek cursor cancels an unrendered seek cleanly.
+    const sameLayout = { tracks: tracksOf([seg(1, 0, len)]) };
+    const cancelCore = makePlaying(sr, len, [[seg(1, 0, len)]]);
+    put(cancelCore, 1, 0, pcm1);
+    cancelCore.seek(4000);
+    cancelCore.play({ prime: false });
+    render(cancelCore, 1024);
+    const beforePos = cancelCore.position;
+    cancelCore.seek(20000); // unrendered seek (_fadePos === 0, prev at beforePos)
+    cancelCore.setLayout(sameLayout, { seekFrame: beforePos });
+    expect(cancelCore.position).toBe(beforePos);
+    const cancelOut = render(cancelCore, 4 * Q).L;
+    expect(cancelOut.every((v) => Math.abs(v - 0.8) < 1e-5)).toBe(true);
+  });
 });

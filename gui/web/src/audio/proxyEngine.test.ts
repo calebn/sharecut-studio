@@ -309,6 +309,42 @@ describe("ProxyEngine layout posting", () => {
     const t = await r.up();
     expect(t.argsOf("setBounds")).toEqual([0, 5]);
   });
+
+  it("preserves pitch-stretch state across a live setSnapshot with seekSec at >1x while resetting when paused", async () => {
+    const { engine, t } = await started();
+    engine.setPlaybackRate(1.5);
+    engine.play(2);
+    t.clear();
+    stretch.reset.mockClear();
+
+    const moved = clipRow({
+      id: "a",
+      source_end: 8,
+      timeline_start: 1,
+      timeline_end: 9,
+    });
+    engine.setSnapshot(snapshot({ clipsByTrack: { host: [moved] } }), {
+      seekSec: 3,
+    });
+    expect(t.ops).toEqual(["setGains", "setBounds", "setLayout", "play"]);
+    expect(t.argsOf("setLayout")?.[1]).toEqual({ seekSec: 3 });
+    expect(stretch.reset).not.toHaveBeenCalled();
+
+    engine.pause();
+    t.clear();
+    stretch.reset.mockClear();
+    const movedAgain = clipRow({
+      id: "a",
+      source_end: 8,
+      timeline_start: 2,
+      timeline_end: 10,
+    });
+    engine.setSnapshot(snapshot({ clipsByTrack: { host: [movedAgain] } }), {
+      seekSec: 4,
+    });
+    expect(t.ops).toEqual(["setGains", "setBounds", "setLayout"]);
+    expect(stretch.reset).toHaveBeenCalledOnce();
+  });
 });
 
 describe("ProxyEngine creation", () => {
