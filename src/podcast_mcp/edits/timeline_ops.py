@@ -12,6 +12,7 @@ from podcast_mcp.config.defaults import DEFAULT_MICRO_FADE_MS, EffectiveConfig, 
 from podcast_mcp.edits import clip_auto_reduction as clip_ar
 from podcast_mcp.edits.clip_fades import ClipFadeEdit
 from podcast_mcp.edits.clipping_regions import clip_clipping_payload, clip_clipping_truncated
+from podcast_mcp.edits.comment_anchors import sync_comment_anchors, sync_comments_after_punch
 from podcast_mcp.edits.comment_remap import (
     remap_review_anchors_for_cuts,
     shift_review_anchors_for_insert,
@@ -339,6 +340,7 @@ def _write_punch_delete(
     )
     if removes_by_transcript:
         apply_source_transcript_removes(project, removes_by_transcript)
+    sync_comments_after_punch(project, timeline_start)
     update_timeline_duration(project)
     per_track_source = seam_source_by_track({track_id: clips_before}, timeline_start, timeline_end)
     if record_log:
@@ -736,14 +738,7 @@ def _write_punch_delete_clips(
     jobs = [(c.track_id, c.timeline_start, c.timeline_end) for c in clips]
     punched: dict[str, list[list[float]]] = {}
     for track_id, start, end in sorted(jobs, key=lambda j: j[1], reverse=True):
-        _write_punch_delete(
-            project,
-            track_id,
-            start,
-            end,
-            record_log=False,
-            defaults=defaults,
-        )
+        _write_punch_delete(project, track_id, start, end, record_log=False, defaults=defaults)
         punched.setdefault(track_id, []).append([start, end])
     if record_log:
         archive_timeline_op(
@@ -780,13 +775,7 @@ def _write_punch_delete_range(
             "track_ids required. Pass at least one track id.", code="track_ids_empty"
         )
     for tid in track_ids:
-        _write_punch_delete(
-            project,
-            tid,
-            timeline_start,
-            timeline_end,
-            defaults=defaults,
-        )
+        _write_punch_delete(project, tid, timeline_start, timeline_end, defaults=defaults)
     return change_summary(
         project,
         operation="punch_delete",
@@ -820,6 +809,7 @@ def duplicate_segment(
         clips = clips_for_track(project, tid)
         merged = place_clips_at(clips, extracted_by_track[tid], insert_at)
         set_track_clips(project, tid, merged)
+    sync_comment_anchors(project)
     update_timeline_duration(project)
     return change_summary(project, operation="duplicate_segment", affected_tracks=tracks)
 
@@ -1048,6 +1038,7 @@ def paste_segment(
     for tid, extracted in by_track.items():
         merged = place_clips_at(clips_for_track(project, tid), extracted, insert_at)
         set_track_clips(project, tid, merged)
+    sync_comment_anchors(project)
     update_timeline_duration(project)
     return change_summary(
         project,
@@ -1252,6 +1243,7 @@ def move_clips(
             raise CodedValueError(f"unknown clip_id: {cid!r}", code="clip_not_found")
         before[cid] = (clip.track_id, clip.timeline_start, clip.timeline_end)
     moved = move_clips_bounds(project, clips)
+    sync_comment_anchors(project)
     track_ids = sorted({c.track_id for c in moved} | {t for t, _, _ in before.values()})
     tl_lo = min(c.timeline_start for c in moved)
     tl_hi = max(c.timeline_end for c in moved)
@@ -1301,6 +1293,7 @@ def roll_clip_join(
     old_right_start = right.source_start
     old_right_tl = right.timeline_start
     roll_clip_join_bounds(project, left_clip_id, right_clip_id, delta_sec)
+    sync_comment_anchors(project)
     restore_archived_words(project, {left.track_id})
     left = next(c for c in project.clips if c.id == left_clip_id)
     right = next(c for c in project.clips if c.id == right_clip_id)

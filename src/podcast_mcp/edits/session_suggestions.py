@@ -8,6 +8,7 @@ from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.audio_check_override import active_override
+from podcast_mcp.edits.comment_anchors import reanchor_comments_for_replace
 from podcast_mcp.edits.comment_remap import (
     pending_decisions_in_range,
     remap_review_anchors_for_replace,
@@ -626,6 +627,12 @@ def _apply_replace(
     removed = to_sec - from_sec
     delta = length - removed
     unplayed_before = set(unplayed_pending_ids(project))
+    replaced_comment_ids = {
+        c.id
+        for c in project.review.comments
+        if (c.timeline_start if c.timeline_end is None else c.timeline_end) >= from_sec - SPAN_EPS_S
+        and c.timeline_start <= to_sec + SPAN_EPS_S
+    }
     clamped = remap_review_anchors_for_replace(project, from_sec, to_sec, length)
     shift_pending_decisions_for_replace(project, to_sec, delta, set(ripple_ids))
     ripple_delete_range(
@@ -658,6 +665,7 @@ def _apply_replace(
         else []
     )
     placed = _place_takes(project, takes, from_sec)
+    reanchor_comments_for_replace(project, replaced_comment_ids)
     comments = _place_comments(project, takes, from_sec)
     refresh_timeline_duration(project)
     comments_not_placed = sum(len(take.comments) for take in row.takes if take.take_index != chosen)

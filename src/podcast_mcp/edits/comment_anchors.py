@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import CommentSourceAnchor, EpisodeProject, TimelineComment, TrackRole
 from podcast_mcp.models.episode import RangeInterval
 from podcast_mcp.util.intervals import merge_intervals
-from podcast_mcp.util.timebase import SourceSec, TimelineSec
+from podcast_mcp.util.timebase import SourceSec
 
 _EPS = 1e-6
 _PT_PROBE = 2e-6
@@ -39,20 +39,36 @@ def _collect_point_anchors(
 ) -> list[CommentSourceAnchor]:
     anchors: list[CommentSourceAnchor] = []
     seen: set[tuple[str, str | None, float]] = set()
-    t_pt = TimelineSec(timeline_start)
     for tid in candidates:
         spans = tl.lane_clip_spans(tid)
+        # Half-open [timeline_start, timeline_end) prefers the incoming clip at an edit seam.
         chosen = next(
             (
                 s
                 for s in spans
-                if float(s.timeline_start) - _EPS <= timeline_start < float(s.timeline_end) + _EPS
+                if float(s.timeline_start) - _EPS <= timeline_start < float(s.timeline_end) - _EPS
             ),
             None,
         )
         if chosen is None:
+            chosen = next(
+                (
+                    s
+                    for s in spans
+                    if float(s.timeline_start) - _EPS
+                    <= timeline_start
+                    <= float(s.timeline_end) + _EPS
+                ),
+                None,
+            )
+        if chosen is None:
             continue
-        mapped = tl.timeline_to_source(tid, t_pt)
+        if abs(timeline_start - float(chosen.timeline_end)) <= _EPS:
+            mapped: float | None = float(chosen.source_end)
+        else:
+            mapped = chosen.clip.timeline_to_source(timeline_start)
+            if mapped is None and abs(timeline_start - float(chosen.timeline_start)) <= _EPS:
+                mapped = float(chosen.source_start)
         if mapped is None:
             continue
         src_pt = round(
@@ -87,31 +103,34 @@ def _collect_span_anchors(
                 ov_end = min(span_end, float(clip_span.timeline_end))
                 if ov_end <= ov_start + _EPS:
                     continue
-                pieces = tl.map_timeline_spans(tid, TimelineSec(ov_start), TimelineSec(ov_end))
-                for piece in pieces:
-                    src_s = round(
-                        min(
-                            max(float(piece.source_start), float(clip_span.source_start)),
-                            float(clip_span.source_end),
-                        ),
-                        6,
+                clip = clip_span.clip
+                for src_a, src_b, tl_a in clip.virtual_pieces():
+                    tl_p_end = clip.source_to_timeline(src_b)
+                    if tl_p_end is None:
+                        continue
+                    p_start = max(ov_start, tl_a)
+                    p_end = min(ov_end, tl_p_end)
+                    if p_end <= p_start + _EPS:
+                        continue
+                    mapped_s = (
+                        src_a if abs(p_start - tl_a) <= _EPS else clip.timeline_to_source(p_start)
                     )
-                    src_e = round(
-                        min(
-                            max(float(piece.source_end), float(clip_span.source_start)),
-                            float(clip_span.source_end),
-                        ),
-                        6,
+                    mapped_e = (
+                        src_b if abs(p_end - tl_p_end) <= _EPS else clip.timeline_to_source(p_end)
                     )
+                    if mapped_s is None or mapped_e is None:
+                        continue
+                    src_s = round(min(max(mapped_s, src_a), src_b), 6)
+                    src_e = round(min(max(mapped_e, src_a), src_b), 6)
                     if src_e <= src_s + _EPS:
                         continue
-                    key = (tid, clip_span.clip.source_id, src_s, src_e)
+                    key = (tid, clip.source_id, src_s, src_e)
                     if key not in seen:
                         seen.add(key)
                         anchors.append(
                             CommentSourceAnchor(
                                 track_id=tid,
-                                source_id=clip_span.clip.source_id,
+                                source_id=clip.source_id,
                                 source_start=src_s,
                                 source_end=src_e,
                             )
@@ -170,20 +189,21 @@ def resolve_comment_from_anchors(
 
     for anchor in comment.source_anchors:
         if anchor.source_end is None or anchor.source_end <= anchor.source_start + _EPS:
-            spans = tl.lane_clip_spans(anchor.track_id)
-            if spans and all(s.clip.source_id == anchor.source_id for s in spans):
-                pt = tl.source_to_timeline(anchor.track_id, SourceSec(anchor.source_start))
-                if pt is not None:
-                    point_hits.append(round(float(pt), 6))
+            pt = SourceSec(anchor.source_start)
+            mapped_pt = tl.map_selected_source_span(
+                anchor.track_id, anchor.source_id, pt, SourceSec(float(pt) + _PT_PROBE)
+            )
+            if mapped_pt:
+                point_hits.append(round(float(mapped_pt[0][0]), 6))
             else:
-                mapped_pt = tl.map_selected_source_span(
+                back_pt = tl.map_selected_source_span(
                     anchor.track_id,
                     anchor.source_id,
-                    SourceSec(anchor.source_start),
-                    SourceSec(anchor.source_start + _PT_PROBE),
+                    SourceSec(max(0.0, float(pt) - _PT_PROBE)),
+                    pt,
                 )
-                if mapped_pt:
-                    point_hits.append(round(float(mapped_pt[0][0]), 6))
+                if back_pt:
+                    point_hits.append(round(float(back_pt[-1][1]), 6))
             continue
         mapped_spans = tl.map_selected_source_span(
             anchor.track_id,
@@ -245,19 +265,44 @@ def resolve_comment_from_anchors(
     )
 
 
-def ensure_comment_source_anchors(
-    project: EpisodeProject,
-    *,
-    timeline: SessionTimeline | None = None,
-) -> None:
-    """Populate missing ``source_anchors`` on comments currently resting on active clips."""
+def sync_comment_anchors(project: EpisodeProject) -> None:
+    """Recompute stored comment timeline positions from source anchors in place."""
     if not project.review.comments:
         return
-    tl = timeline or SessionTimeline(project)
+    tl = SessionTimeline(project)
+    project.review.comments = [
+        resolve_comment_from_anchors(project, comment, timeline=tl)
+        for comment in project.review.comments
+    ]
+
+
+def sync_comments_after_punch(project: EpisodeProject, punch_start: float) -> None:
+    """Sync anchored comments after a single-track punch and pin removed ones at ``punch_start``."""
+    if not project.review.comments:
+        return
+    tl = SessionTimeline(project)
+    pin = max(0.0, punch_start)
+    updated: list[TimelineComment] = []
+    for comment in project.review.comments:
+        resolved = resolve_comment_from_anchors(project, comment, timeline=tl)
+        if not comment.audio_removed and resolved.audio_removed:
+            resolved = resolved.model_copy(update={"timeline_start": pin})
+        updated.append(resolved)
+    project.review.comments = updated
+
+
+def reanchor_comments_for_replace(project: EpisodeProject, touched_ids: Collection[str]) -> None:
+    """Rebind source anchors on replaced-range comments after replacement takes land."""
+    if not project.review.comments or not touched_ids:
+        return
+    tl = SessionTimeline(project)
     revision = current_project_revision(project)
     updated: list[TimelineComment] = []
     for comment in project.review.comments:
-        if comment.source_anchors or comment.audio_removed:
+        if comment.id not in touched_ids or not (comment.source_anchors or comment.audio_removed):
+            updated.append(comment)
+            continue
+        if comment.timeline_end is None and comment.timeline_spans:
             updated.append(comment)
             continue
         anchors = anchor_interval_to_sources(
@@ -268,29 +313,16 @@ def ensure_comment_source_anchors(
             track_ids=comment.track_ids,
             timeline=tl,
         )
-        if not anchors:
-            updated.append(comment)
-            continue
         updated.append(
             comment.model_copy(
                 update={
                     "source_anchors": anchors,
-                    "anchored_revision": comment.anchored_revision or revision,
+                    "anchored_revision": revision,
+                    "audio_removed": not anchors,
                 }
             )
         )
     project.review.comments = updated
-
-
-def sync_comment_anchors(project: EpisodeProject) -> None:
-    """Recompute stored comment timeline positions from source anchors in place."""
-    if not project.review.comments:
-        return
-    tl = SessionTimeline(project)
-    project.review.comments = [
-        resolve_comment_from_anchors(project, comment, timeline=tl)
-        for comment in project.review.comments
-    ]
 
 
 def comments_with_resolved_anchors(project: EpisodeProject) -> list[TimelineComment]:
