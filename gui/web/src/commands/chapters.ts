@@ -43,7 +43,7 @@ export function registerChapterCommands(): void {
       if (
         store.stage === "deliver" &&
         args.atTime == null &&
-        !("title" in args) &&
+        args.title === undefined &&
         adder
       ) {
         adder();
@@ -62,7 +62,7 @@ export function registerChapterCommands(): void {
       const atSec = args.atTime != null && Number.isFinite(at) ? at : playhead;
       const chapters = timedChapters(project?.chapters ?? []);
       const title =
-        "title" in args
+        args.title !== undefined
           ? typeof args.title === "string"
             ? chapterTitle(args.title)
             : ""

@@ -4,6 +4,7 @@ import {
   type MouseEvent,
   memo,
   type PointerEvent,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -11,7 +12,6 @@ import {
   useState,
 } from "react";
 import { HANDLE_DRAG_MIN_PX, TOUCH_SLOP_PX } from "../hooks/gestureConstants";
-import { Menu, MenuItem } from "../ui";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import { chapterTitle } from "../utils/chapterTitle";
 import { clamp } from "../utils/math";
@@ -19,13 +19,13 @@ import { formatRulerTime, formatTime } from "../utils/time";
 import { useStableCallback } from "../utils/useStableCallback";
 import { boundedDelta, spanBounds, within } from "./dragBounds";
 import { Marker, type MarkerAttrs } from "./Marker";
+import { StackChip } from "./markerLaneLeaves";
 import {
   isRange,
   type LaneMarker,
   layoutMarkers,
   markerEnd,
   type PlacedMarker,
-  type PlacedStack,
   type StackButtonMetrics,
 } from "./markerLayout";
 import { ReadoutChip } from "./ReadoutChip";
@@ -62,6 +62,7 @@ export type AddingChapter = { at: number };
 export type MarkerLaneProps = {
   /** Keep the array and its objects stable between renders. */
   markers: readonly LaneMarker[];
+  /** Unpreviewed markers from host truth; guards drags and nudges against concurrent updates. */
   authoritativeMarkers: readonly LaneMarker[];
   start: number;
   pxPerSecond: number;
@@ -77,7 +78,7 @@ export type MarkerLaneProps = {
   /** Shows the inline name field of a chapter just added at this time. */
   adding?: AddingChapter | null;
   anchorProps?: MarkerAttrs;
-  /** Attributes for a marker's button (`move`) and for a bracket's edges, such as `data-hit-*`. Keep it stable. */
+  /** Attributes for a marker's button (`move`) and for a bracket's edges, such as `data-hit-*`. Keep it stable. The `+N` stack chip carries none: it opens its overflow menu natively. */
   hitProps?: (id: string, grip: MarkerGrip) => MarkerAttrs | undefined;
   /** `additive` is Shift, Ctrl or Cmd. */
   onSelect: (id: string, additive: boolean) => void;
@@ -97,6 +98,7 @@ export type MarkerLaneProps = {
     seconds: number,
     nudge: MarkerNudge,
   ) => void;
+  /** Called when a keyboard nudge ends; `committed` is false when Escape, a blur, a pointer grab, or an outside change cancels it. */
   onNudgeEnd?: (id: string, grip: MarkerGrip, committed: boolean) => void;
   /** A double-click on empty lane. The host then passes `adding`. */
   onAdd?: (seconds: number) => void;
@@ -130,17 +132,6 @@ function timeText(marker: LaneMarker): string {
     : from;
 }
 
-function listName(marker: LaneMarker): string {
-  switch (marker.kind) {
-    case "chapter":
-      return `Chapter ${marker.title}, ${timeText(marker)}`;
-    case "comment":
-      return `Comment by ${marker.author}, ${timeText(marker)}`;
-    case "clip":
-      return `Clip idea ${marker.title}, ${timeText(marker)}`;
-  }
-}
-
 function signed(seconds: number): string {
   const sign = seconds < 0 ? "−" : "+";
   return `${sign}${Math.abs(seconds).toFixed(2)} s`;
@@ -164,6 +155,7 @@ type Routes = {
   ) => void;
   keyUp: (event: KeyboardEvent<HTMLElement>) => void;
   blur: (id: string, grip: MarkerGrip) => void;
+  registerButton: (id: string, element: HTMLButtonElement | null) => void;
 };
 
 type ItemProps = Routes & {
@@ -216,6 +208,7 @@ const MarkerItem = memo(function MarkerItem({
   edgeKey,
   keyUp,
   blur,
+  registerButton,
 }: ItemProps) {
   const { marker } = placed;
   const id = marker.id;
@@ -278,6 +271,10 @@ const MarkerItem = memo(function MarkerItem({
       </span>
     );
   };
+  const buttonRef = useCallback(
+    (element: HTMLButtonElement | null) => registerButton(id, element),
+    [id, registerButton],
+  );
   const shared = {
     at,
     selected,
@@ -285,6 +282,7 @@ const MarkerItem = memo(function MarkerItem({
     stacked: placed.stacked,
     rootStyle,
     buttonProps,
+    buttonRef,
     onSelect: (event: MouseEvent<HTMLButtonElement>) => click(id, event),
   };
   switch (marker.kind) {
@@ -329,108 +327,14 @@ const MarkerItem = memo(function MarkerItem({
   }
 }, sameItem);
 
-const StackChip = memo(function StackChip({
-  placed,
-  width,
-  selected,
-  select,
-  measureButton,
-}: {
-  placed: PlacedStack;
-  width: number;
-  selected: boolean;
-  select: (id: string) => void;
-  measureButton: (
-    id: string,
-    count: number,
-    size: Omit<StackButtonMetrics, "count"> | null,
-  ) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const button = useRef<HTMLButtonElement>(null);
-  const count = placed.hidden.length;
-  const id = placed.hidden[0]!.id;
-  const measure = useStableCallback(() => {
-    const element = button.current;
-    if (!element) return;
-    const width = element.getBoundingClientRect().width;
-    const style = getComputedStyle(element);
-    const borderStart = Number.parseFloat(style.borderLeftWidth);
-    const borderEnd = Number.parseFloat(style.borderRightWidth);
-    if (
-      width <= 0 ||
-      ![width, borderStart, borderEnd].every(Number.isFinite) ||
-      borderStart < 0 ||
-      borderEnd < 0
-    ) {
-      return;
-    }
-    measureButton(id, count, { width, borderStart, borderEnd });
-  });
-  useLayoutEffect(measure);
-  useLayoutEffect(
-    () => () => measureButton(id, count, null),
-    [id, count, measureButton],
-  );
-  useResizeObserver(button, measure);
-  return (
-    <span
-      className="sys-marker"
-      data-kind="stack"
-      data-selected={selected || undefined}
-      style={
-        {
-          "--sys-marker-at": fraction(placed.left, width),
-          "--sys-marker-reach-inline": `${px(-placed.reachStart)} ${px(-placed.reachEnd)}`,
-        } as CSSProperties
-      }
-    >
-      <Menu
-        open={open}
-        onOpenChange={setOpen}
-        label="Markers here"
-        className="sys-marker-menu"
-        trigger={({ onClick, ref, ...aria }) => (
-          <button
-            ref={(element) => {
-              ref(element);
-              button.current = element;
-            }}
-            type="button"
-            className="sys-marker-hit"
-            aria-label={`${count} more ${count === 1 ? "marker" : "markers"}`}
-            {...aria}
-            aria-pressed={selected || undefined}
-            onClick={onClick}
-          >
-            <span aria-hidden="true">+{count}</span>
-          </button>
-        )}
-      >
-        {placed.hidden.map((marker) => (
-          <MenuItem
-            key={marker.id}
-            onSelect={() => {
-              setOpen(false);
-              select(marker.id);
-            }}
-          >
-            {listName(marker)}
-          </MenuItem>
-        ))}
-      </Menu>
-    </span>
-  );
-});
-
 function AddField({
   at,
-  left,
+  leftPx,
   onCommit,
   onCancel,
 }: {
   at: number;
-  left: number;
+  leftPx: string;
   onCommit: (seconds: number, title: string) => void;
   onCancel: () => void;
 }) {
@@ -453,7 +357,7 @@ function AddField({
   return (
     <span
       className="sys-marker-add"
-      style={{ "--sys-marker-add-at": px(left) } as CSSProperties}
+      style={{ "--sys-marker-add-at": leftPx } as CSSProperties}
     >
       <SystemIcon name="flag" size={12} />
       <input
@@ -508,8 +412,23 @@ export const MarkerLane = memo(function MarkerLane({
   const remProbe = useRef<HTMLSpanElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const nudging = useRef<{ origin: GestureOrigin; delta: number } | null>(null);
+  const pendingChapterFocus = useRef<{
+    prevId: string;
+    title: string;
+    targetStart: number;
+    sourceButton: HTMLButtonElement;
+  } | null>(null);
+  const markerButtons = useRef(new Map<string, HTMLButtonElement>());
+  const registerButton = useCallback(
+    (id: string, element: HTMLButtonElement | null) => {
+      if (element) markerButtons.current.set(id, element);
+      else markerButtons.current.delete(id);
+    },
+    [],
+  );
   const canceledKey = useRef(false);
   const [held, setHeld] = useState<Dragged | null>(null);
+  const [nudgedId, setNudgedId] = useState<string | null>(null);
   const [stackButtons, setStackButtons] = useState<
     ReadonlyMap<string, StackButtonMetrics>
   >(() => new Map());
@@ -551,7 +470,7 @@ export const MarkerLane = memo(function MarkerLane({
     () => new Map(authoritativeMarkers.map((marker) => [marker.id, marker])),
     [authoritativeMarkers],
   );
-  const pinned = held?.id;
+  const pinned = held?.id ?? nudgedId ?? undefined;
   const [rootFontPx, setRootFontPx] = useState(readRootFontPx);
   useResizeObserver(remProbe, () => {
     setRootFontPx(readRootFontPx());
@@ -617,8 +536,26 @@ export const MarkerLane = memo(function MarkerLane({
     const now = nudging.current;
     nudging.current = null;
     if (!now) return;
+    setNudgedId(null);
     const valid = committed && validOrigin(now.origin);
-    if (!valid) canceledKey.current = true;
+    if (!valid) {
+      canceledKey.current = true;
+    } else if (now.origin.kind === "chapter" && now.delta !== 0) {
+      const active = document.activeElement;
+      const source = sourceById.get(now.origin.id);
+      if (
+        source?.kind === "chapter" &&
+        active instanceof HTMLButtonElement &&
+        markerButtons.current.get(now.origin.id) === active
+      ) {
+        pendingChapterFocus.current = {
+          prevId: now.origin.id,
+          title: source.title,
+          targetStart: now.origin.start + now.delta,
+          sourceButton: active,
+        };
+      }
+    }
     onNudgeEnd?.(now.origin.id, now.origin.grip, valid);
   });
   const endNudge = useStableCallback(() => finishNudge(true));
@@ -670,6 +607,30 @@ export const MarkerLane = memo(function MarkerLane({
     if (active && !validOrigin(active)) grab.abort();
     if (nudging.current && !validOrigin(nudging.current.origin))
       finishNudge(false);
+    const pending = pendingChapterFocus.current;
+    if (pending) {
+      const focused = document.activeElement;
+      if (
+        focused &&
+        focused !== document.body &&
+        focused !== pending.sourceButton
+      ) {
+        pendingChapterFocus.current = null;
+      } else if (!sourceById.has(pending.prevId)) {
+        const replacement = markers
+          .filter((m) => m.kind === "chapter" && m.title === pending.title)
+          .sort(
+            (a, b) =>
+              Math.abs(a.start - pending.targetStart) -
+              Math.abs(b.start - pending.targetStart),
+          )[0];
+        const button = replacement
+          ? markerButtons.current.get(replacement.id)
+          : undefined;
+        button?.focus({ preventScroll: true });
+        pendingChapterFocus.current = null;
+      }
+    }
   });
   useEffect(() => () => finishNudge(false), [finishNudge]);
 
@@ -785,7 +746,9 @@ export const MarkerLane = memo(function MarkerLane({
         grip === "end" ? origin.end : origin.start,
         previous + direction * (event.shiftKey ? NUDGE_BIG : NUDGE),
       );
+      if (!current) pendingChapterFocus.current = null;
       nudging.current = { origin, delta };
+      setNudgedId(id);
       onNudge?.(id, grip, delta - previous, { repeat: event.repeat });
     };
   const bodyKey = useStableCallback(
@@ -812,6 +775,7 @@ export const MarkerLane = memo(function MarkerLane({
     edgeKey,
     keyUp,
     blur,
+    registerButton,
   };
 
   const addAt = adding ? (adding.at - start) * pxPerSecond : 0;
@@ -854,7 +818,8 @@ export const MarkerLane = memo(function MarkerLane({
             <StackChip
               key={`stack-${item.hidden[0]?.id}`}
               placed={item}
-              width={width}
+              leftFraction={fraction(item.left, width)}
+              reachInline={`${px(-item.reachStart)} ${px(-item.reachEnd)}`}
               selected={item.hidden.some((marker) =>
                 selectedIds.has(marker.id),
               )}
@@ -879,7 +844,7 @@ export const MarkerLane = memo(function MarkerLane({
           <AddField
             key={adding.at}
             at={adding.at}
-            left={addAt}
+            leftPx={px(addAt)}
             onCommit={onAddCommit}
             onCancel={onAddCancel}
           />

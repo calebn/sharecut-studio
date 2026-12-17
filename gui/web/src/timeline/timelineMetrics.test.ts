@@ -233,4 +233,15 @@ describe("marker rows", () => {
     };
     expect(markerLaneHeight(rows)).toBe(2 * MARKER_ROW_HEIGHT);
   });
+
+  it("scales row and lane height with root font size for large text (#3074)", () => {
+    const rows = {
+      chapters: true,
+      social: false,
+      comments: false,
+      clipping: false,
+    };
+    expect(markerLaneHeight(rows, 32)).toBe(48);
+    expect(markerLaneHeight({ ...rows, clipping: true }, 32)).toBe(96);
+  });
 });

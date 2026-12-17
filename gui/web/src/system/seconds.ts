@@ -1,9 +1,14 @@
-import { MAX_CHAPTER_SEC } from "../utils/chapterRules";
+import { CHAPTER_GRID_PER_SEC, MAX_CHAPTER_SEC } from "../utils/chapterRules";
+
+const TENTHS_PER_MIN = 60 * CHAPTER_GRID_PER_SEC;
+const TENTHS_PER_HOUR = 60 * TENTHS_PER_MIN;
 
 export type TimeRange = { start: number; end: number };
 
 function cutTenths(sec: number): number {
-  return Number.isFinite(sec) && sec > 0 ? Math.round(sec * 10) : 0;
+  return Number.isFinite(sec) && sec > 0
+    ? Math.round(sec * CHAPTER_GRID_PER_SEC)
+    : 0;
 }
 
 export function hasCutsSaved(sec: number): boolean {
@@ -13,7 +18,9 @@ export function hasCutsSaved(sec: number): boolean {
 /** Under 10 s one decimal ("3.2 s"); from 10 s whole units ("12 s", "1 min 12 s"). */
 export function formatSpan(sec: number): string {
   const tenths = cutTenths(sec);
-  if (tenths < 100) return `${(tenths / 10).toFixed(1)} s`;
+  if (tenths < 10 * CHAPTER_GRID_PER_SEC) {
+    return `${(tenths / CHAPTER_GRID_PER_SEC).toFixed(1)} s`;
+  }
   const total = Math.round(sec);
   const min = Math.floor(total / 60);
   const rest = total % 60;
@@ -32,11 +39,13 @@ export function formatSeconds(seconds: number): string {
 
 export function formatClock(seconds: number, whole = false): string {
   const tenths = Number.isFinite(seconds)
-    ? Math.round(Math.min(Math.max(0, seconds), MAX_CHAPTER_SEC) * 10)
+    ? Math.round(
+        Math.min(Math.max(0, seconds), MAX_CHAPTER_SEC) * CHAPTER_GRID_PER_SEC,
+      )
     : 0;
-  const hours = Math.floor(tenths / 36000);
-  const minutes = Math.floor((tenths % 36000) / 600);
-  const rest = (tenths % 600) / 10;
+  const hours = Math.floor(tenths / TENTHS_PER_HOUR);
+  const minutes = Math.floor((tenths % TENTHS_PER_HOUR) / TENTHS_PER_MIN);
+  const rest = (tenths % TENTHS_PER_MIN) / CHAPTER_GRID_PER_SEC;
   const secs = whole
     ? String(Math.floor(rest)).padStart(2, "0")
     : rest.toFixed(1).padStart(4, "0");

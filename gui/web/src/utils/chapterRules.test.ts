@@ -10,6 +10,7 @@ import {
   chapterTitle,
   nextChapterTitle,
   retimeBlocker,
+  snapChapterGrid,
   snapChapterTime,
   timedChapters,
 } from "./chapterRules";
@@ -308,5 +309,13 @@ describe("snapChapterTime", () => {
       { id: "1", at: 1e12, title: "B" },
     ];
     expect(snapChapterTime(maxEdge, "0", 1.5e12, 2e12)).toBe(999999999999.9);
+  });
+});
+
+describe("snapChapterGrid", () => {
+  it("snaps arbitrary times to the 0.1 s grid inside [0, duration]", () => {
+    expect(snapChapterGrid(12.345, 40)).toBe(12.3);
+    expect(snapChapterGrid(-2, 40)).toBe(0);
+    expect(snapChapterGrid(45, 40)).toBe(40);
   });
 });

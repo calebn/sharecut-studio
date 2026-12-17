@@ -1,10 +1,6 @@
 import { boundedDelta, spanBounds } from "../system/dragBounds";
-import {
-  type LaneMarker,
-  MARKER_MIN_SPAN,
-  type MarkerGrip,
-} from "../system/MarkerLane";
-import { markerEnd } from "../system/markerLayout";
+import { MARKER_MIN_SPAN, type MarkerGrip } from "../system/MarkerLane";
+import { type LaneMarker, markerEnd } from "../system/markerLayout";
 import type {
   ChapterMarker,
   SocialClipView,

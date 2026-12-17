@@ -18,6 +18,8 @@ import { isChapterRefusal } from "../../utils/apiError";
 import {
   chapterEditRefusal,
   chapterTitle,
+  MAX_CHAPTER_SEC,
+  snapChapterGrid,
   timedChapters,
 } from "../../utils/chapterRules";
 import { toastCopy } from "../../utils/toastCatalog";
@@ -142,7 +144,15 @@ export function useChapterSections(
               readOnly={!editable || busy}
               busy={busy}
               describedBy={savingDescription}
-              onCommit={(next) => void save(next, title)}
+              onCommit={(next) =>
+                void save(
+                  snapChapterGrid(
+                    next,
+                    duration > 0 ? duration : MAX_CHAPTER_SEC,
+                  ),
+                  title,
+                )
+              }
             />
           ),
         },

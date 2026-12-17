@@ -1,8 +1,9 @@
-import type {
-  ButtonHTMLAttributes,
-  CSSProperties,
-  MouseEvent,
-  ReactNode,
+import {
+  type ButtonHTMLAttributes,
+  type CSSProperties,
+  type MouseEvent,
+  type ReactNode,
+  useCallback,
 } from "react";
 import { SPACE_PLAYS } from "../keymap/typing";
 import { HoverTip } from "./HoverTip";
@@ -61,6 +62,8 @@ export type MarkerProps = MarkerKindProps & {
     | "type"
     | "onClick"
   > & { [name in `data-${string}`]?: string };
+  /** Called when the marker's main hit button mounts or unmounts. */
+  buttonRef?: (element: HTMLButtonElement | null) => void;
   /** Siblings of the button inside the marker, such as the edge handles of a bracket. */
   children?: ReactNode;
 };
@@ -139,11 +142,19 @@ export function Marker(props: MarkerProps) {
     onSelect,
     rootStyle,
     buttonProps,
+    buttonRef,
     children,
   } = props;
   const to = props.kind === "stack" ? undefined : props.to;
   const { open, id, anchor, setAnchor, handlers, dismiss } =
     useHoverTip<HTMLButtonElement>();
+  const assignButtonRef = useCallback(
+    (element: HTMLButtonElement | null) => {
+      setAnchor(element);
+      buttonRef?.(element);
+    },
+    [setAnchor, buttonRef],
+  );
   const lines = tipLines(props);
   const style = {
     "--sys-marker-at": at,
@@ -165,7 +176,7 @@ export function Marker(props: MarkerProps) {
       {...handlers}
     >
       <button
-        ref={setAnchor}
+        ref={assignButtonRef}
         type="button"
         className="sys-marker-hit"
         {...(props.kind === "stack" ? {} : { ...SPACE_PLAYS })}

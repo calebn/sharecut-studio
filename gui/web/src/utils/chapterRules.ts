@@ -10,10 +10,14 @@ export function finiteAt(at: number): number {
 }
 
 export const MAX_CHAPTER_SEC = 1e12;
+/** Tenth-of-a-second steps per second (0.1 s chapter grid). */
+export const CHAPTER_GRID_PER_SEC = 10;
 
 export function chapterSecond(at: number): number {
   const clamped = Math.min(Math.max(0, finiteAt(at)), MAX_CHAPTER_SEC);
-  return Math.floor(Math.round(clamped * 10) / 10);
+  return Math.floor(
+    Math.round(clamped * CHAPTER_GRID_PER_SEC) / CHAPTER_GRID_PER_SEC,
+  );
 }
 
 export function chapterInSecond<T extends TimedChapter>(
@@ -120,16 +124,26 @@ export function nextChapterTitle(
 function snapMaxTenths(duration: number): number {
   if (Number.isNaN(duration) || duration <= 0) return 0;
   if (!Number.isFinite(duration) || duration >= MAX_CHAPTER_SEC) {
-    return MAX_CHAPTER_SEC * 10;
+    return MAX_CHAPTER_SEC * CHAPTER_GRID_PER_SEC;
   }
-  return Math.floor(duration * 10 + 1e-9);
+  return Math.floor(duration * CHAPTER_GRID_PER_SEC + 1e-9);
 }
 
 function snapRawTenths(at: number, maxTenths: number): number {
   if (at === Number.POSITIVE_INFINITY) return maxTenths;
   if (at <= 0 || at === Number.NEGATIVE_INFINITY) return 0;
-  if (at >= MAX_CHAPTER_SEC) return Math.min(MAX_CHAPTER_SEC * 10, maxTenths);
-  return Math.min(Math.max(0, Math.round(at * 10)), maxTenths);
+  if (at >= MAX_CHAPTER_SEC) {
+    return Math.min(MAX_CHAPTER_SEC * CHAPTER_GRID_PER_SEC, maxTenths);
+  }
+  return Math.min(
+    Math.max(0, Math.round(at * CHAPTER_GRID_PER_SEC)),
+    maxTenths,
+  );
+}
+
+/** Snap a chapter time onto the 0.1 s grid within `[0, duration]`. */
+export function snapChapterGrid(at: number, duration: number): number {
+  return snapRawTenths(at, snapMaxTenths(duration)) / CHAPTER_GRID_PER_SEC;
 }
 
 /**
@@ -151,7 +165,7 @@ export function snapChapterTime<T extends TimedChapter>(
   }
   const maxTenths = snapMaxTenths(duration);
   const rawTenths = snapRawTenths(at, maxTenths);
-  const candidate = rawTenths / 10;
+  const candidate = rawTenths / CHAPTER_GRID_PER_SEC;
   if (!retimeBlocker(chapters, id, candidate)) {
     return candidate;
   }
@@ -165,25 +179,34 @@ export function snapChapterTime<T extends TimedChapter>(
   if (ownSecond !== null) {
     taken.delete(ownSecond);
   }
-  const startSecond = Math.floor(rawTenths / 10);
+  const startSecond = Math.floor(rawTenths / CHAPTER_GRID_PER_SEC);
   let leftSecond = startSecond - 1;
   while (leftSecond >= 0 && taken.has(leftSecond)) {
     leftSecond -= 1;
   }
-  const leftTenths = leftSecond >= 0 ? leftSecond * 10 + 9 : null;
+  const leftTenths =
+    leftSecond >= 0
+      ? leftSecond * CHAPTER_GRID_PER_SEC + (CHAPTER_GRID_PER_SEC - 1)
+      : null;
   let rightSecond = startSecond + 1;
-  while (rightSecond * 10 <= maxTenths && taken.has(rightSecond)) {
+  while (
+    rightSecond * CHAPTER_GRID_PER_SEC <= maxTenths &&
+    taken.has(rightSecond)
+  ) {
     rightSecond += 1;
   }
-  const rightTenths = rightSecond * 10 <= maxTenths ? rightSecond * 10 : null;
+  const rightTenths =
+    rightSecond * CHAPTER_GRID_PER_SEC <= maxTenths
+      ? rightSecond * CHAPTER_GRID_PER_SEC
+      : null;
   if (leftTenths !== null && rightTenths !== null) {
     return (
       (rawTenths - leftTenths <= rightTenths - rawTenths
         ? leftTenths
-        : rightTenths) / 10
+        : rightTenths) / CHAPTER_GRID_PER_SEC
     );
   }
-  if (leftTenths !== null) return leftTenths / 10;
-  if (rightTenths !== null) return rightTenths / 10;
+  if (leftTenths !== null) return leftTenths / CHAPTER_GRID_PER_SEC;
+  if (rightTenths !== null) return rightTenths / CHAPTER_GRID_PER_SEC;
   return own ? own.at : candidate;
 }

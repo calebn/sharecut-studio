@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { expectNoA11yViolations } from "../test/a11y";
 import { type PageInterrupt, pageInterrupts } from "../test/pageInterrupts";
@@ -1181,6 +1182,93 @@ describe("MarkerLane gesture coordinate lifetime", () => {
       "move",
       false,
     );
+  });
+
+  it("keeps the marker unfolded while a keyboard nudge enters a neighbour's fold range and commits on keyup (#3074)", () => {
+    const onNudgeEnd = vi.fn();
+    const pair: readonly LaneMarker[] = [
+      { kind: "chapter", id: "a", start: 10, title: "First" },
+      { kind: "chapter", id: "b", start: 13, title: "Second" },
+    ];
+    function Harness() {
+      const [delta, setDelta] = useState(0);
+      const live = pair.map((m) =>
+        m.id === "b" ? { ...m, start: m.start + delta } : m,
+      );
+      return (
+        <MarkerLane
+          markers={live}
+          authoritativeMarkers={pair}
+          start={0}
+          pxPerSecond={6}
+          width={360}
+          duration={100}
+          selected={["b"]}
+          onSelect={() => undefined}
+          onNudge={(_id, _grip, step) => setDelta((d) => d + step)}
+          onNudgeEnd={onNudgeEnd}
+        />
+      );
+    }
+    render(<Harness />);
+    const second = () =>
+      screen.getByRole("button", { name: /^Chapter Second,/ });
+    second().focus();
+    fireEvent.keyDown(second(), { key: "ArrowLeft", shiftKey: true });
+    expect(second()).toHaveFocus();
+    expect(screen.queryByRole("button", { name: /more marker/ })).toBeNull();
+    fireEvent.keyUp(second(), { key: "ArrowLeft" });
+    expect(onNudgeEnd).toHaveBeenCalledExactlyOnceWith("b", "move", true);
+    expect(screen.getByRole("button", { name: "1 more marker" })).toBeVisible();
+  });
+
+  it("keeps focus on a nudged chapter when committing replaces its time-based id (#3074)", () => {
+    const initial: readonly LaneMarker[] = [
+      { kind: "chapter", id: "10-Topic", start: 10, title: "Topic" },
+    ];
+    function Harness() {
+      const [chapters, setChapters] = useState(initial);
+      const [delta, setDelta] = useState(0);
+      const preview = chapters.map((m) => ({ ...m, start: m.start + delta }));
+      return (
+        <MarkerLane
+          markers={preview}
+          authoritativeMarkers={chapters}
+          start={0}
+          pxPerSecond={6}
+          width={360}
+          duration={100}
+          selected={chapters.map((m) => m.id)}
+          onSelect={() => undefined}
+          onNudge={(_id, _grip, step) => setDelta((d) => d + step)}
+          onNudgeEnd={(_id, _grip, committed) => {
+            if (committed) {
+              setChapters((prev) =>
+                prev.map((m) => {
+                  const nextStart = Number((m.start + delta).toFixed(1));
+                  if (m.kind !== "chapter") return m;
+                  return {
+                    ...m,
+                    id: `${nextStart}-${m.title}`,
+                    start: nextStart,
+                  };
+                }),
+              );
+            }
+            setDelta(0);
+          }}
+        />
+      );
+    }
+    render(<Harness />);
+    const target = () =>
+      screen.getByRole("button", { name: /^Chapter Topic,/ });
+    target().focus();
+    fireEvent.keyDown(target(), { key: "ArrowRight" });
+    fireEvent.keyUp(target(), { key: "ArrowRight" });
+    expect(
+      screen.getByRole("button", { name: "Chapter Topic, 0:10.1" }),
+    ).toHaveFocus();
   });
 });
 

@@ -40,6 +40,7 @@ import { selectedClipIdsOf, selectedTrackIdsOf } from "../state/selection";
 import { timelineViewportRegistry } from "../state/timelineViewportRegistry";
 import type { DawState } from "../state/types";
 import { pickDaw, useDaw } from "../state/useDaw";
+import { useRem } from "../system/useRem";
 import type { ClipRow } from "../types/project";
 import type { ProsodyOverlayTrack } from "../types/prosody";
 import { useResizeObserver } from "../ui/useResizeObserver";
@@ -50,7 +51,7 @@ import {
   COMPACT_LANE_HEIGHT,
   FIT_GUTTER,
   LANE_HEIGHT,
-  MARKER_ROW_HEIGHT,
+  markerRowHeight,
   RULER_HEIGHT,
 } from "../utils/layout";
 import { isPlayheadOffscreen } from "../utils/timelineFollow";
@@ -479,15 +480,10 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
       }),
     [chapters, socialClips, comments, clipFlags],
   );
+  const remPx = useRem(scrollRef);
   const shortTouchScreen = useShortTouchScreen();
   const touchLanes = fixedPlayhead || pointerKind === "coarse";
-  const shortFloorPx = shortTouchScreen
-    ? shortTouchFloorPx(
-        Number.parseFloat(
-          getComputedStyle(document.documentElement).fontSize,
-        ) || 16,
-      )
-    : null;
+  const shortFloorPx = shortTouchScreen ? shortTouchFloorPx(remPx) : null;
   const laneFit = useMemo<LaneFit>(
     () =>
       shortFloorPx != null
@@ -495,7 +491,8 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
         : { kind: touchLanes ? "touch" : "pointer" },
     [shortFloorPx, touchLanes],
   );
-  const liveMarkerLaneHeightPx = markerLaneHeight(liveRows);
+  const markerRowHeightPx = markerRowHeight(remPx);
+  const liveMarkerLaneHeightPx = markerLaneHeight(liveRows, remPx);
   const trackCount = project?.tracks.length ?? 0;
   const [fittedLaneHeight, setFittedLaneHeight] = useState(LANE_HEIGHT);
   const fittedLaneHeightRef = useRef(LANE_HEIGHT);
@@ -886,7 +883,7 @@ export function TimelineViewView({ fixedPlayhead = false, headerSlot }: Props) {
               {
                 // Timeline px geometry from utils/layout.ts; timeline.css reads it.
                 "--ruler-height": `${RULER_HEIGHT}px`,
-                "--marker-row-height": `${MARKER_ROW_HEIGHT}px`,
+                "--marker-row-height": `${markerRowHeightPx}px`,
                 "--lane-height": `${laneHeight}px`,
                 "--marker-lane-height": `${markerLaneHeightPx}px`,
                 // The stage edges start past the header column (this changes

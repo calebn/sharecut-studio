@@ -1,7 +1,6 @@
 import type { Decorator } from "@storybook/react-vite";
-import type { CSSProperties } from "react";
-import { MARKER_ROW_HEIGHT } from "../utils/layout";
-import { type MarkerRows, markerLaneHeight } from "./timelineMetrics";
+import { MarkerLanePreviewShell } from "./MarkerLanePreviewShell";
+import type { MarkerRows } from "./timelineMetrics";
 
 function previewLabel(label: unknown, fallback: string): string {
   return typeof label === "string" && label.trim() ? label : fallback;
@@ -61,20 +60,14 @@ export const timelineMarkerStoryDecorator: Decorator = (Story, context) => {
     (context.args.rows as MarkerRows | undefined) ??
     ALL_MARKER_ROWS;
   return (
-    <main
-      className="timeline-area"
-      aria-label={previewLabel(
+    <MarkerLanePreviewShell
+      label={previewLabel(
         context.parameters.lanePreviewLabel,
         "Marker lane preview",
       )}
-      style={
-        {
-          "--marker-row-height": `${MARKER_ROW_HEIGHT}px`,
-          "--marker-lane-height": `${markerLaneHeight(rows)}px`,
-        } as CSSProperties
-      }
+      rows={rows}
     >
       <Story />
-    </main>
+    </MarkerLanePreviewShell>
   );
 };

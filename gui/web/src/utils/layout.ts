@@ -8,8 +8,16 @@
  */
 export const LANE_HEIGHT = 72;
 export const RULER_HEIGHT = 24;
+/** Height of one marker row in CSS px at a 16 px root (1.5 rem). */
 export const MARKER_ROW_HEIGHT = 24;
+/** Default two-row marker lane height at a 16 px root (markers + clipping). */
 export const MARKER_LANE_HEIGHT = 2 * MARKER_ROW_HEIGHT;
+const DEFAULT_ROOT_FONT_PX = 16;
+
+/** Marker row height in CSS px scaled to the live root font size (1.5 rem). */
+export function markerRowHeight(rootFontPx = DEFAULT_ROOT_FONT_PX): number {
+  return (MARKER_ROW_HEIGHT / DEFAULT_ROOT_FONT_PX) * rootFontPx;
+}
 /** Tallest a lane grows when few tracks fill the stage. */
 export const MAX_FIT_LANE_HEIGHT = 240;
 /**

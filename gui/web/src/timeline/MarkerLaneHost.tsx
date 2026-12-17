@@ -21,7 +21,6 @@ import {
   snapChapterTime,
   timedChapters,
 } from "../utils/chapterRules";
-import { MARKER_ROW_HEIGHT } from "../utils/layout";
 import { formatTimeShort } from "../utils/time";
 import { useStableCallback } from "../utils/useStableCallback";
 import type { ClippingFlag } from "./clippingFlags";
@@ -323,10 +322,7 @@ export function MarkerLaneHost({
                 {...SPACE_PLAYS}
                 style={{
                   left: flag.start * zoomPxPerSec,
-                  width: Math.max(
-                    MARKER_ROW_HEIGHT,
-                    (flag.end - flag.start) * zoomPxPerSec,
-                  ),
+                  width: Math.max(0, (flag.end - flag.start) * zoomPxPerSec),
                 }}
                 aria-label={`Clipping on ${flag.label} at ${formatTimeShort(flag.start)}${note}`}
                 title={`Clipping on ${flag.label}${note}`}
