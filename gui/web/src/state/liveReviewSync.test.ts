@@ -106,7 +106,8 @@ describe("resolveLiveSyncStatus", () => {
       ),
     ).toBe("offline");
 
-    // Suppresses synced when mixBehind or audio error is shown.
+    // Suppresses synced when mixBehind is shown, and suppresses all pills (including
+    // offline and updating) when an active audio error or frame recovery alert is shown.
     expect(
       resolveLiveSyncStatus(baseInputs({ mixBehind: true })),
     ).toBeUndefined();
@@ -114,7 +115,33 @@ describe("resolveLiveSyncStatus", () => {
       resolveLiveSyncStatus(baseInputs({ hasAudioError: true })),
     ).toBeUndefined();
     expect(
-      resolveLiveSyncStatus(baseInputs({ frameRecovery: true })),
+      resolveLiveSyncStatus(
+        baseInputs({ hasAudioError: true, readsSavedCopy: true }),
+      ),
+    ).toBeUndefined();
+    expect(
+      resolveLiveSyncStatus(
+        baseInputs({
+          hasAudioError: true,
+          hostCause: "host",
+          sync: {
+            token: "tok",
+            wsConnected: false,
+            manifestUpdating: true,
+            deviceOffline: true,
+          },
+        }),
+      ),
+    ).toBeUndefined();
+    expect(
+      resolveLiveSyncStatus(
+        baseInputs({ frameRecovery: true, readsSavedCopy: true }),
+      ),
+    ).toBeUndefined();
+    expect(
+      resolveLiveSyncStatus(
+        baseInputs({ frameRecovery: true, guestRebuilding: true }),
+      ),
     ).toBeUndefined();
   });
 });

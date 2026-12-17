@@ -141,7 +141,7 @@ function coveringClipOnTrack(
   return edgeMatch;
 }
 
-function anchorFromCoveringClip(
+function directAnchorFromCoveringClip(
   clip: ClipRow,
   nextClips: readonly ClipRow[],
   playheadSec: number,
@@ -174,20 +174,32 @@ function anchorFromCoveringClip(
             n.source_start - TIME_EPS_SEC <= sourceSec &&
             sourceSec <= n.source_end + TIME_EPS_SEC,
         );
-  if (directPool.length > 0) {
-    let bestTimeline = clipTimelineAt(directPool[0]!, sourceSec);
-    let bestDist = Math.abs(bestTimeline - playheadSec);
-    for (let i = 1; i < directPool.length; i += 1) {
-      const timeline = clipTimelineAt(directPool[i]!, sourceSec);
-      const dist = Math.abs(timeline - playheadSec);
-      if (dist < bestDist) {
-        bestTimeline = timeline;
-        bestDist = dist;
-      }
-    }
-    return bestTimeline;
-  }
+  if (directPool.length === 0) return null;
 
+  let bestTimeline = clipTimelineAt(directPool[0]!, sourceSec);
+  let bestDist = Math.abs(bestTimeline - playheadSec);
+  for (let i = 1; i < directPool.length; i += 1) {
+    const timeline = clipTimelineAt(directPool[i]!, sourceSec);
+    const dist = Math.abs(timeline - playheadSec);
+    if (dist < bestDist) {
+      bestTimeline = timeline;
+      bestDist = dist;
+    }
+  }
+  return bestTimeline;
+}
+
+function cutBoundsFromCoveringClip(
+  clip: ClipRow,
+  nextClips: readonly ClipRow[],
+  playheadSec: number,
+): { beforeEnd: number | null; afterStart: number | null } {
+  const matching = nextClips.filter((candidate) =>
+    sameClipSource(clip, candidate),
+  );
+  if (matching.length === 0) return { beforeEnd: null, afterStart: null };
+
+  const sourceSec = clipSourceAt(clip, playheadSec);
   let before: ClipRow | null = null;
   let after: ClipRow | null = null;
   for (const candidate of matching) {
@@ -215,12 +227,10 @@ function anchorFromCoveringClip(
       }
     }
   }
-  // Prefer the surviving audio that follows the cut (same point as `before.timeline_end`
-  // on a ripple cut; jumps past the silent hole on a lift/gap cut). Fall back to the
-  // surviving end when the cut removed the tail of the clip.
-  if (after) return after.timeline_start;
-  if (before) return before.timeline_end;
-  return null;
+  return {
+    beforeEnd: before ? before.timeline_end : null,
+    afterStart: after ? after.timeline_start : null,
+  };
 }
 
 function survivingClipForEnd(
@@ -322,29 +332,27 @@ export function anchoredPlayheadAfterProject(
   }
 
   const trackIds = preferredTrackIds(prev, prevTracks);
-  let deletedCoveringStart: number | null = null;
+  const cutCoverings: Array<{ trackId: string; clip: ClipRow }> = [];
 
+  // Pass 1: if any covering clip's source moment survived directly on its track,
+  // stay anchored to that surviving speech before falling back to cut bounds.
   for (const trackId of trackIds) {
     const covering = coveringClipOnTrack(
       prevTracks[trackId] ?? [],
       playheadSec,
     );
     if (!covering) continue;
-    const anchored = anchorFromCoveringClip(
+    const direct = directAnchorFromCoveringClip(
       covering,
       nextTracks[trackId] ?? [],
       playheadSec,
     );
-    if (anchored !== null) {
-      return finalize(anchored);
+    if (direct !== null) {
+      return finalize(direct);
     }
-    deletedCoveringStart =
-      deletedCoveringStart === null
-        ? covering.timeline_start
-        : Math.min(deletedCoveringStart, covering.timeline_start);
+    cutCoverings.push({ trackId, clip: covering });
   }
 
-  const searchBeforeSec = deletedCoveringStart ?? playheadSec;
   let bestPreceding: {
     prevClip: ClipRow;
     surviving: ClipRow;
@@ -352,7 +360,7 @@ export function anchoredPlayheadAfterProject(
 
   for (const trackId of trackIds) {
     for (const clip of prevTracks[trackId] ?? []) {
-      if (clip.timeline_end > searchBeforeSec + TIME_EPS_SEC) continue;
+      if (clip.timeline_end > playheadSec + TIME_EPS_SEC) continue;
       if (
         bestPreceding !== null &&
         clip.timeline_end <= bestPreceding.prevClip.timeline_end
@@ -366,11 +374,31 @@ export function anchoredPlayheadAfterProject(
     }
   }
 
-  if (deletedCoveringStart !== null) {
-    // `bestPreceding.surviving.timeline_end` is already in `next` coordinates; when no
-    // earlier clip survived, the first surviving clip in `next` (>= 0) is the next audio.
-    const afterFloor = bestPreceding ? bestPreceding.surviving.timeline_end : 0;
+  // Pass 2: every covering clip at `playheadSec` was cut or deleted. Jump forward to
+  // the earliest surviving audio after the cut across all tracks rather than rewinding
+  // into a silent hole or already-played clip; fall back to `afterFloor` only when no
+  // later surviving audio exists.
+  if (cutCoverings.length > 0) {
+    let afterFloor = bestPreceding ? bestPreceding.surviving.timeline_end : 0;
     let nextSurvivingStart: number | null = null;
+
+    for (const { trackId, clip } of cutCoverings) {
+      const { beforeEnd, afterStart } = cutBoundsFromCoveringClip(
+        clip,
+        nextTracks[trackId] ?? [],
+        playheadSec,
+      );
+      if (beforeEnd !== null && beforeEnd > afterFloor) {
+        afterFloor = beforeEnd;
+      }
+      if (
+        afterStart !== null &&
+        (nextSurvivingStart === null || afterStart < nextSurvivingStart)
+      ) {
+        nextSurvivingStart = afterStart;
+      }
+    }
+
     for (const trackId of trackIds) {
       for (const clip of nextTracks[trackId] ?? []) {
         if (clip.timeline_start < afterFloor - TIME_EPS_SEC) continue;
@@ -382,16 +410,15 @@ export function anchoredPlayheadAfterProject(
         }
       }
     }
-    if (nextSurvivingStart !== null) {
-      return finalize(nextSurvivingStart);
-    }
+
+    return finalize(nextSurvivingStart ?? afterFloor);
   }
 
   if (bestPreceding) {
-    const offset =
-      deletedCoveringStart !== null
-        ? 0
-        : Math.max(0, playheadSec - bestPreceding.prevClip.timeline_end);
+    const offset = Math.max(
+      0,
+      playheadSec - bestPreceding.prevClip.timeline_end,
+    );
     return finalize(bestPreceding.surviving.timeline_end + offset);
   }
 

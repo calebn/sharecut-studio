@@ -558,4 +558,273 @@ describe("anchoredPlayheadAfterProject", () => {
     });
     expect(anchoredPlayheadAfterProject(prev, shrunkDuration, 40)).toBe(18);
   });
+
+  it("keeps playhead on surviving peer dialogue when a single-track punch delete cuts one speaker", () => {
+    const prev = minimalProject({
+      tracks: [sampleTrack({ id: "alice" }), sampleTrack({ id: "bob" })],
+      timeline_duration_sec: 60,
+      clips: {
+        tracks: {
+          alice: [
+            clip({
+              id: "a1",
+              track_id: "alice",
+              source_id: "src-a",
+              recording_key: "rk-a",
+            }),
+          ],
+          bob: [
+            clip({
+              id: "b1",
+              track_id: "bob",
+              source_id: "src-b",
+              recording_key: "rk-b",
+            }),
+          ],
+        },
+        clip_count: 2,
+      },
+    });
+    const punchAlice = minimalProject({
+      tracks: [sampleTrack({ id: "alice" }), sampleTrack({ id: "bob" })],
+      timeline_duration_sec: 60,
+      clips: {
+        tracks: {
+          alice: [
+            clip({
+              id: "a1-a",
+              track_id: "alice",
+              source_id: "src-a",
+              recording_key: "rk-a",
+              source_start: 0,
+              source_end: 20,
+              timeline_start: 0,
+              timeline_end: 20,
+            }),
+            clip({
+              id: "a1-b",
+              track_id: "alice",
+              source_id: "src-a",
+              recording_key: "rk-a",
+              source_start: 30,
+              source_end: 60,
+              timeline_start: 30,
+              timeline_end: 60,
+            }),
+          ],
+          bob: prev.clips.tracks.bob!,
+        },
+        clip_count: 3,
+      },
+    });
+    const punchBob = minimalProject({
+      tracks: [sampleTrack({ id: "alice" }), sampleTrack({ id: "bob" })],
+      timeline_duration_sec: 60,
+      clips: {
+        tracks: {
+          alice: prev.clips.tracks.alice!,
+          bob: [
+            clip({
+              id: "b1-a",
+              track_id: "bob",
+              source_id: "src-b",
+              recording_key: "rk-b",
+              source_start: 0,
+              source_end: 20,
+              timeline_start: 0,
+              timeline_end: 20,
+            }),
+            clip({
+              id: "b1-b",
+              track_id: "bob",
+              source_id: "src-b",
+              recording_key: "rk-b",
+              source_start: 30,
+              source_end: 60,
+              timeline_start: 30,
+              timeline_end: 60,
+            }),
+          ],
+        },
+        clip_count: 3,
+      },
+    });
+
+    // Direct survival on the uncut speaker keeps playhead at 25s regardless of track order.
+    expect(anchoredPlayheadAfterProject(prev, punchAlice, 25)).toBeNull();
+    expect(anchoredPlayheadAfterProject(prev, punchBob, 25)).toBeNull();
+  });
+
+  it("jumps forward to the next clip across sources and peer tracks on tail lift cuts and non-ripple deletes", () => {
+    // 1. Lift/gap tail cut [20, 30) on c1 [0, 30) followed by different-source c2 [30, 60) -> jumps to 30, not 20.
+    const sameTrackPrev = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 60,
+      clips: {
+        tracks: {
+          host: [
+            clip({
+              id: "c1",
+              source_id: "src-1",
+              recording_key: "rk-1",
+              source_start: 0,
+              source_end: 30,
+              timeline_start: 0,
+              timeline_end: 30,
+            }),
+            clip({
+              id: "c2",
+              source_id: "src-2",
+              recording_key: "rk-2",
+              source_start: 0,
+              source_end: 30,
+              timeline_start: 30,
+              timeline_end: 60,
+            }),
+          ],
+        },
+        clip_count: 2,
+      },
+    });
+    const sameTrackNext = minimalProject({
+      tracks: [sampleTrack({ id: "host" })],
+      timeline_duration_sec: 60,
+      clips: {
+        tracks: {
+          host: [
+            clip({
+              id: "c1",
+              source_id: "src-1",
+              recording_key: "rk-1",
+              source_start: 0,
+              source_end: 20,
+              timeline_start: 0,
+              timeline_end: 20,
+            }),
+            sameTrackPrev.clips.tracks.host![1]!,
+          ],
+        },
+        clip_count: 2,
+      },
+    });
+    expect(anchoredPlayheadAfterProject(sameTrackPrev, sameTrackNext, 25)).toBe(
+      30,
+    );
+
+    // 2. Lift/gap tail cut [20, 30) on alice [0, 30) followed by peer bob [30, 60) -> jumps to 30, not 20.
+    const peerPrev = minimalProject({
+      tracks: [sampleTrack({ id: "alice" }), sampleTrack({ id: "bob" })],
+      timeline_duration_sec: 60,
+      clips: {
+        tracks: {
+          alice: [
+            clip({
+              id: "a1",
+              track_id: "alice",
+              source_id: "src-a",
+              recording_key: "rk-a",
+              source_start: 0,
+              source_end: 30,
+              timeline_start: 0,
+              timeline_end: 30,
+            }),
+          ],
+          bob: [
+            clip({
+              id: "b1",
+              track_id: "bob",
+              source_id: "src-b",
+              recording_key: "rk-b",
+              source_start: 0,
+              source_end: 30,
+              timeline_start: 30,
+              timeline_end: 60,
+            }),
+          ],
+        },
+        clip_count: 2,
+      },
+    });
+    const peerNext = minimalProject({
+      tracks: [sampleTrack({ id: "alice" }), sampleTrack({ id: "bob" })],
+      timeline_duration_sec: 60,
+      clips: {
+        tracks: {
+          alice: [
+            clip({
+              id: "a1",
+              track_id: "alice",
+              source_id: "src-a",
+              recording_key: "rk-a",
+              source_start: 0,
+              source_end: 20,
+              timeline_start: 0,
+              timeline_end: 20,
+            }),
+          ],
+          bob: peerPrev.clips.tracks.bob!,
+        },
+        clip_count: 2,
+      },
+    });
+    expect(anchoredPlayheadAfterProject(peerPrev, peerNext, 25)).toBe(30);
+
+    // 3. Non-ripple delete of alice a1 [10, 30) at 25s with peer bob b0 [15, 23) + b2 [32, 50)
+    // skips already-played b0 and jumps forward to b2 at 32s (never rewinding to 15s).
+    const deletePrev = minimalProject({
+      tracks: [sampleTrack({ id: "alice" }), sampleTrack({ id: "bob" })],
+      timeline_duration_sec: 50,
+      clips: {
+        tracks: {
+          alice: [
+            clip({
+              id: "a1",
+              track_id: "alice",
+              source_id: "src-a",
+              recording_key: "rk-a",
+              source_start: 0,
+              source_end: 20,
+              timeline_start: 10,
+              timeline_end: 30,
+            }),
+          ],
+          bob: [
+            clip({
+              id: "b0",
+              track_id: "bob",
+              source_id: "src-b0",
+              recording_key: "rk-b0",
+              source_start: 0,
+              source_end: 8,
+              timeline_start: 15,
+              timeline_end: 23,
+            }),
+            clip({
+              id: "b2",
+              track_id: "bob",
+              source_id: "src-b2",
+              recording_key: "rk-b2",
+              source_start: 0,
+              source_end: 18,
+              timeline_start: 32,
+              timeline_end: 50,
+            }),
+          ],
+        },
+        clip_count: 3,
+      },
+    });
+    const deleteNext = minimalProject({
+      tracks: [sampleTrack({ id: "alice" }), sampleTrack({ id: "bob" })],
+      timeline_duration_sec: 50,
+      clips: {
+        tracks: {
+          alice: [],
+          bob: deletePrev.clips.tracks.bob!,
+        },
+        clip_count: 2,
+      },
+    });
+    expect(anchoredPlayheadAfterProject(deletePrev, deleteNext, 25)).toBe(32);
+  });
 });

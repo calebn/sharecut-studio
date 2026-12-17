@@ -7,6 +7,7 @@ import { TIME_EPS_SEC } from "../types/limits.generated";
 import type { PipelineJobSnapshot } from "../types/pipeline";
 import type { ProjectView } from "../types/project";
 import { anchoredPlayheadAfterProject } from "../utils/playheadAnchor";
+import { toastCopy } from "../utils/toastCatalog";
 import { waveformViewState } from "../utils/waveformViewPref";
 import { sessionSecOf } from "../utils/zoom";
 import { afterCutAfterProject } from "./afterCutSlice";
@@ -77,8 +78,8 @@ function anchoredPlayheadPatch(
   state: Pick<DawStore, "isPlaying" | "sourcePreview" | "playheadSeekRevision">,
   nextProject: ProjectView | null,
   anchored: number | null,
-): Partial<DawStore> {
-  if (anchored === null) return {};
+): { patch: Partial<DawStore>; truncatedToEnd: boolean } {
+  if (anchored === null) return { patch: {}, truncatedToEnd: false };
   const rawDuration = nextProject?.timeline_duration_sec;
   const nextDuration =
     typeof rawDuration === "number" && Number.isFinite(rawDuration)
@@ -90,9 +91,12 @@ function anchoredPlayheadPatch(
     state.isPlaying &&
     !state.sourcePreview;
   return {
-    playheadSec: anchored,
-    playheadSeekRevision: state.playheadSeekRevision + 1,
-    ...(truncatedToEnd ? { isPlaying: false } : {}),
+    patch: {
+      playheadSec: anchored,
+      playheadSeekRevision: state.playheadSeekRevision + 1,
+      ...(truncatedToEnd ? { isPlaying: false } : {}),
+    },
+    truncatedToEnd,
   };
 }
 
@@ -120,6 +124,7 @@ export const createProjectSlice: StateCreator<
     reviewPeaks: [] as readonly number[],
     projectEditBasis: () => get().historyPreviewLive ?? get().project,
     setProject: (project) => {
+      let truncatedToEnd = false;
       set((state) => {
         if (state.historyPreviewLive !== null) {
           return state.historyPreviewLive === project
@@ -139,16 +144,21 @@ export const createProjectSlice: StateCreator<
                 state.playheadSec,
               )
             : null;
+        const anchoredResult = anchoredPlayheadPatch(state, project, anchored);
+        truncatedToEnd = anchoredResult.truncatedToEnd;
         return {
           project,
           afterCut,
-          ...anchoredPlayheadPatch(state, project, anchored),
+          ...anchoredResult.patch,
           ...chapterFollowPatch(state, project),
           ...transcriptSelectionFollowPatch(state, project),
           ...appliedMuteFollowPatch(state, project),
           ...zoomReclampPatch(state, sessionSecOf({ project })),
         };
       });
+      if (truncatedToEnd) {
+        get().announceStatus(toastCopy("playback.pausedEpisodeChanged"));
+      }
     },
     setGuestMode: (guestMode: string | null) => set({ guestMode }),
     setReviewPeaks: (reviewPeaks) =>
@@ -200,6 +210,9 @@ export const createProjectSlice: StateCreator<
               prev.playheadSec,
             )
           : null;
+      const anchoredResult = samePath
+        ? anchoredPlayheadPatch(prev, initialProject, anchored)
+        : { patch: {}, truncatedToEnd: false };
       set({
         projectPath,
         projectEpoch: samePath ? prev.projectEpoch : prev.projectEpoch + 1,
@@ -216,7 +229,7 @@ export const createProjectSlice: StateCreator<
         ...(samePath
           ? {
               ...flipPatch,
-              ...anchoredPlayheadPatch(prev, initialProject, anchored),
+              ...anchoredResult.patch,
               ...chapterFollowPatch(prev, initialProject),
               ...transcriptSelectionFollowPatch(prev, initialProject),
               ...appliedMuteFollowPatch(prev, initialProject),
@@ -243,6 +256,9 @@ export const createProjectSlice: StateCreator<
             }),
         ...zoomReclampPatch(prev, sessionSecOf({ project: initialProject })),
       });
+      if (anchoredResult.truncatedToEnd) {
+        get().announceStatus(toastCopy("playback.pausedEpisodeChanged"));
+      }
     },
   };
 };
