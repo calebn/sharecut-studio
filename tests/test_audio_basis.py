@@ -184,6 +184,11 @@ def test_an_audible_change_flips_the_basis_and_undo_restores_it(
     assert _basis(saved) == before
 
 
+def test_the_premix_peak_ceiling_moves_the_basis(project: EpisodeProject) -> None:
+    louder = {**DEFAULTS, "mix": {"premix_peak_ceiling_db": -3.0}}
+    assert audio_basis(project, defaults=louder) != _basis(project)
+
+
 def test_the_stable_payload_has_no_render_rev_edit_ids_or_paths(project: EpisodeProject) -> None:
     project.edit_decisions.append(
         EditDecision(

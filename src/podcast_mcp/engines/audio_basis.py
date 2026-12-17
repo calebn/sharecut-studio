@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from podcast_mcp.config.defaults import EffectiveConfig
+from podcast_mcp.config.defaults import EffectiveConfig, mix_peak_ceiling_db
 from podcast_mcp.engines.audio_identity import media_content_digest
 from podcast_mcp.engines.play_audit import mix_gains, track_audio_payload
 from podcast_mcp.models import EpisodeProject
@@ -14,7 +14,7 @@ __all__ = ["audio_basis", "media_content_digest"]
 
 
 def audio_basis(project: EpisodeProject, *, defaults: EffectiveConfig) -> str:
-    """Digest of every audible track's stable payload plus the mix gains and mutes.
+    """Digest of every audible track's stable payload plus the mix gains, mutes and premix peak ceiling.
 
     Unlike a render hash it omits the render and mix revisions and every file stamp and
     absolute path, so a copy, a touch, a moved folder or an app update keep it. Chapters
@@ -22,6 +22,7 @@ def audio_basis(project: EpisodeProject, *, defaults: EffectiveConfig) -> str:
     """
     gains = mix_gains(project)
     payload = {
+        "peak_ceiling_db": round(mix_peak_ceiling_db(defaults=defaults), 2),
         "gains": sorted((track_id, round(gain, 4)) for track_id, gain in gains.items()),
         "tracks": {
             track_id: track_audio_payload(project, track_id, defaults=defaults, stable=True)
