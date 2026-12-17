@@ -63,6 +63,7 @@ export function roleOf(row: HostShareRow): ShareRole {
 /** Follows latest or Frozen, the MCP, and the dates, as one line. */
 export function reviewMeta(row: HostShareRow): string {
   const parts: string[] = [];
+  if (row.paused) parts.push("Updates paused");
   if (row.review_version_label) {
     parts.push(
       row.follow_latest
@@ -309,6 +310,7 @@ export type ShareOptions = {
   busy: boolean;
   creatingReview?: boolean;
   listenAction?: "making" | "updating" | null;
+  pausingToken?: string | null;
   recovery: ShareCreateRecovery;
   /** The choices of the create that needs Refresh mix. */
   refreshFor: { choices: ShareChoices; listen: boolean } | null;
@@ -349,6 +351,7 @@ export type ShareOptions = {
   ) => void;
   /** `false` when the press was ignored (an earlier end's Undo is still open). `focus` is where Undo returns focus. */
   onStop: (token: string, focus?: () => HTMLElement | null) => boolean | void;
+  onPause?: (token: string, paused: boolean) => boolean | void;
   onUpdateListen?: (
     token: string,
     options?: { openBench?: boolean; focusReturn?: () => HTMLElement | null },

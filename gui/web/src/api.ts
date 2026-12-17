@@ -401,6 +401,7 @@ export {
   loadHostRecordSessions,
   loadHostRecordState,
   mintRecordRecoveryLink,
+  pauseHostShare,
   postHostRecordCommand,
   replaceHostRecordInvite,
   restoreHostRoom,

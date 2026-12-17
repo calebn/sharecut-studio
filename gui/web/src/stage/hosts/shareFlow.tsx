@@ -49,7 +49,8 @@ import { useStableCallback } from "../../utils/useStableCallback";
 import {
   dismissShareUndoToast,
   focusCopyIfOnTrigger,
-  performListenUpdate,
+  useSharePauseAction,
+  useUpdateListenAction,
 } from "./listenLinkFlow";
 import {
   ANOTHER_CHANGE,
@@ -1039,40 +1040,35 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
     [end],
   );
 
-  const updateListen = useCallback(
-    (
-      token: string,
-      options?: { openBench?: boolean; focusReturn?: () => HTMLElement | null },
-    ) => {
-      const scope = scopeNow();
-      const owner = begin(scope, "visit");
-      if (!owner) return false;
-      setListenAction("updating");
-      const pressedEl =
-        typeof document !== "undefined" ? document.activeElement : null;
-      void performListenUpdate({
-        projectPath: scope.projectPath,
-        token,
-        scope,
-        isSameProject,
-        isCurrent,
-        openBench: options?.openBench,
-        pressedEl,
-        focusReturn: options?.focusReturn,
-        load,
-        announceEnded,
-        setError,
-      }).finally(() => finish(owner));
-      return true;
-    },
-    [announceEnded, begin, finish, isCurrent, isSameProject, load, scopeNow],
-  );
+  const updateListen = useUpdateListenAction({
+    scopeNow,
+    begin: begin as never,
+    finish: finish as never,
+    setListenAction,
+    isSameProject,
+    isCurrent,
+    load,
+    announceEnded,
+    setError,
+  });
 
   const endRoom = useCallback(
     (sessionId: string, focus?: () => HTMLElement | null) =>
       end({ kind: "room", sessionId }, focus),
     [end],
   );
+
+  const { pausingToken, pause } = useSharePauseAction({
+    resetKey: `${projectPath ?? ""}:${projectEpoch}:${String(onDeliver)}`,
+    rows: currentRows,
+    scopeNow,
+    begin: begin as never,
+    finish: finish as never,
+    isCurrent,
+    load,
+    announce,
+    setError,
+  });
 
   const value = useMemo<ShareFlow>(
     () => ({
@@ -1084,6 +1080,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       busy,
       creatingReview,
       listenAction,
+      pausingToken,
       recovery,
       refreshFor,
       error,
@@ -1100,6 +1097,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       copy,
       share: shareUrl,
       stop,
+      pause,
       updateListen,
       createRecord,
       replaceInvite,
@@ -1114,6 +1112,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       busy,
       creatingReview,
       listenAction,
+      pausingToken,
       recovery,
       refreshFor,
       error,
@@ -1130,6 +1129,7 @@ export function ShareFlowProvider({ children }: { children: ReactNode }) {
       copy,
       shareUrl,
       stop,
+      pause,
       updateListen,
       createRecord,
       replaceInvite,

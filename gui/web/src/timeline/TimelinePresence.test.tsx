@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { memo } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { execute } from "../commands/execute";
+import { rememberFrozenReview, rememberSharingPaused } from "../frozenReview";
 import { resetTouchSeenForTests } from "../hooks/useTouchCapable";
 import {
   resetServerClock,
@@ -963,6 +964,44 @@ describe("TimelinePresence", () => {
       unmount();
       expect(covered()).toEqual([]);
     });
+  });
+
+  it("renders Being edited only when unpinned and live, suppressing on frozen or paused shares", () => {
+    const hostEditing = remote("host-1", {
+      meta: {
+        display_name: "Host",
+        editing: {
+          start_sec: 2,
+          end_sec: 6,
+          track_id: "host",
+          label: "Being edited",
+        },
+      },
+    });
+    seed([hostEditing]);
+    const token = "calm-test-link";
+    useDawStore.setState({
+      projectPath: `share:${token}`,
+      frozenReview: false,
+    });
+    rememberFrozenReview(token, false);
+    rememberSharingPaused(token, false);
+
+    const { container, rerender } = render(<Host />);
+    expect(container.querySelectorAll(".sys-presence-editing")).toHaveLength(1);
+    expect(container.textContent).toContain("Being edited");
+
+    act(() => rememberSharingPaused(token, true));
+    rerender(<Host />);
+    expect(container.querySelectorAll(".sys-presence-editing")).toHaveLength(0);
+
+    act(() => {
+      rememberSharingPaused(token, false);
+      useDawStore.setState({ frozenReview: true });
+    });
+    rerender(<Host />);
+    expect(container.querySelectorAll(".sys-presence-editing")).toHaveLength(0);
+    act(() => rememberSharingPaused(token, false));
   });
 
   it("has no axe violations", async () => {

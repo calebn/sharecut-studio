@@ -518,4 +518,88 @@ describe("usePresencePublisher", () => {
     const meta = last(sent).meta as { transport: unknown };
     expect(meta.transport).toMatchObject({ playing: true, rate: 1 });
   });
+
+  it("publishes editing region for host selection and clears on idle, blur, or guest mode", () => {
+    vi.useFakeTimers();
+    const sent: Record<string, unknown>[] = [];
+    renderHook(() => usePresencePublisher((f) => sent.push(f), "Host"));
+
+    act(() =>
+      useDawStore.setState({
+        guestMode: null,
+        selection: {
+          kind: "range",
+          target: {
+            kind: "exact_range",
+            intervals: [{ start: 2, end: 6 }],
+            track_ids: ["host"],
+            clips: [],
+            media_seals: {},
+          },
+        },
+      }),
+    );
+    const active = sent.at(-1)?.meta as {
+      editing?: { start_sec: number; end_sec: number; label?: string } | null;
+    };
+    expect(active.editing).toEqual({
+      start_sec: 2,
+      end_sec: 6,
+      track_id: "host",
+      label: "Being edited",
+    });
+
+    // Blur immediately clears editing
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    expect((sent.at(-1)?.meta as { editing?: unknown }).editing).toBeNull();
+
+    // Selecting again publishes, then clears after idle timeout
+    act(() =>
+      useDawStore.setState({
+        selection: {
+          kind: "range",
+          target: {
+            kind: "exact_range",
+            intervals: [{ start: 3, end: 5 }],
+            track_ids: ["host"],
+            clips: [],
+            media_seals: {},
+          },
+        },
+      }),
+    );
+    expect(
+      (sent.at(-1)?.meta as { editing?: { start_sec: number } }).editing
+        ?.start_sec,
+    ).toBe(3);
+
+    act(() => {
+      vi.advanceTimersByTime(15_000);
+    });
+    expect((sent.at(-1)?.meta as { editing?: unknown }).editing).toBeNull();
+
+    // Guest mode never publishes editing region
+    const guestSent: Record<string, unknown>[] = [];
+    act(() =>
+      useDawStore.setState({
+        guestMode: "editor",
+        selection: {
+          kind: "range",
+          target: {
+            kind: "exact_range",
+            intervals: [{ start: 1, end: 4 }],
+            track_ids: ["host"],
+            clips: [],
+            media_seals: {},
+          },
+        },
+      }),
+    );
+    renderHook(() => usePresencePublisher((f) => guestSent.push(f), "Guest"));
+    expect(
+      guestSent.every((f) => (f.meta as { editing?: unknown }).editing == null),
+    ).toBe(true);
+  });
 });

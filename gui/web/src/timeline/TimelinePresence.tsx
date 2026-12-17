@@ -6,8 +6,10 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { execute } from "../commands/execute";
+import { isSharingPausedKey, onSharingPausedChange } from "../frozenReview";
 import { useTouchCapable } from "../hooks/useTouchCapable";
 import {
   isObservingClient,
@@ -29,7 +31,11 @@ import { usePresenceViewer } from "../presence/usePresenceViewer";
 import { useStableList } from "../presence/useStableList";
 import { useDawStore } from "../state/dawStore";
 import { laneRows } from "../system/laneMath";
-import { Presence, type PresenceSelection } from "../system/Presence";
+import {
+  Presence,
+  type PresenceEditingRegionBox,
+  type PresenceSelection,
+} from "../system/Presence";
 import {
   coveredTicks,
   presenceFlags,
@@ -43,7 +49,10 @@ import type { SessionClient } from "../types/session";
 import { RULER_HEIGHT } from "../utils/layout";
 import { roleBubbleUp } from "../utils/roleBubble";
 import { useStableCallback } from "../utils/useStableCallback";
-import { presenceSelections } from "./presenceSelections";
+import {
+  presenceEditingRegions,
+  presenceSelections,
+} from "./presenceSelections";
 import { usePresenceGroup } from "./usePresenceGroup";
 import { useRulerWindow } from "./useRulerWindow";
 
@@ -75,6 +84,17 @@ const sameSelection = (a: PresenceSelection, b: PresenceSelection) =>
   Object.is(a.start, b.start) &&
   Object.is(a.end, b.end) &&
   a.colorIndex === b.colorIndex;
+const editingRegionKey = (region: PresenceEditingRegionBox) => region.id;
+const sameEditingRegion = (
+  a: PresenceEditingRegionBox,
+  b: PresenceEditingRegionBox,
+) =>
+  a.personId === b.personId &&
+  a.laneId === b.laneId &&
+  Object.is(a.start, b.start) &&
+  Object.is(a.end, b.end) &&
+  a.colorIndex === b.colorIndex &&
+  a.label === b.label;
 
 /**
  * Announces remote departures. A join is not spoken: the host is already there
@@ -180,6 +200,13 @@ export const TimelinePresence = memo(function TimelinePresence({
   const identities = useDawStore(selectPersonIdentities);
   const localClientId = useDawStore((s) => s.localClientId);
   const project = useDawStore((s) => s.project);
+  const projectPath = useDawStore((s) => s.projectPath);
+  const frozenReview = useDawStore((s) => s.frozenReview);
+  const sharingPaused = useSyncExternalStore(
+    onSharingPausedChange,
+    () => isSharingPausedKey(projectPath),
+    () => false,
+  );
   const { others } = useLivePresenceClients(clients, localClientId);
   usePresenceAnnouncer(others);
 
@@ -231,6 +258,18 @@ export const TimelinePresence = memo(function TimelinePresence({
     [others, selectionProject, zoomPxPerSec],
   );
   const selections = useStableList(nextSelections, selectionKey, sameSelection);
+  const nextEditingRegions = useMemo(
+    () =>
+      frozenReview || sharingPaused
+        ? []
+        : presenceEditingRegions(others, selectionProject, zoomPxPerSec),
+    [frozenReview, sharingPaused, others, selectionProject, zoomPxPerSec],
+  );
+  const editingRegions = useStableList(
+    nextEditingRegions,
+    editingRegionKey,
+    sameEditingRegion,
+  );
   const tracks = project?.tracks ?? NO_TRACKS;
   const host = useRef<HTMLDivElement>(null);
   const rem = useRem(host);
@@ -309,6 +348,7 @@ export const TimelinePresence = memo(function TimelinePresence({
       <Presence
         flags={flags}
         selections={selections}
+        editingRegions={editingRegions}
         rows={rows}
         followed={followingClientId}
         start={start}

@@ -223,12 +223,29 @@ class PresenceUi(BaseModel):
         return [s[:64] for s in v if isinstance(s, str) and s]
 
 
+class PresenceEditingRegion(BaseModel):
+    """Active edit range/region published while the host edits or holds a live selection."""
+
+    model_config = ConfigDict(extra="ignore")
+    start_sec: PresenceSec
+    end_sec: PresenceSec
+    track_id: str | None = Field(default=None, max_length=64)
+    label: str | None = Field(default=None, max_length=64)
+
+    @model_validator(mode="after")
+    def _range_order(self) -> PresenceEditingRegion:
+        if self.end_sec < self.start_sec:
+            raise ValueError("editing region end_sec must be >= start_sec")
+        return self
+
+
 class PresenceMeta(BaseModel):
     model_config = ConfigDict(extra="ignore")
     display_name: str | None = Field(default=None, max_length=_MAX_DISPLAY_NAME)
     color_index: int | None = Field(default=None, ge=0, le=7)
     cursor: PresenceCursor | None = None
     selection: PresenceSelection | None = None
+    editing: PresenceEditingRegion | None = None
     viewport: PresenceViewport | None = None
     transport: PresenceTransport | None = None
     following: str | None = Field(default=None, max_length=64)

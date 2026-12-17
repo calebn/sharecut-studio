@@ -106,18 +106,21 @@ export function useHeaderProps(): Omit<
     setRoleBubbleUp(hintShown && !sharedAudioUnavailable);
     return () => setRoleBubbleUp(false);
   }, [hintShown, sharedAudioUnavailable]);
+  const sharingPaused = version?.sharingPaused === true;
   const guest: AppHeaderProps["guest"] = host
     ? undefined
     : {
         version: version?.label ?? "Shared link",
         followsLatest: version?.followsLatest,
-        update: version?.changed
-          ? {
-              id: version.versionId,
-              label: version.label,
-              onListen: reloadPage,
-            }
-          : undefined,
+        sharingPaused,
+        update:
+          version?.changed && !sharingPaused
+            ? {
+                id: version.versionId,
+                label: version.label,
+                onListen: reloadPage,
+              }
+            : undefined,
         role: showRole ? role : undefined,
         compact: shell === "phone",
         hint: showRole

@@ -15,6 +15,10 @@ export type ReviewVersion = {
   followsLatest: boolean;
   /** A following link now plays a version other than the one this page loaded on. */
   changed: boolean;
+  /** Whether the host temporarily paused live updates on this link. */
+  sharingPaused?: boolean;
+  /** ISO timestamp when live updates were paused, when present. */
+  pausedAt?: string | null;
 };
 
 /**
@@ -60,6 +64,8 @@ export function useReviewVersion(): ReviewVersion | null {
           label: next.label,
           followsLatest: next.followsLatest,
           changed: next.followsLatest && next.versionId !== baseline.current.id,
+          sharingPaused: next.sharingPaused,
+          pausedAt: next.pausedAt,
         });
       },
       () => {

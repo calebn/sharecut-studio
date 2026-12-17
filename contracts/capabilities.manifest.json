@@ -198,6 +198,7 @@
           "seek_session_tool",
           "set_active_review_version_tool",
           "set_comment_action_done_tool",
+          "set_review_share_paused_tool",
           "set_session_mode_tool",
           "set_session_playing_tool",
           "set_session_region_tool",
@@ -3648,6 +3649,7 @@
           "set_active_review_version_tool",
           "create_review_share_tool",
           "update_listen_link_tool",
+          "set_review_share_paused_tool",
           "revoke_record_room_tool",
           "review_approval_status_tool",
           "clear_review_approval_tool"

@@ -8,6 +8,7 @@ import type { DawStore } from "../state/types";
 import type { PresenceCursor } from "../types/session";
 import { timelineTimeViewportWidth } from "../utils/timelineViewport";
 import { useStableCallback } from "../utils/useStableCallback";
+import { selectionToEditingRegion } from "./editingRegion";
 import { setPresenceCursorSink, zoomScrollToViewport } from "./followSync";
 import {
   type PreviewTransportRequest,
@@ -18,6 +19,7 @@ import { createPresenceThrottle, type PresenceSend } from "./publisher";
 type PresenceThrottle = ReturnType<typeof createPresenceThrottle>;
 
 const KEEPALIVE_MS = 10_000;
+const EDITING_IDLE_MS = 15_000;
 const PRESENCE_MIN_RATE = 0.5;
 const PRESENCE_MAX_RATE = 4;
 
@@ -162,8 +164,37 @@ export function usePresencePublisher(
         writeTransport(s, immediate, seek);
       }
     };
+    let editingIdleTimer: number | null = null;
+    const clearEditingIdle = () => {
+      if (editingIdleTimer !== null) {
+        window.clearTimeout(editingIdleTimer);
+        editingIdleTimer = null;
+      }
+    };
+    const clearEditing = (immediate = false) => {
+      clearEditingIdle();
+      push({ editing: null }, immediate);
+    };
+    const publishEditing = (s: DawStore) => {
+      if (s.guestMode || s.followingClientId) {
+        clearEditing();
+        return;
+      }
+      const region = selectionToEditingRegion(s.selection, s.project);
+      if (region === null) {
+        clearEditing();
+        return;
+      }
+      clearEditingIdle();
+      push({ editing: region });
+      editingIdleTimer = window.setTimeout(() => {
+        editingIdleTimer = null;
+        if (mounted) push({ editing: null });
+      }, EDITING_IDLE_MS);
+    };
     const publishSelection = (s: DawStore) => {
       push({ selection: selectionToWire(s.selection, s.project?.envelopes) });
+      publishEditing(s);
     };
     const publishViewport = (s: DawStore) => {
       if (s.followingClientId) {
@@ -207,6 +238,13 @@ export function usePresencePublisher(
     publishViewport(initial);
     publishUi(initial);
 
+    const onBlur = () => clearEditing(true);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") clearEditing(true);
+    };
+    window.addEventListener("blur", onBlur);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
     const playbackTimer = window.setInterval(() => {
       const s = useDawStore.getState();
       if (s.isPlaying) publishTransport(s);
@@ -215,6 +253,7 @@ export function usePresencePublisher(
       const followChanged = s.followingClientId !== prev.followingClientId;
       if (followChanged) {
         publishFollowing(s);
+        publishEditing(s);
       }
       if (
         followChanged ||
@@ -245,6 +284,9 @@ export function usePresencePublisher(
     });
     return () => {
       mounted = false;
+      clearEditingIdle();
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       unsubscribe();
       window.clearInterval(playbackTimer);
     };

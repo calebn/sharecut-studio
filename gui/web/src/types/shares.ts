@@ -51,6 +51,8 @@ export type HostShareRow = {
   review_version_label?: string | null;
   follow_latest?: boolean;
   deliver_listen?: boolean;
+  paused?: boolean;
+  paused_at?: string | null;
   tracked?: boolean;
   older?: boolean;
   created_at?: string;

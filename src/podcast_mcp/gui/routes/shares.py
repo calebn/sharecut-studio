@@ -29,6 +29,7 @@ from podcast_mcp.gui.schemas import (
     RoomRestoreResponse,
     RoomRevokeResponse,
     ShareCreateRequest,
+    SharePauseRequest,
     ShareRestoreRequest,
     ShareRestoreResponse,
     ShareRevokeRequest,
@@ -43,6 +44,7 @@ from podcast_mcp.services.collaboration import (
     RecordStaleLinksError,
     RestoreWindowClosedError,
     ShareExpiredError,
+    SharePauseNotLiveError,
     ShareService,
     share_public_origin,
     validate_listen_create_options,
@@ -85,6 +87,8 @@ def _listen_error(exc: CodedError | CodedValueError | ValueError) -> HTTPExcepti
         "listen_conflicts",
         "not_listen_link",
         "frozen_review_view_unavailable",
+        "share_pause_not_live",
+        "paused_review_view_unavailable",
     }:
         return coded_http_error(409, str(exc), code=str(code))
     return coded_exception_error(400, exc, code=str(code or "share_create_invalid"))
@@ -208,6 +212,29 @@ def restore_host_share(
     except KeyError as exc:
         raise coded_exception_error(404, exc, code="share_not_found") from exc
     return ShareRestoreResponse(restored=out["restored"], token=out["token"])
+
+
+@router.post(
+    "/api/shares/{share_token}/pause",
+    response_model=HostShareResponse,
+    response_model_exclude_unset=True,
+)
+def set_host_share_paused(
+    share_token: str,
+    body: SharePauseRequest,
+    request: Request,
+) -> dict[str, Any]:
+    """Pause or resume live updates for one unpinned review share link."""
+    project_path = resolve_project(body.path, request)
+    ws = ProjectWorkspace.open(project_path)
+    origin = _origin(request)
+    try:
+        share = ShareService(ws).set_paused(share_token, paused=body.paused, public_base_url=origin)
+    except KeyError as exc:
+        raise coded_exception_error(404, exc, code="share_not_found") from exc
+    except (SharePauseNotLiveError, CodedValueError, CodedError) as exc:
+        raise _listen_error(exc) from exc
+    return {"share": share}
 
 
 @router.post(

@@ -1529,6 +1529,8 @@ export interface HostShareRowResponse {
   require_sign_in?: boolean | null;
   follow_latest?: boolean | null;
   deliver_listen?: boolean | null;
+  paused?: boolean | null;
+  paused_at?: string | null;
   tracked?: boolean;
   older?: boolean;
   created_at?: string | null;
@@ -2756,6 +2758,8 @@ export interface ReviewProjectViewResponse {
   review_version: GuestReviewVersionResponse;
   frozen_review_view: boolean;
   link_follows_latest: boolean;
+  sharing_paused?: boolean;
+  paused_at?: string | null;
   newer_version?: GuestNewerVersionResponse | null;
   comments: Array<TimelineComment>;
   tracks: Array<TrackView>;
@@ -3959,6 +3963,7 @@ export interface ApiRouteResponses {
   readonly "POST /api/shares/rooms/{session_id}/revoke": RoomRevokeResponse;
   readonly "POST /api/shares/{share_token}/listen-undo": HostListenUndoResponse;
   readonly "POST /api/shares/{share_token}/listen-update": HostListenUpdateResponse;
+  readonly "POST /api/shares/{share_token}/pause": HostShareResponse;
   readonly "POST /api/shares/{share_token}/restore": ShareRestoreResponse;
   readonly "POST /api/shares/{share_token}/revoke": ShareRevokeResponse;
   readonly "POST /api/speaker/move-lane-span": SpeakerMoveLaneSpanResponse;

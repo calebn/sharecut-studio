@@ -28,6 +28,7 @@ from podcast_mcp.models.history import HISTORY_ROOT_ID, StepOwners
 from podcast_mcp.project.io import EPISODE_PROJECT_FILENAME, adopt_retired_entry_file, open_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import listen_link as _ll
+from podcast_mcp.services.collaboration import share_pause as _sp
 from podcast_mcp.services.collaboration import share_pending
 from podcast_mcp.services.collaboration import share_results as _sr
 from podcast_mcp.services.collaboration.frozen_view import (
@@ -1166,6 +1167,11 @@ class ShareService:
         parked, rows = self._token_state(token)
         return parked, rows, _is_review_token(token, parked, rows)
 
+    def set_paused(
+        self, token: str, *, paused: bool, public_base_url: str | None = None
+    ) -> _sr.PresentedShare:
+        return _sp.set_share_paused(self.ws, token, paused=paused, public_base_url=public_base_url)
+
     def sweep_pending(self, *, now: datetime | None = None) -> int:
         return share_pending.sweep(self.ws, now=now)
 
@@ -1210,6 +1216,7 @@ class ShareService:
                     version_id = self._served_version_id(row) or None
                     break
             if _ll.revoke_tracked_group(self.ws.project, token, rows, revoke_fn=revoke_share):
+                _sp.cleanup_revoked_snapshot(self.ws.project, token, rows)
                 if kind == SHARE_KIND_REVIEW:
                     share_pending.delete_review_effects(self.ws, [version_id or ""])
                 elif kind == SHARE_KIND_RECORD and is_live_record_role(role):
@@ -1369,10 +1376,10 @@ def open_resolved_share_workspace(
     ws = workspace_from_share_row(row, author=share_author(row))
     recorded = vid = str(row.get("review_version_id") or "")
     if vid and row.get("follow_latest"):
-        # A follow-latest link serves the active version; downstream readers of
-        # row["review_version_id"] then follow it without knowing about links (#1763).
+        # A follow-latest link serves the active version unless paused (#1763, #5990).
         vid = effective_review_version_id(ws.project, row)
-        row = {**row, "review_version_id": vid}
+        row = _sp.apply_paused_version_to_row({**row, "review_version_id": vid}, ws)
+        vid = str(row.get("review_version_id") or "")
     if vid:
         try:
             get_version(ws.project, vid)
@@ -1399,6 +1406,7 @@ def require_share_edit(token: str) -> tuple[Mapping[str, Any], ProjectWorkspace]
     row = lookup_share(token, kind=SHARE_KIND_REVIEW)
     if not edit_commands_allowed(row.get("capabilities")):
         raise CodedPermissionError("share does not allow edit", code="share_capability_required")
+    _sp.refuse_if_paused(row, "Editing")
     return open_resolved_share_workspace(row)
 
 
@@ -1705,7 +1713,7 @@ def _is_guest_client_id(client_id: Any) -> bool:
     return isinstance(client_id, str) and client_id.startswith(GUEST_CLIENT_ID_PREFIX)
 
 
-_FROZEN_STRIPPED_META_KEYS = ("selection", "transport")
+_FROZEN_STRIPPED_META_KEYS = ("selection", "transport", "editing")
 
 
 def _strip_live_presence_meta(meta: Mapping[str, Any]) -> Mapping[str, Any]:
@@ -1869,7 +1877,7 @@ def share_project_view(token: str) -> _sr.ShareProjectView:
     if frozen is not None:
         duration = float(frozen["view"]["timeline_duration_sec"])
     caps = list(row.get("capabilities") or [])
-    return {
+    out: dict[str, Any] = {
         "mode": "review",
         "guest_mode": guest_mode(caps),
         "reads_transcript_words": guest_words(caps) is not GuestWords.NONE,
@@ -1885,6 +1893,7 @@ def share_project_view(token: str) -> _sr.ShareProjectView:
         "tracks": [],
         "capabilities": caps,
     }
+    return cast(_sr.ShareProjectView, _sp.apply_pause_to_project_view(row, ws, out, frozen=frozen))
 
 
 def share_daw_project_view(token: str, *, phase: str | None = None) -> Mapping[str, Any]:
@@ -1893,7 +1902,7 @@ def share_daw_project_view(token: str, *, phase: str | None = None) -> Mapping[s
 
     row, ws = require_share_cap(token, CAP_VIEW)
     projection = parse_view_projection(phase)
-    frozen = frozen_snapshot_for(row, ws)
+    frozen = _sp.snapshot_for_share(row, ws)
     if frozen is not None:
         dumped, owners = _frozen_project_view(ws, frozen, projection)
     else:
@@ -1941,7 +1950,7 @@ def frozen_guest_document_state(
     history head, so command sequencing and new comments work); the project or patch is
     the published one.
     """
-    frozen = frozen_snapshot_for(row, ws)
+    frozen = _sp.snapshot_for_share(row, ws)
     if frozen is None:
         return svc.guest_document_state(projection=projection)
     state = svc.guest_document_state(projection=ViewProjection.COMMENTS.value)
@@ -2079,6 +2088,8 @@ def share_proxy_manifest(token: str, *, loopback_page: bool = False) -> Mapping[
     if not has_capability(row.get("capabilities"), CAP_PLAY):
         raise CodedPermissionError("share does not allow play", code="share_capability_required")
     refuse_if_frozen(row, ws, "Live stem proxies")
+    if (paused_manifest := _sp.paused_proxy_manifest_for(row, ws, token=token)) is not None:
+        return paused_manifest
     generation = ensure_proxy_manifest(ws)
     urls = {}
     with ws.transaction() as project:
@@ -2137,6 +2148,7 @@ def share_proxy_chunk_path(
     if not has_capability(row.get("capabilities"), CAP_PLAY):
         raise CodedPermissionError("share does not allow play", code="share_capability_required")
     refuse_if_frozen(row, ws, "Live stem proxies")
+    _sp.require_paused_proxy_chunk_allowed(row, ws, track_id, proxy_hash)
     return accepted_proxy_chunk_path(ws, track_id, chunk_idx, expected_hash=proxy_hash)
 
 
@@ -2146,6 +2158,7 @@ def share_selected_range_audio(token: str, target: ExactRangeTarget) -> Path:
 
     row, ws = require_share_cap(token, CAP_VIEW)
     refuse_if_frozen(row, ws, "Playing a selected range")
+    _sp.refuse_if_paused(row, "Playing a selected range")
     mix = share_daw_audio_path(token, kind="premix")
     defaults = ws.effective_config()
     with ws.transaction() as project:
@@ -2180,10 +2193,11 @@ def share_daw_audio_path(
     if kind_norm == "review":
         vid = _resolve_requested_version_id(row, requested_version_id)
         return version_audio_path(ws.project, vid)
-    if frozen_snapshot_for(row, ws) is not None:
-        # The published mix plays the published timeline; live stems and processed audio do not.
+    if _sp.snapshot_for_share(row, ws) is not None:
+        # Frozen/paused snapshots hold the timeline at snapshot time; live stems do not.
         if kind_norm != "premix":
             refuse_if_frozen(row, ws, "Live stem audio")
+            _sp.refuse_if_paused(row, "Live stem audio")
         vid = _resolve_requested_version_id(row, requested_version_id)
         return version_audio_path(ws.project, vid)
     if kind_norm in ("stem", "processed") and track_id:
@@ -2203,6 +2217,7 @@ def _require_pending_preview_caps(token: str) -> tuple[Mapping[str, Any], Projec
     if not has_capability(row.get("capabilities"), CAP_VIEW):
         raise CodedPermissionError("share does not allow view", code="share_capability_required")
     refuse_if_frozen(row, ws, "Previewing live audio")
+    _sp.refuse_if_paused(row, "Previewing live audio")
     return row, ws
 
 
@@ -2591,20 +2606,8 @@ def share_audition_context_image(
         src = track_diagnostics_audio_path(ws.project, track_id)
         duration = end - start
         eng = FFmpegEngine()
-        if image_kind == "wave":
-            render_atomic(
-                dest,
-                lambda tmp: eng.render_showwavespic(
-                    src, tmp, start_sec=start, duration_sec=duration
-                ),
-            )
-        else:
-            render_atomic(
-                dest,
-                lambda tmp: eng.render_spectrogram(
-                    src, tmp, start_sec=start, duration_sec=duration
-                ),
-            )
+        fn = eng.render_showwavespic if image_kind == "wave" else eng.render_spectrogram
+        render_atomic(dest, lambda tmp: fn(src, tmp, start_sec=start, duration_sec=duration))
         resolved = _require_under_artifacts(ws.project, dest)
         if not resolved.is_file():
             raise CodedFileNotFoundError("diagnostic image not found", code="image_not_found")

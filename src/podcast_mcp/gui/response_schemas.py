@@ -298,6 +298,8 @@ class HostShareRowResponse(BaseModel):
     require_sign_in: bool | None = None
     follow_latest: bool | None = None
     deliver_listen: bool | None = None
+    paused: bool | None = None
+    paused_at: str | None = None
     tracked: bool = False
     older: bool = False
     created_at: str | None = None

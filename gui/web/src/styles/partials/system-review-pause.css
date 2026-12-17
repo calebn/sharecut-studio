@@ -1,0 +1,82 @@
+/* Live review pause state and "Being edited" region overlay (#5990). */
+
+.sys-presence-editing {
+  --sys-editing-fill: color-mix(
+    in srgb,
+    var(--sys-presence-color) 10%,
+    transparent
+  );
+
+  position: absolute;
+  inset-block-start: var(--sys-presence-top);
+  inset-inline-start: var(--sys-presence-left);
+  box-sizing: border-box;
+  inline-size: calc(var(--sys-presence-right) - var(--sys-presence-left));
+  block-size: var(--sys-presence-height);
+  border: var(--selection-remote-width) dashed var(--sys-presence-color);
+  background: var(--sys-editing-fill);
+  pointer-events: none;
+}
+
+.sys-presence-editing[data-clip-start] {
+  border-inline-start-width: 0;
+}
+
+.sys-presence-editing[data-clip-end] {
+  border-inline-end-width: 0;
+}
+
+.sys-presence-editing-tag {
+  --sys-editing-edge: var(--sys-presence-color);
+  --sys-editing-bg: var(--color-bg-elevated);
+  --sys-editing-ink: var(--color-text-primary);
+
+  position: absolute;
+  inset-block-start: var(--space-1);
+  inset-inline-start: var(--space-1);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--sys-editing-edge);
+  border-radius: var(--radius-xs);
+  background: var(--sys-editing-bg);
+  color: var(--sys-editing-ink);
+  font-size: var(--font-size-micro);
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.sys-version-paused {
+  --sys-paused-edge: var(--color-border-strong);
+  --sys-paused-bg: var(--color-bg-elevated);
+  --sys-paused-ink: var(--color-text-secondary);
+
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--sys-paused-edge);
+  border-radius: var(--radius-xl);
+  background: var(--sys-paused-bg);
+  color: var(--sys-paused-ink);
+  font-size: var(--font-size-micro);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+@media (forced-colors: active) {
+  .sys-presence-editing {
+    border-style: dashed;
+    background: transparent;
+  }
+
+  .sys-presence-editing-tag {
+    --sys-editing-edge: CanvasText;
+    --sys-editing-bg: Canvas;
+    --sys-editing-ink: CanvasText;
+  }
+
+  .sys-version-paused {
+    --sys-paused-edge: CanvasText;
+    --sys-paused-bg: Canvas;
+    --sys-paused-ink: CanvasText;
+  }
+}

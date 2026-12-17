@@ -259,6 +259,10 @@ def _finalize_group(ws: ProjectWorkspace, group_id: str, rows: Sequence[PendingR
     reviews = [row for row in rows if row["kind"] != SHARE_KIND_RECORD]
     if reviews:
         delete_review_effects(ws, [_review_version_id(ws, row) for row in reviews])
+        from podcast_mcp.services.collaboration.share_pause import cleanup_paused_snapshot
+
+        for row in reviews:
+            cleanup_paused_snapshot(ws.project, row.get("id"))
     if any(row["kind"] == SHARE_KIND_RECORD for row in rows):
         end_room(ws, group_id)
     get_share_registry().complete_finalize([str(row["token"]) for row in rows])

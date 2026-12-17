@@ -24,7 +24,6 @@ from podcast_mcp.edits.edit_reasons import guest_edit_reason
 from podcast_mcp.engines.clips_ops import JOIN_GAP_TOLERANCE_SEC
 from podcast_mcp.models import AppliedEditRecord
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration.frozen_view import frozen_snapshot_for
 from podcast_mcp.services.collaboration.guest_project_ops import guest_only_keys
 from podcast_mcp.services.collaboration.guest_results import (
     GuestDeliverStatusView,
@@ -35,6 +34,7 @@ from podcast_mcp.services.collaboration.guest_results import (
     GuestSocialClipsView,
 )
 from podcast_mcp.services.collaboration.share import drop_absolute_path_strings
+from podcast_mcp.services.collaboration.share_pause import snapshot_for_share
 from podcast_mcp.util.redact import mentions_host_path
 
 GUEST_LIST_MAX = 500
@@ -277,7 +277,7 @@ def guest_edit_impact_view(
     The Markdown is the host's report format over the same filtered view, so a withheld value
     reads ``(withheld)`` and it lists at most 50 segments, as the host's does.
     """
-    snap = frozen_snapshot_for(row, ws) if row is not None else None
+    snap = snapshot_for_share(row, ws) if row is not None else None
     report = (
         _frozen_edit_impact_report(snap["view"])
         if snap is not None
@@ -366,7 +366,7 @@ def guest_social_clip_view(
     row: Mapping[str, Any] | None = None,
 ) -> GuestSocialClipsView:
     """The project's social clip candidates, optionally by approval or review state."""
-    snap = frozen_snapshot_for(row, ws) if row is not None else None
+    snap = snapshot_for_share(row, ws) if row is not None else None
     if snap is not None:
         clips, total = _frozen_social_clips(
             snap["view"], approved=approved, review_required=review_required

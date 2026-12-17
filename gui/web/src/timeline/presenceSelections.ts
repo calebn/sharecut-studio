@@ -1,5 +1,10 @@
 import { seamIdOf } from "../edit/seam";
-import type { PresenceSelection } from "../system/Presence";
+import { BEING_EDITED_LABEL } from "../presence/editingRegion";
+import { isObservingClient } from "../presence/followSync";
+import type {
+  PresenceEditingRegionBox,
+  PresenceSelection,
+} from "../system/Presence";
 import type { ProjectView } from "../types/project";
 import type { SessionClient, SessionSelection } from "../types/session";
 import { sortedVolumePoints } from "../utils/envelopes";
@@ -144,6 +149,46 @@ export function presenceSelections(
       start: span.start,
       end: Math.max(span.end, span.start + span.minPx / pxPerSecond),
       colorIndex: client.meta?.color_index ?? 0,
+    });
+  }
+  return out;
+}
+
+/** Active edit bands reported by live host/collaborators, scaled to stay visible on seams. */
+export function presenceEditingRegions(
+  clients: readonly SessionClient[],
+  project: Pick<ProjectView, "tracks"> | null,
+  pxPerSecond: number,
+): PresenceEditingRegionBox[] {
+  if (project === null || !(pxPerSecond > 0) || project.tracks.length === 0) {
+    return [];
+  }
+  const out: PresenceEditingRegionBox[] = [];
+  for (const client of clients) {
+    if (isObservingClient(client)) continue;
+    const region = client.meta?.editing;
+    if (!region) continue;
+    const { start_sec: start, end_sec: end } = region;
+    if (
+      !Number.isFinite(start) ||
+      !Number.isFinite(end) ||
+      end < start ||
+      start < 0
+    ) {
+      continue;
+    }
+    const trackId = region.track_id ?? null;
+    if (trackId !== null && !project.tracks.some((t) => t.id === trackId)) {
+      continue;
+    }
+    out.push({
+      id: `${client.client_id}:editing`,
+      personId: client.client_id,
+      laneId: trackId,
+      start,
+      end: Math.max(end, start + POINT_PX / pxPerSecond),
+      colorIndex: client.meta?.color_index ?? 0,
+      label: region.label?.trim() || BEING_EDITED_LABEL,
     });
   }
   return out;

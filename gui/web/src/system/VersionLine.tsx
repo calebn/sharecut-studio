@@ -15,6 +15,8 @@ export type VersionLineProps = {
   label: string;
   /** True: the link plays whatever version is current (live glyph). False: pinned. Unknown (not read yet): no glyph. */
   followsLatest?: boolean;
+  /** The host paused live updates on an unpinned live link. */
+  sharingPaused?: boolean;
   /** The host published while the guest was listening: the label of the new version. */
   update?: NewVersionUpdate;
 };
@@ -27,6 +29,7 @@ export type VersionLineProps = {
 export function VersionLine({
   label,
   followsLatest,
+  sharingPaused = false,
   update,
 }: VersionLineProps) {
   const [folded, setFolded] = useState<string | null>(null);
@@ -45,9 +48,13 @@ export function VersionLine({
   return (
     <span className="sys-version">
       <span role="status" className="sr-only">
-        {update && open ? `${named}. Listen` : ""}
+        {sharingPaused
+          ? "Host paused live updates"
+          : update && open
+            ? `${named}. Listen`
+            : ""}
       </span>
-      {update ? (
+      {update && !sharingPaused ? (
         <button
           type="button"
           className={open ? "sys-version-pill" : "sys-version-line"}
@@ -74,8 +81,19 @@ export function VersionLine({
         </button>
       ) : (
         <span className="sys-version-line">
-          <VersionGlyph followsLatest={followsLatest} />
+          {sharingPaused ? null : (
+            <VersionGlyph followsLatest={followsLatest} />
+          )}
           <span className="sys-mono">{label}</span>
+          {sharingPaused ? (
+            <span
+              className="sys-version-paused"
+              title="Host paused live updates"
+            >
+              <SystemIcon name="pause" size={12} />
+              <span>Updates paused</span>
+            </span>
+          ) : null}
         </span>
       )}
     </span>

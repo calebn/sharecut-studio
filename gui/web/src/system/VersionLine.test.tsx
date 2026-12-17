@@ -173,4 +173,21 @@ describe("VersionLine", () => {
     expect(screen.getByRole("status")).toBe(region);
     expect(region.textContent).toBe("New version: B. Listen");
   });
+
+  it("shows Updates paused and suppresses Listen pill when sharingPaused is true", () => {
+    render(
+      <VersionLine
+        label="Share mix"
+        followsLatest
+        sharingPaused
+        update={{ id: "v2", label: "B", onListen: vi.fn() }}
+      />,
+    );
+    expect(screen.getByText("Updates paused")).toBeInTheDocument();
+    expect(screen.getByTitle("Host paused live updates")).toBeInTheDocument();
+    expect(screen.getByRole("status").textContent).toBe(
+      "Host paused live updates",
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+  });
 });
