@@ -416,4 +416,105 @@ describe("CommentCard touch floor", () => {
     const { container } = render(<CommentCard comment={{ ...base }} />);
     expect(container.querySelector(".sys-comment-main--static")).toBeNull();
   });
+
+  it("renders Audio removed badge, live time chips without nested buttons, and passes axe", async () => {
+    const onSelect = vi.fn();
+    const onSelectTime = vi.fn();
+    const body = "Compare 0:30 with 1:15";
+    const replyBody = "See 0:45 too";
+    const { container } = render(
+      <CommentCard
+        comment={{
+          ...base,
+          audioRemoved: true,
+          body,
+          timeMentions: [
+            {
+              char_start: 8,
+              char_end: 12,
+              original_text: "0:30",
+              timeline_sec: 28,
+              audio_removed: false,
+            },
+            {
+              char_start: 18,
+              char_end: 22,
+              original_text: "1:15",
+              timeline_sec: 70,
+              audio_removed: true,
+            },
+          ],
+          replies: [
+            {
+              id: "r1",
+              author: "Sam",
+              body: replyBody,
+              timeMentions: [
+                {
+                  char_start: 4,
+                  char_end: 8,
+                  original_text: "0:45",
+                  reply_id: "r1",
+                  timeline_sec: 42,
+                  audio_removed: false,
+                },
+              ],
+            },
+          ],
+        }}
+        onSelect={onSelect}
+        onSelectTime={onSelectTime}
+        onResolve={noop}
+      />,
+    );
+
+    expect(container.querySelector(".sys-comment")).toHaveAttribute(
+      "data-audio-removed",
+      "true",
+    );
+    expect(
+      container.querySelector(".sys-comment-by .sys-comment-audio-removed"),
+    ).toHaveTextContent("Audio removed");
+    expect(container.querySelector("button button")).toBeNull();
+    expect(container.querySelector(".sys-comment-body--split")).not.toBeNull();
+
+    const liveChip = screen.getByRole("button", { name: "Jump to 0:28" });
+    await userEvent.click(liveChip);
+    expect(onSelectTime).toHaveBeenCalledWith(28);
+    expect(onSelect).not.toHaveBeenCalled();
+
+    const removedChip = screen.getByRole("button", {
+      name: "Jump to 1:10, Audio removed",
+    });
+    expect(removedChip).toHaveAttribute("data-audio-removed", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Jump to 0:42" }));
+    expect(onSelectTime).toHaveBeenCalledWith(42);
+
+    await expectNoA11yViolations(container);
+  });
+
+  it("renders time mentions as static chips when onSelectTime is omitted", () => {
+    const { container } = render(
+      <CommentCard
+        comment={{
+          ...base,
+          body: "Hear 0:12",
+          timeMentions: [
+            {
+              char_start: 5,
+              char_end: 9,
+              original_text: "0:12",
+              timeline_sec: 10,
+              audio_removed: false,
+            },
+          ],
+        }}
+        onSelect={noop}
+      />,
+    );
+    expect(
+      container.querySelector("span.sys-comment-time-chip"),
+    ).toHaveTextContent("0:10");
+    expect(screen.queryByRole("button", { name: /Jump to/ })).toBeNull();
+  });
 });

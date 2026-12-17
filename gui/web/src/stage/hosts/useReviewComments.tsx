@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { commentTimeLabel } from "../../comments/commentTimeLabel";
-import { playComment } from "../../comments/playComment";
+import { playComment, playCommentAt } from "../../comments/playComment";
 import {
   setCommentResolved,
   useCommentActions,
@@ -317,6 +317,7 @@ export function useReviewComments(guest: boolean) {
             if (row) void dontSend(row);
           }}
           onSelect={() => playComment(c)}
+          onSelectTime={(sec) => playCommentAt(c, sec)}
           onResolve={
             !guest && resolved ? () => void resolve(c.id, false) : undefined
           }

@@ -8,7 +8,12 @@ from pathlib import Path
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
-from podcast_mcp.edits.comment_anchors import resolve_comment_from_anchors
+from podcast_mcp.edits.comment_anchors import (
+    reanchor_comments_for_replace,
+    resolve_comment_from_anchors,
+)
+from podcast_mcp.edits.comment_remap import remap_review_anchors_for_replace
+from podcast_mcp.edits.comment_time_mentions import extract_comment_time_mentions
 from podcast_mcp.edits.comments import (
     add_comment,
     comments_for_view,
@@ -29,6 +34,7 @@ from podcast_mcp.edits.timeline_ops import (
 from podcast_mcp.models import (
     Clip,
     CommentSourceAnchor,
+    CommentTimeMention,
     EditMode,
     EpisodeProject,
     MediaAsset,
@@ -340,7 +346,7 @@ def test_source_anchor_invariants_and_2_18_persistence_round_trip(tmp_path: Path
     )
     path = save_project(p)
     raw = json.loads(path.read_text(encoding="utf-8"))
-    assert raw["version"] == "2.18"
+    assert raw["version"] == "2.19"
     assert raw["review"]["comments"][0]["source_anchors"][0]["source_start"] == 1.0
     assert load_project(path).comments[0].source_anchors == c.source_anchors
 
@@ -612,3 +618,192 @@ def test_clip_timing_steps_and_drift_preserve_span_and_point_anchors(tmp_path: P
     )
     ripple_cut(p2, 0.0, 5.0, use_inaudible_opt=False)
     assert resolve_comment_from_anchors(p2, seam).audio_removed is False
+
+
+def test_time_mentions_parsing_filtering_and_forward_mapping(tmp_path: Path) -> None:
+    defaults = load_defaults()
+    p = _project(tmp_path, duration=3800.0)
+    # Leave a silence gap [10.0, 15.0) across all tracks so 0:12 stays plain text.
+    p.timeline.clips = [
+        Clip(id="c-h1", track_id="host", source_start=0.0, source_end=10.0, timeline_start=0.0),
+        Clip(
+            id="c-h2",
+            track_id="host",
+            source_start=15.0,
+            source_end=3800.0,
+            timeline_start=15.0,
+        ),
+        Clip(id="c-g1", track_id="guest", source_start=0.0, source_end=10.0, timeline_start=0.0),
+        Clip(
+            id="c-g2",
+            track_id="guest",
+            source_start=15.0,
+            source_end=3800.0,
+            timeline_start=15.0,
+        ),
+    ]
+    body = (
+        "Check 0:04 and (1:02:03), skip gap 0:12, beyond 99:00, "
+        "12:40 pm, 12:40pm, 0:05.5, 2.18, and http://host:80:00"
+    )
+    extracted = extract_comment_time_mentions(p, body)
+    assert [(m.original_text, m.timeline_sec) for m in extracted] == [
+        ("0:04", 4.0),
+        ("1:02:03", 3723.0),
+    ]
+    assert body[extracted[0].char_start : extracted[0].char_end] == "0:04"
+    assert body[extracted[1].char_start : extracted[1].char_end] == "1:02:03"
+
+    ws = ProjectWorkspace.open(save_project(p))
+    svc = CommentService(ws)
+    history = HistoryService(ws)
+
+    with write_grant(WriteGrantKind.DISPATCHER):
+        added = svc.add(
+            body="Listen at 0:06 and 0:20",
+            author="host",
+            timeline_start=2.0,
+            track_ids=["host"],
+            comment_id="tm-c",
+        )
+        assert [
+            (m.original_text, m.timeline_sec, m.audio_removed) for m in added.time_mentions
+        ] == [
+            ("0:06", 6.0, False),
+            ("0:20", 20.0, False),
+        ]
+
+        # Reply mentions append with reply_id
+        reply_res = svc.add_reply("tm-c", body="Also hear 0:25", author="guest")
+        listed = svc.get("tm-c")
+        assert [(m.reply_id, m.original_text, m.timeline_sec) for m in listed.time_mentions] == [
+            (None, "0:06", 6.0),
+            (None, "0:20", 20.0),
+            (reply_res.reply.id, "0:25", 25.0),
+        ]
+
+        # Cut [5.0, 7.0) removes 0:06 -> pinned at 5.0 with audio_removed=True; later mentions shift -2s
+        ws.mutate(
+            "before cut mention",
+            "after cut mention",
+            lambda proj: ripple_cut(proj, 5.0, 7.0, use_inaudible_opt=False),
+        )
+        after_cut = svc.get("tm-c")
+        assert [
+            (m.original_text, m.timeline_sec, m.audio_removed) for m in after_cut.time_mentions
+        ] == [
+            ("0:06", pytest.approx(5.0), True),
+            ("0:20", pytest.approx(18.0), False),
+            ("0:25", pytest.approx(23.0), False),
+        ]
+
+        # Earlier cut [1.0, 2.0) shifts the pinned removed mention from 5.0 to 4.0
+        ws.mutate(
+            "before earlier cut",
+            "after earlier cut",
+            lambda proj: ripple_cut(proj, 1.0, 2.0, use_inaudible_opt=False),
+        )
+        shifted = svc.get("tm-c")
+        assert shifted.time_mentions[0].timeline_sec == pytest.approx(4.0)
+        assert shifted.time_mentions[0].audio_removed is True
+
+        # Undo restores both mentions to live audio
+        history.undo()
+        history.undo()
+        undone = svc.get("tm-c")
+        assert [
+            (m.original_text, m.timeline_sec, m.audio_removed) for m in undone.time_mentions
+        ] == [
+            ("0:06", pytest.approx(6.0), False),
+            ("0:20", pytest.approx(20.0), False),
+            ("0:25", pytest.approx(25.0), False),
+        ]
+
+        # Update body refreshes root mentions while preserving reply mentions
+        updated = svc.update("tm-c", body="Listen at 0:08 instead")
+        assert [(m.reply_id, m.original_text, m.timeline_sec) for m in updated.time_mentions] == [
+            (None, "0:08", pytest.approx(8.0)),
+            (reply_res.reply.id, "0:25", pytest.approx(25.0)),
+        ]
+
+        # Insert gap before 0:25 shifts mention forward; punch delete pins removed mention
+        ws.mutate(
+            "before gap",
+            "after gap",
+            lambda proj: insert_gap(proj, 16.0, 2.0, defaults=defaults, shift_anchors=True),
+        )
+        assert svc.get("tm-c").time_mentions[1].timeline_sec == pytest.approx(27.0)
+
+
+def test_time_mentions_punch_replace_invariants_and_2_18_upgrade(tmp_path: Path) -> None:
+    defaults = load_defaults()
+    p = _project(tmp_path, duration=15.0)
+    c = add_comment(
+        p,
+        body="Punch check 0:05",
+        author="host",
+        timeline_start=4.5,
+        timeline_end=6.0,
+        track_ids=["host"],
+        comment_id="punch-m",
+    )
+    assert len(c.time_mentions) == 1
+
+    # Single-track punch on host + guest leaves 0:05 without audio -> pinned at punch_start=4.0
+    _write_punch_delete(p, "host", 4.0, 7.0, record_log=False, defaults=defaults)
+    _write_punch_delete(p, "guest", 4.0, 7.0, record_log=False, defaults=defaults)
+    punched = next(item for item in p.comments if item.id == "punch-m")
+    assert punched.time_mentions[0].audio_removed is True
+    assert punched.time_mentions[0].timeline_sec == pytest.approx(4.0)
+
+    # Replace re-anchors removed mention onto new replacement clip
+    p.sources.append(
+        SourceRecording(
+            id="rep-src", path="raw/rep.wav", duration_sec=3.0, sample_rate=48000, channels=1
+        )
+    )
+    remap_review_anchors_for_replace(p, 4.0, 7.0, 3.0)
+    p.timeline.clips.append(
+        Clip(
+            id="c-rep",
+            track_id="host",
+            source_id="rep-src",
+            source_start=0.0,
+            source_end=3.0,
+            timeline_start=4.0,
+        )
+    )
+    reanchor_comments_for_replace(p, {"punch-m"})
+    rebound = next(item for item in p.comments if item.id == "punch-m")
+    assert rebound.time_mentions[0].audio_removed is False
+    assert rebound.time_mentions[0].source_anchors[0].source_id == "rep-src"
+
+    # Model validation + structural invariants
+    with pytest.raises(ValueError, match="char_end must be > char_start"):
+        CommentTimeMention(char_start=5, char_end=5, original_text="x", timeline_sec=1.0)
+    bad = CommentTimeMention.model_construct(
+        char_start=4,
+        char_end=2,
+        original_text="0:05",
+        reply_id=None,
+        timeline_sec=-1.0,
+        audio_removed=False,
+        source_anchors=[CommentSourceAnchor(track_id="", source_start=1.0)],
+    )
+    p.comments[0].time_mentions.append(bad)
+    violations = project_invariant_violations(p)
+    assert any("char_end must be > char_start >= 0" in msg for msg in violations)
+    assert any("timeline_sec must be finite and >= 0" in msg for msg in violations)
+    assert any("track_id must be non-empty" in msg for msg in violations)
+
+    # 2.18 project without time_mentions upgrades cleanly to 2.19
+    p_old = _project(tmp_path / "u", duration=10.0)
+    add_comment(p_old, body="plain", author="host", timeline_start=2.0, comment_id="legacy")
+    saved = save_project(p_old)
+    raw = json.loads(saved.read_text(encoding="utf-8"))
+    raw["version"] = "2.18"
+    raw["review"]["comments"][0].pop("time_mentions", None)
+    saved.write_text(json.dumps(raw), encoding="utf-8")
+    loaded = load_project(saved)
+    assert loaded.version == "2.19"
+    assert loaded.comments[0].time_mentions == []

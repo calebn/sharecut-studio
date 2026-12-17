@@ -1,5 +1,5 @@
 {
-  "project_version": "2.18",
+  "project_version": "2.19",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -988,6 +988,55 @@
           ],
           "type": "object"
         },
+        "CommentTimeMention": {
+          "additionalProperties": false,
+          "properties": {
+            "audio_removed": {
+              "default": false,
+              "type": "boolean"
+            },
+            "char_end": {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            "char_start": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "original_text": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "reply_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source_anchors": {
+              "items": {
+                "$ref": "#/$defs/CommentSourceAnchor"
+              },
+              "type": "array"
+            },
+            "timeline_sec": {
+              "minimum": 0.0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "char_start",
+            "char_end",
+            "original_text",
+            "timeline_sec"
+          ],
+          "type": "object"
+        },
         "ConcreteEditableSnapshot": {
           "properties": {
             "editorial": {
@@ -1845,7 +1894,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.18",
+              "default": "2.19",
               "type": "string"
             }
           },
@@ -4191,6 +4240,12 @@
               "maxItems": 256,
               "type": "array"
             },
+            "time_mentions": {
+              "items": {
+                "$ref": "#/$defs/CommentTimeMention"
+              },
+              "type": "array"
+            },
             "timeline_end": {
               "anyOf": [
                 {
@@ -6008,6 +6063,55 @@
           ],
           "type": "object"
         },
+        "CommentTimeMention": {
+          "additionalProperties": false,
+          "properties": {
+            "audio_removed": {
+              "default": false,
+              "type": "boolean"
+            },
+            "char_end": {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            "char_start": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "original_text": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "reply_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source_anchors": {
+              "items": {
+                "$ref": "#/$defs/CommentSourceAnchor"
+              },
+              "type": "array"
+            },
+            "timeline_sec": {
+              "minimum": 0.0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "char_start",
+            "char_end",
+            "original_text",
+            "timeline_sec"
+          ],
+          "type": "object"
+        },
         "ConcreteEditableSnapshot": {
           "properties": {
             "editorial": {
@@ -6865,7 +6969,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.18",
+              "default": "2.19",
               "type": "string"
             }
           },
@@ -9307,6 +9411,12 @@
               "maxItems": 256,
               "type": "array"
             },
+            "time_mentions": {
+              "items": {
+                "$ref": "#/$defs/CommentTimeMention"
+              },
+              "type": "array"
+            },
             "timeline_end": {
               "anyOf": [
                 {
@@ -10159,6 +10269,7 @@
     "CommentActionItem": "ignore",
     "CommentReply": "ignore",
     "CommentSourceAnchor": "ignore",
+    "CommentTimeMention": "forbid",
     "ConcreteEditableSnapshot": "ignore",
     "CutSpeech": "ignore",
     "CutSpeechTrack": "ignore",

@@ -83,6 +83,7 @@ export type DecisionCardProps = {
     time: string;
     body: string;
     replies?: number;
+    audioRemoved?: boolean;
   };
   thread?: ReactNode;
   /** A replace pickup with several takes: which one Accept places. */
@@ -444,6 +445,11 @@ export function DecisionCard(props: DecisionCardProps) {
             <p className="sys-decision-comment-by">
               <Swatch colorIndex={comment.author.colorIndex} />
               {comment.author.name}
+              {comment.audioRemoved ? (
+                <span className="sys-comment-audio-removed sys-tone-warning">
+                  Audio removed
+                </span>
+              ) : null}
             </p>
             <p>{comment.body}</p>
             {comment.replies ? (

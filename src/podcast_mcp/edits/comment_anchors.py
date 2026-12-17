@@ -175,37 +175,61 @@ def anchor_interval_to_sources(
     return []
 
 
+def resolve_point_anchors(
+    tl: SessionTimeline, anchors: Sequence[CommentSourceAnchor]
+) -> list[float]:
+    """Resolve point ``source_anchors`` (empty or zero-length ``source_end``) to timeline sec."""
+    point_hits: list[float] = []
+    for anchor in anchors:
+        if anchor.source_end is not None and anchor.source_end > anchor.source_start + _EPS:
+            continue
+        pt = SourceSec(anchor.source_start)
+        mapped_pt = tl.map_selected_source_span(
+            anchor.track_id, anchor.source_id, pt, SourceSec(float(pt) + _PT_PROBE)
+        )
+        if mapped_pt:
+            point_hits.append(round(float(mapped_pt[0][0]), 6))
+        else:
+            back_pt = tl.map_selected_source_span(
+                anchor.track_id,
+                anchor.source_id,
+                SourceSec(max(0.0, float(pt) - _PT_PROBE)),
+                pt,
+            )
+            if back_pt:
+                point_hits.append(round(float(back_pt[-1][1]), 6))
+    return point_hits
+
+
 def resolve_comment_from_anchors(
     project: EpisodeProject,
     comment: TimelineComment,
     *,
     timeline: SessionTimeline | None = None,
 ) -> TimelineComment:
-    """Resolve live timeline bounds and ``audio_removed`` from ``comment.source_anchors``."""
-    if not comment.source_anchors:
+    """Resolve live timeline bounds, ``audio_removed``, and ``time_mentions`` from anchors."""
+    if not comment.source_anchors and not comment.time_mentions:
         return comment
 
     tl = timeline or SessionTimeline(project)
-    point_hits: list[float] = []
+    mention_patch: dict[str, object] = {}
+    if comment.time_mentions:
+        from podcast_mcp.edits.comment_time_mentions import resolve_comment_time_mentions
+
+        resolved_mentions = resolve_comment_time_mentions(
+            tl, comment.body, comment.replies, comment.time_mentions
+        )
+        if resolved_mentions != comment.time_mentions:
+            mention_patch["time_mentions"] = resolved_mentions
+
+    if not comment.source_anchors:
+        return comment.model_copy(update=mention_patch) if mention_patch else comment
+
+    point_hits = resolve_point_anchors(tl, comment.source_anchors)
     span_hits: list[tuple[float, float]] = []
 
     for anchor in comment.source_anchors:
         if anchor.source_end is None or anchor.source_end <= anchor.source_start + _EPS:
-            pt = SourceSec(anchor.source_start)
-            mapped_pt = tl.map_selected_source_span(
-                anchor.track_id, anchor.source_id, pt, SourceSec(float(pt) + _PT_PROBE)
-            )
-            if mapped_pt:
-                point_hits.append(round(float(mapped_pt[0][0]), 6))
-            else:
-                back_pt = tl.map_selected_source_span(
-                    anchor.track_id,
-                    anchor.source_id,
-                    SourceSec(max(0.0, float(pt) - _PT_PROBE)),
-                    pt,
-                )
-                if back_pt:
-                    point_hits.append(round(float(back_pt[-1][1]), 6))
             continue
         mapped_spans = tl.map_selected_source_span(
             anchor.track_id,
@@ -225,6 +249,7 @@ def resolve_comment_from_anchors(
                 "timeline_end": None,
                 "timeline_spans": [],
                 "audio_removed": True,
+                **mention_patch,
             }
         )
 
@@ -240,6 +265,7 @@ def resolve_comment_from_anchors(
                     "timeline_end": None,
                     "timeline_spans": [],
                     "audio_removed": False,
+                    **mention_patch,
                 }
             )
         new_spans = (
@@ -253,6 +279,7 @@ def resolve_comment_from_anchors(
                 "timeline_end": new_end,
                 "timeline_spans": new_spans,
                 "audio_removed": False,
+                **mention_patch,
             }
         )
 
@@ -263,6 +290,7 @@ def resolve_comment_from_anchors(
             "timeline_end": None,
             "timeline_spans": [],
             "audio_removed": False,
+            **mention_patch,
         }
     )
 
@@ -287,8 +315,22 @@ def sync_comments_after_punch(project: EpisodeProject, punch_start: float) -> No
     updated: list[TimelineComment] = []
     for comment in project.review.comments:
         resolved = resolve_comment_from_anchors(project, comment, timeline=tl)
+        patch: dict[str, object] = {}
         if not comment.audio_removed and resolved.audio_removed:
-            resolved = resolved.model_copy(update={"timeline_start": pin})
+            patch["timeline_start"] = pin
+        if resolved.time_mentions and comment.time_mentions:
+            prev_by_key = {(m.reply_id, m.char_start, m.char_end): m for m in comment.time_mentions}
+            pinned_mentions = [
+                m.model_copy(update={"timeline_sec": pin})
+                if m.audio_removed
+                and not prev_by_key.get((m.reply_id, m.char_start, m.char_end), m).audio_removed
+                else m
+                for m in resolved.time_mentions
+            ]
+            if pinned_mentions != resolved.time_mentions:
+                patch["time_mentions"] = pinned_mentions
+        if patch:
+            resolved = resolved.model_copy(update=patch)
         updated.append(resolved)
     project.review.comments = updated
 
@@ -297,33 +339,42 @@ def reanchor_comments_for_replace(project: EpisodeProject, touched_ids: Collecti
     """Rebind source anchors on replaced-range comments after replacement takes land."""
     if not project.review.comments or not touched_ids:
         return
+    from podcast_mcp.edits.comment_time_mentions import reanchor_mentions_for_replace
+
     tl = SessionTimeline(project)
     revision = current_project_revision(project)
     updated: list[TimelineComment] = []
     for comment in project.review.comments:
-        if comment.id not in touched_ids or not (comment.source_anchors or comment.audio_removed):
+        if comment.id not in touched_ids:
             updated.append(comment)
             continue
-        if comment.timeline_end is None and comment.timeline_spans:
-            updated.append(comment)
-            continue
-        anchors = anchor_interval_to_sources(
-            project,
-            comment.timeline_start,
-            comment.timeline_end,
-            timeline_spans=comment.timeline_spans,
-            track_ids=comment.track_ids,
-            timeline=tl,
+        patch: dict[str, object] = {}
+        if comment.time_mentions:
+            rebound = reanchor_mentions_for_replace(
+                project, tl, comment.body, comment.replies, comment.time_mentions
+            )
+            if rebound != comment.time_mentions:
+                patch["time_mentions"] = rebound
+        can_reanchor_comment = (comment.source_anchors or comment.audio_removed) and not (
+            comment.timeline_end is None and comment.timeline_spans
         )
-        updated.append(
-            comment.model_copy(
-                update={
+        if can_reanchor_comment:
+            anchors = anchor_interval_to_sources(
+                project,
+                comment.timeline_start,
+                comment.timeline_end,
+                timeline_spans=comment.timeline_spans,
+                track_ids=comment.track_ids,
+                timeline=tl,
+            )
+            patch.update(
+                {
                     "source_anchors": anchors,
                     "anchored_revision": revision,
                     "audio_removed": not anchors,
                 }
             )
-        )
+        updated.append(comment.model_copy(update=patch) if patch else comment)
     project.review.comments = updated
 
 
