@@ -61,6 +61,7 @@ SHARED_FIELDS: dict[str, str] = {
     "CombinedUtterance": ("end source_id speaker start text track_id"),
     "CommentActionItem": ("completed_at completed_by done id text"),
     "CommentReply": ("author body created_at id"),
+    "CommentSourceAnchor": ("source_end source_id source_start track_id"),
     "CutSpeech": ("spans tracks"),
     "CutSpeechTrack": ("sound_spans speaker track_id words"),
     "CutSpeechWord": ("text timeline_end timeline_start"),

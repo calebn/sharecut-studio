@@ -202,23 +202,22 @@ def update_comment(
     timeline_end: float | None = None,
 ) -> TimelineComment:
     comment = get_comment(project, comment_id)
-    reanchored = False
+    prev_anchor_key = (list(comment.track_ids), comment.timeline_start, comment.timeline_end)
     if body is not None:
         comment.body = _require_body(body)
     if track_ids is not None:
         comment.track_ids = _validate_tracks(project, track_ids)
-        reanchored = True
     if timeline_start is not None:
         if timeline_start < 0:
             raise CodedValueError("timeline_start must be >= 0", code="invalid_range")
         comment.timeline_start = timeline_start
-        reanchored = True
     if timeline_end is not None or timeline_start is not None:
-        comment.timeline_spans = []
         end_val = timeline_end if timeline_end is not None else comment.timeline_end
-        comment.timeline_end = _normalize_end(comment.timeline_start, end_val)
-        reanchored = True
-    if reanchored:
+        new_end = _normalize_end(comment.timeline_start, end_val)
+        if comment.timeline_start != prev_anchor_key[1] or new_end != prev_anchor_key[2]:
+            comment.timeline_spans = []
+        comment.timeline_end = new_end
+    if (list(comment.track_ids), comment.timeline_start, comment.timeline_end) != prev_anchor_key:
         comment.source_anchors = anchor_interval_to_sources(
             project,
             comment.timeline_start,
