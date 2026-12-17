@@ -503,3 +503,26 @@ def test_coarse_bleed_search_handles_elevated_floor_when_mic_softer_than_source(
     assert audra is not None
     assert (audra.reason, audra.decision) == ("latency", "apply")
     assert audra.latency_sec == pytest.approx(1.25, abs=0.015)
+
+
+def test_drift_levels_read_a_noisy_drift_as_one_level_and_a_stalling_buffer_as_two() -> None:
+    """A pair's windows on a drift line are labelled by plateau, whatever order they come in (#5589)."""
+    from podcast_mcp.engines.bleed_latency import _drift_levels
+
+    times = np.arange(36) * 30.0
+    drifting = 4.5 + 80e-6 * times
+    for dip in (14, 22, 30):
+        drifting[dip : dip + 2] -= (0.020, 0.008)
+    found = _drift_levels(times, drifting, deadband_sec=0.02)
+    assert found is not None
+    labels, rate = found
+    assert labels.max() == 0
+    assert rate == pytest.approx(80e-6, abs=15e-6)
+
+    stalled = drifting + 0.2 * np.isin(np.arange(36) // 4, (1, 2, 5, 7))
+    labels, rate = _drift_levels(times, stalled, deadband_sec=0.02) or (np.zeros(0), 0.0)
+    assert labels.max() == 1
+    assert rate == pytest.approx(80e-6, abs=15e-6)
+
+    rng = np.random.default_rng(5)
+    assert _drift_levels(times, 4.5 + rng.uniform(-0.3, 0.3, 36), deadband_sec=0.02) is None
