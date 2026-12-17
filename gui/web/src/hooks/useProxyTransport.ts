@@ -580,8 +580,6 @@ export function useProxyTransport(): boolean {
       } catch (error) {
         if (current()) blockLiveGuest(error);
       } finally {
-        // A live guest waiting out an artifact mismatch stays "updating" until
-        // the key resolves, the grace timer blocks, or the effect re-runs.
         if (generation === requestGeneration.current && mismatchTimer === null)
           setUpdating(false);
       }
@@ -729,9 +727,6 @@ export function useProxyTransport(): boolean {
     if (!engine || !active) {
       return;
     }
-    // A layout edit re-anchors the playhead while a new guest artifact is
-    // still fetching. The engine holds the old schedule, so leave the revision
-    // unapplied and let the snapshot effect anchor it on accept.
     const awaitingArtifact =
       isGuest && accepted !== null && accepted.key !== basisKey;
     if (

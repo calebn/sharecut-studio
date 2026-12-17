@@ -1110,7 +1110,6 @@ describe("useProxyTransport", () => {
       const state = useDawStore.getState();
       expect(state.isPlaying).toBe(playing);
       expect(state.audioError).toBeNull();
-      // #5991: an audible layout change while playing announces, never pauses.
       expect(state.statusAnnouncementSeq).toBe(statusSeq + Number(playing));
       if (playing) expect(state.statusAnnouncement).toBe("Episode updated.");
     },
