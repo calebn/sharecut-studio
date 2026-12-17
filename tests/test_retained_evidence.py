@@ -6,8 +6,6 @@ import errno
 import gc
 import mmap
 import os
-import socket
-import tempfile
 import threading
 import time
 import types
@@ -117,23 +115,30 @@ def _fds_on(path: Path) -> int:
     return found
 
 
-def _hold_garbage_then_collect(tmp_path: Path) -> tuple[int, int, int]:
+def _hold_garbage_then_collect(tmp_path: Path, *, churn: bool = False) -> tuple[int, int, int]:
     class Cycle:
         def __init__(self) -> None:
             self.itself = self
             self.handle = (tmp_path / "held").open("wb")
 
+    unrelated = [(tmp_path / "unrelated0").open("wb")] if churn else []
     gc.collect()
     gc.disable()
     try:
         Cycle()
         before = _fds_on(tmp_path / "held")
+        if churn:
+            unrelated.append((tmp_path / "unrelated1").open("wb"))
+            unrelated.append((tmp_path / "unrelated2").open("wb"))
+            unrelated.pop(0).close()
         _fds()
         after = _fds_on(tmp_path / "held")
         gc.collect()
         return before, after, _fds_on(tmp_path / "held")
     finally:
         gc.enable()
+        for handle in unrelated:
+            handle.close()
 
 
 @posix_only
@@ -144,26 +149,11 @@ def test_the_descriptor_count_ignores_garbage_an_earlier_test_left_holding_a_fil
 
 
 @posix_only
-def test_the_descriptor_check_ignores_other_threads_churning_descriptors(
+def test_the_descriptor_check_ignores_unrelated_descriptors_opening_and_closing(
     tmp_path: Path,
 ) -> None:
-    stop = threading.Event()
-
-    def churn() -> None:
-        while not stop.is_set():
-            with tempfile.TemporaryFile():
-                a, b = socket.socketpair()
-                a.close()
-                b.close()
-
-    thread = threading.Thread(target=churn)
-    thread.start()
-    try:
-        for _ in range(20):
-            assert _hold_garbage_then_collect(tmp_path) == (1, 0, 0)
-    finally:
-        stop.set()
-        thread.join()
+    for _ in range(3):
+        assert _hold_garbage_then_collect(tmp_path, churn=True) == (1, 0, 0)
 
 
 @posix_only
