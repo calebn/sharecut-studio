@@ -25,12 +25,17 @@ export type GoneGuestState = {
   active: readonly GoneGuestNotice[];
   /** Keys dismissed, seen, or superseded by a fresh-tab rejoin until that participant_id returns to active. */
   cleared: ReadonlySet<string>;
-  /** Recorded guest ids that were actively present (`!declined && !left`) on the previous snapshot. */
-  activeIds: ReadonlySet<string>;
+  /**
+   * Recorded guest ids that were actively present (`!declined && !left`) on the previous
+   * snapshot, mapped to their normalized display name so a fresh-tab rejoin that starts as
+   * placeholder `"Guest"` and then sends `UpdateName` still matches once it names itself.
+   */
+  activeNamesById: ReadonlyMap<string, string>;
   /**
    * `"<name> left"` lines already owned by a visible gone-guest notice in this room
-   * (until that participant_id rejoins or leaves the snapshot), so `srNotes` does not
-   * double-announce them or re-announce them when the notice is dismissed or a take starts.
+   * (until that participant_id rejoins, is superseded by a fresh-tab rejoin, or leaves
+   * the snapshot), so `srNotes` does not double-announce them or re-announce them when
+   * the notice is dismissed or a take starts.
    */
   ownedLeftByParticipant: ReadonlyMap<string, string>;
 };
@@ -39,9 +44,11 @@ export const EMPTY_GONE_GUESTS: GoneGuestState = {
   room: null,
   active: [],
   cleared: new Set(),
-  activeIds: new Set(),
+  activeNamesById: new Map(),
   ownedLeftByParticipant: new Map(),
 };
+
+const PLACEHOLDER_GUEST_NAME = "guest";
 
 const normalizeName = (name: string): string => name.trim().toLowerCase();
 
@@ -85,7 +92,7 @@ export function reconcileGoneGuests(
     : { ...EMPTY_GONE_GUESTS, room: snapshot.session_id };
   const phase = snapshotGonePhase(snapshot);
 
-  const guests = snapshot.participants
+  const guests = (snapshot.participants ?? [])
     .filter(
       (participant) =>
         !participant.removed &&
@@ -100,17 +107,25 @@ export function reconcileGoneGuests(
     }));
 
   const allGuestIds = new Set<string>();
-  const nowPresentIds = new Set<string>();
+  const activeNamesById = new Map<string, string>();
   const newlyPresentNames = new Set<string>();
 
   for (const guest of guests) {
     allGuestIds.add(guest.id);
     const present = guest.presence !== "declined" && guest.presence !== "left";
     if (present) {
-      nowPresentIds.add(guest.id);
-      if (sameRoom && !base.activeIds.has(guest.id)) {
-        const norm = normalizeName(guest.name);
-        if (norm) newlyPresentNames.add(norm);
+      const norm = normalizeName(guest.name);
+      activeNamesById.set(guest.id, norm);
+      const prevNorm = sameRoom
+        ? base.activeNamesById.get(guest.id)
+        : undefined;
+      if (
+        sameRoom &&
+        norm &&
+        norm !== PLACEHOLDER_GUEST_NAME &&
+        prevNorm !== norm
+      ) {
+        newlyPresentNames.add(norm);
       }
     }
   }
@@ -119,14 +134,14 @@ export function reconcileGoneGuests(
   for (const key of base.cleared) {
     const sep = key.lastIndexOf(":");
     const id = sep >= 0 ? key.slice(0, sep) : key;
-    if (allGuestIds.has(id) && !nowPresentIds.has(id)) {
+    if (allGuestIds.has(id) && !activeNamesById.has(id)) {
       cleared.add(key);
     }
   }
 
   const ownedLeftByParticipant = new Map<string, string>();
   for (const [id, line] of base.ownedLeftByParticipant) {
-    if (allGuestIds.has(id) && !nowPresentIds.has(id)) {
+    if (allGuestIds.has(id) && !activeNamesById.has(id)) {
       ownedLeftByParticipant.set(id, line);
     }
   }
@@ -141,6 +156,7 @@ export function reconcileGoneGuests(
     const norm = normalizeName(name);
     if (norm && newlyPresentNames.has(norm)) {
       cleared.add(key);
+      ownedLeftByParticipant.delete(guest.id);
       continue;
     }
     if (cleared.has(key)) continue;
@@ -155,7 +171,7 @@ export function reconcileGoneGuests(
     room: snapshot.session_id,
     active,
     cleared,
-    activeIds: nowPresentIds,
+    activeNamesById,
     ownedLeftByParticipant,
   };
 }
@@ -176,6 +192,8 @@ export function dismissGoneGuestKey(
   };
 }
 
+const ROSTER_BOUNDARY = /(?<=\b(?:joined|left))\. /;
+
 /**
  * Strips `"<name> left"` phrases already spoken by a visible gone-guest notice in
  * `.stage-host-record-notices` so screen readers never hear the same leave twice
@@ -187,7 +205,7 @@ export function filterRosterAnnouncement(
 ): string {
   if (!text || ownedLeftTexts.size === 0) return text;
   return text
-    .split(". ")
+    .split(ROSTER_BOUNDARY)
     .filter((segment) => !ownedLeftTexts.has(segment))
     .join(". ");
 }
