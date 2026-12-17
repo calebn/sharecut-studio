@@ -1352,6 +1352,7 @@ export interface HostShareRowResponse {
   guest_mode?: string | null;
   docs_role?: string | null;
   mcp_url?: string | null;
+  mcp_profile?: string | null;
   usable: boolean;
   invite_closed?: boolean | null;
   revoked?: boolean;

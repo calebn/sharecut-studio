@@ -440,6 +440,7 @@ class ShareCreateRequest(BaseModel):
     path: str
     role: ReviewRole = ReviewRole.COMMENTER
     with_mcp: bool = False
+    mcp_profile: str | None = None
     review_version_id: str | None = None
     freeze: bool = False
 

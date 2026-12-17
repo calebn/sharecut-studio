@@ -68,7 +68,7 @@ from podcast_mcp.services.document_sync import (
     parse_document_command,
 )
 from podcast_mcp.services.media import UploadChunkDone, UploadChunkPending, UploadChunkStaged
-from podcast_mcp.services.remote_mcp.allowlist import tool_allowed
+from podcast_mcp.services.remote_mcp.allowlist import context_tool_allowed
 from podcast_mcp.services.remote_mcp.context import get_remote_mcp_context
 from podcast_mcp.services.remote_mcp.results import (
     GuestAudioInfoResult,
@@ -108,11 +108,9 @@ def _argument_problems(exc: ValidationError) -> str:
 
 
 def _require_tool(name: str) -> None:
-    ctx = get_remote_mcp_context()
-    if not tool_allowed(ctx.capabilities, name):
-        raise CodedPermissionError(
-            f"share capabilities do not allow tool: {name}", code="share_capability_required"
-        )
+    if not context_tool_allowed(get_remote_mcp_context(), name):
+        msg = f"share capabilities do not allow tool: {name}"
+        raise CodedPermissionError(msg, code="share_capability_required")
 
 
 def guest_get_review_summary() -> Mapping[str, Any]:
@@ -776,18 +774,20 @@ def tool_input_schema(name: str) -> Mapping[str, Any]:
     return schemas.get(name, {"type": "object", "properties": {}})
 
 
-def list_tool_defs(caps: list[str] | None) -> list[dict[str, Any]]:
+def list_tool_defs(
+    caps: list[str] | None, *, profile: str | None = None, query_profile: str | None = None
+) -> list[dict[str, Any]]:
     from podcast_mcp.services.remote_mcp.allowlist import tools_for_capabilities
 
-    allowed = tools_for_capabilities(caps)
+    allowed = tools_for_capabilities(caps, profile=profile, query_profile=query_profile)
     return [
         {
-            "name": name,
-            "description": TOOL_DESCRIPTIONS.get(name, ""),
-            "inputSchema": tool_input_schema(name),
+            "name": n,
+            "description": TOOL_DESCRIPTIONS.get(n, ""),
+            "inputSchema": tool_input_schema(n),
         }
-        for name in sorted(allowed)
-        if name in TOOL_HANDLERS
+        for n in sorted(allowed)
+        if n in TOOL_HANDLERS
     ]
 
 

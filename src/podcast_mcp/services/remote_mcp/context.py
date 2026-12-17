@@ -10,6 +10,7 @@ from typing import Any
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import open_share_workspace, share_allows_mcp, share_author
 from podcast_mcp.util.coded_error import CodedPermissionError
+from podcast_mcp.util.mcp_profiles import DEFAULT_MCP_PROFILE, normalize_mcp_profile
 
 _current: ContextVar[RemoteMcpContext | None] = ContextVar("remote_mcp_context", default=None)
 
@@ -24,6 +25,8 @@ class RemoteMcpContext:
     # ``EditDecision.author`` stamped on this share's edits (``share_author``).
     author: str
     row: Mapping[str, Any] | None = None
+    mcp_profile: str = DEFAULT_MCP_PROFILE
+    query_profile: str | None = None
 
     @property
     def project_path(self) -> str:
@@ -31,14 +34,22 @@ class RemoteMcpContext:
         return str(self.workspace.path)
 
 
-def resolve_remote_mcp_context(token: str) -> RemoteMcpContext:
-    """Resolve share → workspace; require ``mcp`` capability."""
+def resolve_remote_mcp_context(token: str, *, query_profile: str | None = None) -> RemoteMcpContext:
+    """Resolve share → workspace; require ``mcp`` capability and validate profiles."""
+    resolved_query = normalize_mcp_profile(query_profile) if query_profile is not None else None
     if not share_allows_mcp(token):
         raise CodedPermissionError("share does not allow mcp", code="share_capability_required")
     row, ws = open_share_workspace(token)
     caps = list(row.get("capabilities") or [])
+    share_profile = normalize_mcp_profile(row.get("mcp_profile"))
     return RemoteMcpContext(
-        token=token, capabilities=caps, workspace=ws, author=share_author(row), row=row
+        token=token,
+        capabilities=caps,
+        workspace=ws,
+        author=share_author(row),
+        row=row,
+        mcp_profile=share_profile,
+        query_profile=resolved_query,
     )
 
 

@@ -111,6 +111,11 @@ VARIABLES: tuple[Variable, ...] = (
             _DESKTOP_ROOTS.workspace.as_posix(),
         ),
         ("PODCAST_MCP_PROJECT", "Project path the MCP tools use when none is passed."),
+        (
+            "PODCAST_MCP_PROFILE",
+            "Default MCP tool profile (edit, transcript, review, pipeline, full).",
+            "full",
+        ),
         ("PODCAST_MCP_PIPELINE_DEFAULTS", "Pipeline defaults YAML replacing the shipped one."),
         (
             "PODCAST_SHARE_REGISTRY",

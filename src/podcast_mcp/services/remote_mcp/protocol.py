@@ -121,6 +121,7 @@ def handle_mcp_jsonrpc(
     message: dict[str, Any],
     *,
     progress_sink: McpProgressSink | None = None,
+    profile: str | None = None,
 ) -> JsonRpcResponse | None:
     """Handle one MCP JSON-RPC request for *token*.
 
@@ -134,7 +135,11 @@ def handle_mcp_jsonrpc(
         return None
 
     try:
-        ctx = resolve_remote_mcp_context(token)
+        ctx = (
+            resolve_remote_mcp_context(token)
+            if profile is None
+            else resolve_remote_mcp_context(token, query_profile=profile)
+        )
     except PermissionError as exc:
         denial = _capability_denial(exc)
         if denial is not None:
@@ -187,7 +192,16 @@ def _dispatch(
     if method == "ping":
         return _result(req_id, {})
     if method == "tools/list":
-        return _result(req_id, {"tools": list_tool_defs(ctx.capabilities)})
+        return _result(
+            req_id,
+            {
+                "tools": list_tool_defs(
+                    ctx.capabilities,
+                    profile=ctx.mcp_profile,
+                    query_profile=ctx.query_profile,
+                )
+            },
+        )
     if method == "tools/call":
         name = str(params.get("name") or "")
         arguments = params.get("arguments") or {}

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from podcast_mcp.services.collaboration import (
     CAP_ACTION,
     CAP_COMMENT,
@@ -145,8 +147,15 @@ ALL_GUEST_TOOLS: frozenset[str] = (
 )
 
 
-def tools_for_capabilities(caps: list[str] | None) -> frozenset[str]:
-    """Return MCP tool names allowed for a share's capability set."""
+def tools_for_capabilities(
+    caps: list[str] | None,
+    *,
+    profile: str | None = None,
+    query_profile: str | None = None,
+) -> frozenset[str]:
+    """Return MCP tool names allowed for a share's capability set and profile(s)."""
+    from podcast_mcp.util.mcp_profiles import filter_guest_tools_for_profile
+
     out: set[str] = set()
     if has_capability(caps, CAP_PLAY):
         out |= PLAY_TOOLS
@@ -162,8 +171,23 @@ def tools_for_capabilities(caps: list[str] | None) -> frozenset[str]:
         out |= DOCUMENT_COMMAND_TOOLS
     if edit_commands_allowed(caps):
         out |= EDIT_TOOLS | EDITOR_PROJECT_TOOLS | EDITOR_INSIGHT_TOOLS
-    return frozenset(out)
+    allowed = frozenset(out)
+    allowed = filter_guest_tools_for_profile(allowed, profile)
+    return filter_guest_tools_for_profile(allowed, query_profile)
 
 
-def tool_allowed(caps: list[str] | None, tool_name: str) -> bool:
-    return tool_name in tools_for_capabilities(caps)
+def tool_allowed(
+    caps: list[str] | None,
+    tool_name: str,
+    *,
+    profile: str | None = None,
+    query_profile: str | None = None,
+) -> bool:
+    return tool_name in tools_for_capabilities(caps, profile=profile, query_profile=query_profile)
+
+
+def context_tool_allowed(ctx: Any, tool_name: str) -> bool:
+    """Return True when *tool_name* passes *ctx* capabilities and share/query profiles."""
+    return tool_allowed(
+        ctx.capabilities, tool_name, profile=ctx.mcp_profile, query_profile=ctx.query_profile
+    )

@@ -16,6 +16,27 @@
       "type": "array",
       "items": { "type": "string" }
     },
+    "mcp_profiles": {
+      "type": "object",
+      "required": ["tool_cap", "default_profile", "profiles"],
+      "additionalProperties": false,
+      "properties": {
+        "tool_cap": { "type": "integer", "minimum": 1 },
+        "default_profile": { "type": "string", "minLength": 1 },
+        "profiles": {
+          "type": "object",
+          "required": ["edit", "transcript", "review", "pipeline", "full"],
+          "additionalProperties": false,
+          "properties": {
+            "edit": { "$ref": "#/$defs/mcpProfile" },
+            "transcript": { "$ref": "#/$defs/mcpProfile" },
+            "review": { "$ref": "#/$defs/mcpProfile" },
+            "pipeline": { "$ref": "#/$defs/mcpProfile" },
+            "full": { "$ref": "#/$defs/mcpProfile" }
+          }
+        }
+      }
+    },
     "capabilities": {
       "type": "array",
       "items": { "$ref": "#/$defs/capability" }
@@ -117,6 +138,26 @@
               "pattern": "^[a-z0-9][a-z0-9_.:<>-]*$"
             }
           }
+        }
+      }
+    },
+    "mcpProfile": {
+      "type": "object",
+      "required": ["description", "host_tools", "remote_tools"],
+      "additionalProperties": false,
+      "properties": {
+        "description": { "type": "string", "minLength": 1 },
+        "host_tools": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "array", "items": { "type": "string", "minLength": 1 } }
+          ]
+        },
+        "remote_tools": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "array", "items": { "type": "string", "minLength": 1 } }
+          ]
         }
       }
     }

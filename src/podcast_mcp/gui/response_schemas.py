@@ -221,6 +221,7 @@ class HostShareRowResponse(BaseModel):
     guest_mode: str | None = None
     docs_role: str | None = None
     mcp_url: str | None = None
+    mcp_profile: str | None = None
     usable: bool
     invite_closed: bool | None = None
     revoked: bool = False

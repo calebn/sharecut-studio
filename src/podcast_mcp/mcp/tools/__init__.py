@@ -29,7 +29,10 @@ from podcast_mcp.mcp.tools import (
 )
 
 
-def register_all(mcp: MCPServer) -> None:
+def register_all(mcp: MCPServer, *, profile: str | None = None) -> None:
+    from podcast_mcp.util.mcp_profiles import host_profile_tools
+
+    allowed = host_profile_tools(profile)
     episode.register(mcp)
     transcript.register(mcp)
     align.register(mcp)
@@ -58,3 +61,7 @@ def register_all(mcp: MCPServer) -> None:
     registry = load_extensions()
     for registrar in registry.mcp_registrars:
         registrar(mcp)
+    if allowed is not None:
+        for tool in list(mcp._tool_manager.list_tools()):
+            if tool.name not in allowed:
+                mcp.remove_tool(tool.name)

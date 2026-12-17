@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import sys
 
 from mcp.server import MCPServer
@@ -26,16 +27,32 @@ from podcast_mcp.mcp.tools.bleed import (
 from podcast_mcp.mcp.tools.bleed import (
     track_topology_tool as track_topology_tool,
 )
+from podcast_mcp.util.mcp_profiles import (
+    DEFAULT_MCP_PROFILE,
+    MCP_PROFILE_NAMES,
+    default_profile_from_env,
+    normalize_mcp_profile,
+)
 from podcast_mcp.util.progress import install_mcp_progress
 
-mcp = MCPServer("podcast-mcp", version=__version__)
-install_mcp_progress(mcp)
-install_project_default(mcp)
-install_tool_errors(mcp)
-install_actor_boundary(mcp)
-install_free_text_args(mcp)
-install_request_cancel(mcp)
-register_all(mcp)
+
+def create_mcp_server(*, profile: str | None = None) -> MCPServer:
+    """Create a configured ``podcast-mcp`` server instance scoped to *profile*."""
+    resolved = normalize_mcp_profile(profile)
+    server = MCPServer("podcast-mcp", version=__version__)
+    install_mcp_progress(server)
+    install_project_default(server)
+    install_tool_errors(server)
+    install_actor_boundary(server)
+    install_free_text_args(server)
+    install_request_cancel(server)
+    register_all(server, profile=resolved)
+    return server
+
+
+mcp = create_mcp_server()
+
+_PROFILES_LIST = ", ".join(MCP_PROFILE_NAMES)
 
 _HELP_TEXT = f"""podcast-mcp {__version__}
 
@@ -46,11 +63,15 @@ can launch it with zero configuration:
     {{\"mcpServers\": {{\"podcast\": {{\"command\": \"podcast-mcp\"}}}}}}
 
 Options:
-  -h, --help       Show this help and exit.
-  -V, --version    Print the version and exit.
+  -h, --help          Show this help and exit.
+  -V, --version       Print the version and exit.
+  --profile <name>    Restrict exposed tools to a named profile
+                      ({_PROFILES_LIST}; default: {DEFAULT_MCP_PROFILE},
+                      env: PODCAST_MCP_PROFILE).
 
 For co-editing with the DAW open, the GUI also serves MCP over
-Streamable HTTP at http://127.0.0.1:8765/mcp (Menu > Connect agent...).
+Streamable HTTP at http://127.0.0.1:8765/mcp (Menu > Connect agent...)
+and accepts ?profile=<name>.
 Docs: https://docs.sharecut.studio/#/mcp-setup"""
 
 # Re-export handlers for tests and direct invocation
@@ -280,17 +301,40 @@ from podcast_mcp.mcp.tools.transcript import (  # noqa: E402, F401
 )
 
 
-def main() -> None:
-    if any(arg in ("-h", "--help") for arg in sys.argv[1:]):
+def _parse_cli_args(argv: list[str] | None = None) -> tuple[bool, bool, str]:
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("-h", "--help", action="store_true")
+    parser.add_argument("-V", "--version", action="store_true")
+    parser.add_argument("--profile", default=None)
+    args, unknown = parser.parse_known_args(argv if argv is not None else sys.argv[1:])
+    if unknown and not args.help and not args.version:
+        raise SystemExit(f"unrecognized arguments: {' '.join(unknown)}")
+    if args.help or args.version:
+        return bool(args.help), bool(args.version), DEFAULT_MCP_PROFILE
+    try:
+        resolved = (
+            normalize_mcp_profile(args.profile)
+            if args.profile is not None
+            else default_profile_from_env()
+        )
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    return False, False, resolved
+
+
+def main(argv: list[str] | None = None) -> None:
+    show_help, show_version, profile = _parse_cli_args(argv)
+    if show_help:
         print(_HELP_TEXT)
         return
-    if any(arg in ("-V", "--version") for arg in sys.argv[1:]):
+    if show_version:
         print(f"podcast-mcp {__version__}")
         return
     from podcast_mcp.mcp.studio_handoff import install_studio_handoff
 
-    install_studio_handoff(mcp)
-    mcp.run(transport="stdio")
+    server = mcp if profile == DEFAULT_MCP_PROFILE else create_mcp_server(profile=profile)
+    install_studio_handoff(server)
+    server.run(transport="stdio")
 
 
 if __name__ == "__main__":

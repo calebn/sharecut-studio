@@ -198,6 +198,33 @@ def _render_generated(data: dict[str, Any]) -> str:
             lines.append(f"- `{name}`")
     else:
         lines.append("_None._")
+
+    mcp_profiles = data.get("mcp_profiles") or {}
+    profiles_map = mcp_profiles.get("profiles") or {}
+    if profiles_map:
+        cap = mcp_profiles.get("tool_cap", 40)
+        default_profile = mcp_profiles.get("default_profile", "full")
+        lines.extend(
+            [
+                "",
+                "## MCP tool profiles",
+                "",
+                f"Scoped MCP profiles keep both local (`podcast-mcp --profile <name>`, "
+                f"`/mcp?profile=<name>`) and remote (`/mcp/<token>/mcp?profile=<name>`) servers "
+                f"within the **{cap}-tool** client cap. Default: `{default_profile}`.",
+                "",
+                "| Profile | Host tools | Remote tools | Description |",
+                "| ------- | ---------- | ------------ | ----------- |",
+            ]
+        )
+        for name, entry in profiles_map.items():
+            host_tools = entry.get("host_tools")
+            remote_tools = entry.get("remote_tools")
+            host_count = "all" if host_tools is None else str(len(host_tools))
+            remote_count = "all allowed" if remote_tools is None else str(len(remote_tools))
+            desc = _esc(str(entry.get("description") or ""))
+            lines.append(f"| `{name}` | {host_count} | {remote_count} | {desc} |")
+
     lines.extend(["", END, ""])
     return "\n".join(lines)
 

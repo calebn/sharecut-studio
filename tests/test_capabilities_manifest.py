@@ -439,3 +439,10 @@ def test_manifest_rows_name_the_generic_cli_only_where_it_performs_the_gui_edit(
 
 def _as_names(value: object) -> list[str]:
     return [value] if isinstance(value, str) else list(value or [])
+
+
+def test_manifest_mcp_profiles_match_runtime_and_stay_under_cap() -> None:
+    mod = load_script("check_capabilities_manifest")
+    data = json.loads((ROOT / "contracts" / "capabilities.manifest.json").read_text())
+    errors = mod._mcp_profile_errors(data, mod._mcp_tools())
+    assert errors == []

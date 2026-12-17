@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
 import typer
+from typer.core import TyperCommand
 
 from podcast_mcp.cli.cut_speech import (
     cli_actor,
@@ -357,6 +359,85 @@ def _cli_create_record_share(
     )
 
 
+_mcp_profile_ctx: ContextVar[str | None] = ContextVar("cli_review_mcp_profile", default=None)
+
+_extra_profile_app = typer.Typer()
+
+
+@_extra_profile_app.command()
+def _mcp_profile_opt_spec(
+    mcp_profile: str | None = typer.Option(
+        None,
+        "--mcp-profile",
+        help="Scope the remote MCP URL to a named profile (edit, transcript, review, pipeline, full)",
+    ),
+) -> None:
+    pass
+
+
+_MCP_PROFILE_PARAM = typer.main.get_command(_extra_profile_app).params[0]
+
+
+class _ReviewShareCommand(TyperCommand):
+    """Attach ``--mcp-profile`` while staying within the review command parameter cap."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.params.append(_MCP_PROFILE_PARAM)
+
+    def invoke(self, ctx: Any) -> Any:
+        token = _mcp_profile_ctx.set(ctx.params.pop("mcp_profile", None))
+        try:
+            return super().invoke(ctx)
+        finally:
+            _mcp_profile_ctx.reset(token)
+
+
+def _print_review_share_result(
+    row: Mapping[str, Any], review_role: str, invite: list[str] | None
+) -> None:
+    output: Mapping[str, Any] = row
+    if invite:
+        from podcast_mcp.services.share_auth import get_identity_store
+
+        store = get_identity_store()
+        invites = [store.invite_to_share(row["token"], email=e, role=review_role) for e in invite]
+        output = {**row, "invites": invites}
+    typer.echo(json.dumps(output, indent=2))
+    for warning in row.get("warnings") or []:
+        typer.echo(f"\nWarning: {warning.get('message') or warning['code']}", err=True)
+    typer.echo(f"\nShare URL: {row['url']}", err=True)
+    if row.get("follow_latest"):
+        typer.echo(
+            "Follows the latest published version (--pin or --version freezes a link).",
+            err=True,
+        )
+    else:
+        typer.echo(
+            f"Frozen on {row.get('review_version_label') or row['review_version_id']}.", err=True
+        )
+    if row.get("mcp_url"):
+        typer.echo(f"MCP URL: {row['mcp_url']}", err=True)
+        if row.get("general_access") == "restricted" or row.get("require_sign_in"):
+            typer.echo(
+                "Restricted/sign-in share: agents need a user-bound Bearer "
+                "(POST /auth/agent-credential after sign-in); coolname alone is not enough.",
+                err=True,
+            )
+        else:
+            typer.echo(
+                "Cursor remote MCP: set url to the MCP URL above (host: podcast tunnel).",
+                err=True,
+            )
+            typer.echo(
+                "Claude.ai custom connector: paste the MCP URL "
+                "(/mcp/<token>/mcp), leave OAuth Client ID blank (authless). "
+                "Do not use the Share URL with /mcp appended - prefer the MCP URL "
+                "(/r/<token>/mcp is also accepted as an alias).",
+                err=True,
+            )
+
+
 def review_share_cmd(
     project: Path = typer.Option(..., "--project"),
     version: str | None = typer.Option(
@@ -440,8 +521,12 @@ def review_share_cmd(
     ),
 ) -> None:
     """Create a review link (Anyone with the link; login-free by default)."""
+    mcp_profile = _mcp_profile_ctx.get()
     kind_key = (kind or "review").strip().lower()
     if kind_key == "record":
+        if mcp_profile is not None:
+            typer.echo("--mcp-profile only applies with --kind review", err=True)
+            raise typer.Exit(2)
         _cli_create_record_share(
             project=project,
             base_url=base_url,
@@ -479,50 +564,12 @@ def review_share_cmd(
             require_sign_in=require_sign_in,
             expires_at=expires_at,
             follow_latest=not (version or pin),
+            mcp_profile=mcp_profile,
         )
     except (KeyError, ValueError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
-    output: Mapping[str, Any] = row
-    if invite:
-        from podcast_mcp.services.share_auth import get_identity_store
-
-        store = get_identity_store()
-        invites = [store.invite_to_share(row["token"], email=e, role=review_role) for e in invite]
-        output = {**row, "invites": invites}
-    typer.echo(json.dumps(output, indent=2))
-    for warning in row.get("warnings") or []:
-        typer.echo(f"\nWarning: {warning.get('message') or warning['code']}", err=True)
-    typer.echo(f"\nShare URL: {row['url']}", err=True)
-    if row.get("follow_latest"):
-        typer.echo(
-            "Follows the latest published version (--pin or --version freezes a link).",
-            err=True,
-        )
-    else:
-        typer.echo(
-            f"Frozen on {row.get('review_version_label') or row['review_version_id']}.", err=True
-        )
-    if row.get("mcp_url"):
-        typer.echo(f"MCP URL: {row['mcp_url']}", err=True)
-        if row.get("general_access") == "restricted" or row.get("require_sign_in"):
-            typer.echo(
-                "Restricted/sign-in share: agents need a user-bound Bearer "
-                "(POST /auth/agent-credential after sign-in); coolname alone is not enough.",
-                err=True,
-            )
-        else:
-            typer.echo(
-                "Cursor remote MCP: set url to the MCP URL above (host: podcast tunnel).",
-                err=True,
-            )
-            typer.echo(
-                "Claude.ai custom connector: paste the MCP URL "
-                "(/mcp/<token>/mcp), leave OAuth Client ID blank (authless). "
-                "Do not use the Share URL with /mcp appended - prefer the MCP URL "
-                "(/r/<token>/mcp is also accepted as an alias).",
-                err=True,
-            )
+    _print_review_share_result(row, review_role, invite)
 
 
 def review_list_shares_cmd(
@@ -630,7 +677,10 @@ def register_share_cli(review_typer: typer.Typer | None = None) -> None:
     )
     for name, callback in commands:
         if name not in existing:
-            app.command(name)(callback)
+            if name == "share":
+                app.command(name, cls=_ReviewShareCommand)(callback)
+            else:
+                app.command(name)(callback)
 
 
 def register_share_cli_on_host(typer_root: object) -> None:

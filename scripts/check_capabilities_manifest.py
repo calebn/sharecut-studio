@@ -521,6 +521,61 @@ def _edit_surface_file_errors(
     return errors
 
 
+def _mcp_profile_errors(data: dict[str, Any], live_mcp: set[str]) -> list[str]:
+    from podcast_mcp.services.remote_mcp import ALL_GUEST_TOOLS
+    from podcast_mcp.util.mcp_profiles import (
+        DEFAULT_MCP_PROFILE,
+        MCP_PROFILE_NAMES,
+        MCP_PROFILE_TOOL_CAP,
+        MCP_PROFILES,
+    )
+
+    errors: list[str] = []
+    block = data.get("mcp_profiles")
+    if not isinstance(block, dict):
+        return ["manifest missing mcp_profiles block"]
+    if block.get("tool_cap") != MCP_PROFILE_TOOL_CAP:
+        errors.append(f"mcp_profiles.tool_cap={block.get('tool_cap')!r} != {MCP_PROFILE_TOOL_CAP}")
+    if block.get("default_profile") != DEFAULT_MCP_PROFILE:
+        errors.append(
+            f"mcp_profiles.default_profile={block.get('default_profile')!r} != {DEFAULT_MCP_PROFILE!r}"
+        )
+    profiles = block.get("profiles")
+    if not isinstance(profiles, dict):
+        return [*errors, "mcp_profiles.profiles must be an object"]
+    if set(profiles) != set(MCP_PROFILE_NAMES):
+        errors.append(
+            f"mcp_profiles.profiles keys {sorted(profiles)} != {sorted(MCP_PROFILE_NAMES)}"
+        )
+    for name, spec in MCP_PROFILES.items():
+        entry = profiles.get(name)
+        if not isinstance(entry, dict):
+            continue
+        expected_host = sorted(spec.host_tools) if spec.host_tools is not None else None
+        expected_remote = sorted(spec.remote_tools) if spec.remote_tools is not None else None
+        if entry.get("host_tools") != expected_host:
+            errors.append(f"mcp_profiles.{name}.host_tools out of sync with util/mcp_profiles.py")
+        if entry.get("remote_tools") != expected_remote:
+            errors.append(f"mcp_profiles.{name}.remote_tools out of sync with util/mcp_profiles.py")
+        if spec.host_tools is not None:
+            unknown = sorted(spec.host_tools - live_mcp)
+            if unknown:
+                errors.append(f"mcp_profiles.{name}.host_tools unknown: {unknown}")
+            if len(spec.host_tools) > MCP_PROFILE_TOOL_CAP:
+                errors.append(
+                    f"mcp_profiles.{name} host count {len(spec.host_tools)} > {MCP_PROFILE_TOOL_CAP}"
+                )
+        if spec.remote_tools is not None:
+            unknown_r = sorted(spec.remote_tools - ALL_GUEST_TOOLS)
+            if unknown_r:
+                errors.append(f"mcp_profiles.{name}.remote_tools unknown: {unknown_r}")
+            if len(spec.remote_tools) > MCP_PROFILE_TOOL_CAP:
+                errors.append(
+                    f"mcp_profiles.{name} remote count {len(spec.remote_tools)} > {MCP_PROFILE_TOOL_CAP}"
+                )
+    return errors
+
+
 def main() -> int:
     errors: list[str] = []
     if not MANIFEST.is_file():
@@ -631,6 +686,7 @@ def main() -> int:
     for sk in sorted(hub_skills - live_skills):
         errors.append(f"hub_skills entry not found: {sk}")
 
+    errors.extend(_mcp_profile_errors(data, live_mcp))
     errors.extend(_edit_surface_file_errors(caps, live_mcp, cli_root))
 
     if errors:

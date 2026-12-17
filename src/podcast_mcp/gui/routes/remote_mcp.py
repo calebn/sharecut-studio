@@ -37,6 +37,7 @@ from podcast_mcp.util.body_limits import (
     remote_mcp_max_body_bytes,
 )
 from podcast_mcp.util.coded_error import AccessDeniedError, UnknownShareError
+from podcast_mcp.util.mcp_profiles import mcp_url_query_suffix, normalize_mcp_profile
 from podcast_mcp.util.rate_limit_http import rate_limited_response
 
 router = APIRouter()
@@ -65,30 +66,42 @@ def accept_allows_json_rpc(accept: str) -> bool:
     return _MCP_ACCEPT in lower or "text/event-stream" in lower or "*/*" in lower or "json" in lower
 
 
+def _resolve_profile_query(profile: str | None) -> str | None:
+    if profile is None:
+        return None
+    try:
+        return normalize_mcp_profile(profile)
+    except ValueError as exc:
+        raise coded_http_error(400, str(exc), code="mcp_profile_unknown") from exc
+
+
 @router.get("/mcp/{token}", response_model=McpEndpointDiscoveryResponse)
-def mcp_info(token: str) -> dict[str, Any]:
+def mcp_info(token: str, profile: str | None = None) -> dict[str, Any]:
     """Return capability info for the token; 403 if mcp is not granted."""
+    resolved = _resolve_profile_query(profile)
     _require_mcp_capability(token)
     rate_limit_share(token, "read")
+    suffix = mcp_url_query_suffix(resolved)
     return {
         "ok": True,
         "token": token,
-        "mcp_path": f"/mcp/{token}/mcp",
-        "mcp_alias_path": f"/r/{token}/mcp",
+        "mcp_path": f"/mcp/{token}/mcp{suffix}",
+        "mcp_alias_path": f"/r/{token}/mcp{suffix}",
         "transport": "streamable-http-json",
         "note": (
             "POST JSON-RPC to mcp_path (printed MCP URL) with Accept: application/json "
             "(Claude also sends text/event-stream). "
             "mcp_alias_path is the same bridge when a client appends /mcp to the share URL. "
-            "Tools are filtered to this share's capabilities. "
+            "Tools are filtered to this share's capabilities (and optional ?profile=). "
             "Link shares are authless (coolname in the URL); leave OAuth blank "
             "in Claude custom connectors."
         ),
     }
 
 
-async def mcp_bridge(token: str, request: Request) -> Any:
+async def mcp_bridge(token: str, request: Request, profile: str | None = None) -> Any:
     """Capability-scoped guest MCP endpoint (JSON-RPC over Streamable HTTP)."""
+    resolved_profile = _resolve_profile_query(profile)
     _require_mcp_capability(token)
     if request.method == "OPTIONS":
         return Response(
@@ -153,7 +166,7 @@ async def mcp_bridge(token: str, request: Request) -> Any:
 
     if rpc_progress_token(body) is not None:
         return StreamingResponse(
-            iter_mcp_sse(token, body),
+            iter_mcp_sse(token, body, profile=resolved_profile),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache"},
         )
@@ -161,7 +174,9 @@ async def mcp_bridge(token: str, request: Request) -> Any:
     # On the guest MCP pool, like the SSE path (iter_mcp_sse): a tool call may wait on
     # project_commit_lock / render_lock and must stall neither the event loop nor host routes.
     with guest_boundary(log, "MCP POST"):
-        response = await run_guest_mcp_call(lambda: handle_mcp_jsonrpc(token, body))
+        response = await run_guest_mcp_call(
+            lambda: handle_mcp_jsonrpc(token, body, profile=resolved_profile)
+        )
     if response is None:
         return Response(status_code=202)
     return JSONResponse(response, media_type="application/json")
