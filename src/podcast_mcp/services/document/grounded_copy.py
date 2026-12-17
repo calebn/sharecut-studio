@@ -8,6 +8,8 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+from typing_extensions import TypedDict
+
 from podcast_mcp.clips.social import _clean_clip_title
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.export.transcript import TimelineUtterance, format_clock, timeline_utterances
@@ -38,6 +40,45 @@ from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.workspace_admission import operation, project_ref
 
 log = logging.getLogger(__name__)
+
+
+class ApprovedClipSummary(TypedDict):
+    id: str
+    start_sec: float
+    end_sec: float
+    clock: str
+    title_suggestion: str | None
+    speaker: str | None
+
+
+class GroundedCopyListResult(TypedDict):
+    show_notes: list[dict[str, Any]]
+    clip_copy: list[dict[str, Any]]
+    link_callouts_detected: list[dict[str, Any]]
+    approved_clips: list[ApprovedClipSummary]
+    notes_pinned: bool
+    intro_pinned: bool
+
+
+class GroundedCopyProposeResult(TypedDict):
+    proposed_show_notes: list[dict[str, Any]]
+    proposed_clip_copy: list[dict[str, Any]]
+    ungrounded_count: int
+    notes_pinned: bool
+
+
+class GroundedCopyCheckResult(TypedDict):
+    show_notes: list[dict[str, Any]]
+    clip_copy: list[dict[str, Any]]
+    ungrounded_count: int
+
+
+class GroundedCopyDecideResult(TypedDict):
+    accepted_ids: list[str]
+    rejected_ids: list[str]
+    notes_pinned: bool
+    intro_pinned: bool
+    feed_notes_html: str
 
 
 def _now_iso() -> str:
@@ -240,7 +281,7 @@ class GroundedCopyService:
         *,
         status: ProposalStatus | None = None,
         detect_callouts: bool = True,
-    ) -> dict[str, Any]:
+    ) -> GroundedCopyListResult:
         """List stored show-note and clip-copy proposals alongside pin & approved-clip status."""
         with operation(project_ref(self.ws.project)):
             self.ws.reload()
@@ -256,7 +297,7 @@ class GroundedCopyService:
                 if status is None or c.status == status
             ]
             pins = self.ws.project.feed.pins
-            approved_clips = [
+            approved_clips: list[ApprovedClipSummary] = [
                 {
                     "id": c.id,
                     "start_sec": round(float(c.start), 2),
@@ -290,7 +331,7 @@ class GroundedCopyService:
         include_detected_callouts: bool = True,
         replace_pending: bool = False,
         author: str = "agent",
-    ) -> dict[str, Any]:
+    ) -> GroundedCopyProposeResult:
         """Validate and persist pending show-note bullets and/or approved-clip copy proposals."""
         note_rows = _validate_mapping_items(show_notes, field="show_notes")
         clip_rows = _validate_mapping_items(clip_copy, field="clip_copy")
@@ -396,7 +437,7 @@ class GroundedCopyService:
                 "notes_pinned": NOTES_KEY in self.ws.project.feed.pins,
             }
 
-    def check(self, *, ids: Sequence[str] | None = None) -> dict[str, Any]:
+    def check(self, *, ids: Sequence[str] | None = None) -> GroundedCopyCheckResult:
         """Re-check stored proposals against the current audible timeline transcript and clips."""
         with operation(project_ref(self.ws.project)):
             self.ws.reload()
@@ -626,7 +667,7 @@ class GroundedCopyService:
         accept_ids: Sequence[str] = (),
         reject_ids: Sequence[str] = (),
         allow_ungrounded: bool = False,
-    ) -> dict[str, Any]:
+    ) -> GroundedCopyDecideResult:
         """Accept or reject pending proposals without overwriting pinned feed text."""
         accept_set = {i.strip() for i in accept_ids if i and i.strip()}
         reject_set = {i.strip() for i in reject_ids if i and i.strip()}

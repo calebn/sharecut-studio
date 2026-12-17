@@ -386,7 +386,7 @@ def test_published_feed_service_does_not_leak_live_grounded_notes(tmp_path: Path
     assert "Highlights" in live_html
     assert "Links mentioned" in live_html
 
-    frozen_html = PublishedFeedService(ws, chapters=()).present("notes_html")
+    frozen_html = PublishedFeedService(ws, chapters=[]).present("notes_html")
     assert isinstance(frozen_html, str)
     assert "Highlights" not in frozen_html
     assert "Links mentioned" not in frozen_html
