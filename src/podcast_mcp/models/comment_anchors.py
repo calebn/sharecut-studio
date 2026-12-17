@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Any, Protocol, Self
 
 from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_validator
 
@@ -51,5 +51,19 @@ def omit_anchors(
     if not comment.audio_removed:
         data.pop("audio_removed", None)
     if not comment.time_mentions:
+        data.pop("time_mentions", None)
+    return data
+
+
+class _HasTimeMentions(Protocol):
+    time_mentions: list[CommentTimeMention]
+
+
+def omit_reply_time_mentions(
+    result: _HasTimeMentions, handler: SerializerFunctionWrapHandler
+) -> dict[str, Any]:
+    """Omit empty ``time_mentions`` from reply results while keeping the full schema."""
+    data: dict[str, Any] = handler(result)
+    if not result.time_mentions:
         data.pop("time_mentions", None)
     return data
