@@ -7,8 +7,14 @@ from unittest.mock import patch
 
 import pytest
 
+from podcast_mcp.util import parallel
 from podcast_mcp.util.hardware import cpu_only_profile, use_hardware_profile
-from podcast_mcp.util.parallel import resolve_worker_count, run_parallel
+from podcast_mcp.util.parallel import (
+    long_recording_decode_bytes,
+    resolve_worker_count,
+    run_parallel,
+    spare_core_workers,
+)
 
 
 def test_resolve_worker_count_single_item_is_serial():
@@ -276,3 +282,50 @@ def test_map_in_order_workers_keep_the_callers_niceness_and_batch_scope():
         assert map_in_order([1, 2, 3, 4], probe, max_workers=3) == [(7, first)] * 4
     assert made == [0]
     assert map_in_order([1, 2], probe, max_workers=2) == [(0, 1), (0, 2)]
+
+
+GB = 2**30
+
+
+def test_spare_core_workers_keeps_the_floor_count_on_the_floor_machine(monkeypatch):
+    monkeypatch.setattr(parallel, "available_ram_bytes", lambda: 64 * GB)
+    with _budget(4):
+        assert [spare_core_workers(n) for n in (1, 2, 3, 4)] == [1, 2, 3, 4]
+
+
+def test_spare_core_workers_scales_with_cores_above_the_floor(monkeypatch):
+    monkeypatch.setattr(parallel, "available_ram_bytes", lambda: 64 * GB)
+    with _budget(8):
+        assert spare_core_workers(2) == 4
+        assert spare_core_workers(3, bytes_per_worker=GB) == 6
+    with _budget(16):
+        assert spare_core_workers(2) == 8
+        assert spare_core_workers(4, bytes_per_worker=GB) == 16
+
+
+def test_spare_core_workers_never_drops_below_the_floor_count_on_a_smaller_machine():
+    with _budget(1):
+        assert spare_core_workers(2) == 2
+    with _budget(2):
+        assert spare_core_workers(3) == 3
+
+
+def test_spare_core_workers_adds_only_the_workers_free_ram_holds(monkeypatch):
+    with _budget(16):
+        # 10 GB free: 70% holds 7 one-GB workers, between the floor's 3 and the cores' 12.
+        monkeypatch.setattr(parallel, "available_ram_bytes", lambda: 10 * GB)
+        assert spare_core_workers(3, bytes_per_worker=GB) == 7
+        monkeypatch.setattr(parallel, "available_ram_bytes", lambda: GB // 2)
+        assert spare_core_workers(3, bytes_per_worker=GB) == 3
+        monkeypatch.setattr(parallel, "available_ram_bytes", lambda: None)
+        assert spare_core_workers(3, bytes_per_worker=GB) == 3
+
+
+def test_spare_core_workers_never_exceeds_the_items():
+    with _budget(16):
+        assert spare_core_workers(4, item_count=2) == 2
+        assert spare_core_workers(4, item_count=0) == 1
+
+
+def test_long_recording_decode_bytes_covers_a_three_hour_float32_decode_twice():
+    assert long_recording_decode_bytes(16000) == 2 * 3 * 3600 * 16000 * 4

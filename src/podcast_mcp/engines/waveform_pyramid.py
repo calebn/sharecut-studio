@@ -13,7 +13,7 @@ while the coarsest one has more than ``bins_per_tile`` bins.
 
 Build (``build_levels``) is pure numpy over float32 ``(frames, channels)``
 chunks; decode (``decode_media``) uses a stdlib WAV fast path and falls back to
-``FFmpegEngine.stream_pcm_f32``. Background builds run on a small job pool
+``FFmpegEngine.stream_pcm_f32``. Background builds run on a job pool (sized by cores)
 keyed by pyramid key (``schedule_pyramid_build``).
 """
 
@@ -46,6 +46,7 @@ from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.file_locks import hold_shared_file_lock
 from podcast_mcp.util.hashing import short_digest
+from podcast_mcp.util.parallel import spare_core_workers
 from podcast_mcp.util.process import current_niceness, low_priority
 from podcast_mcp.util.progress import progress_task
 from podcast_mcp.util.project_state import waveform_lock_path
@@ -872,6 +873,7 @@ def _slug_from_out(out: Path, key: str) -> str:
 
 # --- Background job pool ----------------------------------------------------------
 
+PYRAMID_FLOOR_WORKERS = 2  # builds at once on the 4-core floor; decodes stream (#4461)
 _POOL: ThreadPoolExecutor | None = None
 _POOL_LOCK = threading.Lock()
 _JOBS: list[Future[None]] = []
@@ -894,7 +896,8 @@ def _pyramid_pool() -> ThreadPoolExecutor:
     global _POOL
     with _POOL_LOCK:
         if _POOL is None:
-            _POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="waveform")
+            workers = spare_core_workers(PYRAMID_FLOOR_WORKERS)
+            _POOL = ThreadPoolExecutor(max_workers=workers, thread_name_prefix="waveform")
         return _POOL
 
 
@@ -993,10 +996,7 @@ def _run_pyramid_job(
         log.log(
             logging.WARNING if failures == 1 else logging.DEBUG,
             "waveform pyramid build failed for %s (failure %d, retry after %.0f s): %s",
-            ref,
-            failures,
-            window,
-            exc,
+            *(ref, failures, window, exc),
         )
     finally:
         # Cleared only after os.replace, so "not pending" implies the file exists (#421).
@@ -1013,7 +1013,7 @@ def schedule_pyramid_build(
     workspace: WorkspaceRef | None = None,
     current_key: Callable[[], str | None] | None = None,
 ) -> bool:
-    """Queue a background build of *audio* into *out* (2 workers).
+    """Queue a background build of *audio* into *out* (``PYRAMID_FLOOR_WORKERS``, scaled by cores).
 
     Returns ``True`` when a build is pending or was just queued, and ``False``
     while *key* is inside the retry window of a failed build (``FAILED_RETRY_SEC``,

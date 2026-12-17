@@ -379,8 +379,9 @@ Guest routes (`gui/routes/review_share.py`, services
 - `GET /api/review/{token}/daw/waveform/status`: read rate class.
   Like the host status, it queues missing pyramids. It is the only builder for
   media that predates the eager hooks, and the viewer polls it. The build pool
-  dedupes by `(slug, key)` with two workers, so a guest can cause at most one
-  build per missing ref. A failed key reports `decode-failed` until its retry
+  dedupes by `(slug, key)` with two workers on the 4-core floor machine (more on
+  a machine with more cores, see [pipeline.md](pipeline.md)), so a guest can
+  cause at most one build per missing ref. A failed key reports `decode-failed` until its retry
   window ends. GC runs once per process per project and deletes only
   week-old orphans.
 - `GET /api/review/{token}/daw/waveform/tiles/{key}?ref=&level=&start=&count=`:
