@@ -8,6 +8,7 @@ import {
   endedSessionsToDisplay,
   isPlacementConflict,
   LATE_PLACEMENT_NOTE,
+  liveRoomToneAsks,
   owesAudio,
   RECOVERY_LABEL,
   receivedCopy,
@@ -301,5 +302,32 @@ describe("recoveryModel", () => {
     );
     expect(anyNeedsAttention(after)).toBe(true);
     expect(anyNeedsAttention([session("s2")])).toBe(false);
+  });
+});
+
+describe("liveRoomToneAsks", () => {
+  const live = (state: "open" | "ended", rt: "ask" | "sending") =>
+    ({
+      session_id: "s2",
+      number: 2,
+      planned_number: 2,
+      name: null,
+      state,
+      target_kind: "end",
+      takes: [],
+      landed: false,
+      ended_at: null,
+      participants: [
+        person({
+          track_id: "t_ava",
+          room_tone: { state: rt, track_id: "t_ava" },
+        }),
+      ],
+    }) as RecordSessionSummary;
+
+  it("lists a held ask on an open session only", () => {
+    expect(liveRoomToneAsks([live("open", "ask")])).toHaveLength(1);
+    expect(liveRoomToneAsks([live("open", "sending")])).toHaveLength(0);
+    expect(liveRoomToneAsks([live("ended", "ask")])).toHaveLength(0);
   });
 });

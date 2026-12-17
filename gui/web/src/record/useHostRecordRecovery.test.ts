@@ -190,4 +190,32 @@ describe("useHostRecordRecovery", () => {
     });
     expect(loadHostRecordSessions).toHaveBeenCalledTimes(1);
   });
+
+  it("keeps polling while a room is open so a held room-tone ask reaches the host", async () => {
+    const open = (state: "sending" | "ask") => ({
+      ...endedSession([
+        participant({ room_tone: { state, track_id: "t_ava" } }),
+      ]),
+      state: "open" as const,
+      landed: false,
+      ended_at: null,
+    });
+    loadHostRecordSessions
+      .mockResolvedValueOnce([open("sending")])
+      .mockResolvedValue([open("ask")]);
+    const { unmount } = renderHook(() =>
+      useHostRecordRecovery("/tmp/ep.sharecut", true),
+    );
+    await flushMicrotasks();
+    await act(async () => {
+      vi.advanceTimersByTime(RECOVERY_POLL_MS * 3);
+    });
+    await flushMicrotasks();
+    expect(loadHostRecordSessions.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(
+      useRecordHostStore.getState().recoverySessions[0]?.participants[0]
+        ?.room_tone?.state,
+    ).toBe("ask");
+    unmount();
+  });
 });
