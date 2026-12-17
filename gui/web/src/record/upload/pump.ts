@@ -19,6 +19,7 @@ export async function uploadKeeperWav(args: {
   clippingRegions?: KeeperClipRegion[];
   clippingTruncated?: boolean;
   kind?: string;
+  inputDevice?: string;
   signal?: AbortSignal;
   /** Called when the part total is known and after each part is acknowledged. */
   onProgress?: (progress: {
@@ -97,6 +98,7 @@ export async function uploadKeeperWav(args: {
       clippingRegions: final ? args.clippingRegions : undefined,
       clippingTruncated: final ? args.clippingTruncated : undefined,
       kind: args.kind,
+      inputDevice: final ? args.inputDevice : undefined,
       expectedParts: parts.length,
       signal: args.signal,
     });

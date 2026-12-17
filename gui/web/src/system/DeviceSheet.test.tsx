@@ -273,6 +273,39 @@ describe("DeviceSheet", () => {
     expect(screen.getByRole("button", { name: "Record again" })).toBeVisible();
   });
 
+  it("asks to record again on the new mic, and Keep leaves the bed", async () => {
+    const onRecordRoomTone = vi.fn();
+    const onKeep = vi.fn();
+    const { baseElement } = render(
+      sheet({
+        tone: {
+          state: "recorded",
+          label: "Record 1 minute of room tone",
+          message: "Room tone saved to the project",
+          micSwitch: {
+            message:
+              "You switched microphones. Record room tone again on this one?",
+            recordLabel: "Record again",
+            keepLabel: "Keep",
+            onKeep,
+          },
+        },
+        onRecordRoomTone,
+      }),
+    );
+    expect(
+      screen.getByText(
+        "You switched microphones. Record room tone again on this one?",
+      ),
+    ).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Keep" }));
+    expect(onKeep).toHaveBeenCalledOnce();
+    expect(onRecordRoomTone).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Record again" }));
+    expect(onRecordRoomTone).toHaveBeenCalledOnce();
+    await expectNoA11yViolations(baseElement);
+  });
+
   it("counts the take down with End early and Cancel in place of Record", async () => {
     const onEndRoomToneEarly = vi.fn();
     const onCancelRoomTone = vi.fn();

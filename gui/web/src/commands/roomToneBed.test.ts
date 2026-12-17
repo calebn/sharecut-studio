@@ -253,7 +253,7 @@ describe("room tone commands", () => {
     });
 
     it.each([
-      ["no_bed", "Host has no saved room tone from that session to use"],
+      ["no_bed", "Host has no recorded room tone from that session to use"],
       [
         "bed_missing",
         "Host cannot use that session's room tone because its file could not be found",

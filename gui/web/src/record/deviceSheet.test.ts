@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { deviceMic, deviceTone, hostMicStatus } from "./deviceSheet";
 import { roomToneClock } from "./roomTone";
 import {
@@ -218,5 +218,33 @@ describe("deviceTone delivery", () => {
         "The saved room tone is no longer on this device. Record it again.",
     });
     expect(tone.canResend).toBeUndefined();
+  });
+
+  it("asks whether to record again when the mic changed after the bed", () => {
+    const keepMicSwitch = vi.fn();
+    const tone = deviceTone({
+      ...recorded,
+      status: "recorded",
+      delivery: "saved",
+      micSwitched: true,
+      keepMicSwitch,
+    });
+    expect(tone.micSwitch).toMatchObject({
+      message: "You switched microphones. Record room tone again on this one?",
+      recordLabel: "Record again",
+      keepLabel: "Keep",
+    });
+    tone.micSwitch?.onKeep();
+    expect(keepMicSwitch).toHaveBeenCalledOnce();
+  });
+
+  it("does not ask when the mic is the bed's or no bed is recorded", () => {
+    expect(
+      deviceTone({ ...recorded, status: "recorded", delivery: "saved" })
+        .micSwitch,
+    ).toBeUndefined();
+    expect(
+      deviceTone({ ...recorded, status: "idle", micSwitched: true }).micSwitch,
+    ).toBeUndefined();
   });
 });

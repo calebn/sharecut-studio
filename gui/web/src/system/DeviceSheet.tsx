@@ -192,6 +192,19 @@ export function DeviceSheet({
                   </Button>
                 </div>
                 {toneNote}
+                {tone.micSwitch ? (
+                  <div className="sys-device-tone-switch" role="group">
+                    <p>{tone.micSwitch.message}</p>
+                    <div className="sys-device-tone-actions">
+                      <Button variant="primary" onClick={onRecordRoomTone}>
+                        {tone.micSwitch.recordLabel}
+                      </Button>
+                      <Button onClick={tone.micSwitch.onKeep}>
+                        {tone.micSwitch.keepLabel}
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
               </>
             )}
           </div>

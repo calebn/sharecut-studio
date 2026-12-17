@@ -82,6 +82,7 @@ function buildCommitPayload(
         }
       : {}),
     ...(args.kind ? { kind: args.kind } : {}),
+    ...(args.inputDevice ? { input_device: args.inputDevice } : {}),
   };
 }
 

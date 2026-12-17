@@ -366,6 +366,9 @@ export const ROOM_TONE_GONE_COPY =
   "The saved room tone is no longer on this device. Record it again.";
 export const ROOM_TONE_SEND_AGAIN_LABEL = "Send again";
 export const ROOM_TONE_RECORD_AGAIN_LABEL = "Record again";
+export const ROOM_TONE_KEEP_LABEL = "Keep";
+export const ROOM_TONE_MIC_SWITCH_COPY =
+  "You switched microphones. Record room tone again on this one?";
 export const ROOM_TONE_CAPTURING_COPY = "Recording room tone…";
 export const ROOM_TONE_SAVING_COPY = "Saving room tone…";
 export const ROOM_TONE_NOT_READY_COPY =

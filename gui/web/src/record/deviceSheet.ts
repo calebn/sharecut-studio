@@ -12,7 +12,9 @@ import {
 import {
   ROOM_TONE_DEVICE_COPY,
   ROOM_TONE_HELD_COPY,
+  ROOM_TONE_KEEP_LABEL,
   ROOM_TONE_KEPT_COPY,
+  ROOM_TONE_MIC_SWITCH_COPY,
   ROOM_TONE_NOT_READY_COPY,
   ROOM_TONE_PROMPT_COPY,
   ROOM_TONE_RECORD_AGAIN_LABEL,
@@ -91,6 +93,8 @@ export function deviceTone(args: {
   error: string | null;
   errorKind?: RoomToneErrorKind | null;
   canResend?: boolean;
+  micSwitched?: boolean;
+  keepMicSwitch?: () => void;
   /** The running take's time left; only read while capturing. */
   clock: RoomToneClock;
   micReady: boolean;
@@ -136,6 +140,14 @@ export function deviceTone(args: {
       state: args.delivery === "sent" ? "sent" : "recorded",
       label,
       message: recordedMessage(args.delivery, args.sent ?? null),
+      micSwitch: args.micSwitched
+        ? {
+            onKeep: args.keepMicSwitch ?? (() => undefined),
+            message: ROOM_TONE_MIC_SWITCH_COPY,
+            recordLabel: ROOM_TONE_RECORD_AGAIN_LABEL,
+            keepLabel: ROOM_TONE_KEEP_LABEL,
+          }
+        : undefined,
       disabledReason,
     };
   }

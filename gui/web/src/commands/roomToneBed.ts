@@ -41,7 +41,7 @@ const REASONS: Record<string, string> = {
 };
 
 const REPLACE_REASONS: Record<string, string> = {
-  no_bed: "has no saved room tone from that session to use",
+  no_bed: "has no recorded room tone from that session to use",
   bed_missing:
     "cannot use that session's room tone because its file could not be found",
   bed_changed:
@@ -54,7 +54,7 @@ const REPLACE_REASONS: Record<string, string> = {
 };
 
 const KEEP_REASONS: Record<string, string> = {
-  no_bed: "has no saved room tone from that session to decide about",
+  no_bed: "has no recorded room tone from that session to decide about",
   not_waiting: "has no new room tone from that session waiting for a choice",
 };
 

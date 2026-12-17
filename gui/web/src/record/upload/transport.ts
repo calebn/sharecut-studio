@@ -42,6 +42,7 @@ export type RecordUploadPutArgs = {
   clippingTruncated?: boolean;
   kind?: string;
   expectedParts?: number;
+  inputDevice?: string;
   signal?: AbortSignal;
 };
 
@@ -61,6 +62,7 @@ export function memoryUploadTransport(): RecordUploadTransport & {
   /** Clip regions of every put, in order (undefined when none were sent). */
   clippingRegions: (KeeperClipRegion[] | undefined)[];
   clippingTruncated: (boolean | undefined)[];
+  inputDevices: (string | undefined)[];
 } {
   const acked = new Map<string, Set<number>>();
   const partLengths = new Map<string, Map<number, number>>();
@@ -76,6 +78,7 @@ export function memoryUploadTransport(): RecordUploadTransport & {
   const joinOffsets: number[] = [];
   const clippingRegions: (KeeperClipRegion[] | undefined)[] = [];
   const clippingTruncated: (boolean | undefined)[] = [];
+  const inputDevices: (string | undefined)[] = [];
   const state = {
     failNext: false,
     puts: 0,
@@ -101,6 +104,7 @@ export function memoryUploadTransport(): RecordUploadTransport & {
     joinOffsets,
     clippingRegions,
     clippingTruncated,
+    inputDevices,
     async status() {
       const segments = [...acked.entries()].map(([id, parts]) => {
         const [take, segment] = id.split(":").map(Number);
@@ -128,6 +132,7 @@ export function memoryUploadTransport(): RecordUploadTransport & {
       joinOffsets.push(args.joinOffsetMs ?? 0);
       clippingRegions.push(args.clippingRegions);
       clippingTruncated.push(args.clippingTruncated);
+      inputDevices.push(args.inputDevice);
       const id = key(args.takeIndex, args.segmentIndex);
       const parts = acked.get(id) ?? new Set<number>();
       parts.add(args.partSeq);
