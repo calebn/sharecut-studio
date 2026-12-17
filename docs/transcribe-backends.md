@@ -112,7 +112,7 @@ uv run python scripts/benchmark_transcribe_backends.py --scorecard \
   --output /tmp/transcription-scorecard.json
 ```
 
-For a hand-checked podcast excerpt, supply the fixture (one WAV per track in `raw/`) and a matching reference JSON with timed words for every track. Alternatively, explicitly choose `--ground-truth-from-fixture` to read its stored transcript JSONs. Describe the reference's provenance in `--reference-label`; a reference taken from ASR output is not independent ground truth. The public fixture is not the hand-checked lab or real-world holdout required by #4455.
+For a hand-checked podcast excerpt, supply the fixture (one WAV per track in `raw/`) and a matching reference JSON with timed words for every track. Alternatively, explicitly choose `--ground-truth-from-fixture` to read its stored transcript JSONs. Describe the reference's provenance in `--reference-label`; a reference taken from ASR output is not independent ground truth. [`tests/fixtures/transcript_reference`](../tests/fixtures/transcript_reference/README.md) holds the owner-proofread lab reference; the separate real-world holdout recording is still open (#4455).
 
 The scorecard requires an explicit report path outside the fixture; it creates and removes fresh temporary episode workspaces and does not reuse the fixture's transcripts or caches. It copies the fixture's show glossary and episode vocabulary context when present. The JSON report records the source, provenance label, track audio hashes, bundled transcription options, backend and forced-alignment job results. Per track, it reports:
 

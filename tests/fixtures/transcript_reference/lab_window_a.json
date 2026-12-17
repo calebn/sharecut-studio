@@ -1,0 +1,172 @@
+{
+ "per_track": [
+  {
+   "track_id": "caleb",
+   "language": "en",
+   "words": [
+    {
+     "text": "Hold",
+     "start": 0.0,
+     "end": 0.08,
+     "confidence": 1.0
+    },
+    {
+     "text": "on.",
+     "start": 0.08,
+     "end": 0.2,
+     "confidence": 1.0
+    },
+    {
+     "text": "It's",
+     "start": 2.02,
+     "end": 2.14,
+     "confidence": 1.0
+    },
+    {
+     "text": "probably",
+     "start": 2.14,
+     "end": 2.32,
+     "confidence": 1.0
+    },
+    {
+     "text": "not",
+     "start": 2.32,
+     "end": 2.46,
+     "confidence": 1.0
+    },
+    {
+     "text": "using",
+     "start": 2.46,
+     "end": 2.66,
+     "confidence": 1.0
+    },
+    {
+     "text": "the",
+     "start": 2.66,
+     "end": 2.82,
+     "confidence": 1.0
+    },
+    {
+     "text": "right",
+     "start": 2.82,
+     "end": 2.94,
+     "confidence": 1.0
+    },
+    {
+     "text": "mic.",
+     "start": 2.94,
+     "end": 3.2,
+     "confidence": 1.0
+    },
+    {
+     "text": "All",
+     "start": 3.84,
+     "end": 4.16,
+     "confidence": 1.0
+    },
+    {
+     "text": "right.",
+     "start": 4.16,
+     "end": 4.28,
+     "confidence": 1.0
+    },
+    {
+     "text": "It",
+     "start": 4.44,
+     "end": 4.46,
+     "confidence": 1.0
+    },
+    {
+     "text": "doesn't",
+     "start": 4.44,
+     "end": 4.62,
+     "confidence": 1.0
+    },
+    {
+     "text": "matter.",
+     "start": 4.62,
+     "end": 4.74,
+     "confidence": 1.0
+    },
+    {
+     "text": "I'm",
+     "start": 4.86,
+     "end": 4.94,
+     "confidence": 1.0
+    },
+    {
+     "text": "recording",
+     "start": 4.94,
+     "end": 5.32,
+     "confidence": 1.0
+    },
+    {
+     "text": "in",
+     "start": 5.32,
+     "end": 5.62,
+     "confidence": 1.0
+    },
+    {
+     "text": "Zoom.",
+     "start": 5.62,
+     "end": 6.38,
+     "confidence": 1.0
+    },
+    {
+     "text": "Hello,",
+     "start": 21.45,
+     "end": 21.97,
+     "confidence": 1.0
+    },
+    {
+     "text": "everybody,",
+     "start": 22.33,
+     "end": 22.65,
+     "confidence": 1.0
+    },
+    {
+     "text": "and",
+     "start": 22.65,
+     "end": 22.97,
+     "confidence": 1.0
+    },
+    {
+     "text": "welcome",
+     "start": 22.97,
+     "end": 23.29,
+     "confidence": 1.0
+    },
+    {
+     "text": "to",
+     "start": 23.29,
+     "end": 23.71,
+     "confidence": 1.0
+    },
+    {
+     "text": "the",
+     "start": 23.71,
+     "end": 23.95,
+     "confidence": 1.0
+    },
+    {
+     "text": "next",
+     "start": 23.95,
+     "end": 24.27,
+     "confidence": 1.0
+    },
+    {
+     "text": "exciting",
+     "start": 24.27,
+     "end": 24.73,
+     "confidence": 1.0
+    },
+    {
+     "text": "episode.",
+     "start": 24.73,
+     "end": 24.97,
+     "confidence": 1.0
+    }
+   ]
+  }
+ ]
+}
