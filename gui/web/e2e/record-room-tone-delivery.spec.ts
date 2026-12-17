@@ -292,3 +292,65 @@ test("a later session's room tone waits for the host, Use new room tone lands it
     );
   });
 });
+
+test("a retake on the same microphone in the same session lands without asking the host", async ({
+  browser,
+}: {
+  browser: Browser;
+}) => {
+  await withShareableProject(async (projectPath) => {
+    await withBrowserPages(browser, [{}, {}], async ([host, guest]) => {
+      await markSharecutE2e(host);
+      await enableRoomTonePcmHarness(host);
+      await openProject(host, projectPath, { query: "&e2e=1" });
+      const room = await createRecordRoom(host, projectPath);
+      await openHostRecordRoom(host);
+
+      await markSharecutE2e(guest);
+      await enableRoomTonePcmHarness(guest);
+      await joinAsGuest(guest, room.guest.token, "Ava");
+      const guestId = await recordParticipantId(host, projectPath, "Ava");
+
+      const finals: string[] = [];
+      guest.on("request", (request) => {
+        const url = new URL(request.url());
+        if (
+          request.method() === "POST" &&
+          url.pathname.endsWith("/upload") &&
+          url.searchParams.get("kind") === "room_tone" &&
+          url.searchParams.get("final") === "true"
+        ) {
+          finals.push(url.searchParams.get("input_device") ?? "");
+        }
+      });
+
+      await guest.getByRole("button", { name: "Devices", exact: true }).click();
+      const devices = guest.getByRole("dialog", { name: "Devices" });
+      await devices.getByRole("button", { name: RECORD_TONE }).click();
+      await expect(devices.getByText(SAVED)).toBeVisible();
+      expect(finals).toHaveLength(1);
+
+      await devices.getByRole("button", { name: RECORD_TONE }).click();
+      await expect.poll(() => finals.length).toBe(2);
+      await expect(devices.getByText(SAVED)).toBeVisible();
+      await expect(devices.getByText(/The host will choose/)).toHaveCount(0);
+      expect(finals[0]).toMatch(/^[0-9a-f]{32}$/);
+      expect(finals[1]).toBe(finals[0]);
+
+      const rows = await host.request.get("/api/record/upload", {
+        params: { path: projectPath },
+      });
+      expect(rows.ok(), await rows.text()).toBeTruthy();
+      const { room_tone_status: statuses } = (await rows.json()) as {
+        room_tone_status: Array<{
+          participant_id: string;
+          landed: boolean;
+          land_conflict_reason?: string | null;
+        }>;
+      };
+      const row = statuses.find((status) => status.participant_id === guestId);
+      expect(row).toMatchObject({ landed: true });
+      expect(row?.land_conflict_reason ?? null).toBeNull();
+    });
+  });
+});
