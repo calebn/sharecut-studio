@@ -803,6 +803,36 @@
       "path": "/api/record/upload"
     },
     {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.live_approvals:delete_host_review_approvals",
+      "method": "DELETE",
+      "path": "/api/review-approvals"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.live_approvals:get_host_review_approvals",
+      "method": "GET",
+      "path": "/api/review-approvals"
+    },
+    {
+      "gate": "guest",
+      "handler": "podcast_mcp.gui.routes.live_approvals:delete_guest_review_approval",
+      "method": "DELETE",
+      "path": "/api/review/{token}/approval"
+    },
+    {
+      "gate": "guest",
+      "handler": "podcast_mcp.gui.routes.live_approvals:get_guest_review_approval",
+      "method": "GET",
+      "path": "/api/review/{token}/approval"
+    },
+    {
+      "gate": "guest",
+      "handler": "podcast_mcp.gui.routes.live_approvals:post_guest_review_approval",
+      "method": "POST",
+      "path": "/api/review/{token}/approval"
+    },
+    {
       "gate": "guest",
       "handler": "podcast_mcp.gui.routes.review_share:get_review_audio",
       "method": "GET",

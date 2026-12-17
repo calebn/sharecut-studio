@@ -73,10 +73,13 @@
         "remote_tools": [
           "guest_add_comment",
           "guest_add_reply",
+          "guest_approve_review",
           "guest_audio_info",
           "guest_audition_context",
+          "guest_clear_review_approval",
           "guest_edit_impact",
           "guest_get_project",
+          "guest_get_review_approval",
           "guest_get_review_summary",
           "guest_get_session_presence",
           "guest_list_applied_edits",
@@ -190,6 +193,7 @@
           "publish_review_version_tool",
           "reject_edits_tool",
           "resolve_comment_tool",
+          "review_approval_status_tool",
           "search_transcript_tool",
           "seek_session_tool",
           "set_active_review_version_tool",
@@ -205,10 +209,13 @@
         "remote_tools": [
           "guest_add_comment",
           "guest_add_reply",
+          "guest_approve_review",
           "guest_audio_info",
           "guest_audition_context",
+          "guest_clear_review_approval",
           "guest_edit_impact",
           "guest_get_project",
+          "guest_get_review_approval",
           "guest_get_review_summary",
           "guest_get_session_presence",
           "guest_list_applied_edits",
@@ -3641,7 +3648,9 @@
           "set_active_review_version_tool",
           "create_review_share_tool",
           "update_listen_link_tool",
-          "revoke_record_room_tool"
+          "revoke_record_room_tool",
+          "review_approval_status_tool",
+          "clear_review_approval_tool"
         ],
         "cli": "podcast review",
         "skill": "podcast-timeline-comments"

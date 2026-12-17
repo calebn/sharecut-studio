@@ -33,6 +33,9 @@ using MCP; REST `/comments*` is the HTTP twin for clients that do not use docume
 
 | Method | Route | Cap | Notes |
 |--------|-------|-----|-------|
+| `DELETE` | `…/approval` | `Commenter or Editor` | Withdraw this unpinned live review link's approval |
+| `GET` | `…/approval` | `view` | Live episode approval status for an unpinned review link (none, approved, changed_since_approved) |
+| `POST` | `…/approval` | `Commenter or Editor` | Approve or re-approve the current live episode audio revision on an unpinned review link |
 | `GET` | `…/audio` | `play` | Frozen review mix (link previews, agents) |
 | `POST` | `…/comments` | `comment` | Timeline comment (REST) |
 | `POST` | `…/comments/{comment_id}/actions/{action_id}/done` | `action` | HTTP twin for MCP guest_set_action_done |

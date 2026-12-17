@@ -23,6 +23,8 @@ _MUTATE_TOOLS: frozenset[str] = frozenset(
     {
         "guest_add_comment",
         "guest_add_reply",
+        "guest_approve_review",
+        "guest_clear_review_approval",
         "guest_set_action_done",
         "guest_submit_document_command",
         "guest_render_preview",

@@ -136,13 +136,14 @@ _HOST_REVIEW_TOOLS: frozenset[str] = frozenset(
         "resolve_comment_tool",
         "set_comment_action_done_tool",
         "update_comment_tool",
-        # Review shares, versions, and guest session suggestions
+        # Review shares, versions, live approval, and guest session suggestions
         "accept_session_suggestion_tool",
         "create_review_share_tool",
         "hear_session_suggestion_tool",
         "list_review_versions_tool",
         "list_session_suggestions_tool",
         "publish_review_version_tool",
+        "review_approval_status_tool",
         "set_active_review_version_tool",
         "skip_session_suggestion_tool",
         # Playback and audition
@@ -225,10 +226,13 @@ _REMOTE_EDIT_TOOLS: frozenset[str] = frozenset(
     {
         "guest_add_comment",
         "guest_add_reply",
+        "guest_approve_review",
         "guest_audio_info",
         "guest_audition_context",
+        "guest_clear_review_approval",
         "guest_edit_impact",
         "guest_get_project",
+        "guest_get_review_approval",
         "guest_get_review_summary",
         "guest_get_session_presence",
         "guest_list_applied_edits",
@@ -275,10 +279,13 @@ _REMOTE_REVIEW_TOOLS: frozenset[str] = frozenset(
     {
         "guest_add_comment",
         "guest_add_reply",
+        "guest_approve_review",
         "guest_audio_info",
         "guest_audition_context",
+        "guest_clear_review_approval",
         "guest_edit_impact",
         "guest_get_project",
+        "guest_get_review_approval",
         "guest_get_review_summary",
         "guest_get_session_presence",
         "guest_list_applied_edits",

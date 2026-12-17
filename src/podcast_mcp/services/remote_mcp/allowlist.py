@@ -10,7 +10,9 @@ from podcast_mcp.services.collaboration import (
     CAP_PLAY,
     CAP_REPLY,
     CAP_VIEW,
+    ReviewRole,
     has_capability,
+    review_role_for_capabilities,
 )
 from podcast_mcp.services.document_sync import (
     document_command_types_for_caps,
@@ -41,11 +43,20 @@ VIEW_TOOLS: frozenset[str] = frozenset(
     }
 )
 
-# Listen-first pending-preview HTTP twin (requires both ``play`` and ``view``).
+# Listen-first pending-preview HTTP twin and live approval reads (requires both ``play`` and ``view``).
 PLAY_AND_VIEW_TOOLS: frozenset[str] = frozenset(
     {
         "guest_pending_preview",
         "guest_audition_context",
+        "guest_get_review_approval",
+    }
+)
+
+# Live approval mutations (Commenter and Editor live review links only; never read-only Viewer).
+APPROVAL_WRITE_TOOLS: frozenset[str] = frozenset(
+    {
+        "guest_approve_review",
+        "guest_clear_review_approval",
     }
 )
 
@@ -138,6 +149,7 @@ ALL_GUEST_TOOLS: frozenset[str] = (
     PLAY_TOOLS
     | VIEW_TOOLS
     | PLAY_AND_VIEW_TOOLS
+    | APPROVAL_WRITE_TOOLS
     | COMMENT_TOOLS
     | ACTION_TOOLS
     | DOCUMENT_COMMAND_TOOLS
@@ -163,6 +175,8 @@ def tools_for_capabilities(
         out |= VIEW_TOOLS
     if has_capability(caps, CAP_PLAY) and has_capability(caps, CAP_VIEW):
         out |= PLAY_AND_VIEW_TOOLS
+    if review_role_for_capabilities(caps) in (ReviewRole.COMMENTER, ReviewRole.EDITOR):
+        out |= APPROVAL_WRITE_TOOLS
     if has_capability(caps, CAP_COMMENT) or has_capability(caps, CAP_REPLY):
         out |= COMMENT_TOOLS
     if has_capability(caps, CAP_ACTION):

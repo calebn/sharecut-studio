@@ -14,6 +14,11 @@ export const TOAST_COPY = {
     `${action} failed: ${detail}`,
   "api.redidGuestChange": "Redid a guest's change.",
   "api.undidGuestChange": "Undid a guest's change.",
+  "approval.approved": "Approved the current cut.",
+  "approval.cleared": "Approval withdrawn.",
+  "approval.failed": (detail: string) => `Couldn't update approval. ${detail}`,
+  "approval.hostCleared": "Cleared live approval.",
+  "approval.reapproved": "Re-approved the updated cut.",
   "chapters.addedAt": (title: string, clock: string) =>
     `Added ${title} at ${clock}`,
   "chapters.needsTitle": (kept: string) =>

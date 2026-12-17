@@ -10,6 +10,7 @@ import { dispatchComposer } from "../../commands/composer";
 import { runPointerCommand } from "../../commands/pointer";
 import { transcriptGrantOf } from "../../document/shownTranscript";
 import { useTranscriptDetail } from "../../document/useTranscriptDetail";
+import { useLiveApproval } from "../../hooks/useLiveApproval";
 import { useShortViewport } from "../../hooks/useShortViewport";
 import { useViewportClass } from "../../hooks/useViewportClass";
 import { ReviewStage } from "../../review/ReviewStage";
@@ -20,6 +21,7 @@ import { listenScriptOf } from "../../stages/guest/listenLayout";
 import { useGuestReading } from "../../stages/guest/useGuestReading";
 import { useDawStore } from "../../state/dawStore";
 import { stageRoleOf, usesListenLayout } from "../../state/stageRoutes";
+import { LiveApprovalBar } from "../../system/LiveApprovalBar";
 import { Skeleton } from "../../system/Skeleton";
 import { GuestPlayerCard } from "../frame/GuestPlayerCard";
 import { playerPlacementOf } from "../frame/playerPlacement";
@@ -70,6 +72,7 @@ function ReviewHostAdapter({
   loadFailure,
 }: ReviewHostProps) {
   const queue = useReviewQueue(guestShare);
+  const liveApproval = useLiveApproval(guestShare);
   const completeness = reviewCompletenessOf(
     queue.stageProps.items,
     queue.stageProps.wordDetail?.kind,
@@ -190,6 +193,9 @@ function ReviewHostAdapter({
       shell={shell}
       state={hostStateOf(project, loadFailure)}
       failure={loadFailure}
+      approvalBar={
+        liveApproval ? <LiveApprovalBar model={liveApproval} /> : null
+      }
       panel={panel}
       onDeliver={guest ? undefined : () => runPointerCommand("stage.deliver")}
       undecided={completeness.undecided}

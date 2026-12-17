@@ -29,6 +29,7 @@ from podcast_mcp.services.collaboration import (
     GuestTranscriptExportRequest,
     GuestVocabularyPutRequest,
     GuestWordTimingContextRequest,
+    LiveApprovalService,
     guest_cancel_job,
     guest_deliver_status_view,
     guest_edit_impact_view,
@@ -622,6 +623,28 @@ def guest_transcript_export(req: GuestTranscriptExportRequest) -> Mapping[str, A
     )
 
 
+def guest_get_review_approval() -> Mapping[str, Any]:
+    """Read this live review link's approval state (none, approved, changed_since_approved)."""
+    _require_tool("guest_get_review_approval")
+    return LiveApprovalService.guest_status(get_remote_mcp_context().token)
+
+
+def guest_approve_review(reviewer_name: str = "") -> Mapping[str, Any]:
+    """Approve or re-approve the current live episode revision for this review link."""
+    _require_tool("guest_approve_review")
+    if len(reviewer_name) > 200:
+        raise InvalidToolArgumentsError("reviewer_name: String should have at most 200 characters")
+    return LiveApprovalService.guest_approve(
+        get_remote_mcp_context().token, reviewer_name=reviewer_name
+    )
+
+
+def guest_clear_review_approval() -> Mapping[str, Any]:
+    """Withdraw this review link's live approval."""
+    _require_tool("guest_clear_review_approval")
+    return LiveApprovalService.guest_clear(get_remote_mcp_context().token)
+
+
 TOOL_HANDLERS: dict[str, Any] = {
     "guest_get_review_summary": guest_get_review_summary,
     "guest_get_project": guest_get_project,
@@ -666,11 +689,26 @@ TOOL_HANDLERS: dict[str, Any] = {
     "guest_deliver_status": guest_deliver_status,
     "guest_edit_impact": guest_edit_impact,
     "guest_social_clips": guest_social_clips,
+    "guest_get_review_approval": guest_get_review_approval,
+    "guest_approve_review": guest_approve_review,
+    "guest_clear_review_approval": guest_clear_review_approval,
 }
 
 
 def tool_input_schema(name: str) -> Mapping[str, Any]:
     schemas: dict[str, dict[str, Any]] = {
+        "guest_approve_review": {
+            "type": "object",
+            "properties": {
+                "reviewer_name": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "default": "",
+                    "description": "Optional reviewer display name.",
+                },
+            },
+            "additionalProperties": False,
+        },
         "guest_search_transcript": {
             "type": "object",
             "properties": {

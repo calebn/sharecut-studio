@@ -543,6 +543,15 @@ listen-only. A pinned link keeps `frozen_review_view` (`403`) on document
 commands, `?v=` exact-version audio, no host presence and live comments. See
 [Frozen review view](gui-viewer.md#frozen-review-view-for-guests-3605).
 
+**Live episode approvals (`#5998`):** Unpinned (`follow_latest=True`) full review
+links carry a live approval state stored per `share_id` in `artifacts/session/sync.db`
+(`services/collaboration/live_approval.py`), never in `episode.sharecut` or undo
+history:
+- **Roles:** `viewer`, `commenter`, and `editor` can read status (`GET /api/review/{token}/approval`, guest MCP `guest_get_review_approval`; `can_approve=False` for `viewer`). Only `commenter` and `editor` can approve, re-approve, or withdraw (`POST`/`DELETE /api/review/{token}/approval`, guest MCP `guest_approve_review` / `guest_clear_review_approval`); a `viewer` write is refused with `403 share_capability_required`.
+- **Pinned & Listen links:** Pinned links (`follow_latest=False`) are refused with `409 live_approval_pinned_link`; Deliver Listen and non-review links are refused with `403 live_approval_unavailable`.
+- **Change detection:** Each approval records the server-computed `approved_edit_head_id` and `episode_audio_digest(project)` over audio-affecting layers (`sources`, `timeline` audio fields + `clips`, `mix`). Any audio edit flips status from `approved` to `changed_since_approved` immediately (and Undo restores `approved`), while comments, show notes, chapters, and track label renames leave approval intact. Approval is informational and never blocks host edits or delivery.
+- **Host parity:** Hosts inspect and clear live approvals via `GET/DELETE /api/review-approvals` (`host_gate`), host MCP `review_approval_status_tool` / `clear_review_approval_tool`, and CLI `podcast review approval status|clear`. Changes broadcast `ReviewApprovalChanged` over `SessionHub`.
+
 ### Decision: Guest powers follow the share's capabilities
 
 <!-- decision

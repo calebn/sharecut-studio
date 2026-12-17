@@ -124,6 +124,7 @@ if TYPE_CHECKING:
         update_listen_link,
         validate_listen_create_options,
     )
+    from podcast_mcp.services.collaboration.live_approval import LiveApprovalService
     from podcast_mcp.services.collaboration.record_share import (
         record_bootstrap,
         record_ice_servers_for_host,
@@ -368,6 +369,7 @@ __all__ = [
     "ListenConflictsError",
     "ListenUndoOutcome",
     "ListenUpdateOutcome",
+    "LiveApprovalService",
     "MixUnavailableError",
     "NotListenLinkError",
     "PresentedShare",
@@ -732,6 +734,7 @@ _MODULE_BY_NAME = {
     "default_share_registry_db_path": "share_registry",
     "get_share_registry": "share_registry",
     "share_is_usable": "share_registry",
+    "LiveApprovalService": "live_approval",
     "effective_review_version_id": "review_shares",
     "list_shares": "review_shares",
     "list_usable_shares": "review_shares",

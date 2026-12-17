@@ -52,6 +52,7 @@ import type { WsSender } from "../session/wsSend";
 import { getSessionToken } from "../sessionAuth";
 import { isHostMoveFenced } from "../state/commandSendOwnership";
 import { useDawStore } from "../state/dawStore";
+import { noteLiveApprovalChanged } from "../state/liveApprovalSync";
 import { SANITY_POLL_MS } from "../state/syncCadence";
 import { openPlaneSocket, type PlaneSocketContext } from "../sync/planeSocket";
 import type { SessionState, ViewerSessionSnapshot } from "../types/session";
@@ -330,6 +331,10 @@ export function useHostSync(
         return;
       }
       if (handlePresenceWsFrame(msg, rosterRequester)) {
+        return;
+      }
+      if (msg.type === "ReviewApprovalChanged") {
+        noteLiveApprovalChanged(projectPath);
         return;
       }
       if (

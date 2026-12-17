@@ -1,0 +1,152 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { expectNoA11yViolations } from "../test/a11y";
+import { LiveApprovalBar } from "./LiveApprovalBar";
+
+describe("LiveApprovalBar", () => {
+  it("renders guest Approve, Approved + Withdraw, and Changed since approved + Re-approve states with zero axe violations", async () => {
+    const onApprove = vi.fn();
+    const onClear = vi.fn();
+
+    const { container, rerender } = render(
+      <LiveApprovalBar
+        model={{
+          kind: "guest",
+          status: "none",
+          canApprove: true,
+          reviewerLabel: null,
+          busy: false,
+          onApprove,
+          onClear,
+        }}
+      />,
+    );
+    await expectNoA11yViolations(container);
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    expect(onApprove).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <LiveApprovalBar
+        model={{
+          kind: "guest",
+          status: "approved",
+          canApprove: true,
+          reviewerLabel: "Sam",
+          busy: false,
+          onApprove,
+          onClear,
+        }}
+      />,
+    );
+    await expectNoA11yViolations(container);
+    expect(screen.getByText("Approved")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    expect(onClear).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <LiveApprovalBar
+        model={{
+          kind: "guest",
+          status: "changed_since_approved",
+          canApprove: true,
+          reviewerLabel: "Sam",
+          busy: false,
+          onApprove,
+          onClear,
+        }}
+      />,
+    );
+    await expectNoA11yViolations(container);
+    expect(screen.getByText("Changed since approved")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Re-approve" }));
+    expect(onApprove).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+    expect(onClear).toHaveBeenCalledTimes(2);
+  });
+
+  it("hides action buttons for a read-only Viewer guest", async () => {
+    const { container } = render(
+      <LiveApprovalBar
+        model={{
+          kind: "guest",
+          status: "approved",
+          canApprove: false,
+          reviewerLabel: "Sam",
+          busy: false,
+          onApprove: vi.fn(),
+          onClear: vi.fn(),
+        }}
+      />,
+    );
+    await expectNoA11yViolations(container);
+    expect(screen.getByText("Approved")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("renders host Approved and Changed since approved summaries and Clear button with zero axe violations", async () => {
+    const onClear = vi.fn();
+    const { container, rerender } = render(
+      <LiveApprovalBar
+        model={{
+          kind: "host",
+          status: "approved",
+          approvedCount: 1,
+          changedCount: 0,
+          approvals: [
+            {
+              share_id: "s1",
+              reviewer_label: "Sam",
+              reviewer_role: "commenter",
+              status: "approved",
+              approved_edit_head_id: "h1",
+              approved_at: "2026-12-17T00:00:00Z",
+            },
+          ],
+          busy: false,
+          onClear,
+        }}
+      />,
+    );
+    await expectNoA11yViolations(container);
+    expect(screen.getByText("Approved")).toBeInTheDocument();
+    expect(screen.getByText("Approved by Sam")).toBeInTheDocument();
+
+    rerender(
+      <LiveApprovalBar
+        model={{
+          kind: "host",
+          status: "changed_since_approved",
+          approvedCount: 1,
+          changedCount: 1,
+          approvals: [
+            {
+              share_id: "s1",
+              reviewer_label: "Sam",
+              reviewer_role: "commenter",
+              status: "changed_since_approved",
+              approved_edit_head_id: "h1",
+              approved_at: "2026-12-17T00:00:00Z",
+            },
+            {
+              share_id: "s2",
+              reviewer_label: "Pat",
+              reviewer_role: "editor",
+              status: "approved",
+              approved_edit_head_id: "h2",
+              approved_at: "2026-12-17T00:05:00Z",
+            },
+          ],
+          busy: false,
+          onClear,
+        }}
+      />,
+    );
+    await expectNoA11yViolations(container);
+    expect(screen.getByText("Changed since approved")).toBeInTheDocument();
+    expect(
+      screen.getByText("1 changed since approved · 1 current"),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(onClear).toHaveBeenCalledTimes(1);
+  });
+});

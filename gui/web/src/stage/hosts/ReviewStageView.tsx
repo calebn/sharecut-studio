@@ -8,6 +8,8 @@ export type ReviewStageViewProps = {
   shell: ShellBreakpoint;
   state: HostState;
   failure?: LoadFailure | null;
+  /** Optional episode-level live approval bar shown above the Queue. */
+  approvalBar?: ReactNode;
   /** The Queue panel. */
   panel: ReactNode;
   /** Offered to the host; secondary while anything waits on a decision. */
@@ -26,6 +28,7 @@ export function ReviewStageView({
   shell,
   state,
   failure,
+  approvalBar,
   panel,
   onDeliver,
   undecided,
@@ -38,6 +41,7 @@ export function ReviewStageView({
       state={state === "error" ? "ready" : state}
       failure={failure}
     >
+      {approvalBar}
       <div
         ref={scrollRef}
         className="stage-host-panel"

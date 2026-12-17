@@ -37,6 +37,7 @@ import {
   subscribeHostBack,
   watchHostReach,
 } from "../state/hostReach";
+import { noteLiveApprovalChanged } from "../state/liveApprovalSync";
 import { noteGuestWsState } from "../state/liveReviewSync";
 import { loadOutbox, setOutboxDrainRequester } from "../state/outboxStore";
 import { reportStorageFailure, reportStorageOk } from "../state/storageHealth";
@@ -181,6 +182,10 @@ export function useGuestSync(
         return;
       }
       if (handlePresenceWsFrame(msg, rosterRequester)) {
+        return;
+      }
+      if (msg.type === "ReviewApprovalChanged") {
+        noteLiveApprovalChanged(projectPath);
         return;
       }
       if (msg.plane === "progress" || msg.type === "progress") {

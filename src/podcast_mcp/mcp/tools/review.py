@@ -7,6 +7,10 @@ from typing import Any, cast
 from mcp.server import MCPServer
 
 from podcast_mcp.mcp.serialize import to_json
+from podcast_mcp.mcp.tools.review_approval import (
+    clear_review_approval_tool,
+    review_approval_status_tool,
+)
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import ReviewService
 
@@ -375,3 +379,5 @@ def register_share(mcp: MCPServer) -> None:
     mcp.tool()(update_listen_link_tool)
     mcp.tool()(create_record_room_tool)
     mcp.tool()(revoke_record_room_tool)
+    mcp.tool()(review_approval_status_tool)
+    mcp.tool()(clear_review_approval_tool)
