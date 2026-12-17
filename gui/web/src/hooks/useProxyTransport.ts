@@ -31,28 +31,19 @@ import {
   proxyClipsByTrack,
 } from "../audio/proxyMath";
 import { TransportUnavailableError } from "../audio/transport/transportNode";
-import {
-  isLocalOriginProject,
-  recoverDocument,
-} from "../document/applyDocumentUpdate";
-import { hasDocumentDrafts } from "../document/pendingDrafts";
+import { recoverDocument } from "../document/applyDocumentUpdate";
 import {
   loadOfflineSnapshot,
   mergeOfflineSnapshot,
 } from "../services/offlineQueue/offlineStore";
 import { isShareProjectKey, shareTokenFromKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
-import { documentActivityBusy } from "../state/documentSendOrder";
 import { useHostBackCount } from "../state/hostReach";
-import {
-  noteGuestManifestUpdating,
-  useLiveReviewSync,
-} from "../state/liveReviewSync";
+import { useLiveReviewSync } from "../state/liveReviewSync";
 import { setProxyPitchStretchAvailable } from "../state/playbackSpeed";
 import { reportStorageFailure, reportStorageOk } from "../state/storageHealth";
 import { pauseFromSystem } from "../state/systemPlayhead";
 import { transportAvailability } from "../state/transportAvailability";
-import type { FeedbackToast } from "../state/types";
 import { useDaw } from "../state/useDaw";
 import type { ProjectView } from "../types/project";
 import {
@@ -70,41 +61,15 @@ import { sortedVolumePoints } from "../utils/envelopes";
 import { projectHasSourceAudio } from "../utils/projectMedia";
 import { isSavedCopyFresh } from "../utils/savedCopyAge";
 import { toastCopy } from "../utils/toastCatalog";
+import {
+  audibleSnapshotKey,
+  MISMATCH_GRACE_MS,
+  mayAnnounceEpisodeUpdate,
+  updatingMark,
+  WAITING_FOR_SNAPSHOT,
+} from "./proxyGuestSync";
 
 function noop(): void {}
-
-function hasActionableToast(toast: FeedbackToast | null): boolean {
-  return (
-    toast !== null &&
-    (toast.undo !== null ||
-      toast.reverse !== null ||
-      toast.reopen !== undefined ||
-      toast.action !== null ||
-      toast.gesture)
-  );
-}
-
-function audibleSnapshotKey(
-  project: ProjectView,
-  clipsByTrack: Readonly<Record<string, readonly unknown[]>>,
-  volumeByTrack: Readonly<Record<string, readonly unknown[]>>,
-): string {
-  return JSON.stringify([
-    clipsByTrack,
-    volumeByTrack,
-    project.tracks.map((track) => [
-      track.id,
-      track.gain_db,
-      track.fader_db ?? 0,
-      track.muted,
-    ]),
-  ]);
-}
-
-const WAITING_FOR_SNAPSHOT =
-  "Audio is waiting for a matching project snapshot.";
-
-const MISMATCH_GRACE_MS = 10_000;
 
 /** An audition stops where it was asked to, or at the episode end if that comes first. */
 function finishAudition(atSec: number): void {
@@ -189,6 +154,8 @@ export function useProxyTransport(): boolean {
   } | null>(null);
   const lastAudibleKeyRef = useRef<string | null>(null);
   const appliedSeekRevision = useRef(playheadSeekRevision);
+  const deferredSeekRevision = useRef<number | null>(null);
+  const layoutProjectRef = useRef(project);
   const playheadSecRef = useRef(playheadSec);
   useEffect(() => {
     playheadSecRef.current = playheadSec;
@@ -495,12 +462,7 @@ export function useProxyTransport(): boolean {
       );
     };
     const modeCacheKey = `${projectPath}|${projectEpoch}|${basisKey}|${proxyMode}`;
-    let markedUpdating = false;
-    const setUpdating = (updating: boolean) => {
-      if (!shareToken || markedUpdating === updating) return;
-      markedUpdating = updating;
-      noteGuestManifestUpdating(shareToken, updating);
-    };
+    const setUpdating = updatingMark(shareToken);
     let mismatchTimer: ReturnType<typeof setTimeout> | null = null;
     void (async () => {
       try {
@@ -695,12 +657,7 @@ export function useProxyTransport(): boolean {
       audibleChanged &&
       isGuest &&
       !frozenReview &&
-      state.isPlaying &&
-      state.sourcePreview === null &&
-      !isLocalOriginProject(project) &&
-      !hasDocumentDrafts() &&
-      !documentActivityBusy(projectPath) &&
-      !hasActionableToast(state.feedbackToast)
+      mayAnnounceEpisodeUpdate(state, project, projectPath)
     ) {
       state.announceStatus(toastCopy("playback.episodeUpdated"));
     }
@@ -772,11 +729,39 @@ export function useProxyTransport(): boolean {
     if (!engine || !active) {
       return;
     }
+    // A layout edit re-anchors the playhead while a new guest artifact is
+    // still fetching. The engine holds the old schedule, so leave the revision
+    // unapplied and let the snapshot effect anchor it on accept.
+    const awaitingArtifact =
+      isGuest && accepted !== null && accepted.key !== basisKey;
+    if (
+      isPlaying &&
+      awaitingArtifact &&
+      appliedSeekRevision.current !== playheadSeekRevision &&
+      (deferredSeekRevision.current === playheadSeekRevision ||
+        layoutProjectRef.current !== project)
+    ) {
+      deferredSeekRevision.current = playheadSeekRevision;
+      return;
+    }
     if (!isPlaying || appliedSeekRevision.current !== playheadSeekRevision) {
       engine.seek(playheadSec);
       appliedSeekRevision.current = playheadSeekRevision;
     }
-  }, [playheadSec, playheadSeekRevision, active, isPlaying]);
+  }, [
+    playheadSec,
+    playheadSeekRevision,
+    active,
+    isPlaying,
+    isGuest,
+    accepted,
+    basisKey,
+    project,
+  ]);
+
+  useEffect(() => {
+    layoutProjectRef.current = project;
+  }, [project]);
 
   useEffect(() => {
     if (!timelineActive) return;

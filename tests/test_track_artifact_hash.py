@@ -109,3 +109,12 @@ def test_a_debleed_choice_changes_the_artifact_hash(project):
     project.timeline.tracks[0].debleed_disabled = True
 
     assert _artifact(project) != before
+
+
+def test_trimming_a_restored_clip_changes_the_artifact_hash(project):
+    project.timeline.clips[0].auto_reduction = False
+    before = _artifact(project)
+
+    _trim(project)
+
+    assert _artifact(project) != before

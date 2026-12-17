@@ -1686,6 +1686,10 @@ describe("useProxyTransport", () => {
       cut: () => project([row("c1-a", 0, 5, 0), row("c1-b", 10, 60, 5)], 55),
       moved: () => project([row("c1", 0, 60, 3)], 63),
       fx: () => project([row("c1", 0, 60, 0)], 60, { host: "proxy-host-fx" }),
+      cutFx: () =>
+        project([row("c1-a", 0, 5, 0), row("c1-b", 10, 60, 5)], 55, {
+          host: "proxy-host-fx",
+        }),
     };
   })();
 
@@ -1772,6 +1776,44 @@ describe("useProxyTransport", () => {
     expect(
       engine.setSnapshot.mock.lastCall?.[0].manifest.project_basis,
     ).toEqual(manifestFor(next).project_basis);
+  });
+
+  async function pendArtifactChange(): Promise<(m: ProxyManifest) => void> {
+    let resolve: (m: ProxyManifest) => void = () => {};
+    vi.mocked(loadProxyManifest).mockImplementationOnce(
+      () => new Promise((r) => (resolve = r as typeof resolve)),
+    );
+    act(() => useDawStore.getState().setProject(guestEdit.fx()));
+    await act(async () => {});
+    return (m) => resolve(m);
+  }
+
+  it("does not seek the old schedule for a host cut while an artifact change is pending, then anchors on accept", async () => {
+    await playGuestAt(26);
+    const resolve = await pendArtifactChange();
+    const tick = frames.at(-1);
+    act(() => {
+      useDawStore.getState().setProject(guestEdit.cutFx());
+      tick?.(0);
+    });
+    await act(async () => {});
+
+    expect(useDawStore.getState().playheadSec).toBe(21);
+    expect(engine.seek).not.toHaveBeenCalled();
+
+    await act(async () => resolve(manifestFor(guestEdit.cutFx())));
+    expect(engine.setSnapshot.mock.lastCall?.[1]).toEqual({ seekSec: 21 });
+    expect(engine.seek).not.toHaveBeenCalled();
+    expect(useDawStore.getState().isPlaying).toBe(true);
+    expect(engine.pause).not.toHaveBeenCalled();
+  });
+
+  it("still seeks at once on a user seek while an artifact change is pending", async () => {
+    await playGuestAt(26);
+    await pendArtifactChange();
+    act(() => useDawStore.getState().setPlayheadSec(10));
+
+    expect(engine.seek).toHaveBeenLastCalledWith(10);
   });
 
   it("still stops with the error when the new artifact cannot be fetched", async () => {
@@ -2311,6 +2353,24 @@ describe("useProxyTransport", () => {
       await vi.waitFor(() =>
         expect(loadProxyManifest).toHaveBeenCalledTimes(fetches + 1),
       );
+      await vi.waitFor(() =>
+        expect(useDawStore.getState().audioError).not.toBeNull(),
+      );
+      expect(engine.pause).toHaveBeenCalled();
+    });
+
+    it("still blocks a host whose render hash changes behind a stale manifest", async () => {
+      const before = guestEdit.before();
+      useDawStore.getState().hydrate(HOST_PATH, before);
+      const stale = manifestFor(before);
+      vi.mocked(loadProxyManifest).mockImplementation(async () => stale);
+      renderHook(() => useProxyTransport());
+      await ready();
+      act(() => useDawStore.getState().setIsPlaying(true));
+      engine.pause.mockClear();
+
+      act(() => useDawStore.getState().setProject(guestEdit.fx()));
+
       await vi.waitFor(() =>
         expect(useDawStore.getState().audioError).not.toBeNull(),
       );
