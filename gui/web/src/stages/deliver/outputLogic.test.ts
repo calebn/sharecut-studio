@@ -1036,4 +1036,40 @@ describe("deliver skip", () => {
     expect(thenTargetOf("episode", rows)).toBe("feed");
     expect(thenTargetOf("feed", rows)).toBeNull();
   });
+
+  it("prefers live client facts over stale deliverEmpty across every optional output", () => {
+    const withContent = outputRows(
+      facts({
+        chapters: 2,
+        listen: MADE,
+        feed: served(READY),
+        clips: { total: 1, approved: 1, finding: false },
+        deliverSkip: ["chapters", "listen", "feed", "clips"],
+        deliverEmpty: {
+          chapters: true,
+          listen: true,
+          feed: true,
+          clips: true,
+        },
+      }),
+    );
+    for (const id of ["chapters", "listen", "feed", "clips"] as const) {
+      const row = withContent.find((r) => r.id === id);
+      expect(row?.holdsNothing).toBe(false);
+      expect(row?.skipped).toBe(false);
+    }
+
+    const revokedListen = outputRows(
+      facts({
+        listen: { kind: "none" },
+        deliverSkip: ["listen"],
+        deliverEmpty: { listen: false },
+      }),
+    );
+    expect(revokedListen.find((r) => r.id === "listen")).toMatchObject({
+      holdsNothing: true,
+      skipped: true,
+      status: "Skipped for this episode",
+    });
+  });
 });

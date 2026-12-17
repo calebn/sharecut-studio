@@ -70,9 +70,9 @@ describe("Deliver Slice 7B: In this export, Skip/Include, and Then links", () =>
     await expectNoA11yViolations(first.container);
     first.unmount();
 
-    // Part + named export with empty chapters & empty skipped clips:
-    // Audio only replaces Captions and transcript, Chapters link gets unique aria-label, skipped clips omitted
-    render(
+    // Part mode with empty chapters & skipped empty clips: keeps Captions and transcript,
+    // Chapters link gets unique aria-label, skipped clips omitted
+    const partRender = render(
       <DeliverStage
         {...stageProps({
           initialSettings: {
@@ -98,7 +98,7 @@ describe("Deliver Slice 7B: In this export, Skip/Include, and Then links", () =>
       screen.getByRole("region", { name: "In this export" }),
     );
     expect(updated.getByText("Part 0:30.0–1:30.0")).toBeInTheDocument();
-    expect(updated.getByText("Audio only")).toBeInTheDocument();
+    expect(updated.getByText("Captions and transcript")).toBeInTheDocument();
     expect(updated.getByText(/No chapters yet/)).toBeInTheDocument();
     expect(
       updated.getByRole("button", { name: "Go to Chapters" }),
@@ -107,6 +107,30 @@ describe("Deliver Slice 7B: In this export, Skip/Include, and Then links", () =>
       screen.getByRole("button", { name: "Go to Chapters after export" }),
     ).toBeInTheDocument();
     expect(updated.queryByText(/clip/)).toBeNull();
+    partRender.unmount();
+
+    // Whole-episode named loudness export displays Audio only in the manifest
+    render(
+      <DeliverStage
+        {...stageProps({
+          initialSettings: SETTINGS,
+          exportOptions: {
+            formats: [{ id: "mp3", label: "MP3", bytesPerSecond: 16000 }],
+            wavAlwaysWritten: true,
+            range: true,
+            loudness: {
+              choice: "podcast",
+              onChoice: vi.fn(),
+            },
+          },
+        })}
+      />,
+    );
+    const namedManifest = within(
+      screen.getByRole("region", { name: "In this export" }),
+    );
+    expect(namedManifest.getByText("Audio only")).toBeInTheDocument();
+    expect(namedManifest.queryByText("Captions and transcript")).toBeNull();
   });
 
   it("toggles Skip for this episode and Include, managing focus, manifest, Next exclusion, and Undo skip toast", async () => {
