@@ -105,7 +105,7 @@ def seeded_project(tmp_path: Path) -> str:
     ("registrar", "expected_count"),
     [
         (transcript_tools.register, 32),
-        (timeline_tools.register, 46),
+        (timeline_tools.register, 47),
     ],
 )
 def test_no_registered_transcript_or_timeline_tool_uses_notify_after_mutation(

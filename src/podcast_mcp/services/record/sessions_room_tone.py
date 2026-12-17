@@ -4,17 +4,21 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, Literal
 
 from typing_extensions import TypedDict
 
-from podcast_mcp.services.record.upload import RecordUploadService
+from podcast_mcp.services.record.upload import (
+    ROOM_TONE_HELD_REASON,
+    ROOM_TONE_KEPT_REASON,
+    RecordUploadService,
+)
 
 log = logging.getLogger(__name__)
 
 
 class RoomToneSummary(TypedDict):
-    state: str
+    state: Literal["sending", "saved", "failed", "ask", "kept"]
     track_id: str | None
 
 
@@ -37,10 +41,21 @@ def session_upload_facts(
 
 
 def room_tone_summary(row: Mapping[str, Any], track_id: str | None) -> RoomToneSummary | None:
-    """A kept bed's state for the host: ``saved`` once landed, ``failed``, else ``sending``."""
+    """A kept bed's state for the host: ``saved`` once landed, ``ask`` while the host chooses."""
     if not row.get("file_ack"):
         return None
-    state = "saved" if row.get("landed") else "failed" if row.get("land_failed") else "sending"
+    reason = row.get("land_conflict_reason")
+    state: Literal["sending", "saved", "failed", "ask", "kept"] = (
+        "saved"
+        if row.get("landed")
+        else "kept"
+        if reason == ROOM_TONE_KEPT_REASON
+        else "ask"
+        if reason == ROOM_TONE_HELD_REASON
+        else "failed"
+        if row.get("land_failed")
+        else "sending"
+    )
     return {"state": state, "track_id": track_id}
 
 

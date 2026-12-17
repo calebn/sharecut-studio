@@ -9778,6 +9778,126 @@
         "title": "InsertSegmentPayload",
         "type": "object"
       },
+      "KeepRoomToneBedCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/KeepRoomToneBedPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "KeepRoomToneBed",
+            "default": "KeepRoomToneBed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "KeepRoomToneBedCommand",
+        "type": "object"
+      },
+      "KeepRoomToneBedPayload": {
+        "properties": {
+          "participant_id": {
+            "description": "The participant who recorded that bed.",
+            "title": "Participant Id",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "The record session that holds the room-tone bed.",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "participant_id"
+        ],
+        "title": "KeepRoomToneBedPayload",
+        "type": "object"
+      },
       "LabelSpeakerWindowCommand": {
         "properties": {
           "causation_id": {
@@ -24448,6 +24568,7 @@
                     "ImportMediaBatch": "#/components/schemas/ImportMediaBatchCommand",
                     "InsertGap": "#/components/schemas/InsertGapCommand",
                     "InsertSegment": "#/components/schemas/InsertSegmentCommand",
+                    "KeepRoomToneBed": "#/components/schemas/KeepRoomToneBedCommand",
                     "LabelSpeakerWindow": "#/components/schemas/LabelSpeakerWindowCommand",
                     "MoveByText": "#/components/schemas/MoveByTextCommand",
                     "MoveClips": "#/components/schemas/MoveClipsCommand",
@@ -24780,6 +24901,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/ReplaceRoomToneBedCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/KeepRoomToneBedCommand"
                   },
                   {
                     "$ref": "#/components/schemas/ApplyAutoEditsCommand"

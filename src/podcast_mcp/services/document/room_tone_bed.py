@@ -35,6 +35,7 @@ class RoomToneBedReply(TypedDict, total=False):
     session_id: str
     participant_id: str
     previous_path: str | None
+    kept: bool
 
 
 class RoomToneBedService(WorkspaceService):
@@ -160,6 +161,27 @@ class RoomToneBedService(WorkspaceService):
         if outcome.reason is not None or outcome.committed is None:
             return refuse(outcome.reason or "no_track")
         return {**base, **outcome.committed}
+
+    def keep_room_tone_bed(self, *, session_id: str, participant_id: str) -> RoomToneBedReply:
+        """Keep the track's current room tone over a session's new bed, the host's answer to the ask.
+
+        Writes no project change and no History step. The session's bed stays in the record store
+        with its row marked ``room_tone_kept``, so landing leaves it and the track picker can
+        still give it to a track on request (``replace_room_tone_bed``). A bed already kept
+        answers ``kept: true`` again. Refusals: ``no_bed`` (nothing was recorded) and
+        ``not_waiting`` (the bed already landed, or has not been held for the host).
+        """
+        from podcast_mcp.services.record import (
+            keep_session_bed,
+            parse_participant_id,
+            parse_session_id,
+        )
+
+        sid = parse_session_id(session_id)
+        pid = parse_participant_id(participant_id)
+        why = keep_session_bed(self.ws.project, session_id=sid, participant_id=pid)
+        base: RoomToneBedReply = {"session_id": sid, "participant_id": pid}
+        return {**base, "kept": True} if why is None else {**base, "kept": False, "reason": why}
 
     def _bed_target(
         self, sid: str, pid: str, track_id: str | None

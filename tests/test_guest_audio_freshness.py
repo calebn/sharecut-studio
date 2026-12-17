@@ -781,6 +781,10 @@ CASES: dict[str, Case] = {
         },
         roles=DIALOGUE,
     ),
+    "KeepRoomToneBed": Case(
+        lambda r, t: {"session_id": "rec-aaaaaaaaaaaa-0001", "participant_id": "p_host"},
+        roles=DIALOGUE,
+    ),
     "FadeJoins": Case(lambda r, t: {"track_id": t.track}),
     "FillRoomTone": Case(lambda r, t: {"track_id": t.track}, _gap),
     "ImportMediaBatch": Case(_import_media_batch_payload),
@@ -1129,6 +1133,7 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
             "ReconcileTranscript",
             "ReplaceTranscriptMatches",
             "ReplaceRoomToneBed",
+            "KeepRoomToneBed",
             "RestoreAppliedEdit",
             "RippleDeleteText",
             "RollClipJoin",

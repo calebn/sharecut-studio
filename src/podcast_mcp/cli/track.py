@@ -65,3 +65,23 @@ def room_tone_replace_cmd(
         project, "ReplaceRoomToneBed", payload, client_id=cli_actor()
     )
     typer.echo(json.dumps(host_command_result(reply), indent=2))
+
+
+@room_tone_app.command("keep")
+def room_tone_keep_cmd(
+    project: Path = _PROJECT,
+    session: str = typer.Option(..., "--session", help="Record session id"),
+    participant: str = typer.Option(..., "--participant", help="Participant id of the bed"),
+) -> None:
+    """Keep the track's current room tone over a session's new bed, with no project change.
+
+    The new bed stays available to ``podcast track room-tone replace``. The reply says why it
+    could not with ``no_bed`` or ``not_waiting``.
+    """
+    reply = submit_host_document_command(
+        project,
+        "KeepRoomToneBed",
+        {"session_id": session, "participant_id": participant},
+        client_id=cli_actor(),
+    )
+    typer.echo(json.dumps(host_command_result(reply), indent=2))

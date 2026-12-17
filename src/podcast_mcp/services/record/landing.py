@@ -33,7 +33,6 @@ from podcast_mcp.edits.session_suggestions import (
     drop_staged_segment,
     drop_staged_takes,
     ensure_session_suggestion,
-    hold_room_tone,
     restore_followed_tracks,
     session_suggestion_for,
     session_suggestion_id,
@@ -51,7 +50,6 @@ from podcast_mcp.models import (
     RecordSessionRecord,
     SessionSuggestion,
     StagedComment,
-    StagedRoomTone,
     StagedTake,
 )
 from podcast_mcp.project.history.summary import record_land_title
@@ -88,7 +86,16 @@ from podcast_mcp.services.record.landing_rollback import (
     registration_present,
     revert_registration,
 )
-from podcast_mcp.services.record.landing_room_tone import copy_room_tone, room_tone_missing
+from podcast_mcp.services.record.landing_room_tone import (
+    bed_replace_ask,
+    room_tone_missing,
+    room_tone_waits_on_host,
+)
+from podcast_mcp.services.record.landing_room_tone_beds import (
+    copy_room_tone_beds,
+    hold_raced_beds,
+    stage_bed,
+)
 from podcast_mcp.services.record.landing_start import (
     close_start_tail,
     is_start_session,
@@ -123,6 +130,7 @@ from podcast_mcp.services.record.state import (
 )
 from podcast_mcp.services.record.track_match import TrackMatch, resolve_session_tracks
 from podcast_mcp.services.record.upload import (
+    ROOM_TONE_KEPT_REASON,
     ROOM_TONE_MAX_PCM_BYTES,
     ROOM_TONE_TAKE_INDEX,
     LandRollbackKey,
@@ -749,6 +757,7 @@ class RecordLandingService:
                     "drift_ms": drift_ms,
                     "drift": [],
                     "deferred_rollbacks_pending": self._deferred_rollbacks_pending(),
+                    "room_tone_asks": [],
                 }
             conflicts = self._collect_conflicts(participant_id=pid_filter, take_index=take_filter)
             return {**landed, "conflicts": conflicts}
@@ -785,7 +794,7 @@ class RecordLandingService:
     def _mark_pending_land_failed(self) -> None:
         status = self._upload.status(session_id=self.session_id)
         for row in status["segments"] + self._upload.room_tone_status(session_id=self.session_id):
-            if row.get("file_ack") and not row.get("landed"):
+            if row.get("file_ack") and not row.get("landed") and not room_tone_waits_on_host(row):
                 self._upload.mark_land_failed(
                     session_id=self.session_id,
                     take_index=int(row["take_index"]),
@@ -896,6 +905,7 @@ class RecordLandingService:
             tombstoned=tombstoned,
             removed=removed,
         )
+        pending_room_tone = [row for row in pending_room_tone if not room_tone_waits_on_host(row)]
         if participant_id is not None:
             pending = [row for row in pending if str(row["participant_id"]) == participant_id]
             pending_room_tone = [
@@ -944,7 +954,6 @@ class RecordLandingService:
             if size > ROOM_TONE_MAX_PCM_BYTES + 44:
                 raise RecordLandingError("room tone too large")
         copied: list[dict[str, Any]] = []
-        room_tone_copied: list[dict[str, Any]] = []
         with resolve_progress_task(
             "record_land_tool",
             "Landing full-quality recordings",
@@ -1071,30 +1080,18 @@ class RecordLandingService:
                 )
                 progress.advance()
             progress.set_phase("copy", "Copying room-tone beds into raw/")
-            for row in pending_room_tone:
-                pid = str(row["participant_id"])
-                take = int(row["take_index"])
-                segment = int(row["segment_index"])
-                acked = self._gate_acked(row, roles)
-                if acked is None:
-                    progress.advance()
-                    continue
-                sample_rate, channels, samples = wav_pcm_info(acked)
-                rel = copy_room_tone(self.workspace.project, acked, self.session_id, pid)
-                room_tone_copied.append(
-                    {
-                        "participant_id": pid,
-                        "take_index": take,
-                        "segment_index": segment,
-                        "duration_s": duration_s(samples, sample_rate),
-                        "sample_rate": sample_rate,
-                        "channels": channels,
-                        "rel": rel,
-                        "file_sha256": row.get("file_sha256"),
-                        "label": names.get(pid) or pid,
-                    }
-                )
-                progress.advance()
+            room_tone_copied, asks = copy_room_tone_beds(
+                self.workspace.project,
+                self._upload,
+                self.session_id,
+                pending_room_tone,
+                names,
+                staged=staged,
+                progress=progress,
+                gate=lambda row: self._gate_acked(row, roles),
+                track_of=self._track_id_for,
+                pcm_info=wav_pcm_info,
+            )
             if not pending and not pending_room_tone:
                 progress.advance()
 
@@ -1123,6 +1120,7 @@ class RecordLandingService:
                 "drift_ms": drift_ms,
                 "drift": drift_rows,
                 "deferred_rollbacks_pending": self._deferred_rollbacks_pending(),
+                "room_tone_asks": asks,
                 "staged": [],
             }
 
@@ -1162,6 +1160,7 @@ class RecordLandingService:
         # cannot drop or corrupt newer project state.
         skipped_conflicts: list[dict[str, Any]] = []
         duplicate_items: list[dict[str, Any]] = []
+        raced: list[dict[str, Any]] = []
 
         def mutate(project: EpisodeProject) -> LandMutation:
             landed_before = session_landed_before(project, self.session_id)
@@ -1391,53 +1390,9 @@ class RecordLandingService:
                         "raw_path": rel,
                     }
                 )
-            for item in room_tone_copied:
-                if not self._copied_raw_matches(project, item):
-                    self._mark_copied_failed(item)
-                    continue
-                if not self._ack_generation_current(item):
-                    _log_superseded(self.session_id, item)
-                    continue
-                track_id, item["label"] = _track_for(matches, item)
-                rel = str(item["rel"])
-                prior = capture_prior(
-                    project,
-                    track_id=track_id,
-                    source_id=room_tone_source_id(track_id),
-                    rel=rel,
-                    room_tone=True,
-                )
-                if staged:
-                    owner = session_suggestion_for(project, self.session_id)
-                    if owner is None:
-                        continue
-                    if owner.status != "pending":
-                        raise SessionSuggestionClosedError(_closed_message(owner))
-                    hold_room_tone(
-                        owner,
-                        StagedRoomTone(
-                            track_id=track_id,
-                            track_label=str(item["label"]),
-                            source_id=room_tone_source_id(track_id),
-                            path=rel,
-                            duration_s=float(item["duration_s"]),
-                            sample_rate=int(item["sample_rate"]),
-                            channels=int(item["channels"]),
-                        ),
-                    )
-                    accepted.append({**item, "prior": prior})
-                    continue
-                place_room_tone(
-                    project,
-                    track_id=track_id,
-                    label=str(item["label"]),
-                    rel=rel,
-                    duration_s=float(item["duration_s"]),
-                    sample_rate=int(item["sample_rate"]),
-                    channels=int(item["channels"]),
-                )
-                touched.add(track_id)
-                accepted.append({**item, "prior": prior})
+            touched |= self._place_room_tone_beds(
+                project, room_tone_copied, matches, accepted, raced, staged=staged
+            )
             if landed_clips:
                 number = _number_session(project, self.session_id, snap.target)
                 first = not landed_before
@@ -1483,6 +1438,7 @@ class RecordLandingService:
                 for item in copied + room_tone_copied:
                     self._mark_copied_failed(item)
                 raise
+            asks += hold_raced_beds(self._upload, self.session_id, raced, self._discard_copy)
             for item in duplicate_items:
                 self._upload.mark_landed(
                     session_id=self.session_id,
@@ -1565,6 +1521,7 @@ class RecordLandingService:
             "drift_ms": drift_ms,
             "drift": drift_rows,
             "deferred_rollbacks_pending": self._deferred_rollbacks_pending(),
+            "room_tone_asks": asks,
         }
 
     def delete_take(self, take_index: int) -> DiscardTakeResult:
@@ -1945,6 +1902,61 @@ class RecordLandingService:
         return _same_revision(
             Path(project.workspace_dir) / str(item["rel"]), item.get("raw_revision")
         )
+
+    def _place_room_tone_beds(
+        self,
+        project: EpisodeProject,
+        items: Sequence[dict[str, Any]],
+        matches: Mapping[str, TrackMatch],
+        accepted: list[dict[str, Any]],
+        raced: list[dict[str, Any]],
+        *,
+        staged: bool,
+    ) -> set[str]:
+        touched: set[str] = set()
+        for item in items:
+            if not self._copied_raw_matches(project, item):
+                self._mark_copied_failed(item)
+                continue
+            if not self._ack_generation_current(item):
+                _log_superseded(self.session_id, item)
+                continue
+            track_id, item["label"] = _track_for(matches, item)
+            pid = str(item["participant_id"])
+            if not staged and bed_replace_ask(
+                project, track_id, self.session_id, pid, same_device=True
+            ):
+                raced.append({**item, "track_id": track_id})
+                continue
+            rel = str(item["rel"])
+            prior = capture_prior(
+                project,
+                track_id=track_id,
+                source_id=room_tone_source_id(track_id),
+                rel=rel,
+                room_tone=True,
+            )
+            if staged:
+                owner = session_suggestion_for(project, self.session_id)
+                if owner is None:
+                    continue
+                if owner.status != "pending":
+                    raise SessionSuggestionClosedError(_closed_message(owner))
+                stage_bed(owner, item, track_id, rel)
+                accepted.append({**item, "prior": prior})
+                continue
+            place_room_tone(
+                project,
+                track_id=track_id,
+                label=str(item["label"]),
+                rel=rel,
+                duration_s=float(item["duration_s"]),
+                sample_rate=int(item["sample_rate"]),
+                channels=int(item["channels"]),
+            )
+            touched.add(track_id)
+            accepted.append({**item, "prior": prior})
+        return touched
 
     def _discard_copy(self, item: dict[str, Any]) -> None:
         rel = str(item["rel"])
@@ -2424,6 +2436,7 @@ def pending_rows(
         row
         for row in upload.room_tone_status(session_id=session_id)
         if row.get("file_ack")
+        and row.get("land_conflict_reason") != ROOM_TONE_KEPT_REASON
         and (str(row["participant_id"]) not in removed or str(row["participant_id"]) in kept)
         and (
             not row.get("landed")

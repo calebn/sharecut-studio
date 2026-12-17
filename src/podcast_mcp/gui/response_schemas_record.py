@@ -190,7 +190,7 @@ class RecordSessionTakeSummaryResponse(BaseModel):
 
 
 class RecordSessionRoomToneResponse(BaseModel):
-    state: Literal["sending", "saved", "failed"]
+    state: Literal["sending", "saved", "failed", "ask", "kept"]
     track_id: str | None
 
 

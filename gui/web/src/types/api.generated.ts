@@ -2298,6 +2298,7 @@ export interface RecordDiscardTakeResponse {
   drift_ms?: number | null;
   drift: Array<Record<string, unknown>>;
   deferred_rollbacks_pending?: number | null;
+  room_tone_asks?: Array<RoomToneAsk> | null;
   conflicts?: Array<LandConflictEntry> | null;
   discarded_take: number;
 }
@@ -2331,6 +2332,7 @@ export interface RecordLandResultSummary {
   drift_ms?: number | null;
   drift: Array<Record<string, unknown>>;
   deferred_rollbacks_pending?: number | null;
+  room_tone_asks?: Array<RoomToneAsk> | null;
   conflicts?: Array<LandConflictEntry> | null;
 }
 
@@ -2489,7 +2491,7 @@ export interface RecordSessionParticipantResponse {
 }
 
 export interface RecordSessionRoomToneResponse {
-  state: "sending" | "saved" | "failed";
+  state: "sending" | "saved" | "failed" | "ask" | "kept";
   track_id: string | null;
 }
 
@@ -2744,6 +2746,12 @@ export interface RoomRevokeResponse {
   restorable_until?: string | null;
   restore_ms?: number | null;
   not_restorable?: number;
+}
+
+export interface RoomToneAsk {
+  session_id: string;
+  participant_id: string;
+  track_id: string;
 }
 
 /** Room tone tiled under a muted span: this stretch of ``source_id``'s audio. ``source_id`` names a ``sources[]`` entry (a recorded room-tone bed); ``None`` is air sampled from the track's own media. */
@@ -3022,6 +3030,7 @@ export interface SessionLandResult {
   drift_ms: number | null;
   drift: Array<Record<string, unknown>>;
   deferred_rollbacks_pending: number | null;
+  room_tone_asks: Array<RoomToneAsk>;
   conflicts: Array<LandConflictEntry>;
 }
 

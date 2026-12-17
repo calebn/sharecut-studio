@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from podcast_mcp.edits.session_suggestions import session_suggestion_for
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.services.record.upload import parse_participant_id, parse_session_id
+from podcast_mcp.services.record.upload import (
+    ROOM_TONE_WAITING_REASONS,
+    parse_participant_id,
+    parse_session_id,
+)
 from podcast_mcp.util.atomic_json import copy_file_atomic
+
+_BED_PATH = re.compile(r"raw/room-tone/(?P<sid>[^/]+)/(?P<pid>[^/]+?)(?:-[0-9a-f]{12})?\.wav")
 
 
 def room_tone_missing(
@@ -19,6 +28,11 @@ def room_tone_missing(
     track = project.track_by_id(track_id)
     # An extracted bed is the pipeline's stand-in: a recorded bed still lands over it.
     return track is None or track.room_tone is None or track.room_tone_origin is not None
+
+
+def room_tone_waits_on_host(row: Mapping[str, Any]) -> bool:
+    """Whether a bed row has been held for the host's choice or kept by it, so landing leaves it."""
+    return row.get("land_conflict_reason") in ROOM_TONE_WAITING_REASONS
 
 
 def room_tone_raw_rel(session_id: str, participant_id: str) -> str:
@@ -45,6 +59,39 @@ def is_session_bed(path: str, session_id: str, participant_id: str) -> bool:
         len(stem) == len("012345678901.wav")
         and stem.endswith(".wav")
         and all(c in "0123456789abcdef" for c in stem[:12])
+    )
+
+
+def room_tone_bed_owner(rel: str) -> tuple[str, str] | None:
+    """The session and participant a ``raw/room-tone`` bed path belongs to, else None."""
+    match = _BED_PATH.fullmatch(rel)
+    if match is None:
+        return None
+    try:
+        return parse_session_id(match["sid"]), parse_participant_id(match["pid"])
+    except ValueError:
+        return None
+
+
+def bed_replace_ask(
+    project: EpisodeProject,
+    track_id: str,
+    session_id: str,
+    participant_id: str,
+    *,
+    same_device: bool | None,
+) -> bool:
+    """Whether landing this person's bed would swap a bed the host did not give up.
+
+    A track's recorded or assigned bed (no extraction origin) stays until the host chooses.
+    The same person's bed from the same session, on the same input, is their own redo and lands.
+    """
+    track = project.track_by_id(track_id)
+    if track is None or track.room_tone is None or track.room_tone_origin is not None:
+        return False
+    return (
+        not is_session_bed(track.room_tone.path, session_id, participant_id)
+        or same_device is not True
     )
 
 

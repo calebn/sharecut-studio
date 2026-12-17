@@ -21,7 +21,7 @@ from podcast_mcp.edits.transcript_refine_status import (
     REFINE_GATE,
     TranscriptRefineRequiredError,
 )
-from podcast_mcp.models import SessionSuggestion
+from podcast_mcp.models import EpisodeProject, SessionSuggestion
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.service_base import mutate_unless_cut_speech_held
 from podcast_mcp.services.document.session_hear_results import SessionHearResult
@@ -145,10 +145,20 @@ class SessionSuggestionService:
         step (``discarded_takes``, ``comments_not_placed``, ``discard_message``); Undo brings
         them back.
         """
+        from podcast_mcp.services.record import hold_staged_beds, staged_bed_replace_ask
+
+        asked: list[dict[str, str]] = []
+
+        def asking(project: EpisodeProject, track_id: str, rel: str) -> bool:
+            if not staged_bed_replace_ask(project, track_id, rel):
+                return False
+            asked.append({"track_id": track_id, "path": rel})
+            return True
+
         row = find_session_suggestion(self.ws.project, suggestion_id)
         self._require_refine_clear(row)
         title = f"Added Session {row.session_number}"
-        return cast(
+        result = cast(
             AcceptResult,
             mutate_unless_cut_speech_held(
                 self.ws,
@@ -160,6 +170,7 @@ class SessionSuggestionService:
                     take_index=take_index,
                     override_audio_checks=override_audio_checks,
                     defaults=self.ws.effective_config(),
+                    bed_asks=asking,
                 ),
                 {
                     "suggestion_id": suggestion_id,
@@ -168,6 +179,8 @@ class SessionSuggestionService:
                 },
             ),
         )
+        hold_staged_beds(self.ws.project, asked)
+        return result
 
     def _require_refine_clear(self, row: SessionSuggestion) -> None:
         if row.kind == "replace":

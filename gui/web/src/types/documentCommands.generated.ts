@@ -37,6 +37,7 @@ export type DocumentCommandType =
   | "ImportMediaBatch"
   | "InsertGap"
   | "InsertSegment"
+  | "KeepRoomToneBed"
   | "LabelSpeakerWindow"
   | "MoveByText"
   | "MoveClips"
@@ -150,6 +151,7 @@ export const DocumentCommand = {
   ImportMediaBatch: "ImportMediaBatch",
   InsertGap: "InsertGap",
   InsertSegment: "InsertSegment",
+  KeepRoomToneBed: "KeepRoomToneBed",
   LabelSpeakerWindow: "LabelSpeakerWindow",
   MoveByText: "MoveByText",
   MoveClips: "MoveClips",

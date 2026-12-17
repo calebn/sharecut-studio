@@ -40,6 +40,7 @@ from podcast_mcp.services.record import (
     load_session_recovery_state,
     parse_participant_id,
     parse_upload_kind,
+    room_tone_waits_on_host,
 )
 from podcast_mcp.util.body_limits import (
     BodyTooLarge,
@@ -271,7 +272,10 @@ async def _land_after_ack(
             and current_generation
             and not marked
             and parsed_kind == UPLOAD_KIND_ROOM_TONE
-            and landing.room_tone_waits_for_first_take()
+            and (
+                landing.room_tone_waits_for_first_take()
+                or bool(current and room_tone_waits_on_host(current))
+            )
         )
         if not confirmed and current_generation and not marked and not waits:
             uploader.mark_land_failed(

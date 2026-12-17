@@ -445,6 +445,18 @@
         "host_person": "allow"
       }
     },
+    "KeepRoomToneBed": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
     "LabelSpeakerWindow": {
       "agent": {
         "rule": "hold"
