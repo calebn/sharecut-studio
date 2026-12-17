@@ -932,7 +932,8 @@ def test_other_callers_of_the_removal_primitive_still_remap_and_leave_the_combin
     with _counting_every_rebuild(calls):
         _write_ripple_delete(project, removal, defaults=ws.effective_config())
     assert calls == []
-    assert "inside" not in {c.id for c in project.comments}
+    inside = next(c for c in project.comments if c.id == "inside")
+    assert (inside.timeline_start, inside.timeline_end, inside.audio_removed) == (2.0, None, True)
     assert [(c.time, c.title) for c in project.editorial.chapters] == [
         (1.0, "c1.0"),
         (2.0, "c4.0"),
