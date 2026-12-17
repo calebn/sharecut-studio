@@ -206,7 +206,7 @@ export function usePlayerProps(
     guest && !frozenReview ? shareTokenFromKey(projectPath) : null;
   const hostCause = useHostCause(shareToken);
   const liveSyncSnapshot = useLiveReviewSync(shareToken);
-  const readsSavedCopy = useReadsSavedCopy() && guestMode === null;
+  const readsSavedCopy = useReadsSavedCopy();
   const leader = followingClientId
     ? rosterEntry(sessionClients, followingClientId)
     : undefined;

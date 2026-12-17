@@ -4,6 +4,7 @@ import { shareProjectKey } from "../shareMode";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import type { ClipRow } from "../types/project";
 import { useDawStore } from "./dawStore";
+import { resetFeedbackRepeatForTests } from "./uiSlice";
 
 function clip(overrides: Partial<ClipRow> = {}): ClipRow {
   return {
@@ -118,7 +119,7 @@ describe("projectSlice playhead anchoring", () => {
     expect(useDawStore.getState().playheadSeekRevision).toBe(revBefore);
   });
 
-  it("settles cleanly at the new end and pauses when an edit truncates past a playing playhead", () => {
+  it("settles cleanly at the new end, pauses, and explains why when an edit truncates past a playing playhead", () => {
     const before = minimalProject({
       tracks: [sampleTrack({ id: "host" })],
       timeline_duration_sec: 60,
@@ -139,11 +140,41 @@ describe("projectSlice playhead anchoring", () => {
       .hydrate(shareProjectKey("live-tok"), before, "comment");
     useDawStore.getState().setPlayheadSec(40);
     useDawStore.getState().setIsPlaying(true);
+    const seqBefore = useDawStore.getState().statusAnnouncementSeq;
 
     useDawStore.getState().setProject(truncated);
 
     expect(useDawStore.getState().playheadSec).toBe(15);
     expect(useDawStore.getState().isPlaying).toBe(false);
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Playback paused because the episode changed.",
+    );
+    expect(useDawStore.getState().statusAnnouncementSeq).toBe(seqBefore + 1);
+
+    // Same-path hydrate also announces once when truncating active playback.
+    resetFeedbackRepeatForTests();
+    const key = shareProjectKey("live-tok");
+    useDawStore.getState().hydrate(key, before, "comment");
+    useDawStore.getState().setPlayheadSec(40);
+    useDawStore.getState().setIsPlaying(true);
+    const seqHydrate = useDawStore.getState().statusAnnouncementSeq;
+    useDawStore.getState().hydrate(key, truncated, "comment");
+    expect(useDawStore.getState().playheadSec).toBe(15);
+    expect(useDawStore.getState().isPlaying).toBe(false);
+    expect(useDawStore.getState().statusAnnouncement).toBe(
+      "Playback paused because the episode changed.",
+    );
+    expect(useDawStore.getState().statusAnnouncementSeq).toBe(seqHydrate + 1);
+
+    // Already-paused guest clamps without announcing a pause.
+    resetFeedbackRepeatForTests();
+    useDawStore.getState().hydrate(key, before, "comment");
+    useDawStore.getState().setPlayheadSec(40);
+    const seqPaused = useDawStore.getState().statusAnnouncementSeq;
+    useDawStore.getState().setProject(truncated);
+    expect(useDawStore.getState().playheadSec).toBe(15);
+    expect(useDawStore.getState().isPlaying).toBe(false);
+    expect(useDawStore.getState().statusAnnouncementSeq).toBe(seqPaused);
   });
 
   it("keeps playing when an upstream cut anchors playhead inside the surviving duration", () => {

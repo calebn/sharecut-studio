@@ -40,7 +40,10 @@ import {
 import { isShareProjectKey, shareTokenFromKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import { useHostBackCount } from "../state/hostReach";
-import { noteGuestManifestUpdating } from "../state/liveReviewSync";
+import {
+  noteGuestManifestUpdating,
+  useLiveReviewSync,
+} from "../state/liveReviewSync";
 import { setProxyPitchStretchAvailable } from "../state/playbackSpeed";
 import { reportStorageFailure, reportStorageOk } from "../state/storageHealth";
 import { pauseFromSystem } from "../state/systemPlayhead";
@@ -174,6 +177,7 @@ export function useProxyTransport(): boolean {
   const shareToken =
     isGuest && !frozenReview ? shareTokenFromKey(projectPath) : null;
   const hostBackCount = useHostBackCount(shareToken);
+  const liveWsConnected = useLiveReviewSync(shareToken).wsConnected;
   const ownsTimeline =
     !!projectPath && !frozenReview && sourcePreview === null && hasSourceAudio;
   const active =
@@ -333,6 +337,10 @@ export function useProxyTransport(): boolean {
   useEffect(() => {
     if (hostBackCount > 0) resyncAfterReconnect();
   }, [hostBackCount]);
+
+  useEffect(() => {
+    if (liveWsConnected === true) resyncAfterReconnect();
+  }, [liveWsConnected]);
 
   useEffect(() => {
     if (!shareToken) return;

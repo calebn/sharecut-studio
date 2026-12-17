@@ -26,11 +26,12 @@ import {
   noteReviewAnswer,
   noteReviewTransportFailure,
 } from "../state/hostReach";
-import { useLiveReviewSync } from "../state/liveReviewSync";
+import { noteGuestWsState, useLiveReviewSync } from "../state/liveReviewSync";
 import {
   playbackSpeedAvailable,
   resetProxyPitchStretchForTests,
 } from "../state/playbackSpeed";
+import { resetFeedbackRepeatForTests } from "../state/uiSlice";
 import { first, recordAt } from "../test/at";
 import { minimalProject, sampleComment, sampleTrack } from "../test/fixtures";
 import { hostProxyManifest } from "../test/proxyManifest";
@@ -2042,6 +2043,129 @@ describe("useProxyTransport", () => {
       expect(useDawStore.getState().audioError).toBeNull(),
     );
     expect(vi.mocked(ProxyEngine)).toHaveBeenCalledTimes(engineBuilds);
+
+    // A single chunk failure (below AWAY_AFTER) still recovers when the guest WS reconnects.
+    act(() => {
+      noteGuestWsState("tok", false);
+      onFailure?.(new ApiError("Offline", NETWORK_ERROR_CODE), {
+        kind: "track",
+        artifactId: "host",
+        hash: "a".repeat(16),
+        index: 0,
+        url: "/chunk/0",
+      });
+    });
+    expect(useDawStore.getState().audioError).toBe("Failed to load audio");
+    vi.mocked(loadProxyManifest).mockClear();
+    act(() => noteGuestWsState("tok", true));
+    await vi.waitFor(() => expect(loadProxyManifest).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() =>
+      expect(useDawStore.getState().audioError).toBeNull(),
+    );
+    expect(vi.mocked(ProxyEngine)).toHaveBeenCalledTimes(engineBuilds);
+  });
+
+  it("announces Playback paused once when an edit truncates past a playing guest, even if basisKey also changes", async () => {
+    const before = minimalProject({
+      tracks: [sampleTrack({ id: "host", duration_sec: 60 })],
+      timeline_duration_sec: 60,
+      clips: {
+        tracks: {
+          host: [
+            {
+              id: "c1",
+              track_id: "host",
+              source_start: 0,
+              source_end: 60,
+              timeline_start: 0,
+              timeline_end: 60,
+              fade_in_ms: 0,
+              fade_out_ms: 0,
+              join_in_mode: "fade",
+              source_id: "src-host",
+              source_duration_sec: 60,
+              recording_key: "rk-host",
+            },
+          ],
+        },
+        clip_count: 1,
+      },
+    });
+    const truncatedSameBasis = minimalProject({
+      tracks: [sampleTrack({ id: "host", duration_sec: 60 })],
+      timeline_duration_sec: 15,
+      clips: {
+        tracks: {
+          host: [
+            {
+              id: "c1",
+              track_id: "host",
+              source_start: 0,
+              source_end: 15,
+              timeline_start: 0,
+              timeline_end: 15,
+              fade_in_ms: 0,
+              fade_out_ms: 0,
+              join_in_mode: "fade",
+              source_id: "src-host",
+              source_duration_sec: 60,
+              recording_key: "rk-host",
+            },
+          ],
+        },
+        clip_count: 1,
+      },
+    });
+    const truncatedNewBasis = structuredClone(truncatedSameBasis);
+    truncatedNewBasis.render_status.proxy_hashes = { host: "new-proxy-hash" };
+
+    useDawStore.getState().hydrate(shareProjectKey("tok"), before, "comment");
+    useDawStore.getState().setAudioError(null);
+    vi.mocked(loadProxyManifest).mockImplementation(async () =>
+      manifestFor(useDawStore.getState().project!),
+    );
+    renderHook(() => useProxyTransport());
+    await ready();
+
+    // Case 1: basisKey unchanged.
+    const realAnnounce = useDawStore.getState().announceStatus;
+    const announceSpy = vi.fn(realAnnounce);
+    useDawStore.setState({ announceStatus: announceSpy });
+    try {
+      resetFeedbackRepeatForTests();
+      act(() => {
+        useDawStore.getState().setPlayheadSec(40);
+        useDawStore.getState().setIsPlaying(true);
+      });
+      act(() => useDawStore.getState().setProject(truncatedSameBasis));
+      await act(async () => {});
+      expect(useDawStore.getState().playheadSec).toBe(15);
+      expect(useDawStore.getState().isPlaying).toBe(false);
+      expect(announceSpy).toHaveBeenCalledTimes(1);
+      expect(announceSpy).toHaveBeenCalledWith(
+        "Playback paused because the episode changed.",
+      );
+
+      // Case 2: basisKey also changes — must still announce exactly once (no double toast).
+      announceSpy.mockClear();
+      resetFeedbackRepeatForTests();
+      act(() => useDawStore.getState().setProject(before));
+      await ready();
+      act(() => {
+        useDawStore.getState().setPlayheadSec(40);
+        useDawStore.getState().setIsPlaying(true);
+      });
+      act(() => useDawStore.getState().setProject(truncatedNewBasis));
+      await act(async () => {});
+      expect(useDawStore.getState().playheadSec).toBe(15);
+      expect(useDawStore.getState().isPlaying).toBe(false);
+      expect(announceSpy).toHaveBeenCalledTimes(1);
+      expect(announceSpy).toHaveBeenCalledWith(
+        "Playback paused because the episode changed.",
+      );
+    } finally {
+      useDawStore.setState({ announceStatus: realAnnounce });
+    }
   });
 
   it("falls back to 1x and marks live speed unavailable if the pitch-stretch worklet fails", async () => {

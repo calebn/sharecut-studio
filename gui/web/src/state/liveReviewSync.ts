@@ -170,7 +170,9 @@ export function resolveLiveSyncStatus(
     !input.guest ||
     input.frozenReview ||
     !input.hasProject ||
-    (!input.guestActive && !input.readsSavedCopy)
+    (!input.guestActive && !input.readsSavedCopy) ||
+    input.hasAudioError ||
+    input.frameRecovery
   ) {
     return undefined;
   }
@@ -185,7 +187,7 @@ export function resolveLiveSyncStatus(
   if (input.guestRebuilding || input.sync.manifestUpdating) {
     return "updating";
   }
-  if (input.mixBehind || input.hasAudioError || input.frameRecovery) {
+  if (input.mixBehind) {
     return undefined;
   }
   return "synced";

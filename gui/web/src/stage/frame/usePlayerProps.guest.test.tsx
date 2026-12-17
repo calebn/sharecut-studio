@@ -68,10 +68,20 @@ type RenderStatusFixture =
   | typeof REBUILDING
   | typeof EXPIRED_REBUILD;
 
+function defaultCapabilities(
+  guestMode: "view" | "comment" | "edit" | null,
+): string[] | null {
+  if (guestMode === "edit") return ["play", "comment", "suggest", "edit"];
+  if (guestMode === "comment") return ["play", "comment"];
+  if (guestMode === "view") return ["play"];
+  return null;
+}
+
 function join(
   guestMode: "view" | "comment" | "edit" | null,
   tracks = true,
   render_status: RenderStatusFixture = STALE,
+  shareCapabilities: string[] | null = defaultCapabilities(guestMode),
 ) {
   useDawStore.getState().hydrate(
     guestMode ? "share:tok" : "/tmp/player-props/episode.sharecut",
@@ -81,6 +91,7 @@ function join(
       timeline_duration_sec: 100,
     }),
     guestMode ?? undefined,
+    shareCapabilities,
   );
   useDawStore.setState({ guestMode, audioError: null });
 }
@@ -298,6 +309,7 @@ describe("usePlayerProps status for a guest", () => {
           timeline_duration_sec: 100,
         }),
         "edit",
+        ["play", "comment", "suggest", "edit"],
       );
       useDawStore.setState({ guestMode: "edit", audioError: null });
 
@@ -346,6 +358,18 @@ describe("usePlayerProps status for a guest", () => {
       noteReviewTransportFailure("tok");
     });
     expect(props().liveSync).toBe("offline");
+
+    // Offline saved copy (guestMode="view", shareCapabilities=null) reports offline
+    // immediately and suppresses mix-updating even before any WS timeout.
+    join("view", true, REBUILDING, null);
+    expect(props().liveSync).toBe("offline");
+    expect(props().state).toBe("ready");
+
+    // Active audio error suppresses offline pill so it never contradicts Failed to load audio.
+    useDawStore.setState({ audioError: "Failed to load audio" });
+    expect(props().state).toBe("error");
+    expect(props().liveSync).toBeUndefined();
+    useDawStore.setState({ audioError: null });
 
     // Pinned/frozen review never gets liveSync.
     rememberFrozenReview("tok", true);
