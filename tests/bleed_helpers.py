@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import wave
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 import numpy as np
@@ -68,6 +68,89 @@ def tracks(
     return out
 
 
+def recorders(
+    *,
+    latency_sec: float,
+    ppm: float = 0.0,
+    repeats: int = 4,
+    seed: int = 14,
+    heard_by_caleb: float = 0.1,
+    heard_by_audra: float = 0.2,
+    noise: float = 0.01,
+) -> dict[str, np.ndarray]:
+    """Two independent recorders in one room: both hear both talkers (#5589).
+
+    ``caleb`` and ``audra`` are two mono recorders, each carrying its own talker at full
+    level and the other talker at ``heard_by_*`` of it, over a room-noise floor. The talkers
+    interrupt each other (independent turns). ``audra``'s file starts ``latency_sec`` late
+    and its clock runs ``ppm`` slow: dry second ``tau`` lands at file second
+    ``(tau + latency) / (1 - ppm * 1e-6)``.
+    """
+    caleb_voice = voices(seed)["caleb"]
+    audra_voice = voices(seed + 100)["audra"]
+    caleb_voice, audra_voice = (
+        np.concatenate([v] * repeats + [v[: v.size // 2]]) for v in (caleb_voice, audra_voice)
+    )
+    rng = np.random.default_rng(3)
+    caleb = (
+        caleb_voice + heard_by_caleb * audra_voice + noise * rng.standard_normal(caleb_voice.size)
+    )
+    audra = (
+        audra_voice + heard_by_audra * caleb_voice + noise * rng.standard_normal(audra_voice.size)
+    )
+    index = np.arange(audra.size)
+    late = (latency_sec + ppm * 1e-6 * (index / RATE)) * RATE
+    return {"caleb": caleb, "audra": np.interp(index - late, index, audra, left=0.0)}
+
+
+def call(
+    *,
+    latency: dict[str, float],
+    ppm: dict[str, float] | None = None,
+    steps: dict[str, float] | None = None,
+    gated: tuple[str, ...] = (),
+    tail_sec: dict[str, float] | None = None,
+    repeats: int = 2,
+    seed: int = 21,
+    noise: float = 0.003,
+) -> dict[str, np.ndarray]:
+    """Three talkers, three recorders, each hearing the others at its own level (#5589).
+
+    ``latency[track]`` delays a whole file; ``ppm[track]`` slows its clock (dry second ``tau``
+    lands at file second ``(tau + latency) / (1 - ppm * 1e-6)``, so the file runs longer);
+    ``tail_sec[track]`` keeps a recorder running after the others stop; ``gated`` tracks carry only their own talker (a call recording's gate); ``steps[track]`` is a jitter buffer: from every other long silence of that talker the file
+    plays ``steps[track]`` seconds later, back to its own latency at the next.
+    """
+    dry = {
+        name: np.concatenate([voice] * repeats + [voice[: voice.size // 2]])
+        for name, voice in voices(seed).items()
+    }
+    levels = {
+        "caleb": {"caleb": 1.0, "audra": 0.12, "lana": 0.07},
+        "audra": {"caleb": 0.2, "audra": 1.0, "lana": 0.1},
+        "lana": {"caleb": 0.06, "audra": 0.15, "lana": 1.0},
+    }
+    rng = np.random.default_rng(seed + 1)
+    out: dict[str, np.ndarray] = {}
+    for mic in SPEAKERS:
+        heard = sum(gain * dry[voice] for voice, gain in levels[mic].items())
+        heard = heard + noise * rng.standard_normal(dry[mic].size)
+        if mic in gated:
+            heard[dry[mic] == 0] = 0.0
+        delay = np.full(heard.size, latency.get(mic, 0.0) * RATE)
+        voiced = np.flatnonzero(dry[mic] != 0)
+        if steps and mic in steps:
+            for number, first in enumerate(np.flatnonzero(np.diff(voiced) > 1.5 * RATE)[::2]):
+                at = voiced[first] + RATE // 2
+                delay[at:] = (latency.get(mic, 0.0) + steps[mic] * (number % 2 == 0)) * RATE
+        index = np.arange(heard.size)
+        late = delay + (ppm or {}).get(mic, 0.0) * 1e-6 * index
+        grid = np.arange(round(heard.size + late.max() + (tail_sec or {}).get(mic, 0.0) * RATE))
+        arrives = index + late
+        out[mic] = np.interp(grid, arrives, heard, left=0.0, right=0.0)
+    return out
+
+
 def at_voice_level(samples: np.ndarray) -> np.ndarray:
     """``samples`` read as the bleed path reads a track: its voice level at 0 dB."""
     return samples * track_profile(samples, RATE).voice_gain
@@ -107,11 +190,15 @@ def write_wav(path: Path, samples: np.ndarray) -> None:
 
 
 def workspace(
-    tmp_path: Path, audio: dict[str, np.ndarray], *, duration_sec: float = DURATION_SEC
+    tmp_path: Path,
+    audio: dict[str, np.ndarray],
+    *,
+    duration_sec: float | Mapping[str, float] = DURATION_SEC,
 ) -> ProjectWorkspace:
     ws = ProjectWorkspace.create(tmp_path / "ep")
     project = ws.project
-    for name in SPEAKERS:
+    for name in audio:
+        length = duration_sec[name] if isinstance(duration_sec, Mapping) else duration_sec
         write_wav(Path(project.meta.workspace_dir) / "raw" / f"{name}.wav", audio[name])
         project.tracks.append(
             Track(
@@ -119,7 +206,7 @@ def workspace(
                 label=name.title(),
                 role=TrackRole.DIALOGUE,
                 speaker=name.title(),
-                media=MediaAsset(path=f"raw/{name}.wav", duration_sec=duration_sec),
+                media=MediaAsset(path=f"raw/{name}.wav", duration_sec=length),
             )
         )
         project.clips.append(
@@ -127,7 +214,7 @@ def workspace(
                 id=f"clip_{name}",
                 track_id=name,
                 source_start=0.0,
-                source_end=duration_sec,
+                source_end=length,
                 timeline_start=0.0,
             )
         )

@@ -24,6 +24,11 @@ import numpy as np
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import align_drift, align_lag_steps
 from podcast_mcp.edits.align_lag_steps import LATENCY_RATE
+from podcast_mcp.edits.align_notes import (
+    STEPS_NOT_CORRECTED,
+    rate_kept_note,
+    uncorrected_steps_note,
+)
 from podcast_mcp.engines import bleed_lag_segments, bleed_latency
 from podcast_mcp.engines.align import ACOUSTIC_MIN_PEAK_Z
 from podcast_mcp.engines.alignment_key import (
@@ -194,6 +199,9 @@ class AlignResult:
     large_move_sec: float = LARGE_MOVE_SEC
     latency: bleed_latency.LatencySolution | None = None
     lag_segments: dict[str, bleed_lag_segments.LagSteps] = field(default_factory=dict)
+    reference_note: str | None = None
+    steps_note: str | None = None
+    lane_rates: dict[str, float] = field(default_factory=dict)
     _retained_timed_clips: frozenset[tuple[str, str]] = field(
         default_factory=frozenset, init=False, repr=False, compare=False
     )
@@ -242,6 +250,18 @@ class AlignResult:
         notes.extend(
             f"{track_id}: {_steps_note(steps)}" for track_id, steps in self.lag_segments.items()
         )
+        uncorrected = sorted(
+            {p.track_id for p in self.plans if STEPS_NOT_CORRECTED in (p.detail or "")}
+        )
+        if uncorrected:
+            notes.append(
+                f"{', '.join(uncorrected)}: latency steps not corrected on a drifting lane "
+                "(A/B the voice after pauses)"
+            )
+        if self.reference_note:
+            notes.append(self.reference_note)
+        if self.steps_note:
+            notes.append(self.steps_note)
         notes.extend(
             f"{p.track_id}: bleed lag {p.candidate_offset_sec:+.2f}s proposed ({p.proposal})"
             for p in self.plans
@@ -251,9 +271,12 @@ class AlignResult:
         for t in self.latency.tracks if self.latency else ():
             if t.decision == "flag" and t.track_id != self.reference_track_id:
                 flagged[t.note()].append(t.track_id)
-        notes.extend(
-            f"bleed lag {label}: {', '.join(ids)} (left in place)" for label, ids in flagged.items()
-        )
+        for label, ids in flagged.items():
+            rated = [i for i in ids if i in self.lane_rates]
+            plain = [i for i in ids if i not in self.lane_rates]
+            parts = [f"{', '.join(plain)} (left in place)"] if plain else []
+            parts += [rate_kept_note(rated, self.lane_rates)] if rated else []
+            notes.append(f"bleed lag {label}: {', '.join(parts)}")
         skipped_reason_by_track: dict[str, str] = {}
         for p in self.plans:
             if p.skipped_reason and p.track_id not in skipped_reason_by_track:
@@ -592,6 +615,11 @@ def pick_reference_track(tracks: list[Track]) -> Track:
     return with_dur[0][0]
 
 
+def reference_for(tracks: list[Track], reference_id: str | None) -> Track:
+    """The named track, else :func:`pick_reference_track`."""
+    return next((t for t in tracks if t.id == reference_id), None) or pick_reference_track(tracks)
+
+
 def _equal_duration_units(
     units: list[tuple[Track, Clip, list[WordToken], float]],
 ) -> tuple[list[str], float] | None:
@@ -679,6 +707,8 @@ def _drift_plan(
 ) -> ClipAlignPlan:
     """``plan`` with the clip placed on its lane's latency line (:mod:`edits.align_drift`)."""
     shift, timing, drift = align_drift.drift_placement(clip, line)
+    if found.stepped:
+        drift += f"; {STEPS_NOT_CORRECTED}"
     return replace(
         plan,
         offset_sec=shift - _reference_shift_at(clip, ref_clips),
@@ -1560,10 +1590,134 @@ def _score_one_clip(
     return _plan(method="weak_hold", offset=0.0, detail=detail, gap_offset=gap.offset_sec)
 
 
+def _is_host(track: Track) -> bool:
+    return "host" in ((track.label or "").lower(), (track.speaker or "").lower())
+
+
+def _flagged(result: AlignResult) -> int:
+    """How many lanes the bleed-latency solve could neither apply nor propose."""
+    return sum(t.decision == "flag" for t in result.latency.tracks) if result.latency else 0
+
+
+def _unsteady_lane(latency: bleed_latency.LatencySolution) -> str | None:
+    """The one track every unsteady pair has in common, when there is exactly one.
+
+    A pair is unsteady when its line really drifts: more than the tolerance across the span,
+    at least ``MIN_LEVEL_DRIFT_RATE``, with or without steps. A pair that only steps, which
+    reads ``drifting`` as a slope, is not. A recorder with a drifting clock or a jitter buffer that steps makes
+    every pair it is in unsteady and no other; with three or more tracks the pairs
+    among the others stay steady, so the lane is named. Two tracks cannot say which of them
+    it is.
+    """
+    unsteady = [
+        {p.source_track_id, p.mic_track_id}
+        for p in latency.pairs
+        if not p.steps_only
+        and p.inlier_windows >= bleed_latency.MIN_LEVEL_WINDOWS
+        and (
+            p.stepped
+            or (
+                abs(p.trend_sec or 0.0) > latency.settings.tolerance_sec
+                and abs(p.drift_rate_sec_per_sec or 0.0) >= bleed_latency.MIN_LEVEL_DRIFT_RATE
+            )
+        )
+    ]
+    shared = set.intersection(*unsteady) if unsteady else set()
+    return next(iter(shared)) if len(shared) == 1 and len(latency.tracks) > 2 else None
+
+
+def _rated_reference(project: EpisodeProject, result: AlignResult) -> str | None:
+    """The reference when it is the only lane whose clips carry a clock rate (a lane set aside before).
+
+    Once that lane sits on its drift line its pairs no longer drift, so only its rate says
+    that the reference chosen again is the lane that was set aside the run before.
+    """
+    rated = {c.track_id for c in project.clips if c.timing and c.timing.drift_ppm}
+    tracks = result.latency.tracks if result.latency else ()
+    return (
+        result.reference_track_id
+        if len(tracks) > 2 and rated == {result.reference_track_id}
+        else None
+    )
+
+
+def plan_with_steadier_reference(
+    project: EpisodeProject,
+    *,
+    defaults: EffectiveConfig,
+) -> AlignResult:
+    """:func:`_plan_with_steadier_reference`, then say where latency steps were left uncorrected."""
+    result = _plan_with_steadier_reference(project, defaults=defaults)
+    result.lane_rates = {
+        c.track_id: c.timing.drift_ppm for c in project.clips if c.timing and c.timing.drift_ppm
+    }
+    flagged = {
+        t.track_id
+        for t in (result.latency.tracks if result.latency else ())
+        if t.decision == "flag" and t.track_id in result.lane_rates
+    }
+    for plan in result.plans:
+        if plan.track_id in flagged and plan.track_id != result.reference_track_id:
+            plan.detail = (
+                f"{plan.detail}; {rate_kept_note([plan.track_id], result.lane_rates, named=False)}"
+            )
+    note = uncorrected_steps_note(
+        result.latency, result.reference_track_id, [p.detail for p in result.plans]
+    )
+    if note:
+        result.steps_note = note
+        for plan in result.plans:
+            if plan.method == BLEED_LAG_METHOD:
+                plan.detail = f"{plan.detail}; {note}"
+    return result
+
+
+def _plan_with_steadier_reference(
+    project: EpisodeProject,
+    *,
+    defaults: EffectiveConfig,
+) -> AlignResult:
+    """Plan every clip against the reference, again against a steadier one if it is the odd lane.
+
+    The longest file is the default reference, and a recorder whose clock runs slow or
+    whose jitter buffer stalls records the longest file. Its drift and steps then run
+    through every pair it is in: the other lanes are flagged for them, or placed on its
+    clock with their steps unread (#5589). When the solve finds the reference is that
+    lane (:func:`_unsteady_lane`), the longest of the other tracks takes its place and
+    the plan is made again. The new plan stands unless it flags more lanes than the first; it
+    is tried only when the first plan flags a lane and the lane is in a stepped pair. A track
+    labelled Host is never replaced.
+    """
+    result = plan_conversation_alignment(project, defaults=defaults)
+    odd = _unsteady_lane(result.latency) if result.latency else None
+    odd = odd or _rated_reference(project, result)
+    stepping = any(
+        p.stepped and odd in (p.source_track_id, p.mic_track_id)
+        for p in (result.latency.pairs if result.latency else ())
+    )
+    if odd is None or odd != result.reference_track_id or not stepping or not _flagged(result):
+        return result
+    tracks = {t.id: t for t in project.tracks}
+    if _is_host(tracks[odd]):
+        return result
+    others = [tracks[t] for t in dict.fromkeys(p.track_id for p in result.plans) if t != odd]
+    trial = plan_conversation_alignment(
+        project, defaults=defaults, reference_id=pick_reference_track(others).id
+    )
+    if _flagged(trial) > _flagged(result):
+        return result
+    trial.reference_note = (
+        f"reference is {trial.reference_track_id}: {odd} drifts against every other "
+        "track, so it was set aside as the reference"
+    )
+    return trial
+
+
 def plan_conversation_alignment(
     project: EpisodeProject,
     *,
     defaults: EffectiveConfig,
+    reference_id: str | None = None,
 ) -> AlignResult:
     # Scorer-only knobs are read inline; shared ones use *_from_defaults accessors.
     cfg = defaults.get("align") or {}
@@ -1607,13 +1761,8 @@ def plan_conversation_alignment(
         cfg.get("max_offset_sec"),
         durations=all_durs,
     )
-    tracks: list[Track] = []
-    seen: set[str] = set()
-    for track, _clip, _tok, _dur in units:
-        if track.id not in seen:
-            tracks.append(track)
-            seen.add(track.id)
-    ref_track = pick_reference_track(tracks)
+    tracks = list({t.id: t for t, _c, _tok, _d in units}.values())
+    ref_track = reference_for(tracks, reference_id)
     ref_clip = next((c for t, c, _tok, _d in units if t.id == ref_track.id), None)
     ref_audio = resolve_clip_wav(project, ref_track, ref_clip) if ref_clip is not None else None
     ref_clips = clips_for_track(project, ref_track.id)
@@ -2075,6 +2224,7 @@ def _bleed_latency_stage(
                         f"bleed lag {found.latency_sec * 1000:+.1f} ms where the lane sits, "
                         f"inside the {settings.deadband_sec * 1000:.0f} ms deadband; "
                         f"kept instead of {plan.method}: {plan.detail}"
+                        f"{'; ' + STEPS_NOT_CORRECTED if found.stepped and clip.timing else ''}"
                     ),
                 )
             continue
@@ -2602,7 +2752,7 @@ def run_conversation_align(
     *,
     defaults: EffectiveConfig,
 ) -> AlignResult:
-    result = plan_conversation_alignment(project, defaults=defaults)
+    result = plan_with_steadier_reference(project, defaults=defaults)
     if result.skipped_reason:
         write_alignment_artifact(project, result)
         return result

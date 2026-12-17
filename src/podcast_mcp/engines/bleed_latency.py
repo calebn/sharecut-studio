@@ -21,10 +21,11 @@ planned moves (``measure_bleed_latency(moved=...)``).
 
 from __future__ import annotations
 
+import collections
 import itertools
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, replace
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 import numpy as np
 
@@ -44,6 +45,7 @@ WINDOW_SEC = 30.0
 DOMINANCE_DB = 6.0
 MIN_WINDOW_FRAMES = 100
 MIN_SUPPORTED_WINDOWS = 5
+MIN_LEVEL_WINDOWS = 10
 MIN_INLIER_SHARE = 0.6
 # Window lags within this of a pair's median are inliers; a solved pair residual beyond
 # it is a conflict; a trend moving more than this across the episode is drift. On the
@@ -61,6 +63,7 @@ DEADBAND_SEC = 0.02
 # consumer codec) stays modelable and solvable; steeper rates (e.g. 500 ppm runaway clock)
 # or erratic non-linear wandering are flagged as unmodelable drift.
 MAX_LINEAR_DRIFT_RATE = 300e-6
+MIN_LEVEL_DRIFT_RATE = 20e-6
 
 PairReason = Literal["consistent", "no_bleed", "scattered", "drifting"]
 TrackReason = Literal[
@@ -106,6 +109,8 @@ class PairLag:
     drift_rate_sec_per_sec: float | None = None
     # The pair's lag line at session second 0 (window centres): ``lag(t) = intercept + rate * t``.
     intercept_sec: float | None = None
+    stepped: bool = False
+    steps_only: bool = False
 
 
 @dataclass(frozen=True)
@@ -124,6 +129,7 @@ class TrackLatency:
     drift_rate_sec_per_sec: float | None = None
     latency_at_zero_sec: float | None = None
     line_rate_sec_per_sec: float | None = None
+    stepped: bool = False
 
     @property
     def decision(self) -> Decision:
@@ -150,6 +156,7 @@ class LatencySolution:
     settings: LatencySettings
     pairs: tuple[PairLag, ...]
     tracks: tuple[TrackLatency, ...]
+    levelled: tuple[str, ...] = ()
 
     def track(self, track_id: str) -> TrackLatency | None:
         return next((t for t in self.tracks if t.track_id == track_id), None)
@@ -351,6 +358,7 @@ def measure_pair(
     mic_over_source_db: float,
     tolerance_sec: float = TOLERANCE_SEC,
     deadband_sec: float = DEADBAND_SEC,
+    by_level: bool = False,
 ) -> PairLag:
     """Windowed lag of ``source``'s level envelope behind its copy in ``mic``'s.
 
@@ -364,6 +372,12 @@ def measure_pair(
     A window counts when it settles (:func:`_settled`); the lag is their median and drift
     is a trend inside the runs between steps beyond ``deadband_sec``, so a latency that
     steps and holds is not drift.
+
+    ``by_level`` also reads a pair the time-ordered fit calls ``drifting`` by plateau level on
+    one drift line (``_drift_levels``) when it has ``MIN_LEVEL_WINDOWS`` inlier windows (a
+    thinner pair stays ``drifting`` and is dropped). A real drift (over the tolerance across
+    the span, 20 ppm or more) is ``stepped`` when two levels hold ``MIN_SUPPORTED_WINDOWS``
+    windows each, over the tolerance apart; anything else is ``steps_only`` and stays ``drifting``.
     """
     rows = _fine_window_lags(source, mic, mic_over_source_db=mic_over_source_db)
     if len(rows) < MIN_SUPPORTED_WINDOWS:
@@ -390,21 +404,124 @@ def measure_pair(
     # Sustained plateaus between latency steps; transient > deadband jitter stays in one run.
     runs = _step_runs(lags, deadband_sec)
     slope = _theil_sen(times, lags, runs)
+    stepped = steps_only = False
+    fit = _line_fit(times, lags, runs, slope, tolerance_sec, deadband_sec)
+    if by_level and fit.reason == "drifting" and inliers >= MIN_LEVEL_WINDOWS:
+        levels = _drift_levels(times, lags, deadband_sec)
+        leveled = levels and _line_fit(
+            times, lags, levels[0], levels[1], tolerance_sec, deadband_sec, stepped_ok=True
+        )
+        if (
+            levels
+            and leveled
+            and leveled.reason == "consistent"
+            and _drifts(leveled, levels[1], tolerance_sec)
+        ):
+            slope, fit = levels[1], leveled
+            stepped = _has_steps(times, lags, levels, tolerance_sec)
+        else:
+            steps_only = True
+    return PairLag(
+        source_track_id,
+        mic_track_id,
+        float(np.median(lags)),
+        len(rows),
+        inliers,
+        fit.spread,
+        fit.trend,
+        fit.reason,
+        drift_rate_sec_per_sec=slope,
+        intercept_sec=_centre_intercept(times, lags, slope),
+        stepped=stepped,
+        steps_only=steps_only,
+    )
+
+
+def _drifts(fit: _LineFit, slope: float, tolerance_sec: float) -> bool:
+    """Whether a fitted line really drifts: over the tolerance across the span, at a real rate."""
+    return abs(fit.trend) > tolerance_sec and abs(slope) >= MIN_LEVEL_DRIFT_RATE
+
+
+def _centre_intercept(times: np.ndarray, lags: np.ndarray, slope: float) -> float:
+    """The lag line at second 0; a window's lag holds at its centre, not its first frame."""
+    return float(np.median(lags - slope * (times + WINDOW_SEC / 2)))
+
+
+def _drift_levels(
+    times: np.ndarray, lags: np.ndarray, deadband_sec: float
+) -> tuple[np.ndarray, float] | None:
+    """Windows labelled by their plateau level, and the drift rate that lines them up.
+
+    A latency that steps and holds, on a clock that drifts, draws parallel sloped
+    plateaus. The rate is the one that puts the most window pairs within ``deadband_sec``
+    of each other once the slope is taken out (the smallest on a tie, so a steady lane
+    keeps none); the windows are then grouped into levels, the rate is refined from pairs
+    inside one level, and the grouping is redone. ``None`` unless the levels are few and
+    long-lived: each holds at least ``MIN_SUPPORTED_WINDOWS`` windows on average, so a
+    scatter of lags does not become a staircase of one-window levels that fits anything.
+    """
+    rates = np.linspace(-MAX_LINEAR_DRIFT_RATE, MAX_LINEAR_DRIFT_RATE, 301)
+    gap = lags[:, None] - lags[None, :]
+    span = times[:, None] - times[None, :]
+    close = np.array([(np.abs(gap - rate * span) <= deadband_sec).sum() for rate in rates])
+    best = np.flatnonzero(close == close.max())
+    rate = float(rates[best[np.argmin(np.abs(rates[best]))]])
+    labels = _level_labels(lags - rate * times, deadband_sec)
+    same = (labels[:, None] == labels[None, :]) & (span > 0)
+    if same.any():
+        rate = float(np.median((gap / np.where(span == 0, 1.0, span))[same]))
+        labels = _level_labels(lags - rate * times, deadband_sec)
+    if labels.max() + 1 > times.size / MIN_SUPPORTED_WINDOWS:
+        return None
+    return labels, rate
+
+
+def _has_steps(
+    times: np.ndarray, lags: np.ndarray, levels: tuple[np.ndarray, float], tolerance_sec: float
+) -> bool:
+    """Whether two levels each hold ``MIN_SUPPORTED_WINDOWS`` windows and sit over the tolerance apart."""
+    labels, rate = levels
+    held = np.flatnonzero(np.bincount(labels) >= MIN_SUPPORTED_WINDOWS)
+    centres = [float(np.median((lags - rate * times)[labels == k])) for k in held]
+    return len(centres) >= 2 and max(centres) - min(centres) > tolerance_sec
+
+
+def _level_labels(values: np.ndarray, deadband_sec: float) -> np.ndarray:
+    """Label ``values`` by level: sorted neighbours more than ``deadband_sec`` apart split."""
+    order = np.argsort(values)
+    labels = np.empty(values.size, dtype=int)
+    labels[order] = np.concatenate([[0], np.cumsum(np.diff(values[order]) > deadband_sec)])
+    return labels
+
+
+class _LineFit(NamedTuple):
+    spread: float
+    trend: float
+    reason: PairReason
+
+
+def _line_fit(
+    times: np.ndarray,
+    lags: np.ndarray,
+    runs: np.ndarray,
+    slope: float,
+    tolerance_sec: float,
+    deadband_sec: float,
+    *,
+    stepped_ok: bool = False,
+) -> _LineFit:
+    """How well ``slope`` plus one offset per run explains the windows, and what it says."""
     predicted = np.empty_like(lags)
     for run in np.unique(runs):
         mask_r = runs == run
-        intercept = float(np.median(lags[mask_r] - slope * times[mask_r]))
-        predicted[mask_r] = intercept + slope * times[mask_r]
+        predicted[mask_r] = np.median(lags[mask_r] - slope * times[mask_r]) + slope * times[mask_r]
     residuals = lags - predicted
-    # A window's lag holds at its centre, not its first frame.
-    intercept = float(np.median(lags - slope * (times + WINDOW_SEC / 2)))
-    lag = float(np.median(lags))
     spread = float(np.median(np.abs(residuals)))
     trend = slope * float(np.ptp(times))
     line_inliers = int((np.abs(residuals) <= tolerance_sec).sum())
     clean_linear_drift = (
         abs(trend) > tolerance_sec
-        and int(runs[-1]) == 0
+        and (stepped_ok or int(runs[-1]) == 0)
         and abs(slope) <= MAX_LINEAR_DRIFT_RATE
         and spread <= deadband_sec
         and line_inliers >= MIN_SUPPORTED_WINDOWS
@@ -413,18 +530,7 @@ def measure_pair(
     reason: PairReason = (
         "consistent" if abs(trend) <= tolerance_sec or clean_linear_drift else "drifting"
     )
-    return PairLag(
-        source_track_id,
-        mic_track_id,
-        lag,
-        len(rows),
-        inliers,
-        spread,
-        trend,
-        reason,
-        drift_rate_sec_per_sec=slope,
-        intercept_sec=intercept,
-    )
+    return _LineFit(spread, trend, reason)
 
 
 def _least_squares(
@@ -496,6 +602,42 @@ def _latency_lines(
     return lines(edges), lines(latency_only)
 
 
+def _steps_belong_to_one_lane(pairs: list[PairLag], track_count: int) -> bool:
+    """Whether the stepped pairs share exactly one lane, the one whose buffer steps (not two tracks)."""
+    stepped = [{p.source_track_id, p.mic_track_id} for p in pairs if p.stepped]
+    return track_count == 2 or not stepped or len(set.intersection(*stepped)) == 1
+
+
+def _stepped_lanes(pairs: list[PairLag], track_count: int) -> set[str]:
+    """The lane a stepping buffer belongs to: the one in more stepped pairs than any other.
+
+    A tie cannot say which track steps; with two tracks both count and the note lands on
+    the lane that is not the reference.
+    """
+    counts = collections.Counter(
+        t for p in pairs if p.stepped for t in (p.source_track_id, p.mic_track_id)
+    )
+    most = max(counts.values(), default=0)
+    top = {t for t, count in counts.items() if count == most}
+    return top if len(top) == 1 or track_count == 2 else set()
+
+
+def _without_thin_dissent(edges: list[PairLag], tolerance_sec: float) -> list[PairLag]:
+    """``edges`` without a thin pair that contradicts a well-heard reverse (it would conflict both)."""
+    by_lanes = {(p.source_track_id, p.mic_track_id): p for p in edges}
+
+    def thin(p: PairLag) -> bool:
+        other = by_lanes.get((p.mic_track_id, p.source_track_id))
+        return (
+            other is not None
+            and p.inlier_windows < MIN_LEVEL_WINDOWS
+            and other.inlier_windows >= 3 * p.inlier_windows
+            and abs(float(p.lag_sec or 0.0) + float(other.lag_sec or 0.0)) > tolerance_sec
+        )
+
+    return [p for p in edges if not thin(p)]
+
+
 def solve_latency(
     pairs: list[PairLag],
     track_ids: list[str],
@@ -503,7 +645,10 @@ def solve_latency(
     settings: LatencySettings = DEFAULT_SETTINGS,
 ) -> LatencySolution:
     """Solve every consistent pair for conflicts, then latency-only pairs for what to apply."""
-    edges = [p for p in pairs if p.reason == "consistent" and p.lag_sec is not None]
+    edges = _without_thin_dissent(
+        [p for p in pairs if p.reason == "consistent" and p.lag_sec is not None],
+        settings.tolerance_sec,
+    )
     latency = _least_squares(edges, track_ids, reference_track_id)
     # Lag >= -deadband: the direct track trails its copy (or is co-timed within noise).
     latency_only = _least_squares(
@@ -537,6 +682,7 @@ def solve_latency(
         else {}
     )
     lines = _latency_lines(edges, track_ids, reference_track_id, settings, has_modeled_drift)
+    stepped_lanes = _stepped_lanes(used, len(track_ids))
     tracks: list[TrackLatency] = []
     for track_id in track_ids:
         value = latency.get(track_id)
@@ -565,6 +711,7 @@ def solve_latency(
                 drift_rate_sec_per_sec=rate if rate else None,
                 latency_at_zero_sec=line[0] if rate and line else None,
                 line_rate_sec_per_sec=line[1] if rate and line else None,
+                stepped=track_id in stepped_lanes,
             )
         )
     return LatencySolution(
@@ -595,9 +742,9 @@ def measure_bleed_latency(
     """
     shift = moved or {}
     track_ids = list(levels)
-    pairs = []
-    for s, m in itertools.permutations(track_ids, 2):
-        pair = measure_pair(
+
+    def read(s: str, m: str, *, by_level: bool) -> PairLag:
+        return measure_pair(
             levels[s],
             levels[m],
             source_track_id=s,
@@ -605,14 +752,49 @@ def measure_bleed_latency(
             mic_over_source_db=references[m] - references[s],
             tolerance_sec=settings.tolerance_sec,
             deadband_sec=settings.deadband_sec,
+            by_level=by_level,
         )
-        if pair.lag_sec is not None:
-            back = shift.get(s, 0.0), shift.get(m, 0.0)
-            intercept = pair.intercept_sec
-            pair = replace(
-                pair,
-                lag_sec=pair.lag_sec - back[0] + back[1],
-                intercept_sec=None if intercept is None else intercept - back[0] + back[1],
-            )
-        pairs.append(pair)
-    return solve_latency(pairs, track_ids, reference_track_id, settings)
+
+    ordered = list(itertools.permutations(track_ids, 2))
+    plain = [read(s, m, by_level=False) for s, m in ordered]
+    levelled = [read(s, m, by_level=True) for s, m in ordered]
+    one_lane = _steps_belong_to_one_lane(levelled, len(track_ids))
+    deaf = {
+        (p.source_track_id, p.mic_track_id)
+        for p in levelled
+        if p.reason == "scattered" and p.inlier_windows >= MIN_LEVEL_WINDOWS
+    }
+    read_pairs = [
+        base
+        if (lev.stepped and not one_lane)
+        or (lev.reason != base.reason and (lev.mic_track_id, lev.source_track_id) in deaf)
+        else lev
+        for base, lev in zip(plain, levelled, strict=True)
+    ]
+
+    def solve(read_pairs: list[PairLag]) -> LatencySolution:
+        pairs = []
+        for pair in read_pairs:
+            if pair.lag_sec is not None:
+                late = shift.get(pair.mic_track_id, 0.0) - shift.get(pair.source_track_id, 0.0)
+                pair = replace(
+                    pair,
+                    lag_sec=pair.lag_sec + late,
+                    intercept_sec=None if pair.intercept_sec is None else pair.intercept_sec + late,
+                )
+            pairs.append(pair)
+        return solve_latency(pairs, track_ids, reference_track_id, settings)
+
+    solution = solve(read_pairs)
+    merge_base = solve(plain)
+    fewer, more = (sum(t.decision == "flag" for t in s.tracks) for s in (solution, merge_base))
+    gained = [
+        t.track_id
+        for t, base in zip(solution.tracks, merge_base.tracks, strict=True)
+        if t.decision == "apply" and (base.decision == "flag" or len(track_ids) == 2)
+    ]
+    stepped = any(p.stepped for p in read_pairs)
+    steady = stepped or all(t.reason != "conflict" for t in solution.tracks)
+    if steady and (fewer < more or (fewer == more and gained)):
+        return replace(solution, levelled=tuple(gained) if len(track_ids) > 2 else ())
+    return merge_base
