@@ -9,6 +9,7 @@ import { useDawStore } from "../../state/dawStore";
 import type { Served } from "../../types/feedView";
 import type { GroundedCopyList } from "../../types/groundedCopy";
 import { errorMessage } from "../../utils/apiError";
+import { toastCopy } from "../../utils/toastCatalog";
 
 export type GroundedCopyData = {
   load: "loading" | "ready" | "error";
@@ -39,10 +40,6 @@ type BusyState = {
   path: string | null;
   count: number;
 };
-
-function plural(count: number, noun: string): string {
-  return count === 1 ? `1 ${noun}` : `${count} ${noun}s`;
-}
 
 /**
  * Host-only state for pending and decided grounded show-note bullets and approved-clip copy.
@@ -226,10 +223,15 @@ export function useGroundedCopy(
           callbacksRef.current.onFeedServed(res.feed);
         else callbacksRef.current.onFeedUpdated?.();
         const count = res.decision.accepted_ids.length;
-        const msg = res.decision.notes_pinned
-          ? `Accepted ${plural(count, "proposal")}. Pinned show notes were kept.`
-          : `Accepted ${plural(count, "proposal")}.`;
-        useDawStore.getState().announceStatus(msg);
+        useDawStore
+          .getState()
+          .announceStatus(
+            toastCopy(
+              "deliver.groundedCopyAccepted",
+              count,
+              res.decision.notes_pinned,
+            ),
+          );
       });
     },
     [hostPath, enqueue],
@@ -254,7 +256,7 @@ export function useGroundedCopy(
         const count = res.decision.rejected_ids.length;
         useDawStore
           .getState()
-          .announceStatus(`Rejected ${plural(count, "proposal")}.`);
+          .announceStatus(toastCopy("deliver.groundedCopyRejected", count));
       });
     },
     [hostPath, enqueue],
@@ -273,11 +275,9 @@ export function useGroundedCopy(
         problem: null,
       });
       const flagged = res.checked.ungrounded_count;
-      const msg =
-        flagged === 0
-          ? "All proposals match the transcript."
-          : `${plural(flagged, "proposal")} need grounding review.`;
-      useDawStore.getState().announceStatus(msg);
+      useDawStore
+        .getState()
+        .announceStatus(toastCopy("deliver.groundedCopyChecked", flagged));
     });
   }, [hostPath, enqueue]);
 
