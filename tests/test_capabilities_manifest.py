@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import copy
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -446,3 +448,36 @@ def test_manifest_mcp_profiles_match_runtime_and_stay_under_cap() -> None:
     data = json.loads((ROOT / "contracts" / "capabilities.manifest.json").read_text())
     errors = mod._mcp_profile_errors(data, mod._mcp_tools())
     assert errors == []
+
+
+def _render_block(data: dict) -> str:
+    module = load_script("export_capabilities_docs")
+    return module._render_generated(data)
+
+
+def test_capabilities_page_carries_no_per_merge_counts() -> None:
+    page = (ROOT / "docs-site" / "pages" / "capabilities.md").read_text()
+    assert not re.search(r"^\*\*\d+\*\* capabilities", page, flags=re.MULTILINE)
+    data = json.loads((ROOT / "contracts" / "capabilities.manifest.json").read_text())
+    block = _render_block(data)
+    assert not re.search(
+        r"\*\*\d+\*\* (capabilities|ShareCut Studio commands|keyed|MCP tools|skills)", block
+    )
+
+
+def test_extra_capability_changes_only_table_rows() -> None:
+    data = json.loads((ROOT / "contracts" / "capabilities.manifest.json").read_text())
+    extra = copy.deepcopy(
+        next(cap for cap in data["capabilities"] if (cap.get("surfaces") or {}).get("command"))
+    )
+    extra["id"] = "daw.test.extraCapability"
+    extra["label"] = "Extra capability"
+    extra["surfaces"]["command"] = "extraCapabilityCommand"
+    grown = copy.deepcopy(data)
+    grown["capabilities"].append(extra)
+    before = _render_block(data).splitlines()
+    after = _render_block(grown).splitlines()
+    added = [line for line in after if line not in before]
+    assert added
+    assert all(line.startswith("| ") for line in added)
+    assert [line for line in before if line not in after] == []
