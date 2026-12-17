@@ -243,11 +243,30 @@ keeping the last line it showed.
 
 Use POST for host MCP requests. GET and HEAD return `405 Allow: POST` rather
 than opening a standalone SSE stream that cannot receive events from another
-stateless request. Legacy clients that send `notifications/cancelled` as a
-separate POST cannot stop an in-flight host call; the SDK acknowledges that
-notification on its independent request. Modern 2026 clients cancel by closing
-the original POST. [Issue #151](https://github.com/calebn/sharecut-studio/issues/151)
-tracks legacy cancellation support without sticky sessions.
+stateless request. Modern 2026 clients cancel in-flight calls by closing the
+original POST stream. Legacy clients (`MCP-Protocol-Version` omitted or
+`2025-*` / `2024-11-05`) that send `notifications/cancelled` as a separate POST
+are correlated cleanly against active in-flight calls scoped by open project,
+profile, optional client identifier (`?client=<id>` or `X-MCP-Client-Id` /
+`X-Sharecut-Client`), and JSON-RPC `requestId`:
+
+- When one active in-flight call matches, `/mcp` returns `202 Accepted`, cancels
+  the target call's execution scope (and cooperative `current_cancel_check()`
+  renders), and finishes the original `tools/call` stream with JSON-RPC error
+  `-32800` (`Request cancelled`).
+- HTTP `202` is never returned silently when no work was cancelled: unknown or
+  already-completed `requestId`s return `404` (`mcp_cancel_not_found`), invalid
+  or missing `params.requestId` returns `400` (`mcp_cancel_invalid_request_id`),
+  modern `2026-07-28` `notifications/cancelled` POSTs return `400`
+  (`mcp_cancel_unsupported_protocol`), and concurrent un-isolated callers reusing
+  the same `requestId` return `409` (`mcp_cancel_ambiguous`) without cancelling
+  either call. Pass `?client=<id>` (or `X-MCP-Client-Id`) when sharing `/mcp`
+  across concurrent legacy clients that reuse `requestId` values.
+- In-flight correlation state is bounded (`max_entries=256`, `ttl_seconds=3600`,
+  returning `429` `mcp_cancel_capacity_exceeded` when saturated) and purged on
+  completion, disconnect, TTL expiry, and server shutdown.
+
+([Issue #151](https://github.com/calebn/sharecut-studio/issues/151))
 
 ### Claude Code
 
