@@ -8,10 +8,8 @@ import type { ProjectView } from "../types/project";
 export const WAITING_FOR_SNAPSHOT =
   "Audio is waiting for a matching project snapshot.";
 
-/** How long a live guest keeps playing while its manifest lags the host artifact. */
 export const MISMATCH_GRACE_MS = 10_000;
 
-/** True when the toast carries an action the guest may still need (undo, reopen, gesture). */
 function hasActionableToast(toast: FeedbackToast | null): boolean {
   return (
     toast !== null &&
@@ -40,7 +38,6 @@ export function audibleSnapshotKey(
   ]);
 }
 
-/** Whether an audible change may announce "Episode updated" without clobbering the guest's own feedback. */
 export function mayAnnounceEpisodeUpdate(
   state: {
     isPlaying: boolean;
@@ -60,7 +57,6 @@ export function mayAnnounceEpisodeUpdate(
   );
 }
 
-/** Flags the guest sync indicator as updating, once per change, for one fetch effect. */
 export function updatingMark(
   shareToken: string | null,
 ): (updating: boolean) => void {

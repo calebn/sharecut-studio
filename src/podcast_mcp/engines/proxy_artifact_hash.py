@@ -21,14 +21,12 @@ from podcast_mcp.util.hashing import short_digest
 def recording_bindings(
     recordings: dict[str, tuple[str, str]], track_id: str
 ) -> list[tuple[str, str]]:
-    """The (clip id, source id) of each recording clip read through ``track_id``."""
     return sorted((cid, key[1]) for cid, key in recordings.items() if key[0] == track_id)
 
 
 def track_artifact_hash(
     project: EpisodeProject, track_id: str, *, defaults: EffectiveConfig
 ) -> str:
-    """Like ``track_render_hash`` but without clip placement, fades, gains, joins or envelope."""
     track = project.track_by_id(track_id)
     track_clips = clips_for_track(project, track_id)
     media = {str(c.source_id): _selected_media_identity(project, track, c) for c in track_clips}
