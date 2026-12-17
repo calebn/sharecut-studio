@@ -134,5 +134,10 @@ export const Keyboard: Story = {
 
 export const Large: Story = {
   args: { initial: "listen" },
+  tags: ["wide-only"],
+  parameters: {
+    wideOnlyReason:
+      "The wide rail column is never mounted below 50rem (Deliver switches to its list-to-page layout), and at 200% text its 17.5 rem minimum is 560 px, wider than a phone.",
+  },
   beforeEach: largeText,
 };
