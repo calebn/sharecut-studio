@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { KEEPER_OPFS_ROOT } from "../src/record/keeper/opfsPath";
 import { expectFeedback } from "./feedback";
@@ -184,7 +185,7 @@ test("the host gives a track the room tone a session kept from the picker, and U
       const picker = host.getByRole("combobox", {
         name: "Use room tone from…",
       });
-      await picker.selectOption({ label: "Session 1: Ava" });
+      await picker.selectOption({ label: "Session 1: Ava (current)" });
       await host.getByRole("button", { name: "Use this room tone" }).click();
 
       await expectFeedback(host, "reference now uses that session's room tone");
@@ -196,5 +197,98 @@ test("the host gives a track the room tone a session kept from the picker, and U
         .click();
       await expect.poll(bedKind).toBe("none");
     });
+  });
+});
+
+test("a later session's room tone waits for the host, Use new room tone lands it, and Undo brings the first back", async ({
+  browser,
+}: {
+  browser: Browser;
+}) => {
+  await withShareableProject(async (projectPath) => {
+    await withBrowserPages(
+      browser,
+      [{}, {}, {}],
+      async ([host, first, next]) => {
+        const bedPath = async () => {
+          const project = JSON.parse(readFileSync(projectPath, "utf8")) as {
+            timeline: {
+              tracks: Array<{
+                id: string;
+                room_tone?: { path?: string } | null;
+              }>;
+            };
+          };
+          return project.timeline.tracks.find((t) => t.id === "reference")
+            ?.room_tone?.path;
+        };
+        const recordTone = async (guest: Page, token: string) => {
+          await markSharecutE2e(guest);
+          await enableRoomTonePcmHarness(guest);
+          await joinAsGuest(guest, token, "reference");
+          await guest
+            .getByRole("button", { name: "Devices", exact: true })
+            .click();
+          const devices = guest.getByRole("dialog", { name: "Devices" });
+          await devices.getByRole("button", { name: RECORD_TONE }).click();
+          return devices;
+        };
+
+        await markSharecutE2e(host);
+        await enableRoomTonePcmHarness(host);
+        await openProject(host, projectPath, { query: "&e2e=1" });
+        const roomA = await createRecordRoom(host, projectPath);
+        await openHostRecordRoom(host);
+        const devicesA = await recordTone(first, roomA.guest.token);
+        await expect(devicesA.getByText(SAVED)).toBeVisible();
+        await expect.poll(bedPath).toContain("/room-tone/");
+        const bedA = await bedPath();
+
+        const revoked = await host.request.post(
+          `/api/shares/rooms/${roomA.session_id}/revoke`,
+          { data: { path: projectPath } },
+        );
+        expect(revoked.ok(), await revoked.text()).toBeTruthy();
+        const roomB = await createRecordRoom(host, projectPath);
+        const devicesB = await recordTone(next, roomB.guest.token);
+        await expect(
+          devicesB.getByText(
+            "Room tone sent to the host. The host will choose whether to use it.",
+          ),
+        ).toBeVisible();
+        await expect(devicesB.getByText(SAVED)).toHaveCount(0);
+        const nextId = await recordParticipantId(
+          host,
+          projectPath,
+          "reference",
+        );
+        const assigned = await host.request.post("/api/record/assign-track", {
+          data: {
+            path: projectPath,
+            participant_id: nextId,
+            track: "reference",
+          },
+        });
+        expect(assigned.ok(), await assigned.text()).toBeTruthy();
+        expect(await bedPath()).toBe(bedA);
+
+        await goToStage(host, "edit");
+        await inspectTrack(host, "reference");
+        await expect(
+          host.getByText(
+            "reference recorded new room tone in this session. Your current room tone stays until you choose.",
+          ),
+        ).toBeVisible();
+        await host.getByRole("button", { name: "Use new room tone" }).click();
+        await expect(devicesB.getByText(SAVED)).toBeVisible();
+        await expect.poll(bedPath).not.toBe(bedA);
+
+        await host
+          .locator(".ui-toast-region--app")
+          .getByRole("button", { name: "Undo" })
+          .click();
+        await expect.poll(bedPath).toBe(bedA);
+      },
+    );
   });
 });
