@@ -62,12 +62,14 @@
   );
 }
 
-/* In a folded frame, keep the Script's floor before reserving lane space. */
 html[data-frame-short] .edit-workspace--stacked .edit-timeline-col {
-  min-block-size: min(
-    var(--stage-stacked-lanes-min),
-    max(50%, calc(100% - var(--stage-stacked-script-floor)))
-  );
+  flex: 0 1 auto;
+  min-block-size: min(var(--stage-stacked-lanes-min), 100%);
+}
+
+html[data-frame-short] .edit-workspace--stacked .edit-script {
+  flex: 1 1 0;
+  min-block-size: var(--stage-stacked-script-folded-min);
 }
 
 .edit-script {
