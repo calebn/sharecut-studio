@@ -338,7 +338,7 @@ The Applied edit inspector offers Restore when the server reports the record as 
 
 History Undo also undoes the other edits in the same action. You may need to undo later actions first. The existing History control checks that the selected history head is still current before restoring its editable snapshot.
 
-An explicit interactive approval or manual cut gesture can intentionally cut audible speech. Agent and pipeline application reassess acoustics and may hold; all paths validate current placement and source integrity.
+An explicit interactive approval or manual cut gesture can intentionally cut audible speech. An agent's edit waits for the host. Agent and pipeline application reassess acoustics and may hold; all paths validate current placement and source integrity.
 
 ## Clip placement and panel size
 

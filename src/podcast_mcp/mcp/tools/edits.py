@@ -317,7 +317,8 @@ def join_label_tool(
     cut_start: float | None = None,
     cut_end: float | None = None,
 ) -> str:
-    """Record a pass/fail label for a join to train the join-quality ranker."""
+    """Host only (an agent call is refused): record a pass/fail join label for the ranker."""
+    refuse_host_agent("join_label_tool")
     ws = ProjectWorkspace.open(project_path)
     out = TimelineService(ws).join_label(
         track_id=track_id,
@@ -453,7 +454,10 @@ def propose_edits(
 
 
 def apply_edits(project_path: str) -> str:
-    """Auto-apply non-review REMOVE/MUTE decisions whose reason starts filler: or pause:."""
+    """Apply non-review REMOVE/MUTE decisions whose reason starts filler: or pause:.
+
+    An agent call is held for host approval.
+    """
     r = submit_host_command_result(project_path, "ApplyAutoEdits", {})
     return to_json({"operation": r["operation"], "applied_count": r["applied_count"]})
 

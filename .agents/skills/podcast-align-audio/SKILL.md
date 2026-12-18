@@ -38,7 +38,7 @@ Order: `transcribe_tracks` → **`align_tracks`** → **`require_align_accept`**
 
 1. If pipeline stopped on the gate, read **`align brief`**.
 2. **`play --compare --start 0 --end 90`** (and opening windows).
-3. Nudge clips in Sharecut Studio (select-tool body drag, or `move_clips_tool` / `podcast edit move-clips`) if the rough clock is wrong. Do **not** use `move_segment_tool` for that — it shuffles a time range on every dialogue track.
+3. Nudge clips in Sharecut Studio (select-tool body drag, or `move_clips_tool` / `podcast edit move-clips`) if the rough clock is wrong. A host agent's nudge is held for host approval; the align is done only after the host approves it and the result is verified. Do **not** use `move_segment_tool` for that — it shuffles a time range on every dialogue track.
 4. **`align done`** (or waive with reason). Re-running `align_tracks` resets pending.
 
 Reading the brief: `hold` / `manual` stems are locked (equal length or manifest-pinned) and keep their established placement. Only a first-time identity hold without an established placement rebases onto the reference lead-in. Set `align.realign` to re-score: CLI `podcast pipeline run --realign`; MCP `pipeline_run(..., config={"align": {"realign": true}})` or `pipeline_set_config_tool(config=...)` (GUI: Pipeline pane "Re-align locked stems"). `unconfirmed_hold` rows keep the scorer's `candidate_offset_sec` at offset 0 because waveform xcorr did not confirm it; `align brief` lists `large_moves`. Listen, nudge with `move_clips_tool` if the candidate is real, then `align done`. Export QC flags an unaccepted `unconfirmed_hold` candidate until `align done`.
@@ -98,7 +98,7 @@ podcast ingest suggest \
 | `ingest_verify_alignment_tool` | Post-consolidate VAD audit + `play_commands` |
 | `play_compare_tool` | Sequential dialogue + premix audition |
 | `play_audio_tool` (`compare=true`) | Same compare via play tool |
-| `move_clips_tool` | Nudge clip `timeline_start` / `track_id` without a range shuffle |
+| `move_clips_tool` | Nudge clip `timeline_start` / `track_id` without a range shuffle (an agent's call is held for the host) |
 
 ## Related
 

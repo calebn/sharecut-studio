@@ -20,6 +20,7 @@ description: >-
   - `deess` uses FFmpeg's native `deesser` filter (`intensity`/`frequency` params). For a manual EQ notch instead, use `add_effect_tool(effect="bandreject", params={"f": 6500, "w": 3000})`.
   - `noise_reduction_rnnoise` uses FFmpeg's `arnndn` filter (a small recurrent-network denoiser); needs a one-time `podcast bootstrap --component rnnoise` to fetch its model. Often a real upgrade over `noise_reduction`/`afftdn` for room noise/HVAC hiss.
 - `remove_effect_tool`, `list_effects_tool`
+- A host agent's `add_effect_tool`, `remove_effect_tool`, `set_effect_bypass_tool` and fade calls are held for host approval; check the chain and re-render only after the host approves.
 - `set_effect_bypass_tool(project_path, effect_index=…, bypass=…, speaker=…)` — A/B without removing the chain entry (Sharecut Studio Track inspector effect on/off switches use the same path via `SetEffectBypass`)
 - `extract_room_tone_bed_tool` / `clear_extracted_room_tone_bed_tool` (`podcast track room-tone extract|clear`) — cut a room-tone bed for one track from its own quiet stretch, or take that extracted bed off; one undo step each, a recorded bed is never replaced or removed, and with no clean stretch the reply says why. Explicit removal sticks across automatic preparation until successful explicit Extract; Undo and Redo restore the intent with the bed.
 - `fill_with_room_tone_tool` — fill clip gaps with room tone from the track: its recorded bed (or the bed the `extract_room_tone_beds` step (`room_tone.extract_bed`, on by default) cut from the track's own audio), else a steady stretch at its noise floor near each gap. A Zoom-gated track has none, so its gaps stay silent
@@ -95,8 +96,8 @@ Pause proposal preparation uses current complete word images and original placem
 
 - “Is the gate too strong on the guest?” → `gate_overreach_tool(speaker="guest")`
 - “Check cleanup on the whole episode” → `analyze_cleanup_tool`
-- “Fix harsh cuts” → `fade_joins_tool` or `recommend_fades_tool` → `apply_fade_recommendations_tool`
-- “Add noise reduction to the guest” → `add_effect_tool(speaker="guest", preset="noise_reduction")`
+- “Fix harsh cuts” → `fade_joins_tool` or `recommend_fades_tool` → `apply_fade_recommendations_tool` (an agent's apply is held for the host)
+- “Add noise reduction to the guest” → `add_effect_tool(speaker="guest", preset="noise_reduction")` (held for the host when an agent calls it)
 
 Re-render with `render_preview` after chain changes.
 
