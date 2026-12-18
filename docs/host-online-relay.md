@@ -997,7 +997,8 @@ Do this once.
    costing storage. The second deletes staged objects 14 days after they were written. Expiry
    only removes the staged copy: the guest's device keeps the full recording until the host
    acknowledges it, so the cost of an expired copy is a delay, not a loss. Both rules use
-   `Filter`, because R2 rejects the older top-level `Prefix`.
+   `Filter`; the fake server's r2 profile models R2 as rejecting the older top-level `Prefix`, and
+   that is what the tests cover.
 
    Lifecycle is safe to rerun and keeps every other rule. Because the store replaces the whole
    lifecycle configuration in one write, the command sends each existing rule back unchanged
