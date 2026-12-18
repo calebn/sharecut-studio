@@ -75,7 +75,9 @@ def is_agent_item(item: EditDecision) -> bool:
 
 def _named_ids(payload: Mapping[str, Any]) -> set[str]:
     ids = payload.get("ids")
+    overrides = payload.get("overrides")
     named = {str(i) for i in ids} if isinstance(ids, list) else set()
+    named |= {str(i) for i in overrides} if isinstance(overrides, Mapping) else set()
     return named | ({str(payload["id"])} if payload.get("id") is not None else set())
 
 

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from actors import HOST_AGENT
 from pause_policy_public_helpers import room, voice, write_wav
 from podcast_mcp.edits import cut_policy, suggested_actions
 from podcast_mcp.mcp import server as mcp_server
@@ -22,9 +23,11 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
+from podcast_mcp.models.actor import acting_as
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.edit import EditService
 from podcast_mcp.services.document.history import HistoryService
+from podcast_mcp.services.document_sync import submit_host_command_result
 
 
 def _decision(did: str, reason: str, start: float) -> EditDecision:
@@ -507,3 +510,23 @@ def test_the_host_can_revise_a_guest_batch(tmp_path, sample_wav, monkeypatch) ->
     )
 
     assert out.applied == {"lower": 1, "leave": 2}
+
+
+def test_a_guest_revise_leaves_a_pending_agent_item_alone(
+    tmp_path, sample_wav, monkeypatch
+) -> None:
+    path = _project(tmp_path, sample_wav)
+    monkeypatch.setattr(suggested_actions, "another_speaker_over", lambda *_, **_kw: True)
+    EditService(ProjectWorkspace.open(path, share_author=GUEST)).apply_suggested_actions()
+    with acting_as(HOST_AGENT):
+        submit_host_command_result(path, "ProposeChapter", {"time": 1.0, "title": "Intro"})
+    (agent_id,) = [d.id for d in load_project(Path(path)).edit_decisions if d.author]
+    before = _bytes_on_disk(path)
+
+    with pytest.raises(Exception, match="Nothing to revise"):
+        EditService(ProjectWorkspace.open(path, share_author=GUEST)).apply_suggested_actions(
+            overrides={"um": "leave"}, revise=True
+        )
+
+    assert _bytes_on_disk(path) == before
+    assert agent_id in _pending(path)
