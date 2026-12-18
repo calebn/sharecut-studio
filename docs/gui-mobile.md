@@ -390,9 +390,11 @@ carries its own up-chevron: one target of at least 44 px (a short name such as
 "guest" is padded to 44 px) that stops at its own box and opens the Inspector; a
 tap hands focus to the grip first, so closing the Inspector returns focus to the
 named control. The cue is chosen again from the measured width every time, not
-remembered: it is dropped first when the real button widths overflow the slot,
-and comes back as soon as a width has room. A single selected word keeps its
-scope chip untouched and is named by its text behind a dot (filled for a
+remembered: while the room past the verbs and the chip holds at least 3.5 rem
+the cue stays and the name shortens (with an ellipsis) to the room left, even
+a pixel short of the cue's natural width; the cue is dropped only when that room
+falls under 3.5 rem, and comes back as soon as a width has room. A single
+selected word keeps its scope chip untouched and is named by its text behind a dot (filled for a
 confident word, hollow for a low-confidence one) only where the verbs and the
 chip leave the room, by the same rule on the phone and in the desktop and tablet
 dock (where a short window with the Script beside it shows "delighted" with its
