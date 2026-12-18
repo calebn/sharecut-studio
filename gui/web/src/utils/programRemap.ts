@@ -140,7 +140,7 @@ export function shiftProgramForInsert(
   at: number,
   duration: number,
 ): ProgramRemap {
-  const where = (item: Timed): Place => ({
+  const where = (item: Timed) => ({
     start: startAfterInsert(item.start, at, duration),
     end: endAfterInsert(item.start, item.end, at, duration),
   });
@@ -149,7 +149,7 @@ export function shiftProgramForInsert(
     const abuts =
       Math.abs(shot.end - at) <= EPS &&
       program.shots.some((other) => Math.abs(other.start - at) <= EPS);
-    return moved && duration > 0 && abuts
+    return duration > 0 && abuts
       ? { start: moved.start, end: shot.end + duration }
       : moved;
   });

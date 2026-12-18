@@ -6,10 +6,13 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from itertools import pairwise
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal
 
 from podcast_mcp.models import Camera, CameraMedia, CameraSync, Clip, EpisodeProject, Shot
 from podcast_mcp.util.coded_error import CodedKeyError
+
+if TYPE_CHECKING:
+    from podcast_mcp.engines.session_timeline import TimelineClipSpan
 
 HOLD_LAST_FRAME_MAX_SEC = 0.5
 MIN_PIECE_FRAMES = 2
@@ -68,20 +71,6 @@ class HoleSpan:
     hole: Hole
 
 
-class LaneSpan(Protocol):
-    @property
-    def timeline_start(self) -> float: ...
-
-    @property
-    def timeline_end(self) -> float: ...
-
-    @property
-    def source_start(self) -> float: ...
-
-    @property
-    def clip(self) -> Clip: ...
-
-
 @dataclass(frozen=True)
 class _Piece:
     start: float
@@ -137,26 +126,12 @@ class _Pick:
     pts: float
 
 
-def camera_unsynced(project: EpisodeProject, camera: Camera | str, lead_source_id: str) -> bool:
-    return _camera_of(project, camera).unsynced_for(lead_source_id)
-
-
-def eligible_cameras(project: EpisodeProject, t: float) -> list[str]:
-    from podcast_mcp.engines.session_timeline import SessionTimeline
-
-    return SessionTimeline(project).eligible_cameras(t)
-
-
 def frame_index_at_or_before(pts_list: Sequence[float], pts: float) -> int:
     return max(bisect_right(pts_list, pts) - 1, 0)
 
 
 def output_frame_time(fps_num: int, fps_den: int, n: int) -> Fraction:
     return Fraction(n * fps_den, fps_num)
-
-
-def output_frame_times(fps_num: int, fps_den: int, count: int) -> list[Fraction]:
-    return [output_frame_time(fps_num, fps_den, n) for n in range(count)]
 
 
 def hold_short_pieces(
@@ -243,7 +218,9 @@ def _media_ranges(project: EpisodeProject, camera: Camera) -> dict[str, tuple[fl
     return ranges
 
 
-def _build_lane(project: EpisodeProject, camera: Camera, spans: Sequence[LaneSpan]) -> _Lane:
+def _build_lane(
+    project: EpisodeProject, camera: Camera, spans: Sequence[TimelineClipSpan]
+) -> _Lane:
     leads = _sync_leads(camera)
     pieces: list[_Piece] = []
     for index, span in enumerate(spans):
@@ -320,15 +297,16 @@ def _map_at(lane: _Lane, t: float) -> _Map:
 def _maps_in(lane: _Lane, lo: float, hi: float) -> list[_Map]:
     count = len(lane.pieces)
     out: list[_Map] = []
-    for gap in range(max(bisect_right(lane.starts, lo) - 1, 0), count + 1):
+    gap = max(bisect_right(lane.starts, lo) - 1, 0)
+    while True:
         run = _run_map(lane, gap)
         if run.end > lo and run.start < hi and run.end > run.start:
             out.append(run)
         if gap == count or lane.pieces[gap].start >= hi:
-            break
+            return out
         if lane.pieces[gap].end > lo:
             out.append(_piece_map(lane, gap))
-    return out
+        gap += 1
 
 
 def _rows(lane: _Lane, lead: str) -> list[tuple[CameraMedia, CameraSync]]:
@@ -462,7 +440,7 @@ class CameraFrameMixin:
     _project: EpisodeProject
     _frozen: bool
 
-    def lane_clip_spans(self, track_id: str) -> Sequence[LaneSpan]:
+    def lane_clip_spans(self, track_id: str) -> Sequence[TimelineClipSpan]:
         raise NotImplementedError
 
     def _camera_lane(self, camera: Camera | str) -> _Lane:

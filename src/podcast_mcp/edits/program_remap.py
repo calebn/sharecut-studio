@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TypeVar
 
@@ -9,6 +10,7 @@ from podcast_mcp.models import EpisodeProject, Overlay, Program, Shot
 _EPS = 1e-9
 
 _Timed = TypeVar("_Timed", Shot, Overlay)
+_Place = tuple[float, float | None] | None
 
 
 @dataclass(frozen=True)
@@ -25,13 +27,13 @@ def _moved(item: _Timed, start: float, end: float | None) -> _Timed | None:
 
 
 def _remapped(
-    items: list[_Timed], where: dict[str, tuple[float, float | None] | None]
+    items: list[_Timed], place: Callable[[_Timed], _Place]
 ) -> tuple[list[_Timed], tuple[str, ...]]:
     kept: list[_Timed] = []
     dropped: list[str] = []
     for item in items:
-        place = where[item.id]
-        moved = None if place is None else _moved(item, place[0], place[1])
+        where = place(item)
+        moved = None if where is None else _moved(item, where[0], where[1])
         if moved is None:
             dropped.append(item.id)
         else:
@@ -39,20 +41,23 @@ def _remapped(
     return kept, tuple(dropped)
 
 
-def _rebuilt(program: Program, shots: list[Shot], overlays: list[Overlay]) -> Program:
-    return program.model_copy(update={"shots": shots, "overlays": overlays})
+def _apply(
+    program: Program,
+    place: Callable[[Shot | Overlay], _Place],
+    shot_place: Callable[[Shot], _Place] | None = None,
+) -> ProgramRemap:
+    shots, lost_shots = _remapped(program.shots, shot_place or place)
+    overlays, lost_overlays = _remapped(program.overlays, place)
+    rebuilt = program.model_copy(update={"shots": shots, "overlays": overlays})
+    return ProgramRemap(rebuilt, lost_shots, lost_overlays)
 
 
 def remap_program_for_cut(program: Program, cut_start: float, cut_end: float) -> ProgramRemap:
-    def place(item: Shot | Overlay) -> tuple[float, float | None] | None:
+    def place(item: Shot | Overlay) -> _Place:
         moved = comment_remap.remap_interval_for_cut(item.start, item.end, cut_start, cut_end)
         return None if moved is None else (moved.start, moved.end)
 
-    shots, lost_shots = _remapped(program.shots, {s.id: place(s) for s in program.shots})
-    overlays, lost_overlays = _remapped(
-        program.overlays, {o.id: place(o) for o in program.overlays}
-    )
-    return ProgramRemap(_rebuilt(program, shots, overlays), lost_shots, lost_overlays)
+    return _apply(program, place)
 
 
 def _extends_earlier(shot: Shot, shots: list[Shot], at: float) -> bool:
@@ -60,37 +65,29 @@ def _extends_earlier(shot: Shot, shots: list[Shot], at: float) -> bool:
 
 
 def shift_program_for_insert(program: Program, at: float, duration: float) -> ProgramRemap:
-    def place(item: Shot | Overlay) -> tuple[float, float | None]:
+    def shifted(item: Shot | Overlay) -> tuple[float, float | None]:
         start = comment_remap.start_after_insert(item.start, at, duration)
         return start, comment_remap.end_after_insert(item.start, item.end, at, duration)
 
-    shot_places: dict[str, tuple[float, float | None] | None] = {}
-    for shot in program.shots:
-        start, end = place(shot)
+    def shot_place(shot: Shot) -> _Place:
+        start, end = shifted(shot)
         if duration > 0 and _extends_earlier(shot, program.shots, at):
             end = shot.end + duration
-        shot_places[shot.id] = (start, end)
-    shots, lost_shots = _remapped(program.shots, shot_places)
-    overlays, lost_overlays = _remapped(
-        program.overlays, {o.id: place(o) for o in program.overlays}
-    )
-    return ProgramRemap(_rebuilt(program, shots, overlays), lost_shots, lost_overlays)
+        return start, end
+
+    return _apply(program, shifted, shot_place)
 
 
 def remap_program_for_replace(
     program: Program, from_sec: float, to_sec: float, new_length: float
 ) -> ProgramRemap:
-    def place(item: Shot | Overlay) -> tuple[float, float | None]:
+    def place(item: Shot | Overlay) -> _Place:
         moved = comment_remap.remap_interval_for_replace(
             item.start, item.end, from_sec, to_sec, new_length
         )
         return moved.start, moved.end
 
-    shots, lost_shots = _remapped(program.shots, {s.id: place(s) for s in program.shots})
-    overlays, lost_overlays = _remapped(
-        program.overlays, {o.id: place(o) for o in program.overlays}
-    )
-    return ProgramRemap(_rebuilt(program, shots, overlays), lost_shots, lost_overlays)
+    return _apply(program, place)
 
 
 def _stored(project: EpisodeProject) -> Program | None:
