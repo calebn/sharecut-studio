@@ -713,7 +713,7 @@ def paste_segment_tool(
     replaces ``[insert_at, insert_at + duration)`` on the pasted dialogue, music or
     sound-effect tracks. The same clipboard can be pasted again. A clipboard naming an
     ineligible track, unknown source or impossible range is rejected with a ``paste_*``
-    code. Submits ``PasteSegment`` on the document plane; undoable.
+    code. Submits ``PasteSegment`` on the document plane; an agent's paste is held for the host.
     """
     return to_json(submit_paste_segment(project_path, insert_at, clipboard, mode=EditMode(mode)))
 

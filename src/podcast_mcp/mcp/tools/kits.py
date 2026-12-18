@@ -6,6 +6,7 @@ from typing import Any
 
 from mcp.server import MCPServer
 
+from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.segments.kit import KitStore
 from podcast_mcp.segments.kit_summary import entry_from_mapping, kit_rows, save_kit, show_kit
@@ -50,7 +51,7 @@ def kit_save_tool(name: str, entries: list[dict[str, Any]]) -> str:
 def kit_apply_tool(
     project_path: str, kit_id: str, dry_run: bool = False, expected_plan_token: str | None = None
 ) -> str:
-    """Put every segment of a kit on an episode, in order (``podcast kit apply``).
+    """Put every segment of a kit on an episode, in order (``podcast kit apply``). Host only.
 
     Each entry is an ``InsertSegment`` on the document plane (journaled, shown in Studio, later
     content ripples), so ``end`` means the end after the earlier entries. There is no compound
@@ -68,6 +69,7 @@ def kit_apply_tool(
     ``segment_hash_mismatch``, ``segment_position_out_of_range``, ``segment_media_invalid``,
     ``segment_write_failed``.
     """
+    refuse_host_agent("kit_apply_tool")
     return to_json(
         submit_kit_apply(
             project_path,
