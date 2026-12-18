@@ -13,6 +13,8 @@ from podcast_mcp.mcp.tools import timeline as mcp_timeline
 from podcast_mcp.models import TranscriptWord, load_project, save_project
 from test_edit_modes import episode as _episode_fixture
 
+pytestmark = pytest.mark.usefixtures("mcp_acts_as_host")
+
 episode = _episode_fixture
 
 _APPLIED_KEYS = {

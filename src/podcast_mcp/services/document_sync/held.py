@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 from podcast_mcp.models.actor import HostAgent, SubmitActor
 
@@ -13,19 +13,31 @@ HELD_MESSAGE = (
 )
 
 
+class HeldEnvelope(TypedDict):
+    status: str
+    proposal_ids: list[str]
+    summary: str
+    message: str
+
+
+class HeldReplyFacts(TypedDict, total=False):
+    outcome: Literal["held"]
+    proposal_ids: list[str]
+
+
 class HeldForHost(Exception):
     def __init__(self, envelope: Mapping[str, Any]) -> None:
         super().__init__(str(envelope["summary"]))
         self.envelope = dict(envelope)
 
 
-def held_reply_facts(result: object) -> dict[str, Any]:
+def held_reply_facts(result: object) -> HeldReplyFacts:
     if not isinstance(result, Mapping) or result.get("status") != "held":
         return {}
     return {"outcome": "held", "proposal_ids": [str(result["decision_id"])]}
 
 
-def held_envelope(result: Mapping[str, Any]) -> dict[str, Any]:
+def held_envelope(result: Mapping[str, Any]) -> HeldEnvelope:
     return {
         "status": PENDING_STATUS,
         "proposal_ids": [str(result["decision_id"])],

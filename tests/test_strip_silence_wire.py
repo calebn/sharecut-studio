@@ -25,6 +25,8 @@ from test_strip_silence_tool_journal import _bare_path
 from test_strip_silence_tool_pin import _config as _config
 from test_strip_silence_tool_pin import _entries, _history, _journal, _path
 
+pytestmark = pytest.mark.usefixtures("mcp_acts_as_host")
+
 runner = CliRunner()
 
 SILENCES = (
