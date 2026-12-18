@@ -26,3 +26,8 @@ def shape_agent_payload(gate: Gate, command_type: str, payload: dict[str, Any]) 
     rule = COMMANDS[command_type].agent
     if isinstance(rule, Propose) and rule.form == "review_required":
         payload["review_required"] = True
+        if command_type == "ApplyEditPlan":
+            payload["edits"] = [
+                {**entry, "applied": False, "review_required": True}
+                for entry in payload.get("edits") or []
+            ]

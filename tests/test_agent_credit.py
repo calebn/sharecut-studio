@@ -34,7 +34,12 @@ from podcast_mcp.models.actor import (
 from podcast_mcp.project.history.author import current_history_author
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document.history import _group_history_entries
-from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
+from podcast_mcp.services.document_sync import (
+    DocumentCommand,
+    DocumentSyncService,
+    HeldForHost,
+    submit_host_command_result,
+)
 from podcast_mcp.services.document_sync.policy import open_gate
 from podcast_mcp.services.session_sync import guest_display_name, sanitize_display_name
 from test_propose_tighten_tool_pin import _decisions, _path, _run
@@ -73,7 +78,9 @@ def test_the_agent_slug_comes_from_the_header_then_the_client_name(context: Any,
 def test_the_agent_author_is_one_namespace() -> None:
     assert author_of(HostAgent(parse_agent_slug("claude-code"), "c")) == "agent:claude-code"
     assert author_of(HostPerson("studio", "c")) == "host"
-    assert current_history_author() == "agent:agent"
+    assert current_history_author() == "host"
+    with acting_as(HOST_AGENT):
+        assert current_history_author() == "agent:agent"
     with acting_as(HostAgent(parse_agent_slug("cursor"), "c")):
         assert current_history_author() == "agent:cursor"
 
@@ -200,7 +207,10 @@ def test_a_tighten_hit_carries_the_agent_and_keeps_its_why_line(
 ) -> None:
     path = _path(tmp_path, monkeypatch)
     with acting_as(HostAgent(parse_agent_slug("claude-code"), "c")):
-        _run(path)
+        with pytest.raises(HeldForHost) as held:
+            _run(path)
+    assert [h.type.value for h in _decisions(path)] == ["command"]
+    submit_host_command_result(path, "ApproveEdits", {"ids": held.value.envelope["proposal_ids"]})
     hits = _decisions(path)
     assert hits
     proposed = [h for h in hits if h.author == "agent:claude-code"]

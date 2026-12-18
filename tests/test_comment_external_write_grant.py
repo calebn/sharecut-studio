@@ -23,6 +23,8 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import CommentService
 from podcast_mcp.services.document_sync import DocumentSyncService
 
+pytestmark = pytest.mark.usefixtures("mcp_acts_as_host")
+
 runner = CliRunner()
 
 

@@ -202,6 +202,22 @@ def _ambient_host_person() -> Iterator[None]:
         yield
 
 
+@pytest.fixture
+def mcp_acts_as_host(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    from actors import HOST_AGENT
+    from podcast_mcp.models.actor import HostAgent
+    from podcast_mcp.services.document_sync import policy
+
+    real = policy.actor_class
+    monkeypatch.setattr(
+        policy,
+        "actor_class",
+        lambda actor: "host_person" if isinstance(actor, HostAgent) else real(actor),
+    )
+    with acting_as(HOST_AGENT):
+        yield
+
+
 @pytest.fixture(scope="session")
 def _object_store_config_parent(tmp_path_factory: pytest.TempPathFactory) -> Path:
     parent = tmp_path_factory.mktemp("no_host_object_store")

@@ -20,13 +20,13 @@ raised as a plain builtin; raise it as a ``CodedError`` instead of catching it i
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any
 
 from mcp.server.mcpserver.exceptions import UnexpectedToolError
 from mcp.types import CallToolResult, TextContent
 
+from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.services.document_sync import held_cause
 from podcast_mcp.services.pipeline import WHISPER_MODEL_IDS
 from podcast_mcp.util.mcp_call_tool import CallNext, wrap_call_tool
@@ -53,7 +53,7 @@ def with_download_hint(refusal: ToolRefusal) -> ToolRefusal:
 
 
 def pending_tool_result(envelope: dict[str, Any]) -> CallToolResult:
-    text = json.dumps(envelope, indent=2)
+    text = to_json(envelope)
     return CallToolResult(
         content=[TextContent(type="text", text=text)],
         structured_content={"result": text},

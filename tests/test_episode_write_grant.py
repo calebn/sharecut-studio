@@ -29,6 +29,8 @@ from podcast_mcp.project.store import (
 from podcast_mcp.services.document_sync import SYSTEM_MUTATION, DocumentCommand, DocumentSyncService
 from podcast_mcp.util.coded_error import CodedValueError
 
+pytestmark = pytest.mark.usefixtures("mcp_acts_as_host")
+
 EPISODE_TOOLS_PATH = Path(__file__).resolve().parents[1] / "src/podcast_mcp/mcp/tools/episode.py"
 
 

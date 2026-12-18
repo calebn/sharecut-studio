@@ -2073,6 +2073,7 @@ def test_hub_fanout_document_applied(minimal_project, monkeypatch):
         loop.close()
 
 
+@pytest.mark.usefixtures("mcp_acts_as_host")
 def test_notify_document_changed_after_mcp_cut(minimal_project, monkeypatch):
     import asyncio
 

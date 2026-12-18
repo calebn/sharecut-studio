@@ -45,7 +45,7 @@ from test_propose_tighten_tool_pin import (
     _stale,
 )
 
-pytestmark = pytest.mark.refine_gate
+pytestmark = [pytest.mark.refine_gate, pytest.mark.usefixtures("mcp_acts_as_host")]
 
 
 def _last_command(path: str):

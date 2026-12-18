@@ -28,6 +28,8 @@ from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
 
+pytestmark = pytest.mark.usefixtures("mcp_acts_as_host")
+
 runner = CliRunner()
 
 

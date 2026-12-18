@@ -32,7 +32,6 @@ _READ_ONLY = frozenset(
         "list_chapters",
         "list_clips",
         "list_decision_rows",
-        "list_decisions",
         "list_effects",
         "low_audibility_words",
         "low_confidence_words",
