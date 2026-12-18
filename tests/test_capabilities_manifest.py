@@ -450,6 +450,22 @@ def test_manifest_mcp_profiles_match_runtime_and_stay_under_cap() -> None:
     assert errors == []
 
 
+def test_mcp_setup_profile_table_counts_must_match_the_live_profiles(
+    tmp_path: Path, monkeypatch
+) -> None:
+    mod = load_script("check_capabilities_manifest")
+    assert mod._mcp_setup_table_errors() == []
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    text = (ROOT / "docs" / "mcp-setup.md").read_text()
+    (docs / "mcp-setup.md").write_text(
+        text.replace("| `review` | 38 | 20 |", "| `review` | 39 | 17 |")
+    )
+    monkeypatch.setattr(mod, "ROOT", tmp_path)
+    (error,) = mod._mcp_setup_table_errors()
+    assert "review=(39, 17) != live (38, 20)" in error
+
+
 def _render_block(data: dict) -> str:
     module = load_script("export_capabilities_docs")
     return module._render_generated(data)

@@ -205,7 +205,7 @@ def audition_context_tool(
     (``analyze_prosody`` step); ``status`` is ``missing``/``stale`` with a hint
     when no fresh profile is cached yet, or ``unavailable`` (redacted ``error``)
     when the cache cannot be read. Top-level ``prosody_notes`` has up to
-    8 one-line summaries. Set ``include_audio=true`` (host-only, window ``<= 6.0 s``) to
+    8 one-line summaries. Set ``include_audio=true`` (not for guests, window ``<= 6.0 s``) to
     attach a bounded 16 kHz mono WAV MCP ``AudioContent`` clip (optionally gained by
     ``boost_db`` in ``[-24, +24]`` dB with peak-safe ceiling protection). Times are timeline
     (session) seconds. Does not play audio.

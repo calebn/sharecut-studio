@@ -1,4 +1,4 @@
-"""Host-only MCP tools for acoustic de-bleed, bleed diagnostics and track topology (#5630, #5631, #5693)."""
+"""MCP tools for acoustic de-bleed, bleed diagnostics and track topology (#5630, #5631, #5693)."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ def diagnose_bleed_tool(
     Reports peer-only residual bleed, lag-compensated overlap-normalized NCC up to ±500 ms
     (``comb_filter_risk``, ``echo_risk``, or ``clean``), room-floor continuity / pumping /
     digital-silence dropout scores, own-speech preservation, and worst-first residual windows
-    with deterministic root-cause tokens. Set host-only ``include_audio=true`` to attach a
+    with deterministic root-cause tokens. Set ``include_audio=true`` to attach a
     bounded 16 kHz mono WAV A/B pair (soloed raw victim + soloed processed victim, ``<= 6.0 s``
     each, optional peak-safe ``boost_db`` in ``[-24, +24]`` dB) as MCP ``AudioContent``.
     """
