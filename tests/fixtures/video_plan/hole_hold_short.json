@@ -1,0 +1,171 @@
+{
+ "aspect": "16:9",
+ "format": "sharecut.video-plan",
+ "fps": [
+  30000,
+  1001
+ ],
+ "frames": 789,
+ "media": [
+  {
+   "fps": [
+    30000,
+    1001
+   ],
+   "h": 1080,
+   "key": "qfp:fp-cam0-m0",
+   "rotation": 0,
+   "vfr": 0,
+   "w": 1920
+  }
+ ],
+ "out": [
+  1920,
+  1080
+ ],
+ "pieces": [
+  {
+   "captions": [],
+   "f0": 0,
+   "frames": 301,
+   "key": "a1e624f4a12d320eb4766209aaa2fb6c2a1cbd7e2d3871e2f192a71a02e777b6",
+   "layers": [
+    {
+     "chunk": 0,
+     "crop": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "dest": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "media": 0,
+     "s_in": 96000,
+     "step": [
+      8008,
+      5
+     ],
+     "z": 0
+    }
+   ],
+   "layout": "single",
+   "overlays": [],
+   "t_in": 0,
+   "t_out": 480000,
+   "take": 299
+  },
+  {
+   "captions": [],
+   "f0": 299,
+   "frames": 10,
+   "key": "343175fb29a047db2d542d39b23a0491e5439782d58396d571b7977af36b26c9",
+   "layers": [
+    {
+     "chunk": 0,
+     "crop": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "dest": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "media": 0,
+     "s_in": 576000,
+     "step": [
+      0,
+      1
+     ],
+     "z": 0
+    }
+   ],
+   "layout": "single",
+   "overlays": [],
+   "t_in": 480000,
+   "t_out": 494400,
+   "take": 9
+  },
+  {
+   "captions": [],
+   "f0": 308,
+   "frames": 292,
+   "key": "d3c5307f1d72dd6f78ac023a0440167d2b98045724fa14967a5fa0a9f8469417",
+   "layers": [
+    {
+     "chunk": 0,
+     "crop": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "dest": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "media": 0,
+     "s_in": 768000,
+     "step": [
+      8008,
+      5
+     ],
+     "z": 0
+    }
+   ],
+   "layout": "single",
+   "overlays": [],
+   "t_in": 494400,
+   "t_out": 960000,
+   "take": 291
+  },
+  {
+   "captions": [],
+   "f0": 599,
+   "frames": 191,
+   "key": "fa8197ed6250f3b0ba8c2e91a09bcd8b20155bc6915378b9dc94e0f734ef9b1b",
+   "layers": [
+    {
+     "chunk": 0,
+     "crop": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "dest": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "media": 0,
+     "s_in": 1233600,
+     "step": [
+      8008,
+      5
+     ],
+     "z": 0
+    }
+   ],
+   "layout": "single",
+   "overlays": [],
+   "t_in": 960000,
+   "t_out": 1262400,
+   "take": 190
+  }
+ ],
+ "plan_hash": "0ce994cb174c589626b4aba96fc13a963bd4f2484abbefada60bcb6d0edbe2ba",
+ "rev": 1,
+ "tick_hz": 48000
+}

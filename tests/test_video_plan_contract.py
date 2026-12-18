@@ -4,8 +4,10 @@ import json
 from pathlib import Path
 
 import pytest
+from tests.video_plan_cases import GOLDEN_CASES, OUTPUT_ID
 
 from podcast_mcp.engines import camera_frame
+from podcast_mcp.engines.video_plan import build_render_plan, sample_at
 
 CONTRACT = Path(__file__).resolve().parents[1] / "contracts" / "video-plan.json"
 DATA = json.loads(CONTRACT.read_text(encoding="utf-8"))
@@ -34,3 +36,16 @@ def test_layout_slot_counts_are_one_to_four() -> None:
 def test_fps_snap_rates_are_distinct_and_ascending() -> None:
     rates = [num / den for num, den in DATA["fps_snap"]]
     assert rates == sorted(set(rates))
+
+
+@pytest.mark.parametrize("probe", DATA["probes"], ids=lambda p: f"{p['golden']}@{p['frame']}")
+def test_contract_probes_are_what_the_plan_shows(probe: dict) -> None:
+    project, kwargs = GOLDEN_CASES[probe["golden"]]()
+    plan = build_render_plan(project, OUTPUT_ID, **kwargs)
+    assert sample_at(plan, probe["frame"]) == probe["expected"]
+
+
+def test_every_golden_has_probes_and_a_recorded_digest() -> None:
+    rev = str(DATA["constants"]["plan_semantics_rev"])
+    assert set(DATA["golden_digests"][rev]) == set(GOLDEN_CASES)
+    assert {p["golden"] for p in DATA["probes"]} == set(GOLDEN_CASES)

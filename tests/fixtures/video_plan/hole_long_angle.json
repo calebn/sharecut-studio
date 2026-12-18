@@ -1,0 +1,217 @@
+{
+ "aspect": "16:9",
+ "format": "sharecut.video-plan",
+ "fps": [
+  30000,
+  1001
+ ],
+ "frames": 900,
+ "media": [
+  {
+   "fps": [
+    30000,
+    1001
+   ],
+   "h": 1080,
+   "key": "qfp:fp-cam0-m0",
+   "rotation": 0,
+   "vfr": 0,
+   "w": 1920
+  },
+  {
+   "fps": [
+    30000,
+    1001
+   ],
+   "h": 1080,
+   "key": "qfp:fp-cam1-m0",
+   "rotation": 0,
+   "vfr": 0,
+   "w": 1920
+  }
+ ],
+ "out": [
+  1920,
+  1080
+ ],
+ "pieces": [
+  {
+   "captions": [],
+   "f0": 0,
+   "frames": 301,
+   "key": "a1e624f4a12d320eb4766209aaa2fb6c2a1cbd7e2d3871e2f192a71a02e777b6",
+   "layers": [
+    {
+     "chunk": 0,
+     "crop": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "dest": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "media": 0,
+     "s_in": 96000,
+     "step": [
+      8008,
+      5
+     ],
+     "z": 0
+    }
+   ],
+   "layout": "single",
+   "overlays": [],
+   "t_in": 0,
+   "t_out": 480000,
+   "take": 299
+  },
+  {
+   "captions": [],
+   "f0": 299,
+   "frames": 91,
+   "key": "507c000716c99b8e787d2a4a56829198ec28e2bf9454f04a1c7ca58fc9ae966f",
+   "layers": [
+    {
+     "chunk": 0,
+     "crop": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "dest": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "media": 1,
+     "s_in": 576000,
+     "step": [
+      8008,
+      5
+     ],
+     "z": 0
+    }
+   ],
+   "layout": "single",
+   "overlays": [],
+   "t_in": 480000,
+   "t_out": 624000,
+   "take": 90
+  },
+  {
+   "captions": [],
+   "f0": 389,
+   "frames": 211,
+   "key": "79b4b6d827c25c438d24fafd5b30a5d70485cdaa7d10447f08276ccf6644ec95",
+   "layers": [
+    {
+     "chunk": 0,
+     "crop": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "dest": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "media": 0,
+     "s_in": 768000,
+     "step": [
+      8008,
+      5
+     ],
+     "z": 0
+    }
+   ],
+   "layout": "single",
+   "overlays": [],
+   "t_in": 624000,
+   "t_out": 960000,
+   "take": 210
+  },
+  {
+   "captions": [],
+   "f0": 599,
+   "frames": 271,
+   "key": "a4198cf4da06529ae65c6531b469795e3af99383c8d3c8c518d328dcc0bab808",
+   "layers": [
+    {
+     "chunk": 0,
+     "crop": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "dest": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "media": 0,
+     "s_in": 1104000,
+     "step": [
+      8008,
+      5
+     ],
+     "z": 0
+    }
+   ],
+   "layout": "single",
+   "overlays": [],
+   "t_in": 960000,
+   "t_out": 1392000,
+   "take": 270
+  },
+  {
+   "captions": [],
+   "f0": 869,
+   "frames": 32,
+   "key": "7c106658ed2d27473a4fbc2b71e7526f23b3f3c9fdf8413e8ae2c5d02477e8d8",
+   "layers": [
+    {
+     "chunk": 0,
+     "crop": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "dest": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "media": 1,
+     "s_in": 1488000,
+     "step": [
+      8008,
+      5
+     ],
+     "z": 0
+    }
+   ],
+   "layout": "single",
+   "overlays": [],
+   "t_in": 1392000,
+   "t_out": 1440000,
+   "take": 31
+  }
+ ],
+ "plan_hash": "8409ff1adf297c26a8106f35ba565cc85c8cd9992b35c67a9d600257ec46e0f4",
+ "rev": 1,
+ "tick_hz": 48000
+}

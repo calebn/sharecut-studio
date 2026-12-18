@@ -23,6 +23,7 @@ PYTEST_JOB_CHECKS: tuple[tuple[str, ...], ...] = (
     ("check_extension_contracts.py",),
     ("check_progress.py",),
     ("decisions_index.py", "--check"),
+    ("export_video_plan_goldens.py", "--check"),
     ("export_pipeline_params.py", "--check"),
     ("export_bootstrap_unsupported.py", "--check"),
     ("export_roles.py", "--check"),
