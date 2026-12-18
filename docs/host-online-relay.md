@@ -1010,8 +1010,10 @@ Do this once.
    exact shape, since some stores normalise rules. `--dry-run` prints what it would add for both
    CORS and lifecycle and writes neither. If CORS succeeds and lifecycle then fails, the command
    says "CORS is done, but the lifecycle rules were not" and exits 1; running it again finishes
-   the rest. The lifecycle request also carries a `Content-MD5` header next to botocore's CRC32 checksum, because some stores still require it there. The upload key cannot set lifecycle rules either (the store answers
-   `AccessDenied`). Do not edit the bucket's lifecycle rules in the panel while it runs.
+   the rest. The upload key cannot set lifecycle rules either (the store answers
+   `AccessDenied`). The lifecycle request carries a `Content-MD5` header next to botocore's CRC32
+   checksum, because some stores still require it. Do not edit the bucket's lifecycle rules in the
+   panel while it runs.
 
    These rules and the multipart behavior are tested against a local fake S3 server that
    emulates S3, R2 and MinIO profiles. They are not yet confirmed on real R2, MinIO or S3

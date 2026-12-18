@@ -132,6 +132,21 @@ def put_url(url: str, data: bytes, headers: dict[str, str] | None = None) -> int
         return int(exc.code)
 
 
+def write_relay_config(tmp_path: Path, endpoint_url: str, bucket: str, origin: str) -> Path:
+    path = tmp_path / "relay.yaml"
+    path.write_text(
+        f"public_base_url: {origin}\n"
+        "object_store:\n"
+        f"  endpoint_url: {endpoint_url}\n"
+        "  region: auto\n"
+        f"  bucket: {bucket}\n"
+        "  access_key_id: upload-id\n"
+        "  secret_access_key: upload-secret\n",
+        encoding="utf-8",
+    )
+    return path
+
+
 def _xml(tag: str, body: str) -> bytes:
     return f'<?xml version="1.0" encoding="UTF-8"?><{tag} xmlns="{NS}">{body}</{tag}>'.encode()
 

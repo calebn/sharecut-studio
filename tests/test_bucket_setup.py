@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.fake_s3_server import FakeS3Server
+from tests.fake_s3_server import FakeS3Server, write_relay_config
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
@@ -887,17 +887,7 @@ def test_the_setup_command_end_to_end_against_the_fake_server(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with FakeS3Server("r2", bucket=BUCKET) as server:
-        path = tmp_path / "relay.yaml"
-        path.write_text(
-            f"public_base_url: {ORIGIN}\n"
-            "object_store:\n"
-            f"  endpoint_url: {server.endpoint_url}\n"
-            "  region: auto\n"
-            f"  bucket: {BUCKET}\n"
-            "  access_key_id: upload-id\n"
-            "  secret_access_key: upload-secret\n",
-            encoding="utf-8",
-        )
+        path = write_relay_config(tmp_path, server.endpoint_url, BUCKET, ORIGIN)
         env = {bs.ADMIN_ID_ENV: "admin-id", bs.ADMIN_SECRET_ENV: "admin-secret"}
         setup = runner.invoke(app, ["relay", "bucket-setup", "--config", str(path)], env=env)
         assert setup.exit_code == 0, setup.output
