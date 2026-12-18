@@ -53,7 +53,10 @@ def list_session_suggestions_tool(project_path: str, status: str = "") -> str:
 
 
 def skip_session_suggestion_tool(project_path: str, suggestion_id: str) -> str:
-    """Skip a pending staged session (one undo step). Refuses one that is not pending."""
+    """Skip a pending staged session (one undo step). Refuses one that is not pending.
+
+    Host only: an agent call is refused.
+    """
     from podcast_mcp.services.document_sync import submit_host_command_result
 
     return to_json(
@@ -73,6 +76,8 @@ def accept_session_suggestion_tool(
     override_audio_checks: bool = False,
 ) -> str:
     """Place a pending session on the timeline (one undo step, "Added Session N").
+
+    Host only: an agent call is refused.
 
     An insert opens the session's length at its insert point on every dialogue track and places
     its takes, room-tone beds and live comments there. A replace removes its range on every
@@ -125,6 +130,8 @@ def list_session_takes_tool(project_path: str, suggestion_id: str) -> str:
 
 def select_session_take_tool(project_path: str, suggestion_id: str, take_index: int) -> str:
     """Pick the take a pending replace session will place (one undo step).
+
+    An agent call is held for host approval.
 
     Accept and hear_session_suggestion_tool use it unless given another take_index. Refuses a
     session that is not pending (session_suggestion_not_pending), an unknown take

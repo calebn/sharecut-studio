@@ -35,6 +35,7 @@ AGENT_REFUSED_TOOLS = (
     "feed_set",
     "feed_unset",
     "kit_apply_tool",
+    "join_label_tool",
 )
 
 AGENT_UNGATED_TOOLS = {
