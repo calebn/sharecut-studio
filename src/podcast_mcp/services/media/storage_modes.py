@@ -1,0 +1,270 @@
+"""Read and change where a project's media lives: ``podcast storage`` and the storage MCP tools.
+
+Local and bring-your-own targets only. Hosted storage needs the online account, which does not
+exist yet, and Vault needs video support; both are refused on set. What the project asks for is
+written to ``storage``; what it gets (``effective_mode``) is computed and never written back.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Collection
+from dataclasses import dataclass, field
+from typing import Any
+
+from podcast_mcp.config.runtime import ObjectStoreConfig
+from podcast_mcp.extensions.features import FEATURE_ONLINE_ACCOUNT
+from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models.storage import (
+    ProjectStorage,
+    ProjectStorageMode,
+    StorageTarget,
+    effective_mode,
+    stored_mode,
+)
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media.bucket_setup import BucketSetupError, part_checksum_support
+from podcast_mcp.services.media.storage_profiles import ByoProfileStore
+from podcast_mcp.util.coded_error import CodedValueError
+
+LOCAL, HYBRID, VAULT = ProjectStorageMode
+
+
+def active_features() -> frozenset[str]:
+    from podcast_mcp.extensions.loader import load_extensions
+
+    return frozenset(load_extensions().feature_ids())
+
+
+def ceiling_for(
+    storage: ProjectStorage | None,
+    *,
+    profiles: ByoProfileStore,
+    features: Collection[str],
+) -> tuple[ProjectStorageMode, list[str]]:
+    """What this host allows the project, and why it falls short of what the project asks for."""
+    if storage is None or storage.mode is LOCAL:
+        return VAULT, []
+    if storage.target is StorageTarget.BYO:
+        name = storage.byo_profile or ""
+        if profiles.object_store_config(name) is None:
+            return LOCAL, [
+                f"The storage profile {name} is not set up on this computer, so this project "
+                "works as Local here. Add it with: podcast storage byo add"
+            ]
+        return storage.mode, []
+    if FEATURE_ONLINE_ACCOUNT not in features:
+        return LOCAL, [
+            "This project asks for hosted storage, which needs a ShareCut account. "
+            "It works as Local here."
+        ]
+    return LOCAL, [
+        "This project asks for hosted storage, which is not available yet. It works as Local here."
+    ]
+
+
+@dataclass(frozen=True)
+class StorageStatus:
+    stored_mode: str
+    effective_mode: str
+    target: str | None
+    byo_profile: str | None
+    workspace_id: str | None
+    warnings: list[str] = field(default_factory=list)
+
+    def wire(self) -> dict[str, Any]:
+        return {
+            "stored_mode": self.stored_mode,
+            "effective_mode": self.effective_mode,
+            "target": self.target,
+            "byo_profile": self.byo_profile,
+            "workspace_id": self.workspace_id,
+            "warnings": list(self.warnings),
+        }
+
+
+def read_status(
+    project_path: str,
+    *,
+    profiles: ByoProfileStore | None = None,
+    features: Collection[str] | None = None,
+) -> StorageStatus:
+    storage = ProjectWorkspace.open(project_path, adopt=False).project.storage
+    return status_of(storage, profiles=profiles or ByoProfileStore(), features=features)
+
+
+def status_of(
+    storage: ProjectStorage | None,
+    *,
+    profiles: ByoProfileStore,
+    features: Collection[str] | None = None,
+) -> StorageStatus:
+    ceiling, warnings = ceiling_for(
+        storage,
+        profiles=profiles,
+        features=active_features() if features is None else features,
+    )
+    return StorageStatus(
+        stored_mode=stored_mode(storage).value,
+        effective_mode=effective_mode(storage, ceiling=ceiling).value,
+        target=None if storage is None else storage.target.value,
+        byo_profile=None if storage is None else storage.byo_profile,
+        workspace_id=None if storage is None else storage.workspace_id,
+        warnings=warnings,
+    )
+
+
+class StorageModeError(CodedValueError):
+    code = "storage_mode_refused"
+
+
+def _refusal(code: str, message: str) -> StorageModeError:
+    return StorageModeError(message, code=code)
+
+
+def parse_mode(value: str) -> ProjectStorageMode:
+    try:
+        return ProjectStorageMode(value)
+    except ValueError as exc:
+        raise _refusal("storage_mode_invalid", "mode is one of: local, hybrid, vault.") from exc
+
+
+def parse_target(value: str) -> StorageTarget:
+    try:
+        return StorageTarget(value)
+    except ValueError as exc:
+        raise _refusal("storage_mode_invalid", "target is one of: hosted, byo.") from exc
+
+
+def plan_storage(
+    current: ProjectStorage | None,
+    mode: ProjectStorageMode,
+    *,
+    target: StorageTarget = StorageTarget.HOSTED,
+    byo_profile: str | None = None,
+    profiles: ByoProfileStore,
+) -> ProjectStorage | None:
+    """The storage block to write for a request, or a refusal. ``None`` is Local."""
+    if mode is LOCAL:
+        if byo_profile is not None:
+            raise _refusal(
+                "storage_local_takes_no_target",
+                "Local storage has no target or profile. Leave them out.",
+            )
+        if current is not None and current.workspace_id is not None:
+            raise _refusal(
+                "storage_workspace_linked",
+                "This project is linked to a hosted workspace; switching it to Local needs "
+                "the account service, which is not available yet.",
+            )
+        return None
+    if mode is VAULT:
+        raise _refusal(
+            "storage_vault_unavailable",
+            "Vault storage is not available yet. Use hybrid, or keep this project Local.",
+        )
+    if target is StorageTarget.HOSTED:
+        raise _refusal(
+            "storage_hosted_unavailable",
+            "Hosted storage needs a ShareCut account and is not available yet. "
+            "Use your own bucket: --target byo --profile NAME.",
+        )
+    if byo_profile is None:
+        raise _refusal("storage_profile_required", "A bring-your-own target needs --profile NAME.")
+    if profiles.object_store_config(byo_profile) is None:
+        raise _refusal(
+            "storage_profile_unknown",
+            f"There is no storage profile named {byo_profile} on this computer. "
+            "See `podcast storage byo list`, or add one with `podcast storage byo add`.",
+        )
+    return ProjectStorage(mode=mode, target=StorageTarget.BYO, byo_profile=byo_profile)
+
+
+def _block(storage: ProjectStorage | None) -> dict[str, Any] | None:
+    return None if storage is None else storage.model_dump(mode="json", exclude_none=True)
+
+
+def set_mode(
+    project_path: str,
+    mode: ProjectStorageMode,
+    *,
+    target: StorageTarget = StorageTarget.HOSTED,
+    byo_profile: str | None = None,
+    apply: bool = False,
+    profiles: ByoProfileStore | None = None,
+    client_id: str = "system:storage",
+) -> dict[str, Any]:
+    """Plan a storage change and, with ``apply``, commit it. A dry run changes nothing."""
+    store = profiles or ByoProfileStore()
+    ws = ProjectWorkspace.open(project_path, adopt=apply)
+    current = ws.project.storage
+    proposed = plan_storage(current, mode, target=target, byo_profile=byo_profile, profiles=store)
+    changed = proposed != current
+    if apply and changed:
+        from podcast_mcp.services.document_sync import submit_system_mutation
+
+        def write(project: EpisodeProject) -> None:
+            project.storage = proposed
+
+        submit_system_mutation(
+            ws,
+            f"set storage {stored_mode(proposed).value}",
+            write,
+            mode="save",
+            client_id=client_id,
+        )
+    return {
+        "applied": bool(apply and changed),
+        "dry_run": not apply,
+        "changed": changed,
+        "from": _block(current),
+        "to": _block(proposed),
+        "from_mode": stored_mode(current).value,
+        "to_mode": stored_mode(proposed).value,
+    }
+
+
+def list_profiles(*, profiles: ByoProfileStore | None = None) -> list[dict[str, Any]]:
+    store = profiles or ByoProfileStore()
+    return [{**p.wire(), "has_key": store.has_credentials(p.name)} for p in store.list()]
+
+
+def check_profile(
+    name: str,
+    *,
+    profiles: ByoProfileStore | None = None,
+    probe: Callable[[ObjectStoreConfig], str] = part_checksum_support,
+) -> dict[str, Any]:
+    """Reach the profile's bucket with its own key and report the part checksum it supports."""
+    store = profiles or ByoProfileStore()
+    config = store.object_store_config(name)
+    if config is None:
+        raise _refusal(
+            "storage_profile_unknown",
+            f"There is no storage profile named {name} on this computer.",
+        )
+    try:
+        checksum = probe(config)
+    except BucketSetupError as exc:
+        return {"name": name, "bucket": config.bucket, "reachable": False, "detail": str(exc)}
+    return {
+        "name": name,
+        "bucket": config.bucket,
+        "reachable": True,
+        "detail": f"Part checksum: {checksum}",
+    }
+
+
+__all__ = [
+    "StorageModeError",
+    "StorageStatus",
+    "active_features",
+    "ceiling_for",
+    "check_profile",
+    "list_profiles",
+    "parse_mode",
+    "parse_target",
+    "plan_storage",
+    "read_status",
+    "set_mode",
+    "status_of",
+]

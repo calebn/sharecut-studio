@@ -18,7 +18,7 @@
     "review": { "$ref": "#/$defs/ReviewSection" },
     "history": { "$ref": "#/$defs/ProjectHistory" },
     "document_sync": { "$ref": "#/$defs/DocumentSyncSection" },
-    "storage": { "$ref": "#/$defs/ProjectStorage" }
+    "storage": { "anyOf": [{ "$ref": "#/$defs/ProjectStorage" }, { "type": "null" }] }
   },
   "$defs": {
     "ProjectStorage": {

@@ -26,6 +26,7 @@ from podcast_mcp.cli import (
     segment,
     session_cmd,
     speaker,
+    storage,
     track,
     transcript_cmd,
     tunnel,
@@ -93,6 +94,7 @@ app.add_typer(review.review_app, name="review")
 app.add_typer(segment.segment_app, name="segment")
 app.add_typer(track.track_app, name="track")
 app.add_typer(kit.kit_app, name="kit")
+app.add_typer(storage.storage_app, name="storage")
 app.add_typer(ingest.ingest_app, name="ingest")
 app.add_typer(align_cmd.align_app, name="align")
 app.add_typer(bleed.bleed_app, name="bleed")
