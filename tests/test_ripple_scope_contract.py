@@ -15,14 +15,20 @@ import pytest
 
 from contract_project_helpers import contract_project, contract_timing
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.program_remap import (
+    remap_program_for_cut,
+    remap_program_for_replace,
+    shift_program_for_insert,
+)
 from podcast_mcp.edits.ripple import apply_trim_geometry, plan_trim, ripple_track_ids
-from podcast_mcp.models import Clip, EditMode
+from podcast_mcp.models import Clip, EditMode, Overlay, Program, Shot
 from podcast_mcp.util.coded_error import CodedValueError
 
 CONTRACT = Path(__file__).resolve().parents[1] / "contracts" / "ripple-scope.json"
 DATA = json.loads(CONTRACT.read_text(encoding="utf-8"))
 SCOPE_CASES = DATA["scope_cases"]
 TRIM_CASES = DATA["trim_cases"]
+PROGRAM_CASES = DATA["program_cases"]
 
 
 @pytest.mark.parametrize("case", SCOPE_CASES, ids=[c["name"] for c in SCOPE_CASES])
@@ -77,3 +83,79 @@ def test_trim_lanes(case: dict) -> None:
         output = sorted((c for c in p.clips if c.track_id == tid), key=lambda c: c.timeline_start)
         assert [c.id for c in output] == ids
         assert [c.source_id for c in output] == case["source_ids"][tid]
+
+
+def contract_program(rows: dict) -> Program:
+    return Program(
+        shots=[
+            Shot(
+                id=sid,
+                start=start,
+                end=end,
+                cam=cam,
+                source=source,
+                reviewed=bool(rest and rest[0]),
+            )
+            for sid, start, end, cam, source, *rest in rows["shots"]
+        ],
+        overlays=[
+            Overlay(id=oid, kind=kind, start=start, end=end, ref=ref)
+            for oid, kind, start, end, ref in rows["overlays"]
+        ],
+    )
+
+
+def program_rows(program: Program) -> dict:
+    return {
+        "shots": [
+            [s.id, s.start, s.end, s.cam, s.source, *([True] if s.reviewed else [])]
+            for s in program.shots
+        ],
+        "overlays": [[o.id, o.kind, o.start, o.end, o.ref] for o in program.overlays],
+    }
+
+
+def assert_rows_close(got: list, want: list) -> None:
+    assert len(got) == len(want)
+    for have, expected in zip(got, want, strict=True):
+        assert [v for v in have if isinstance(v, str | bool)] == [
+            v for v in expected if isinstance(v, str | bool)
+        ]
+        assert [v for v in have if isinstance(v, float | int) and not isinstance(v, bool)] == (
+            pytest.approx(
+                [v for v in expected if isinstance(v, float | int) and not isinstance(v, bool)],
+                abs=1e-9,
+            )
+        )
+
+
+@pytest.mark.parametrize("case", PROGRAM_CASES, ids=[c["name"] for c in PROGRAM_CASES])
+def test_program_cases(case: dict) -> None:
+    program = contract_program(case["program"])
+    op = case["op"]
+    if op["kind"] == "cut":
+        result = remap_program_for_cut(program, op["start"], op["end"])
+    elif op["kind"] == "insert":
+        result = shift_program_for_insert(program, op["at"], op["duration"])
+    elif op["kind"] == "replace":
+        result = remap_program_for_replace(program, op["from"], op["to"], op["length"])
+    else:
+        assert op["kind"] == "none"
+        result = None
+    got = program if result is None else result.program
+    rows = program_rows(got)
+    assert_rows_close(rows["shots"], case["expect"]["shots"])
+    assert_rows_close(rows["overlays"], case["expect"]["overlays"])
+    if result is not None:
+        dropped = case.get("dropped", {"shots": [], "overlays": []})
+        assert list(result.dropped_shots) == dropped["shots"]
+        assert list(result.dropped_overlays) == dropped["overlays"]
+
+
+def test_program_cases_cover_every_op_and_the_vitest_twin_reads_them() -> None:
+    assert {c["op"]["kind"] for c in PROGRAM_CASES} == {"cut", "insert", "replace", "none"}
+    assert len({c["name"] for c in PROGRAM_CASES}) == len(PROGRAM_CASES)
+    twin = CONTRACT.parents[1] / "gui/web/src/utils/programRemap.test.ts"
+    text = twin.read_text(encoding="utf-8")
+    assert "contracts/ripple-scope.json" in text
+    assert "program_cases" in text

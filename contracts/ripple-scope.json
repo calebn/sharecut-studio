@@ -581,5 +581,180 @@
       "arrows": {"host": [[12, 10]], "guest": [[10, 8]]},
       "cuts": {"guest": [8, 10]}
     }
+  ],
+  "program_cases": [
+    {
+      "name": "a cut leaves a shot and an overlay that end before it",
+      "program": {"shots": [["s1", 0, 3, "cam1", "auto"]], "overlays": [["o1", "broll", 0, 3, "raw/x.png"]]},
+      "op": {"kind": "cut", "start": 4, "end": 6},
+      "expect": {"shots": [["s1", 0, 3, "cam1", "auto"]], "overlays": [["o1", "broll", 0, 3, "raw/x.png"]]}
+    },
+    {
+      "name": "a cut inside a shot drops neither it nor its camera",
+      "program": {"shots": [["s1", 0, 10, "cam2", "pinned", true]], "overlays": []},
+      "op": {"kind": "cut", "start": 4, "end": 6},
+      "expect": {"shots": [["s1", 0, 8, "cam2", "pinned", true]], "overlays": []}
+    },
+    {
+      "name": "a shot and an overlay wholly inside a cut are dropped",
+      "program": {"shots": [["s1", 4.5, 5.5, "cam1", "auto"]], "overlays": [["o1", "broll", 4, 6, "raw/x.png"]]},
+      "op": {"kind": "cut", "start": 4, "end": 6},
+      "expect": {"shots": [], "overlays": []},
+      "dropped": {"shots": ["s1"], "overlays": ["o1"]}
+    },
+    {
+      "name": "a shot after a cut moves earlier by its length",
+      "program": {"shots": [["s1", 7, 9, "cam1", "auto"]], "overlays": [["o1", "broll", 7, 9, "raw/x.png"]]},
+      "op": {"kind": "cut", "start": 4, "end": 6},
+      "expect": {"shots": [["s1", 5, 7, "cam1", "auto"]], "overlays": [["o1", "broll", 5, 7, "raw/x.png"]]}
+    },
+    {
+      "name": "a shot that starts before a cut and ends inside it is clamped to the cut",
+      "program": {"shots": [["s1", 3, 5, "cam1", "auto"]], "overlays": []},
+      "op": {"kind": "cut", "start": 4, "end": 6},
+      "expect": {"shots": [["s1", 3, 4, "cam1", "auto"]], "overlays": []}
+    },
+    {
+      "name": "a shot that starts inside a cut and ends after it starts at the seam",
+      "program": {"shots": [["s1", 5, 8, "cam1", "auto"]], "overlays": []},
+      "op": {"kind": "cut", "start": 4, "end": 6},
+      "expect": {"shots": [["s1", 4, 6, "cam1", "auto"]], "overlays": []}
+    },
+    {
+      "name": "a shot equal to the cut is dropped as zero length",
+      "program": {"shots": [["s1", 4, 6, "cam1", "auto"]], "overlays": []},
+      "op": {"kind": "cut", "start": 4, "end": 6},
+      "expect": {"shots": [], "overlays": []},
+      "dropped": {"shots": ["s1"], "overlays": []}
+    },
+    {
+      "name": "a sub-millisecond sliver before the seam survives",
+      "program": {"shots": [["s1", 3.9995, 4.0005, "cam1", "auto"]], "overlays": []},
+      "op": {"kind": "cut", "start": 4, "end": 6},
+      "expect": {"shots": [["s1", 3.9995, 4, "cam1", "auto"]], "overlays": []}
+    },
+    {
+      "name": "a sub-millisecond bite out of the next shot start is clamped",
+      "program": {"shots": [["s1", 5.9995, 8, "cam1", "auto"]], "overlays": []},
+      "op": {"kind": "cut", "start": 4, "end": 6},
+      "expect": {"shots": [["s1", 4, 6, "cam1", "auto"]], "overlays": []}
+    },
+    {
+      "name": "two abutting shots around a cut stay abutting",
+      "program": {"shots": [["s1", 0, 4, "cam1", "auto"], ["s2", 6, 10, "cam2", "auto"]], "overlays": []},
+      "op": {"kind": "cut", "start": 4, "end": 6},
+      "expect": {"shots": [["s1", 0, 4, "cam1", "auto"], ["s2", 4, 8, "cam2", "auto"]], "overlays": []}
+    },
+    {
+      "name": "an insert before a shot moves it later",
+      "program": {"shots": [["s1", 5, 7, "cam1", "auto"]], "overlays": [["o1", "broll", 5, 7, "raw/x.png"]]},
+      "op": {"kind": "insert", "at": 4, "duration": 2},
+      "expect": {"shots": [["s1", 7, 9, "cam1", "auto"]], "overlays": [["o1", "broll", 7, 9, "raw/x.png"]]}
+    },
+    {
+      "name": "an insert inside a shot stretches it",
+      "program": {"shots": [["s1", 2, 8, "cam1", "auto"]], "overlays": [["o1", "broll", 2, 8, "raw/x.png"]]},
+      "op": {"kind": "insert", "at": 4, "duration": 2},
+      "expect": {"shots": [["s1", 2, 10, "cam1", "auto"]], "overlays": [["o1", "broll", 2, 10, "raw/x.png"]]}
+    },
+    {
+      "name": "an insert after a shot leaves it",
+      "program": {"shots": [["s1", 0, 3, "cam1", "auto"]], "overlays": []},
+      "op": {"kind": "insert", "at": 4, "duration": 2},
+      "expect": {"shots": [["s1", 0, 3, "cam1", "auto"]], "overlays": []}
+    },
+    {
+      "name": "an insert at the boundary of abutting shots extends the earlier shot",
+      "program": {"shots": [["s1", 0, 4, "cam1", "auto"], ["s2", 4, 8, "cam2", "auto"]], "overlays": [["o1", "broll", 4, 8, "raw/x.png"], ["o2", "broll", 0, 4, "raw/x.png"]]},
+      "op": {"kind": "insert", "at": 4, "duration": 2},
+      "expect": {"shots": [["s1", 0, 6, "cam1", "auto"], ["s2", 6, 10, "cam2", "auto"]], "overlays": [["o1", "broll", 6, 10, "raw/x.png"], ["o2", "broll", 0, 4, "raw/x.png"]]}
+    },
+    {
+      "name": "an insert at the end of a shot with nothing after it leaves a gap",
+      "program": {"shots": [["s1", 0, 4, "cam1", "auto"]], "overlays": []},
+      "op": {"kind": "insert", "at": 4, "duration": 2},
+      "expect": {"shots": [["s1", 0, 4, "cam1", "auto"]], "overlays": []}
+    },
+    {
+      "name": "an insert at a gap start moves only the later shot",
+      "program": {"shots": [["s1", 0, 4, "cam1", "auto"], ["s2", 5, 8, "cam2", "auto"]], "overlays": []},
+      "op": {"kind": "insert", "at": 4, "duration": 2},
+      "expect": {"shots": [["s1", 0, 4, "cam1", "auto"], ["s2", 7, 10, "cam2", "auto"]], "overlays": []}
+    },
+    {
+      "name": "a negative insert closes a pad and pulls the later shot back",
+      "program": {"shots": [["s1", 0, 4, "cam1", "auto"], ["s2", 6, 10, "cam2", "auto"]], "overlays": []},
+      "op": {"kind": "insert", "at": 6, "duration": -2},
+      "expect": {"shots": [["s1", 0, 4, "cam1", "auto"], ["s2", 4, 8, "cam2", "auto"]], "overlays": []}
+    },
+    {
+      "name": "a negative insert inside a shot shortens it",
+      "program": {"shots": [["s1", 2, 8, "cam1", "auto"]], "overlays": [["o1", "broll", 2, 8, "raw/x.png"]]},
+      "op": {"kind": "insert", "at": 6, "duration": -2},
+      "expect": {"shots": [["s1", 2, 6, "cam1", "auto"]], "overlays": [["o1", "broll", 2, 6, "raw/x.png"]]}
+    },
+    {
+      "name": "a negative insert drops a shot that lived in the closed span",
+      "program": {"shots": [["s1", 4.5, 5.5, "cam1", "auto"]], "overlays": [["o1", "broll", 4.5, 5.5, "raw/x.png"]]},
+      "op": {"kind": "insert", "at": 6, "duration": -2},
+      "expect": {"shots": [], "overlays": []},
+      "dropped": {"shots": ["s1"], "overlays": ["o1"]}
+    },
+    {
+      "name": "a replace after a shot leaves it and one before moves it by the length change",
+      "program": {"shots": [["s1", 0, 3, "cam1", "auto"], ["s2", 7, 9, "cam2", "auto"]], "overlays": [["o1", "broll", 7, 9, "raw/x.png"]]},
+      "op": {"kind": "replace", "from": 4, "to": 6, "length": 1},
+      "expect": {"shots": [["s1", 0, 3, "cam1", "auto"], ["s2", 6, 8, "cam2", "auto"]], "overlays": [["o1", "broll", 6, 8, "raw/x.png"]]}
+    },
+    {
+      "name": "a replace inside a shot resizes it",
+      "program": {"shots": [["s1", 3, 7, "cam1", "auto"]], "overlays": []},
+      "op": {"kind": "replace", "from": 4, "to": 6, "length": 1},
+      "expect": {"shots": [["s1", 3, 6, "cam1", "auto"]], "overlays": []}
+    },
+    {
+      "name": "a replace that covers a shot exactly gives it the new length",
+      "program": {"shots": [["s1", 4, 6, "cam1", "auto"]], "overlays": []},
+      "op": {"kind": "replace", "from": 4, "to": 6, "length": 1},
+      "expect": {"shots": [["s1", 4, 5, "cam1", "auto"]], "overlays": []}
+    },
+    {
+      "name": "a replace over the start of a shot ends the earlier part at the range start",
+      "program": {"shots": [["s1", 3, 5, "cam1", "auto"]], "overlays": []},
+      "op": {"kind": "replace", "from": 4, "to": 6, "length": 1},
+      "expect": {"shots": [["s1", 3, 4, "cam1", "auto"]], "overlays": []}
+    },
+    {
+      "name": "a replace over the end of a shot starts it where the new audio ends",
+      "program": {"shots": [["s1", 5, 8, "cam1", "auto"]], "overlays": []},
+      "op": {"kind": "replace", "from": 4, "to": 6, "length": 1},
+      "expect": {"shots": [["s1", 5, 7, "cam1", "auto"]], "overlays": []}
+    },
+    {
+      "name": "a shot wholly inside a replaced range is dropped",
+      "program": {"shots": [["s1", 4.5, 5.5, "cam1", "auto"]], "overlays": []},
+      "op": {"kind": "replace", "from": 4, "to": 6, "length": 1},
+      "expect": {"shots": [], "overlays": []},
+      "dropped": {"shots": ["s1"], "overlays": []}
+    },
+    {
+      "name": "a replace by nothing drops a shot that covered the range",
+      "program": {"shots": [["s1", 4, 6, "cam1", "auto"]], "overlays": []},
+      "op": {"kind": "replace", "from": 4, "to": 6, "length": 0},
+      "expect": {"shots": [], "overlays": []},
+      "dropped": {"shots": ["s1"], "overlays": []}
+    },
+    {
+      "name": "a mute changes no time and leaves the Program as it was",
+      "program": {"shots": [["s1", 0, 10, "cam1", "auto"], ["s2", 10, 20, "cam2", "pinned", true]], "overlays": [["o1", "broll", 4, 8, "raw/x.png"]]},
+      "op": {"kind": "none"},
+      "expect": {"shots": [["s1", 0, 10, "cam1", "auto"], ["s2", 10, 20, "cam2", "pinned", true]], "overlays": [["o1", "broll", 4, 8, "raw/x.png"]]}
+    },
+    {
+      "name": "a gap punch ripples nothing and leaves the Program as it was",
+      "program": {"shots": [["s1", 0, 5, "cam1", "auto"], ["s2", 5, 9, "cam2", "auto"]], "overlays": []},
+      "op": {"kind": "none"},
+      "expect": {"shots": [["s1", 0, 5, "cam1", "auto"], ["s2", 5, 9, "cam2", "auto"]], "overlays": []}
+    }
   ]
 }
