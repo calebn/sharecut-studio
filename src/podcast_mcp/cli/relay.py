@@ -141,8 +141,8 @@ def _lifecycle_line(admin_client: object | None, store: ObjectStoreConfig) -> st
 def _checksum_line(store: ObjectStoreConfig) -> str:
     try:
         return f"Part checksum: {part_checksum_support(store)}"
-    except Exception as exc:
-        return f"Part checksum: unknown ({type(exc).__name__})"
+    except BucketSetupError as exc:
+        return f"Part checksum: unknown ({exc})"
 
 
 @relay_app.command("bucket-check")

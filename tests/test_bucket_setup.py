@@ -836,16 +836,19 @@ def test_check_without_an_admin_key_says_lifecycle_needs_one(
 def test_check_reports_an_unreachable_checksum_probe_as_unknown(
     relay_config: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def boom(cfg: Any) -> str:
+    def boom(self: Any) -> str:
         raise OSError("unreachable")
 
-    monkeypatch.setattr("podcast_mcp.cli.relay.part_checksum_support", boom)
+    monkeypatch.setattr("podcast_mcp.cli.relay.part_checksum_support", bs.part_checksum_support)
+    monkeypatch.setattr(
+        "podcast_mcp.util.object_store.ObjectStoreClient.probe_part_checksum_mode", boom
+    )
     monkeypatch.setattr(
         "podcast_mcp.cli.relay.guest_check", lambda cfg, origin: CorsProbe("ok", ORIGIN)
     )
     result = runner.invoke(app, ["relay", "bucket-check", "--config", str(relay_config)])
     assert result.exit_code == 0
-    assert "Part checksum: unknown (OSError)" in result.output
+    assert "Part checksum: unknown (unreachable)" in result.output
 
 
 def test_part_checksum_support_probes_with_the_upload_key() -> None:

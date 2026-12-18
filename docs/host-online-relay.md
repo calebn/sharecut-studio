@@ -1015,7 +1015,7 @@ Do this once.
 
    These rules and the multipart behavior are tested against a local fake S3 server that
    emulates S3, R2 and MinIO profiles. They are not yet confirmed on real R2, MinIO or S3
-   buckets; `tests/test_object_store_live.py` (`-m live_object_store`) is the opt-in run for that.
+   buckets; `tests/test_object_store_live.py` (`-m live_object_store`) is the opt-in run for that. It skips unless `PODCAST_TEST_OBJECT_STORE_ENDPOINT_URL`, `_REGION`, `_BUCKET`, `_ACCESS_KEY_ID` and `_SECRET_ACCESS_KEY` are set (the lifecycle test also needs `PODCAST_TEST_OBJECT_STORE_ADMIN_KEY_ID` and `_ADMIN_SECRET`), and no CI job runs it. `PODCAST_TEST_FULL_UPLOAD=24` and `PODCAST_TEST_LARGE_DOWNLOAD_GIB=1` switch on the `slow` 2 h upload and 1 GiB download tests.
 
 3. Optional lifecycle rule for review media: expire the `review/` prefix after 30 days. `bucket-setup`
    does not set this one.
