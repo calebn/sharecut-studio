@@ -114,7 +114,7 @@ podcast propose-edits --project episode.sharecut --json
 ```
 
 MCP `propose_edits` returns `{operation, edits, skip_counts, summary}`
-(`operation` is `propose_edits`; not a bare array). Each edit also has a `label` ("Laugh", "Filler word"), a `kind` (filler / pause / repeat / false-start / sound / other), the raw `sound_kind` (for example `laugh`) and a `suggested_action` (cut / shorten / lower / leave) from one table in `edits/cut_policy.py`; it is a suggestion, not an applied change. CLI `propose-edits --json`
+(`operation` is `propose_edits`; not a bare array) for the host. An agent's call returns `pending_host_approval` instead, and the hits exist only after the host approves the run in Studio; then list and audition them. Each edit also has a `label` ("Laugh", "Filler word"), a `kind` (filler / pause / repeat / false-start / sound / other), the raw `sound_kind` (for example `laugh`) and a `suggested_action` (cut / shorten / lower / leave) from one table in `edits/cut_policy.py`; it is a suggestion, not an applied change. CLI `propose-edits --json`
 prints the same payload (`TightenProposal.to_payload()`); without `--json` it
 prints the summary text only. Report `skip_counts`
 (`discourse:like`, …) as “N discourse uses kept”, `backchannel:uh huh` as “N
@@ -132,7 +132,7 @@ returns the same hits, under the same ids, each run. An Ask thread
      `play_pending_preview_tool` (Suggested / Current / A/B). `list_edit_decisions_tool` and `podcast edit list` rows carry `kind`,
      `sound_kind`, `label` and `suggested_action`, like `propose_edits` rows; group by `kind`, not the reason prefix.
    Entries with `review_required: true` need the host's approval before render.
-   Use `triage_review_queue_tool` to review `possible_word`, `unsure_word`, `filler:acoustic`, `repetition`, and `restart` holds in one ranked call (with cross-track audible + suppressed bleed captions, `LevelProfile` `floor_margin_db`, and opt-in bounded `AudioContent` clips). Clear corroborated false positives via `resolve_triage_item_tool` (`triage_rationale`, `triage_source="agent"`); `speech_crosses_cut` holds are never bypassed without explicit human override.
+   Use `triage_review_queue_tool` to review `possible_word`, `unsure_word`, `filler:acoustic`, `repetition`, and `restart` holds in one ranked call (with cross-track audible + suppressed bleed captions, `LevelProfile` `floor_margin_db`, and opt-in bounded `AudioContent` clips). `resolve_triage_item_tool` is host only (an agent call is refused): an agent reads `triage_review_queue_tool` and proposes; `speech_crosses_cut` holds are never bypassed without explicit human override.
 5. The host approves **per hit** (Studio Review, or `podcast edit approve --ids`; an agent cannot approve) after the user hears it.
    When the user asks to apply the suggested actions, call
    `propose_edits`, read each edit's `label` and `suggested_action` (cut,

@@ -1194,15 +1194,42 @@ enforced-by:
 - tests/test_actor_policy_matrix.py::test_every_agent_cell_is_covered_by_a_parametrized_case
 - tests/test_agent_flip.py::test_review_required_false_from_agent_still_pends
 - tests/test_agent_flip.py::test_agent_cannot_approve
+- tests/test_agent_flip.py::test_host_only_tools_refuse_an_agent
+- tests/test_agent_tool_writes_pinned.py::test_every_pinned_tool_is_registered_and_named_in_the_decision
 -->
 
-A host MCP agent never changes the saved episode directly. Each command has one
-agent outcome in the policy table: held (a pending item credited
-`agent:<slug>`, answered `pending_host_approval`), proposed (a native pending
-item with the same credit), refused (`actor_not_permitted`), or allowed on the
-agent's own item only. An agent cannot approve, apply suggested actions, undo or
-restore, and asking for `review_required=false` or an audio-check override does
-not change that. The host approves in Studio or with `podcast edit approve`.
+A host MCP agent's document commands never change the saved episode directly.
+Each command has one agent outcome in the policy table: held (a pending item
+credited `agent:<slug>`, answered `pending_host_approval`), proposed (a native
+pending item with the same credit), refused (`actor_not_permitted`), allowed
+(notes and proposals that change no audio), or allowed on the agent's own item
+only. An agent cannot approve, apply suggested actions, undo or restore, and
+asking for `review_required=false` or an audio-check override does not change
+that. The host approves in Studio or with `podcast edit approve`.
+
+Some MCP tools write without a document command. `resolve_triage_item_tool`,
+`track_add`, `track_set_media_tool`, `decide_grounded_copy_tool` and the
+`channel.*` keys of `feed_set` and `feed_unset` are the host's to run, so an
+agent call is refused. The tools below are not yet gated and stay open to an
+agent. PR 8 holds `debleed_tracks_tool`, `set_track_debleed_tool`,
+`speaker_gate_track_tool`, `speaker_attribute_tool`, `speaker_split_tool`,
+`speaker_move_lane_span_tool`, `set_transcript_vocabulary_tool`,
+`transcript_refine_done_tool`, `transcript_refine_waive_tool`, `align_done_tool`
+and `align_waive_tool`. PR 9 decides jobs, publication, shares and the record
+room: `pipeline_run`, `render_final`, `render_preview`, `transcribe_track`,
+`ingest_import_folder_tool`, `episode_create`, `model_download`,
+`pipeline_set_config_tool`, `feed_write`, `export_social_clips_tool`,
+`kit_save_tool`, `segment_save_tool`, `create_review_share_tool`,
+`create_record_room_tool`, `revoke_record_room_tool`, `update_listen_link_tool`,
+`set_review_share_paused_tool`, `set_active_review_version_tool`,
+`publish_review_version_tool`, `clear_review_approval_tool`,
+`record_start_tool`, `record_pause_tool`, `record_resume_tool`,
+`record_stop_tool`, `record_room_tone_tool`, `record_pre_roll_tool`,
+`record_guests_see_notes_tool`, `record_target_tool`, `record_marker_tool`,
+`record_land_tool`, `record_discard_take_tool` and `record_assign_track_tool`.
+The CLI acts as the host person unless `PODCAST_ACTOR` is set (PR 10). A named
+agent slug is asserted by the client, so one agent can withdraw or retime another
+agent's pending items and never a host's or a guest's; this is accepted.
 
 ### Login policy
 

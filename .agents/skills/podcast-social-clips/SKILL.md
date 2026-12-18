@@ -22,8 +22,8 @@ description: >-
    `My_Episode_Part_1_2.wav` (never a nested export path).
 3. `propose_social_clips_tool` with optional `platform` (`tiktok`, `reels`, `linkedin`, `youtube_shorts`) — adjusts max duration via `.agents/defaults/pipeline.yaml`. A rerun keeps approved and manually added clips and replaces the rest, so approve the ones you want before rerunning.
 4. `social_clip_report_tool` — present top candidates with score, timestamps, title/caption suggestions.
-5. User picks clips → `approve_social_clips_tool` with `ids` (a list of clip ids).
-6. Optional: draft transcript-grounded clip titles and short posts for approved clips via `podcast-show-notes` (`propose_grounded_copy_tool` → `decide_grounded_copy_tool`); accepted copy updates clip titles and enriches exported JSON sidecars.
+5. The user picks clips and the host approves them in Studio or with `podcast clips approve`; approval is the host's decision, not an agent step.
+6. Optional: draft transcript-grounded clip titles and short posts for approved clips via `podcast-show-notes` (`propose_grounded_copy_tool`, then the host accepts in Studio or with `podcast feed copy accept`); accepted copy updates clip titles and enriches exported JSON sidecars.
 7. `export_social_clips_tool` → `export/clips/*.wav` + sidecar JSON per clip.
 
 ## Agent refinement

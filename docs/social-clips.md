@@ -31,7 +31,7 @@ a re-export and an undo the file can list as current while holding the newer
 audio; export again to refresh it. An older or unreferenced clip remains listed and
 downloadable.
 
-Titles/captions truncate at word boundaries. Platform presets: `.agents/defaults/pipeline.yaml` → `social_clips.platforms`. The merged config type (`EffectiveConfig`) lives in `podcast_mcp.config.defaults`. For transcript-grounded titles and short posts for approved clips (validated strictly against each clip's timeline span and merged into exported `.json` sidecars upon host approval), use `propose_grounded_copy_tool` / `decide_grounded_copy_tool` (`podcast feed copy ...`, skill `podcast-show-notes`).
+Titles/captions truncate at word boundaries. Platform presets: `.agents/defaults/pipeline.yaml` → `social_clips.platforms`. The merged config type (`EffectiveConfig`) lives in `podcast_mcp.config.defaults`. For transcript-grounded titles and short posts for approved clips (validated strictly against each clip's timeline span and merged into exported `.json` sidecars upon host approval), use `propose_grounded_copy_tool` / `decide_grounded_copy_tool` (host only; `podcast feed copy ...`, skill `podcast-show-notes`).
 
 ## Timebase
 
