@@ -337,7 +337,7 @@ transcribe:
   # (same model as tighten.vad) skips non-speech before decoding.
   vad:
     enabled: true
-    threshold: 0.4
+    threshold: 0.25
     min_silence_duration_ms: 500
     speech_pad_ms: 300
   decode:

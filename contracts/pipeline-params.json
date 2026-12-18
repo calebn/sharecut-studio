@@ -381,7 +381,7 @@
       "type": "number"
     },
     {
-      "default": 0.4,
+      "default": 0.25,
       "path": "transcribe.vad.threshold",
       "type": "number"
     }

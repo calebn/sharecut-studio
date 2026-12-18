@@ -154,7 +154,7 @@ def test_from_defaults_none_threshold_disables_skip():
 def test_transcribe_kwargs_vad_on_and_off():
     on = AsrOptions().transcribe_kwargs()
     assert on["vad_filter"] is True
-    assert on["vad_parameters"]["threshold"] == 0.4
+    assert on["vad_parameters"]["threshold"] == 0.25
     off = AsrOptions(vad_enabled=False).transcribe_kwargs()
     assert off["vad_filter"] is False
     assert "vad_parameters" not in off
