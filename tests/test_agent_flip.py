@@ -1,0 +1,288 @@
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+import pytest
+from fastapi.testclient import TestClient
+from mcp.client import Client
+from mcp.types import Implementation
+from typer.testing import CliRunner
+
+from actors import HOST_AGENT, HTTP_AGENT, NAMED_AGENT
+from podcast_mcp.cli.main import app as cli_app
+from podcast_mcp.gui.server import create_app
+from podcast_mcp.mcp import server as mcp_server
+from podcast_mcp.models import Clip, MediaAsset, Track, load_project, save_project
+from podcast_mcp.models.actor import acting_as, without_actor
+from podcast_mcp.services.document_sync import (
+    DocumentCommand,
+    DocumentSyncService,
+    HeldForHost,
+    submit_host_command_result,
+)
+from podcast_mcp.services.document_sync.payloads import validate_payload
+
+CLAUDE = Implementation(name="claude-code", version="1")
+
+
+@pytest.fixture
+def project(minimal_project: Path) -> Path:
+    loaded = load_project(minimal_project)
+    loaded.tracks = [Track(id="host", label="host", media=MediaAsset(path="raw/host.wav"))]
+    loaded.clips = [
+        Clip(id="c1", track_id="host", source_start=0, source_end=5, timeline_start=0),
+        Clip(id="c2", track_id="host", source_start=5, source_end=10, timeline_start=5),
+    ]
+    save_project(loaded)
+    return minimal_project
+
+
+@pytest.fixture
+def as_agent() -> Iterator[None]:
+    with acting_as(NAMED_AGENT):
+        yield
+
+
+def _command(command_type: str, command_id: str | None = None, **payload: Any) -> DocumentCommand:
+    extra = {"command_id": command_id} if command_id else {}
+    return DocumentCommand(
+        type=command_type,  # type: ignore[arg-type]
+        payload=dict(validate_payload(command_type, payload)),
+        client_id="agent",
+        client_seq=None,
+        role="agent",
+        **extra,
+    )
+
+
+def _starts(path: Path) -> dict[str, float]:
+    return {c.id: c.timeline_start for c in load_project(path).clips}
+
+
+def _journal(path: Path) -> list[str]:
+    return [r["type"] for r in DocumentSyncService.open(path).store.commands_after(0)]
+
+
+def test_review_required_false_from_agent_still_pends(project: Path, as_agent: None) -> None:
+    clips = load_project(project).clips
+    submit_host_command_result(
+        str(project),
+        "StageTimeRangeCut",
+        {"track_id": "host", "start": 1.0, "end": 1.5, "review_required": False},
+    )
+    (edit,) = load_project(project).edit_decisions
+    assert (edit.review_required, edit.applied, edit.author) == (True, False, "agent:test")
+    assert load_project(project).clips == clips
+
+
+def test_a_host_person_keeps_the_review_choice(project: Path) -> None:
+    submit_host_command_result(
+        str(project),
+        "StageTimeRangeCut",
+        {"track_id": "host", "start": 1.0, "end": 1.5, "review_required": False},
+    )
+    edits = load_project(project).edit_decisions
+    assert all(e.author is None for e in edits)
+
+
+@pytest.mark.parametrize("command_type", ["ApproveEdits", "ApplySuggestedActions"])
+def test_agent_cannot_approve(project: Path, as_agent: None, command_type: str) -> None:
+    submit_host_command_result(
+        str(project), "StageTimeRangeCut", {"track_id": "host", "start": 1.0, "end": 1.5}
+    )
+    (edit,) = load_project(project).edit_decisions
+    rows = _journal(project)
+    with pytest.raises(PermissionError) as raised:
+        submit_host_command_result(str(project), command_type, {"ids": [edit.id]})
+    assert raised.value.code == "actor_not_permitted"
+    assert _journal(project) == rows
+    assert [e.id for e in load_project(project).edit_decisions] == [edit.id]
+
+
+def test_an_agent_naming_a_held_id_in_an_approve_is_refused_loudly(
+    project: Path, as_agent: None
+) -> None:
+    with pytest.raises(HeldForHost) as held:
+        submit_host_command_result(
+            str(project),
+            "MoveClips",
+            {"clips": [{"clip_id": "c1", "timeline_start": 2.0, "track_id": "host"}]},
+        )
+    (held_id,) = held.value.envelope["proposal_ids"]
+    with pytest.raises(PermissionError) as raised:
+        submit_host_command_result(str(project), "ApproveEdits", {"ids": [held_id]})
+    assert raised.value.code == "actor_not_permitted"
+    assert [e.id for e in load_project(project).edit_decisions] == [held_id]
+    assert _starts(project)["c1"] == 0.0
+
+
+def test_a_held_call_raises_the_envelope_and_changes_nothing_else(
+    project: Path, as_agent: None
+) -> None:
+    before = _starts(project)
+    with pytest.raises(HeldForHost) as held:
+        submit_host_command_result(
+            str(project),
+            "MoveClips",
+            {"clips": [{"clip_id": "c1", "timeline_start": 2.0, "track_id": "host"}]},
+        )
+    envelope = held.value.envelope
+    assert envelope["status"] == "pending_host_approval"
+    assert len(envelope["proposal_ids"]) == 1
+    assert "Nothing changed" in envelope["message"]
+    assert _starts(project) == before
+    (item,) = load_project(project).edit_decisions
+    assert (item.type.value, item.author) == ("command", "agent:test")
+
+
+def test_the_same_hold_on_a_new_command_id_adds_no_second_item(
+    project: Path, as_agent: None
+) -> None:
+    svc = DocumentSyncService.open(project)
+    payload = {"clips": [{"clip_id": "c1", "timeline_start": 2.0, "track_id": "host"}]}
+    first = svc.submit(_command("MoveClips", "move-1", **payload), actor=NAMED_AGENT)
+    again = svc.submit(_command("MoveClips", "move-2", **payload), actor=NAMED_AGENT)
+    assert first["outcome"] == again["outcome"] == "held"
+    assert first["proposal_ids"] == again["proposal_ids"]
+    assert len(load_project(project).edit_decisions) == 1
+    other = svc.submit(
+        _command(
+            "MoveClips",
+            "move-3",
+            clips=[{"clip_id": "c1", "timeline_start": 3.0, "track_id": "host"}],
+        ),
+        actor=NAMED_AGENT,
+    )
+    assert other["proposal_ids"] != first["proposal_ids"]
+    assert len(load_project(project).edit_decisions) == 2
+
+
+@pytest.mark.parametrize(
+    ("command_type", "payload"),
+    [
+        ("EditSelectedRange", {}),
+        ("DeleteClip", {"clip_ids": ["c1"]}),
+    ],
+)
+def test_an_agent_override_of_the_audio_checks_is_refused_on_a_proposal(
+    project: Path, as_agent: None, command_type: str, payload: dict[str, Any]
+) -> None:
+    command = DocumentCommand(
+        type=command_type,  # type: ignore[arg-type]
+        payload={**payload, "override_audio_checks": True},
+        client_id="agent",
+        client_seq=None,
+        role="agent",
+    )
+    rows = _journal(project)
+    with pytest.raises(PermissionError) as raised:
+        DocumentSyncService.open(project).submit(command, actor=NAMED_AGENT)
+    assert raised.value.code == "actor_not_permitted"
+    assert _journal(project) == rows
+
+
+def test_an_agent_cannot_withdraw_a_proposal_another_agent_made(project: Path) -> None:
+    with acting_as(NAMED_AGENT):
+        submit_host_command_result(
+            str(project), "StageTimeRangeCut", {"track_id": "host", "start": 1.0, "end": 1.5}
+        )
+    (edit,) = load_project(project).edit_decisions
+    with acting_as(HOST_AGENT), pytest.raises(PermissionError) as unnamed:
+        submit_host_command_result(str(project), "RejectEdits", {"ids": [edit.id]})
+    assert unnamed.value.code == "actor_not_permitted"
+    with acting_as(HTTP_AGENT), pytest.raises(PermissionError):
+        submit_host_command_result(str(project), "RejectEdits", {"ids": [edit.id]})
+    with acting_as(NAMED_AGENT):
+        submit_host_command_result(str(project), "RejectEdits", {"ids": [edit.id]})
+    assert load_project(project).edit_decisions == []
+
+
+def _tool_payload(result: Any) -> dict[str, Any]:
+    return json.loads(result.content[0].text)
+
+
+@pytest.mark.asyncio
+async def test_move_clips_over_mcp_waits_for_a_studio_approve(project: Path) -> None:
+    before = _starts(project)
+    with without_actor():
+        async with Client(mcp_server.mcp, client_info=CLAUDE) as client:
+            reply = await client.call_tool(
+                "move_clips_tool",
+                {
+                    "project_path": str(project),
+                    "clips": [{"clip_id": "c1", "timeline_start": 2.0, "track_id": "host"}],
+                },
+            )
+    assert reply.is_error is not True
+    envelope = _tool_payload(reply)
+    assert envelope["status"] == "pending_host_approval"
+    assert reply.structured_content == {"result": reply.content[0].text}
+    assert _starts(project) == before
+    (held_id,) = envelope["proposal_ids"]
+    assert [e.id for e in load_project(project).edit_decisions] == [held_id]
+
+    url = f"/api/document/command?path={quote(str(project))}"
+    with TestClient(create_app()) as studio:
+        approved = studio.post(
+            url,
+            json={
+                "type": "ApproveEdits",
+                "payload": {"ids": [held_id]},
+                "client_id": "studio-tab",
+                "client_seq": 1,
+            },
+        )
+    assert approved.status_code == 200, approved.text
+    assert _starts(project)["c1"] == 2.0
+    assert load_project(project).edit_decisions == []
+    assert load_project(project).history.entries[-1].author == "agent:claude-code"
+
+
+@pytest.mark.asyncio
+async def test_a_retried_held_mcp_call_returns_the_same_envelope(project: Path) -> None:
+    arguments = {
+        "project_path": str(project),
+        "clips": [{"clip_id": "c1", "timeline_start": 2.0, "track_id": "host"}],
+    }
+    with without_actor():
+        async with Client(mcp_server.mcp, client_info=CLAUDE) as client:
+            first = _tool_payload(await client.call_tool("move_clips_tool", arguments))
+            second = _tool_payload(await client.call_tool("move_clips_tool", arguments))
+    assert first["proposal_ids"] == second["proposal_ids"]
+    assert len(load_project(project).edit_decisions) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_mcp_server_no_longer_offers_the_decide_tools_or_review_flags(
+    project: Path,
+) -> None:
+    with without_actor():
+        async with Client(mcp_server.mcp, client_info=CLAUDE) as client:
+            tools = {t.name: t for t in (await client.list_tools()).tools}
+    assert "approve_edits_tool" not in tools
+    assert "apply_suggested_actions_tool" not in tools
+    assert "reject_edits_tool" in tools
+    for tool in tools.values():
+        properties = tool.input_schema.get("properties", {})
+        if tool.name == "list_edit_decisions_tool":
+            continue
+        assert "review_required" not in properties, tool.name
+        assert "structural_mode" not in properties, tool.name
+
+
+def test_a_cli_agent_gets_the_held_line_and_exit_zero(project: Path) -> None:
+    payload = json.dumps({"clips": [{"clip_id": "c1", "timeline_start": 2.0, "track_id": "host"}]})
+    result = CliRunner().invoke(
+        cli_app,
+        ["doc", "submit", "MoveClips", "--project", str(project), "--payload", payload],
+        env={"PODCAST_NO_STUDIO_HANDOFF": "1", "PODCAST_ACTOR": "agent:cursor"},
+    )
+    assert result.exit_code == 0, result.output
+    assert result.output.startswith("Held for host review:")
+    assert _starts(project)["c1"] == 0.0
+    (item,) = load_project(project).edit_decisions
+    assert item.author == "agent:cursor"

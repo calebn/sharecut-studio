@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+import host_review
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits import cut_application
 from podcast_mcp.edits.chapters import add_chapter
@@ -662,7 +663,7 @@ def test_approve_edits_tool_cli_and_unreported_mode_carry_dropped_chapters(tmp_p
         _marks((10.0, "Intro"), (30.1, "Keep")),
         decisions=[cut("c1", 10.6, 30.0, gap=None), _pending_add_chapter("a1", 2.0, "Intro")],
     )
-    reply = json.loads(mcp_server.approve_edits_tool(str(ws_mcp.path), ["c1", "a1"]))
+    reply = json.loads(host_review.approve_edits_tool(str(ws_mcp.path), ["c1", "a1"]))
     assert reply["approved_count"] == 2
     assert reply["dropped_chapter_titles"] == ["Intro"]
 
@@ -720,14 +721,14 @@ def test_apply_suggested_actions_and_revise_report_dropped_chapters_without_mask
         decisions=[c1, c2],
     )
     first = json.loads(
-        mcp_server.apply_suggested_actions_tool(str(ws.path), overrides={"c2": "leave"})
+        host_review.apply_suggested_actions_tool(str(ws.path), overrides={"c2": "leave"})
     )
     assert first["dropped_chapter_titles"] == ["Ad"]
     assert first["summary"] == 'Applied 1 leave, 1 cut. Removed chapter: "Ad".'
 
     # Revising to restore the first "Ad" while cutting the second "Ad" must still report "Ad".
     revised = json.loads(
-        mcp_server.apply_suggested_actions_tool(
+        host_review.apply_suggested_actions_tool(
             str(ws.path), overrides={"c1": "leave", "c2": "cut"}, revise=True
         )
     )
@@ -735,7 +736,7 @@ def test_apply_suggested_actions_and_revise_report_dropped_chapters_without_mask
     assert revised["summary"] == 'Applied 1 leave, 1 cut. Removed chapter: "Ad".'
 
     kept = json.loads(
-        mcp_server.apply_suggested_actions_tool(
+        host_review.apply_suggested_actions_tool(
             str(ws.path), overrides={"c1": "leave", "c2": "leave"}, revise=True
         )
     )

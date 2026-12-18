@@ -39,8 +39,6 @@ _HOST_EDIT_TOOLS: frozenset[str] = frozenset(
         "apply_ducking_tool",
         "apply_edit_plan_tool",
         "apply_edits",
-        "apply_suggested_actions_tool",
-        "approve_edits_tool",
         "audition_context_tool",
         "build_edit_context",
         "cut_text_match_tool",
@@ -155,8 +153,6 @@ _HOST_REVIEW_TOOLS: frozenset[str] = frozenset(
         "play_pending_preview_tool",
         "play_transcript_query_tool",
         # Pending review triage and transcript read
-        "apply_suggested_actions_tool",
-        "approve_edits_tool",
         "build_edit_context",
         "get_transcript",
         "list_edit_decisions_tool",

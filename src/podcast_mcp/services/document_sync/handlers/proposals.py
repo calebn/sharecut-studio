@@ -21,6 +21,26 @@ def propose_command(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any
     command_type = str(p["command_type"])
     held = dict(validate_payload(command_type, p.get("payload")))
     summary = COMMANDS[command_type].describe(held)
+    twin = next(
+        (
+            e
+            for e in ws.project.edit_decisions
+            if e.command_proposal is not None
+            and e.author == author
+            and e.command_proposal.command_type == command_type
+            and e.command_proposal.payload == held
+        ),
+        None,
+    )
+    if twin is not None:
+        return {
+            "decision_id": twin.id,
+            "operation": "propose_command",
+            "status": "held",
+            "pending": True,
+            "summary": twin.reason,
+            "unchanged": True,
+        }
     decision = EditService(ws).propose_command(
         command_type=command_type,
         payload=held,

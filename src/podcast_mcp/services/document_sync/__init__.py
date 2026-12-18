@@ -51,6 +51,7 @@ if TYPE_CHECKING:
         document_command_schema,
         submit_generic_document_command,
     )
+    from podcast_mcp.services.document_sync.held import HeldForHost, held_cause
     from podcast_mcp.services.document_sync.host_submit import (
         host_command_result,
         submit_guest_comment_command,
@@ -210,6 +211,7 @@ __all__ = [
     "GuestDocumentState",
     "GuestDocumentSubmitReply",
     "HeldEditSummary",
+    "HeldForHost",
     "InsertedUtterance",
     "ListDelta",
     "ProposePendingOpResult",
@@ -256,6 +258,7 @@ __all__ = [
     "file_certificate",
     "guest_actor",
     "gui_named_types",
+    "held_cause",
     "host_actor_for_role",
     "host_command_result",
     "host_document_event",
@@ -381,6 +384,8 @@ _MODULE_BY_NAME = {
     "edit_surface_commands": "registry",
     "gui_named_types": "registry",
     "file_certificate": "snapshot_cache",
+    "HeldForHost": "held",
+    "held_cause": "held",
     "host_command_result": "host_submit",
     "host_document_event": "service",
     "list_delta": "projection_delta",

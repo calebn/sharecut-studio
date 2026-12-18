@@ -247,7 +247,7 @@ def test_cli_apply_suggested_all_with_one_pending_unsure_cut_holds_it(tmp_path):
 
 
 def test_mcp_apply_suggested_all_holds_unsure_cuts(tmp_path):
-    from podcast_mcp.mcp.tools.edits import apply_suggested_actions_tool
+    from host_review import apply_suggested_actions_tool
 
     ws = _open(tmp_path)
     out = json.loads(apply_suggested_actions_tool(str(ws.path)))
@@ -257,7 +257,7 @@ def test_mcp_apply_suggested_all_holds_unsure_cuts(tmp_path):
 
 
 def test_mcp_apply_suggested_one_id_cuts_and_several_ids_hold(tmp_path):
-    from podcast_mcp.mcp.tools.edits import apply_suggested_actions_tool
+    from host_review import apply_suggested_actions_tool
 
     ws = _open(tmp_path)
     one = json.loads(apply_suggested_actions_tool(str(ws.path), ids=["uncle"]))
@@ -268,7 +268,7 @@ def test_mcp_apply_suggested_one_id_cuts_and_several_ids_hold(tmp_path):
 
 
 def test_the_tool_description_says_what_is_held_and_how_to_cut_one():
-    from podcast_mcp.mcp.tools.edits import apply_suggested_actions_tool
+    from host_review import apply_suggested_actions_tool
 
     doc = apply_suggested_actions_tool.__doc__ or ""
     assert "analysis.unsure_word_confidence" in doc and "held_unsure" in doc

@@ -33,7 +33,6 @@ TOOL_TIMEBASE: dict[str, TimebaseKind] = {
     "inspect_clip_bleed_tool": "na",
     "camera_frame_tool": "timeline",
     "restore_clip_bleed_tool": "source",
-    "apply_suggested_actions_tool": "na",
     "triage_review_queue_tool": "na",
     "resolve_triage_item_tool": "na",
     "move_segment_tool": "timeline",

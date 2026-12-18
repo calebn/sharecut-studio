@@ -18,6 +18,7 @@ from podcast_mcp.edits.source_removals import guest_hold_reason, plain_label
 from podcast_mcp.models.history import StepOwners
 from podcast_mcp.services.document_sync import service_results as sr
 from podcast_mcp.services.document_sync.commands import DocumentCommand
+from podcast_mcp.services.document_sync.held import held_reply_facts
 from podcast_mcp.services.session_sync import JournalCommandRow
 
 
@@ -257,6 +258,7 @@ def build_applied_reply(
     """Build the host or guest reply for a newly applied and journaled command."""
     confirmation = result_payload.get("needs_confirmation")
     asks: dict[str, Any] = {"needs_confirmation": confirmation} if confirmation is not None else {}
+    asks.update(held_reply_facts(result_payload))
     asks.update(_restore_conflicts(command, result_payload, audience))
     asks.update(_review_reply_facts(command.type, result_payload, audience))
     asks.update(_split_reply_facts(command.type, result_payload, command.payload.get("track_ids")))

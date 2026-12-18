@@ -9,15 +9,13 @@ surface (DAW, transcript, guest MCP); only the host's own agents are told apart 
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
-from contextvars import ContextVar
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
 from podcast_mcp.edits.edit_reasons import GUEST_SUGGEST_REASON
-from podcast_mcp.models.actor import Guest, HostAgent, HostPerson, Intent, SubmitActor, author_of
+from podcast_mcp.models.actor import Guest, HostPerson, Intent, SubmitActor, author_of
 from podcast_mcp.models.agent_policy import ActorClass, Verdict
 from podcast_mcp.services.document_sync.actor import actor_class, audit_author
 from podcast_mcp.services.document_sync.actor_policy import verdict
@@ -77,18 +75,6 @@ class Gate:
 
 
 HOST_GATE = Gate("host_person", Verdict.ALLOW, None, None, None)
-HOST_AGENT_GATE_ROW: ActorClass = "host_person"
-
-_agent_row: ContextVar[ActorClass | None] = ContextVar("agent_gate_row", default=None)
-
-
-@contextmanager
-def agent_reads_its_own_column() -> Iterator[None]:
-    token = _agent_row.set("host_agent")
-    try:
-        yield
-    finally:
-        _agent_row.reset(token)
 
 
 def open_gate(
@@ -112,11 +98,7 @@ def open_gate(
         found = authorize_document_command(actor.capabilities, command_type)
         row = actor_class(actor)
     else:
-        row = (
-            _agent_row.get() or HOST_AGENT_GATE_ROW
-            if isinstance(actor, HostAgent)
-            else actor_class(actor)
-        )
+        row = actor_class(actor)
         found = verdict(row, command_type)
         if found is Verdict.REFUSE:
             raise CodedPermissionError(
@@ -139,7 +121,7 @@ def structural_mode(gate: Gate) -> StructuralMutationMode:
 
 
 def range_mode(gate: Gate) -> StructuralMutationMode:
-    if not gate.guest and gate.intent is None:
+    if gate.verdict is Verdict.PROPOSE or (not gate.guest and gate.intent is None):
         return StructuralMutationMode.PROPOSE
     return structural_mode(gate)
 
@@ -167,18 +149,6 @@ def refuse_not_own(gate: Gate) -> None:
         else "this actor may change only its own items",
         code="share_capability_required" if gate.guest else "actor_not_permitted",
     )
-
-
-def authorize_own(gate: Gate, edit_author: str | None) -> None:
-    if gate.verdict is Verdict.ALLOW_OWN and (
-        gate.edit_author is None or edit_author != gate.edit_author
-    ):
-        refuse_not_own(gate)
-
-
-def refuse_unchecked_own(gate: Gate, command_type: str) -> None:
-    if gate.verdict is Verdict.ALLOW_OWN and command_type != "UpdatePendingEdit":
-        refuse_not_own(gate)
 
 
 def range_reason(gate: Gate, mode: StructuralMutationMode) -> str:

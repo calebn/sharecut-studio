@@ -7,10 +7,10 @@ import json
 import pytest
 
 from actors import CLI_PERSON, HOST_AGENT, guest_actor
+from host_review import approve_edits_tool
 from pause_policy_public_helpers import workspace
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
-from podcast_mcp.mcp.tools.edits import approve_edits_tool
 from podcast_mcp.mcp.tools.timeline import ripple_delete_text_tool
 from podcast_mcp.models import TranscriptWord, load_project, save_project
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role

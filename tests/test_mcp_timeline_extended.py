@@ -231,8 +231,12 @@ def test_mcp_timeline_effects_and_chapters(tmp_path, sample_wav):
     unknown = next(item for item in listed["effects"] if item["effect"] == "volume")
     assert unknown["supported"] is False
     assert "will not be rendered" in unknown["warning"]
-    ch = json.loads(mcp_timeline.add_chapter_tool(path, 0.0, "Intro", review_required=False))
-    assert ch["title"] == "Intro"
+    ch = json.loads(mcp_timeline.add_chapter_tool(path, 0.0, "Intro"))
+    assert ch["pending"] is True
+    assert ch["chapter"]["title"] == "Intro"
+    from podcast_mcp.services.document_sync import submit_host_command_result
+
+    submit_host_command_result(path, "AddChapter", {"time": 0.0, "title": "Intro"})
     chapters = json.loads(mcp_timeline.list_chapters_tool(path))
     assert len(chapters) >= 1
     removed = json.loads(mcp_timeline.remove_chapter_tool(path, "Intro"))
