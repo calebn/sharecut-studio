@@ -221,17 +221,19 @@ one lead source and their offsets (timeline minus source time) differ by 1 µs o
 less. The pad itself never maps: a clip whose source is a room-tone bed is skipped.
 A pad cut from the lane's own quiet audio is an ordinary clip, so it reads as a
 seam (rule 2). In rule 3 the held frame is the last mapped instant before the
-hole, and the 0.5 s limit is inclusive. The frame that contains a seam shows the
-picture after the seam. A muted track, mute region or `mute` edit changes no time,
-so the Program and the picture stay as they were.
+hole, and the 0.5 s limit is inclusive. A seam switches the picture on the first
+output frame whose middle is at or after it (D-video-piece-sampling). A muted
+track, mute region or `mute` edit changes no time, so the Program and the
+picture stay as they were.
 
-### Decision: Cuts stay sample-exact and the picture is sampled by PTS
+### Superseded decision: Cuts stay sample-exact and the picture is sampled by PTS
 
 <!-- decision
 id: D-video-sample-exact-cuts
-status: accepted
+status: superseded
 date: 2026-12-18
 decided-by: calebn
+superseded-by: D-video-piece-sampling
 evidence:
 - #6027 and #6026, the video editing epic (owner go, 2026-12-18)
 enforced-by:
@@ -251,13 +253,14 @@ camera. Variable-frame-rate sources need no special case, because sampling reads
 PTS, not frame numbers. Output frame times are exact rationals, so 24000/1001 does
 not drift.
 
-### Proposed decision: The picture is sampled on each piece's own grid
+### Decision: The picture is sampled on each piece's own grid
 
 <!-- decision
 id: D-video-piece-sampling
-status: proposed
+status: accepted
 date: 2026-12-18
 decided-by: calebn
+supersedes: D-video-sample-exact-cuts
 evidence:
 - #6031 render plan design and #6038 re-export target: a 1-word cut re-renders at most the 2 pieces beside it
 - Measured on 12 projects x 19 later pieces: under the rule above, 44 to 75 percent of pieces after a sample-exact cut show different source frames (30, 29.97, 25 and 60 to 30 fps); anchored to the piece's in-point, none do
@@ -274,11 +277,9 @@ enforced-by:
 - docs-sync: decision-video
 -->
 
-This block would supersede D-video-sample-exact-cuts once it is accepted. PLAN.md
-15.1 and 15.2 (decided 12-18) set this rule and the plan owner accepted it. The
-block stays proposed because superseding an accepted decision needs calebn's
-approval, which is requested separately; the verdicts below are already the
-text of the block.
+This block supersedes D-video-sample-exact-cuts. Caleb approved the replacement
+on 2026-12-18 (decision card, "Approve the new rule"); PLAN.md 15.1 and 15.2
+set the rule and its verdicts, which are the text below.
 The old rule sampled every output frame on one global grid. A cut that removes
 less than a whole frame moves every later shot to a new phase on that grid, so
 about half of the later pieces would show different source frames and every
