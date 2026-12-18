@@ -1,0 +1,170 @@
+{
+  "sources": [],
+  "timeline": {
+    "duration_sec": 1.0,
+    "tracks": [
+      {
+        "id": "host",
+        "label": "host",
+        "role": "dialogue",
+        "speaker": "host",
+        "media": {
+          "path": "raw/host.wav",
+          "duration_sec": 1.0,
+          "sample_rate": 16000,
+          "channels": 1
+        },
+        "room_tone": null,
+        "room_tone_origin": null,
+        "gate_fill": null,
+        "gain_db": 0.0,
+        "balance_basis": null,
+        "fader_db": 0.0,
+        "muted": false,
+        "proxy": null,
+        "timeline_empty": false
+      },
+      {
+        "id": "guest",
+        "label": "guest",
+        "role": "dialogue",
+        "speaker": "guest",
+        "media": {
+          "path": "raw/guest.wav",
+          "duration_sec": 1.0,
+          "sample_rate": 16000,
+          "channels": 1
+        },
+        "room_tone": null,
+        "room_tone_origin": null,
+        "gate_fill": null,
+        "gain_db": 0.0,
+        "balance_basis": null,
+        "fader_db": 0.0,
+        "muted": false,
+        "proxy": null,
+        "timeline_empty": false
+      }
+    ],
+    "clips": [
+      {
+        "id": "clip_7b84fb5e",
+        "track_id": "host",
+        "source_start": 0.0,
+        "source_end": 1.0,
+        "timeline_start": 0.0,
+        "source_id": null,
+        "fade_in_ms": 0,
+        "fade_out_ms": 0,
+        "join_in_mode": "fade",
+        "mute_regions": []
+      },
+      {
+        "id": "clip_edebf7ce",
+        "track_id": "guest",
+        "source_start": 0.0,
+        "source_end": 1.0,
+        "timeline_start": 0.0,
+        "source_id": null,
+        "fade_in_ms": 0,
+        "fade_out_ms": 0,
+        "join_in_mode": "fade",
+        "mute_regions": []
+      }
+    ]
+  },
+  "editorial": {
+    "edit_decisions": [
+      {
+        "id": "cut_d6edc1fd",
+        "track_id": "host",
+        "type": "remove",
+        "start": 0.2,
+        "end": 0.4,
+        "crossfade_ms": 10,
+        "reason": "nl:range",
+        "author": null,
+        "review_required": false,
+        "applied": false,
+        "cut_confidence": 1.0,
+        "boundary_mode": "vocal_transcript_guided",
+        "replace_gap_sec": null,
+        "next_burst_sec": null,
+        "scope": "session",
+        "cut_speech": null,
+        "track_ids": null,
+        "timebase": "source",
+        "source_id": null,
+        "source_timeline_span": null,
+        "exact_range": null,
+        "proposal_origin": "programmatic",
+        "boundary_intent": "programmatic",
+        "bound_pad": null,
+        "chapter_proposal": null,
+        "ducking_proposal": null,
+        "envelope_proposal": null
+      },
+      {
+        "id": "cut_96d7941d",
+        "track_id": "guest",
+        "type": "remove",
+        "start": 0.5,
+        "end": 0.7,
+        "crossfade_ms": 10,
+        "reason": "nl:range",
+        "author": null,
+        "review_required": false,
+        "applied": false,
+        "cut_confidence": 1.0,
+        "boundary_mode": "vocal_transcript_guided",
+        "replace_gap_sec": null,
+        "next_burst_sec": null,
+        "scope": "session",
+        "cut_speech": null,
+        "track_ids": null,
+        "timebase": "source",
+        "source_id": null,
+        "source_timeline_span": null,
+        "exact_range": null,
+        "proposal_origin": "programmatic",
+        "boundary_intent": "programmatic",
+        "bound_pad": null,
+        "chapter_proposal": null,
+        "ducking_proposal": null,
+        "envelope_proposal": null
+      }
+    ],
+    "edit_log": [],
+    "chapters": [],
+    "sound_actions": [],
+    "speaker_splits": [],
+    "record_sessions": [],
+    "session_suggestions": []
+  },
+  "transcripts": {
+    "per_track": [],
+    "combined": null
+  },
+  "mix": {
+    "processing_chains": [],
+    "automation_envelopes": []
+  },
+  "social": {
+    "clip_candidates": []
+  },
+  "feed": {
+    "show_id": null,
+    "guid": null,
+    "first_exported_at": null,
+    "pins": {}
+  },
+  "review": {
+    "comments": [],
+    "versions": [],
+    "active_version_id": null
+  },
+  "render_last_completed_step": null,
+  "meta": {
+    "name": "a0-miniature"
+  }
+}

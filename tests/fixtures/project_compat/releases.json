@@ -19,6 +19,25 @@
       "id": "v0-1-2",
       "project_version": "2.0",
       "source_commit": "0a44917daef2ad8040482e4ad84d3369365523b6"
+    },
+    {
+      "build": "develop checkout 1c82e92f2760adf44b4cdfaf299c6d1589ecdfba, format 2.20, not a product release",
+      "captured_at": "2026-12-18T14:19:12Z",
+      "files": {
+        "episode.sharecut": "c85071adabd5657756e6c1202068a898317bcb462d3b7fa03664b91398abb3b1",
+        "history/index.json": "f6835be1d637af4b9be640c3b3b5c1985094423c352baeb156461a6921da8b63",
+        "history/snapshots/36b0df156bcc.json": "4c1a2dbc6926f119c16654af9b396b19fc98a47b56b3577714f59104797fefba",
+        "history/snapshots/514d6733ceb4.json": "1610767ab1e4c3064fca215958c68bbdeb1e49bccad2c0bd6bdd3a41a027c76f",
+        "history/snapshots/6c710f3476c6.json": "60127d04bdef094c3be4c743c8171520238d2d9afc93c4854b366140937951b4",
+        "history/snapshots/6dbb4635451d.json": "e31bea0e7b0f3503b7326804046a124ae00d755fed40733550934b26b71a9e99",
+        "history/snapshots/a34d65303896.json": "c478b1efa81cd7ee5d88b48a1e7c1107210de8e12241a0f61a814e61123899a4",
+        "raw/guest.wav": "0a876636958a9f9eee2ca82bc8d25dd6f358be70cf90cb706317bef46f91fc84",
+        "raw/host.wav": "8b5617784c9cc595a52c9f2acc8ed7dbed319892f0378f8edee2772b0ebc3de7",
+        "shape.lock.json": "3586a6e2040f48a514cd70fb92ac7da03e712ef1ca5fcdb956ecde649cafe813"
+      },
+      "id": "develop-2-20",
+      "project_version": "2.20",
+      "source_commit": "1c82e92f2760adf44b4cdfaf299c6d1589ecdfba"
     }
   ]
 }
