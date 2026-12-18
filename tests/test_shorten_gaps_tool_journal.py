@@ -28,6 +28,8 @@ from test_shorten_gaps_tool_pin import (
     _config as _config,
 )
 
+pytestmark = pytest.mark.usefixtures("mcp_acts_as_host")
+
 _MANY_PAUSES = ([(float(i), i + 0.2) for i in range(6)], [(5.5, 5.6)])
 
 

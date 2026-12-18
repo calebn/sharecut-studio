@@ -97,3 +97,22 @@ def approve_edits_tool(*args: Any, **kwargs: Any) -> str:
 def apply_suggested_actions_tool(*args: Any, **kwargs: Any) -> str:
     with acting_as(HOST_PERSON):
         return _apply_suggested(*args, **kwargs)
+
+
+def apply_edit_plan_tool(
+    project_path: str,
+    edits: list[dict[str, Any]],
+    review_required: bool = True,
+    use_inaudible_opt: bool | None = None,
+) -> str:
+    return to_json(
+        submit_host_command_result(
+            project_path,
+            "ApplyEditPlan",
+            {
+                "edits": edits,
+                "review_required": review_required,
+                "use_inaudible_opt": use_inaudible_opt,
+            },
+        )
+    )
