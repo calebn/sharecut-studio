@@ -343,7 +343,7 @@ sets all stay under **40 tools** (`contracts/capabilities.manifest.json` →
 | ------- | ---------- | ------------ | ----- |
 | `edit` | 37 | 24 | Dialogue & timeline editing, NL cuts, pending edit reject (an agent's own only), preview audio, host-only undo/redo |
 | `transcript` | 40 | 19 | ASR transcription, reconcile, precorrect, refine, speaker attribution, transcript exports |
-| `review` | 39 | 17 | Review shares & versions, timeline comments/actions, audition play, Studio session sync |
+| `review` | 38 | 20 | Review shares & versions, timeline comments/actions, audition play, Studio session sync |
 | `pipeline` | 39 | 21 | Pipeline config/analyze/run, ingest/align, cleanup/FX, debleed, room tone, render/export |
 | `full` *(default)* | All | All allowed | Unfiltered server tool list |
 

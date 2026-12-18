@@ -575,6 +575,25 @@ def _mcp_profile_errors(data: dict[str, Any], live_mcp: set[str]) -> list[str]:
                 errors.append(
                     f"mcp_profiles.{name} remote count {len(spec.remote_tools)} > {MCP_PROFILE_TOOL_CAP}"
                 )
+    errors.extend(_mcp_setup_table_errors())
+    return errors
+
+
+def _mcp_setup_table_errors() -> list[str]:
+    from podcast_mcp.util.mcp_profiles import MCP_PROFILES
+
+    text = (ROOT / "docs" / "mcp-setup.md").read_text(encoding="utf-8")
+    rows = {
+        m[1]: (int(m[2]), int(m[3]))
+        for m in re.finditer(r"^\| `(\w+)` \| (\d+) \| (\d+) \|", text, re.M)
+    }
+    errors: list[str] = []
+    for name, spec in MCP_PROFILES.items():
+        if spec.host_tools is None or spec.remote_tools is None:
+            continue
+        live = (len(spec.host_tools), len(spec.remote_tools))
+        if rows.get(name) != live:
+            errors.append(f"docs/mcp-setup.md profile row {name}={rows.get(name)} != live {live}")
     return errors
 
 
