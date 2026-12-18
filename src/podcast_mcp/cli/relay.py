@@ -160,8 +160,10 @@ def bucket_check_cmd(
     """
     store, share_origin = _bucket_and_origin(config, origin)
     creds = _admin_credentials(config, admin_config, prompt=False)
-    admin_client = make_admin_client(store, creds) if creds is not None else None
+    admin_client = None
     try:
+        if creds is not None:
+            admin_client = make_admin_client(store, creds)
         if admin_client is not None:
             ok = check_bucket_cors(admin_client, store.bucket, share_origin)
             how = "bucket CORS rules"
@@ -218,8 +220,8 @@ def bucket_setup_cmd(
             "secret_access_key. See docs/host-online-relay.md, Object-store bucket setup.",
             2,
         )
-    admin_client = make_admin_client(store, creds)
     try:
+        admin_client = make_admin_client(store, creds)
         result = setup_bucket_cors(admin_client, store.bucket, share_origin, dry_run=dry_run)
     except BucketSetupError as exc:
         raise _fail(str(exc)) from exc
