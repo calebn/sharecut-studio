@@ -18,7 +18,7 @@ pytestmark = pytest.mark.refine_gate
 
 def _hold_and_approve(path: str, command_type: str, **payload: Any) -> list[EditDecision]:
     svc = DocumentSyncService.open(path)
-    svc.hold_for_test(
+    svc.submit(
         DocumentCommand(
             type=command_type,  # type: ignore[arg-type]
             payload=dict(validate_payload(command_type, payload)),
@@ -26,7 +26,7 @@ def _hold_and_approve(path: str, command_type: str, **payload: Any) -> list[Edit
             client_seq=None,
             role="agent",
         ),
-        HOST_AGENT,
+        actor=HOST_AGENT,
     )
     (item,) = [e for e in svc.ws.project.edit_decisions if e.command_proposal is not None]
     known = {e.id for e in svc.ws.project.edit_decisions}

@@ -24,7 +24,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from actors import HOST_AGENT, HOST_PERSON
+from actors import HOST_PERSON
 from podcast_mcp.config.defaults import repo_root
 from podcast_mcp.config.runtime import forget_non_enrolling_relays
 from podcast_mcp.engines import timeline_render
@@ -197,8 +197,8 @@ def _private_windows_test_directory(tmp_path: Path) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _ambient_host_agent() -> Iterator[None]:
-    with acting_as(HOST_AGENT):
+def _ambient_host_person() -> Iterator[None]:
+    with acting_as(HOST_PERSON):
         yield
 
 

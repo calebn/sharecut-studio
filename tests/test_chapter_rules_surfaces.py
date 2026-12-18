@@ -12,10 +12,10 @@ from fastapi.testclient import TestClient
 from mcp.client import Client
 from typer.testing import CliRunner
 
+import host_review
 from podcast_mcp.cli.main import app
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp import server as mcp_server
-from podcast_mcp.mcp.tools import edits as mcp_edits
 from podcast_mcp.mcp.tools import timeline as mcp_timeline
 from podcast_mcp.models import (
     ChapterMarker,
@@ -488,7 +488,7 @@ def test_approving_a_proposal_whose_second_was_taken_holds_it_out(tmp_path: Path
     second = json.loads(mcp_timeline.add_chapter_tool(path, 12.0, "Later"))
     submit_host_command_result(path, "AddChapter", {"time": 9.4, "title": "Host"})
     approved = json.loads(
-        mcp_edits.approve_edits_tool(path, ids=[first["decision_id"], second["decision_id"]])
+        host_review.approve_edits_tool(path, ids=[first["decision_id"], second["decision_id"]])
     )
     assert approved["ids"] == [second["decision_id"]]
     assert [(h["id"], h["reason"], h.get("code")) for h in approved["held"]] == [

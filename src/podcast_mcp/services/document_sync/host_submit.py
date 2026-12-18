@@ -23,6 +23,7 @@ from podcast_mcp.services.document_sync.commands import (
 )
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.services.document_sync.handlers.history import UNGUARDED_HISTORY_MOVES
+from podcast_mcp.services.document_sync.held import raise_if_held
 from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.services.document_sync.service import DocumentSyncService
 from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
@@ -75,7 +76,7 @@ def submit_host_document_command(
         if not command_id:
             raise CodedValueError("command_id must be nonempty", code="command_id_empty")
         cmd.command_id = command_id
-    return cast(
+    reply = cast(
         dict[str, Any],
         svc.submit(
             cmd,
@@ -85,6 +86,8 @@ def submit_host_document_command(
             include_snapshot=include_snapshot,
         ),
     )
+    raise_if_held(actor, host_command_result(reply))
+    return reply
 
 
 def host_command_result(reply: Mapping[str, Any]) -> Mapping[str, Any]:

@@ -160,7 +160,7 @@ def _music(svc: DocumentSyncService) -> DocumentSyncService:
 
 def test_a_dry_run_through_the_hold_stays_a_preview(svc: DocumentSyncService) -> None:
     svc = _music(svc)
-    reply = svc.hold_for_test(agent_command(svc, "ApplyDucking", dry_run=True), HOST_AGENT)
+    reply = svc.submit(agent_command(svc, "ApplyDucking", dry_run=True), actor=HOST_AGENT)
     assert reply.get("dry_run") is True
     assert held_items(svc) == []
     assert not [r for r in journal(svc) if r["type"] == "ProposeCommand"]

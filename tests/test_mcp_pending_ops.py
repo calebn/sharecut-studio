@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import wave
 from array import array
@@ -11,6 +12,7 @@ from typing import Any, cast
 import pytest
 from typer.testing import CliRunner
 
+import host_review
 from actors import guest_actor
 from podcast_mcp.cli.main import app
 from podcast_mcp.mcp import server as mcp_server
@@ -35,6 +37,7 @@ from podcast_mcp.services.document_sync import (
     DocumentCommand,
     DocumentCommandType,
     DocumentSyncService,
+    submit_host_command_result,
 )
 from podcast_mcp.services.document_sync.capabilities import EDIT_COMMANDS, SUGGEST_COMMANDS
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
@@ -171,7 +174,7 @@ def test_default_mcp_tools_propose_without_mutating_and_roundtrip_approve(
 
     # Approve both proposals
     approved = json.loads(
-        mcp_edits.approve_edits_tool(
+        host_review.approve_edits_tool(
             pending_project,
             ids=[chapter_reply["decision_id"], duck_reply["decision_id"]],
         )
@@ -205,7 +208,7 @@ def test_default_mcp_tools_propose_without_mutating_and_roundtrip_approve(
     assert [pt.id for pt in still_duck.points] != ["p1", "p2"]
 
     approved_env = json.loads(
-        mcp_edits.approve_edits_tool(pending_project, ids=[env_reply["decision_id"]])
+        host_review.approve_edits_tool(pending_project, ids=[env_reply["decision_id"]])
     )
     assert approved_env["approved_count"] == 1
     final_env = load_project(Path(pending_project)).volume_envelope_for("music")
@@ -232,15 +235,9 @@ def test_default_mcp_tools_reject_cleans_pending_proposals(pending_project: str)
     assert project.mix.automation_envelopes == []
 
 
-def test_review_required_false_and_dry_run_and_timing_validation(pending_project: str) -> None:
-    # review_required=False direct chapter apply
-    ch = json.loads(
-        mcp_timeline.add_chapter_tool(pending_project, 2.0, "Direct", review_required=False)
-    )
-    assert ch == {"time": 2.0, "title": "Direct", "image_url": None}
-    assert [c.title for c in load_project(Path(pending_project)).chapters] == ["Direct"]
-
-    # dry_run=True preview returns plan_token without writing or proposing
+def test_dry_run_and_timing_validation_and_tools_never_apply_directly(
+    pending_project: str,
+) -> None:
     dry = json.loads(
         mcp_pipeline.apply_ducking_tool(
             pending_project,
@@ -254,27 +251,32 @@ def test_review_required_false_and_dry_run_and_timing_validation(pending_project
     assert dry["plan_token"]
     assert load_project(Path(pending_project)).edit_decisions == []
 
-    # review_required=False direct ducking apply
-    applied = json.loads(
+    proposed = json.loads(
         mcp_pipeline.apply_ducking_tool(
             pending_project,
             track_ids=["music"],
             expected_plan_token=dry["plan_token"],
             timing={"attack_sec": 0.15, "release_sec": 0.5},
-            review_required=False,
         )
     )
-    assert applied["dry_run"] is False
-    assert applied["applied"] is True
+    assert proposed["pending"] is True
+    assert load_project(Path(pending_project)).volume_envelope_for("music") is None
 
-    # review_required=False direct envelope apply
-    msg = mcp_pipeline.set_envelope(
-        pending_project,
-        "music",
-        [{"id": "direct-1", "time": 0.0, "value": 0.9}],
-        review_required=False,
-    )
-    assert msg == "Envelope set for music (1 points)"
+    for tool, args in (
+        (mcp_timeline.add_chapter_tool, (pending_project, 2.0, "Direct")),
+        (mcp_pipeline.set_envelope, (pending_project, "music", [{"time": 0.0, "value": 0.9}])),
+    ):
+        assert json.loads(tool(*args))["pending"] is True
+    after = load_project(Path(pending_project))
+    assert after.chapters == []
+    assert len(after.edit_decisions) == 3
+
+    for tool in (
+        mcp_timeline.add_chapter_tool,
+        mcp_pipeline.set_envelope,
+        mcp_pipeline.apply_ducking_tool,
+    ):
+        assert "review_required" not in inspect.signature(tool).parameters
 
     # Unknown timing key raises CodedValueError
     with pytest.raises(CodedValueError) as bad_key:
@@ -293,11 +295,14 @@ def test_review_required_false_and_dry_run_and_timing_validation(pending_project
 def test_propose_commands_conflict_on_stale_baseline_or_missing_track(
     pending_project: str,
 ) -> None:
-    mcp_pipeline.set_envelope(
+    submit_host_command_result(
         pending_project,
-        "music",
-        [{"id": "orig", "time": 0.0, "value": 0.8}],
-        review_required=False,
+        "SetEnvelope",
+        {
+            "track_id": "music",
+            "points": [{"id": "orig", "time": 0.0, "value": 0.8}],
+            "expected_points": [],
+        },
     )
     with pytest.raises(DocumentConflictError):
         mcp_pipeline.set_envelope(

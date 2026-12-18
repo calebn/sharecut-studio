@@ -13,7 +13,7 @@ from typing import Any, get_args
 
 import pytest
 
-from actors import guest_actor
+from actors import NAMED_AGENT, guest_actor
 from fixtures.command_samples import (
     ACTION_ID,
     APPROVED_CLIP,
@@ -24,8 +24,8 @@ from fixtures.command_samples import (
     SAMPLES,
     build_fixture_project,
 )
-from podcast_mcp.models import load_project
-from podcast_mcp.models.actor import HostPerson
+from podcast_mcp.models import EditDecision, TimelineComment, load_project, save_project
+from podcast_mcp.models.actor import HostPerson, author_of
 from podcast_mcp.models.agent_policy import (
     ActorClass,
     AgentRule,
@@ -505,3 +505,131 @@ def test_samples_cover_every_command(template: Path) -> None:
     project = load_project(template)
     for command_type, sample in SAMPLES.items():
         validate_payload(command_type, sample(project))
+
+
+AGENT_OWN_EDIT = "agent-edit"
+AGENT_OWN_COMMENT = "agent-comment"
+AGENT_OWN_TARGETS: dict[str, dict[str, Any]] = {
+    "RejectEdits": {"ids": [AGENT_OWN_EDIT]},
+    "UpdateComment": {"comment_id": AGENT_OWN_COMMENT},
+    "DeleteComment": {"comment_id": AGENT_OWN_COMMENT},
+}
+AGENT_AUTHOR = author_of(NAMED_AGENT)
+PREVIEW_ANSWERS = {"RestoreAppliedEdit"}
+
+
+def _agent_cell(fresh: Callable[[], Cell]) -> Cell:
+    cell = fresh()
+    project = load_project(cell.file)
+    project.edit_decisions.append(
+        EditDecision(
+            id=AGENT_OWN_EDIT,
+            track_id="c",
+            start=6.0,
+            end=6.5,
+            reason="agent:suggest",
+            author=AGENT_AUTHOR,
+            review_required=True,
+            applied=False,
+        )
+    )
+    project.review.comments.append(
+        TimelineComment(
+            id=AGENT_OWN_COMMENT,
+            body="mine",
+            author=AGENT_AUTHOR,
+            created_at="2026-01-01T00:00:00Z",
+            timeline_start=3.0,
+        )
+    )
+    with write_grant(WriteGrantKind.DISPATCHER):
+        save_project(project)
+    return Cell(DocumentSyncService.open(cell.file), cell.file)
+
+
+def _as_agent(cell: Cell, command_type: str, override: Mapping[str, Any]) -> None:
+    cell.svc.submit(_command(cell.svc, command_type, "agent", override), actor=NAMED_AGENT)
+
+
+def _journal_rows(cell: Cell) -> int:
+    return len(list(cell.svc.store.commands_after(0)))
+
+
+def _without_pending_items(cell: Cell) -> str:
+    return load_project(cell.file).model_dump_json(
+        exclude={
+            "history": True,
+            "document_sync": True,
+            "meta": True,
+            "editorial": {"edit_decisions"},
+        }
+    )
+
+
+def _agent_outcome(cell: Cell, command_type: str, override: Mapping[str, Any]) -> str:
+    try:
+        _as_agent(cell, command_type, override)
+    except FFmpegVersionProblem as exc:
+        pytest.skip(f"needs the pinned FFmpeg: {str(exc)[:60]}")
+    except CodedPermissionError as exc:
+        return f"refused:{exc.code}"
+    except CodedError as exc:
+        return f"handler_error:{exc.code}"
+    return "ran"
+
+
+AGENT_CELLS = [
+    pytest.param(t, v, id=f"{t}|{v.value}")
+    for t in ALL_TYPES
+    if (v := verdict("host_agent", t)) is not Verdict.ALLOW_OWN
+]
+
+
+@pytest.mark.parametrize(("command_type", "expected"), AGENT_CELLS)
+def test_the_agent_column_drives_real_submits(
+    fresh: Callable[[], Cell], command_type: str, expected: Verdict
+) -> None:
+    cell = _agent_cell(fresh)
+    known = _pending_ids(cell)
+    rows = _journal_rows(cell)
+    document = _without_pending_items(cell)
+    outcome = _agent_outcome(cell, command_type, {})
+    added = [d for d in load_project(cell.file).edit_decisions if d.id not in known]
+    match expected:
+        case Verdict.REFUSE:
+            assert outcome == "refused:actor_not_permitted"
+            assert _journal_rows(cell) == rows
+            assert not added
+            assert _without_pending_items(cell) == document
+        case Verdict.HOLD:
+            assert outcome == "ran"
+            if command_type in PREVIEW_ANSWERS:
+                assert not added
+                return
+            assert [(d.type.value, d.author) for d in added] == [("command", AGENT_AUTHOR)]
+            assert added[0].command_proposal is not None
+            assert added[0].command_proposal.command_type == command_type
+            assert _without_pending_items(cell) == document
+        case Verdict.PROPOSE:
+            assert not outcome.startswith("refused"), outcome
+            assert all(d.author == AGENT_AUTHOR and d.review_required for d in added), added
+            assert not [d for d in added if d.applied]
+        case _:
+            assert not outcome.startswith("refused"), outcome
+            assert not [d for d in added if d.type.value == "command"]
+
+
+@pytest.mark.parametrize("command_type", sorted(AGENT_OWN_TARGETS))
+def test_an_agent_changes_only_its_own_item(fresh: Callable[[], Cell], command_type: str) -> None:
+    assert verdict("host_agent", command_type) is Verdict.ALLOW_OWN
+    cell = _agent_cell(fresh)
+    assert _agent_outcome(cell, command_type, AGENT_OWN_TARGETS[command_type]) == "ran"
+    other = _agent_cell(fresh)
+    rows = _journal_rows(other)
+    assert _agent_outcome(other, command_type, {}) == "refused:actor_not_permitted"
+    assert _journal_rows(other) == rows
+
+
+def test_every_agent_cell_is_covered_by_a_parametrized_case() -> None:
+    covered = {p.values[0] for p in AGENT_CELLS} | set(AGENT_OWN_TARGETS)
+    assert covered == set(ALL_TYPES)
