@@ -1,6 +1,4 @@
 #!/usr/bin/env python3
-"""Write the render plan goldens and the contract's sample probes; a changed golden needs a rev bump."""
-
 from __future__ import annotations
 
 import argparse
@@ -67,7 +65,9 @@ def build() -> tuple[dict[Path, str], list[str]]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description="Write the render plan goldens and the contract's sample probes."
+    )
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     files, changed = build()
