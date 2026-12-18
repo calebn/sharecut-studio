@@ -21,7 +21,7 @@ from podcast_mcp.services.media import (
 )
 
 storage_app = typer.Typer(help="Where a project's media lives: this computer, or a bucket.")
-byo_app = typer.Typer(help="Your own buckets. Keys are typed here or in Studio, never in a tool.")
+byo_app = typer.Typer(help="Your own buckets. Keys are typed here, never in a tool.")
 storage_app.add_typer(byo_app, name="byo")
 
 _PROJECT = typer.Argument(..., metavar="PROJECT", help="Path to the episode project")
