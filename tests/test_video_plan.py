@@ -179,9 +179,10 @@ def test_later_keys_survive_a_cut_off_the_tick_grid(
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_every_frame_samples_within_half_an_output_frame_of_the_audio(seed: int) -> None:
+def test_every_frame_shows_a_source_frame_within_one_output_frame_of_the_audio(seed: int) -> None:
     plan = build_render_plan(random_project(Random(seed)), OUTPUT_ID)
     half = Fraction(1, 2) / plan.fps
+    one = 1 / plan.fps
     tick = Fraction(1, TICK_HZ)
     media_fps = {m.key: m.fps for m in plan.media}
     checked = 0
@@ -199,7 +200,8 @@ def test_every_frame_samples_within_half_an_output_frame_of_the_audio(seed: int)
                 assert abs(sampled - audio) <= half * scale + tick
                 rate = media_fps[out["mediaKey"]]
                 shown_pts = Fraction(math.floor(sampled * rate)) / rate
-                assert audio - half - 1 / rate - tick < shown_pts <= audio + half + tick
+                assert shown_pts <= audio + one + tick
+                assert shown_pts + 1 / rate > audio - one - tick
                 checked += 1
     assert checked >= plan.frames
 
@@ -220,19 +222,38 @@ def test_pieces_tile_the_output_and_render_enough_frames(seed: int) -> None:
         )
 
 
+def first_frame_on_the_new_clip(seam_tick: int) -> int:
+    fps = Fraction(30000, 1001)
+    seam = seam_tick / TICK_HZ
+    clips = [lane_clip("a", 0.0, 0.0, seam), lane_clip("b", seam, 14.0, 30.0)]
+    shots = [Shot(id="s0", start=0.0, end=26.0, cam="cam0")]
+    plan = build_render_plan(with_output(lane_project(clips, shots=shots), preset=None), OUTPUT_ID)
+    assert plan.fps == fps
+    ticks = [sample_at(plan, n)["layers"][0]["sourceTick"] for n in range(295, 310)]
+    first = 295 + next(i for i, tick in enumerate(ticks) if tick >= 14 * TICK_HZ)
+    assert ticks[first - 1 - 295] < round((seam + 2.0) * TICK_HZ)
+    return first
+
+
 @pytest.mark.parametrize("phase", [0.05 + 0.1 * k for k in range(10)])
 def test_a_seam_switches_the_picture_on_the_first_frame_whose_middle_follows_it(
     phase: float,
 ) -> None:
     fps = Fraction(30000, 1001)
-    seam = float((300 + Fraction(phase)) / fps)
-    clips = [lane_clip("a", 0.0, 0.0, seam), lane_clip("b", seam, 14.0, 30.0)]
-    shots = [Shot(id="s0", start=0.0, end=26.0, cam="cam0")]
-    plan = build_render_plan(with_output(lane_project(clips, shots=shots), preset=None), OUTPUT_ID)
-    ticks = [sample_at(plan, n)["layers"][0]["sourceTick"] for n in range(295, 310)]
-    first = 295 + next(i for i, tick in enumerate(ticks) if tick >= 14 * TICK_HZ)
-    assert first == math.floor(Fraction(seam) * fps + Fraction(1, 2))
-    assert ticks[first - 1 - 295] < round((seam + 2.0) * TICK_HZ)
+    seam_tick = round((300 + Fraction(phase)) / fps * TICK_HZ)
+    first = first_frame_on_the_new_clip(seam_tick)
+    seam = Fraction(seam_tick, TICK_HZ)
+    assert (Fraction(first) + Fraction(1, 2)) / fps >= seam
+    assert (Fraction(first - 1) + Fraction(1, 2)) / fps < seam
+
+
+def test_a_frame_whose_middle_is_exactly_on_the_seam_belongs_to_the_later_piece() -> None:
+    fps = Fraction(30000, 1001)
+    seam_tick = 484484
+    assert Fraction(seam_tick, TICK_HZ) * fps == 302 + Fraction(1, 2)
+    assert first_frame_on_the_new_clip(seam_tick) == 302
+    assert first_frame_on_the_new_clip(seam_tick + 1) == 303
+    assert first_frame_on_the_new_clip(seam_tick - 1) == 302
 
 
 def test_a_long_shot_splits_at_each_source_chunk() -> None:
@@ -411,11 +432,11 @@ def at_30_fps(length: float) -> EpisodeProject:
 
 
 @pytest.mark.parametrize("seed", [*SEEDS, None])
-def test_the_plan_ends_within_half_a_frame_of_the_audio(seed: int | None) -> None:
+def test_the_plan_ends_within_one_output_frame_of_the_audio(seed: int | None) -> None:
     project = at_30_fps(10.01) if seed is None else random_project(Random(seed))
     plan = build_render_plan(project, OUTPUT_ID)
     gap = Fraction(plan.frames) / plan.fps - Fraction(timeline_duration_sec(project))
-    assert abs(gap) <= 1 / (2 * plan.fps)
+    assert abs(gap) < 1 / plan.fps
 
 
 def test_a_chunk_edge_next_to_a_shot_edge_makes_no_sliver() -> None:
