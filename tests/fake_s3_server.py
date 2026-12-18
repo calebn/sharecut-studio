@@ -40,11 +40,12 @@ class Profile:
     lifecycle_needs_filter: bool
     rejects_trailer_checksums: bool
     min_part_bytes: int = 5 * MIB
+    lifecycle_needs_md5: bool = False
 
 
 S3 = Profile("s3", True, True, False, False, False)
-R2 = Profile("r2", True, True, True, True, True)
-MINIO = Profile("minio", False, False, False, False, True)
+R2 = Profile("r2", True, True, True, True, True, lifecycle_needs_md5=True)
+MINIO = Profile("minio", False, False, False, False, True, lifecycle_needs_md5=True)
 PROFILES = {p.name: p for p in (S3, R2, MINIO)}
 
 
@@ -183,6 +184,7 @@ class FakeS3Server:
         self.cors_xml: bytes | None = None
         self.deny_bucket_config = False
         self.ignore_lifecycle_puts = False
+        self.ignore_if_match = False
         self.reject_checksum_algorithm = False
         self.get_concurrency = 0
         self.max_get_concurrency = 0
@@ -423,6 +425,12 @@ def _make_handler(srv: FakeS3Server) -> type[BaseHTTPRequestHandler]:
             if method != "PUT":
                 raise _Abort(405, "MethodNotAllowed")
             raw = self._read_all()
+            if which == "lifecycle" and srv.profile.lifecycle_needs_md5:
+                sent = self.headers.get("Content-MD5", "")
+                if not sent:
+                    raise _Abort(400, "MissingContentMD5", "Content-MD5 is required")
+                if sent != b64_md5(raw):
+                    raise _Abort(400, "BadDigest", "Content-MD5 mismatch")
             try:
                 root = ET.fromstring(raw)
             except ET.ParseError as exc:
@@ -701,7 +709,7 @@ def _make_handler(srv: FakeS3Server) -> type[BaseHTTPRequestHandler]:
                 raise _Abort(404, "NoSuchKey")
             etag = f'"{obj.etag}"'
             match = self.headers.get("If-Match")
-            if match and match.strip('"') != obj.etag:
+            if match and not srv.ignore_if_match and match.strip('"') != obj.etag:
                 raise _Abort(412, "PreconditionFailed")
             headers = {"ETag": etag, "Accept-Ranges": "bytes"}
             start, end, status = 0, obj.size - 1, 200

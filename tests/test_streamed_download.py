@@ -23,6 +23,7 @@ from tests.fake_s3_server import (
 from podcast_mcp.services.media import streamed_download as sd
 from podcast_mcp.services.media.streamed_download import (
     DISK_RESERVE_BYTES,
+    DownloadBusy,
     DownloadCancelled,
     DownloadHashMismatch,
     DownloadObjectChanged,
@@ -267,6 +268,122 @@ def test_an_etag_change_mid_download_fails_cleanly(
     assert run.acked == []
     assert run.deleted == []
     assert KEY in s3.objects
+
+
+@pytest.mark.parametrize("change", ["etag", "size"])
+def test_a_store_that_ignores_if_match_is_caught_by_the_total_and_etag_check(
+    s3: FakeS3Server,
+    tmp_path: Path,
+    small_ranges: int,
+    no_sleep: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+    change: str,
+) -> None:
+    run = make_run(s3, tmp_path, 4 * small_ranges, no_sleep)
+    s3.ignore_if_match = True
+    real_get = run.client.get_range
+    calls: list[int] = []
+    gate = threading.Lock()
+
+    def get_range(key: str, start: int, end: int, **kwargs: object) -> object:
+        with gate:
+            calls.append(start)
+            if len(calls) == 2:
+                old = s3.objects[key]
+                grown = old.size + small_ranges if change == "size" else old.size
+                s3.objects[key] = StoredObject(grown, "changedetag", old.sha256_hex, None, old.seed)
+        return real_get(key, start, end, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(run.client, "get_range", get_range)
+    with pytest.raises(DownloadObjectChanged):
+        run.go(expected_sha256=hashlib.sha256(b"never reached").hexdigest())
+    assert not run.dest.exists()
+    assert not run.dest.with_name("seg.mp4.partial").exists()
+    assert run.acked == []
+    assert run.deleted == []
+    assert KEY in s3.objects
+
+
+def test_throttling_on_a_range_is_retried_like_a_dropped_connection(
+    s3: FakeS3Server, tmp_path: Path, small_ranges: int, no_sleep: list[float]
+) -> None:
+    run = make_run(s3, tmp_path, small_ranges, no_sleep)
+    s3.inject(method="GET", path_contains=KEY, kind="status", status=429, times=3)
+    run.go()
+    assert run.dest.read_bytes() == synthetic_bytes(SEED, 0, run.size)
+    assert len(no_sleep) == 1
+
+
+@pytest.mark.parametrize("status", [403, 416])
+def test_a_refused_range_fails_at_once_and_keeps_the_staged_object(
+    s3: FakeS3Server, tmp_path: Path, small_ranges: int, no_sleep: list[float], status: int
+) -> None:
+    run = make_run(s3, tmp_path, small_ranges, no_sleep)
+    s3.inject(method="GET", path_contains=KEY, kind="status", status=status, times=50)
+    with pytest.raises(DownloadRangeFailed):
+        run.go()
+    assert s3.count("GET", KEY) == 1
+    assert no_sleep == []
+    assert not run.dest.exists()
+    assert not run.dest.with_name("seg.mp4.partial").exists()
+    assert run.acked == []
+    assert run.deleted == []
+    assert KEY in s3.objects
+
+
+def test_a_second_download_to_the_same_destination_is_refused_and_touches_nothing(
+    s3: FakeS3Server,
+    tmp_path: Path,
+    small_ranges: int,
+    no_sleep: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = make_run(s3, tmp_path, 2 * small_ranges, no_sleep)
+    second = Run(s3, first.dest, first.size, [])
+    entered = threading.Event()
+    release = threading.Event()
+    real_get = first.client.get_range
+
+    def held(key: str, start: int, end: int, **kwargs: object) -> object:
+        entered.set()
+        assert release.wait(30)
+        return real_get(key, start, end, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(first.client, "get_range", held)
+    outcome: list[DownloadResult] = []
+    worker = threading.Thread(target=lambda: outcome.append(first.go()))
+    worker.start()
+    try:
+        assert entered.wait(30)
+        partial = first.dest.with_name("seg.mp4.partial")
+        assert partial.exists()
+        with pytest.raises(DownloadBusy) as caught:
+            second.go()
+        assert caught.value.code == "download_busy"
+        assert partial.exists()
+        assert second.acked == []
+        assert second.deleted == []
+        assert KEY in s3.objects
+    finally:
+        release.set()
+        worker.join(30)
+    assert len(outcome) == 1
+    assert first.dest.read_bytes() == synthetic_bytes(SEED, 0, first.size)
+    assert len(first.acked) == 1
+    assert first.deleted == [KEY]
+    assert second.acked == []
+    assert second.deleted == []
+
+
+def test_a_finished_download_does_not_block_the_next_one_to_the_same_destination(
+    s3: FakeS3Server, tmp_path: Path, small_ranges: int, no_sleep: list[float]
+) -> None:
+    run = make_run(s3, tmp_path, small_ranges, no_sleep)
+    run.go()
+    s3.add_generated_object(KEY, small_ranges, SEED)
+    run.go()
+    assert run.dest.read_bytes() == synthetic_bytes(SEED, 0, run.size)
+    assert not run.dest.with_name("seg.mp4.partial").exists()
 
 
 def test_every_ranged_get_carries_if_match(

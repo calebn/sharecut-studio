@@ -7,6 +7,7 @@ import urllib.error
 from dataclasses import replace
 
 import pytest
+from botocore.exceptions import ClientError
 from tests.fake_s3_server import (
     MIB,
     FakeS3Server,
@@ -193,6 +194,71 @@ def test_probe_falls_back_to_md5_when_the_algorithm_is_refused() -> None:
         client = server.client()
         assert client.probe_part_checksum_mode() == "md5"
         assert server.open_uploads() == []
+
+
+@pytest.mark.parametrize("status", [403, 500, 503])
+def test_probe_does_not_turn_a_refusal_or_server_error_into_md5(status: int) -> None:
+    with FakeS3Server("s3") as server:
+        server.inject(
+            method="POST", path_contains="uploads", kind="status", status=status, times=50
+        )
+        client = server.client()
+        with pytest.raises(ClientError):
+            client.probe_part_checksum_mode()
+        server.faults.clear()
+        assert client.probe_part_checksum_mode() == "sha256"
+        assert server.open_uploads() == []
+
+
+def test_probe_does_not_cache_a_failure_and_still_answers_md5_for_a_plain_store() -> None:
+    with FakeS3Server("minio") as server:
+        server.inject(method="PUT", path_contains="partNumber", kind="status", status=500, times=50)
+        client = server.client()
+        with pytest.raises(ClientError):
+            client.probe_part_checksum_mode()
+        assert server.open_uploads() == []
+        server.faults.clear()
+        assert client.probe_part_checksum_mode() == "md5"
+
+
+@pytest.mark.parametrize("number", [0, -1, 10_001, True])
+def test_presign_upload_part_refuses_a_part_number_outside_the_s3_range(
+    s3: FakeS3Server, number: int
+) -> None:
+    client = s3.client()
+    with pytest.raises(MultipartPartSizeError, match="part number"):
+        client.presign_upload_part(
+            KEY,
+            "upload",
+            number,
+            expires_in=PRESIGN_TTL,
+            content_length=10,
+            checksum_sha256_b64=part_checksum_b64("sha256", b"x"),
+        )
+
+
+@pytest.mark.parametrize("length", [0, -1, PART + 1])
+def test_presign_upload_part_refuses_a_part_longer_than_16_mib_or_empty(
+    s3: FakeS3Server, length: int
+) -> None:
+    client = s3.client()
+    with pytest.raises(MultipartPartSizeError, match="a part must be"):
+        client.presign_upload_part(
+            KEY,
+            "upload",
+            1,
+            expires_in=PRESIGN_TTL,
+            content_length=length,
+            checksum_sha256_b64=part_checksum_b64("sha256", b"x"),
+        )
+    client.presign_upload_part(
+        KEY,
+        "upload",
+        10_000,
+        expires_in=PRESIGN_TTL,
+        content_length=PART,
+        checksum_sha256_b64=part_checksum_b64("sha256", b"x"),
+    )
 
 
 def test_probe_does_not_swallow_an_unreachable_store() -> None:
