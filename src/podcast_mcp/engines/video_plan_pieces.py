@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from itertools import pairwise
 from typing import NewType
@@ -18,6 +18,7 @@ SOURCE_CHUNK_SEC: int = _CONSTANTS["source_chunk_sec"]
 
 Tick = NewType("Tick", int)
 Frame = NewType("Frame", int)
+_SAME = 1e-9
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,24 @@ def _chunk_edges(span: CameraSpan) -> list[float]:
     ]
 
 
+def _rolling(lane: Sequence[CameraSpan | HoleSpan]) -> list[CameraSpan | HoleSpan]:
+    out: list[CameraSpan | HoleSpan] = []
+    for span in lane:
+        last = out[-1] if out else None
+        if (
+            isinstance(last, CameraSpan)
+            and isinstance(span, CameraSpan)
+            and span.seam_at is None
+            and last.media_id == span.media_id
+            and abs(last.scale - span.scale) <= _SAME
+            and abs(last.pts_at(span.timeline_start) - span.pts_start) <= _SAME
+        ):
+            out[-1] = replace(last, timeline_end=span.timeline_end)
+        else:
+            out.append(span)
+    return out
+
+
 def _edges(lanes: Iterable[Sequence[CameraSpan | HoleSpan]]) -> set[float]:
     points: set[float] = set()
     for lane in lanes:
@@ -98,7 +117,11 @@ def _picture_pieces(
 ) -> list[tuple[float, float, Shot | None, tuple[Source | Slate, ...]]]:
     cameras = [] if pic.camera_id is None else [pic.camera_id, *pic.also]
     lanes = [
-        hold_short_pieces(timeline.camera_spans(cam, pic.start, pic.end), *fps.as_integer_ratio())
+        _rolling(
+            hold_short_pieces(
+                timeline.camera_spans(cam, pic.start, pic.end), *fps.as_integer_ratio()
+            )
+        )
         for cam in cameras
     ]
     points = {pic.start, pic.end, *_edges(lanes)}
