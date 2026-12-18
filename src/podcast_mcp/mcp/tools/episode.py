@@ -27,7 +27,7 @@ def track_add(
     speaker: str | None = None,
     label: str | None = None,
 ) -> str:
-    """Add an audio track to the project from a media file."""
+    """Host only: add an audio track to the project from a media file."""
     refuse_host_agent("track_add")
     ws = ProjectWorkspace.open(project_path)
     return EpisodeService(ws).add_track(
@@ -53,7 +53,7 @@ def track_add_empty_tool(
 
 
 def track_set_media_tool(project_path: str, track_id: str, file_path: str) -> dict[str, Any]:
-    """Replace the media file backing an existing track."""
+    """Host only: replace the media file backing an existing track."""
     refuse_host_agent("track_set_media_tool")
     ws = ProjectWorkspace.open(project_path)
     return EpisodeService(ws).set_track_media(track_id, file_path).model_dump()

@@ -650,8 +650,8 @@ def delete_clips_tool(
     ``mode="ripple"`` closes the clips' spans on every dialogue track, so speakers stay
     in sync. A ripple that would cut speech outside the deleted clips (another track's,
     or an unselected clip's on the same track) changes nothing and returns
-    ``needs_confirmation``; repeat with ``override_audio_checks=true`` to apply it
-    anyway (recorded). Submits ``DeleteClip`` on the document plane; undoable.
+    ``needs_confirmation``; the host decides whether to apply it anyway.
+    Submits ``DeleteClip`` on the document plane; undoable.
     For a time range across tracks use ``ripple_delete_tool``.
     """
     payload: dict[str, Any] = {
