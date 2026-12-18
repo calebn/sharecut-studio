@@ -43,7 +43,7 @@ Transcript hub: **podcast-transcript-workflow** — [docs/transcript-workflow.md
 **Alignment:** After ASR, `align_tracks` places whole-file dialogue clips on one session clock (see **podcast-align-audio**). Unattended runs keep the scorer result and waive `require_align_accept` when `align.accept.mode` is `waive_unattended`. Agents clear the gate with listen + `podcast align done`.
 
 Human review for focus cuts: after `analyze_focus_cuts`, use `list_edit_decisions_tool` /
-`approve_edits_tool` (see **podcast-focus-episode**), then resume `--from analyze_fillers_pauses`.
+host approval in Studio Review (see **podcast-focus-episode**), then resume `--from analyze_fillers_pauses`.
 
 Resume notes: `--from reconcile_transcript` starts at **pass 1**. For pass 2 only, use `--from assemble_timeline`.
 
