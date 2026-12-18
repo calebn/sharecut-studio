@@ -72,6 +72,16 @@ if TYPE_CHECKING:
         cors_rule,
         probe_guest_put_cors,
     )
+    from podcast_mcp.services.media.openh264 import (
+        PINNED_OPENH264_DIGESTS,
+        OpenH264HttpResponse,
+        OpenH264PinnedDigest,
+        OpenH264Service,
+        OpenH264ServiceMutation,
+        OpenH264ServiceStatus,
+        OpenH264Transport,
+        detect_openh264_platform,
+    )
     from podcast_mcp.services.media.proxy_media import (
         delete_all_proxies_if_unused,
         ensure_and_upload_all_proxies,
@@ -145,6 +155,7 @@ __all__ = [
     "ABORT_MPU_DAYS",
     "ADMIN_FILENAME",
     "EXPIRE_REC_UPLOADS_RULE_ID",
+    "PINNED_OPENH264_DIGESTS",
     "REC_UPLOADS_EXPIRE_DAYS",
     "REC_UPLOADS_PREFIX",
     "AdminCredentials",
@@ -162,6 +173,12 @@ __all__ = [
     "DownloadResult",
     "GeneratingWaveformEntry",
     "IngestService",
+    "OpenH264HttpResponse",
+    "OpenH264PinnedDigest",
+    "OpenH264Service",
+    "OpenH264ServiceMutation",
+    "OpenH264ServiceStatus",
+    "OpenH264Transport",
     "PublishedStagedMedia",
     "ReadyWaveformEntry",
     "SpeakerService",
@@ -196,6 +213,7 @@ __all__ = [
     "daw_format_blocker",
     "delete_all_proxies_if_unused",
     "delete_object_store_object_if_unused",
+    "detect_openh264_platform",
     "download_object_to_file",
     "ensure_and_upload_all_proxies",
     "ensure_audio_in_workspace",
@@ -347,6 +365,14 @@ _MODULE_BY_NAME = {
     "DownloadRangeFailed": "streamed_download",
     "DownloadResult": "streamed_download",
     "download_object_to_file": "streamed_download",
+    "PINNED_OPENH264_DIGESTS": "openh264",
+    "OpenH264HttpResponse": "openh264",
+    "OpenH264PinnedDigest": "openh264",
+    "OpenH264Service": "openh264",
+    "OpenH264ServiceMutation": "openh264",
+    "OpenH264ServiceStatus": "openh264",
+    "OpenH264Transport": "openh264",
+    "detect_openh264_platform": "openh264",
 }
 
 

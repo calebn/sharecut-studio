@@ -55,6 +55,7 @@ from podcast_mcp.gui.routes import (
     session,
     speaker,
     transcript,
+    video_openh264,
     waveform,
 )
 from podcast_mcp.gui.routes.deps import (
@@ -415,6 +416,7 @@ def create_app(
     app.include_router(import_inbox.router, dependencies=[Depends(host_gate)])
     app.include_router(comments.router)
     app.include_router(media.router, dependencies=[Depends(host_gate)])
+    app.include_router(video_openh264.router, dependencies=[Depends(host_gate)])
     app.include_router(host_proxy.router)
 
     registry = load_extensions()

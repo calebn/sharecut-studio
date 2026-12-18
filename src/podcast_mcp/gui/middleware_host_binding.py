@@ -62,6 +62,7 @@ _PROTECTED_PREFIXES = (
     "/api/import",
     "/api/proxy",
     "/api/deliver",
+    "/api/video",
 )
 
 # Share guests reach these through a tunnel, with their own origins; their credential is the

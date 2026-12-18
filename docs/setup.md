@@ -881,6 +881,7 @@ read pipeline settings.
 | `PODCAST_GUEST_RENDER` |  | Allow guest render previews (1, true, yes, on). |
 | `PODCAST_SHARE_ACCOUNTS` |  | Enable restricted shares with sign-in (1, true, yes, on). |
 | `PODCAST_VIDEO` |  | Turn on video editing, which is still being built (1, true, yes, on). |
+| `PODCAST_WINDOWS_N` |  | Treat this Windows host as Windows N without Media Foundation (1, true, yes, on). |
 | `PODCAST_VERDICT_CACHE` | `1` | Reuse the apply-time check of a cut whose neighbourhood was already checked; 0, false, no or off disables. |
 | `PODCAST_VERDICT_VERIFY` |  | On every verdict cache hit, run the full check too and fail if it differs (tests, lab). Also re-decodes on every decode memo hit and fails if the bits differ. |
 | `PODCAST_DECODE_MEMO_MB` | `768` | Megabytes of decoded raw recordings kept for the life of the process (least recently used out first); 0 keeps none. |
