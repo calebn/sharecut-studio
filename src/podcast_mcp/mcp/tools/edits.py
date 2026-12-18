@@ -103,7 +103,7 @@ def cut_time_range_tool(
     reason: str = NL_RANGE_REASON,
     use_inaudible_opt: bool | None = None,
 ) -> str:
-    """Stage a pending cut of a time range on a track; applies after approve_edits."""
+    """Stage a pending cut of a time range on a track; the host approves it in Studio."""
     submit_host_command_result(
         project_path,
         "StageTimeRangeCut",
@@ -350,7 +350,7 @@ def list_edit_decisions_tool(
 
 
 def reject_edits_tool(project_path: str, ids: list[str]) -> str:
-    """Reject pending edits by id, discarding them without applying."""
+    """Reject pending edits by id, your own proposals only, discarding them without applying."""
     result = submit_host_command_result(project_path, "RejectEdits", {"ids": ids})
     return to_json({"operation": "reject_edits", "rejected_count": result["count"], "ids": ids})
 
@@ -415,7 +415,7 @@ def _audit(project_path: str, ids: list[str]) -> tuple[dict[str, str], bool]:
 def propose_edits(
     project_path: str, edit_mode: str | None = None, intensity: str | None = None
 ) -> str:
-    """Propose filler/pause tighten edits for review (does not apply them).
+    """Propose filler/pause tighten edits; an agent's run waits for the host, then its hits appear.
 
     Returns a JSON object ``{operation, edits, skip_counts, summary}`` (not a
     bare array — breaking vs older list-of-decisions clients). ``operation`` is
@@ -503,7 +503,7 @@ def resolve_triage_item_tool(
     replacement_text: str | None = None,
     source: str = "agent",
 ) -> str:
-    """Record an auditable pre-resolution for a review triage item via History-safe mutation.
+    """Host only (an agent call is refused): record a pre-resolution for a review triage item.
 
     For pending edit items (``edit:<id>``): ``clear_unsure`` / ``corroborate`` stamps
     ``triage_rationale`` and ``triage_source`` while keeping ``review_required`` unchanged

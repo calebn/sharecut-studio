@@ -14,7 +14,7 @@ def add_chapter_tool(
     end: float | None = None,
     url: str | None = None,
 ) -> str:
-    """Propose (default) or add a chapter marker at a timeline time.
+    """Propose a chapter marker at a timeline time; the host approves it.
 
     Submits ``ProposeChapter`` to queue a reviewable pending proposal without mutating
     ``project.chapters``; the host approves it in Studio's Review Queue.

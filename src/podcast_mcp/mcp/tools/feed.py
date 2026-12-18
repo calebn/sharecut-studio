@@ -144,7 +144,7 @@ def decide_grounded_copy_tool(
     reject_ids: list[str] | None = None,
     allow_ungrounded: bool = False,
 ) -> str:
-    """Accept or reject pending grounded show-note bullets and approved-clip copy proposals.
+    """Host only: accept or reject pending grounded show-note bullets and clip copy proposals.
 
     Accepted show-note bullets feed ``feed_read(..., "notes_html")`` and ``feed_write`` without
     overwriting pinned ``item.notes`` or ``item.intro``. Accepted clip copy updates the approved
