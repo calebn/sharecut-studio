@@ -2,7 +2,7 @@
 name: podcast-transcript-audition
 description: >-
   Resolve one ambiguous transcript span at a time: play audio, present fix
-  options, wait for the user, apply that single correction, then move on. Use
+  options, wait for the user, apply that single correction (held for host approval when an agent applies it), then move on. Use
   when garbled or low-confidence ASR needs listen-first decisions — not bulk
   refine (podcast-transcript-refine) or single known-word fixes
   (podcast-transcript-correct). Hub: podcast-transcript-workflow.
@@ -10,7 +10,7 @@ description: >-
 
 # Transcript audition (one issue at a time)
 
-**Per-issue skill** — not a batch presenter. Each questionable span gets its own cycle: **play → options → user answer → apply → verify → next**. Never play multiple clips or show multiple audition forms in one turn.
+**Per-issue skill** — not a batch presenter. Each questionable span gets its own cycle: **play → options → user answer → apply → host approves → verify → next**. Never play multiple clips or show multiple audition forms in one turn.
 
 Hub: [podcast-transcript-workflow](../podcast-transcript-workflow/SKILL.md). Pair with [podcast-transcript-refine](../podcast-transcript-refine/SKILL.md) (batch fixes) and [podcast-play-audition](../podcast-play-audition/SKILL.md) (ad-hoc play).
 
@@ -23,8 +23,8 @@ ONE issue per agent turn until the user responds.
     → present (single form)
     → STOP (wait)
     → user picks A/B/C/D or custom text
-    → apply (single span, single undo step)
-    → verify
+    → apply (single span, single undo step; an agent's correction is held)
+    → host approves, then verify
     → optionally surface "next issue" count — do NOT play it yet
 ```
 
@@ -108,10 +108,13 @@ One issue → one history step:
 - `correct_transcript_phrase_tool` or `apply_transcript_cleanup_tool` with **only that span**
 - Re-read word indices immediately before apply
 - Label: `after transcript cleanup` (one host undo reverts this issue)
+- An agent's correction waits for host approval in the Review Queue; the text does not change until the host approves
 
 If the fix must match on **both tracks** (user chose aligned wording), apply **olga then vicky as two separate undo steps** in the same turn *only after* the user confirmed one wording applies to both — still one conceptual issue.
 
 ### Step 4 — Verify this issue only
+
+After the host approves the held correction:
 
 - Grep old garbled string for this span → zero hits
 - Spot-check `combined.json` around that time
@@ -133,7 +136,7 @@ Ask briefly: *"Ready for the next audition?"* or start Step 1 for the next backl
 |-----------|------------|
 | "Play the unclear parts" | Start backlog; **issue 1 only**: play → form → wait |
 | "Next" / "keep going" | Next backlog item; one play → form → wait |
-| "D: foster parents" | Apply that issue only; verify; offer next |
+| "D: foster parents" | Apply that issue only; verify once the host approves; offer next |
 | "Play vicky's version too" | One extra play (reference); still one form |
 
 ## Non-destructive

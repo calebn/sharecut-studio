@@ -79,7 +79,7 @@ Pause proposal preparation uses current complete word images and original placem
 3. **Denoise hurt signs:** underwater/metallic voice, loss of air. Fix: lighter `noise_reduction` or remove preset.
 4. **Boundary issues:** clicks or level jumps at edits. Fix: `fade_joins_tool` or `recommend_fades_tool` → `apply_fade_recommendations_tool`. Use `crossfade_joins_tool` only when overlap blend is intended (music, explicit user request).
    - Global cut optimizer is already active; override boundaries only when timing intent is stricter than smoothness.
-5. **Bleed / low audibility:** use `bleed_words_tool` + `apply_bleed_suppression_tool` for overlap duplicates (transcript-only). Use `flagged_words_tool` / `reconcile_transcript_tool` for inaudible+bleed together. If the aligned premix sounds fine, do not chase acoustic bleed removal — reconciliation fixes text attribution only.
+5. **Bleed / low audibility:** use `bleed_words_tool` + `apply_bleed_suppression_tool` for overlap duplicates (transcript-only; a host agent's apply is held for host approval). Use `flagged_words_tool` / `reconcile_transcript_tool` for inaudible+bleed together. If the aligned premix sounds fine, do not chase acoustic bleed removal — reconciliation fixes text attribution only.
    - If `analyze_cleanup_tool` reports `high_bleed_warning` (bleed words are a large share of a track, default threshold 20%), transcript suppression alone won't remove it from the audio — see **podcast-mute-bleed** to gate stems acoustically.
 6. Audition: `play_audio_tool` with `processed:<track>` vs `track:<track>` on flagged ranges.
 

@@ -429,7 +429,7 @@ def test_single_track_trim_after_a_shared_join_is_clip_skew(
     (hyp,) = [h for h in ctx["hypotheses"] if h["code"] == "clip_skew"]
     assert hyp["tracks"] == ["guest", "host"]
     assert hyp["severity"] == "warn"
-    assert hyp["next"]["tools"] == ["history_undo", "trim_clip_edge_tool"]
+    assert hyp["next"]["tools"] == ["trim_clip_edge_tool"]
     assert any(
         w.startswith("clip_skew: host and guest are 400 ms out of sync") for w in ctx["warnings"]
     )

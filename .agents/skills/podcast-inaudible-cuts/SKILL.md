@@ -22,6 +22,8 @@ Cuts are optimized by default. Read **`docs/inaudible-cuts.md`** for behavior, c
 
 ## MCP
 
+A host MCP agent's cuts and trims are held for host approval, not applied; ask the host to approve in the Review Queue.
+
 - `preview_inaudible_cut_tool` — dry-run boundary shift, mode, confidence
 - `suggest_handoff_cut_tool` — silence-island OUT/IN for narrative handoffs (timeline clock); returns `use_inaudible_opt: false`
 - `join_quality_tool` / `join_qa_sweep_tool` — perceptual splice risk (pass/review/fail) scored on the two clip edges the render abuts, reading each side from its own clip `source_id` recording (evaluating post-fade/post-crossfade 48 kHz clicks, track `LevelProfile.room_db` noise floor on active-speech joins, cached track-local baseline calibration, and `#978` faded room-tone pad transitions without dialogue-splice spectral/pitch detectors), at every valid edge placement within ±3 ms (`join_continuity.edge_tolerance_ms`); the riskiest placement decides and the reason `worst edge placement +0/+3 ms` names it, which roughly halves the verdict flips a few-ms nudge causes (it does not remove them); a splice inaudible at the proposed edges passes, and the spectral-shape detectors carry less weight on quiet air (`spectral_audibility_db`); re-running a check gives the same answer; each sweep row skips non-abutting timeline silence gaps, reports `source_gap_sec: null` on cross-source joins, and carries `speech` (voiced speech cut through at dialogue clip edges: `clipped_onset` / `clipped_tail`, `removed_ms`, `suggested_source_sec`); not a human-ear guarantee
