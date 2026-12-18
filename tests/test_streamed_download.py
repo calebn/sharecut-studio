@@ -357,10 +357,13 @@ def test_a_second_download_to_the_same_destination_is_refused_and_touches_nothin
         assert entered.wait(30)
         partial = first.dest.with_name("seg.mp4.partial")
         assert partial.exists()
+        lock = first.dest.with_name("seg.mp4.partial.lock")
+        assert lock.exists()
         with pytest.raises(DownloadBusy) as caught:
             second.go()
         assert caught.value.code == "download_busy"
         assert partial.exists()
+        assert lock.exists()
         assert second.acked == []
         assert second.deleted == []
         assert KEY in s3.objects
@@ -373,6 +376,144 @@ def test_a_second_download_to_the_same_destination_is_refused_and_touches_nothin
     assert first.deleted == [KEY]
     assert second.acked == []
     assert second.deleted == []
+
+
+posix_only = pytest.mark.skipif(os.name != "posix", reason="the download lock is POSIX only")
+
+
+@posix_only
+def test_the_sidecar_lock_holds_from_the_rename_until_after_ack_and_delete(
+    s3: FakeS3Server,
+    tmp_path: Path,
+    small_ranges: int,
+    no_sleep: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = make_run(s3, tmp_path, small_ranges, no_sleep)
+    second = Run(s3, first.dest, first.size, [])
+    lock = first.dest.with_name("seg.mp4.partial.lock")
+    seen: list[str] = []
+    real_delete = first.client.delete_object
+
+    def refused(stage: str) -> None:
+        assert first.dest.exists()
+        assert lock.exists()
+        with pytest.raises(DownloadBusy):
+            second.go()
+        seen.append(stage)
+
+    def ack(result: DownloadResult) -> None:
+        refused("ack")
+        first.acked.append(result)
+
+    def delete(key: str) -> None:
+        refused("delete")
+        real_delete(key)
+
+    monkeypatch.setattr(first.client, "delete_object", delete)
+    first.go(ack=ack)
+    assert seen == ["ack", "delete"]
+    assert second.acked == []
+    assert second.deleted == []
+    assert not lock.exists()
+    assert not first.dest.with_name("seg.mp4.partial").exists()
+
+
+@posix_only
+def test_a_stale_lock_file_from_a_killed_run_does_not_block_the_next_run(
+    s3: FakeS3Server, tmp_path: Path, small_ranges: int, no_sleep: list[float]
+) -> None:
+    run = make_run(s3, tmp_path, 2 * small_ranges, no_sleep)
+    run.dest.parent.mkdir(parents=True)
+    lock = run.dest.with_name("seg.mp4.partial.lock")
+    lock.write_bytes(b"left by a killed run")
+    run.dest.with_name("seg.mp4.partial").write_bytes(b"x" * (3 * small_ranges))
+    run.go()
+    assert run.dest.read_bytes() == synthetic_bytes(SEED, 0, run.size)
+    assert not lock.exists()
+    assert not run.dest.with_name("seg.mp4.partial").exists()
+
+
+@posix_only
+@pytest.mark.parametrize("failure", ["rename", "hash", "cancel"])
+def test_the_partial_fd_is_closed_before_it_is_replaced_or_unlinked(
+    s3: FakeS3Server,
+    tmp_path: Path,
+    small_ranges: int,
+    no_sleep: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str,
+) -> None:
+    run = make_run(s3, tmp_path, 2 * small_ranges, no_sleep)
+    partial = run.dest.with_name("seg.mp4.partial")
+    events: list[str] = []
+    partial_fds: set[int] = set()
+    real_open, real_close = os.open, os.close
+    real_replace, real_unlink = os.replace, os.unlink
+
+    def opened(path: object, *args: object, **kwargs: object) -> int:
+        fd = real_open(path, *args, **kwargs)  # type: ignore[arg-type]
+        if Path(str(path)) == partial:
+            partial_fds.add(fd)
+        return fd
+
+    def closed(fd: int) -> None:
+        if fd in partial_fds:
+            partial_fds.discard(fd)
+            events.append("close-partial")
+        real_close(fd)
+
+    def replace(src: object, dst: object) -> None:
+        events.append("replace")
+        assert partial_fds == set()
+        real_replace(src, dst)  # type: ignore[arg-type]
+
+    def unlink(path: object, *args: object, **kwargs: object) -> None:
+        if Path(str(path)) == partial:
+            events.append("unlink")
+            assert partial_fds == set()
+        real_unlink(path, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "open", opened)
+    monkeypatch.setattr(os, "close", closed)
+    monkeypatch.setattr(os, "replace", replace)
+    monkeypatch.setattr(os, "unlink", unlink)
+    if failure == "rename":
+        run.go()
+        assert events == ["close-partial", "replace"]
+        return
+    overrides: dict[str, object] = (
+        {"expected_sha256": "0" * 64} if failure == "hash" else {"cancel": lambda: True}
+    )
+    with pytest.raises(CodedError):
+        run.go(**overrides)
+    assert events == ["close-partial", "unlink"]
+    assert not partial.exists()
+
+
+def test_the_partial_is_opened_in_binary_mode(
+    s3: FakeS3Server,
+    tmp_path: Path,
+    small_ranges: int,
+    no_sleep: list[float],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_binary = 1 << 30
+    monkeypatch.setattr(os, "O_BINARY", fake_binary, raising=False)
+    run = make_run(s3, tmp_path, small_ranges, no_sleep)
+    partial = run.dest.with_name("seg.mp4.partial")
+    flags_seen: list[int] = []
+    real_open = os.open
+
+    def opened(path: object, flags: int, *args: object, **kwargs: object) -> int:
+        if Path(str(path)) == partial:
+            flags_seen.append(flags)
+        return real_open(path, flags & ~fake_binary, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(os, "open", opened)
+    run.go()
+    assert len(flags_seen) == 1
+    assert flags_seen[0] & fake_binary
 
 
 def test_a_finished_download_does_not_block_the_next_one_to_the_same_destination(
