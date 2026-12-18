@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { useCoarsePrimaryPointer } from "../hooks/useSystemShareUrl";
 import { Avatar, Button } from "../ui";
-import { unavailableReason } from "../ui/disabledReason";
+import { unavailableReason, useDisabledReasonNote } from "../ui/disabledReason";
 import { Menu, MenuItem } from "../ui/Menu";
 import type { LinkRole } from "./linkRoles";
 import { middleTruncate } from "./linkText";
@@ -114,6 +114,14 @@ export function LinkRow({
     const selection = window.getSelection?.();
     if (text && selection) selection.selectAllChildren(text);
   }, [blocked]);
+  const pinReason = unavailableReason(
+    pin?.disabledReason ??
+      (pin && !pin.onChange ? "Pinning is not available here." : undefined),
+  );
+  const pinNote = useDisabledReasonNote(
+    pinReason,
+    "sys-link-note sys-link-note--reason",
+  );
   if (noMix) {
     return (
       <div className="sys-link" data-state="no-mix">
@@ -147,7 +155,6 @@ export function LinkRow({
         : linkName
           ? `${label} ${linkName}`
           : undefined;
-  const pinReason = unavailableReason(pin?.disabledReason);
   return (
     <div
       className="sys-link"
@@ -185,6 +192,7 @@ export function LinkRow({
           {note}
         </span>
       ) : null}
+      {pinNote.note}
       <div className="sys-link-side">
         {link && reach ? <ReachGlyph reach={reach} /> : null}
         {openedBy.length > 0 ? (
@@ -224,8 +232,11 @@ export function LinkRow({
             aria-pressed={pin.pressed}
             aria-label="Pin to this version"
             title={pinReason ?? "Pin to this version"}
-            disabled={pinReason !== undefined || !pin.onChange}
-            onClick={() => pin.onChange?.(!pin.pressed)}
+            aria-disabled={pinReason !== undefined || undefined}
+            {...pinNote.describedBy}
+            onClick={() => {
+              if (pinReason === undefined) pin.onChange?.(!pin.pressed);
+            }}
           >
             <SystemIcon name="pin" size={14} />
           </button>

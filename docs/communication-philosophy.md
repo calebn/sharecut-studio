@@ -260,7 +260,9 @@ is the fix, enforced in copy review.
   transport Play, Land mid-take, Start with blockers, Leave while uploads pend,
   Find's Replace all ("No matches to replace. Change the search
   first.", "Enter text to find first.", "Enter replacement text with a letter or a number to replace."),
-  the track inspector's Clear clip light ("No clipping to clear."), the
+  the track inspector's Clear clip light ("No clipping to clear."), the link
+  row's Pin ("Set when the link is made. Stop sharing and make a new one to
+  change it."), the
   pending-edit Suggested and A/B preview modes, the
   Inspector footer's play action (for a guest who hears the full mix only, or a share that cannot play audio; the
   note shows below the action, and not while the preview is only preparing) and a
