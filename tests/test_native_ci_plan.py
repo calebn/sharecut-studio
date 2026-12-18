@@ -298,6 +298,7 @@ def test_contract_inventory_is_explicit_and_unknown_additions_run_full() -> None
         "route-inventory.json",
         "timeline-zoom.json",
         "trim-edge-limits.json",
+        "video-plan.json",
         "whisper-build.json",
     }
     excluded = set(native.DESKTOP_PR_EXCLUSIONS)
@@ -380,6 +381,7 @@ def test_native_contract_readers_and_dynamic_manifest_are_classified() -> None:
         "ripple-scope.json",
         "timeline-zoom.json",
         "trim-edge-limits.json",
+        "video-plan.json",
     }
     payload = load_script("ffmpeg_payload", register=True)
     assert payload.CATALOG.relative_to(ROOT).as_posix() == "contracts/ffmpeg-artifacts.json"
@@ -390,6 +392,7 @@ def test_native_contract_readers_and_dynamic_manifest_are_classified() -> None:
         "join-length-limits.json",
         "ripple-scope.json",
         "roll-join-limits.json",
+        "video-plan.json",
     }
     assert native.select_native([exporter.OUT.relative_to(ROOT).as_posix()]).required == frozenset(
         (native.NativeFamily.WEB,)
