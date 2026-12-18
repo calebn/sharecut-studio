@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { expectNoA11yViolations } from "../test/a11y";
 import { UNAVAILABLE_REASON } from "../utils/disabledReason";
 import { LinkRow } from "./LinkRow";
 import { middleTruncate } from "./linkText";
@@ -537,19 +538,48 @@ describe("LinkRow pin, people count, More and role", () => {
     expect(onChange).toHaveBeenCalledWith(true);
   });
 
-  it("shows a pin it cannot change as pressed, disabled, with the reason", () => {
-    render(
+  it("shows a pin it cannot change as pressed, focusable, with the reason in view", async () => {
+    const onChange = vi.fn();
+    const { container } = render(
       <LinkRow
         access="viewer"
         link={LINK}
-        pin={{ pressed: true, disabledReason: "Pinned when it was made." }}
+        pin={{
+          pressed: true,
+          onChange,
+          disabledReason: "Pinned when it was made.",
+        }}
         onCopy={() => {}}
       />,
     );
     const pin = screen.getByRole("button", { name: "Pin to this version" });
+    const note = screen.getByText("Pinned when it was made.");
+    expect(note).toBeVisible();
     expect(pin).toHaveAttribute("aria-pressed", "true");
-    expect(pin).toBeDisabled();
-    expect(pin).toHaveAttribute("title", "Pinned when it was made.");
+    expect(pin).toHaveAttribute("aria-disabled", "true");
+    expect(pin).toHaveAttribute("aria-describedby", note.id);
+    expect(pin).toBeEnabled();
+    pin.focus();
+    expect(pin).toHaveFocus();
+    await userEvent.click(pin);
+    expect(onChange).not.toHaveBeenCalled();
+    await expectNoA11yViolations(container);
+  });
+
+  it("says why a pin with no handler and no reason cannot change", () => {
+    render(
+      <LinkRow
+        access="viewer"
+        link={LINK}
+        pin={{ pressed: true }}
+        onCopy={() => {}}
+      />,
+    );
+    const pin = screen.getByRole("button", { name: "Pin to this version" });
+    const note = screen.getByText("Pinning is not available here.");
+    expect(note).toBeVisible();
+    expect(pin).toHaveAttribute("aria-disabled", "true");
+    expect(pin).toHaveAttribute("aria-describedby", note.id);
   });
 
   it("counts the people who opened it, from the avatars or a given number", () => {
@@ -655,7 +685,7 @@ describe("LinkRow pin, people count, More and role", () => {
   });
 
   it.each(["", "   "])(
-    "disables pin with UNAVAILABLE_REASON title for blank %j",
+    "explains a blank pin reason with UNAVAILABLE_REASON in view for %j",
     async (blank) => {
       const onChange = vi.fn();
       render(
@@ -667,7 +697,10 @@ describe("LinkRow pin, people count, More and role", () => {
         />,
       );
       const pin = screen.getByRole("button", { name: "Pin to this version" });
-      expect(pin).toBeDisabled();
+      const note = screen.getByText(UNAVAILABLE_REASON);
+      expect(note).toBeVisible();
+      expect(pin).toHaveAttribute("aria-disabled", "true");
+      expect(pin).toHaveAttribute("aria-describedby", note.id);
       expect(pin).toHaveAttribute("title", UNAVAILABLE_REASON);
       await userEvent.click(pin);
       expect(onChange).not.toHaveBeenCalled();

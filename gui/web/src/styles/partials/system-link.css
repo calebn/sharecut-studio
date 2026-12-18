@@ -87,10 +87,15 @@
   font-size: var(--font-size-small);
 }
 
-.sys-link[data-made="true"] .sys-link-note {
+.sys-link[data-made="true"] .sys-link-note:not(.sys-link-note--reason) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sys-link-note--reason {
+  margin: 0;
+  white-space: normal;
 }
 
 .sys-link-reach {
