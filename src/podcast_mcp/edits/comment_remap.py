@@ -7,11 +7,16 @@ aligned with what guests hear after material is removed or opened.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 from podcast_mcp.edits.chapter_rules import collapse_shared_seconds
 from podcast_mcp.edits.comment_anchors import sync_comment_anchors
 from podcast_mcp.edits.comment_time_mentions import remap_removed_mentions_for_cut
+from podcast_mcp.edits.interval_remap import (
+    end_after_insert,
+    remap_interval_for_cut,
+    remap_interval_for_replace,
+    start_after_insert,
+)
 from podcast_mcp.engines.envelope_fades import shift_fade_point_id
 from podcast_mcp.models import (
     ChapterMarker,
@@ -23,56 +28,6 @@ from podcast_mcp.models import (
 from podcast_mcp.models.episode import CutSpeech, RangeInterval
 
 _EPS = 1e-9
-
-
-@dataclass(frozen=True)
-class RemappedInterval:
-    """Result of remapping one [start, end] against a cut. None return = dropped."""
-
-    start: float
-    end: float | None
-
-
-def remap_interval_for_cut(
-    start: float,
-    end: float | None,
-    cut_start: float,
-    cut_end: float,
-) -> RemappedInterval | None:
-    """Shift/clamp/drop an interval when ``[cut_start, cut_end)`` is removed.
-
-    - Fully before the cut: unchanged
-    - Fully inside the cut: dropped
-    - Fully after the cut: subtract delta
-    - Overlapping: clamp to surviving material; drop if zero-length
-    """
-    if cut_end <= cut_start:
-        return RemappedInterval(start=start, end=end)
-
-    delta = cut_end - cut_start
-    if end is None:
-        span_end = start
-        if span_end <= cut_start + _EPS:
-            return RemappedInterval(start=start, end=end)
-        if start >= cut_end - _EPS:
-            return RemappedInterval(start=start - delta, end=None)
-        return None
-
-    span_end = end
-    if span_end <= cut_start + _EPS:
-        return RemappedInterval(start=start, end=end)
-
-    if start >= cut_end - _EPS:
-        return RemappedInterval(start=start - delta, end=end - delta)
-
-    if start >= cut_start - _EPS and span_end <= cut_end + _EPS:
-        return None
-
-    new_start = start if start < cut_start else cut_start
-    new_end = cut_start if end <= cut_end else end - delta
-    if new_end <= new_start + _EPS:
-        return None
-    return RemappedInterval(start=new_start, end=new_end)
 
 
 def remap_comments_for_cut(
@@ -173,34 +128,6 @@ def remap_review_anchors_for_cuts(
     project.review.comments = comments
     project.editorial.chapters = chapters
     sync_comment_anchors(project)
-
-
-def _after_close(value: float, at_time: float, duration_sec: float) -> float:
-    """Where a time goes when ``[at_time + duration_sec, at_time)`` is taken out (``duration_sec < 0``).
-
-    Inside the removed span it clamps to the seam, as a cut-remap does for a surviving edge.
-    """
-    cut_start = at_time + duration_sec
-    if value <= cut_start + _EPS:
-        return value
-    if value >= at_time - _EPS:
-        return value + duration_sec
-    return cut_start
-
-
-def start_after_insert(start: float, at_time: float, duration_sec: float) -> float:
-    """A negative ``duration_sec`` closes the span ending at ``at_time`` and clamps to its seam."""
-    if duration_sec < 0:
-        return _after_close(start, at_time, duration_sec)
-    return start + duration_sec if start >= at_time - _EPS else start
-
-
-def end_after_insert(start: float, end: float, at_time: float, duration_sec: float) -> float:
-    """Like :func:`start_after_insert` for an interval end, so the end never lands before the start."""
-    if duration_sec < 0:
-        return _after_close(end, at_time, duration_sec)
-    moved = start >= at_time - _EPS or end > at_time + _EPS
-    return end + duration_sec if moved else end
 
 
 def _shifted_range(
@@ -408,43 +335,6 @@ def _shifted_decision(edit: EditDecision, at_time: float, duration_sec: float) -
     if edit.cut_speech is not None:
         update["cut_speech"] = _shifted_cut_speech(edit.cut_speech, at_time, duration_sec)
     return edit.model_copy(update=update) if update else edit
-
-
-def remap_interval_for_replace(
-    start: float,
-    end: float | None,
-    from_sec: float,
-    to_sec: float,
-    new_length: float,
-) -> RemappedInterval:
-    """Where an interval goes when ``[from_sec, to_sec)`` is replaced by ``new_length`` of audio.
-
-    Nothing is dropped. At or before ``from_sec`` stays; at or after ``to_sec`` moves by the
-    length difference. Inside, a point goes to ``from_sec`` and an interval that covers the
-    whole range becomes the new audio's span. An interval that starts before the range and
-    ends inside it ends at ``from_sec``; one that starts inside and ends after starts where
-    the new audio ends.
-    """
-    delta = new_length - (to_sec - from_sec)
-    if end is None or end <= start:
-        if start <= from_sec + _EPS:
-            return RemappedInterval(start=start, end=end)
-        if start >= to_sec - _EPS:
-            return RemappedInterval(start=start + delta, end=end)
-        return RemappedInterval(start=from_sec, end=end)
-    if end <= from_sec + _EPS:
-        return RemappedInterval(start=start, end=end)
-    if start >= to_sec - _EPS:
-        return RemappedInterval(start=start + delta, end=end + delta)
-    if start < from_sec - _EPS:
-        return RemappedInterval(start=start, end=end + delta if end >= to_sec - _EPS else from_sec)
-    if end >= to_sec - _EPS:
-        if start <= from_sec + _EPS:
-            return RemappedInterval(start=from_sec, end=end + delta)
-        if end <= to_sec + _EPS:
-            return RemappedInterval(start=from_sec, end=from_sec + new_length)
-        return RemappedInterval(start=from_sec + new_length, end=end + delta)
-    return RemappedInterval(start=from_sec, end=None)
 
 
 def remap_review_anchors_for_replace(

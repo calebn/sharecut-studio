@@ -9,8 +9,8 @@ from podcast_mcp.edits.comment_remap import (
     chapter_fates_for_cut,
     remap_chapters_for_cut,
     remap_comments_for_cut,
-    remap_interval_for_cut,
 )
+from podcast_mcp.edits.interval_remap import remap_interval_for_cut
 from podcast_mcp.models import (
     ChapterMarker,
     Clip,

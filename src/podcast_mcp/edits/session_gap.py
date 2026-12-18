@@ -14,12 +14,11 @@ from collections.abc import Collection
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.comment_remap import (
-    end_after_insert,
     shift_pending_decisions_for_insert,
     shift_review_anchors_for_insert,
-    start_after_insert,
 )
 from podcast_mcp.edits.envelopes import shift_envelopes_for_insert
+from podcast_mcp.edits.interval_remap import end_after_insert, start_after_insert
 from podcast_mcp.edits.ripple import ripple_insert_clips, ripple_remove_clips
 from podcast_mcp.engines.ranges import SPAN_EPS_S
 from podcast_mcp.models import (

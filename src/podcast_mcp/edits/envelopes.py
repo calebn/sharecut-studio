@@ -7,7 +7,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 from uuid import uuid4
 
-from podcast_mcp.edits.comment_remap import start_after_insert
+from podcast_mcp.edits.interval_remap import start_after_insert
 from podcast_mcp.engines.envelope_fades import shift_fade_point_id
 from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.models import AutomationEnvelope, AutomationPoint, EpisodeProject
