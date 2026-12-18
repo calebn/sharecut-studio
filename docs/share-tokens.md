@@ -1231,7 +1231,7 @@ room: `pipeline_run`, `render_final`, `render_preview`, `export_audio_tool`,
 `record_guests_see_notes_tool`, `record_target_tool`, `record_marker_tool`,
 `record_land_tool`, `record_discard_take_tool` and `record_assign_track_tool`.
 The CLI acts as the host person unless `PODCAST_ACTOR` is set (PR 10). A named
-agent slug is asserted by the client, so one agent can withdraw or retime another
+agent slug is asserted by the client, so one agent can withdraw another
 agent's pending items and never a host's or a guest's; this is accepted.
 
 ### Login policy

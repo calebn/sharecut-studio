@@ -227,7 +227,7 @@ The human-readable `podcast feed show` reports every chapter finding and prints 
 
 Each feed command reports a progress phase (`read`, `edit`, `check`, `identity`, `write`, `fields`) on the task the CLI or MCP adapter opened, so a long wait on a locked show or export directory shows what it is doing ([progress.md](progress.md)). They are listed in `contracts/progress-richness.json`.
 
-An agent writes the episode intro with `feed_set(project_path, "item.intro", text)`. See [the skill](../.agents/skills/podcast-rss-feed/SKILL.md). For timestamped, transcript-grounded show-note bullets, explicit `"link in the notes"` callouts, and approved-clip copy, use `list_grounded_copy_tool` / `propose_grounded_copy_tool` / `decide_grounded_copy_tool` (host only; capability `daw.feed.groundedCopy`, skill `podcast-show-notes`). Accepted bullets render as **Highlights** and **Links mentioned** in automatic `notes_html` (after `item.intro`, before Chapters) and never overwrite pinned `item.notes` or `item.intro`.
+An agent proposes the episode intro with `feed_set(project_path, "item.intro", text)` and the host approves it. See [the skill](../.agents/skills/podcast-rss-feed/SKILL.md). For timestamped, transcript-grounded show-note bullets, explicit `"link in the notes"` callouts, and approved-clip copy, use `list_grounded_copy_tool` / `propose_grounded_copy_tool` / `decide_grounded_copy_tool` (host only; capability `daw.feed.groundedCopy`, skill `podcast-show-notes`). Accepted bullets render as **Highlights** and **Links mentioned** in automatic `notes_html` (after `item.intro`, before Chapters) and never overwrite pinned `item.notes` or `item.intro`.
 
 ## Where it lives
 
