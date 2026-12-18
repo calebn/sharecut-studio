@@ -284,6 +284,10 @@ export function canPickFolderOf(status: BootstrapStatus | null): boolean {
   return status?.host.folder_picker ?? true;
 }
 
+export function videoOf(status: BootstrapStatus | null): boolean {
+  return status?.host.video ?? false;
+}
+
 export function toolsOf(status: BootstrapStatus | null): {
   ffmpeg: ModelInstallState;
   hint: string | null;

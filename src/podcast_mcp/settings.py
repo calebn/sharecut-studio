@@ -194,6 +194,7 @@ VARIABLES: tuple[Variable, ...] = (
         ("PODCAST_PACKAGED_CLI", "Set to 1 by the installed app's CLI shim."),
         ("PODCAST_GUEST_RENDER", "Allow guest render previews (1, true, yes, on)."),
         ("PODCAST_SHARE_ACCOUNTS", "Enable restricted shares with sign-in (1, true, yes, on)."),
+        ("PODCAST_VIDEO", "Turn on video editing, which is still being built (1, true, yes, on)."),
         (
             "PODCAST_VERDICT_CACHE",
             "Reuse the apply-time check of a cut whose neighbourhood was already checked; 0, false, no or off disables.",

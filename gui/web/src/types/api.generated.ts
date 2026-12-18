@@ -123,6 +123,7 @@ export interface BootstrapHostResponse {
   media_tools: "executables" | "unavailable" | "in_process";
   transcription: "faster_whisper" | "whisper_cpp" | "unavailable";
   folder_picker: boolean;
+  video: boolean;
 }
 
 /** Wire payload for ``POST /api/bootstrap/cancel``. */

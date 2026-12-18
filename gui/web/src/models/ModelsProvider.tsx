@@ -35,6 +35,7 @@ import {
   overlay,
   reduce,
   toolsOf,
+  videoOf,
 } from "./controller";
 import type {
   DownloadOptions,
@@ -465,6 +466,7 @@ export function ModelsProvider({ children }: { children: ReactNode }) {
       tools: toolsOf(state.status),
       canPickFolder: canPickFolderOf(state.status),
       onPhone: engineOf(state.status) === "whisper_cpp",
+      video: videoOf(state.status),
       ready:
         state.observation.kind === "current" &&
         state.status?.whisper_model === state.variant &&

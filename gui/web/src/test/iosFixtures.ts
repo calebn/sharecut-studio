@@ -8,6 +8,7 @@ export const IOS_HOST: BootstrapHost = {
   media_tools: "in_process",
   transcription: "whisper_cpp",
   folder_picker: false,
+  video: false,
 };
 
 export const IOS_WHISPER_CATALOG: WhisperModelChoice[] = [

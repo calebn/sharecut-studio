@@ -101,6 +101,7 @@ function storyModelsApi(over: Partial<ModelsApi> = {}): ModelsApi {
     tools: { ffmpeg: "installed", hint: null, versionProblem: null },
     canPickFolder: true,
     onPhone: false,
+    video: false,
     ready: models?.every((m) => m.state.kind === "installed") ?? false,
     busy: false,
     loadError: null,

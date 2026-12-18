@@ -60,6 +60,7 @@ from podcast_mcp.util.progress import (
     raise_if_cancel_requested,
     resolve_progress_task,
 )
+from podcast_mcp.util.video_gate import video_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -201,6 +202,7 @@ def component_status(*, whisper_model: str | None = None) -> ComponentStatus:
             "media_tools": host.media_tools,
             "transcription": host.transcription,
             "folder_picker": host.file_dialog is not None,
+            "video": video_enabled(),
         },
         "tools": {
             "ffmpeg": {

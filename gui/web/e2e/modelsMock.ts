@@ -244,6 +244,7 @@ export async function mockBootstrap(
           media_tools: "executables",
           transcription: "faster_whisper",
           folder_picker: true,
+          video: false,
         },
         tools: {
           ffmpeg: {
