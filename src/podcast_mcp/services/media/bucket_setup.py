@@ -15,6 +15,8 @@ PUT replaces the whole configuration, so every existing rule is sent back unchan
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import stat
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -228,7 +230,7 @@ def make_admin_client(cfg: ObjectStoreConfig, creds: AdminCredentials) -> Any:
         raise BucketSetupError(
             "boto3 is required; install with: pip install 'podcast-mcp[object-store]'"
         ) from exc
-    return boto3.client(
+    client = boto3.client(
         "s3",
         endpoint_url=cfg.endpoint_url,
         region_name=cfg.region,
@@ -236,6 +238,20 @@ def make_admin_client(cfg: ObjectStoreConfig, creds: AdminCredentials) -> Any:
         aws_secret_access_key=creds.secret_access_key,
         config=s3_client_config(),
     )
+    client.meta.events.register(
+        "before-call.s3.PutBucketLifecycleConfiguration", _add_lifecycle_content_md5
+    )
+    return client
+
+
+def _add_lifecycle_content_md5(params: dict[str, Any], **_kwargs: Any) -> None:
+    body = params.get("body")
+    if isinstance(body, str):
+        body = body.encode("utf-8")
+    headers = params.get("headers")
+    if isinstance(body, (bytes, bytearray)) and isinstance(headers, dict):
+        digest = hashlib.md5(bytes(body), usedforsecurity=False).digest()
+        headers.setdefault("Content-MD5", base64.b64encode(digest).decode("ascii"))
 
 
 def setup_bucket_cors(
@@ -379,13 +395,13 @@ def check_bucket_lifecycle(client: Any, bucket: str) -> list[str]:
 
 
 def part_checksum_support(cfg: ObjectStoreConfig) -> PartChecksumMode:
-    from botocore.exceptions import BotoCoreError
+    from botocore.exceptions import BotoCoreError, ClientError
 
     from podcast_mcp.util.object_store import ObjectStoreClient
 
     try:
         return ObjectStoreClient(cfg).probe_part_checksum_mode()
-    except (RuntimeError, OSError, BotoCoreError) as exc:
+    except (RuntimeError, OSError, BotoCoreError, ClientError) as exc:
         raise BucketSetupError(str(exc)) from exc
 
 
