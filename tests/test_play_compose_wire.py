@@ -251,7 +251,7 @@ _CORE_SHARED_10 = [
         "next": {
             "fix": {"autonomy": "needs_approval", "skill": None},
             "listen": "sl-2",
-            "tools": ["history_undo", "trim_clip_edge_tool"],
+            "tools": ["trim_clip_edge_tool"],
         },
         "severity": "warn",
         "tracks": ["guest", "host"],
@@ -3411,7 +3411,7 @@ _EXPECTED = {
                 "next": {
                     "fix": {"autonomy": "needs_approval", "skill": None},
                     "listen": "sl-2",
-                    "tools": ["history_undo", "trim_clip_edge_tool"],
+                    "tools": ["trim_clip_edge_tool"],
                 },
                 "severity": "warn",
                 "tracks": ["guest", "host"],
@@ -3533,7 +3533,7 @@ _EXPECTED = {
                 "next": {
                     "fix": {"autonomy": "needs_approval", "skill": None},
                     "listen": "sl-2",
-                    "tools": ["history_undo", "trim_clip_edge_tool"],
+                    "tools": ["trim_clip_edge_tool"],
                 },
                 "severity": "warn",
                 "tracks": ["guest", "host"],
