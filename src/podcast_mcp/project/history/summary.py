@@ -199,6 +199,15 @@ def summarize_diff(
         lines.append("mix / envelopes changed")
     if diff.get("meta_changed"):
         lines.append("project meta changed")
+    video = diff.get("video") or {}
+    if video.get("cameras_changed"):
+        lines.append("cameras changed")
+    if video.get("shots_changed"):
+        lines.append("shot list changed")
+    if video.get("overlays_captions_changed"):
+        lines.append("overlays or captions changed")
+    if video.get("sources_video_changed"):
+        lines.append("camera files changed")
 
     if not lines:
         # Fall back to operation/params when the structural diff is empty-ish.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 
 from podcast_mcp.models.comment_anchors import CommentSourceAnchor
@@ -16,9 +17,11 @@ from podcast_mcp.models.episode import (
     TimelineComment,
     Track,
 )
+from podcast_mcp.models.video import Camera, Program
 from podcast_mcp.util.coded_error import CodedValueError
 
 MAX_REPORTED_VIOLATIONS = 10
+_SHOT_OVERLAP_EPS_SEC = 1e-9
 
 
 class ProjectInvariantError(CodedValueError):
@@ -239,6 +242,94 @@ def _check_comments(comments: list[TimelineComment], violations: list[str]) -> N
         _check_comment_time_mentions(idx, comment, violations)
 
 
+def _check_unique_ids(label: str, ids: list[str], violations: list[str]) -> set[str]:
+    seen: set[str] = set()
+    for idx, value in enumerate(ids):
+        if not _is_nonempty_id(value):
+            violations.append(f"{label}[{idx}].id must be non-empty")
+        elif value in seen:
+            violations.append(f"{label}[{idx}]: duplicate id {value!r}")
+        else:
+            seen.add(value)
+    return seen
+
+
+def _check_camera_media(
+    index: int, camera: Camera, source_ids: set[str], media_ids: set[str], violations: list[str]
+) -> None:
+    where = f"timeline.cameras[{index}] ({camera.id!r})"
+    media_sources: set[str] = set()
+    for m_idx, media in enumerate(camera.media):
+        if media.id in media_ids:
+            violations.append(f"{where}.media[{m_idx}]: duplicate media id {media.id!r}")
+        media_ids.add(media.id)
+        if media.source_id not in source_ids:
+            violations.append(f"{where}.media[{m_idx}]: unknown source {media.source_id!r}")
+        elif media.source_id in media_sources:
+            violations.append(f"{where}.media[{m_idx}]: source {media.source_id!r} used twice")
+        media_sources.add(media.source_id)
+        leads: set[str] = set()
+        for s_idx, row in enumerate(media.sync):
+            if row.lead_source_id not in source_ids:
+                violations.append(
+                    f"{where}.media[{m_idx}].sync[{s_idx}]: unknown lead source "
+                    f"{row.lead_source_id!r}"
+                )
+            if row.lead_source_id in leads:
+                violations.append(
+                    f"{where}.media[{m_idx}].sync[{s_idx}]: second row for lead source "
+                    f"{row.lead_source_id!r}"
+                )
+            leads.add(row.lead_source_id)
+            times = [step.at_sec for step in row.steps]
+            if not all(_is_finite(t) for t in times) or times != sorted(set(times)):
+                violations.append(f"{where}.media[{m_idx}].sync[{s_idx}]: steps must be sorted")
+            if not _is_finite(row.offset_sec) or not _is_finite(row.drift_ppm):
+                violations.append(f"{where}.media[{m_idx}].sync[{s_idx}]: offset must be finite")
+
+
+def _check_cameras(
+    cameras: list[Camera], track_ids: set[str], source_ids: set[str], violations: list[str]
+) -> set[str]:
+    camera_ids = _check_unique_ids("timeline.cameras", [c.id for c in cameras], violations)
+    media_ids: set[str] = set()
+    for idx, camera in enumerate(cameras):
+        if camera.follows_track_id not in track_ids:
+            violations.append(
+                f"timeline.cameras[{idx}] ({camera.id!r}): unknown followed track "
+                f"{camera.follows_track_id!r}"
+            )
+        _check_camera_media(idx, camera, source_ids, media_ids, violations)
+    return camera_ids
+
+
+def _check_span(label: str, start: float, end: float, violations: list[str]) -> None:
+    if not (_is_finite(start) and _is_finite(end)) or start < 0 or end <= start:
+        violations.append(f"{label}: start and end must be finite, start >= 0 and end > start")
+
+
+def _check_program(program: Program, camera_ids: set[str], violations: list[str]) -> None:
+    _check_unique_ids("timeline.program.shots", [s.id for s in program.shots], violations)
+    _check_unique_ids("timeline.program.overlays", [o.id for o in program.overlays], violations)
+    _check_unique_ids("timeline.program.outputs", [o.id for o in program.outputs], violations)
+    for idx, shot in enumerate(program.shots):
+        where = f"timeline.program.shots[{idx}] ({shot.id!r})"
+        _check_span(where, shot.start, shot.end, violations)
+        for name in (shot.cam, *shot.also):
+            if name not in camera_ids:
+                violations.append(f"{where}: unknown camera {name!r}")
+    for idx, overlay in enumerate(program.overlays):
+        where = f"timeline.program.overlays[{idx}] ({overlay.id!r})"
+        _check_span(where, overlay.start, overlay.end, violations)
+    ordered = sorted(
+        (s for s in program.shots if _is_finite(s.start) and _is_finite(s.end)),
+        key=lambda shot: (shot.start, shot.end),
+    )
+    for earlier, later in itertools.pairwise(ordered):
+        if later.start < earlier.end - _SHOT_OVERLAP_EPS_SEC:
+            violations.append(f"timeline.program.shots: {earlier.id!r} overlaps {later.id!r}")
+
+
 def project_invariant_violations(project: EpisodeProject) -> list[str]:
     """Return human-readable invariant violations for ``project`` without mutating or serializing."""
     violations: list[str] = []
@@ -248,6 +339,8 @@ def project_invariant_violations(project: EpisodeProject) -> list[str]:
     if duration is not None and (not _is_finite(duration) or duration < 0):
         violations.append("timeline.duration_sec must be finite and >= 0")
     _check_clips(project.timeline.clips, track_ids, source_ids, violations)
+    camera_ids = _check_cameras(project.timeline.cameras, track_ids, source_ids, violations)
+    _check_program(project.timeline.program, camera_ids, violations)
     _check_chapters(project.editorial.chapters, violations)
     _check_edit_decisions(project.editorial.edit_decisions, violations)
     _check_social_candidates(project.social.clip_candidates, violations)

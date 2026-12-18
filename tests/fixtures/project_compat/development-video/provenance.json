@@ -1,0 +1,5 @@
+{
+  "kind": "development-only",
+  "purpose": "Generated with current runtime models for guard coverage of cameras and the Program (format 2.22). Never shipped; no historical compatibility claim.",
+  "raw": "80 mono PCM silence samples at 8 kHz and three text placeholders standing in for camera files; no media, no render or acoustic proof."
+}

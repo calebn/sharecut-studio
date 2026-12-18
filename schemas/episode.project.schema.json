@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.21" },
+    "version": { "const": "2.22" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -67,6 +67,14 @@
         "clipping_truncated": {
           "type": "boolean",
           "description": "The encoder hit its 100-region cap; clipping after the last region was not recorded."
+        },
+        "video": {
+          "anyOf": [{ "$ref": "#/$defs/VideoStreamInfo" }, { "type": "null" }],
+          "description": "The picture stream of a camera file (format 2.22). Absent for audio."
+        },
+        "storage": {
+          "anyOf": [{ "$ref": "#/$defs/MediaStorage" }, { "type": "null" }],
+          "description": "How a camera file is held: cloned, referenced in place or copied (format 2.22)."
         }
       }
     },
@@ -76,7 +84,198 @@
         "duration_sec": { "type": ["number", "null"] },
         "tracks": { "type": "array", "items": { "$ref": "#/$defs/Track" } },
         "clips": { "type": "array", "items": { "$ref": "#/$defs/Clip" } },
-        "join_fade_max_ms": { "type": ["integer", "null"], "minimum": 0, "maximum": 200 }
+        "join_fade_max_ms": { "type": ["integer", "null"], "minimum": 0, "maximum": 200 },
+        "cameras": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Camera" },
+          "description": "Cameras hold no clips: a camera follows a dialogue track and its picture is computed from that track's clips (format 2.22). Absent means no video."
+        },
+        "program": {
+          "$ref": "#/$defs/Program",
+          "description": "The stored shot list, overlays, captions and outputs (format 2.22). Absent means the default empty Program."
+        }
+      }
+    },
+    "FrameBox": {
+      "type": "object",
+      "required": ["aspect"],
+      "description": "A reframe crop box for one output aspect (format 2.22).",
+      "properties": {
+        "aspect": { "enum": ["16:9", "9:16", "1:1"] },
+        "cx": { "type": "number", "minimum": 0, "maximum": 1 },
+        "cy": { "type": "number", "minimum": 0, "maximum": 1 },
+        "zoom": { "type": "number", "minimum": 1 }
+      }
+    },
+    "VideoStreamInfo": {
+      "type": "object",
+      "required": ["codec", "width", "height", "fps_num", "duration_sec"],
+      "description": "The picture stream of a camera file, stored on SourceRecording.video (format 2.22).",
+      "properties": {
+        "codec": { "type": "string" },
+        "width": { "type": "integer", "exclusiveMinimum": 0 },
+        "height": { "type": "integer", "exclusiveMinimum": 0 },
+        "fps_num": { "type": "integer", "exclusiveMinimum": 0 },
+        "fps_den": { "type": "integer", "exclusiveMinimum": 0 },
+        "vfr": { "type": "boolean" },
+        "rotation": { "enum": [0, 90, 180, 270] },
+        "duration_sec": { "type": "number", "minimum": 0 },
+        "start_pts_sec": { "type": "number" },
+        "frame_count": { "type": ["integer", "null"], "minimum": 0 },
+        "pix_fmt": { "type": ["string", "null"] },
+        "hdr": { "enum": ["hlg", "pq", "dv", null] },
+        "color": { "type": ["object", "null"], "additionalProperties": { "type": "string" } },
+        "timecode": { "type": ["string", "null"] }
+      }
+    },
+    "MediaStorage": {
+      "type": "object",
+      "required": ["mode"],
+      "description": "How a camera file is held, stored on SourceRecording.storage (format 2.22). The path stays on SourceRecording.path.",
+      "properties": {
+        "mode": { "enum": ["clone", "reference", "copy"] },
+        "quick_fp": { "type": ["string", "null"] },
+        "sha256": { "type": ["string", "null"] },
+        "size_bytes": { "type": ["integer", "null"], "minimum": 0 },
+        "bookmark": { "type": ["string", "null"] }
+      }
+    },
+    "SyncStep": {
+      "type": "object",
+      "required": ["at_sec", "delta_sec"],
+      "description": "After at_sec of the lead source the camera clock gains delta_sec (pause and resume, dropped frames).",
+      "properties": {
+        "at_sec": { "type": "number", "minimum": 0 },
+        "delta_sec": { "type": "number" }
+      }
+    },
+    "CameraSync": {
+      "type": "object",
+      "required": ["id", "lead_source_id", "offset_sec", "method", "confidence"],
+      "description": "How one camera media lines up with one lead audio source (format 2.22). A row is unsynced until its confidence reaches 3, it is confirmed, or its method is manual.",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "lead_source_id": { "type": "string", "minLength": 1 },
+        "offset_sec": { "type": "number" },
+        "drift_ppm": { "type": "number", "minimum": -1000, "maximum": 1000 },
+        "steps": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/SyncStep" },
+          "maxItems": 200,
+          "description": "Sorted by at_sec, each unique."
+        },
+        "lip_offset_ms": { "type": "number" },
+        "method": { "enum": ["ledger", "audio", "clap", "timecode", "manual"] },
+        "confidence": { "type": "number", "minimum": 0 },
+        "confirmed": { "type": "boolean" }
+      }
+    },
+    "CameraMedia": {
+      "type": "object",
+      "required": ["id", "source_id"],
+      "description": "One camera file, one chapter of one, or one landed segment (format 2.22).",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "source_id": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["file", "chapter", "segment"] },
+        "label": { "type": ["string", "null"] },
+        "sync": { "type": "array", "items": { "$ref": "#/$defs/CameraSync" } }
+      }
+    },
+    "Camera": {
+      "type": "object",
+      "required": ["id", "label", "follows_track_id"],
+      "description": "A camera follows one dialogue track and holds no clips (format 2.22).",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "label": { "type": "string" },
+        "follows_track_id": { "type": "string", "minLength": 1 },
+        "media": { "type": "array", "items": { "$ref": "#/$defs/CameraMedia" } },
+        "framing_default": { "anyOf": [{ "$ref": "#/$defs/FrameBox" }, { "type": "null" }] },
+        "wide": { "type": "boolean" }
+      }
+    },
+    "Shot": {
+      "type": "object",
+      "required": ["id", "s", "c"],
+      "description": "One stored shot in timeline seconds, written compactly: s is the start, e the end (omitted when it equals the start of the next shot in the list) and c the camera id; end must be greater than start (format 2.22).",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "s": { "type": "number", "minimum": 0 },
+        "e": { "type": "number", "minimum": 0 },
+        "c": { "type": "string", "minLength": 1 },
+        "also": { "type": "array", "items": { "type": "string" } },
+        "source": { "enum": ["auto", "pinned"] },
+        "reviewed": { "type": "boolean" },
+        "reason": { "type": ["string", "null"] },
+        "framing": {
+          "type": ["object", "null"],
+          "propertyNames": { "enum": ["16:9", "9:16", "1:1"] },
+          "additionalProperties": { "$ref": "#/$defs/FrameBox" }
+        }
+      }
+    },
+    "Overlay": {
+      "type": "object",
+      "required": ["id", "kind", "start", "end", "ref"],
+      "description": "A b-roll, still or lower-third span in timeline seconds; end must be greater than start (format 2.22).",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["broll", "still", "lower_third"] },
+        "start": { "type": "number", "minimum": 0 },
+        "end": { "type": "number", "minimum": 0 },
+        "ref": { "type": "string", "minLength": 1 },
+        "z": { "type": "integer" },
+        "framing": {
+          "type": ["object", "null"],
+          "propertyNames": { "enum": ["16:9", "9:16", "1:1"] },
+          "additionalProperties": { "$ref": "#/$defs/FrameBox" }
+        }
+      }
+    },
+    "Director": {
+      "type": "object",
+      "description": "Stored director parameters; no logic reads them yet (format 2.22).",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "ruleset": { "type": "string" },
+        "min_shot_sec": { "type": "number", "exclusiveMinimum": 0 },
+        "max_shot_sec": { "type": "number", "exclusiveMinimum": 0 },
+        "interjection_sec": { "type": "number", "minimum": 0 },
+        "lead_in_sec": { "type": "number", "minimum": 0 },
+        "recut_window_sec": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "CaptionSettings": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "style_id": { "type": ["string", "null"] },
+        "max_lines": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "ProgramOutput": {
+      "type": "object",
+      "required": ["id", "aspect"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "aspect": { "enum": ["16:9", "9:16", "1:1"] },
+        "preset": { "type": ["string", "null"] },
+        "framing_default": { "anyOf": [{ "$ref": "#/$defs/FrameBox" }, { "type": "null" }] },
+        "social_candidate_id": { "type": ["string", "null"] },
+        "fps_num": { "type": "integer", "minimum": 1, "maximum": 240000, "default": 30 },
+        "fps_den": { "type": "integer", "minimum": 1, "maximum": 1001, "default": 1 }
+      }
+    },
+    "Program": {
+      "type": "object",
+      "description": "The stored shot list with overlays, caption settings and output definitions (format 2.22).",
+      "properties": {
+        "director": { "$ref": "#/$defs/Director" },
+        "shots": { "type": "array", "items": { "$ref": "#/$defs/Shot" } },
+        "overlays": { "type": "array", "items": { "$ref": "#/$defs/Overlay" } },
+        "captions": { "$ref": "#/$defs/CaptionSettings" },
+        "outputs": { "type": "array", "items": { "$ref": "#/$defs/ProgramOutput" } }
       }
     },
     "TrackProxy": {

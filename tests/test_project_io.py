@@ -534,6 +534,8 @@ def test_clip_and_timeline_fast_json_cover_all_model_fields():
         "duration_sec",
         "tracks",
         "clips",
+        "cameras",
+        "program",
         "join_fade_max_ms",
     }
 

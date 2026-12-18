@@ -14,11 +14,13 @@ from typer.testing import CliRunner
 from github_yaml import load_github_yaml
 from podcast_mcp.cli.main import app
 from podcast_mcp.gui.server import create_app
+from podcast_mcp.models import load_project
 from script_loader import load_script
 
 ROOT = Path(__file__).resolve().parents[1]
 compat = load_script("project_compat", register=True)
 DEVELOPMENT = ROOT / compat.CORPUS / "development"
+DEVELOPMENT_VIDEO = ROOT / compat.CORPUS / "development-video"
 
 
 def write_json(path: Path, value) -> None:
@@ -182,6 +184,25 @@ def test_committed_lock_and_complete_development_corpus() -> None:
     assert (ROOT / compat.LOCK).read_text(encoding="utf-8") == compat.dumps(compat.shape_lock())
     compat.read_ledger(ROOT)
     compat.assert_workspace(DEVELOPMENT / compat.PROJECT)
+
+
+def test_the_develop_2_20_capture_upgrades_through_the_cli_to_the_current_version() -> None:
+    released = ROOT / compat.CORPUS / "released" / "develop-2-20"
+    assert compat.read_json(released / compat.PROJECT)["version"] == "2.20"
+    assert compat.SUPPORTED_PROJECT_VERSION == "2.22"
+    compat.assert_upgrade(released)
+
+
+def test_the_video_development_corpus_holds_cameras_and_a_program_and_replays() -> None:
+    compat.assert_workspace(DEVELOPMENT_VIDEO / compat.PROJECT)
+    project = load_project(DEVELOPMENT_VIDEO / compat.PROJECT)
+    assert project.version == compat.SUPPORTED_PROJECT_VERSION
+    assert [c.id for c in project.timeline.cameras] == ["cam-a", "cam-b"]
+    assert any(s.source == "pinned" and s.reviewed for s in project.timeline.program.shots)
+    assert project.timeline.cameras[1].media[0].unsynced_for("recording")
+    assert all(s.video is not None for s in project.sources if s.id.startswith("cam-"))
+    placeholders = [DEVELOPMENT_VIDEO / s.path for s in project.sources if s.video is not None]
+    assert all(p.stat().st_size < 100 for p in placeholders)
 
 
 PROJECT_ONLY_FIXTURES = sorted(

@@ -1,0 +1,46 @@
+{
+  "cursor": 2,
+  "entries": [
+    {
+      "id": "6d0aabc2b360",
+      "label": "Development video state 0",
+      "created_at": "2026-12-18T00:00:00+00:00",
+      "snapshot_file": "history/snapshots/6d0aabc2b360.json",
+      "operation": "development_fixture",
+      "params": null,
+      "author": null,
+      "undone_by": null
+    },
+    {
+      "id": "bc637668fc88",
+      "label": "Development video state 1",
+      "created_at": "2026-12-18T00:00:01+00:00",
+      "snapshot_file": "history/snapshots/bc637668fc88.json",
+      "operation": "development_fixture",
+      "params": null,
+      "author": null,
+      "undone_by": null
+    },
+    {
+      "id": "46598c9dd889",
+      "label": "Development video state 2",
+      "created_at": "2026-12-18T00:00:02+00:00",
+      "snapshot_file": "history/snapshots/46598c9dd889.json",
+      "operation": "development_fixture",
+      "params": null,
+      "author": null,
+      "undone_by": null
+    },
+    {
+      "id": "c8af173365e1",
+      "label": "Development video state 3",
+      "created_at": "2026-12-18T00:00:03+00:00",
+      "snapshot_file": "history/snapshots/c8af173365e1.json",
+      "operation": "development_fixture",
+      "params": null,
+      "author": null,
+      "undone_by": null
+    }
+  ],
+  "snapshots": []
+}

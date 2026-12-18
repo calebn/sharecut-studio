@@ -15,6 +15,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models.video_wire import shots_from_wire
 from podcast_mcp.util.coded_error import CodedError
 from podcast_mcp.util.project_state import project_state_lock
 
@@ -78,7 +79,11 @@ class ProjectMergeConflict(CodedError, RuntimeError):
 
 def project_merge_data(project: EpisodeProject) -> dict[str, Any]:
     """The project as merge input: the JSON shape it is saved in."""
-    return project.model_dump(mode="json", by_alias=True)
+    data = project.model_dump(mode="json", by_alias=True)
+    program = data["timeline"].get("program")
+    if program:
+        program["shots"] = shots_from_wire(program.get("shots", []))
+    return data
 
 
 def merge_project_data(

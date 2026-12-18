@@ -125,6 +125,8 @@ NESTED: dict[str, dict[str, str]] = {
         "tracks": "deep",
         "clips": "clip_shell",
         "join_fade_max_ms": "scalar",
+        "cameras": "shared",
+        "program": "shared",
     },
     "editorial": {
         "edit_decisions": "items",
@@ -270,6 +272,7 @@ def shared_field_names() -> set[str]:
             roots += _models_in(EpisodeProject.model_fields[name].annotation)
     sections = {
         "meta": type(EpisodeProject.create("t", "/tmp/t").meta),
+        "timeline": type(EpisodeProject.create("t", "/tmp/t").timeline),
         "editorial": type(EpisodeProject.create("t", "/tmp/t").editorial),
         "transcript_data": type(EpisodeProject.create("t", "/tmp/t").transcript_data),
         "review": type(EpisodeProject.create("t", "/tmp/t").review),

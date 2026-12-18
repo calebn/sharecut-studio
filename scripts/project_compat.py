@@ -465,8 +465,8 @@ def check(root: Path, base: str, *, write_lock: bool = False) -> str:
             assert_workspace(directory / PROJECT)
         else:
             assert_upgrade(directory)
-    development = root / CORPUS / "development" / PROJECT
-    assert_workspace(development)
+    for development in sorted((root / CORPUS).glob("development*")):
+        assert_workspace(development / PROJECT)
     if write_lock:
         (root / LOCK).write_text(dumps(candidate), encoding="utf-8")
     else:

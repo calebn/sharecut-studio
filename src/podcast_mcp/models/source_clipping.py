@@ -4,8 +4,6 @@ from pydantic import BaseModel, Field, model_validator
 
 
 class SourceClippingRegion(BaseModel):
-    """Encoder-detected sample-peak clipping span in source seconds (recording sessions)."""
-
     start_s: float = Field(ge=0, allow_inf_nan=False)
     end_s: float = Field(gt=0, allow_inf_nan=False)
 

@@ -1,5 +1,5 @@
 {
-  "project_version": "2.21",
+  "project_version": "2.22",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -526,6 +526,174 @@
             "seed_sec",
             "digest"
           ],
+          "type": "object"
+        },
+        "Camera": {
+          "properties": {
+            "follows_track_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "framing_default": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FrameBox"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "media": {
+              "items": {
+                "$ref": "#/$defs/CameraMedia"
+              },
+              "type": "array"
+            },
+            "wide": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id",
+            "label",
+            "follows_track_id"
+          ],
+          "type": "object"
+        },
+        "CameraMedia": {
+          "properties": {
+            "id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "kind": {
+              "default": "file",
+              "enum": [
+                "file",
+                "chapter",
+                "segment"
+              ],
+              "type": "string"
+            },
+            "label": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "sync": {
+              "items": {
+                "$ref": "#/$defs/CameraSync"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "id",
+            "source_id"
+          ],
+          "type": "object"
+        },
+        "CameraSync": {
+          "properties": {
+            "confidence": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "confirmed": {
+              "default": false,
+              "type": "boolean"
+            },
+            "drift_ppm": {
+              "default": 0.0,
+              "maximum": 1000.0,
+              "minimum": -1000.0,
+              "type": "number"
+            },
+            "id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "lead_source_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "lip_offset_ms": {
+              "default": 0.0,
+              "type": "number"
+            },
+            "method": {
+              "enum": [
+                "ledger",
+                "audio",
+                "clap",
+                "timecode",
+                "manual"
+              ],
+              "type": "string"
+            },
+            "offset_sec": {
+              "type": "number"
+            },
+            "steps": {
+              "items": {
+                "$ref": "#/$defs/SyncStep"
+              },
+              "maxItems": 200,
+              "type": "array"
+            }
+          },
+          "required": [
+            "id",
+            "lead_source_id",
+            "offset_sec",
+            "method",
+            "confidence"
+          ],
+          "type": "object"
+        },
+        "CaptionSettings": {
+          "properties": {
+            "enabled": {
+              "default": false,
+              "type": "boolean"
+            },
+            "max_lines": {
+              "default": 2,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "style_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
           "type": "object"
         },
         "ChapterMarker": {
@@ -1257,6 +1425,44 @@
           ],
           "type": "object"
         },
+        "Director": {
+          "properties": {
+            "enabled": {
+              "default": false,
+              "type": "boolean"
+            },
+            "interjection_sec": {
+              "default": 0.8,
+              "minimum": 0,
+              "type": "number"
+            },
+            "lead_in_sec": {
+              "default": 0.12,
+              "minimum": 0,
+              "type": "number"
+            },
+            "max_shot_sec": {
+              "default": 12.0,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "min_shot_sec": {
+              "default": 2.0,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "recut_window_sec": {
+              "default": 12.0,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "ruleset": {
+              "default": "v1",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
         "DocumentSyncSection": {
           "properties": {
             "guest_post_receipts": {
@@ -1952,7 +2158,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.21",
+              "default": "2.22",
               "type": "string"
             }
           },
@@ -2076,6 +2282,39 @@
               "default": null
             }
           },
+          "type": "object"
+        },
+        "FrameBox": {
+          "properties": {
+            "aspect": {
+              "enum": [
+                "16:9",
+                "9:16",
+                "1:1"
+              ],
+              "type": "string"
+            },
+            "cx": {
+              "default": 0.5,
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "cy": {
+              "default": 0.5,
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "zoom": {
+              "default": 1.0,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          "required": [
+            "aspect"
+          ],
           "type": "object"
         },
         "GateFill": {
@@ -2368,6 +2607,67 @@
           ],
           "type": "object"
         },
+        "MediaStorage": {
+          "properties": {
+            "bookmark": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "mode": {
+              "enum": [
+                "clone",
+                "reference",
+                "copy"
+              ],
+              "type": "string"
+            },
+            "quick_fp": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "sha256": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "size_bytes": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "mode"
+          ],
+          "type": "object"
+        },
         "MixSection": {
           "properties": {
             "automation_envelopes": {
@@ -2383,6 +2683,67 @@
               "type": "array"
             }
           },
+          "type": "object"
+        },
+        "Overlay": {
+          "properties": {
+            "end": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "framing": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/FrameBox"
+                  },
+                  "propertyNames": {
+                    "enum": [
+                      "16:9",
+                      "9:16",
+                      "1:1"
+                    ]
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "broll",
+                "still",
+                "lower_third"
+              ],
+              "type": "string"
+            },
+            "ref": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "start": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "z": {
+              "default": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "start",
+            "end",
+            "ref"
+          ],
           "type": "object"
         },
         "Pin": {
@@ -2530,6 +2891,101 @@
           },
           "required": [
             "effect"
+          ],
+          "type": "object"
+        },
+        "Program": {
+          "properties": {
+            "captions": {
+              "$ref": "#/$defs/CaptionSettings"
+            },
+            "director": {
+              "$ref": "#/$defs/Director"
+            },
+            "outputs": {
+              "items": {
+                "$ref": "#/$defs/ProgramOutput"
+              },
+              "type": "array"
+            },
+            "overlays": {
+              "items": {
+                "$ref": "#/$defs/Overlay"
+              },
+              "type": "array"
+            },
+            "shots": {
+              "items": {
+                "$ref": "#/$defs/Shot"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "ProgramOutput": {
+          "properties": {
+            "aspect": {
+              "enum": [
+                "16:9",
+                "9:16",
+                "1:1"
+              ],
+              "type": "string"
+            },
+            "fps_den": {
+              "default": 1,
+              "maximum": 1001,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "fps_num": {
+              "default": 30,
+              "maximum": 240000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "framing_default": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FrameBox"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "preset": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "social_candidate_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "id",
+            "aspect"
           ],
           "type": "object"
         },
@@ -3665,6 +4121,83 @@
           ],
           "type": "object"
         },
+        "Shot": {
+          "properties": {
+            "also": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "cam": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "end": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "framing": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/FrameBox"
+                  },
+                  "propertyNames": {
+                    "enum": [
+                      "16:9",
+                      "9:16",
+                      "1:1"
+                    ]
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "reviewed": {
+              "default": false,
+              "type": "boolean"
+            },
+            "source": {
+              "default": "auto",
+              "enum": [
+                "auto",
+                "pinned"
+              ],
+              "type": "string"
+            },
+            "start": {
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "id",
+            "start",
+            "end",
+            "cam"
+          ],
+          "type": "object"
+        },
         "SnapshotMeta": {
           "properties": {
             "ingest_alignment": {
@@ -3945,6 +4478,28 @@
               "anyOf": [
                 {
                   "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "storage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/MediaStorage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "video": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/VideoStreamInfo"
                 },
                 {
                   "type": "null"
@@ -4255,6 +4810,22 @@
           ],
           "type": "string"
         },
+        "SyncStep": {
+          "properties": {
+            "at_sec": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "delta_sec": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "at_sec",
+            "delta_sec"
+          ],
+          "type": "object"
+        },
         "TimelineComment": {
           "properties": {
             "action_items": {
@@ -4407,6 +4978,12 @@
         },
         "TimelineSection": {
           "properties": {
+            "cameras": {
+              "items": {
+                "$ref": "#/$defs/Camera"
+              },
+              "type": "array"
+            },
             "clips": {
               "items": {
                 "$ref": "#/$defs/Clip"
@@ -4436,6 +5013,9 @@
                 }
               ],
               "default": null
+            },
+            "program": {
+              "$ref": "#/$defs/Program"
             },
             "tracks": {
               "items": {
@@ -5163,6 +5743,124 @@
             "end"
           ],
           "type": "object"
+        },
+        "VideoStreamInfo": {
+          "properties": {
+            "codec": {
+              "type": "string"
+            },
+            "color": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "duration_sec": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "fps_den": {
+              "default": 1,
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            "fps_num": {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            "frame_count": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "hdr": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "hlg",
+                    "pq",
+                    "dv"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "height": {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            "pix_fmt": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "rotation": {
+              "default": 0,
+              "enum": [
+                0,
+                90,
+                180,
+                270
+              ],
+              "type": "integer"
+            },
+            "start_pts_sec": {
+              "default": 0.0,
+              "type": "number"
+            },
+            "timecode": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "vfr": {
+              "default": false,
+              "type": "boolean"
+            },
+            "width": {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "codec",
+            "width",
+            "height",
+            "fps_num",
+            "duration_sec"
+          ],
+          "type": "object"
         }
       },
       "properties": {
@@ -5712,6 +6410,174 @@
             "seed_sec",
             "digest"
           ],
+          "type": "object"
+        },
+        "Camera": {
+          "properties": {
+            "follows_track_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "framing_default": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FrameBox"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "media": {
+              "items": {
+                "$ref": "#/$defs/CameraMedia"
+              },
+              "type": "array"
+            },
+            "wide": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id",
+            "label",
+            "follows_track_id"
+          ],
+          "type": "object"
+        },
+        "CameraMedia": {
+          "properties": {
+            "id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "kind": {
+              "default": "file",
+              "enum": [
+                "file",
+                "chapter",
+                "segment"
+              ],
+              "type": "string"
+            },
+            "label": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "source_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "sync": {
+              "items": {
+                "$ref": "#/$defs/CameraSync"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "id",
+            "source_id"
+          ],
+          "type": "object"
+        },
+        "CameraSync": {
+          "properties": {
+            "confidence": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "confirmed": {
+              "default": false,
+              "type": "boolean"
+            },
+            "drift_ppm": {
+              "default": 0.0,
+              "maximum": 1000.0,
+              "minimum": -1000.0,
+              "type": "number"
+            },
+            "id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "lead_source_id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "lip_offset_ms": {
+              "default": 0.0,
+              "type": "number"
+            },
+            "method": {
+              "enum": [
+                "ledger",
+                "audio",
+                "clap",
+                "timecode",
+                "manual"
+              ],
+              "type": "string"
+            },
+            "offset_sec": {
+              "type": "number"
+            },
+            "steps": {
+              "items": {
+                "$ref": "#/$defs/SyncStep"
+              },
+              "maxItems": 200,
+              "type": "array"
+            }
+          },
+          "required": [
+            "id",
+            "lead_source_id",
+            "offset_sec",
+            "method",
+            "confidence"
+          ],
+          "type": "object"
+        },
+        "CaptionSettings": {
+          "properties": {
+            "enabled": {
+              "default": false,
+              "type": "boolean"
+            },
+            "max_lines": {
+              "default": 2,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "style_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
           "type": "object"
         },
         "ChapterMarker": {
@@ -6443,6 +7309,44 @@
           ],
           "type": "object"
         },
+        "Director": {
+          "properties": {
+            "enabled": {
+              "default": false,
+              "type": "boolean"
+            },
+            "interjection_sec": {
+              "default": 0.8,
+              "minimum": 0,
+              "type": "number"
+            },
+            "lead_in_sec": {
+              "default": 0.12,
+              "minimum": 0,
+              "type": "number"
+            },
+            "max_shot_sec": {
+              "default": 12.0,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "min_shot_sec": {
+              "default": 2.0,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "recut_window_sec": {
+              "default": 12.0,
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "ruleset": {
+              "default": "v1",
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
         "DocumentSyncSection": {
           "properties": {
             "guest_post_receipts": {
@@ -7138,7 +8042,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.21",
+              "default": "2.22",
               "type": "string"
             }
           },
@@ -7262,6 +8166,39 @@
               "default": null
             }
           },
+          "type": "object"
+        },
+        "FrameBox": {
+          "properties": {
+            "aspect": {
+              "enum": [
+                "16:9",
+                "9:16",
+                "1:1"
+              ],
+              "type": "string"
+            },
+            "cx": {
+              "default": 0.5,
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "cy": {
+              "default": 0.5,
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "zoom": {
+              "default": 1.0,
+              "minimum": 1,
+              "type": "number"
+            }
+          },
+          "required": [
+            "aspect"
+          ],
           "type": "object"
         },
         "GateFill": {
@@ -7554,6 +8491,67 @@
           ],
           "type": "object"
         },
+        "MediaStorage": {
+          "properties": {
+            "bookmark": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "mode": {
+              "enum": [
+                "clone",
+                "reference",
+                "copy"
+              ],
+              "type": "string"
+            },
+            "quick_fp": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "sha256": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "size_bytes": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "mode"
+          ],
+          "type": "object"
+        },
         "MixSection": {
           "properties": {
             "automation_envelopes": {
@@ -7569,6 +8567,67 @@
               "type": "array"
             }
           },
+          "type": "object"
+        },
+        "Overlay": {
+          "properties": {
+            "end": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "framing": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/FrameBox"
+                  },
+                  "propertyNames": {
+                    "enum": [
+                      "16:9",
+                      "9:16",
+                      "1:1"
+                    ]
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "broll",
+                "still",
+                "lower_third"
+              ],
+              "type": "string"
+            },
+            "ref": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "start": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "z": {
+              "default": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "start",
+            "end",
+            "ref"
+          ],
           "type": "object"
         },
         "Pin": {
@@ -7716,6 +8775,101 @@
           },
           "required": [
             "effect"
+          ],
+          "type": "object"
+        },
+        "Program": {
+          "properties": {
+            "captions": {
+              "$ref": "#/$defs/CaptionSettings"
+            },
+            "director": {
+              "$ref": "#/$defs/Director"
+            },
+            "outputs": {
+              "items": {
+                "$ref": "#/$defs/ProgramOutput"
+              },
+              "type": "array"
+            },
+            "overlays": {
+              "items": {
+                "$ref": "#/$defs/Overlay"
+              },
+              "type": "array"
+            },
+            "shots": {
+              "items": {
+                "$ref": "#/$defs/Shot"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "ProgramOutput": {
+          "properties": {
+            "aspect": {
+              "enum": [
+                "16:9",
+                "9:16",
+                "1:1"
+              ],
+              "type": "string"
+            },
+            "fps_den": {
+              "default": 1,
+              "maximum": 1001,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "fps_num": {
+              "default": 30,
+              "maximum": 240000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "framing_default": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FrameBox"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "preset": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "social_candidate_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "id",
+            "aspect"
           ],
           "type": "object"
         },
@@ -8947,6 +10101,83 @@
           ],
           "type": "object"
         },
+        "Shot": {
+          "properties": {
+            "also": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "cam": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "end": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "framing": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "$ref": "#/$defs/FrameBox"
+                  },
+                  "propertyNames": {
+                    "enum": [
+                      "16:9",
+                      "9:16",
+                      "1:1"
+                    ]
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "id": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "reviewed": {
+              "default": false,
+              "type": "boolean"
+            },
+            "source": {
+              "default": "auto",
+              "enum": [
+                "auto",
+                "pinned"
+              ],
+              "type": "string"
+            },
+            "start": {
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "id",
+            "start",
+            "end",
+            "cam"
+          ],
+          "type": "object"
+        },
         "SnapshotMeta": {
           "properties": {
             "ingest_alignment": {
@@ -9227,6 +10458,28 @@
               "anyOf": [
                 {
                   "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "storage": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/MediaStorage"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "video": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/VideoStreamInfo"
                 },
                 {
                   "type": "null"
@@ -9537,6 +10790,22 @@
           ],
           "type": "string"
         },
+        "SyncStep": {
+          "properties": {
+            "at_sec": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "delta_sec": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "at_sec",
+            "delta_sec"
+          ],
+          "type": "object"
+        },
         "TimelineComment": {
           "properties": {
             "action_items": {
@@ -9689,6 +10958,12 @@
         },
         "TimelineSection": {
           "properties": {
+            "cameras": {
+              "items": {
+                "$ref": "#/$defs/Camera"
+              },
+              "type": "array"
+            },
             "clips": {
               "items": {
                 "$ref": "#/$defs/Clip"
@@ -9718,6 +10993,9 @@
                 }
               ],
               "default": null
+            },
+            "program": {
+              "$ref": "#/$defs/Program"
             },
             "tracks": {
               "items": {
@@ -10445,6 +11723,124 @@
             "end"
           ],
           "type": "object"
+        },
+        "VideoStreamInfo": {
+          "properties": {
+            "codec": {
+              "type": "string"
+            },
+            "color": {
+              "anyOf": [
+                {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "duration_sec": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "fps_den": {
+              "default": 1,
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            "fps_num": {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            "frame_count": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "hdr": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "hlg",
+                    "pq",
+                    "dv"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "height": {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            },
+            "pix_fmt": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "rotation": {
+              "default": 0,
+              "enum": [
+                0,
+                90,
+                180,
+                270
+              ],
+              "type": "integer"
+            },
+            "start_pts_sec": {
+              "default": 0.0,
+              "type": "number"
+            },
+            "timecode": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "vfr": {
+              "default": false,
+              "type": "boolean"
+            },
+            "width": {
+              "exclusiveMinimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "codec",
+            "width",
+            "height",
+            "fps_num",
+            "duration_sec"
+          ],
+          "type": "object"
         }
       },
       "properties": {
@@ -10479,6 +11875,10 @@
     "BalanceBasis": "ignore",
     "BoundPad": "forbid",
     "BoundPadLane": "forbid",
+    "Camera": "ignore",
+    "CameraMedia": "ignore",
+    "CameraSync": "ignore",
+    "CaptionSettings": "ignore",
     "ChapterMarker": "ignore",
     "ChapterProposal": "forbid",
     "ClearExtractedBed": "ignore",
@@ -10499,6 +11899,7 @@
     "CutSpeechWord": "ignore",
     "DebleedBefore": "ignore",
     "DebleedSpan": "ignore",
+    "Director": "ignore",
     "DocumentSyncSection": "ignore",
     "DuckingProposal": "forbid",
     "EdgeFade": "ignore",
@@ -10510,17 +11911,22 @@
     "ExactRangeTarget": "forbid",
     "ExtractedBedEntry": "ignore",
     "FeedSection": "ignore",
+    "FrameBox": "ignore",
     "GateFill": "ignore",
     "GateFillBefore": "ignore",
     "HistoryEntry": "ignore",
     "InsertAnchor": "ignore",
     "MediaAsset": "ignore",
+    "MediaStorage": "ignore",
     "MixSection": "ignore",
+    "Overlay": "ignore",
     "Pin": "ignore",
     "PipelineRun": "ignore",
     "PipelineStepLog": "ignore",
     "ProcessingChain": "ignore",
     "ProcessingEffect": "ignore",
+    "Program": "ignore",
+    "ProgramOutput": "ignore",
     "ProjectHistory": "ignore",
     "ProjectMeta": "ignore",
     "ProjectStateSnapshot": "ignore",
@@ -10550,6 +11956,7 @@
     "SavedSnapshot": "ignore",
     "SegmentRef": "forbid",
     "SessionSuggestion": "ignore",
+    "Shot": "ignore",
     "SnapshotMeta": "ignore",
     "SocialClipCandidate": "ignore",
     "SocialSection": "ignore",
@@ -10565,6 +11972,7 @@
     "StagedComment": "ignore",
     "StagedRoomTone": "ignore",
     "StagedTake": "ignore",
+    "SyncStep": "ignore",
     "TimelineComment": "ignore",
     "TimelineSection": "ignore",
     "TimingStep": "ignore",
@@ -10577,6 +11985,7 @@
     "TranscriptWord": "ignore",
     "TranscriptsSection": "ignore",
     "UnmuteSource": "ignore",
-    "UnmuteSpan": "ignore"
+    "UnmuteSpan": "ignore",
+    "VideoStreamInfo": "ignore"
   }
 }
