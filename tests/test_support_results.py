@@ -85,7 +85,7 @@ def test_typeddict_required_and_optional_keys() -> None:
     assert FFmpegToolInfo.__optional_keys__ == frozenset({"source", "build_id"})
 
     assert FFmpegProbeInfo.__required_keys__ == frozenset({"ffmpeg", "ffprobe"})
-    assert FFmpegProbeInfo.__optional_keys__ == frozenset()
+    assert FFmpegProbeInfo.__optional_keys__ == frozenset({"video_encoder"})
 
     assert PythonRuntimeInfo.__required_keys__ == frozenset({"version", "implementation"})
     assert PythonRuntimeInfo.__optional_keys__ == frozenset()
@@ -231,6 +231,9 @@ def test_ffmpeg_probe_info_branches_and_omitted_optional_keys(
         def check_ffprobe_version(self) -> tuple[bool, str]:
             return True, "ffprobe version 9.0.2"
 
+        def listed_encoders(self) -> set[str] | None:
+            return None
+
     monkeypatch.setattr(
         doctor_mod,
         "resolve_ffmpeg_pair",
@@ -243,7 +246,7 @@ def test_ffmpeg_probe_info_branches_and_omitted_optional_keys(
     )
     monkeypatch.setattr(doctor_mod, "FFmpegEngine", FakeEngine)
     ext = doctor_mod.ffmpeg_probe_info()
-    assert list(ext) == ["ffmpeg", "ffprobe"]
+    assert list(ext) == ["ffmpeg", "ffprobe", "video_encoder"]
     assert list(ext["ffmpeg"]) == ["ok", "version", "path", "source"]
     assert list(ext["ffprobe"]) == ["ok", "version", "path"]
     assert "source" not in ext["ffprobe"]
@@ -292,7 +295,7 @@ def test_ffmpeg_probe_info_branches_and_omitted_optional_keys(
 
     monkeypatch.setattr(doctor_mod, "resolve_ffmpeg_pair", raise_pair_error)
     unavail = doctor_mod.ffmpeg_probe_info()
-    assert list(unavail) == ["ffmpeg", "ffprobe"]
+    assert list(unavail) == ["ffmpeg", "ffprobe", "video_encoder"]
     assert unavail["ffmpeg"] == {
         "ok": False,
         "version": "missing pair",

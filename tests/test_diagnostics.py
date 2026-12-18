@@ -545,6 +545,8 @@ def test_run_doctor_checks_is_the_cli_implementation() -> None:
     report = run_doctor_checks()
     assert report.checks
     assert any("ffmpeg" in c.message for c in report.checks)
+    video_checks = [c for c in report.checks if c.message.startswith("video encoder:")]
+    assert video_checks and video_checks[0].status == "ok"
 
 
 def test_resolve_bundle_file_missing_and_oserror(
@@ -920,7 +922,8 @@ def test_report_status_accepts_actionable_publication_states(
 
 def test_doctor_probe_and_timebase_edges(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     info = ffmpeg_probe_info()
-    assert "ffmpeg" in info and "ffprobe" in info
+    assert "ffmpeg" in info and "ffprobe" in info and "video_encoder" in info
+    assert info["video_encoder"]["tier"] in {"hw", "openh264", "none"}
     assert python_runtime_info()["implementation"]
 
     monkeypatch.setattr(
