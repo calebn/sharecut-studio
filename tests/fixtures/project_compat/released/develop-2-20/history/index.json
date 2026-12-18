@@ -1,0 +1,62 @@
+{
+  "cursor": 3,
+  "entries": [
+    {
+      "id": "a34d65303896",
+      "label": "initial",
+      "created_at": "2026-12-18T14:18:25.474932+00:00",
+      "snapshot_file": "history/snapshots/a34d65303896.json",
+      "operation": null,
+      "params": null,
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "514d6733ceb4",
+      "label": "after add track host",
+      "created_at": "2026-12-18T14:18:29.499941+00:00",
+      "snapshot_file": "history/snapshots/514d6733ceb4.json",
+      "operation": "add_track",
+      "params": {
+        "track_id": "host",
+        "file_path": "raw/host.wav"
+      },
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "6dbb4635451d",
+      "label": "after add track guest",
+      "created_at": "2026-12-18T14:18:33.553264+00:00",
+      "snapshot_file": "history/snapshots/6dbb4635451d.json",
+      "operation": "add_track",
+      "params": {
+        "track_id": "guest",
+        "file_path": "raw/guest.wav"
+      },
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "6c710f3476c6",
+      "label": "after cut time range",
+      "created_at": "2026-12-18T14:18:50.062816+00:00",
+      "snapshot_file": "history/snapshots/6c710f3476c6.json",
+      "operation": null,
+      "params": null,
+      "author": "host",
+      "undone_by": null
+    },
+    {
+      "id": "36b0df156bcc",
+      "label": "after cut time range",
+      "created_at": "2026-12-18T14:18:54.153615+00:00",
+      "snapshot_file": "history/snapshots/36b0df156bcc.json",
+      "operation": null,
+      "params": null,
+      "author": "host",
+      "undone_by": "host"
+    }
+  ],
+  "snapshots": []
+}

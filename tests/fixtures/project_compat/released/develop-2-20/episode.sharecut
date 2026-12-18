@@ -1,0 +1,277 @@
+{
+  "version": "2.20",
+  "meta": {
+    "name": "a0-miniature",
+    "workspace_dir": ".",
+    "created_at": "2026-12-18T14:18:25.469818+00:00",
+    "schema_id": "podcast-mcp/episode/2",
+    "ingest_alignment": null,
+    "analysis_reads_first_audio_stream": true
+  },
+  "sources": [],
+  "timeline": {
+    "duration_sec": 1.0,
+    "tracks": [
+      {
+        "id": "host",
+        "label": "host",
+        "role": "dialogue",
+        "speaker": "host",
+        "media": {
+          "path": "raw/host.wav",
+          "duration_sec": 1.0,
+          "sample_rate": 16000,
+          "channels": 1
+        },
+        "room_tone": null,
+        "room_tone_origin": null,
+        "gate_fill": null,
+        "gain_db": 0.0,
+        "balance_basis": null,
+        "fader_db": 0.0,
+        "muted": false,
+        "proxy": null,
+        "timeline_empty": false
+      },
+      {
+        "id": "guest",
+        "label": "guest",
+        "role": "dialogue",
+        "speaker": "guest",
+        "media": {
+          "path": "raw/guest.wav",
+          "duration_sec": 1.0,
+          "sample_rate": 16000,
+          "channels": 1
+        },
+        "room_tone": null,
+        "room_tone_origin": null,
+        "gate_fill": null,
+        "gain_db": 0.0,
+        "balance_basis": null,
+        "fader_db": 0.0,
+        "muted": false,
+        "proxy": null,
+        "timeline_empty": false
+      }
+    ],
+    "clips": [
+      {
+        "id": "clip_7b84fb5e",
+        "track_id": "host",
+        "source_start": 0.0,
+        "source_end": 1.0,
+        "timeline_start": 0.0,
+        "source_id": null,
+        "fade_in_ms": 0,
+        "fade_out_ms": 0,
+        "join_in_mode": "fade",
+        "mute_regions": []
+      },
+      {
+        "id": "clip_edebf7ce",
+        "track_id": "guest",
+        "source_start": 0.0,
+        "source_end": 1.0,
+        "timeline_start": 0.0,
+        "source_id": null,
+        "fade_in_ms": 0,
+        "fade_out_ms": 0,
+        "join_in_mode": "fade",
+        "mute_regions": []
+      }
+    ]
+  },
+  "editorial": {
+    "edit_decisions": [
+      {
+        "id": "cut_d6edc1fd",
+        "track_id": "host",
+        "type": "remove",
+        "start": 0.2,
+        "end": 0.4,
+        "crossfade_ms": 10,
+        "reason": "nl:range",
+        "author": null,
+        "review_required": false,
+        "applied": false,
+        "cut_confidence": 1.0,
+        "boundary_mode": "vocal_transcript_guided",
+        "replace_gap_sec": null,
+        "next_burst_sec": null,
+        "scope": "session",
+        "cut_speech": null,
+        "track_ids": null,
+        "timebase": "source",
+        "source_id": null,
+        "source_timeline_span": null,
+        "exact_range": null,
+        "proposal_origin": "programmatic",
+        "boundary_intent": "programmatic",
+        "bound_pad": null,
+        "chapter_proposal": null,
+        "ducking_proposal": null,
+        "envelope_proposal": null
+      }
+    ],
+    "edit_log": [],
+    "chapters": [],
+    "sound_actions": [],
+    "speaker_splits": [],
+    "record_sessions": [],
+    "session_suggestions": []
+  },
+  "transcripts": {
+    "per_track": [],
+    "combined": null
+  },
+  "mix": {
+    "processing_chains": [],
+    "automation_envelopes": []
+  },
+  "render": {
+    "proxy_manifests": [],
+    "last_completed_step": null,
+    "pipeline_runs": [],
+    "artifacts": {
+      "premix": null,
+      "mastered": null
+    },
+    "reconciliation_stale": true,
+    "last_reconciliation_hash": null,
+    "invalidations": [
+      {
+        "id": "inv_270ce9c456",
+        "track_ids": [
+          "host"
+        ],
+        "timeline_start": null,
+        "timeline_end": null,
+        "reason": "other",
+        "at": "2026-12-18T14:18:29.488712+00:00"
+      },
+      {
+        "id": "inv_f1a2a9a3e3",
+        "track_ids": [
+          "host"
+        ],
+        "timeline_start": null,
+        "timeline_end": null,
+        "reason": "other",
+        "at": "2026-12-18T14:18:29.497784+00:00"
+      },
+      {
+        "id": "inv_798ad6fe7b",
+        "track_ids": [
+          "guest"
+        ],
+        "timeline_start": null,
+        "timeline_end": null,
+        "reason": "other",
+        "at": "2026-12-18T14:18:33.542345+00:00"
+      },
+      {
+        "id": "inv_52a1823d41",
+        "track_ids": [
+          "guest"
+        ],
+        "timeline_start": null,
+        "timeline_end": null,
+        "reason": "other",
+        "at": "2026-12-18T14:18:33.550975+00:00"
+      }
+    ]
+  },
+  "social": {
+    "clip_candidates": []
+  },
+  "feed": {
+    "show_id": null,
+    "guid": null,
+    "first_exported_at": null,
+    "pins": {}
+  },
+  "review": {
+    "comments": [],
+    "versions": [],
+    "active_version_id": null
+  },
+  "history": {
+    "cursor": 3,
+    "entries": [
+      {
+        "id": "a34d65303896",
+        "label": "initial",
+        "created_at": "2026-12-18T14:18:25.474932+00:00",
+        "snapshot_file": "history/snapshots/a34d65303896.json",
+        "operation": null,
+        "params": null,
+        "author": "host",
+        "undone_by": null
+      },
+      {
+        "id": "514d6733ceb4",
+        "label": "after add track host",
+        "created_at": "2026-12-18T14:18:29.499941+00:00",
+        "snapshot_file": "history/snapshots/514d6733ceb4.json",
+        "operation": "add_track",
+        "params": {
+          "track_id": "host",
+          "file_path": "raw/host.wav"
+        },
+        "author": "host",
+        "undone_by": null
+      },
+      {
+        "id": "6dbb4635451d",
+        "label": "after add track guest",
+        "created_at": "2026-12-18T14:18:33.553264+00:00",
+        "snapshot_file": "history/snapshots/6dbb4635451d.json",
+        "operation": "add_track",
+        "params": {
+          "track_id": "guest",
+          "file_path": "raw/guest.wav"
+        },
+        "author": "host",
+        "undone_by": null
+      },
+      {
+        "id": "6c710f3476c6",
+        "label": "after cut time range",
+        "created_at": "2026-12-18T14:18:50.062816+00:00",
+        "snapshot_file": "history/snapshots/6c710f3476c6.json",
+        "operation": null,
+        "params": null,
+        "author": "host",
+        "undone_by": null
+      },
+      {
+        "id": "36b0df156bcc",
+        "label": "after cut time range",
+        "created_at": "2026-12-18T14:18:54.153615+00:00",
+        "snapshot_file": "history/snapshots/36b0df156bcc.json",
+        "operation": null,
+        "params": null,
+        "author": "host",
+        "undone_by": "host"
+      }
+    ],
+    "snapshots": []
+  },
+  "document_sync": {
+    "last_command": {
+      "command_id": "efa2497e869a41efb22b08d823ddda08",
+      "client_id": "cli",
+      "client_seq": null,
+      "role": "cli",
+      "type": "UndoHistory",
+      "payload": {
+        "rerender": false,
+        "expected_head_id": "36b0df156bcc"
+      },
+      "causation_id": null,
+      "base_server_seq": 5
+    },
+    "guest_post_receipts": {}
+  }
+}
