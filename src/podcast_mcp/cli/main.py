@@ -30,6 +30,7 @@ from podcast_mcp.cli import (
     track,
     transcript_cmd,
     tunnel,
+    video,
 )
 from podcast_mcp.cli import (
     context as cli_context,
@@ -104,6 +105,7 @@ app.add_typer(record.record_app, name="record")
 app.add_typer(fixture.fixture_app, name="fixture")
 app.add_typer(config_cmd.config_app, name="config")
 app.add_typer(relay.relay_app, name="relay")
+app.add_typer(video.video_app, name="video")
 
 app.command("transcribe")(episode.transcribe_cmd)
 app.command("propose-edits")(edit.propose_edits_cmd)

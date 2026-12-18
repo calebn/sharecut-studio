@@ -27,6 +27,7 @@ from podcast_mcp.mcp.tools import (
     storage,
     timeline,
     transcript,
+    video,
 )
 
 
@@ -58,6 +59,7 @@ def register_all(mcp: MCPServer, *, profile: str | None = None) -> None:
     speaker.register(mcp)
     storage.register(mcp)
     gui.register(mcp)
+    video.register(mcp)
     from podcast_mcp.extensions.loader import load_extensions
 
     registry = load_extensions()

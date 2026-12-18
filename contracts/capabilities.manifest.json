@@ -5222,6 +5222,30 @@
         "cursor": "none",
         "follow": "none"
       }
+    },
+    {
+      "id": "daw.video.frame",
+      "label": "Probe a camera frame",
+      "effect": "view",
+      "service": "SessionTimeline.camera_frame_at",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video frame",
+        "mcp": [
+          "camera_frame_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "CLI and MCP probe; the monitor is a later slice"
+      },
+      "tooltip": "Read which frame a camera shows at a timeline second, or why it has none",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
     }
   ]
 }
