@@ -397,7 +397,7 @@ def test_disk_full_mid_write_pauses_and_leaves_the_project_untouched(
 ) -> None:
     project = tmp_path / "project"
     (project / "artifacts").mkdir(parents=True)
-    (project / "episode.project.json").write_text('{"clips": []}')
+    (project / "episode.sharecut").write_text('{"clips": []}')
     (project / "artifacts" / "note.txt").write_text("keep me")
     before = tree_hash(project)
     run = make_run(s3, tmp_path, 4 * small_ranges, no_sleep)
