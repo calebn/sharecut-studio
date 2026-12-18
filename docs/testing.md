@@ -286,7 +286,9 @@ CI installs from `uv.lock`, so a new upstream release reaches the required check
 when the lock changes: through the weekly `uv` Dependabot group, or
 `uv lock --upgrade-package <name>` in a reviewed PR. Before this, an unpinned
 `pip install -e` took Starlette 1.8.0 the day it shipped and turned `pytest` and
-`pinned-media-windows` red on every PR (#1384). The `extras-import` workflow is the one
+`pinned-media-windows` red on every PR (#1384). `tests/test_object_store_live.py` (marker `live_object_store`) runs the multipart, streamed-download and lifecycle scenarios against a real S3, R2 or MinIO bucket. It is skipped unless `PODCAST_TEST_OBJECT_STORE_ENDPOINT_URL`, `_REGION`, `_BUCKET`, `_ACCESS_KEY_ID` and `_SECRET_ACCESS_KEY` are set (the lifecycle test also needs `PODCAST_TEST_OBJECT_STORE_ADMIN_KEY_ID` and `_ADMIN_SECRET`), so no CI job runs it; everything else for multipart and download runs offline against `tests/fake_s3_server.py`. Two tests are opt-in by environment variable: `PODCAST_TEST_FULL_UPLOAD=24` (the 2 h 4K upload with forced drops) and `PODCAST_TEST_LARGE_DOWNLOAD_GIB=1` (the download memory bound on a 1 GiB object); both are marked `slow`.
+
+The `extras-import` workflow is the one
 deliberately unlocked job: it exists to catch that kind of release before users do
 (see [GitHub CI gate](#github-ci-gate)). `tests/test_ci_dependency_cache.py` fails
 if a workflow goes back to an unlocked `pip install -e`.

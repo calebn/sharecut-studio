@@ -901,8 +901,9 @@ Do this once.
 
 1. Create a private S3-compatible bucket and an access key for uploads; put those credentials in
    host `relay.yaml` (`object_store:`). That key reads and writes objects only. It cannot read or
-   set bucket CORS (the store answers `AccessDenied`).
-2. CORS (allow the public relay origin, Range requests): one command from the terminal.
+   set bucket CORS or lifecycle rules (the store answers `AccessDenied`).
+2. CORS (allow the public relay origin, Range requests) and lifecycle rules (clean up staged
+   uploads): one command from the terminal.
 
    ```bash
    podcast relay bucket-check    # does the bucket let guests on public_base_url read media?
@@ -926,9 +927,15 @@ Do this once.
    `bucket-check` uses the admin key when it finds one to read the rules. Without one it asks the
    bucket with the upload key the way a guest's browser does, which only shows whether the origin
    is allowed (not the methods or exposed headers) and goes through the CDN endpoint when one is
-   set. `--admin-config PATH` uses that file instead of the environment.
+   set. `--admin-config PATH` uses that file instead of the environment. With an admin key
+   `bucket-check` also prints a `Lifecycle:` line (`Lifecycle: unknown (needs an admin key).`
+   without one) and always prints `Part checksum: sha256` or `md5` (or `unknown (...)` when the
+   store cannot be reached): the
+   per-part integrity header the store supports for multipart video uploads. Only CORS decides
+   the exit code, so a bucket without lifecycle rules still exits 0.
 
-   Setting CORS needs a key with bucket-admin rights, which the upload key should not have. On
+   Setting CORS (and lifecycle rules) needs a key with bucket-admin rights, which the upload key
+   should not have. On
    DigitalOcean Spaces (as of this writing) only a "full access" key for all buckets can do it, and
    a grant on a single bucket is rejected as "Invalid Grant Combination". Create the key in the
    control panel (API, Spaces Keys), run `bucket-setup`, then delete the key. If you pass it in
@@ -966,7 +973,52 @@ Do this once.
    through the share instead of the bucket. The host caches the check for 30 s to 5 min
    per bucket host and origin. An unreachable bucket yields an unknown result.
 
-3. Optional lifecycle rule: expire the `review/` prefix after 30 days.
+   After CORS, `bucket-setup` sets two lifecycle rules with the same admin key, both limited to
+   the `rec-uploads/` prefix, where every staged recording upload lives:
+
+```json
+[
+  {
+    "ID": "sharecut-abort-incomplete-mpu",
+    "Status": "Enabled",
+    "Filter": {"Prefix": "rec-uploads/"},
+    "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 3}
+  },
+  {
+    "ID": "sharecut-expire-rec-uploads",
+    "Status": "Enabled",
+    "Filter": {"Prefix": "rec-uploads/"},
+    "Expiration": {"Days": 14}
+  }
+]
+```
+
+   The first aborts a multipart upload nobody finished after 3 days, so abandoned parts stop
+   costing storage. The second deletes staged objects 14 days after they were written. Expiry
+   only removes the staged copy: the guest's device keeps the full recording until the host
+   acknowledges it, so the cost of an expired copy is a delay, not a loss. Both rules use
+   `Filter`, because R2 rejects the older top-level `Prefix`.
+
+   Lifecycle is safe to rerun and keeps every other rule. Because the store replaces the whole
+   lifecycle configuration in one write, the command sends each existing rule back unchanged
+   (including fields it does not know) next to its own. It does not add a rule when an enabled
+   rule already does the same job for `rec-uploads/` as fast or faster (a rule on the whole
+   bucket or on a prefix that contains `rec-uploads/`, with the same action in the same number
+   of days or fewer); a rule limited by tags or object size never counts. One of its own rules
+   that no longer does the job (disabled, or slower) is replaced in place by ID. It reads the
+   rules back and fails if the store did not keep them, comparing action and prefix rather than
+   exact shape, since some stores normalise rules. `--dry-run` prints what it would add for both
+   CORS and lifecycle and writes neither. If CORS succeeds and lifecycle then fails, the command
+   says "CORS is done, but the lifecycle rules were not" and exits 1; running it again finishes
+   the rest. The upload key cannot set lifecycle rules either (the store answers
+   `AccessDenied`). Do not edit the bucket's lifecycle rules in the panel while it runs.
+
+   These rules and the multipart behavior are tested against a local fake S3 server that
+   emulates S3, R2 and MinIO profiles. They are not yet confirmed on real R2, MinIO or S3
+   buckets; `tests/test_object_store_live.py` (`-m live_object_store`) is the opt-in run for that.
+
+3. Optional lifecycle rule for review media: expire the `review/` prefix after 30 days. `bucket-setup`
+   does not set this one.
 4. To smoke-test object-store proxies, open an Editor link after allowing the guest origin.
    Check the Network tab for proxy chunks from the object-store or CDN origin.
 
