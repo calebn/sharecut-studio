@@ -8,7 +8,6 @@ import os
 import subprocess
 import sys
 import threading
-from collections.abc import Iterator
 from pathlib import Path
 from textwrap import dedent
 
@@ -34,18 +33,11 @@ from podcast_mcp.services.media.streamed_download import (
     download_object_to_file,
 )
 from podcast_mcp.util.coded_error import CodedError
-from podcast_mcp.util.object_store import ObjectStoreClient
 
 KEY = "rec-uploads/s1/video/p_a/0/0-0123456789abcdef.mp4"
 SEED = "download"
 SMALL_RANGE = 4 * MIB
 PLENTY = 1 << 60
-
-
-@pytest.fixture
-def s3() -> Iterator[FakeS3Server]:
-    with FakeS3Server("s3") as server:
-        yield server
 
 
 @pytest.fixture
@@ -62,7 +54,7 @@ def no_sleep() -> list[float]:
 class Run:
     def __init__(self, server: FakeS3Server, dest: Path, size: int, sleeps: list[float]) -> None:
         self.server = server
-        self.client = ObjectStoreClient(server.config())
+        self.client = server.client()
         self.dest = dest
         self.size = size
         self.sleeps = sleeps

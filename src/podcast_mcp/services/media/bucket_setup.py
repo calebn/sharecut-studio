@@ -85,8 +85,6 @@ class BucketCorsResult:
 
 @dataclass(frozen=True)
 class LifecyclePlan:
-    """What ``bucket-setup`` would write: every rule to send, ours to add, foreign rules kept."""
-
     rules: list[dict[str, Any]]
     kept: int
     added_ids: list[str]
@@ -270,7 +268,6 @@ def check_bucket_cors(client: Any, bucket: str, origin: str) -> bool:
 
 
 def our_lifecycle_rules() -> list[dict[str, Any]]:
-    """The two rules ``bucket-setup`` owns, always with ``Filter`` (R2 rejects a bare ``Prefix``)."""
     return [
         {
             "ID": ABORT_MPU_RULE_ID,
@@ -288,7 +285,6 @@ def our_lifecycle_rules() -> list[dict[str, Any]]:
 
 
 def _rule_prefix(rule: Mapping[str, Any]) -> str | None:
-    """The plain prefix a rule is limited to, or ``None`` when tags or sizes also limit it."""
     rule_filter = rule.get("Filter")
     if not rule_filter:
         return str(rule.get("Prefix") or "")
@@ -306,7 +302,6 @@ def _action_days(rule: Mapping[str, Any], rule_id: str) -> int | None:
 
 
 def lifecycle_covers(rules: list[dict[str, Any]] | None, rule_id: str) -> bool:
-    """Whether an enabled rule already does this rule's job for ``rec-uploads/`` as fast or faster."""
     ours = next(r for r in our_lifecycle_rules() if r["ID"] == rule_id)
     limit = _action_days(ours, rule_id)
     for rule in rules or []:
@@ -325,7 +320,6 @@ def lifecycle_covers(rules: list[dict[str, Any]] | None, rule_id: str) -> bool:
 
 
 def plan_lifecycle(existing: list[dict[str, Any]] | None) -> LifecyclePlan:
-    """Keep every existing rule verbatim; add or repair only our own rules by ID."""
     current = list(existing or [])
     rules = list(current)
     added: list[str] = []
@@ -346,7 +340,6 @@ def plan_lifecycle(existing: list[dict[str, Any]] | None) -> LifecyclePlan:
 
 
 def read_bucket_lifecycle(client: Any, bucket: str) -> list[dict[str, Any]] | None:
-    """The bucket's lifecycle rules, or ``None`` when it has none."""
     try:
         return list(client.get_bucket_lifecycle_configuration(Bucket=bucket).get("Rules") or [])
     except Exception as exc:
@@ -361,7 +354,6 @@ def read_bucket_lifecycle(client: Any, bucket: str) -> list[dict[str, Any]] | No
 def setup_bucket_lifecycle(
     client: Any, bucket: str, *, dry_run: bool = False
 ) -> BucketLifecycleResult:
-    """Make the bucket clean up staged uploads; change nothing if it already does."""
     plan = plan_lifecycle(read_bucket_lifecycle(client, bucket))
     if not plan.changed:
         return BucketLifecycleResult(bucket, "already_set", plan.kept)
@@ -383,12 +375,10 @@ def setup_bucket_lifecycle(
 
 
 def check_bucket_lifecycle(client: Any, bucket: str) -> list[str]:
-    """IDs of our rules the bucket still lacks, judged by action and prefix, not by shape."""
     return plan_lifecycle(read_bucket_lifecycle(client, bucket)).added_ids
 
 
 def part_checksum_support(cfg: ObjectStoreConfig) -> PartChecksumMode:
-    """Whether the store echoes a per-part SHA-256, probed with the upload key alone."""
     from podcast_mcp.util.object_store import ObjectStoreClient
 
     try:

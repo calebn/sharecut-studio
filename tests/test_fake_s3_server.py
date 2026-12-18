@@ -6,8 +6,6 @@ import urllib.request
 import pytest
 from tests.fake_s3_server import MIB, PROFILES, FakeS3Server, synthetic_bytes, synthetic_sha256
 
-from podcast_mcp.util.object_store import ObjectStoreClient
-
 LIFECYCLE_FILTERED = {
     "Rules": [
         {
@@ -31,7 +29,7 @@ LIFECYCLE_LEGACY = {
 
 
 def raw(server: FakeS3Server):
-    return ObjectStoreClient(server.config())._client
+    return server.client()._client
 
 
 def test_the_three_profiles_pin_the_documented_differences() -> None:
@@ -72,7 +70,7 @@ def test_only_the_r2_profile_refuses_a_legacy_prefix_rule() -> None:
 def test_range_get_if_match_and_delete_over_a_generated_object() -> None:
     with FakeS3Server("s3") as server:
         server.add_generated_object("big", 5 * MIB, "seed")
-        client = ObjectStoreClient(server.config())
+        client = server.client()
         etag = server.objects["big"].etag
         resp = raw(server).get_object(
             Bucket=server.bucket, Key="big", Range="bytes=100-199", IfMatch=f'"{etag}"'
@@ -92,7 +90,7 @@ def test_a_dropped_get_is_short() -> None:
     with FakeS3Server("s3") as server:
         server.add_generated_object("big", 3 * MIB, "seed")
         server.inject(method="GET", path_contains="/big", kind="drop", after_bytes=MIB)
-        url = ObjectStoreClient(server.config()).presigned_get_url("big", expires_in=60)
+        url = server.client().presigned_get_url("big", expires_in=60)
         with (
             urllib.request.urlopen(url, timeout=10) as resp,
             pytest.raises(http.client.IncompleteRead),

@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from xml.sax.saxutils import escape
 
 from podcast_mcp.config.runtime import ObjectStoreConfig
+from podcast_mcp.util.object_store import ObjectStoreClient
 
 MIB = 1024 * 1024
 BLOCK = MIB
@@ -204,6 +205,9 @@ class FakeS3Server:
             access_key_id="fake-key",
             secret_access_key="fake-secret",
         )
+
+    def client(self) -> ObjectStoreClient:
+        return ObjectStoreClient(self.config())
 
     def start(self) -> FakeS3Server:
         self._thread.start()

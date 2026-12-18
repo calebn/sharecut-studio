@@ -26,27 +26,25 @@ class ObjectTooLargeError(ValueError):
 
 
 class MultipartUploadGoneError(RuntimeError):
-    """Raised when the store no longer knows a multipart upload id."""
+    pass
 
 
 class MultipartIncompleteError(ValueError):
-    """Raised when a part list has gaps; ``missing`` holds the absent part numbers."""
-
     def __init__(self, missing: list[int]) -> None:
         super().__init__(f"multipart upload is missing parts: {missing}")
         self.missing = missing
 
 
 class MultipartPartSizeError(ValueError):
-    """Raised when parts break the fixed-size rule or do not add up to the declared size."""
+    pass
 
 
 class ObjectChangedError(RuntimeError):
-    """Raised when an object's ETag no longer matches the one a ranged read was pinned to."""
+    pass
 
 
 class RangeReadError(RuntimeError):
-    """Raised when a ranged read dropped, came up short or hit a server error; safe to retry."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -77,7 +75,6 @@ class MultipartUploadRef:
 
 
 def part_checksum_b64(mode: PartChecksumMode, data: bytes) -> str:
-    """Base64 digest of one part's bytes in the given integrity mode."""
     if mode == "sha256":
         digest = hashlib.sha256(data).digest()
     else:
@@ -88,7 +85,6 @@ def part_checksum_b64(mode: PartChecksumMode, data: bytes) -> str:
 def upload_part_headers(
     *, checksum_sha256_b64: str | None = None, content_md5_b64: str | None = None
 ) -> dict[str, str]:
-    """Headers a presigned part PUT must carry for its integrity check to be signed."""
     if (checksum_sha256_b64 is None) == (content_md5_b64 is None):
         raise ValueError("pass exactly one of checksum_sha256_b64 or content_md5_b64")
     if checksum_sha256_b64 is not None:
@@ -97,7 +93,6 @@ def upload_part_headers(
 
 
 def s3_client_config() -> Any:
-    """boto3 config shared by every object-store client; no default CRC32 trailers."""
     from botocore.client import Config
 
     try:
@@ -235,7 +230,6 @@ class ObjectStoreClient:
         return int(resp["ContentLength"])
 
     def head_object(self, object_key: str) -> ObjectHead | None:
-        """Size and ETag of ``object_key``, or ``None`` if absent."""
         try:
             resp = self._client.head_object(Bucket=self._cfg.bucket, Key=object_key)
         except Exception as exc:
@@ -247,7 +241,6 @@ class ObjectStoreClient:
     def get_range(
         self, object_key: str, start: int, end: int, *, if_match: str, into: memoryview
     ) -> ObjectRange:
-        """Read bytes ``start..end`` (inclusive) straight into ``into``, pinned to ``if_match``."""
         want = end - start + 1
         if start < 0 or want <= 0 or want > len(into):
             raise ValueError("range does not fit the buffer")
@@ -332,7 +325,6 @@ class ObjectStoreClient:
         content_type: str = "application/octet-stream",
         checksum: PartChecksumMode = "sha256",
     ) -> str:
-        """Start a multipart upload and return its upload id."""
         params: dict[str, Any] = {
             "Bucket": self._cfg.bucket,
             "Key": object_key,
@@ -355,7 +347,6 @@ class ObjectStoreClient:
         checksum_sha256_b64: str | None = None,
         content_md5_b64: str | None = None,
     ) -> str:
-        """Presign one part PUT against the writable endpoint, never the CDN."""
         upload_part_headers(
             checksum_sha256_b64=checksum_sha256_b64, content_md5_b64=content_md5_b64
         )
@@ -376,7 +367,6 @@ class ObjectStoreClient:
         return str(url)
 
     def list_parts(self, object_key: str, upload_id: str) -> list[MultipartPart]:
-        """Every uploaded part of an open upload, sorted, one entry per part number."""
         found: dict[int, MultipartPart] = {}
         marker = 0
         while True:
@@ -416,7 +406,6 @@ class ObjectStoreClient:
         *,
         expected_size: int | None = None,
     ) -> str:
-        """Complete an upload from a gapless, equal-sized part list; return the object ETag."""
         ordered = _validated_parts(parts, expected_size)
         payload = []
         for part in ordered:
@@ -440,7 +429,6 @@ class ObjectStoreClient:
         return str(resp.get("ETag") or "")
 
     def abort(self, object_key: str, upload_id: str) -> None:
-        """Abort an upload; an upload the store no longer knows is already aborted."""
         try:
             self._client.abort_multipart_upload(
                 Bucket=self._cfg.bucket, Key=object_key, UploadId=upload_id
@@ -450,7 +438,6 @@ class ObjectStoreClient:
                 raise
 
     def list_multipart_uploads(self, prefix: str) -> list[MultipartUploadRef]:
-        """Open uploads whose key starts with ``prefix``."""
         refs: list[MultipartUploadRef] = []
         key_marker = ""
         id_marker = ""
@@ -473,7 +460,6 @@ class ObjectStoreClient:
                 return refs
 
     def pending_multipart_bytes(self, prefix: str) -> int:
-        """Bytes already uploaded into open multipart uploads under ``prefix``."""
         total = 0
         for ref in self.list_multipart_uploads(prefix):
             try:
@@ -483,7 +469,6 @@ class ObjectStoreClient:
         return total
 
     def probe_part_checksum_mode(self) -> PartChecksumMode:
-        """``sha256`` when the store echoes a per-part SHA-256, else ``md5``; cached."""
         if self._checksum_mode is not None:
             return self._checksum_mode
         key = f"{MULTIPART_PROBE_PREFIX}{uuid.uuid4().hex}"
