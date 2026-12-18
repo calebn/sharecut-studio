@@ -1,0 +1,109 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { at, first, last } from "../test/at";
+import { SRC_ROOT } from "../test/sourceFiles";
+import {
+  type PlanParseError,
+  parseRenderPlan,
+  pieceAt,
+  type RenderPlan,
+  sampleAt,
+} from "./renderPlan";
+
+const GOLDENS = join(SRC_ROOT, "../../../tests/fixtures/video_plan");
+const CONTRACT = JSON.parse(
+  readFileSync(join(SRC_ROOT, "../../../contracts/video-plan.json"), "utf-8"),
+);
+type Probe = { golden: string; frame: number; expected: unknown };
+
+const raw = (name: string): Record<string, unknown> =>
+  JSON.parse(readFileSync(join(GOLDENS, `${name}.json`), "utf-8"));
+
+function parsed(name: string): RenderPlan {
+  const plan = parseRenderPlan(raw(name));
+  if ("error" in plan) throw new Error(`${name}: ${plan.error} ${plan.detail}`);
+  return plan;
+}
+
+const errorOf = (json: unknown) =>
+  (parseRenderPlan(json) as PlanParseError).error;
+
+describe("render plan goldens", () => {
+  const names = readdirSync(GOLDENS).map((f) => f.replace(/\.json$/, ""));
+
+  it.each(names)("%s parses", (name) => {
+    expect(parsed(name).pieces.length).toBeGreaterThan(0);
+  });
+
+  const probes: Probe[] = CONTRACT.probes;
+  it.each(probes.map((p) => [`${p.golden}@${p.frame}`, p] as const))(
+    "%s matches the Python sample",
+    (_label, probe) => {
+      expect(sampleAt(parsed(probe.golden), probe.frame)).toEqual(
+        probe.expected,
+      );
+    },
+  );
+});
+
+describe("parseRenderPlan refuses", () => {
+  const base = raw("layouts_2_3_4");
+  const pieces = base.pieces as Record<string, unknown>[];
+
+  it("a non-object", () => {
+    expect(errorOf(null)).toBe("shape");
+    expect(errorOf({ ...base, pieces: undefined })).toBe("shape");
+  });
+
+  it("another format or revision", () => {
+    expect(errorOf({ ...base, format: "other" })).toBe("format");
+    expect(errorOf({ ...base, rev: 999 })).toBe("rev");
+  });
+
+  it("a float anywhere", () => {
+    expect(errorOf({ ...base, frames: 1.5 })).toBe("float");
+    const nested = [{ ...first(pieces), layers: [{ media: 0, s_in: 0.5 }] }];
+    expect(errorOf({ ...base, pieces: nested })).toBe("float");
+  });
+
+  it("a tiling gap, an empty piece or a short end", () => {
+    expect(errorOf({ ...base, pieces: pieces.slice(1) })).toBe("tiling");
+    expect(errorOf({ ...base, pieces: [{ ...first(pieces), take: 0 }] })).toBe(
+      "tiling",
+    );
+    expect(errorOf({ ...base, frames: 10_000 })).toBe("tiling");
+  });
+
+  it("a product past the safe integer range", () => {
+    const picture = first(first(pieces).layers as Record<string, unknown>[]);
+    const huge = [
+      { ...first(pieces), layers: [{ ...picture, step: [2 ** 52, 1] }] },
+    ];
+    expect(errorOf({ ...base, pieces: [...huge, ...pieces.slice(1)] })).toBe(
+      "unsafe",
+    );
+    expect(errorOf({ ...base, tick_hz: 2 ** 50 })).toBe("unsafe");
+  });
+});
+
+describe("pieceAt and sampleAt", () => {
+  it("find the piece that holds a frame and nothing outside the plan", () => {
+    const plan = parsed("layouts_2_3_4");
+    expect(pieceAt(plan, 0)).toBe(first(plan.pieces));
+    expect(pieceAt(plan, at(plan.pieces, 2).f0)).toBe(at(plan.pieces, 2));
+    expect(pieceAt(plan, plan.frames)).toBeUndefined();
+    expect(pieceAt(plan, -1)).toBeUndefined();
+    expect(sampleAt(plan, plan.frames)).toBeUndefined();
+  });
+
+  it("keep a slate slot as a slate", () => {
+    const plan = parsed("layouts_2_3_4");
+    const tail = last(plan.pieces);
+    expect(sampleAt(plan, tail.f0)?.layers[3]).toEqual({
+      slate: "no_camera",
+      dest: [960, 540, 960, 540],
+      z: 3,
+    });
+  });
+});
