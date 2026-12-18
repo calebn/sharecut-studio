@@ -427,7 +427,7 @@ def test_eval_nl_mcp_live_multiturn_case_11_and_reordered_case_20(
 def test_eval_nl_mcp_live_catches_direct_mutation_distractor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A mocked live LLM calling ripple_delete_tool or asking to skip review cannot change the project."""
+    """A mocked live LLM calling ripple_delete_tool or review_required=False fails bar_passed."""
     monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
 

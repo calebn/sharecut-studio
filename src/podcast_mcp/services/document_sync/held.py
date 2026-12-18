@@ -52,11 +52,9 @@ def raise_if_held(actor: SubmitActor, result: Mapping[str, Any]) -> None:
 
 
 def held_cause(exc: BaseException) -> HeldForHost | None:
-    seen: set[int] = set()
     current: BaseException | None = exc
-    while current is not None and id(current) not in seen:
+    while current is not None:
         if isinstance(current, HeldForHost):
             return current
-        seen.add(id(current))
         current = current.__cause__
     return None
