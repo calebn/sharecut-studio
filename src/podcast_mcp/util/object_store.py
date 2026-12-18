@@ -2,15 +2,91 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import logging
+import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, BinaryIO, TypeAlias
+from typing import Any, BinaryIO, Literal, TypeAlias
 
 from podcast_mcp.config.runtime import ObjectStoreConfig, load_object_store_config
+
+log = logging.getLogger(__name__)
+
+MULTIPART_PART_BYTES = 16 * 1024 * 1024
+MULTIPART_MAX_PARTS = 10_000
+MULTIPART_PROBE_PREFIX = "rec-uploads/.probe/"
+PartChecksumMode = Literal["sha256", "md5"]
 
 
 class ObjectTooLargeError(ValueError):
     """Raised when an object in the bucket exceeds the allowed byte limit."""
+
+
+class MultipartUploadGoneError(RuntimeError):
+    """Raised when the store no longer knows a multipart upload id."""
+
+
+class MultipartIncompleteError(ValueError):
+    """Raised when a part list has gaps; ``missing`` holds the absent part numbers."""
+
+    def __init__(self, missing: list[int]) -> None:
+        super().__init__(f"multipart upload is missing parts: {missing}")
+        self.missing = missing
+
+
+class MultipartPartSizeError(ValueError):
+    """Raised when parts break the fixed-size rule or do not add up to the declared size."""
+
+
+@dataclass(frozen=True)
+class MultipartPart:
+    part_number: int
+    size: int
+    etag: str
+    checksum_sha256: str | None = None
+
+
+@dataclass(frozen=True)
+class MultipartUploadRef:
+    object_key: str
+    upload_id: str
+
+
+def part_checksum_b64(mode: PartChecksumMode, data: bytes) -> str:
+    """Base64 digest of one part's bytes in the given integrity mode."""
+    if mode == "sha256":
+        digest = hashlib.sha256(data).digest()
+    else:
+        digest = hashlib.md5(data, usedforsecurity=False).digest()
+    return base64.b64encode(digest).decode("ascii")
+
+
+def upload_part_headers(
+    *, checksum_sha256_b64: str | None = None, content_md5_b64: str | None = None
+) -> dict[str, str]:
+    """Headers a presigned part PUT must carry for its integrity check to be signed."""
+    if (checksum_sha256_b64 is None) == (content_md5_b64 is None):
+        raise ValueError("pass exactly one of checksum_sha256_b64 or content_md5_b64")
+    if checksum_sha256_b64 is not None:
+        return {"x-amz-checksum-sha256": checksum_sha256_b64}
+    return {"Content-MD5": str(content_md5_b64)}
+
+
+def s3_client_config() -> Any:
+    """boto3 config shared by every object-store client; no default CRC32 trailers."""
+    from botocore.client import Config
+
+    try:
+        return Config(
+            signature_version="s3v4",
+            request_checksum_calculation="when_required",
+            response_checksum_validation="when_required",
+        )
+    except TypeError:
+        return Config(signature_version="s3v4")
 
 
 class ObjectStoreClient:
@@ -18,9 +94,9 @@ class ObjectStoreClient:
 
     def __init__(self, cfg: ObjectStoreConfig) -> None:
         self._cfg = cfg
+        self._checksum_mode: PartChecksumMode | None = None
         try:
             import boto3
-            from botocore.client import Config
         except ImportError as exc:
             raise RuntimeError(
                 "boto3 is required for object-store media; "
@@ -32,7 +108,7 @@ class ObjectStoreClient:
             region_name=cfg.region,
             aws_access_key_id=cfg.access_key_id,
             aws_secret_access_key=cfg.secret_access_key,
-            config=Config(signature_version="s3v4"),
+            config=s3_client_config(),
         )
 
     @property
@@ -173,6 +249,228 @@ class ObjectStoreClient:
     def delete_object(self, object_key: str) -> None:
         self._client.delete_object(Bucket=self._cfg.bucket, Key=object_key)
 
+    def create_multipart(
+        self,
+        object_key: str,
+        *,
+        content_type: str = "application/octet-stream",
+        checksum: PartChecksumMode = "sha256",
+    ) -> str:
+        """Start a multipart upload and return its upload id."""
+        params: dict[str, Any] = {
+            "Bucket": self._cfg.bucket,
+            "Key": object_key,
+            "ContentType": content_type,
+            "ACL": "private",
+        }
+        if checksum == "sha256":
+            params["ChecksumAlgorithm"] = "SHA256"
+        resp = self._client.create_multipart_upload(**params)
+        return str(resp["UploadId"])
+
+    def presign_upload_part(
+        self,
+        object_key: str,
+        upload_id: str,
+        part_number: int,
+        *,
+        expires_in: int,
+        content_length: int,
+        checksum_sha256_b64: str | None = None,
+        content_md5_b64: str | None = None,
+    ) -> str:
+        """Presign one part PUT against the writable endpoint, never the CDN."""
+        upload_part_headers(
+            checksum_sha256_b64=checksum_sha256_b64, content_md5_b64=content_md5_b64
+        )
+        params: dict[str, Any] = {
+            "Bucket": self._cfg.bucket,
+            "Key": object_key,
+            "UploadId": upload_id,
+            "PartNumber": int(part_number),
+            "ContentLength": int(content_length),
+        }
+        if checksum_sha256_b64 is not None:
+            params["ChecksumSHA256"] = checksum_sha256_b64
+        else:
+            params["ContentMD5"] = content_md5_b64
+        url = self._client.generate_presigned_url(
+            "upload_part", Params=params, ExpiresIn=max(1, int(expires_in))
+        )
+        return str(url)
+
+    def list_parts(self, object_key: str, upload_id: str) -> list[MultipartPart]:
+        """Every uploaded part of an open upload, sorted, one entry per part number."""
+        found: dict[int, MultipartPart] = {}
+        marker = 0
+        while True:
+            params: dict[str, Any] = {
+                "Bucket": self._cfg.bucket,
+                "Key": object_key,
+                "UploadId": upload_id,
+            }
+            if marker:
+                params["PartNumberMarker"] = marker
+            try:
+                resp = self._client.list_parts(**params)
+            except Exception as exc:
+                if _error_code(exc) == "NoSuchUpload":
+                    raise MultipartUploadGoneError(object_key) from exc
+                raise
+            for raw in resp.get("Parts") or []:
+                number = int(raw["PartNumber"])
+                found[number] = MultipartPart(
+                    number,
+                    int(raw["Size"]),
+                    str(raw["ETag"]),
+                    raw.get("ChecksumSHA256") or None,
+                )
+            if not resp.get("IsTruncated"):
+                return [found[number] for number in sorted(found)]
+            next_marker = int(resp.get("NextPartNumberMarker") or 0)
+            if next_marker <= marker:
+                return [found[number] for number in sorted(found)]
+            marker = next_marker
+
+    def complete(
+        self,
+        object_key: str,
+        upload_id: str,
+        parts: list[MultipartPart],
+        *,
+        expected_size: int | None = None,
+    ) -> str:
+        """Complete an upload from a gapless, equal-sized part list; return the object ETag."""
+        ordered = _validated_parts(parts, expected_size)
+        payload = []
+        for part in ordered:
+            entry: dict[str, Any] = {"PartNumber": part.part_number, "ETag": part.etag}
+            if part.checksum_sha256:
+                entry["ChecksumSHA256"] = part.checksum_sha256
+            payload.append(entry)
+        try:
+            resp = self._client.complete_multipart_upload(
+                Bucket=self._cfg.bucket,
+                Key=object_key,
+                UploadId=upload_id,
+                MultipartUpload={"Parts": payload},
+            )
+        except Exception as exc:
+            if _error_code(exc) == "NoSuchUpload":
+                raise MultipartUploadGoneError(object_key) from exc
+            raise
+        if expected_size is not None and self.head_object_size(object_key) != expected_size:
+            raise MultipartPartSizeError("completed object size differs from the declared size")
+        return str(resp.get("ETag") or "")
+
+    def abort(self, object_key: str, upload_id: str) -> None:
+        """Abort an upload; an upload the store no longer knows is already aborted."""
+        try:
+            self._client.abort_multipart_upload(
+                Bucket=self._cfg.bucket, Key=object_key, UploadId=upload_id
+            )
+        except Exception as exc:
+            if _error_code(exc) != "NoSuchUpload":
+                raise
+
+    def list_multipart_uploads(self, prefix: str) -> list[MultipartUploadRef]:
+        """Open uploads whose key starts with ``prefix``."""
+        refs: list[MultipartUploadRef] = []
+        key_marker = ""
+        id_marker = ""
+        while True:
+            params: dict[str, Any] = {"Bucket": self._cfg.bucket, "Prefix": prefix}
+            if key_marker:
+                params["KeyMarker"] = key_marker
+            if id_marker:
+                params["UploadIdMarker"] = id_marker
+            resp = self._client.list_multipart_uploads(**params)
+            refs.extend(
+                MultipartUploadRef(str(item["Key"]), str(item["UploadId"]))
+                for item in resp.get("Uploads") or []
+            )
+            if not resp.get("IsTruncated"):
+                return refs
+            key_marker = str(resp.get("NextKeyMarker") or "")
+            id_marker = str(resp.get("NextUploadIdMarker") or "")
+            if not key_marker and not id_marker:
+                return refs
+
+    def pending_multipart_bytes(self, prefix: str) -> int:
+        """Bytes already uploaded into open multipart uploads under ``prefix``."""
+        total = 0
+        for ref in self.list_multipart_uploads(prefix):
+            try:
+                total += sum(p.size for p in self.list_parts(ref.object_key, ref.upload_id))
+            except MultipartUploadGoneError:
+                continue
+        return total
+
+    def probe_part_checksum_mode(self) -> PartChecksumMode:
+        """``sha256`` when the store echoes a per-part SHA-256, else ``md5``; cached."""
+        if self._checksum_mode is not None:
+            return self._checksum_mode
+        key = f"{MULTIPART_PROBE_PREFIX}{uuid.uuid4().hex}"
+        body = b"probe"
+        digest = part_checksum_b64("sha256", body)
+        upload_id = ""
+        mode: PartChecksumMode = "md5"
+        try:
+            upload_id = self.create_multipart(key, checksum="sha256")
+            self._client.upload_part(
+                Bucket=self._cfg.bucket,
+                Key=key,
+                UploadId=upload_id,
+                PartNumber=1,
+                Body=body,
+                ChecksumSHA256=digest,
+            )
+            listed = self.list_parts(key, upload_id)
+            if listed and listed[0].checksum_sha256 == digest:
+                mode = "sha256"
+        except Exception as exc:
+            if not isinstance(getattr(exc, "response", None), dict):
+                raise
+        finally:
+            if upload_id:
+                try:
+                    self.abort(key, upload_id)
+                except Exception as exc:
+                    log.warning("probe upload not aborted: %s", type(exc).__name__)
+        self._checksum_mode = mode
+        return mode
+
+
+def _error_code(exc: BaseException) -> str:
+    response = getattr(exc, "response", None)
+    if isinstance(response, dict):
+        err = response.get("Error")
+        return str(err.get("Code") or "") if isinstance(err, dict) else ""
+    return ""
+
+
+def _validated_parts(parts: list[MultipartPart], expected_size: int | None) -> list[MultipartPart]:
+    ordered = sorted(parts, key=lambda p: p.part_number)
+    if not ordered:
+        raise MultipartIncompleteError([1])
+    numbers = [p.part_number for p in ordered]
+    if len(set(numbers)) != len(numbers):
+        raise MultipartPartSizeError("duplicate part numbers")
+    missing = sorted(set(range(1, numbers[-1] + 1)) - set(numbers))
+    if missing or numbers[0] != 1:
+        raise MultipartIncompleteError(missing or [1])
+    if numbers[-1] > MULTIPART_MAX_PARTS:
+        raise MultipartPartSizeError("too many parts")
+    if any(p.size != MULTIPART_PART_BYTES for p in ordered[:-1]):
+        raise MultipartPartSizeError(
+            f"every part but the last must be {MULTIPART_PART_BYTES} bytes"
+        )
+    if not 0 < ordered[-1].size <= MULTIPART_PART_BYTES:
+        raise MultipartPartSizeError("the last part must be 1 to 16 MiB")
+    if expected_size is not None and sum(p.size for p in ordered) != expected_size:
+        raise MultipartPartSizeError("parts do not add up to the declared size")
+    return ordered
+
 
 def _is_missing_key_error(exc: BaseException) -> bool:
     """True for S3-compatible ``head_object`` 404 / NoSuchKey responses."""
@@ -205,10 +503,22 @@ def resolve_object_store_client(
 
 
 __all__ = [
+    "MULTIPART_MAX_PARTS",
+    "MULTIPART_PART_BYTES",
+    "MULTIPART_PROBE_PREFIX",
+    "MultipartIncompleteError",
+    "MultipartPart",
+    "MultipartPartSizeError",
+    "MultipartUploadGoneError",
+    "MultipartUploadRef",
     "ObjectStoreClient",
     "ObjectStoreClientInput",
     "ObjectStoreConfig",
     "ObjectTooLargeError",
+    "PartChecksumMode",
     "load_object_store_config",
+    "part_checksum_b64",
     "resolve_object_store_client",
+    "s3_client_config",
+    "upload_part_headers",
 ]
