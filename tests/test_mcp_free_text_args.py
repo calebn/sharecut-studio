@@ -88,7 +88,7 @@ def _seed_word(path: str, text: str) -> None:
 
 
 @pytest.mark.asyncio
-async def test_client_expected_text_null_is_checked(tmp_path, sample_wav) -> None:
+async def test_client_expected_text_null_is_checked(tmp_path, sample_wav, mcp_acts_as_host) -> None:
     """``expected_text="null"`` is a guard against the text "null", not an omitted guard."""
     path = mcp_server.episode_create(str(tmp_path / "ws"))
     mcp_server.track_add(path, "host", str(sample_wav), role="dialogue")

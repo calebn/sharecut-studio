@@ -163,7 +163,7 @@ def test_track_set_volume_nonfinite_and_bounds_raise_coded_out_of_range(
 
 @pytest.mark.asyncio
 async def test_track_add_and_set_media_mcp_tools_use_dispatcher_without_legacy_mcp(
-    seeded_project: str, sample_wav: Path
+    seeded_project: str, sample_wav: Path, mcp_acts_as_host: None
 ) -> None:
     async with Client(mcp_server.mcp) as client:
         added = await client.call_tool(
