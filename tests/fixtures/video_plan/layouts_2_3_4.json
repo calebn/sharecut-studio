@@ -61,7 +61,7 @@
    "captions": [],
    "f0": 0,
    "frames": 121,
-   "key": "a6b55780c13860565f73ea649f4bd33772823f3be1e51fde154515e847ade497",
+   "key": "88ac146eefa25555e2a694c3faf7e08eea39bf255f262cfd6e4cc975c881810a",
    "layers": [
     {
      "chunk": 0,
@@ -112,13 +112,13 @@
    "overlays": [],
    "t_in": 0,
    "t_out": 192000,
-   "take": 119
+   "take": 120
   },
   {
    "captions": [],
-   "f0": 119,
+   "f0": 120,
    "frames": 121,
-   "key": "00415a525c1c7ef8f2ac29132a3f1053e8d69f293515ddfc538c6ad235ddc2a3",
+   "key": "2f3a8790d1e33ed8ea66125573d039bcf3543caf934a70a7dead96f807e36cbc",
    "layers": [
     {
      "chunk": 0,
@@ -195,9 +195,9 @@
   },
   {
    "captions": [],
-   "f0": 239,
+   "f0": 240,
    "frames": 61,
-   "key": "ee9420d5401ed8b11be4ad72d9219e7390dbf792c2edfe6af92287db4bf713a7",
+   "key": "f3d68bd236de15ee716bc052bb647c5d1a8fd3e7d6b50ceae592489b396a1cb3",
    "layers": [
     {
      "chunk": 0,
@@ -296,9 +296,9 @@
   },
   {
    "captions": [],
-   "f0": 299,
-   "frames": 62,
-   "key": "da86ec18a1b13450a623b99900a9e6f1b810299f7e871817ba0bd89e1e5524c3",
+   "f0": 300,
+   "frames": 61,
+   "key": "c0e218b0b638237a743cd075b22a20ad235638fae755df763ef47983aecc1f71",
    "layers": [
     {
      "chunk": 0,
@@ -381,10 +381,10 @@
    "overlays": [],
    "t_in": 480000,
    "t_out": 576000,
-   "take": 61
+   "take": 60
   }
  ],
- "plan_hash": "8ac16dd0eb4ea33e57322f6c3628aafb18f13589e4ebb94575908aeb01786b77",
- "rev": 1,
+ "plan_hash": "6e200363e985050298853a3375bed320c0da6767290a50794ba3537b46d1d315",
+ "rev": 2,
  "tick_hz": 48000
 }

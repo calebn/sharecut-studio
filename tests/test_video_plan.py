@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from fractions import Fraction
 from random import Random
 
@@ -99,6 +100,28 @@ def test_with_captions_the_extra_pieces_are_the_ones_whose_captions_changed(seed
 
 
 @pytest.mark.parametrize("seed", SEEDS)
+def test_reused_pieces_match_a_clean_full_render_frame_by_frame(seed: int) -> None:
+    rng = Random(seed)
+    project = random_project(rng)
+    cues = [caption_cue(i + 1, 3.0 * i + 0.5, 3.0 * i + 2.9, f"line {i}") for i in range(60)]
+    before = build_render_plan(project, OUTPUT_ID, caption_cues=cues, caption_style="s1")
+    start, end = cut_at(rng, project)
+    ripple_cut(project, start, end, use_inaudible_opt=False)
+    after = build_render_plan(
+        project, OUTPUT_ID, caption_cues=shifted_cues(cues, start, end), caption_style="s1"
+    )
+    cached = {p.key: p for p in before.pieces}
+    reused = [p for p in after.pieces if p.key in cached]
+    assert len(reused) >= len(after.pieces) - 4
+    for piece in reused:
+        old = cached[piece.key]
+        assert piece.take <= old.frames
+        solo = replace(after, frames=piece.f0 + piece.take, pieces=(replace(old, f0=piece.f0),))
+        for n in range(piece.f0, piece.f0 + piece.take):
+            assert sample_at(solo, n) == sample_at(after, n)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
 def test_later_keys_survive_sub_tick_shifts(seed: int) -> None:
     rng = Random(seed)
     project = random_project(rng)
@@ -113,7 +136,7 @@ def test_later_keys_survive_sub_tick_shifts(seed: int) -> None:
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_every_frame_is_within_one_output_frame_of_the_audio(seed: int) -> None:
+def test_every_frame_is_within_half_an_output_frame_of_the_audio(seed: int) -> None:
     project = random_project(Random(seed))
     plan = build_render_plan(project, OUTPUT_ID)
     timeline = SessionTimeline(project)
@@ -129,7 +152,7 @@ def test_every_frame_is_within_one_output_frame_of_the_audio(seed: int) -> None:
                     continue
                 expected = timeline.camera_frame_at(camera_of[layer["mediaKey"]], float(at))
                 error = Fraction(layer["sourceTick"], TICK_HZ) - Fraction(expected.pts_sec)
-                assert -frame_sec < error < frame_sec
+                assert abs(error) <= frame_sec / 2
                 checked += 1
     assert checked >= plan.frames
 
@@ -144,6 +167,10 @@ def test_pieces_tile_the_output_and_render_enough_frames(seed: int) -> None:
     for piece in plan.pieces[:-1]:
         assert piece.take >= 1 and piece.frames - 2 <= piece.take <= piece.frames
     assert 1 <= plan.pieces[-1].take <= plan.pieces[-1].frames
+    for piece in plan.pieces:
+        assert abs(Fraction(piece.f0) / plan.fps - Fraction(piece.t_in, TICK_HZ)) <= 1 / (
+            2 * plan.fps
+        )
 
 
 def test_the_frame_that_holds_a_seam_shows_the_picture_after_it() -> None:

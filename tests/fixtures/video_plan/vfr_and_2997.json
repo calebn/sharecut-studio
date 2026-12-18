@@ -39,7 +39,7 @@
    "captions": [],
    "f0": 0,
    "frames": 151,
-   "key": "504e7cb0013de63b0aa4647199c609ac6e9e20e0424ef5133fcb8d696d17e3d7",
+   "key": "e65edec660bc6fad5423d6768b0fb05bc6c9875a37502f34120370c486f64190",
    "layers": [
     {
      "chunk": 0,
@@ -68,13 +68,13 @@
    "overlays": [],
    "t_in": 0,
    "t_out": 240000,
-   "take": 149
+   "take": 150
   },
   {
    "captions": [],
-   "f0": 149,
-   "frames": 152,
-   "key": "5d55d9d4070976a50fd5c42d4c6b1dbdd8f9bf40489d398f6315d887517fad22",
+   "f0": 150,
+   "frames": 151,
+   "key": "e85fbc3e96968125e135741094c9ee8e04a83b4dba76d1689917b47d2ce57580",
    "layers": [
     {
      "chunk": 0,
@@ -103,10 +103,10 @@
    "overlays": [],
    "t_in": 240000,
    "t_out": 480000,
-   "take": 151
+   "take": 150
   }
  ],
- "plan_hash": "39bfa7bc1b37d5321fff68315ed243b942567e916f296e14a8ca1cafa267a50f",
- "rev": 1,
+ "plan_hash": "b7747d7572261c82852c216bb84b31158b921b76425bdf1ad673981f73b7cbec",
+ "rev": 2,
  "tick_hz": 48000
 }
