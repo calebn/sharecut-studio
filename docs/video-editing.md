@@ -60,7 +60,7 @@ date: 2026-12-18
 decided-by: calebn
 evidence:
 - #6027 and #6026, the video editing epic (owner go, 2026-12-18)
-- #6046 (VID-19) removes PODCAST_VIDEO at release, tracked in #REMOVAL
+- #6046 (VID-19) removes PODCAST_VIDEO at release, tracked in #6073
 enforced-by:
 - tests/test_video_gate.py::test_video_is_off_when_unset
 - tests/test_video_gate.py::test_the_host_payload_reports_video_on_when_the_host_turns_it_on
@@ -69,7 +69,7 @@ enforced-by:
 
 `PODCAST_VIDEO` is temporary scaffolding for unfinished
 slices. It is off while slices are unfinished, and the release slice of the
-epic (#6046, VID-19) removes it, tracked in #REMOVAL. Removal deletes the
+epic (#6046, VID-19) removes it, tracked in #6073. Removal deletes the
 setting, `video_enabled()`, `host.video` and its web plumbing, and video is
 always available. Video is first class: after removal there is no video switch,
 only the audio-only rule in the next section.
