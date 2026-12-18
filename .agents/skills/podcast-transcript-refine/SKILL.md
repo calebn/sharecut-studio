@@ -33,7 +33,7 @@ Precorrect `--apply` resets status to **pending**. After that, a done or waived 
 
 | Apply path | Undo steps |
 |------------|------------|
-| `apply_transcript_cleanup_tool` | **1 per batch** (preferred) |
+| `apply_transcript_cleanup_tool` | **1 per batch** (preferred); an agent's transcript edits return `pending_host_approval` and apply when the host approves in Studio Review |
 | `verify_transcript_tool` | 1 per batch (words only) |
 | `correct_transcript_phrase_tool` | 1 per phrase |
 | `correct_transcript_tool` | 1 per word (avoid many) |

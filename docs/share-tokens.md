@@ -1180,6 +1180,30 @@ The decision above replaced that for `edit` guests on 2026-10-06. Agents
 still propose, and export stays host-only
 ([daw-editing.md § Exact selected ranges](daw-editing.md#exact-selected-ranges)).
 
+### Decision: Host agent edits wait for the host
+
+<!-- decision
+id: D-host-agent-edits-wait-for-the-host
+status: accepted
+date: 2026-12-18
+decided-by: calebn
+evidence:
+- owner, #3125 item 4: the host can do everything; agent (MCP) edits are credited to the agent and wait for host approval by default; guests do only what their role allows
+enforced-by:
+- tests/test_actor_policy_matrix.py::test_the_agent_column_drives_real_submits
+- tests/test_actor_policy_matrix.py::test_every_agent_cell_is_covered_by_a_parametrized_case
+- tests/test_agent_flip.py::test_review_required_false_from_agent_still_pends
+- tests/test_agent_flip.py::test_agent_cannot_approve
+-->
+
+A host MCP agent never changes the saved episode directly. Each command has one
+agent outcome in the policy table: held (a pending item credited
+`agent:<slug>`, answered `pending_host_approval`), proposed (a native pending
+item with the same credit), refused (`actor_not_permitted`), or allowed on the
+agent's own item only. An agent cannot approve, apply suggested actions, undo or
+restore, and asking for `review_required=false` or an audio-check override does
+not change that. The host approves in Studio or with `podcast edit approve`.
+
 ### Login policy
 
 Production public shares are **link only**. Restricted /

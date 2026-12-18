@@ -43,7 +43,7 @@ podcast pipeline run --project episode.sharecut --from assemble_timeline
 
 ## MCP
 
-- `history_list`, `history_undo`, `history_redo` (`rerender=true` optional; stales only the stems the move changed)
+- `history_list`, `history_undo`, `history_redo` (`rerender=true` optional; stales only the stems the move changed). An agent cannot move the host's history head: undo, redo and restore answer `actor_not_permitted` for it, so the host does them in Studio or the CLI, and an agent withdraws its own pending proposal with `reject_edits_tool`.
 - `history_restore_tool` (exactly one of `entry_id`, `snapshot_id` or `snapshot_name`; optional `expected_head_id`): go back as one undoable step, then call the render preview tool yourself
 - `history_snapshot_save_tool`, `history_snapshot_rename_tool`, `history_snapshot_delete_tool`, `history_snapshot_undelete_tool`: named snapshots (host only)
 - To undo only the change you inspected, pass `expected_head_id` (the `head_id` from `history_status_tool`) to `history_undo` / `history_redo`, or `--expected-head` to `podcast undo` / `redo`. If someone else's edit landed since, the call refuses with `error_code` `history_stale` and nothing moves; re-check `history_status_tool` before retrying. Without it, the tool undoes whatever is latest, which is allowed on purpose for agents and scripts. A history with no entry yet reports `head_id` `root`. The document-plane `UndoHistory` / `RedoHistory` commands (GUI, guests) always require `expected_head_id`.

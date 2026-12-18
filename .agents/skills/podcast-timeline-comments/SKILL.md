@@ -28,7 +28,7 @@ Prefer **MCP tools** when operating as an agent. CLI mirrors the same `CommentSe
 | `resolve_comment_tool` | Resolve or reopen (`resolved=false`); pass `by` |
 | `delete_comment_tool` | Remove (undoable) |
 
-Identity: always set `author` / `by` to a stable string (`"agent"`, human name, or email). No auth yet — these fields are the audit trail.
+Identity: always set `author` / `by` to a stable string (`"agent"`, human name, or email). No auth yet — these fields are the audit trail. A host agent's comments and replies are credited `agent:<slug>` whatever `author` it passes, and a named agent may update or delete only its own; resolving or checking off an action is held for the host (`pending_host_approval`).
 
 One **Ask thread per pending decision**: pass `edit_decision_id` on the first `add_comment_tool`. Later notes use `add_comment_reply_tool` — a second root with the same id is rejected. Approve/Reject does not auto-resolve. In Sharecut Studio the pending inspector shows that thread (selecting the comment while the cut is still pending opens Pending, not the generic comment inspector).
 

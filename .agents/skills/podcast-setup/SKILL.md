@@ -127,11 +127,13 @@ change, feature branch → PR → the base branch (`config/branches.json`), keep
 
 After MCP is connected, these skills guide LLM clients:
 
-- `podcast-edit-natural-language` — transcript search, cuts, approve, preview
+- `podcast-edit-natural-language` — transcript search, cuts (the host approves), preview
 - `podcast-timeline-comments` — review comments + action items (MCP/CLI work queue)
 - `podcast-open-gui` — start the DAW viewer via `open_gui_tool`
 - `podcast-social-clips` — propose/export short clips (audio; video TODO)
 - `podcast-tighten-dialogue`, `podcast-pipeline-run`, `podcast-history`, etc.
+
+`PODCAST_ACTOR` sets who a CLI command runs as: `host` (the default, a person at the terminal), `agent` or `agent:<name>`. Set `agent:<name>` for a coding agent that drives the CLI: its edits then wait for the host to approve (`Held for host review:` is a success, exit 0) and are credited `agent:<name>`. The MCP server always runs as the host agent.
 
 See `docs/nl-editing.md`, `docs/timeline-comments.md`, `docs/inaudible-cuts.md`, and `docs/social-clips.md`.
 
