@@ -21,7 +21,7 @@ if TYPE_CHECKING:
         TranscriptWord,
     )
 
-SUPPORTED_PROJECT_VERSION = "2.20"
+SUPPORTED_PROJECT_VERSION = "2.21"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -139,6 +139,11 @@ def _add_command_proposals(data: dict[str, Any]) -> None:
     del data
 
 
+def _add_project_storage(data: dict[str, Any]) -> None:
+    """2.20 to 2.21: ``storage`` is new and absent means Local (#6124)."""
+    del data
+
+
 # One entry per released format: the version it moves to, and the edit that moves a document
 # there. Shared by `podcast episode upgrade` and the in-memory migration in `load_project`.
 STEPS: dict[str, tuple[str, Step]] = {
@@ -162,6 +167,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.17": ("2.18", _add_comment_source_anchors),
     "2.18": ("2.19", _add_comment_time_mentions),
     "2.19": ("2.20", _add_command_proposals),
+    "2.20": ("2.21", _add_project_storage),
 }
 
 
@@ -553,6 +559,8 @@ def portable_project_json_chunks(project: Any) -> tuple[bytes, ...]:
             payload[key] = timeline_json_dict(project.timeline)
         elif name == "transcript_data":
             payload[key] = transcripts_placeholder
+        elif name == "storage" and project.storage is None:
+            continue
         else:
             payload[key] = getattr(project, name)
     return _splice_per_track_chunks(payload, transcripts_placeholder, per_track_bytes)

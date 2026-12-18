@@ -95,6 +95,7 @@ SECTION_COPIES: Mapping[str, Callable[[Any], Any]] = {
     "review": _review_copy,  # comments are replaced; versions are never written
     "history": _shared,
     "document_sync": _shared,
+    "storage": _shared,
 }
 
 
