@@ -461,3 +461,17 @@ def test_byo_add_help_says_the_secret_comes_only_from_env_or_prompt() -> None:
     result = runner.invoke(app, ["storage", "byo", "add", "--help"])
     assert "--secret-access-key" not in result.output
     assert "PODCAST_STORAGE_SECRET_ACCESS_KEY" in " ".join(result.output.split())
+
+
+def test_diagnostics_redaction_knows_stored_profile_keys(tmp_path: Path, monkeypatch) -> None:
+    from podcast_mcp.config.runtime import configured_secrets
+
+    monkeypatch.setenv("PODCAST_CONFIG_DIR", str(tmp_path))
+    store = ByoProfileStore(tmp_path)
+    store.add(
+        ByoProfile("main", "https://s3.example.test", "auto", "bucket"),
+        ByoCredentials("AKIAEXAMPLEKEY01", "s3cr3t-value-for-redaction"),
+    )
+    found = configured_secrets(environ={})
+    assert "s3cr3t-value-for-redaction" in found
+    assert "AKIAEXAMPLEKEY01" in found

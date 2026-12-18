@@ -60,8 +60,8 @@ def storage_byo_list_tool() -> str:
 
     Each row is ``{name, endpoint_url, region, bucket, has_key}`` (plus ``warning`` when the key file
     is not private, and then ``has_key`` is false); the key itself is never
-    shown. Profiles are added and removed with ``podcast storage byo add`` and ``remove``, or in
-    Studio, never through a tool.
+    shown. Profiles are added and removed with ``podcast storage byo add`` and ``remove``,
+    never through a tool.
     """
     return to_json(list_profiles())
 

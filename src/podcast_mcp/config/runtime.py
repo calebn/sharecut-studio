@@ -582,6 +582,23 @@ def _oauth_file_secret(path: Path) -> list[object]:
     return [data.get("client_secret"), web.get("client_secret") if isinstance(web, dict) else None]
 
 
+# Same file as services/media/storage_profiles.SECRETS_FILENAME (config cannot import services).
+_STORAGE_SECRETS_FILE = "storage-profile-secrets.json"
+
+
+def _storage_profile_secrets(path: Path) -> list[object]:
+    if not path.is_file():
+        return []
+    data = json.loads(path.read_text(encoding="utf-8"))
+    rows = data.values() if isinstance(data, dict) else []
+    return [
+        value
+        for row in rows
+        if isinstance(row, dict)
+        for value in (row.get("access_key_id"), row.get("secret_access_key"))
+    ]
+
+
 def configured_secrets(
     config_path: Path | None = None,
     *,
@@ -592,7 +609,7 @@ def configured_secrets(
     Read-only and best effort: it never raises, never mints ``relay_host_id`` and
     returns what it could read. Each source is read on its own, so one that cannot be
     read costs only itself: the environment, ``relay.yaml`` (line-scanned when it does
-    not parse), ``relay-admin.yaml`` and the OAuth client JSON files. Every source is
+    not parse), ``relay-admin.yaml``, the OAuth client JSON files and the bring-your-own bucket keys. Every source is
     listed, not just the winning one, because a stale value can reach a log. Values
     shorter than eight characters are skipped so a placeholder cannot mask ordinary text.
     """
@@ -642,6 +659,7 @@ def configured_secrets(
 
     for env_name, default_file in _OAUTH_FILE_ENV:
         source(partial(oauth_file, env_name, default_file))
+    source(lambda: _storage_profile_secrets(settings.config_dir() / _STORAGE_SECRETS_FILE))
     return tuple(found)
 
 
