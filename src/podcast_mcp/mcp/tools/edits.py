@@ -7,6 +7,7 @@ from mcp.server import MCPServer
 from mcp.types import AudioContent, TextContent
 
 from podcast_mcp.edits.edit_reasons import NL_RANGE_REASON
+from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.args import JsonObjectList
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.services.app import ProjectWorkspace
@@ -512,6 +513,7 @@ def resolve_triage_item_tool(
     For transcript word items (``word:<track_id>:<word_index>``): ``keep_word``,
     ``suppress_word``, or ``correct_word`` (with ``replacement_text``).
     """
+    refuse_host_agent("resolve_triage_item_tool")
     if source not in ("agent", "human"):
         raise CodedValueError(f"Unsupported triage source {source!r}", code="invalid_arguments")
     ws = ProjectWorkspace.open(project_path)

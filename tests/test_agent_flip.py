@@ -311,3 +311,69 @@ def test_a_cli_agent_gets_the_held_line_and_exit_zero(project: Path) -> None:
     assert _starts(project)["c1"] == 0.0
     (item,) = load_project(project).edit_decisions
     assert item.author == "agent:cursor"
+
+
+async def _agent_call(tool: str, arguments: dict[str, Any]) -> Any:
+    with without_actor():
+        async with Client(mcp_server.mcp, client_info=CLAUDE) as client:
+            return await client.call_tool(tool, arguments)
+
+
+def _stage_cut(project: Path) -> str:
+    submit_host_command_result(
+        str(project), "StageTimeRangeCut", {"track_id": "host", "start": 1.0, "end": 1.5}
+    )
+    return load_project(project).edit_decisions[0].id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("tool", "extra"),
+    [
+        (
+            "resolve_triage_item_tool",
+            {"item_id": "edit:none", "action": "reject", "rationale": "x"},
+        ),
+        ("track_add", {"track_id": "t2", "file_path": "/nonexistent.wav"}),
+        ("track_set_media_tool", {"track_id": "host", "file_path": "/nonexistent.wav"}),
+        ("decide_grounded_copy_tool", {"accept_ids": ["x"]}),
+        ("feed_set", {"field": "channel.title", "value": "x"}),
+        ("feed_unset", {"field": "channel.title"}),
+    ],
+)
+async def test_host_only_tools_refuse_an_agent(
+    project: Path, tool: str, extra: dict[str, Any]
+) -> None:
+    bytes_before = project.read_bytes()
+    rows = _journal(project)
+    reply = await _agent_call(tool, {"project_path": str(project), **extra})
+    assert reply.is_error is True
+    assert "is the host's to run" in reply.content[0].text
+    assert project.read_bytes() == bytes_before
+    assert _journal(project) == rows
+
+
+@pytest.mark.asyncio
+async def test_an_agent_cannot_reject_a_host_item_through_triage(project: Path) -> None:
+    edit_id = _stage_cut(project)
+    reply = await _agent_call(
+        "resolve_triage_item_tool",
+        {
+            "project_path": str(project),
+            "item_id": f"edit:{edit_id}",
+            "action": "reject",
+            "rationale": "looks fine",
+            "source": "human",
+        },
+    )
+    assert reply.is_error is True
+    assert "is the host's to run" in reply.content[0].text
+    assert [e.id for e in load_project(project).edit_decisions] == [edit_id]
+
+
+@pytest.mark.asyncio
+async def test_an_agent_can_still_pin_an_episode_listing_value(project: Path) -> None:
+    reply = await _agent_call(
+        "feed_set", {"project_path": str(project), "field": "item.intro", "value": "Hello."}
+    )
+    assert "is the host's to run" not in reply.content[0].text
