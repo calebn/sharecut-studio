@@ -49,7 +49,7 @@ def episode(minimal_project: Path) -> Path:
     return minimal_project
 
 
-pytestmark = pytest.mark.usefixtures("shown")
+pytestmark = pytest.mark.usefixtures("shown", "mcp_acts_as_host")
 
 
 @pytest.fixture

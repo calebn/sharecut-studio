@@ -39,6 +39,8 @@ from test_strip_silence_tool_pin import (
     _config as _config,
 )
 
+pytestmark = pytest.mark.usefixtures("mcp_acts_as_host")
+
 
 def _rows(path: str) -> list[dict]:
     return DocumentSyncService.open(path).store.commands_after(0)

@@ -23,6 +23,8 @@ from podcast_mcp.mcp.args import FreeTextFuncMetadata
 from podcast_mcp.models import Transcript, TranscriptWord, load_project, save_project
 from podcast_mcp.util.coded_error import CodedValueError
 
+pytestmark = pytest.mark.usefixtures("mcp_acts_as_host")
+
 
 def _seed_word(path: str, text: str) -> None:
     proj = load_project(Path(path))

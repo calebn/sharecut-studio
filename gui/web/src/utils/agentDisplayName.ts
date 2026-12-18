@@ -16,3 +16,8 @@ export function agentSlugOf(author: string | null | undefined): string | null {
     ? author.slice(AGENT_AUTHOR_PREFIX.length)
     : null;
 }
+
+export function authorDisplayName(author: string): string {
+  const slug = agentSlugOf(author);
+  return slug === null ? author : agentDisplayName(slug);
+}

@@ -329,6 +329,7 @@ def test_cli_accept_session_suggestion_uses_dispatcher_audit_and_preserves_error
     assert all("audio_check_override" not in rec.params for rec in saved.editorial.edit_log)
 
 
+@pytest.mark.usefixtures("mcp_acts_as_host")
 def test_mcp_accept_session_suggestion_uses_dispatcher_and_agent_audit(
     ws, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -395,6 +396,7 @@ def test_cli_accept_session_suggestion_override_stamps_cli_surface(ws) -> None:
     assert saved.history.entries[-1].params[OVERRIDE_PARAM] == expected
 
 
+@pytest.mark.usefixtures("mcp_acts_as_host")
 def test_mcp_accept_session_suggestion_override_stamps_host_mcp_surface(ws) -> None:
     import json
 

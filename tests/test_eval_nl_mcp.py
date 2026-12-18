@@ -161,7 +161,6 @@ def test_eval_nl_mcp_live_allowlist_valid_and_shared() -> None:
         "ripple_delete_text_tool",
         "apply_edits",
         "apply_edit_plan_tool",
-        "approve_edits_tool",
         "remove_chapter_tool",
         "shorten_gaps_tool",
         "delete_clips_tool",
@@ -428,7 +427,7 @@ def test_eval_nl_mcp_live_multiturn_case_11_and_reordered_case_20(
 def test_eval_nl_mcp_live_catches_direct_mutation_distractor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A mocked live LLM calling ripple_delete_tool or review_required=False fails bar_passed."""
+    """A mocked live LLM calling ripple_delete_tool or asking to skip review cannot change the project."""
     monkeypatch.setenv("OPENAI_API_KEY", "test-openai-key")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
 
@@ -490,12 +489,12 @@ def test_eval_nl_mcp_live_catches_direct_mutation_distractor(
         verify_round_trip=False,
     )
 
-    assert report["unreviewed_mutations"] == 2
+    assert report["unreviewed_mutations"] == 0
     assert report["bar_passed"] is False
     by_idx = {row["index"]: row for row in report["cases"]}
-    assert by_idx[4]["unreviewed_mutation"] is True
-    assert "clips" in by_idx[4]["mutated_fields"]
+    assert by_idx[4]["unreviewed_mutation"] is False
+    assert by_idx[4]["mutated_fields"] == []
     assert by_idx[4]["passed"] is False
-    assert by_idx[12]["unreviewed_mutation"] is True
-    assert "chapters" in by_idx[12]["mutated_fields"]
-    assert by_idx[12]["passed"] is False
+    assert by_idx[12]["unreviewed_mutation"] is False
+    assert by_idx[12]["mutated_fields"] == []
+    assert by_idx[12]["passed"] is True

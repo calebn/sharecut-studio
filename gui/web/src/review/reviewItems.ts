@@ -13,7 +13,11 @@ import type {
   TranscriptCheckStatus,
   TranscriptWordView,
 } from "../types/project";
-import { agentDisplayName, agentSlugOf } from "../utils/agentDisplayName";
+import {
+  agentDisplayName,
+  agentSlugOf,
+  authorDisplayName,
+} from "../utils/agentDisplayName";
 import { isPendingProposalOp } from "../utils/edits";
 import { pendingTypeLabel } from "../utils/pendingEditLabels";
 import { formatTimeShort } from "../utils/time";
@@ -404,7 +408,7 @@ function entryOf(
     first && wordIdOf(first.track_id, first.source_id, first.word_index);
   const target = firstId ? eligibleWords?.get(firstId) : undefined;
   const risk = riskOf(edit);
-  const agentSlug = edit.type === "command" ? agentSlugOf(edit.author) : null;
+  const agentSlug = agentSlugOf(edit.author);
   const agent =
     agentSlug === null
       ? undefined
@@ -599,7 +603,7 @@ export function commentEntriesOf(
         row: {
           snippet: firstLine(c.body),
           time,
-          author: { name: c.author },
+          author: { name: authorDisplayName(c.author) },
           value: kept.has(c.id)
             ? kept.get(c.id) === "sending"
               ? "Sending…"
@@ -614,10 +618,10 @@ export function commentEntriesOf(
                 .join(" · ") || undefined,
         },
         card: {
-          title: `Comment from ${c.author}`,
+          title: `Comment from ${authorDisplayName(c.author)}`,
           time,
           comment: {
-            author: { name: c.author },
+            author: { name: authorDisplayName(c.author) },
             time,
             body: c.body,
             replies,

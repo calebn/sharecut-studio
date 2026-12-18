@@ -2,6 +2,7 @@ import { useId } from "react";
 import { hasVerifiedTimeMentions } from "../comments/commentTimeMentions";
 import type { CommentTimeMention } from "../types/project";
 import { Avatar, Button } from "../ui";
+import { authorDisplayName } from "../utils/agentDisplayName";
 import { CommentText } from "./CommentText";
 import { Composer, type ComposerProps } from "./Composer";
 import { type AnchorSpan, formatAnchor } from "./composerAnchor";
@@ -102,7 +103,7 @@ export function CommentCard({
   const splitBody = onSelect !== undefined && hasInteractiveBodyChips;
   const byRow = (
     <span className="sys-comment-by">
-      <span className="sys-comment-author">{c.author}</span>
+      <span className="sys-comment-author">{authorDisplayName(c.author)}</span>
       {c.at ? (
         <span className="sys-mono sys-comment-time">
           {onSelect ? <SystemIcon name="play" size={12} /> : null}
@@ -133,7 +134,7 @@ export function CommentCard({
   const head = (
     <>
       <span aria-hidden="true">
-        <Avatar name={c.author} size="sm" />
+        <Avatar name={authorDisplayName(c.author)} size="sm" />
       </span>
       <span className="sys-comment-text">
         {byRow}
@@ -231,7 +232,9 @@ export function CommentCard({
         >
           {c.replies.map((r) => (
             <li key={r.id}>
-              <span className="sys-comment-author">{r.author}</span>
+              <span className="sys-comment-author">
+                {authorDisplayName(r.author)}
+              </span>
               <span className="sys-comment-body">
                 <CommentText
                   text={r.body}
