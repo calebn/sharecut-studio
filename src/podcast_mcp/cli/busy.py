@@ -40,6 +40,7 @@ from typer.core import TyperGroup
 
 from podcast_mcp import settings
 from podcast_mcp.cli.handoff import try_hand_off
+from podcast_mcp.services.document_sync import HeldForHost
 from podcast_mcp.util.coded_error import CodedError, describe_error
 from podcast_mcp.util.project_state import ProjectBusyError, busy_message
 
@@ -101,6 +102,9 @@ class BusyErrorGroup(TyperGroup):
             return super().invoke(ctx)
         except _PASSTHROUGH:
             raise
+        except HeldForHost as held:
+            typer.echo(f"Held for host review: {held} ({', '.join(held.envelope['proposal_ids'])})")
+            raise typer.Exit(0) from None
         except Timeout as exc:
             if _debug_enabled():
                 raise

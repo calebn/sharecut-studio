@@ -41,9 +41,9 @@ def hold(
     command_id: str | None = None,
     **override: Any,
 ) -> str:
-    svc.hold_for_test(
+    svc.submit(
         agent_command(svc, command_type, command_id or f"{HELD_ID}-{command_type}", **override),
-        HOST_AGENT,
+        actor=HOST_AGENT,
     )
     return held_items(svc)[-1].id
 

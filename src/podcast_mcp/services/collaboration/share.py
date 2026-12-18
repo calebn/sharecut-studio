@@ -27,9 +27,9 @@ from podcast_mcp.models.episode import EpisodeProject, ExactRangeTarget
 from podcast_mcp.models.history import HISTORY_ROOT_ID, StepOwners
 from podcast_mcp.project.io import EPISODE_PROJECT_FILENAME, adopt_retired_entry_file, open_project
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration import guest_scope, share_pending
 from podcast_mcp.services.collaboration import listen_link as _ll
 from podcast_mcp.services.collaboration import share_pause as _sp
-from podcast_mcp.services.collaboration import share_pending
 from podcast_mcp.services.collaboration import share_results as _sr
 from podcast_mcp.services.collaboration.frozen_view import (
     LIVE_COMMENTS,
@@ -1622,7 +1622,7 @@ def sanitize_guest_project_view(
             if isinstance(row, dict)
             else row
             for row in out["pending_edits"]
-            if not (isinstance(row, dict) and row.get("type") == "command")
+            if not guest_scope.hidden_from_guests(row)
         ]
     if "render_status" in out:
         out["render_status"] = _sanitize_guest_render_status(out.get("render_status"))
@@ -1668,7 +1668,7 @@ def sanitize_guest_document_event(
         out["snapshot"] = guest_snapshot
     cmd = out.get("command")
     if isinstance(cmd, dict):
-        out["command"] = {"type": cmd.get("type")}
+        out["command"] = {"type": guest_scope.guest_event_type(cmd.get("type"))}
     snap = out.get("snapshot")
     if isinstance(snap, dict):
         snap = dict(snap)

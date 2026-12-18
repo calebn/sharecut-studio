@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from host_review import approve_edits_tool
 from pause_policy_public_helpers import (
     configure,
     defaults,
@@ -18,7 +19,6 @@ from pause_policy_public_helpers import (
 )
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.edits.tighten import propose_tighten_edits
-from podcast_mcp.mcp.tools.edits import approve_edits_tool
 from podcast_mcp.models import CutIntent, EditDecisionType, TranscriptWord, load_project
 from podcast_mcp.services.document import EditService
 from podcast_mcp.services.document_sync.handlers.edits import approve_edits

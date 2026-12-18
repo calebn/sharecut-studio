@@ -6,10 +6,10 @@ import json
 
 import pytest
 
+from host_review import approve_edits_tool
 from podcast_mcp.edits import cut_application
 from podcast_mcp.edits.cut_speech import UnconfirmedCutSpeech
 from podcast_mcp.mcp.tools import edits as edits_tools
-from podcast_mcp.mcp.tools.edits import approve_edits_tool
 from podcast_mcp.models import EditDecision, EditDecisionType, load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService

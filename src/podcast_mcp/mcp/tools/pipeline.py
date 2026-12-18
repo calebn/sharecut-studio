@@ -190,40 +190,29 @@ def set_envelope(
     track_id: str,
     points: JsonObjectList,
     expected_points: JsonObjectList | None = None,
-    review_required: bool = True,
 ) -> str:
     """Propose (default) or set the volume automation envelope for a track.
 
-    When ``review_required`` is true (default), submits ``ProposeEnvelope`` to queue a
-    reviewable pending proposal without mutating track envelopes; approve it via
-    ``approve_edits_tool`` or Studio Review. Pass ``review_required=False`` to apply
-    ``SetEnvelope`` directly (same lock, conflict check, undo history, and GUI fanout).
+    Submits ``ProposeEnvelope`` to queue a reviewable pending proposal without mutating
+    track envelopes; the host approves it in Studio's Review Queue.
     ``expected_points`` is the ``[{id, time, value}]`` list you last read; if the envelope
     changed since, the call fails with a conflict instead of overwriting the edit. When
     omitted, the envelope as read at call time is the baseline.
     """
     from podcast_mcp.edits.envelopes import volume_envelope_baseline
-    from podcast_mcp.services.document_sync import (
-        DocumentCommandType,
-        host_command_result,
-        submit_host_document_command,
-    )
+    from podcast_mcp.services.document_sync import submit_host_command_result
 
     if expected_points is None:
         expected_points = volume_envelope_baseline(
             ProjectWorkspace.open(project_path).project, track_id
         )
-    command_type: DocumentCommandType = "ProposeEnvelope" if review_required else "SetEnvelope"
-    result = submit_host_document_command(
-        project_path,
-        command_type,
-        {"track_id": track_id, "points": points, "expected_points": expected_points},
+    return to_json(
+        submit_host_command_result(
+            project_path,
+            "ProposeEnvelope",
+            {"track_id": track_id, "points": points, "expected_points": expected_points},
+        )
     )
-    outcome = host_command_result(result)
-    if review_required:
-        return to_json(outcome)
-    count = outcome.get("count", 0)
-    return f"Envelope set for {track_id} ({count} points)"
 
 
 def apply_ducking_tool(
@@ -234,14 +223,11 @@ def apply_ducking_tool(
     timing: JsonObject | None = None,
     dry_run: bool = False,
     expected_plan_token: str | None = None,
-    review_required: bool = True,
 ) -> str:
     """Duck music under speech: propose (default) or write volume keyframes while people speak.
 
-    When ``dry_run`` is false and ``review_required`` is true (default), submits
-    ``ProposeDucking`` to queue a reviewable pending proposal without mutating track
-    envelopes; approve it via ``approve_edits_tool`` or Studio Review. Pass
-    ``review_required=False`` to apply ``ApplyDucking`` directly (one undo step for every track).
+    ``dry_run=true`` previews. Otherwise it submits ``ProposeDucking`` to queue a reviewable
+    pending proposal without mutating track envelopes; the host approves it in Studio.
 
     ``timing`` optionally overrides ``attack_sec``, ``hold_sec``, ``release_sec``,
     ``min_gap_sec``, or ``min_speech_sec``. ``track_ids`` omitted ducks every unmuted music
@@ -265,7 +251,7 @@ def apply_ducking_tool(
         "expected_plan_token": expected_plan_token,
     }
     payload: dict[str, object] = {k: v for k, v in given.items() if v is not None}
-    if dry_run or not review_required:
+    if dry_run:
         payload["dry_run"] = dry_run
         return to_json(submit_host_command_result(project_path, "ApplyDucking", payload))
     return to_json(submit_host_command_result(project_path, "ProposeDucking", payload))

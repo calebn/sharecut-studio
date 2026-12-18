@@ -21,9 +21,8 @@ from podcast_mcp.models import load_project
 from podcast_mcp.services.collaboration.share import sanitize_guest_project_view
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document_sync import DocumentSyncService
-from podcast_mcp.services.document_sync import policy as gate_policy
 from podcast_mcp.services.document_sync.commands import DocumentCommand
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 
 
 @pytest.fixture(scope="module")
@@ -80,19 +79,10 @@ def test_retrying_the_same_command_id_does_not_add_a_second_item(svc: DocumentSy
     assert len(svc.ws.project.history.entries) == steps
 
 
-def test_the_hold_is_dormant_without_the_test_helper(svc: DocumentSyncService) -> None:
-    assert gate_policy.HOST_AGENT_GATE_ROW == "host_person"
+def test_an_agent_submit_holds_with_no_test_helper(svc: DocumentSyncService) -> None:
     svc.submit(agent_command(svc, "SetEnvelope"), actor=HOST_AGENT)
-    assert held_items(svc) == []
-    assert envelope_points(svc)
-
-
-def test_the_test_helper_refuses_commands_the_agent_is_not_held_on(
-    svc: DocumentSyncService,
-) -> None:
-    with pytest.raises(CodedValueError) as raised:
-        svc.hold_for_test(agent_command(svc, "StageTimeRangeCut"), HOST_AGENT)
-    assert raised.value.code == "command_not_held"
+    assert len(held_items(svc)) == 1
+    assert [p.id for p in envelope_points(svc)] == ["p1"]
 
 
 def _propose(svc: DocumentSyncService, **payload: Any) -> DocumentCommand:
@@ -369,7 +359,7 @@ def _guest_command(command_type: str, role: str, **payload: Any) -> DocumentComm
     )
 
 
-def test_guests_see_agent_native_items_but_never_held_commands(svc: DocumentSyncService) -> None:
+def test_guests_never_see_agent_items_native_or_held(svc: DocumentSyncService) -> None:
     from podcast_mcp.services.document.pending_mapper import map_pending_edits_to_timeline
 
     chapter_id = _agent_chapter(svc)
@@ -378,21 +368,35 @@ def test_guests_see_agent_native_items_but_never_held_commands(svc: DocumentSync
     assert {r["type"] for r in rows} >= {"command", "add_chapter"}
     view = sanitize_guest_project_view({"pending_edits": rows}, words=None)
     seen = {r["id"] for r in view["pending_edits"]}
-    assert chapter_id in seen
+    assert seen == {r["id"] for r in rows if not str(r["author"]).startswith("agent:")}
+    assert chapter_id not in seen
     assert not seen & {e.id for e in held_items(svc)}
 
 
 @pytest.mark.parametrize("command_type", ["ApproveEdits", "RejectEdits"])
-def test_a_guest_editor_decides_an_agent_native_item_as_before(
+def test_a_guest_editor_cannot_decide_an_agent_native_item(
     svc: DocumentSyncService, command_type: str
 ) -> None:
     chapter_id = _agent_chapter(svc)
-    held_id = _hold(svc)
     editor = guest_actor(capabilities_for_role("editor"))
-    reply = svc.submit(_guest_command(command_type, "editor", ids=[chapter_id]), actor=editor)
-    assert reply["command"]["payload"]["result"]["count"] == 1
-    assert [e.id for e in held_items(svc)] == [held_id]
-    assert not [e for e in svc.ws.project.edit_decisions if e.id == chapter_id]
+    with pytest.raises(CodedPermissionError) as raised:
+        svc.submit(_guest_command(command_type, "editor", ids=[chapter_id]), actor=editor)
+    assert raised.value.code == "host_decides_agent_proposals"
+    assert [e.id for e in svc.ws.project.edit_decisions if e.id == chapter_id] == [chapter_id]
+
+
+def test_a_guest_editor_cannot_retime_or_apply_an_agent_item_by_id(
+    svc: DocumentSyncService,
+) -> None:
+    chapter_id = _agent_chapter(svc)
+    editor = guest_actor(capabilities_for_role("editor"))
+    for command_type, payload in (
+        ("UpdatePendingEdit", {"id": chapter_id, "start": 1.0, "end": 1.5}),
+        ("ApplySuggestedActions", {"ids": [chapter_id]}),
+    ):
+        with pytest.raises(CodedPermissionError) as raised:
+            svc.submit(_guest_command(command_type, "editor", **payload), actor=editor)
+        assert raised.value.code == "host_decides_agent_proposals"
 
 
 def test_a_guest_editor_revise_is_not_blocked_by_a_pending_agent_item(
@@ -421,6 +425,7 @@ def test_a_guest_does_not_see_or_decide_a_held_command_through_the_real_paths(
         hub.publish = original
     (event,) = [e for e in events if e["command"]["type"] == "ProposeCommand"]
     cleaned = sanitize_guest_document_event(event)
+    assert cleaned["command"] == {"type": "ExternalMutate"}
     assert "command_proposal" not in str(cleaned)
     assert "command_proposal" not in str(cleaned["snapshot"])
 
