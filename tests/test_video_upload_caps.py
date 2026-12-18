@@ -170,3 +170,54 @@ def test_a_refused_plan_opens_nothing() -> None:
         with pytest.raises(RecordUploadError, match="too large"):
             plan(client, declared=caps.VIDEO_SEGMENT_MAX_BYTES + 1, projected=100 * GIB)
         assert server.open_uploads() == []
+
+
+def put_bytes(client: ObjectStoreClient, planned: upload_direct.VideoMultipartPlan, size: int):
+    data = b"x" * size
+    digest = part_checksum_b64("sha256", data)
+    url = client.presign_upload_part(
+        planned.object_key,
+        planned.upload_id,
+        1,
+        expires_in=60,
+        content_length=size,
+        checksum_sha256_b64=digest,
+    )
+    assert put_url(url, data, upload_part_headers(checksum_sha256_b64=digest)) == 200
+
+
+def test_a_resume_cannot_declare_more_than_the_segment_cap() -> None:
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        first = plan(client, declared=MIB, projected=GIB)
+        for declared in (100 * GIB, caps.VIDEO_SEGMENT_MAX_BYTES + 1):
+            with pytest.raises(RecordUploadError, match="video segment too large"):
+                plan(client, declared=declared, projected=1000 * GIB)
+        again = plan(client, declared=caps.VIDEO_SEGMENT_MAX_BYTES, projected=1000 * GIB)
+        assert again.resumed
+        assert again.upload_id == first.upload_id
+        assert again.part_count == caps.VIDEO_MAX_PARTS
+
+
+@pytest.mark.parametrize("bad", [0, -1, True])
+def test_a_resume_must_declare_a_positive_size(bad: int) -> None:
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        plan(client, declared=MIB, projected=GIB)
+        with pytest.raises(RecordUploadError, match="invalid declared_bytes"):
+            plan(client, declared=bad, projected=GIB)
+        assert len(server.open_uploads()) == 1
+
+
+def test_a_resume_counts_pending_bytes_minus_its_own_against_the_quota() -> None:
+    with FakeS3Server("s3") as server:
+        client = server.client()
+        first = plan(client, segment=0, declared=3 * MIB, projected=3 * MIB)
+        put_bytes(client, first, 3 * MIB)
+        other = plan(client, segment=1, declared=3 * MIB, projected=3 * MIB)
+        put_bytes(client, other, 3 * MIB)
+        again = plan(client, segment=0, declared=3 * MIB, projected=3 * MIB)
+        assert again.resumed
+        with pytest.raises(RecordUploadError, match="pending upload quota exceeded"):
+            plan(client, segment=0, declared=3 * MIB + 1, projected=3 * MIB)
+        assert len(server.open_uploads()) == 2
