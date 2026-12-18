@@ -930,7 +930,7 @@ Do this once.
    set. `--admin-config PATH` uses that file instead of the environment. With an admin key
    `bucket-check` also prints a `Lifecycle:` line (`Lifecycle: unknown (needs an admin key).`
    without one) and always prints `Part checksum: sha256` or `md5` (or `unknown (...)` when the
-   store cannot be reached): the
+   store cannot be reached or refuses the probe, for example `AccessDenied` or a server error): the
    per-part integrity header the store supports for multipart video uploads. Only CORS decides
    the exit code, so a bucket without lifecycle rules still exits 0.
 
@@ -1010,7 +1010,7 @@ Do this once.
    exact shape, since some stores normalise rules. `--dry-run` prints what it would add for both
    CORS and lifecycle and writes neither. If CORS succeeds and lifecycle then fails, the command
    says "CORS is done, but the lifecycle rules were not" and exits 1; running it again finishes
-   the rest. The upload key cannot set lifecycle rules either (the store answers
+   the rest. The lifecycle request also carries a `Content-MD5` header next to botocore's CRC32 checksum, because some stores still require it there. The upload key cannot set lifecycle rules either (the store answers
    `AccessDenied`). Do not edit the bucket's lifecycle rules in the panel while it runs.
 
    These rules and the multipart behavior are tested against a local fake S3 server that
