@@ -93,6 +93,21 @@
   white-space: nowrap;
 }
 
+.sys-link-side .sys-icon-btn[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.sys-link-side .sys-icon-btn[aria-disabled="true"]:hover {
+  background: transparent;
+  color: var(--color-text-secondary);
+}
+
+.sys-link-side .sys-icon-btn[aria-disabled="true"][aria-pressed="true"]:hover {
+  background: var(--color-accent-subtle);
+  color: var(--color-text-primary);
+}
+
 .sys-link-note--reason {
   margin: 0;
   white-space: normal;
