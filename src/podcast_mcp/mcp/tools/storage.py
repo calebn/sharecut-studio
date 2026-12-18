@@ -5,7 +5,7 @@ from __future__ import annotations
 from mcp.server import MCPServer
 
 from podcast_mcp.mcp.serialize import to_json
-from podcast_mcp.services.media.storage_modes import (
+from podcast_mcp.services.media import (
     check_profile,
     list_profiles,
     parse_mode,

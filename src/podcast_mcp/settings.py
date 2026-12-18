@@ -315,6 +315,14 @@ VARIABLES: tuple[Variable, ...] = (
         ("PODCAST_OBJECT_STORE_BUCKET", "Object store bucket."),
         ("PODCAST_OBJECT_STORE_ACCESS_KEY_ID", "Object store access key id."),
         ("PODCAST_OBJECT_STORE_SECRET_ACCESS_KEY", "Object store secret key."),
+        (
+            "PODCAST_STORAGE_ACCESS_KEY_ID",
+            "Access key id that `podcast storage byo add` uses when `--access-key-id` is not given.",
+        ),
+        (
+            "PODCAST_STORAGE_SECRET_ACCESS_KEY",
+            "Secret key that `podcast storage byo add` uses instead of prompting. Never a command-line option.",
+        ),
         ("PODCAST_OBJECT_STORE_CDN_ENDPOINT", "Optional CDN endpoint for object-store media."),
         (
             "PODCAST_OBJECT_STORE_ADMIN_ACCESS_KEY_ID",
