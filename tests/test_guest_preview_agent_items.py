@@ -8,7 +8,11 @@ from actors import HOST_AGENT
 from podcast_mcp.models import Clip, MediaAsset, ReviewMixVersion, Track, load_project, save_project
 from podcast_mcp.models.actor import acting_as
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration import ShareService, share_pending_preview_info
+from podcast_mcp.services.collaboration import (
+    ShareService,
+    guest_edit_impact_view,
+    share_pending_preview_info,
+)
 from podcast_mcp.services.document_sync import submit_host_command_result
 from podcast_mcp.util.coded_error import CodedError
 
@@ -62,3 +66,19 @@ def test_a_guest_can_still_preview_a_host_item(minimal_project: Path, token: str
     )
     (item,) = load_project(minimal_project).edit_decisions
     assert _code(token, item.id) != "edit_not_found"
+
+
+def test_a_guest_edit_impact_view_omits_agent_items(minimal_project: Path, token: str) -> None:
+    with acting_as(HOST_AGENT):
+        submit_host_command_result(
+            str(minimal_project),
+            "SuggestPendingEdit",
+            {"track_id": "host", "start": 1.0, "end": 2.0, "reason": "agent secret reason"},
+        )
+    (agent_item,) = load_project(minimal_project).edit_decisions
+    ws = ProjectWorkspace.open(minimal_project)
+    for markdown in (False, True):
+        view = guest_edit_impact_view(ws, markdown=markdown)
+        assert agent_item.id not in str(view)
+        assert "agent secret reason" not in str(view)
+    assert guest_edit_impact_view(ws, markdown=False)["pending_review_count"] == 0
