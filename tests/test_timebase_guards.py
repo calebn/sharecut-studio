@@ -60,3 +60,34 @@ def test_ffmpeg_seeks_only_through_media_seek() -> None:
         if re.search(r"""["']-ss["']""", line)
     ]
     assert not violations, "ffmpeg -ss outside engines/media_seek.py:\n" + "\n".join(violations)
+
+
+_CAMERA_PTS_ALLOWLIST = frozenset({"engines/camera_frame.py", "models/video.py"})
+_CAMERA_PTS_PATTERNS = (
+    re.compile(r"lip_offset_ms\s*[-+*/]|[-+*/]\s*\w+\.lip_offset_ms"),
+    re.compile(r"\b(row|sync)\w*\.(offset_sec|drift_ppm)\s*[-+*/]"),
+    re.compile(r"[-+*/]\s*\(?\s*\b(row|sync)\w*\.(offset_sec|drift_ppm)\b"),
+)
+
+
+def test_camera_pts_math_only_in_camera_frame() -> None:
+    violations = [
+        f"{path.relative_to(SRC_ROOT).as_posix()}:{i}: {line.strip()[:100]}"
+        for path in _py_files()
+        if path.relative_to(SRC_ROOT).as_posix() not in _CAMERA_PTS_ALLOWLIST
+        for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1)
+        if not line.strip().startswith("#") and any(p.search(line) for p in _CAMERA_PTS_PATTERNS)
+    ]
+    assert not violations, "camera sync arithmetic outside engines/camera_frame.py:\n" + "\n".join(
+        violations
+    )
+
+
+def test_camera_pts_guard_catches_the_arithmetic_it_names() -> None:
+    caught = [
+        "pts = lead + row.offset_sec",
+        "scale = 1 + sync.drift_ppm / 1e6",
+        "late = shift - media_sync.lip_offset_ms / 1000",
+    ]
+    assert all(any(p.search(line) for p in _CAMERA_PTS_PATTERNS) for line in caught)
+    assert not any(p.search("x = row.offset_sec") for p in _CAMERA_PTS_PATTERNS)
