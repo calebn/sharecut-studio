@@ -1,0 +1,535 @@
+"""Deterministic unit tests for pure OTIO and FCPXML v1.11 timeline hand-off engine."""
+
+from __future__ import annotations
+
+import json
+import xml.etree.ElementTree as ET
+from fractions import Fraction
+from pathlib import Path
+
+import pytest
+
+from podcast_mcp.engines.video_handoff import (
+    HandoffClip,
+    HandoffMarker,
+    HandoffMediaAsset,
+    HandoffTimelineSpec,
+    build_otio_dict,
+    handoff_digest,
+    render_fcpxml,
+    render_otio,
+    resolve_media_uri,
+)
+from podcast_mcp.util.coded_error import CodedValueError
+
+
+def _sample_spec(
+    *,
+    frame_rate: Fraction = Fraction(30000, 1001),
+    duration_sec: float = 12.0,
+) -> HandoffTimelineSpec:
+    cam_a = HandoffMediaAsset(
+        asset_id="cam-a",
+        name="Host Cam A",
+        media_uri="/media/Episode 01/Host Cam #1.mov",
+        duration_sec=30.0,
+        frame_rate=frame_rate,
+        width=3840,
+        height=2160,
+        has_video=True,
+        has_audio=True,
+        quick_fp="qfp-host-a",
+    )
+    master_wav = HandoffMediaAsset(
+        asset_id="master-audio",
+        name="Mastered Mix",
+        media_uri="/media/Episode 01/mastered.wav",
+        duration_sec=30.0,
+        frame_rate=Fraction(48000, 1),
+        width=0,
+        height=0,
+        has_video=False,
+        has_audio=True,
+        audio_channels=2,
+        audio_sample_rate=48000,
+    )
+    # Leave a leading gap [0, 1.0), middle gap [5.0, 6.0), and trailing gap [10.0, 12.0).
+    vclips = (
+        HandoffClip(
+            clip_id="v1",
+            name="Shot 1",
+            asset_id="cam-a",
+            timeline_start_sec=1.0,
+            duration_sec=4.0,
+            source_start_sec=2.0,
+            media_kind="video",
+            camera_id="cam-a",
+            layout="single",
+            speaker="Host",
+            metadata={"shot_origin": "auto"},
+        ),
+        HandoffClip(
+            clip_id="v2",
+            name="Shot 2",
+            asset_id="cam-a",
+            timeline_start_sec=6.0,
+            duration_sec=4.0,
+            source_start_sec=8.0,
+            media_kind="video",
+            camera_id="cam-a",
+        ),
+    )
+    aclips = (
+        HandoffClip(
+            clip_id="a1",
+            name="Mastered Dialogue",
+            asset_id="master-audio",
+            timeline_start_sec=0.0,
+            duration_sec=duration_sec,
+            source_start_sec=0.0,
+            media_kind="audio",
+        ),
+    )
+    markers = (
+        HandoffMarker(
+            name="Chapter 1",
+            timeline_start_sec=1.5,
+            duration_sec=0.5,
+            color="BLUE",
+            comment="Intro start",
+        ),
+    )
+    return HandoffTimelineSpec(
+        title="Episode 01 Hand-off",
+        frame_rate=frame_rate,
+        width=3840,
+        height=2160,
+        duration_sec=duration_sec,
+        assets=(cam_a, master_wav),
+        video_clips=vclips,
+        audio_clips=aclips,
+        markers=markers,
+    )
+
+
+@pytest.mark.parametrize(
+    ("rate", "expected_frame_dur", "expected_tc"),
+    [
+        (Fraction(24, 1), "1/24s", "NDF"),
+        (Fraction(25, 1), "1/25s", "NDF"),
+        (Fraction(30, 1), "1/30s", "NDF"),
+        (Fraction(24000, 1001), "1001/24000s", "NDF"),
+        (Fraction(30000, 1001), "1001/30000s", "DF"),
+        (Fraction(60000, 1001), "1001/60000s", "DF"),
+        (Fraction(50, 1), "1/50s", "NDF"),
+        (Fraction(60, 1), "1/60s", "NDF"),
+    ],
+)
+def test_rational_frame_rates_and_gap_conservation(
+    rate: Fraction, expected_frame_dur: str, expected_tc: str
+) -> None:
+    spec = _sample_spec(frame_rate=rate, duration_sec=12.0)
+
+    otio = build_otio_dict(spec)
+    assert otio["OTIO_SCHEMA"] == "Timeline.1"
+    vtrack = otio["tracks"]["children"][0]
+    atrack = otio["tracks"]["children"][1]
+    assert vtrack["kind"] == "Video"
+    assert atrack["kind"] == "Audio"
+
+    # Leading gap, v1, middle gap, v2, trailing gap -> 5 children summing to exact timeline frames.
+    assert [c["OTIO_SCHEMA"] for c in vtrack["children"]] == [
+        "Gap.1",
+        "Clip.2",
+        "Gap.1",
+        "Clip.2",
+        "Gap.1",
+    ]
+    total_v_sec = Fraction(0)
+    for child in vtrack["children"]:
+        sr = child["source_range"]
+        child_rate = (
+            Fraction(str(sr["duration"]["rate"]))
+            if isinstance(sr["duration"]["rate"], int)
+            else rate
+        )
+        if child["OTIO_SCHEMA"] == "Gap.1":
+            total_v_sec += Fraction(round(sr["duration"]["value"]), 1) / rate
+        else:
+            # Verify Clip.2 ExternalReference & source_range
+            assert child["media_reference"]["OTIO_SCHEMA"] == "ExternalReference.1"
+            assert child["media_reference"]["target_url"].startswith("file:///")
+            total_v_sec += Fraction(round(sr["duration"]["value"]), 1) / child_rate
+    assert round(float(total_v_sec * rate)) == round(12.0 * float(rate))
+
+    xml_text = render_fcpxml(spec)
+    assert xml_text.startswith('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n')
+    root = ET.fromstring(xml_text)
+    assert root.tag == "fcpxml"
+    assert root.attrib["version"] == "1.11"
+    fmt_el = root.find("./resources/format")
+    assert fmt_el is not None
+    assert fmt_el.attrib["frameDuration"] == expected_frame_dur
+    seq_el = root.find("./library/event/project/sequence")
+    assert seq_el is not None
+    assert seq_el.attrib["tcFormat"] == expected_tc
+
+
+def test_otio_schema_and_fcpxml_structure_details(tmp_path: Path) -> None:
+    clip_path = tmp_path / "Cam A #take 1.mov"
+    spec = HandoffTimelineSpec(
+        title="Show Finale",
+        frame_rate=Fraction(30, 1),
+        width=1920,
+        height=1080,
+        duration_sec=10.0,
+        assets=(
+            HandoffMediaAsset(
+                asset_id="cam-a",
+                name="Cam A",
+                media_uri=str(clip_path),
+                duration_sec=20.0,
+                frame_rate=Fraction(30, 1),
+                start_tc_sec=1.0,
+                quick_fp="abc123",
+            ),
+            HandoffMediaAsset(
+                asset_id="master",
+                name="Master WAV",
+                media_uri="file:///audio/mastered.wav",
+                duration_sec=20.0,
+                frame_rate=Fraction(48000, 1),
+                width=0,
+                height=0,
+                has_video=False,
+                has_audio=True,
+            ),
+        ),
+        video_clips=(
+            HandoffClip(
+                clip_id="vc1",
+                name="Opening",
+                asset_id="cam-a",
+                timeline_start_sec=0.0,
+                duration_sec=10.0,
+                source_start_sec=2.0,
+                media_kind="video",
+                camera_id="cam-a",
+                layout="single",
+                speaker="Alice",
+                metadata={"note": "clean"},
+            ),
+        ),
+        audio_clips=(
+            HandoffClip(
+                clip_id="ac1",
+                name="mastered.wav",
+                asset_id="master",
+                timeline_start_sec=2.0,
+                duration_sec=8.0,
+                source_start_sec=1.0,
+                media_kind="audio",
+            ),
+        ),
+        markers=(
+            HandoffMarker(
+                name="Highlight",
+                timeline_start_sec=3.0,
+                duration_sec=1.0,
+                color="RED",
+                comment="Great point",
+            ),
+        ),
+    )
+
+    otio_str = render_otio(spec)
+    parsed = json.loads(otio_str)
+    vclip = parsed["tracks"]["children"][0]["children"][0]
+    assert vclip["OTIO_SCHEMA"] == "Clip.2"
+    assert vclip["source_range"]["start_time"]["value"] == 90.0
+    assert vclip["media_reference"]["available_range"]["start_time"]["value"] == 30.0
+    assert "%20" in vclip["media_reference"]["target_url"]
+    assert "%23" in vclip["media_reference"]["target_url"]
+    assert vclip["metadata"]["quick_fp"] == "abc123"
+    assert vclip["metadata"]["speaker"] == "Alice"
+    assert vclip["metadata"]["custom"] == {"note": "clean"}
+    marker = parsed["tracks"]["children"][0]["markers"][0]
+    assert marker["OTIO_SCHEMA"] == "Marker.2"
+    assert marker["color"] == "RED"
+    assert marker["comment"] == "Great point"
+
+    # Audio track should have leading 2s gap + 8s audio clip = 10s (48000Hz source_range -> 384000 samples).
+    atrack = parsed["tracks"]["children"][1]["children"]
+    assert [c["OTIO_SCHEMA"] for c in atrack] == ["Gap.1", "Clip.2"]
+    assert atrack[0]["source_range"]["duration"]["value"] == 60.0
+    assert atrack[1]["source_range"]["start_time"] == {
+        "OTIO_SCHEMA": "RationalTime.1",
+        "value": 48000.0,
+        "rate": 48000.0,
+    }
+    assert atrack[1]["source_range"]["duration"] == {
+        "OTIO_SCHEMA": "RationalTime.1",
+        "value": 384000.0,
+        "rate": 48000.0,
+    }
+
+    xml_str = render_fcpxml(spec)
+    root = ET.fromstring(xml_str)
+    spine_clip = root.find("./library/event/project/sequence/spine/asset-clip")
+    assert spine_clip is not None
+    assert spine_clip.attrib["offset"] == "0s"
+    assert spine_clip.attrib["start"] == "3s"
+    assert spine_clip.attrib["duration"] == "10s"
+    attached_audio = spine_clip.find("./asset-clip[@lane='-1']")
+    assert attached_audio is not None
+    # Parent local start=3s + (audio timeline_start=2s - parent timeline_start=0s) => offset=5s
+    assert attached_audio.attrib["offset"] == "5s"
+    assert attached_audio.attrib["duration"] == "8s"
+    fcp_marker = spine_clip.find("./marker")
+    assert fcp_marker is not None
+    assert fcp_marker.attrib["value"] == "Highlight"
+    assert fcp_marker.attrib["start"] == "6s"
+    assert fcp_marker.attrib["duration"] == "1s"
+    assert fcp_marker.attrib["note"] == "Great point"
+
+
+def test_determinism_digest_and_xml_sanitization() -> None:
+    spec1 = _sample_spec()
+    spec2 = _sample_spec()
+    assert render_otio(spec1) == render_otio(spec2)
+    assert render_fcpxml(spec1) == render_fcpxml(spec2)
+    assert handoff_digest(spec1, "otio") == handoff_digest(spec2, "otio")
+    assert handoff_digest(spec1, "fcpxml") == handoff_digest(spec2, "fcpxml")
+    assert handoff_digest(spec1, "otio") != handoff_digest(spec1, "fcpxml")
+
+    # Control chars stripped cleanly without corrupting XML.
+    dirty = HandoffTimelineSpec(
+        title="Ep\x00\x07 One",
+        duration_sec=5.0,
+        assets=(
+            HandoffMediaAsset(
+                asset_id="a1",
+                name="Clip\x0bName",
+                media_uri="/media/a1.mov",
+                duration_sec=10.0,
+            ),
+        ),
+        video_clips=(
+            HandoffClip(
+                clip_id="c1",
+                name="V\x1fClip",
+                asset_id="a1",
+                timeline_start_sec=0.0,
+                duration_sec=5.0,
+            ),
+        ),
+        markers=(HandoffMarker(name="M\x081", timeline_start_sec=1.0, comment="bad\x0cctrl"),),
+    )
+    xml_out = render_fcpxml(dirty)
+    root = ET.fromstring(xml_out)
+    evt = root.find("./library/event")
+    assert evt is not None and evt.attrib["name"] == "Ep One"
+    assert "\x00" not in xml_out and "\x07" not in xml_out and "\x1f" not in xml_out
+
+
+def test_validation_uri_security_overlap_and_bool_rejections() -> None:
+    assert resolve_media_uri("C:\\media\\clip.mp4").startswith("file:///C:/")
+    assert resolve_media_uri("file:///media/test/a.mov") == "file:///media/test/a.mov"
+    assert (
+        resolve_media_uri("file://localhost/media/test/a.mov")
+        == "file://localhost/media/test/a.mov"
+    )
+
+    for bad_uri in (
+        "javascript:alert(1)",
+        "data:text/plain;base64,QQ==",
+        "vbscript:x",
+        "file://",
+        "file://evil.example/share/a.mov",
+        "file:///media/Host Cam #1.mov",
+        "file:///media/a.mov?token=1",
+        "C:relative\\clip.mp4",
+        "/tmp/bad\x00.mov",
+        "\n/tmp/bad.mov",
+        "/tmp/bad\x7f.mov",
+        "",
+    ):
+        with pytest.raises(CodedValueError) as exc:
+            resolve_media_uri(bad_uri)
+        assert exc.value.code == "invalid_arguments"
+
+    with pytest.raises(CodedValueError):
+        HandoffMediaAsset("a", "n", "/a.mov", duration_sec=True)
+    with pytest.raises(CodedValueError):
+        HandoffMediaAsset("a", "n", "/a.mov", duration_sec=float("nan"))
+    with pytest.raises(CodedValueError):
+        HandoffMediaAsset(
+            "a", "n", "/a.wav", duration_sec=5.0, width=True, has_video=False, has_audio=True
+        )
+    with pytest.raises(CodedValueError):
+        HandoffTimelineSpec("t", width=False, duration_sec=5.0)
+
+    asset = HandoffMediaAsset(
+        "a1", "Cam", "/a1.mov", duration_sec=10.0, has_video=True, has_audio=False
+    )
+    # Overlap on same track rejected
+    overlap_spec = HandoffTimelineSpec(
+        title="Overlap",
+        duration_sec=10.0,
+        assets=(asset,),
+        video_clips=(
+            HandoffClip("c1", "1", "a1", timeline_start_sec=0.0, duration_sec=4.0),
+            HandoffClip("c2", "2", "a1", timeline_start_sec=3.0, duration_sec=4.0),
+        ),
+    )
+    with pytest.raises(CodedValueError, match="Overlapping"):
+        render_otio(overlap_spec)
+
+    # Unknown asset rejected
+    with pytest.raises(CodedValueError, match="unknown asset_id"):
+        render_fcpxml(
+            HandoffTimelineSpec(
+                title="Missing Asset",
+                duration_sec=5.0,
+                assets=(asset,),
+                video_clips=(
+                    HandoffClip("c1", "1", "nope", timeline_start_sec=0.0, duration_sec=2.0),
+                ),
+            )
+        )
+
+    # Source overrun rejected
+    with pytest.raises(CodedValueError, match="source window exceeds"):
+        render_otio(
+            HandoffTimelineSpec(
+                title="Overrun",
+                duration_sec=10.0,
+                assets=(asset,),
+                video_clips=(
+                    HandoffClip(
+                        "c1",
+                        "1",
+                        "a1",
+                        timeline_start_sec=0.0,
+                        duration_sec=6.0,
+                        source_start_sec=5.0,
+                    ),
+                ),
+            )
+        )
+
+    # Video-only asset on audio track rejected
+    with pytest.raises(CodedValueError, match="video-only"):
+        render_fcpxml(
+            HandoffTimelineSpec(
+                title="Wrong Kind",
+                duration_sec=5.0,
+                assets=(asset,),
+                audio_clips=(
+                    HandoffClip(
+                        "a1c",
+                        "1",
+                        "a1",
+                        timeline_start_sec=0.0,
+                        duration_sec=2.0,
+                        media_kind="audio",
+                    ),
+                ),
+            )
+        )
+
+
+def test_mixed_rate_otio_zero_drift_quantized_overrun_and_formats() -> None:
+    # 1) 10x 0.6s B-roll cuts of 24fps asset on 30fps timeline stay exact (6.000s == A1) without -166.7ms drift.
+    broll = HandoffMediaAsset(
+        asset_id="broll-24",
+        name="B-Roll 24p",
+        media_uri="/media/broll_24p.mov",
+        duration_sec=10.0,
+        frame_rate=Fraction(24, 1),
+        width=1280,
+        height=720,
+        has_video=True,
+        has_audio=False,
+        start_tc_sec=3600.0,
+    )
+    master = HandoffMediaAsset(
+        asset_id="master-48k",
+        name="Master 48k",
+        media_uri="/media/master.wav",
+        duration_sec=6.0,
+        frame_rate=Fraction(48000, 1),
+        width=0,
+        height=0,
+        has_video=False,
+        has_audio=True,
+        start_tc_sec=3600.0,
+    )
+    vclips = tuple(
+        HandoffClip(
+            clip_id=f"b{i}",
+            name=f"B {i}",
+            asset_id="broll-24",
+            timeline_start_sec=i * 0.6,
+            duration_sec=0.6,
+            source_start_sec=i * 0.6,
+            media_kind="video",
+        )
+        for i in range(10)
+    )
+    mixed_spec = HandoffTimelineSpec(
+        title="Mixed Rate Sync",
+        frame_rate=Fraction(30, 1),
+        width=1920,
+        height=1080,
+        duration_sec=6.0,
+        assets=(broll, master),
+        video_clips=vclips,
+        audio_clips=(
+            HandoffClip("aud", "Master", "master-48k", 0.0, 6.0, 0.0, media_kind="audio"),
+        ),
+    )
+    otio = build_otio_dict(mixed_spec)
+    v_children = otio["tracks"]["children"][0]["children"]
+    a_children = otio["tracks"]["children"][1]["children"]
+    v_sec = sum(
+        c["source_range"]["duration"]["value"] / c["source_range"]["duration"]["rate"]
+        for c in v_children
+    )
+    a_sec = sum(
+        c["source_range"]["duration"]["value"] / c["source_range"]["duration"]["rate"]
+        for c in a_children
+    )
+    assert v_sec == pytest.approx(6.0, abs=1e-9)
+    assert a_sec == pytest.approx(6.0, abs=1e-9)
+
+    # FCPXML includes distinct <format> resource for 1280x720@24 and uses asset start_tc_sec (3600s) properly.
+    root = ET.fromstring(render_fcpxml(mixed_spec))
+    formats = root.findall("./resources/format")
+    assert len(formats) == 2
+    assert {f.attrib["width"] for f in formats} == {"1920", "1280"}
+    first_clip = root.find("./library/event/project/sequence/spine/asset-clip")
+    assert first_clip is not None and first_clip.attrib["start"] == "3600s"
+
+    # 2) Quantized overrun: 12.0s 48kHz audio on 12.0s 30000/1001 timeline (360f = 12.012s > 12.000s) must fail.
+    short_wav = HandoffMediaAsset(
+        asset_id="short-wav",
+        name="Short WAV",
+        media_uri="/media/short.wav",
+        duration_sec=12.0,
+        frame_rate=Fraction(48000, 1),
+        width=0,
+        height=0,
+        has_video=False,
+        has_audio=True,
+    )
+    with pytest.raises(CodedValueError, match="source window exceeds"):
+        render_otio(
+            HandoffTimelineSpec(
+                title="Quantized Overrun",
+                frame_rate=Fraction(30000, 1001),
+                duration_sec=12.0,
+                assets=(short_wav,),
+                audio_clips=(HandoffClip("s1", "S1", "short-wav", 0.0, 12.0, media_kind="audio"),),
+            )
+        )
