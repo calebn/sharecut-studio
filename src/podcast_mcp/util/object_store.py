@@ -19,6 +19,10 @@ MULTIPART_PART_BYTES = 16 * 1024 * 1024
 MULTIPART_MAX_PARTS = 10_000
 MULTIPART_PROBE_PREFIX = "rec-uploads/.probe/"
 PartChecksumMode = Literal["sha256", "md5"]
+SHA256_UNSUPPORTED_CODES = frozenset(
+    {"NotImplemented", "InvalidRequest", "InvalidArgument", "XAmzContentSHA256Mismatch"}
+)
+RANGE_REJECTED_STATUSES = frozenset({403, 416})
 
 
 class ObjectTooLargeError(ValueError):
@@ -44,6 +48,10 @@ class ObjectChangedError(RuntimeError):
 
 
 class RangeReadError(RuntimeError):
+    pass
+
+
+class RangeRejectedError(RuntimeError):
     pass
 
 
@@ -256,6 +264,10 @@ class ObjectStoreClient:
                 raise ObjectChangedError(object_key) from exc
             if _is_missing_key_error(exc):
                 raise FileNotFoundError(f"object not found: {object_key}") from exc
+            if _http_status(exc) in RANGE_REJECTED_STATUSES:
+                raise RangeRejectedError(
+                    f"the store refused the range ({_http_status(exc)})"
+                ) from exc
             if _is_transient(exc):
                 raise RangeReadError(type(exc).__name__) from exc
             raise
@@ -347,6 +359,10 @@ class ObjectStoreClient:
         checksum_sha256_b64: str | None = None,
         content_md5_b64: str | None = None,
     ) -> str:
+        if isinstance(part_number, bool) or not 1 <= part_number <= MULTIPART_MAX_PARTS:
+            raise MultipartPartSizeError(f"part number must be 1 to {MULTIPART_MAX_PARTS}")
+        if isinstance(content_length, bool) or not 0 < content_length <= MULTIPART_PART_BYTES:
+            raise MultipartPartSizeError(f"a part must be 1 to {MULTIPART_PART_BYTES} bytes")
         upload_part_headers(
             checksum_sha256_b64=checksum_sha256_b64, content_md5_b64=content_md5_b64
         )
@@ -490,7 +506,7 @@ class ObjectStoreClient:
             if listed and listed[0].checksum_sha256 == digest:
                 mode = "sha256"
         except Exception as exc:
-            if not isinstance(getattr(exc, "response", None), dict):
+            if _error_code(exc) not in SHA256_UNSUPPORTED_CODES:
                 raise
         finally:
             if upload_id:
@@ -522,7 +538,8 @@ def _is_transient(exc: BaseException) -> bool:
 
     if isinstance(exc, (BotoCoreError, OSError)):
         return True
-    return _http_status(exc) >= 500
+    status = _http_status(exc)
+    return status == 429 or status >= 500
 
 
 def _validated_parts(parts: list[MultipartPart], expected_size: int | None) -> list[MultipartPart]:
@@ -596,6 +613,7 @@ __all__ = [
     "ObjectTooLargeError",
     "PartChecksumMode",
     "RangeReadError",
+    "RangeRejectedError",
     "load_object_store_config",
     "part_checksum_b64",
     "resolve_object_store_client",

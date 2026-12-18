@@ -6,6 +6,8 @@ import urllib.request
 import pytest
 from tests.fake_s3_server import MIB, PROFILES, FakeS3Server, synthetic_bytes, synthetic_sha256
 
+from podcast_mcp.services.media.bucket_setup import AdminCredentials, make_admin_client
+
 LIFECYCLE_FILTERED = {
     "Rules": [
         {
@@ -29,7 +31,7 @@ LIFECYCLE_LEGACY = {
 
 
 def raw(server: FakeS3Server):
-    return server.client()._client
+    return make_admin_client(server.config(), AdminCredentials("admin-id", "admin-secret"))
 
 
 def test_the_three_profiles_pin_the_documented_differences() -> None:
@@ -53,6 +55,26 @@ def test_lifecycle_round_trips_a_filtered_rule(profile: str) -> None:
         got = client.get_bucket_lifecycle_configuration(Bucket=server.bucket)["Rules"]
         assert got[0]["Filter"] == {"Prefix": "rec-uploads/"}
         assert got[0]["AbortIncompleteMultipartUpload"] == {"DaysAfterInitiation": 3}
+
+
+@pytest.mark.parametrize("profile", ["r2", "minio"])
+def test_r2_and_minio_profiles_refuse_a_lifecycle_put_without_content_md5(profile: str) -> None:
+    with FakeS3Server(profile) as server, pytest.raises(Exception) as err:
+        server.client()._client.put_bucket_lifecycle_configuration(
+            Bucket=server.bucket, LifecycleConfiguration=LIFECYCLE_FILTERED
+        )
+    assert err.value.response["Error"]["Code"] == "MissingContentMD5"  # type: ignore[attr-defined]
+    assert server.lifecycle_xml is None
+
+
+def test_the_s3_profile_accepts_a_lifecycle_put_with_or_without_content_md5() -> None:
+    with FakeS3Server("s3") as server:
+        server.client()._client.put_bucket_lifecycle_configuration(
+            Bucket=server.bucket, LifecycleConfiguration=LIFECYCLE_FILTERED
+        )
+        raw(server).put_bucket_lifecycle_configuration(
+            Bucket=server.bucket, LifecycleConfiguration=LIFECYCLE_FILTERED
+        )
 
 
 def test_only_the_r2_profile_refuses_a_legacy_prefix_rule() -> None:

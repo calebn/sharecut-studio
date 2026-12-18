@@ -13,10 +13,12 @@ from pathlib import Path
 
 from podcast_mcp.util import host_platform
 from podcast_mcp.util.coded_error import CodedError
+from podcast_mcp.util.file_locks import flock_exclusive_nonblocking
 from podcast_mcp.util.object_store import (
     ObjectChangedError,
     ObjectStoreClient,
     RangeReadError,
+    RangeRejectedError,
 )
 from podcast_mcp.util.write_failure import is_disk_full
 
@@ -28,6 +30,7 @@ DISK_RESERVE_BYTES = 2 * 1024**3
 RANGE_ATTEMPTS = 3
 RANGE_BACKOFF_S = 0.5
 PARTIAL_SUFFIX = ".partial"
+PARTIAL_OPEN_ATTEMPTS = 3
 
 
 @dataclass(frozen=True)
@@ -62,6 +65,10 @@ class DownloadRangeFailed(CodedError):
     code = "download_range_failed"
 
 
+class DownloadBusy(CodedError):
+    code = "download_busy"
+
+
 class DownloadCancelled(CodedError):
     code = "download_cancelled"
 
@@ -78,12 +85,21 @@ def _read_range(
     etag: str,
     buffer: bytearray,
     sleep: Callable[[float], None],
+    size: int,
 ) -> memoryview:
     view = memoryview(buffer)[: end - start + 1]
     for attempt in range(1, RANGE_ATTEMPTS + 1):
         try:
-            client.get_range(object_key, start, end, if_match=etag, into=view)
+            got = client.get_range(object_key, start, end, if_match=etag, into=view)
+            if (got.total >= 0 and got.total != size) or (
+                got.etag and got.etag.strip('"') != etag.strip('"')
+            ):
+                raise ObjectChangedError(object_key)
             return view
+        except RangeRejectedError as exc:
+            raise DownloadRangeFailed(
+                "The store refused to hand over the staged copy. Check the bucket access and try again."
+            ) from exc
         except RangeReadError as exc:
             if attempt == RANGE_ATTEMPTS:
                 raise DownloadRangeFailed(
@@ -110,10 +126,34 @@ def _fsync_dir(directory: Path) -> None:
         os.close(fd)
 
 
+def _open_locked_partial(partial: Path) -> int:
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    for _ in range(PARTIAL_OPEN_ATTEMPTS):
+        fd = os.open(partial, os.O_WRONLY | os.O_CREAT | nofollow, 0o600)
+        try:
+            if host_platform.current().is_posix:
+                flock_exclusive_nonblocking(fd)
+            try:
+                same = os.path.samestat(os.fstat(fd), os.stat(partial))
+            except FileNotFoundError:
+                same = False
+            if same:
+                os.ftruncate(fd, 0)
+                return fd
+        except BlockingIOError as exc:
+            os.close(fd)
+            raise DownloadBusy("Another download to this file is already running.") from exc
+        except BaseException:
+            os.close(fd)
+            raise
+        os.close(fd)
+    raise DownloadBusy("Another download to this file is already running.")
+
+
 def _stream_to_partial(
     client: ObjectStoreClient,
     object_key: str,
-    partial: Path,
+    fd: int,
     size: int,
     etag: str,
     cancel: Callable[[], bool] | None,
@@ -122,42 +162,39 @@ def _stream_to_partial(
     digest = hashlib.sha256()
     starts = list(range(0, size, RANGE_BYTES))
     buffers = [bytearray(min(RANGE_BYTES, size)) for _ in range(min(WINDOW, len(starts)))]
-    fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     pending: dict[int, Future[memoryview]] = {}
-    try:
-        with ThreadPoolExecutor(max_workers=WINDOW) as pool:
-            try:
 
-                def submit(index: int) -> None:
-                    start = starts[index]
-                    end = min(start + RANGE_BYTES, size) - 1
-                    pending[index] = pool.submit(
-                        _read_range,
-                        client,
-                        object_key,
-                        start,
-                        end,
-                        etag,
-                        buffers[index % WINDOW],
-                        sleep,
-                    )
+    def submit(pool: ThreadPoolExecutor, index: int) -> None:
+        start = starts[index]
+        end = min(start + RANGE_BYTES, size) - 1
+        pending[index] = pool.submit(
+            _read_range,
+            client,
+            object_key,
+            start,
+            end,
+            etag,
+            buffers[index % WINDOW],
+            sleep,
+            size,
+        )
 
-                for index in range(len(buffers)):
-                    submit(index)
-                for index in range(len(starts)):
-                    if cancel is not None and cancel():
-                        raise DownloadCancelled("The download was cancelled.")
-                    view = pending.pop(index).result()
-                    digest.update(view)
-                    _write_all(fd, view)
-                    if index + WINDOW < len(starts):
-                        submit(index + WINDOW)
-            finally:
-                for future in pending.values():
-                    future.cancel()
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+    with ThreadPoolExecutor(max_workers=WINDOW) as pool:
+        try:
+            for index in range(len(buffers)):
+                submit(pool, index)
+            for index in range(len(starts)):
+                if cancel is not None and cancel():
+                    raise DownloadCancelled("The download was cancelled.")
+                view = pending.pop(index).result()
+                digest.update(view)
+                _write_all(fd, view)
+                if index + WINDOW < len(starts):
+                    submit(pool, index + WINDOW)
+        finally:
+            for future in pending.values():
+                future.cancel()
+    os.fsync(fd)
     return digest.hexdigest()
 
 
@@ -191,27 +228,40 @@ def download_object_to_file(
             free_bytes=free,
         )
     partial = dest.with_name(dest.name + PARTIAL_SUFFIX)
-    try:
-        sha256 = _stream_to_partial(
-            client, object_key, partial, head.size, head.etag, cancel, sleep
+
+    def filled_up() -> DownloadPaused:
+        return DownloadPaused(
+            "The disk filled up during this download. Free some space, then resume.",
+            need_bytes=need,
+            free_bytes=free_bytes(dest.parent),
         )
-    except BaseException as exc:
-        with contextlib.suppress(OSError):
-            partial.unlink(missing_ok=True)
-        if isinstance(exc, ObjectChangedError):
-            raise DownloadObjectChanged("The staged copy changed while it was being read.") from exc
+
+    try:
+        fd = _open_locked_partial(partial)
+    except OSError as exc:
         if is_disk_full(exc):
-            raise DownloadPaused(
-                "The disk filled up during this download. Free some space, then resume.",
-                need_bytes=need,
-                free_bytes=free_bytes(dest.parent),
-            ) from exc
+            raise filled_up() from exc
         raise
-    if sha256 != expected_sha256.lower():
-        partial.unlink(missing_ok=True)
-        _delete_staged(client, object_key)
-        raise DownloadHashMismatch("The downloaded file does not match the recorded checksum.")
-    os.replace(partial, dest)
+    try:
+        try:
+            sha256 = _stream_to_partial(client, object_key, fd, head.size, head.etag, cancel, sleep)
+        except BaseException as exc:
+            with contextlib.suppress(OSError):
+                partial.unlink(missing_ok=True)
+            if isinstance(exc, ObjectChangedError):
+                raise DownloadObjectChanged(
+                    "The staged copy changed while it was being read."
+                ) from exc
+            if is_disk_full(exc):
+                raise filled_up() from exc
+            raise
+        if sha256 != expected_sha256.lower():
+            partial.unlink(missing_ok=True)
+            _delete_staged(client, object_key)
+            raise DownloadHashMismatch("The downloaded file does not match the recorded checksum.")
+        os.replace(partial, dest)
+    finally:
+        os.close(fd)
     _fsync_dir(dest.parent)
     result = DownloadResult(dest, head.size, sha256)
     ack(result)
@@ -230,6 +280,7 @@ __all__ = [
     "DISK_RESERVE_BYTES",
     "RANGE_BYTES",
     "WINDOW",
+    "DownloadBusy",
     "DownloadCancelled",
     "DownloadHashMismatch",
     "DownloadObjectChanged",
