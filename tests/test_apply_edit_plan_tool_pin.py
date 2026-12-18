@@ -5,13 +5,15 @@ from pathlib import Path
 
 import pytest
 
+from host_review import apply_edit_plan_tool
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
 from podcast_mcp.edits.transcript_refine_status import TranscriptRefineRequiredError
-from podcast_mcp.mcp.tools.edits import apply_edit_plan_tool
 from podcast_mcp.mcp.tools.history import history_list, history_status_tool, history_undo
 from podcast_mcp.models import load_project
 from podcast_mcp.util.coded_error import CodedValueError
 from test_edit_modes import episode as _episode_fixture
+
+pytestmark = pytest.mark.usefixtures("mcp_acts_as_host")
 
 episode = _episode_fixture
 

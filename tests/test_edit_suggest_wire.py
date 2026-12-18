@@ -20,7 +20,7 @@ from podcast_mcp.services.document_sync import host_command_result, submit_host_
 from podcast_mcp.services.document_sync.handlers import markers
 from podcast_mcp.util.coded_error import CodedError
 
-pytestmark = pytest.mark.unscoped_ok
+pytestmark = [pytest.mark.unscoped_ok, pytest.mark.usefixtures("mcp_acts_as_host")]
 
 _COMMAND = "SuggestPendingEdit"
 

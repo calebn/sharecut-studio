@@ -540,7 +540,9 @@ def test_mcp_lists_and_picks(ws, minimal_project) -> None:
 
 
 @pytest.mark.parametrize("surface", ["cli", "mcp"])
-def test_staged_session_decisions_journal_the_named_commands(ws, surface) -> None:
+def test_staged_session_decisions_journal_the_named_commands(ws, surface, request) -> None:
+    if surface == "mcp":
+        request.getfixturevalue("mcp_acts_as_host")
     sid = _replace(ws, 3.0, 5.0, THREE_TAKES)
     project = str(ws.path)
     store = DocumentSyncService.open(ws.path).store
