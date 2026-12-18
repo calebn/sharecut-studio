@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from typing_extensions import TypedDict
+
 from podcast_mcp import settings
 from podcast_mcp.config.runtime import ObjectStoreConfig
 from podcast_mcp.util import host_platform
@@ -32,6 +34,13 @@ class ByoProfileError(CodedValueError):
     code = "storage_profile_invalid"
 
 
+class ByoProfileWire(TypedDict):
+    name: str
+    endpoint_url: str
+    region: str
+    bucket: str
+
+
 @dataclass(frozen=True)
 class ByoProfile:
     """The part of a profile that is safe to show: no key."""
@@ -41,7 +50,7 @@ class ByoProfile:
     region: str
     bucket: str
 
-    def wire(self) -> dict[str, str]:
+    def wire(self) -> ByoProfileWire:
         return {
             "name": self.name,
             "endpoint_url": self.endpoint_url,
@@ -62,7 +71,7 @@ class ByoProfileStore:
         self._profiles = base / PROFILES_FILENAME
         self._secrets = base / SECRETS_FILENAME
 
-    def _read(self, path: Path) -> dict[str, Any]:
+    def _read(self, path: Path) -> Mapping[str, Any]:
         try:
             return load_json_object(path) or {}
         except ValueError as exc:
@@ -81,28 +90,28 @@ class ByoProfileStore:
             return f"{path} is readable by other users. Run: chmod 600 {path}"
         return None
 
-    def _read_secrets(self) -> dict[str, Any]:
+    def _read_secrets(self) -> Mapping[str, Any]:
         problem = self.secrets_problem()
         if problem is not None:
             raise HostSetupError(problem, code="storage_secrets_not_private")
         return self._read(self._secrets)
 
-    def _restore(self, path: Path, before: dict[str, Any] | None, mode: int | None) -> None:
+    def _restore(self, path: Path, before: Mapping[str, Any] | None, mode: int | None) -> None:
         if before is None:
             path.unlink(missing_ok=True)
         else:
-            write_json_atomic(path, before, mode=mode)
+            write_json_atomic(path, dict(before), mode=mode)
 
     def _commit_pair(
         self,
-        first: tuple[Path, dict[str, Any] | None, dict[str, Any], int | None],
-        second: tuple[Path, dict[str, Any] | None, dict[str, Any], int | None],
+        first: tuple[Path, Mapping[str, Any] | None, Mapping[str, Any], int | None],
+        second: tuple[Path, Mapping[str, Any] | None, Mapping[str, Any], int | None],
     ) -> None:
         first_path, first_before, first_after, first_mode = first
         second_path, _, second_after, second_mode = second
-        write_json_atomic(first_path, first_after, mode=first_mode)
+        write_json_atomic(first_path, dict(first_after), mode=first_mode)
         try:
-            write_json_atomic(second_path, second_after, mode=second_mode)
+            write_json_atomic(second_path, dict(second_after), mode=second_mode)
         except BaseException:
             self._restore(first_path, first_before, first_mode)
             raise
