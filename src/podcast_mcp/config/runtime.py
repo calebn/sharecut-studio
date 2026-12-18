@@ -53,7 +53,7 @@ class ObjectStoreConfig:
     region: str
     bucket: str
     access_key_id: str
-    secret_access_key: str
+    secret_access_key: str = field(repr=False)
     cdn_endpoint: str | None = None
 
 

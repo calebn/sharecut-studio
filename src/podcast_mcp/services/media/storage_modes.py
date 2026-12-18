@@ -23,7 +23,7 @@ from podcast_mcp.models.storage import (
 )
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.bucket_setup import BucketSetupError, part_checksum_support
-from podcast_mcp.services.media.storage_profiles import ByoProfileStore
+from podcast_mcp.services.media.storage_profiles import SECRETS_FILENAME, ByoProfileStore
 from podcast_mcp.util.coded_error import CodedValueError
 
 LOCAL, HYBRID, VAULT = ProjectStorageMode
@@ -46,6 +46,13 @@ def ceiling_for(
         return VAULT, []
     if storage.target is StorageTarget.BYO:
         name = storage.byo_profile or ""
+        problem = profiles.secrets_problem()
+        if problem is not None:
+            return LOCAL, [
+                f"storage_secrets_not_private: the bucket key file is readable by other users, "
+                f"so this project works as Local here. Run: chmod 600 on {SECRETS_FILENAME} "
+                "in the config folder."
+            ]
         if profiles.object_store_config(name) is None:
             return LOCAL, [
                 f"The storage profile {name} is not set up on this computer, so this project "
@@ -145,7 +152,7 @@ def plan_storage(
 ) -> ProjectStorage | None:
     """The storage block to write for a request, or a refusal. ``None`` is Local."""
     if mode is LOCAL:
-        if byo_profile is not None:
+        if byo_profile is not None or target is not StorageTarget.HOSTED:
             raise _refusal(
                 "storage_local_takes_no_target",
                 "Local storage has no target or profile. Leave them out.",
@@ -167,6 +174,13 @@ def plan_storage(
             "storage_hosted_unavailable",
             "Hosted storage needs a ShareCut account and is not available yet. "
             "Use your own bucket: --target byo --profile NAME.",
+        )
+    if current is not None and current.workspace_id is not None:
+        raise _refusal(
+            "storage_workspace_linked",
+            "This project is linked to a hosted workspace; moving it to your own bucket "
+            "would drop that link, and that needs the account service, which is not "
+            "available yet.",
         )
     if byo_profile is None:
         raise _refusal("storage_profile_required", "A bring-your-own target needs --profile NAME.")
@@ -225,7 +239,17 @@ def set_mode(
 
 def list_profiles(*, profiles: ByoProfileStore | None = None) -> list[dict[str, Any]]:
     store = profiles or ByoProfileStore()
-    return [{**p.wire(), "has_key": store.has_credentials(p.name)} for p in store.list()]
+    problem = store.secrets_problem()
+    rows: list[dict[str, Any]] = []
+    for p in store.list():
+        row: dict[str, Any] = {
+            **p.wire(),
+            "has_key": problem is None and store.has_credentials(p.name),
+        }
+        if problem is not None:
+            row["warning"] = f"storage_secrets_not_private: {problem}"
+        rows.append(row)
+    return rows
 
 
 def check_profile(

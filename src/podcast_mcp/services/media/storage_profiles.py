@@ -71,18 +71,41 @@ class ByoProfileStore:
                 code="storage_profiles_unreadable",
             ) from exc
 
-    def _read_secrets(self) -> dict[str, Any]:
+    def secrets_problem(self) -> str | None:
         path = self._secrets
         if (
             path.is_file()
             and host_platform.current().is_posix
             and path.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO)
         ):
-            raise HostSetupError(
-                f"{path} is readable by other users. Run: chmod 600 {path}",
-                code="storage_secrets_not_private",
-            )
-        return self._read(path)
+            return f"{path} is readable by other users. Run: chmod 600 {path}"
+        return None
+
+    def _read_secrets(self) -> dict[str, Any]:
+        problem = self.secrets_problem()
+        if problem is not None:
+            raise HostSetupError(problem, code="storage_secrets_not_private")
+        return self._read(self._secrets)
+
+    def _restore(self, path: Path, before: dict[str, Any] | None, mode: int | None) -> None:
+        if before is None:
+            path.unlink(missing_ok=True)
+        else:
+            write_json_atomic(path, before, mode=mode)
+
+    def _commit_pair(
+        self,
+        first: tuple[Path, dict[str, Any] | None, dict[str, Any], int | None],
+        second: tuple[Path, dict[str, Any] | None, dict[str, Any], int | None],
+    ) -> None:
+        first_path, first_before, first_after, first_mode = first
+        second_path, _, second_after, second_mode = second
+        write_json_atomic(first_path, first_after, mode=first_mode)
+        try:
+            write_json_atomic(second_path, second_after, mode=second_mode)
+        except BaseException:
+            self._restore(first_path, first_before, first_mode)
+            raise
 
     def list(self) -> list[ByoProfile]:
         rows = self._read(self._profiles)
@@ -120,25 +143,32 @@ class ByoProfileStore:
                 f"A profile named {profile.name} already exists. Remove it first.",
                 code="storage_profile_exists",
             )
-        secrets = self._read_secrets()
-        secrets[profile.name] = {
-            "access_key_id": credentials.access_key_id.strip(),
-            "secret_access_key": credentials.secret_access_key.strip(),
+        secrets_before = self._read_secrets()
+        rows_before = self._read(self._profiles)
+        secrets = {
+            **secrets_before,
+            profile.name: {
+                "access_key_id": credentials.access_key_id.strip(),
+                "secret_access_key": credentials.secret_access_key.strip(),
+            },
         }
-        write_json_atomic(self._secrets, secrets, mode=0o600)
-        rows = self._read(self._profiles)
-        rows[profile.name] = {k: getattr(profile, k).strip() for k in _FIELDS}
-        write_json_atomic(self._profiles, rows)
+        rows = {**rows_before, profile.name: {k: getattr(profile, k).strip() for k in _FIELDS}}
+        self._commit_pair(
+            (self._secrets, secrets_before if self._secrets.exists() else None, secrets, 0o600),
+            (self._profiles, None, rows, None),
+        )
 
     def remove(self, name: str) -> bool:
         rows = self._read(self._profiles)
         secrets = self._read_secrets()
         if name not in rows and name not in secrets:
             return False
-        rows.pop(name, None)
-        secrets.pop(name, None)
-        write_json_atomic(self._profiles, rows)
-        write_json_atomic(self._secrets, secrets, mode=0o600)
+        rows_after = {k: v for k, v in rows.items() if k != name}
+        secrets_after = {k: v for k, v in secrets.items() if k != name}
+        self._commit_pair(
+            (self._profiles, rows if self._profiles.exists() else None, rows_after, None),
+            (self._secrets, None, secrets_after, 0o600),
+        )
         return True
 
     def object_store_config(self, name: str) -> ObjectStoreConfig | None:
