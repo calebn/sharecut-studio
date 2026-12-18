@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from podcast_mcp.models.actor import AgentSlug, HostAgent, acting_as, parse_agent_slug, peek_actor
-from podcast_mcp.services.document_sync import policy
+from podcast_mcp.services.document_sync import actor_class
 from podcast_mcp.util.coded_error import CodedPermissionError
 from podcast_mcp.util.mcp_call_tool import CallNext, wrap_call_tool
 
@@ -24,7 +24,7 @@ def agent_slug_from_context(context: Any) -> AgentSlug:
 
 def refuse_host_agent(tool: str) -> None:
     actor = peek_actor()
-    if isinstance(actor, HostAgent) and policy.actor_class(actor) == "host_agent":
+    if isinstance(actor, HostAgent) and actor_class(actor) == "host_agent":
         raise CodedPermissionError(
             f"{tool} is the host's to run; an agent proposes instead", code="actor_not_permitted"
         )
