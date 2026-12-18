@@ -297,8 +297,47 @@ class DiagnosticsMixin:
         self._listed_names_cache[flag] = names
         return names
 
+    def listed_encoders(self: FFmpegSelf) -> set[str] | None:
+        """Encoder names from ``ffmpeg -hide_banner -encoders``, or None when unavailable."""
+        return self._listed_names("-encoders")
+
+    def smoke_encode_h264(
+        self: FFmpegSelf, encoder: str, *, timeout_sec: float = 10.0
+    ) -> tuple[int, str]:
+        """Run a 1-frame H.264 smoke encode and return ``(returncode, stderr_text)``."""
+        result = runtime.run(
+            [
+                self.ffmpeg,
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=black:s=128x128:r=25",
+                "-frames:v",
+                "1",
+                "-c:v",
+                encoder,
+                "-pix_fmt",
+                "yuv420p",
+                "-f",
+                "h264",
+                "-",
+            ],
+            capture_output=True,
+            timeout=timeout_sec,
+        )
+        stderr = result.stderr
+        stderr_text = (
+            stderr.decode("utf-8", errors="replace")
+            if isinstance(stderr, bytes)
+            else (stderr or "")
+        )
+        return result.returncode, stderr_text
+
     def supports_encode(self: FFmpegSelf, codec: str, muxer: str) -> bool | None:
-        encoders = self._listed_names("-encoders")
+        encoders = self.listed_encoders()
         muxers = self._listed_names("-muxers")
         if encoders is None or muxers is None:
             return None

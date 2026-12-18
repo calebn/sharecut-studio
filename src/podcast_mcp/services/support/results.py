@@ -27,9 +27,26 @@ class FFmpegToolInfo(TypedDict):
     build_id: NotRequired[str | None]
 
 
+class VideoEncoderFailureInfo(TypedDict):
+    encoder: str
+    reason: str
+
+
+class VideoEncoderProbeInfo(TypedDict):
+    tier: Literal["hw", "openh264", "none"]
+    encoder: str | None
+    hw_status: str
+    candidates_listed: list[str]
+    failed_candidates: list[VideoEncoderFailureInfo]
+    ffmpeg_sha256: str
+    cached: bool
+    summary: str
+
+
 class FFmpegProbeInfo(TypedDict):
     ffmpeg: FFmpegToolInfo
     ffprobe: FFmpegToolInfo
+    video_encoder: NotRequired[VideoEncoderProbeInfo]
 
 
 class PythonRuntimeInfo(TypedDict):

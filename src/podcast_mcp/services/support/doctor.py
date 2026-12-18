@@ -25,6 +25,11 @@ from podcast_mcp.engines.models.whisper import (
     whisper_bootstrap_command,
     whisper_model_problem,
 )
+from podcast_mcp.engines.video_encoder_tier import (
+    VideoEncoderProbe,
+    degraded_none_probe,
+    probe_video_encoder_tier,
+)
 from podcast_mcp.engines.whisper_device import describe_placement
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.support.results import (
@@ -34,6 +39,7 @@ from podcast_mcp.services.support.results import (
     FFmpegProbeInfo,
     FFmpegToolInfo,
     PythonRuntimeInfo,
+    VideoEncoderProbeInfo,
 )
 from podcast_mcp.util.asset_sources import ordered_http_urls
 from podcast_mcp.util.binaries import (
@@ -99,8 +105,10 @@ def run_doctor_checks(
     else:
         ok, msg = engine.check_available()
     if ok:
-        source = engine.source
-        report.checks.append(DoctorCheck("ok", f"ffmpeg ({source}): {msg}"))
+        report.checks.append(DoctorCheck("ok", f"ffmpeg ({engine.source}): {msg}"))
+        report.checks.append(
+            DoctorCheck("ok", f"video encoder: {probe_video_encoder_tier(engine).summary()}")
+        )
     else:
         report.checks.append(
             DoctorCheck(
@@ -170,18 +178,15 @@ def run_doctor_checks(
 
     from podcast_mcp.engines.vad_silero import is_available as silero_available
 
-    if silero_available():
-        report.checks.append(
-            DoctorCheck("ok", "silero-vad: available (bundled with faster-whisper)")
+    report.checks.append(
+        DoctorCheck("ok", "silero-vad: available (bundled with faster-whisper)")
+        if silero_available()
+        else DoctorCheck(
+            "warn",
+            "silero-vad: not available (onnxruntime/faster-whisper missing)",
+            err=True,
         )
-    else:
-        report.checks.append(
-            DoctorCheck(
-                "warn",
-                "silero-vad: not available (onnxruntime/faster-whisper missing)",
-                err=True,
-            )
-        )
+    )
 
     report.checks.extend(_model_checks())
     report.checks.extend(_segment_library_checks(deep=deep))
@@ -375,6 +380,21 @@ def _load_project(project: EpisodeProject | Path | None) -> EpisodeProject | Non
     return ep
 
 
+def _video_encoder_info(probe: VideoEncoderProbe) -> VideoEncoderProbeInfo:
+    return {
+        "tier": probe.tier,
+        "encoder": probe.encoder,
+        "hw_status": probe.hw_status,
+        "candidates_listed": list(probe.candidates_listed),
+        "failed_candidates": [
+            {"encoder": name, "reason": reason} for name, reason in probe.failed_candidates
+        ],
+        "ffmpeg_sha256": probe.ffmpeg_sha256,
+        "cached": probe.cached,
+        "summary": probe.summary(),
+    }
+
+
 def ffmpeg_probe_info() -> FFmpegProbeInfo:
     """Basename-only ffmpeg/ffprobe paths plus version strings."""
     try:
@@ -397,7 +417,11 @@ def ffmpeg_probe_info() -> FFmpegProbeInfo:
                 "path": IN_PROCESS_FFPROBE,
                 "source": IN_PROCESS_SOURCE,
             }
-            return {"ffmpeg": ffmpeg_info, "ffprobe": ffprobe_info}
+            return {
+                "ffmpeg": ffmpeg_info,
+                "ffprobe": ffprobe_info,
+                "video_encoder": _video_encoder_info(degraded_none_probe()),
+            }
         ffmpeg, ffprobe = pair.ffmpeg, pair.ffprobe
         engine = FFmpegEngine(ffmpeg, ffprobe)
         ok, ffmpeg_ver = engine.check_available()
@@ -416,8 +440,10 @@ def ffmpeg_probe_info() -> FFmpegProbeInfo:
                 "path": "ffprobe",
                 "source": "unavailable",
             },
+            "video_encoder": _video_encoder_info(degraded_none_probe()),
         }
     probe_ok, probe_ver = engine.check_ffprobe_version()
+    tier_probe = probe_video_encoder_tier(engine) if ok else degraded_none_probe()
     return {
         "ffmpeg": {
             "ok": ok,
@@ -430,6 +456,7 @@ def ffmpeg_probe_info() -> FFmpegProbeInfo:
             "version": probe_ver,
             "path": Path(ffprobe).name,
         },
+        "video_encoder": _video_encoder_info(tier_probe),
     }
 
 
