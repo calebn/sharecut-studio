@@ -1,32 +1,35 @@
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from fractions import Fraction
 from random import Random
 
 import pytest
-from tests.video_fixtures import lane_clip
+from tests.video_fixtures import lane_clip, lane_project
 from tests.video_plan_cases import (
     GOLDEN_CASES,
     OUTPUT_ID,
+    ShotGrid,
     caption_cue,
     plan_project,
     random_project,
-    seam_project,
     tick_time,
+    with_output,
 )
 
-from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.timeline_render import timeline_duration_sec
 from podcast_mcp.engines.video_captions import CaptionCue
 from podcast_mcp.engines.video_plan import (
     TICK_HZ,
     PictureLayer,
+    Piece,
     RenderPlan,
     build_render_plan,
     plan_document,
     sample_at,
 )
-from podcast_mcp.models import EpisodeProject, MediaStorage
+from podcast_mcp.models import EpisodeProject, MediaStorage, Shot
 from podcast_mcp.models.episode import TimelineComment
 from podcast_mcp.models.video import FrameBox, Overlay, ProgramOutput
 from podcast_mcp.util.coded_error import CodedError
@@ -43,6 +46,31 @@ def cut_at(rng: Random, project: EpisodeProject) -> tuple[float, float]:
     start = rng.randint(20 * TICK_HZ, 100 * TICK_HZ)
     length = rng.randint(TICK_HZ // 10, 7 * TICK_HZ // 10)
     return tick_time(start), tick_time(start + length)
+
+
+def off_grid_cut(rng: Random, grid: str) -> tuple[float, float]:
+    if grid == "44k":
+        s = rng.randint(20 * 44100, 100 * 44100)
+        e = s + rng.randint(4410, 30870)
+        return s / 44100, e / 44100
+    start = rng.uniform(20.0, 100.0)
+    return start, start + rng.uniform(0.1, 0.7)
+
+
+def jittered_cues(rng: Random) -> list[CaptionCue]:
+    return [
+        caption_cue(
+            i + 1,
+            3.0 * i + 0.5 + rng.uniform(0, 0.2),
+            3.0 * i + 2.9 + rng.uniform(0, 0.05),
+            f"line {i}",
+        )
+        for i in range(50)
+    ]
+
+
+def lines_of(piece: Piece) -> list[tuple[str, ...]]:
+    return [row.lines for row in piece.captions]
 
 
 def shifted_cues(cues: list[CaptionCue], start: float, end: float) -> list[CaptionCue]:
@@ -96,7 +124,7 @@ def test_with_captions_the_extra_pieces_are_the_ones_whose_captions_changed(seed
         if piece.key in old or piece.t_in <= at_cut < piece.t_out + TICK_HZ:
             continue
         twin = by_start[piece.t_in + shift] if piece.t_in > at_cut else by_start[piece.t_in]
-        assert twin.captions != piece.captions
+        assert lines_of(twin) != lines_of(piece)
 
 
 @pytest.mark.parametrize("seed", SEEDS)
@@ -122,37 +150,56 @@ def test_reused_pieces_match_a_clean_full_render_frame_by_frame(seed: int) -> No
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_later_keys_survive_sub_tick_shifts(seed: int) -> None:
+@pytest.mark.parametrize(
+    ("cut", "grid", "captions"),
+    [("44k", "tick", True), ("44k", "frame2997", False), ("float", "float", True)],
+)
+def test_later_keys_survive_a_cut_off_the_tick_grid(
+    seed: int, cut: str, grid: ShotGrid, captions: bool
+) -> None:
     rng = Random(seed)
-    project = random_project(rng)
-    before = build_render_plan(project, OUTPUT_ID)
-    offset = rng.uniform(1e-9, 1e-7)
-    for clip in project.timeline.clips:
-        clip.timeline_start += offset
-    for shot in project.timeline.program.shots:
-        shot.start += offset
-        shot.end += offset
-    assert keys(build_render_plan(project, OUTPUT_ID)) == keys(before)
+    project = random_project(rng, shot_grid=grid)
+    cues = jittered_cues(rng) if captions else []
+    before = build_render_plan(project, OUTPUT_ID, caption_cues=cues, caption_style="s1")
+    start, end = off_grid_cut(rng, cut)
+    ripple_cut(project, start, end, use_inaudible_opt=False)
+    after = build_render_plan(
+        project, OUTPUT_ID, caption_cues=shifted_cues(cues, start, end), caption_style="s1"
+    )
+    shift = round(end * TICK_HZ) - round(start * TICK_HZ)
+    kept = set(keys(after))
+    later = [p for p in before.pieces if p.t_in >= round(end * TICK_HZ)]
+    assert later
+    for piece in later:
+        if piece.key not in kept:
+            twin = min(after.pieces, key=lambda p: abs(p.t_in - (piece.t_in - shift)))
+            assert lines_of(twin) != lines_of(piece)
+    if not captions:
+        assert len(kept - set(keys(before))) <= 2
 
 
 @pytest.mark.parametrize("seed", SEEDS)
-def test_every_frame_is_within_half_an_output_frame_of_the_audio(seed: int) -> None:
-    project = random_project(Random(seed))
-    plan = build_render_plan(project, OUTPUT_ID)
-    timeline = SessionTimeline(project)
-    camera_of = {f"qfp:fp-{m.source_id}": c.id for c in project.timeline.cameras for m in c.media}
-    frame_sec = 1 / plan.fps
+def test_every_frame_samples_within_half_an_output_frame_of_the_audio(seed: int) -> None:
+    plan = build_render_plan(random_project(Random(seed)), OUTPUT_ID)
+    half = Fraction(1, 2) / plan.fps
+    tick = Fraction(1, TICK_HZ)
+    media_fps = {m.key: m.fps for m in plan.media}
     checked = 0
     for piece in plan.pieces:
         for n in range(piece.f0, piece.f0 + piece.take):
-            shown = sample_at(plan, n)
-            at = max(Fraction(n) / plan.fps, Fraction(piece.t_in, TICK_HZ))
-            for layer in shown["layers"]:
-                if "mediaKey" not in layer:
-                    continue
-                expected = timeline.camera_frame_at(camera_of[layer["mediaKey"]], float(at))
-                error = Fraction(layer["sourceTick"], TICK_HZ) - Fraction(expected.pts_sec)
-                assert abs(error) <= frame_sec / 2
+            shown = sample_at(plan, n)["layers"]
+            for out, layer in zip(shown, piece.layers, strict=True):
+                assert isinstance(layer, PictureLayer)
+                scale = layer.step * plan.fps / TICK_HZ
+                audio = (
+                    Fraction(layer.s_in, TICK_HZ)
+                    + (Fraction(n) / plan.fps - Fraction(piece.t_in, TICK_HZ)) * scale
+                )
+                sampled = Fraction(out["sourceTick"], TICK_HZ)
+                assert abs(sampled - audio) <= half * scale + tick
+                rate = media_fps[out["mediaKey"]]
+                shown_pts = Fraction(math.floor(sampled * rate)) / rate
+                assert audio - half - 1 / rate - tick < shown_pts <= audio + half + tick
                 checked += 1
     assert checked >= plan.frames
 
@@ -173,12 +220,19 @@ def test_pieces_tile_the_output_and_render_enough_frames(seed: int) -> None:
         )
 
 
-def test_the_frame_that_holds_a_seam_shows_the_picture_after_it() -> None:
-    plan = build_render_plan(seam_project(), OUTPUT_ID)
-    after = sample_at(plan, 300)["layers"][0]
-    before = sample_at(plan, 299)["layers"][0]
-    assert after["sourceTick"] == 16 * TICK_HZ
-    assert before["sourceTick"] == pytest.approx((299 * 1001 / 30000 + 2.0) * TICK_HZ, abs=1)
+@pytest.mark.parametrize("phase", [0.05 + 0.1 * k for k in range(10)])
+def test_a_seam_switches_the_picture_on_the_first_frame_whose_middle_follows_it(
+    phase: float,
+) -> None:
+    fps = Fraction(30000, 1001)
+    seam = float((300 + Fraction(phase)) / fps)
+    clips = [lane_clip("a", 0.0, 0.0, seam), lane_clip("b", seam, 14.0, 30.0)]
+    shots = [Shot(id="s0", start=0.0, end=26.0, cam="cam0")]
+    plan = build_render_plan(with_output(lane_project(clips, shots=shots), preset=None), OUTPUT_ID)
+    ticks = [sample_at(plan, n)["layers"][0]["sourceTick"] for n in range(295, 310)]
+    first = 295 + next(i for i, tick in enumerate(ticks) if tick >= 14 * TICK_HZ)
+    assert first == math.floor(Fraction(seam) * fps + Fraction(1, 2))
+    assert ticks[first - 1 - 295] < round((seam + 2.0) * TICK_HZ)
 
 
 def test_a_long_shot_splits_at_each_source_chunk() -> None:
@@ -346,3 +400,34 @@ def test_a_pad_with_equal_offsets_keeps_one_rolling_piece() -> None:
     project, _ = GOLDEN_CASES["pad_continuity"]()
     plan = build_render_plan(project, OUTPUT_ID)
     assert [(p.f0, p.take) for p in plan.pieces] == [(0, plan.frames)]
+
+
+def at_30_fps(length: float) -> EpisodeProject:
+    project = plan_project(length)
+    source = next(s for s in project.sources if s.video is not None)
+    assert source.video is not None
+    source.video = source.video.model_copy(update={"fps_num": 30, "fps_den": 1})
+    return project
+
+
+@pytest.mark.parametrize("seed", [*SEEDS, None])
+def test_the_plan_ends_within_half_a_frame_of_the_audio(seed: int | None) -> None:
+    project = at_30_fps(10.01) if seed is None else random_project(Random(seed))
+    plan = build_render_plan(project, OUTPUT_ID)
+    gap = Fraction(plan.frames) / plan.fps - Fraction(timeline_duration_sec(project))
+    assert abs(gap) <= 1 / (2 * plan.fps)
+
+
+def test_a_chunk_edge_next_to_a_shot_edge_makes_no_sliver() -> None:
+    project = plan_project(150.0)
+    project.timeline.program.shots = [
+        Shot(id="s0", start=0.0, end=58.0085, cam="cam0"),
+        Shot(id="s1", start=58.0085, end=150.0, cam="cam0"),
+    ]
+    before = build_render_plan(project, OUTPUT_ID)
+    assert all(p.take >= 2 for p in before.pieces)
+    start, end = 10.0, 10.0 + 13230 / 44100
+    ripple_cut(project, start, end, use_inaudible_opt=False)
+    after = build_render_plan(project, OUTPUT_ID)
+    later = {p.key for p in before.pieces if p.t_in >= round(end * TICK_HZ)}
+    assert later and later <= set(keys(after))
