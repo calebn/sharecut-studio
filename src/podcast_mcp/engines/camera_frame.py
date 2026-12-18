@@ -49,6 +49,15 @@ class Picture:
 
 
 @dataclass(frozen=True)
+class PictureSpan:
+    start: float
+    end: float
+    kind: PictureKind
+    camera_id: str | None
+    also: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class CameraSpan:
     timeline_start: float
     timeline_end: float
@@ -430,6 +439,10 @@ def _coalesce(spans: Iterable[CameraSpan | HoleSpan]) -> list[CameraSpan | HoleS
     return out
 
 
+def _shot_at(shots: Iterable[Shot], t: float) -> Shot | None:
+    return next((s for s in shots if s.start - _EDGE <= t < s.end - _EDGE), None)
+
+
 def _usable(frame: CameraFrame | Hole, *, allow_hold: bool) -> CameraFrame | None:
     if isinstance(frame, Hole):
         return None
@@ -466,18 +479,6 @@ class CameraFrameMixin:
             spans.extend(_map_spans(lane, m, max(m.start, start), min(m.end, end)))
         return _coalesce(spans)
 
-    def frame_for_output(
-        self, camera: Camera | str, n: int, fps_num: int, fps_den: int = 1
-    ) -> CameraFrame | Hole:
-        lo = float(output_frame_time(fps_num, fps_den, n))
-        hi = float(output_frame_time(fps_num, fps_den, n + 1))
-        for span in self.camera_spans(camera, lo, hi):
-            seam = span.seam_at if isinstance(span, CameraSpan) else None
-            if seam is not None and lo + _EDGE < seam < hi:
-                found = self.camera_frame_at(camera, seam)
-                return replace(found, seam=True) if isinstance(found, CameraFrame) else found
-        return self.camera_frame_at(camera, lo)
-
     def eligible_cameras(self, t: float) -> list[str]:
         return [
             cam.id
@@ -490,7 +491,7 @@ class CameraFrameMixin:
         if not cameras:
             return Picture("no_camera", None, None)
         shots = sorted(self._project.timeline.program.shots, key=lambda s: s.start)
-        current = next((s for s in shots if s.start - _EDGE <= t < s.end - _EDGE), None)
+        current = _shot_at(shots, t)
         order = self._angle_order(current, shots, t)
         if current is not None and current.cam in order:
             first = _usable(self.camera_frame_at(current.cam, t), allow_hold=True)
@@ -515,19 +516,26 @@ class CameraFrameMixin:
         known = {c.id for c in cameras}
         return [cam for cam in dict.fromkeys(order) if cam in known]
 
-    def no_camera_spans(self, start: float, end: float) -> list[tuple[float, float]]:
+    def picture_spans(self, start: float, end: float) -> list[PictureSpan]:
         points = {start, end}
         for cam in self._project.timeline.cameras:
-            for span in self.camera_spans(cam, start, end):
-                points.update((span.timeline_start, span.timeline_end))
-        for shot in self._project.timeline.program.shots:
-            points.update(p for p in (shot.start, shot.end) if start < p < end)
-        out: list[tuple[float, float]] = []
+            for edge in self.camera_spans(cam, start, end):
+                points.update((edge.timeline_start, edge.timeline_end))
+        shots = sorted(self._project.timeline.program.shots, key=lambda s: s.start)
+        points.update(p for s in shots for p in (s.start, s.end) if start < p < end)
+        out: list[PictureSpan] = []
         for lo, hi in pairwise(sorted(points)):
-            if self.picture_at((lo + hi) / 2.0).kind != "no_camera":
-                continue
-            if out and out[-1][1] == lo:
-                out[-1] = (out[-1][0], hi)
+            mid = (lo + hi) / 2.0
+            picture = self.picture_at(mid)
+            current = _shot_at(shots, mid)
+            follows = current is not None and current.cam == picture.camera_id
+            also = tuple(current.also) if follows and current is not None else ()
+            piece = PictureSpan(lo, hi, picture.kind, picture.camera_id, also)
+            if out and replace(out[-1], end=hi) == replace(piece, start=out[-1].start):
+                out[-1] = replace(out[-1], end=hi)
             else:
-                out.append((lo, hi))
+                out.append(piece)
         return out
+
+    def no_camera_spans(self, start: float, end: float) -> list[tuple[float, float]]:
+        return [(s.start, s.end) for s in self.picture_spans(start, end) if s.kind == "no_camera"]
