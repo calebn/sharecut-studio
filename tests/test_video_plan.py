@@ -341,7 +341,33 @@ def test_output_size_follows_the_dominant_camera_without_a_preset() -> None:
     project.timeline.program.outputs = [ProgramOutput(id=OUTPUT_ID, aspect="9:16")]
     plan = build_render_plan(project, OUTPUT_ID)
     assert (plan.out_w, plan.out_h) == (1080, 1920)
-    assert plan.fps == Fraction(30000, 1001)
+    assert plan.fps == 30
+
+
+def test_the_stored_output_fps_is_honored() -> None:
+    project = plan_project(10.0)
+    project.timeline.program.outputs[0].fps_num = 25
+    project.timeline.program.outputs[0].fps_den = 1
+    plan = build_render_plan(project, OUTPUT_ID)
+    assert plan.fps == 25
+    assert plan.frames == 250
+
+
+def test_a_cut_that_changes_the_dominant_camera_keeps_the_keys() -> None:
+    def first_piece(tail_cam: str) -> tuple[Fraction, str]:
+        project = plan_project(12.0, cameras=2)
+        source = next(s for s in project.sources if s.id == "cam0-m0")
+        assert source.video is not None
+        source.video = source.video.model_copy(update={"fps_num": 25, "fps_den": 1})
+        project.timeline.program.shots = [
+            Shot(id="s0", start=0.0, end=5.0, cam="cam0"),
+            Shot(id="s1", start=5.0, end=6.0, cam="cam1"),
+            Shot(id="s2", start=6.0, end=12.0, cam=tail_cam),
+        ]
+        plan = build_render_plan(project, OUTPUT_ID)
+        return plan.fps, plan.pieces[0].key
+
+    assert first_piece("cam0") == first_piece("cam1")
 
 
 def test_a_shot_slot_whose_camera_has_no_picture_shows_a_slate() -> None:

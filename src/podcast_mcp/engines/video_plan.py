@@ -40,7 +40,6 @@ from podcast_mcp.util.contracts import load_contract
 _CONTRACT = load_contract("video-plan.json")
 PLAN_FORMAT: str = _CONTRACT["constants"]["plan_format"]
 PLAN_SEMANTICS_REV: int = _CONTRACT["constants"]["plan_semantics_rev"]
-FPS_SNAP = tuple(Fraction(num, den) for num, den in _CONTRACT["fps_snap"])
 _CHUNK_TICKS = SOURCE_CHUNK_SEC * TICK_HZ
 _ASPECT_SIDES: dict[Aspect, tuple[int, int]] = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1)}
 
@@ -158,11 +157,6 @@ def _dominant_stream(
                 assert stream is not None
                 return stream
     raise CodedValueError("no camera has a video file to plan from", code="plan_no_video")
-
-
-def _fps(stream: VideoStreamInfo) -> Fraction:
-    rate = Fraction(stream.fps_num, stream.fps_den)
-    return min(FPS_SNAP, key=lambda snap: abs(snap - rate)) if stream.vfr else rate
 
 
 def _size(output: ProgramOutput, stream: VideoStreamInfo) -> tuple[int, int]:
@@ -400,7 +394,7 @@ def build_render_plan(
     output = _output(project, output_id)
     sources = _video_sources(project)
     stream = _dominant_stream(project, sources)
-    fps = _fps(stream)
+    fps = Fraction(output.fps_num, output.fps_den)
     size = _size(output, stream)
     end = to_tick(timeline_duration_sec(project))
     frames = seam_frame(end, fps)

@@ -33,11 +33,6 @@ def test_layout_slot_counts_are_one_to_four() -> None:
     assert counts == {"single": {1}, "split_2up": {2}, "grid_3up": {3}, "grid_4up": {4}}
 
 
-def test_fps_snap_rates_are_distinct_and_ascending() -> None:
-    rates = [num / den for num, den in DATA["fps_snap"]]
-    assert rates == sorted(set(rates))
-
-
 @pytest.mark.parametrize("probe", DATA["probes"], ids=lambda p: f"{p['golden']}@{p['frame']}")
 def test_contract_probes_are_what_the_plan_shows(probe: dict) -> None:
     project, kwargs = GOLDEN_CASES[probe["golden"]]()
