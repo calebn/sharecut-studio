@@ -3,23 +3,21 @@
 from __future__ import annotations
 
 import json
-import os
 from typing import Any
 
 import typer
 
-from podcast_mcp.services.media.storage_modes import (
+from podcast_mcp import settings
+from podcast_mcp.services.media import (
+    ByoCredentials,
+    ByoProfile,
+    ByoProfileStore,
     check_profile,
     list_profiles,
     parse_mode,
     parse_target,
     read_status,
     set_mode,
-)
-from podcast_mcp.services.media.storage_profiles import (
-    ByoCredentials,
-    ByoProfile,
-    ByoProfileStore,
 )
 
 storage_app = typer.Typer(help="Where a project's media lives: this computer, or a bucket.")
@@ -115,7 +113,7 @@ def byo_add_cmd(
     The secret access key is never a command-line option, so it stays out of shell history and
     process lists: set PODCAST_STORAGE_SECRET_ACCESS_KEY, or type it at the prompt.
     """
-    secret_access_key = os.environ.get("PODCAST_STORAGE_SECRET_ACCESS_KEY") or typer.prompt(
+    secret_access_key = settings.raw("PODCAST_STORAGE_SECRET_ACCESS_KEY") or typer.prompt(
         "Secret access key", hide_input=True
     )
     ByoProfileStore().add(
