@@ -12,7 +12,7 @@ description: >-
 
 Comments live in `review.comments[]` on the episode project. Times are **timeline seconds** (session/deliverable clock), like chapters — not source-media time.
 
-Prefer **MCP tools** when operating as an agent. CLI mirrors the same `CommentService` mutations (all undoable via `history_undo`).
+Prefer **MCP tools** when operating as an agent. CLI mirrors the same `CommentService` mutations (all undoable by the host in Studio or the CLI).
 
 ## MCP tools (first-class)
 
@@ -63,7 +63,7 @@ When the user asks to “work the comments”, “clear review feedback”, or s
    - Host notes about **transitions / “clean up the handoff” / “need a beat”** → follow **podcast-inaudible-cuts** § Narrative handoffs (`suggest_handoff_cut_tool` → mid-silence ripple with `use_inaudible_opt=false`). Do **not** word→word ripple with default absorb.
 4. `set_comment_action_done_tool(..., by="agent")` for each finished TODO
 5. `resolve_comment_tool(..., by="agent")` when the whole note is addressed
-6. If something was wrong: `history_undo` (comment mutations are history-safe)
+6. If something was wrong: the host undoes it in Studio or the CLI; an agent deletes or edits its own comment
 
 ### Leave feedback as an agent
 
