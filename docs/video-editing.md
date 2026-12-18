@@ -262,14 +262,16 @@ decided-by: calebn
 evidence:
 - #6031 render plan design and #6038 re-export target: a 1-word cut re-renders at most the 2 pieces beside it
 - Measured on 12 projects x 19 later pieces: under the rule above, 44 to 75 percent of pieces after a sample-exact cut show different source frames (30, 29.97, 25 and 60 to 30 fps); anchored to the piece's in-point, none do
-- Measured on 3000 random pieces per rate: every shown frame is within one output frame of the audio, with a mean error near zero
+- Asserted on 12 seeded random projects: every shown frame is within half an output frame of the audio, with no accumulation across cuts
 enforced-by:
 - tests/test_video_plan.py::test_a_one_word_cut_rehashes_at_most_two_pieces
-- tests/test_video_plan.py::test_every_frame_is_within_one_output_frame_of_the_audio
+- tests/test_video_plan.py::test_every_frame_is_within_half_an_output_frame_of_the_audio
+- tests/test_video_plan.py::test_reused_pieces_match_a_clean_full_render_frame_by_frame
 - docs-sync: decision-video
 -->
 
-This block would supersede D-video-sample-exact-cuts once the owner approves it.
+This block would supersede D-video-sample-exact-cuts once it is accepted. It is
+approved by the plan owner 12-18, see PLAN.md 15.1.
 The old rule sampled every output frame on one global grid. A cut that removes
 less than a whole frame moves every later shot to a new phase on that grid, so
 about half of the later pieces would show different source frames and every
@@ -281,24 +283,24 @@ shot edge, seam, camera hole and 60 s source chunk. A piece has timeline bounds
 `T_in` and `T_out` in 1/48000 s ticks and, per camera layer, a source in-point
 `S_in` (the layer's PTS at `T_in`).
 
-1. Placement. Output frame n belongs to the piece with
-   `floor(T_in * fps) <= n < floor(T_out * fps)`, so the frame that holds a
-   boundary shows the later piece. The last piece runs to the frame that holds
-   the audio's end. A piece that covers no frame is dropped.
-2. Content. A piece renders `round((T_out - T_in) * fps) + 1` frames, one more
-   for the last piece. Its local frame j shows the source frame with the largest
-   PTS at or before `S_in + j * scale / fps`. A held frame has scale 0.
-3. Concat keeps the first frames of each piece that its placement covers,
-   never more than the piece rendered. Export encodes with no B-frames, so
-   dropping the trailing frames needs no re-encode.
+1. Placement. A piece starts at output frame `round(T_in * fps)` and its take
+   `N` is the next piece's start minus its own, so `N` varies by plus or minus 1
+   with phase. The last piece runs to the frame that holds the audio's end. A
+   piece that covers no frame is dropped.
+2. Content. A piece renders `ceil((T_out - T_in) * fps) + 1` frames, fixed by
+   source times alone. Its local frame j shows the source frame with the
+   largest PTS at or before `S_in + j * scale / fps`. A held frame has scale 0.
+3. Concat keeps the first `N` frames of each piece, never more than the piece
+   rendered. `N` is not part of the key. Export encodes with no B-frames and
+   closed GOPs, so dropping the trailing frames needs no re-encode.
 
 Edits keep audio sample precision, and video never snaps a cut to a frame. A
 piece shorter than 2 frames holds the previous frame. Output has a constant
 frame rate, snapped from the dominant camera. Variable-frame-rate sources need
 no special case, because sampling reads PTS, not frame numbers.
 
-Every shown frame is within one output frame of the audio, and the error resets
-at each piece, so it never accumulates. Output time is not part of a piece's
+Every shown frame is within half an output frame of the audio. Boundaries come
+from the cumulative audio-exact time, so the error never accumulates. Output time is not part of a piece's
 key, so a ripple leaves every later piece's key unchanged.
 
 ### Decision: Sync is measured, and the director skips an Unsynced camera

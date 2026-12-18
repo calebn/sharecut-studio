@@ -28,7 +28,7 @@ from podcast_mcp.engines.video_plan_pieces import (
     Slate,
     Tick,
     TimePiece,
-    frame_ceil,
+    frame_round,
     time_pieces,
     to_tick,
 )
@@ -406,7 +406,7 @@ def build_render_plan(
     fps = _fps(stream)
     size = _size(output, stream)
     end = to_tick(timeline_duration_sec(project))
-    frames = frame_ceil(end, fps)
+    frames = frame_round(end, fps)
     builder = _Builder(project, output, size, fps, caption_cues, overlay_content or {})
     shots = sorted(project.timeline.program.shots, key=lambda s: s.start)
     timeline = SessionTimeline(project, frozen=True)

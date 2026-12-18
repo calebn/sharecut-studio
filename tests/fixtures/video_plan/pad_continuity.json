@@ -5,7 +5,7 @@
   30000,
   1001
  ],
- "frames": 600,
+ "frames": 599,
  "media": [
   {
    "fps": [
@@ -28,7 +28,7 @@
    "captions": [],
    "f0": 0,
    "frames": 601,
-   "key": "3f509f63cfe6039829f34e89780be750d7ef7ac5f741ed5bca54d7f06c1b66a0",
+   "key": "97c6252c2b90e38e222224f6bc73f38deceef75658904091c1ac6136c98d9a5c",
    "layers": [
     {
      "chunk": 0,
@@ -57,10 +57,10 @@
    "overlays": [],
    "t_in": 0,
    "t_out": 960000,
-   "take": 600
+   "take": 599
   }
  ],
- "plan_hash": "1ff7bed030bd0e17ed9c3a289d758d0bbeeafc4ac5f8df03a492e0ff383001be",
- "rev": 1,
+ "plan_hash": "c608fc1e76abd40ca8ed284540826cb6340cfbf80d2d3e4b4d1e6c28099ecc1b",
+ "rev": 2,
  "tick_hz": 48000
 }
