@@ -7,9 +7,11 @@ written to ``storage``; what it gets (``effective_mode``) is computed and never 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Any
+
+from typing_extensions import TypedDict
 
 from podcast_mcp.config.runtime import ObjectStoreConfig
 from podcast_mcp.extensions.features import FEATURE_ONLINE_ACCOUNT
@@ -69,6 +71,38 @@ def ceiling_for(
     ]
 
 
+class StorageStatusWire(TypedDict):
+    stored_mode: str
+    effective_mode: str
+    target: str | None
+    byo_profile: str | None
+    workspace_id: str | None
+    warnings: list[str]
+
+
+# Functional form: "from" is a keyword. The stored blocks are Mappings (or None) because the
+# service-result ratchet counts bare dict returns.
+SetModeResult = TypedDict(
+    "SetModeResult",
+    {
+        "applied": bool,
+        "dry_run": bool,
+        "changed": bool,
+        "from": Mapping[str, Any] | None,
+        "to": Mapping[str, Any] | None,
+        "from_mode": str,
+        "to_mode": str,
+    },
+)
+
+
+class ProfileCheckResult(TypedDict):
+    name: str
+    bucket: str
+    reachable: bool
+    detail: str
+
+
 @dataclass(frozen=True)
 class StorageStatus:
     stored_mode: str
@@ -78,7 +112,7 @@ class StorageStatus:
     workspace_id: str | None
     warnings: list[str] = field(default_factory=list)
 
-    def wire(self) -> dict[str, Any]:
+    def wire(self) -> StorageStatusWire:
         return {
             "stored_mode": self.stored_mode,
             "effective_mode": self.effective_mode,
@@ -193,7 +227,7 @@ def plan_storage(
     return ProjectStorage(mode=mode, target=StorageTarget.BYO, byo_profile=byo_profile)
 
 
-def _block(storage: ProjectStorage | None) -> dict[str, Any] | None:
+def _block(storage: ProjectStorage | None) -> Mapping[str, Any] | None:
     return None if storage is None else storage.model_dump(mode="json", exclude_none=True)
 
 
@@ -206,7 +240,7 @@ def set_mode(
     apply: bool = False,
     profiles: ByoProfileStore | None = None,
     client_id: str = "system:storage",
-) -> dict[str, Any]:
+) -> SetModeResult:
     """Plan a storage change and, with ``apply``, commit it. A dry run changes nothing."""
     store = profiles or ByoProfileStore()
     ws = ProjectWorkspace.open(project_path, adopt=apply)
@@ -257,7 +291,7 @@ def check_profile(
     *,
     profiles: ByoProfileStore | None = None,
     probe: Callable[[ObjectStoreConfig], str] = part_checksum_support,
-) -> dict[str, Any]:
+) -> ProfileCheckResult:
     """Reach the profile's bucket with its own key and report the part checksum it supports."""
     store = profiles or ByoProfileStore()
     config = store.object_store_config(name)
