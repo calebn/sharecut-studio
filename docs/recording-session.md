@@ -817,16 +817,14 @@ status: accepted
 date: 2026-12-18
 decided-by: calebn
 evidence:
-- #6027 Caleb's go on the video plan, 2026-12-18: the open segment's durable bytes upload during the take, so the backlog at Stop stays short
-- #6026 video editing epic
-- Review finding: uploading during the take needs a decision that replaces the rule "an open segment is never read or uploaded while capture may still be writing it"
+- #6027 and #6026, the video editing epic (owner go, 2026-12-18): the open segment's durable bytes upload during the take, so the backlog at Stop stays short
 enforced-by:
 - docs-sync: recording-session
 -->
 
 Planned, built by later slices. This decision replaces the earlier rule of this
 section, "An open segment is never read or uploaded while capture may still be
-writing it". That rule was not recorded as a decision block.
+writing it".
 
 A keeper may read and upload the durable bytes of a segment that is still open:
 the bytes up to `durable_len`, which the keeper records after each `flush()`.
