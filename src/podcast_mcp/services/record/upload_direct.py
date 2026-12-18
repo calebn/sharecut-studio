@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hmac
 import re
+from dataclasses import dataclass
 
 from podcast_mcp.services.record.upload import (
     RECORD_UPLOAD_MAX_PARTS,
@@ -14,6 +15,13 @@ from podcast_mcp.services.record.upload import (
     parse_session_id,
     parse_upload_index,
 )
+from podcast_mcp.services.record.video_upload_caps import (
+    VIDEO_PART_BYTES,
+    VIDEO_PRESIGN_TTL_S,
+    check_video_segment,
+    video_part_count,
+)
+from podcast_mcp.util.object_store import ObjectStoreClient, PartChecksumMode
 
 DIRECT_UPLOAD_PRESIGN_TTL_S = 600
 _VALID_KINDS = frozenset({UPLOAD_KIND_KEEPER, UPLOAD_KIND_ROOM_TONE})
@@ -85,3 +93,90 @@ __all__ = [
     "direct_upload_object_key",
     "verify_direct_upload_key",
 ]
+
+
+@dataclass(frozen=True)
+class VideoMultipartPlan:
+    object_key: str
+    upload_id: str
+    part_bytes: int
+    part_count: int
+    checksum: PartChecksumMode
+    presign_ttl_s: int
+    resumed: bool
+
+
+def _video_key_parts(
+    session_id: str, participant_id: str, take_index: int, segment_index: int, sha256: str
+) -> tuple[str, str, int, int, str]:
+    sid = parse_session_id(session_id)
+    pid = parse_participant_id(participant_id)
+    take_idx = _non_neg_int(take_index, name="take_index")
+    seg_idx = _non_neg_int(segment_index, name="segment_index")
+    digest = sha256 if isinstance(sha256, str) else ""
+    if not _SHA256_RE.fullmatch(digest):
+        raise RecordUploadError("invalid sha256")
+    return sid, pid, take_idx, seg_idx, digest
+
+
+def video_session_prefix(session_id: str) -> str:
+    """Object-key prefix under which every video multipart upload of a session lives."""
+    return f"rec-uploads/{parse_session_id(session_id)}/video/"
+
+
+def video_segment_object_key(
+    session_id: str, participant_id: str, take_index: int, segment_index: int, sha256: str
+) -> str:
+    """Build the canonical object key for one direct-uploaded video segment."""
+    sid, pid, take_idx, seg_idx, digest = _video_key_parts(
+        session_id, participant_id, take_index, segment_index, sha256
+    )
+    return f"rec-uploads/{sid}/video/{pid}/{take_idx}/{seg_idx}-{digest[:16]}.mp4"
+
+
+def verify_video_segment_key(
+    claimed_key: str,
+    *,
+    session_id: str,
+    participant_id: str,
+    take_index: int,
+    segment_index: int,
+    sha256: str,
+) -> bool:
+    """Constant-time check that ``claimed_key`` matches the canonical video segment key."""
+    if not isinstance(claimed_key, str):
+        return False
+    try:
+        expected = video_segment_object_key(
+            session_id, participant_id, take_index, segment_index, sha256
+        )
+    except RecordUploadError:
+        return False
+    return hmac.compare_digest(claimed_key, expected)
+
+
+def plan_video_multipart(
+    client: ObjectStoreClient,
+    session_id: str,
+    participant_id: str,
+    take_index: int,
+    segment_index: int,
+    declared_bytes: int,
+    projected_bytes: int,
+    sha256: str,
+) -> VideoMultipartPlan:
+    """Check the video caps, then open (or find) the multipart upload for one segment."""
+    key = video_segment_object_key(session_id, participant_id, take_index, segment_index, sha256)
+    mode = client.probe_part_checksum_mode()
+    count = video_part_count(declared_bytes)
+    for ref in client.list_multipart_uploads(key):
+        if ref.object_key == key:
+            return VideoMultipartPlan(
+                key, ref.upload_id, VIDEO_PART_BYTES, count, mode, VIDEO_PRESIGN_TTL_S, True
+            )
+    pending = client.pending_multipart_bytes(video_session_prefix(session_id))
+    check_video_segment(declared_bytes, pending_bytes=pending, projected_bytes=projected_bytes)
+    upload_id = client.create_multipart(key, content_type="video/mp4", checksum=mode)
+    return VideoMultipartPlan(
+        key, upload_id, VIDEO_PART_BYTES, count, mode, VIDEO_PRESIGN_TTL_S, False
+    )
