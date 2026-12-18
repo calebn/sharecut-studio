@@ -205,10 +205,9 @@ def _ambient_host_person() -> Iterator[None]:
 @pytest.fixture
 def mcp_acts_as_host(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     from actors import HOST_AGENT
+    from podcast_mcp.mcp import actor_boundary
     from podcast_mcp.models.actor import HostAgent
     from podcast_mcp.services.document_sync import policy
-
-    from podcast_mcp.mcp import actor_boundary
 
     real = policy.actor_class
 
