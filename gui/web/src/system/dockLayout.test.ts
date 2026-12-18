@@ -132,10 +132,18 @@ describe("dockLayout", () => {
 
     it("keeps the verbs the plain layout holds and gives the name what they leave", () => {
       expect(cue(210)).toBe(60);
-      expect(cue(205)).toBeNull();
+      expect(cue(205)).toBe(59);
+      expect(cue(150)).toBeNull();
     });
 
-    it("shows a clipped name with the cue when the plain name was clipped too", () => {
+    it("keeps the cue and shortens the name when the room misses the cue's own width by a pixel", () => {
+      const natural = 67;
+      const layout = dockLayout(input(212, natural - 4));
+      expect(layout.nameBox).toBe(63);
+      expect(cueNameBox(input(212, natural - 4), layout, natural, 3)).toBe(66);
+    });
+
+    it("drops the cue beside a clipped name only when under the cue minimum", () => {
       const natural = 80;
       const layout = dockLayout(input(200, natural - 4));
       expect(layout.nameBox).toBe(54);

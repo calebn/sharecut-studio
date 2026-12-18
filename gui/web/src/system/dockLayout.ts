@@ -58,11 +58,9 @@ export function cueNameBox(
   const room = input.slot - input.chip - input.slack;
   const spare = room - Math.min(used, bare.capacity) * input.pitch;
   if (spare < NAME_MIN_CUE_REM * input.rem) return null;
-  const box = Math.min(
+  return Math.min(
     Math.max(cueNatural, NAME_FLOOR_REM * input.rem),
     NAME_MAX_REM * input.rem,
     spare,
   );
-  const clipped = bare.nameBox !== null && bare.nameBox < input.nameNatural;
-  return box >= cueNatural || clipped ? box : null;
 }
