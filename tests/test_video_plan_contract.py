@@ -13,18 +13,15 @@ DATA = json.loads(CONTRACT.read_text(encoding="utf-8"))
 
 def test_camera_frame_limits_are_the_contract_limits() -> None:
     constants = DATA["constants"]
-    assert camera_frame.MIN_PIECE_FRAMES == constants["min_piece_frames"]
-    assert camera_frame.HOLD_LAST_FRAME_MAX_SEC == constants["hold_last_frame_max_sec"]
+    assert constants["min_piece_frames"] == camera_frame.MIN_PIECE_FRAMES
+    assert constants["hold_last_frame_max_sec"] == camera_frame.HOLD_LAST_FRAME_MAX_SEC
 
 
 @pytest.mark.parametrize("layout", sorted(DATA["layouts"]))
 def test_every_layout_tiles_the_frame_in_both_orientations(layout: str) -> None:
     for slots in DATA["layouts"][layout].values():
         cells = [
-            (col, row)
-            for x, y, w, h in slots
-            for col in range(x, x + w)
-            for row in range(y, y + h)
+            (col, row) for x, y, w, h in slots for col in range(x, x + w) for row in range(y, y + h)
         ]
         assert sorted(cells) == [(0, 0), (0, 1), (1, 0), (1, 1)]
 
