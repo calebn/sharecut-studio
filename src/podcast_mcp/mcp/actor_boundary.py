@@ -24,7 +24,7 @@ def agent_slug_from_context(context: Any) -> AgentSlug:
 
 def refuse_host_agent(tool: str) -> None:
     actor = peek_actor()
-    if actor is not None and policy.actor_class(actor) == "host_agent":
+    if isinstance(actor, HostAgent) and policy.actor_class(actor) == "host_agent":
         raise CodedPermissionError(
             f"{tool} is the host's to run; an agent proposes instead", code="actor_not_permitted"
         )
