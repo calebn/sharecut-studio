@@ -1,10 +1,21 @@
 from __future__ import annotations
 
+import asyncio
+import contextlib
 from pathlib import Path
+from typing import Any
 
 import pytest
+from mcp.client import Client
+from mcp.types import Implementation
 
 from podcast_mcp.mcp import server as mcp_server
+from podcast_mcp.models import Clip, MediaAsset, Track, load_project, save_project
+from podcast_mcp.models.actor import without_actor
+
+CLAUDE = Implementation(name="claude-code", version="1")
+JOURNALED_PREFIXES = ("episode.sharecut", "history/", "artifacts/session", "artifacts/studio-")
+SWEEP_SKIPPED_PREFIXES = ("play_", "open_gui", "set_session_", "seek_session", "stop_session")
 
 AGENT_REFUSED_TOOLS = (
     "resolve_triage_item_tool",
@@ -30,6 +41,10 @@ AGENT_UNGATED_TOOLS = {
             "transcript_refine_waive_tool",
             "align_done_tool",
             "align_waive_tool",
+            "speaker_set_count_tool",
+            "speaker_enroll_tool",
+            "propose_grounded_copy_tool",
+            "precorrect_transcript_tool",
         ),
         8,
     ),
@@ -38,6 +53,8 @@ AGENT_UNGATED_TOOLS = {
             "pipeline_run",
             "render_final",
             "render_preview",
+            "export_audio_tool",
+            "bounce_audio_tool",
             "transcribe_track",
             "ingest_import_folder_tool",
             "episode_create",
@@ -94,3 +111,56 @@ async def test_every_pinned_tool_is_registered_and_named_in_the_decision() -> No
     decision = _decision_text()
     missing = [name for name in AGENT_UNGATED_TOOLS if f"`{name}`" not in decision]
     assert missing == []
+
+
+def _fill(schema: dict[str, Any]) -> Any:
+    if "enum" in schema:
+        return schema["enum"][0]
+    for key in ("anyOf", "oneOf"):
+        for option in schema.get(key, ()):
+            if option.get("type") != "null":
+                return _fill(option)
+    return {
+        "string": "x",
+        "integer": 1,
+        "number": 1.0,
+        "boolean": False,
+        "array": [],
+        "object": {},
+    }.get(schema.get("type"), "x")
+
+
+def _tree(root: Path) -> dict[str, bytes]:
+    return {
+        str(p.relative_to(root)): p.read_bytes()
+        for p in sorted(root.rglob("*"))
+        if p.is_file() and ".lock" not in p.name
+    }
+
+
+@pytest.mark.asyncio
+async def test_no_unlisted_tool_writes_for_an_agent(minimal_project: Path) -> None:
+    project = load_project(minimal_project)
+    project.tracks = [Track(id="host", label="host", media=MediaAsset(path="raw/host.wav"))]
+    project.clips = [Clip(id="c1", track_id="host", source_start=0, source_end=5, timeline_start=0)]
+    save_project(project)
+    pinned = {*AGENT_REFUSED_TOOLS, *AGENT_UNGATED_TOOLS}
+    root = minimal_project.parent
+    writers: dict[str, list[str]] = {}
+    with without_actor():
+        async with Client(mcp_server.mcp, client_info=CLAUDE) as client:
+            for tool in sorted((await client.list_tools()).tools, key=lambda t: t.name):
+                if tool.name in pinned or tool.name.startswith(SWEEP_SKIPPED_PREFIXES):
+                    continue
+                props = tool.input_schema.get("properties", {})
+                args = {k: _fill(props[k]) for k in tool.input_schema.get("required", [])}
+                args["project_path"] = str(minimal_project)
+                before = _tree(root)
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(client.call_tool(tool.name, args), 60)
+                after = _tree(root)
+                changed = sorted(
+                    k for k in before.keys() | after.keys() if before.get(k) != after.get(k)
+                )
+                writers[tool.name] = [c for c in changed if not c.startswith(JOURNALED_PREFIXES)]
+    assert {k: v for k, v in writers.items() if v} == {}
