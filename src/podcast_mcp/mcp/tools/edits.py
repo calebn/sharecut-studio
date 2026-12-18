@@ -442,8 +442,8 @@ def propose_edits(
     isolated and borderline discourse markers, 0.3 s solo pauses). Unknown
     values raise. Suggest a tier from the episode (interview -> light, solo
     monologue -> aggressive); the pipeline itself never chooses. Pipeline
-    auto-tighten stays off; the host reviews and approves in Studio before apply_edits. Not NL cut-by-text (cut_* tools) or narrative focus (focus
-    tools).
+    auto-tighten stays off; the host reviews and approves in Studio before apply_edits.
+    Not NL cut-by-text (cut_* tools) or narrative focus (focus tools).
     """
     result = submit_host_command_result(
         project_path, "ProposeTighten", {"edit_mode": edit_mode, "intensity": intensity}
