@@ -1196,6 +1196,7 @@ enforced-by:
 - tests/test_agent_flip.py::test_agent_cannot_approve
 - tests/test_agent_flip.py::test_host_only_tools_refuse_an_agent
 - tests/test_agent_tool_writes_pinned.py::test_every_pinned_tool_is_registered_and_named_in_the_decision
+- tests/test_agent_tool_writes_pinned.py::test_no_unlisted_tool_writes_for_an_agent
 -->
 
 A host MCP agent's document commands never change the saved episode directly.
@@ -1214,9 +1215,11 @@ agent call is refused. The tools below are not yet gated and stay open to an
 agent. PR 8 holds `debleed_tracks_tool`, `set_track_debleed_tool`,
 `speaker_gate_track_tool`, `speaker_attribute_tool`, `speaker_split_tool`,
 `speaker_move_lane_span_tool`, `set_transcript_vocabulary_tool`,
-`transcript_refine_done_tool`, `transcript_refine_waive_tool`, `align_done_tool`
-and `align_waive_tool`. PR 9 decides jobs, publication, shares and the record
-room: `pipeline_run`, `render_final`, `render_preview`, `transcribe_track`,
+`transcript_refine_done_tool`, `transcript_refine_waive_tool`, `align_done_tool`,
+`align_waive_tool`, `speaker_set_count_tool`, `speaker_enroll_tool`,
+`propose_grounded_copy_tool` and `precorrect_transcript_tool`. PR 9 decides jobs, publication, shares and the record
+room: `pipeline_run`, `render_final`, `render_preview`, `export_audio_tool`,
+`bounce_audio_tool`, `transcribe_track`,
 `ingest_import_folder_tool`, `episode_create`, `model_download`,
 `pipeline_set_config_tool`, `feed_write`, `export_social_clips_tool`,
 `kit_save_tool`, `segment_save_tool`, `create_review_share_tool`,
