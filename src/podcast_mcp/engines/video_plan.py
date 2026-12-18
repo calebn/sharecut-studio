@@ -231,8 +231,8 @@ def _overlay_doc(row: OverlayRow) -> dict[str, Any]:
     }
 
 
-def _clip(lo: Tick, hi: Tick, t_in: Tick, limit: int) -> tuple[Tick, Tick] | None:
-    start, end = lo - t_in, hi - t_in
+def _clip(lo: float, hi: float, start_sec: float, limit: int) -> tuple[Tick, Tick] | None:
+    start, end = to_tick(lo - start_sec), to_tick(hi - start_sec)
     if end <= 0 or start >= limit:
         return None
     return Tick(max(start, 0)), Tick(min(end, limit))
@@ -255,10 +255,10 @@ class _Builder:
         self.sources = _video_sources(project)
         self.media: list[MediaRef] = []
         self.media_index: dict[str, int] = {}
-        self.cues = [(to_tick(c.start_sec), to_tick(c.end_sec), c) for c in cues]
+        self.cues = [(c.start_sec, c.end_sec, c) for c in cues]
         full = Rect(0, 0, *size)
         self.overlays = [
-            (to_tick(o.start), to_tick(o.end), o, overlay_content.get(o.ref, o.ref), full)
+            (o.start, o.end, o, overlay_content.get(o.ref, o.ref), full)
             for o in project.timeline.program.overlays
         ]
 
@@ -313,12 +313,12 @@ class _Builder:
         captions = tuple(
             CaptionRow(rel, tuple(line.text for line in cue.lines))
             for lo, hi, cue in self.cues
-            if (rel := _clip(lo, hi, piece.t_in, limit)) is not None
+            if (rel := _clip(lo, hi, piece.start, limit)) is not None
         )
         overlays = tuple(
             OverlayRow(rel, o.kind, content, dest, o.z)
             for lo, hi, o, content, dest in self.overlays
-            if (rel := _clip(lo, hi, piece.t_in, limit)) is not None
+            if (rel := _clip(lo, hi, piece.start, limit)) is not None
         )
         key_doc: dict[str, Any] = {
             "rev": PLAN_SEMANTICS_REV,

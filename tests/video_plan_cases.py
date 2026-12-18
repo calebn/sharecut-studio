@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from itertools import pairwise
 from random import Random
-from typing import Any
+from typing import Any, Literal
 
 from tests.video_fixtures import (
     lane_clip,
@@ -59,7 +60,18 @@ def seam_project() -> EpisodeProject:
     return with_output(project, preset=None)
 
 
-def random_project(rng: Random) -> EpisodeProject:
+ShotGrid = Literal["tick", "frame2997", "float"]
+
+
+def _snap_edge(rng: Random, ticks: int, grid: ShotGrid) -> float:
+    if grid == "frame2997":
+        return round(tick_time(ticks) * 30000 / 1001) * 1001 / 30000
+    if grid == "float":
+        return tick_time(ticks) + rng.uniform(-0.3, 0.3)
+    return tick_time(ticks)
+
+
+def random_project(rng: Random, *, shot_grid: ShotGrid = "tick") -> EpisodeProject:
     count = rng.randint(2, 3)
     rigs = [
         make_camera(
@@ -76,19 +88,14 @@ def random_project(rng: Random) -> EpisodeProject:
         )
         for c in range(count)
     ]
-    shots: list[Shot] = []
-    at = 0
-    while at < length:
-        end = min(length, at + rng.randint(2 * TICK_HZ, 12 * TICK_HZ))
-        shots.append(
-            Shot(
-                id=f"s{len(shots)}",
-                start=tick_time(at),
-                end=tick_time(end),
-                cam=f"cam{rng.randrange(count)}",
-            )
-        )
-        at = end
+    edges = [0]
+    while edges[-1] < length:
+        edges.append(min(length, edges[-1] + rng.randint(2 * TICK_HZ, 12 * TICK_HZ)))
+    times = [tick_time(t) if t in (0, length) else _snap_edge(rng, t, shot_grid) for t in edges]
+    shots = [
+        Shot(id=f"s{i}", start=a, end=b, cam=f"cam{rng.randrange(count)}")
+        for i, (a, b) in enumerate(pairwise(times))
+    ]
     project = lane_project(clips, cameras=rigs, leads=count, shots=shots)
     return with_output(project)
 
