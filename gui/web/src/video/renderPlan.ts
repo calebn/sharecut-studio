@@ -111,7 +111,43 @@ function firstFloat(value: unknown, path: string): string | null {
   return null;
 }
 
+const LAYOUT_SLOTS: Readonly<Record<PlanPiece["layout"], number>> = {
+  single: 1,
+  split_2up: 2,
+  grid_3up: 3,
+  grid_4up: 4,
+};
+
 const isPicture = (layer: PlanLayer): layer is PictureLayer => "media" in layer;
+
+const isRatio = (value: unknown, minNum: number): boolean =>
+  Array.isArray(value) &&
+  value.length === 2 &&
+  value[0] >= minNum &&
+  value[1] > 0;
+
+function badShape(plan: RenderPlan): string | null {
+  if (!isRatio(plan.fps, 1)) return "fps";
+  for (const [i, piece] of plan.pieces.entries()) {
+    const slots = LAYOUT_SLOTS[piece.layout];
+    if (slots === undefined || piece.layers?.length !== slots) {
+      return `pieces[${i}].layout`;
+    }
+    for (const layer of piece.layers) {
+      if (!isPicture(layer)) continue;
+      const known =
+        Number.isInteger(layer.media) &&
+        layer.media >= 0 &&
+        layer.media < (plan.media?.length ?? 0);
+      if (!known) return `pieces[${i}].media`;
+      if (!isRatio(layer.step, 0)) return `pieces[${i}].step`;
+      if (layer.crop?.length !== 4 || layer.dest?.length !== 4) {
+        return `pieces[${i}].rect`;
+      }
+    }
+  }
+  return null;
+}
 
 function tilingGap(plan: RenderPlan): string | null {
   let next = 0;
@@ -151,6 +187,8 @@ export function parseRenderPlan(json: unknown): RenderPlan | PlanParseError {
   }
   const float = firstFloat(json, "plan");
   if (float !== null) return fail("float", float);
+  const shape = badShape(plan);
+  if (shape !== null) return fail("shape", shape);
   const gap = tilingGap(plan);
   if (gap !== null) return fail("tiling", gap);
   const unsafe = unsafeProduct(plan);
@@ -189,7 +227,7 @@ export function sampleAt(
       if (!isPicture(layer)) return layer;
       const steps = j * layer.step[0];
       return {
-        mediaKey: plan.media[layer.media]?.key ?? "",
+        mediaKey: (plan.media[layer.media] as PlanMedia).key,
         sourceTick:
           layer.s_in + (steps - (steps % layer.step[1])) / layer.step[1],
         crop: layer.crop,

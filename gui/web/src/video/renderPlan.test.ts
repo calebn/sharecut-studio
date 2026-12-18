@@ -75,15 +75,57 @@ describe("parseRenderPlan refuses", () => {
     expect(errorOf({ ...base, frames: 10_000 })).toBe("tiling");
   });
 
+  it("an index, ratio, rectangle or layer count that does not fit", () => {
+    const first0 = first(pieces);
+    const layers = first0.layers as Record<string, unknown>[];
+    const picture = first(layers);
+    const withLayer = (layer: Record<string, unknown>) => ({
+      ...base,
+      pieces: [
+        { ...first0, layers: [layer, ...layers.slice(1)] },
+        ...pieces.slice(1),
+      ],
+    });
+    expect(errorOf(withLayer({ ...picture, media: 99 }))).toBe("shape");
+    expect(errorOf(withLayer({ ...picture, step: [1, 0] }))).toBe("shape");
+    expect(errorOf(withLayer({ ...picture, crop: [0, 0, 1] }))).toBe("shape");
+    expect(errorOf({ ...base, fps: [30, 0] })).toBe("shape");
+    expect(
+      errorOf({ ...base, pieces: [{ ...first0, layout: "grid_4up" }] }),
+    ).toBe("shape");
+  });
+
   it("a product past the safe integer range", () => {
     const picture = first(first(pieces).layers as Record<string, unknown>[]);
+    const layers = first(pieces).layers as Record<string, unknown>[];
     const huge = [
-      { ...first(pieces), layers: [{ ...picture, step: [2 ** 52, 1] }] },
+      {
+        ...first(pieces),
+        layers: [{ ...picture, step: [2 ** 52, 1] }, ...layers.slice(1)],
+      },
     ];
     expect(errorOf({ ...base, pieces: [...huge, ...pieces.slice(1)] })).toBe(
       "unsafe",
     );
     expect(errorOf({ ...base, tick_hz: 2 ** 50 })).toBe("unsafe");
+  });
+});
+
+describe("layout slot counts", () => {
+  it("match the contract", () => {
+    const counts = Object.fromEntries(
+      Object.entries<{ landscape: unknown[] }>(CONTRACT.layouts).map(
+        ([name, slots]) => [name, slots.landscape.length],
+      ),
+    );
+    const seen = new Set<string>();
+    for (const name of readdirSync(GOLDENS)) {
+      for (const piece of parsed(name.replace(/\.json$/, "")).pieces) {
+        expect(piece.layers.length).toBe(counts[piece.layout]);
+        seen.add(piece.layout);
+      }
+    }
+    expect([...seen].sort()).toEqual(Object.keys(counts).sort());
   });
 });
 
