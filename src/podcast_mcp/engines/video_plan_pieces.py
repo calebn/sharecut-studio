@@ -51,8 +51,8 @@ def to_tick(seconds: float) -> Tick:
     return Tick(round(Fraction(seconds) * TICK_HZ))
 
 
-def frame_round(t: Tick, fps: Fraction) -> Frame:
-    return Frame(math.floor(t * fps / TICK_HZ + Fraction(1, 2)))
+def seam_frame(t: Tick, fps: Fraction) -> Frame:
+    return Frame(math.ceil(t * fps / TICK_HZ - Fraction(1, 2)))
 
 
 def _chunk_edges(span: CameraSpan) -> list[float]:
@@ -148,8 +148,8 @@ def time_pieces(
         for lo, hi, shot, sources in _picture_pieces(timeline, pic, shots, fps):
             t_in, t_out = to_tick(lo), to_tick(hi)
             last = t_out >= end
-            f0 = frame_round(t_in, fps)
-            f1 = frames if last else frame_round(t_out, fps)
+            f0 = seam_frame(t_in, fps)
+            f1 = frames if last else seam_frame(t_out, fps)
             if f1 <= f0:
                 continue
             nominal = math.ceil(to_tick(hi - lo) * fps / TICK_HZ)
