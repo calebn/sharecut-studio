@@ -1,0 +1,64 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from actors import HOST_AGENT
+from podcast_mcp.models import Clip, MediaAsset, ReviewMixVersion, Track, load_project, save_project
+from podcast_mcp.models.actor import acting_as
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration import ShareService, share_pending_preview_info
+from podcast_mcp.services.document_sync import submit_host_command_result
+from podcast_mcp.util.coded_error import CodedError
+
+
+@pytest.fixture
+def token(minimal_project: Path, sample_wav: Path) -> str:
+    ws = ProjectWorkspace.open(minimal_project)
+    version = ReviewMixVersion(
+        id="ver-1",
+        label="Mix 1",
+        created_at="2026-12-05T00:00:00Z",
+        audio_relpath="artifacts/review/ver-1/mix.wav",
+    )
+    (ws.path.parent / version.audio_relpath).parent.mkdir(parents=True, exist_ok=True)
+    (ws.path.parent / version.audio_relpath).write_bytes(sample_wav.read_bytes())
+    ws.project.review.versions.append(version)
+    ws.project.tracks = [Track(id="host", label="host", media=MediaAsset(path="raw/host.wav"))]
+    ws.project.clips = [
+        Clip(id="c1", track_id="host", source_start=0, source_end=10, timeline_start=0)
+    ]
+    save_project(ws.project, minimal_project)
+    link = ShareService(ws).create(
+        review_version_id="ver-1", capabilities=["view", "play"], follow_latest=True
+    )
+    return str(link["token"])
+
+
+def _code(token: str, edit_id: str) -> str:
+    with pytest.raises(CodedError) as raised:
+        share_pending_preview_info(token, edit_id=edit_id)
+    return str(raised.value.code)
+
+
+def test_a_guest_cannot_preview_an_agent_item_and_cannot_tell_it_exists(
+    minimal_project: Path, token: str
+) -> None:
+    with acting_as(HOST_AGENT):
+        submit_host_command_result(
+            str(minimal_project),
+            "SuggestPendingEdit",
+            {"track_id": "host", "start": 1.0, "end": 2.0},
+        )
+    (agent_item,) = load_project(minimal_project).edit_decisions
+    assert agent_item.author == "agent:agent"
+    assert _code(token, agent_item.id) == _code(token, "no-such-edit") == "edit_not_found"
+
+
+def test_a_guest_can_still_preview_a_host_item(minimal_project: Path, token: str) -> None:
+    submit_host_command_result(
+        str(minimal_project), "SuggestPendingEdit", {"track_id": "host", "start": 1.0, "end": 2.0}
+    )
+    (item,) = load_project(minimal_project).edit_decisions
+    assert _code(token, item.id) != "edit_not_found"

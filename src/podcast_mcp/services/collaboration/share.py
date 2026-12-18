@@ -1668,7 +1668,7 @@ def sanitize_guest_document_event(
         out["snapshot"] = guest_snapshot
     cmd = out.get("command")
     if isinstance(cmd, dict):
-        out["command"] = {"type": guest_scope.guest_event_type(cmd.get("type"))}
+        out["command"] = {"type": guest_scope.guest_event_type(cmd)}
     snap = out.get("snapshot")
     if isinstance(snap, dict):
         snap = dict(snap)
@@ -2215,11 +2215,15 @@ def share_daw_audio_path(
     )
 
 
-def _require_pending_preview_caps(token: str) -> tuple[Mapping[str, Any], ProjectWorkspace]:
+def _require_pending_preview_caps(
+    token: str, edit_id: str | None = None
+) -> tuple[Mapping[str, Any], ProjectWorkspace]:
     row, ws = require_share_cap(token, CAP_PLAY)
     if not has_capability(row.get("capabilities"), CAP_VIEW):
         raise CodedPermissionError("share does not allow view", code="share_capability_required")
     _sp.refuse_frozen_or_paused(row, ws, "Previewing live audio")
+    if edit_id is not None:
+        guest_scope.refuse_unseen_edit(ws.project, edit_id)
     return row, ws
 
 
@@ -2279,7 +2283,7 @@ def share_pending_preview_wav_cached(
     from podcast_mcp.services.document import PlayService
 
     kind = _normalize_pending_preview_mode(mode)
-    _, ws = _require_pending_preview_caps(token)
+    _, ws = _require_pending_preview_caps(token, edit_id)
     require_room_tone_pools(ws.project, wait_sec=0.0)
     return PlayService(ws).pending_preview_cached_wav(edit_id, mode=kind, pad_sec=pad_sec)
 
@@ -2299,7 +2303,7 @@ def share_pending_preview_wav(
     from podcast_mcp.services.document import PlayService
 
     kind = _normalize_pending_preview_mode(mode)
-    _, ws = _require_pending_preview_caps(token)
+    _, ws = _require_pending_preview_caps(token, edit_id)
     premix = premix_path(ws.project)
     if not premix.is_file():
         raise CodedFileNotFoundError("premix.wav not found", code="no_mix")
@@ -2325,7 +2329,7 @@ def share_pending_preview_span(
     from podcast_mcp.services.document import PlayService
 
     kind = _normalize_pending_preview_mode(mode)
-    _, ws = _require_pending_preview_caps(token)
+    _, ws = _require_pending_preview_caps(token, edit_id)
     return PlayService(ws).pending_preview_span(edit_id, wav, mode=kind, pad_sec=pad_sec)
 
 
@@ -2375,7 +2379,7 @@ def share_pending_preview_info(
     from podcast_mcp.edits.pending_preview import resolve_pending_preview
 
     kind = _normalize_pending_preview_mode(mode)
-    _, ws = _require_pending_preview_caps(token)
+    _, ws = _require_pending_preview_caps(token, edit_id)
     with operation(project_ref(ws.project)):
         window = resolve_pending_preview(ws.project, edit_id, pad_sec=pad_sec)
         wav = share_pending_preview_wav(token, edit_id=edit_id, mode=kind, pad_sec=pad_sec)
