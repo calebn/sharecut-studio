@@ -1,0 +1,132 @@
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from fractions import Fraction
+from itertools import pairwise
+from typing import NewType
+
+from podcast_mcp.engines.camera_frame import CameraSpan, HoleSpan, PictureSpan, hold_short_pieces
+from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.models import Shot
+from podcast_mcp.util.contracts import load_contract
+
+_CONSTANTS = load_contract("video-plan.json")["constants"]
+TICK_HZ: int = _CONSTANTS["tick_hz"]
+SOURCE_CHUNK_SEC: int = _CONSTANTS["source_chunk_sec"]
+
+Tick = NewType("Tick", int)
+Frame = NewType("Frame", int)
+
+
+@dataclass(frozen=True)
+class Source:
+    camera_id: str
+    media_id: str
+    s_in: Tick
+    step: Fraction
+
+
+@dataclass(frozen=True)
+class Slate:
+    camera_id: str | None
+
+
+@dataclass(frozen=True)
+class TimePiece:
+    t_in: Tick
+    t_out: Tick
+    f0: Frame
+    take: int
+    frames: int
+    shot: Shot | None
+    sources: tuple[Source | Slate, ...]
+
+
+def to_tick(seconds: float) -> Tick:
+    return Tick(round(Fraction(seconds) * TICK_HZ))
+
+
+def frame_floor(t: Tick, fps: Fraction) -> Frame:
+    return Frame(math.floor(t * fps / TICK_HZ))
+
+
+def frame_ceil(t: Tick, fps: Fraction) -> Frame:
+    return Frame(math.ceil(t * fps / TICK_HZ))
+
+
+def _chunk_edges(span: CameraSpan) -> list[float]:
+    if span.scale <= 0.0:
+        return []
+    lo = span.pts_at(span.timeline_start)
+    hi = span.pts_at(span.timeline_end)
+    first = math.floor(lo / SOURCE_CHUNK_SEC) + 1
+    last = math.ceil(hi / SOURCE_CHUNK_SEC)
+    return [
+        span.timeline_start + (k * SOURCE_CHUNK_SEC - span.pts_start) / span.scale
+        for k in range(first, last)
+    ]
+
+
+def _edges(lanes: Iterable[Sequence[CameraSpan | HoleSpan]]) -> set[float]:
+    points: set[float] = set()
+    for lane in lanes:
+        for span in lane:
+            points.update((span.timeline_start, span.timeline_end))
+            if isinstance(span, CameraSpan):
+                points.update(_chunk_edges(span))
+    return points
+
+
+def _source(
+    lane: Sequence[CameraSpan | HoleSpan], camera_id: str, lo: float, mid: float, fps: Fraction
+) -> Source | Slate:
+    span = next(s for s in lane if s.timeline_start <= mid < s.timeline_end)
+    if isinstance(span, HoleSpan):
+        return Slate(camera_id)
+    step = Fraction(span.scale).limit_denominator(10**6) * TICK_HZ / fps
+    return Source(camera_id, span.media_id, to_tick(span.pts_at(lo)), step)
+
+
+def _shot_at(shots: Sequence[Shot], t: float) -> Shot | None:
+    return next((s for s in shots if s.start <= t < s.end), None)
+
+
+def _picture_pieces(
+    timeline: SessionTimeline, pic: PictureSpan, shots: Sequence[Shot], fps: Fraction
+) -> list[tuple[float, float, Shot | None, tuple[Source | Slate, ...]]]:
+    cameras = [] if pic.camera_id is None else [pic.camera_id, *pic.also]
+    lanes = [
+        hold_short_pieces(timeline.camera_spans(cam, pic.start, pic.end), *fps.as_integer_ratio())
+        for cam in cameras
+    ]
+    points = {pic.start, pic.end, *_edges(lanes)}
+    points.update(p for s in shots for p in (s.start, s.end))
+    inside = sorted(p for p in points if pic.start <= p <= pic.end)
+    out = []
+    for lo, hi in pairwise(inside):
+        mid = (lo + hi) / 2.0
+        sources = tuple(
+            _source(lane, cam, lo, mid, fps) for lane, cam in zip(lanes, cameras, strict=True)
+        )
+        out.append((lo, hi, _shot_at(shots, mid), sources or (Slate(None),)))
+    return out
+
+
+def time_pieces(
+    timeline: SessionTimeline, shots: Sequence[Shot], fps: Fraction, end: Tick, frames: int
+) -> list[TimePiece]:
+    pieces: list[TimePiece] = []
+    for pic in timeline.picture_spans(0.0, end / TICK_HZ):
+        for lo, hi, shot, sources in _picture_pieces(timeline, pic, shots, fps):
+            t_in, t_out = to_tick(lo), to_tick(hi)
+            last = t_out >= end
+            f0 = frame_floor(t_in, fps)
+            f1 = frames if last else frame_floor(t_out, fps)
+            if f1 <= f0:
+                continue
+            nominal = math.floor((t_out - t_in) * fps / TICK_HZ + Fraction(1, 2))
+            frames_rendered = nominal + (2 if last else 1)
+            pieces.append(TimePiece(t_in, t_out, f0, f1 - f0, frames_rendered, shot, sources))
+    return pieces
