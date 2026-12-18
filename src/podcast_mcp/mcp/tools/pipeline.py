@@ -191,7 +191,7 @@ def set_envelope(
     points: JsonObjectList,
     expected_points: JsonObjectList | None = None,
 ) -> str:
-    """Propose (default) or set the volume automation envelope for a track.
+    """Propose a volume automation envelope for a track; the host approves it.
 
     Submits ``ProposeEnvelope`` to queue a reviewable pending proposal without mutating
     track envelopes; the host approves it in Studio's Review Queue.
@@ -224,7 +224,7 @@ def apply_ducking_tool(
     dry_run: bool = False,
     expected_plan_token: str | None = None,
 ) -> str:
-    """Duck music under speech: propose (default) or write volume keyframes while people speak.
+    """Duck music under speech: propose volume keyframes while people speak (dry_run previews).
 
     ``dry_run=true`` previews. Otherwise it submits ``ProposeDucking`` to queue a reviewable
     pending proposal without mutating track envelopes; the host approves it in Studio.
