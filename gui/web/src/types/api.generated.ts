@@ -1816,6 +1816,57 @@ export interface OfferKit {
   entries: Array<OfferEntry>;
 }
 
+export interface OpenH264EligibilityPayload {
+  target_os: string;
+  target_arch: string;
+  windows_edition?: string | null;
+  eligible: boolean;
+  recommended: boolean;
+  reason: string;
+  attribution_text: string;
+  license_url: string;
+  artifact_version?: string | null;
+  artifact_soname?: string | null;
+}
+
+export interface OpenH264MutationResponse {
+  status: OpenH264StatusResponse;
+  action: string;
+  downloaded_bytes: number;
+}
+
+export interface OpenH264StatePayload {
+  status: string;
+  user_acknowledged_cisco_notice: boolean;
+  installed_version?: string | null;
+  installed_soname?: string | null;
+  library_sha256?: string | null;
+  last_error?: string | null;
+}
+
+export interface OpenH264StatusResponse {
+  eligibility: OpenH264EligibilityPayload;
+  state: OpenH264StatePayload;
+  view: OpenH264ViewPayload;
+  video_ever_used: boolean;
+  video_gate_enabled: boolean;
+}
+
+export interface OpenH264ViewPayload {
+  visible: boolean;
+  eligible: boolean;
+  toggle_checked: boolean;
+  toggle_enabled: boolean;
+  requires_consent_ack: boolean;
+  attribution_text: string;
+  license_url: string;
+  status_badge: string;
+  detail_text: string;
+  can_uninstall: boolean;
+  encoder_profile: string;
+  max_resolution: string;
+}
+
 /** How ``track_id`` relates to ``peer_id``. */
 export interface PairTopologyWire {
   track_id: string;
@@ -3865,6 +3916,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/transcript/refine/status": TranscriptRefineStatusView;
   readonly "GET /api/transcript/vocabulary": TranscriptVocabularyResponse;
   readonly "GET /api/tunnel/status": TunnelStatusResponse;
+  readonly "GET /api/video/openh264/status": OpenH264StatusResponse;
   readonly "GET /api/waveform-snap": WaveformSnapWindow;
   readonly "GET /api/waveform/status": WaveformStatusResult;
   readonly "GET /auth/login": AuthLoginOptionsResponse;
@@ -3994,6 +4046,9 @@ export interface ApiRouteResponses {
   readonly "POST /api/transcript/refine/waive": TranscriptRefineWaiveResponse;
   readonly "POST /api/transcript/replacement-preview": TranscriptReplacementPreview;
   readonly "POST /api/transcript/word-timing-context": WordTimingContext;
+  readonly "POST /api/video/openh264/disable": OpenH264MutationResponse;
+  readonly "POST /api/video/openh264/enable": OpenH264MutationResponse;
+  readonly "POST /api/video/openh264/uninstall": OpenH264MutationResponse;
   readonly "POST /auth/agent-credential": AgentCredentialResponse;
   readonly "POST /auth/logout": AuthLogoutResponse;
   readonly "POST /auth/magic-link": AuthMagicLinkResponse;
