@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TypeVar
 
-from podcast_mcp.edits import comment_remap
+from podcast_mcp.edits import interval_remap
 from podcast_mcp.models import EpisodeProject, Overlay, Program, Shot
 
 _EPS = 1e-9
@@ -54,7 +54,7 @@ def _apply(
 
 def remap_program_for_cut(program: Program, cut_start: float, cut_end: float) -> ProgramRemap:
     def place(item: Shot | Overlay) -> _Place:
-        moved = comment_remap.remap_interval_for_cut(item.start, item.end, cut_start, cut_end)
+        moved = interval_remap.remap_interval_for_cut(item.start, item.end, cut_start, cut_end)
         return None if moved is None else (moved.start, moved.end)
 
     return _apply(program, place)
@@ -66,8 +66,8 @@ def _extends_earlier(shot: Shot, shots: list[Shot], at: float) -> bool:
 
 def shift_program_for_insert(program: Program, at: float, duration: float) -> ProgramRemap:
     def shifted(item: Shot | Overlay) -> tuple[float, float | None]:
-        start = comment_remap.start_after_insert(item.start, at, duration)
-        return start, comment_remap.end_after_insert(item.start, item.end, at, duration)
+        start = interval_remap.start_after_insert(item.start, at, duration)
+        return start, interval_remap.end_after_insert(item.start, item.end, at, duration)
 
     def shot_place(shot: Shot) -> _Place:
         start, end = shifted(shot)
@@ -82,7 +82,7 @@ def remap_program_for_replace(
     program: Program, from_sec: float, to_sec: float, new_length: float
 ) -> ProgramRemap:
     def place(item: Shot | Overlay) -> _Place:
-        moved = comment_remap.remap_interval_for_replace(
+        moved = interval_remap.remap_interval_for_replace(
             item.start, item.end, from_sec, to_sec, new_length
         )
         return moved.start, moved.end

@@ -12,9 +12,9 @@ from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app as cli_app
 from podcast_mcp.edits.audio_check_override import OVERRIDE_PARAM, audio_check_override
-from podcast_mcp.edits.comment_remap import remap_interval_for_replace
 from podcast_mcp.edits.comments import add_comment, comments_for_view, list_comments
 from podcast_mcp.edits.insert_anchor import capture_range_anchors
+from podcast_mcp.edits.interval_remap import remap_interval_for_replace
 from podcast_mcp.edits.record_placement import upsert_source
 from podcast_mcp.edits.ripple import (
     RippleRemoval,

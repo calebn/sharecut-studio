@@ -14,11 +14,8 @@ from dataclasses import dataclass, field
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.comment_anchors import sync_comment_anchors
-from podcast_mcp.edits.comment_remap import (
-    chapter_fates_for_cut,
-    remap_interval_for_cut,
-    shift_review_anchors_for_insert,
-)
+from podcast_mcp.edits.comment_remap import chapter_fates_for_cut, shift_review_anchors_for_insert
+from podcast_mcp.edits.interval_remap import remap_interval_for_cut
 from podcast_mcp.edits.ripple import ripple_insert_clips, ripple_track_ids
 from podcast_mcp.engines.clips_ops import (
     clips_for_track,

@@ -144,7 +144,7 @@ captions and outputs. The new types go in `models/video.py`.
 
 Program shots and overlays are spans of timeline time. Every ripple remaps them
 through a new `edits/program_remap.py`, built like `remap_interval_for_cut` in
-`src/podcast_mcp/edits/comment_remap.py`. A `program` row in
+`src/podcast_mcp/edits/interval_remap.py`. A `program` row in
 `contracts/ripple-scope.json` gets a Vitest twin.
 
 `TrackRole` is a schema enum with many importers, and a track that holds no
