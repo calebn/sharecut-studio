@@ -18,10 +18,15 @@ from podcast_mcp.services.record.upload import (
 from podcast_mcp.services.record.video_upload_caps import (
     VIDEO_PART_BYTES,
     VIDEO_PRESIGN_TTL_S,
+    check_video_declared,
     check_video_segment,
     video_part_count,
 )
-from podcast_mcp.util.object_store import ObjectStoreClient, PartChecksumMode
+from podcast_mcp.util.object_store import (
+    MultipartUploadGoneError,
+    ObjectStoreClient,
+    PartChecksumMode,
+)
 
 DIRECT_UPLOAD_PRESIGN_TTL_S = 600
 _VALID_KINDS = frozenset({UPLOAD_KIND_KEEPER, UPLOAD_KIND_ROOM_TONE})
@@ -163,14 +168,27 @@ def plan_video_multipart(
     sha256: str,
 ) -> VideoMultipartPlan:
     key = video_segment_object_key(session_id, participant_id, take_index, segment_index, sha256)
+    check_video_declared(declared_bytes)
     mode = client.probe_part_checksum_mode()
     count = video_part_count(declared_bytes)
+    prefix = video_session_prefix(session_id)
     for ref in client.list_multipart_uploads(key):
-        if ref.object_key == key:
-            return VideoMultipartPlan(
-                key, ref.upload_id, VIDEO_PART_BYTES, count, mode, VIDEO_PRESIGN_TTL_S, True
-            )
-    pending = client.pending_multipart_bytes(video_session_prefix(session_id))
+        if ref.object_key != key:
+            continue
+        try:
+            own = sum(part.size for part in client.list_parts(key, ref.upload_id))
+        except MultipartUploadGoneError:
+            continue
+        check_video_segment(
+            declared_bytes,
+            pending_bytes=client.pending_multipart_bytes(prefix),
+            projected_bytes=projected_bytes,
+            own_bytes=own,
+        )
+        return VideoMultipartPlan(
+            key, ref.upload_id, VIDEO_PART_BYTES, count, mode, VIDEO_PRESIGN_TTL_S, True
+        )
+    pending = client.pending_multipart_bytes(prefix)
     check_video_segment(declared_bytes, pending_bytes=pending, projected_bytes=projected_bytes)
     upload_id = client.create_multipart(key, content_type="video/mp4", checksum=mode)
     return VideoMultipartPlan(

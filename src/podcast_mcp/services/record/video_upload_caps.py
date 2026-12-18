@@ -25,14 +25,22 @@ def video_part_count(declared_bytes: int) -> int:
     return max(1, -(-declared // VIDEO_PART_BYTES))
 
 
-def check_video_segment(declared_bytes: int, *, pending_bytes: int, projected_bytes: int) -> None:
+def check_video_declared(declared_bytes: int) -> int:
     declared = _byte_count(declared_bytes, name="declared_bytes")
-    pending = _byte_count(pending_bytes, name="pending_bytes")
     if declared == 0:
         raise RecordUploadError("invalid declared_bytes")
-    if declared > VIDEO_SEGMENT_MAX_BYTES:
+    if declared > VIDEO_SEGMENT_MAX_BYTES or video_part_count(declared) > VIDEO_MAX_PARTS:
         raise RecordUploadError("video segment too large")
-    if pending + declared > video_pending_quota(projected_bytes):
+    return declared
+
+
+def check_video_segment(
+    declared_bytes: int, *, pending_bytes: int, projected_bytes: int, own_bytes: int = 0
+) -> None:
+    declared = check_video_declared(declared_bytes)
+    pending = _byte_count(pending_bytes, name="pending_bytes")
+    own = _byte_count(own_bytes, name="own_bytes")
+    if max(0, pending - own) + declared > video_pending_quota(projected_bytes):
         raise RecordUploadError("pending upload quota exceeded")
 
 
@@ -42,6 +50,7 @@ __all__ = [
     "VIDEO_PENDING_QUOTA_FACTOR",
     "VIDEO_PRESIGN_TTL_S",
     "VIDEO_SEGMENT_MAX_BYTES",
+    "check_video_declared",
     "check_video_segment",
     "video_part_count",
     "video_pending_quota",
