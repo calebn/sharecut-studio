@@ -65,6 +65,7 @@ from podcast_mcp.models.project_format import (
     write_json_chunks_atomic,
 )
 from podcast_mcp.models.review_mix import ReviewMixVersion as ReviewMixVersion
+from podcast_mcp.models.source_clipping import SourceClippingRegion
 from podcast_mcp.models.storage import ProjectStorage, omit_absent_storage
 from podcast_mcp.models.words_revision import (
     bump_words_revision,
@@ -1097,19 +1098,6 @@ class ProjectMeta(BaseModel):
     schema_id: str = "podcast-mcp/episode/2"
     ingest_alignment: dict[str, SpeakerIngestAlignment] | None = None
     analysis_reads_first_audio_stream: bool = False
-
-
-class SourceClippingRegion(BaseModel):
-    """Encoder-detected sample-peak clipping span in source seconds (recording sessions)."""
-
-    start_s: float = Field(ge=0, allow_inf_nan=False)
-    end_s: float = Field(gt=0, allow_inf_nan=False)
-
-    @model_validator(mode="after")
-    def _end_after_start(self) -> SourceClippingRegion:
-        if self.end_s <= self.start_s:
-            raise ValueError("end_s must be greater than start_s")
-        return self
 
 
 class SourceRecording(BaseModel):

@@ -78,7 +78,6 @@ from podcast_mcp.models.episode import (
     SocialClipCandidate,
     SocialSection,
     SoundActionRecord,
-    SourceClippingRegion,
     SourceEdge,
     SourceRecording,
     SpeakerIngestAlignment,
@@ -121,6 +120,7 @@ from podcast_mcp.models.pending_ops import (
     EnvelopePoint,
     EnvelopeProposal,
 )
+from podcast_mcp.models.source_clipping import SourceClippingRegion
 
 __all__ = [
     "CLIP_GAIN_MAX_DB",
