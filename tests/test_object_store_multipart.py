@@ -22,8 +22,10 @@ from podcast_mcp.util.object_store import (
     MultipartPart,
     MultipartPartSizeError,
     MultipartUploadGoneError,
+    ObjectChangedError,
     ObjectStoreClient,
     PartChecksumMode,
+    RangeReadError,
     part_checksum_b64,
     upload_part_headers,
 )
@@ -450,3 +452,44 @@ def test_two_hour_4k_set_with_three_drops_lands_complete() -> None:
             upload_with_resume(client, key, seed, total, "sha256")
             assert server.objects[key].size == total
             assert server.objects[key].sha256_hex == synthetic_sha256(seed, total)
+
+
+def test_head_object_reports_size_and_etag_or_none(s3: FakeS3Server) -> None:
+    client = client_for(s3)
+    obj = s3.add_generated_object(KEY, 1234, "head")
+    head = client.head_object(KEY)
+    assert head is not None
+    assert head.size == 1234
+    assert head.etag.strip('"') == obj.etag
+    assert client.head_object("rec-uploads/none") is None
+
+
+def test_get_range_fills_the_buffer_and_pins_the_etag(s3: FakeS3Server) -> None:
+    client = client_for(s3)
+    s3.add_generated_object(KEY, 5 * MIB, "range")
+    head = client.head_object(KEY)
+    assert head is not None
+    buffer = bytearray(2 * MIB)
+    got = client.get_range(KEY, MIB, 2 * MIB + 99, if_match=head.etag, into=memoryview(buffer))
+    assert got.length == MIB + 100
+    assert got.total == 5 * MIB
+    assert got.etag == head.etag
+    assert bytes(buffer[: got.length]) == synthetic_bytes("range", MIB, MIB + 100)
+    with pytest.raises(ObjectChangedError):
+        client.get_range(KEY, 0, 9, if_match='"stale"', into=memoryview(buffer))
+    with pytest.raises(ValueError):
+        client.get_range(KEY, 0, 3 * MIB, if_match=head.etag, into=memoryview(buffer))
+    with pytest.raises(FileNotFoundError):
+        client.get_range("rec-uploads/none", 0, 9, if_match=head.etag, into=memoryview(buffer))
+
+
+def test_get_range_reports_a_dropped_body_as_retryable(s3: FakeS3Server) -> None:
+    client = client_for(s3)
+    s3.add_generated_object(KEY, 3 * MIB, "drop")
+    head = client.head_object(KEY)
+    assert head is not None
+    s3.inject(method="GET", path_contains=KEY, kind="drop", after_bytes=MIB)
+    with pytest.raises(RangeReadError):
+        client.get_range(
+            KEY, 0, 2 * MIB - 1, if_match=head.etag, into=memoryview(bytearray(2 * MIB))
+        )

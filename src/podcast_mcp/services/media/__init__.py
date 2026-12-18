@@ -109,6 +109,16 @@ if TYPE_CHECKING:
         SpeakerService,
         coerce_enrollment,
     )
+    from podcast_mcp.services.media.streamed_download import (
+        DownloadCancelled,
+        DownloadHashMismatch,
+        DownloadObjectChanged,
+        DownloadObjectRejected,
+        DownloadPaused,
+        DownloadRangeFailed,
+        DownloadResult,
+        download_object_to_file,
+    )
     from podcast_mcp.services.media.transcript_precorrect import (
         TranscriptContextBusyError,
         TranscriptPrecorrectService,
@@ -143,6 +153,13 @@ __all__ = [
     "BucketCorsResult",
     "BucketLifecycleResult",
     "BucketSetupError",
+    "DownloadCancelled",
+    "DownloadHashMismatch",
+    "DownloadObjectChanged",
+    "DownloadObjectRejected",
+    "DownloadPaused",
+    "DownloadRangeFailed",
+    "DownloadResult",
     "GeneratingWaveformEntry",
     "IngestService",
     "PublishedStagedMedia",
@@ -179,6 +196,7 @@ __all__ = [
     "daw_format_blocker",
     "delete_all_proxies_if_unused",
     "delete_object_store_object_if_unused",
+    "download_object_to_file",
     "ensure_and_upload_all_proxies",
     "ensure_audio_in_workspace",
     "ensure_proxy_manifest",
@@ -321,6 +339,14 @@ _MODULE_BY_NAME = {
     "schedule_stem_waveforms": "waveform",
     "live_key": "waveform",
     "media_index": "waveform",
+    "DownloadCancelled": "streamed_download",
+    "DownloadHashMismatch": "streamed_download",
+    "DownloadObjectChanged": "streamed_download",
+    "DownloadObjectRejected": "streamed_download",
+    "DownloadPaused": "streamed_download",
+    "DownloadRangeFailed": "streamed_download",
+    "DownloadResult": "streamed_download",
+    "download_object_to_file": "streamed_download",
 }
 
 
