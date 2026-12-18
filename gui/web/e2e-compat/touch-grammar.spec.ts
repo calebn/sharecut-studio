@@ -716,6 +716,13 @@ async function measureCreateMenu(
       const view = scroller.getBoundingClientRect();
       const before = scroller.scrollLeft;
       scroller.scrollLeft += gapX - (view.left + scroller.clientWidth - 20);
+      const pill = document
+        .querySelector(".timeline-follow-pill")
+        ?.getBoundingClientRect();
+      const edge = gapX - (scroller.scrollLeft - before);
+      if (pill && edge > pill.left - 12) {
+        scroller.scrollLeft += edge - (pill.left - 12);
+      }
       return gapX - (scroller.scrollLeft - before);
     }, x);
   }

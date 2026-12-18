@@ -67,6 +67,12 @@ html[data-frame-short] .edit-workspace--stacked .edit-timeline-col {
   min-block-size: min(var(--stage-stacked-lanes-min), 100%);
 }
 
+html[data-frame-short]
+  .edit-workspace--stacked.edit-workspace--script-hidden
+  .edit-timeline-col {
+  flex-grow: 1;
+}
+
 html[data-frame-short] .edit-workspace--stacked .edit-script {
   flex: 1 1 0;
   min-block-size: var(--stage-stacked-script-folded-min);
