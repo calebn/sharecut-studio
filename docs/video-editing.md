@@ -2,10 +2,10 @@
 
 This page holds the decisions that govern video editing in ShareCut Studio. The
 video editing epic ([#6026](https://github.com/calebn/sharecut-studio/issues/6026))
-builds the feature in slices. Today only the `PODCAST_VIDEO` gate exists. Every
-other section is an accepted decision that a later slice builds, and it says
-"Planned, built by later slices". A slice that builds a rule updates its section
-and names the test that proves it.
+builds the feature in slices. Today only the `PODCAST_VIDEO` gate is built.
+Every other section is an accepted decision that later slices build. Read it as
+"Planned, built by later slices" unless the section says what is built. A slice
+that builds a rule updates its section and names the test that proves it.
 
 The aim is that you edit the words and the picture follows. The show picks its
 camera angles itself, 4K works end to end, and the recording each person makes
@@ -33,6 +33,19 @@ decision below:
 - **Director.** The logic that picks the camera for each shot.
 - **Seam.** A place where an edit joins two parts of a source, so the offset
   between timeline and source changes there.
+- **Wide.** A camera that shows everyone at once. It follows one dialogue track
+  like any other camera.
+- **Seam cover.** The director shows another angle over a seam, so the hard cut
+  is not seen.
+- **Rung.** One step of capture quality, a resolution and frame rate such as
+  4K30 or 1080p30.
+- **Pressure ladder.** The keeper's rules for stepping down one rung during a
+  take when the encode queue, dropped frames, heat, battery or storage get
+  worse. Video turns off before audio is at risk.
+- **Script cut.** An edit made by cutting words in the Script. It ripples every
+  track.
+- **Direct the show card.** A one-time card shown when a second camera appears.
+  It offers to run the director.
 - **Keeper.** The full-quality recording each person makes on their own device
   ([recording-session.md § Keeper file spec](recording-session.md#keeper-file-spec)).
 
@@ -46,8 +59,8 @@ status: accepted
 date: 2026-12-18
 decided-by: calebn
 evidence:
-- #6027 Caleb's go on the video plan, 2026-12-18
-- #6026 video editing epic: done when the release check passes and PODCAST_VIDEO defaults on
+- #6027 and #6026, the video editing epic (owner go, 2026-12-18)
+- #6026: done when the release check passes and PODCAST_VIDEO defaults on
 enforced-by:
 - tests/test_video_gate.py::test_video_is_off_when_unset
 - tests/test_video_gate.py::test_the_host_payload_reports_video_on_when_the_host_turns_it_on
@@ -58,7 +71,8 @@ enforced-by:
 and read by `video_enabled()` in `src/podcast_mcp/util/video_gate.py`. It is on
 for `1`, `true`, `yes` or `on` in any case, and off when it is unset, blank or
 any other value. `GET /api/bootstrap/status` reports it as `host.video`, and the
-web app reads it as `useModels().video`. No video control exists yet. Each later
+web app reads it as `useModels().video`. `host.video` and `useModels().video` are plumbing only today. No screen
+reads it yet, and the first slice that adds a video control reads it. Each later
 slice hides its video controls while `host.video` is false. The gate defaults on
 when the release check for video passes.
 
@@ -70,7 +84,7 @@ Planned, built by later slices: a `video` record capability joins
 
 ## Audio-only projects show no video UI
 
-Planned, built by later slices. Video UI is derived from the project, never
+Video UI is derived from the project, never
 from a setting. Video controls exist only when the project has a camera
 (`timeline.cameras` is not empty) or the host turned on **Record video** for the
 session. With `PODCAST_VIDEO` on, an audio-only project looks and behaves as it
@@ -108,14 +122,12 @@ status: accepted
 date: 2026-12-18
 decided-by: calebn
 evidence:
-- #6027 Caleb's go on the video plan, 2026-12-18
-- #6026 video editing epic
-- Review finding: a new TrackRole value would break the code that reads roles, and Track.media is shaped for audio
+- #6027 and #6026, the video editing epic (owner go, 2026-12-18)
 enforced-by:
 - docs-sync: decision-video
 -->
 
-Planned, built by later slices. Cameras live in `timeline.cameras[]`, not in
+Cameras live in `timeline.cameras[]`, not in
 `TrackRole`. A `Camera` has `id`, `label`, `follows_track_id`, `media` (a list
 of `CameraMedia`) and `framing_default`. A camera holds no clips. The picture
 at time `t` comes from `SessionTimeline.camera_frame_at(project, camera, t)`,
@@ -139,14 +151,12 @@ status: accepted
 date: 2026-12-18
 decided-by: calebn
 evidence:
-- #6027 Caleb's go on the video plan, 2026-12-18
-- #6026 video editing epic
-- Review finding: the plan left the picture over a hole or pad undefined
+- #6027 and #6026, the video editing epic (owner go, 2026-12-18)
 enforced-by:
 - docs-sync: decision-video
 -->
 
-Planned, built by later slices. The first rule that matches decides the
+The first rule that matches decides the
 picture:
 
 1. A muted track, a mute region, a gap-mode punch, or a room-tone pad with equal
@@ -171,20 +181,17 @@ status: accepted
 date: 2026-12-18
 decided-by: calebn
 evidence:
-- #6027 Caleb's go on the video plan, 2026-12-18
-- #6026 video editing epic
+- #6027 and #6026, the video editing epic (owner go, 2026-12-18)
 enforced-by:
 - docs-sync: decision-video
 -->
 
-Planned, built by later slices. Edits keep audio sample precision, and video
+Edits keep audio sample precision, and video
 never snaps a cut to a frame. Output frame n shows the source frame with the
 largest PTS at or before the mapped time. A piece shorter than 2 frames holds
 the previous frame. Output has a constant frame rate, snapped from the dominant
 camera. Variable-frame-rate sources need no special case, because sampling reads
 PTS, not frame numbers.
-
-Audio owns time. Snapping a cut to a video frame would move the audio cut.
 
 ### Decision: Sync is measured, and the director skips an Unsynced camera
 
@@ -194,14 +201,12 @@ status: accepted
 date: 2026-12-18
 decided-by: calebn
 evidence:
-- #6027 Caleb's go on the video plan, 2026-12-18
-- #6026 video editing epic
-- Review findings: one offset per camera cannot map a wide to several sources, and a camera with no audio cannot sync from audio
+- #6027 and #6026, the video editing epic (owner go, 2026-12-18)
 enforced-by:
 - docs-sync: decision-video
 -->
 
-Planned, built by later slices. Sync is stored for each pair of camera media
+Sync is stored for each pair of camera media
 and lead audio source, many to many:
 `CameraSync{media_id, lead_source_id, offset_sec, drift_ppm, steps, lip_offset_ms, method, confidence}`.
 `method` is `ledger`, `audio`, `clap`, `timecode` or `manual`, tried in that
@@ -225,14 +230,13 @@ status: accepted
 date: 2026-12-18
 decided-by: calebn
 evidence:
-- #6027 Caleb's go on the video plan, 2026-12-18
-- #6026 video editing epic
-- Review findings: OpenH264 cannot encode the High presets, iOS has no VideoToolbox in its FFmpeg build, and 4K at 50 or 60 fps needs level 5.2
+- #6027 and #6026, the video editing epic (owner go, 2026-12-18)
+- OpenH264 presets are Constrained Baseline until a spike confirms High; the iOS FFmpeg build has no VideoToolbox; 4K at 50 or 60 fps needs level 5.2
 enforced-by:
 - docs-sync: decision-video
 -->
 
-Planned, built by later slices. Export uses the first encoder available on this
+Export uses the first encoder available on this
 ladder:
 
 1. VideoToolbox on macOS and iOS. The iOS build adds `--enable-videotoolbox` to
@@ -255,7 +259,7 @@ The H.264 level follows the rate:
 | --- | --- | --- |
 | 4K at 30 fps or less | 5.1 | `avc1.640033` |
 | 4K at 50 or 60 fps | 5.2 | `avc1.640034` |
-| 1080p60 | 4.2 | |
+| 1080p60 | 4.2 | `avc1.64002a` |
 
 ### Decision: 4K is accepted everywhere and used where it is measured to hold
 
@@ -265,14 +269,12 @@ status: accepted
 date: 2026-12-18
 decided-by: calebn
 evidence:
-- #6027 Caleb's go on the video plan, 2026-12-18: "we need 4k support"
-- #6026 video editing epic
-- Review findings: a configuration check does not prove hardware encoding, and a 10 s probe cannot see heat
+- #6027 and #6026, the video editing epic (owner go, 2026-12-18): "we need 4k support"
 enforced-by:
 - docs-sync: decision-video
 -->
 
-Planned, built by later slices. 4K is accepted everywhere, with no flag. It is
+4K is accepted everywhere, with no flag. It is
 the default wherever the hardware and network are measured to sustain it. Two
 stages have gates that step down on their own and label the result: capture,
 and export on a phone.
@@ -282,7 +284,7 @@ and export on a phone.
 | Import | 3840x2160 and 4096x2160 at 24 to 60 fps: H.264, HEVC 8 and 10 bit, ProRes 422, 422 HQ and 4444, HLG, PQ, and the Dolby Vision base layer. ProRes RAW and BRAW are refused with a reason. |
 | Preview | Proxies only, 960x540 H.264 at 2 Mbps. Playback never decodes 4K in the web view. On pause, a full-resolution still from the original replaces the proxy frame. |
 | Capture, desktop browser | 4K30 when the camera delivers 3840x2160 or more, a 10 s measured encode holds 29 fps or more with a queue of 5 frames or fewer, the storage check passes, and the projected backlog after Stop is 30 min or less at the paced uplink. Otherwise 1080p30. The label says "measured", never "hardware". |
-| Capture, phone browser | 1080p30. 4K only when the host forces it and the probe passes. |
+| Capture, phone browser | 1080p30. 4K only when the host forces it (a host setting on the session, planned) and the probe passes. |
 | Capture, native app | 4K30 HEVC where the device supports it, else 1080p. |
 | Export | Match source: 4K when the dominant camera has 2160 lines or more. A phone renders 4K only when `os_proc_available_memory` reports 1.2 GB or more. Otherwise the host renders it. |
 | Shares and review | Proxies only: 540p, or 360p over a tunnel. Originals leave only through Collect media or a host "Send original" link. |
@@ -300,14 +302,12 @@ status: accepted
 date: 2026-12-18
 decided-by: calebn
 evidence:
-- #6027 Caleb's go on the video plan, 2026-12-18
-- #6026 video editing epic
-- Review findings: a director derived at read time reshuffles reviewed shots, and pending proposals do not scale
+- #6027 and #6026, the video editing epic (owner go, 2026-12-18)
 enforced-by:
 - docs-sync: decision-video
 -->
 
-Planned, built by later slices. The director's output is stored as
+The director's output is stored as
 `program.shots`, and each shot is auto or pinned. A Script cut ripples
 everything. The director then re-cuts only the window around the change, the
 seam plus and minus 12 s, and applies it in the same undo step as the cut.
@@ -338,14 +338,13 @@ status: accepted
 date: 2026-12-18
 decided-by: calebn
 evidence:
-- #6027 Caleb's go on the video plan, 2026-12-18: "find really robust ways to handle local recording and large files"
-- #6026 video editing epic
-- Review finding: MediaStreamTrackProcessor is missing before Safari 18, which includes iOS 17
+- #6027 and #6026, the video editing epic (owner go, 2026-12-18): "find really robust ways to handle local recording and large files"
+- iOS 17 Safari has no `MediaStreamTrackProcessor` in a worker
 enforced-by:
 - docs-sync: decision-video
 -->
 
-Planned, built by later slices. Each device records video with the first tier
+Each device records video with the first tier
 it supports:
 
 | Tier | Detected when | Path | Highest rung | Loss in a crash |
@@ -355,8 +354,12 @@ it supports:
 | K3 MediaRecorder | MediaRecorder with an MP4 and H.264 type, and no K2 | 2 s chunks through the same writer, with the badge "Reduced recovery" | 1080p | 4 s or less |
 | K4 none | None of the above, or the camera is denied | Audio only, with a reason | none | none |
 
-There is no tier that copies frames through a canvas, because at 4K that copy is
-jittery and costly on phones. The audio for sync is inside the video file.
+K2 needs both `MediaStreamTrackProcessor` in a dedicated worker and
+`VideoEncoder`. A device with only one of them uses K3 or K4. iOS 17 Safari has
+no `MediaStreamTrackProcessor` in a worker. Safari 18 and later on macOS and iOS
+may have it, and the spikes confirm it for each engine.
+
+There is no tier that copies frames through a canvas. The audio for sync is inside the video file.
 Audio capture and audio upload are never delayed by video: they use a strict
 priority queue and a 700 MB storage reserve. Video steps down a rung before it
 stops, and every step is visible to the guest and the host.
@@ -369,14 +372,12 @@ status: accepted
 date: 2026-12-18
 decided-by: calebn
 evidence:
-- #6027 Caleb's go on the video plan, 2026-12-18
-- #6026 video editing epic
-- Review finding: a remux per take breaks the rung ladder and the per-segment reclaim
+- #6027 and #6026, the video editing epic (owner go, 2026-12-18)
 enforced-by:
 - docs-sync: decision-video
 -->
 
-Planned, built by later slices. A video keeper writes 2 s fragments and starts a
+A video keeper writes 2 s fragments and starts a
 new segment every 5 min, and also on a rung change, a pause or a rejoin. Each
 segment is a playable fMP4 file on its own. It lands as one `CameraMedia` with
 its own `CameraSync` rows. Nothing is remuxed per take, so a rung change in the
@@ -393,9 +394,7 @@ status: accepted
 date: 2026-12-18
 decided-by: calebn
 evidence:
-- #6027 Caleb's go on the video plan, 2026-12-18: the rule is kept, not superseded
-- #6026 video editing epic
-- Review finding: a peer to peer path for video would break the rule unless it refuses relay pairs
+- #6027 and #6026, the video editing epic (owner go, 2026-12-18): the rule is kept, not superseded
 enforced-by:
 - docs-sync: decision-video
 -->
@@ -413,5 +412,5 @@ the first path that works.
    "Uploads when the host is online".
 
 A video keeper never uses the relay body path. The TURN sizing in
-recording-session.md assumes 48 kbps Opus monitor audio. A 4K keeper at
-35 Mbps is about 700 times that.
+recording-session.md assumes 48 kbps Opus monitor audio. A 4K keeper
+targets 35 Mbps, many times that (target figure to be confirmed by the spikes).
