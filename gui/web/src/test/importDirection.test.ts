@@ -66,8 +66,8 @@ const LAYER_TABLE: readonly {
   },
   {
     layer: "services",
-    entries: ["services", "sync", "audio", "waveform", "ingest"],
-    why: "Non-UI orchestration over api and state: the command queue, socket sync, playback and metering engines, waveform caches and rasterising, file ingest.",
+    entries: ["services", "sync", "audio", "waveform", "ingest", "video"],
+    why: "Non-UI orchestration over api and state: the command queue, socket sync, playback and metering engines, waveform caches and rasterising, file ingest, and video monitor/calibration planning.",
   },
   {
     layer: "commands/edit",
