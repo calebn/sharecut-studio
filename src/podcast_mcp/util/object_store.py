@@ -41,6 +41,27 @@ class MultipartPartSizeError(ValueError):
     """Raised when parts break the fixed-size rule or do not add up to the declared size."""
 
 
+class ObjectChangedError(RuntimeError):
+    """Raised when an object's ETag no longer matches the one a ranged read was pinned to."""
+
+
+class RangeReadError(RuntimeError):
+    """Raised when a ranged read dropped, came up short or hit a server error; safe to retry."""
+
+
+@dataclass(frozen=True)
+class ObjectHead:
+    size: int
+    etag: str
+
+
+@dataclass(frozen=True)
+class ObjectRange:
+    length: int
+    etag: str
+    total: int
+
+
 @dataclass(frozen=True)
 class MultipartPart:
     part_number: int
@@ -212,6 +233,61 @@ class ObjectStoreClient:
                 return None
             raise
         return int(resp["ContentLength"])
+
+    def head_object(self, object_key: str) -> ObjectHead | None:
+        """Size and ETag of ``object_key``, or ``None`` if absent."""
+        try:
+            resp = self._client.head_object(Bucket=self._cfg.bucket, Key=object_key)
+        except Exception as exc:
+            if _is_missing_key_error(exc):
+                return None
+            raise
+        return ObjectHead(int(resp["ContentLength"]), str(resp.get("ETag") or ""))
+
+    def get_range(
+        self, object_key: str, start: int, end: int, *, if_match: str, into: memoryview
+    ) -> ObjectRange:
+        """Read bytes ``start..end`` (inclusive) straight into ``into``, pinned to ``if_match``."""
+        want = end - start + 1
+        if start < 0 or want <= 0 or want > len(into):
+            raise ValueError("range does not fit the buffer")
+        try:
+            resp = self._client.get_object(
+                Bucket=self._cfg.bucket,
+                Key=object_key,
+                Range=f"bytes={start}-{end}",
+                IfMatch=if_match,
+            )
+        except Exception as exc:
+            if _error_code(exc) == "PreconditionFailed" or _http_status(exc) == 412:
+                raise ObjectChangedError(object_key) from exc
+            if _is_missing_key_error(exc):
+                raise FileNotFoundError(f"object not found: {object_key}") from exc
+            if _is_transient(exc):
+                raise RangeReadError(type(exc).__name__) from exc
+            raise
+        body = resp["Body"]
+        got = 0
+        try:
+            for chunk in body.iter_chunks(chunk_size=1024 * 1024):
+                if got + len(chunk) > want:
+                    raise RangeReadError("the store sent more than the range asked for")
+                into[got : got + len(chunk)] = chunk
+                got += len(chunk)
+        except RangeReadError:
+            raise
+        except Exception as exc:
+            if _is_transient(exc):
+                raise RangeReadError(type(exc).__name__) from exc
+            raise
+        finally:
+            close = getattr(body, "close", None)
+            if callable(close):
+                close()
+        if got != want:
+            raise RangeReadError(f"short read: {got} of {want} bytes")
+        total = str(resp.get("ContentRange") or "").rpartition("/")[2]
+        return ObjectRange(got, str(resp.get("ETag") or ""), int(total) if total.isdigit() else -1)
 
     def download_bytes(self, object_key: str, *, max_bytes: int) -> bytes:
         """Download ``object_key`` enforcing ``max_bytes`` before and during streaming.
@@ -449,6 +525,22 @@ def _error_code(exc: BaseException) -> str:
     return ""
 
 
+def _http_status(exc: BaseException) -> int:
+    response = getattr(exc, "response", None)
+    meta = response.get("ResponseMetadata") if isinstance(response, dict) else None
+    status = meta.get("HTTPStatusCode") if isinstance(meta, dict) else None
+    return int(status) if isinstance(status, int) else 0
+
+
+def _is_transient(exc: BaseException) -> bool:
+    from botocore.exceptions import BotoCoreError
+    from urllib3.exceptions import HTTPError
+
+    if isinstance(exc, (BotoCoreError, HTTPError, OSError)):
+        return True
+    return _http_status(exc) >= 500
+
+
 def _validated_parts(parts: list[MultipartPart], expected_size: int | None) -> list[MultipartPart]:
     ordered = sorted(parts, key=lambda p: p.part_number)
     if not ordered:
@@ -511,11 +603,15 @@ __all__ = [
     "MultipartPartSizeError",
     "MultipartUploadGoneError",
     "MultipartUploadRef",
+    "ObjectChangedError",
+    "ObjectHead",
+    "ObjectRange",
     "ObjectStoreClient",
     "ObjectStoreClientInput",
     "ObjectStoreConfig",
     "ObjectTooLargeError",
     "PartChecksumMode",
+    "RangeReadError",
     "load_object_store_config",
     "part_checksum_b64",
     "resolve_object_store_client",
