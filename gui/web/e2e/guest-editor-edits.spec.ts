@@ -12,7 +12,7 @@ import { postDocumentCommand } from "./documentCommand";
 import { expectFeedback } from "./feedback";
 import { withSharedProject } from "./guestLink";
 import { openGuestShare } from "./shareNavigation";
-import { deliverPage, goToStage } from "./stageNav";
+import { deliverPage, goToStage, showReadiness } from "./stageNav";
 import { selectWord } from "./transcriptEdit";
 
 /**
@@ -274,6 +274,7 @@ test("an Editor's phone Player shows the host's cut total and Deliver keeps the 
       );
 
       await goToStage(guest!, "deliver");
+      await showReadiness(guest!);
       const checks = deliverPage(guest!).getByRole("region", {
         name: /thing.* left|Ready to export/,
       });
