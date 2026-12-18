@@ -1312,6 +1312,19 @@
       }
     },
     {
+      "id": "decision-video",
+      "when": "Decision: video editing (cameras, picture rule, sync, encoders, 4K, director, keepers, landing, the `PODCAST_VIDEO` gate)",
+      "update": "The decision blocks in `docs/video-editing.md`; a waiver names the decision it keeps",
+      "docs": [
+        "docs/video-editing.md"
+      ],
+      "advisory": {
+        "include": [
+          "src/podcast_mcp/util/video_gate.py"
+        ]
+      }
+    },
+    {
       "id": "host-platform",
       "when": "Host platform (a platform check, a default data path, a `HostPlatform` row or field, or a fail-closed seam for a host that lacks a capability)",
       "update": "`docs/architecture.md` § Host platform, `docs/persistence.md` § Data roots, `docs/contributing.md` § Host platform, `docs/cross-platform-byok.md`; ask `host_platform.current()`, never `sys.platform`, `os.name` or `platform.*` (Ruff TID251)",

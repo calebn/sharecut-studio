@@ -696,7 +696,7 @@ eligible for upload before Stop, and Stop or Pause finalizes the remaining
 nonempty tail. An exact-boundary Stop creates no extra empty segment. Explicit
 pause/resume and existing failure/recovery behavior retain their recording-clock
 offsets; existing per-take segment census and storage limits still apply.
-An open segment is never read or uploaded while capture may still be writing it. Assembled WAV lands in `artifacts/record/acked/` until landing copies it into
+While capture may still write an open segment, only its durable bytes may be read or uploaded, read through the writer worker and paced ([Decision: The durable bytes of an open segment may upload during the take](#decision-the-durable-bytes-of-an-open-segment-may-upload-during-the-take)). The audio keeper still uploads a segment only after it closes. Assembled WAV lands in `artifacts/record/acked/` until landing copies it into
 `raw/` and registers clips.
 
 Guest upload operations project pre-ACK service failures through the shared
@@ -808,6 +808,40 @@ sequenceDiagram
   H-->>G: landed or land_failed
   Note over G,H: stall: retry/backoff; rejoin same token within 7 days
 ```
+
+### Decision: The durable bytes of an open segment may upload during the take
+
+<!-- decision
+id: D-video-open-segment-durable-upload
+status: accepted
+date: 2026-12-18
+decided-by: calebn
+evidence:
+- #6027 Caleb's go on the video plan, 2026-12-18: the open segment's durable bytes upload during the take, so the backlog at Stop stays short
+- #6026 video editing epic
+- Review finding: uploading during the take needs a decision that replaces the rule "an open segment is never read or uploaded while capture may still be writing it"
+enforced-by:
+- docs-sync: recording-session
+-->
+
+Planned, built by later slices. This decision replaces the earlier rule of this
+section, "An open segment is never read or uploaded while capture may still be
+writing it". That rule was not recorded as a decision block.
+
+A keeper may read and upload the durable bytes of a segment that is still open:
+the bytes up to `durable_len`, which the keeper records after each `flush()`.
+Reads go through the writer worker that owns the segment
+(`gui/web/src/record/keeper/syncWriter.worker.ts`), never through a second
+handle on the file. The upload is paced to leave room for the live call. Its
+budget is the measured uplink, minus the live call's send bitrate, minus 20%.
+The budget halves when the round trip rises more than 100 ms over its baseline
+or jitter passes 30 ms for 2 s, and it grows back by 10% every 5 s. Video upload
+never delays audio capture or audio upload.
+
+The audio keeper does not use this yet: it uploads a segment only after it
+closes. The video keeper ([video-editing.md](video-editing.md#local-recording))
+is the first user. Uploading during the take keeps the backlog after Stop short,
+and the bucket already holds most of the take if the device loses its copy.
 
 ## Clock and landing on the timeline
 
