@@ -396,4 +396,4 @@ All skills and MCP template live under `.agents/`. See [setup.md](setup.md).
 
 See [contributing.md](contributing.md) for where to add new operations.
 
-Exact selected ranges and their implementation notes are owned by [daw-editing.md](daw-editing.md#exact-selected-ranges); occurrence proxy publication by [audio-engineering.md](audio-engineering.md#occurrence-proxy-publication).
+Exact selected ranges and their implementation notes are owned by [daw-editing.md](daw-editing.md#exact-selected-ranges); occurrence proxy publication by [audio-engineering.md](audio-engineering.md#occurrence-proxy-publication). Video editing is being built behind the `PODCAST_VIDEO` host setting. [video-editing.md](video-editing.md) owns its decisions: cameras that follow dialogue tracks, the stored director, encoders, 4K and local video recording.
