@@ -185,7 +185,6 @@ decided-by: calebn
 evidence:
 - #6027 and #6026, the video editing epic (owner go, 2026-12-18)
 enforced-by:
-- tests/test_video_plan.py::test_the_frame_that_holds_a_seam_shows_the_picture_after_it
 - tests/test_video_plan_contract.py::test_contract_probes_are_what_the_plan_shows
 - docs-sync: decision-video
 - tests/test_camera_frame.py::test_mute_keeps_the_real_picture
@@ -262,16 +261,21 @@ decided-by: calebn
 evidence:
 - #6031 render plan design and #6038 re-export target: a 1-word cut re-renders at most the 2 pieces beside it
 - Measured on 12 projects x 19 later pieces: under the rule above, 44 to 75 percent of pieces after a sample-exact cut show different source frames (30, 29.97, 25 and 60 to 30 fps); anchored to the piece's in-point, none do
-- Asserted on 12 seeded random projects: every shown frame is within half an output frame of the audio, with no accumulation across cuts
+- Asserted on 12 seeded random projects: every frame samples its source within half an output frame of the audio, with no accumulation across cuts, and a seam switches the picture within half a frame of the audio seam
 enforced-by:
 - tests/test_video_plan.py::test_a_one_word_cut_rehashes_at_most_two_pieces
-- tests/test_video_plan.py::test_every_frame_is_within_half_an_output_frame_of_the_audio
+- tests/test_video_plan.py::test_later_keys_survive_a_cut_off_the_tick_grid
+- tests/test_video_plan.py::test_every_frame_samples_within_half_an_output_frame_of_the_audio
+- tests/test_video_plan.py::test_a_seam_switches_the_picture_on_the_first_frame_whose_middle_follows_it
+- tests/test_video_plan.py::test_the_plan_ends_within_half_a_frame_of_the_audio
+- tests/test_video_plan.py::test_a_chunk_edge_next_to_a_shot_edge_makes_no_sliver
 - tests/test_video_plan.py::test_reused_pieces_match_a_clean_full_render_frame_by_frame
 - docs-sync: decision-video
 -->
 
-This block would supersede D-video-sample-exact-cuts once it is accepted. It is
-approved by the plan owner 12-18, see PLAN.md 15.1.
+This block would supersede D-video-sample-exact-cuts once it is accepted. PLAN.md
+15.1 (decided 12-18) sets this rule. The block stays proposed until the plan
+owner accepts the rule 2 amendment under Placement.
 The old rule sampled every output frame on one global grid. A cut that removes
 less than a whole frame moves every later shot to a new phase on that grid, so
 about half of the later pieces would show different source frames and every
@@ -285,8 +289,11 @@ shot edge, seam, camera hole and 60 s source chunk. A piece has timeline bounds
 
 1. Placement. A piece starts at output frame `round(T_in * fps)` and its take
    `N` is the next piece's start minus its own, so `N` varies by plus or minus 1
-   with phase. The last piece runs to the frame that holds the audio's end. A
-   piece that covers no frame is dropped.
+   with phase. The last piece runs to frame `round(end * fps)`, the same rounding as
+   every other boundary. A piece that covers no frame is dropped. This also
+   amends rule 2 of D-video-picture-rule: the picture switches on the first
+   frame whose middle is at or after the seam, so the switch is within half a
+   frame of the audio seam.
 2. Content. A piece renders `ceil((T_out - T_in) * fps) + 1` frames, fixed by
    source times alone. Its local frame j shows the source frame with the
    largest PTS at or before `S_in + j * scale / fps`. A held frame has scale 0.
@@ -299,9 +306,11 @@ piece shorter than 2 frames holds the previous frame. Output has a constant
 frame rate, snapped from the dominant camera. Variable-frame-rate sources need
 no special case, because sampling reads PTS, not frame numbers.
 
-Every shown frame is within half an output frame of the audio. Boundaries come
-from the cumulative audio-exact time, so the error never accumulates. Output time is not part of a piece's
-key, so a ripple leaves every later piece's key unchanged.
+Each frame samples its source within half an output frame of the audio. The
+decoder shows the frame with the largest PTS at or before that instant, so the
+shown frame can trail by up to one more source frame, as under the old rule. The
+error never accumulates. Output time is not part of a piece's key, so a ripple
+leaves every later piece's key unchanged.
 
 ### Decision: Sync is measured, and the director skips an Unsynced camera
 
