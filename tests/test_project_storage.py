@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from podcast_mcp.models import EpisodeProject, load_project, save_project
 from podcast_mcp.models.episode import ProjectUnreadableError
+from podcast_mcp.models.history import ProjectStateSnapshot
 from podcast_mcp.models.storage import (
     ProjectStorage,
     ProjectStorageMode,
@@ -36,7 +37,7 @@ def test_a_project_saved_by_the_previous_version_opens_as_local(tmp_path: Path) 
     assert project.version == "2.21"
     assert project.storage is None
     assert stored_mode(project.storage) is LOCAL
-    assert effective_mode(project.storage, VAULT) is LOCAL
+    assert effective_mode(project.storage, ceiling=VAULT) is LOCAL
 
 
 def test_a_project_without_storage_saves_without_the_key(tmp_path: Path) -> None:
@@ -59,7 +60,6 @@ def test_a_saved_storage_block_round_trips_byte_identical(tmp_path: Path) -> Non
         "target": "byo",
         "workspace_id": None,
         "byo_profile": "studio-bucket",
-        "pending": None,
     }
     reloaded = load_project(path)
     assert reloaded.storage == project.storage
@@ -83,8 +83,7 @@ def test_a_new_project_defaults_to_local(tmp_path: Path) -> None:
         {"mode": "vault", "target": "hosted", "workspace_id": "ws_1"},
         {"mode": "hybrid", "target": "byo", "byo_profile": "b"},
         {"mode": "vault", "target": "byo", "byo_profile": "b"},
-        {"mode": "hybrid", "target": "byo", "byo_profile": "b", "pending": "vault"},
-        {"mode": "local", "target": "hosted", "pending": "hybrid"},
+        {"mode": "local", "target": "hosted", "workspace_id": "ws_1"},
     ],
 )
 def test_every_legal_shape_is_accepted(fields: dict[str, str]) -> None:
@@ -98,7 +97,11 @@ def test_every_legal_shape_is_accepted(fields: dict[str, str]) -> None:
         {"target": "byo", "workspace_id": "ws_1"},
         {"mode": "hybrid", "target": "hosted"},
         {"mode": "vault", "target": "hosted"},
-        {"mode": "hybrid", "target": "byo", "byo_profile": "b", "pending": "hybrid"},
+        {"mode": "hybrid", "target": "byo"},
+        {"target": "byo"},
+        {"mode": "hybrid", "target": "hosted", "byo_profile": "b"},
+        {"mode": "hybrid", "target": "hosted", "workspace_id": ""},
+        {"mode": "hybrid", "target": "byo", "byo_profile": ""},
         {"mode": "bogus"},
         {"target": "elsewhere"},
         {"mode": "hybrid", "target": "byo", "byo_profile": "b", "access_key": "AKIA"},
@@ -126,8 +129,11 @@ def test_no_credential_reaches_the_project_file_or_a_snapshot(tmp_path: Path) ->
     project = load_project(path)
     project.storage = ProjectStorage(mode=HYBRID, target=BYO, byo_profile="studio-bucket")
     save_project(project)
+    saved = set(json.loads(path.read_text(encoding="utf-8"))["storage"])
     names = set(ProjectStorage.model_fields)
-    assert names == {"mode", "target", "workspace_id", "byo_profile", "pending"}
+    assert saved <= names
+    assert "storage" not in ProjectStateSnapshot.model_fields
+    assert names == {"mode", "target", "workspace_id", "byo_profile"}
     for forbidden in ("secret", "key", "token", "password", "credential"):
         assert not any(forbidden in name for name in names)
 
@@ -149,11 +155,20 @@ def test_the_effective_mode_is_the_lesser_of_the_ask_and_the_ceiling(
     asked: ProjectStorageMode, ceiling: ProjectStorageMode, expected: ProjectStorageMode
 ) -> None:
     storage = ProjectStorage(mode=asked, target=BYO, byo_profile="b")
-    assert effective_mode(storage, ceiling) is expected
+    assert effective_mode(storage, ceiling=ceiling) is expected
     assert storage.mode is asked
 
 
-def test_the_effective_mode_defaults_to_the_safe_ceiling() -> None:
-    storage = ProjectStorage(mode=VAULT, target=BYO, byo_profile="b")
-    assert effective_mode(storage) is LOCAL
-    assert effective_mode(None, VAULT) is LOCAL
+def test_the_effective_mode_of_no_block_is_local_under_any_ceiling() -> None:
+    assert effective_mode(None, ceiling=VAULT) is LOCAL
+
+
+def test_a_built_storage_block_is_frozen() -> None:
+    storage = ProjectStorage(mode=HYBRID, target=BYO, byo_profile="b")
+    with pytest.raises(ValidationError):
+        storage.target = HOSTED
+
+
+def test_the_effective_mode_needs_a_ceiling() -> None:
+    with pytest.raises(TypeError):
+        effective_mode(*[None])

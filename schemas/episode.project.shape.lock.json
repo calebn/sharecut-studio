@@ -2660,6 +2660,7 @@
             "byo_profile": {
               "anyOf": [
                 {
+                  "minLength": 1,
                   "type": "string"
                 },
                 {
@@ -2672,17 +2673,6 @@
               "$ref": "#/$defs/ProjectStorageMode",
               "default": "local"
             },
-            "pending": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/ProjectStorageMode"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null
-            },
             "target": {
               "$ref": "#/$defs/StorageTarget",
               "default": "hosted"
@@ -2690,6 +2680,7 @@
             "workspace_id": {
               "anyOf": [
                 {
+                  "minLength": 1,
                   "type": "string"
                 },
                 {
@@ -7855,6 +7846,7 @@
             "byo_profile": {
               "anyOf": [
                 {
+                  "minLength": 1,
                   "type": "string"
                 },
                 {
@@ -7867,17 +7859,6 @@
               "$ref": "#/$defs/ProjectStorageMode",
               "default": "local"
             },
-            "pending": {
-              "anyOf": [
-                {
-                  "$ref": "#/$defs/ProjectStorageMode"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null
-            },
             "target": {
               "$ref": "#/$defs/StorageTarget",
               "default": "hosted"
@@ -7885,6 +7866,7 @@
             "workspace_id": {
               "anyOf": [
                 {
+                  "minLength": 1,
                   "type": "string"
                 },
                 {

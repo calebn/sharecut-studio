@@ -27,9 +27,8 @@
       "properties": {
         "mode": { "enum": ["local", "hybrid", "vault"], "default": "local" },
         "target": { "enum": ["hosted", "byo"], "default": "hosted" },
-        "workspace_id": { "type": ["string", "null"] },
-        "byo_profile": { "type": ["string", "null"] },
-        "pending": { "enum": ["local", "hybrid", "vault", null] }
+        "workspace_id": { "type": ["string", "null"], "minLength": 1 },
+        "byo_profile": { "type": ["string", "null"], "minLength": 1 }
       }
     },
     "ProjectMeta": {
