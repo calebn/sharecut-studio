@@ -189,11 +189,11 @@ def test_most_dict_positions_can_be_damaged_with_one_marker_key(minimal_project)
 
 
 def test_no_dict_key_of_the_episode_model_reaches_an_error_text(minimal_project):
-    from podcast_mcp.models.episode import _safe_location
+    from podcast_mcp.models.project_format import safe_location
 
     checked = 0
     for steps, data, loc in _reachable(minimal_project):
-        place = _safe_location(EpisodeProject, loc)
+        place = safe_location(EpisodeProject, loc)
         assert MARK not in place, (_name(steps), place)
         assert "*" in place.split("."), (_name(steps), place)
         _write(minimal_project, data)
@@ -224,13 +224,13 @@ def test_no_dict_key_of_the_episode_model_reaches_an_error_text(minimal_project)
     ],
 )
 def test_the_location_keeps_numbers_and_declared_names_only(loc, expected):
-    from podcast_mcp.models.episode import _safe_location
+    from podcast_mcp.models.project_format import safe_location
 
-    assert _safe_location(EpisodeProject, loc) == expected
+    assert safe_location(EpisodeProject, loc) == expected
 
 
 def test_a_position_that_cannot_be_resolved_masks_every_later_word():
-    from podcast_mcp.models.episode import _safe_location
+    from podcast_mcp.models.project_format import safe_location
 
     class Leaf(BaseModel):
         word: str
@@ -242,8 +242,8 @@ def test_a_position_that_cannot_be_resolved_masks_every_later_word():
         either: Leaf | Other
         anything: typing.Any = None
 
-    assert _safe_location(Holder, ("either", "Leaf", "word")) == "either.*.*"
-    assert _safe_location(Holder, ("anything", 2, "word")) == "anything.2.*"
+    assert safe_location(Holder, ("either", "Leaf", "word")) == "either.*.*"
+    assert safe_location(Holder, ("anything", 2, "word")) == "anything.2.*"
 
 
 def test_a_field_with_only_a_validation_alias_keeps_its_declared_name(minimal_project):
