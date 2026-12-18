@@ -57,7 +57,7 @@ Ordinary source cuts prove the original request before optimization and the fina
    - *Remove topic X* → `search_transcript_tool` → confirm span → `cut_time_range_tool` or `cut_text_match_tool`; it queues a pending proposal for the host.
    - *Delete utterance N* → `cut_utterance_tool`.
    - *Tighten fillers* → skill **podcast-tighten-dialogue** (`propose_edits`, then
-     listen-first review / `approve_edits`; optional `intensity=light|medium|aggressive` (the GUI working-set tier is not read here; pass it explicitly), optional `edit_mode=mute` to silence
+     listen-first review after the host approves the run in Studio; optional `intensity=light|medium|aggressive` (the GUI working-set tier is not read here; pass it explicitly), optional `edit_mode=mute` to silence
      in place; do not bulk `apply_edits` on a production episode). Tighten may
      also propose `filler:acoustic` hits (voiced audio the ASR missed inside a
      word gap); they are always review-only — play each before approving. A `pause:`

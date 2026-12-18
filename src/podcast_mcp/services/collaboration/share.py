@@ -27,7 +27,7 @@ from podcast_mcp.models.episode import EpisodeProject, ExactRangeTarget
 from podcast_mcp.models.history import HISTORY_ROOT_ID, StepOwners
 from podcast_mcp.project.io import EPISODE_PROJECT_FILENAME, adopt_retired_entry_file, open_project
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.collaboration import guest_scope, share_pending
+from podcast_mcp.services.collaboration import guest_scope, preview_urls, share_pending
 from podcast_mcp.services.collaboration import listen_link as _ll
 from podcast_mcp.services.collaboration import share_pause as _sp
 from podcast_mcp.services.collaboration import share_results as _sr
@@ -2234,30 +2234,10 @@ def _normalize_pending_preview_mode(mode: str | None) -> str:
     return kind
 
 
-def _pending_preview_audio_url(token: str, edit_id: str, mode: str, pad_sec: float) -> str:
-    from urllib.parse import urlencode
-
-    qs = urlencode({"edit_id": edit_id, "mode": mode, "pad_sec": str(pad_sec)})
-    return f"/api/review/{token}/daw/pending-preview?{qs}"
-
-
-def _pending_preview_image_url(
-    token: str, edit_id: str, mode: str, kind: str, pad_sec: float
-) -> str:
-    from urllib.parse import urlencode
-
-    qs = urlencode({"edit_id": edit_id, "mode": mode, "kind": kind, "pad_sec": str(pad_sec)})
-    return f"/api/review/{token}/daw/pending-preview-image?{qs}"
-
-
-def _pending_preview_png_path(wav: Path, kind: str) -> Path:
-    return wav.with_name(f"{wav.stem}_{kind}.png")
-
-
 def _render_pending_preview_png(wav: Path, kind: str) -> Path:
     from podcast_mcp.engines.ffmpeg import FFmpegEngine
 
-    png = _pending_preview_png_path(wav, kind)
+    png = preview_urls.png_path(wav, kind)
     if png.is_file():
         return png
     eng = FFmpegEngine()
@@ -2347,7 +2327,7 @@ def share_pending_preview_image_cached(
     wav = share_pending_preview_wav_cached(token, edit_id=edit_id, mode=mode, pad_sec=pad_sec)
     if wav is None:
         return None
-    png = _pending_preview_png_path(wav, image_kind)
+    png = preview_urls.png_path(wav, image_kind)
     return png if png.is_file() else None
 
 
@@ -2387,7 +2367,7 @@ def share_pending_preview_info(
             token, edit_id=edit_id, mode=kind, pad_sec=pad_sec, wav=wav
         )
         out: _sr.SharePendingPreviewInfo = {
-            "audio_path": _pending_preview_audio_url(token, edit_id, kind, pad_sec),
+            "audio_path": preview_urls.audio_url(token, edit_id, kind, pad_sec),
             "edit_id": edit_id,
             "mode": kind,
             "pad_sec": pad_sec,
@@ -2410,8 +2390,8 @@ def share_pending_preview_info(
             share_pending_preview_image(
                 token, edit_id=edit_id, mode=kind, kind="spec", pad_sec=pad_sec
             )
-            out["wave_path"] = _pending_preview_image_url(token, edit_id, kind, "wave", pad_sec)
-            out["spec_path"] = _pending_preview_image_url(token, edit_id, kind, "spec", pad_sec)
+            out["wave_path"] = preview_urls.image_url(token, edit_id, kind, "wave", pad_sec)
+            out["spec_path"] = preview_urls.image_url(token, edit_id, kind, "spec", pad_sec)
         return out
 
 
