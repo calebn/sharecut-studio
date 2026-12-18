@@ -85,12 +85,11 @@ def segment_insert_tool(
     you name it in ``track_ids``.
     A dialogue segment cannot be placed ``own_lane``. The edit goes through the document plane
     as ``InsertSegment``:
-    it is journaled, shows in Studio at once and is one undo step (``history_undo``). It is
-    applied, not held as a pending proposal, because a pending proposal only exists for
-    remove, mute and split edits. Use ``dry_run=true`` first: it reports the new duration and
-    what would move, and changes nothing (it also probes the segment's audio, so it refuses
-    what the insert would). The dry run reports ``timeline_revision``: pass it as
-    ``expected_revision`` on the insert and it is refused with ``segment_timeline_changed`` if
+    it is journaled, shows in Studio at once and is one undo step the host can undo. When you are
+    an agent it is held for the host (``pending_host_approval``), not applied. Use
+    ``dry_run=true`` first: it reports the new duration and what would move, and changes
+    nothing (it also probes the segment's audio, so it refuses what the insert would).
+    The dry run reports ``timeline_revision``: pass it as ``expected_revision`` on the insert and it is refused with ``segment_timeline_changed`` if
     the timeline changed since, so the insert does what the dry run said (a dry run ignores it).
     ``version`` picks an older version; the one used is journaled.
     The segment's chapter (its title, edge spaces stripped) is added at ``at`` unless another
@@ -121,7 +120,7 @@ def segment_update_tool(
     apply: bool = False,
     expected_revision: str | None = None,
 ) -> str:
-    """Preview one unchanged, same-layout inserted clip replacement; apply only with its revision."""
+    """Preview a same-layout clip replacement; an agent's apply is held for the host."""
     return to_json(
         submit_segment_update(
             project_path, clip_id, version, dry_run=not apply, expected_revision=expected_revision

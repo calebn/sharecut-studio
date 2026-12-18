@@ -343,6 +343,7 @@ def _stage_cut(project: Path) -> str:
         ("decide_grounded_copy_tool", {"accept_ids": ["x"]}),
         ("feed_set", {"field": "channel.title", "value": "x"}),
         ("feed_unset", {"field": "channel.title"}),
+        ("kit_apply_tool", {"kit_id": "none"}),
     ],
 )
 async def test_host_only_tools_refuse_an_agent(

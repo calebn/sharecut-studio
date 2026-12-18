@@ -13,6 +13,7 @@ AGENT_REFUSED_TOOLS = (
     "decide_grounded_copy_tool",
     "feed_set",
     "feed_unset",
+    "kit_apply_tool",
 )
 
 AGENT_UNGATED_TOOLS = {

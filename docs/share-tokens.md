@@ -1208,8 +1208,8 @@ asking for `review_required=false` or an audio-check override does not change
 that. The host approves in Studio or with `podcast edit approve`.
 
 Some MCP tools write without a document command. `resolve_triage_item_tool`,
-`track_add`, `track_set_media_tool`, `decide_grounded_copy_tool` and the
-`channel.*` keys of `feed_set` and `feed_unset` are the host's to run, so an
+`track_add`, `track_set_media_tool`, `decide_grounded_copy_tool`, `kit_apply_tool` and
+the `channel.*` keys of `feed_set` and `feed_unset` are the host's to run, so an
 agent call is refused. The tools below are not yet gated and stay open to an
 agent. PR 8 holds `debleed_tracks_tool`, `set_track_debleed_tool`,
 `speaker_gate_track_tool`, `speaker_attribute_tool`, `speaker_split_tool`,
