@@ -48,6 +48,7 @@ RUNTIME_CONTRACTS = (
     "ripple-scope.json",
     "timeline-zoom.json",
     "trim-edge-limits.json",
+    "video-plan.json",
 )
 # podcast_relay/static files the relay's offline pages serve (src/podcast_relay/offline.py).
 RELAY_STATIC = tuple(
