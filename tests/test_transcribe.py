@@ -176,7 +176,7 @@ def test_transcribe_file_passes_vad_and_decode_kwargs(sample_wav):
     kw = model.transcribe.call_args.kwargs
     assert kw["vad_filter"] is True
     assert kw["vad_parameters"] == {
-        "threshold": 0.4,
+        "threshold": 0.25,
         "min_silence_duration_ms": 500,
         "speech_pad_ms": 300,
     }

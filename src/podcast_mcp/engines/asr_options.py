@@ -159,7 +159,7 @@ def _temperatures(
 class AsrOptions:
     language: str | None = "en"
     vad_enabled: bool = True
-    vad_threshold: float = 0.4
+    vad_threshold: float = 0.25
     vad_min_silence_ms: int = 500
     vad_speech_pad_ms: int = 300
     temperature: tuple[float, ...] = DEFAULT_TEMPERATURE

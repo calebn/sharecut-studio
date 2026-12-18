@@ -226,7 +226,7 @@ def test_strict_asr_admission_preserves_owned_conversions(config):
     options = AsrOptions.from_defaults(config, strict_inputs=True)
     assert options == AsrOptions.from_defaults(config)
     assert options.language == "en"
-    assert options.vad_threshold == 0.4
+    assert options.vad_threshold == 0.25
     assert options.forced_alignment.requested is None
 
 
