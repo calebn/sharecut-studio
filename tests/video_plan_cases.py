@@ -139,6 +139,13 @@ def _cut_mid_shot() -> Case:
     return seam_project(), {}
 
 
+def _seam_on_a_tie() -> Case:
+    seam = tick_time(484484)
+    clips = [lane_clip("a", 0.0, 0.0, seam), lane_clip("b", seam, 14.0, 30.0)]
+    project = lane_project(clips, shots=[Shot(id="s0", start=0.0, end=26.0, cam="cam0")])
+    return with_output(project, preset=None), {}
+
+
 def _chunk_crossing() -> Case:
     return plan_project(150.0), {}
 
@@ -229,6 +236,7 @@ def _captions_overlays() -> Case:
 GOLDEN_CASES: dict[str, Callable[[], Case]] = {
     "single_camera_identity": _single,
     "cut_mid_shot": _cut_mid_shot,
+    "seam_on_a_tie": _seam_on_a_tie,
     "chunk_crossing": _chunk_crossing,
     "hole_hold_short": _hole_hold_short,
     "hole_long_angle": _hole_long_angle,
