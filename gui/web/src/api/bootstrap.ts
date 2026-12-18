@@ -49,6 +49,7 @@ export type BootstrapHost = {
   transcription: "faster_whisper" | "whisper_cpp" | "unavailable";
   /** False on a device with no OS folder picker (a phone): Home offers no Open other. */
   folder_picker: boolean;
+  video: boolean;
 };
 
 export type BootstrapStatus = {

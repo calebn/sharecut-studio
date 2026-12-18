@@ -170,6 +170,7 @@ class BootstrapHostResponse(BaseModel):
     media_tools: MediaTools
     transcription: Transcription
     folder_picker: bool
+    video: bool
 
 
 class BootstrapVersionProblemFoundResponse(BaseModel):

@@ -200,6 +200,17 @@ describe("ModelsProvider", () => {
     expect(result.current.onPhone).toBe(false);
   });
 
+  it("reports video off until the host turns it on", async () => {
+    expect(renderHook(() => useModels()).result.current.video).toBe(false);
+    const { result } = await mounted();
+    expect(result.current.video).toBe(false);
+    fetchStatus.mockResolvedValue(
+      status(MISSING, { host: { ...DESKTOP_HOST, video: true } }),
+    );
+    await act(() => result.current.refresh());
+    expect(result.current.video).toBe(true);
+  });
+
   it("refresh reads status again without posting a download", async () => {
     const { result } = await mounted();
     fetchStatus.mockResolvedValue(

@@ -46,6 +46,7 @@ const PHONE_HOST = {
   media_tools: "in_process",
   transcription: "whisper_cpp",
   folder_picker: false,
+  video: false,
 };
 
 /** The desktop mock, with its status answered as an iPhone host with the two whisper variants. */

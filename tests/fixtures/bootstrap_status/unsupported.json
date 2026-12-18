@@ -6,7 +6,8 @@
     "loopback_is_trusted": false,
     "media_tools": "unavailable",
     "name": "unknown",
-    "transcription": "unavailable"
+    "transcription": "unavailable",
+    "video": false
   },
   "models": [
     {

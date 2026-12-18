@@ -29,6 +29,7 @@ export type ModelsApi = {
   canPickFolder: boolean;
   /** True on an iPhone, where transcription runs on the device itself. */
   onPhone: boolean;
+  video: boolean;
   ready: boolean;
   /** True while any bootstrap download runs, ours or another tab's. */
   busy: boolean;
@@ -62,6 +63,7 @@ export const INERT_MODELS: ModelsApi = {
   tools: { ffmpeg: "missing", hint: null, versionProblem: null },
   canPickFolder: true,
   onPhone: false,
+  video: false,
   ready: false,
   busy: false,
   loadError: null,

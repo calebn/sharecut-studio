@@ -30,6 +30,7 @@ class BootstrapHost(TypedDict):
     media_tools: MediaTools
     transcription: Transcription
     folder_picker: bool
+    video: bool
 
 
 class FfmpegToolStatus(TypedDict):

@@ -12,6 +12,7 @@ import {
   engineOf,
   overlay,
   toolsOf,
+  videoOf,
 } from "../models/controller";
 import type {
   DownloadOutcome,
@@ -52,6 +53,7 @@ export function modelsApi(fixture: ModelsFixture): ModelsApi {
     tools: toolsOf(status),
     canPickFolder: canPickFolderOf(status),
     onPhone: engineOf(status) === "whisper_cpp",
+    video: videoOf(status),
     ready: status.ready,
     busy: job !== null,
     loadError: null,
@@ -134,6 +136,7 @@ export const DESKTOP_HOST: BootstrapHost = {
   media_tools: "executables",
   transcription: "faster_whisper",
   folder_picker: true,
+  video: false,
 };
 
 export const WHISPER_CATALOG = [
