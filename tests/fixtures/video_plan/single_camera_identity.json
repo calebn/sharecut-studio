@@ -27,8 +27,8 @@
   {
    "captions": [],
    "f0": 0,
-   "frames": 302,
-   "key": "05b796ce6d1074c6fb46fe58e2f642b19d1af7286e8ef2804b05c5148ec69452",
+   "frames": 301,
+   "key": "fa8e987d03aeaa1c0a41bf7bc9683ee66664b1d232de9817f63beeab96caae01",
    "layers": [
     {
      "chunk": 0,
@@ -60,7 +60,7 @@
    "take": 300
   }
  ],
- "plan_hash": "a5d27a46a1b1cc890b2f28ad5255d6a19c92b70e5982b098dcab040aebffd694",
- "rev": 1,
+ "plan_hash": "837a0fc4091ed82279f8022284b0e38a7ab62e6c6d6d18c014d5ef39f4cec766",
+ "rev": 2,
  "tick_hz": 48000
 }

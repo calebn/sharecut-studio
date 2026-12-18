@@ -5,7 +5,7 @@
   30000,
   1001
  ],
- "frames": 789,
+ "frames": 788,
  "media": [
   {
    "fps": [
@@ -28,7 +28,7 @@
    "captions": [],
    "f0": 0,
    "frames": 301,
-   "key": "a1e624f4a12d320eb4766209aaa2fb6c2a1cbd7e2d3871e2f192a71a02e777b6",
+   "key": "fa8e987d03aeaa1c0a41bf7bc9683ee66664b1d232de9817f63beeab96caae01",
    "layers": [
     {
      "chunk": 0,
@@ -57,13 +57,13 @@
    "overlays": [],
    "t_in": 0,
    "t_out": 480000,
-   "take": 299
+   "take": 300
   },
   {
    "captions": [],
-   "f0": 299,
+   "f0": 300,
    "frames": 10,
-   "key": "343175fb29a047db2d542d39b23a0491e5439782d58396d571b7977af36b26c9",
+   "key": "8f8a9db1c91be7a3d2117fe2657bf53748b950e605998b0d99311f32a7a265da",
    "layers": [
     {
      "chunk": 0,
@@ -96,9 +96,9 @@
   },
   {
    "captions": [],
-   "f0": 308,
+   "f0": 309,
    "frames": 292,
-   "key": "d3c5307f1d72dd6f78ac023a0440167d2b98045724fa14967a5fa0a9f8469417",
+   "key": "91d8dc20a830a40de9c6b72af5b55f639382fe25c6a4de5d393df55d5c5aeebb",
    "layers": [
     {
      "chunk": 0,
@@ -127,13 +127,13 @@
    "overlays": [],
    "t_in": 494400,
    "t_out": 960000,
-   "take": 291
+   "take": 290
   },
   {
    "captions": [],
    "f0": 599,
-   "frames": 191,
-   "key": "fa8197ed6250f3b0ba8c2e91a09bcd8b20155bc6915378b9dc94e0f734ef9b1b",
+   "frames": 190,
+   "key": "0d3d88fe7166d4d13d1c2c3351e86b2d70ca0054b84c9b3be074163afdcbf42f",
    "layers": [
     {
      "chunk": 0,
@@ -162,10 +162,10 @@
    "overlays": [],
    "t_in": 960000,
    "t_out": 1262400,
-   "take": 190
+   "take": 189
   }
  ],
- "plan_hash": "0ce994cb174c589626b4aba96fc13a963bd4f2484abbefada60bcb6d0edbe2ba",
- "rev": 1,
+ "plan_hash": "0a8a2d7d3d6a1e46df4c5765d8e1d45df732f6a3017441b612786c29f6799846",
+ "rev": 2,
  "tick_hz": 48000
 }

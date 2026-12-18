@@ -15,4 +15,4 @@ export const MIN_STEP_GAP_SEC = 1e-6;
 /** `video-plan.json` `constants.plan_format` */
 export const PLAN_FORMAT = "sharecut.video-plan";
 /** `video-plan.json` `constants.plan_semantics_rev` */
-export const PLAN_SEMANTICS_REV = 1;
+export const PLAN_SEMANTICS_REV = 2;
