@@ -8,6 +8,25 @@ copy in ``SECTION_COPIES`` instead.
 from __future__ import annotations
 
 SHARED_FIELDS: dict[str, str] = {
+    "Camera": ("follows_track_id framing_default id label media wide"),
+    "CameraMedia": ("id kind label source_id sync"),
+    "CameraSync": (
+        "confidence confirmed drift_ppm id lead_source_id lip_offset_ms method offset_sec steps"
+    ),
+    "CaptionSettings": ("enabled max_lines style_id"),
+    "Director": (
+        "enabled interjection_sec lead_in_sec max_shot_sec min_shot_sec recut_window_sec ruleset"
+    ),
+    "FrameBox": ("aspect cx cy zoom"),
+    "MediaStorage": ("bookmark mode quick_fp sha256 size_bytes"),
+    "Overlay": ("end framing id kind ref start z"),
+    "Program": ("captions director outputs overlays shots"),
+    "ProgramOutput": ("aspect fps_den fps_num framing_default id preset social_candidate_id"),
+    "Shot": ("also cam end framing id reason reviewed source start"),
+    "SyncStep": ("at_sec delta_sec"),
+    "VideoStreamInfo": (
+        "codec color duration_sec fps_den fps_num frame_count hdr height pix_fmt rotation start_pts_sec timecode vfr width"
+    ),
     "AppliedEditRecord": (
         "applied_at boundary_mode crossfade_ms cut_confidence decision_ids id inverse operation "
         "params reason source_end source_start timeline_end timeline_start track_ids "
@@ -137,7 +156,7 @@ SHARED_FIELDS: dict[str, str] = {
     "SourceClippingRegion": ("end_s start_s"),
     "SourceRecording": (
         "channels clipping_regions clipping_truncated duration_sec id label offset_sec path "
-        "sample_rate speaker"
+        "sample_rate speaker storage video"
     ),
     "SourceSpan": ("end_s start_s"),
     "SpeakerIngestAlignment": ("align_method content_align_sec session_start_in_file_sec"),

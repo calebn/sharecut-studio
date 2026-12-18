@@ -80,10 +80,12 @@ episode/
 
 Each snapshot stores a **full copy** of editable v2 sections. A history move restores its destination directly:
 
-- `sources`, `timeline` (tracks + clips), `editorial`, `transcripts` (per_track + combined)
+- `sources` (camera files keep their `video` and `storage`), `timeline` (tracks + clips, plus `cameras` and `program` once a project has video), `editorial`, `transcripts` (per_track + combined)
 - `mix`, `social`, `feed` (podcast listing pins, guid and first export time; see [podcast-feed.md](podcast-feed.md)), `review` (timeline comments; the review versions travel in each snapshot but a history move does not restore them), `render_last_completed_step`
 
 Undo/redo restores the snapshot and **`ProjectStore.commit()`** writes `episode.sharecut`.
+
+`timeline_json_dict` lists the timeline fields by hand, so a new `TimelineSection` field must be added there or it drops out of saved files and snapshots (`tests/test_video_model.py` compares it with `model_dump`). `cameras` and `program` ride the `timeline` section and are omitted when empty, so an audio-only snapshot is unchanged. `snapshots_equal` compares them, and `history diff` adds a `video` entry (`cameras_changed`, `shots_changed`, `overlays_captions_changed`, `sources_video_changed`) only when one of them changed. The video model is written compactly so a full-copy snapshot stays small: one shot, overlay, camera or camera source per line, a shot as `{"id", "s", "e", "c", ...}` with `e` left out when it equals the next shot's start, and a camera source without its default fields. A project with 1 h, 3 cameras and 400 shots adds 41,611 bytes to each snapshot (`tests/test_video_history_size.py` asserts under 50 KB for that fixture). Real projects with long bookmarks and hashes on every camera source measure more; the test bounds the fixture, not every project. The snapshot stays a full copy; no delta snapshots are used.
 
 ### Review versions are not history steps
 

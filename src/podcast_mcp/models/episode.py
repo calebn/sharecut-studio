@@ -67,6 +67,14 @@ from podcast_mcp.models.project_format import (
 from podcast_mcp.models.review_mix import ReviewMixVersion as ReviewMixVersion
 from podcast_mcp.models.source_clipping import SourceClippingRegion
 from podcast_mcp.models.storage import ProjectStorage, omit_absent_storage
+from podcast_mcp.models.video import (
+    Camera,
+    MediaStorage,
+    Program,
+    VideoSource,
+    VideoStreamInfo,
+    omit_default,
+)
 from podcast_mcp.models.words_revision import (
     bump_words_revision,
     bumps_words_revision,
@@ -1100,7 +1108,7 @@ class ProjectMeta(BaseModel):
     analysis_reads_first_audio_stream: bool = False
 
 
-class SourceRecording(BaseModel):
+class SourceRecording(VideoSource):
     id: str
     path: str
     speaker: str | None = None
@@ -1112,6 +1120,8 @@ class SourceRecording(BaseModel):
     clipping_regions: list[SourceClippingRegion] = Field(default_factory=list)
     # The encoder hit its region cap; clipping after the last region went unrecorded.
     clipping_truncated: bool = False
+    video: VideoStreamInfo | None = Field(default=None, exclude_if=omit_default)
+    storage: MediaStorage | None = Field(default=None, exclude_if=omit_default)
 
 
 class TimelineSection(BaseModel):
@@ -1119,6 +1129,8 @@ class TimelineSection(BaseModel):
     tracks: list[Track] = Field(default_factory=list)
     clips: list[Clip] = Field(default_factory=list)
     join_fade_max_ms: int | None = Field(default=None, ge=0, le=200)
+    cameras: list[Camera] = Field(default_factory=list, exclude_if=omit_default)
+    program: Program = Field(default_factory=Program, exclude_if=omit_default)
 
     # Omit return annotation so Pydantic keeps TimelineSection's schema.
     _serialize_join_fade_limit = model_serializer(mode="wrap")(

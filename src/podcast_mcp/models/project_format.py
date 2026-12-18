@@ -11,6 +11,7 @@ from typing import IO, TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, SerializerFunctionWrapHandler, TypeAdapter
 
+from podcast_mcp.models.inline_json import dump_indented, timeline_video_fields
 from podcast_mcp.models.words_revision import words_revision
 from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.coded_error import CodedValueError
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
         TranscriptWord,
     )
 
-SUPPORTED_PROJECT_VERSION = "2.21"
+SUPPORTED_PROJECT_VERSION = "2.22"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -147,6 +148,10 @@ def _add_project_storage(data: dict[str, Any]) -> None:
     del data
 
 
+def _add_video_model(data: dict[str, Any]) -> None:
+    del data
+
+
 # One entry per released format: the version it moves to, and the edit that moves a document
 # there. Shared by `podcast episode upgrade` and the in-memory migration in `load_project`.
 STEPS: dict[str, tuple[str, Step]] = {
@@ -171,6 +176,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.18": ("2.19", _add_comment_time_mentions),
     "2.19": ("2.20", _add_command_proposals),
     "2.20": ("2.21", _add_project_storage),
+    "2.21": ("2.22", _add_video_model),
 }
 
 
@@ -510,6 +516,7 @@ def timeline_json_dict(timeline: Any) -> dict[str, Any]:
     }
     if timeline.join_fade_max_ms is not None:
         data["join_fade_max_ms"] = timeline.join_fade_max_ms
+    data.update(timeline_video_fields(timeline))
     return data
 
 
@@ -519,7 +526,7 @@ def _splice_per_track_chunks(
     per_track_bytes: Sequence[bytes],
 ) -> tuple[bytes, ...]:
     if not per_track_bytes:
-        return (_JSON_OBJECT_ADAPTER.dump_json(payload, indent=2, by_alias=True),)
+        return (dump_indented(payload, by_alias=True),)
     spliced_payload = dict(payload)
     while True:
         token = f"__sc_pt_{uuid.uuid4().hex}__"
@@ -528,7 +535,7 @@ def _splice_per_track_chunks(
             "per_track": token,
             "combined": transcripts_section["combined"],
         }
-        raw = _JSON_OBJECT_ADAPTER.dump_json(spliced_payload, indent=2, by_alias=True)
+        raw = dump_indented(spliced_payload, by_alias=True)
         idx = raw.find(needle)
         if idx != -1 and raw.find(needle, idx + len(needle)) == -1:
             break
@@ -604,7 +611,7 @@ def serialize_normalized_snapshot_chunks(
                         break
                 if resolved:
                     return _splice_per_track_chunks(snapshot_dict, transcripts_section, resolved)
-    return (_JSON_OBJECT_ADAPTER.dump_json(snapshot_dict, indent=2),)
+    return (dump_indented(snapshot_dict, by_alias=False),)
 
 
 def write_json_chunks_atomic(

@@ -14,6 +14,18 @@ def _clip_key(clip: dict[str, Any]) -> str:
     return str(clip.get("id", ""))
 
 
+def _without_shots(program: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in program.items() if k != "shots"}
+
+
+def _source_video(snapshot: ProjectStateSnapshot) -> dict[str, tuple[Any, Any]]:
+    return {
+        s["id"]: (s.get("video"), s.get("storage"))
+        for s in snapshot.sources
+        if "video" in s or "storage" in s
+    }
+
+
 def _diff_dicts(
     before: dict[str, Any],
     after: dict[str, Any],
@@ -70,7 +82,7 @@ def diff_snapshots(
     duration_before = before.timeline.get("duration_sec")
     duration_after = after.timeline.get("duration_sec")
 
-    return {
+    result: dict[str, Any] = {
         "clips": {
             "added": added,
             "removed": removed,
@@ -90,3 +102,15 @@ def diff_snapshots(
         },
         "meta_changed": before.meta != after.meta,
     }
+    before_program = before.timeline.get("program") or {}
+    after_program = after.timeline.get("program") or {}
+    video = {
+        "cameras_changed": before.timeline.get("cameras") != after.timeline.get("cameras"),
+        "shots_changed": before_program.get("shots") != after_program.get("shots"),
+        "overlays_captions_changed": _without_shots(before_program)
+        != _without_shots(after_program),
+        "sources_video_changed": _source_video(before) != _source_video(after),
+    }
+    if any(video.values()):
+        result["video"] = video
+    return result
