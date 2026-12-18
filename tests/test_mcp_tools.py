@@ -101,7 +101,7 @@ def test_set_words_ignored_tool_mcp(tmp_path):
     assert not any(w.ignored for w in reloaded2.transcripts[0].words)
 
 
-def test_episode_create_and_track_add(tmp_path, sample_wav):
+def test_episode_create_and_track_add(tmp_path, sample_wav, mcp_acts_as_host):
     ws = tmp_path / "workspace"
     path = mcp_server.episode_create(str(ws), name="mcp_ep")
     assert path.endswith("episode.sharecut")
@@ -704,7 +704,7 @@ speakers:
     assert "yaml_snippet" in data
 
 
-def test_play_compare_mcp(tmp_path, sample_wav):
+def test_play_compare_mcp(tmp_path, sample_wav, mcp_acts_as_host):
     from unittest.mock import patch
 
     from podcast_mcp.services.document.play import PlayResult
