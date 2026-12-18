@@ -72,6 +72,9 @@ class CameraSpan:
     def pts_at(self, t: float) -> float:
         return self.pts_start + (t - self.timeline_start) * self.scale
 
+    def timeline_at(self, pts: float) -> float:
+        return self.timeline_start + (pts - self.pts_start) / self.scale
+
 
 @dataclass(frozen=True)
 class HoleSpan:
