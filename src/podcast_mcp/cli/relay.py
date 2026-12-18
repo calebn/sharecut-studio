@@ -19,15 +19,22 @@ from podcast_mcp.config.runtime import (
     normalize_exact_origin,
 )
 from podcast_mcp.services.media import (
+    ABORT_MPU_DAYS,
+    EXPIRE_REC_UPLOADS_RULE_ID,
+    REC_UPLOADS_EXPIRE_DAYS,
+    REC_UPLOADS_PREFIX,
     AdminCredentials,
     BucketSetupError,
     admin_config_path,
     check_bucket_cors,
+    check_bucket_lifecycle,
     cors_blocked_message,
     guest_check,
     load_admin_credentials,
     make_admin_client,
+    part_checksum_support,
     setup_bucket_cors,
+    setup_bucket_lifecycle,
 )
 from podcast_mcp.util.relay_protocol.report_lookup import (
     format_report_lookup,
@@ -107,6 +114,37 @@ def _admin_credentials(
     return AdminCredentials(key_id, secret) if key_id and secret else None
 
 
+_LIFECYCLE_SUMMARY = (
+    f"abort incomplete multipart uploads after {ABORT_MPU_DAYS} days, "
+    f"expire {REC_UPLOADS_PREFIX} after {REC_UPLOADS_EXPIRE_DAYS} days"
+)
+
+
+def _lifecycle_line(admin_client: object | None, store: ObjectStoreConfig) -> str:
+    if admin_client is None:
+        return "Lifecycle: unknown (needs an admin key)."
+    try:
+        missing = check_bucket_lifecycle(admin_client, store.bucket)
+    except BucketSetupError as exc:
+        return f"Lifecycle: unknown ({exc})"
+    if not missing:
+        return f"Lifecycle: set ({_LIFECYCLE_SUMMARY})."
+    if len(missing) == 2:
+        which = "no cleanup rules for staged uploads"
+    elif missing == [EXPIRE_REC_UPLOADS_RULE_ID]:
+        which = f"no rule expiring {REC_UPLOADS_PREFIX}"
+    else:
+        which = "no rule aborting incomplete multipart uploads"
+    return f"Lifecycle: {which}. Add it with: podcast relay bucket-setup"
+
+
+def _checksum_line(store: ObjectStoreConfig) -> str:
+    try:
+        return f"Part checksum: {part_checksum_support(store)}"
+    except Exception as exc:
+        return f"Part checksum: unknown ({type(exc).__name__})"
+
+
 @relay_app.command("bucket-check")
 def bucket_check_cmd(
     config: Path | None = _CONFIG,
@@ -115,14 +153,17 @@ def bucket_check_cmd(
 ) -> None:
     """Report whether the bucket lets guests on the public origin read media.
 
-    With an admin key (environment or relay-admin.yaml) this reads the bucket's CORS rules.
-    Without one it asks the bucket the way a guest's browser does, using the upload key.
+    With an admin key (environment or relay-admin.yaml) this reads the bucket's CORS rules and
+    lifecycle rules. Without one it asks the bucket the way a guest's browser does, using the
+    upload key, and reports lifecycle as unknown. It also reports the per-part checksum the
+    store supports for video uploads (sha256 or md5). Only CORS decides the exit code.
     """
     store, share_origin = _bucket_and_origin(config, origin)
     creds = _admin_credentials(config, admin_config, prompt=False)
+    admin_client = make_admin_client(store, creds) if creds is not None else None
     try:
-        if creds is not None:
-            ok = check_bucket_cors(make_admin_client(store, creds), store.bucket, share_origin)
+        if admin_client is not None:
+            ok = check_bucket_cors(admin_client, store.bucket, share_origin)
             how = "bucket CORS rules"
             detail = ""
         else:
@@ -134,9 +175,12 @@ def bucket_check_cmd(
             detail = probe.detail
     except BucketSetupError as exc:
         raise _fail(str(exc)) from exc
+    extra = [_lifecycle_line(admin_client, store), _checksum_line(store)]
     if ok:
         typer.echo(f"Bucket {store.bucket} allows {share_origin} ({how}).")
+        typer.echo("\n".join(extra))
         return
+    typer.echo("\n".join(extra))
     suffix = f" ({detail})" if detail else ""
     typer.echo(
         f"Bucket {store.bucket} does not allow {share_origin}{suffix}.\n"
@@ -155,10 +199,12 @@ def bucket_setup_cmd(
         False, "--dry-run", help="Show what would change; do not write to the bucket."
     ),
 ) -> None:
-    """Add the CORS rule guests need to the bucket. Safe to run again.
+    """Add the CORS rule and the upload cleanup rules to the bucket. Safe to run again.
 
     A bucket that already allows the public origin is left as it is, and any other rule on the
-    bucket is kept. Uses an admin key: PODCAST_OBJECT_STORE_ADMIN_ACCESS_KEY_ID and
+    bucket is kept. The lifecycle rules abort incomplete multipart uploads after 3 days and
+    expire rec-uploads/ after 14 days; a rule that already does the same job is not duplicated.
+    --dry-run covers both. Uses an admin key: PODCAST_OBJECT_STORE_ADMIN_ACCESS_KEY_ID and
     PODCAST_OBJECT_STORE_ADMIN_SECRET_ACCESS_KEY, or relay-admin.yaml next to relay.yaml
     (mode 0600), or a prompt when run in a terminal.
     """
@@ -172,10 +218,9 @@ def bucket_setup_cmd(
             "secret_access_key. See docs/host-online-relay.md, Object-store bucket setup.",
             2,
         )
+    admin_client = make_admin_client(store, creds)
     try:
-        result = setup_bucket_cors(
-            make_admin_client(store, creds), store.bucket, share_origin, dry_run=dry_run
-        )
+        result = setup_bucket_cors(admin_client, store.bucket, share_origin, dry_run=dry_run)
     except BucketSetupError as exc:
         raise _fail(str(exc)) from exc
     others = f"{result.kept} other rule{'s' if result.kept != 1 else ''} kept"
@@ -196,6 +241,22 @@ def bucket_setup_cmd(
         typer.echo(
             f"Added a CORS rule for {result.origin} to bucket {result.bucket} ({others}). "
             "Verified by reading it back."
+        )
+    try:
+        lifecycle = setup_bucket_lifecycle(admin_client, store.bucket, dry_run=dry_run)
+    except BucketSetupError as exc:
+        raise _fail(f"CORS is done, but the lifecycle rules were not: {exc}") from exc
+    kept = f"{lifecycle.kept} other rule{'s' if lifecycle.kept != 1 else ''} kept"
+    if lifecycle.state == "already_set":
+        typer.echo(f"Bucket {lifecycle.bucket} already cleans up staged uploads. Nothing changed.")
+    elif lifecycle.state == "would_add":
+        typer.echo(
+            f"Would add lifecycle rules to bucket {lifecycle.bucket} ({_LIFECYCLE_SUMMARY}; {kept})."
+        )
+    else:
+        typer.echo(
+            f"Added lifecycle rules to bucket {lifecycle.bucket} ({_LIFECYCLE_SUMMARY}; {kept}). "
+            "Verified by reading them back."
         )
 
 

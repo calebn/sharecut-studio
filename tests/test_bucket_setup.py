@@ -7,11 +7,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.fake_s3_server import FakeS3Server
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
 from podcast_mcp.services.media import bucket_setup as bs
-from podcast_mcp.services.media.object_store_cors import cors_rule
+from podcast_mcp.services.media.object_store_cors import CorsProbe, cors_rule
 
 ORIGIN = "https://share.example.test"
 BUCKET = "example-bucket"
@@ -32,6 +33,26 @@ class FakeS3:
         self.deny = deny
         self.forget = False
         self.puts: list[list[dict[str, Any]]] = []
+        self.lifecycle: list[dict[str, Any]] | None = None
+        self.lifecycle_puts: list[list[dict[str, Any]]] = []
+        self.forget_lifecycle = False
+
+    def get_bucket_lifecycle_configuration(self, *, Bucket: str) -> dict[str, Any]:
+        assert Bucket == BUCKET
+        if self.deny == "lifecycle":
+            raise _Denied("AccessDenied")
+        if self.lifecycle is None:
+            raise _Denied("NoSuchLifecycleConfiguration")
+        return {"Rules": self.lifecycle}
+
+    def put_bucket_lifecycle_configuration(
+        self, *, Bucket: str, LifecycleConfiguration: dict[str, Any]
+    ) -> None:
+        if self.deny == "lifecycle-put":
+            raise _Denied("AccessDenied")
+        self.lifecycle_puts.append(LifecycleConfiguration["Rules"])
+        if not self.forget_lifecycle:
+            self.lifecycle = LifecycleConfiguration["Rules"]
 
     def get_bucket_cors(self, *, Bucket: str) -> dict[str, Any]:
         assert Bucket == BUCKET
@@ -186,6 +207,7 @@ def test_unknown_or_missing_keys_in_the_admin_file_are_refused(tmp_path: Path) -
 def relay_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     for name in (bs.ADMIN_ID_ENV, bs.ADMIN_SECRET_ENV):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr("podcast_mcp.cli.relay.part_checksum_support", lambda cfg: "sha256")
     path = tmp_path / "relay.yaml"
     path.write_text(
         f"public_base_url: {ORIGIN}\n"
@@ -290,7 +312,6 @@ def test_check_with_an_admin_key_reads_the_rules(
 def test_check_without_an_admin_key_asks_as_a_guest(
     relay_config: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from podcast_mcp.services.media.object_store_cors import CorsProbe
 
     answers = iter([CorsProbe("ok", ORIGIN), CorsProbe("blocked", ORIGIN, "origin not allowed")])
     monkeypatch.setattr("podcast_mcp.cli.relay.guest_check", lambda cfg, origin: next(answers))
@@ -557,3 +578,328 @@ def test_the_added_message_and_expose_note(
     assert result.exit_code == 0
     assert "Nothing changed" in result.output
     assert "does not expose" in result.output
+
+
+ABORT_ID = bs.ABORT_MPU_RULE_ID
+EXPIRE_ID = bs.EXPIRE_REC_UPLOADS_RULE_ID
+FOREIGN_RULES = [
+    {
+        "ID": "keep-logs",
+        "Status": "Enabled",
+        "Filter": {"Prefix": "logs/"},
+        "Expiration": {"Days": 30},
+        "Transitions": [{"Days": 7, "StorageClass": "STANDARD_IA"}],
+    },
+    {
+        "ID": "noncurrent",
+        "Status": "Enabled",
+        "Filter": {},
+        "NoncurrentVersionExpiration": {"NoncurrentDays": 5},
+    },
+]
+
+
+def test_our_rules_always_carry_a_filter_and_the_documented_numbers() -> None:
+    abort, expire = bs.our_lifecycle_rules()
+    assert abort == {
+        "ID": ABORT_ID,
+        "Status": "Enabled",
+        "Filter": {"Prefix": "rec-uploads/"},
+        "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 3},
+    }
+    assert expire == {
+        "ID": EXPIRE_ID,
+        "Status": "Enabled",
+        "Filter": {"Prefix": "rec-uploads/"},
+        "Expiration": {"Days": 14},
+    }
+
+
+def test_lifecycle_on_an_empty_bucket_adds_both_rules() -> None:
+    s3 = FakeS3(None)
+    result = bs.setup_bucket_lifecycle(s3, BUCKET)
+    assert (result.state, result.kept, result.added_ids) == ("added", 0, [ABORT_ID, EXPIRE_ID])
+    assert s3.lifecycle == bs.our_lifecycle_rules()
+
+
+def test_foreign_lifecycle_rules_are_sent_back_verbatim_and_in_order() -> None:
+    s3 = FakeS3(None)
+    s3.lifecycle = [dict(r) for r in FOREIGN_RULES]
+    result = bs.setup_bucket_lifecycle(s3, BUCKET)
+    assert result.kept == 2
+    assert s3.lifecycle is not None
+    assert s3.lifecycle[:2] == FOREIGN_RULES
+    assert [r["ID"] for r in s3.lifecycle[2:]] == [ABORT_ID, EXPIRE_ID]
+
+
+def test_lifecycle_second_run_changes_nothing() -> None:
+    s3 = FakeS3(None)
+    bs.setup_bucket_lifecycle(s3, BUCKET)
+    again = bs.setup_bucket_lifecycle(s3, BUCKET)
+    assert again.state == "already_set"
+    assert len(s3.lifecycle_puts) == 1
+    assert bs.check_bucket_lifecycle(s3, BUCKET) == []
+
+
+def test_a_wider_or_faster_foreign_rule_already_covers_the_action() -> None:
+    covering = [
+        {
+            "ID": "theirs-abort",
+            "Status": "Enabled",
+            "Prefix": "",
+            "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1},
+        },
+        {
+            "ID": "theirs-expire",
+            "Status": "Enabled",
+            "Filter": {"Prefix": "rec-"},
+            "Expiration": {"Days": 14},
+        },
+    ]
+    s3 = FakeS3(None)
+    s3.lifecycle = covering
+    assert bs.setup_bucket_lifecycle(s3, BUCKET).state == "already_set"
+    assert s3.lifecycle_puts == []
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        {"Status": "Disabled", "Filter": {"Prefix": ""}, "Expiration": {"Days": 1}},
+        {"Status": "Enabled", "Filter": {"Prefix": "other/"}, "Expiration": {"Days": 1}},
+        {"Status": "Enabled", "Filter": {"Prefix": ""}, "Expiration": {"Days": 30}},
+        {
+            "Status": "Enabled",
+            "Filter": {"And": {"Prefix": "", "Tags": [{"Key": "a", "Value": "b"}]}},
+            "Expiration": {"Days": 1},
+        },
+    ],
+)
+def test_a_rule_that_does_not_really_cover_the_action_is_not_enough(rule: dict[str, Any]) -> None:
+    plan = bs.plan_lifecycle([{"ID": "theirs", **rule}])
+    assert EXPIRE_ID in plan.added_ids
+    assert plan.rules[0]["ID"] == "theirs"
+
+
+def test_our_own_rule_that_was_disabled_is_repaired_in_place() -> None:
+    disabled = {**bs.our_lifecycle_rules()[0], "Status": "Disabled"}
+    s3 = FakeS3(None)
+    s3.lifecycle = [disabled, FOREIGN_RULES[0]]
+    result = bs.setup_bucket_lifecycle(s3, BUCKET)
+    assert result.added_ids == [ABORT_ID, EXPIRE_ID]
+    assert s3.lifecycle is not None
+    assert s3.lifecycle[0] == bs.our_lifecycle_rules()[0]
+    assert s3.lifecycle[1] == FOREIGN_RULES[0]
+    assert result.kept == 1
+
+
+def test_lifecycle_dry_run_writes_nothing() -> None:
+    s3 = FakeS3(None)
+    result = bs.setup_bucket_lifecycle(s3, BUCKET, dry_run=True)
+    assert result.state == "would_add"
+    assert s3.lifecycle_puts == []
+
+
+def test_a_lifecycle_write_the_store_dropped_is_reported() -> None:
+    s3 = FakeS3(None)
+    s3.forget_lifecycle = True
+    with pytest.raises(bs.BucketSetupError, match="reading them back"):
+        bs.setup_bucket_lifecycle(s3, BUCKET)
+
+
+@pytest.mark.parametrize("deny", ["lifecycle", "lifecycle-put"])
+def test_the_upload_key_cannot_set_lifecycle_either(deny: str) -> None:
+    s3 = FakeS3(None, deny=deny)
+    if deny == "lifecycle-put":
+        s3.lifecycle = None
+    with pytest.raises(bs.BucketSetupError, match="admin key"):
+        bs.setup_bucket_lifecycle(s3, BUCKET)
+
+
+def test_lifecycle_read_and_write_failures_name_the_bucket() -> None:
+    class Broken(FakeS3):
+        def get_bucket_lifecycle_configuration(self, *, Bucket: str) -> dict[str, Any]:
+            raise _Denied("InternalError")
+
+    with pytest.raises(bs.BucketSetupError, match=BUCKET):
+        bs.read_bucket_lifecycle(Broken(None), BUCKET)
+
+    class BrokenPut(FakeS3):
+        def put_bucket_lifecycle_configuration(self, **_kw: Any) -> None:
+            raise _Denied("InvalidRequest")
+
+    with pytest.raises(bs.BucketSetupError, match="Could not set lifecycle"):
+        bs.setup_bucket_lifecycle(BrokenPut(None), BUCKET)
+
+
+def test_the_setup_command_sets_cors_and_lifecycle_then_is_a_no_op(
+    relay_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s3 = FakeS3(None)
+    s3.lifecycle = [dict(FOREIGN_RULES[0])]
+    _use(monkeypatch, s3)
+    env = {bs.ADMIN_ID_ENV: "admin-id", bs.ADMIN_SECRET_ENV: "admin-secret"}
+    args = ["relay", "bucket-setup", "--config", str(relay_config)]
+    first = runner.invoke(app, args, env=env)
+    assert first.exit_code == 0, first.output
+    assert "Added a CORS rule" in first.output
+    assert "Added lifecycle rules" in first.output
+    assert "abort incomplete multipart uploads after 3 days" in first.output
+    assert "expire rec-uploads/ after 14 days" in first.output
+    assert "1 other rule kept" in first.output
+    second = runner.invoke(app, args, env=env)
+    assert second.exit_code == 0
+    assert "already cleans up staged uploads" in second.output
+    assert len(s3.lifecycle_puts) == 1
+    assert "admin-secret" not in first.output + second.output
+
+
+def test_the_setup_command_dry_run_covers_lifecycle(
+    relay_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s3 = FakeS3(None)
+    _use(monkeypatch, s3)
+    env = {bs.ADMIN_ID_ENV: "admin-id", bs.ADMIN_SECRET_ENV: "admin-secret"}
+    result = runner.invoke(
+        app, ["relay", "bucket-setup", "--config", str(relay_config), "--dry-run"], env=env
+    )
+    assert result.exit_code == 0
+    assert "Would add a CORS rule" in result.output
+    assert "Would add lifecycle rules" in result.output
+    assert s3.puts == [] and s3.lifecycle_puts == []
+
+
+def test_the_setup_command_says_cors_is_done_when_lifecycle_is_refused(
+    relay_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s3 = FakeS3(None, deny="lifecycle")
+    _use(monkeypatch, s3)
+    env = {bs.ADMIN_ID_ENV: "admin-id", bs.ADMIN_SECRET_ENV: "admin-secret"}
+    result = runner.invoke(app, ["relay", "bucket-setup", "--config", str(relay_config)], env=env)
+    assert result.exit_code == 1
+    assert "CORS is done" in result.output
+    assert "admin-secret" not in result.output
+
+
+def test_check_with_an_admin_key_reports_lifecycle_and_checksum(
+    relay_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s3 = FakeS3(cors_rule(ORIGIN))
+    _use(monkeypatch, s3)
+    env = {bs.ADMIN_ID_ENV: "admin-id", bs.ADMIN_SECRET_ENV: "admin-secret"}
+    args = ["relay", "bucket-check", "--config", str(relay_config)]
+    missing = runner.invoke(app, args, env=env)
+    assert missing.exit_code == 0
+    assert "Lifecycle: no cleanup rules for staged uploads" in missing.output
+    assert "Part checksum: sha256" in missing.output
+    s3.lifecycle = bs.our_lifecycle_rules()[:1]
+    partial = runner.invoke(app, args, env=env)
+    assert "no rule expiring rec-uploads/" in partial.output
+    s3.lifecycle = bs.our_lifecycle_rules()
+    done = runner.invoke(app, args, env=env)
+    assert "Lifecycle: set (" in done.output
+    assert done.exit_code == 0
+
+
+def test_check_exit_code_is_still_decided_by_cors_alone(
+    relay_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    s3 = FakeS3(None)
+    _use(monkeypatch, s3)
+    env = {bs.ADMIN_ID_ENV: "admin-id", bs.ADMIN_SECRET_ENV: "admin-secret"}
+    result = runner.invoke(app, ["relay", "bucket-check", "--config", str(relay_config)], env=env)
+    assert result.exit_code == 1
+    assert "Lifecycle: no cleanup rules" in result.output
+
+
+def test_check_with_a_key_that_cannot_read_lifecycle_warns_and_keeps_exit_0(
+    relay_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use(monkeypatch, FakeS3(cors_rule(ORIGIN), deny="lifecycle"))
+    env = {bs.ADMIN_ID_ENV: "admin-id", bs.ADMIN_SECRET_ENV: "admin-secret"}
+    result = runner.invoke(app, ["relay", "bucket-check", "--config", str(relay_config)], env=env)
+    assert result.exit_code == 0
+    assert "Lifecycle: unknown" in result.output
+
+
+def test_check_without_an_admin_key_says_lifecycle_needs_one(
+    relay_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answers = iter([CorsProbe("ok", ORIGIN)])
+    monkeypatch.setattr("podcast_mcp.cli.relay.guest_check", lambda cfg, origin: next(answers))
+    result = runner.invoke(app, ["relay", "bucket-check", "--config", str(relay_config)])
+    assert result.exit_code == 0
+    assert "Lifecycle: unknown (needs an admin key)" in result.output
+    assert "Part checksum: sha256" in result.output
+
+
+def test_check_reports_an_unreachable_checksum_probe_as_unknown(
+    relay_config: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(cfg: Any) -> str:
+        raise OSError("unreachable")
+
+    monkeypatch.setattr("podcast_mcp.cli.relay.part_checksum_support", boom)
+    monkeypatch.setattr(
+        "podcast_mcp.cli.relay.guest_check", lambda cfg, origin: CorsProbe("ok", ORIGIN)
+    )
+    result = runner.invoke(app, ["relay", "bucket-check", "--config", str(relay_config)])
+    assert result.exit_code == 0
+    assert "Part checksum: unknown (OSError)" in result.output
+
+
+def test_part_checksum_support_probes_with_the_upload_key() -> None:
+    with FakeS3Server("minio") as server:
+        assert bs.part_checksum_support(server.config()) == "md5"
+    with FakeS3Server("s3") as server:
+        assert bs.part_checksum_support(server.config()) == "sha256"
+
+
+@pytest.mark.parametrize("profile", ["s3", "r2", "minio"])
+def test_lifecycle_and_cors_setup_against_the_fake_server(profile: str) -> None:
+    with FakeS3Server(profile) as server:
+        cfg = server.config()
+        client = bs.make_admin_client(cfg, bs.AdminCredentials("admin-id", "admin-secret"))
+        assert bs.setup_bucket_cors(client, cfg.bucket, ORIGIN).state == "added"
+        assert bs.setup_bucket_lifecycle(client, cfg.bucket).state == "added"
+        assert bs.setup_bucket_lifecycle(client, cfg.bucket).state == "already_set"
+        assert bs.check_bucket_lifecycle(client, cfg.bucket) == []
+        wire = (server.lifecycle_xml or b"").decode()
+        assert "<Filter><Prefix>rec-uploads/</Prefix></Filter>" in wire
+        assert "<DaysAfterInitiation>3</DaysAfterInitiation>" in wire
+        assert "<Days>14</Days>" in wire
+        assert "<Prefix>rec-uploads/</Prefix><AbortIncomplete" not in wire
+
+
+def test_a_store_that_ignores_lifecycle_writes_is_caught_by_the_read_back() -> None:
+    with FakeS3Server("s3") as server:
+        server.ignore_lifecycle_puts = True
+        cfg = server.config()
+        client = bs.make_admin_client(cfg, bs.AdminCredentials("admin-id", "admin-secret"))
+        with pytest.raises(bs.BucketSetupError, match="reading them back"):
+            bs.setup_bucket_lifecycle(client, cfg.bucket)
+
+
+def test_the_setup_command_end_to_end_against_the_fake_server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with FakeS3Server("r2", bucket=BUCKET) as server:
+        path = tmp_path / "relay.yaml"
+        path.write_text(
+            f"public_base_url: {ORIGIN}\n"
+            "object_store:\n"
+            f"  endpoint_url: {server.endpoint_url}\n"
+            "  region: auto\n"
+            f"  bucket: {BUCKET}\n"
+            "  access_key_id: upload-id\n"
+            "  secret_access_key: upload-secret\n",
+            encoding="utf-8",
+        )
+        env = {bs.ADMIN_ID_ENV: "admin-id", bs.ADMIN_SECRET_ENV: "admin-secret"}
+        setup = runner.invoke(app, ["relay", "bucket-setup", "--config", str(path)], env=env)
+        assert setup.exit_code == 0, setup.output
+        check = runner.invoke(app, ["relay", "bucket-check", "--config", str(path)], env=env)
+        assert check.exit_code == 0, check.output
+        assert "Lifecycle: set" in check.output
+        assert "Part checksum: sha256" in check.output
+        assert server.open_uploads() == []

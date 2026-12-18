@@ -1,4 +1,4 @@
-"""Set and check the object-store bucket's CORS rule from the terminal (#1760).
+"""Set and check the object-store bucket's CORS rule and lifecycle rules from the terminal (#1760).
 
 The upload key in ``relay.yaml`` reads and writes objects only, so it cannot read or set bucket
 CORS. ``podcast relay bucket-setup`` uses a separate admin credential for that one call: from the
@@ -7,6 +7,10 @@ The admin credential never reaches the runtime upload config.
 
 Setting the rule is idempotent and only ever adds: a bucket that already allows the relay origin
 is left untouched, and any other rule on the bucket is kept as it is.
+
+Lifecycle rules follow the same contract. Two rules, both filtered to ``rec-uploads/``, abort
+incomplete multipart uploads after 3 days and expire staged objects after 14 days. A lifecycle
+PUT replaces the whole configuration, so every existing rule is sent back unchanged.
 """
 
 from __future__ import annotations
@@ -31,6 +35,7 @@ from podcast_mcp.services.media.object_store_cors import (
     probe_guest_cors,
 )
 from podcast_mcp.util import host_platform
+from podcast_mcp.util.object_store import PartChecksumMode, s3_client_config
 
 ADMIN_ID_ENV = "PODCAST_OBJECT_STORE_ADMIN_ACCESS_KEY_ID"
 ADMIN_SECRET_ENV = "PODCAST_OBJECT_STORE_ADMIN_SECRET_ACCESS_KEY"
@@ -40,6 +45,12 @@ _ADMIN_YAML_KEYS = frozenset({"access_key_id", "secret_access_key"})
 _NEEDED_METHODS = frozenset({"GET", "HEAD", "PUT"})
 _NEEDED_EXPOSE = frozenset({"content-range", "content-length", "accept-ranges"})
 _PROBE_KEY = "review/.cors-probe"
+
+REC_UPLOADS_PREFIX = "rec-uploads/"
+ABORT_MPU_DAYS = 3
+REC_UPLOADS_EXPIRE_DAYS = 14
+ABORT_MPU_RULE_ID = "sharecut-abort-incomplete-mpu"
+EXPIRE_REC_UPLOADS_RULE_ID = "sharecut-expire-rec-uploads"
 
 
 class BucketSetupError(RuntimeError):
@@ -70,6 +81,27 @@ class BucketCorsResult:
     state: Literal["already_set", "added", "would_add"]
     kept: int
     missing_expose: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class LifecyclePlan:
+    """What ``bucket-setup`` would write: every rule to send, ours to add, foreign rules kept."""
+
+    rules: list[dict[str, Any]]
+    kept: int
+    added_ids: list[str]
+
+    @property
+    def changed(self) -> bool:
+        return bool(self.added_ids)
+
+
+@dataclass(frozen=True)
+class BucketLifecycleResult:
+    bucket: str
+    state: Literal["already_set", "added", "would_add"]
+    kept: int
+    added_ids: list[str] = field(default_factory=list)
 
 
 def admin_config_path(relay_config_path: Path | None = None) -> Path:
@@ -194,7 +226,6 @@ def read_bucket_cors(client: Any, bucket: str) -> list[dict[str, Any]] | None:
 def make_admin_client(cfg: ObjectStoreConfig, creds: AdminCredentials) -> Any:
     try:
         import boto3
-        from botocore.client import Config
     except ImportError as exc:
         raise BucketSetupError(
             "boto3 is required; install with: pip install 'podcast-mcp[object-store]'"
@@ -205,7 +236,7 @@ def make_admin_client(cfg: ObjectStoreConfig, creds: AdminCredentials) -> Any:
         region_name=cfg.region,
         aws_access_key_id=creds.access_key_id,
         aws_secret_access_key=creds.secret_access_key,
-        config=Config(signature_version="s3v4"),
+        config=s3_client_config(),
     )
 
 
@@ -238,6 +269,134 @@ def check_bucket_cors(client: Any, bucket: str, origin: str) -> bool:
     return cors_covers(read_bucket_cors(client, bucket), origin)
 
 
+def our_lifecycle_rules() -> list[dict[str, Any]]:
+    """The two rules ``bucket-setup`` owns, always with ``Filter`` (R2 rejects a bare ``Prefix``)."""
+    return [
+        {
+            "ID": ABORT_MPU_RULE_ID,
+            "Status": "Enabled",
+            "Filter": {"Prefix": REC_UPLOADS_PREFIX},
+            "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": ABORT_MPU_DAYS},
+        },
+        {
+            "ID": EXPIRE_REC_UPLOADS_RULE_ID,
+            "Status": "Enabled",
+            "Filter": {"Prefix": REC_UPLOADS_PREFIX},
+            "Expiration": {"Days": REC_UPLOADS_EXPIRE_DAYS},
+        },
+    ]
+
+
+def _rule_prefix(rule: Mapping[str, Any]) -> str | None:
+    """The plain prefix a rule is limited to, or ``None`` when tags or sizes also limit it."""
+    rule_filter = rule.get("Filter")
+    if not rule_filter:
+        return str(rule.get("Prefix") or "")
+    if set(rule_filter) <= {"Prefix"}:
+        return str(rule_filter.get("Prefix") or "")
+    return None
+
+
+def _action_days(rule: Mapping[str, Any], rule_id: str) -> int | None:
+    if rule_id == ABORT_MPU_RULE_ID:
+        value = (rule.get("AbortIncompleteMultipartUpload") or {}).get("DaysAfterInitiation")
+    else:
+        value = (rule.get("Expiration") or {}).get("Days")
+    return int(value) if value is not None else None
+
+
+def lifecycle_covers(rules: list[dict[str, Any]] | None, rule_id: str) -> bool:
+    """Whether an enabled rule already does this rule's job for ``rec-uploads/`` as fast or faster."""
+    ours = next(r for r in our_lifecycle_rules() if r["ID"] == rule_id)
+    limit = _action_days(ours, rule_id)
+    for rule in rules or []:
+        prefix = _rule_prefix(rule)
+        days = _action_days(rule, rule_id)
+        if (
+            rule.get("Status") == "Enabled"
+            and prefix is not None
+            and REC_UPLOADS_PREFIX.startswith(prefix)
+            and days is not None
+            and limit is not None
+            and 0 < days <= limit
+        ):
+            return True
+    return False
+
+
+def plan_lifecycle(existing: list[dict[str, Any]] | None) -> LifecyclePlan:
+    """Keep every existing rule verbatim; add or repair only our own rules by ID."""
+    current = list(existing or [])
+    rules = list(current)
+    added: list[str] = []
+    for ours in our_lifecycle_rules():
+        rule_id = str(ours["ID"])
+        if lifecycle_covers(current, rule_id):
+            continue
+        added.append(rule_id)
+        slot = next((i for i, r in enumerate(rules) if r.get("ID") == rule_id), None)
+        if slot is None:
+            rules.append(ours)
+        else:
+            rules[slot] = ours
+    foreign = [
+        r for r in current if r.get("ID") not in {ours["ID"] for ours in our_lifecycle_rules()}
+    ]
+    return LifecyclePlan(rules, len(foreign), added)
+
+
+def read_bucket_lifecycle(client: Any, bucket: str) -> list[dict[str, Any]] | None:
+    """The bucket's lifecycle rules, or ``None`` when it has none."""
+    try:
+        return list(client.get_bucket_lifecycle_configuration(Bucket=bucket).get("Rules") or [])
+    except Exception as exc:
+        code = _error_code(exc)
+        if code in {"NoSuchLifecycleConfiguration", "NoSuchLifecycle"}:
+            return None
+        if code in {"AccessDenied", "403", "Forbidden"}:
+            raise _denied(bucket, "reading lifecycle rules", exc) from exc
+        raise BucketSetupError(f"Could not read lifecycle rules on bucket {bucket}: {exc}") from exc
+
+
+def setup_bucket_lifecycle(
+    client: Any, bucket: str, *, dry_run: bool = False
+) -> BucketLifecycleResult:
+    """Make the bucket clean up staged uploads; change nothing if it already does."""
+    plan = plan_lifecycle(read_bucket_lifecycle(client, bucket))
+    if not plan.changed:
+        return BucketLifecycleResult(bucket, "already_set", plan.kept)
+    if dry_run:
+        return BucketLifecycleResult(bucket, "would_add", plan.kept, plan.added_ids)
+    try:
+        client.put_bucket_lifecycle_configuration(
+            Bucket=bucket, LifecycleConfiguration={"Rules": plan.rules}
+        )
+    except Exception as exc:
+        if _error_code(exc) in {"AccessDenied", "403", "Forbidden"}:
+            raise _denied(bucket, "setting lifecycle rules", exc) from exc
+        raise BucketSetupError(f"Could not set lifecycle rules on bucket {bucket}: {exc}") from exc
+    if check_bucket_lifecycle(client, bucket):
+        raise BucketSetupError(
+            f"Set lifecycle rules on bucket {bucket}, but reading them back does not show them."
+        )
+    return BucketLifecycleResult(bucket, "added", plan.kept, plan.added_ids)
+
+
+def check_bucket_lifecycle(client: Any, bucket: str) -> list[str]:
+    """IDs of our rules the bucket still lacks, judged by action and prefix, not by shape."""
+    return plan_lifecycle(read_bucket_lifecycle(client, bucket)).added_ids
+
+
+def part_checksum_support(cfg: ObjectStoreConfig) -> PartChecksumMode:
+    """Whether the store echoes a per-part SHA-256, probed with the upload key alone."""
+    from podcast_mcp.util.object_store import ObjectStoreClient
+
+    try:
+        return ObjectStoreClient(cfg).probe_part_checksum_mode()
+    except RuntimeError as exc:
+        raise BucketSetupError(str(exc)) from exc
+
+
 def guest_check(
     cfg: ObjectStoreConfig,
     origin: str,
@@ -257,22 +416,36 @@ def guest_check(
 
 
 __all__ = [
+    "ABORT_MPU_DAYS",
+    "ABORT_MPU_RULE_ID",
     "ADMIN_FILENAME",
     "ADMIN_ID_ENV",
     "ADMIN_SECRET_ENV",
+    "EXPIRE_REC_UPLOADS_RULE_ID",
+    "REC_UPLOADS_EXPIRE_DAYS",
+    "REC_UPLOADS_PREFIX",
     "AdminCredentials",
     "BucketCorsResult",
+    "BucketLifecycleResult",
     "BucketSetupError",
     "CorsPlan",
+    "LifecyclePlan",
     "admin_config_path",
     "check_bucket_cors",
+    "check_bucket_lifecycle",
     "cors_covers",
     "guest_check",
+    "lifecycle_covers",
     "load_admin_credentials",
     "make_admin_client",
     "missing_expose_headers",
+    "our_lifecycle_rules",
+    "part_checksum_support",
     "plan_cors",
+    "plan_lifecycle",
     "read_bucket_cors",
+    "read_bucket_lifecycle",
     "rule_covers",
     "setup_bucket_cors",
+    "setup_bucket_lifecycle",
 ]
