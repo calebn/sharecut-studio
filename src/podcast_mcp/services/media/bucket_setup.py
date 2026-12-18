@@ -379,11 +379,13 @@ def check_bucket_lifecycle(client: Any, bucket: str) -> list[str]:
 
 
 def part_checksum_support(cfg: ObjectStoreConfig) -> PartChecksumMode:
+    from botocore.exceptions import BotoCoreError
+
     from podcast_mcp.util.object_store import ObjectStoreClient
 
     try:
         return ObjectStoreClient(cfg).probe_part_checksum_mode()
-    except RuntimeError as exc:
+    except (RuntimeError, OSError, BotoCoreError) as exc:
         raise BucketSetupError(str(exc)) from exc
 
 
