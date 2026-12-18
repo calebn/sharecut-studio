@@ -6,6 +6,7 @@ from random import Random
 import pytest
 from tests.video_fixtures import lane_clip
 from tests.video_plan_cases import (
+    GOLDEN_CASES,
     OUTPUT_ID,
     caption_cue,
     plan_project,
@@ -312,3 +313,9 @@ def test_a_frame_outside_the_plan_is_refused() -> None:
     with pytest.raises(CodedError) as raised:
         sample_at(plan, plan.frames)
     assert raised.value.code == "plan_frame_out_of_range"
+
+
+def test_a_pad_with_equal_offsets_keeps_one_rolling_piece() -> None:
+    project, _ = GOLDEN_CASES["pad_continuity"]()
+    plan = build_render_plan(project, OUTPUT_ID)
+    assert [(p.f0, p.take) for p in plan.pieces] == [(0, plan.frames)]

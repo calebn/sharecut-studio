@@ -1,12 +1,21 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from random import Random
+from typing import Any
 
-from tests.video_fixtures import lane_clip, lane_project, make_camera, media_file, sync_to
+from tests.video_fixtures import (
+    lane_clip,
+    lane_project,
+    make_camera,
+    media_file,
+    room_tone_source,
+    sync_to,
+)
 
 from podcast_mcp.engines.video_captions import CaptionCue, CaptionLine, CaptionWord
-from podcast_mcp.models import EpisodeProject, MediaStorage, Shot
-from podcast_mcp.models.video import ProgramOutput
+from podcast_mcp.models import Camera, EpisodeProject, MediaStorage, Shot, SourceRecording
+from podcast_mcp.models.video import Aspect, FrameBox, Overlay, ProgramOutput
 
 OUTPUT_ID = "main"
 TICK_HZ = 48_000
@@ -29,7 +38,7 @@ def fingerprint(project: EpisodeProject) -> EpisodeProject:
 
 
 def with_output(
-    project: EpisodeProject, aspect: str = "16:9", preset: str | None = "youtube_1080p"
+    project: EpisodeProject, aspect: Aspect = "16:9", preset: str | None = "youtube_1080p"
 ) -> EpisodeProject:
     project.timeline.program.outputs = [ProgramOutput(id=OUTPUT_ID, aspect=aspect, preset=preset)]
     return fingerprint(project)
@@ -82,3 +91,145 @@ def random_project(rng: Random) -> EpisodeProject:
         at = end
     project = lane_project(clips, cameras=rigs, leads=count, shots=shots)
     return with_output(project)
+
+
+Case = tuple[EpisodeProject, dict[str, Any]]
+
+
+def _stream(project: EpisodeProject, source_id: str, **update: Any) -> None:
+    source = next(s for s in project.sources if s.id == source_id)
+    assert source.video is not None
+    source.video = source.video.model_copy(update=update)
+
+
+def _rigs(
+    count: int,
+    *,
+    durations: dict[int, float] | None = None,
+    track_of: Callable[[int], int] = lambda c: 0,
+) -> list[tuple[Camera, list[SourceRecording]]]:
+    return [
+        make_camera(
+            f"cam{c}",
+            [
+                media_file(
+                    f"cam{c}-m0",
+                    sync_to(f"cam{c}-m0", f"lead-{track_of(c)}"),
+                    duration=(durations or {}).get(c, 700.0),
+                )
+            ],
+            track_id=f"track-{track_of(c)}",
+        )
+        for c in range(count)
+    ]
+
+
+def _single() -> Case:
+    return plan_project(10.0), {}
+
+
+def _cut_mid_shot() -> Case:
+    return seam_project(), {}
+
+
+def _chunk_crossing() -> Case:
+    return plan_project(150.0), {}
+
+
+def _hole_hold_short() -> Case:
+    clips = [lane_clip("a", 0.0, 0.0, 10.0), lane_clip("b", 10.3, 14.0, 30.0)]
+    shots = [Shot(id="s0", start=0.0, end=20.0, cam="cam0")]
+    return with_output(lane_project(clips, shots=shots)), {}
+
+
+def _hole_long_angle() -> Case:
+    clips = [
+        lane_clip("a", 0.0, 0.0, 10.0),
+        lane_clip("b", 13.0, 14.0, 30.0),
+        lane_clip("g", 0.0, 0.0, 30.0, track_id="track-1"),
+    ]
+    rigs = _rigs(2, track_of=lambda c: c)
+    shots = [Shot(id="s0", start=0.0, end=20.0, cam="cam0")]
+    return with_output(lane_project(clips, cameras=rigs, leads=2, shots=shots)), {}
+
+
+def _no_camera_slate() -> Case:
+    project = plan_project(10.0)
+    project.timeline.cameras[0].media[0].sync[0].confidence = 1.0
+    return project, {}
+
+
+def _pad_continuity() -> Case:
+    clips = [
+        lane_clip("a", 0.0, 0.0, 10.0),
+        lane_clip("pad", 10.0, 0.0, 2.0, source_id="room-tone-track-0"),
+        lane_clip("b", 12.0, 12.0, 20.0),
+    ]
+    shots = [Shot(id="s0", start=0.0, end=20.0, cam="cam0")]
+    project = lane_project(clips, shots=shots, extra_sources=[room_tone_source()])
+    return with_output(project), {}
+
+
+def _layouts() -> Case:
+    shots = [
+        Shot(id="s0", start=0.0, end=4.0, cam="cam0", also=["cam1"]),
+        Shot(id="s1", start=4.0, end=8.0, cam="cam0", also=["cam1", "cam2"]),
+        Shot(id="s2", start=8.0, end=12.0, cam="cam0", also=["cam1", "cam2", "cam3"]),
+    ]
+    rigs = _rigs(4, durations={3: 12.0})
+    clips = [lane_clip("c1", 0.0, 0.0, 12.0)]
+    return with_output(lane_project(clips, cameras=rigs, shots=shots)), {}
+
+
+def _vertical() -> Case:
+    project = plan_project(10.0)
+    with_output(project, aspect="9:16", preset="social_vertical")
+    project.timeline.program.shots[0].framing = {"9:16": FrameBox(aspect="9:16", cx=0.3)}
+    return project, {}
+
+
+def _vfr_and_2997() -> Case:
+    shots = [
+        Shot(id="s0", start=0.0, end=5.0, cam="cam0"),
+        Shot(id="s1", start=5.0, end=10.0, cam="cam1"),
+    ]
+    project = lane_project([lane_clip("c1", 0.0, 0.0, 10.0)], cameras=_rigs(2), shots=shots)
+    _stream(project, "cam0-m0", fps_num=2997, fps_den=100, vfr=True)
+    _stream(project, "cam1-m0", fps_num=25, fps_den=1)
+    return with_output(project), {}
+
+
+def _drift_ppm() -> Case:
+    rig = make_camera("cam0", [media_file("cam0-m0", sync_to("cam0-m0", drift_ppm=500.0))])
+    shots = [Shot(id="s0", start=0.0, end=20.0, cam="cam0")]
+    clips = [lane_clip("c1", 0.0, 0.0, 20.0)]
+    return with_output(lane_project(clips, cameras=[rig], shots=shots)), {}
+
+
+def _captions_overlays() -> Case:
+    project = plan_project(10.0)
+    project.timeline.program.overlays = [
+        Overlay(id="o", kind="lower_third", start=2.0, end=6.0, ref="name-card", z=2)
+    ]
+    cues = [caption_cue(1, 0.5, 3.2, "hello there"), caption_cue(2, 3.4, 7.0, "and welcome")]
+    return project, {
+        "caption_cues": cues,
+        "caption_style": "style-1",
+        "overlay_content": {"name-card": "sha256:" + "cd" * 32},
+    }
+
+
+GOLDEN_CASES: dict[str, Callable[[], Case]] = {
+    "single_camera_identity": _single,
+    "cut_mid_shot": _cut_mid_shot,
+    "chunk_crossing": _chunk_crossing,
+    "hole_hold_short": _hole_hold_short,
+    "hole_long_angle": _hole_long_angle,
+    "no_camera_slate": _no_camera_slate,
+    "pad_continuity": _pad_continuity,
+    "layouts_2_3_4": _layouts,
+    "vertical_9x16": _vertical,
+    "vfr_and_2997": _vfr_and_2997,
+    "drift_ppm": _drift_ppm,
+    "captions_overlays": _captions_overlays,
+}
