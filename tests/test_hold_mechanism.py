@@ -441,3 +441,30 @@ def test_a_held_project_round_trips(svc: DocumentSyncService) -> None:
     (item,) = [e for e in reloaded.edit_decisions if e.id == item_id]
     assert item.command_proposal is not None
     assert item.command_proposal.payload["track_id"] == "a"
+
+
+@pytest.mark.parametrize(
+    ("command", "shown"),
+    [
+        ({"type": "StageTimeRangeCut", "role": "agent"}, "ExternalMutate"),
+        ({"type": "SystemMutation", "role": "agent"}, "SystemMutation"),
+        ({"type": "StageTimeRangeCut", "role": "host"}, "StageTimeRangeCut"),
+    ],
+)
+def test_a_guest_event_hides_the_type_of_an_agent_command(
+    command: dict[str, str], shown: str
+) -> None:
+    from podcast_mcp.services.collaboration import sanitize_guest_document_event
+
+    assert sanitize_guest_document_event({"command": command})["command"] == {"type": shown}
+
+
+def test_a_guest_editor_cannot_override_an_agent_item_by_id(svc: DocumentSyncService) -> None:
+    chapter_id = _agent_chapter(svc)
+    editor = guest_actor(capabilities_for_role("editor"))
+    with pytest.raises(CodedPermissionError) as raised:
+        svc.submit(
+            _guest_command("ApplySuggestedActions", "editor", overrides={chapter_id: "cut"}),
+            actor=editor,
+        )
+    assert raised.value.code == "host_decides_agent_proposals"
