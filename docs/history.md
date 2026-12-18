@@ -261,7 +261,7 @@ another entry has become the head. Every caller goes through that one check
 `head_id` is reported by `history_status_tool`, `podcast history-status`, `history_list`
 and every project view's `history`. The document plane always names the head: every
 GUI and guest undo or redo is a person acting on what their tab shows, and an edit the
-tab has not received must not be the one reverted. MCP and the CLI submit `UndoHistory` / `RedoHistory` through `DocumentSyncService` (`submit_host_history_command`) and keep the unguarded move when the expected head is omitted (resolving the current head under the project lock), because an agent or script that says "undo the latest" means exactly that; they pass the head when they mean "undo the change I just
+tab has not received must not be the one reverted. MCP (the host person's tools; an agent is refused `history_undo` and `history_redo`) and the CLI submit `UndoHistory` / `RedoHistory` through `DocumentSyncService` (`submit_host_history_command`) and keep the unguarded move when the expected head is omitted (resolving the current head under the project lock), because a script or the host person that says "undo the latest" means exactly that; they pass the head when they mean "undo the change I just
 looked at".
 
 **Guests get the real head.** Guest views and guest document events strip history

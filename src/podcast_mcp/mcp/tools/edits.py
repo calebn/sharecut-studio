@@ -388,7 +388,7 @@ def revert_applied_edit_tool(
 ) -> str:
     """Restore applied edits as one History step; ``dry_run`` plans without writing.
 
-    Returns a RestoreResult. Records with ``restore.state`` history_only need ``history_undo``.
+    Returns a RestoreResult. Records with ``restore.state`` history_only need the host to undo them; an agent is refused ``history_undo``.
     """
     return to_json(
         submit_host_command_result(

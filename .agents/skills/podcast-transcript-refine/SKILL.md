@@ -100,7 +100,7 @@ For bleed-overlap homophones or both tracks garble differently, hand off to [pod
 ## Apply, verify, clear gate
 
 1. One `apply_transcript_cleanup_tool` per track per approved batch
-2. `search_transcript_tool` for old garbled strings — zero hits
+2. Once the host approves the held corrections, `search_transcript_tool` for old garbled strings — zero hits
 3. Spot-check `transcripts/combined.json`
 4. **`transcript_refine_done_tool`** (or CLI `refine-done`) with a short notes summary
 

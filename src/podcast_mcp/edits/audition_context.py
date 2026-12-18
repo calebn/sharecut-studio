@@ -189,7 +189,7 @@ HYPOTHESIS_CATALOG: dict[str, dict[str, Any]] = {
         "confidence": "measured",
         "autonomy": "needs_approval",
         "skill": None,
-        "tools": ["history_undo", "trim_clip_edge_tool"],
+        "tools": ["trim_clip_edge_tool"],
         "meaning": (
             "Dialogue tracks have drifted apart relative to their alignment: a single-track "
             "ripple (a trim or cut on one track only) moved that track's later clips."

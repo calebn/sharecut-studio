@@ -347,6 +347,8 @@ sets all stay under **40 tools** (`contracts/capabilities.manifest.json` →
 | `pipeline` | 39 | 21 | Pipeline config/analyze/run, ingest/align, cleanup/FX, debleed, room tone, render/export |
 | `full` *(default)* | All | All allowed | Unfiltered server tool list |
 
+A host MCP agent's edits are credited to the agent and wait for the host to approve them in the Review Queue; some tools are refused for an agent.
+
 - **Local stdio:** pass `--profile <name>` or set `PODCAST_MCP_PROFILE=<name>`:
 
 ```json
