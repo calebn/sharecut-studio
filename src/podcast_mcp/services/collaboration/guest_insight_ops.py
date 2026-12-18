@@ -22,8 +22,9 @@ from podcast_mcp.edits import edit_impact_report, format_edit_impact_markdown
 from podcast_mcp.edits.edit_impact import ImpactKind, record_impact
 from podcast_mcp.edits.edit_reasons import guest_edit_reason
 from podcast_mcp.engines.clips_ops import JOIN_GAP_TOLERANCE_SEC
-from podcast_mcp.models import AppliedEditRecord
+from podcast_mcp.models import AppliedEditRecord, EpisodeProject
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration import guest_scope
 from podcast_mcp.services.collaboration.guest_project_ops import guest_only_keys
 from podcast_mcp.services.collaboration.guest_results import (
     GuestDeliverStatusView,
@@ -269,6 +270,16 @@ def _frozen_edit_impact_report(view: Mapping[str, Any]) -> _FrozenEditImpactRepo
     }
 
 
+def _guest_visible_project(project: EpisodeProject) -> EpisodeProject:
+    seen = [
+        e
+        for e in project.edit_decisions
+        if not guest_scope.hidden_from_guests(e.model_dump(mode="json"))
+    ]
+    editorial = project.editorial.model_copy(update={"edit_decisions": seen})
+    return project.model_copy(update={"editorial": editorial})
+
+
 def guest_edit_impact_view(
     ws: ProjectWorkspace, *, markdown: bool, row: Mapping[str, Any] | None = None
 ) -> GuestEditImpactResult:
@@ -281,7 +292,7 @@ def guest_edit_impact_view(
     report = (
         _frozen_edit_impact_report(snap["view"])
         if snap is not None
-        else edit_impact_report(ws.project)
+        else edit_impact_report(_guest_visible_project(ws.project))
     )
     mask = WITHHELD if markdown else None
     rows = report["segments"]
