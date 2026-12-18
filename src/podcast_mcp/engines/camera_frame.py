@@ -528,8 +528,7 @@ class CameraFrameMixin:
             mid = (lo + hi) / 2.0
             picture = self.picture_at(mid)
             current = _shot_at(shots, mid)
-            follows = current is not None and current.cam == picture.camera_id
-            also = tuple(current.also) if follows and current is not None else ()
+            also = tuple(current.also) if current and current.cam == picture.camera_id else ()
             piece = PictureSpan(lo, hi, picture.kind, picture.camera_id, also)
             if out and replace(out[-1], end=hi) == replace(piece, start=out[-1].start):
                 out[-1] = replace(out[-1], end=hi)
