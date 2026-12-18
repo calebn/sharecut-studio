@@ -162,6 +162,9 @@ def remap_review_anchors_for_cuts(
     if not cuts:
         sync_comment_anchors(project)
         return
+    from podcast_mcp.edits.program_remap import remap_project_program_for_cuts
+
+    remap_project_program_for_cuts(project, cuts)
     comments = list(project.review.comments)
     chapters = list(project.editorial.chapters)
     for cut_start, cut_end in sorted(cuts, key=lambda r: r[0], reverse=True):
@@ -256,6 +259,9 @@ def shift_review_anchors_for_insert(
 
     An interval starting at or after the point moves; one the point falls inside grows.
     """
+    from podcast_mcp.edits.program_remap import shift_project_program_for_insert
+
+    shift_project_program_for_insert(project, at_time, duration_sec)
     project.review.comments = [
         c.model_copy(
             update={
@@ -453,6 +459,9 @@ def remap_review_anchors_for_replace(
     latest stays. Returns the ids of comments that started inside the range and were moved to
     its start.
     """
+    from podcast_mcp.edits.program_remap import remap_project_program_for_replace
+
+    remap_project_program_for_replace(project, from_sec, to_sec, new_length)
     clamped: list[str] = []
     comments: list[TimelineComment] = []
     for comment in project.review.comments:
