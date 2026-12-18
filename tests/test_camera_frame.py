@@ -21,12 +21,9 @@ from podcast_mcp.engines.camera_frame import (
     Hole,
     HoleSpan,
     Picture,
-    camera_unsynced,
-    eligible_cameras,
     frame_index_at_or_before,
     hold_short_pieces,
     output_frame_time,
-    output_frame_times,
 )
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject, Shot
@@ -125,6 +122,77 @@ def test_no_lead_source_when_the_clip_names_no_recording() -> None:
     project = lane_project([lane_clip("c1", 0.0, 0.0, 20.0)])
     project.timeline.tracks[0].media = None
     assert frame_at(project, 5.0) == Hole(CAMERA_ID, "no_lead_source")
+
+
+def test_no_lead_source_also_covers_a_short_gap_after_such_a_clip() -> None:
+    project = lane_project(split_lane(0.3))
+    project.timeline.tracks[0].media = None
+    assert frame_at(project, 10.15) == Hole(CAMERA_ID, "no_lead_source")
+
+
+def test_a_camera_with_no_media_is_outside_media() -> None:
+    project = lane_project([lane_clip("c1", 0.0, 0.0, 20.0)], cameras=[make_camera(CAMERA_ID, [])])
+    assert frame_at(project, 5.0) == Hole(CAMERA_ID, "outside_media")
+
+
+def test_a_clip_split_by_an_earlier_clips_end_keeps_one_mapping() -> None:
+    project = lane_project(
+        [lane_clip("b", 0.0, 0.0, 5.0), lane_clip("a", 2.0, 20.0, 28.0)],
+    )
+    assert the_frame(project, 3.0).pts_sec == pytest.approx(23.0)
+    after = the_frame(project, 5.0)
+    assert after.pts_sec == pytest.approx(25.0)
+    assert not after.seam
+    spans = SessionTimeline(project).camera_spans(CAMERA_ID, 0.0, 10.0)
+    assert [(s.timeline_start, s.timeline_end) for s in spans] == [(0.0, 2.0), (2.0, 10.0)]
+
+
+def test_a_zero_length_clip_piece_is_ignored() -> None:
+    plain = lane_project(split_lane(0.0))
+    sliver = lane_project([*split_lane(0.0), lane_clip("z", 5.0, 3.0, 3.0 + 1e-10)])
+    timeline = SessionTimeline(sliver)
+    assert timeline.camera_spans(CAMERA_ID, 0.0, 40.0) == SessionTimeline(plain).camera_spans(
+        CAMERA_ID, 0.0, 40.0
+    )
+
+
+def test_abutting_clips_with_one_shift_form_a_single_span() -> None:
+    project = lane_project(split_lane(0.0))
+    spans = SessionTimeline(project).camera_spans(CAMERA_ID, 0.0, 40.0)
+    assert len(spans) == 1
+    assert isinstance(spans[0], CameraSpan)
+    assert (spans[0].timeline_start, spans[0].timeline_end) == (0.0, 40.0)
+
+
+def test_sync_steps_split_the_spans_where_the_camera_clock_jumps() -> None:
+    project = lane_project(
+        [lane_clip("c1", 0.0, 0.0, 200.0)],
+        cameras=one_camera(sync_to("cam0-m0", steps=((50.0, 1.5),))),
+    )
+    timeline = SessionTimeline(project)
+    spans = timeline.camera_spans(CAMERA_ID, 0.0, 100.0)
+    assert [(s.timeline_start, s.timeline_end) for s in spans] == [(0.0, 50.0), (50.0, 100.0)]
+    assert isinstance(spans[0], CameraSpan) and isinstance(spans[1], CameraSpan)
+    assert spans[0].pts_at(49.0) == pytest.approx(51.0)
+    assert spans[1].pts_at(50.0) == pytest.approx(53.5)
+    later = timeline.camera_spans(CAMERA_ID, 60.0, 100.0)
+    assert [(s.timeline_start, s.timeline_end) for s in later] == [(60.0, 100.0)]
+
+
+def test_spans_starting_inside_a_gap_skip_the_clip_before_it() -> None:
+    project = lane_project(split_lane(0.8))
+    spans = SessionTimeline(project).camera_spans(CAMERA_ID, 10.2, 12.0)
+    assert [(s.timeline_start, s.timeline_end) for s in spans] == [(10.2, 10.8), (10.8, 12.0)]
+    assert [s.how for s in spans if isinstance(s, CameraSpan)] == ["continuity", "mapped"]
+
+
+def test_media_whose_source_has_no_video_is_outside_media() -> None:
+    media = media_file("cam0-m0", sync_to("cam0-m0"))
+    media[1].video = None
+    project = lane_project(
+        [lane_clip("c1", 0.0, 0.0, 20.0)], cameras=[make_camera(CAMERA_ID, [media])]
+    )
+    assert frame_at(project, 5.0) == Hole(CAMERA_ID, "outside_media")
 
 
 def test_mute_keeps_the_real_picture() -> None:
@@ -249,11 +317,20 @@ def test_unsynced_media_never_answers_with_a_frame() -> None:
         [lane_clip("c1", 0.0, 0.0, 20.0)], cameras=one_camera(sync_to("cam0-m0", confidence=2.9))
     )
     assert frame_at(low, 5.0) == Hole(CAMERA_ID, "unsynced")
-    assert camera_unsynced(low, CAMERA_ID, LEAD_SOURCE)
+    assert low.timeline.cameras[0].unsynced_for(LEAD_SOURCE)
     none = lane_project(
         [lane_clip("c1", 0.0, 0.0, 20.0)], cameras=one_camera(sync_to("cam0-m0", "other"))
     )
     assert frame_at(none, 5.0) == Hole(CAMERA_ID, "unsynced")
+
+
+def test_a_synced_media_answers_when_an_earlier_one_is_unsynced() -> None:
+    weak = media_file("m0", sync_to("m0", confidence=1.0))
+    strong = media_file("m1", sync_to("m1"))
+    project = lane_project(
+        [lane_clip("c1", 0.0, 0.0, 20.0)], cameras=[make_camera(CAMERA_ID, [weak, strong])]
+    )
+    assert the_frame(project, 5.0).media_id == "m1"
 
 
 def test_unsynced_becomes_usable_once_confirmed_or_set_by_hand() -> None:
@@ -267,8 +344,8 @@ def test_unsynced_becomes_usable_once_confirmed_or_set_by_hand() -> None:
     )
     assert isinstance(frame_at(confirmed, 5.0), CameraFrame)
     assert isinstance(frame_at(manual, 5.0), CameraFrame)
-    assert not camera_unsynced(confirmed, CAMERA_ID, LEAD_SOURCE)
-    assert not camera_unsynced(manual, CAMERA_ID, LEAD_SOURCE)
+    assert not confirmed.timeline.cameras[0].unsynced_for(LEAD_SOURCE)
+    assert not manual.timeline.cameras[0].unsynced_for(LEAD_SOURCE)
 
 
 def test_unsynced_camera_is_never_eligible() -> None:
@@ -277,7 +354,7 @@ def test_unsynced_camera_is_never_eligible() -> None:
     project = lane_project(
         [lane_clip("c1", 0.0, 0.0, 20.0)], cameras=[(synced, sources), (bad, bad_sources)]
     )
-    assert eligible_cameras(project, 5.0) == ["good"]
+    assert SessionTimeline(project).eligible_cameras(5.0) == ["good"]
 
 
 def other_lane_project(shots: list[Shot]) -> EpisodeProject:
@@ -344,11 +421,18 @@ def test_picture_holds_the_last_frame_for_a_short_hole() -> None:
     assert picture.frame.how == "hold"
 
 
+def test_picture_without_a_shot_still_holds_a_short_hole() -> None:
+    project = lane_project(split_lane(0.3, skip=1.0))
+    assert SessionTimeline(project).picture_at(10.1).kind == "hold"
+
+
 def test_picture_without_any_usable_camera_is_no_camera() -> None:
     project = lane_project(
         [lane_clip("c1", 0.0, 0.0, 20.0)], cameras=one_camera(sync_to("cam0-m0", confidence=1.0))
     )
     assert SessionTimeline(project).picture_at(5.0) == Picture("no_camera", None, None)
+    assert SessionTimeline(project).no_camera_spans(0.0, 30.0) == [(0.0, 30.0)]
+    project.timeline.program.shots = [Shot(id="s1", start=5.0, end=15.0, cam=CAMERA_ID)]
     assert SessionTimeline(project).no_camera_spans(0.0, 30.0) == [(0.0, 30.0)]
     bare = lane_project([lane_clip("c1", 0.0, 0.0, 20.0)], cameras=[])
     assert SessionTimeline(bare).picture_at(5.0).kind == "no_camera"
@@ -419,8 +503,9 @@ def test_vfr_sampling_takes_the_largest_pts_at_or_before() -> None:
 
 def test_rational_frame_times_are_exact_for_ntsc_rates() -> None:
     assert output_frame_time(24000, 1001, 24000) == Fraction(1001)
-    times = output_frame_times(30000, 1001, 4)
-    assert times == [Fraction(n * 1001, 30000) for n in range(4)]
+    assert [output_frame_time(30000, 1001, n) for n in range(4)] == [
+        Fraction(n * 1001, 30000) for n in range(4)
+    ]
 
 
 def test_a_piece_shorter_than_two_frames_holds_the_previous_frame() -> None:
