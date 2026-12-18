@@ -3916,6 +3916,29 @@
       }
     },
     {
+      "id": "agent.storage",
+      "label": "Storage",
+      "effect": "project",
+      "service": "storage_modes",
+      "industry_standard_key": false,
+      "gates": [
+        "host"
+      ],
+      "surfaces": {
+        "mcp": [
+          "storage_status_tool",
+          "storage_set_mode_tool",
+          "storage_byo_list_tool",
+          "storage_byo_check_tool"
+        ],
+        "cli": "podcast storage"
+      },
+      "omit": {
+        "keyboard_reason": "agent-primary workflow",
+        "guest": true
+      }
+    },
+    {
       "id": "agent.document",
       "label": "Generic document commands",
       "effect": "project",
