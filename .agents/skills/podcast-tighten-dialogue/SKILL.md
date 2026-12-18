@@ -168,7 +168,7 @@ returns the same hits, under the same ids, each run. An Ask thread
 
 ## Undo
 
-Tightening changes are non-destructive. Snapshots are taken before `propose-edits`. Use `podcast undo` or MCP `history_undo` to revert edit decisions; re-render from `assemble_timeline` afterward.
+Tightening changes are non-destructive. Snapshots are taken before `propose-edits`. The host reverts edit decisions with `podcast undo` or Studio, and an agent withdraws its own pending proposal with `reject_edits_tool`; re-render from `assemble_timeline` afterward.
 
 ## Rules for agents
 

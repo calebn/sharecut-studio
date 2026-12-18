@@ -51,7 +51,7 @@ This is editorial judgment (content edit + rough cut), not mechanical density
 **Write:** `artifacts/focus_brief.md` (agent-produced theme analysis + cut plan).
 
 **Mutate:** `apply_edit_plan_tool`, `edit_impact_report_tool`,
-`play_transcript_query_tool`, `play_audio_tool`, `history_snapshot`, `history_undo`.
+`play_transcript_query_tool`, `play_audio_tool`, `history_snapshot`; the host undoes in Studio or the CLI.
 
 See **podcast-play-audition** for playback rules (`track:` vs source vs `processed:`) and for the context check you run on every applied join before export (§ Ears: `speech_crosses_cut`, `echo_risk`).
 

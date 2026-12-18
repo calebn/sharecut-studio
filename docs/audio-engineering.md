@@ -1384,7 +1384,7 @@ Three checks make the context an agent's ears at edit boundaries (#775):
   moves every track alike and a punch moves none, so a pair whose shifts moved apart
   by more than `skew_warn_sec` (50 ms) was rippled on one track only. Such a pair is
   `skewed`, with `skew_sec`, a `clip_skew.warnings[]` line and a `clip_skew`
-  hypothesis (`history_undo`, or a `trim_clip_edge_tool` ripple trim of the join).
+  hypothesis (the host's `history_undo`, or a `trim_clip_edge_tool` ripple trim of the join).
 
 `util.voicing.yin_frame(..., interior=True)` requires the YIN CMNDF dip to be a
 strict interior local minimum (replacing raw `util.dsp.autocorr_peak(..., interior=True)`).

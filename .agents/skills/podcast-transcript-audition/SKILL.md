@@ -107,7 +107,7 @@ One issue → one history step:
 
 - `correct_transcript_phrase_tool` or `apply_transcript_cleanup_tool` with **only that span**
 - Re-read word indices immediately before apply
-- Label: `after transcript cleanup` (one `history_undo` reverts this issue)
+- Label: `after transcript cleanup` (one host undo reverts this issue)
 
 If the fix must match on **both tracks** (user chose aligned wording), apply **olga then vicky as two separate undo steps** in the same turn *only after* the user confirmed one wording applies to both — still one conceptual issue.
 
