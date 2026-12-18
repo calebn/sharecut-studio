@@ -8,7 +8,6 @@ import {
   test,
 } from "@playwright/test";
 import { expectPageAxeClean } from "./axe";
-import { cutsSavedText } from "./cutsSavedText";
 import { postDocumentCommand } from "./documentCommand";
 import { expectFeedback } from "./feedback";
 import { withSharedProject } from "./guestLink";
@@ -237,7 +236,7 @@ test("an Editor's Cut on a phone lands on the host's episode and Undo on the toa
   );
 });
 
-test("an Editor's phone Player and Deliver agree with the host's cut total", async ({
+test("an Editor's phone Player shows the host's cut total and Deliver keeps the Editor's four checks", async ({
   browser,
 }) => {
   await withSharedProject(
@@ -275,21 +274,19 @@ test("an Editor's phone Player and Deliver agree with the host's cut total", asy
       );
 
       await goToStage(guest!, "deliver");
-      const files = deliverPage(guest!).getByRole("region", { name: "Files" });
+      const checks = deliverPage(guest!).getByRole("region", {
+        name: /thing.* left|Ready to export/,
+      });
+      await expect(checks.getByRole("listitem")).toHaveCount(4);
       await expect(
-        files.getByText(`Edits saved ${cutsSavedText(seconds)}`, {
-          exact: true,
-        }),
-      ).toBeVisible();
+        checks.getByRole("listitem").filter({ hasText: "Edits saved" }),
+      ).toHaveCount(0);
 
       await guest!
         .getByRole("region", { name: "Playback controls" })
         .getByRole("button", { name: "Undo", exact: true })
         .tap();
       await expect(guest!.locator(".sys-player-cuts")).toHaveCount(0);
-      await expect(
-        files.getByText("No cuts yet", { exact: true }),
-      ).toBeVisible();
     },
   );
 });
