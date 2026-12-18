@@ -119,12 +119,9 @@ class RenderPlan:
     plan_hash: str
 
 
-def _canonical(document: Mapping[str, Any]) -> bytes:
-    return json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
-
-
 def _digest(document: Mapping[str, Any]) -> str:
-    return hashlib.sha256(_canonical(document)).hexdigest()
+    text = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def _ratio(value: Fraction) -> list[int]:
@@ -194,7 +191,7 @@ def _media_key(source: SourceRecording) -> str:
 
 def _layer_key(layer: Layer, media: Sequence[MediaRef]) -> dict[str, Any]:
     if isinstance(layer, SlateLayer):
-        return {"slate": layer.slate, "dest": list(layer.dest), "z": layer.z}
+        return _layer_doc(layer)
     return {
         "media": media[layer.media].key,
         "chunk": layer.chunk,
@@ -428,23 +425,19 @@ def build_render_plan(
     return replace(plan, plan_hash=_digest(plan_document(plan)))
 
 
-def piece_at(plan: RenderPlan, frame: int) -> Piece:
+def sample_at(plan: RenderPlan, frame: int) -> dict[str, Any]:
     if not 0 <= frame < plan.frames:
         raise CodedValueError(
             f"frame {frame} is outside the plan's {plan.frames} frames",
             code="plan_frame_out_of_range",
         )
-    return plan.pieces[bisect_right([p.f0 for p in plan.pieces], frame) - 1]
-
-
-def sample_at(plan: RenderPlan, frame: int) -> dict[str, Any]:
-    piece = piece_at(plan, frame)
+    piece = plan.pieces[bisect_right([p.f0 for p in plan.pieces], frame) - 1]
     j = frame - piece.f0
     local = Fraction(j * TICK_HZ) / plan.fps
     layers: list[dict[str, Any]] = []
     for layer in piece.layers:
         if isinstance(layer, SlateLayer):
-            layers.append({"slate": layer.slate, "dest": list(layer.dest), "z": layer.z})
+            layers.append(_layer_doc(layer))
             continue
         layers.append(
             {
