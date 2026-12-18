@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import Any, Literal, NotRequired
+
+from typing_extensions import TypedDict
 
 from podcast_mcp.models.actor import HostAgent, SubmitActor
 from podcast_mcp.services.document_sync.own_items import UNNAMED_AGENT_SLUGS
