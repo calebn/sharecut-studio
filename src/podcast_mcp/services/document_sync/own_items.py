@@ -28,7 +28,11 @@ def target_authors(
         wanted = _ids(payload, "id") | _ids(payload, "ids")
         return [e.author for e in project.edit_decisions if e.id in wanted]
     wanted = _ids(payload, "comment_id")
-    return [c.author for c in project.comments if c.id in wanted]
+    targeted = [c for c in project.comments if c.id in wanted]
+    authors = [c.author for c in targeted]
+    if command_type == "DeleteComment":
+        authors += [reply.author for c in targeted for reply in c.replies]
+    return authors
 
 
 def authorize_own_targets(

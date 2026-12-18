@@ -12,12 +12,14 @@ from mcp.client import Client
 from mcp.types import Implementation
 from typer.testing import CliRunner
 
-from actors import HOST_AGENT, HTTP_AGENT, NAMED_AGENT
+from actors import HOST_AGENT, HOST_PERSON, HTTP_AGENT, NAMED_AGENT
 from podcast_mcp.cli.main import app as cli_app
+from podcast_mcp.edits.range_target import build_range_target
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import Clip, MediaAsset, Track, load_project, save_project
 from podcast_mcp.models.actor import acting_as, without_actor
+from podcast_mcp.models.episode import RangeInterval
 from podcast_mcp.services.document_sync import (
     DocumentCommand,
     DocumentSyncService,
@@ -377,3 +379,65 @@ async def test_an_agent_can_still_pin_an_episode_listing_value(project: Path) ->
         "feed_set", {"project_path": str(project), "field": "item.intro", "value": "Hello."}
     )
     assert "is the host's to run" not in reply.content[0].text
+
+
+def test_an_agent_cannot_delete_a_comment_thread_that_holds_another_partys_reply(
+    project: Path, as_agent: None
+) -> None:
+    def comments() -> list[Any]:
+        return load_project(project).comments
+
+    submit_host_command_result(
+        str(project),
+        "AddComment",
+        {"body": "mine", "author": "agent:test", "timeline_start": 1.0, "timeline_end": 2.0},
+    )
+    submit_host_command_result(
+        str(project),
+        "AddComment",
+        {"body": "mine 2", "author": "agent:test", "timeline_start": 3.0, "timeline_end": 4.0},
+    )
+    first, second = comments()
+    submit_host_command_result(str(project), "DeleteComment", {"comment_id": first.id})
+    assert [c.id for c in comments()] == [second.id]
+    with acting_as(HOST_PERSON):
+        submit_host_command_result(
+            str(project), "AddReply", {"comment_id": second.id, "body": "ok", "author": "host"}
+        )
+    rows = _journal(project)
+    with pytest.raises(PermissionError) as raised:
+        submit_host_command_result(str(project), "DeleteComment", {"comment_id": second.id})
+    assert raised.value.code == "actor_not_permitted"
+    assert _journal(project) == rows
+    (kept,) = comments()
+    assert [r.body for r in kept.replies] == ["ok"]
+
+
+def _exact_range_payload(project: Path) -> dict[str, Any]:
+    target = build_range_target(
+        load_project(project), [RangeInterval(start=1.0, end=2.0)], ["host"]
+    )
+    return {"action": "cut", "targets": [target.model_dump(mode="json")]}
+
+
+def test_an_agent_withdraws_its_own_exact_range_proposal_but_not_the_hosts(
+    project: Path,
+) -> None:
+    payload = _exact_range_payload(project)
+    with acting_as(NAMED_AGENT):
+        submit_host_command_result(str(project), "EditSelectedRange", payload)
+    (mine,) = load_project(project).edit_decisions
+    assert mine.exact_range is not None
+    with acting_as(NAMED_AGENT):
+        submit_host_command_result(str(project), "RejectEdits", {"ids": [mine.id]})
+    assert load_project(project).edit_decisions == []
+
+
+def test_an_agent_cannot_withdraw_a_host_exact_range_proposal(project: Path) -> None:
+    submit_host_command_result(
+        str(project), "EditSelectedRange", _exact_range_payload(project), intent="propose"
+    )
+    (theirs,) = load_project(project).edit_decisions
+    with acting_as(NAMED_AGENT), pytest.raises(PermissionError) as raised:
+        submit_host_command_result(str(project), "RejectEdits", {"ids": [theirs.id]})
+    assert raised.value.code == "actor_not_permitted"
