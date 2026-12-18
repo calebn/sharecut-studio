@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from tests.fake_s3_server import FakeS3Server
+from tests.fake_s3_server import FakeS3Server, write_relay_config
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
@@ -16,18 +16,7 @@ ADMIN_ENV = {bs.ADMIN_ID_ENV: "admin-id", bs.ADMIN_SECRET_ENV: "admin-secret"}
 
 
 def relay_yaml(tmp_path: Path, endpoint_url: str, bucket: str) -> Path:
-    path = tmp_path / "relay.yaml"
-    path.write_text(
-        f"public_base_url: {ORIGIN}\n"
-        "object_store:\n"
-        f"  endpoint_url: {endpoint_url}\n"
-        "  region: auto\n"
-        f"  bucket: {bucket}\n"
-        "  access_key_id: upload-id\n"
-        "  secret_access_key: upload-secret\n",
-        encoding="utf-8",
-    )
-    return path
+    return write_relay_config(tmp_path, endpoint_url, bucket, ORIGIN)
 
 
 @pytest.fixture(autouse=True)
