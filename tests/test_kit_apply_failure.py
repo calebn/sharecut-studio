@@ -101,7 +101,11 @@ def test_uncoded_kit_failure_reports_completed_calls_without_promising_rollback(
 
 @pytest.mark.parametrize("surface", ["cli", "mcp"])
 def test_uncoded_kit_failure_reaches_the_host_without_raw_file_details(
-    project: str, library: tuple[str, str], monkeypatch: pytest.MonkeyPatch, surface: str
+    project: str,
+    library: tuple[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    surface: str,
+    mcp_acts_as_host: None,
 ) -> None:
     from podcast_mcp.services.document import kit_apply
 
