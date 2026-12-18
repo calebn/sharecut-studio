@@ -67,6 +67,7 @@ from podcast_mcp.models.project_format import (
     write_json_chunks_atomic,
 )
 from podcast_mcp.models.review_mix import ReviewMixVersion as ReviewMixVersion
+from podcast_mcp.models.storage import ProjectStorage, omit_absent_storage
 from podcast_mcp.models.words_revision import (
     bump_words_revision,
     bumps_words_revision,
@@ -1452,6 +1453,11 @@ class EpisodeProject(BaseModel):
     review: ReviewSection = Field(default_factory=ReviewSection)
     history: ProjectHistory = Field(default_factory=ProjectHistory)
     document_sync: DocumentSyncSection = Field(default_factory=DocumentSyncSection)
+    storage: ProjectStorage | None = None
+
+    _serialize_storage = model_serializer(mode="wrap")(
+        lambda self, handler: omit_absent_storage(self, handler)
+    )
 
     @model_validator(mode="before")
     @classmethod

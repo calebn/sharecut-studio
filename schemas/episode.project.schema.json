@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.20" },
+    "version": { "const": "2.21" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -17,9 +17,21 @@
     "feed": { "$ref": "#/$defs/FeedSection" },
     "review": { "$ref": "#/$defs/ReviewSection" },
     "history": { "$ref": "#/$defs/ProjectHistory" },
-    "document_sync": { "$ref": "#/$defs/DocumentSyncSection" }
+    "document_sync": { "$ref": "#/$defs/DocumentSyncSection" },
+    "storage": { "$ref": "#/$defs/ProjectStorage" }
   },
   "$defs": {
+    "ProjectStorage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "enum": ["local", "hybrid", "vault"], "default": "local" },
+        "target": { "enum": ["hosted", "byo"], "default": "hosted" },
+        "workspace_id": { "type": ["string", "null"] },
+        "byo_profile": { "type": ["string", "null"] },
+        "pending": { "enum": ["local", "hybrid", "vault", null] }
+      }
+    },
     "ProjectMeta": {
       "type": "object",
       "required": ["name", "workspace_dir", "created_at"],
