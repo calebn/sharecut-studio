@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from podcast_mcp.models import EditMode
-from podcast_mcp.models.actor import Intent, current_host_actor
+from podcast_mcp.models.actor import HostAgent, Intent, current_host_actor
 from podcast_mcp.models.history import HISTORY_ROOT_ID
 from podcast_mcp.project.history import StaleHistoryError
 from podcast_mcp.services.app import ProjectWorkspace
@@ -86,7 +86,19 @@ def submit_host_document_command(
             include_snapshot=include_snapshot,
         ),
     )
-    raise_if_held(actor, host_command_result(reply))
+    result = host_command_result(reply)
+    if (
+        isinstance(actor, HostAgent)
+        and result.get("status") == "held"
+        and result["decision_id"]
+        not in {e.id for e in ProjectWorkspace.open(project_path).project.edit_decisions}
+    ):
+        raise CodedValueError(
+            "The host already decided this request (approved, rejected or undone). "
+            "Check list_edit_decisions_tool or history before sending it again.",
+            code="proposal_already_decided",
+        )
+    raise_if_held(actor, result)
     return reply
 
 

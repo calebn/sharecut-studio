@@ -40,6 +40,7 @@ def propose_command(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any
             "pending": True,
             "summary": twin.reason,
             "unchanged": True,
+            "duplicate_of": twin.id,
         }
     decision = EditService(ws).propose_command(
         command_type=command_type,

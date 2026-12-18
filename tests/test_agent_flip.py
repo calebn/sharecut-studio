@@ -25,8 +25,10 @@ from podcast_mcp.services.document_sync import (
     DocumentSyncService,
     HeldForHost,
     submit_host_command_result,
+    submit_host_document_command,
 )
 from podcast_mcp.services.document_sync.payloads import validate_payload
+from podcast_mcp.util.coded_error import CodedValueError
 
 CLAUDE = Implementation(name="claude-code", version="1")
 
@@ -441,3 +443,51 @@ def test_an_agent_cannot_withdraw_a_host_exact_range_proposal(project: Path) -> 
     with acting_as(NAMED_AGENT), pytest.raises(PermissionError) as raised:
         submit_host_command_result(str(project), "RejectEdits", {"ids": [theirs.id]})
     assert raised.value.code == "actor_not_permitted"
+
+
+_MOVE = {"clips": [{"clip_id": "c1", "timeline_start": 2.0, "track_id": "host"}]}
+
+
+def _hold(project: Path, command_type: str, payload: dict[str, Any], **kwargs: Any) -> HeldForHost:
+    with pytest.raises(HeldForHost) as held:
+        submit_host_document_command(str(project), command_type, payload, **kwargs)  # type: ignore[arg-type]
+    return held.value
+
+
+def test_a_named_agent_is_told_how_to_withdraw_and_an_unnamed_one_is_not(project: Path) -> None:
+    with acting_as(NAMED_AGENT):
+        named = _hold(project, "MoveClips", _MOVE)
+    assert "reject_edits_tool" in named.envelope["message"]
+    with acting_as(HOST_AGENT):
+        unnamed = _hold(
+            project, "MoveClips", {"clips": [{**_MOVE["clips"][0], "timeline_start": 3.0}]}
+        )
+    assert "reject_edits_tool" not in unnamed.envelope["message"]
+    assert "only the host can withdraw" in unnamed.envelope["message"]
+
+
+def test_a_repeated_hold_says_nothing_new_was_queued(project: Path, as_agent: None) -> None:
+    payload = {"at_time": 3.0, "duration_sec": 0.5}
+    first = _hold(project, "InsertGap", payload)
+    again = _hold(project, "InsertGap", payload)
+    (first_id,) = first.envelope["proposal_ids"]
+    assert "duplicate_of" not in first.envelope
+    assert "Do not retry" in first.envelope["message"]
+    assert again.envelope["proposal_ids"] == [first_id]
+    assert again.envelope["duplicate_of"] == first_id
+    assert "nothing new was queued" in again.envelope["message"]
+    assert first_id in again.envelope["message"]
+    assert len(load_project(project).edit_decisions) == 1
+
+
+@pytest.mark.parametrize("verdict", ["RejectEdits", "ApproveEdits"])
+def test_a_retry_after_the_host_decided_says_so(
+    project: Path, as_agent: None, verdict: str
+) -> None:
+    first = _hold(project, "MoveClips", _MOVE, command_id="move-1")
+    (held_id,) = first.envelope["proposal_ids"]
+    with acting_as(HOST_PERSON):
+        submit_host_command_result(str(project), verdict, {"ids": [held_id]})
+    with pytest.raises(CodedValueError) as raised:
+        submit_host_document_command(str(project), "MoveClips", _MOVE, command_id="move-1")
+    assert raised.value.code == "proposal_already_decided"
