@@ -534,9 +534,8 @@ def _http_status(exc: BaseException) -> int:
 
 def _is_transient(exc: BaseException) -> bool:
     from botocore.exceptions import BotoCoreError
-    from urllib3.exceptions import HTTPError
 
-    if isinstance(exc, (BotoCoreError, HTTPError, OSError)):
+    if isinstance(exc, (BotoCoreError, OSError)):
         return True
     return _http_status(exc) >= 500
 
