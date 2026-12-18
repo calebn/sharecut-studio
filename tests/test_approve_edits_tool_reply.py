@@ -6,10 +6,10 @@ import json
 
 import pytest
 
+import host_review
 from host_review import approve_edits_tool
 from podcast_mcp.edits import cut_application
 from podcast_mcp.edits.cut_speech import UnconfirmedCutSpeech
-from podcast_mcp.mcp.tools import edits as edits_tools
 from podcast_mcp.models import EditDecision, EditDecisionType, load_project, save_project
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import EditService
@@ -112,13 +112,13 @@ def test_cut_rejected_just_before_the_apply_is_not_in_the_replied_ids(episode, m
         _remove("b", 5.0, 5.5, scope="track"),
         _remove("c", 14.0, 14.4, scope="track"),
     )
-    real = edits_tools.submit_host_command_result
+    real = host_review.submit_host_command_result
 
     def reject_first(path, *args, **kwargs):
         EditService(ProjectWorkspace.open(path)).reject(["b"])
         return real(path, *args, **kwargs)
 
-    monkeypatch.setattr(edits_tools, "submit_host_command_result", reject_first)
+    monkeypatch.setattr(host_review, "submit_host_command_result", reject_first)
 
     reply = json.loads(approve_edits_tool(str(episode), ["a", "b", "c"]))
 

@@ -5,9 +5,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.tools import timeline as mcp_timeline
 from podcast_mcp.models import Clip, MediaAsset, Track, TrackRole, load_project, save_project
+
+pytestmark = pytest.mark.usefixtures("mcp_acts_as_host")
 
 
 def _project_path(tmp_path: Path) -> str:

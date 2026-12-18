@@ -315,8 +315,8 @@ def presence_errors(cap: dict[str, Any]) -> list[str]:
 def mcp_surface_errors(cap: dict[str, Any]) -> list[str]:
     """Host MCP names only, each listed once per row.
 
-    One tool may serve several capabilities (approve_edits_tool applies one tighten
-    hit or all eligible ones), so a name may repeat across rows.
+    One tool may serve several capabilities (cut_time_range_tool serves several cut
+    rows), so a name may repeat across rows.
     """
     cid = cap.get("id", "<unknown>")
     names = _as_list((cap.get("surfaces") or {}).get("mcp"))

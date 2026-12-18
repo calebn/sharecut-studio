@@ -32,6 +32,8 @@ from podcast_mcp.services.document import CommentService, TimelineService
 from podcast_mcp.services.jobs import Job, JobManager
 from podcast_mcp.services.remote_mcp.protocol import handle_mcp_jsonrpc
 
+pytestmark = pytest.mark.usefixtures("mcp_acts_as_host")
+
 
 @pytest.fixture(autouse=True)
 def _dispatcher_grant():

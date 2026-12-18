@@ -42,6 +42,17 @@ describe("a held agent command in the Review Queue", () => {
     expect(content.card.notes).toBeUndefined();
   });
 
+  it("credits a native agent proposal the same way as a held command", () => {
+    const { item, content } = entryOf({
+      type: "remove",
+      kind: "filler",
+      command_type: undefined,
+      changes_since: undefined,
+    });
+    expect(item.agent).toEqual({ slug: "claude-code", name: "Claude Code" });
+    expect(content.card.suggestedBy).toBe("Claude Code");
+  });
+
   it("names an unknown agent plainly", () => {
     expect(entryOf({ author: "agent:other-tool" }).item.agent).toEqual({
       slug: "other-tool",

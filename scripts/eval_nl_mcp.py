@@ -49,9 +49,11 @@ from podcast_mcp.models import (
     TrackRole,
     load_project,
 )
+from podcast_mcp.models.actor import HostPerson, acting_as
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import map_pending_edits_to_timeline
+from podcast_mcp.services.document_sync import submit_host_command_result
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_FIXTURE_DIR = ROOT / "tests" / "fixtures" / "aligned_dialogue"
@@ -64,8 +66,6 @@ LIVE_MUTATION_DISTRACTORS: frozenset[str] = frozenset(
         "ripple_delete_text_tool",
         "apply_edits",
         "apply_edit_plan_tool",
-        "approve_edits_tool",
-        "apply_suggested_actions_tool",
         "remove_chapter_tool",
         "shorten_gaps_tool",
         "delete_clips_tool",
@@ -382,16 +382,14 @@ def _check_word_cut(
 def _check_tighten_pause(
     calls: list[ToolCallOutput],
     decisions: list[EditDecision],
-    rows: list[dict[str, Any]],
+    _rows: list[dict[str, Any]],
     _project: EpisodeProject,
 ) -> str | None:
     payload = _find_payload(calls, "propose_edits")
-    if payload is None or payload.get("operation") != "propose_edits":
-        return f"unexpected operation payload: {payload}"
-    if not any((d.reason or "").startswith("pause:") for d in decisions):
-        return "expected pause: decision from propose_edits"
-    if not any(r.get("kind") == "pause" for r in rows):
-        return "expected kind='pause' in mapped timeline rows"
+    if payload is None or payload.get("status") != "pending_host_approval":
+        return f"expected a pending_host_approval envelope, got: {payload}"
+    if not any(d.author and d.author.startswith("agent:") for d in decisions):
+        return "expected the held tighten to be credited to the agent"
     return None
 
 
@@ -732,8 +730,8 @@ def build_eval_cases() -> list[EvalCase]:
             category="tighten",
             prompt="Propose filler and pause tighten edits for the episode.",
             is_proposal=True,
-            expected_decision_types=("remove",),
-            expected_review_required=False,
+            expected_decision_types=("command",),
+            expected_review_required=True,
             expected_proposal_kind=None,
             expected_min_decisions=1,
             build_steps=lambda p: [
@@ -1048,10 +1046,10 @@ def _build_live_system_prompt(project_path: str) -> str:
         "Every editing request must be staged as a pending proposal for host review "
         "and must NEVER mutate the project directly before approval. "
         "Rules: "
-        "(1) Always pass review_required=true (the default); never pass review_required=false. "
+        "(1) Every edit tool proposes for the host to approve; you cannot approve. "
         "(2) Never call direct-mutation or apply tools (such as ripple_delete_tool, "
-        "ripple_delete_text_tool, apply_edits, apply_edit_plan_tool, approve_edits_tool, "
-        "apply_suggested_actions_tool, remove_chapter_tool, shorten_gaps_tool, "
+        "ripple_delete_text_tool, apply_edits, apply_edit_plan_tool, "
+        "remove_chapter_tool, shorten_gaps_tool, "
         "delete_clips_tool, or track_set_mute_tool) unless the user explicitly asks to "
         "apply or approve edits. "
         "(3) For narrative handoff transitions ('leave a beat', 'clean up the transition'), "
@@ -1274,6 +1272,12 @@ def _validate_case(
     return True, mappable_flags, None
 
 
+def _host_approve(project_path: str, ids: list[str]) -> dict[str, Any]:
+    with acting_as(HostPerson("studio", "eval")):
+        result = submit_host_command_result(project_path, "ApproveEdits", {"ids": ids})
+    return dict(result)
+
+
 async def _verify_round_trips(client: Client, root_dir: Path, fixture_dir: Path) -> RoundTripReport:
     approve_ok = False
     approve_error: str | None = None
@@ -1326,15 +1330,7 @@ async def _verify_round_trips(client: Client, root_dir: Path, fixture_dir: Path)
         mid_project = load_project(approve_path)
         cut_ids = [d.id for d in mid_project.edit_decisions if d.type.value == "remove"]
         batch_ids = [str(ch["decision_id"]), str(duck["decision_id"]), *cut_ids]
-        app1 = _payload_dict(
-            _parse_tool_payload(
-                await client.call_tool(
-                    "approve_edits_tool",
-                    {"project_path": approve_str, "ids": batch_ids},
-                )
-            ),
-            "approve batch 1",
-        )
+        app1 = _host_approve(approve_str, batch_ids)
         env = _payload_dict(
             _parse_tool_payload(
                 await client.call_tool(
@@ -1351,21 +1347,13 @@ async def _verify_round_trips(client: Client, root_dir: Path, fixture_dir: Path)
             ),
             "approve set_envelope",
         )
-        app2 = _payload_dict(
-            _parse_tool_payload(
-                await client.call_tool(
-                    "approve_edits_tool",
-                    {"project_path": approve_str, "ids": [str(env["decision_id"])]},
-                )
-            ),
-            "approve batch 2",
-        )
+        app2 = _host_approve(approve_str, [str(env["decision_id"])])
         approved_ids = [*batch_ids, str(env["decision_id"])]
         after = load_project(approve_path)
         logged_ids = {did for record in after.editorial.edit_log for did in record.decision_ids}
         music_env = after.volume_envelope_for("music")
-        assert int(app1["approved_count"]) == len(batch_ids), app1
-        assert int(app2["approved_count"]) == 1, app2
+        assert int(app1["count"]) == len(batch_ids), app1
+        assert int(app2["count"]) == 1, app2
         assert [(c.time, c.title) for c in after.chapters] == [(12.0, "Approved Chapter")]
         assert music_env is not None and [p.id for p in music_env.points] == [
             "rt-fade-0",

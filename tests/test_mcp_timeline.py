@@ -6,6 +6,7 @@ from pathlib import Path
 
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import load_project
+from podcast_mcp.services.document_sync import submit_host_command_result
 
 
 def _project(path: Path, audio: Path) -> None:
@@ -50,8 +51,9 @@ def test_timeline_mcp_tools(tmp_path, ten_second_silence_wav) -> None:
     assert "ripple_delete" in out
     out = mcp_server.list_clips_tool(path)
     assert "host" in out
-    out = mcp_server.add_chapter_tool(path, 0.0, "Start", review_required=False)
+    out = mcp_server.add_chapter_tool(path, 0.0, "Start")
     assert "Start" in out
+    submit_host_command_result(path, "ApproveEdits", {"ids": [json.loads(out)["decision_id"]]})
     removed = json.loads(mcp_server.remove_chapter_tool(path, "Start"))
     assert removed["removed"] is True
     out = mcp_server.list_effects_tool(path)

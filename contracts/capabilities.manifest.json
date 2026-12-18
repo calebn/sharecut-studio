@@ -28,14 +28,12 @@
     "default_profile": "full",
     "profiles": {
       "edit": {
-        "description": "Dialogue and timeline editing: NL cuts, clip operations, pending edit approve/reject, audition preview, and undo/redo.",
+        "description": "Dialogue and timeline editing: NL cuts, clip operations, pending edit reject, audition preview, and undo/redo.",
         "host_tools": [
           "add_chapter_tool",
           "apply_ducking_tool",
           "apply_edit_plan_tool",
           "apply_edits",
-          "apply_suggested_actions_tool",
-          "approve_edits_tool",
           "audition_context_tool",
           "build_edit_context",
           "cut_text_match_tool",
@@ -170,8 +168,6 @@
           "add_comment_action_tool",
           "add_comment_reply_tool",
           "add_comment_tool",
-          "apply_suggested_actions_tool",
-          "approve_edits_tool",
           "audition_context_tool",
           "build_edit_context",
           "create_review_share_tool",
@@ -725,9 +721,6 @@
       ],
       "surfaces": {
         "cli": "podcast edit apply-suggested",
-        "mcp": [
-          "apply_suggested_actions_tool"
-        ],
         "skill": "podcast-tighten-dialogue"
       },
       "omit": {
@@ -3476,7 +3469,6 @@
           "join_qa_sweep_tool",
           "join_label_tool",
           "list_edit_decisions_tool",
-          "approve_edits_tool",
           "reject_edits_tool",
           "update_pending_edit_tool",
           "revert_applied_edit_tool",

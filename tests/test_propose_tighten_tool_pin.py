@@ -37,7 +37,7 @@ from podcast_mcp.services.document import EditService
 from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
 from podcast_mcp.util.coded_error import CodedError, CodedPermissionError, CodedValueError
 
-pytestmark = pytest.mark.refine_gate
+pytestmark = [pytest.mark.refine_gate, pytest.mark.usefixtures("mcp_acts_as_host")]
 
 _REPLY_KEYS = {"operation", "edits", "skip_counts", "summary"}
 _EDIT_KEYS = {

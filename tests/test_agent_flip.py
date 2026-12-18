@@ -79,6 +79,31 @@ def test_review_required_false_from_agent_still_pends(project: Path, as_agent: N
     assert load_project(project).clips == clips
 
 
+def test_an_edit_plan_entry_cannot_apply_or_skip_review_for_an_agent(
+    project: Path, as_agent: None
+) -> None:
+    clips = load_project(project).clips
+    submit_host_command_result(
+        str(project),
+        "ApplyEditPlan",
+        {
+            "edits": [
+                {
+                    "track_id": "host",
+                    "start": 1.0,
+                    "end": 1.5,
+                    "applied": True,
+                    "review_required": False,
+                }
+            ],
+            "review_required": False,
+        },
+    )
+    (edit,) = load_project(project).edit_decisions
+    assert (edit.review_required, edit.applied, edit.author) == (True, False, "agent:test")
+    assert load_project(project).clips == clips
+
+
 def test_a_host_person_keeps_the_review_choice(project: Path) -> None:
     submit_host_command_result(
         str(project),

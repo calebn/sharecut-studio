@@ -17,6 +17,8 @@ from podcast_mcp.services.collaboration.share_capabilities import capabilities_f
 from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
 from podcast_mcp.util.coded_error import CodedError, CodedPermissionError, CodedValueError
 
+pytestmark = pytest.mark.usefixtures("mcp_acts_as_host")
+
 _APPLIED_KEYS = {
     "operation",
     "affected_tracks",

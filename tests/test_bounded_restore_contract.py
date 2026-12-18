@@ -35,7 +35,7 @@ from podcast_mcp.services.document import EditService, HistoryService
 from restore_helpers import assert_history_only_conflict
 from source_review_helpers import _cut, _project
 
-pytestmark = pytest.mark.refine_gate
+pytestmark = [pytest.mark.refine_gate, pytest.mark.usefixtures("mcp_acts_as_host")]
 
 
 def _editable(project):

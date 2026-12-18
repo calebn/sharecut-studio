@@ -267,13 +267,6 @@ def test_mcp_apply_suggested_one_id_cuts_and_several_ids_hold(tmp_path):
     assert several["held_unsure"] == ["uncle"] and several["applied"] == {"cut": 1}
 
 
-def test_the_tool_description_says_what_is_held_and_how_to_cut_one():
-    from host_review import apply_suggested_actions_tool
-
-    doc = apply_suggested_actions_tool.__doc__ or ""
-    assert "analysis.unsure_word_confidence" in doc and "held_unsure" in doc
-
-
 # --- the approve guard: a save between the check and the commit -----------------------------
 
 

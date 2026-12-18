@@ -35,6 +35,8 @@ from podcast_mcp.project.store import (
 from podcast_mcp.services.document_sync import DocumentSyncService
 from test_bleed_suppress import _GUEST_TO_HOST_MEASURED, _fake_rms
 
+pytestmark = pytest.mark.usefixtures("mcp_acts_as_host")
+
 
 def _registered_tools(registrar: Any) -> dict[str, Any]:
     server = MCPServer("check")

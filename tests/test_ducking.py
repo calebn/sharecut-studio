@@ -960,17 +960,19 @@ class TestSurfaces:
         dry = json.loads(mcp_server.apply_ducking_tool(str(duck_project), dry_run=True))
         assert dry["dry_run"] is True
         assert dry["tracks"][0]["envelope"] and dry["tracks"][0]["speech_regions"]
-        applied = json.loads(
+        proposed = json.loads(
             mcp_server.apply_ducking_tool(
                 str(duck_project),
                 track_ids=["music2"],
                 expected_plan_token=None,
                 depth_db=-12.0,
-                review_required=False,
             )
         )
-        assert applied["applied"] is True
-        assert applied["tracks"][0]["generated"] > 0
+        assert proposed["pending"] is True
+        assert "music2" not in envelopes(duck_project)
+        submit_host_command_result(
+            str(duck_project), "ApproveEdits", {"ids": [proposed["decision_id"]]}
+        )
         assert any(i.startswith(GENERATED_PREFIX) for i, _, _ in envelopes(duck_project)["music2"])
 
     def test_the_mcp_tool_raises_the_coded_refusal(self, duck_project) -> None:
