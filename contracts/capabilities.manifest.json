@@ -28,7 +28,7 @@
     "default_profile": "full",
     "profiles": {
       "edit": {
-        "description": "Dialogue and timeline editing: NL cuts, clip operations, pending edit reject, audition preview, and undo/redo.",
+        "description": "Dialogue and timeline editing: NL cuts, clip operations, pending edit reject (an agent's own only), audition preview, and host-only undo/redo.",
         "host_tools": [
           "add_chapter_tool",
           "apply_ducking_tool",

@@ -76,7 +76,8 @@ Repo automation skills such as `sharecut-poteto` and the upstream UI design skil
 Phone Editor links offer the same Undo and Redo commands in the Player and
 History. The tap targets, shortcuts and Commands and shortcuts use the existing
 history actions for the Editor's own steps.
-Going back to an earlier point and saving a snapshot are host only, in the
+Going back to an earlier point is host only (an agent is refused) and saving a
+snapshot is the host's or an agent's, in the
 GUI, `history_restore_tool` and `history_snapshot_save_tool`, and
 `podcast history restore` and `podcast history snapshot save`.
 

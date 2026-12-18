@@ -504,7 +504,7 @@ enforced-by:
 -->
 
 A Viewer can view and play. A Commenter can also comment and suggest. An
-Editor can also edit directly and approve or reject suggestions. There is no
+Editor can also edit directly and approve or reject the suggestions they can see. There is no
 suggest-only level: a share that holds `suggest` without the rest of the
 Commenter set is a Viewer and runs no document command.
 
@@ -616,7 +616,7 @@ host. The host can publish a new mix and send a new pinned link. See
 
 | Role | Reads the transcript (timed words) | Transcript **Select** | Range Cut / Mute (DAW, transcript, guest MCP) | Retime a pending edit | Approve / Reject pending edits | Approve episode (live & pinned review links, excl. Listen) |
 |--------------|-----|-----|-----|-----|-----|-----|
-| Editor | Yes, with confidence and unsure words | Yes | **Cut** / **Mute** apply at once, one History step | Any pending edit | Any, exact range proposals included | Yes (**Approve episode** / **Re-approve episode** / **Withdraw**) |
+| Editor | Yes, with confidence and unsure words | Yes | **Cut** / **Mute** apply at once, one History step | Any visible pending edit | Any visible one, exact range proposals included | Yes (**Approve episode** / **Re-approve episode** / **Withdraw**) |
 | Commenter | Yes, with confidence and unsure words | Yes | **Suggest cut** / **Suggest mute** create a pending edit for review | Only its own suggestions (pending edits its share authored) | Refused | Yes (**Approve episode** / **Re-approve episode** / **Withdraw**) |
 | Viewer | Yes: text and timing only, so the Script follows playback and a tap seeks | No | Refused by the document-command gate | Refused | Refused | Read-only status (`403 share_capability_required` on write) |
 | A share with no role | No (no document access, so no transcript route answers) | No | Refused | Refused | Refused | Refused (`403 live_approval_unavailable`) |

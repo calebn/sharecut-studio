@@ -553,6 +553,8 @@ def _mcp_profile_errors(data: dict[str, Any], live_mcp: set[str]) -> list[str]:
             continue
         expected_host = sorted(spec.host_tools) if spec.host_tools is not None else None
         expected_remote = sorted(spec.remote_tools) if spec.remote_tools is not None else None
+        if entry.get("description") != spec.description:
+            errors.append(f"mcp_profiles.{name}.description out of sync with util/mcp_profiles.py")
         if entry.get("host_tools") != expected_host:
             errors.append(f"mcp_profiles.{name}.host_tools out of sync with util/mcp_profiles.py")
         if entry.get("remote_tools") != expected_remote:
