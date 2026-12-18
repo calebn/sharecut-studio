@@ -47,6 +47,7 @@ GUI_PATTERNS = [
     "tests/fixtures/render_clock/**",
     "tests/fixtures/proxy_basis/**",
     "tests/fixtures/timing_map/**",
+    "tests/fixtures/video_plan/**",
     "tests/fixtures/edit_head/**",
     "tests/fixtures/bootstrap_status/**",
     "tests/fixtures/feed/**",
