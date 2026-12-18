@@ -39,9 +39,14 @@ def fingerprint(project: EpisodeProject) -> EpisodeProject:
 
 
 def with_output(
-    project: EpisodeProject, aspect: Aspect = "16:9", preset: str | None = "youtube_1080p"
+    project: EpisodeProject,
+    aspect: Aspect = "16:9",
+    preset: str | None = "youtube_1080p",
+    fps: tuple[int, int] = (30000, 1001),
 ) -> EpisodeProject:
-    project.timeline.program.outputs = [ProgramOutput(id=OUTPUT_ID, aspect=aspect, preset=preset)]
+    project.timeline.program.outputs = [
+        ProgramOutput(id=OUTPUT_ID, aspect=aspect, preset=preset, fps_num=fps[0], fps_den=fps[1])
+    ]
     return fingerprint(project)
 
 
