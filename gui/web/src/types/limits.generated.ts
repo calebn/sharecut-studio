@@ -12,3 +12,7 @@ export const SPLIT_MICRO_FADE_MS = 10;
 export const RIPPLE_EDGE_EPS_SEC = 0.001;
 /** `roll-join-limits.json` `constants.min_step_gap_sec` */
 export const MIN_STEP_GAP_SEC = 1e-6;
+/** `video-plan.json` `constants.plan_format` */
+export const PLAN_FORMAT = "sharecut.video-plan";
+/** `video-plan.json` `constants.plan_semantics_rev` */
+export const PLAN_SEMANTICS_REV = 1;
