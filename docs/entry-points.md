@@ -122,4 +122,6 @@ and `restore_clip_bleed_tool` through the same inspection and document service.
 The explicit inspection returns an opaque current-occurrence target; ordinary
 project and session selection payloads do not carry it.
 
+Video has one read-only probe, capability `daw.video.frame`: `podcast video frame --project P --camera C --at SEC [--json]` and `camera_frame_tool`. Both are host-only and refuse a project with no cameras (`project_has_no_video`).
+
 The Studio newer-segment notice is the GUI sender for `UpdateSegment`: a user selects one copied clip, explicitly reviews the exact newer version, then confirms using that read-only preview revision. The named CLI/MCP methods remain unchanged.

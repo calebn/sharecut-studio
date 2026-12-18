@@ -615,6 +615,11 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     tooltip:
       "Read Deliver output readiness, per-episode skip flags, and Next recommendation",
   },
+  "daw.video.frame": {
+    label: "Probe a camera frame",
+    tooltip:
+      "Read which frame a camera shows at a timeline second, or why it has none",
+  },
 };
 
 export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {
