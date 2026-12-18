@@ -41,7 +41,13 @@ reference words (18.2 percent), identical with forced alignment off and on.
 | B | caleb | 44 | 17 (1 substitution, 15 insertions, 1 deletion) | 38.6 percent (6.8 percent windowed) |
 | B | lana | 4 | 0 | 0 percent |
 
-The 15 insertions are Audra's voice transcribed on Caleb's microphone.
+The 15 insertions are Audra's voice transcribed on Caleb's microphone. They
+appear only because each 25 second clip is scored on its own. In a 5 minute
+stretch of the same recording the leak is not transcribed on Caleb's track, so
+read the 18.2 percent as a clip-size artifact, not as the accuracy of a real
+episode. Caleb's window B before the reconcile step is 6 errors in 44 words
+(13.6 percent). Score a 5 minute or longer stretch for a number that reflects
+real use.
 
 No WER threshold is set. The owner sets it from this baseline, per the
 2026-12-05 decision.
