@@ -109,7 +109,7 @@ until replacing it is confirmed.
    `My_Episode_Part_1_2.wav`)
 2. Tweak `edit_decisions` or `automation_envelopes` in project JSON; change a
    track's level with `track_set_volume_tool` and mute it with
-   `track_set_mute_tool` (saved mix, undoable; only re-mixes on refresh)
+   `track_set_mute_tool` (saved mix, undoable; only re-mixes on refresh; a host agent's call is held for host approval, so re-run only after the host approves)
 3. Re-run from the affected step
 
 ## MCP

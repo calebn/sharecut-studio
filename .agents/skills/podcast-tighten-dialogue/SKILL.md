@@ -153,7 +153,7 @@ returns the same hits, under the same ids, each run. An Ask thread
    the rest, call it again with `revise=true` (`--revise`) and `overrides` for
    that sound and no ids: it steps back to before the batch, which must still be
    the latest edit, and applies it again as one undo step.
-   Use `apply_edits` / `podcast apply-edits` only after explicit sign-off on the
+   Use `apply_edits` / `podcast apply-edits` (an agent's call returns `pending_host_approval` and waits for the host) only after explicit sign-off on the
    whole batch — not as the default on a real episode.
    After approving, `render_preview` and run **`audition_context_tool` on every
    applied join** (or one `join_qa_sweep_tool`; **podcast-play-audition** § Ears)

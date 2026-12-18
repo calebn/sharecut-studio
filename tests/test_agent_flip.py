@@ -344,6 +344,10 @@ def _stage_cut(project: Path) -> str:
         ("feed_set", {"field": "channel.title", "value": "x"}),
         ("feed_unset", {"field": "channel.title"}),
         ("kit_apply_tool", {"kit_id": "none"}),
+        (
+            "join_label_tool",
+            {"track_id": "host", "join_sec": 1.0, "verdict": "pass"},
+        ),
     ],
 )
 async def test_host_only_tools_refuse_an_agent(
@@ -356,6 +360,22 @@ async def test_host_only_tools_refuse_an_agent(
     assert "is the host's to run" in reply.content[0].text
     assert project.read_bytes() == bytes_before
     assert _journal(project) == rows
+    assert not list(project.parent.rglob("join_labels.jsonl"))
+
+
+def test_a_host_join_label_still_writes(project: Path) -> None:
+    from unittest.mock import patch
+
+    import join_quality_fixtures
+    from podcast_mcp.services.document.timeline import TimelineService
+
+    with (
+        patch.object(TimelineService, "join_quality", return_value=join_quality_fixtures.report()),
+        without_actor(),
+        acting_as(HOST_PERSON),
+    ):
+        mcp_server.join_label_tool(str(project), join_sec=1.0, verdict="pass", track_id="host")
+    assert list(project.parent.rglob("join_labels.jsonl"))
 
 
 @pytest.mark.asyncio
