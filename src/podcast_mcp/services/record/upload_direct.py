@@ -120,14 +120,12 @@ def _video_key_parts(
 
 
 def video_session_prefix(session_id: str) -> str:
-    """Object-key prefix under which every video multipart upload of a session lives."""
     return f"rec-uploads/{parse_session_id(session_id)}/video/"
 
 
 def video_segment_object_key(
     session_id: str, participant_id: str, take_index: int, segment_index: int, sha256: str
 ) -> str:
-    """Build the canonical object key for one direct-uploaded video segment."""
     sid, pid, take_idx, seg_idx, digest = _video_key_parts(
         session_id, participant_id, take_index, segment_index, sha256
     )
@@ -143,7 +141,6 @@ def verify_video_segment_key(
     segment_index: int,
     sha256: str,
 ) -> bool:
-    """Constant-time check that ``claimed_key`` matches the canonical video segment key."""
     if not isinstance(claimed_key, str):
         return False
     try:
@@ -165,7 +162,6 @@ def plan_video_multipart(
     projected_bytes: int,
     sha256: str,
 ) -> VideoMultipartPlan:
-    """Check the video caps, then open (or find) the multipart upload for one segment."""
     key = video_segment_object_key(session_id, participant_id, take_index, segment_index, sha256)
     mode = client.probe_part_checksum_mode()
     count = video_part_count(declared_bytes)

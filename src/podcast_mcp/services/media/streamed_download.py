@@ -1,5 +1,3 @@
-"""Pull a staged object to disk in ranged reads with bounded memory (VID-05)."""
-
 from __future__ import annotations
 
 import contextlib
@@ -40,8 +38,6 @@ class DownloadResult:
 
 
 class DownloadPaused(CodedError):
-    """The disk cannot hold the object; nothing was written and the staged copy is kept."""
-
     code = "download_paused_disk_full"
 
     def __init__(self, message: str, *, need_bytes: int, free_bytes: int) -> None:
@@ -51,32 +47,22 @@ class DownloadPaused(CodedError):
 
 
 class DownloadHashMismatch(CodedError):
-    """The downloaded bytes do not hash to the expected SHA-256."""
-
     code = "download_sha256_mismatch"
 
 
 class DownloadObjectChanged(CodedError):
-    """The staged object changed while it was being read."""
-
     code = "download_object_changed"
 
 
 class DownloadObjectRejected(CodedError):
-    """The staged object is missing, too large, or not the size the caller declared."""
-
     code = "download_object_rejected"
 
 
 class DownloadRangeFailed(CodedError):
-    """A range could not be read after every retry."""
-
     code = "download_range_failed"
 
 
 class DownloadCancelled(CodedError):
-    """The caller cancelled the download between ranges."""
-
     code = "download_cancelled"
 
 
@@ -188,12 +174,6 @@ def download_object_to_file(
     cancel: Callable[[], bool] | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> DownloadResult:
-    """Land ``object_key`` at ``dest``: ``.partial``, fsync, rename, ``ack``, then delete the object.
-
-    A full disk raises ``DownloadPaused`` before or during the write, removes the ``.partial`` and
-    leaves the staged object in place. A hash mismatch removes the ``.partial`` and the object and
-    never calls ``ack``. If ``ack`` raises, ``dest`` and the object are kept.
-    """
     head = client.head_object(object_key)
     if head is None:
         raise DownloadObjectRejected("The staged copy is no longer in the bucket.")

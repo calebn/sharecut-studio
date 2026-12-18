@@ -28,7 +28,6 @@ _DISK_ERROR_TEXT = (
 
 
 def is_disk_full(exc: BaseException) -> bool:
-    """True when ``exc`` is the operating system saying the disk or quota is full."""
     return isinstance(exc, OSError) and exc.errno in _DISK_FULL_ERRNOS
 
 

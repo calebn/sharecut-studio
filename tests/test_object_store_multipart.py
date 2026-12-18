@@ -4,7 +4,6 @@ import http.client
 import io
 import os
 import urllib.error
-from collections.abc import Iterator
 from dataclasses import replace
 
 import pytest
@@ -33,16 +32,6 @@ from podcast_mcp.util.object_store import (
 PART = MULTIPART_PART_BYTES
 KEY = "rec-uploads/s1/video/p_a/0/0-0123456789abcdef.mp4"
 PRESIGN_TTL = 900
-
-
-@pytest.fixture
-def s3() -> Iterator[FakeS3Server]:
-    with FakeS3Server("s3") as server:
-        yield server
-
-
-def client_for(server: FakeS3Server) -> ObjectStoreClient:
-    return ObjectStoreClient(server.config())
 
 
 def put_part(
@@ -112,7 +101,7 @@ def put_attempts(server: FakeS3Server) -> dict[int, int]:
 
 
 def test_round_trip_with_per_part_sha256(s3: FakeS3Server) -> None:
-    client = client_for(s3)
+    client = s3.client()
     seed = "round-trip"
     total = PART + 123_456
     upload_id = client.create_multipart(KEY)
@@ -147,7 +136,7 @@ def test_presigned_part_url_ignores_the_cdn_endpoint(s3: FakeS3Server) -> None:
 
 
 def test_exactly_one_integrity_argument_is_required(s3: FakeS3Server) -> None:
-    client = client_for(s3)
+    client = s3.client()
     with pytest.raises(ValueError):
         client.presign_upload_part(KEY, "u", 1, expires_in=60, content_length=1)
     with pytest.raises(ValueError):
@@ -164,7 +153,7 @@ def test_exactly_one_integrity_argument_is_required(s3: FakeS3Server) -> None:
 
 
 def test_a_wrong_digest_is_refused_by_the_store(s3: FakeS3Server) -> None:
-    client = client_for(s3)
+    client = s3.client()
     upload_id = client.create_multipart(KEY)
     data = b"y" * 64
     url = client.presign_upload_part(
@@ -183,7 +172,7 @@ def test_a_wrong_digest_is_refused_by_the_store(s3: FakeS3Server) -> None:
 
 
 def test_probe_reports_sha256_where_the_store_echoes_it(s3: FakeS3Server) -> None:
-    client = client_for(s3)
+    client = s3.client()
     assert client.probe_part_checksum_mode() == "sha256"
     assert s3.open_uploads() == []
     before = len(s3.requests)
@@ -193,7 +182,7 @@ def test_probe_reports_sha256_where_the_store_echoes_it(s3: FakeS3Server) -> Non
 
 def test_probe_falls_back_to_md5_when_the_store_does_not_echo() -> None:
     with FakeS3Server("minio") as server:
-        client = client_for(server)
+        client = server.client()
         assert client.probe_part_checksum_mode() == "md5"
         assert server.open_uploads() == []
 
@@ -201,14 +190,14 @@ def test_probe_falls_back_to_md5_when_the_store_does_not_echo() -> None:
 def test_probe_falls_back_to_md5_when_the_algorithm_is_refused() -> None:
     with FakeS3Server("s3") as server:
         server.reject_checksum_algorithm = True
-        client = client_for(server)
+        client = server.client()
         assert client.probe_part_checksum_mode() == "md5"
         assert server.open_uploads() == []
 
 
 def test_probe_does_not_swallow_an_unreachable_store() -> None:
     server = FakeS3Server("s3").start()
-    client = client_for(server)
+    client = server.client()
     server.stop()
     with pytest.raises(Exception) as err:
         client.probe_part_checksum_mode()
@@ -217,7 +206,7 @@ def test_probe_does_not_swallow_an_unreachable_store() -> None:
 
 def test_md5_mode_round_trip_on_the_minio_profile() -> None:
     with FakeS3Server("minio") as server:
-        client = client_for(server)
+        client = server.client()
         mode = client.probe_part_checksum_mode()
         seed = "md5-path"
         total = PART + 99
@@ -227,7 +216,7 @@ def test_md5_mode_round_trip_on_the_minio_profile() -> None:
 
 def test_md5_mode_rejects_a_corrupted_part() -> None:
     with FakeS3Server("minio") as server:
-        client = client_for(server)
+        client = server.client()
         upload_id = client.create_multipart(KEY, checksum="md5")
         data = b"z" * 32
         url = client.presign_upload_part(
@@ -244,7 +233,7 @@ def test_md5_mode_rejects_a_corrupted_part() -> None:
 
 def test_list_parts_paginates_in_order_without_duplicates() -> None:
     with FakeS3Server("s3", list_page_size=2) as server:
-        client = client_for(server)
+        client = server.client()
         upload_id = client.create_multipart(KEY)
         for number in (5, 1, 3, 2, 4, 3):
             data = bytes([number]) * 7
@@ -257,7 +246,7 @@ def test_list_parts_paginates_in_order_without_duplicates() -> None:
 
 def test_list_multipart_uploads_and_pending_bytes_paginate() -> None:
     with FakeS3Server("s3", list_page_size=2) as server:
-        client = client_for(server)
+        client = server.client()
         ids = []
         for index in range(3):
             key = f"rec-uploads/s1/video/p_a/0/{index}-0123456789abcdef.mp4"
@@ -277,7 +266,7 @@ def full_part(number: int, size: int = PART) -> MultipartPart:
 
 
 def test_complete_refuses_unequal_gapped_or_empty_part_lists(s3: FakeS3Server) -> None:
-    client = client_for(s3)
+    client = s3.client()
     with pytest.raises(MultipartIncompleteError) as empty:
         client.complete(KEY, "u", [])
     assert empty.value.missing == [1]
@@ -298,7 +287,7 @@ def test_complete_refuses_unequal_gapped_or_empty_part_lists(s3: FakeS3Server) -
 
 
 def test_complete_checks_the_declared_size_against_the_parts(s3: FakeS3Server) -> None:
-    client = client_for(s3)
+    client = s3.client()
     upload_id = client.create_multipart(KEY)
     put_part(client, KEY, upload_id, 1, b"q" * 100, "sha256")
     parts = client.list_parts(KEY, upload_id)
@@ -308,7 +297,7 @@ def test_complete_checks_the_declared_size_against_the_parts(s3: FakeS3Server) -
 
 
 def test_an_upload_the_store_forgot_is_reported_as_gone(s3: FakeS3Server) -> None:
-    client = client_for(s3)
+    client = s3.client()
     upload_id = client.create_multipart(KEY)
     put_part(client, KEY, upload_id, 1, b"q" * 100, "sha256")
     parts = client.list_parts(KEY, upload_id)
@@ -321,7 +310,7 @@ def test_an_upload_the_store_forgot_is_reported_as_gone(s3: FakeS3Server) -> Non
 
 
 def test_three_forced_drops_resume_through_list_parts(s3: FakeS3Server) -> None:
-    client = client_for(s3)
+    client = s3.client()
     seed = "forced-drops"
     total = 3 * PART + 3 * MIB
     s3.inject(method="PUT", path_contains="partNumber=2", kind="drop", after_bytes=MIB)
@@ -335,7 +324,7 @@ def test_three_forced_drops_resume_through_list_parts(s3: FakeS3Server) -> None:
 
 
 def test_a_server_error_part_is_retried_alone(s3: FakeS3Server) -> None:
-    client = client_for(s3)
+    client = s3.client()
     total = PART + 5
     s3.inject(method="PUT", path_contains="partNumber=1", kind="status", status=503)
     upload_id = client.create_multipart(KEY)
@@ -347,7 +336,7 @@ def test_a_server_error_part_is_retried_alone(s3: FakeS3Server) -> None:
 def test_an_expired_presign_is_refused_and_a_fresh_one_for_that_part_works(
     s3: FakeS3Server,
 ) -> None:
-    client = client_for(s3)
+    client = s3.client()
     upload_id = client.create_multipart(KEY)
     data = b"t" * 50
     kwargs = {"checksum_sha256_b64": part_checksum_b64("sha256", data)}
@@ -367,7 +356,7 @@ def test_an_expired_presign_is_refused_and_a_fresh_one_for_that_part_works(
 
 def test_r2_profile_refuses_unequal_parts_the_client_never_makes() -> None:
     with FakeS3Server("r2") as server:
-        client = client_for(server)
+        client = server.client()
         upload_id = client.create_multipart(KEY)
         put_part(client, KEY, upload_id, 1, b"a" * (6 * MIB), "sha256")
         put_part(client, KEY, upload_id, 2, b"b" * (7 * MIB), "sha256")
@@ -391,7 +380,7 @@ def test_r2_profile_refuses_unequal_parts_the_client_never_makes() -> None:
 
 def test_r2_profile_needs_checksums_at_complete_and_the_client_sends_them() -> None:
     with FakeS3Server("r2") as server:
-        client = client_for(server)
+        client = server.client()
         upload_id = client.create_multipart(KEY)
         put_part(client, KEY, upload_id, 1, b"a" * 10, "sha256")
         listed = client.list_parts(KEY, upload_id)
@@ -405,7 +394,7 @@ def test_r2_profile_needs_checksums_at_complete_and_the_client_sends_them() -> N
 def test_the_client_never_sends_trailing_checksums() -> None:
     for name in ("r2", "minio"):
         with FakeS3Server(name) as server:
-            client = client_for(server)
+            client = server.client()
             client.upload_fileobj(io.BytesIO(b"hello"), "review/a.bin")
             assert server.objects["review/a.bin"].size == 5
             assert client.head_object_size("review/a.bin") == 5
@@ -442,7 +431,7 @@ def test_the_default_botocore_checksums_would_break_r2_and_minio() -> None:
 )
 def test_two_hour_4k_set_with_three_drops_lands_complete() -> None:
     with FakeS3Server("r2", keep_object_bytes=False) as server:
-        client = client_for(server)
+        client = server.client()
         total = 1_300_000_000
         for index in range(int(os.environ.get("PODCAST_TEST_FULL_UPLOAD", "24"))):
             key = f"rec-uploads/s1/video/p_a/0/{index}-0123456789abcdef.mp4"
@@ -455,7 +444,7 @@ def test_two_hour_4k_set_with_three_drops_lands_complete() -> None:
 
 
 def test_head_object_reports_size_and_etag_or_none(s3: FakeS3Server) -> None:
-    client = client_for(s3)
+    client = s3.client()
     obj = s3.add_generated_object(KEY, 1234, "head")
     head = client.head_object(KEY)
     assert head is not None
@@ -465,7 +454,7 @@ def test_head_object_reports_size_and_etag_or_none(s3: FakeS3Server) -> None:
 
 
 def test_get_range_fills_the_buffer_and_pins_the_etag(s3: FakeS3Server) -> None:
-    client = client_for(s3)
+    client = s3.client()
     s3.add_generated_object(KEY, 5 * MIB, "range")
     head = client.head_object(KEY)
     assert head is not None
@@ -484,7 +473,7 @@ def test_get_range_fills_the_buffer_and_pins_the_etag(s3: FakeS3Server) -> None:
 
 
 def test_get_range_reports_a_dropped_body_as_retryable(s3: FakeS3Server) -> None:
-    client = client_for(s3)
+    client = s3.client()
     s3.add_generated_object(KEY, 3 * MIB, "drop")
     head = client.head_object(KEY)
     assert head is not None

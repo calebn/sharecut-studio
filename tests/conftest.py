@@ -1118,3 +1118,11 @@ def save_audible_edit() -> Callable[[Path, str], None]:
             external.save()
 
     return save
+
+
+@pytest.fixture
+def s3() -> Iterator[Any]:
+    from tests.fake_s3_server import FakeS3Server
+
+    with FakeS3Server("s3") as server:
+        yield server

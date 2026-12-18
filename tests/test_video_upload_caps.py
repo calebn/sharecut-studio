@@ -119,7 +119,7 @@ def plan(
 
 def test_plan_opens_one_multipart_upload_with_the_probed_checksum() -> None:
     with FakeS3Server("minio") as server:
-        client = ObjectStoreClient(server.config())
+        client = server.client()
         result = plan(client)
         assert result.checksum == "md5"
         assert result.part_bytes == 16 * MIB
@@ -131,7 +131,7 @@ def test_plan_opens_one_multipart_upload_with_the_probed_checksum() -> None:
 
 def test_plan_for_the_same_segment_resumes_the_open_upload() -> None:
     with FakeS3Server("s3") as server:
-        client = ObjectStoreClient(server.config())
+        client = server.client()
         first = plan(client)
         again = plan(client)
         assert again.resumed
@@ -141,7 +141,7 @@ def test_plan_for_the_same_segment_resumes_the_open_upload() -> None:
 
 def test_pending_bytes_come_from_the_store_and_count_against_the_quota() -> None:
     with FakeS3Server("s3") as server:
-        client = ObjectStoreClient(server.config())
+        client = server.client()
         first = plan(client, segment=0, declared=3 * MIB, projected=3 * MIB)
         url = client.presign_upload_part(
             first.object_key,
@@ -166,7 +166,7 @@ def test_pending_bytes_come_from_the_store_and_count_against_the_quota() -> None
 
 def test_a_refused_plan_opens_nothing() -> None:
     with FakeS3Server("s3") as server:
-        client = ObjectStoreClient(server.config())
+        client = server.client()
         with pytest.raises(RecordUploadError, match="too large"):
             plan(client, declared=caps.VIDEO_SEGMENT_MAX_BYTES + 1, projected=100 * GIB)
         assert server.open_uploads() == []

@@ -1,5 +1,3 @@
-"""Size and quota caps for direct multipart video uploads (VID-05)."""
-
 from __future__ import annotations
 
 from podcast_mcp.services.record.upload import RecordUploadError
@@ -19,18 +17,15 @@ def _byte_count(value: int, *, name: str) -> int:
 
 
 def video_pending_quota(projected_bytes: int) -> int:
-    """Bytes a session may hold in unfinished video uploads: twice what it is projected to send."""
     return VIDEO_PENDING_QUOTA_FACTOR * _byte_count(projected_bytes, name="projected_bytes")
 
 
 def video_part_count(declared_bytes: int) -> int:
-    """How many 16 MiB parts a segment of this size is sent in."""
     declared = _byte_count(declared_bytes, name="declared_bytes")
     return max(1, -(-declared // VIDEO_PART_BYTES))
 
 
 def check_video_segment(declared_bytes: int, *, pending_bytes: int, projected_bytes: int) -> None:
-    """Refuse a segment over the per-segment cap or one that overflows the pending quota."""
     declared = _byte_count(declared_bytes, name="declared_bytes")
     pending = _byte_count(pending_bytes, name="pending_bytes")
     if declared == 0:
