@@ -5,7 +5,7 @@ from __future__ import annotations
 from enum import StrEnum
 from typing import Any, Self
 
-from pydantic import BaseModel, ConfigDict, SerializerFunctionWrapHandler, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, model_validator
 
 
 class ProjectStorageMode(StrEnum):
@@ -33,26 +33,25 @@ class ProjectStorage(BaseModel):
     and an unknown key is refused.
     """
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", frozen=True)
 
     mode: ProjectStorageMode = ProjectStorageMode.LOCAL
     target: StorageTarget = StorageTarget.HOSTED
-    workspace_id: str | None = None
-    byo_profile: str | None = None
-    pending: ProjectStorageMode | None = None
+    workspace_id: str | None = Field(default=None, min_length=1)
+    byo_profile: str | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def _structure_is_legal(self) -> Self:
-        if self.target is StorageTarget.BYO and self.workspace_id is not None:
-            raise ValueError("a bring-your-own target cannot name a workspace")
-        if (
-            self.target is StorageTarget.HOSTED
-            and self.mode is not ProjectStorageMode.LOCAL
-            and self.workspace_id is None
-        ):
-            raise ValueError("a hosted target needs a workspace unless the mode is local")
-        if self.pending is self.mode:
-            raise ValueError("a pending mode must differ from the mode")
+        if self.target is StorageTarget.BYO:
+            if self.workspace_id is not None:
+                raise ValueError("a bring-your-own target cannot name a workspace")
+            if self.byo_profile is None:
+                raise ValueError("a bring-your-own target needs a profile")
+        else:
+            if self.byo_profile is not None:
+                raise ValueError("a hosted target cannot name a bring-your-own profile")
+            if self.mode is not ProjectStorageMode.LOCAL and self.workspace_id is None:
+                raise ValueError("a hosted target needs a workspace unless the mode is local")
         return self
 
 
@@ -63,12 +62,13 @@ def stored_mode(storage: ProjectStorage | None) -> ProjectStorageMode:
 
 def effective_mode(
     storage: ProjectStorage | None,
-    ceiling: ProjectStorageMode = ProjectStorageMode.LOCAL,
+    *,
+    ceiling: ProjectStorageMode,
 ) -> ProjectStorageMode:
     """The lesser of the mode asked for and what the account allows.
 
-    *ceiling* is the entitlement the caller resolved. It defaults to Local, so nothing leaves the
-    computer until a caller proves an entitlement. The result is computed, never written back.
+    *ceiling* is the entitlement the caller resolved and has no default. The result is computed,
+    never written back.
     """
     asked = stored_mode(storage)
     return asked if _RANK[asked] <= _RANK[ceiling] else ceiling

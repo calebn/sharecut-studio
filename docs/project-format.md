@@ -1,6 +1,6 @@
 # Episode project format
 
-**Canonical spec:** [episode-format-v2.md](episode-format-v2.md) (version `2.21`. Versions `2.0` through `2.20` open and are saved as `2.21`. The `podcast episode upgrade` command copies those workspaces to new `2.21` ones). Version `2.21` is additive: the optional top-level `storage` block (`mode`, `target`, `workspace_id`, `byo_profile`, `pending`) records where the user wants the project's media kept, and a project without it is Local. Version `2.20` added `editorial.edit_decisions[].command_proposal`, written only for a held agent command (#3125). A build older than `2.21` refuses a file this build saved, even when it holds no `storage` block.
+**Canonical spec:** [episode-format-v2.md](episode-format-v2.md) (version `2.21`. Versions `2.0` through `2.20` open and are saved as `2.21`. The `podcast episode upgrade` command copies those workspaces to new `2.21` ones). Version `2.21` is additive: the optional top-level `storage` block (`mode`, `target`, `workspace_id`, `byo_profile`) records where the user wants the project's media kept, and a project without it is Local. Version `2.20` added `editorial.edit_decisions[].command_proposal`, written only for a held agent command (#3125). A build older than `2.21` refuses a file this build saved, even when it holds no `storage` block.
 
 Primary file: `episode.sharecut` in the episode workspace directory.
 
