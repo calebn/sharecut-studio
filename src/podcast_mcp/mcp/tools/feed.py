@@ -8,6 +8,7 @@ from mcp.server import MCPServer
 from pydantic import BeforeValidator
 
 from podcast_mcp.feed.grounded_copy import ProposalStatus
+from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import FeedService, FeedViewKind, GroundedCopyService
@@ -56,6 +57,8 @@ def feed_set(
     set season 2. Chapters, clips, speakers and transcripts are edited where they live, not here.
     Returns the updated facts. Not ``add_chapter_tool``.
     """
+    if field.startswith("channel."):
+        refuse_host_agent("feed_set")
     view = FeedService(ProjectWorkspace.open(project_path)).set(field, value, "agent")
     return to_json(view.wire())
 
@@ -67,6 +70,8 @@ def feed_unset(project_path: str, field: str) -> str:
     source changed. Unsetting a field that holds no pin changes nothing. An episode value undoes
     with history; a show value (``channel.*``) is dropped from the show and does not.
     """
+    if field.startswith("channel."):
+        refuse_host_agent("feed_unset")
     view = FeedService(ProjectWorkspace.open(project_path)).unset(field, "agent")
     return to_json(view.wire())
 
@@ -146,6 +151,7 @@ def decide_grounded_copy_tool(
     clip's title and enriches exported clip JSON sidecars. Refuses ungrounded proposals unless
     ``allow_ungrounded=True``.
     """
+    refuse_host_agent("decide_grounded_copy_tool")
     result = GroundedCopyService(ProjectWorkspace.open(project_path)).decide(
         accept_ids=accept_ids or (),
         reject_ids=reject_ids or (),
