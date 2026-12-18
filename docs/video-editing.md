@@ -51,7 +51,7 @@ decision below:
 
 ## The PODCAST_VIDEO gate
 
-### Decision: PODCAST_VIDEO gates video editing while it is built
+### Decision: PODCAST_VIDEO is temporary scaffolding, removed at release
 
 <!-- decision
 id: D-video-gate
@@ -60,21 +60,28 @@ date: 2026-12-18
 decided-by: calebn
 evidence:
 - #6027 and #6026, the video editing epic (owner go, 2026-12-18)
-- #6026: done when the release check passes and PODCAST_VIDEO defaults on
+- #6046 (VID-19) removes PODCAST_VIDEO at release, tracked in #REMOVAL
 enforced-by:
 - tests/test_video_gate.py::test_video_is_off_when_unset
 - tests/test_video_gate.py::test_the_host_payload_reports_video_on_when_the_host_turns_it_on
 - docs-sync: decision-video
 -->
 
+`PODCAST_VIDEO` is temporary scaffolding for unfinished
+slices. It is off while slices are unfinished, and the release slice of the
+epic (#6046, VID-19) removes it, tracked in #REMOVAL. Removal deletes the
+setting, `video_enabled()`, `host.video` and its web plumbing, and video is
+always available. Video is first class: after removal there is no video switch,
+only the audio-only rule in the next section.
+
 `PODCAST_VIDEO` is a host setting, declared in `src/podcast_mcp/settings.py`
 and read by `video_enabled()` in `src/podcast_mcp/util/video_gate.py`. It is on
 for `1`, `true`, `yes` or `on` in any case, and off when it is unset, blank or
 any other value. `GET /api/bootstrap/status` reports it as `host.video`, and the
-web app reads it as `useModels().video`. `host.video` and `useModels().video` are plumbing only today. No screen
-reads it yet, and the first slice that adds a video control reads it. Each later
-slice hides its video controls while `host.video` is false. The gate defaults on
-when the release check for video passes.
+web app reads it as `useModels().video`. `host.video` and `useModels().video`
+are plumbing only today. No screen reads it yet, and the first slice that adds
+a video control reads it. Each later slice hides its video controls while
+`host.video` is false, until the gate is removed.
 
 The repo has no feature-flag mechanism in `contracts/caps.json`, which holds
 share capabilities and extension ids. A host setting read through
