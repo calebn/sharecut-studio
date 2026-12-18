@@ -724,7 +724,7 @@
         "skill": "podcast-tighten-dialogue"
       },
       "omit": {
-        "keyboard_reason": "host CLI/MCP only; Review applies a single Lower from its own row",
+        "keyboard_reason": "host CLI only; Review applies a single Lower from its own row",
         "guest": true
       },
       "tooltip": "Give a list of sounds each its own suggested action in one undo step",

@@ -654,8 +654,9 @@ records `EditDecision.author`, `share:` plus the share's opaque registry `id`
 token, so nothing in the author is derived from the token and a copied project
 leaks no share credential. The id belongs to one share, not its slug: revoking and
 recreating a link, or a coolname recycled after cooldown, gets a new id, and the
-old suggestions belong to no guest. Host and agent edits, and edits saved before
-authorship, have no author and belong to no guest. A Commenter retimes only
+old suggestions belong to no guest. Host edits, and edits saved before
+authorship, have no author and belong to no guest. An agent's edit carries `agent:<slug>` and
+is held for the host; a guest never receives agent-authored held rows. A Commenter retimes only
 edits whose author is its own share, and coalescing never merges pending edits
 with different authors (`transcript_cuts.coalesce_edits`). Every pending-edit row
 in the projection carries its `author`, the same row for every guest, and the guest

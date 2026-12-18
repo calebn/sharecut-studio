@@ -73,6 +73,8 @@ When the user asks you to note something for later (or for a human):
 2. `add_comment_tool(project_path, body=…, author="agent", timeline_start=…, timeline_end=…, track_ids=["host"], action_texts=["Cut this"])`
 3. Confirm in the DAW Comments tab / markers after project reload
 
+A comment changes no audio, so an agent's comment is saved at once; any edit an agent makes from a comment's action waits for host approval.
+
 ### Comments from Align tracks
 
 Pipeline `align_tracks` writes comments with `author` `Align tracks` where a gate opened partway into a word, so its start reached only another mic (#1059). Ids start `onset-`, one per clipped word, spanning where the missing part reached the other mic to the opening: listen to the speaker's track and the named mic, then re-record, edit around the word, or resolve with `by`. Don't delete them to clear the queue: an open, unanswered one comes back on the next `align_tracks` run while the audio still shows the gap. A resolved, replied or ticked one stays as it is and is never duplicated. See `docs/timeline-comments.md` § Comments from Align tracks.
