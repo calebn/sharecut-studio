@@ -1,0 +1,136 @@
+{
+ "aspect": "16:9",
+ "format": "sharecut.video-plan",
+ "fps": [
+  30000,
+  1001
+ ],
+ "frames": 4496,
+ "media": [
+  {
+   "fps": [
+    30000,
+    1001
+   ],
+   "h": 1080,
+   "key": "qfp:fp-cam0-m0",
+   "rotation": 0,
+   "vfr": 0,
+   "w": 1920
+  }
+ ],
+ "out": [
+  1920,
+  1080
+ ],
+ "pieces": [
+  {
+   "captions": [],
+   "f0": 0,
+   "frames": 1739,
+   "key": "3cf3c1d062b949170f13fdb46d7f87fc562bbaf203833e299a95f6921ee6cb9e",
+   "layers": [
+    {
+     "chunk": 0,
+     "crop": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "dest": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "media": 0,
+     "s_in": 96000,
+     "step": [
+      8008,
+      5
+     ],
+     "z": 0
+    }
+   ],
+   "layout": "single",
+   "overlays": [],
+   "t_in": 0,
+   "t_out": 2784000,
+   "take": 1738
+  },
+  {
+   "captions": [],
+   "f0": 1738,
+   "frames": 1799,
+   "key": "2fe2349a1408ac0ef2d99d3230a737aa85a40dff37342aa348c38662dc72d225",
+   "layers": [
+    {
+     "chunk": 1,
+     "crop": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "dest": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "media": 0,
+     "s_in": 2880000,
+     "step": [
+      8008,
+      5
+     ],
+     "z": 0
+    }
+   ],
+   "layout": "single",
+   "overlays": [],
+   "t_in": 2784000,
+   "t_out": 5664000,
+   "take": 1798
+  },
+  {
+   "captions": [],
+   "f0": 3536,
+   "frames": 961,
+   "key": "56fe97bedd59b474d2aa2c48326de28c482b79afb04ce72d5e4824fc4ab3c324",
+   "layers": [
+    {
+     "chunk": 2,
+     "crop": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "dest": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "media": 0,
+     "s_in": 5760000,
+     "step": [
+      8008,
+      5
+     ],
+     "z": 0
+    }
+   ],
+   "layout": "single",
+   "overlays": [],
+   "t_in": 5664000,
+   "t_out": 7200000,
+   "take": 960
+  }
+ ],
+ "plan_hash": "e65f7f29e0c2f74de3ac736ae45cde6aae546be85964f87bc78371c5f7e51650",
+ "rev": 1,
+ "tick_hz": 48000
+}
