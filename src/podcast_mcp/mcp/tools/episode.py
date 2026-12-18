@@ -4,6 +4,7 @@ from typing import Any
 
 from mcp.server import MCPServer
 
+from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.services.app import ProjectWorkspace, resolve_workspace_dir
 from podcast_mcp.services.document import EpisodeService
 from podcast_mcp.services.document_sync import submit_host_command_result
@@ -27,6 +28,7 @@ def track_add(
     label: str | None = None,
 ) -> str:
     """Add an audio track to the project from a media file."""
+    refuse_host_agent("track_add")
     ws = ProjectWorkspace.open(project_path)
     return EpisodeService(ws).add_track(
         track_id, file_path, role=role, speaker=speaker, label=label
@@ -52,6 +54,7 @@ def track_add_empty_tool(
 
 def track_set_media_tool(project_path: str, track_id: str, file_path: str) -> dict[str, Any]:
     """Replace the media file backing an existing track."""
+    refuse_host_agent("track_set_media_tool")
     ws = ProjectWorkspace.open(project_path)
     return EpisodeService(ws).set_track_media(track_id, file_path).model_dump()
 
