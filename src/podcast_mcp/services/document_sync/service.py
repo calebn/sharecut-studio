@@ -27,6 +27,7 @@ from podcast_mcp.edits.transcript_correct import TranscriptTextChangedError
 from podcast_mcp.edits.transcript_timing import TranscriptTimingChangedError
 from podcast_mcp.models import EpisodeProject, SavedDocumentCommand
 from podcast_mcp.models.actor import Guest, Intent, SubmitActor, acting_as
+from podcast_mcp.models.agent_policy import Verdict
 from podcast_mcp.models.history import StepOwners
 from podcast_mcp.project.history import StaleHistoryError
 from podcast_mcp.project.precorrect_report import precorrect_report_reference
@@ -1125,7 +1126,9 @@ class DocumentSyncService:
         payload = dict(command.payload)
         shape_agent_payload(gate, command.type, payload)
         if command.type in {"ApproveEdits", "RejectEdits"}:
-            payload["_allow_exact"] = may_decide_exact_range(gate)
+            payload["_allow_exact"] = may_decide_exact_range(gate) or (
+                gate.row == "host_agent" and gate.verdict is Verdict.ALLOW_OWN
+            )
         if command.type == "ApproveEdits":
             payload["skip_unsure"] = must_skip_unsure(
                 gate, payload.get("ids"), payload.get("skip_unsure") is True
