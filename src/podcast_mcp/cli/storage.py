@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from typing import Any
 
 import typer
@@ -89,6 +90,8 @@ def byo_list_cmd(as_json: bool = typer.Option(False, "--json")) -> None:
     for row in rows:
         key = "" if row["has_key"] else "  NO KEY"
         typer.echo(f"{row['name']}  {row['bucket']}  {row['endpoint_url']}{key}")
+        if row.get("warning"):
+            typer.echo(f"Warning: {row['warning']}")
 
 
 @byo_app.command("add")
@@ -98,18 +101,23 @@ def byo_add_cmd(
     region: str = typer.Option("auto", "--region"),
     bucket: str = typer.Option(..., "--bucket"),
     access_key_id: str = typer.Option(
-        ..., "--access-key-id", envvar="PODCAST_STORAGE_ACCESS_KEY_ID", prompt=True
-    ),
-    secret_access_key: str = typer.Option(
         ...,
-        "--secret-access-key",
-        envvar="PODCAST_STORAGE_SECRET_ACCESS_KEY",
+        "--access-key-id",
+        envvar="PODCAST_STORAGE_ACCESS_KEY_ID",
         prompt=True,
-        hide_input=True,
+        help="Access key id. The secret key is not an option: set "
+        "PODCAST_STORAGE_SECRET_ACCESS_KEY or type it at the prompt.",
     ),
     replace: bool = typer.Option(False, "--replace", help="Overwrite a profile of this name"),
 ) -> None:
-    """Save a bucket profile. The key goes to a private file on this computer, not the project."""
+    """Save a bucket profile. The key goes to a private file on this computer, not the project.
+
+    The secret access key is never a command-line option, so it stays out of shell history and
+    process lists: set PODCAST_STORAGE_SECRET_ACCESS_KEY, or type it at the prompt.
+    """
+    secret_access_key = os.environ.get("PODCAST_STORAGE_SECRET_ACCESS_KEY") or typer.prompt(
+        "Secret access key", hide_input=True
+    )
     ByoProfileStore().add(
         ByoProfile(name, endpoint_url, region, bucket),
         ByoCredentials(access_key_id, secret_access_key),

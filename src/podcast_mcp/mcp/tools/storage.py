@@ -58,7 +58,8 @@ def storage_set_mode_tool(
 def storage_byo_list_tool() -> str:
     """List the bring-your-own bucket profiles on this computer. Read-only.
 
-    Each row is ``{name, endpoint_url, region, bucket, has_key}``; the key itself is never
+    Each row is ``{name, endpoint_url, region, bucket, has_key}`` (plus ``warning`` when the key file
+    is not private, and then ``has_key`` is false); the key itself is never
     shown. Profiles are added and removed with ``podcast storage byo add`` and ``remove``, or in
     Studio, never through a tool.
     """

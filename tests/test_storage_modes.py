@@ -22,6 +22,7 @@ from podcast_mcp.services.media.storage_modes import (
     StorageModeError,
     ceiling_for,
     check_profile,
+    list_profiles,
     plan_storage,
     set_mode,
     status_of,
@@ -263,9 +264,6 @@ def test_byo_add_keeps_the_key_in_a_private_file_and_remove_deletes_it(tmp_path:
     secrets = tmp_path / "cfg" / SECRETS_FILENAME
     assert stat.S_IMODE(secrets.stat().st_mode) == 0o600
     assert SECRET not in (tmp_path / "cfg" / "storage-profiles.json").read_text(encoding="utf-8")
-    assert "SECRET" not in repr(store.object_store_config("a")) and SECRET not in repr(
-        ByoCredentials("id", SECRET)
-    )
     with pytest.raises(ByoProfileError) as exists:
         store.add(ByoProfile("a", "https://x.test", "auto", "m"), ByoCredentials("id", SECRET))
     assert exists.value.code == "storage_profile_exists"
@@ -327,3 +325,139 @@ def test_byo_add_cli_takes_the_secret_from_the_environment(
     )
     assert result.exit_code == 0 and SECRET not in result.output
     assert ByoProfileStore(tmp_path / "cli").get("mine") is not None
+
+
+def test_no_byo_object_shows_the_secret_in_repr_str_or_dump(profiles: ByoProfileStore) -> None:
+    config = profiles.object_store_config("studio")
+    assert config is not None
+    credentials = ByoCredentials("id", SECRET)
+    profile = profiles.get("studio")
+    status = status_of(
+        ProjectStorage(mode=HYBRID, target=BYO, byo_profile="studio"),
+        profiles=profiles,
+        features=(),
+    )
+    block = ProjectStorage(mode=HYBRID, target=BYO, byo_profile="studio")
+    for obj in (config, credentials, profile, status, block):
+        assert SECRET not in repr(obj) and SECRET not in str(obj)
+    for dumped in (
+        block.model_dump(mode="json"),
+        status.wire(),
+        profile.wire() if profile else {},
+        list_profiles(profiles=profiles),
+    ):
+        assert SECRET not in json.dumps(dumped)
+
+
+def _loosen(store_root: Path) -> None:
+    (store_root / SECRETS_FILENAME).chmod(0o644)
+
+
+def test_a_loose_secrets_file_downgrades_a_byo_project_instead_of_crashing(
+    project: Path, tmp_path: Path, profiles: ByoProfileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from podcast_mcp.services.media.storage_modes import read_status
+
+    made = load_project(project)
+    made.storage = ProjectStorage(mode=HYBRID, target=BYO, byo_profile="studio")
+    save_project(made)
+    _loosen(tmp_path / "profiles")
+    status = read_status(str(project), profiles=profiles, features=())
+    assert (status.stored_mode, status.effective_mode) == ("hybrid", "local")
+    assert "storage_secrets_not_private" in status.warnings[0]
+    assert SECRET not in json.dumps(status.wire())
+    monkeypatch.setattr(storage_modes, "ByoProfileStore", lambda: profiles)
+    tool = json.loads(storage_tools.storage_status_tool(str(project)))
+    assert tool["effective_mode"] == "local"
+    assert "storage_secrets_not_private" in tool["warnings"][0]
+    rows = list_profiles(profiles=profiles)
+    assert rows[0]["has_key"] is False
+    assert "storage_secrets_not_private" in rows[0]["warning"] and SECRET not in json.dumps(rows)
+    cli = runner.invoke(app, ["storage", "byo", "list"])
+    assert cli.exit_code == 0 and "storage_secrets_not_private" in cli.output
+
+
+def test_a_loose_secrets_file_still_refuses_writes(
+    tmp_path: Path, profiles: ByoProfileStore, project: Path
+) -> None:
+    _loosen(tmp_path / "profiles")
+    with pytest.raises(PermissionError):
+        profiles.remove("studio")
+    with pytest.raises(PermissionError):
+        profiles.add(ByoProfile("b", "https://x.test", "auto", "m"), ByoCredentials("i", "s"))
+    with pytest.raises(PermissionError):
+        plan_storage(None, HYBRID, target=BYO, byo_profile="studio", profiles=profiles)
+
+
+@pytest.mark.parametrize("kwargs", [{"target": BYO}, {"byo_profile": "studio"}])
+def test_set_mode_local_refuses_a_non_default_target_or_profile(
+    profiles: ByoProfileStore, kwargs: dict[str, Any]
+) -> None:
+    with pytest.raises(StorageModeError) as refused:
+        plan_storage(None, LOCAL, profiles=profiles, **kwargs)
+    assert refused.value.code == "storage_local_takes_no_target"
+
+
+def test_switching_a_workspace_linked_project_to_byo_is_refused(profiles: ByoProfileStore) -> None:
+    linked = ProjectStorage(mode=HYBRID, target=HOSTED, workspace_id="w1")
+    with pytest.raises(StorageModeError) as refused:
+        plan_storage(linked, HYBRID, target=BYO, byo_profile="studio", profiles=profiles)
+    assert refused.value.code == "storage_workspace_linked"
+
+
+def _snapshot(root: Path) -> dict[str, str | None]:
+    return {
+        name: (root / name).read_text(encoding="utf-8") if (root / name).exists() else None
+        for name in (SECRETS_FILENAME, "storage-profiles.json")
+    }
+
+
+def _fail_second_write(monkeypatch: pytest.MonkeyPatch) -> None:
+    from podcast_mcp.services.media import storage_profiles
+
+    real = storage_profiles.write_json_atomic
+    calls = {"n": 0}
+
+    def flaky(path: Path, payload: Any, **kwargs: Any) -> Path:
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise OSError("disk full")
+        return real(path, payload, **kwargs)
+
+    monkeypatch.setattr(storage_profiles, "write_json_atomic", flaky)
+
+
+def test_a_failed_add_leaves_no_orphan_key_on_a_fresh_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "fresh"
+    store = ByoProfileStore(root)
+    _fail_second_write(monkeypatch)
+    with pytest.raises(OSError):
+        store.add(ByoProfile("a", "https://x.test", "auto", "m"), ByoCredentials("id", SECRET))
+    assert _snapshot(root) == {SECRETS_FILENAME: None, "storage-profiles.json": None}
+
+
+def test_a_failed_add_and_a_failed_remove_restore_both_files(
+    tmp_path: Path, profiles: ByoProfileStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "profiles"
+    before = _snapshot(root)
+    _fail_second_write(monkeypatch)
+    with pytest.raises(OSError):
+        profiles.add(
+            ByoProfile("other", "https://x.test", "auto", "m"), ByoCredentials("id", "other-secret")
+        )
+    assert _snapshot(root) == before
+    monkeypatch.undo()
+    _fail_second_write(monkeypatch)
+    with pytest.raises(OSError):
+        profiles.remove("studio")
+    assert _snapshot(root) == before
+    assert stat.S_IMODE((root / SECRETS_FILENAME).stat().st_mode) == 0o600
+
+
+def test_byo_add_help_says_the_secret_comes_only_from_env_or_prompt() -> None:
+    result = runner.invoke(app, ["storage", "byo", "add", "--help"])
+    assert "--secret-access-key" not in result.output
+    assert "PODCAST_STORAGE_SECRET_ACCESS_KEY" in " ".join(result.output.split())
