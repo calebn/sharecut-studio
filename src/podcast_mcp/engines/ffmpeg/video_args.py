@@ -120,7 +120,7 @@ def validate_cli_path(
     if "://" in raw or raw.lower().startswith("subfile,"):
         raise _invalid(f"{name} must not use an FFmpeg avio protocol/URL: {raw!r}")
     first_sep = min(
-        (idx for idx in (raw.find("/"), raw.find("\\")) if idx != -1),
+        (raw.index(sep) for sep in ("/", "\\") if sep in raw),
         default=len(raw),
     )
     head = raw[:first_sep]
