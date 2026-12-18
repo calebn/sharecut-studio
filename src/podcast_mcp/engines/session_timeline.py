@@ -22,6 +22,7 @@ from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any, Protocol, TypeVar, cast
 
+from podcast_mcp.engines.camera_frame import CameraFrameMixin
 from podcast_mcp.models import Clip, EpisodeProject
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.intervals import HalfOpenIntervalIndex, merge_intervals, subtract_intervals
@@ -610,7 +611,7 @@ def _frozen_cached(
     return wrapped
 
 
-class SessionTimeline:
+class SessionTimeline(CameraFrameMixin):
     """Bidirectional mapping between source media time and session timeline time.
 
     A track with no clips maps identically (source == timeline), matching how

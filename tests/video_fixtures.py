@@ -6,6 +6,7 @@ from podcast_mcp.models import (
     Camera,
     CameraMedia,
     CameraSync,
+    Clip,
     EpisodeProject,
     MediaStorage,
     Program,
@@ -14,8 +15,9 @@ from podcast_mcp.models import (
     Track,
     VideoStreamInfo,
 )
-from podcast_mcp.models.episode import MediaAsset
-from podcast_mcp.models.video import Overlay
+from podcast_mcp.models.clip_timing import ClipTiming
+from podcast_mcp.models.episode import ClipMuteRegion, MediaAsset
+from podcast_mcp.models.video import Overlay, SyncMethod, SyncStep
 from podcast_mcp.project.store import snapshot_from_project, snapshot_json_chunks
 
 CHAPTER_SEC = 300.0
@@ -182,3 +184,121 @@ def strip_video(project: EpisodeProject) -> EpisodeProject:
 
 def snapshot_bytes(project: EpisodeProject) -> bytes:
     return b"".join(snapshot_json_chunks(snapshot_from_project(project)))
+
+
+LEAD_TRACK = "track-0"
+LEAD_SOURCE = "lead-0"
+CAMERA_ID = "cam0"
+
+
+def lane_clip(
+    clip_id: str,
+    timeline_start: float,
+    source_start: float,
+    source_end: float,
+    *,
+    track_id: str = LEAD_TRACK,
+    source_id: str | None = None,
+    timing: ClipTiming | None = None,
+    mute_regions: list[ClipMuteRegion] | None = None,
+) -> Clip:
+    return Clip(
+        id=clip_id,
+        track_id=track_id,
+        source_start=source_start,
+        source_end=source_end,
+        timeline_start=timeline_start,
+        source_id=source_id,
+        timing=timing,
+        mute_regions=mute_regions or [],
+    )
+
+
+def sync_to(
+    media_id: str,
+    lead_source_id: str = LEAD_SOURCE,
+    offset_sec: float = 2.0,
+    *,
+    confidence: float = 6.0,
+    method: SyncMethod = "audio",
+    confirmed: bool = False,
+    drift_ppm: float = 0.0,
+    steps: tuple[tuple[float, float], ...] = (),
+    lip_offset_ms: float = 0.0,
+) -> CameraSync:
+    return CameraSync(
+        id=f"{media_id}:{lead_source_id}",
+        lead_source_id=lead_source_id,
+        offset_sec=offset_sec,
+        drift_ppm=drift_ppm,
+        steps=[SyncStep(at_sec=at, delta_sec=delta) for at, delta in steps],
+        lip_offset_ms=lip_offset_ms,
+        method=method,
+        confidence=confidence,
+        confirmed=confirmed,
+    )
+
+
+def media_file(
+    media_id: str,
+    *rows: CameraSync,
+    start_pts: float = 0.0,
+    duration: float = 700.0,
+) -> tuple[CameraMedia, SourceRecording]:
+    source = camera_source(media_id, duration)
+    assert source.video is not None
+    source.video = source.video.model_copy(update={"start_pts_sec": start_pts})
+    return CameraMedia(id=media_id, source_id=media_id, sync=list(rows)), source
+
+
+def make_camera(
+    camera_id: str,
+    media: list[tuple[CameraMedia, SourceRecording]],
+    *,
+    track_id: str = LEAD_TRACK,
+    wide: bool = False,
+) -> tuple[Camera, list[SourceRecording]]:
+    camera = Camera(
+        id=camera_id,
+        label=camera_id,
+        follows_track_id=track_id,
+        media=[m for m, _ in media],
+        wide=wide,
+    )
+    return camera, [s for _, s in media]
+
+
+def lane_project(
+    clips: list[Clip],
+    *,
+    cameras: list[tuple[Camera, list[SourceRecording]]] | None = None,
+    leads: int = 1,
+    shots: list[Shot] | None = None,
+    extra_sources: list[SourceRecording] | None = None,
+) -> EpisodeProject:
+    project = EpisodeProject.create("video-rig", "/tmp/video-rig")
+    project.sources = [lead_source(i, 600.0) for i in range(leads)]
+    project.timeline.tracks = [dialogue_track(i) for i in range(leads)]
+    for track in project.timeline.tracks:
+        assert track.media is not None
+        track.media.duration_sec = 600.0
+    project.timeline.clips = clips
+    chosen = cameras
+    if chosen is None:
+        chosen = [make_camera(CAMERA_ID, [media_file("cam0-m0", sync_to("cam0-m0"))])]
+    for camera, sources in chosen:
+        project.timeline.cameras.append(camera)
+        project.sources.extend(sources)
+    project.sources.extend(extra_sources or [])
+    project.timeline.program = Program(shots=shots or [])
+    return project
+
+
+def room_tone_source(track_id: str = LEAD_TRACK) -> SourceRecording:
+    return SourceRecording(
+        id=f"room-tone-{track_id}",
+        path=f"raw/room-tone/{track_id}.wav",
+        duration_sec=30.0,
+        sample_rate=48000,
+        channels=1,
+    )

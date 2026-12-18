@@ -1,0 +1,555 @@
+from __future__ import annotations
+
+import math
+from bisect import bisect_right
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
+from fractions import Fraction
+from itertools import pairwise
+from typing import Literal, Protocol
+
+from podcast_mcp.models import Camera, CameraMedia, CameraSync, Clip, EpisodeProject, Shot
+from podcast_mcp.util.coded_error import CodedKeyError
+
+HOLD_LAST_FRAME_MAX_SEC = 0.5
+MIN_PIECE_FRAMES = 2
+CONTINUITY_TOL_SEC = 1e-6
+PAD_SOURCE_PREFIXES = ("room-tone-", "synth-room-tone-")
+_EDGE = 1e-9
+
+HoleReason = Literal["no_lead_clip", "no_lead_source", "unsynced", "outside_media", "long_gap"]
+FrameHow = Literal["mapped", "continuity", "hold"]
+PictureKind = Literal["frame", "hold", "angle", "no_camera"]
+
+
+@dataclass(frozen=True)
+class CameraFrame:
+    camera_id: str
+    media_id: str
+    pts_sec: float
+    lead_source_id: str
+    how: FrameHow
+    seam: bool = False
+
+
+@dataclass(frozen=True)
+class Hole:
+    camera_id: str
+    reason: HoleReason
+
+
+@dataclass(frozen=True)
+class Picture:
+    kind: PictureKind
+    camera_id: str | None
+    frame: CameraFrame | None
+
+
+@dataclass(frozen=True)
+class CameraSpan:
+    timeline_start: float
+    timeline_end: float
+    media_id: str
+    pts_start: float
+    scale: float
+    how: FrameHow
+    seam_at: float | None
+    camera_id: str
+    lead_source_id: str
+
+    def pts_at(self, t: float) -> float:
+        return self.pts_start + (t - self.timeline_start) * self.scale
+
+
+@dataclass(frozen=True)
+class HoleSpan:
+    timeline_start: float
+    timeline_end: float
+    hole: Hole
+
+
+class LaneSpan(Protocol):
+    @property
+    def timeline_start(self) -> float: ...
+
+    @property
+    def timeline_end(self) -> float: ...
+
+    @property
+    def source_start(self) -> float: ...
+
+    @property
+    def clip(self) -> Clip: ...
+
+
+@dataclass(frozen=True)
+class _Piece:
+    start: float
+    end: float
+    lead: str | None
+    src: float
+    scale: float
+    origin: int
+
+    def src_at(self, t: float) -> float:
+        return self.src + (t - self.start) / self.scale
+
+    def cut(self, start: float, end: float) -> _Piece:
+        return replace(self, start=start, end=end, src=self.src_at(start))
+
+    @property
+    def shift_start(self) -> float:
+        return self.start - self.src
+
+    @property
+    def shift_end(self) -> float:
+        return self.end - self.src_at(self.end)
+
+
+@dataclass(frozen=True)
+class _Map:
+    start: float
+    end: float
+    lead: str | None
+    src: float
+    rate: float
+    how: FrameHow
+    seam_at: float | None = None
+    hole: HoleReason | None = None
+
+    def lead_at(self, t: float) -> float:
+        return self.src + (t - self.start) * self.rate
+
+
+@dataclass(frozen=True)
+class _Lane:
+    camera: Camera
+    pieces: tuple[_Piece, ...]
+    starts: tuple[float, ...]
+    ranges: dict[str, tuple[float, float]]
+
+
+@dataclass(frozen=True)
+class _Pick:
+    media: CameraMedia
+    row: CameraSync
+    steps: float
+    pts: float
+
+
+def camera_unsynced(project: EpisodeProject, camera: Camera | str, lead_source_id: str) -> bool:
+    return _camera_of(project, camera).unsynced_for(lead_source_id)
+
+
+def eligible_cameras(project: EpisodeProject, t: float) -> list[str]:
+    from podcast_mcp.engines.session_timeline import SessionTimeline
+
+    return SessionTimeline(project).eligible_cameras(t)
+
+
+def frame_index_at_or_before(pts_list: Sequence[float], pts: float) -> int:
+    return max(bisect_right(pts_list, pts) - 1, 0)
+
+
+def output_frame_time(fps_num: int, fps_den: int, n: int) -> Fraction:
+    return Fraction(n * fps_den, fps_num)
+
+
+def output_frame_times(fps_num: int, fps_den: int, count: int) -> list[Fraction]:
+    return [output_frame_time(fps_num, fps_den, n) for n in range(count)]
+
+
+def hold_short_pieces(
+    spans: Sequence[CameraSpan | HoleSpan],
+    fps_num: int,
+    fps_den: int = 1,
+    min_frames: int = MIN_PIECE_FRAMES,
+) -> list[CameraSpan | HoleSpan]:
+    floor = float(output_frame_time(fps_num, fps_den, min_frames)) - _EDGE
+    out: list[CameraSpan | HoleSpan] = []
+    for span in spans:
+        previous = out[-1] if out else None
+        short = span.timeline_end - span.timeline_start < floor
+        if isinstance(span, CameraSpan) and isinstance(previous, CameraSpan) and short:
+            last = previous.pts_at(previous.timeline_end)
+            span = replace(
+                span,
+                media_id=previous.media_id,
+                pts_start=last,
+                scale=0.0,
+                how="hold",
+                seam_at=None,
+            )
+        out.append(span)
+    return out
+
+
+def _camera_of(project: EpisodeProject, camera: Camera | str) -> Camera:
+    if isinstance(camera, Camera):
+        return camera
+    found = next((c for c in project.timeline.cameras if c.id == camera), None)
+    if found is None:
+        raise CodedKeyError(f"unknown camera {camera}", code="camera_not_found")
+    return found
+
+
+def _sync_leads(camera: Camera) -> frozenset[str]:
+    return frozenset(row.lead_source_id for media in camera.media for row in media.sync)
+
+
+def _lead_of(project: EpisodeProject, clip: Clip) -> str | None:
+    if clip.source_id is not None and project.source_by_id(clip.source_id) is not None:
+        return clip.source_id
+    track = project.track_by_id(clip.track_id)
+    path = track.media.path if track is not None and track.media is not None else None
+    if not path:
+        return None
+    return next((s.id for s in project.sources if s.path == path), None)
+
+
+def _is_pad(lead: str | None, leads: frozenset[str]) -> bool:
+    return lead is not None and lead not in leads and lead.startswith(PAD_SOURCE_PREFIXES)
+
+
+def _disjoint(pieces: Iterable[_Piece]) -> list[_Piece]:
+    ordered = sorted(pieces, key=lambda p: (p.start, p.end))
+    edges = sorted({edge for p in ordered for edge in (p.start, p.end)})
+    out: list[_Piece] = []
+    active: list[_Piece] = []
+    nxt = 0
+    for lo, hi in pairwise(edges):
+        while nxt < len(ordered) and ordered[nxt].start <= lo:
+            active.append(ordered[nxt])
+            nxt += 1
+        active = [p for p in active if p.end > lo]
+        if not active:
+            continue
+        top = active[-1]
+        last = out[-1] if out else None
+        if last is not None and last.origin == top.origin and last.end == lo:
+            out[-1] = replace(last, end=hi)
+        else:
+            out.append(top.cut(lo, hi))
+    return out
+
+
+def _media_ranges(project: EpisodeProject, camera: Camera) -> dict[str, tuple[float, float]]:
+    ranges: dict[str, tuple[float, float]] = {}
+    for media in camera.media:
+        source = project.source_by_id(media.source_id)
+        if source is not None and source.video is not None:
+            start = source.video.start_pts_sec
+            ranges[media.id] = (start, start + source.video.duration_sec)
+    return ranges
+
+
+def _build_lane(project: EpisodeProject, camera: Camera, spans: Sequence[LaneSpan]) -> _Lane:
+    leads = _sync_leads(camera)
+    pieces: list[_Piece] = []
+    for index, span in enumerate(spans):
+        if span.timeline_end - span.timeline_start <= _EDGE:
+            continue
+        lead = _lead_of(project, span.clip)
+        if _is_pad(lead, leads):
+            continue
+        pieces.append(
+            _Piece(
+                span.timeline_start,
+                span.timeline_end,
+                lead,
+                span.source_start,
+                span.clip.time_scale,
+                index,
+            )
+        )
+    disjoint = _disjoint(pieces)
+    return _Lane(
+        camera,
+        tuple(disjoint),
+        tuple(p.start for p in disjoint),
+        _media_ranges(project, camera),
+    )
+
+
+def _continuous(before: _Piece, after: _Piece) -> bool:
+    return (
+        before.lead is not None
+        and before.lead == after.lead
+        and abs(before.shift_end - after.shift_start) <= CONTINUITY_TOL_SEC
+    )
+
+
+def _piece_map(lane: _Lane, index: int) -> _Map:
+    piece = lane.pieces[index]
+    seam = index > 0 and not _continuous(lane.pieces[index - 1], piece)
+    return _Map(
+        piece.start,
+        piece.end,
+        piece.lead,
+        piece.src,
+        1.0 / piece.scale,
+        "mapped",
+        seam_at=piece.start if seam else None,
+        hole=None if piece.lead is not None else "no_lead_source",
+    )
+
+
+def _run_map(lane: _Lane, gap: int) -> _Map:
+    before = lane.pieces[gap - 1] if gap > 0 else None
+    after = lane.pieces[gap] if gap < len(lane.pieces) else None
+    start = before.end if before is not None else -math.inf
+    end = after.start if after is not None else math.inf
+    if before is None:
+        return _Map(start, end, None, 0.0, 0.0, "hold", hole="no_lead_clip")
+    if after is not None and _continuous(before, after):
+        return _Map(start, end, after.lead, start - after.shift_start, 1.0, "continuity")
+    if end - start > HOLD_LAST_FRAME_MAX_SEC + _EDGE:
+        return _Map(start, end, None, 0.0, 0.0, "hold", hole="long_gap")
+    if before.lead is None:
+        return _Map(start, end, None, 0.0, 0.0, "hold", hole="no_lead_source")
+    return _Map(start, end, before.lead, before.src_at(before.end) - _EDGE, 0.0, "hold")
+
+
+def _map_at(lane: _Lane, t: float) -> _Map:
+    index = bisect_right(lane.starts, t) - 1
+    if index >= 0 and t < lane.pieces[index].end:
+        return _piece_map(lane, index)
+    return _run_map(lane, index + 1)
+
+
+def _maps_in(lane: _Lane, lo: float, hi: float) -> list[_Map]:
+    count = len(lane.pieces)
+    out: list[_Map] = []
+    for gap in range(max(bisect_right(lane.starts, lo) - 1, 0), count + 1):
+        run = _run_map(lane, gap)
+        if run.end > lo and run.start < hi and run.end > run.start:
+            out.append(run)
+        if gap == count or lane.pieces[gap].start >= hi:
+            break
+        if lane.pieces[gap].end > lo:
+            out.append(_piece_map(lane, gap))
+    return out
+
+
+def _rows(lane: _Lane, lead: str) -> list[tuple[CameraMedia, CameraSync]]:
+    found = ((media, media.sync_for(lead)) for media in lane.camera.media)
+    return [(media, row) for media, row in found if row is not None]
+
+
+def _step_sum(row: CameraSync, lead_t: float) -> float:
+    return math.fsum(step.delta_sec for step in row.steps if step.at_sec <= lead_t)
+
+
+def _row_pts(row: CameraSync, lead_t: float, steps: float) -> float:
+    return (lead_t + steps) * (1.0 + row.drift_ppm / 1e6) + row.offset_sec + row.lip_offset_ms / 1e3
+
+
+def _pick(lane: _Lane, lead: str, lead_t: float) -> _Pick | HoleReason:
+    rows = _rows(lane, lead)
+    if not lane.camera.media:
+        return "outside_media"
+    if not rows or all(row.unsynced for _, row in rows):
+        return "unsynced"
+    for media, row in rows:
+        window = lane.ranges.get(media.id)
+        if row.unsynced or window is None:
+            continue
+        steps = _step_sum(row, lead_t)
+        pts = _row_pts(row, lead_t, steps)
+        if window[0] <= pts < window[1]:
+            return _Pick(media, row, steps, pts)
+    return "outside_media"
+
+
+def _frame(lane: _Lane, m: _Map, t: float) -> CameraFrame | Hole:
+    camera_id = lane.camera.id
+    if m.hole is not None or m.lead is None:
+        return Hole(camera_id, m.hole or "no_lead_source")
+    picked = _pick(lane, m.lead, m.lead_at(t))
+    if isinstance(picked, str):
+        return Hole(camera_id, picked)
+    seam = m.seam_at is not None and abs(t - m.seam_at) <= _EDGE
+    return CameraFrame(camera_id, picked.media.id, picked.pts, m.lead, m.how, seam)
+
+
+def _breaks(lane: _Lane, m: _Map, lo: float, hi: float) -> list[float]:
+    points = {lo, hi}
+    if m.lead is None or m.rate == 0.0:
+        return sorted(points)
+    rows = _rows(lane, m.lead)
+    span = (m.lead_at(lo), m.lead_at(hi))
+    for _, row in rows:
+        for step in row.steps:
+            if span[0] < step.at_sec < span[1]:
+                points.add(m.start + (step.at_sec - m.src) / m.rate)
+    pieces = sorted(points)
+    for left, right in pairwise(pieces):
+        mid = m.lead_at((left + right) / 2.0)
+        for media, row in rows:
+            window = lane.ranges.get(media.id)
+            if row.unsynced or window is None:
+                continue
+            slope = m.rate * (1.0 + row.drift_ppm / 1e6)
+            base = _row_pts(row, m.lead_at(left), _step_sum(row, mid))
+            for bound in window:
+                cross = left + (bound - base) / slope if slope else None
+                if cross is not None and left < cross < right:
+                    points.add(cross)
+    return sorted(points)
+
+
+def _map_spans(lane: _Lane, m: _Map, lo: float, hi: float) -> list[CameraSpan | HoleSpan]:
+    camera_id = lane.camera.id
+    if m.hole is not None or m.lead is None:
+        return [HoleSpan(lo, hi, Hole(camera_id, m.hole or "no_lead_source"))]
+    out: list[CameraSpan | HoleSpan] = []
+    for left, right in pairwise(_breaks(lane, m, lo, hi)):
+        mid = m.lead_at((left + right) / 2.0)
+        picked = _pick(lane, m.lead, mid)
+        if isinstance(picked, str):
+            out.append(HoleSpan(left, right, Hole(camera_id, picked)))
+            continue
+        row = picked.row
+        seam = m.seam_at if m.seam_at is not None and abs(left - m.seam_at) <= _EDGE else None
+        out.append(
+            CameraSpan(
+                left,
+                right,
+                picked.media.id,
+                _row_pts(row, m.lead_at(left), picked.steps),
+                m.rate * (1.0 + row.drift_ppm / 1e6),
+                m.how,
+                seam,
+                camera_id,
+                m.lead,
+            )
+        )
+    return out
+
+
+def _joins(before: CameraSpan | HoleSpan, after: CameraSpan | HoleSpan) -> bool:
+    if isinstance(before, HoleSpan) and isinstance(after, HoleSpan):
+        return before.hole == after.hole
+    if not (isinstance(before, CameraSpan) and isinstance(after, CameraSpan)):
+        return False
+    return (
+        after.seam_at is None
+        and before.media_id == after.media_id
+        and before.how == after.how
+        and before.lead_source_id == after.lead_source_id
+        and abs(before.scale - after.scale) <= 1e-12
+        and abs(before.pts_at(after.timeline_start) - after.pts_start) <= _EDGE
+    )
+
+
+def _coalesce(spans: Iterable[CameraSpan | HoleSpan]) -> list[CameraSpan | HoleSpan]:
+    out: list[CameraSpan | HoleSpan] = []
+    for span in spans:
+        if out and out[-1].timeline_end == span.timeline_start and _joins(out[-1], span):
+            out[-1] = replace(out[-1], timeline_end=span.timeline_end)
+        else:
+            out.append(span)
+    return out
+
+
+def _usable(frame: CameraFrame | Hole, *, allow_hold: bool) -> CameraFrame | None:
+    if isinstance(frame, Hole):
+        return None
+    return frame if allow_hold or frame.how != "hold" else None
+
+
+class CameraFrameMixin:
+    _project: EpisodeProject
+    _frozen: bool
+
+    def lane_clip_spans(self, track_id: str) -> Sequence[LaneSpan]:
+        raise NotImplementedError
+
+    def _camera_lane(self, camera: Camera | str) -> _Lane:
+        cam = _camera_of(self._project, camera)
+        if not self._frozen:
+            return _build_lane(self._project, cam, self.lane_clip_spans(cam.follows_track_id))
+        lanes: dict[str, _Lane] = self.__dict__.setdefault("_camera_lanes", {})
+        if cam.id not in lanes:
+            spans = self.lane_clip_spans(cam.follows_track_id)
+            lanes[cam.id] = _build_lane(self._project, cam, spans)
+        return lanes[cam.id]
+
+    def camera_frame_at(self, camera: Camera | str, t: float) -> CameraFrame | Hole:
+        lane = self._camera_lane(camera)
+        return _frame(lane, _map_at(lane, t), t)
+
+    def camera_spans(
+        self, camera: Camera | str, start: float, end: float
+    ) -> list[CameraSpan | HoleSpan]:
+        lane = self._camera_lane(camera)
+        spans: list[CameraSpan | HoleSpan] = []
+        for m in _maps_in(lane, start, end):
+            spans.extend(_map_spans(lane, m, max(m.start, start), min(m.end, end)))
+        return _coalesce(spans)
+
+    def frame_for_output(
+        self, camera: Camera | str, n: int, fps_num: int, fps_den: int = 1
+    ) -> CameraFrame | Hole:
+        lo = float(output_frame_time(fps_num, fps_den, n))
+        hi = float(output_frame_time(fps_num, fps_den, n + 1))
+        for span in self.camera_spans(camera, lo, hi):
+            seam = span.seam_at if isinstance(span, CameraSpan) else None
+            if seam is not None and lo + _EDGE < seam < hi:
+                found = self.camera_frame_at(camera, seam)
+                return replace(found, seam=True) if isinstance(found, CameraFrame) else found
+        return self.camera_frame_at(camera, lo)
+
+    def eligible_cameras(self, t: float) -> list[str]:
+        return [
+            cam.id
+            for cam in self._project.timeline.cameras
+            if _usable(self.camera_frame_at(cam, t), allow_hold=False) is not None
+        ]
+
+    def picture_at(self, t: float) -> Picture:
+        cameras = self._project.timeline.cameras
+        if not cameras:
+            return Picture("no_camera", None, None)
+        shots = sorted(self._project.timeline.program.shots, key=lambda s: s.start)
+        current = next((s for s in shots if s.start - _EDGE <= t < s.end - _EDGE), None)
+        order = self._angle_order(current, shots, t)
+        if current is not None and current.cam in order:
+            first = _usable(self.camera_frame_at(current.cam, t), allow_hold=True)
+            if first is not None:
+                return Picture("hold" if first.how == "hold" else "frame", first.camera_id, first)
+        for allow_hold in (False, True):
+            for cam_id in order:
+                frame = _usable(self.camera_frame_at(cam_id, t), allow_hold=allow_hold)
+                if frame is not None:
+                    kind: PictureKind = "frame" if current is None else "angle"
+                    if frame.how == "hold":
+                        kind = "hold"
+                    return Picture(kind, cam_id, frame)
+        return Picture("no_camera", None, None)
+
+    def _angle_order(self, current: Shot | None, shots: Sequence[Shot], t: float) -> list[str]:
+        cameras = self._project.timeline.cameras
+        order: list[str] = [] if current is None else [current.cam]
+        order.extend(s.cam for s in shots if s.start > t + _EDGE and s is not current)
+        order.extend(c.id for c in cameras if c.wide)
+        order.extend(c.id for c in cameras)
+        known = {c.id for c in cameras}
+        return [cam for cam in dict.fromkeys(order) if cam in known]
+
+    def no_camera_spans(self, start: float, end: float) -> list[tuple[float, float]]:
+        points = {start, end}
+        for cam in self._project.timeline.cameras:
+            for span in self.camera_spans(cam, start, end):
+                points.update((span.timeline_start, span.timeline_end))
+        for shot in self._project.timeline.program.shots:
+            points.update(p for p in (shot.start, shot.end) if start < p < end)
+        out: list[tuple[float, float]] = []
+        for lo, hi in pairwise(sorted(points)):
+            if self.picture_at((lo + hi) / 2.0).kind != "no_camera":
+                continue
+            if out and out[-1][1] == lo:
+                out[-1] = (out[-1][0], hi)
+            else:
+                out.append((lo, hi))
+        return out
