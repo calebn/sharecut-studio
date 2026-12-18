@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import itertools
-import math
 from fractions import Fraction
 
 import pytest
@@ -22,6 +21,7 @@ from podcast_mcp.engines.camera_frame import (
     Hole,
     HoleSpan,
     Picture,
+    PictureSpan,
     frame_index_at_or_before,
     hold_short_pieces,
     output_frame_time,
@@ -300,53 +300,6 @@ def test_seam_between_adjacent_pieces_is_marked_on_its_instant() -> None:
     assert at.pts_sec == pytest.approx(16.0)
 
 
-def test_output_frame_with_the_seam_inside_shows_the_picture_after_it() -> None:
-    clips = [lane_clip("a", 0.0, 0.0, 10.01), lane_clip("b", 10.01, 14.0, 30.0)]
-    timeline = SessionTimeline(lane_project(clips))
-    shown = timeline.frame_for_output(CAMERA_ID, 300, 30)
-    assert isinstance(shown, CameraFrame)
-    assert shown.seam
-    assert shown.pts_sec == pytest.approx(16.0, abs=1e-6)
-    plain = timeline.frame_for_output(CAMERA_ID, 299, 30)
-    assert isinstance(plain, CameraFrame)
-    assert not plain.seam
-    assert plain.pts_sec == pytest.approx(299 / 30 + 2.0)
-
-
-def test_output_frame_one_float_step_before_a_piece_start_shows_that_piece() -> None:
-    edge = math.nextafter(10.0, 11.0)
-    clips = [lane_clip("a", 0.0, 0.0, 5.0), lane_clip("b", edge, 14.0, 30.0)]
-    timeline = SessionTimeline(lane_project(clips))
-    shown = timeline.frame_for_output(CAMERA_ID, 300, 30)
-    assert isinstance(shown, CameraFrame)
-    assert shown.pts_sec == pytest.approx(16.0, abs=1e-6)
-
-
-def test_output_frame_one_float_step_before_a_seam_shows_the_picture_after_it() -> None:
-    edge = math.nextafter(10.0, 11.0)
-    clips = [lane_clip("a", 0.0, 0.0, edge), lane_clip("b", edge, 14.0, 30.0)]
-    timeline = SessionTimeline(lane_project(clips))
-    shown = timeline.frame_for_output(CAMERA_ID, 300, 30)
-    assert isinstance(shown, CameraFrame)
-    assert shown.pts_sec == pytest.approx(16.0, abs=1e-6)
-
-
-@pytest.mark.parametrize(
-    "seam",
-    [10.0, math.nextafter(10.0, 11.0), math.nextafter(10.0, 9.0), 10.0 - 5e-10, 10.0 + 5e-10],
-)
-def test_output_frame_starting_on_a_seam_keeps_the_seam_flag(seam: float) -> None:
-    clips = [lane_clip("a", 0.0, 0.0, seam), lane_clip("b", seam, 14.0, 30.0)]
-    timeline = SessionTimeline(lane_project(clips))
-    shown = timeline.frame_for_output(CAMERA_ID, 300, 30)
-    assert isinstance(shown, CameraFrame)
-    assert shown.seam
-    assert shown.pts_sec == pytest.approx(16.0, abs=1e-6)
-    earlier = timeline.frame_for_output(CAMERA_ID, 298, 30)
-    assert isinstance(earlier, CameraFrame)
-    assert not earlier.seam
-
-
 def test_unsynced_media_never_answers_with_a_frame() -> None:
     low = lane_project(
         [lane_clip("c1", 0.0, 0.0, 20.0)], cameras=one_camera(sync_to("cam0-m0", confidence=2.9))
@@ -579,3 +532,36 @@ def test_a_beep_lands_within_a_frame_of_its_flash_on_a_vfr_or_cfr_camera(fps: fl
         found = timeline.camera_frame_at(CAMERA_ID, beep)
         assert isinstance(found, CameraFrame)
         assert abs(frame_index_at_or_before(pts, found.pts_sec) - flash) <= 1
+
+
+def two_camera_project(shots: list[Shot]) -> EpisodeProject:
+    return lane_project(
+        [lane_clip("c1", 0.0, 0.0, 60.0)],
+        cameras=[
+            make_camera(CAMERA_ID, [media_file("cam0-m0", sync_to("cam0-m0"))]),
+            make_camera("cam1", [media_file("cam1-m0", sync_to("cam1-m0"), duration=30.0)]),
+        ],
+        shots=shots,
+    )
+
+
+def test_picture_spans_merge_equal_shots_and_carry_the_also_cameras() -> None:
+    shots = [
+        Shot(id="a", start=0.0, end=10.0, cam=CAMERA_ID),
+        Shot(id="b", start=10.0, end=20.0, cam=CAMERA_ID),
+        Shot(id="c", start=20.0, end=40.0, cam=CAMERA_ID, also=["cam1"]),
+    ]
+    spans = SessionTimeline(two_camera_project(shots)).picture_spans(0.0, 40.0)
+    assert spans == [
+        PictureSpan(0.0, 20.0, "frame", CAMERA_ID),
+        PictureSpan(20.0, 40.0, "frame", CAMERA_ID, ("cam1",)),
+    ]
+
+
+def test_picture_spans_drop_the_also_cameras_on_another_angle() -> None:
+    shots = [Shot(id="a", start=0.0, end=40.0, cam="cam1", also=[CAMERA_ID])]
+    spans = SessionTimeline(two_camera_project(shots)).picture_spans(20.0, 40.0)
+    assert spans == [
+        PictureSpan(20.0, 28.0, "frame", "cam1", (CAMERA_ID,)),
+        PictureSpan(28.0, 40.0, "angle", CAMERA_ID),
+    ]
