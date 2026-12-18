@@ -10,8 +10,18 @@ from mcp.client import Client
 from mcp.types import Implementation
 
 from podcast_mcp.mcp import server as mcp_server
-from podcast_mcp.models import Clip, MediaAsset, Track, load_project, save_project
+from podcast_mcp.models import (
+    Clip,
+    CombinedTranscript,
+    CombinedUtterance,
+    MediaAsset,
+    Track,
+    Transcript,
+    TranscriptWord,
+    load_project,
+)
 from podcast_mcp.models.actor import without_actor
+from podcast_mcp.project.store import ProjectStore, WriteGrantKind, write_grant
 
 CLAUDE = Implementation(name="claude-code", version="1")
 JOURNALED_PREFIXES = ("episode.sharecut", "history/", "artifacts/session", "artifacts/studio-")
@@ -54,6 +64,10 @@ AGENT_UNGATED_TOOLS = {
             "render_final",
             "render_preview",
             "export_audio_tool",
+            "export_transcript",
+            "cancel_export_tool",
+            "audio_diagnostics_tool",
+            "ingest_verify_alignment_tool",
             "bounce_audio_tool",
             "transcribe_track",
             "ingest_import_folder_tool",
@@ -130,6 +144,18 @@ def _fill(schema: dict[str, Any]) -> Any:
     }.get(schema.get("type"), "x")
 
 
+SEEDED = {"track_id": "host", "clip_id": "c1", "speaker": "Host", "left_clip_id": "c1"}
+
+
+def _arg(name: str, schema: dict[str, Any]) -> Any:
+    if name in SEEDED:
+        return SEEDED[name]
+    value = _fill(schema)
+    if isinstance(value, float | int) and not isinstance(value, bool):
+        return 3.0 if "end" in name else 1.0
+    return value
+
+
 def _tree(root: Path) -> dict[str, bytes]:
     return {
         str(p.relative_to(root)): p.read_bytes()
@@ -141,9 +167,30 @@ def _tree(root: Path) -> dict[str, bytes]:
 @pytest.mark.asyncio
 async def test_no_unlisted_tool_writes_for_an_agent(minimal_project: Path) -> None:
     project = load_project(minimal_project)
-    project.tracks = [Track(id="host", label="host", media=MediaAsset(path="raw/host.wav"))]
-    project.clips = [Clip(id="c1", track_id="host", source_start=0, source_end=5, timeline_start=0)]
-    save_project(project)
+    project.tracks = [
+        Track(id=t, label=t, media=MediaAsset(path="raw/host.wav")) for t in ("host", "guest")
+    ]
+    project.clips = [
+        Clip(id=f"c{i}", track_id=t, source_start=0, source_end=5, timeline_start=0)
+        for i, t in enumerate(("host", "guest"), 1)
+    ]
+    words = ["welcome", "to", "the", "show", "um", "today", "we", "talk"]
+    project.transcripts = [
+        Transcript(
+            track_id="host",
+            words=[
+                TranscriptWord(text=w, start=0.5 * i, end=0.5 * i + 0.4, confidence=0.9)
+                for i, w in enumerate(words)
+            ],
+        )
+    ]
+    project.combined_transcript = CombinedTranscript(
+        utterances=[
+            CombinedUtterance(track_id="host", speaker="Host", start=0, end=4, text=" ".join(words))
+        ]
+    )
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ProjectStore(minimal_project).commit(project)
     pinned = {*AGENT_REFUSED_TOOLS, *AGENT_UNGATED_TOOLS}
     root = minimal_project.parent
     writers: dict[str, list[str]] = {}
@@ -153,7 +200,8 @@ async def test_no_unlisted_tool_writes_for_an_agent(minimal_project: Path) -> No
                 if tool.name in pinned or tool.name.startswith(SWEEP_SKIPPED_PREFIXES):
                     continue
                 props = tool.input_schema.get("properties", {})
-                args = {k: _fill(props[k]) for k in tool.input_schema.get("required", [])}
+                names = {*tool.input_schema.get("required", []), *SEEDED.keys() & props.keys()}
+                args = {k: _arg(k, props[k]) for k in names}
                 args["project_path"] = str(minimal_project)
                 before = _tree(root)
                 with contextlib.suppress(Exception):

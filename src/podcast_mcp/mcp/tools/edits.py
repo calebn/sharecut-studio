@@ -475,7 +475,7 @@ def triage_review_queue_tool(
     and suppressed bleed text), LevelProfile floor margin, multi-track RMS, Whisper segment
     uncertainty, speaker attribution, cached prosody, and optional join QA, ranked
     ``human_recommended`` -> ``agent_triage`` -> ``auto_clearable``. Set ``include_audio=true``
-    (host-only) to attach up to ``max_audio_clips`` (<= 5) bounded 16 kHz mono WAV MCP
+    (not for guests) to attach up to ``max_audio_clips`` (<= 5) bounded 16 kHz mono WAV MCP
     ``AudioContent`` clips (<= 6.0 s each, optional peak-safe ``boost_db`` in ``[-24, +24]`` dB).
     """
     ws = ProjectWorkspace.open(project_path)

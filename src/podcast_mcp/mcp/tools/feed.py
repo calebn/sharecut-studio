@@ -43,7 +43,7 @@ def feed_set(
     field: str,
     value: Annotated[str, BeforeValidator(_text)],
 ) -> str:
-    """Pin one podcast-listing value, as an agent. An episode value undoes with history.
+    """Propose a listing value as an agent; the host approves it. Episode values undo with history.
 
     ``item.*`` keys are pinned on this episode. ``show`` links the episode to a show by
     name, creating it when new; the link undoes with history, not the show creation.
@@ -55,7 +55,7 @@ def feed_set(
     ``item.notes`` pins the whole notes text, so prefer ``item.intro``. Blank text
     unsets. ``value`` is text; a number or true/false is read as its text, so ``2`` and ``"2"`` both
     set season 2. Chapters, clips, speakers and transcripts are edited where they live, not here.
-    Returns the updated facts. Not ``add_chapter_tool``.
+    Returns the updated facts, or ``pending_host_approval``. Not ``add_chapter_tool``.
     """
     if field.startswith("channel."):
         refuse_host_agent("feed_set")
