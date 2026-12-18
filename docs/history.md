@@ -471,7 +471,7 @@ When adding MCP tools, CLI commands, or agent skills that change episode state:
 
 - Route undoable work through `ProjectWorkspace.mutate()` (see [contributing.md § History](contributing.md#history-non-destructive-undoable-state)).
 - Domain logic stays in `edits/`; services own `mutate` labels; adapters stay thin.
-- Skills should document which tool to use for batch undo (e.g. `apply_transcript_cleanup_tool`) and when to call `history_undo`.
+- Skills should document which tool to use for batch undo (e.g. `apply_transcript_cleanup_tool`) and when the host calls `history_undo` (an agent cannot).
 
 Agent entry points: [.agents/INSTRUCTIONS.md](../.agents/INSTRUCTIONS.md), [.agents/rules/engineering-standards.md](../.agents/rules/engineering-standards.md).
 

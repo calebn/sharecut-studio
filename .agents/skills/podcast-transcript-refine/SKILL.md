@@ -52,7 +52,7 @@ Never call `correct_word` / `correct_phrase` outside `ProjectWorkspace.mutate`.
 | `search_transcript_tool` | Find garbled patterns before fixing |
 | `apply_transcript_cleanup_tool` | Batch words + phrases (one undo step) |
 | `play_audio_tool` / `play_transcript_query_tool` | Audition before proposing |
-| `history_undo` | Revert last batch |
+| host undo (Studio or CLI) | Revert last batch; an agent cannot call `history_undo` |
 | `transcript_refine_done_tool` | Clear the hard gate |
 
 Bleed triage belongs in **reconcile**, not here. Do not reopen ownership of suppressed bleed words.
