@@ -11,6 +11,7 @@ from podcast_mcp.util.object_store import ObjectStoreClient
 endpoint, key, size, sha, dest = sys.argv[1:6]
 cfg = ObjectStoreConfig(endpoint, "auto", "fake-bucket", "fake-key", "fake-secret")
 
+
 def current_bytes():
     try:
         with open("/proc/self/status") as status:
@@ -22,12 +23,15 @@ def current_bytes():
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return peak if sys.platform == "darwin" else peak * 1024
 
+
 highest = [current_bytes()]
 stop = threading.Event()
+
 
 def sample():
     while not stop.wait(0.005):
         highest[0] = max(highest[0], current_bytes())
+
 
 sampler = threading.Thread(target=sample, daemon=True)
 sampler.start()
