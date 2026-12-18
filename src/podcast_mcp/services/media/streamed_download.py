@@ -126,19 +126,19 @@ def _fsync_dir(directory: Path) -> None:
         os.close(fd)
 
 
-def _open_locked_partial(partial: Path) -> int:
-    nofollow = getattr(os, "O_NOFOLLOW", 0)
+def _acquire_download_lock(lock_path: Path) -> int | None:
+    if not host_platform.current().is_posix:
+        return None
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     for _ in range(PARTIAL_OPEN_ATTEMPTS):
-        fd = os.open(partial, os.O_WRONLY | os.O_CREAT | nofollow, 0o600)
+        fd = os.open(lock_path, flags, 0o600)
         try:
-            if host_platform.current().is_posix:
-                flock_exclusive_nonblocking(fd)
+            flock_exclusive_nonblocking(fd)
             try:
-                same = os.path.samestat(os.fstat(fd), os.stat(partial))
+                same = os.path.samestat(os.fstat(fd), os.stat(lock_path))
             except FileNotFoundError:
                 same = False
             if same:
-                os.ftruncate(fd, 0)
                 return fd
         except BlockingIOError as exc:
             os.close(fd)
@@ -148,6 +148,25 @@ def _open_locked_partial(partial: Path) -> int:
             raise
         os.close(fd)
     raise DownloadBusy("Another download to this file is already running.")
+
+
+def _release_download_lock(lock_fd: int | None, lock_path: Path) -> None:
+    if lock_fd is None:
+        return
+    with contextlib.suppress(OSError):
+        lock_path.unlink(missing_ok=True)
+    os.close(lock_fd)
+
+
+def _open_partial(partial: Path) -> int:
+    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(partial, flags, 0o600)
+    try:
+        os.ftruncate(fd, 0)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
 
 
 def _stream_to_partial(
@@ -236,15 +255,28 @@ def download_object_to_file(
             free_bytes=free_bytes(dest.parent),
         )
 
+    lock_path = partial.with_name(partial.name + ".lock")
+
     try:
-        fd = _open_locked_partial(partial)
+        lock_fd = _acquire_download_lock(lock_path)
     except OSError as exc:
         if is_disk_full(exc):
             raise filled_up() from exc
         raise
     try:
         try:
-            sha256 = _stream_to_partial(client, object_key, fd, head.size, head.etag, cancel, sleep)
+            fd = _open_partial(partial)
+        except OSError as exc:
+            if is_disk_full(exc):
+                raise filled_up() from exc
+            raise
+        try:
+            try:
+                sha256 = _stream_to_partial(
+                    client, object_key, fd, head.size, head.etag, cancel, sleep
+                )
+            finally:
+                os.close(fd)
         except BaseException as exc:
             with contextlib.suppress(OSError):
                 partial.unlink(missing_ok=True)
@@ -260,13 +292,13 @@ def download_object_to_file(
             _delete_staged(client, object_key)
             raise DownloadHashMismatch("The downloaded file does not match the recorded checksum.")
         os.replace(partial, dest)
+        _fsync_dir(dest.parent)
+        result = DownloadResult(dest, head.size, sha256)
+        ack(result)
+        _delete_staged(client, object_key)
+        return result
     finally:
-        os.close(fd)
-    _fsync_dir(dest.parent)
-    result = DownloadResult(dest, head.size, sha256)
-    ack(result)
-    _delete_staged(client, object_key)
-    return result
+        _release_download_lock(lock_fd, lock_path)
 
 
 def _delete_staged(client: ObjectStoreClient, object_key: str) -> None:
