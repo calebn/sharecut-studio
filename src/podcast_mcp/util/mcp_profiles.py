@@ -328,7 +328,7 @@ MCP_PROFILES: dict[str, McpProfileSpec] = {
         name="edit",
         description=(
             "Dialogue and timeline editing: NL cuts, clip operations, pending edit "
-            "approve/reject, audition preview, and undo/redo."
+            "reject (an agent's own only), audition preview, and host-only undo/redo."
         ),
         host_tools=_HOST_EDIT_TOOLS,
         remote_tools=_REMOTE_EDIT_TOOLS,

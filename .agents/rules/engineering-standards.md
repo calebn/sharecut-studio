@@ -38,7 +38,7 @@ Episode workspaces have two protection layers:
 - Domain code in `edits/` / `engines/` mutates an in-memory `EpisodeProject` only — no file I/O.
 - Application code in `services/` wraps undoable work in `ws.mutate(label_before, label_after, fn)`. MUTE Restore validates the complete persisted plan in the domain before this call, refusing malformed bounds or mappings with `local_restore_requires_history` before history or subtraction.
 - Adapters in `cli/` and `mcp/tools/` call **one** service method; they do not call `save()` or domain mutators directly.
-- Skills compose MCP/CLI primitives and must point users to `history_undo` when a workflow batches mutations.
+- Skills compose MCP/CLI primitives and must point the host to undo (Studio or `podcast undo`; an agent is refused `history_undo`) when a workflow batches mutations.
 
 **Anti-patterns:** `ws.save()` after changing transcripts or edit decisions; one-off Python scripts that call `correct_word` / `cut_time_range` on a loaded project without `mutate`; hand-editing mirrored `transcripts/{track}.json` (canonical data is `episode.sharecut`).
 
