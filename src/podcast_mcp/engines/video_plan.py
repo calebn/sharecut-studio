@@ -3,10 +3,11 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from fractions import Fraction
+from itertools import accumulate
 from typing import Any, Literal
 
 from podcast_mcp.engines.session_timeline import SessionTimeline
@@ -41,6 +42,7 @@ _CONTRACT = load_contract("video-plan.json")
 PLAN_FORMAT: str = _CONTRACT["constants"]["plan_format"]
 PLAN_SEMANTICS_REV: int = _CONTRACT["constants"]["plan_semantics_rev"]
 _CHUNK_TICKS = SOURCE_CHUNK_SEC * TICK_HZ
+_WINDOW_SLACK = 1e-3
 _ASPECT_SIDES: dict[Aspect, tuple[int, int]] = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1)}
 
 
@@ -232,6 +234,18 @@ def _clip(lo: float, hi: float, start_sec: float, limit: int) -> tuple[Tick, Tic
     return Tick(max(start, 0)), Tick(min(end, limit))
 
 
+class _Window:
+    def __init__(self, spans: Sequence[tuple[float, float]]) -> None:
+        self.order = sorted(range(len(spans)), key=lambda i: spans[i][0])
+        self.starts = [spans[i][0] for i in self.order]
+        self.reach = list(accumulate((spans[i][1] for i in self.order), max))
+
+    def near(self, lo: float, hi: float) -> list[int]:
+        first = bisect_right(self.reach, lo - _WINDOW_SLACK)
+        last = bisect_left(self.starts, hi + _WINDOW_SLACK)
+        return sorted(self.order[first:last])
+
+
 class _Builder:
     def __init__(
         self,
@@ -255,6 +269,8 @@ class _Builder:
             (o.start, o.end, o, overlay_content.get(o.ref, o.ref), full)
             for o in project.timeline.program.overlays
         ]
+        self.cue_window = _Window([(lo, hi) for lo, hi, _ in self.cues])
+        self.overlay_window = _Window([(lo, hi) for lo, hi, *_ in self.overlays])
 
     def _media(self, media_id: str) -> int:
         if media_id not in self.media_index:
@@ -304,15 +320,18 @@ class _Builder:
     def piece(self, piece: TimePiece, style: str | None) -> Piece:
         layout, layers = self.layers(piece)
         limit = math.ceil(piece.frames * TICK_HZ / self.fps)
+        lo, hi = piece.start, piece.start + limit / TICK_HZ
         captions = tuple(
             CaptionRow(rel, tuple(line.text for line in cue.lines))
-            for lo, hi, cue in self.cues
-            if (rel := _clip(lo, hi, piece.start, limit)) is not None
+            for i in self.cue_window.near(lo, hi)
+            for a, b, cue in (self.cues[i],)
+            if (rel := _clip(a, b, piece.start, limit)) is not None
         )
         overlays = tuple(
             OverlayRow(rel, o.kind, content, dest, o.z)
-            for lo, hi, o, content, dest in self.overlays
-            if (rel := _clip(lo, hi, piece.start, limit)) is not None
+            for i in self.overlay_window.near(lo, hi)
+            for a, b, o, content, dest in (self.overlays[i],)
+            if (rel := _clip(a, b, piece.start, limit)) is not None
         )
         key_doc: dict[str, Any] = {
             "rev": PLAN_SEMANTICS_REV,
