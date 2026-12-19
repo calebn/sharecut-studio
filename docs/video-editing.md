@@ -2,7 +2,9 @@
 
 This page holds the decisions that govern video editing in ShareCut Studio. The
 video editing epic ([#6026](https://github.com/calebn/sharecut-studio/issues/6026))
-builds the feature in slices. Today only the `PODCAST_VIDEO` gate is built.
+builds the feature in slices. Built so far: the `PODCAST_VIDEO` gate and, in
+VID-03 ([#6030](https://github.com/calebn/sharecut-studio/issues/6030)), the
+camera and Program model, the picture rule, the Program remap and their tests.
 Every other section is an accepted decision that later slices build. Read it as
 "Planned, built by later slices" unless the section says what is built. A slice
 that builds a rule updates its section and names the test that proves it.
@@ -132,15 +134,23 @@ evidence:
 - #6027 and #6026, the video editing epic (owner go, 2026-12-18)
 enforced-by:
 - docs-sync: decision-video
+- tests/test_video_model.py::test_a_populated_project_saves_and_loads_unchanged
+- tests/test_video_model.py::test_a_valid_video_project_has_no_violations
+- tests/test_camera_frame.py::test_mapped_frame_follows_the_clip_shift
+- tests/test_camera_frame.py::test_chaptered_media_picks_the_file_that_holds_the_time
+- tests/test_video_property.py::test_random_edits_keep_the_picture_on_the_flash_frame
 -->
 
 Cameras live in `timeline.cameras[]`, not in
 `TrackRole`. A `Camera` has `id`, `label`, `follows_track_id`, `media` (a list
-of `CameraMedia`) and `framing_default`. A camera holds no clips. The picture
+of `CameraMedia`), `framing_default` and `wide` (the angle the director falls
+back to). A camera holds no clips. The picture
 at time `t` comes from `SessionTimeline.camera_frame_at(project, camera, t)`,
 which returns a camera media and a PTS, or a hole. It reuses the clip mapping of
 the followed track. `timeline.program` holds the director, shots, overlays,
-captions and outputs. The new types go in `models/video.py`.
+captions and outputs. The new types go in `models/video.py`. Built in VID-03:
+the camera pts math lives only in `engines/camera_frame.py`
+(`SessionTimeline.camera_frame_at` for one instant, `camera_spans` for a range).
 
 Program shots and overlays are spans of timeline time. Every ripple remaps them
 through a new `edits/program_remap.py`, built like `remap_interval_for_cut` in
@@ -161,6 +171,16 @@ evidence:
 - #6027 and #6026, the video editing epic (owner go, 2026-12-18)
 enforced-by:
 - docs-sync: decision-video
+- tests/test_camera_frame.py::test_mute_keeps_the_real_picture
+- tests/test_camera_frame.py::test_gap_punch_keeps_rolling_when_both_sides_share_a_shift
+- tests/test_camera_frame.py::test_hole_up_to_half_a_second_holds_the_last_frame
+- tests/test_camera_frame.py::test_hole_past_half_a_second_is_a_long_gap
+- tests/test_camera_frame.py::test_pad_equal_to_the_removed_span_keeps_the_picture_rolling
+- tests/test_camera_frame.py::test_pad_unequal_to_the_removed_span_cuts_at_the_seam
+- tests/test_camera_frame.py::test_picture_without_any_usable_camera_is_no_camera
+- tests/test_program_remap.py::test_hole_on_one_lane_moves_the_program_by_time_alone
+- tests/test_program_remap.py::test_mute_changes_no_time_and_keeps_the_program_and_the_picture
+- tests/test_video_property.py::test_random_edits_keep_the_picture_on_the_flash_frame
 -->
 
 The first rule that matches decides the
@@ -180,6 +200,15 @@ picture:
 Every moment of the timeline has one defined picture, so preview and export
 agree.
 
+Built in VID-03. Rule 1 holds when the pieces on both sides of the hole come from
+one lead source and their offsets (timeline minus source time) differ by 1 µs or
+less. The pad itself never maps: a clip whose source is a room-tone bed is skipped.
+A pad cut from the lane's own quiet audio is an ordinary clip, so it reads as a
+seam (rule 2). In rule 3 the held frame is the last mapped instant before the
+hole, and the 0.5 s limit is inclusive. The frame that contains a seam shows the
+picture after the seam. A muted track, mute region or `mute` edit changes no time,
+so the Program and the picture stay as they were.
+
 ### Decision: Cuts stay sample-exact and the picture is sampled by PTS
 
 <!-- decision
@@ -191,6 +220,11 @@ evidence:
 - #6027 and #6026, the video editing epic (owner go, 2026-12-18)
 enforced-by:
 - docs-sync: decision-video
+- tests/test_camera_frame.py::test_vfr_sampling_takes_the_largest_pts_at_or_before
+- tests/test_camera_frame.py::test_rational_frame_times_are_exact_for_ntsc_rates
+- tests/test_camera_frame.py::test_a_piece_shorter_than_two_frames_holds_the_previous_frame
+- tests/test_camera_frame.py::test_a_beep_lands_within_a_frame_of_its_flash_on_a_vfr_or_cfr_camera
+- tests/test_video_property.py::test_random_edits_keep_the_picture_on_the_flash_frame
 -->
 
 Edits keep audio sample precision, and video
@@ -198,7 +232,8 @@ never snaps a cut to a frame. Output frame n shows the source frame with the
 largest PTS at or before the mapped time. A piece shorter than 2 frames holds
 the previous frame. Output has a constant frame rate, snapped from the dominant
 camera. Variable-frame-rate sources need no special case, because sampling reads
-PTS, not frame numbers.
+PTS, not frame numbers. Output frame times are exact rationals, so 24000/1001 does
+not drift.
 
 ### Decision: Sync is measured, and the director skips an Unsynced camera
 
@@ -211,18 +246,32 @@ evidence:
 - #6027 and #6026, the video editing epic (owner go, 2026-12-18)
 enforced-by:
 - docs-sync: decision-video
+- tests/test_camera_frame.py::test_unsynced_media_never_answers_with_a_frame
+- tests/test_camera_frame.py::test_unsynced_becomes_usable_once_confirmed_or_set_by_hand
+- tests/test_camera_frame.py::test_unsynced_camera_is_never_eligible
+- tests/test_video_model.py::test_unsynced_until_confident_confirmed_or_manual
+- tests/test_video_property.py::test_random_edits_keep_the_picture_on_the_flash_frame
 -->
 
 Sync is stored for each pair of camera media
-and lead audio source, many to many:
-`CameraSync{media_id, lead_source_id, offset_sec, drift_ppm, steps, lip_offset_ms, method, confidence}`.
+and lead audio source, many to many. A row lives in `CameraMedia.sync`, so the
+media is the parent and `(media, lead source)` is the key:
+`CameraSync{id, lead_source_id, offset_sec, drift_ppm, steps, lip_offset_ms, method, confidence, confirmed}`.
+The camera time for lead time `t` is `(t + steps before t) * (1 + drift_ppm / 1e6) + offset_sec + lip_offset_ms / 1000`.
+`drift_ppm` has the sign of `ClipTiming.drift_ppm`, and a `SyncStep` with a
+positive `delta_sec` means the camera clock gained that much after `at_sec`.
+`lip_offset_ms` greater than 0 means the picture trails the sound in the file, so
+the mapped PTS moves later by that amount.
 `method` is `ledger`, `audio`, `clap`, `timecode` or `manual`, tried in that
 order: the capture clock ledger, GCC-PHAT on the audio inside the video file,
 clap or flash detection, timecode, then a manual nudge.
 
 A camera media with confidence under 3 (peak ratio), or with no method that
 worked, is **Unsynced**. The monitor shows it with a "Check sync" chip. The
-director never picks it until the user confirms its sync.
+director never picks it until the user confirms its sync. Built in VID-03: a row is
+usable when its confidence is at least 3, when `confirmed` is true (the field the
+user's confirmation sets), or when its method is `manual`. An unusable row never
+answers with a frame: `camera_frame_at` returns the `unsynced` hole.
 
 Edits cannot move picture and sound apart, but the first sync is a measurement,
 and a measurement can be wrong.
@@ -312,6 +361,10 @@ evidence:
 - #6027 and #6026, the video editing epic (owner go, 2026-12-18)
 enforced-by:
 - docs-sync: decision-video
+- tests/test_program_remap.py::test_cut_before_inside_after_and_straddle
+- tests/test_program_remap.py::test_insert_at_an_abutting_boundary_extends_the_earlier_shot
+- tests/test_program_remap.py::test_move_segment_drops_the_origin_shots_and_leaves_the_destination_uncovered
+- tests/test_video_property.py::test_random_edits_keep_the_picture_on_the_flash_frame
 -->
 
 The director's output is stored as
@@ -319,6 +372,16 @@ The director's output is stored as
 everything. The director then re-cuts only the window around the change, the
 seam plus and minus 12 s, and applies it in the same undo step as the cut.
 Pinned shots, and shots that someone reviewed or commented on, never change.
+
+Built in VID-03: every cut, insert and replace remaps the stored shots and
+overlays by time alone, through `edits/program_remap.py`, so a hole, a mute and a
+gap-mode punch leave the Program as it was. An insert that lands where one shot
+ends and the next begins extends the earlier shot and shifts the later one, so
+inserted audio is never an uncovered gap. Three limits stay until the windowed
+re-cut (VID-09), the same as for comments: `move_segment` cuts the Program at the
+origin and does not shift it at the destination, so the destination stays
+uncovered; a ripple trim that extends a clip, `duplicate_segment` and
+`paste_segment` do not remap the Program.
 
 | Switch rule | Value |
 | --- | --- |
