@@ -1,5 +1,3 @@
-"""Registry entries for the Program director commands."""
-
 from __future__ import annotations
 
 from podcast_mcp.services.document_sync import payloads_video as p

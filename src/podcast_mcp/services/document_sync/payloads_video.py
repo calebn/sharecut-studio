@@ -1,5 +1,3 @@
-"""Program director document command payloads: the director's mode and its settings."""
-
 from __future__ import annotations
 
 from typing import Literal

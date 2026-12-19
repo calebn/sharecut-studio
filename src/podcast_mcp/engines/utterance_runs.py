@@ -195,7 +195,6 @@ def transcript_word_runs(project: EpisodeProject) -> list[TranscriptWordRun]:
 def recording_span_mapper(
     timeline: SessionTimeline, project: EpisodeProject, track_id: str, source_id: str | None
 ) -> SourceSpanMapper:
-    """Map spans of ``track_id``'s ``source_id`` recording to the timeline spans that play them."""
     selected = project.equivalent_source_ids(track_id, source_id)
     clipped = any(clip_plays_lane(project, c, track_id) for c in project.clips)
     whole_track = not clipped and None in selected

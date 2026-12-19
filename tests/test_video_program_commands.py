@@ -1,5 +1,3 @@
-"""SetProgramMode and SetDirectorParams as document commands: journal, history, refusals, roles."""
-
 from __future__ import annotations
 
 from pathlib import Path
