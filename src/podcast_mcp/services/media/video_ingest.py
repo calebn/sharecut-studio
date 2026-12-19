@@ -5,12 +5,16 @@ Orchestration only: the codec policy, storage choice, identity and sync maths li
 import, a relink and a sync are each atomic and undoable. A camera that has no sync
 evidence is saved as an honest ``unsynced`` row; confidence is never invented.
 
-The ffprobe JSON reader is injected (``probe``): the FFmpeg engine has no video probe
-reader yet, and this module builds no ffmpeg argv.
+``VideoImportOptions.probe`` defaults to ``FFmpegEngine().probe_video_json``, and
+``clone`` storage attempts an atomic APFS copy-on-write clone on macOS before falling
+back cleanly to ``copy_file_atomic``.
 """
 
 from __future__ import annotations
 
+import ctypes
+import os
+import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from fractions import Fraction
@@ -18,6 +22,7 @@ from pathlib import Path
 from typing import Any, Literal, TypeVar
 
 from podcast_mcp.engines.camera_frame import PAD_SOURCE_PREFIXES
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.video_identity import (
     RelinkTarget,
     compute_quick_fp,
@@ -58,6 +63,7 @@ from podcast_mcp.models import (
 from podcast_mcp.models.episode import TrackRole
 from podcast_mcp.models.video import MAX_DRIFT_PPM, MAX_SYNC_STEPS, MediaKind, SyncStep
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.util import host_platform
 from podcast_mcp.util.atomic_json import copy_file_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.workspace_paths import workspace_relpath
@@ -97,9 +103,9 @@ SyncEvidenceInput = SyncEvidence | SyncEvidenceLoader | None
 
 @dataclass(frozen=True)
 class VideoImportOptions:
-    """Seams for ``import_video_camera``: the required ffprobe reader plus optional extras."""
+    """Seams for ``import_video_camera``: optional ffprobe, sync, volume, and materializer overrides."""
 
-    probe: VideoProbeFn
+    probe: VideoProbeFn | None = None
     sync_evidence: SyncEvidenceInput = None
     volume_probe: VolumeProbeFn | None = None
     materialize: MaterializeFn | None = None
@@ -179,7 +185,7 @@ class _Plan:
     modes: tuple[StorageMode, ...]
     follows_track_id: str
     label: str
-    materialize: MaterializeFn
+    materialize: MaterializeFn | None
     evidence: SyncEvidenceInput
 
 
@@ -188,7 +194,34 @@ def _refuse(message: str, code: str = _INVALID) -> CodedValueError:
 
 
 def copy_into_project(source: Path, dest: Path) -> StorageMode:
-    """Copy ``source`` to ``dest`` atomically. No copy-on-write here, so a clone is a copy."""
+    """Copy ``source`` to ``dest`` atomically, recording ``copy`` storage mode."""
+    copy_file_atomic(source, dest)
+    return "copy"
+
+
+def _try_apfs_clone(source: Path, dest: Path) -> bool:
+    if host_platform.current().kernel != "darwin":
+        return False
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent, prefix=".clone-") as tmp_dir:
+        staged = Path(tmp_dir) / dest.name
+        try:
+            libc = ctypes.CDLL(None, use_errno=True)
+            clonefile = libc.clonefile
+            clonefile.argtypes = (ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32)
+            clonefile.restype = ctypes.c_int
+            if clonefile(os.fsencode(source), os.fsencode(staged), 0) != 0:
+                return False
+            os.replace(staged, dest)
+            return True
+        except (OSError, AttributeError):
+            return False
+
+
+def clone_into_project(source: Path, dest: Path) -> StorageMode:
+    """Clone ``source`` atomically via APFS copy-on-write, falling back to an atomic copy."""
+    if _try_apfs_clone(source, dest):
+        return "clone"
     copy_file_atomic(source, dest)
     return "copy"
 
@@ -433,7 +466,12 @@ def _add_media(
             stored_path = workspace_relpath(project, item.path)
         else:
             dest = _destination(project, item.path.name, source_id)
-            mode = plan.materialize(item.path, dest)
+            if plan.materialize is not None:
+                mode = plan.materialize(item.path, dest)
+            elif mode == "clone":
+                mode = clone_into_project(item.path, dest)
+            else:
+                mode = copy_into_project(item.path, dest)
             created.append(dest)
             stored_path = workspace_relpath(project, dest)
         audio = item.meta.audio_streams[0] if item.meta.audio_streams else None
@@ -529,16 +567,16 @@ def import_video_camera(
     *,
     source_paths: Sequence[Path],
     follows_track_id: str,
-    options: VideoImportOptions,
+    options: VideoImportOptions | None = None,
     label: str | None = None,
     storage_mode: str = "auto",
 ) -> ImportVideoCameraResult:
     """Add one camera, made of one file or an ordered set of chapters, to the project.
 
     ``storage_mode`` is ``auto`` (the engine picks per file), ``reference``, ``clone`` or
-    ``copy``. Copies land in ``raw/video/``. The whole import is one undoable step; a
-    failure removes any file it copied. Without sync evidence each file is saved
-    ``unsynced`` (confidence 0).
+    ``copy``. Copies and clones land in ``raw/video/``. The whole import is one undoable
+    step; a failure removes any file it materialized. Without sync evidence each file is
+    saved ``unsynced`` (confidence 0).
     """
     if not isinstance(storage_mode, str) or (storage_mode != "auto" and storage_mode not in _MODES):
         raise _refuse("storage_mode must be one of auto, reference, clone or copy.")
@@ -553,16 +591,18 @@ def import_video_camera(
     groups = group_camera_chapters(paths)
     if len(groups) != 1:
         raise _refuse(f"Import one camera at a time; these files make {len(groups)} cameras.")
-    inspected = tuple(_inspect(p, options.probe) for p in groups[0].files)
+    opts = options if options is not None else VideoImportOptions()
+    probe_fn = opts.probe if opts.probe is not None else FFmpegEngine().probe_video_json
+    inspected = tuple(_inspect(p, probe_fn) for p in groups[0].files)
     dest_dir = ws.project.raw_dir() / VIDEO_DIR
-    preflight = _preflight(inspected, dest_dir, options.volume_probe)
+    preflight = _preflight(inspected, dest_dir, opts.volume_probe)
     plan = _Plan(
         inspected=inspected,
         modes=tuple(_chosen_mode(storage_mode, row) for row in preflight.items),
         follows_track_id=follows_track_id,
         label=label.strip() if label is not None else inspected[0].path.stem,
-        materialize=options.materialize or copy_into_project,
-        evidence=options.sync_evidence,
+        materialize=opts.materialize,
+        evidence=opts.sync_evidence,
     )
     created: list[Path] = []
     try:

@@ -3,7 +3,9 @@ from __future__ import annotations
 import functools
 import json
 import math
+import re
 import threading
+from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,7 +14,13 @@ from typing import TYPE_CHECKING, Any
 from podcast_mcp.engines.ffmpeg import runtime
 from podcast_mcp.engines.ffmpeg.runtime import _UNTRUSTED_PROTOCOLS
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.process import DEVNULL, PIPE, is_in_process_media_tool
+from podcast_mcp.util.process import (
+    DEVNULL,
+    PIPE,
+    CalledProcessError,
+    TimeoutExpired,
+    is_in_process_media_tool,
+)
 from podcast_mcp.util.project_state import FileRevision, file_revision
 
 if TYPE_CHECKING:
@@ -23,6 +31,7 @@ MAX_PROBED_AUDIO_EXTENT_SEC = 7 * 24 * 3600.0
 _PACKET_RECORD_BYTES = 4096
 # Audio starting this much after the container start is a leading gap, not codec priming.
 _AUDIO_START_GAP_SEC = 0.02
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
 LATE_MPEG_AUDIO_MESSAGE = "audio starts late in an MPEG transport stream; re-encode it"
@@ -197,12 +206,91 @@ def _cached_audio_extent(
     return extent
 
 
+def _validated_video_probe_path(path: Path) -> Path:
+    if not isinstance(path, (str, Path)):
+        raise CodedValueError("video path must be a file path.", code="invalid_arguments")
+    raw = str(path)
+    if not raw.strip():
+        raise CodedValueError("video path must not be empty.", code="invalid_arguments")
+    if _CONTROL_CHAR_RE.search(raw):
+        raise CodedValueError(
+            "video path contains invalid control characters.", code="invalid_arguments"
+        )
+    if raw.lstrip().startswith("-"):
+        raise CodedValueError("video path must not start with '-'.", code="invalid_arguments")
+    target = Path(path)
+    if not target.is_file():
+        raise CodedValueError(
+            f"video file is missing or is not a regular file: {target.name or raw}",
+            code="invalid_arguments",
+        )
+    return target
+
+
 class ProbeMixin:
     def audio_start_sec(self: FFmpegSelf, path: Path) -> float:
         """How far ``path``'s first audio sample sits past its container start."""
         from podcast_mcp.engines.media_probe import audio_start_sec
 
         return audio_start_sec(path)
+
+    def probe_video_json(self: FFmpegSelf, path: Path) -> Mapping[str, Any]:
+        """Run ffprobe on a local video file and return its parsed JSON object."""
+        target = _validated_video_probe_path(path)
+        cmd = [
+            self.ffprobe,
+            "-v",
+            "error",
+            "-print_format",
+            "json",
+            "-show_format",
+            "-show_streams",
+            "--",
+            str(target),
+        ]
+        try:
+            done = runtime.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=_PACKET_SCAN_TIMEOUT_SEC,
+            )
+        except (TimeoutExpired, CalledProcessError, OSError) as exc:
+            raise CodedValueError(
+                f"ffprobe failed to execute for {target.name}: {exc}",
+                code="probe_failed",
+            ) from exc
+        if done.returncode != 0:
+            raw_err = (
+                done.stderr.decode("utf-8", "replace")
+                if isinstance(done.stderr, bytes)
+                else (done.stderr or "")
+            )
+            lines = raw_err.strip().splitlines()
+            suffix = f": {lines[-1][:160]}" if lines else ""
+            raise CodedValueError(
+                f"ffprobe exited with code {done.returncode} for {target.name}{suffix}",
+                code="probe_failed",
+            )
+        raw_out = (
+            done.stdout.decode("utf-8", "replace")
+            if isinstance(done.stdout, bytes)
+            else (done.stdout or "")
+        )
+        try:
+            payload = json.loads(raw_out)
+        except json.JSONDecodeError as exc:
+            raise CodedValueError(
+                f"ffprobe returned invalid JSON for {target.name}.",
+                code="probe_failed",
+            ) from exc
+        if not isinstance(payload, dict):
+            raise CodedValueError(
+                f"ffprobe JSON root must be an object for {target.name}.",
+                code="probe_failed",
+            )
+        return payload
 
     def probe(self: FFmpegSelf, path: Path, *, untrusted: bool = False) -> AudioProbe:
         cmd = [

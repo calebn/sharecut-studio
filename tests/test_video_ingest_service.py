@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import ctypes
+import errno
 import json
 import shutil
 import subprocess
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -35,10 +38,12 @@ from podcast_mcp.services.media import video_ingest as vi
 from podcast_mcp.services.media.video_ingest import (
     SyncEvidence,
     VideoImportOptions,
+    clone_into_project,
     import_video_camera,
     relink_camera_media,
     sync_camera_to_track,
 )
+from podcast_mcp.util import host_platform
 from podcast_mcp.util.coded_error import CodedValueError
 
 FFMPEG = shutil.which("ffmpeg")
@@ -181,7 +186,6 @@ def test_real_import_saves_reloads_and_undoes(tmp_path: Path, clips: list[Path])
         ws,
         source_paths=clips[:1],
         follows_track_id="host",
-        options=VideoImportOptions(probe=_ffprobe_json),
         storage_mode="reference",
     )
     assert result.camera_id == "cam1" and result.lead_source_id == "lead"
@@ -211,6 +215,59 @@ def test_real_import_saves_reloads_and_undoes(tmp_path: Path, clips: list[Path])
         ws.redo()
     assert [c.id for c in ws.project.timeline.cameras] == ["cam1"]
     assert ws.project.source_by_id(media.source_id) is not None
+
+
+def test_real_import_with_default_video_import_options_and_mp4(tmp_path: Path) -> None:
+    if FFMPEG is None or FFPROBE is None:
+        pytest.skip("ffmpeg and ffprobe are not installed")
+    clip = tmp_path / "cards" / "cam_a.mp4"
+    clip.parent.mkdir()
+    done = subprocess.run(
+        [
+            FFMPEG,
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=64x48:rate=30",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000",
+            "-t",
+            "1",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            str(clip),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    if done.returncode != 0:
+        pytest.skip(f"h264 mp4 encoder unavailable: {done.stderr[:120]}")
+
+    ws = _workspace(tmp_path)
+    result = import_video_camera(
+        ws,
+        source_paths=[clip],
+        follows_track_id="host",
+        options=VideoImportOptions(),
+        storage_mode="copy",
+    )
+    assert result.media[0].storage_mode == "copy"
+    reloaded = ProjectWorkspace.open(ws.path).project
+    source = reloaded.source_by_id(result.media[0].source_id)
+    assert source is not None and source.video is not None
+    assert source.video.codec == "h264" and (source.video.width, source.video.height) == (64, 48)
+    assert project_invariant_violations(reloaded) == []
 
 
 def test_real_chapters_group_into_one_camera_and_copy(tmp_path: Path, clips: list[Path]) -> None:
@@ -292,17 +349,104 @@ def _clone(source: Path, dest: Path) -> StorageMode:
     return "clone"
 
 
-def test_auto_mode_uses_the_engine_choice_and_default_materializer_records_a_copy(
-    tmp_path: Path,
+def test_auto_mode_uses_the_engine_choice_and_default_materializer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ws = _workspace(tmp_path)
     clone_volume = VolumeCapabilities(
         supports_clone=True, is_local_fixed=True, is_same_volume=True, free_bytes=10**12
     )
-    path = _fake_file(tmp_path / "card", "a.mp4")
-    result = _import(ws, [path], options=_opts(volume_probe=lambda *_: clone_volume))
-    assert result.media[0].storage_mode == "copy"
-    assert (ws.project.workspace_path() / result.media[0].path).is_file()
+    path = _fake_file(tmp_path / "card", "a.mp4", b"apfs-clone-bytes")
+    with host_platform.using(host_platform.LINUX, real_syscalls=False):
+        lin_res = _import(ws, [path], options=_opts(volume_probe=lambda *_: clone_volume))
+        assert lin_res.media[0].storage_mode == "copy"
+    dest_lin = ws.project.workspace_path() / lin_res.media[0].path
+    assert dest_lin.read_bytes() == b"apfs-clone-bytes"
+
+    path_b = _fake_file(tmp_path / "card", "b.mp4", b"apfs-darwin-bytes")
+
+    def fake_cdll(*_args: Any, **_kwargs: Any) -> Any:
+        class _FakeLib:
+            class _Clone:
+                argtypes: Any = None
+                restype: Any = None
+
+                def __call__(self, src: bytes, dst: bytes, _flags: int) -> int:
+                    Path(dst.decode("utf-8")).write_bytes(Path(src.decode("utf-8")).read_bytes())
+                    return 0
+
+            clonefile = _Clone()
+
+        return _FakeLib()
+
+    with host_platform.using(host_platform.MACOS, real_syscalls=False):
+        monkeypatch.setattr(ctypes, "CDLL", fake_cdll)
+        mac_res = _import(ws, [path_b], options=_opts(volume_probe=lambda *_: clone_volume))
+    assert mac_res.media[0].storage_mode == "clone"
+    dest_mac = ws.project.workspace_path() / mac_res.media[0].path
+    assert dest_mac.read_bytes() == b"apfs-darwin-bytes"
+    assert not [p for p in dest_mac.parent.iterdir() if p.name.startswith(".clone-")]
+
+
+def test_clone_into_project_fallbacks_and_real_darwin_clone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src = _fake_file(tmp_path / "card", "clip.mp4", b"payload-cow")
+
+    # On macOS APFS, real clone_into_project succeeds with a distinct inode; elsewhere falls back.
+    real_dest = tmp_path / "real" / "clip.mp4"
+    real_mode = clone_into_project(src, real_dest)
+    assert real_dest.read_bytes() == b"payload-cow"
+    assert real_dest.stat().st_ino != src.stat().st_ino
+    assert real_mode in {"clone", "copy"}
+    assert not [p for p in real_dest.parent.iterdir() if p.name.startswith(".clone-")]
+
+    # clonefile returns nonzero (e.g. EXDEV / ENOTSUP) -> clean fallback to copy
+    def fail_rc_cdll(*_args: Any, **_kwargs: Any) -> Any:
+        class _FailLib:
+            class _Clone:
+                argtypes: Any = None
+                restype: Any = None
+
+                def __call__(self, *_a: Any) -> int:
+                    return -1
+
+            clonefile = _Clone()
+
+        return _FailLib()
+
+    exdev_dest = tmp_path / "exdev" / "clip.mp4"
+    with host_platform.using(host_platform.MACOS, real_syscalls=False):
+        monkeypatch.setattr(ctypes, "CDLL", fail_rc_cdll)
+        assert clone_into_project(src, exdev_dest) == "copy"
+    assert exdev_dest.read_bytes() == b"payload-cow"
+
+    # clonefile raises OSError (e.g. ENOTSUP / EPERM) -> clean fallback to copy
+    def raise_oserror_cdll(*_args: Any, **_kwargs: Any) -> Any:
+        class _ErrLib:
+            class _Clone:
+                argtypes: Any = None
+                restype: Any = None
+
+                def __call__(self, *_a: Any) -> int:
+                    raise OSError(errno.ENOTSUP, "not supported")
+
+            clonefile = _Clone()
+
+        return _ErrLib()
+
+    oserr_dest = tmp_path / "oserr" / "clip.mp4"
+    with host_platform.using(host_platform.MACOS, real_syscalls=False):
+        monkeypatch.setattr(ctypes, "CDLL", raise_oserror_cdll)
+        assert clone_into_project(src, oserr_dest) == "copy"
+    assert oserr_dest.read_bytes() == b"payload-cow"
+
+    # Missing clonefile symbol (AttributeError) -> clean fallback to copy
+    attr_dest = tmp_path / "attr" / "clip.mp4"
+    with host_platform.using(host_platform.MACOS, real_syscalls=False):
+        monkeypatch.setattr(ctypes, "CDLL", lambda *_a, **_k: SimpleNamespace())
+        assert clone_into_project(src, attr_dest) == "copy"
+    assert attr_dest.read_bytes() == b"payload-cow"
 
 
 def test_a_name_clash_in_the_media_folder_gets_the_source_id_prefix(tmp_path: Path) -> None:
