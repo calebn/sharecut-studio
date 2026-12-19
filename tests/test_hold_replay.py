@@ -405,6 +405,7 @@ _NOT_REPLAYABLE_ON_THE_FIXTURE = {
     "RippleDeleteText": "needs the transcript refine pass",
     "RollClipJoin": "stale join",
     "SelectSessionTake": "no session",
+    "SetDirectorParams": "the fixture has no video",
     "SetRecordSessionName": "no session",
     "SetTranscriptWordTiming": "timing changed",
     "ShortenWordGaps": "no gaps on the fixture",
