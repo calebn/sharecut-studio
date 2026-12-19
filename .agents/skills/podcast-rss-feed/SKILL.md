@@ -23,17 +23,17 @@ The listing is computed on every read from the project, `export/` and the episod
 | `feed_write(project_path)` | `podcast feed write -p P` | Write `<name>.feed.xml` next to the exported audio. Refused while a blocker stands; a second call writes nothing |
 | | `podcast feed fields` | Every key, how it is edited and which feed tags it feeds |
 
-Each episode edit is one undo step the host can reverse in Studio or the CLI; an agent's `feed_set` is held for the host. Show values (`channel.*`) are saved in the show file and are not part of the episode's history.
+Each episode edit is one undo step the host can reverse in Studio or the CLI; an agent's `feed_set` of an `item.*` key or `show` is held for the host. Show values (`channel.*`) are saved in the show file, are not part of the episode's history, and `feed_set` and `feed_unset` refuse them for an agent.
 
 ## Set up the show
 
-Do this once per podcast, and only with the person's words for each value. Never invent a title, description, owner email or hosting address.
+Do this once per podcast, and only with the person's words for each value. Never invent a title, description, owner email or hosting address. An agent cannot set `channel.*` rows: the host sets them in Studio or with `podcast feed set`, and the agent proposes `item.*` and `show` only.
 
 1. `feed_read(project_path, "show")`. `kind: none` means no show yet: ask the person for the show's name, then `feed_set(project_path, "show", name)`. It creates the show and links the episode; the link undoes with history, not the independent show creation. `kind: choose` lists the shows on this machine: ask which, then `feed_set(project_path, "show", id)`. `kind: ready` needs nothing.
-2. Fill the rows the findings name, one `feed_set` each: `channel.description`, `channel.link`, `channel.category`, `channel.explicit`, `channel.author`, `channel.owner.name`, `channel.owner.email`, `channel.image` (an https address or a `.jpg` / `.png` path on this machine).
-3. Ask where files will be hosted and set `channel.mediaUrl` to the address with `{file}` where the file name goes, for example `https://cdn.example.com/show/{file}`.
+2. Tell the host which rows the findings name, for the host to set, one each: `channel.description`, `channel.link`, `channel.category`, `channel.explicit`, `channel.author`, `channel.owner.name`, `channel.owner.email`, `channel.image` (an https address or a `.jpg` / `.png` path on this machine).
+3. Ask where files will be hosted and have the host set `channel.mediaUrl` to the address with `{file}` where the file name goes, for example `https://cdn.example.com/show/{file}`.
    Use a public address and keep credentials with the hosting service. If the listing reports credentials in a saved address, replace or clear the named field before writing the feed.
-4. Name the hosts the way they appear as speakers: `feed_set(project_path, "channel.person[Ana Reyes].role", "host")`, then `.href` or `.img` if the person gives them. A speaker who is not on the list is a guest.
+4. Name the hosts the way they appear as speakers: the host runs `podcast feed set -p P "channel.person[Ana Reyes].role" host`, then `.href` or `.img` if the person gives them. A speaker who is not on the list is a guest.
 5. Optional rows (`channel.funding`, `channel.license`, `channel.locked`, `channel.medium`, `item.funding` and the rest of `podcast feed fields`) are set only when the person asks for them.
 
 Episode numbers are automatic: the first `feed_write` of an episode takes the show's next number. Set `item.season` or `channel.season` only when the person gives one.
