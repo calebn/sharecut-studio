@@ -4,7 +4,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.video_fixtures import make_camera, media_file, sync_to, talk_project
+from tests.video_fixtures import lane_clip, make_camera, media_file, sync_to, talk_project
 
 from actors import HOST_AGENT, guest_actor
 from podcast_mcp.models import (
@@ -336,6 +336,52 @@ def test_a_bad_pin_is_refused_and_changes_nothing(
     entries, program = _entries(path), _program(path).model_dump_json()
     assert _refused(path, "PinShot", payload) == code
     assert (_entries(path), _program(path).model_dump_json()) == (entries, program)
+
+
+def test_a_pin_running_past_the_camera_media_is_refused_naming_the_covered_part(
+    tmp_path: Path,
+) -> None:
+    path = _rich(tmp_path)
+    entries, program = _entries(path), _program(path).model_dump_json()
+    with pytest.raises(CodedError) as raised:
+        _send(path, "PinShot", {"cam": "camShort", "start": 40.0, "end": 120.0})
+    assert raised.value.code == "camera_has_no_media_here"
+    assert "camShort has media from 40s to 48s" in str(raised.value)
+    assert (_entries(path), _program(path).model_dump_json()) == (entries, program)
+
+
+def test_a_pin_inside_the_camera_media_is_accepted(tmp_path: Path) -> None:
+    path = _rich(tmp_path)
+    assert _send(path, "PinShot", {"cam": "camShort", "start": 40.0, "end": 47.9})["changed"]
+
+
+def test_a_shot_straddling_the_end_of_the_camera_media_cannot_take_that_angle(
+    tmp_path: Path,
+) -> None:
+    path = _rich(tmp_path)
+
+    def stretch(p: EpisodeProject) -> None:
+        shots = p.timeline.program.shots
+        i = next(i for i, s in enumerate(shots) if s.start == 42.0)
+        shots[i].end = shots[i + 1].start = 50.0
+
+    _edit(path, stretch)
+    straddle = next(s.id for s in _program(path).shots if s.start < 48.0 < s.end)
+    assert _refused(path, "SetShotAngle", {"shot_id": straddle, "cam": "camShort"}) == (
+        "camera_has_no_media_here"
+    )
+
+
+def test_a_range_bridged_by_a_last_frame_hold_is_accepted(tmp_path: Path) -> None:
+    def gap(p: EpisodeProject) -> None:
+        clip = next(c for c in p.timeline.clips if c.track_id == "track-0")
+        clip.source_end = 30.0
+        p.timeline.clips.append(lane_clip("c0b", 30.3, 30.0, 590.0, track_id="track-0"))
+
+    project = talk_project(enabled=False)
+    gap(project)
+    path = _saved(tmp_path, project)
+    assert _send(path, "PinShot", {"cam": "camA", "start": 29.0, "end": 32.0})["changed"]
 
 
 def test_pin_on_an_audio_only_project_is_refused(tmp_path: Path) -> None:

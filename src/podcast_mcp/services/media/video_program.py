@@ -384,18 +384,22 @@ def _check_cameras(
             raise _refuse(f"Camera {camera_id!r} is unsynced.", code="camera_unsynced")
     timeline = SessionTimeline(project, frozen=True)
     for camera_id in camera_ids:
-        spans = timeline.camera_spans(cameras[camera_id], start, end)
-        if not any(
-            isinstance(sp, CameraSpan)
-            and sp.how != "hold"
-            and sp.timeline_end > start
-            and sp.timeline_start < end
-            for sp in spans
-        ):
+        covered = [
+            (max(sp.timeline_start, start), min(sp.timeline_end, end))
+            for sp in timeline.camera_spans(cameras[camera_id], start, end)
+            if isinstance(sp, CameraSpan) and sp.timeline_end > start and sp.timeline_start < end
+        ]
+        if sum(hi - lo for lo, hi in covered) >= end - start - _EPS:
+            continue
+        if covered:
+            part = f"{camera_id} has media from {min(c[0] for c in covered):g}s to {max(c[1] for c in covered):g}s"
             raise _refuse(
-                f"Camera {camera_id!r} has no media between {start:g}s and {end:g}s.",
-                code="camera_has_no_media_here",
+                f"{part}, not the whole {start:g}s to {end:g}s.", code="camera_has_no_media_here"
             )
+        raise _refuse(
+            f"Camera {camera_id!r} has no media between {start:g}s and {end:g}s.",
+            code="camera_has_no_media_here",
+        )
 
 
 def _layout_reason(also: Sequence[str]) -> str:
