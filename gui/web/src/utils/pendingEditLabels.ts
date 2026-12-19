@@ -18,6 +18,7 @@ const GUEST_HOST_EDIT_REASON = "Edited by host";
 // Keys mirror src/podcast_mcp/edits/edit_reasons.py; tests/test_edit_reasons.py fails when one is missing.
 const REASON_LABELS: Record<string, string> = {
   "guest:suggest": "Suggested by guest",
+  "agent:suggest": "Suggested by assistant",
   "guest:suggest_split": "Split suggested by guest",
   "guest:suggest_delete": "Delete suggested by guest",
   "guest:suggest_ripple_delete": "Ripple delete suggested by guest",

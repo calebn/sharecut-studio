@@ -8,6 +8,7 @@ fails when a code here has no label there.
 from __future__ import annotations
 
 GUEST_SUGGEST_REASON = "guest:suggest"
+AGENT_SUGGEST_REASON = "agent:suggest"
 GUEST_SUGGEST_SPLIT_REASON = "guest:suggest_split"
 GUEST_SUGGEST_DELETE_REASON = "guest:suggest_delete"
 GUEST_SUGGEST_RIPPLE_DELETE_REASON = "guest:suggest_ripple_delete"
@@ -45,6 +46,7 @@ def guest_edit_reason(reason: str | None) -> str | None:
 
 LABELLED_REASON_CODES: tuple[str, ...] = (
     GUEST_SUGGEST_REASON,
+    AGENT_SUGGEST_REASON,
     GUEST_SUGGEST_SPLIT_REASON,
     GUEST_SUGGEST_DELETE_REASON,
     GUEST_SUGGEST_RIPPLE_DELETE_REASON,
