@@ -94,11 +94,7 @@ if TYPE_CHECKING:
         GuestRoute,
         guest_owner_route,
     )
-    from podcast_mcp.services.collaboration.guest_scope import (
-        guest_comments_for_view,
-        hidden_edit_ids,
-        unlink_hidden_edits_in_snapshot,
-    )
+    from podcast_mcp.services.collaboration.guest_scope import guest_comments_for_view, unlink_edits
     from podcast_mcp.services.collaboration.guest_transcript_ops import (
         export_slot,
         guest_export_transcript,
@@ -471,7 +467,6 @@ __all__ = [
     "guest_words",
     "guest_ws_progress_sink",
     "has_capability",
-    "hidden_edit_ids",
     "inject_share_document_head",
     "is_live_record_role",
     "is_recovery_record_role",
@@ -542,7 +537,7 @@ __all__ = [
     "sweep_all_pending",
     "tracked_listen_tokens",
     "undo_listen_link_update",
-    "unlink_hidden_edits_in_snapshot",
+    "unlink_edits",
     "update_listen_link",
     "validate_ice_url",
     "validate_listen_create_options",
@@ -615,8 +610,7 @@ _MODULE_BY_NAME = {
     "guest_deliver_status_view": "guest_insight_ops",
     "guest_comments_for_view": "guest_scope",
     "guest_edit_impact_view": "guest_insight_ops",
-    "hidden_edit_ids": "guest_scope",
-    "unlink_hidden_edits_in_snapshot": "guest_scope",
+    "unlink_edits": "guest_scope",
     "guest_social_clip_view": "guest_insight_ops",
     "GuestRefusal": "guest_project_ops",
     "frozen_guest_document_state": "share",

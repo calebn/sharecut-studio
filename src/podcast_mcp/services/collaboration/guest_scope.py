@@ -50,6 +50,10 @@ def unlink_hidden_edits_in_snapshot(snapshot: Mapping[str, Any], hidden: frozens
     return out
 
 
+def unlink_edits(project: EpisodeProject, snapshot: Mapping[str, Any]) -> Any:
+    return unlink_hidden_edits_in_snapshot(snapshot, hidden_edit_ids(project))
+
+
 def guest_visible_project(project: EpisodeProject) -> EpisodeProject:
     hidden = hidden_edit_ids(project)
     seen = [e for e in project.edit_decisions if e.id not in hidden]
