@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any, TypedDict
+from typing import Any
+
+from typing_extensions import TypedDict
 
 from podcast_mcp.services.app import ProjectWorkspace
-from podcast_mcp.services.media.video_program import (
+from podcast_mcp.services.media import (
     ProgramEditOutcome,
     apply_director_params,
     apply_program_mode,
