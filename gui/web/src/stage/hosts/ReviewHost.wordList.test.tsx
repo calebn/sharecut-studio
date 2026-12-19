@@ -281,8 +281,8 @@ it("posts no toast when the project switched during the wait", async () => {
   useDawStore.setState({
     projectEpoch: useDawStore.getState().projectEpoch + 1,
   });
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 400));
-  });
+  const signal = vi.mocked(suggestGlossaryEntry).mock.calls[0]![3]!;
+  await vi.waitFor(() => expect(signal.aborted).toBe(true));
+  await act(async () => {});
   expect(toast()).toBeNull();
 });

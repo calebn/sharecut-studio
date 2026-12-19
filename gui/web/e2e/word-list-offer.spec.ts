@@ -468,11 +468,24 @@ test("an Editor on a review link sees no offer and sends no word list request", 
         .click();
       const field = script.getByRole("textbox", { name: "Fix text" });
       await field.fill("Wazzu");
+      const fixed = guest!.waitForResponse(
+        (r) =>
+          r.request().method() === "POST" &&
+          r.request().postDataJSON()?.type === "CorrectTranscriptWord",
+      );
       await field.press("Enter");
+      await fixed;
       await expect(toast(guest!)).toContainText("Text fixed: Wazzu");
       await expect(toastButton(guest!, ADD)).toHaveCount(0);
       await expect(toastButton(guest!, "Undo")).toBeVisible();
-      await guest!.waitForTimeout(600);
+      const undone = guest!.waitForResponse(
+        (r) =>
+          r.request().method() === "POST" &&
+          !r.url().includes(SUGGEST) &&
+          !r.url().includes(GLOSSARY),
+      );
+      await toastButton(guest!, "Undo").click();
+      await undone;
       expect(wire.suggests + wire.glossary).toBe(0);
     },
   );
