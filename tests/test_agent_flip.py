@@ -17,9 +17,11 @@ from podcast_mcp.cli.main import app as cli_app
 from podcast_mcp.edits.range_target import build_range_target
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp import server as mcp_server
+from podcast_mcp.mcp.tools import storage as storage_tools
 from podcast_mcp.models import Clip, MediaAsset, Track, load_project, save_project
 from podcast_mcp.models.actor import acting_as, without_actor
 from podcast_mcp.models.episode import RangeInterval
+from podcast_mcp.models.storage import ProjectStorage
 from podcast_mcp.services.document_sync import (
     DocumentCommand,
     DocumentSyncService,
@@ -348,6 +350,10 @@ def _stage_cut(project: Path) -> str:
             "join_label_tool",
             {"track_id": "host", "join_sec": 1.0, "verdict": "pass"},
         ),
+        (
+            "storage_set_mode_tool",
+            {"mode": "hybrid", "target": "byo", "byo_profile": "studio", "apply": True},
+        ),
     ],
 )
 async def test_host_only_tools_refuse_an_agent(
@@ -376,6 +382,26 @@ def test_a_host_join_label_still_writes(project: Path) -> None:
     ):
         mcp_server.join_label_tool(str(project), join_sec=1.0, verdict="pass", track_id="host")
     assert list(project.parent.rglob("join_labels.jsonl"))
+
+
+@pytest.mark.asyncio
+async def test_an_agent_storage_dry_run_is_allowed_and_writes_nothing(project: Path) -> None:
+    bytes_before = project.read_bytes()
+    reply = await _agent_call(
+        "storage_set_mode_tool",
+        {"project_path": str(project), "mode": "hybrid", "target": "byo", "byo_profile": "studio"},
+    )
+    assert "is the host's to run" not in reply.content[0].text
+    assert project.read_bytes() == bytes_before
+
+
+def test_a_host_storage_apply_still_changes_the_project(project: Path) -> None:
+    loaded = load_project(project)
+    loaded.storage = ProjectStorage(mode="hybrid", target="byo", byo_profile="studio")
+    save_project(loaded)
+    with without_actor(), acting_as(HOST_PERSON):
+        storage_tools.storage_set_mode_tool(str(project), "local", apply=True)
+    assert load_project(project).storage is None
 
 
 @pytest.mark.asyncio

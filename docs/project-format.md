@@ -31,7 +31,7 @@ my_episode/
 - **processing_chains** — FFmpeg effect params per track
 - **pipeline_runs** — Step execution history
 - **history** — Undo/redo cursor and snapshot index (see [history.md](history.md))
-- **storage** — Optional. The mode the user asked for (`local`, `hybrid`, `vault`), its target (`hosted` or `byo`), and the workspace or bring-your-own profile name it uses. It holds no credential: an unknown key is refused. It is an intent, not an entitlement: the mode a project runs in is the lesser of this and what the account allows, computed on read and never written back (`models/storage.py`). A mode change does not undo and is not in history snapshots. `podcast storage set-mode local` removes the block rather than writing a default one.
+- **storage** — Optional. The mode the user asked for (`local`, `hybrid`, `vault`), its target (`hosted` or `byo`), and the workspace or bring-your-own profile name it uses. It holds no credential: an unknown key is refused. It is an intent, not an entitlement: the mode a project runs in is the lesser of this and what the account allows, computed on read and never written back (`models/storage.py`). A mode change does not undo and is not in history snapshots. `podcast storage set-mode local` removes the block rather than writing a default one. An agent's `storage_set_mode_tool` with `apply=true` is refused.
 
 Schema: [schemas/episode.project.schema.json](../schemas/episode.project.schema.json)
 

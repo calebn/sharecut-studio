@@ -201,7 +201,7 @@ def apply_edit_plan_tool(
     edits: JsonObjectList,
     use_inaudible_opt: bool | None = None,
 ) -> str:
-    """Stage cuts from an edit-plan list; applied entries undergo fresh cut assessment."""
+    """Stage cuts from an edit-plan list, freshly assessed; an agent's are forced pending."""
     return to_json(
         submit_host_command_result(
             project_path,
