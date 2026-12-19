@@ -300,7 +300,12 @@ if TYPE_CHECKING:
         TrimUnchangedResult,
     )
     from podcast_mcp.services.document.update_chapter import chapter_update_for
-    from podcast_mcp.services.document.video_probe import CameraFrameProbe, camera_frame_probe
+    from podcast_mcp.services.document.video_probe import (
+        CameraFrameProbe,
+        ProgramView,
+        camera_frame_probe,
+        program_show,
+    )
     from podcast_mcp.services.document.warm_preview_results import WarmPreviewResult
 
 __all__ = [
@@ -412,6 +417,7 @@ __all__ = [
     "ProfileRate",
     "ProfileWarmCancelResult",
     "ProfileWarmResult",
+    "ProgramView",
     "ProposeSplitResult",
     "ProsodyOverlayReport",
     "PublishedFeedService",
@@ -502,6 +508,7 @@ __all__ = [
     "preview_segment_insert",
     "preview_segment_insert_on",
     "preview_segment_update",
+    "program_show",
     "queue_room_tone_pools",
     "report_kit_offer",
     "report_segment_drift",
@@ -732,7 +739,9 @@ _MODULE_BY_NAME = {
     "WordSuppressedResult": "transcript_flag_results",
     "WordsIgnoredResult": "transcript_flag_results",
     "CameraFrameProbe": "video_probe",
+    "ProgramView": "video_probe",
     "camera_frame_probe": "video_probe",
+    "program_show": "video_probe",
 }
 
 

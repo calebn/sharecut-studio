@@ -103,6 +103,7 @@ from podcast_mcp.services.document_sync.registry_history import HISTORY_COMMAND_
 from podcast_mcp.services.document_sync.registry_proposals import PROPOSAL_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_room_tone import ROOM_TONE_COMMAND_SPECS
 from podcast_mcp.services.document_sync.registry_social_clips import SOCIAL_CLIP_COMMAND_SPECS
+from podcast_mcp.services.document_sync.registry_video import VIDEO_COMMAND_SPECS
 from podcast_mcp.util.coded_error import CodedValueError
 
 COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
@@ -476,6 +477,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
         ),
         **DELIVER_COMMAND_SPECS,
         **SOCIAL_CLIP_COMMAND_SPECS,
+        **VIDEO_COMMAND_SPECS,
         "SetEnvelope": CommandSpec(
             payload=p.SetEnvelopePayload,
             handler=markers.set_envelope,

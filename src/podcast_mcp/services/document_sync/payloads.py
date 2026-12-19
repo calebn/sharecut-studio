@@ -130,6 +130,7 @@ from podcast_mcp.services.document_sync.payloads_room_tone import (
 from podcast_mcp.services.document_sync.payloads_room_tone import (
     ReplaceRoomToneBedPayload as ReplaceRoomToneBedPayload,
 )
+from podcast_mcp.services.document_sync.payloads_video import VideoCommand
 from podcast_mcp.services.document_sync.proposal_payloads import (
     DocumentCommandEnvelope as DocumentCommandEnvelope,
 )
@@ -1726,6 +1727,7 @@ DocumentCommandBody = Annotated[
     | ClearExtractedRoomToneBedCommand
     | ReplaceRoomToneBedCommand
     | KeepRoomToneBedCommand
+    | VideoCommand
     | ProposeCommandCommand
     | ApplyAutoEditsCommand
     | ProposeTightenCommand

@@ -77,12 +77,14 @@ export type DocumentCommandType =
   | "SetClipsFade"
   | "SetClipsGain"
   | "SetDeliverSkip"
+  | "SetDirectorParams"
   | "SetEffectBypass"
   | "SetEnvelope"
   | "SetFeedField"
   | "SetFeedShow"
   | "SetJoinFadeLimit"
   | "SetJoinMode"
+  | "SetProgramMode"
   | "SetRecordSessionName"
   | "SetTrackFader"
   | "SetTrackMedia"
@@ -192,12 +194,14 @@ export const DocumentCommand = {
   SetClipsFade: "SetClipsFade",
   SetClipsGain: "SetClipsGain",
   SetDeliverSkip: "SetDeliverSkip",
+  SetDirectorParams: "SetDirectorParams",
   SetEffectBypass: "SetEffectBypass",
   SetEnvelope: "SetEnvelope",
   SetFeedField: "SetFeedField",
   SetFeedShow: "SetFeedShow",
   SetJoinFadeLimit: "SetJoinFadeLimit",
   SetJoinMode: "SetJoinMode",
+  SetProgramMode: "SetProgramMode",
   SetRecordSessionName: "SetRecordSessionName",
   SetTrackFader: "SetTrackFader",
   SetTrackMedia: "SetTrackMedia",

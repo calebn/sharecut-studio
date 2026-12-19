@@ -5278,6 +5278,78 @@
         "cursor": "none",
         "follow": "none"
       }
+    },
+    {
+      "id": "daw.video.program",
+      "label": "Show the camera Program",
+      "effect": "view",
+      "service": "program_show",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video program show",
+        "mcp": [
+          "video_program_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "CLI and MCP for now; the Program controls are a later slice"
+      },
+      "tooltip": "See the director's mode, switch count and every shot with its reason",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.programMode",
+      "label": "Set the director mode",
+      "effect": "project",
+      "service": "program_edit.set_mode (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video program mode",
+        "mcp": [
+          "video_program_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "CLI and MCP for now; the Program controls are a later slice"
+      },
+      "tooltip": "Let the director cut the show, or keep the shots as they are",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.directorParams",
+      "label": "Change director settings",
+      "effect": "project",
+      "service": "program_edit.set_params (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video program params",
+        "mcp": [
+          "video_program_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "CLI and MCP for now; the Program controls are a later slice"
+      },
+      "tooltip": "Change shot lengths, cut lead and how far an edit re-cuts",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
     }
   ]
 }

@@ -625,6 +625,19 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     tooltip:
       "Read which frame a camera shows at a timeline second, or why it has none",
   },
+  "daw.video.program": {
+    label: "Show the camera Program",
+    tooltip:
+      "See the director's mode, switch count and every shot with its reason",
+  },
+  "daw.video.programMode": {
+    label: "Set the director mode",
+    tooltip: "Let the director cut the show, or keep the shots as they are",
+  },
+  "daw.video.directorParams": {
+    label: "Change director settings",
+    tooltip: "Change shot lengths, cut lead and how far an edit re-cuts",
+  },
 };
 
 export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {

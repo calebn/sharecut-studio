@@ -1,0 +1,43 @@
+"""Document-plane Program director handlers."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from podcast_mcp.edits import program_edit
+from podcast_mcp.edits.program_edit import ProgramEditOutcome
+from podcast_mcp.services.app import ProjectWorkspace
+
+
+def _reply(ws: ProjectWorkspace, outcome: ProgramEditOutcome) -> dict[str, Any]:
+    return {
+        "changed": outcome.changed,
+        "switch_count": outcome.switch_count,
+        "summary": outcome.summary,
+        "history_head_id": ws.project.history.head_id(),
+        "edit_head_id": ws.project.history.edit_head_id(),
+    }
+
+
+def set_program_mode(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+    mode = p["mode"]
+    outcome = ws.mutate(
+        f"before director {mode}",
+        f"after director {mode}",
+        lambda project: program_edit.set_mode(project, mode),
+        operation="set_program_mode",
+        params={"mode": mode},
+    )
+    return _reply(ws, outcome)
+
+
+def set_director_params(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+    changes = {k: v for k, v in p.items() if v is not None}
+    outcome = ws.mutate(
+        "before director settings",
+        "after director settings",
+        lambda project: program_edit.set_params(project, changes),
+        operation="set_director_params",
+        params=changes,
+    )
+    return _reply(ws, outcome)
