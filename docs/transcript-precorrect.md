@@ -113,13 +113,16 @@ word in place until pressed. The list applies at the next cleanup; existing word
   (`pie torch is` to `PyTorch is` learns `pie torch` -> `PyTorch`), then refuses
   with a `reason`: `unchanged`, `case_or_punctuation_only`, `no_letters`
   (nothing to match or nothing to write, punctuation alone included),
-  `too_long` (over 4 words or 100 characters), `expands_itself` (`Sam` ->
-  `Sam Altman`), `common_word` (a short word (CJK: one character), a frequent English word, or a
-  filler token), `preserved`, `already` and `conflict`. One word learns as a
+  `too_long` (over 4 words or 100 characters, or either text over 200
+  characters before trimming), `expands_itself` (`Sam` ->
+  `Sam Altman`), `common_word` (a short word (under 3 letters in English, 4 in other languages,
+  under 2 characters in CJK), a frequent English word, or a filler token),
+  `preserved`, `already` and `conflict`. A pair already stored (hand or learned)
+  answers `already` even if a later check would now refuse it. One word learns as a
   `word` rule and two to four as `homophone`; never `phrase`. `occurrences`
   counts the hits still left in the episode, for the offer only.
 - **Results.** `already` and `removed: false` are normal answers (exit 0, HTTP
-  200). `add` raises `glossary_not_learnable` (422), `glossary_conflict` (409)
+  200). `add` raises `glossary_not_learnable` (422, HTTP `detail` is `{ detail, reason }`), `glossary_conflict` (409)
   or `glossary_full` (409, 200 rows); a held context lock is 503 `project_busy`.
   `remove` takes the `id` from `add` or `list`, and an id hashes the match and
   replacement, so it can never delete a row someone changed.

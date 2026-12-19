@@ -23,6 +23,7 @@ from podcast_mcp.gui.response_schemas_media import (
 from podcast_mcp.gui.routes.deps import (
     bad_request_error,
     coded_exception_error,
+    coded_http_error,
     resolve_project,
 )
 from podcast_mcp.gui.schemas import (
@@ -112,7 +113,11 @@ def transcript_glossary_add(
         return dict(
             GlossaryLearnService(ProjectWorkspace.open(project_path)).add(req.heard, req.corrected)
         )
-    except (GlossaryNotLearnableError, GlossaryConflictError, GlossaryFullError) as exc:
+    except GlossaryNotLearnableError as exc:
+        raise coded_http_error(
+            exc.http_status, {"detail": str(exc), "reason": exc.reason}, code=exc.code
+        ) from exc
+    except (GlossaryConflictError, GlossaryFullError) as exc:
         raise coded_exception_error(exc.http_status, exc, code=exc.code) from exc
 
 
