@@ -16,7 +16,7 @@ from podcast_mcp.edits.cut_application import (
 from podcast_mcp.edits.cut_placement import CutScopeHold
 from podcast_mcp.edits.cut_policy import decision_policy
 from podcast_mcp.edits.cut_safety import CutScopeUnavailable, resolve_cut_scope
-from podcast_mcp.edits.edit_author import current_edit_author
+from podcast_mcp.edits.edit_author import current_edit_author, current_queued_under
 from podcast_mcp.edits.edit_reasons import (
     GUEST_SUGGEST_SPLIT_REASON,
     NL_MANUAL_REASON,
@@ -123,6 +123,7 @@ def append_remove_decision(
         next_burst_sec=next_burst_sec,
         scope=scope,
         author=author,
+        queued_under=current_queued_under(),
     )
 
     require_source_remove(project, decision)
@@ -161,6 +162,7 @@ def append_split_decision(
         timebase="timeline",
         boundary_mode="timeline_split",
         author=author,
+        queued_under=current_queued_under(),
     )
     project.edit_decisions.append(decision)
     return decision
@@ -315,6 +317,7 @@ def add_remove_decision(
         source_id=source_id if source_aware else None,
         source_timeline_span=placement_witness,
         author=current_edit_author(),
+        queued_under=current_queued_under(),
     )
     require_source_remove(project, decision)
     if guard is not None and guard.blocked:

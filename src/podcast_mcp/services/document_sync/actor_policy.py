@@ -61,12 +61,14 @@ _RANK: Mapping[ReviewRole, int] = {
 
 
 def _agent_verdict(spec: CommandSpec, agent_review: AgentReview) -> Verdict:
-    rule = spec.agent_off if agent_review == "off" and spec.agent_off is not None else spec.agent
+    explicit = agent_review == "off" and spec.agent_off is not None
+    rule = spec.agent_off if explicit and spec.agent_off is not None else spec.agent
+    loosened = agent_review == "off" and not explicit
     match rule:
         case Hold():
-            return Verdict.ALLOW if agent_review == "off" else Verdict.HOLD
+            return Verdict.ALLOW if loosened else Verdict.HOLD
         case Propose():
-            return Verdict.ALLOW if agent_review == "off" else Verdict.PROPOSE
+            return Verdict.ALLOW if loosened else Verdict.PROPOSE
         case Allow():
             return Verdict.ALLOW
         case AllowOwn():

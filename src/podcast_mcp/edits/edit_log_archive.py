@@ -12,6 +12,7 @@ from podcast_mcp.models import (
     EditDecision,
     EpisodeProject,
 )
+from podcast_mcp.project.history.author import current_history_author
 
 
 def _new_log_id() -> str:
@@ -50,6 +51,7 @@ def archive_decision(
         timeline_start=timeline_start,
         timeline_end=timeline_end,
         reason=decision.reason,
+        applied_by=current_history_author(),
         crossfade_ms=(params or {}).get("crossfade_ms", decision.crossfade_ms),
         boundary_mode=decision.boundary_mode,
         cut_confidence=decision.cut_confidence,
@@ -86,6 +88,7 @@ def archive_timeline_op(
         timeline_start=timeline_start,
         timeline_end=timeline_end,
         reason=reason,
+        applied_by=current_history_author(),
         params=params or {},
         inverse=inverse,
     )

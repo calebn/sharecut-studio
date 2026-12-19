@@ -71,6 +71,10 @@ class Gate:
         return self.row.startswith("guest_")
 
     @property
+    def queued_under(self) -> AgentReview | None:
+        return self.agent_review if self.row == "host_agent" else None
+
+    @property
     def guest_editor(self) -> bool:
         return self.row == "guest_editor"
 

@@ -10,6 +10,7 @@ from podcast_mcp.services.document_sync.command_spec import (
     HOLD,
     MOVES_HEAD,
     OWN_HEAD_STEP,
+    OWN_SNAPSHOT,
     CommandSpec,
     named,
 )
@@ -67,6 +68,7 @@ HISTORY_COMMAND_SPECS: dict[str, CommandSpec] = {
         mcp=named("history_snapshot_rename_tool", GENERIC_MCP),
         cli=named("podcast history snapshot rename", GENERIC_CLI),
         agent=HOLD,
+        agent_off=OWN_SNAPSHOT,
     ),
     "DeleteSnapshot": CommandSpec(
         payload=p.DeleteSnapshotPayload,
@@ -76,6 +78,7 @@ HISTORY_COMMAND_SPECS: dict[str, CommandSpec] = {
         mcp=named("history_snapshot_delete_tool", GENERIC_MCP),
         cli=named("podcast history snapshot delete", GENERIC_CLI),
         agent=HOLD,
+        agent_off=OWN_SNAPSHOT,
     ),
     "UndeleteSnapshot": CommandSpec(
         payload=p.UndeleteSnapshotPayload,

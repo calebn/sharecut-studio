@@ -32,6 +32,7 @@ from podcast_mcp.services.document_sync.command_spec import (
     ALREADY_A_PROPOSAL,
     HOLD,
     HOST_DECIDES,
+    OWN_APPLIED_EDIT,
     OWN_PENDING_ITEM,
     OWN_PLAIN_ITEM,
     OWN_PROPOSAL,
@@ -168,6 +169,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             mcp=named("revert_applied_edit_tool"),
             cli=named("podcast edit restore-edit"),
             agent=HOLD,
+            agent_off=OWN_APPLIED_EDIT,
         ),
         "RestoreClipBleed": CommandSpec(
             payload=p.RestoreClipBleedPayload,
@@ -551,6 +553,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
                 partial=True,
             ),
             agent=Propose("range"),
+            agent_off=Propose("range"),
         ),
         "SuggestPendingEdit": CommandSpec(
             payload=p.SuggestPendingEditPayload,

@@ -8,6 +8,7 @@ from typing_extensions import TypedDict
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.cut_application import apply_ranges, assess_offer
+from podcast_mcp.edits.edit_author import current_queued_under
 from podcast_mcp.edits.range_target import resolve_range
 from podcast_mcp.models import (
     CutIntent,
@@ -87,6 +88,7 @@ def edit_selected_range(
                 applied=False,
                 reason=reason,
                 author=author,
+                queued_under=current_queued_under(),
                 exact_range=target,
                 proposal_origin=(
                     ProposalOrigin.HUMAN

@@ -1587,7 +1587,7 @@ def sanitize_guest_project_view(
                 {
                     k: (guest_edit_reason(v) if k == "reason" else v)
                     for k, v in row.items()
-                    if k != "inverse"
+                    if k not in {"inverse", "applied_by"}
                 }
                 if isinstance(row, dict)
                 else row

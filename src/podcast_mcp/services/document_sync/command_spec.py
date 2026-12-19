@@ -36,6 +36,8 @@ MOVES_HEAD = Refuse(
 OWN_PLAIN_ITEM = AllowOwn("decides only its own plain pending item; never a held command")
 OWN_PENDING_ITEM = AllowOwn("updates only its own pending item")
 OWN_HEAD_STEP = AllowOwn("moves only a history step the agent wrote or undid")
+OWN_APPLIED_EDIT = AllowOwn("restores only an applied edit this agent applied")
+OWN_SNAPSHOT = AllowOwn("renames or deletes only a snapshot this agent saved")
 
 
 @dataclass(frozen=True)
