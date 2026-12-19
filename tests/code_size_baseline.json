@@ -34,7 +34,7 @@
     "gui/mapper.py": 982,
     "gui/routes/review_share.py": 1290,
     "mcp/tools/timeline.py": 1023,
-    "models/episode.py": 1858,
+    "models/episode.py": 1843,
     "pipeline/meta.py": 1093,
     "pipeline/steps.py": 1479,
     "services/collaboration/review_versions.py": 1026,

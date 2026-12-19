@@ -64,6 +64,7 @@ from podcast_mcp.models.project_format import (
     serialize_transcript_word,
     write_json_chunks_atomic,
 )
+from podcast_mcp.models.proxy_basis import ProxyProjectBasis
 from podcast_mcp.models.review_mix import ReviewMixVersion as ReviewMixVersion
 from podcast_mcp.models.source_clipping import SourceClippingRegion
 from podcast_mcp.models.storage import ProjectStorage, omit_absent_storage
@@ -226,22 +227,6 @@ class TrackProxy(BaseModel):
     bitrate_kbps: int = 64
     object_store_prefix: str | None = None
     object_store_uploaded_at: str | None = None
-
-
-class ProxyClipBasis(BaseModel):
-    track_id: str
-    origin_track_id: str
-    source_id: str | None
-    source_start: float = Field(ge=0, allow_inf_nan=False)
-    source_end: float = Field(gt=0, allow_inf_nan=False)
-    timeline_start: float = Field(ge=0, allow_inf_nan=False)
-    timeline_end: float = Field(gt=0, allow_inf_nan=False)
-
-
-class ProxyProjectBasis(BaseModel):
-    history_head_id: str = Field(min_length=1)
-    render_hashes: dict[str, str]
-    clips: dict[str, ProxyClipBasis]
 
 
 class ProxyOccurrenceBinding(BaseModel):

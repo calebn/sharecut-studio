@@ -25,7 +25,8 @@ from podcast_mcp.gui.response_schemas_record import (
     DocumentSplitOutcomeResponse,
 )
 from podcast_mcp.gui.schemas import ProjectView, TrackView
-from podcast_mcp.models.episode import ProxyProjectBasis, TimelineComment
+from podcast_mcp.models.episode import TimelineComment
+from podcast_mcp.models.proxy_basis import ProxyProjectBasis
 from podcast_mcp.services.document import (
     CommentActionItemResult,
     CommentReplyResult,
