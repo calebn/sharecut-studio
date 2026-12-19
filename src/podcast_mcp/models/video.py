@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import itertools
+import re
+from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
+    ConfigDict,
     Field,
     SerializerFunctionWrapHandler,
+    field_validator,
     model_serializer,
     model_validator,
 )
@@ -85,12 +89,56 @@ class VideoStreamInfo(SparseModel):
     timecode: str | None = None
 
 
+SHA256_HEX = re.compile(r"[0-9a-f]{64}")
+
+
+class RemoteCopy(SparseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    profile: str = Field(min_length=1)
+    key: str = Field(min_length=1)
+    sha256: str
+    size_bytes: int = Field(ge=0)
+    verified_at: str
+    released: bool = False
+
+    @field_validator("sha256")
+    @classmethod
+    def _sha256_is_lowercase_hex(cls, value: str) -> str:
+        if not SHA256_HEX.fullmatch(value):
+            raise ValueError("sha256 must be 64 lowercase hex characters")
+        return value
+
+    @field_validator("verified_at")
+    @classmethod
+    def _verified_at_is_iso(cls, value: str) -> str:
+        datetime.fromisoformat(value)
+        return value
+
+
 class MediaStorage(SparseModel):
     mode: StorageMode
     quick_fp: str | None = None
     sha256: str | None = None
     size_bytes: int | None = Field(default=None, ge=0)
     bookmark: str | None = None
+    remote: RemoteCopy | None = Field(default=None, exclude_if=omit_default)
+
+    @model_validator(mode="after")
+    def _remote_copy_is_consistent(self) -> MediaStorage:
+        remote = self.remote
+        if remote is None:
+            return self
+        if self.sha256 is not None and self.sha256 != remote.sha256:
+            raise ValueError("a remote copy must match the stored sha256")
+        if self.size_bytes is not None and self.size_bytes != remote.size_bytes:
+            raise ValueError("a remote copy must match the stored size")
+        if remote.released:
+            if self.mode == "reference":
+                raise ValueError("a file kept in place is never released")
+            if self.sha256 is None or self.size_bytes is None:
+                raise ValueError("a released file needs its sha256 and size recorded")
+        return self
 
 
 class SyncStep(BaseModel):
