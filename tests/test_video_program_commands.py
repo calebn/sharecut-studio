@@ -316,6 +316,36 @@ def test_a_pin_in_auto_heals_the_fragments_next_to_it_and_manual_leaves_them(
     assert next(s for s in _program(auto).shots if s.source == "pinned").cam == "camB"
 
 
+def _auto_slivers(path: Path) -> list[tuple[float, float]]:
+    floor = _program(path).director.min_shot_sec
+    return [
+        (s.start, s.end)
+        for s in _program(path).shots
+        if s.source == "auto" and s.end - s.start < floor - 1e-6
+    ]
+
+
+def test_a_pin_in_auto_leaves_no_sliver_at_the_show_start(tmp_path: Path) -> None:
+    path = _saved(tmp_path, talk_project(enabled=True))
+    _send(path, "PinShot", {"cam": "camB", "start": 0.5, "end": 4.0})
+    assert _auto_slivers(path) == []
+    first = _program(path).shots[0]
+    assert (first.source, first.start, first.end) == ("pinned", 0.0, 4.0)
+
+
+def test_pins_in_auto_leave_no_sliver_between_them(tmp_path: Path) -> None:
+    path = _saved(tmp_path, talk_project(enabled=True))
+    _send(path, "PinShot", {"cam": "camB", "start": 10.0, "end": 14.0})
+    _send(path, "PinShot", {"cam": "camA", "start": 15.0, "end": 19.0})
+    assert _auto_slivers(path) == []
+
+
+def test_a_pin_in_manual_keeps_the_fragments_beside_it(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    _send(path, "PinShot", {"cam": "camB", "start": 0.5, "end": 4.0})
+    assert _auto_slivers(path) == [(0.0, 0.5)]
+
+
 @pytest.mark.parametrize(
     ("payload", "code"),
     [
