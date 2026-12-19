@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.document_sync.projection_delta import diff_projection
 from podcast_mcp.services.document_sync.projection_types import ViewProjection
 from podcast_mcp.services.document_sync.service_results import (
@@ -43,23 +44,20 @@ def build_applied_snapshots(
     server_seq: int,
     need_guest_snapshot: bool,
     delta_fn: Callable[..., DocumentDeltaSnapshot | DocumentResyncSnapshot],
-    hidden_edit_ids: frozenset[str] = frozenset(),
+    project: EpisodeProject,
 ) -> AppliedSnapshots:
     """Build host delta and, when needed, sanitized guest delta and frozen comment snapshot."""
     guest_before: dict[str, Any] | None = None
     guest_after: dict[str, Any] | None = None
     if need_guest_snapshot:
-        from podcast_mcp.services.collaboration import (
-            sanitize_guest_document_event,
-            unlink_hidden_edits_in_snapshot,
-        )
+        from podcast_mcp.services.collaboration import sanitize_guest_document_event, unlink_edits
 
-        guest_before = sanitize_guest_document_event(
-            {"snapshot": unlink_hidden_edits_in_snapshot(before, hidden_edit_ids)}
-        )["snapshot"]
-        guest_after = sanitize_guest_document_event(
-            {"snapshot": unlink_hidden_edits_in_snapshot(api_snap, hidden_edit_ids)}
-        )["snapshot"]
+        guest_before = sanitize_guest_document_event({"snapshot": unlink_edits(project, before)})[
+            "snapshot"
+        ]
+        guest_after = sanitize_guest_document_event({"snapshot": unlink_edits(project, api_snap)})[
+            "snapshot"
+        ]
     guest_snapshot: DocumentDeltaSnapshot | DocumentResyncSnapshot | None = None
     frozen_snapshot: dict[str, Any] | None = None
     try:
