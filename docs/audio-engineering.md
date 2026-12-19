@@ -1669,7 +1669,7 @@ Clip-local mute envelopes use nominal 5 ms transitions rounded to source samples
 
 ## Acoustic bleed diagnostic (#5630)
 
-`diagnose_bleed_tool` (host-only MCP; CLI `podcast bleed diagnose <project> [--start FLOAT] [--end FLOAT] [--victim TEXT] [--peer TEXT] [--json]`) measures before-vs-after acoustic bleed across dialogue track pairs without requiring pre-existing full-episode stems.
+`diagnose_bleed_tool` (MCP, not a guest tool; CLI `podcast bleed diagnose <project> [--start FLOAT] [--end FLOAT] [--victim TEXT] [--peer TEXT] [--json]`) measures before-vs-after acoustic bleed across dialogue track pairs without requiring pre-existing full-episode stems.
 
 - **Symmetric raw vs processed comparison:** Raw timeline audio comes from `engines/ungated_audio.py` (`raw_timeline_window`); processed timeline audio reads a fresh stem when present or renders the requested local window via `engines/window_render.py` (`render_window_segment`). For full-track RMS audits, `engines/audio_audit.py` also accepts `before_bleed_gates=True` on `build_track_rms_caches` to read raw ungated audio symmetrically.
 - **Local ±500 ms overlap-normalized NCC:** `engines/bleed_echo.py` provides `overlap_normalized_ncc`, `measure_local_bleed_echo`, and `ncc_at_lag` over `[-0.50 s, +0.50 s]` without 40 ms lag cutoffs or 600 s span washout. Each pair classifies persistent coherent residual bleed as `comb_filter_risk` (`|lag_ms| <= 30 ms`), `echo_risk` (`|lag_ms| > 30 ms`), or `clean`.
