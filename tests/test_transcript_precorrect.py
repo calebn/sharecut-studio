@@ -1813,3 +1813,38 @@ def test_glossary_many_rules_over_long_transcript_stays_fast() -> None:
     elapsed = time.perf_counter() - started
     assert report["count"] == 200 * 100
     assert elapsed < 1.5
+
+
+_DIFFERENTIAL_CASES = [
+    ("dr.", "Doctor", "phrase", ["Dr.", "Smith"], ["Doctor", "Smith"]),
+    ("dr.", "Doctor", "phrase", ["Dr.,", "Smith"], ["Doctor,", "Smith"]),
+    ("dr.", "Doctor", "word", ["Dr."], ["Doctor"]),
+    ("u.s.", "US", "phrase", ["u.s."], ["US"]),
+    ("new york.", "NYC", "phrase", ["new", "york."], ["NYC"]),
+    ("new york.", "NYC", "phrase", ["new", "york,"], ["NYC,"]),
+    ("new york.", "NYC", "phrase", ["new", "york.,"], ["NYC,"]),
+    ("--", "X", "phrase", ["--"], ["X"]),
+    ("--", "X", "word", ["--"], ["X"]),
+    ("...", "X", "phrase", ["..."], ["X"]),
+    ("(", "X", "phrase", ["("], ["X"]),
+    ("(", "X", "word", ["("], ["X"]),
+    ("--", "X", "phrase", ["..."], ["..."]),
+    ("-- new", "N", "phrase", ["--", "new"], ["N"]),
+    ("-- new", "N", "phrase", ["...", "new"], ["...", "new"]),
+    ("wazoo", "Wazzu", "word", ["wazoo,"], ["Wazzu,"]),
+    ("wazoo", "Wazzu", "word", ['"wazoo"'], ['"Wazzu"']),
+    ("wazoo", "Wazzu", "word", ["(wazoo)"], ["(Wazzu)"]),
+    ("wazoo", "Wazzu", "word", ["wazoo\u2014"], ["Wazzu\u2014"]),
+    ("pie torch", "PyTorch", "homophone", ["pie", "torch."], ["PyTorch."]),
+    ("wazoo", "Wazzu.", "word", ["wazoo,"], ["Wazzu."]),
+    ("wazoo", "Wazzu", "word", ["wazoo"], ["Wazzu"]),
+]
+
+
+@pytest.mark.parametrize(("match", "repl", "kind", "texts", "expected"), _DIFFERENTIAL_CASES)
+def test_glossary_edge_carry_differential(
+    match: str, repl: str, kind: str, texts: list[str], expected: list[str]
+) -> None:
+    p = _glossary_project(*texts)
+    run_glossary_pass(p, _glossary_ctx(ReplacementRule(match, repl, kind)), dry_run=False)
+    assert [w.text for w in p.transcripts[0].words] == expected

@@ -157,21 +157,50 @@ def _build_token_index(words: list[TranscriptWord]) -> _TokenIndex:
     return _TokenIndex(tokens, positions)
 
 
-def _carry_edges(first_old: str, last_old: str, repl: str) -> str:
-    lead = _EDGE_LEAD.match(first_old)
-    trail = _EDGE_TRAIL.search(last_old)
+def _has_word_chars(token: str) -> bool:
+    return bool(normalize_token(token))
+
+
+def _edge_outside_match(edge: str, owned: str, *, lead: bool) -> str:
+    if not owned:
+        return edge
+    if lead and edge.endswith(owned):
+        return edge[: -len(owned)]
+    if not lead and edge.startswith(owned):
+        return edge[len(owned) :]
+    return edge
+
+
+def _carry_edges(
+    first_old: str,
+    last_old: str,
+    repl: str,
+    match_first: str = "",
+    match_last: str = "",
+) -> str:
     out = repl
-    if lead is not None and _EDGE_LEAD.match(repl) is None:
-        out = lead.group(0) + out
-    if trail is not None and _EDGE_TRAIL.search(repl) is None:
-        out = out + trail.group(0)
+    if _has_word_chars(first_old):
+        lead = _EDGE_LEAD.match(first_old)
+        if lead is not None and _EDGE_LEAD.match(repl) is None:
+            owned = _EDGE_LEAD.match(match_first) if _has_word_chars(match_first) else None
+            out = (
+                _edge_outside_match(lead.group(0), owned.group(0) if owned else "", lead=True) + out
+            )
+    if _has_word_chars(last_old):
+        trail = _EDGE_TRAIL.search(last_old)
+        if trail is not None and _EDGE_TRAIL.search(repl) is None:
+            owned = _EDGE_TRAIL.search(match_last) if _has_word_chars(match_last) else None
+            out = out + _edge_outside_match(
+                trail.group(0), owned.group(0) if owned else "", lead=False
+            )
     return out
 
 
 def _strip_span_edges(tokens: list[str]) -> str:
     inner = list(tokens)
-    inner[0] = _EDGE_LEAD.sub("", inner[0])
-    inner[-1] = _EDGE_TRAIL.sub("", inner[-1])
+    for pos, pattern in ((0, _EDGE_LEAD), (len(inner) - 1, _EDGE_TRAIL)):
+        if _has_word_chars(inner[pos]):
+            inner[pos] = pattern.sub("", inner[pos])
     return " ".join(inner)
 
 
@@ -195,7 +224,7 @@ def _find_glossary_phrase_matches(
         return []
     idx = index if index is not None else _build_token_index(words)
     is_phrase = rule.match_type == "phrase"
-    match_lower = (_strip_span_edges(match_tokens) or rule.match).lower()
+    match_lower = _strip_span_edges(match_tokens).lower()
     target = normalize_token(rule.match)
     first_key = normalize_token(match_tokens[0])
     starts: Iterable[int] = (
@@ -214,11 +243,13 @@ def _find_glossary_phrase_matches(
             continue
         span_tokens = [w.text for w in span]
         if is_phrase:
-            if (_strip_span_edges(span_tokens) or " ".join(span_tokens)).lower() != match_lower:
+            if _strip_span_edges(span_tokens).lower() != match_lower:
                 continue
         elif "".join(idx.tokens[i : i + n]) != target:
             continue
-        repl = _carry_edges(span_tokens[0], span_tokens[-1], rule.replace)
+        repl = _carry_edges(
+            span_tokens[0], span_tokens[-1], rule.replace, match_tokens[0], match_tokens[-1]
+        )
         if " ".join(span_tokens) == repl:
             continue
         hits.append((i, i + n - 1, repl))
@@ -242,7 +273,7 @@ def _find_glossary_word_matches(
         w = words[i]
         if w.suppressed:
             continue
-        repl = _carry_edges(w.text, w.text, rule.replace)
+        repl = _carry_edges(w.text, w.text, rule.replace, rule.match, rule.match)
         if repl == w.text:
             continue
         hits.append((i, i, repl))
