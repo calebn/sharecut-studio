@@ -74,6 +74,9 @@ class FakeStore:
         self.uploads.append(object_key)
         self.objects[object_key] = (size, meta)
 
+    def delete_object(self, object_key: str) -> None:
+        self.objects.pop(object_key, None)
+
 
 @pytest.fixture
 def store() -> FakeStore:
@@ -293,6 +296,8 @@ def test_a_file_that_changes_during_the_copy_is_not_marked_stored(
     assert {i["path"]: i["error"] for i in result.items}["raw/a.wav"] == (
         "storage_sync_source_changed"
     )
+    stale = [k for k in racing.uploads if k not in racing.objects]
+    assert len(stale) == 1
 
 
 def test_verify_only_reheads_stored_entries_and_uploads_nothing(

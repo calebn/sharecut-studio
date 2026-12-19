@@ -85,7 +85,7 @@ def sync_cmd(
     ),
     as_json: bool = typer.Option(False, "--json"),
 ) -> None:
-    """Copy the project's audio originals to its bucket, then check each copy."""
+    """Copy the project's audio originals to its bucket, then check each copy. Exits 1 if any fail."""
     wire = sync_project(project, verify_only=verify_only).wire()
     if as_json:
         typer.echo(_json(wire))
@@ -99,6 +99,8 @@ def sync_cmd(
                 typer.echo(f"{item['path']}: {item['error']}", err=True)
         for warning in wire["warnings"]:
             typer.echo(f"Warning: {warning}")
+        if wire["skipped_video"]:
+            typer.echo(f"Video not synced yet: {len(wire['skipped_video'])} file(s).")
     if wire["failed"]:
         raise typer.Exit(1)
 

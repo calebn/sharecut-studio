@@ -68,6 +68,8 @@ class SyncStore(Protocol):
         metadata: Mapping[str, str] | None = ...,
     ) -> None: ...
 
+    def delete_object(self, object_key: str) -> None: ...
+
 
 ClientFactory = Callable[[ObjectStoreConfig], SyncStore]
 
@@ -315,6 +317,12 @@ class _Run:
     def fail(self, entry: LedgerEntry, code: str) -> None:
         self.record(replace(entry, state=SyncState.FAILED, error=code, verified_at=None), "failed")
 
+    def discard(self, key: str) -> None:
+        try:
+            self.client.delete_object(key)
+        except Exception as exc:
+            log.warning("storage sync could not remove a stale upload: %s", type(exc).__name__)
+
     def head(self, entry: LedgerEntry) -> tuple[ObjectHead | None, bool]:
         assert entry.key is not None
         try:
@@ -365,6 +373,8 @@ class _Run:
         except OSError:
             return self.fail(entry, "storage_sync_source_changed")
         if after != before:
+            if action == "uploaded":
+                self.discard(key)
             return self.fail(entry, "storage_sync_source_changed")
         self.record(
             replace(entry, state=SyncState.STORED, error=None, verified_at=now_iso()), action
