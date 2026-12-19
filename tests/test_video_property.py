@@ -5,6 +5,7 @@ import random
 from collections import Counter
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from functools import partial
 from math import ceil, floor
 from pathlib import Path
@@ -48,11 +49,14 @@ from podcast_mcp.engines.camera_frame import CameraFrame, CameraSpan, Hole
 from podcast_mcp.engines.clips_ops import update_timeline_duration
 from podcast_mcp.engines.mute_regions import add_source_mute
 from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.timeline_render import timeline_duration_sec
+from podcast_mcp.engines.video_plan import TICK_HZ, RenderPlan, build_render_plan, sample_at
 from podcast_mcp.models import (
     Clip,
     CutIntent,
     EditMode,
     EpisodeProject,
+    MediaStorage,
     Program,
     Shot,
     TimelineComment,
@@ -60,6 +64,7 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.episode import ClipMuteRegion
 from podcast_mcp.models.project_format import apply_editable_snapshot, snapshot_editable_state
+from podcast_mcp.models.video import ProgramOutput
 from podcast_mcp.project.invariants import project_invariant_violations
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
@@ -438,7 +443,13 @@ def next_boundary(rig: Rig, track_id: str, t: float) -> float:
     return min(edges, default=float("inf"))
 
 
-def check_onsets(rig: Rig, st: SessionTimeline, counts: Counter[str], rng: random.Random) -> None:
+def check_onsets(
+    rig: Rig,
+    st: SessionTimeline,
+    plans: dict[str, RenderPlan],
+    counts: Counter[str],
+    rng: random.Random,
+) -> None:
     for piece, k in heard_onsets(rig, rng):
         clip, lead = piece.clip, piece.lead
         onset = lead.onset(k)
@@ -453,14 +464,37 @@ def check_onsets(rig: Rig, st: SessionTimeline, counts: Counter[str], rng: rando
             label = f"{kind} {truth.camera_id} {clip.id} onset {k} at {t}"
             if expect_flash(truth, flash, shown, "mapped", label):
                 counts[kind] += 1
-                check_output_frame(rig, st, truth, flash, t, counts, label)
-            check_unsynced(rig, st, t, counts)
+                check_output_frame(rig, plans[truth.camera_id], truth, flash, t, counts, label)
+            check_unsynced(rig, st, plans, t, counts)
             check_picture(rig, st, t, label)
+
+
+def plan_frame(plan: RenderPlan, n: int) -> tuple[str, float] | None:
+    layer = sample_at(plan, n)["layers"][0]
+    if "mediaKey" not in layer:
+        return None
+    return layer["mediaKey"].removeprefix("qfp:"), layer["sourceTick"] / TICK_HZ
+
+
+def solo_plan(project: EpisodeProject, camera_id: str) -> RenderPlan:
+    solo = project.model_copy(deep=True)
+    for camera in solo.timeline.cameras:
+        for media in camera.media:
+            source = solo.source_by_id(media.source_id)
+            assert source is not None
+            source.storage = MediaStorage(mode="reference", quick_fp=media.id)
+    output = ProgramOutput(
+        id="solo", aspect="16:9", preset=None, fps_num=OUTPUT_FPS[0], fps_den=OUTPUT_FPS[1]
+    )
+    end = timeline_duration_sec(solo)
+    shot = Shot(id="solo", start=0.0, end=end, cam=camera_id)
+    solo.timeline.program = Program(shots=[shot], outputs=[output])
+    return build_render_plan(solo, "solo")
 
 
 def check_output_frame(
     rig: Rig,
-    st: SessionTimeline,
+    plan: RenderPlan,
     truth: CameraTruth,
     flash: Flash,
     t: float,
@@ -469,21 +503,34 @@ def check_output_frame(
 ) -> None:
     n = floor(t * OUTPUT_FPS[0] / OUTPUT_FPS[1])
     hi = (n + 1) * OUTPUT_FRAME_SEC
-    if next_boundary(rig, truth.track_id, n * OUTPUT_FRAME_SEC) < hi + GEOMETRY_EPS:
+    if (
+        n >= plan.frames
+        or next_boundary(rig, truth.track_id, n * OUTPUT_FRAME_SEC) < hi + GEOMETRY_EPS
+    ):
         return
-    shown = st.frame_for_output(truth.camera_id, n, *OUTPUT_FPS)
-    assert isinstance(shown, CameraFrame), (label, shown)
-    low = flash.local_pts - OUTPUT_FRAME_SEC - 2 * SYNC_ERROR_SEC
-    assert low <= shown.pts_sec <= flash.local_pts + 2 * SYNC_ERROR_SEC, (label, shown, flash)
+    shown = plan_frame(plan, n)
+    assert shown is not None, (label, n)
+    assert shown[0] == flash.media_id, (label, shown, flash)
+    low = flash.local_pts - 1.5 * OUTPUT_FRAME_SEC - 2 * SYNC_ERROR_SEC
+    high = flash.local_pts + 0.5 * OUTPUT_FRAME_SEC + 2 * SYNC_ERROR_SEC
+    assert low <= shown[1] <= high, (label, shown, flash)
     counts["output_frame"] += 1
 
 
-def check_unsynced(rig: Rig, st: SessionTimeline, t: float, counts: Counter[str]) -> None:
+def check_unsynced(
+    rig: Rig, st: SessionTimeline, plans: dict[str, RenderPlan], t: float, counts: Counter[str]
+) -> None:
     if UNSYNCED_CAMERA not in rig.cameras:
         return
     shown = st.camera_frame_at(UNSYNCED_CAMERA, t)
     assert isinstance(shown, Hole), (t, shown)
-    assert isinstance(st.frame_for_output(UNSYNCED_CAMERA, floor(t * 30), 30, 1), Hole)
+    plan = plans[UNSYNCED_CAMERA]
+    n = min(floor(t * OUTPUT_FPS[0] / OUTPUT_FPS[1]), plan.frames - 1)
+    media = {m.media_id for m in rig.cameras[UNSYNCED_CAMERA].media}
+    assert all(
+        layer.get("mediaKey", "").removeprefix("qfp:") not in media
+        for layer in sample_at(plan, n)["layers"]
+    ), (t, n)
     counts["unsynced"] += 1
 
 
@@ -507,6 +554,7 @@ def hole_probes(lo: float, hi: float) -> list[float]:
 def check_hole(
     rig: Rig,
     st: SessionTimeline,
+    plans: dict[str, RenderPlan],
     truth: CameraTruth,
     before: Piece,
     after: Piece | None,
@@ -526,7 +574,7 @@ def check_hole(
         label = f"hole {truth.camera_id} {lo:.3f}-{hi:.3f} at {t:.3f}"
         shown = st.camera_frame_at(truth.camera_id, t)
         check_picture(rig, st, t, label)
-        check_unsynced(rig, st, t, counts)
+        check_unsynced(rig, st, plans, t, counts)
         if equal:
             flash = rig.flash(truth.camera_id, before.lead, t - before.shift_end)
             if expect_flash(truth, flash, shown, "continuity", label):
@@ -545,28 +593,31 @@ def check_hole(
 
 
 def check_seam(
-    rig: Rig, st: SessionTimeline, truth: CameraTruth, after: Piece, counts: Counter[str]
+    rig: Rig, plan: RenderPlan, truth: CameraTruth, after: Piece, counts: Counter[str]
 ) -> None:
     seam = after.clip.timeline_start
     n = floor(seam * OUTPUT_FPS[0] / OUTPUT_FPS[1])
     lo, hi = n * OUTPUT_FRAME_SEC, (n + 1) * OUTPUT_FRAME_SEC
     if not lo + 1e-4 < seam < hi - 1e-4:
         return
+    on_tick = Fraction(round(Fraction(seam) * TICK_HZ), TICK_HZ)
+    first = ceil(on_tick * Fraction(*OUTPUT_FPS) - Fraction(1, 2))
+    end = max(hi, seam + 2 * OUTPUT_FRAME_SEC)
     inside = [
         e
         for p in lane_pieces(rig, truth.track_id)
         for e in (p.clip.timeline_start, p.clip.timeline_end)
-        if lo - GEOMETRY_EPS < e < hi + GEOMETRY_EPS and abs(e - seam) > GEOMETRY_EPS
+        if lo - GEOMETRY_EPS < e < end + GEOMETRY_EPS and abs(e - seam) > GEOMETRY_EPS
     ]
-    if inside:
+    if inside or first >= plan.frames:
         return
     flash = rig.flash(truth.camera_id, after.lead, after.clip.source_start)
-    if flash.margin < EDGE_MARGIN_SEC or flash.media_id is None:
+    if flash.margin < max(EDGE_MARGIN_SEC, 2 * OUTPUT_FRAME_SEC) or flash.media_id is None:
         return
-    shown = st.frame_for_output(truth.camera_id, n, *OUTPUT_FPS)
-    assert isinstance(shown, CameraFrame), (seam, shown)
-    assert shown.seam, (seam, shown)
-    assert frame_distance(truth, flash, shown) <= 1, (seam, shown, flash)
+    shown = plan_frame(plan, first)
+    assert shown is not None, (seam, first)
+    assert shown[0] == flash.media_id, (seam, shown, flash)
+    assert abs(shown[1] - flash.local_pts) <= SYNC_ERROR_SEC + 2 / TICK_HZ, (seam, shown, flash)
     counts["seam"] += 1
 
 
@@ -587,7 +638,13 @@ def check_seam_flag(
         counts["seam_flag"] += 1
 
 
-def check_lane(rig: Rig, st: SessionTimeline, track_id: str, counts: Counter[str]) -> None:
+def check_lane(
+    rig: Rig,
+    st: SessionTimeline,
+    plans: dict[str, RenderPlan],
+    track_id: str,
+    counts: Counter[str],
+) -> None:
     pieces = lane_pieces(rig, track_id)
     for truth in cameras_on(rig, track_id):
         first = pieces[0]
@@ -595,11 +652,11 @@ def check_lane(rig: Rig, st: SessionTimeline, track_id: str, counts: Counter[str
             t = first.clip.timeline_start / 2
             assert st.camera_frame_at(truth.camera_id, t) == Hole(truth.camera_id, "no_lead_clip")
         for before, after in zip(pieces, [*pieces[1:], None], strict=True):
-            check_hole(rig, st, truth, before, after, counts)
+            check_hole(rig, st, plans, truth, before, after, counts)
             if after is not None:
                 check_seam_flag(rig, st, truth, before, after, counts)
             if after is not None and not continuous(before, after):
-                check_seam(rig, st, truth, after, counts)
+                check_seam(rig, plans[truth.camera_id], truth, after, counts)
 
 
 def continuous(before: Piece, after: Piece) -> bool:
@@ -649,9 +706,10 @@ def check_piece_rate(
 def check_final(rig: Rig, rng: random.Random) -> Counter[str]:
     counts: Counter[str] = Counter()
     st = SessionTimeline(rig.project, frozen=True)
-    check_onsets(rig, st, counts, rng)
+    plans = {camera_id: solo_plan(rig.project, camera_id) for camera_id in rig.cameras}
+    check_onsets(rig, st, plans, counts, rng)
     for track_id in track_ids(rig.project):
-        check_lane(rig, st, track_id, counts)
+        check_lane(rig, st, plans, track_id, counts)
     check_constant_shift(rig, st, rng, counts)
     return counts
 
