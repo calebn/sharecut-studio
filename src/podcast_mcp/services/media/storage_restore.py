@@ -323,7 +323,7 @@ def restore_local(
 def _record_present(
     project_path: str, project: EpisodeProject, items: list[RestoreItem]
 ) -> list[RestoreItem]:
-    freed = set(released_paths(project))
+    freed = released_paths(project)
     back = {
         i["path"] for i in items if i["status"] in ("restored", "present") and i["path"] in freed
     }

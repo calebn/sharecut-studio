@@ -314,7 +314,10 @@ class _Run:
         except OSError:
             unchanged = False
         if not unchanged:
-            self.undo_record(path)
+            try:
+                clear_released(self.ws, {path})
+            except Exception as exc:
+                log.warning("storage release could not clear its record: %s", type(exc).__name__)
             return self.add(path, "local_changed", key, error=LOCAL_CHANGED)
         try:
             local.unlink()
@@ -324,12 +327,6 @@ class _Run:
             log.warning("storage release unlink failed: %s", type(exc).__name__)
             return self.add(path, "failed", key, error=UNLINK_FAILED)
         self.add(path, "released", key, seen.size)
-
-    def undo_record(self, path: str) -> None:
-        try:
-            clear_released(self.ws, {path})
-        except Exception as exc:
-            log.warning("storage release could not clear its record: %s", type(exc).__name__)
 
 
 def _stored(entry: LedgerEntry | None) -> bool:

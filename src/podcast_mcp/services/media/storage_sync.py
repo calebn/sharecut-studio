@@ -423,7 +423,7 @@ def sync_project(
     originals, skipped_video = local_originals(project)
     client = (client_factory or ObjectStoreClient)(config)
     run = _Run(project, name, client, progress)
-    freed = set(released_paths(project))
+    freed = released_paths(project)
     for original in originals:
         gone = original.path in freed and (
             original.abs_path is None or not original.abs_path.exists()

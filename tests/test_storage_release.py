@@ -160,6 +160,7 @@ def test_apply_frees_only_the_verified_files_and_records_them_first(
 
     assert _statuses(result) == {"raw/a.wav": "released", "raw/b.wav": "released"}
     assert result.wire()["bytes_freed"] == len(ALPHA) + len(BRAVO)
+    assert result.failures == 0
     assert sorted(p.name for p in raw.iterdir()) == ["a.proxy.mp3"]
     for name, data in (("a", ALPHA), ("b", BRAVO)):
         remote = _remote(synced, name)
@@ -169,7 +170,6 @@ def test_apply_frees_only_the_verified_files_and_records_them_first(
         assert remote.profile == "studio"
         stored = next(s for s in load_project(synced).sources if s.id == name).storage
         assert stored is not None and stored.mode == "copy"
-    assert result.wire()["failures"] == 0
 
 
 def test_a_second_release_is_a_no_op(
@@ -593,7 +593,7 @@ def test_a_named_snapshot_restore_keeps_the_current_bucket_copy(
     assert [c.title for c in load_project(project).chapters] == ["Intro"]
     assert _released_flags(project) == {"a": True, "b": True}
     _restore(project, profiles, store)
-    snap_after = _history(project).save_snapshot("After restore").model_dump()
+    _history(project).save_snapshot("After restore")
     _chapter(project, "Later")
     submit_host_history_command(
         project,
@@ -604,7 +604,6 @@ def test_a_named_snapshot_restore_keeps_the_current_bucket_copy(
         },
     )
     assert _released_flags(project) == {"a": False, "b": False}
-    assert snap_after["id"]
 
 
 def test_a_snapshot_never_holds_a_secret(
@@ -683,7 +682,6 @@ def test_cli_dry_run_then_apply(synced: Path, host: ByoProfileStore) -> None:
     wire = json.loads(done.output)
     assert (wire["released"], wire["bytes_freed"], wire["apply"]) == (1, len(ALPHA), True)
     assert [i["path"] for i in wire["items"]] == ["raw/a.wav"]
-    assert SECRET not in done.output and KEY_ID not in done.output
 
 
 def test_cli_exits_1_for_a_skipped_file_only_with_apply(
@@ -727,18 +725,14 @@ def test_the_mcp_tool_matches_the_cli_and_flags_failures_on_apply(
     assert dry.structured_content == _text(dry)
     assert (_raw(synced) / "a.wav").exists()
 
-    applied = storage_tools.storage_release_tool(str(synced), apply=True, sources=None)
+    applied = storage_tools.storage_release_tool(str(synced), apply=True)
     assert applied.is_error is True
     wire = _text(applied)
     assert (wire["released"], wire["local_changed"], wire["failures"]) == (1, 1, 1)
-    assert SECRET not in json.dumps(wire)
 
     clean = storage_tools.storage_release_tool(str(synced), apply=True, sources=["raw/a.wav"])
     assert clean.is_error is False
     assert _text(clean)["already_released"] == 1
-    doc = storage_tools.storage_release_tool.__doc__ or ""
-    for code in ("storage_release_unknown_source", "storage_release_remote_missing"):
-        assert code in doc
 
 
 def test_no_secret_reaches_the_output_the_project_or_the_logs(

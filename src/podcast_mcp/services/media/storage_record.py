@@ -23,14 +23,12 @@ class StorageRecordError(CodedValueError):
     code = PROJECT_CHANGED
 
 
-def released_paths(project: EpisodeProject) -> list[str]:
-    """The source paths whose original this project has freed from this computer."""
-    seen: dict[str, None] = {}
-    for source in project.sources:
-        remote = source.storage.remote if source.storage is not None else None
-        if remote is not None and remote.released:
-            seen.setdefault(source.path)
-    return list(seen)
+def released_paths(project: EpisodeProject) -> set[str]:
+    return {
+        source.path
+        for source in project.sources
+        if source.storage is not None and source.storage.remote and source.storage.remote.released
+    }
 
 
 def _owned_mode(storage: MediaStorage | None) -> StorageMode:
@@ -50,8 +48,7 @@ def _released(storage: MediaStorage | None, remote: RemoteCopy) -> MediaStorage:
 
 def _refuse(path: str) -> StorageRecordError:
     return StorageRecordError(
-        f"The project changed while {path} was being checked, so nothing was recorded for it.",
-        code=PROJECT_CHANGED,
+        f"The project changed while {path} was being checked, so nothing was recorded for it."
     )
 
 
