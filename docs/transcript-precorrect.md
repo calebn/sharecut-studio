@@ -60,11 +60,57 @@ The glossary pass keeps a word's edge punctuation: with `wazoo` -> `Wazzu`,
 `wazoo,` becomes `Wazzu,` (a replacement that carries its own punctuation on a
 side is left as written). Punctuation a rule's own `match` covers is replaced,
 not carried (`dr.` turns `Dr.` into `Doctor` and `Dr.,` into `Doctor,`), and a
-punctuation-only token is never carried or matched loosely (`--` stays distinct
-from `...`). `phrase` rules match across edge punctuation (`new york,` hits
+punctuation-only token is never carried. A `phrase` rule only matches a
+punctuation-only token as written (`--` stays distinct from `...`), but `word`
+and `homophone` rules compare normalised text, so a hand-written one whose
+`match` has no letters or digits (`--`) matches every punctuation-only token
+(`...` too). Write such a rule as `phrase`; the learned word list refuses
+them. `phrase` rules match across edge punctuation (`new york,` hits
 `new york`; interior punctuation must still match), and
 `preserve_tokens` compare case- and punctuation-insensitively. A hit whose text
 already equals the replacement is not proposed, so a second run reports zero.
+
+## Learned words
+
+A fixed word can be kept for the next run. After correcting a name, call
+`suggest`, ask the person, then `add`; the rule joins the episode's word list
+and the glossary pass applies it to future runs (existing words only change
+when precorrect runs again).
+
+```bash
+podcast transcript glossary suggest --project episode.sharecut --heard wazoo --corrected Wazzu
+podcast transcript glossary add --project episode.sharecut --heard wazoo --corrected Wazzu
+podcast transcript glossary list --project episode.sharecut
+podcast transcript glossary remove --project episode.sharecut --id <id>
+```
+
+Host MCP twins: `suggest_glossary_entry_tool`, `add_glossary_entry_tool`,
+`remove_glossary_entry_tool`, `list_glossary_entries_tool`. Host HTTP:
+`POST /api/transcript/glossary/suggest`, `POST /api/transcript/glossary`,
+`DELETE /api/transcript/glossary/{entry_id}?path=`, `GET /api/transcript/glossary?path=`.
+None is available to guests, relayed callers or remote MCP.
+
+- **Storage.** Rows live in the `learned_replacements` key of
+  `transcript_context.yaml` (`id`, `match`, `replace`, `match_type`, `added_at`),
+  written only by these verbs, so a hand-edited `show_glossary.yaml` is never
+  rewritten. `add` and `remove` do not change `vocabulary_revision`, so they
+  never prompt a re-transcribe. The key survives every context save.
+- **Precedence.** A hand `replacements` rule with the same match wins over a
+  learned row. Learned rules skip a word a person already fixed.
+- **Judgement.** `suggest` trims the pair to the words that differ
+  (`pie torch is` to `PyTorch is` learns `pie torch` -> `PyTorch`), then refuses
+  with a `reason`: `unchanged`, `case_or_punctuation_only`, `no_letters`
+  (nothing to match or nothing to write, punctuation alone included),
+  `too_long` (over 4 words or 100 characters), `expands_itself` (`Sam` ->
+  `Sam Altman`), `common_word` (a short word, a frequent English word, or a
+  filler token), `preserved`, `already` and `conflict`. One word learns as a
+  `word` rule and two to four as `homophone`; never `phrase`. `occurrences`
+  counts the hits still left in the episode, for the offer only.
+- **Results.** `already` and `removed: false` are normal answers (exit 0, HTTP
+  200). `add` raises `glossary_not_learnable` (422), `glossary_conflict` (409)
+  or `glossary_full` (409, 200 rows); a held context lock is 503 `project_busy`.
+  `remove` takes the `id` from `add` or `list`, and an id hashes the match and
+  replacement, so it can never delete a row someone changed.
 
 ## Report
 

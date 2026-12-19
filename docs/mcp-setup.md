@@ -342,7 +342,7 @@ sets all stay under **40 tools** (`contracts/capabilities.manifest.json` →
 | Profile | Host tools | Remote tools | Focus |
 | ------- | ---------- | ------------ | ----- |
 | `edit` | 39 | 21 | Dialogue & timeline editing, NL cuts, pending review approve/reject, preview audio, undo/redo |
-| `transcript` | 39 | 19 | ASR transcription, reconcile, precorrect, refine, speaker attribution, transcript exports |
+| `transcript` | 40 | 19 | ASR transcription, reconcile, precorrect, refine, speaker attribution, transcript exports |
 | `review` | 39 | 17 | Review shares & versions, timeline comments/actions, audition play, Studio session sync |
 | `pipeline` | 39 | 21 | Pipeline config/analyze/run, ingest/align, cleanup/FX, debleed, room tone, render/export |
 | `full` *(default)* | All | All allowed | Unfiltered server tool list |

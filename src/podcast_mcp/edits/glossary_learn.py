@@ -529,7 +529,7 @@ def judge(
         return verdict("expands_itself")
     if [normalize_token(t) for t in heard_tokens] == [normalize_token(t) for t in corrected_tokens]:
         return verdict("case_or_punctuation_only")
-    if not any(ch.isalpha() for ch in replace):
+    if not any(ch.isalpha() for ch in replace) or not replacement_match_key(match):
         return verdict("no_letters")
     if (
         max(len(match.split()), len(replace.split())) > MAX_SPAN_TOKENS

@@ -949,6 +949,57 @@ export interface GeneratingWaveformEntry {
   status?: "generating";
 }
 
+/** Wire payload for ``POST /api/transcript/glossary``. */
+export interface GlossaryAddResponse {
+  added: boolean;
+  already: boolean;
+  entry: GlossaryEntryResponse;
+  message: string;
+}
+
+export interface GlossaryEntryResponse {
+  id: string;
+  match: string;
+  replace: string;
+  match_type: "word" | "homophone";
+  scope: "episode";
+  added_at: string;
+}
+
+/** Wire payload for ``GET /api/transcript/glossary``. */
+export interface GlossaryListResponse {
+  scope: "episode";
+  entries: Array<GlossaryEntryResponse>;
+  limit: number;
+}
+
+/** Wire payload for ``DELETE /api/transcript/glossary/{entry_id}``. */
+export interface GlossaryRemoveResponse {
+  removed: boolean;
+  entry: GlossaryEntryResponse | null;
+}
+
+/** Wire payload for ``POST /api/transcript/glossary/suggest``. */
+export interface GlossarySuggestionResponse {
+  suggest: boolean;
+  reason:
+    | "unchanged"
+    | "case_or_punctuation_only"
+    | "no_letters"
+    | "too_long"
+    | "expands_itself"
+    | "common_word"
+    | "preserved"
+    | "already"
+    | "conflict"
+    | "list_full"
+    | null;
+  already: boolean;
+  entry: GlossaryEntryResponse | null;
+  occurrences: number;
+  scope: "episode";
+}
+
 /** One approved social clip summary returned by ``GET /api/feed/grounded-copy``. */
 export interface GroundedCopyApprovedClipResponse {
   id: string;
@@ -3905,6 +3956,7 @@ export interface ApiRouteResponses {
   readonly "DELETE /api/review/{token}/daw/media/upload/{batch_id}": MediaUploadCancelResponse;
   readonly "DELETE /api/segments/import/{staged_id}": SegmentImportCancelResponse;
   readonly "DELETE /api/segments/{segment_id}": SegmentRemovedResponse;
+  readonly "DELETE /api/transcript/glossary/{entry_id}": GlossaryRemoveResponse;
   readonly "GET /api/bootstrap/status": BootstrapStatusResponse;
   readonly "GET /api/bootstrap/status-job": BootstrapJobStatusResponse;
   readonly "GET /api/clips/{clip_id}/bleed": ClipBleedInspection;
@@ -4001,6 +4053,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/session/state": SessionStateResponse;
   readonly "GET /api/shares": HostSharesListResponse;
   readonly "GET /api/speaker/doctor": SpeakerDoctorResponse;
+  readonly "GET /api/transcript/glossary": GlossaryListResponse;
   readonly "GET /api/transcript/language-status": TranscriptLanguageStatusResponse;
   readonly "GET /api/transcript/precorrect/report":
     | PrecorrectReportAvailableResponse
@@ -4136,6 +4189,8 @@ export interface ApiRouteResponses {
   readonly "POST /api/speaker/move-lane-span": SpeakerMoveLaneSpanResponse;
   readonly "POST /api/speaker/split": SpeakerSplitResponse;
   readonly "POST /api/transcript/export": TranscriptExportResponse;
+  readonly "POST /api/transcript/glossary": GlossaryAddResponse;
+  readonly "POST /api/transcript/glossary/suggest": GlossarySuggestionResponse;
   readonly "POST /api/transcript/refine/done": TranscriptRefineStatusView;
   readonly "POST /api/transcript/refine/reopen": TranscriptRefineStatusView;
   readonly "POST /api/transcript/refine/waive": TranscriptRefineWaiveResponse;

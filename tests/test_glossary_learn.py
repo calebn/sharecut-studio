@@ -53,6 +53,8 @@ def test_accepted_pairs_are_trimmed_to_the_differing_span(
         ("wazoo now", "Wazoo now.", "case_or_punctuation_only"),
         ("wazoo", "", "no_letters"),
         ("wazoo", "1234", "no_letters"),
+        ("--", "dash", "no_letters"),
+        ("a -- b", "a dash b", "no_letters"),
         ("one two three four five", "kubectl", "too_long"),
         ("wazoo", "w" * 101, "too_long"),
         ("Sam", "Sam Altman", "expands_itself"),
