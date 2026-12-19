@@ -54,6 +54,7 @@ from podcast_mcp.services.collaboration.share_capabilities import (
     review_role_for_capabilities,
     share_id_of,
 )
+from podcast_mcp.services.collaboration.share_results import GuestLiveApprovalResult
 from podcast_mcp.services.session_sync import get_hub, guest_display_name
 from podcast_mcp.util.coded_error import (
     CodedKeyError,
@@ -90,20 +91,6 @@ class HostLiveApprovalResult(TypedDict):
 
 class HostLiveApprovalClearResult(HostLiveApprovalResult):
     cleared: int
-
-
-class GuestLiveApprovalResult(TypedDict):
-    status: ApprovalStatus
-    can_approve: bool
-    reviewer_role: str
-    reviewer_label: str | None
-    approved_edit_head_id: str | None
-    approved_at: str | None
-    current_edit_head_id: str
-    pinned: bool
-    version_id: str | None
-    version_label: str | None
-    changed_bands: list[ChangedBand]
 
 
 REVIEW_APPROVAL_CHANGED_EVENT = "ReviewApprovalChanged"
@@ -336,6 +323,105 @@ def _usable_review_shares(project: EpisodeProject) -> Mapping[str, Mapping[str, 
     }
 
 
+def _guest_status_for_share(
+    row: Mapping[str, Any],
+    ws: ProjectWorkspace,
+    *,
+    role: ReviewRole,
+    share_id: str,
+    workspace_ref: WorkspaceRef | None = None,
+) -> GuestLiveApprovalResult:
+    project = ws.project
+    current_head = project.history.edit_head_id()
+    is_pinned = not bool(row.get("follow_latest"))
+    ver = _resolve_pinned_version(project, row) if is_pinned else None
+    version_id = ver.id if ver is not None else None
+    version_label = ver.label if ver is not None else None
+    can_approve = role in _APPROVE_ROLES
+    store = _store_for(project, create=False, workspace_ref=workspace_ref)
+
+    def _empty(
+        *,
+        status: ApprovalStatus = "none",
+        row_can_approve: bool = can_approve,
+        label: str | None = None,
+        approved_head: str | None = None,
+        approved_at: str | None = None,
+        bands: list[ChangedBand] | None = None,
+    ) -> GuestLiveApprovalResult:
+        return {
+            "status": status,
+            "can_approve": row_can_approve,
+            "reviewer_role": role.value,
+            "reviewer_label": label,
+            "approved_edit_head_id": approved_head,
+            "approved_at": approved_at,
+            "current_edit_head_id": current_head,
+            "pinned": is_pinned,
+            "version_id": version_id,
+            "version_label": version_label,
+            "changed_bands": [] if bands is None else bands,
+        }
+
+    if not can_approve:
+        active_rows = store.list_active() if store is not None else []
+        usable = _usable_review_shares(project) if active_rows else {}
+        matching = [
+            r
+            for r in active_rows
+            if (peer := usable.get(r.share_id)) is not None
+            and (not bool(peer.get("follow_latest"))) == is_pinned
+            and (not is_pinned or effective_review_version_id(project, peer) == version_id)
+        ]
+        if not matching:
+            return _empty(row_can_approve=False)
+        defaults = ws.effective_config()
+        expected_digest = (
+            _pinned_version_digest(ver)
+            if ver is not None
+            else episode_audio_digest(project, defaults=defaults)
+        )
+        evaluated = [
+            _evaluate_row(
+                r, usable[r.share_id], project, defaults=defaults, live_digest=expected_digest
+            )
+            for r in matching
+        ]
+        latest = matching[0]
+        agg: ApprovalStatus = (
+            "changed_since_approved"
+            if any(item["status"] == "changed_since_approved" for item in evaluated)
+            else "approved"
+        )
+        return _empty(
+            status=agg,
+            row_can_approve=False,
+            approved_head=latest.approved_edit_head_id,
+            approved_at=latest.approved_at,
+            bands=_dedupe_bands([item["changed_bands"] for item in evaluated]),
+        )
+
+    stored = store.get(share_id) if store is not None else None
+    if stored is None or stored.revoked_at is not None:
+        return _empty()
+    defaults = ws.effective_config()
+    expected_digest = (
+        _pinned_version_digest(ver)
+        if ver is not None
+        else episode_audio_digest(project, defaults=defaults)
+    )
+    evaluated_self = _evaluate_row(
+        stored, row, project, defaults=defaults, live_digest=expected_digest
+    )
+    return _empty(
+        status=evaluated_self["status"],
+        label=stored.reviewer_label,
+        approved_head=stored.approved_edit_head_id,
+        approved_at=stored.approved_at,
+        bands=evaluated_self["changed_bands"],
+    )
+
+
 class LiveApprovalService:
     """Host and guest operations for live and pinned-version episode approvals."""
 
@@ -430,113 +516,29 @@ class LiveApprovalService:
             share_id,
             admitted,
         ):
-            project = ws.project
-            defaults = ws.effective_config()
-            current_head = project.history.edit_head_id()
-            is_pinned = not bool(row.get("follow_latest"))
-            ver = _resolve_pinned_version(project, row) if is_pinned else None
-            version_id = ver.id if ver is not None else None
-            version_label = ver.label if ver is not None else None
-            expected_digest = (
-                _pinned_version_digest(ver)
-                if ver is not None
-                else episode_audio_digest(project, defaults=defaults)
+            return _guest_status_for_share(
+                row, ws, role=role, share_id=share_id, workspace_ref=admitted
             )
-            can_approve = role in _APPROVE_ROLES
-            store = _store_for(project, create=False, workspace_ref=admitted)
-            if not can_approve:
-                active_rows = store.list_active() if store is not None else []
-                usable = _usable_review_shares(project) if active_rows else {}
-                matching: list[StoredApprovalRow] = []
-                for stored_row in active_rows:
-                    peer = usable.get(stored_row.share_id)
-                    if peer is None:
-                        continue
-                    peer_pinned = not bool(peer.get("follow_latest"))
-                    if peer_pinned != is_pinned:
-                        continue
-                    if is_pinned and effective_review_version_id(project, peer) != version_id:
-                        continue
-                    matching.append(stored_row)
-                if not matching:
-                    return {
-                        "status": "none",
-                        "can_approve": False,
-                        "reviewer_role": role.value,
-                        "reviewer_label": None,
-                        "approved_edit_head_id": None,
-                        "approved_at": None,
-                        "current_edit_head_id": current_head,
-                        "pinned": is_pinned,
-                        "version_id": version_id,
-                        "version_label": version_label,
-                        "changed_bands": [],
-                    }
-                evaluated = [
-                    _evaluate_row(
-                        r,
-                        usable[r.share_id],
-                        project,
-                        defaults=defaults,
-                        live_digest=expected_digest,
-                    )
-                    for r in matching
-                ]
-                latest = matching[0]
-                agg: ApprovalStatus = (
-                    "changed_since_approved"
-                    if any(item["status"] == "changed_since_approved" for item in evaluated)
-                    else "approved"
-                )
-                return {
-                    "status": agg,
-                    "can_approve": False,
-                    "reviewer_role": role.value,
-                    "reviewer_label": None,
-                    "approved_edit_head_id": latest.approved_edit_head_id,
-                    "approved_at": latest.approved_at,
-                    "current_edit_head_id": current_head,
-                    "pinned": is_pinned,
-                    "version_id": version_id,
-                    "version_label": version_label,
-                    "changed_bands": _dedupe_bands([item["changed_bands"] for item in evaluated]),
-                }
 
-            stored = store.get(share_id) if store is not None else None
-            if stored is None or stored.revoked_at is not None:
-                return {
-                    "status": "none",
-                    "can_approve": True,
-                    "reviewer_role": role.value,
-                    "reviewer_label": None,
-                    "approved_edit_head_id": None,
-                    "approved_at": None,
-                    "current_edit_head_id": current_head,
-                    "pinned": is_pinned,
-                    "version_id": version_id,
-                    "version_label": version_label,
-                    "changed_bands": [],
-                }
-            evaluated_self = _evaluate_row(
-                stored,
-                row,
-                project,
-                defaults=defaults,
-                live_digest=expected_digest,
-            )
-            return {
-                "status": evaluated_self["status"],
-                "can_approve": True,
-                "reviewer_role": role.value,
-                "reviewer_label": stored.reviewer_label,
-                "approved_edit_head_id": stored.approved_edit_head_id,
-                "approved_at": stored.approved_at,
-                "current_edit_head_id": current_head,
-                "pinned": is_pinned,
-                "version_id": version_id,
-                "version_label": version_label,
-                "changed_bands": evaluated_self["changed_bands"],
-            }
+    @staticmethod
+    def guest_status_for_view(
+        row: Mapping[str, Any], ws: ProjectWorkspace
+    ) -> GuestLiveApprovalResult | None:
+        """Return initial guest approval state for ``GET /api/review/{token}/project``, or None."""
+        caps = row.get("capabilities")
+        role = review_role_for_capabilities(list(caps) if isinstance(caps, (list, tuple)) else None)
+        raw_id = row.get("id")
+        if (
+            row.get("deliver_listen")
+            or role is None
+            or not isinstance(raw_id, str)
+            or not raw_id.strip()
+        ):
+            return None
+        try:
+            return _guest_status_for_share(row, ws, role=role, share_id=raw_id.strip())
+        except CodedValueError:
+            return None
 
     @staticmethod
     def guest_approve(token: str, *, reviewer_name: str = "") -> GuestLiveApprovalResult:

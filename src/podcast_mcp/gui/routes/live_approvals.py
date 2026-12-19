@@ -9,6 +9,11 @@ from typing import Literal
 from fastapi import APIRouter, Body, Query, Request
 from pydantic import BaseModel, Field
 
+from podcast_mcp.gui.response_schemas_review import (
+    ApprovalStatus,
+    GuestLiveApprovalResponse,
+    LiveApprovalChangedBand,
+)
 from podcast_mcp.gui.routes.deps import require_authz, resolve_project
 from podcast_mcp.gui.routes.guest_errors import guest_boundary
 from podcast_mcp.gui.routes.share_common import check_share_token, rate_limit_share
@@ -19,18 +24,6 @@ log = logging.getLogger(__name__)
 
 host_router = APIRouter()
 guest_router = APIRouter()
-
-ApprovalStatus = Literal["none", "approved", "changed_since_approved"]
-
-
-class LiveApprovalChangedBand(BaseModel):
-    track_id: str
-    track_label: str
-    kind: Literal["audio", "level_fx", "timing"]
-    source_id: str | None = None
-    source: str | None = None
-    source_intervals: list[list[float]] = Field(default_factory=list)
-    summary: str
 
 
 class LiveApprovalEntry(BaseModel):
@@ -58,20 +51,6 @@ class HostLiveApprovalResponse(BaseModel):
 
 class GuestLiveApprovalRequest(GuestRequest):
     reviewer_name: str = Field(default="", max_length=200)
-
-
-class GuestLiveApprovalResponse(BaseModel):
-    status: ApprovalStatus
-    can_approve: bool
-    reviewer_role: str
-    reviewer_label: str | None = None
-    approved_edit_head_id: str | None = None
-    approved_at: str | None = None
-    current_edit_head_id: str
-    pinned: bool = False
-    version_id: str | None = None
-    version_label: str | None = None
-    changed_bands: list[LiveApprovalChangedBand] = Field(default_factory=list)
 
 
 @host_router.get("/api/review-approvals", response_model=HostLiveApprovalResponse)

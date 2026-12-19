@@ -7,6 +7,8 @@ import {
   rememberSharingPaused,
 } from "../frozenReview";
 import { isShareProjectKey, shareProjectKey } from "../shareMode";
+import { rememberGuestLiveApproval } from "../state/liveApprovalSync";
+import type { GuestLiveApprovalResponse } from "../types/api.generated";
 import type { ProjectMeta } from "../types/pipeline";
 import type { HistoryDiff } from "../types/project";
 import { withAbortTimeout } from "../utils/abortTimeout";
@@ -36,6 +38,7 @@ type ReviewBootstrap = {
   paused_at?: string | null;
   meta: { name?: string };
   review_version?: { id?: string } | null;
+  live_approval?: GuestLiveApprovalResponse | null;
 };
 
 export async function loadReviewBootstrap(
@@ -52,6 +55,12 @@ export async function loadReviewBootstrap(
   if (versionId) bootstrapVersionIds.set(token, versionId);
   rememberFrozenReview(token, body.frozen_review_view);
   rememberSharingPaused(token, body.sharing_paused);
+  if (body.live_approval !== undefined) {
+    rememberGuestLiveApproval(
+      `${shareProjectKey(token)}|${body.guest_mode ?? "view"}`,
+      body.live_approval,
+    );
+  }
   return body;
 }
 

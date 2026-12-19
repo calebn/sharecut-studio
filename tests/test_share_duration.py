@@ -130,4 +130,17 @@ def test_review_share_duration_matches_the_selected_timeline(
         "comments": [],
         "tracks": [],
         "capabilities": ["play", "view"],
+        "live_approval": {
+            "status": "none",
+            "can_approve": False,
+            "reviewer_role": "viewer",
+            "reviewer_label": None,
+            "approved_edit_head_id": None,
+            "approved_at": None,
+            "current_edit_head_id": project.history.edit_head_id(),
+            "pinned": not follow_latest,
+            "version_id": None if follow_latest else selected.id,
+            "version_label": None if follow_latest else selected.label,
+            "changed_bands": [],
+        },
     }

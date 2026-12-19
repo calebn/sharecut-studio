@@ -33,3 +33,14 @@ id = "generic-api-key"
     regexes = [
       '''^\s*"base_token": "(87d2483bad4c3c96cb16346e6c03fa0f6ff290a9d257e352c0c06d08359bd762|aa1600b0dea9b9271b802fb2e8b9f1e2e860aba6b0b1c17b893ca0b79456e3ea|a04fbc790a126e446c08459c2c014612b7aeacb94bb74fa1ab8101905c3ea151)",?\s*$''',
     ]
+
+    [[rules.allowlists]]
+    description = "sha256 piece keys in video plan fixture goldens"
+    condition = "AND"
+    paths = [
+      '''^tests/fixtures/video_plan/[a-z0-9_]+\.json$''',
+    ]
+    regexTarget = "line"
+    regexes = [
+      '''^\s*"key": "[0-9a-f]{64}",?\s*$''',
+    ]

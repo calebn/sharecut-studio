@@ -12,7 +12,11 @@ import {
 } from "../api";
 import { isGuestSession, isShareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
-import { useLiveApprovalRevision } from "../state/liveApprovalSync";
+import {
+  readGuestLiveApprovalSeed,
+  rememberGuestLiveApproval,
+  useLiveApprovalRevision,
+} from "../state/liveApprovalSync";
 import { useReadsSavedCopy } from "../state/savedCopy";
 import type { ProjectView } from "../types/project";
 import { ApiError, isAbortError } from "../utils/apiError";
@@ -76,6 +80,7 @@ export function useLiveApproval(guestShare = false): LiveApprovalModel | null {
   const wsRevision = useLiveApprovalRevision(enabled ? projectPath : null);
   const projectKey = useMemo(() => projectRevisionKey(project), [project]);
 
+  const guestSeedKey = guest ? `${projectPath}|${guestMode ?? "view"}` : null;
   const currentScope = `${projectPath}|${guest ? "guest" : "host"}`;
   const [hostEntry, setHostEntry] = useState<ScopedHostState | null>(null);
   const [guestEntry, setGuestEntry] = useState<ScopedGuestState | null>(null);
@@ -119,6 +124,7 @@ export function useLiveApproval(guestShare = false): LiveApprovalModel | null {
             scopeRef.current === expectedScope &&
             requestSeqRef.current === reqSeq
           ) {
+            rememberGuestLiveApproval(guestSeedKey, next);
             setGuestEntry({ scope: expectedScope, data: next });
           }
         } else {
@@ -141,6 +147,7 @@ export function useLiveApproval(guestShare = false): LiveApprovalModel | null {
           error.code === "live_approval_unavailable"
         ) {
           if (scopeRef.current === expectedScope) {
+            if (guest) rememberGuestLiveApproval(guestSeedKey, null);
             setUnsupportedScope(expectedScope);
             setGuestEntry(null);
             setHostEntry(null);
@@ -155,13 +162,17 @@ export function useLiveApproval(guestShare = false): LiveApprovalModel | null {
     isUnsupported,
     guest,
     projectPath,
+    guestSeedKey,
     currentScope,
     wsRevision,
     projectKey,
   ]);
 
+  const seededGuest = readGuestLiveApprovalSeed(guestSeedKey);
   const guestState =
-    guestEntry && guestEntry.scope === currentScope ? guestEntry.data : null;
+    guestEntry && guestEntry.scope === currentScope
+      ? guestEntry.data
+      : seededGuest;
   const hostState =
     hostEntry && hostEntry.scope === currentScope ? hostEntry.data : null;
 
@@ -176,6 +187,7 @@ export function useLiveApproval(guestShare = false): LiveApprovalModel | null {
       .then((next) => {
         if (scopeRef.current !== expectedScope) return;
         if (requestSeqRef.current === mutationSeq) {
+          rememberGuestLiveApproval(guestSeedKey, next);
           setGuestEntry({ scope: expectedScope, data: next });
         }
         useDawStore
@@ -202,7 +214,15 @@ export function useLiveApproval(guestShare = false): LiveApprovalModel | null {
           setBusyScope(null);
         }
       });
-  }, [enabled, guest, busy, isUnsupported, guestState?.status, projectPath]);
+  }, [
+    enabled,
+    guest,
+    guestSeedKey,
+    busy,
+    isUnsupported,
+    guestState?.status,
+    projectPath,
+  ]);
 
   const onGuestClear = useCallback(() => {
     if (!enabled || !guest || busy || isUnsupported) return;
@@ -214,6 +234,7 @@ export function useLiveApproval(guestShare = false): LiveApprovalModel | null {
       .then((next) => {
         if (scopeRef.current !== expectedScope) return;
         if (requestSeqRef.current === mutationSeq) {
+          rememberGuestLiveApproval(guestSeedKey, next);
           setGuestEntry({ scope: expectedScope, data: next });
         }
         useDawStore.getState().announceStatus(toastCopy("approval.cleared"));
@@ -236,7 +257,7 @@ export function useLiveApproval(guestShare = false): LiveApprovalModel | null {
           setBusyScope(null);
         }
       });
-  }, [enabled, guest, busy, isUnsupported, projectPath]);
+  }, [enabled, guest, guestSeedKey, busy, isUnsupported, projectPath]);
 
   const onHostClear = useCallback(
     (shareId?: string) => {
