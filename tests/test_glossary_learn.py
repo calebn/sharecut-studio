@@ -1,0 +1,130 @@
+from __future__ import annotations
+
+import pytest
+
+from podcast_mcp.edits.glossary_learn import (
+    COMMON_ENGLISH_WORDS,
+    LEARNED_LIST_LIMIT,
+    judge,
+    learned_id,
+)
+from podcast_mcp.project.transcript_context import (
+    LearnedReplacement,
+    ReplacementRule,
+    TranscriptContext,
+    replacement_match_key,
+)
+
+
+def _learned(match: str, replace: str, match_type: str = "word") -> LearnedReplacement:
+    key = replacement_match_key(match)
+    return LearnedReplacement(learned_id(key, replace), match, replace, match_type, "2026-01-01")
+
+
+@pytest.mark.parametrize(
+    ("heard", "corrected", "match", "replace", "match_type"),
+    [
+        ("wazoo", "Wazzu", "wazoo", "Wazzu", "word"),
+        ("pie torch is", "PyTorch is", "pie torch", "PyTorch", "homophone"),
+        ("cube cuddle", "kubectl", "cube cuddle", "kubectl", "homophone"),
+        ("in sight fear", "inciting fear", "in sight", "inciting", "homophone"),
+        ("so wazoo, said", "so Wazzu, said", "wazoo", "Wazzu", "word"),
+    ],
+)
+def test_accepted_pairs_are_trimmed_to_the_differing_span(
+    heard, corrected, match, replace, match_type
+) -> None:
+    judgement = judge(heard, corrected, TranscriptContext())
+    assert judgement.suggest is True
+    assert judgement.reason is None
+    assert (judgement.match, judgement.replace, judgement.match_type) == (
+        match,
+        replace,
+        match_type,
+    )
+
+
+@pytest.mark.parametrize(
+    ("heard", "corrected", "reason"),
+    [
+        ("wazoo", "wazoo", "unchanged"),
+        ("wazoo  now", "wazoo now", "unchanged"),
+        ("Wazoo", "wazoo.", "case_or_punctuation_only"),
+        ("wazoo now", "Wazoo now.", "case_or_punctuation_only"),
+        ("wazoo", "", "no_letters"),
+        ("wazoo", "1234", "no_letters"),
+        ("one two three four five", "kubectl", "too_long"),
+        ("wazoo", "w" * 101, "too_long"),
+        ("Sam", "Sam Altman", "expands_itself"),
+        ("kubectl", "kubectl apply", "expands_itself"),
+        ("the", "Thea", "common_word"),
+        ("their", "there", "common_word"),
+        ("ab", "Abe", "common_word"),
+        ("the big house", "Thebes", "common_word"),
+        ("um", "Umm", "common_word"),
+    ],
+)
+def test_one_refusal_per_reason(heard, corrected, reason) -> None:
+    ctx = TranscriptContext(filler_tokens=["um"])
+    judgement = judge(heard, corrected, ctx)
+    assert judgement.suggest is False
+    assert judgement.reason == reason
+
+
+def test_preserved_token_refuses() -> None:
+    ctx = TranscriptContext(preserve_tokens=["wazoo"])
+    assert judge("Wazoo", "Wazzu", ctx).reason == "preserved"
+
+
+def test_already_is_not_an_error_and_keeps_the_entry_id() -> None:
+    ctx = TranscriptContext(learned_replacements=[_learned("wazoo", "Wazzu")])
+    judgement = judge("Wazoo", "Wazzu", ctx)
+    assert (judgement.suggest, judgement.already, judgement.reason) == (False, True, "already")
+    assert judgement.id == ctx.learned_replacements[0].id
+
+
+def test_hand_rule_with_the_same_replace_is_already() -> None:
+    ctx = TranscriptContext(replacements=[ReplacementRule("wazoo", "Wazzu", "word")])
+    assert judge("wazoo", "Wazzu", ctx).already is True
+
+
+def test_hand_rule_with_another_replace_conflicts_and_names_it() -> None:
+    ctx = TranscriptContext(replacements=[ReplacementRule("wazoo", "Wazoo", "word")])
+    judgement = judge("wazoo", "Wazzu", ctx)
+    assert judgement.reason == "conflict"
+    assert judgement.existing is not None
+    assert (judgement.existing.match, judgement.existing.replace) == ("wazoo", "Wazoo")
+    assert judgement.existing.learned is False
+
+
+def test_chain_and_cycle_conflict() -> None:
+    ctx = TranscriptContext(learned_replacements=[_learned("wazoo", "Wazzu")])
+    assert judge("Wazzu", "Waazoo", ctx).reason == "conflict"
+    assert judge("wazza", "wazoo", ctx).reason == "conflict"
+
+
+def test_non_english_skips_the_common_word_list_but_not_the_length_floor() -> None:
+    ctx = TranscriptContext(languages=["de"])
+    assert judge("house", "Haus", ctx).suggest is True
+    assert judge("ein", "Eyn", ctx).reason == "common_word"
+    assert judge("the", "Thea", TranscriptContext(languages=["en-US"])).reason == "common_word"
+
+
+def test_list_full_is_the_last_check() -> None:
+    rows = [_learned(f"word{i}", f"Word{i}x") for i in range(LEARNED_LIST_LIMIT)]
+    ctx = TranscriptContext(learned_replacements=rows)
+    assert judge("wazoo", "Wazzu", ctx).reason == "list_full"
+    assert judge("word1", "Word1x", ctx).reason == "already"
+
+
+def test_id_is_stable_and_ignores_case_and_punctuation_of_the_heard_side() -> None:
+    first = judge("Wazoo,", "Wazzu", TranscriptContext())
+    second = judge("wazoo", "Wazzu", TranscriptContext())
+    assert first.id == second.id == learned_id("wazoo", "Wazzu")
+    assert len(first.id) == 12
+    assert judge("wazoo", "Wazu", TranscriptContext()).id != first.id
+
+
+def test_common_words_exclude_the_accepted_examples() -> None:
+    assert {"the", "their", "there", "sam"} & COMMON_ENGLISH_WORDS == {"the", "their", "there"}
+    assert not {"pie", "torch", "wazoo", "kubectl", "inciting", "fear"} & COMMON_ENGLISH_WORDS

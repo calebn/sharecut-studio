@@ -35,6 +35,7 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.pipeline import steps
+from podcast_mcp.project.transcript_context import LearnedReplacement, write_learned_replacements
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from test_transcript_reconcile import _echo_stem_project, _voice, _write_stem
 
@@ -835,3 +836,49 @@ def test_real_ffmpeg_pipeline_runner_step_reuse(
 
 def test_algo_version_covers_glossary_edge_punctuation() -> None:
     assert precorrect_reuse.ALGO_VERSION == 3
+
+
+def _input_digest(project: EpisodeProject, defaults: dict[str, Any]) -> str:
+    key = precorrect_reuse.precorrect_input_key(
+        project, policy=AnalysisPolicy.from_defaults(defaults), defaults=defaults
+    )
+    assert key is not None
+    return key[0]
+
+
+def test_learned_add_and_remove_change_the_input_key(tmp_path: Path) -> None:
+    defaults = _defaults()
+    project = _project_with_fresh_stems(tmp_path, defaults)
+    workspace = project.workspace_path()
+    empty = _input_digest(project, defaults)
+    row = LearnedReplacement("a1b2c3d4e5f6", "wazoo", "Wazzu", "word", "2026-01-01")
+
+    write_learned_replacements(workspace, [row])
+    added = _input_digest(project, defaults)
+    assert added != empty
+
+    write_learned_replacements(workspace, [])
+    assert _input_digest(project, defaults) == empty
+
+
+def test_learned_add_and_remove_invalidate_an_armed_reuse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, defaults = _setup_armed_project(tmp_path)
+    calls = _run_spy(monkeypatch)
+    row = LearnedReplacement("a1b2c3d4e5f6", "wazoo", "Wazzu", "word", "2026-01-01")
+
+    write_learned_replacements(project.workspace_path(), [row])
+    assert not steps.precorrect_transcript(project, defaults).startswith(
+        precorrect_reuse.REUSE_PREFIX
+    )
+    assert len(calls) == 1
+    assert steps.precorrect_transcript(project, defaults).startswith(precorrect_reuse.REUSE_PREFIX)
+    assert len(calls) == 1
+
+    calls.clear()
+    write_learned_replacements(project.workspace_path(), [])
+    assert not steps.precorrect_transcript(project, defaults).startswith(
+        precorrect_reuse.REUSE_PREFIX
+    )
+    assert len(calls) == 1

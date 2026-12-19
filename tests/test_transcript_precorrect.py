@@ -8,6 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.glossary_learn import learned_id
 from podcast_mcp.edits.transcript_precorrect import (
     PrecorrectResult,
     _audibility_score,
@@ -26,10 +27,12 @@ from podcast_mcp.engines.bleed_echo import EchoPairProfile
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.project.transcript_context import (
     CrossTrackConfig,
+    LearnedReplacement,
     ReplacementRule,
     SkipSpan,
     SpeakerIdConfig,
     TranscriptContext,
+    replacement_match_key,
 )
 
 
@@ -1848,3 +1851,104 @@ def test_glossary_edge_carry_differential(
     p = _glossary_project(*texts)
     run_glossary_pass(p, _glossary_ctx(ReplacementRule(match, repl, kind)), dry_run=False)
     assert [w.text for w in p.transcripts[0].words] == expected
+
+
+def _learned_row(match: str, replace: str, match_type: str = "word") -> LearnedReplacement:
+    return LearnedReplacement(
+        learned_id(replacement_match_key(match), replace), match, replace, match_type, "2026-01-01"
+    )
+
+
+def _learned_ctx(*rows: LearnedReplacement, **kwargs: Any) -> TranscriptContext:
+    return _ctx(learned_replacements=list(rows), skip_spans=[], **kwargs)
+
+
+def test_learned_word_rule_fixes_and_marks_the_row() -> None:
+    p = _glossary_project("the", "wazoo,", "said")
+    report = run_glossary_pass(p, _learned_ctx(_learned_row("wazoo", "Wazzu")), dry_run=False)
+    assert [w.text for w in p.transcripts[0].words] == ["the", "Wazzu,", "said"]
+    assert report["fixes"][0]["learned"] is True
+
+
+def test_hand_rule_rows_carry_no_learned_mark() -> None:
+    p = _glossary_project("teh")
+    report = run_glossary_pass(p, _ctx(skip_spans=[]), dry_run=True)
+    assert "learned" not in report["fixes"][0]
+
+
+def test_hand_rule_wins_over_learned_for_the_same_match() -> None:
+    p = _glossary_project("wazoo")
+    ctx = _learned_ctx(
+        _learned_row("wazoo", "Wazzu"),
+        replacements=[ReplacementRule("Wazoo", "Wazoo!", "word")],
+    )
+    report = run_glossary_pass(p, ctx, dry_run=False)
+    assert [w.text for w in p.transcripts[0].words] == ["Wazoo!"]
+    assert report["count"] == 1
+    assert "learned" not in report["fixes"][0]
+
+
+def test_learned_homophone_rule_matches_across_punctuation() -> None:
+    p = _glossary_project("use", "pie", "torch.", "daily")
+    ctx = _learned_ctx(_learned_row("pie torch", "PyTorch", "homophone"))
+    report = run_glossary_pass(p, ctx, dry_run=False)
+    assert report["fixes"][0]["learned"] is True
+    assert [w.text for w in p.transcripts[0].words] == ["use", "PyTorch.", "daily"]
+
+
+def test_learned_rule_skips_a_word_a_person_fixed() -> None:
+    p = _glossary_project("wazoo", "wazoo", "wazoo")
+    words = p.transcripts[0].words
+    words[0].confidence = 1.0
+    words[1].confidence = 1.0
+    words[1].alignment_score = 0.9
+    words[2].confidence = 0.9
+    report = run_glossary_pass(p, _learned_ctx(_learned_row("wazoo", "Wazzu")), dry_run=False)
+    assert [w.text for w in words] == ["wazoo", "Wazzu", "Wazzu"]
+    assert report["count"] == 2
+
+
+def test_person_fix_guard_does_not_apply_to_hand_rules() -> None:
+    p = _glossary_project("wazoo")
+    p.transcripts[0].words[0].confidence = 1.0
+    run_glossary_pass(p, _glossary_ctx(ReplacementRule("wazoo", "Wazzu", "word")), dry_run=False)
+    assert p.transcripts[0].words[0].text == "Wazzu"
+
+
+def test_learned_phrase_hit_is_skipped_when_any_word_is_person_fixed() -> None:
+    p = _glossary_project("pie", "torch")
+    p.transcripts[0].words[1].confidence = 1.0
+    ctx = _learned_ctx(_learned_row("pie torch", "PyTorch", "homophone"))
+    assert run_glossary_pass(p, ctx, dry_run=False)["count"] == 0
+
+
+def test_learned_rule_second_run_finds_nothing() -> None:
+    p = _glossary_project("the", "wazoo,", "pie", "torch")
+    ctx = _learned_ctx(
+        _learned_row("wazoo", "Wazzu"), _learned_row("pie torch", "PyTorch", "homophone")
+    )
+    assert run_glossary_pass(p, ctx, dry_run=False)["count"] == 2
+    assert run_glossary_pass(p, ctx, dry_run=False)["count"] == 0
+
+
+def test_normalised_preserve_token_blocks_a_learned_rule() -> None:
+    p = _glossary_project("wazoo")
+    ctx = _learned_ctx(_learned_row("wazoo", "Wazzu"), preserve_tokens=["Wazoo"])
+    assert run_glossary_pass(p, ctx, dry_run=False)["count"] == 0
+
+
+def test_glossary_rules_order_and_flags() -> None:
+    ctx = TranscriptContext(
+        replacements=[ReplacementRule("teh", "the", "word")],
+        learned_replacements=[
+            _learned_row("wazoo", "Wazzu"),
+            _learned_row("pie torch", "PyTorch", "homophone"),
+            _learned_row("TEH", "Teh"),
+        ],
+    )
+    rules = ctx.glossary_rules()
+    assert [(r.match, r.learned) for r in rules] == [
+        ("pie torch", True),
+        ("teh", False),
+        ("wazoo", True),
+    ]
