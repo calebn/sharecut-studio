@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import functools
 import importlib
+import math
 import random
 import sys
 import tempfile
@@ -49,11 +50,31 @@ class Run:
     entries: int
 
 
+def positive_float(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number") from None
+    if not math.isfinite(value) or value <= 0:
+        raise argparse.ArgumentTypeError(f"{text} must be greater than 0")
+    return value
+
+
+def at_least_one(text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a whole number") from None
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"{text} must be at least 1")
+    return value
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Measure what video adds to project history")
-    parser.add_argument("--hours", type=float, default=2.0)
-    parser.add_argument("--cameras", type=int, default=3)
-    parser.add_argument("--edits", type=int, default=1000)
+    parser.add_argument("--hours", type=positive_float, default=2.0)
+    parser.add_argument("--cameras", type=at_least_one, default=3)
+    parser.add_argument("--edits", type=at_least_one, default=1000)
     parser.add_argument("--seed", type=int, default=0)
     return parser.parse_args(argv)
 
@@ -180,46 +201,66 @@ def measure(args: argparse.Namespace) -> tuple[Run, Run, dict[str, int], int]:
         return audio_run, video_run, attribution(video_project_after), reference_bytes
 
 
-def table(args: argparse.Namespace, audio: Run, video: Run, split: dict[str, int], ref: int) -> str:
+def verdict(ok: bool) -> str:
+    return "pass" if ok else "FAIL"
+
+
+def table(
+    args: argparse.Namespace, audio: Run, video: Run, split: dict[str, int], ref: int
+) -> tuple[str, bool]:
     added = video.snapshot_bytes - audio.snapshot_bytes
     retained = min(args.edits, HISTORY_ENTRY_LIMIT)
+    growth = video.history_bytes - audio.history_bytes
+    per_step_ok = ref < PER_STEP_BUDGET_BYTES
+    growth_ok = growth < TOTAL_BUDGET_BYTES
     rows = [
         ("hours / cameras / edits", f"{args.hours:g} / {args.cameras} / {args.edits}"),
         ("history entries kept (audio-only / video)", f"{audio.entries} / {video.entries}"),
         ("snapshot bytes, audio-only", f"{audio.snapshot_bytes:,}"),
         ("snapshot bytes, video", f"{video.snapshot_bytes:,}"),
-        ("video-attributable bytes per snapshot", f"{added:,}"),
+        ("video bytes per snapshot", f"{added:,}"),
         *((f"  of which {name}", f"{size:,}") for name, size in split.items()),
+        (
+            f"estimate: video bytes per snapshot x {retained} retained entries",
+            f"{added * retained:,}",
+        ),
         ("history directory bytes, audio-only", f"{audio.history_bytes:,}"),
         ("history directory bytes, video", f"{video.history_bytes:,}"),
-        ("history directory growth from video", f"{video.history_bytes - audio.history_bytes:,}"),
+        ("measured directory growth from video", f"{growth:,}"),
         (
             "history bytes per entry, audio-only",
             f"{audio.history_bytes // max(audio.entries, 1):,}",
         ),
         ("history bytes per entry, video", f"{video.history_bytes // max(video.entries, 1):,}"),
         ("wall seconds, audio-only / video", f"{audio.seconds:.1f} / {video.seconds:.1f}"),
-        ("1 h / 3 camera growth per snapshot", f"{ref:,}"),
+        ("video bytes per step for 1 h x 3 cameras", f"{ref:,}"),
         (
-            f"per-step growth under {PER_STEP_BUDGET_BYTES:,} bytes",
-            "pass" if ref < PER_STEP_BUDGET_BYTES else "FAIL",
+            f"video bytes per step for 1 h x 3 cameras < {PER_STEP_BUDGET_BYTES:,}",
+            verdict(per_step_ok),
         ),
         (
-            f"video bytes x {retained} retained under {TOTAL_BUDGET_BYTES // 1_000_000} MB",
-            "pass" if added * retained < TOTAL_BUDGET_BYTES else "FAIL",
+            f"measured directory growth < {TOTAL_BUDGET_BYTES // 1_000_000} MB",
+            verdict(growth_ok),
         ),
     ]
     lines = ["| measure | value |", "| --- | --- |"]
     lines.extend(f"| {name} | {value} |" for name, value in rows)
-    return "\n".join(lines)
+    if not growth_ok:
+        lines.append(
+            f"\nNote: measured directory growth is {growth:,} bytes, over the "
+            f"{TOTAL_BUDGET_BYTES:,} byte bar. The whole history stores full snapshot copies; "
+            "delta snapshots are tracked on epic #6026."
+        )
+    return "\n".join(lines), per_step_ok and growth_ok
 
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     with write_grant(WriteGrantKind.DISPATCHER):
         audio, video, split, ref = measure(args)
-    print(table(args, audio, video, split, ref))
-    return 0
+    text, ok = table(args, audio, video, split, ref)
+    print(text)
+    return 0 if ok else 1
 
 
 if __name__ == "__main__":

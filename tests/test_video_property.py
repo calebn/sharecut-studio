@@ -5,6 +5,7 @@ import random
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import partial
 from math import ceil, floor
 from typing import TypeVar
 
@@ -20,6 +21,14 @@ from tests.video_fixtures import (
     Rig,
     lane_clip,
 )
+from tests.video_rig_program import (
+    after_cut,
+    after_insert,
+    after_replace,
+    assert_spans,
+    overlay_spans,
+    remapped,
+)
 
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.cut_application import (
@@ -27,14 +36,10 @@ from podcast_mcp.edits.cut_application import (
     apply_timeline_cut,
     apply_trim,
 )
+from podcast_mcp.edits.program_remap import remap_project_program_for_replace
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, plan_trim
 from podcast_mcp.edits.timeline_ops import insert_gap, move_segment, split_clips_at
-from podcast_mcp.engines.camera_frame import (
-    HOLD_LAST_FRAME_MAX_SEC,
-    CameraFrame,
-    CameraSpan,
-    Hole,
-)
+from podcast_mcp.engines.camera_frame import CameraFrame, CameraSpan, Hole
 from podcast_mcp.engines.clips_ops import update_timeline_duration
 from podcast_mcp.engines.mute_regions import add_source_mute
 from podcast_mcp.engines.session_timeline import SessionTimeline
@@ -47,7 +52,12 @@ from podcast_mcp.util.coded_error import CodedValueError
 _T = TypeVar("_T")
 SEQUENCES = int(os.environ.get("PODCAST_VIDEO_PROPERTY_SEQUENCES", "300"))
 SEEDS_PER_CHUNK = 50
-SLOW_ENABLED = bool(os.environ.get("PODCAST_VIDEO_PROPERTY_SLOW"))
+SLOW_ENABLED = os.environ.get("PODCAST_VIDEO_PROPERTY_SLOW") == "1"
+ONLY_SEED = os.environ.get("PODCAST_VIDEO_PROPERTY_SEED")
+HOLD_LIMIT_SEC = 0.5
+LIMIT_BAND_SEC = 0.05
+HOLD_PROBE_SEC = 0.4
+GAP_PROBE_SEC = 0.6
 SLOW_SEQUENCES = 10_000
 SLOW_SEEDS_PER_CHUNK = 100
 MAX_OPS = 12
@@ -56,8 +66,8 @@ OUTPUT_FRAME_SEC = OUTPUT_FPS[1] / OUTPUT_FPS[0]
 SAMPLE_PER_CLIP = 2
 EDGE_ONSETS_PER_CLIP = 2
 MAX_ONSETS_PER_SEQUENCE = 120
-HOLE_LENGTHS = (0.3, 0.5, 0.8, 2.0, 5.0)
-CUT_LENGTHS = (0.2, 0.5, 0.8, 1.5, 3.0, 6.0)
+HOLE_LENGTHS = (0.3, HOLD_PROBE_SEC, 0.5, GAP_PROBE_SEC, 0.8, 2.0, 5.0)
+CUT_LENGTHS = (0.2, HOLD_PROBE_SEC, 0.5, GAP_PROBE_SEC, 0.8, 1.5, 3.0, 6.0)
 GEOMETRY_EPS = 1e-6
 FLOORS_PER_SEQUENCE = {
     "heard": 25.0,
@@ -66,6 +76,10 @@ FLOORS_PER_SEQUENCE = {
     "hold": 1.2,
     "long_gap": 10.0,
     "seam": 7.0,
+    "seam_flag": 6.0,
+    "hold_below_limit": 0.3,
+    "gap_above_limit": 0.3,
+    "overlay_cases": 6.0,
     "output_frame": 30.0,
     "unsynced": 15.0,
     "constant_shift": 2.0,
@@ -99,6 +113,7 @@ class Op:
 @dataclass(frozen=True)
 class Applied:
     cut: tuple[float, float] | None = None
+    insert: tuple[float, float] | None = None
     refused: bool = False
 
 
@@ -181,7 +196,7 @@ def apply_pad(rig: Rig, op: Op, serial: int) -> Applied:
     run_cut(project, tid, span, EditMode.RIPPLE)
     insert_gap(project, span[0], pad, defaults=load_defaults(), shift_anchors=True)
     lay_pad(rig, op, span[0], pad, serial)
-    return Applied(cut=span)
+    return Applied(cut=span, insert=(span[0], pad))
 
 
 def apply_trim_op(project: EpisodeProject, op: Op) -> Applied:
@@ -232,14 +247,9 @@ def apply_op(rig: Rig, op: Op, serial: int) -> Applied:
     if op.kind == "pad":
         return apply_pad(rig, op, serial)
     if op.kind == "insert":
-        insert_gap(
-            project,
-            round(op.u[0] * duration, 3),
-            round(0.2 + op.u[1] * 3.0, 3),
-            defaults=load_defaults(),
-            shift_anchors=True,
-        )
-        return Applied()
+        at, length = round(op.u[0] * duration, 3), round(0.2 + op.u[1] * 3.0, 3)
+        insert_gap(project, at, length, defaults=load_defaults(), shift_anchors=True)
+        return Applied(insert=(at, length))
     if op.kind == "trim":
         return apply_trim_op(project, op)
     if op.kind == "move":
@@ -261,13 +271,34 @@ def overhang(shots: dict[str, tuple[float, float, str, str]], duration: float) -
     return max([e - duration for _, e, _, _ in shots.values()] + [0.0])
 
 
+def expected_overlays(
+    before: dict[str, tuple[float, float]], op: Op, applied: Applied
+) -> dict[str, tuple[float, float]] | None:
+    if op.kind in PROGRAM_NOT_REMAPPED_OPS:
+        return None
+    expected = before
+    if applied.cut is not None and not applied.refused:
+        lo, hi = applied.cut
+        expected = remapped(expected, lambda span: after_cut(span, lo, hi))
+    if applied.insert is not None and not applied.refused:
+        at, length = applied.insert
+        expected = remapped(expected, lambda span: after_insert(span, at, length))
+    return expected
+
+
 def assert_program_after(
     before: dict[str, tuple[float, float, str, str]],
+    overlays_before: dict[str, tuple[float, float]],
     duration_before: float,
     project: EpisodeProject,
     op: Op,
     applied: Applied,
+    counts: Counter[str],
 ) -> None:
+    expected = expected_overlays(overlays_before, op, applied)
+    if expected is not None:
+        assert_spans(overlay_spans(project), expected, str(op))
+        counts["overlay_cases"] += len(expected)
     after = program_shots(project)
     assert not project_invariant_violations(project)
     assert set(after) <= set(before)
@@ -342,6 +373,11 @@ def expect_flash(
     assert shown.how == how, (label, shown)
     assert shown.media_id == flash.media_id, (label, shown, flash)
     assert frame_distance(truth, flash, shown) <= 1, (label, shown, flash)
+    assert abs(shown.pts_sec - flash.local_pts) <= SYNC_ERROR_SEC + 2 * GEOMETRY_EPS, (
+        label,
+        shown,
+        flash,
+    )
     return True
 
 
@@ -478,13 +514,17 @@ def check_hole(
             flash = rig.flash(truth.camera_id, before.lead, t - before.shift_end)
             if expect_flash(truth, flash, shown, "continuity", label):
                 counts["hole_continuity"] += 1
-        elif after is None or length > HOLD_LAST_FRAME_MAX_SEC + GEOMETRY_EPS:
+        elif after is None or length > HOLD_LIMIT_SEC + GEOMETRY_EPS:
             assert shown == Hole(truth.camera_id, "long_gap"), (label, shown)
             counts["long_gap"] += 1
-        elif length < HOLD_LAST_FRAME_MAX_SEC - GEOMETRY_EPS:
+            if after is not None and abs(length - GAP_PROBE_SEC) < LIMIT_BAND_SEC:
+                counts["gap_above_limit"] += 1
+        elif length < HOLD_LIMIT_SEC - GEOMETRY_EPS:
             flash = rig.flash(truth.camera_id, before.lead, before.clip.source_end)
             if expect_flash(truth, flash, shown, "hold", label):
                 counts["hold"] += 1
+                if abs(length - HOLD_PROBE_SEC) < LIMIT_BAND_SEC:
+                    counts["hold_below_limit"] += 1
 
 
 def check_seam(
@@ -513,6 +553,23 @@ def check_seam(
     counts["seam"] += 1
 
 
+def check_seam_flag(
+    rig: Rig,
+    st: SessionTimeline,
+    truth: CameraTruth,
+    before: Piece,
+    after: Piece,
+    counts: Counter[str],
+) -> None:
+    at = after.clip.timeline_start
+    if covering(rig, truth.track_id, at) != 1:
+        return
+    shown = st.camera_frame_at(truth.camera_id, at)
+    if isinstance(shown, CameraFrame):
+        assert shown.seam == (not continuous(before, after)), (truth.camera_id, at, shown)
+        counts["seam_flag"] += 1
+
+
 def check_lane(rig: Rig, st: SessionTimeline, track_id: str, counts: Counter[str]) -> None:
     pieces = lane_pieces(rig, track_id)
     for truth in cameras_on(rig, track_id):
@@ -522,6 +579,8 @@ def check_lane(rig: Rig, st: SessionTimeline, track_id: str, counts: Counter[str
             assert st.camera_frame_at(truth.camera_id, t) == Hole(truth.camera_id, "no_lead_clip")
         for before, after in zip(pieces, [*pieces[1:], None], strict=True):
             check_hole(rig, st, truth, before, after, counts)
+            if after is not None:
+                check_seam_flag(rig, st, truth, before, after, counts)
             if after is not None and not continuous(before, after):
                 check_seam(rig, st, truth, after, counts)
 
@@ -556,13 +615,17 @@ def check_piece_rate(
         return
     if a.media_id != b.media_id:
         return
-    lead1, lead2 = t1 - piece.shift_start, t2 - piece.shift_start
+    source1, source2 = clip.timeline_to_source(t1), clip.timeline_to_source(t2)
+    assert source1 is not None
+    assert source2 is not None
+    lead1, lead2 = source1, source2
     if any(lead1 < at <= lead2 for at, _ in truth.steps):
         return
     drift = 1.0 + truth.drift
     assert abs((b.pts_sec - a.pts_sec) - (lead2 - lead1) * drift) < 1e-6, (truth.camera_id, a, b)
     spans = st.camera_spans(truth.camera_id, t1, t2)
-    assert all(abs(s.scale - drift) < 1e-9 for s in spans if isinstance(s, CameraSpan))
+    expected_scale = drift / clip.time_scale
+    assert all(abs(s.scale - expected_scale) < 1e-9 for s in spans if isinstance(s, CameraSpan))
     counts["constant_shift"] += 1
 
 
@@ -584,8 +647,10 @@ def run_sequence(seed: int, ops: list[Op]) -> Counter[str]:
     rig = Rig(seed)
     project = rig.project
     pair: tuple[dict, dict] | None = None
+    counts: Counter[str] = Counter()
     for serial, op in enumerate(ops):
         before = program_shots(project)
+        overlays_before = overlay_spans(project)
         duration_before = project.timeline.duration_sec or 0.0
         if op.kind == "hop":
             applied = Applied()
@@ -601,8 +666,9 @@ def run_sequence(seed: int, ops: list[Op]) -> Counter[str]:
                 applied = Applied(refused=True)
             if snapshot is not None:
                 pair = (snapshot, snapshot_editable_state(project))
-        assert_program_after(before, duration_before, project, op, applied)
-    return check_final(rig, random.Random(seed))
+        assert_program_after(before, overlays_before, duration_before, project, op, applied, counts)
+    counts.update(check_final(rig, random.Random(seed)))
+    return counts
 
 
 def shrink(seed: int, ops: list[Op]) -> list[Op]:
@@ -621,7 +687,10 @@ def run_checked(seed: int) -> Counter[str]:
     except AssertionError as err:
         minimal = shrink(seed, ops)
         listing = "; ".join(str(op) for op in minimal)
-        raise AssertionError(f"seed {seed}: {err}\nops ({len(minimal)}): {listing}") from err
+        rerun = f"PODCAST_VIDEO_PROPERTY_SEED={seed} pytest --no-cov tests/test_video_property.py"
+        raise AssertionError(
+            f"seed {seed}: {err}\nops ({len(minimal)}): {listing}\nrerun: {rerun}"
+        ) from err
 
 
 def run_seeds(seeds: range) -> Counter[str]:
@@ -632,6 +701,8 @@ def run_seeds(seeds: range) -> Counter[str]:
 
 
 def assert_floors(total: Counter[str], seeds: int) -> None:
+    if ONLY_SEED is not None:
+        return
     short = {
         k: (total[k], ceil(f * seeds))
         for k, f in FLOORS_PER_SEQUENCE.items()
@@ -641,6 +712,8 @@ def assert_floors(total: Counter[str], seeds: int) -> None:
 
 
 def chunks(count: int, size: int) -> list[range]:
+    if ONLY_SEED is not None:
+        return [range(int(ONLY_SEED), int(ONLY_SEED) + 1)]
     return [range(lo, min(lo + size, count)) for lo in range(0, count, size)]
 
 
@@ -672,3 +745,20 @@ def test_the_rig_is_deterministic_per_seed() -> None:
     assert rig_state(11) == rig_state(11)
     assert rig_state(11) != rig_state(12)
     assert Rig(11).project.timeline.program != Program()
+
+
+def test_replace_remaps_overlays_like_the_oracle() -> None:
+    cases = 0
+    for seed in range(60):
+        rig = Rig(seed)
+        rng = random.Random(seed)
+        for _ in range(4):
+            before = overlay_spans(rig.project)
+            lo = round(rng.uniform(0.0, rig.total), 3)
+            hi = round(lo + rng.uniform(0.2, 12.0), 3)
+            new = round(rng.uniform(0.1, 15.0), 3)
+            remap_project_program_for_replace(rig.project, lo, hi, new)
+            expected = remapped(before, partial(after_replace, lo=lo, hi=hi, new=new))
+            assert_spans(overlay_spans(rig.project), expected, (seed, lo, hi, new))
+            cases += len(expected)
+    assert cases > 200
