@@ -322,6 +322,15 @@ def test_output_frame_starting_a_float_ulp_before_a_piece_shows_that_piece() -> 
     assert shown.pts_sec == pytest.approx(16.0, abs=1e-6)
 
 
+def test_output_frame_starting_a_float_ulp_before_a_seam_shows_the_picture_after_it() -> None:
+    seam = math.nextafter(10.0, 11.0)
+    clips = [lane_clip("a", 0.0, 0.0, seam), lane_clip("b", seam, 14.0, 30.0)]
+    timeline = SessionTimeline(lane_project(clips))
+    shown = timeline.frame_for_output(CAMERA_ID, 300, 30)
+    assert isinstance(shown, CameraFrame)
+    assert shown.pts_sec == pytest.approx(16.0, abs=1e-6)
+
+
 def test_unsynced_media_never_answers_with_a_frame() -> None:
     low = lane_project(
         [lane_clip("c1", 0.0, 0.0, 20.0)], cameras=one_camera(sync_to("cam0-m0", confidence=2.9))
