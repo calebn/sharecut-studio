@@ -31,6 +31,7 @@ from podcast_mcp.services.media.storage_profiles import ByoProfileStore
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.datetime_utils import now_iso
+from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.object_store import ObjectHead, ObjectStoreClient
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
@@ -328,7 +329,7 @@ class _Run:
         if original.abs_path is None:
             return self.fail(base, "storage_sync_source_outside_workspace")
         try:
-            before = original.abs_path.stat()
+            before = file_stamp(original.abs_path).content
             sha256, size = _sha256_of(original.abs_path)
         except OSError:
             return self.fail(base, "storage_sync_source_missing")
@@ -360,10 +361,10 @@ class _Run:
         if not _matches(head, size, sha256):
             return self.fail(entry, "storage_sync_remote_mismatch")
         try:
-            after = original.abs_path.stat()
+            after = file_stamp(original.abs_path).content
         except OSError:
             return self.fail(entry, "storage_sync_source_changed")
-        if (after.st_size, after.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
+        if after != before:
             return self.fail(entry, "storage_sync_source_changed")
         self.record(
             replace(entry, state=SyncState.STORED, error=None, verified_at=now_iso()), action
