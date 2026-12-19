@@ -1,5 +1,6 @@
 import { type ComponentProps, useId } from "react";
 import { useLongPress } from "../hooks/useLongPress";
+import { useDawStore } from "../state/dawStore";
 import { type CoachHint, CoachTip } from "./CoachTip";
 import { VerbButton } from "./VerbButton";
 import { hintOf, verbOf } from "./verbDisplay";
@@ -34,7 +35,13 @@ export function HistoryVerbButton({
           : title
             ? { title }
             : {})}
-        onClick={unavailable ? undefined : onClick}
+        onClick={
+          unavailable
+            ? note
+              ? () => useDawStore.getState().announceStatus(note)
+              : undefined
+            : onClick
+        }
       />
       {note ? (
         <span id={noteId} className="sr-only">
