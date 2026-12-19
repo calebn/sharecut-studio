@@ -4,12 +4,12 @@ import pytest
 
 from podcast_mcp.edits.glossary_learn import (
     COMMON_ENGLISH_WORDS,
-    GLOSSARY_TEXT_MAX_CHARS,
     LEARNED_LIST_LIMIT,
     judge,
     learned_id,
 )
 from podcast_mcp.project.transcript_context import (
+    GLOSSARY_TEXT_MAX_CHARS,
     LearnedReplacement,
     ReplacementRule,
     TranscriptContext,

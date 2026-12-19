@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from podcast_mcp.project.transcript_context import (
+    GLOSSARY_TEXT_MAX_CHARS,
     VOCABULARY_MAX_ENTRY_CHARS,
     TranscriptContext,
     clashes,
@@ -32,7 +33,6 @@ MAX_SPAN_TOKENS = 4
 MIN_LETTERS_ENGLISH = 3
 MIN_LETTERS_OTHER = 4
 MIN_CHARS_CJK = 2
-GLOSSARY_TEXT_MAX_CHARS = 200
 
 COMMON_ENGLISH_WORDS = frozenset(
     {
