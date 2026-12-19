@@ -10,7 +10,7 @@ from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
 from podcast_mcp.mcp.tools.video import video_program_tool
-from podcast_mcp.models import EpisodeProject, load_project, save_project
+from podcast_mcp.models import EpisodeProject, TimelineComment, load_project, save_project
 from podcast_mcp.util.coded_error import CodedError, CodedValueError
 
 runner = CliRunner()
@@ -190,7 +190,18 @@ def test_cli_json_equals_the_mcp_reply_and_lines_are_one_line(tmp_path: Path) ->
 def test_cli_unpin_says_which_shots_are_still_locked(tmp_path: Path) -> None:
     path = _manual(tmp_path)
     _mcp(path, "angle", shot_id="shot-0002", cam="camA")
-    _mcp(path, "review", shot_ids=["shot-0002"])
+    project = load_project(path)
+    project.review.comments.append(
+        TimelineComment(
+            id="c-1",
+            body="note",
+            author="host",
+            created_at="2026-12-01T00:00:00Z",
+            timeline_start=7.0,
+            timeline_end=8.0,
+        )
+    )
+    save_project(project)
     out = _cli("unpin", "--project", str(path), "--shot", "shot-0002")
     assert out.splitlines()[-1] == "still locked: shot-0002"
 
