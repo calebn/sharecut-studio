@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { first, at as indexAt } from "../../test/at";
+import { LearnedWords } from "./LearnedWords";
 import { PrepareView, type PrepareViewProps } from "./PrepareView";
 import { prepareAnnouncement } from "./prepareAnnouncement";
 import {
@@ -612,6 +613,69 @@ describe("PrepareView live region", () => {
     ).toBe("You fixed words by hand. Keep my fixes or replace them.");
     expect(prepareAnnouncement({ phase: "waiting", handoffLabel: "x" })).toBe(
       "Processing starts when the other job finishes.",
+    );
+  });
+});
+
+const WORDS = [1, 2].map((n) => ({
+  id: `w${n}`,
+  match: `heard ${n}`,
+  replace: `Fixed ${n}`,
+  match_type: "word" as const,
+  scope: "episode" as const,
+  added_at: `2026-01-0${n}T00:00:00Z`,
+  active: true,
+}));
+
+const learned = (rows: readonly (typeof WORDS)[number][]) => (
+  <LearnedWords
+    state={{ status: "ready", rows, limit: 200 }}
+    onRemove={vi.fn()}
+    onRetry={vi.fn()}
+  />
+);
+
+describe("PrepareView word list", () => {
+  it("places the word list between Names and terms and Cleanup", () => {
+    render(<PrepareView {...props({ ...DONE, learned: learned(WORDS) })} />);
+    const help = screen.getByRole("region", { name: "Help the transcriber" });
+    const headings = within(help)
+      .getAllByRole("heading")
+      .map((one) => one.textContent);
+    expect(headings).toEqual(["Help the transcriber", "Word list", "Cleanup"]);
+    expect(within(help).getByRole("group", { name: "Word list" })).toBeTruthy();
+  });
+
+  it("leaves Help the transcriber alone when no word list is given", () => {
+    render(<PrepareView {...props(DONE)} />);
+    expect(screen.queryByRole("heading", { name: "Word list" })).toBeNull();
+  });
+
+  it("moves focus to the first Remove when a focused row goes away elsewhere", () => {
+    const { rerender } = render(
+      <PrepareView {...props({ ...DONE, learned: learned(WORDS) })} />,
+    );
+    screen.getByRole("button", { name: /Remove “heard 2/ }).focus();
+    rerender(
+      <PrepareView
+        {...props({ ...DONE, learned: learned(WORDS.slice(0, 1)) })}
+      />,
+    );
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /Remove “heard 1/ }),
+    );
+  });
+
+  it("moves focus to the title when the last focused row goes away", () => {
+    const { rerender } = render(
+      <PrepareView
+        {...props({ ...DONE, learned: learned(WORDS.slice(0, 1)) })}
+      />,
+    );
+    screen.getByRole("button", { name: /Remove “heard 1/ }).focus();
+    rerender(<PrepareView {...props({ ...DONE, learned: learned([]) })} />);
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Word list" }),
     );
   });
 });

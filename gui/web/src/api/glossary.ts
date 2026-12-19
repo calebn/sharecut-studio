@@ -1,5 +1,6 @@
 import type {
   GlossaryAddResponse,
+  GlossaryListResponse,
   GlossaryRemoveResponse,
   GlossarySuggestionResponse,
 } from "../types/api.generated";
@@ -67,4 +68,19 @@ export async function removeGlossaryEntry(
     { method: "DELETE" },
   );
   return response.json() as Promise<GlossaryRemoveResponse>;
+}
+
+export async function listGlossaryEntries(
+  projectPath: string,
+  signal?: AbortSignal,
+): Promise<GlossaryListResponse> {
+  requireHost(projectPath);
+  const response = await apiFetch(
+    projectPath,
+    {
+      host: `/api/transcript/glossary?path=${encodeURIComponent(projectPath)}`,
+    },
+    { signal },
+  );
+  return response.json() as Promise<GlossaryListResponse>;
 }

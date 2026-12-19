@@ -4,6 +4,14 @@ import { SRC_ROOT, srcRelative, walkTsFiles } from "../test/sourceFiles";
 import { isStoryOrTestFile } from "../test/storyGovernance";
 import { TOAST_COPY, toastCopy } from "./toastCatalog";
 
+describe("wordList.removeBusy", () => {
+  it("names the word and says the episode is busy", () => {
+    expect(toastCopy("wordList.removeBusy", "Wazzu")).toBe(
+      "Couldn't remove “Wazzu” yet: the episode is busy.",
+    );
+  });
+});
+
 describe("range.kept", () => {
   const kept = (
     verb: "cut" | "mute",

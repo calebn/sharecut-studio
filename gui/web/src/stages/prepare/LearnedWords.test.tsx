@@ -1,0 +1,246 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import type { GlossaryListEntryResponse } from "../../types/api.generated";
+import { LearnedWords } from "./LearnedWords";
+import type { WordListState } from "./useWordList";
+
+const row = (
+  n: number,
+  over: Partial<GlossaryListEntryResponse> = {},
+): GlossaryListEntryResponse => ({
+  id: `id-${n}`,
+  match: `heard ${n}`,
+  replace: `Fixed ${n}`,
+  match_type: "word",
+  scope: "episode",
+  added_at: `2026-01-${String(30 - n).padStart(2, "0")}T00:00:00Z`,
+  active: true,
+  ...over,
+});
+
+const rowsOf = (count: number) =>
+  Array.from({ length: count }, (_, at) => row(at + 1));
+
+const ready = (rows: readonly GlossaryListEntryResponse[], limit = 200) =>
+  ({ status: "ready", rows, limit }) satisfies WordListState;
+
+function setup(state: WordListState) {
+  const onRemove = vi.fn();
+  const onRetry = vi.fn();
+  const view = render(
+    <LearnedWords state={state} onRemove={onRemove} onRetry={onRetry} />,
+  );
+  return { onRemove, onRetry, view };
+}
+
+const items = () => screen.queryAllByRole("listitem");
+
+describe("LearnedWords copy and states", () => {
+  it("shows the title and the line while loading, with no list", () => {
+    setup({ status: "loading", rows: [], limit: 200 });
+    expect(
+      screen.getByRole("heading", { level: 3, name: "Word list" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Applied the next time the transcript is cleaned up. Words already in it stay as they are.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("list")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("names the group by its title and describes it by the line", () => {
+    setup(ready([row(1)]));
+    const group = screen.getByRole("group", { name: "Word list" });
+    expect(group.getAttribute("aria-describedby")).not.toBeNull();
+    expect(group.hasAttribute("data-word-list")).toBe(true);
+    expect(screen.getByRole("heading", { name: "Word list" }).tabIndex).toBe(
+      -1,
+    );
+  });
+
+  it("says where words come from when there are none", () => {
+    setup(ready([]));
+    expect(
+      screen.getByText(
+        "No words yet. When you fix a misheard word in Edit or Review, choose Add to word list to keep its spelling for this episode.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByRole("list")).toBeNull();
+  });
+
+  it("says the list is full at the limit the server gave", () => {
+    setup(ready(rowsOf(3), 3));
+    expect(
+      screen.getByText(
+        "The word list is full (3 words). Remove one to add another.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("says the load failed and calls retry from a uniquely named button", async () => {
+    const { onRetry } = setup({ status: "failed", rows: [], limit: 200 });
+    expect(screen.getByText("Couldn't load the word list.")).toBeTruthy();
+    const button = screen.getByRole("button", {
+      name: "Try again to load the word list",
+    });
+    expect(button.textContent).toBe("Try again");
+    await userEvent.click(button);
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads a row as heard, becomes, corrected", () => {
+    setup(ready([row(1, { match: "wazoo", replace: "Wazzu" })]));
+    const item = items()[0] as HTMLElement;
+    expect(item.textContent).toContain("wazoo");
+    expect(item.textContent).toContain("becomes");
+    expect(item.textContent).toContain("Wazzu");
+    expect(item.getAttribute("data-active")).toBe("true");
+    expect(within(item).queryByText(/Not used/)).toBeNull();
+  });
+
+  it("marks a row the cleanup cannot use in words and keeps it removable", async () => {
+    const { onRemove } = setup(ready([row(1, { active: false })]));
+    const item = items()[0] as HTMLElement;
+    expect(item.getAttribute("data-active")).toBe("false");
+    expect(
+      within(item).getByText(
+        "Not used. Another spelling for these words takes priority.",
+      ),
+    ).toBeTruthy();
+    await userEvent.click(within(item).getByRole("button"));
+    expect(onRemove).toHaveBeenCalledTimes(1);
+  });
+
+  it("uses only plain words for the person", () => {
+    const { view } = setup(ready([row(1, { active: false })]));
+    const names = [...view.container.querySelectorAll("[aria-label],[title]")]
+      .map(
+        (one) =>
+          `${one.getAttribute("aria-label")} ${one.getAttribute("title")}`,
+      )
+      .join(" ");
+    expect(`${view.container.textContent} ${names}`).not.toMatch(
+      /learned|glossary|rule|toast|custom dictionary/i,
+    );
+  });
+});
+
+describe("LearnedWords rows and the Show all toggle", () => {
+  it("names each Remove with both sides and gives every name once", () => {
+    setup(ready(rowsOf(3)));
+    const buttons = screen.getAllByRole("button");
+    const names = buttons.map((one) => one.getAttribute("aria-label"));
+    expect(names[0]).toBe("Remove “heard 1 → Fixed 1” from the word list");
+    expect(new Set(names).size).toBe(names.length);
+    expect(buttons[0]?.getAttribute("title")).toBe("Remove from word list");
+  });
+
+  it("is a list for assistive technology", () => {
+    setup(ready(rowsOf(2)));
+    expect(screen.getByRole("list").getAttribute("role")).toBe("list");
+  });
+
+  it.each([1, 5, 6])("shows all %i rows and no toggle", (count) => {
+    setup(ready(rowsOf(count)));
+    expect(items()).toHaveLength(count);
+    expect(screen.queryByRole("button", { name: /Show/ })).toBeNull();
+  });
+
+  it.each([7, 12])("shows the 5 newest of %i with a toggle", (count) => {
+    setup(ready(rowsOf(count)));
+    expect(items()).toHaveLength(5);
+    expect(items()[4]?.getAttribute("data-word-id")).toBe("id-5");
+    expect(
+      screen.getByRole("button", { name: `Show all ${count} words` }),
+    ).toBeTruthy();
+  });
+
+  it("expands in place and collapses again, keeping focus on the toggle", async () => {
+    setup(ready(rowsOf(7)));
+    const toggle = screen.getByRole("button", { name: "Show all 7 words" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.getAttribute("aria-controls")).toBe(
+      screen.getByRole("list").id,
+    );
+    await userEvent.click(toggle);
+    expect(items()).toHaveLength(7);
+    const fewer = screen.getByRole("button", { name: "Show fewer words" });
+    expect(fewer.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(fewer);
+    await userEvent.click(fewer);
+    expect(items()).toHaveLength(5);
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Show all 7 words" }),
+    );
+  });
+});
+
+describe("LearnedWords focus after Remove", () => {
+  const removeAt = async (view: ReturnType<typeof setup>, id: string) => {
+    const item = view.view.container.querySelector(`[data-word-id="${id}"]`);
+    await userEvent.click(within(item as HTMLElement).getByRole("button"));
+  };
+  const without = (rows: GlossaryListEntryResponse[], id: string) =>
+    rows.filter((one) => one.id !== id);
+  const rerender = (view: ReturnType<typeof setup>, state: WordListState) =>
+    view.view.rerender(
+      <LearnedWords
+        state={state}
+        onRemove={view.onRemove}
+        onRetry={view.onRetry}
+      />,
+    );
+
+  it("moves to the next row's Remove", async () => {
+    const rows = rowsOf(3);
+    const view = setup(ready(rows));
+    await removeAt(view, "id-2");
+    rerender(view, ready(without(rows, "id-2")));
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /Remove “heard 3/ }),
+    );
+  });
+
+  it("moves to the previous row's Remove when the last row goes", async () => {
+    const rows = rowsOf(3);
+    const view = setup(ready(rows));
+    await removeAt(view, "id-3");
+    rerender(view, ready(without(rows, "id-3")));
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /Remove “heard 2/ }),
+    );
+  });
+
+  it("moves to the title when the only row goes", async () => {
+    const rows = rowsOf(1);
+    const view = setup(ready(rows));
+    await removeAt(view, "id-1");
+    rerender(view, ready([]));
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Word list" }),
+    );
+  });
+
+  it("does not move focus when the row comes back", async () => {
+    const rows = rowsOf(3);
+    const view = setup(ready(rows));
+    await removeAt(view, "id-2");
+    rerender(view, ready(without(rows, "id-2")));
+    const elsewhere = screen.getByRole("button", { name: /Remove “heard 1/ });
+    elsewhere.focus();
+    rerender(view, ready(rows));
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it("does not take focus when a refetch drops a row nobody removed here", () => {
+    const rows = rowsOf(3);
+    const view = setup(ready(rows));
+    const button = screen.getByRole("button", { name: /Remove “heard 3/ });
+    button.focus();
+    rerender(view, ready(without(rows, "id-2")));
+    expect(document.activeElement).toBe(button);
+  });
+});
