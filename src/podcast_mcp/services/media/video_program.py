@@ -2,7 +2,7 @@
 
 Orchestrates ``engines.video_director`` over an ``EpisodeProject`` workspace.
 Every mutation routes through ``services.document_sync.submit_system_mutation``
-(atomic, invariant-checked, undoable). Audio-only projects fail with ``no_video``.
+(atomic, invariant-checked, undoable). Audio-only projects fail with ``project_has_no_video``.
 """
 
 from __future__ import annotations
@@ -273,6 +273,7 @@ def apply_program_mode(project: EpisodeProject, mode: ProgramMode) -> ProgramEdi
 def apply_director_params(
     project: EpisodeProject, changes: Mapping[str, float]
 ) -> ProgramEditOutcome:
+    _require_video(project)
     if not changes:
         raise _refuse("name at least one director setting to change", code="director_params_empty")
     program = project.timeline.program
@@ -329,7 +330,6 @@ def set_director_params(
     ws: ProjectWorkspace, *, params: DirectorParamsUpdate | Mapping[str, Any]
 ) -> ProgramMutationResult:
     """Update one or more stored ``Director`` switch thresholds atomically."""
-    _require_video(ws.project)
     updates = _parse_params(params)
 
     def apply(project: EpisodeProject) -> tuple[str, ...]:
