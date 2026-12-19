@@ -273,6 +273,8 @@ enforced-by:
 - tests/test_video_plan.py::test_a_frame_whose_middle_is_exactly_on_the_seam_belongs_to_the_later_piece
 - tests/test_video_plan.py::test_the_plan_ends_within_one_output_frame_of_the_audio
 - tests/test_video_plan.py::test_a_chunk_edge_next_to_a_shot_edge_makes_no_sliver
+- tests/test_video_plan.py::test_a_seam_within_a_float_step_of_a_frame_start_switches_on_that_frame
+- tests/test_video_property.py::test_random_edits_keep_the_picture_on_the_flash_frame
 - tests/test_video_plan.py::test_reused_pieces_match_a_clean_full_render_frame_by_frame
 - docs-sync: decision-video
 -->

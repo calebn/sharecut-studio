@@ -95,9 +95,9 @@ def _edges(lanes: Iterable[Sequence[CameraSpan | HoleSpan]]) -> tuple[set[float]
 
 
 def _source(
-    lane: Sequence[CameraSpan | HoleSpan], camera_id: str, lo: float, mid: float, fps: Fraction
+    lane: Sequence[CameraSpan | HoleSpan], camera_id: str, lo: float, fps: Fraction
 ) -> Source | Slate:
-    span = next(s for s in lane if s.timeline_start <= mid < s.timeline_end)
+    span = next(s for s in lane if s.timeline_start <= lo < s.timeline_end)
     if isinstance(span, HoleSpan):
         return Slate(camera_id)
     step = Fraction(span.scale).limit_denominator(10**6) * TICK_HZ / fps
@@ -132,11 +132,10 @@ def _picture_pieces(
     inside = sorted(p for p in points if pic.start <= p <= pic.end)
     out = []
     for lo, hi in pairwise(inside):
-        mid = (lo + hi) / 2.0
         sources = tuple(
-            _source(lane, cam, lo, mid, fps) for lane, cam in zip(lanes, cameras, strict=True)
+            _source(lane, cam, lo, fps) for lane, cam in zip(lanes, cameras, strict=True)
         )
-        out.append((lo, hi, _shot_at(shots, mid), sources or (Slate(None),)))
+        out.append((lo, hi, _shot_at(shots, lo), sources or (Slate(None),)))
     return out
 
 

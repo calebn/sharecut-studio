@@ -6,7 +6,7 @@ from fractions import Fraction
 from random import Random
 
 import pytest
-from tests.video_fixtures import lane_clip, lane_project
+from tests.video_fixtures import lane_clip, lane_project, make_camera, media_file, sync_to
 from tests.video_plan_cases import (
     GOLDEN_CASES,
     OUTPUT_ID,
@@ -29,7 +29,7 @@ from podcast_mcp.engines.video_plan import (
     plan_document,
     sample_at,
 )
-from podcast_mcp.models import EpisodeProject, MediaStorage, Shot
+from podcast_mcp.models import Camera, Clip, EpisodeProject, MediaStorage, Shot, SourceRecording
 from podcast_mcp.models.episode import TimelineComment
 from podcast_mcp.models.video import FrameBox, Overlay, ProgramOutput
 from podcast_mcp.util.coded_error import CodedError
@@ -478,3 +478,45 @@ def test_a_chunk_edge_next_to_a_shot_edge_makes_no_sliver() -> None:
     after = build_render_plan(project, OUTPUT_ID)
     later = {p.key for p in before.pieces if p.t_in >= round(end * TICK_HZ)}
     assert later and later <= set(keys(after))
+
+
+def plan_at_30(
+    clips: list[Clip],
+    cameras: list[tuple[Camera, list[SourceRecording]]] | None = None,
+    end: float = 30.0,
+) -> RenderPlan:
+    shots = [Shot(id="s0", start=0.0, end=end, cam="cam0")]
+    project = lane_project(clips, cameras=cameras, shots=shots)
+    return build_render_plan(with_output(project, preset=None, fps=(30, 1)), OUTPUT_ID)
+
+
+def source_tick(plan: RenderPlan, frame: int) -> int | None:
+    return sample_at(plan, frame)["layers"][0].get("sourceTick")
+
+
+def test_a_clip_starting_one_float_step_after_a_frame_start_shows_on_that_frame() -> None:
+    edge = math.nextafter(10.0, 11.0)
+    plan = plan_at_30([lane_clip("a", 0.0, 0.0, 5.0), lane_clip("b", edge, 14.0, 30.0)])
+    assert source_tick(plan, 299) is None
+    assert source_tick(plan, 300) == 16 * TICK_HZ
+
+
+@pytest.mark.parametrize(
+    "seam",
+    [10.0, math.nextafter(10.0, 11.0), math.nextafter(10.0, 9.0), 10.0 - 5e-10, 10.0 + 5e-10],
+)
+def test_a_seam_within_a_float_step_of_a_frame_start_switches_on_that_frame(seam: float) -> None:
+    plan = plan_at_30([lane_clip("a", 0.0, 0.0, seam), lane_clip("b", seam, 14.0, 30.0)])
+    assert source_tick(plan, 299) == round((Fraction(299, 30) + 2) * TICK_HZ)
+    assert source_tick(plan, 300) == 16 * TICK_HZ
+
+
+def test_a_camera_edge_that_moves_a_float_step_with_the_query_start_still_plans() -> None:
+    row = sync_to("m0", offset_sec=-44.95, lip_offset_ms=-20.0)
+    cameras = [make_camera("cam0", [media_file("m0", row, duration=17.77)])]
+    plan = plan_at_30([lane_clip("c1", 0.0, 0.0, 200.0)], cameras, end=200.0)
+    assert [p.f0 for p in plan.pieces] == [0, 1349, 1882]
+    assert source_tick(plan, 1348) is None
+    assert source_tick(plan, 1349) == 0
+    assert source_tick(plan, 1881) is not None
+    assert source_tick(plan, 1882) is None
