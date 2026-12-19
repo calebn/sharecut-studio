@@ -14,6 +14,7 @@ from podcast_mcp.edits.chapter_rules import chapter_edit_refusal
 from podcast_mcp.edits.chapters import add_chapter, validate_chapter_inputs
 from podcast_mcp.edits.cut_labels import cut_label
 from podcast_mcp.edits.ducking import DuckingPlans, plan_ducking
+from podcast_mcp.edits.edit_author import current_queued_under
 from podcast_mcp.edits.edit_log_archive import archive_decision
 from podcast_mcp.edits.edit_reasons import (
     NL_CHAPTER_REASON,
@@ -142,6 +143,7 @@ def propose_chapter(
         timebase=EditTimebase.TIMELINE,
         reason=reason,
         author=author,
+        queued_under=current_queued_under(),
         review_required=True,
         applied=False,
         chapter_proposal=proposal,
@@ -261,6 +263,7 @@ def propose_ducking(
         timebase=EditTimebase.TIMELINE,
         reason=reason,
         author=author,
+        queued_under=current_queued_under(),
         review_required=True,
         applied=False,
         ducking_proposal=enriched,
@@ -325,6 +328,7 @@ def propose_envelope(
         timebase=EditTimebase.TIMELINE,
         reason=reason,
         author=author,
+        queued_under=current_queued_under(),
         review_required=True,
         applied=False,
         envelope_proposal=proposal,

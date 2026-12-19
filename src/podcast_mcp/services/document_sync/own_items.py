@@ -3,15 +3,24 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from podcast_mcp.models import EditDecision, EpisodeProject
+from podcast_mcp.models import EditDecision
 from podcast_mcp.models.actor import DEFAULT_AGENT_SLUG, HTTP_AGENT_SLUG, agent_slug_of
 from podcast_mcp.models.agent_policy import Verdict
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document_sync.policy import Gate, refuse_not_own
+from podcast_mcp.util.coded_error import CodedValueError
 
 UNNAMED_AGENT_SLUGS = frozenset({DEFAULT_AGENT_SLUG, HTTP_AGENT_SLUG})
 OWN_CHECKED_COMMANDS = frozenset(
-    {"UpdatePendingEdit", "RejectEdits", "UpdateComment", "DeleteComment"}
+    {
+        "UpdatePendingEdit",
+        "RejectEdits",
+        "UpdateComment",
+        "DeleteComment",
+        "RestoreAppliedEdit",
+        "RenameSnapshot",
+        "DeleteSnapshot",
+    }
 )
 OWN_STEP_COMMANDS = frozenset({"UndoHistory", "RedoHistory"})
 AGENT_RANGE_REASON = "agent:range"
@@ -24,9 +33,22 @@ def _ids(payload: Mapping[str, Any], key: str) -> set[str]:
     return set() if raw is None else {str(raw)}
 
 
+def _snapshot_authors(payload: Mapping[str, Any], ws: ProjectWorkspace) -> list[str | None]:
+    try:
+        return [ws.history().find_snapshot(ws.project, str(payload.get("snapshot_id"))).author]
+    except CodedValueError:
+        return []
+
+
 def target_authors(
-    command_type: str, payload: Mapping[str, Any], project: EpisodeProject
+    command_type: str, payload: Mapping[str, Any], ws: ProjectWorkspace
 ) -> Iterable[str | None]:
+    project = ws.project
+    if command_type == "RestoreAppliedEdit":
+        wanted = _ids(payload, "ids")
+        return [r.applied_by for r in project.editorial.edit_log if r.id in wanted]
+    if command_type in {"RenameSnapshot", "DeleteSnapshot"}:
+        return _snapshot_authors(payload, ws)
     if command_type in {"UpdatePendingEdit", "RejectEdits", "ApproveEdits"}:
         wanted = _ids(payload, "id") | _ids(payload, "ids")
         return [e.author for e in project.edit_decisions if e.id in wanted]
@@ -43,6 +65,7 @@ def _plain_own_item(item: EditDecision) -> bool:
         item.command_proposal is None
         and item.exact_range is None
         and item.reason != AGENT_RANGE_REASON
+        and item.queued_under == "off"
     )
 
 
@@ -66,7 +89,7 @@ def authorize_own_targets(
             refuse_not_own(gate)
         return
     project = ws.project
-    if any(author != mine for author in target_authors(command_type, payload, project)):
+    if any(author != mine for author in target_authors(command_type, payload, ws)):
         refuse_not_own(gate)
     if command_type == "ApproveEdits" and not all(
         _plain_own_item(e) for e in project.edit_decisions if e.id in _ids(payload, "ids")

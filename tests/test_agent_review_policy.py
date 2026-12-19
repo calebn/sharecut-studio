@@ -567,6 +567,8 @@ def test_guests_see_an_applied_agent_cut_with_a_generic_reason_and_nothing_pendi
     assert applied in str(view["applied_edits"]) or ids
     reasons = {str(r.get("reason")) for r in view["applied_edits"]["records"]}
     assert not any(r.startswith("agent:") for r in reasons)
+    assert all("applied_by" not in r for r in view["applied_edits"]["records"])
+    assert "agent:" not in str(view["applied_edits"])
     assert pending not in str(view["pending_edits"])
     assert view["history"]["entries"] == []
     assert "agent_review" not in view["meta"]
@@ -596,9 +598,18 @@ def test_describe_columns_equal_the_table() -> None:
     assert isinstance(COMMANDS["ApproveEdits"].agent_off, AllowOwn)
 
 
-def test_only_four_commands_carry_an_explicit_off_rule() -> None:
+def test_only_the_named_commands_carry_an_explicit_off_rule() -> None:
     explicit = sorted(t for t, s in COMMANDS.items() if s.agent_off is not None)
-    assert explicit == ["ApproveEdits", "RedoHistory", "UndoHistory", "UpdatePendingEdit"]
+    assert explicit == [
+        "ApproveEdits",
+        "DeleteSnapshot",
+        "EditSelectedRange",
+        "RedoHistory",
+        "RenameSnapshot",
+        "RestoreAppliedEdit",
+        "UndoHistory",
+        "UpdatePendingEdit",
+    ]
 
 
 def test_nothing_the_off_column_refuses_ever_applies(
@@ -613,3 +624,122 @@ def test_nothing_the_off_column_refuses_ever_applies(
     ):
         assert verdict("host_agent", command_type, agent_review="off") is Verdict.REFUSE
         assert _agent(svc, command_type) == "refused:actor_not_permitted"
+
+
+@pytest.mark.parametrize("intent", [None, "apply", "propose"])
+@pytest.mark.parametrize("actor", [NAMED_AGENT, HTTP_AGENT])
+def test_an_agent_range_stays_a_proposal_at_off_whatever_the_intent(
+    cell: Callable[[AgentReview], DocumentSyncService], actor: HostAgent, intent: Any
+) -> None:
+    assert verdict("host_agent", "EditSelectedRange", agent_review="off") is Verdict.PROPOSE
+    assert verdict("host_agent", "EditSelectedRange") is Verdict.PROPOSE
+    svc = cell("off")
+    log = len(svc.ws.project.editorial.edit_log)
+    before = {e.id for e in svc.ws.project.edit_decisions}
+    reply = svc.submit(agent_command(svc, "EditSelectedRange"), actor=actor, intent=intent)
+    assert reply["command"]["payload"]["result"]["proposed"] is True
+    project = load_project(svc.ws.path)
+    added = [e for e in project.edit_decisions if e.id not in before]
+    assert [e.reason for e in added] == ["agent:range"]
+    assert len(project.editorial.edit_log) == log
+
+
+def test_items_queued_at_required_stay_for_the_host_after_the_flip(
+    cell: Callable[[AgentReview], DocumentSyncService],
+) -> None:
+    svc = cell("required")
+    staged = _stage(svc)
+    _, (chapter,) = _through_tools(svc, "ProposeChapter")
+    clips = [c.model_dump() for c in svc.ws.project.clips]
+    chapters = list(svc.ws.project.editorial.chapters)
+    set_review(svc.ws.path, "off")
+    svc = DocumentSyncService.open(svc.ws.path)
+    for target in (staged, chapter.id):
+        assert _approve(svc, [target]) == "refused:actor_not_permitted", target
+    after = load_project(svc.ws.path)
+    assert {staged, chapter.id} <= {e.id for e in after.edit_decisions if not e.applied}
+    assert [c.model_dump() for c in after.clips] == clips
+    assert after.editorial.chapters == chapters
+
+
+def test_an_agent_approves_an_item_it_queued_at_off_and_not_an_unstamped_one(
+    cell: Callable[[AgentReview], DocumentSyncService],
+) -> None:
+    svc = cell("off")
+    mine = _stage(svc)
+    assert next(e for e in svc.ws.project.edit_decisions if e.id == mine).queued_under == "off"
+    unstamped = _plant(svc, id="unstamped", author=AGENT)
+    assert _approve(svc, [unstamped]) == "refused:actor_not_permitted"
+    assert _approve(svc, [mine]) == "ran"
+    assert unstamped in [e.id for e in load_project(svc.ws.path).edit_decisions]
+
+
+def _host_applied_cut(svc: DocumentSyncService, start: float = 6.0) -> str:
+    before = {e.id for e in svc.ws.project.edit_decisions}
+    host(svc, "StageTimeRangeCut", track_id="c", start=start, end=start + 0.4, review_required=True)
+    (item,) = [e for e in svc.ws.project.edit_decisions if e.id not in before]
+    host(svc, "ApproveEdits", ids=[item.id])
+    return svc.ws.project.editorial.edit_log[-1].id
+
+
+def test_an_agent_restores_only_edits_it_applied_at_off(
+    cell: Callable[[AgentReview], DocumentSyncService],
+) -> None:
+    assert verdict("host_agent", "RestoreAppliedEdit") is Verdict.HOLD
+    assert verdict("host_agent", "RestoreAppliedEdit", agent_review="off") is Verdict.ALLOW_OWN
+    svc = cell("off")
+    theirs = _host_applied_cut(svc)
+    assert svc.ws.project.editorial.edit_log[-1].applied_by == "host"
+    log = [r.id for r in svc.ws.project.editorial.edit_log]
+    assert _agent(svc, "RestoreAppliedEdit", ids=[theirs]) == "refused:actor_not_permitted"
+    assert [r.id for r in load_project(svc.ws.path).editorial.edit_log] == log
+    mine = _stage(svc, start=8.0)
+    assert _approve(svc, [mine]) == "ran"
+    record = load_project(svc.ws.path).editorial.edit_log[-1]
+    assert record.applied_by == AGENT
+    assert _agent(svc, "RestoreAppliedEdit", ids=[record.id]) == "ran"
+    assert record.id not in [r.id for r in load_project(svc.ws.path).editorial.edit_log]
+    assert load_project(svc.ws.path).history.entries[-1].author == AGENT
+
+
+def test_an_applied_edit_with_no_applied_by_is_never_the_agents_to_restore(
+    cell: Callable[[AgentReview], DocumentSyncService],
+) -> None:
+    svc = cell("off")
+    mine = _stage(svc, start=8.0)
+    assert _approve(svc, [mine]) == "ran"
+    svc.ws.project.editorial.edit_log[-1].applied_by = None
+    record_id = svc.ws.project.editorial.edit_log[-1].id
+    with write_grant(WriteGrantKind.DISPATCHER):
+        save_project(svc.ws.project)
+    svc = DocumentSyncService.open(svc.ws.path)
+    assert _agent(svc, "RestoreAppliedEdit", ids=[record_id]) == "refused:actor_not_permitted"
+
+
+def _snapshot_id(svc: DocumentSyncService, name: str) -> str:
+    saved = svc.ws.history().snapshot_named(svc.ws.project, name)
+    return saved.id
+
+
+def test_an_agent_deletes_or_renames_only_its_own_snapshot_at_off(
+    cell: Callable[[AgentReview], DocumentSyncService],
+) -> None:
+    for command_type in ("RenameSnapshot", "DeleteSnapshot"):
+        assert verdict("host_agent", command_type) is Verdict.HOLD
+        assert verdict("host_agent", command_type, agent_review="off") is Verdict.ALLOW_OWN
+    svc = cell("off")
+    host(svc, "SaveSnapshot", name="theirs")
+    theirs = _snapshot_id(svc, "theirs")
+    assert (
+        _agent(svc, "RenameSnapshot", snapshot_id=theirs, name="mine")
+        == "refused:actor_not_permitted"
+    )
+    assert _agent(svc, "DeleteSnapshot", snapshot_id=theirs) == "refused:actor_not_permitted"
+    assert _snapshot_id(svc, "theirs") == theirs
+    assert _agent(svc, "SaveSnapshot", name="agents") == "ran"
+    mine = _snapshot_id(svc, "agents")
+    assert _agent(svc, "RenameSnapshot", snapshot_id=mine, name="renamed") == "ran"
+    assert _snapshot_id(svc, "renamed") == mine
+    assert _agent(svc, "DeleteSnapshot", snapshot_id=mine) == "ran"
+    assert _agent(svc, "UndeleteSnapshot", snapshot_id=mine) == "ran"
+    assert _snapshot_id(svc, "renamed") == mine

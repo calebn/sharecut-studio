@@ -24,6 +24,7 @@ from podcast_mcp.models import comment_anchors as _ca
 from podcast_mcp.models.agent_policy import AgentReview
 from podcast_mcp.models.clip_presence import serialize_clip_presence
 from podcast_mcp.models.clip_timing import ClipTiming, VirtualPiece
+from podcast_mcp.models.comment_parts import CommentActionItem, CommentReply
 from podcast_mcp.models.deliver_skip import (
     DELIVER_SKIP_OUTPUTS as DELIVER_SKIP_OUTPUTS,
 )
@@ -790,6 +791,7 @@ class EditDecision(BaseModel):
     crossfade_ms: int = 10
     reason: str | None = None
     author: str | None = None
+    queued_under: AgentReview | None = None
     review_required: bool = False
     applied: bool = True
     cut_confidence: float | None = None
@@ -816,23 +818,6 @@ class EditDecision(BaseModel):
         lambda self, handler: serialize_edit_triage(self, handler)
     )
     _command_proposal_matches_type = model_validator(mode="after")(command_proposal_matches_type)
-
-
-class CommentActionItem(BaseModel):
-    id: str
-    text: str
-    done: bool = False
-    completed_at: str | None = None
-    completed_by: str | None = None
-
-
-class CommentReply(BaseModel):
-    """Flat reply under a timeline comment (v1; no nested parent_reply_id)."""
-
-    id: str
-    body: str
-    author: str
-    created_at: str
 
 
 class TimelineComment(BaseModel):
@@ -982,6 +967,7 @@ class AppliedEditRecord(BaseModel):
     timeline_start: float | None = None
     timeline_end: float | None = None
     reason: str | None = None
+    applied_by: str | None = None
     crossfade_ms: int | None = None
     boundary_mode: str | None = None
     cut_confidence: float | None = None

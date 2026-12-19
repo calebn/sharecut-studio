@@ -1183,7 +1183,7 @@ class DocumentSyncService:
                     command.role,
                     enabled=payload.get(OVERRIDE_FLAG) is True,
                 ),
-                authoring_edits(credit),
+                authoring_edits(credit, gate.queued_under),
             ):
                 return dict(apply_command(self.ws, command.type, payload))
         except STALE_TARGET_ERRORS as exc:
