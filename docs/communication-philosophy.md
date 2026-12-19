@@ -267,7 +267,10 @@ is the fix, enforced in copy review.
   pending-edit Suggested and A/B preview modes, the
   Inspector footer's play action (for a guest who hears the full mix only, or a share that cannot play audio; the
   note shows below the action, and not while the preview is only preparing) and a
-  boundary mark a viewer cannot edit (its reason shows on focus and on tap).
+  boundary mark a viewer cannot edit (its reason shows on focus and on tap),
+  and Undo and Redo in the header, Player and Inspector takeover (dimmed, no hover
+  highlight; the reason is a screen-reader-only description plus the tooltip, so
+  the dense transport does not shift, and while history is loading they have no reason).
   Native `disabled` stays for a short wait the control itself caused, such as
   a boundary edit saving; the footer's play action is the exception, which
   stays `aria-disabled` while its preview prepares (no note then, the busy
@@ -296,7 +299,7 @@ evidence:
 - #1326 owner decision https://github.com/calebn/sharecut-studio/issues/1326#issuecomment-6151053529, add visible Undo, Redo, Zoom out, and Zoom in to the desktop transport
 enforced-by:
 - gui/web/src/stage/edit/EditCorner.test.tsx::zooms through view.zoomIn and view.zoomOut
-- gui/web/src/stage/frame/StageFrame.test.tsx::disables Undo and Redo when the history has nothing to move
+- gui/web/src/stage/frame/StageFrame.test.tsx::keeps Undo and Redo focusable with their reason when the history has nothing to move
 -->
 
 Desktop keeps **Undo**, **Redo**, **Zoom out**, and **Zoom in** visible in the

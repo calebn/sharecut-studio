@@ -1,7 +1,49 @@
+import { type ComponentProps, useId } from "react";
 import { useLongPress } from "../hooks/useLongPress";
 import { type CoachHint, CoachTip } from "./CoachTip";
 import { VerbButton } from "./VerbButton";
 import { hintOf, verbOf } from "./verbDisplay";
+
+type HistoryVerbButtonProps = Omit<
+  ComponentProps<typeof VerbButton>,
+  "aria-disabled" | "aria-describedby"
+> & {
+  unavailable: boolean;
+  reason?: string | undefined;
+};
+
+export function HistoryVerbButton({
+  unavailable,
+  reason,
+  onClick,
+  title,
+  ...rest
+}: HistoryVerbButtonProps) {
+  const noteId = useId();
+  const note = unavailable ? reason : undefined;
+  return (
+    <>
+      <VerbButton
+        {...rest}
+        {...(unavailable ? { "aria-disabled": true } : {})}
+        {...(note ? { "aria-describedby": noteId } : {})}
+        {...(unavailable
+          ? note
+            ? { title: note }
+            : {}
+          : title
+            ? { title }
+            : {})}
+        onClick={unavailable ? undefined : onClick}
+      />
+      {note ? (
+        <span id={noteId} className="sr-only">
+          {note}
+        </span>
+      ) : null}
+    </>
+  );
+}
 
 export type HistoryButtonsProps = {
   loading?: boolean;
@@ -34,11 +76,10 @@ export function HistoryButtons({
   narrowRedo?: boolean;
 }) {
   const historyPress = useLongPress(() => onHistory?.());
-  const undoTitle = loading
-    ? undefined
-    : canUndo
-      ? undoStep && `Undo ${undoStep}${hintOf(verbOf("undo"))}`
-      : undoReason;
+  const undoTitle =
+    loading || !canUndo
+      ? undefined
+      : undoStep && `Undo ${undoStep}${hintOf(verbOf("undo"))}`;
   return (
     <span
       className={
@@ -63,18 +104,19 @@ export function HistoryButtons({
         onDismiss={undoHint?.onDismiss}
         onPress={undoHint?.onDismiss}
       >
-        <VerbButton
+        <HistoryVerbButton
           verb="undo"
-          disabled={loading || !canUndo}
+          unavailable={loading || !canUndo}
+          reason={loading ? undefined : undoReason}
           {...(undoTitle ? { title: undoTitle } : {})}
           onClick={onUndo}
         />
       </CoachTip>
-      <VerbButton
+      <HistoryVerbButton
         verb="redo"
         className={narrowRedo ? "sys-header-redo" : undefined}
-        disabled={loading || !canRedo}
-        {...(loading || canRedo ? {} : { title: redoReason })}
+        unavailable={loading || !canRedo}
+        reason={loading ? undefined : redoReason}
         onClick={onRedo}
       />
     </span>
