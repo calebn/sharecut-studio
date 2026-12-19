@@ -35,8 +35,9 @@ from podcast_mcp.services.collaboration import (
     has_capability,
     review_role_for_capabilities,
 )
-from podcast_mcp.services.document_sync.command_spec import CommandSpec
+from podcast_mcp.services.document_sync.command_spec import LOOSENED_AT_OFF, CommandSpec
 from podcast_mcp.services.document_sync.registry import COMMANDS
+from podcast_mcp.services.document_sync.reviewable import REVIEWABLE_BY_DEFAULT
 from podcast_mcp.util.coded_error import CodedValueError
 
 ACTOR_CLASSES: tuple[ActorClass, ...] = (
@@ -75,6 +76,13 @@ def _agent_verdict(spec: CommandSpec, agent_review: AgentReview) -> Verdict:
             return Verdict.ALLOW_OWN
         case Refuse():
             return Verdict.REFUSE
+
+
+def agent_reason_off(command_type: str, spec: CommandSpec) -> str | None:
+    loosened = isinstance(spec.agent, Hold | Propose) or command_type in REVIEWABLE_BY_DEFAULT
+    if spec.agent_off is None and loosened:
+        return LOOSENED_AT_OFF
+    return getattr(spec.agent_off or spec.agent, "reason", None)
 
 
 def _guest_verdict(capabilities: Collection[str], spec: CommandSpec) -> Verdict:

@@ -653,6 +653,14 @@ def test_describe_columns_equal_the_table() -> None:
     for command_type in ("ApproveEdits", "UpdatePendingEdit", "UndoHistory", "RedoHistory"):
         assert rows[command_type]["agent_outcome_off"] == Verdict.ALLOW_OWN.value
     assert isinstance(COMMANDS["ApproveEdits"].agent_off, AllowOwn)
+    assert rows["ApproveEdits"]["agent_reason_off"] == COMMANDS["ApproveEdits"].agent_off.reason
+    assert "own" in str(rows["ApproveEdits"]["agent_reason_off"])
+    assert rows["ProposeChapter"]["agent_reason_off"] == (
+        "applies at off; credited to the agent and undoable in History"
+    )
+    assert rows["RestoreHistory"]["agent_reason_off"] == rows["RestoreHistory"]["agent_reason"]
+    assert rows["RestoreHistory"]["agent_reason_off"]
+    assert rows["EditSelectedRange"]["agent_reason_off"] is None
 
 
 def test_only_the_named_commands_carry_an_explicit_off_rule() -> None:

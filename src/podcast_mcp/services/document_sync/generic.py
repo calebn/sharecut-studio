@@ -11,7 +11,7 @@ from typing import Any, cast
 
 from pydantic import BaseModel, ValidationError
 
-from podcast_mcp.services.document_sync.actor_policy import verdict
+from podcast_mcp.services.document_sync.actor_policy import agent_reason_off, verdict
 from podcast_mcp.services.document_sync.commands import DocumentCommandType
 from podcast_mcp.services.document_sync.host_submit import (
     host_command_result,
@@ -45,6 +45,7 @@ class CommandRow(BaseModel):
     agent_outcome: str
     agent_outcome_off: str
     agent_reason: str | None
+    agent_reason_off: str | None
 
 
 class CommandSchema(CommandRow):
@@ -76,6 +77,7 @@ def _row(command_type: str, spec: CommandSpec) -> CommandRow:
         agent_outcome=verdict("host_agent", command_type).value,
         agent_outcome_off=verdict("host_agent", command_type, agent_review="off").value,
         agent_reason=getattr(spec.agent, "reason", None),
+        agent_reason_off=agent_reason_off(command_type, spec),
     )
 
 

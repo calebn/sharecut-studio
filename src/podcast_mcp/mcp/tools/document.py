@@ -21,7 +21,8 @@ def document_command_schema_tool(command_type: str | None = None) -> str:
     use), the least ``guest_role`` and any ``host_only_reason``. ``agent_outcome`` is what an
     assistant's call does by default (``hold``, ``propose``, ``allow``, ``allow_own`` or
     ``refuse``), ``agent_outcome_off`` what it does when the host lets assistants apply
-    directly, and ``agent_reason`` says why for ``allow``, ``allow_own`` and ``refuse``. With a
+    directly, and ``agent_reason`` and ``agent_reason_off`` say why for ``allow``, ``allow_own``
+    and ``refuse``. With a
     type it adds the ``payload_schema`` to build the ``payload`` from. Time fields follow the
     command's own payload: read each field's description before you send it. A baseline field
     (``SetEnvelope.expected_points``, ``SetClipFade.expected``, ``TrimClipEdge.expected_token``)
