@@ -831,3 +831,7 @@ def test_real_ffmpeg_pipeline_runner_step_reuse(
     assert calls == []
     assert sum(decoded_files.values()) == 0
     assert (run2.steps[-1].message or "").startswith(precorrect_reuse.REUSE_PREFIX)
+
+
+def test_algo_version_covers_glossary_edge_punctuation() -> None:
+    assert precorrect_reuse.ALGO_VERSION == 3

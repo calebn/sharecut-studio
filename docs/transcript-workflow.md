@@ -570,6 +570,8 @@ garble_patterns:
 
 Show-specific names belong here, not in global `.agents/defaults/transcript_glossary.yaml`.
 
+Replacements keep the matched word's edge punctuation (`wazoo,` becomes `Wazzu,`), and `phrase` rules match across it (`new york,` hits `new york`).
+
 ## Agent gate (`require_transcript_refine`)
 
 After `precorrect_transcript`, the pipeline step **`require_transcript_refine`** blocks until status is **done** or **waived** and its fingerprint still matches the reviewed transcript text.
