@@ -160,6 +160,89 @@ export const Cut: Story = {
   },
 };
 
+const fixToast = (over: Partial<FeedbackToastState>) =>
+  toast({
+    undo: head,
+    message: "Text fixed: Wazzu",
+    action: { label: "Add to word list", run: () => undefined },
+    ...over,
+  });
+
+const offerPlay: Story["play"] = async ({ canvasElement }) => {
+  const body = within(canvasElement.ownerDocument.body);
+  await expect(await body.findByText("Text fixed: Wazzu")).toBeVisible();
+  const card = await body.findByRole("region", { name: "Status messages" });
+  const names = within(card)
+    .getAllByRole("button")
+    .map((button) => button.textContent);
+  await expect(names).toEqual(["Add to word list", "Undo", "Dismiss"]);
+};
+
+export const WordListOffer: Story = {
+  parameters: { episode: { state: { feedbackToast: fixToast({}) } } },
+  play: offerPlay,
+};
+
+export const WordListAdded: Story = {
+  parameters: {
+    episode: {
+      state: {
+        feedbackToast: toast({
+          message: "Added \u201cWazzu\u201d to this episode's word list",
+          reverse: {
+            run: async () => true,
+            done: "Removed \u201cWazzu\u201d from the word list",
+            undoAriaLabel: "Undo add to word list",
+          },
+        }),
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement.ownerDocument.body);
+    await expect(
+      await body.findByText(
+        "Added \u201cWazzu\u201d to this episode's word list",
+      ),
+    ).toBeVisible();
+    await expect(
+      await body.findByRole("button", { name: "Undo add to word list" }),
+    ).toBeVisible();
+  },
+};
+
+export const WordListStillListed: Story = {
+  parameters: {
+    episode: {
+      state: {
+        feedbackToast: toast({
+          message: "Undid the fix. \u201cWazzu\u201d stays in the word list",
+          action: { label: "Remove from word list", run: () => undefined },
+        }),
+      },
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await expect(
+      await within(canvasElement.ownerDocument.body).findByRole("button", {
+        name: "Remove from word list",
+      }),
+    ).toBeVisible();
+  },
+};
+
+export const WordListOfferPhone: Story = {
+  globals: { viewport: { value: "mobile360", isRotated: false } },
+  parameters: { episode: { state: { feedbackToast: fixToast({}) } } },
+  play: offerPlay,
+};
+
+export const WordListOfferPhone390: Story = {
+  globals: { viewport: { value: "mobile390", isRotated: false } },
+  parameters: { episode: { state: { feedbackToast: fixToast({}) } } },
+  play: offerPlay,
+};
+
 export const Failure: Story = {
   parameters: {
     episode: {

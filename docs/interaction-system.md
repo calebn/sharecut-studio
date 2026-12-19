@@ -347,7 +347,9 @@ There are three overlay primitives.
    to the innermost modal dialog, the share Undo appears above its scrim. The
    dialog includes the toast buttons after its panel in the Tab cycle.
    `commands/undoToast.test.ts` walks every catalog command flagged `mutates`
-   and fails on one with no proof.
+   and fails on one with no proof. A History undo may post a next-step toast
+   instead of a plain result (undoing a fix whose word was added to the word
+   list offers **Remove from word list**).
 3. **Status and error are two styles of one component.** An error names the
    failure and the next step. A status names what changed. They never share one
    look. `announceStatus` takes `tone: "error"`; the toast replaces an
