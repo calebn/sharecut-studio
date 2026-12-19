@@ -3,6 +3,7 @@ from __future__ import annotations
 import shutil
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -128,14 +129,20 @@ def test_a_commenter_retimes_only_its_own_pending_edit(flip_template: Path) -> N
     gate = open_gate(guest_actor(COMMENTER, "share:s1"), "UpdatePendingEdit", None)
     assert gate.verdict is Verdict.ALLOW_OWN
     project = _project_with(flip_template, "share:s1", "share:s2", None)
-    authorize_own_targets(gate, "UpdatePendingEdit", {"id": "e0"}, project)
+    authorize_own_targets(gate, "UpdatePendingEdit", {"id": "e0"}, SimpleNamespace(project=project))
     for other in ("e1", "e2"):
         with pytest.raises(PermissionError) as raised:
-            authorize_own_targets(gate, "UpdatePendingEdit", {"id": other}, project)
+            authorize_own_targets(
+                gate, "UpdatePendingEdit", {"id": other}, SimpleNamespace(project=project)
+            )
         assert raised.value.code == "share_capability_required"
     editor = open_gate(guest_actor(EDITOR), "UpdatePendingEdit", None)
-    authorize_own_targets(editor, "UpdatePendingEdit", {"id": "e2"}, project)
-    authorize_own_targets(HOST_GATE, "UpdatePendingEdit", {"id": "e2"}, project)
+    authorize_own_targets(
+        editor, "UpdatePendingEdit", {"id": "e2"}, SimpleNamespace(project=project)
+    )
+    authorize_own_targets(
+        HOST_GATE, "UpdatePendingEdit", {"id": "e2"}, SimpleNamespace(project=project)
+    )
 
 
 def test_the_gate_reads_the_actor_it_is_given_not_the_ambient_one() -> None:
@@ -307,7 +314,9 @@ def test_an_unnamed_agent_owns_nothing(actor: Any, command_type: str, flip_templ
     project = _project_with(flip_template, gate.edit_author)
     project.edit_decisions[0].id = "agent-edit"
     with pytest.raises(PermissionError) as raised:
-        authorize_own_targets(gate, command_type, OWN_ITEMS[command_type], project)
+        authorize_own_targets(
+            gate, command_type, OWN_ITEMS[command_type], SimpleNamespace(project=project)
+        )
     assert raised.value.code == "actor_not_permitted"
 
 

@@ -32,6 +32,8 @@ from podcast_mcp.services.document_sync.command_spec import (
     ALREADY_A_PROPOSAL,
     HOLD,
     HOST_DECIDES,
+    OWN_PENDING_ITEM,
+    OWN_PLAIN_ITEM,
     OWN_PROPOSAL,
     check_registry_complete,
     project_edit_surface_commands,
@@ -126,6 +128,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             mcp=named(GENERIC_MCP),
             cli=named("podcast edit approve"),
             agent=HOST_DECIDES,
+            agent_off=OWN_PLAIN_ITEM,
         ),
         "RejectEdits": CommandSpec(
             payload=p.RejectEditsPayload,
@@ -153,6 +156,7 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             mcp=named("update_pending_edit_tool", GENERIC_MCP),
             cli=named(GENERIC_CLI),
             agent=HOLD,
+            agent_off=OWN_PENDING_ITEM,
             commenter_own_only=True,
         ),
         "RestoreAppliedEdit": CommandSpec(

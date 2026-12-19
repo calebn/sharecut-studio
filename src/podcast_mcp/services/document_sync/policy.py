@@ -12,11 +12,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
+from typing import Any, NoReturn
 
 from podcast_mcp.edits.edit_reasons import GUEST_SUGGEST_REASON
 from podcast_mcp.models.actor import Guest, HostPerson, Intent, SubmitActor, author_of
-from podcast_mcp.models.agent_policy import ActorClass, Verdict
+from podcast_mcp.models.agent_policy import ActorClass, AgentReview, Verdict
 from podcast_mcp.services.document_sync.actor import actor_class, audit_author
 from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.capabilities import (
@@ -64,6 +64,7 @@ class Gate:
     intent: Intent | None
     edit_author: str | None
     audit_author: str | None
+    agent_review: AgentReview = "required"
 
     @property
     def guest(self) -> bool:
@@ -83,6 +84,7 @@ def open_gate(
     intent: Intent | None,
     *,
     share_checked_comment: bool = False,
+    agent_review: AgentReview = "required",
 ) -> Gate:
     if isinstance(actor, Guest):
         if share_checked_comment and command_type not in SHARE_CHECKED_COMMENT_TYPES:
@@ -99,7 +101,7 @@ def open_gate(
         row = actor_class(actor)
     else:
         row = actor_class(actor)
-        found = verdict(row, command_type)
+        found = verdict(row, command_type, agent_review=agent_review)
         if found is Verdict.REFUSE:
             raise CodedPermissionError(
                 f"{author_of(actor)} may not run document command: {command_type}",
@@ -111,6 +113,7 @@ def open_gate(
         intent,
         None if isinstance(actor, HostPerson) else author_of(actor),
         audit_author(actor),
+        agent_review,
     )
 
 
@@ -142,7 +145,7 @@ def must_skip_unsure_suggested(gate: Gate, requested: bool) -> bool:
     return requested or gate.guest
 
 
-def refuse_not_own(gate: Gate) -> None:
+def refuse_not_own(gate: Gate) -> NoReturn:
     raise CodedPermissionError(
         "Commenters may retime only their own suggestions"
         if gate.guest

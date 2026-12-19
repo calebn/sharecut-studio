@@ -38,7 +38,7 @@ from podcast_mcp.services.document import (
     HistoryListResult,
     HistoryService,
 )
-from podcast_mcp.services.document_sync import proposals
+from podcast_mcp.services.document_sync import gate_recheck, proposals
 from podcast_mcp.services.document_sync import service_results as sr
 from podcast_mcp.services.document_sync.actor import (
     audit_kind,
@@ -855,6 +855,7 @@ class DocumentSyncService:
         )
         return event, guest_snapshot, history_owners
 
+    @gate_recheck.reruns_on_review_change
     def _submit(
         self,
         command: DocumentCommand,
@@ -872,6 +873,7 @@ class DocumentSyncService:
             command.type,
             intent,
             share_checked_comment=trusted_context.share_checked_comment,
+            agent_review=self.ws.project.meta.agent_review,
         )
         gate = replace(gate, edit_author=credit) if credit else gate
         held, held_gate = proposals.hold_rewrite(command, gate)
@@ -932,6 +934,7 @@ class DocumentSyncService:
             self, command, actor=actor, intent=intent, trusted_context=trusted_context
         )
         with rerender_lock, self._journal_write_lock() as store:
+            gate_recheck.recheck_agent_review(gate, self.project)
             command = history_handlers.resolve_unguarded_history_command(
                 command, self.ws.project, trusted_context
             )
@@ -1125,7 +1128,7 @@ class DocumentSyncService:
 
             validated = dict(validate_payload(command.type, command.payload))
             command = replace(command, payload=validated)
-        authorize_own_targets(gate, command.type, command.payload, self.ws.project)
+        authorize_own_targets(gate, command.type, command.payload, self.ws)
         payload = dict(command.payload)
         shape_agent_payload(gate, command.type, payload)
         if command.type in {"ApproveEdits", "RejectEdits"}:
