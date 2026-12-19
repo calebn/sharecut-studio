@@ -90,6 +90,12 @@ Host MCP twins: `suggest_glossary_entry_tool`, `add_glossary_entry_tool`,
 `DELETE /api/transcript/glossary/{entry_id}?path=`, `GET /api/transcript/glossary?path=`.
 None is available to guests, relayed callers or remote MCP.
 
+Studio offers this itself. After Fix text in the Script or a changed unsure word in Review,
+the host's fix toast gains **Add to word list** when `suggest` says yes; it is never added
+automatically, and an Editor on a review link never sees the offer. The Added toast's Undo
+removes the word. Undoing the fix afterwards offers **Remove from word list** and leaves the
+word in place until pressed. The list applies at the next cleanup; existing words are unchanged.
+
 - **Storage.** Rows live in the `learned_replacements` key of
   `transcript_context.yaml` (`id`, `match`, `replace`, `match_type`, `added_at`),
   written only by these verbs (`context set --file` ignores a

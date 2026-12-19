@@ -8,6 +8,11 @@ import {
   setCommentActionDone,
 } from "./comments";
 import { postGuestDocumentCommand } from "./documentTransport";
+import {
+  addGlossaryEntry,
+  removeGlossaryEntry,
+  suggestGlossaryEntry,
+} from "./glossary";
 import { cancelStagedMediaBatch } from "./mediaImport";
 import { loadProxyManifest, loadSessionMeta } from "./mediaSession";
 import {
@@ -97,6 +102,9 @@ describe("host requests carry the session token", () => {
     await uploadMediaFile(HOST, new File(["x"], "a.wav"));
     await loadWaveformStatus(HOST, "raw");
     await loadWaveformSnap(HOST, "t1", 1, 2);
+    await suggestGlossaryEntry(HOST, "wazoo", "Wazzu");
+    await addGlossaryEntry(HOST, "wazoo", "Wazzu");
+    await removeGlossaryEntry(HOST, "g 1");
     expect(seen).toEqual([
       { url: "/api/pipeline/steps", method: "GET", token: "host-secret" },
       {
@@ -138,6 +146,17 @@ describe("host requests carry the session token", () => {
       {
         url: "/api/waveform-snap?path=%2Ftmp%2Fep+one.project.json&track_id=t1&start=1&end=2&timeline=false",
         method: "GET",
+        token: "host-secret",
+      },
+      {
+        url: "/api/transcript/glossary/suggest",
+        method: "POST",
+        token: "host-secret",
+      },
+      { url: "/api/transcript/glossary", method: "POST", token: "host-secret" },
+      {
+        url: "/api/transcript/glossary/g%201?path=%2Ftmp%2Fep%20one.project.json",
+        method: "DELETE",
         token: "host-secret",
       },
     ]);
