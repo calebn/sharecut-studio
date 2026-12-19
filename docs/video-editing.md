@@ -392,7 +392,12 @@ the same undo step, through `edits/program_direct.py`. Pinned, reviewed and
 open-comment shots never change. Resolving a comment frees its shot, and the
 picture there changes only at the next edit in that window. The three remap
 limits above still stand, so a move re-cuts only at its origin. With the
-director in manual mode an edit only remaps the shots.
+director in manual mode an edit only remaps the shots. `edits/program_direct.py`
+is the one adapter and shot writer: the edit-time re-cut, the document commands
+and the `services/media/video_program.py` service all go through it. The
+director cuts on every audio edit already on the timeline (a join where the
+source jumps), and a dialogue track with no transcript words counts its clips as
+speech.
 
 | Switch rule | Value |
 | --- | --- |

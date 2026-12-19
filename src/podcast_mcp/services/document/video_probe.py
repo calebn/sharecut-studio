@@ -6,11 +6,11 @@ from pathlib import Path
 from typing import Any, Literal
 
 from podcast_mcp.edits.program_direct import LockedBy, duration_of, locks, switch_count
-from podcast_mcp.edits.program_edit import ProgramEditOutcome, ProgramMode
 from podcast_mcp.engines.camera_frame import CameraFrame, Hole, HoleSpan, Picture
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Director, EpisodeProject
 from podcast_mcp.services.document.read_only_open import open_read_only
+from podcast_mcp.services.media.video_program import ProgramEditOutcome, ProgramMode
 from podcast_mcp.util.coded_error import CodedValueError
 
 
