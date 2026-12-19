@@ -35,6 +35,13 @@ Three glossary layers plus pipeline `analysis.speaker_id` defaults (merged in or
 3. `{workspace}/show_glossary.yaml` — show title, recurring terms, replacements, show overrides
 4. `{workspace}/transcript_context.yaml` — guest names, skip spans, explicit per-episode overrides (win over `pipeline.yaml`)
 
+Saving context writes only the episode layer: keys that differ from layers 1 to 3, plus
+`vocabulary_revision`. Editing `show_glossary.yaml` by hand (adding or removing a rule, changing
+the show title) therefore stays live after any later save. `replacements` merge by union across
+layers, keyed by `match` (case-insensitive), the upper layer winning, so an older
+`transcript_context.yaml` that holds a full copy of the show rules still picks up new show rules;
+a show rule removed by hand stays in such a file until that episode's context is next saved.
+
 ```bash
 podcast transcript context show --project episode.sharecut
 podcast transcript context set --project episode.sharecut --show-title "My Show" --term "Guest Name"

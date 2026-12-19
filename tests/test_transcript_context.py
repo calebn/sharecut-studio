@@ -9,6 +9,7 @@ from podcast_mcp.project.transcript_context import (
     DEFAULT_PROMPT_PRIMER,
     TranscriptContext,
     context_from_dict,
+    context_to_dict,
     load_transcript_context,
 )
 
@@ -571,3 +572,158 @@ def test_load_transcript_context_honors_pipeline_defaults_with_glossary_preceden
     )
     ctx_legacy = load_transcript_context(ws)
     assert ctx_legacy.speaker_id.mode == "auto"
+
+
+def _rule(match: str, replace: str, match_type: str = "word") -> dict[str, str]:
+    return {"match": match, "replace": replace, "match_type": match_type}
+
+
+def _write_show(ws: Path, **data: object) -> None:
+    (ws / "show_glossary.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
+
+
+def _episode_file(ws: Path) -> dict:
+    return yaml.safe_load((ws / "transcript_context.yaml").read_text(encoding="utf-8"))
+
+
+def _pairs(ws: Path) -> list[tuple[str, str]]:
+    return [(r.match, r.replace) for r in load_transcript_context(ws).replacements]
+
+
+def test_show_rule_added_after_a_save_is_effective(tmp_path: Path) -> None:
+    _write_show(tmp_path, replacements=[_rule("wazoo", "Wazzu")])
+    load_transcript_context(tmp_path).save(tmp_path)
+    _write_show(
+        tmp_path,
+        replacements=[_rule("wazoo", "Wazzu"), _rule("pie torch", "PyTorch", "phrase")],
+    )
+    assert sorted(_pairs(tmp_path)) == [("pie torch", "PyTorch"), ("wazoo", "Wazzu")]
+
+
+def test_show_rule_removed_after_a_save_is_gone(tmp_path: Path) -> None:
+    _write_show(tmp_path, replacements=[_rule("wazoo", "Wazzu")], show_title="Old")
+    load_transcript_context(tmp_path).save(tmp_path)
+    _write_show(tmp_path, replacements=[], show_title="New")
+    ctx = load_transcript_context(tmp_path)
+    assert ctx.replacements == []
+    assert ctx.show_title == "New"
+
+
+def test_save_writes_only_the_episode_layer(tmp_path: Path) -> None:
+    _write_show(
+        tmp_path,
+        show_title="Show",
+        terms=["Alpha"],
+        replacements=[_rule("wazoo", "Wazzu")],
+    )
+    ctx = load_transcript_context(tmp_path)
+    ctx.terms = ["Alpha", "Beta"]
+    ctx.replacements = [
+        *ctx.replacements,
+        *context_from_dict({"replacements": [_rule("teh", "the")]}).replacements,
+    ]
+    ctx.vocabulary_revision = "rev-one"
+    ctx.save(tmp_path)
+    assert _episode_file(tmp_path) == {
+        "terms": ["Alpha", "Beta"],
+        "vocabulary_revision": "rev-one",
+        "replacements": [_rule("teh", "the")],
+    }
+
+
+def test_save_of_an_untouched_context_keeps_only_the_revision(tmp_path: Path) -> None:
+    _write_show(tmp_path, show_title="Show", replacements=[_rule("wazoo", "Wazzu")])
+    load_transcript_context(tmp_path).save(tmp_path)
+    assert _episode_file(tmp_path) == {"vocabulary_revision": None}
+
+
+def test_replacements_union_across_layers_with_upper_winning(tmp_path: Path) -> None:
+    _write_show(
+        tmp_path,
+        replacements=[_rule("wazoo", "Wazzu"), _rule("teh", "the"), _rule("sam", "Sam")],
+    )
+    (tmp_path / "transcript_context.yaml").write_text(
+        yaml.safe_dump(
+            {"replacements": [_rule("WAZOO", "Washington State"), _rule("kube", "Kube")]}
+        ),
+        encoding="utf-8",
+    )
+    assert sorted(_pairs(tmp_path)) == [
+        ("WAZOO", "Washington State"),
+        ("kube", "Kube"),
+        ("sam", "Sam"),
+        ("teh", "the"),
+    ]
+
+
+def test_old_snapshot_file_heals_without_migration(tmp_path: Path) -> None:
+    snapshot = context_to_dict(
+        context_from_dict({"show_title": "Show", "replacements": [_rule("wazoo", "Wazzu")]})
+    )
+    (tmp_path / "transcript_context.yaml").write_text(yaml.safe_dump(snapshot), encoding="utf-8")
+    _write_show(
+        tmp_path,
+        show_title="Show",
+        replacements=[_rule("wazoo", "Wazzu"), _rule("pie torch", "PyTorch", "phrase")],
+    )
+    assert sorted(_pairs(tmp_path)) == [("pie torch", "PyTorch"), ("wazoo", "Wazzu")]
+    load_transcript_context(tmp_path).save(tmp_path)
+    assert "replacements" not in _episode_file(tmp_path)
+
+
+def test_save_with_defaults_does_not_freeze_pipeline_speaker_id(tmp_path: Path) -> None:
+    defaults = {"analysis": {"speaker_id": {"mode": "always", "bleed_word_threshold": 12}}}
+    ctx = load_transcript_context(tmp_path, defaults=defaults)
+    ctx.terms = ["Alpha"]
+    ctx.save(tmp_path, defaults=defaults)
+    assert "analysis" not in _episode_file(tmp_path)
+    changed = {"analysis": {"speaker_id": {"mode": "never", "bleed_word_threshold": 3}}}
+    assert load_transcript_context(tmp_path, defaults=changed).speaker_id.bleed_word_threshold == 3
+
+
+@pytest.mark.parametrize(
+    "writer",
+    ["set_context", "update_context", "set_vocabulary", "set_expected_speaker_count"],
+)
+def test_every_writer_saves_against_the_effective_config(
+    minimal_project: Path, monkeypatch: pytest.MonkeyPatch, writer: str
+) -> None:
+    from podcast_mcp.services.app.workspace import ProjectWorkspace
+    from podcast_mcp.services.media.speaker import SpeakerService
+    from podcast_mcp.services.media.transcript_precorrect import TranscriptPrecorrectService
+
+    config = {"analysis": {"speaker_id": {"mode": "always", "bleed_word_threshold": 12}}}
+    monkeypatch.setattr(ProjectWorkspace, "effective_config", lambda self: dict(config))
+    ws = ProjectWorkspace.open(minimal_project)
+    precorrect = TranscriptPrecorrectService(ws)
+    if writer == "set_context":
+        precorrect.set_context(precorrect.load_context())
+    elif writer == "update_context":
+        precorrect.update_context(values={"show_title": "Episode"})
+    elif writer == "set_vocabulary":
+        precorrect.set_vocabulary(terms=["Alpha"], guest_names=[], base_revision=None)
+    else:
+        SpeakerService(ws).set_expected_speaker_count(2)
+    saved = _episode_file(ws.project.workspace_path())
+    speaker = (saved.get("analysis") or {}).get("speaker_id") or {}
+    assert "mode" not in speaker
+    assert "bleed_word_threshold" not in speaker
+    if writer == "set_expected_speaker_count":
+        assert speaker == {"expected_speaker_count": 2, "speaker_count_source": "user"}
+    loaded = precorrect.load_context()
+    assert loaded.speaker_id.mode == "always"
+    assert loaded.speaker_id.bleed_word_threshold == 12
+
+
+def test_vocabulary_save_keeps_a_later_show_rule_live(minimal_project: Path) -> None:
+    from podcast_mcp.services.app.workspace import ProjectWorkspace
+    from podcast_mcp.services.media.transcript_precorrect import TranscriptPrecorrectService
+
+    ws = ProjectWorkspace.open(minimal_project)
+    workspace = ws.project.workspace_path()
+    _write_show(workspace, replacements=[_rule("wazoo", "Wazzu")])
+    service = TranscriptPrecorrectService(ws)
+    service.set_vocabulary(terms=["Alpha"], guest_names=[], base_revision=None)
+    _write_show(workspace, replacements=[_rule("wazoo", "Wazzu"), _rule("teh", "the")])
+    assert sorted(_pairs(workspace)) == [("teh", "the"), ("wazoo", "Wazzu")]
+    assert service.get_vocabulary()["terms"] == ["Alpha"]
