@@ -38,6 +38,23 @@
       "id": "develop-2-20",
       "project_version": "2.20",
       "source_commit": "1c82e92f2760adf44b4cdfaf299c6d1589ecdfba"
+    },
+    {
+      "build": "develop checkout 05ba3dc46, format 2.22, not a product release",
+      "captured_at": "2026-12-19T00:00:00Z",
+      "files": {
+        "episode.sharecut": "13082444570b120fa144ef72ce2f37c216bd35d85cb129eed2d8c9643fe8821f",
+        "history/index.json": "7a5e1e57440d56569ab233d31fb68f6defe281d95a28a9907c8ed2f4e328cf61",
+        "history/snapshots/34040350dc07.json": "a4034f3108335ab12bb8e13e69263247d7aed1352123fe55621c3e125e57d3e4",
+        "history/snapshots/3f1ce77d3d28.json": "cc56b22eb478c5cf9c8971a8037762cd28f9aef906697e9736e2d9eefe016653",
+        "history/snapshots/b0de30c80cda.json": "5c7299e762a45fee0940415aeef2878a0aee4fc3cd0e1bf92eba6336c2536af2",
+        "history/snapshots/retained-development.json": "cc56b22eb478c5cf9c8971a8037762cd28f9aef906697e9736e2d9eefe016653",
+        "raw/stub.wav": "60c0b6c740c791f5d9c1b7d688aa4e6719b93c8f4e7c4b7919ab86ad78b74068",
+        "shape.lock.json": "45984f88d539d61d1b521af58745225d9a2984608594044373b63f124fbeff6b"
+      },
+      "id": "develop-2-22",
+      "project_version": "2.22",
+      "source_commit": "05ba3dc46cd5e5bb521a29ff57a440e191c501f4"
     }
   ]
 }
