@@ -1659,7 +1659,10 @@ def sanitize_guest_document_event(
     ``share:<id>``) on a frame that is not a resync, it becomes that viewer's ``can_undo``
     and ``can_redo`` in ``snapshot.history``.
     """
-    out = dict(event)
+    known = event.get("_hidden_edit_ids")
+    hidden = frozenset(known) if isinstance(known, (set, frozenset, list, tuple)) else frozenset()
+    out = dict(guest_scope.unlink_hidden_in_event(event, hidden))
+    out.pop("_hidden_edit_ids", None)
     owners = out.pop("_history_owners", None)
     out.pop("_frozen_snapshot", None)
     guest_snapshot = out.pop("_guest_snapshot", None)

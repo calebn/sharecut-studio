@@ -122,7 +122,31 @@ def _delta_snapshot(
     return cast(DocumentDeltaSnapshot, {**envelope, "delta": delta})
 
 
-_GUEST_ONLY_KEYS = frozenset({"_guest_snapshot", "_frozen_snapshot", "_history_owners"})
+_GUEST_ONLY_KEYS = frozenset(
+    {"_guest_snapshot", "_frozen_snapshot", "_history_owners", "_hidden_edit_ids"}
+)
+
+
+def published_applied(
+    event: Mapping[str, Any],
+    *,
+    project: EpisodeProject,
+    history_owners: Any,
+    guest_snapshot: Mapping[str, Any] | None,
+    frozen_snapshot: Mapping[str, Any] | None,
+) -> Mapping[str, Any]:
+    from podcast_mcp.services.collaboration import hidden_edit_ids
+
+    published: dict[str, Any] = {
+        **event,
+        "_history_owners": history_owners,
+        "_hidden_edit_ids": hidden_edit_ids(project),
+    }
+    if guest_snapshot is not None:
+        published["_guest_snapshot"] = guest_snapshot
+    if frozen_snapshot is not None:
+        published["_frozen_snapshot"] = frozen_snapshot
+    return published
 
 
 def host_document_event(event: Mapping[str, Any]) -> Mapping[str, Any]:

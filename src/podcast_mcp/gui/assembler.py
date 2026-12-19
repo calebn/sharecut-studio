@@ -270,9 +270,9 @@ def _assemble_project_view_fields(
 def _comments(project: Any, is_host: bool) -> list[dict[str, Any]]:
     if is_host:
         return comments_for_view(project)
-    from podcast_mcp.services.collaboration import guest_comments_for_view
+    from podcast_mcp.services.collaboration import unlink_edits
 
-    return guest_comments_for_view(project)
+    return unlink_edits(project, {"comments": comments_for_view(project)})["comments"]
 
 
 def build_project_view(
