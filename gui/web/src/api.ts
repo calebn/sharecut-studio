@@ -172,6 +172,11 @@ export {
   sendFeedEdit,
   sendFeedWrite,
 } from "./api/feed";
+export {
+  addGlossaryEntry,
+  removeGlossaryEntry,
+  suggestGlossaryEntry,
+} from "./api/glossary";
 export type {
   HistoryPreview,
   HistoryTarget,

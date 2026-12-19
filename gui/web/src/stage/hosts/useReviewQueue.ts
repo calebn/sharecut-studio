@@ -64,6 +64,11 @@ import type { ReverseAction } from "../../state/types";
 import { useDaw } from "../../state/useDaw";
 import type { AuditionSide } from "../../system/auditionWindow";
 import { selectLowConfidenceStops } from "../../transcript/lowConfidence";
+import {
+  announceFix,
+  askWordListOffer,
+  wordFix,
+} from "../../transcript/wordListOffer";
 import type {
   HistoryEntryId,
   PendingEditView,
@@ -89,6 +94,7 @@ import {
   openEditOnPending,
   selectReviewWord,
 } from "./handoffSelection";
+import { addUnappliedHeld } from "./reviewHeld";
 import { useReviewAttention } from "./useReviewAttention";
 import { useReviewComments } from "./useReviewComments";
 
@@ -767,6 +773,9 @@ export function useReviewQueue(guestShare = false) {
     const wrote: Wrote = {};
     const said =
       target && changed ? `Fixed “${target.text}” to “${text}”` : plan.message;
+    const offer = askWordListOffer(
+      target && changed ? wordFix(path, epoch, target.text, text) : null,
+    );
     try {
       const reply: Reply | void | null = await send(
         path,
@@ -809,18 +818,7 @@ export function useReviewQueue(guestShare = false) {
       ) {
         await refreshDocumentProject(path).catch(() => null);
         if (!current()) return;
-        for (const edit of ledger())
-          if (
-            ids.includes(edit.id) &&
-            !heldCuts.some((h) => h.id === edit.id) &&
-            !edit.applied &&
-            edit.review_required
-          )
-            heldCuts.push({
-              id: edit.id,
-              label: edit.label ?? "A suggestion",
-              reason: CLOSER_LOOK,
-            });
+        addUnappliedHeld(heldCuts, ledger(), ids, CLOSER_LOOK);
       }
       if (heldCuts.length) {
         setHeld(
@@ -845,7 +843,7 @@ export function useReviewQueue(guestShare = false) {
               head: reply.historyHead,
               seq: currentDocumentSeq(),
             });
-      say(
+      void announceFix(
         heldCuts.length
           ? bulkReviewHeldMessage(
               reply.count ?? ids.length - heldCuts.length,
@@ -873,6 +871,7 @@ export function useReviewQueue(guestShare = false) {
           },
           returnFocus: () => stageRef.current,
         },
+        heldCuts.length || reply.loweredToLeave ? null : offer,
       );
       return true;
     } catch (error) {
@@ -896,6 +895,7 @@ export function useReviewQueue(guestShare = false) {
         );
       return false;
     } finally {
+      offer?.cancel();
       // One slot: ReviewStage.bulk() refuses to start while bulkRunning is set.
       if (group) setBulkRunning(null);
     }
