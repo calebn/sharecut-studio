@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import itertools
+import math
 from fractions import Fraction
 
 import pytest
@@ -310,6 +311,24 @@ def test_output_frame_with_the_seam_inside_shows_the_picture_after_it() -> None:
     assert isinstance(plain, CameraFrame)
     assert not plain.seam
     assert plain.pts_sec == pytest.approx(299 / 30 + 2.0)
+
+
+def test_output_frame_one_float_step_before_a_piece_start_shows_that_piece() -> None:
+    edge = math.nextafter(10.0, 11.0)
+    clips = [lane_clip("a", 0.0, 0.0, 5.0), lane_clip("b", edge, 14.0, 30.0)]
+    timeline = SessionTimeline(lane_project(clips))
+    shown = timeline.frame_for_output(CAMERA_ID, 300, 30)
+    assert isinstance(shown, CameraFrame)
+    assert shown.pts_sec == pytest.approx(16.0, abs=1e-6)
+
+
+def test_output_frame_one_float_step_before_a_seam_shows_the_picture_after_it() -> None:
+    edge = math.nextafter(10.0, 11.0)
+    clips = [lane_clip("a", 0.0, 0.0, edge), lane_clip("b", edge, 14.0, 30.0)]
+    timeline = SessionTimeline(lane_project(clips))
+    shown = timeline.frame_for_output(CAMERA_ID, 300, 30)
+    assert isinstance(shown, CameraFrame)
+    assert shown.pts_sec == pytest.approx(16.0, abs=1e-6)
 
 
 def test_unsynced_media_never_answers_with_a_frame() -> None:
