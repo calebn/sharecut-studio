@@ -18,7 +18,7 @@ from typer.testing import CliRunner
 from podcast_mcp.cli.main import app
 from podcast_mcp.mcp.tools.video import camera_frame_tool
 from podcast_mcp.models.episode import EpisodeProject, save_project
-from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
+from podcast_mcp.util.coded_error import CodedError, CodedKeyError, CodedValueError
 
 runner = CliRunner()
 
@@ -123,3 +123,25 @@ def test_the_probe_leaves_the_project_file_untouched(tmp_path: Path) -> None:
         app, ["video", "frame", "--project", str(path), "--camera", CAMERA_ID, "--at", "20"]
     )
     assert path.read_bytes() == before
+
+
+def _with_corrupt_history(tmp_path: Path) -> Path:
+    path = _synced(tmp_path)
+    history = path.parent / "history"
+    history.mkdir(exist_ok=True)
+    (history / "index.json").write_text("{garbage", encoding="utf-8")
+    return path
+
+
+def test_a_corrupt_history_index_is_a_coded_error_on_both_surfaces(tmp_path: Path) -> None:
+    path = _with_corrupt_history(tmp_path)
+    with pytest.raises(CodedError) as raised:
+        camera_frame_tool(str(path), CAMERA_ID, 20.0)
+    assert raised.value.code == "project_unreadable"
+    result = runner.invoke(
+        app, ["video", "frame", "--project", str(path), "--camera", CAMERA_ID, "--at", "20"]
+    )
+    assert result.exit_code == 1
+    assert "project_unreadable" in result.output
+    assert "Traceback" not in result.output
+    assert result.exception is None or isinstance(result.exception, SystemExit)
