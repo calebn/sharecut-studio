@@ -223,20 +223,21 @@ def write_plan(project: EpisodeProject, plan: Sequence[DirectorShot], known: set
     stored = {s.id: s for s in program.shots if s.id in known}
     number = next_shot_number(program.shots)
     shots = [s for s in program.shots if s.id not in known]
+    grid = {round(t, 6): t for s in stored.values() for t in (s.start, s.end)}
     for sh in plan:
         if sh.camera_id is None:
             continue
+        start, end = grid.get(sh.start_sec, sh.start_sec), grid.get(sh.end_sec, sh.end_sec)
         old = stored.get(sh.shot_id)
         if old is not None and old.cam == sh.camera_id:
-            bounds = {"start": sh.start_sec, "end": sh.end_sec}
-            same = (round(old.start, 6), round(old.end, 6)) == (sh.start_sec, sh.end_sec)
-            shots.append(old if same else old.model_copy(update=bounds))
+            same = (old.start, old.end) == (start, end)
+            shots.append(old if same else old.model_copy(update={"start": start, "end": end}))
             continue
         shots.append(
             Shot(
                 id=f"shot-{number:04d}",
-                start=sh.start_sec,
-                end=sh.end_sec,
+                start=start,
+                end=end,
                 cam=sh.camera_id,
                 reason=ENGINE_REASON.get(sh.reason, sh.reason or None),
             )

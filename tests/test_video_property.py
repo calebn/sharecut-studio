@@ -805,14 +805,14 @@ def _seed_locks(project: EpisodeProject, rng: random.Random) -> None:
 
 
 def _random_edit(rng: random.Random, total: float) -> Callable[[EpisodeProject], object]:
-    at = round(rng.uniform(5.0, total - 30.0), 3)
-    span = round(rng.uniform(0.2, 6.0), 3)
+    at = rng.uniform(5.0, total - 30.0)
+    span = rng.uniform(0.2, 6.0)
     kind = rng.choice(("cut", "insert", "replace"))
     if kind == "cut":
         return lambda p: ripple_cut(p, at, at + span, use_inaudible_opt=False)
     if kind == "insert":
         return lambda p: insert_gap(p, at, span, defaults=load_defaults(), shift_anchors=True)
-    new = round(rng.uniform(0.2, 6.0), 3)
+    new = rng.uniform(0.2, 6.0)
     return lambda p: remap_review_anchors_for_replace(p, at, at + span, new)
 
 
