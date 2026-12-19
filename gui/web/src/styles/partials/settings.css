@@ -103,3 +103,12 @@
   align-items: center;
   gap: var(--space-3);
 }
+
+/* Video encoder: the switch row and Uninstall keep the touch minimum. */
+.settings-sheet-video-encoder .settings-sheet-switch {
+  min-block-size: var(--touch-min);
+}
+
+.settings-sheet-video-encoder .settings-sheet-actions {
+  margin-inline-start: 0;
+}

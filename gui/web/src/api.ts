@@ -269,6 +269,16 @@ export {
   postSessionState,
 } from "./api/mediaSession";
 export type {
+  OpenH264StatusResponse,
+  OpenH264ViewPayload,
+} from "./api/openh264";
+export {
+  disableOpenH264,
+  enableOpenH264,
+  fetchOpenH264Status,
+  uninstallOpenH264,
+} from "./api/openh264";
+export type {
   StaleTrack,
   TranscriptLanguageStatus,
   TranscriptVocabulary,
