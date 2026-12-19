@@ -6,7 +6,7 @@ from mcp.server import MCPServer
 
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.services.document import camera_frame_probe, program_show
-from podcast_mcp.services.document_sync import submit_host_command_result
+from podcast_mcp.services.document_sync import DocumentCommandType, submit_host_command_result
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -14,25 +14,58 @@ def camera_frame_tool(project_path: str, camera_id: str, at_sec: float) -> str:
     return to_json(camera_frame_probe(project_path, camera_id, at_sec))
 
 
+def _need(action: str, **named: object) -> None:
+    missing = [name for name, value in named.items() if value is None]
+    if missing:
+        raise CodedValueError(
+            f"action {action} needs {', '.join(missing)}", code="invalid_arguments"
+        )
+
+
+def _steer(
+    action: str,
+    mode: str | None,
+    director: dict[str, float] | None,
+    shot_ids: list[str] | None,
+    shot_id: str | None,
+    cam: str | None,
+    also: list[str] | None,
+    start: float | None,
+    end: float | None,
+) -> tuple[DocumentCommandType, dict[str, object]]:
+    if action == "mode":
+        _need(action, mode=mode)
+        return "SetProgramMode", {"mode": mode}
+    if action == "params":
+        _need(action, director=director)
+        return "SetDirectorParams", dict(director or {})
+    if action == "pin":
+        _need(action, cam=cam, start=start, end=end)
+        return "PinShot", {"cam": cam, "start": start, "end": end, "also": also or []}
+    if action == "unpin":
+        return "UnpinShots", {"shot_ids": shot_ids, "start": start, "end": end}
+    if action == "angle":
+        _need(action, shot_id=shot_id, cam=cam)
+        return "SetShotAngle", {"shot_id": shot_id, "cam": cam, "also": also or []}
+    return "MarkShotsReviewed", {"shot_ids": shot_ids}
+
+
 def video_program_tool(
     project_path: str,
-    action: Literal["show", "mode", "params"],
+    action: Literal["show", "mode", "params", "pin", "unpin", "angle", "review"],
     mode: Literal["auto", "manual"] | None = None,
     director: dict[str, float] | None = None,
+    shot_ids: list[str] | None = None,
+    shot_id: str | None = None,
+    cam: str | None = None,
+    also: list[str] | None = None,
+    start: float | None = None,
+    end: float | None = None,
 ) -> str:
     if action == "show":
         return to_json(program_show(project_path))
-    if action == "mode":
-        if mode is None:
-            raise CodedValueError(
-                "action mode needs mode: auto or manual", code="invalid_arguments"
-            )
-        return to_json(submit_host_command_result(project_path, "SetProgramMode", {"mode": mode}))
-    if director is None:
-        raise CodedValueError(
-            "action params needs director: the settings to change", code="invalid_arguments"
-        )
-    return to_json(submit_host_command_result(project_path, "SetDirectorParams", director))
+    command, payload = _steer(action, mode, director, shot_ids, shot_id, cam, also, start, end)
+    return to_json(submit_host_command_result(project_path, command, payload))
 
 
 def register(mcp: MCPServer) -> None:
@@ -49,9 +82,16 @@ def register(mcp: MCPServer) -> None:
             "auto cuts the whole show now and re-cuts the window around each later edit; "
             "manual keeps the shots and edits only move them. action params: director is a "
             "dict of min_shot_sec, max_shot_sec, interjection_sec, lead_in_sec, "
-            "recut_window_sec; in auto a shot-length change re-cuts the show. Pinned, "
-            "reviewed and open-comment shots never change. Host-only; each change is one "
-            "undo step. Codes: project_has_no_video, "
-            "director_params_empty, invalid_director_params, invalid_arguments."
+            "recut_window_sec; in auto a shot-length change re-cuts the show. action pin: "
+            "cam, start, end (and also for a split or grid) pins that range to a camera; in "
+            "auto the director heals the fragments beside the pin. action unpin: shot_ids or "
+            "start and end; the reply's still_locked lists shots a review or open comment "
+            "still holds. action angle: shot_id, cam (and also) re-angles one shot and pins "
+            "it. action review: shot_ids, or none for every unreviewed director shot; an "
+            "agent cannot review, only a person who watched. Pinned, reviewed and "
+            "open-comment shots never change. Host-only; agent changes wait for the host; "
+            "each change is one undo step. Codes: project_has_no_video, "
+            "director_params_empty, invalid_director_params, invalid_arguments, "
+            "camera_not_found, camera_unsynced, camera_has_no_media_here, shot_not_found."
         )
     )(video_program_tool)

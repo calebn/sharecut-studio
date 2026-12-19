@@ -354,6 +354,15 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
         "host",
         "hold",
     ),
+    "PinShot": ("PinShotPayload", "video.pin_shot", "host", "hold"),
+    "UnpinShots": ("UnpinShotsPayload", "video.unpin_shots", "host", "hold"),
+    "SetShotAngle": ("SetShotAnglePayload", "video.set_shot_angle", "host", "hold"),
+    "MarkShotsReviewed": (
+        "MarkShotsReviewedPayload",
+        "video.mark_shots_reviewed",
+        "host",
+        "refuse",
+    ),
     "ApplyAutoEdits": ("ApplyAutoEditsPayload", "edits.apply_auto_edits", "editor", "hold"),
     "ProposeTighten": (
         "ProposeTightenPayload",
@@ -444,7 +453,7 @@ def _agent_label(rule: AgentRule) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 116
+    assert len(SNAPSHOT) == 120
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))

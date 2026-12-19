@@ -5373,6 +5373,102 @@
         "cursor": "none",
         "follow": "none"
       }
+    },
+    {
+      "id": "daw.video.pinShot",
+      "label": "Pin a camera over a range",
+      "effect": "project",
+      "service": "video_program.apply_pin_shot (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video program pin",
+        "mcp": [
+          "video_program_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "CLI and MCP for now; the Program controls are a later slice"
+      },
+      "tooltip": "Hold one camera, or a split, over a range the director leaves alone",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.unpinShots",
+      "label": "Unpin shots",
+      "effect": "project",
+      "service": "video_program.apply_unpin_shots (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video program unpin",
+        "mcp": [
+          "video_program_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "CLI and MCP for now; the Program controls are a later slice"
+      },
+      "tooltip": "Give pinned shots back to the director",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.shotAngle",
+      "label": "Change a shot's angle",
+      "effect": "project",
+      "service": "video_program.apply_set_shot_angle (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video program angle",
+        "mcp": [
+          "video_program_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "CLI and MCP for now; the Program controls are a later slice"
+      },
+      "tooltip": "Show another camera in one shot and pin it",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
+    },
+    {
+      "id": "daw.video.reviewShots",
+      "label": "Mark shots reviewed",
+      "effect": "project",
+      "service": "video_program.apply_mark_shots_reviewed (via the document command bus)",
+      "industry_standard_key": false,
+      "gates": [
+        "hostProjectLoaded"
+      ],
+      "surfaces": {
+        "cli": "podcast video program review",
+        "mcp": [
+          "video_program_tool"
+        ]
+      },
+      "omit": {
+        "keyboard_reason": "CLI and MCP for now; the Program controls are a later slice"
+      },
+      "tooltip": "Keep the shots you watched from being re-cut",
+      "presence": {
+        "cursor": "none",
+        "follow": "none"
+      }
     }
   ]
 }

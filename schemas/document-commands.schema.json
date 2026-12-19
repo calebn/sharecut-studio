@@ -6311,6 +6311,136 @@
       "title": "LabelSpeakerWindowPayload",
       "type": "object"
     },
+    "MarkShotsReviewedCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/MarkShotsReviewedPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "MarkShotsReviewed",
+          "default": "MarkShotsReviewed",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "MarkShotsReviewedCommand",
+      "type": "object"
+    },
+    "MarkShotsReviewedPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "shot_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The shots a person watched. Omit it for every unreviewed director shot.",
+          "title": "Shot Ids"
+        }
+      },
+      "title": "MarkShotsReviewedPayload",
+      "type": "object"
+    },
     "MoveByTextCommand": {
       "properties": {
         "causation_id": {
@@ -6942,6 +7072,150 @@
         "text"
       ],
       "title": "PhraseCorrectionItem",
+      "type": "object"
+    },
+    "PinShotCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/PinShotPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "PinShot",
+          "default": "PinShot",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "PinShotCommand",
+      "type": "object"
+    },
+    "PinShotPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "also": {
+          "description": "Cameras shown beside cam, for a 2-up, 3-up or 4-up layout.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Also",
+          "type": "array"
+        },
+        "cam": {
+          "description": "The camera the pinned shot shows.",
+          "minLength": 1,
+          "title": "Cam",
+          "type": "string"
+        },
+        "end": {
+          "description": "Timeline second the pin ends, after start.",
+          "exclusiveMinimum": 0,
+          "title": "End",
+          "type": "number"
+        },
+        "start": {
+          "description": "Timeline second the pin starts.",
+          "minimum": 0,
+          "title": "Start",
+          "type": "number"
+        }
+      },
+      "required": [
+        "cam",
+        "start",
+        "end"
+      ],
+      "title": "PinShotPayload",
       "type": "object"
     },
     "PrecorrectTranscriptCommand": {
@@ -13112,6 +13386,143 @@
       "title": "SetRecordSessionNamePayload",
       "type": "object"
     },
+    "SetShotAngleCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/SetShotAnglePayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "SetShotAngle",
+          "default": "SetShotAngle",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "SetShotAngleCommand",
+      "type": "object"
+    },
+    "SetShotAnglePayload": {
+      "additionalProperties": false,
+      "properties": {
+        "also": {
+          "description": "Cameras shown beside cam, for a split or grid layout.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Also",
+          "type": "array"
+        },
+        "cam": {
+          "description": "The camera the shot shows.",
+          "minLength": 1,
+          "title": "Cam",
+          "type": "string"
+        },
+        "shot_id": {
+          "description": "The shot to re-angle. It becomes pinned.",
+          "minLength": 1,
+          "title": "Shot Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "shot_id",
+        "cam"
+      ],
+      "title": "SetShotAnglePayload",
+      "type": "object"
+    },
     "SetTrackFaderCommand": {
       "properties": {
         "causation_id": {
@@ -16381,6 +16792,164 @@
       "title": "UndoHistoryPayload",
       "type": "object"
     },
+    "UnpinShotsCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/UnpinShotsPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "UnpinShots",
+          "default": "UnpinShots",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "UnpinShotsCommand",
+      "type": "object"
+    },
+    "UnpinShotsPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "End of a range of pins to unpin.",
+          "title": "End"
+        },
+        "shot_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The shots to unpin. Give this or start and end.",
+          "title": "Shot Ids"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Start of a range of pins to unpin.",
+          "title": "Start"
+        }
+      },
+      "title": "UnpinShotsPayload",
+      "type": "object"
+    },
     "UpdateChapterCommand": {
       "properties": {
         "causation_id": {
@@ -17521,10 +18090,12 @@
       "InsertSegment": "#/$defs/InsertSegmentCommand",
       "KeepRoomToneBed": "#/$defs/KeepRoomToneBedCommand",
       "LabelSpeakerWindow": "#/$defs/LabelSpeakerWindowCommand",
+      "MarkShotsReviewed": "#/$defs/MarkShotsReviewedCommand",
       "MoveByText": "#/$defs/MoveByTextCommand",
       "MoveClips": "#/$defs/MoveClipsCommand",
       "MoveSegment": "#/$defs/MoveSegmentCommand",
       "PasteSegment": "#/$defs/PasteSegmentCommand",
+      "PinShot": "#/$defs/PinShotCommand",
       "PrecorrectTranscript": "#/$defs/PrecorrectTranscriptCommand",
       "ProposeChapter": "#/$defs/ProposeChapterCommand",
       "ProposeCommand": "#/$defs/ProposeCommandCommand",
@@ -17569,6 +18140,7 @@
       "SetJoinMode": "#/$defs/SetJoinModeCommand",
       "SetProgramMode": "#/$defs/SetProgramModeCommand",
       "SetRecordSessionName": "#/$defs/SetRecordSessionNameCommand",
+      "SetShotAngle": "#/$defs/SetShotAngleCommand",
       "SetTrackFader": "#/$defs/SetTrackFaderCommand",
       "SetTrackMedia": "#/$defs/SetTrackMediaCommand",
       "SetTrackMeta": "#/$defs/SetTrackMetaCommand",
@@ -17591,6 +18163,7 @@
       "TrimClipEdge": "#/$defs/TrimClipEdgeCommand",
       "UndeleteSnapshot": "#/$defs/UndeleteSnapshotCommand",
       "UndoHistory": "#/$defs/UndoHistoryCommand",
+      "UnpinShots": "#/$defs/UnpinShotsCommand",
       "UpdateChapter": "#/$defs/UpdateChapterCommand",
       "UpdateComment": "#/$defs/UpdateCommentCommand",
       "UpdatePendingEdit": "#/$defs/UpdatePendingEditCommand",
@@ -17868,6 +18441,18 @@
     },
     {
       "$ref": "#/$defs/SetDirectorParamsCommand"
+    },
+    {
+      "$ref": "#/$defs/PinShotCommand"
+    },
+    {
+      "$ref": "#/$defs/UnpinShotsCommand"
+    },
+    {
+      "$ref": "#/$defs/SetShotAngleCommand"
+    },
+    {
+      "$ref": "#/$defs/MarkShotsReviewedCommand"
     },
     {
       "$ref": "#/$defs/SetAgentReviewCommand"

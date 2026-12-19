@@ -10728,6 +10728,129 @@
         "title": "LiveApprovalChangedBand",
         "type": "object"
       },
+      "MarkShotsReviewedCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/MarkShotsReviewedPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "MarkShotsReviewed",
+            "default": "MarkShotsReviewed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "MarkShotsReviewedCommand",
+        "type": "object"
+      },
+      "MarkShotsReviewedPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "shot_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The shots a person watched. Omit it for every unreviewed director shot.",
+            "title": "Shot Ids"
+          }
+        },
+        "title": "MarkShotsReviewedPayload",
+        "type": "object"
+      },
       "McpEndpointDiscoveryResponse": {
         "description": "Wire payload for ``GET /mcp/{token}``.",
         "properties": {
@@ -11500,6 +11623,144 @@
           "text"
         ],
         "title": "PhraseCorrectionItem",
+        "type": "object"
+      },
+      "PinShotCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/PinShotPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "PinShot",
+            "default": "PinShot",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "PinShotCommand",
+        "type": "object"
+      },
+      "PinShotPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "also": {
+            "description": "Cameras shown beside cam, for a 2-up, 3-up or 4-up layout.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Also",
+            "type": "array"
+          },
+          "cam": {
+            "description": "The camera the pinned shot shows.",
+            "minLength": 1,
+            "title": "Cam",
+            "type": "string"
+          },
+          "end": {
+            "description": "Timeline second the pin ends, after start.",
+            "exclusiveMinimum": 0.0,
+            "title": "End",
+            "type": "number"
+          },
+          "start": {
+            "description": "Timeline second the pin starts.",
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "number"
+          }
+        },
+        "required": [
+          "cam",
+          "start",
+          "end"
+        ],
+        "title": "PinShotPayload",
         "type": "object"
       },
       "Pinned": {
@@ -19127,6 +19388,137 @@
         "title": "SetRecordSessionNamePayload",
         "type": "object"
       },
+      "SetShotAngleCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/SetShotAnglePayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "SetShotAngle",
+            "default": "SetShotAngle",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "SetShotAngleCommand",
+        "type": "object"
+      },
+      "SetShotAnglePayload": {
+        "additionalProperties": false,
+        "properties": {
+          "also": {
+            "description": "Cameras shown beside cam, for a split or grid layout.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Also",
+            "type": "array"
+          },
+          "cam": {
+            "description": "The camera the shot shows.",
+            "minLength": 1,
+            "title": "Cam",
+            "type": "string"
+          },
+          "shot_id": {
+            "description": "The shot to re-angle. It becomes pinned.",
+            "minLength": 1,
+            "title": "Shot Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "shot_id",
+          "cam"
+        ],
+        "title": "SetShotAnglePayload",
+        "type": "object"
+      },
       "SetTrackFaderCommand": {
         "properties": {
           "causation_id": {
@@ -23172,6 +23564,155 @@
         "title": "UndoHistoryPayload",
         "type": "object"
       },
+      "UnpinShotsCommand": {
+        "properties": {
+          "causation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Causation Id"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_seq": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Seq"
+          },
+          "command_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Command Id"
+          },
+          "expected_file": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FileStampBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payload": {
+            "$ref": "#/components/schemas/UnpinShotsPayload"
+          },
+          "role": {
+            "default": "viewer",
+            "enum": [
+              "agent",
+              "viewer",
+              "cli",
+              "guest"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "structural_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structural Mode"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "type": {
+            "const": "UnpinShots",
+            "default": "UnpinShots",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "client_id",
+          "payload"
+        ],
+        "title": "UnpinShotsCommand",
+        "type": "object"
+      },
+      "UnpinShotsPayload": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "End of a range of pins to unpin.",
+            "title": "End"
+          },
+          "shot_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The shots to unpin. Give this or start and end.",
+            "title": "Shot Ids"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Start of a range of pins to unpin.",
+            "title": "Start"
+          }
+        },
+        "title": "UnpinShotsPayload",
+        "type": "object"
+      },
       "UnsetEdit": {
         "additionalProperties": false,
         "properties": {
@@ -26003,10 +26544,12 @@
                     "InsertSegment": "#/components/schemas/InsertSegmentCommand",
                     "KeepRoomToneBed": "#/components/schemas/KeepRoomToneBedCommand",
                     "LabelSpeakerWindow": "#/components/schemas/LabelSpeakerWindowCommand",
+                    "MarkShotsReviewed": "#/components/schemas/MarkShotsReviewedCommand",
                     "MoveByText": "#/components/schemas/MoveByTextCommand",
                     "MoveClips": "#/components/schemas/MoveClipsCommand",
                     "MoveSegment": "#/components/schemas/MoveSegmentCommand",
                     "PasteSegment": "#/components/schemas/PasteSegmentCommand",
+                    "PinShot": "#/components/schemas/PinShotCommand",
                     "PrecorrectTranscript": "#/components/schemas/PrecorrectTranscriptCommand",
                     "ProposeChapter": "#/components/schemas/ProposeChapterCommand",
                     "ProposeCommand": "#/components/schemas/ProposeCommandCommand",
@@ -26051,6 +26594,7 @@
                     "SetJoinMode": "#/components/schemas/SetJoinModeCommand",
                     "SetProgramMode": "#/components/schemas/SetProgramModeCommand",
                     "SetRecordSessionName": "#/components/schemas/SetRecordSessionNameCommand",
+                    "SetShotAngle": "#/components/schemas/SetShotAngleCommand",
                     "SetTrackFader": "#/components/schemas/SetTrackFaderCommand",
                     "SetTrackMedia": "#/components/schemas/SetTrackMediaCommand",
                     "SetTrackMeta": "#/components/schemas/SetTrackMetaCommand",
@@ -26073,6 +26617,7 @@
                     "TrimClipEdge": "#/components/schemas/TrimClipEdgeCommand",
                     "UndeleteSnapshot": "#/components/schemas/UndeleteSnapshotCommand",
                     "UndoHistory": "#/components/schemas/UndoHistoryCommand",
+                    "UnpinShots": "#/components/schemas/UnpinShotsCommand",
                     "UpdateChapter": "#/components/schemas/UpdateChapterCommand",
                     "UpdateComment": "#/components/schemas/UpdateCommentCommand",
                     "UpdatePendingEdit": "#/components/schemas/UpdatePendingEditCommand",
@@ -26350,6 +26895,18 @@
                   },
                   {
                     "$ref": "#/components/schemas/SetDirectorParamsCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PinShotCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/UnpinShotsCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SetShotAngleCommand"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MarkShotsReviewedCommand"
                   },
                   {
                     "$ref": "#/components/schemas/SetAgentReviewCommand"
