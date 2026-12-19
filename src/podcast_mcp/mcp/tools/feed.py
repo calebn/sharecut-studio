@@ -47,7 +47,7 @@ def feed_set(
 
     ``item.*`` keys are pinned on this episode. ``show`` links the episode to a show by
     name, creating it when new; the link undoes with history, not the show creation.
-    ``channel.*`` keys change the show every episode shares and are not undone by history.
+    ``channel.*`` keys change the show every episode shares: refused for an agent.
 
     ``field`` is a key from ``feed_read``, such as ``item.intro``, ``item.title``,
     ``item.notes``, ``item.enclosure.url``, ``item.season`` or ``item.person[Name].href``.
@@ -68,7 +68,7 @@ def feed_unset(project_path: str, field: str) -> str:
 
     Also how to take the new automatic value after ``feed_read`` reports a pin whose
     source changed. Unsetting a field that holds no pin changes nothing. An episode value undoes
-    with history; a show value (``channel.*``) is dropped from the show and does not.
+    with history. A show value (``channel.*``) is refused for an agent.
     """
     if field.startswith("channel."):
         refuse_host_agent("feed_unset")
