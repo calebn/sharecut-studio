@@ -187,7 +187,7 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 
 | Label | Effect | MCP | CLI | Skill | Host-only |
 | ----- | ------ | --- | --- | ----- | --------- |
-| Apply suggested actions | project | `apply_suggested_actions_tool` | `podcast edit apply-suggested` | `podcast-tighten-dialogue` | yes |
+| Apply suggested actions | project | — | `podcast edit apply-suggested` | `podcast-tighten-dialogue` | yes |
 | Discard recording take | project | `record_discard_take_tool` | `podcast record discard-take` | `podcast-record-session` | yes |
 | Show who lands on which track | session | `record_tracks_tool` | `podcast record tracks` | `podcast-record-session` | yes |
 | Move a person to a track | project | `record_assign_track_tool` | `podcast record assign-track` | `podcast-record-session` | yes |
@@ -201,7 +201,7 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Download or reveal exported files | view | — | — (A host agent already reads the export folder; guest agents are not given export bytes over MCP) | — | — |
 | Episode / track CRUD | project | `episode_create`, `track_set_meta_tool` | `podcast episode` | `podcast-setup` | yes |
 | Transcript layers | project | `transcribe_track`, `get_transcript`, `get_transcript_vocabulary_tool`, `set_transcript_vocabulary_tool`, `precorrect_transcript_tool`, `precorrect_report_tool`, +4 | `podcast transcript` | `podcast-transcript-workflow` | yes |
-| Edit decisions / NL cuts | project | `build_edit_context`, `search_transcript_tool`, `cut_time_range_tool`, `cut_text_match_tool`, `cut_utterance_tool`, `cut_words_tool`, +16 | `podcast edit`, `podcast edit applied`, `podcast edit restore-edit` | `podcast-edit-natural-language` | yes |
+| Edit decisions / NL cuts | project | `build_edit_context`, `search_transcript_tool`, `cut_time_range_tool`, `cut_text_match_tool`, `cut_utterance_tool`, `cut_words_tool`, +15 | `podcast edit`, `podcast edit applied`, `podcast edit restore-edit` | `podcast-edit-natural-language` | yes |
 | Timeline / FX / reconcile | project | `strip_silence_tool`, `ripple_delete_text_tool`, `move_segment_tool`, `move_by_text_tool`, `insert_gap_tool`, `fade_joins_tool`, +50 | `podcast edit`, `podcast bleed diagnose`, `podcast bleed topology` | `podcast-audio-cleanup` | yes |
 | Social clips | project | `propose_social_clips_tool`, `list_social_clips_tool`, `approve_social_clips_tool`, `reject_social_clips_tool`, `social_clip_report_tool`, `export_social_clips_tool` | `podcast clips` | `podcast-social-clips` | yes |
 | Timeline comments | project | `add_comment_tool`, `list_comments_tool`, `get_comment_tool`, `update_comment_tool`, `resolve_comment_tool`, `add_comment_action_tool`, +3 | `podcast comment` | `podcast-timeline-comments` | — |
@@ -216,7 +216,7 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Open ShareCut Studio GUI | session | `open_gui_tool` | `podcast gui` | `podcast-open-gui` | yes |
 | Segment library | project | `segment_list_tool`, `segment_show_tool`, `segment_save_tool`, `segment_insert_tool`, `segment_drift_tool`, `segment_update_tool` | `podcast segment` | — | yes |
 | Kits | project | `kit_list_tool`, `kit_show_tool`, `kit_save_tool`, `kit_apply_tool`, `kit_offer_tool` | `podcast kit` | — | yes |
-| Storage | project | `storage_status_tool`, `storage_set_mode_tool`, `storage_sync_tool`, `storage_restore_tool`, `storage_byo_list_tool`, `storage_byo_check_tool` | `podcast storage` | — | yes |
+| Storage (an agent's apply is refused; its dry run and sync act at once) | project | `storage_status_tool`, `storage_set_mode_tool`, `storage_sync_tool`, `storage_restore_tool`, `storage_byo_list_tool`, `storage_byo_check_tool` | `podcast storage` | — | yes |
 | Generic document commands | project | `document_command_schema_tool`, `submit_document_command_tool` | `podcast doc` | — | yes |
 | Correct transcript | project | `correct_transcript_tool`, `correct_transcript_phrase_tool` | `podcast transcript correct` | — | — |
 | Set longest automatic join fade | project | `set_join_fade_limit_tool` | `podcast episode set-join-fade-limit` | — | — |
@@ -261,9 +261,9 @@ Scoped MCP profiles keep both local (`podcast-mcp --profile <name>`, `/mcp?profi
 
 | Profile | Host tools | Remote tools | Description |
 | ------- | ---------- | ------------ | ----------- |
-| `edit` | 39 | 24 | Dialogue and timeline editing: NL cuts, clip operations, pending edit approve/reject, audition preview, and undo/redo. |
+| `edit` | 37 | 24 | Dialogue and timeline editing: NL cuts, clip operations, pending edit reject (an agent's own only), audition preview, and host-only undo/redo. |
 | `transcript` | 40 | 19 | Transcript workflow: ASR transcription, reconcile, precorrect, refine, word fixes, speaker attribution, and transcript exports. |
-| `review` | 40 | 20 | Collaborative review: shares, review versions, timeline comments/actions, session suggestions, audition playback, and Studio session sync. |
+| `review` | 38 | 20 | Collaborative review: shares, review versions, timeline comments/actions, session suggestions, audition playback, and Studio session sync. |
 | `pipeline` | 39 | 21 | Audio pipeline: ingest/alignment, cleanup/FX, bleed reduction, room tone, diagnostics, loudness check, render, and audio export. |
 | `full` | all | all allowed | All registered MCP tools (default). |
 
