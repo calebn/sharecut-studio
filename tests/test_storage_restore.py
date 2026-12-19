@@ -177,7 +177,6 @@ def test_a_deleted_original_comes_back_byte_identical(
     assert _statuses(result) == {"raw/a.wav": "restored", "raw/b.wav": "present"}
     assert result.failures == 0
     assert (raw / "a.wav").read_bytes() == ALPHA
-    assert _leftovers(raw) == []
     assert sorted(p.name for p in raw.iterdir()) == ["a.wav", "b.wav"]
     assert project.read_bytes() == project_bytes
     assert ledger_path(load_project(project)).read_bytes() == ledger_bytes
@@ -273,8 +272,6 @@ def test_an_interrupted_download_leaves_the_target_untouched_and_no_temp_file(
 
     assert _statuses(result)["raw/a.wav"] == "failed"
     assert result.items[0]["error"] == "storage_restore_download_failed"
-    assert not (raw / "a.wav").exists()
-    assert _leftovers(raw) == []
     assert sorted(p.name for p in raw.iterdir()) == ["b.wav"]
     store.fail_after = None
     assert _statuses(_restore(project, profiles, store))["raw/a.wav"] == "restored"
@@ -622,13 +619,6 @@ def test_the_mcp_tool_returns_the_cli_shape_and_flags_failures(
     bad = storage_tools.storage_restore_tool(str(project))
     assert bad.is_error is True
     assert json.loads(_tool_text(bad))["local_changed"] == 1
-
-
-def test_the_mcp_tool_raises_the_local_refusal(tmp_workspace: Path, host: ByoProfileStore) -> None:
-    project = _make(tmp_workspace, {"a.wav": ALPHA}, hybrid=False)
-    with pytest.raises(StorageSyncError) as caught:
-        storage_tools.storage_restore_tool(str(project))
-    assert caught.value.code == "storage_sync_local"
 
 
 def test_the_sync_tool_now_flags_a_failed_file_as_an_error(

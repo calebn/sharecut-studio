@@ -317,8 +317,7 @@ class ObjectStoreClient:
         body = resp["Body"]
         try:
             for chunk in body.iter_chunks(chunk_size=1024 * 1024):
-                if chunk:
-                    dest.write(chunk)
+                dest.write(chunk)
         finally:
             close = getattr(body, "close", None)
             if callable(close):
