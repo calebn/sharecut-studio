@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any
@@ -139,33 +139,89 @@ def _audibility_score(status: str | None) -> int:
     return 1
 
 
+_EDGE_LEAD = re.compile(r"^[^\w']+")
+_EDGE_TRAIL = re.compile(r"[^\w']+$")
+
+
+@dataclass(frozen=True)
+class _TokenIndex:
+    tokens: list[str]
+    positions: dict[str, list[int]]
+
+
+def _build_token_index(words: list[TranscriptWord]) -> _TokenIndex:
+    tokens = [normalize_token(w.text) for w in words]
+    positions: dict[str, list[int]] = {}
+    for i, tok in enumerate(tokens):
+        positions.setdefault(tok, []).append(i)
+    return _TokenIndex(tokens, positions)
+
+
+def _carry_edges(first_old: str, last_old: str, repl: str) -> str:
+    lead = _EDGE_LEAD.match(first_old)
+    trail = _EDGE_TRAIL.search(last_old)
+    out = repl
+    if lead is not None and _EDGE_LEAD.match(repl) is None:
+        out = lead.group(0) + out
+    if trail is not None and _EDGE_TRAIL.search(repl) is None:
+        out = out + trail.group(0)
+    return out
+
+
+def _strip_span_edges(tokens: list[str]) -> str:
+    inner = list(tokens)
+    inner[0] = _EDGE_LEAD.sub("", inner[0])
+    inner[-1] = _EDGE_TRAIL.sub("", inner[-1])
+    return " ".join(inner)
+
+
+def _normalised_preserve(tokens: list[str]) -> set[str]:
+    return {n for n in (normalize_token(t) for t in tokens) if n}
+
+
 def _find_glossary_phrase_matches(
     words: list[TranscriptWord],
     rule: ReplacementRule,
     preserve: set[str],
+    index: _TokenIndex | None = None,
 ) -> list[tuple[int, int, str]]:
     """Return (start_idx, end_idx, replacement_text) for phrase rules."""
     match_tokens = rule.match.split()
     if not match_tokens:
         return []
     n = len(match_tokens)
+    last_start = len(words) - n
+    if last_start < 0:
+        return []
+    idx = index if index is not None else _build_token_index(words)
+    is_phrase = rule.match_type == "phrase"
+    match_lower = rule.match.lower()
+    target = normalize_token(rule.match)
+    first_key = normalize_token(match_tokens[0])
+    starts: Iterable[int] = (
+        idx.positions.get(first_key, []) if is_phrase and first_key else range(last_start + 1)
+    )
     hits: list[tuple[int, int, str]] = []
-    word_texts = [w.text for w in words]
-    for i in range(len(words) - n + 1):
+    for i in starts:
+        if i > last_start:
+            break
+        if not is_phrase and idx.tokens[i] and not target.startswith(idx.tokens[i]):
+            continue
         span = words[i : i + n]
         if any(w.suppressed for w in span):
             continue
-        span_tokens = word_texts[i : i + n]
-        if any(normalize_token(t) in preserve for t in span_tokens):
+        if any(t in preserve for t in idx.tokens[i : i + n]):
             continue
-        joined = " ".join(span_tokens)
-        if rule.match_type == "phrase":
-            if joined.lower() != rule.match.lower():
+        span_tokens = [w.text for w in span]
+        if is_phrase:
+            if _strip_span_edges(span_tokens).lower() != match_lower:
                 continue
-        else:
-            if normalize_token(joined) != normalize_token(rule.match):
-                continue
-        hits.append((i, i + n - 1, rule.replace))
+        elif "".join(idx.tokens[i : i + n]) != target:
+            continue
+        repl = _carry_edges(span_tokens[0], span_tokens[-1], rule.replace)
+        if " ".join(span_tokens) == repl:
+            continue
+        hits.append((i, i + n - 1, repl))
     return hits
 
 
@@ -173,18 +229,23 @@ def _find_glossary_word_matches(
     words: list[TranscriptWord],
     rule: ReplacementRule,
     preserve: set[str],
+    index: _TokenIndex | None = None,
 ) -> list[tuple[int, int, str]]:
     if rule.match_type != "word":
         return []
-    hits: list[tuple[int, int, str]] = []
+    idx = index if index is not None else _build_token_index(words)
     target = normalize_token(rule.match)
-    for i, w in enumerate(words):
+    if target in preserve:
+        return []
+    hits: list[tuple[int, int, str]] = []
+    for i in idx.positions.get(target, []):
+        w = words[i]
         if w.suppressed:
             continue
-        if normalize_token(w.text) in preserve:
+        repl = _carry_edges(w.text, w.text, rule.replace)
+        if repl == w.text:
             continue
-        if normalize_token(w.text) == target:
-            hits.append((i, i, rule.replace))
+        hits.append((i, i, repl))
     return hits
 
 
@@ -195,7 +256,7 @@ def run_glossary_pass(
     dry_run: bool = True,
     progress: ProgressReporter | None = None,
 ) -> dict[str, Any]:
-    preserve = set(ctx.preserve_tokens)
+    preserve = _normalised_preserve(ctx.preserve_tokens)
     applied: list[dict[str, Any]] = []
     total_words = sum(len(tr.words) for tr in project.transcripts)
 
@@ -210,12 +271,13 @@ def run_glossary_pass(
         for tr in project.transcripts:
             phrases: list[dict[str, Any]] = []
             word_fixes: list[dict[str, Any]] = []
+            token_index = _build_token_index(tr.words)
             for rule in ctx.replacements:
                 if rule.match_type == "word":
                     finder = _find_glossary_word_matches
                 else:
                     finder = _find_glossary_phrase_matches
-                for start, end, repl in finder(tr.words, rule, preserve):
+                for start, end, repl in finder(tr.words, rule, preserve, token_index):
                     if _in_skip_span(tr.words[start].start, ctx):
                         continue
                     if rule.match_type == "word":

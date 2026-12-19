@@ -49,6 +49,13 @@ lists using that required `base_revision`, rejecting a stale save. Vocabulary
 changes affect future ASR prompts, while glossary replacements below affect
 existing words.
 
+The glossary pass keeps a word's edge punctuation: with `wazoo` -> `Wazzu`,
+`wazoo,` becomes `Wazzu,` (a replacement that carries its own punctuation on a
+side is left as written). `phrase` rules match across edge punctuation
+(`new york,` hits `new york`; interior punctuation must still match), and
+`preserve_tokens` compare case- and punctuation-insensitively. A hit whose text
+already equals the replacement is not proposed, so a second run reports zero.
+
 ## Report
 
 `artifacts/transcript_precorrect_report.json` contains:

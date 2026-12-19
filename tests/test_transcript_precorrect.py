@@ -396,8 +396,8 @@ def test_glossary_phrase_homophone_match_type() -> None:
         Transcript(
             track_id="host",
             words=[
-                TranscriptWord(text="Logos", start=0.0, end=0.4),
-                TranscriptWord(text="Bible", start=0.4, end=0.8),
+                TranscriptWord(text="logos", start=0.0, end=0.4),
+                TranscriptWord(text="bible", start=0.4, end=0.8),
             ],
         )
     ]
@@ -1004,8 +1004,8 @@ def test_glossary_phrase_skips_suppressed_span() -> None:
 def test_glossary_homophone_match_type_normalizes() -> None:
     EpisodeProject.create("precorrect", "/tmp")
     words = [
-        TranscriptWord(text="Logos", start=0.0, end=0.4),
-        TranscriptWord(text="Bible", start=0.4, end=0.8),
+        TranscriptWord(text="logos", start=0.0, end=0.4),
+        TranscriptWord(text="bible", start=0.4, end=0.8),
     ]
     rule = ReplacementRule("logos bible", "Logos Bible", "homophone")
     hits = _find_glossary_phrase_matches(words, rule, set())
@@ -1697,3 +1697,102 @@ def test_set_vocabulary_preserves_zwj_and_zwnj(minimal_project) -> None:
     )
     assert saved["terms"] == ["\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"]
     assert saved["guest_names"] == ["\U0001f469\u200d\U0001f4bb"]
+
+
+def _glossary_project(*texts: str) -> EpisodeProject:
+    p = EpisodeProject.create("precorrect", "/tmp")
+    p.transcripts = [
+        Transcript(
+            track_id="host",
+            words=[
+                TranscriptWord(text=t, start=11.0 + i * 0.5, end=11.4 + i * 0.5)
+                for i, t in enumerate(texts)
+            ],
+        )
+    ]
+    return p
+
+
+def _glossary_ctx(*rules: ReplacementRule, preserve: list[str] | None = None) -> TranscriptContext:
+    return _ctx(replacements=list(rules), preserve_tokens=preserve or [], skip_spans=[])
+
+
+def test_glossary_word_rule_keeps_edge_punctuation() -> None:
+    p = _glossary_project("the", "wazoo,", "said")
+    ctx = _glossary_ctx(ReplacementRule("wazoo", "Wazzu", "word"))
+    report = run_glossary_pass(p, ctx, dry_run=False)
+    assert report["count"] == 1
+    assert [w.text for w in p.transcripts[0].words] == ["the", "Wazzu,", "said"]
+
+
+def test_glossary_word_rule_keeps_leading_and_trailing_punctuation() -> None:
+    p = _glossary_project('"wazoo."')
+    ctx = _glossary_ctx(ReplacementRule("wazoo", "Wazzu", "word"))
+    run_glossary_pass(p, ctx, dry_run=False)
+    assert p.transcripts[0].words[0].text == '"Wazzu."'
+
+
+def test_glossary_replacement_with_own_punctuation_is_not_doubled() -> None:
+    p = _glossary_project("teh,")
+    ctx = _glossary_ctx(ReplacementRule("teh", "the.", "word"))
+    run_glossary_pass(p, ctx, dry_run=False)
+    assert p.transcripts[0].words[0].text == "the."
+
+
+def test_glossary_phrase_rule_matches_punctuated_span() -> None:
+    p = _glossary_project("in", "new", "york,", "today")
+    ctx = _glossary_ctx(ReplacementRule("new york", "New York City", "phrase"))
+    report = run_glossary_pass(p, ctx, dry_run=False)
+    assert report["count"] == 1
+    assert [w.text for w in p.transcripts[0].words] == ["in", "New", "York", "City,", "today"]
+
+
+def test_glossary_phrase_rule_requires_interior_punctuation_to_match() -> None:
+    p = _glossary_project("new,", "york")
+    ctx = _glossary_ctx(ReplacementRule("new york", "New York", "phrase"))
+    assert run_glossary_pass(p, ctx, dry_run=True)["count"] == 0
+
+
+def test_glossary_homophone_rule_matches_across_punctuation() -> None:
+    p = _glossary_project("pie", "torch.")
+    ctx = _glossary_ctx(ReplacementRule("pie torch", "PyTorch", "homophone"))
+    run_glossary_pass(p, ctx, dry_run=False)
+    assert [w.text for w in p.transcripts[0].words] == ["PyTorch."]
+
+
+def test_glossary_noop_hit_is_not_proposed() -> None:
+    p = _glossary_project("Wazzu,", "wazoo")
+    ctx = _glossary_ctx(ReplacementRule("wazzu", "Wazzu", "word"))
+    report = run_glossary_pass(p, ctx, dry_run=True)
+    assert report["count"] == 0
+
+
+def test_glossary_pass_converges_on_second_run() -> None:
+    p = _glossary_project("wazoo,", "new", "york.")
+    ctx = _glossary_ctx(
+        ReplacementRule("wazoo", "Wazzu", "word"),
+        ReplacementRule("new york", "New York", "phrase"),
+    )
+    assert run_glossary_pass(p, ctx, dry_run=False)["count"] == 2
+    assert run_glossary_pass(p, ctx, dry_run=False)["count"] == 0
+    assert [w.text for w in p.transcripts[0].words] == ["Wazzu,", "New", "York."]
+
+
+def test_glossary_preserve_tokens_are_normalised() -> None:
+    p = _glossary_project("wazoo,")
+    ctx = _glossary_ctx(ReplacementRule("wazoo", "Wazzu", "word"), preserve=["Wazoo."])
+    assert run_glossary_pass(p, ctx, dry_run=True)["count"] == 0
+
+
+def test_glossary_many_rules_over_long_transcript_stays_fast() -> None:
+    import time
+
+    words = [f"w{i % 500}" for i in range(50_000)]
+    p = _glossary_project(*words)
+    rules = [ReplacementRule(f"w{i}", f"W{i}", "word") for i in range(200)]
+    ctx = _glossary_ctx(*rules)
+    started = time.perf_counter()
+    report = run_glossary_pass(p, ctx, dry_run=True)
+    elapsed = time.perf_counter() - started
+    assert report["count"] == 200 * 100
+    assert elapsed < 30.0

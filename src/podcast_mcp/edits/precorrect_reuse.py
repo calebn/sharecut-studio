@@ -52,7 +52,7 @@ log = logging.getLogger(__name__)
 # Bump whenever run_precorrect_transcript, run_glossary_pass, run_speaker_attribution,
 # run_cross_track_sync, collect_anomalous_asr_duration_flags, or report/summary formatting
 # changes output for identical inputs.
-ALGO_VERSION = 2
+ALGO_VERSION = 3
 REUSE_PREFIX = "reused precorrect: "
 
 
