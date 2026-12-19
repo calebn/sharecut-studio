@@ -528,7 +528,10 @@ export const Loading: Story = {
     await expect(
       canvas.getByRole("button", { name: /Episode 14/ }),
     ).toBeVisible();
-    await expect(canvas.getByRole("button", { name: "Undo" })).toBeDisabled();
+    const undo = canvas.getByRole("button", { name: "Undo" });
+    await expect(undo).toHaveAttribute("aria-disabled", "true");
+    undo.focus();
+    await expect(undo).toHaveFocus();
     await expect(canvas.queryByRole("status")).toBeNull();
   },
 };
