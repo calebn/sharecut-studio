@@ -336,6 +336,7 @@ def snapshot_json_chunks(snap: ProjectStateSnapshot) -> tuple[bytes, ...]:
 
 def _load_history_snapshot_validated(path: Path, snapshot_file: str) -> ProjectStateSnapshot:
     from podcast_mcp.models.project_format import strip_legacy_bleed_fields
+    from podcast_mcp.models.project_steps import agent_suggestions_to_agent_reason
 
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or "timeline" not in data:
@@ -343,6 +344,7 @@ def _load_history_snapshot_validated(path: Path, snapshot_file: str) -> ProjectS
             f"History snapshot {snapshot_file} is not v2 format (missing timeline section)."
         )
     strip_legacy_bleed_fields(data)
+    agent_suggestions_to_agent_reason(data)
     snap = ProjectStateSnapshot.model_validate(data)
     snap._json_normalized = True
     return snap

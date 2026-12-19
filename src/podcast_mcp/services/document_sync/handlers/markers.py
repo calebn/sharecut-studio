@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from podcast_mcp.edits.edit_reasons import (
     AGENT_SUGGEST_REASON,
+    GUEST_SUGGEST_REASON,
     NL_CHAPTER_REASON,
     NL_DUCKING_REASON,
     NL_ENVELOPE_REASON,
@@ -178,12 +179,14 @@ def apply_ducking(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
 
 def suggest_pending_edit(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
     author = p.get("_author")
-    default_reason = AGENT_SUGGEST_REASON if agent_slug_of(author) is not None else None
+    reason = str(p["reason"]) if p.get("reason") is not None else None
+    if agent_slug_of(author) is not None and reason in (None, "", GUEST_SUGGEST_REASON):
+        reason = AGENT_SUGGEST_REASON
     return EditService(ws).suggest_pending_edit(
         str(p["track_id"]),
         float(p["start"]),
         float(p["end"]),
-        reason=str(p["reason"]) if p.get("reason") is not None else default_reason,
+        reason=reason,
         edit_type=str(p["edit_type"]) if p.get("edit_type") is not None else None,
         author=author,
     )

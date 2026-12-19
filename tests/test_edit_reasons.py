@@ -91,6 +91,13 @@ def test_an_agent_suggestion_keeps_a_reason_it_was_given(project_with_clip: Path
     assert _suggest_reason(project_with_clip, NAMED_AGENT, reason="breath") == "breath"
 
 
+@pytest.mark.parametrize("reason", ["", GUEST_SUGGEST_REASON])
+def test_an_agent_suggestion_never_stores_the_guest_code(
+    project_with_clip: Path, reason: str
+) -> None:
+    assert _suggest_reason(project_with_clip, NAMED_AGENT, reason=reason) == AGENT_SUGGEST_REASON
+
+
 def test_a_host_suggestion_without_a_reason_stays_guest_suggest(project_with_clip: Path) -> None:
     assert _suggest_reason(project_with_clip, HOST_PERSON) == GUEST_SUGGEST_REASON
 

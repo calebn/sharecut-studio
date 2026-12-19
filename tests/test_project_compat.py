@@ -222,6 +222,44 @@ def test_the_develop_2_23_upgrade_rewrites_history_snapshots_with_the_project(
     assert stored == {"agent:suggest"}
 
 
+def _develop_2_23_copy(tmp_path: Path) -> Path:
+    shutil.copytree(ROOT / compat.CORPUS / "released" / "develop-2-23", tmp_path / "ws")
+    return tmp_path / "ws" / compat.PROJECT
+
+
+def test_undo_and_redo_on_a_develop_2_23_project_keep_agent_suggestions_migrated(
+    tmp_path: Path,
+) -> None:
+    from podcast_mcp.services.app import ProjectWorkspace
+
+    path = _develop_2_23_copy(tmp_path)
+    ws = ProjectWorkspace.open(path)
+    ws.undo()
+    ws.redo()
+    reasons = {d.id: d.reason for d in ws.project.edit_decisions}
+    assert reasons["pend0"] == "agent:suggest"
+    assert reasons["pend1"] == "guest:suggest"
+    saved = compat.read_json(path)
+    assert saved["version"] == "2.24"
+    stored = {d["id"]: d["reason"] for d in saved["editorial"]["edit_decisions"]}
+    assert stored["pend0"] == "agent:suggest"
+    assert stored["pend1"] == "guest:suggest"
+
+
+def test_a_develop_2_23_history_matches_its_project_after_the_migration(tmp_path: Path) -> None:
+    from podcast_mcp.project.store import (
+        HistoryMatch,
+        history_index_path,
+        match_history_to_project,
+        read_history_index,
+    )
+
+    project = load_project(_develop_2_23_copy(tmp_path))
+    history = read_history_index(history_index_path(project))
+    assert history is not None
+    assert match_history_to_project(project, history) is HistoryMatch.MATCHES
+
+
 def test_the_video_development_corpus_holds_cameras_and_a_program_and_replays() -> None:
     compat.assert_workspace(DEVELOPMENT_VIDEO / compat.PROJECT)
     project = load_project(DEVELOPMENT_VIDEO / compat.PROJECT)
