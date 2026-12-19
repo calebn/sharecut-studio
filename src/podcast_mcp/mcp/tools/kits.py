@@ -53,6 +53,8 @@ def kit_apply_tool(
 ) -> str:
     """Put every segment of a kit on an episode, in order (``podcast kit apply``). Host only.
 
+    An agent is refused, a dry run included.
+
     Each entry is an ``InsertSegment`` on the document plane (journaled, shown in Studio, later
     content ripples), so ``end`` means the end after the earlier entries. There is no compound
     command: every entry is its own undo step, ``undo_steps`` in the result says how many.

@@ -21,11 +21,14 @@ from podcast_mcp.models import (
     load_project,
 )
 from podcast_mcp.models.actor import without_actor
+from podcast_mcp.models.storage import ProjectStorage
 from podcast_mcp.project.store import ProjectStore, WriteGrantKind, write_grant
 
 CLAUDE = Implementation(name="claude-code", version="1")
-JOURNALED_PREFIXES = ("episode.sharecut", "history/", "artifacts/session", "artifacts/studio-")
-SWEEP_SKIPPED_PREFIXES = ("play_", "open_gui", "set_session_", "seek_session", "stop_session")
+JOURNALED_PREFIXES = ("history/", "artifacts/session", "artifacts/studio-")
+POLICY_OWNED_KEYS = frozenset({"edit_decisions", "document_sync", "editorial", "history", "review"})
+SWEEP_SKIPPED_PREFIXES = ("open_gui", "set_session_", "seek_session", "stop_session")
+TOOL_ARGS = {"storage_set_mode_tool": {"mode": "local"}}
 
 AGENT_REFUSED_TOOLS = (
     "resolve_triage_item_tool",
@@ -36,6 +39,7 @@ AGENT_REFUSED_TOOLS = (
     "feed_unset",
     "kit_apply_tool",
     "join_label_tool",
+    "storage_set_mode_tool",
 )
 
 AGENT_UNGATED_TOOLS = {
@@ -102,6 +106,21 @@ AGENT_UNGATED_TOOLS = {
         ),
         9,
     ),
+    **dict.fromkeys(
+        (
+            "play_audio_tool",
+            "play_transcript_query_tool",
+            "play_compose_tool",
+            "play_ab_tool",
+            "play_pending_preview_tool",
+            "play_compare_tool",
+            "hear_session_suggestion_tool",
+            "ingest_suggest_alignment_tool",
+            "pipeline_analyze_tool",
+            "triage_review_queue_tool",
+        ),
+        "derived",
+    ),
 }
 
 DOCS = Path(__file__).resolve().parents[1] / "docs" / "share-tokens.md"
@@ -157,11 +176,28 @@ def _arg(name: str, schema: dict[str, Any]) -> Any:
     return value
 
 
+def _flag_variants(props: dict[str, Any], base: dict[str, Any]) -> list[dict[str, Any]]:
+    flags = {
+        k: v
+        for k, v in props.items()
+        if v.get("type") == "boolean" or any(o.get("type") == "boolean" for o in v.get("anyOf", ()))
+    }
+    if not flags:
+        return [base]
+    flipped = {k: not v.get("default", False) for k, v in flags.items()}
+    return [base, {**base, **flipped}, {**base, **dict.fromkeys(flags, True)}]
+
+
+def _project_state(path: Path) -> dict[str, Any]:
+    state = load_project(path).model_dump(mode="json")
+    return {k: v for k, v in state.items() if k not in POLICY_OWNED_KEYS}
+
+
 def _tree(root: Path) -> dict[str, bytes]:
     return {
         str(p.relative_to(root)): p.read_bytes()
         for p in sorted(root.rglob("*"))
-        if p.is_file() and ".lock" not in p.name
+        if p.is_file() and ".lock" not in p.name and p.name != "episode.sharecut"
     }
 
 
@@ -185,6 +221,7 @@ async def test_no_unlisted_tool_writes_for_an_agent(minimal_project: Path) -> No
             ],
         )
     ]
+    project.storage = ProjectStorage(mode="hybrid", target="byo", byo_profile="studio")
     project.combined_transcript = CombinedTranscript(
         utterances=[
             CombinedUtterance(track_id="host", speaker="Host", start=0, end=4, text=" ".join(words))
@@ -203,13 +240,24 @@ async def test_no_unlisted_tool_writes_for_an_agent(minimal_project: Path) -> No
                 props = tool.input_schema.get("properties", {})
                 names = {*tool.input_schema.get("required", []), *SEEDED.keys() & props.keys()}
                 args = {k: _arg(k, props[k]) for k in names}
+                args.update(TOOL_ARGS.get(tool.name, {}))
                 args["project_path"] = str(minimal_project)
-                before = _tree(root)
-                with contextlib.suppress(Exception):
-                    await asyncio.wait_for(client.call_tool(tool.name, args), 60)
-                after = _tree(root)
-                changed = sorted(
-                    k for k in before.keys() | after.keys() if before.get(k) != after.get(k)
-                )
-                writers[tool.name] = [c for c in changed if not c.startswith(JOURNALED_PREFIXES)]
-    assert {k: v for k, v in writers.items() if v} == {}
+                for variant in _flag_variants(props, args):
+                    before = _tree(root)
+                    state = _project_state(minimal_project)
+                    with contextlib.suppress(Exception):
+                        await asyncio.wait_for(client.call_tool(tool.name, variant), 60)
+                    after = _tree(root)
+                    changed = sorted(
+                        k for k in before.keys() | after.keys() if before.get(k) != after.get(k)
+                    )
+                    after_state = _project_state(minimal_project)
+                    changed += [
+                        f"episode.sharecut:{k}"
+                        for k in state.keys() | after_state.keys()
+                        if state.get(k) != after_state.get(k)
+                    ]
+                    writers.setdefault(tool.name, []).extend(
+                        c for c in changed if not c.startswith(JOURNALED_PREFIXES)
+                    )
+    assert {k: sorted(set(v)) for k, v in writers.items() if v} == {}

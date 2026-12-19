@@ -1196,6 +1196,7 @@ enforced-by:
 - tests/test_agent_flip.py::test_review_required_false_from_agent_still_pends
 - tests/test_agent_flip.py::test_agent_cannot_approve
 - tests/test_agent_flip.py::test_host_only_tools_refuse_an_agent
+- tests/test_agent_flip.py::test_a_host_storage_apply_still_changes_the_project
 - tests/test_agent_tool_writes_pinned.py::test_every_pinned_tool_is_registered_and_named_in_the_decision
 - tests/test_agent_tool_writes_pinned.py::test_no_unlisted_tool_writes_for_an_agent
 -->
@@ -1211,9 +1212,18 @@ that. The host approves in Studio or with `podcast edit approve`.
 
 Some MCP tools write without a document command. `resolve_triage_item_tool`,
 `track_add`, `track_set_media_tool`, `decide_grounded_copy_tool`, `kit_apply_tool`,
-`join_label_tool` and the `channel.*` keys of `feed_set` and `feed_unset` are the host's to run, so an
-agent call is refused. `pipeline_analyze_tool` with `apply=true` changes only the
-in-memory working set, so it is ephemeral and stays open. The tools below are not
+`join_label_tool`, `storage_set_mode_tool` with `apply=true` (a dry run stays open) and the
+`channel.*` keys of `feed_set` and `feed_unset` are the host's to run, so an agent call is
+refused. Some tools write only derived or ephemeral output that is not part of the saved
+episode, so they stay open to an agent: `pipeline_analyze_tool` with `apply=true` changes only
+the in-memory working set; `play_audio_tool`, `play_transcript_query_tool`,
+`play_compose_tool`, `play_ab_tool`, `play_pending_preview_tool`, `play_compare_tool` and
+`hear_session_suggestion_tool` (with `rerender=true`, or when no premix exists) write only the
+premix, the play cache and the render metadata that goes with them, as `render_preview` does;
+`triage_review_queue_tool` with `include_audio=true` writes only play-cache audio;
+`ingest_suggest_alignment_tool` writes only diagnostic images, under `diag_dir` when given.
+The session tools `open_gui_tool`, `set_session_*`, `seek_session_*` and `stop_session_*` change
+only live session state. The tools below are not
 yet gated and stay open to an agent. PR 8 holds `debleed_tracks_tool`, `set_track_debleed_tool`,
 `speaker_gate_track_tool`, `speaker_attribute_tool`, `speaker_split_tool`,
 `speaker_move_lane_span_tool`, `set_transcript_vocabulary_tool`,
