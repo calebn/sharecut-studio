@@ -1,0 +1,619 @@
+"""Camera proxy, sprite-sheet, still and manifest service over the pure VID-07 engines (#6034).
+
+Composes ``engines.video_cache`` (layout, cloud-sync redirect, LRU), ``engines.video_proxy_plan``
+(queue, sprites, stills, manifests) and ``engines.ffmpeg.video_args`` (every argv) with
+``engines.video_encoder_tier``. This module builds no ffmpeg argv: it picks a job, asks the engine
+for its argv, renders to a ``part-*`` temp file beside the destination and publishes it atomically.
+A segment over its tier's byte cap is deleted and reported ``segment_over_cap``: nothing over a
+cap is ever listed. ``proxies/1080p`` is host-local and is never scanned for a share or bucket
+manifest. ffmpeg and the encoder probe resolve lazily, so a fully cached rebuild, a manifest and
+an eviction never spawn a process.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import re
+import shutil
+import stat
+import threading
+import time
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.ffmpeg.video_args import (
+    build_full_res_still_args,
+    build_proxy_transcode_args,
+    build_sprite_sheet_args,
+)
+from podcast_mcp.engines.video_cache import (
+    CACHE_BUCKET_RELPATHS,
+    CacheBucket,
+    DiskUsageFn,
+    VideoCacheLocation,
+    ensure_cache_entry,
+    evict_lru,
+    inspect_cache_storage,
+    resolve_cache_bucket_path,
+    resolve_video_cache_location,
+    touch_entry,
+    validate_quick_fp,
+)
+from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
+from podcast_mcp.engines.video_proxy_plan import (
+    PROXY_TIER_SPECS,
+    FullResStillPlan,
+    ManifestAudience,
+    ManifestSegment,
+    ManifestSpriteEntry,
+    ManifestStillEntry,
+    ProxyBuildJob,
+    ProxyTier,
+    ProxyTierSpec,
+    SpriteGridPlan,
+    VideoManifest,
+    build_video_manifest,
+    plan_full_res_still,
+    plan_proxy_build_queue,
+    plan_sprite_sheets,
+    validate_relative_asset_key,
+)
+from podcast_mcp.engines.video_reframe import PixelCrop
+from podcast_mcp.util import process
+from podcast_mcp.util.atomic_file import publish_completed_file
+from podcast_mcp.util.binaries import FFmpegPairResolutionError
+from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.hashing import sha256_file
+
+JobStatus = Literal["built", "cached", "failed"]
+Runner = Callable[[Sequence[str]], None]
+
+MAX_SOURCE_DURATION_SEC = 48 * 3600.0
+MAX_SOURCE_FPS = 240.0
+MAX_SOURCE_DIMENSION = 32_768
+_RUN_TIMEOUT_SEC = 900.0
+_DEFAULT_TIERS: tuple[ProxyTier, ...] = ("proxy_540p", "proxy_360p")
+_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+_SEG_RE = re.compile(r"seg_(\d{5})\.mp4")
+_SHEET_RE = re.compile(r"sheet_(\d{4})\.jpg")
+_STILL_RE = re.compile(r"still_(\d{10})\.jpg")
+_ENTRY_LOCKS: dict[tuple[str, str], threading.Lock] = {}
+_ENTRY_LOCKS_GUARD = threading.Lock()
+
+
+def _invalid(message: str) -> CodedValueError:
+    return CodedValueError(message, code="invalid_arguments")
+
+
+def _positive(value: float, name: str, maximum: float) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise _invalid(f"{name} must be a finite number")
+    try:
+        out = float(value)
+    except OverflowError:
+        raise _invalid(f"{name} is out of range") from None
+    if not math.isfinite(out) or out <= 0.0 or out > maximum:
+        raise _invalid(f"{name} must be finite, > 0 and <= {maximum:g}")
+    return out
+
+
+def _dimension(value: int, name: str) -> int:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or not 2 <= value <= (MAX_SOURCE_DIMENSION)
+    ):
+        raise _invalid(f"{name} must be an integer in [2, {MAX_SOURCE_DIMENSION}]")
+    return value
+
+
+@dataclass(frozen=True, slots=True)
+class CameraVideoSource:
+    """One camera source file plus the probed facts the planners need."""
+
+    quick_fp: str
+    source_path: Path
+    duration_sec: float
+    width: int
+    height: int
+    fps: float = 30.0
+
+    def __post_init__(self) -> None:
+        validate_quick_fp(self.quick_fp)
+        raw = self.source_path
+        text = str(raw) if isinstance(raw, (str, Path)) else ""
+        if (
+            not text.strip()
+            or _CONTROL_RE.search(text)
+            or text.startswith("-")
+            or ".." in Path(text).parts
+        ):
+            raise _invalid("source_path must be a plain file path")
+        object.__setattr__(self, "source_path", Path(text))
+        object.__setattr__(
+            self,
+            "duration_sec",
+            _positive(self.duration_sec, "duration_sec", MAX_SOURCE_DURATION_SEC),
+        )
+        object.__setattr__(self, "width", _dimension(self.width, "width"))
+        object.__setattr__(self, "height", _dimension(self.height, "height"))
+        object.__setattr__(self, "fps", _positive(self.fps, "fps", MAX_SOURCE_FPS))
+
+
+@dataclass(frozen=True, slots=True)
+class ProxyJobOutcome:
+    asset_key: str
+    kind: str
+    tier: ProxyTier | None
+    status: JobStatus
+    byte_size: int
+    reason: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ProxyBuildResult:
+    quick_fp: str
+    outcomes: tuple[ProxyJobOutcome, ...]
+    cancelled: bool
+    cache_root: Path
+    redirected_for_cloud_sync: bool
+
+    def _count(self, status: JobStatus) -> int:
+        return sum(1 for outcome in self.outcomes if outcome.status == status)
+
+    @property
+    def built(self) -> int:
+        return self._count("built")
+
+    @property
+    def cached(self) -> int:
+        return self._count("cached")
+
+    @property
+    def failed(self) -> int:
+        return self._count("failed")
+
+
+@dataclass(frozen=True, slots=True)
+class StillExtractResult:
+    quick_fp: str
+    asset_key: str
+    path: Path
+    pts_ms: int
+    byte_size: int
+    cached: bool
+    within_budget: bool
+
+
+@dataclass(frozen=True, slots=True)
+class CacheEvictionResult:
+    evicted_quick_fps: tuple[str, ...]
+    skipped_active_quick_fps: tuple[str, ...]
+    skipped_unsafe_entries: tuple[str, ...]
+    bytes_freed: int
+    bytes_before: int
+    bytes_after: int
+    budget_bytes: int
+
+
+@dataclass(frozen=True, slots=True)
+class VideoProxyStorageStatus:
+    cache_root: Path
+    redirected_for_cloud_sync: bool
+    cloud_sync_provider: str | None
+    budget_bytes: int
+    volume_total_bytes: int
+    volume_free_bytes: int
+    total_used_bytes: int
+    reclaimable_bytes: int
+    pinned_bytes: int
+    over_budget: bool
+    entry_count: int
+    proxies_540p_bytes: int
+    proxies_360p_bytes: int
+    proxies_1080p_bytes: int
+    sprites_bytes: int
+    stills_bytes: int
+    other_bytes: int
+
+
+@dataclass(frozen=True, slots=True)
+class _Published:
+    index: int
+    name: str
+    path: Path
+    size: int
+
+
+def _entry_lock(cache_root: Path, quick_fp: str) -> threading.Lock:
+    with _ENTRY_LOCKS_GUARD:
+        return _ENTRY_LOCKS.setdefault((str(cache_root), quick_fp), threading.Lock())
+
+
+def _published_size(path: Path) -> int:
+    """Byte size of a regular, non-symlink file; ``0`` for anything else (or a missing path)."""
+    try:
+        info = path.lstat()
+    except OSError:
+        return 0
+    return info.st_size if stat.S_ISREG(info.st_mode) else 0
+
+
+def _scan_bucket(
+    directory: Path, pattern: re.Pattern[str], max_bytes: int | None = None
+) -> list[_Published]:
+    """List published files matching *pattern*; skip temp, symlink, empty and over-cap files."""
+    try:
+        with os.scandir(directory) as entries:
+            names = sorted(entry.name for entry in entries)
+    except OSError:
+        return []
+    found: list[_Published] = []
+    for name in names:
+        match = pattern.fullmatch(name)
+        size = _published_size(directory / name) if match else 0
+        if match is None or size == 0 or (max_bytes is not None and size > max_bytes):
+            continue
+        found.append(_Published(int(match.group(1)), name, directory / name, size))
+    return found
+
+
+def _asset_key(bucket: CacheBucket, name: str) -> str:
+    return validate_relative_asset_key("/".join((*CACHE_BUCKET_RELPATHS[bucket], name)))
+
+
+def _bucket_dir(loc: VideoCacheLocation, quick_fp: str, bucket: CacheBucket) -> Path:
+    return resolve_cache_bucket_path(
+        loc.cache_root, quick_fp, bucket, workspace_root=loc.workspace_root
+    )
+
+
+def _tier_published(
+    loc: VideoCacheLocation, quick_fp: str, spec: ProxyTierSpec
+) -> list[_Published]:
+    directory = _bucket_dir(loc, quick_fp, spec.cache_bucket)
+    return _scan_bucket(directory, _SEG_RE, spec.max_segment_bytes)
+
+
+def _cached_assets(loc: VideoCacheLocation, quick_fp: str) -> Mapping[str, int]:
+    """Map each already-published relative asset key to its byte size."""
+    cached: dict[str, int] = {}
+    for spec in PROXY_TIER_SPECS.values():
+        for item in _tier_published(loc, quick_fp, spec):
+            cached[_asset_key(spec.cache_bucket, item.name)] = item.size
+    for item in _scan_bucket(_bucket_dir(loc, quick_fp, "sprites"), _SHEET_RE):
+        cached[_asset_key("sprites", item.name)] = item.size
+    return cached
+
+
+def _failure_reason(exc: Exception) -> str:
+    if isinstance(exc, process.CalledProcessError):
+        return f"ffmpeg_exit_{exc.returncode}"
+    if isinstance(exc, process.TimeoutExpired):
+        return "ffmpeg_timeout"
+    return "ffmpeg_unavailable"
+
+
+def _default_runner(argv: Sequence[str]) -> None:
+    process.run(argv, check=True, capture_output=True, timeout=_RUN_TIMEOUT_SEC)
+
+
+def _still_filename(plan: FullResStillPlan, crop: PixelCrop | None) -> str:
+    base = f"still_{plan.pts_ms:010d}"
+    if crop is None:
+        return f"{base}.jpg"
+    return f"{base}_crop_{crop.x}x{crop.y}_{crop.width}x{crop.height}.jpg"
+
+
+class VideoProxyService:
+    """Builds, lists and evicts derived camera media for one workspace."""
+
+    def __init__(
+        self,
+        workspace: Path | str,
+        *,
+        ffmpeg_bin: str | None = None,
+        probe: VideoEncoderProbe | None = None,
+        runner: Runner | None = None,
+        local_cache_base: Path | None = None,
+        disk_usage: DiskUsageFn = shutil.disk_usage,
+    ) -> None:
+        if not isinstance(workspace, (str, Path)) or not str(workspace).strip():
+            raise _invalid("workspace must be a directory path")
+        self._workspace = Path(workspace)
+        self._ffmpeg_bin = ffmpeg_bin
+        self._probe_result = probe
+        self._runner: Runner = runner if runner is not None else _default_runner
+        self._local_cache_base = local_cache_base
+        self._disk_usage = disk_usage
+        self._engine: FFmpegEngine | None = None
+
+    def cache_location(self) -> VideoCacheLocation:
+        """Resolve the cache root; a cloud-synced workspace redirects to the local cache."""
+        return resolve_video_cache_location(
+            self._workspace, local_cache_base=self._local_cache_base
+        )
+
+    def _bin(self) -> str:
+        if self._ffmpeg_bin is not None:
+            return self._ffmpeg_bin
+        return self._resolve_engine().ffmpeg
+
+    def _resolve_engine(self) -> FFmpegEngine:
+        if self._engine is None:
+            try:
+                self._engine = FFmpegEngine(self._ffmpeg_bin)
+            except FFmpegPairResolutionError:
+                raise CodedValueError("ffmpeg is unavailable", code="ffmpeg_unavailable") from None
+        return self._engine
+
+    def _probe(self) -> VideoEncoderProbe:
+        if self._probe_result is None:
+            self._probe_result = probe_video_encoder_tier(self._resolve_engine())
+        return self._probe_result
+
+    def _job_argv(
+        self, job: ProxyBuildJob, source: CameraVideoSource, temp: Path, grid: SpriteGridPlan
+    ) -> tuple[str, ...]:
+        if job.tier is None:
+            sheet = grid.sheets[job.index]
+            return build_sprite_sheet_args(source.source_path, temp, sheet, ffmpeg_bin=self._bin())
+        probe = self._probe()
+        if probe.tier == "none":
+            raise CodedValueError("no video encoder is available", code="video_encoder_unavailable")
+        return build_proxy_transcode_args(
+            source.source_path,
+            temp,
+            tier=job.tier,
+            source_width=source.width,
+            source_height=source.height,
+            probe=probe,
+            fps=source.fps,
+            start_sec=job.start_sec,
+            duration_sec=job.end_sec - job.start_sec,
+            ffmpeg_bin=self._bin(),
+        )
+
+    def _run_and_publish(
+        self, argv: Sequence[str], temp: Path, dest: Path, cap: int | None
+    ) -> tuple[int, str | None]:
+        """Render to *temp*, then publish to *dest*; return ``(byte_size, failure_reason)``."""
+        try:
+            try:
+                temp.unlink(missing_ok=True)  # never render through a planted link or stale temp
+                self._runner(argv)
+            except (process.CalledProcessError, process.TimeoutExpired, OSError) as exc:
+                return 0, _failure_reason(exc)
+            size = _published_size(temp)
+            if size == 0:
+                return 0, "empty_output"
+            if cap is not None and size > cap:
+                return size, "segment_over_cap"
+            try:
+                publish_completed_file(temp, dest)
+            except OSError:
+                return 0, "publish_failed"
+            return size, None
+        finally:
+            temp.unlink(missing_ok=True)
+
+    def _run_job(
+        self,
+        job: ProxyBuildJob,
+        source: CameraVideoSource,
+        loc: VideoCacheLocation,
+        grid: SpriteGridPlan,
+    ) -> ProxyJobOutcome:
+        spec = None if job.tier is None else PROXY_TIER_SPECS[job.tier]
+        bucket: CacheBucket = "sprites" if spec is None else spec.cache_bucket
+        name = job.asset_key.rsplit("/", 1)[1]
+        failure: str | None
+        size = 0
+        try:
+            dest = resolve_cache_bucket_path(
+                loc.cache_root, source.quick_fp, bucket, name, workspace_root=loc.workspace_root
+            )
+            temp = dest.with_name(f"part-{Path(name).stem}-{os.getpid()}{Path(name).suffix}")
+            argv = self._job_argv(job, source, temp, grid)
+        except CodedValueError as exc:
+            failure = exc.code
+        else:
+            cap = None if spec is None else spec.max_segment_bytes
+            size, failure = self._run_and_publish(argv, temp, dest, cap)
+        status: JobStatus = "built" if failure is None else "failed"
+        return ProxyJobOutcome(job.asset_key, job.kind, job.tier, status, size, failure)
+
+    def build_camera_proxies(
+        self,
+        source: CameraVideoSource,
+        *,
+        playhead_sec: float = 0.0,
+        include_1080p_local: bool = False,
+        tiers: Sequence[ProxyTier] = _DEFAULT_TIERS,
+        should_cancel: Callable[[], bool] | None = None,
+        max_jobs: int | None = None,
+    ) -> ProxyBuildResult:
+        """Build sprites, then base proxies outward from the playhead, then optional 1080p."""
+        if max_jobs is not None and (
+            isinstance(max_jobs, bool) or not isinstance(max_jobs, int) or max_jobs < 0
+        ):
+            raise _invalid("max_jobs must be a non-negative integer")
+        loc = self.cache_location()
+        fp = source.quick_fp
+        outcomes: list[ProxyJobOutcome] = []
+        cancelled = False
+        with _entry_lock(loc.cache_root, fp):
+            ensure_cache_entry(loc.cache_root, fp, workspace_root=loc.workspace_root)
+            touch_entry(loc.cache_root, fp, workspace_root=loc.workspace_root)
+            cached = _cached_assets(loc, fp)
+            queue = plan_proxy_build_queue(
+                fp,
+                source.duration_sec,
+                playhead_sec=playhead_sec,
+                tiers=tiers,
+                include_1080p_local=include_1080p_local,
+            )
+            grid = plan_sprite_sheets(fp, source.duration_sec)
+            executed = 0
+            for job in queue:
+                if job.asset_key in cached:
+                    outcomes.append(
+                        ProxyJobOutcome(
+                            job.asset_key, job.kind, job.tier, "cached", cached[job.asset_key]
+                        )
+                    )
+                    continue
+                if max_jobs is not None and executed >= max_jobs:
+                    break
+                if should_cancel is not None and should_cancel():
+                    cancelled = True
+                    break
+                outcomes.append(self._run_job(job, source, loc, grid))
+                executed += 1
+        return ProxyBuildResult(
+            fp, tuple(outcomes), cancelled, loc.cache_root, loc.redirected_for_cloud_sync
+        )
+
+    @staticmethod
+    def _plan_still(
+        source: CameraVideoSource, at_sec: float, decode_ms: float | None = None
+    ) -> FullResStillPlan:
+        return plan_full_res_still(
+            source.quick_fp,
+            at_sec,
+            duration_sec=source.duration_sec,
+            fps=source.fps,
+            source_width=source.width,
+            source_height=source.height,
+            estimated_decode_ms=decode_ms,
+        )
+
+    def extract_full_res_still(
+        self, source: CameraVideoSource, at_sec: float, *, crop: PixelCrop | None = None
+    ) -> StillExtractResult:
+        """Extract (or re-use) the frame-aligned full-resolution still at *at_sec*."""
+        if crop is not None and not isinstance(crop, PixelCrop):
+            raise _invalid("crop must be a PixelCrop or None")
+        plan = self._plan_still(source, at_sec)
+        loc = self.cache_location()
+        fp = source.quick_fp
+        name = _still_filename(plan, crop)
+        with _entry_lock(loc.cache_root, fp):
+            ensure_cache_entry(loc.cache_root, fp, workspace_root=loc.workspace_root)
+            touch_entry(loc.cache_root, fp, workspace_root=loc.workspace_root)
+            dest = resolve_cache_bucket_path(
+                loc.cache_root, fp, "stills", name, workspace_root=loc.workspace_root
+            )
+            key = _asset_key("stills", name)
+            existing = _published_size(dest)
+            if existing:
+                return StillExtractResult(
+                    fp, key, dest, plan.pts_ms, existing, True, plan.within_budget
+                )
+            temp = dest.with_name(f"part-{Path(name).stem}-{os.getpid()}.jpg")
+            argv = build_full_res_still_args(
+                source.source_path, temp, plan, crop=crop, ffmpeg_bin=self._bin()
+            )
+            started = time.monotonic()
+            size, failure = self._run_and_publish(argv, temp, dest, None)
+            elapsed_ms = (time.monotonic() - started) * 1000.0
+        if failure is not None:
+            raise CodedValueError(
+                f"full-resolution still extraction failed: {failure}", code="video_still_failed"
+            )
+        within = self._plan_still(source, at_sec, elapsed_ms).within_budget
+        return StillExtractResult(fp, key, dest, plan.pts_ms, size, False, within)
+
+    def build_camera_manifest(
+        self, source: CameraVideoSource, audience: ManifestAudience
+    ) -> VideoManifest:
+        """Hash the published assets into an audience-scoped manifest (never lists 1080p to guests)."""
+        loc = self.cache_location()
+        fp, duration = source.quick_fp, source.duration_sec
+        tiers: dict[ProxyTier, tuple[ManifestSegment, ...]] = {}
+        for spec in PROXY_TIER_SPECS.values():
+            if spec.local_only and audience != "host":
+                continue
+            segments = []
+            for item in _tier_published(loc, fp, spec):
+                start = item.index * spec.segment_duration_sec
+                if start >= duration:
+                    continue
+                end = min(duration, start + spec.segment_duration_sec)
+                key = _asset_key(spec.cache_bucket, item.name)
+                segments.append(
+                    ManifestSegment(item.index, start, end, sha256_file(item.path), item.size, key)
+                )
+            if segments:
+                tiers[spec.tier] = tuple(segments)
+        sheet_count = len(plan_sprite_sheets(fp, duration).sheets)
+        sprites = tuple(
+            ManifestSpriteEntry(
+                item.index, sha256_file(item.path), item.size, _asset_key("sprites", item.name)
+            )
+            for item in _scan_bucket(_bucket_dir(loc, fp, "sprites"), _SHEET_RE)
+            if item.index < sheet_count
+        )
+        stills = tuple(
+            ManifestStillEntry(
+                item.index, sha256_file(item.path), item.size, _asset_key("stills", item.name)
+            )
+            for item in _scan_bucket(_bucket_dir(loc, fp, "stills"), _STILL_RE)
+        )
+        return build_video_manifest(
+            audience, fp, duration, segments_by_tier=tiers, sprites=sprites, stills=stills
+        )
+
+    def evict_video_cache(
+        self, *, target_bytes: int | None = None, active_quick_fps: Iterable[str] = ()
+    ) -> CacheEvictionResult:
+        """Evict least-recently-used inactive entries; raw media and exports are never touched."""
+        loc = self.cache_location()
+        result = evict_lru(
+            loc.cache_root,
+            target_bytes=target_bytes,
+            active_quick_fps=active_quick_fps,
+            disk_usage=self._disk_usage,
+            workspace_root=loc.workspace_root,
+        )
+        return CacheEvictionResult(
+            result.evicted_quick_fps,
+            result.skipped_active_quick_fps,
+            result.skipped_unsafe_entries,
+            result.bytes_freed,
+            result.bytes_before,
+            result.bytes_after,
+            result.budget_bytes,
+        )
+
+    def inspect_video_cache_storage(
+        self, *, active_quick_fps: Iterable[str] = ()
+    ) -> VideoProxyStorageStatus:
+        """Report per-bucket usage, the budget and what an eviction could reclaim."""
+        summary = inspect_cache_storage(
+            self.cache_location(), active_quick_fps=active_quick_fps, disk_usage=self._disk_usage
+        )
+        buckets = summary.buckets
+        return VideoProxyStorageStatus(
+            summary.cache_root,
+            summary.redirected_for_cloud_sync,
+            summary.cloud_sync_provider,
+            summary.budget_bytes,
+            summary.volume_total_bytes,
+            summary.volume_free_bytes,
+            summary.total_used_bytes,
+            summary.reclaimable_bytes,
+            summary.pinned_bytes,
+            summary.over_budget,
+            summary.entry_count,
+            buckets.proxies_540p_bytes,
+            buckets.proxies_360p_bytes,
+            buckets.proxies_1080p_bytes,
+            buckets.sprites_bytes,
+            buckets.stills_bytes,
+            buckets.other_bytes,
+        )
