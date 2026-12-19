@@ -300,6 +300,7 @@ if TYPE_CHECKING:
         TrimUnchangedResult,
     )
     from podcast_mcp.services.document.update_chapter import chapter_update_for
+    from podcast_mcp.services.document.video_probe import CameraFrameProbe, camera_frame_probe
     from podcast_mcp.services.document.warm_preview_results import WarmPreviewResult
 
 __all__ = [
@@ -346,6 +347,7 @@ __all__ = [
     "BoundaryEdit",
     "BoundaryTarget",
     "BoundedAudioClip",
+    "CameraFrameProbe",
     "CleanupAnalysisReport",
     "ClipBleedInspection",
     "ClipGeometry",
@@ -481,6 +483,7 @@ __all__ = [
     "apply_deliver_skip",
     "await_room_tone_pools",
     "build_golden_ear",
+    "camera_frame_probe",
     "cancel_level_profile",
     "chapter_update_for",
     "cross_process_bridge",
@@ -728,6 +731,8 @@ _MODULE_BY_NAME = {
     "WordAutomaticResult": "transcript_flag_results",
     "WordSuppressedResult": "transcript_flag_results",
     "WordsIgnoredResult": "transcript_flag_results",
+    "CameraFrameProbe": "video_probe",
+    "camera_frame_probe": "video_probe",
 }
 
 
