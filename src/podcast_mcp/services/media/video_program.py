@@ -428,7 +428,37 @@ def apply_pin_shot(
             program.shots, (lo, hi), cam, tuple(also), _layout_reason(also)
         )
         redirect_after_edit(project, [(lo, hi)])
+        if program.director.enabled:
+            _absorb_slivers(project, (lo, hi), [cam, *also])
     return _outcome(project, before)
+
+
+def _absorb_slivers(
+    project: EpisodeProject, span: tuple[float, float], cams: Sequence[str]
+) -> None:
+    program = project.timeline.program
+    floor = program.director.min_shot_sec
+    held = locks(project)
+    shots = program.shots
+    at = next(
+        i for i, s in enumerate(shots) if s.source == "pinned" and abs(s.start - span[0]) <= _EPS
+    )
+    for step in (-1, 1):
+        near, far = at + step, at + 2 * step
+        if not 0 <= near < len(shots):
+            continue
+        sliver = shots[near]
+        walled = not 0 <= far < len(shots) or shots[far].id in held
+        if sliver.id in held or sliver.end - sliver.start >= floor - _EPS or not walled:
+            continue
+        lo, hi = min(sliver.start, shots[at].start), max(sliver.end, shots[at].end)
+        try:
+            _check_cameras(project, cams, lo, hi)
+        except CodedValueError:
+            continue
+        shots[at].start, shots[at].end = lo, hi
+        del shots[near]
+        at -= max(-step, 0)
 
 
 def _pick_shots(project: EpisodeProject, shot_ids: Sequence[str]) -> list[Shot]:
