@@ -45,8 +45,9 @@ def feed_set(
 ) -> str:
     """Propose a listing value as an agent; the host approves it. Episode values undo with history.
 
-    ``item.*`` keys are pinned on this episode. ``show`` links the episode to a show by
-    name, creating it when new; the link undoes with history, not the show creation.
+    ``item.*`` keys are pinned on this episode. ``show`` links the episode to an existing
+    show by name; the link is held for the host. A new name is refused: creating a show is the
+    host's, and the link undoes with history, not the show creation.
     ``channel.*`` keys change the show every episode shares: refused for an agent.
 
     ``field`` is a key from ``feed_read``, such as ``item.intro``, ``item.title``,

@@ -23,7 +23,7 @@ The listing is computed on every read from the project, `export/` and the episod
 | `feed_write(project_path)` | `podcast feed write -p P` | Write `<name>.feed.xml` next to the exported audio. Refused while a blocker stands; a second call writes nothing |
 | | `podcast feed fields` | Every key, how it is edited and which feed tags it feeds |
 
-Each episode edit is one undo step the host can reverse in Studio or the CLI; an agent's `feed_set` of an `item.*` key or `show` is held for the host. Show values (`channel.*`) are saved in the show file, are not part of the episode's history, and `feed_set` and `feed_unset` refuse them for an agent.
+Each episode edit is one undo step the host can reverse in Studio or the CLI; an agent's `feed_set` of an `item.*` key is held for the host, and of `show` is held only when it links an existing show (creating a show is the host's). Show values (`channel.*`) are saved in the show file, are not part of the episode's history, and `feed_set` and `feed_unset` refuse them for an agent.
 
 ## Set up the show
 

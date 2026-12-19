@@ -18,7 +18,6 @@ from filelock import Timeout
 from typing_extensions import TypedDict
 
 from podcast_mcp.config.runtime import ready_relay_config
-from podcast_mcp.edits.comments import comments_for_view
 from podcast_mcp.edits.edit_reasons import guest_edit_reason
 from podcast_mcp.edits.pending_preview import DEFAULT_PAD_SEC, PendingPreviewSpan
 from podcast_mcp.engines.play_audit import premix_path
@@ -1891,7 +1890,7 @@ def share_project_view(token: str) -> _sr.ShareProjectView:
         "frozen_review_view": frozen is not None,
         "link_follows_latest": not pinned,
         "newer_version": newer,
-        "comments": comments_for_view(project),
+        "comments": guest_scope.guest_comments_for_view(project),
         "tracks": [],
         "capabilities": caps,
     }
@@ -1928,7 +1927,7 @@ def _frozen_project_view(
         return dumped, owners
     with operation(project_ref(ws.project)), document_submit_lock(ws.project):
         ws.reload()
-        dumped["comments"] = comments_for_view(ws.project)
+        dumped["comments"] = guest_scope.guest_comments_for_view(ws.project)
         if projection in LIVE_HISTORY:
             status = HistoryService(ws).status()
             dumped["history"] = {
