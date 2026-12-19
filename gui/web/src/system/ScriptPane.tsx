@@ -402,6 +402,7 @@ export type ScriptPaneHandle = {
   focusFind: () => boolean;
   /** Put focus on the word's stop, where Fix text hands it back when it closes. False when the pane does not show the word. */
   focusWord: (index: number) => boolean;
+  wordStop: (index: number) => HTMLElement | null;
 };
 
 export type ScriptPaneReadingPosition =
@@ -1750,6 +1751,10 @@ export const ScriptPane = forwardRef<ScriptPaneHandle, ScriptPaneProps>(
           const el = stop ? focusable(registry.current.get(stop.start)) : null;
           focusInternally(el);
           return el != null;
+        },
+        wordStop: (index) => {
+          const stop = stopContaining(live.current.stops, index);
+          return (stop && focusable(registry.current.get(stop.start))) || null;
         },
       }),
       [clearScrollIntent, focusInternally, sampleReading],

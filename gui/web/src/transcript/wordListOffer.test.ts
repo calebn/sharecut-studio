@@ -7,6 +7,7 @@ import {
 import { notifyHistoryUndone } from "../commands/historyUndoneHost";
 import { useDawStore } from "../state/dawStore";
 import { resetFeedbackRepeatForTests } from "../state/uiSlice";
+import { minimalProject } from "../test/fixtures";
 import type { GlossarySuggestionResponse } from "../types/api.generated";
 import type { HistoryEntryId } from "../types/project";
 import { ApiError } from "../utils/apiError";
@@ -62,6 +63,19 @@ const REASONS = [
   "list_full",
 ] as const;
 
+const BASE = "base-0" as HistoryEntryId;
+const setHead = (head: string) =>
+  useDawStore.setState({
+    project: {
+      ...minimalProject(),
+      history: {
+        ...minimalProject().history,
+        head_id: head as HistoryEntryId,
+        groups: [{ kind: "mutation", before_id: BASE, after_id: HEAD }],
+      },
+    },
+  });
+
 const fix = () => wordFix(PATH, 3, "wazoo", "Wazzu");
 const toast = () => useDawStore.getState().feedbackToast;
 const ask = () => askWordListOffer(fix());
@@ -88,6 +102,7 @@ beforeEach(() => {
     projectPath: PATH,
     projectEpoch: 3,
     feedbackToast: null,
+    project: null,
   });
   vi.mocked(suggestGlossaryEntry)
     .mockReset()
@@ -256,13 +271,70 @@ describe("latency", () => {
     expect(signal?.aborted).toBe(true);
   });
 
-  it("announces plain when the project changed while it waited", async () => {
+  it("announces nothing when the project changed while it waited", async () => {
     vi.mocked(suggestGlossaryEntry).mockResolvedValue(YES);
     const pending = fixed();
     useDawStore.setState({ projectEpoch: 4 });
     await vi.advanceTimersByTimeAsync(0);
     await pending;
+    expect(toast()).toBeNull();
+  });
+});
+
+describe("a fix that waited while the screen moved on", () => {
+  beforeEach(() => {
+    vi.mocked(suggestGlossaryEntry).mockReturnValue(new Promise(() => {}));
+    setHead(HEAD);
+  });
+
+  const waitOut = async (pending: void | Promise<void>) => {
+    await vi.advanceTimersByTimeAsync(OFFER_WAIT_MS + 10);
+    await pending;
+  };
+
+  it("only speaks the fix when another head or toast took over", async () => {
+    const pending = fixed();
+    setHead("other");
+    useDawStore.getState().announceStatus("Something else");
+    const shown = toast()?.id;
+    await waitOut(pending);
+    expect(toast()?.id).toBe(shown);
+    expect(toast()?.message).toBe("Something else");
+    expect(useDawStore.getState().statusAnnouncement).toBe("Text fixed: Wazzu");
     expect(toast()?.action).toBeNull();
+  });
+
+  it("announces nothing when the project changed", async () => {
+    const pending = fixed();
+    useDawStore.setState({ projectPath: "/tmp/other" });
+    await waitOut(pending);
+    expect(toast()).toBeNull();
+  });
+
+  it("posts the toast when the store reaches the fix head", async () => {
+    vi.mocked(suggestGlossaryEntry).mockResolvedValue(YES);
+    setHead("older");
+    const pending = fixed();
+    setHead(HEAD);
+    await waitOut(pending);
+    expect(toast()?.message).toBe("Text fixed: Wazzu");
+    expect(toast()?.action?.label).toBe(ADD_LABEL);
+  });
+
+  it("posts no toast when the fix was undone meanwhile", async () => {
+    vi.mocked(suggestGlossaryEntry).mockResolvedValue(YES);
+    const pending = fixed();
+    setHead(BASE);
+    await waitOut(pending);
+    expect(toast()).toBeNull();
+  });
+
+  it("is not demoted by a status line that shows no toast", async () => {
+    vi.mocked(suggestGlossaryEntry).mockResolvedValue(YES);
+    const pending = fixed();
+    useDawStore.getState().announceStatus("Quiet", { toast: false });
+    await waitOut(pending);
+    expect(toast()?.action?.label).toBe(ADD_LABEL);
   });
 });
 
@@ -512,8 +584,33 @@ describe("undoing a fix whose word was added", () => {
     expect(toast()?.tone).toBe("error");
   });
 
-  it("offers once per fix", () => {
+  it("offers again for every undo while the word is listed", () => {
     notifyHistoryUndone(PATH, HEAD);
+    useDawStore.setState({ feedbackToast: null });
+    notifyHistoryUndone(PATH, HEAD);
+    expect(toast()?.action?.label).toBe(REMOVE_LABEL);
+  });
+
+  it("retires the offer when Redo brings the fix back", () => {
+    setHead(BASE);
+    notifyHistoryUndone(PATH, HEAD);
+    expect(toast()?.action?.label).toBe(REMOVE_LABEL);
+    setHead(HEAD);
+    expect(toast()).toBeNull();
+    setHead(BASE);
+    notifyHistoryUndone(PATH, HEAD);
+    expect(toast()?.action?.label).toBe(REMOVE_LABEL);
+  });
+
+  it("keeps an offer the person has not outlived while the head is undone", () => {
+    notifyHistoryUndone(PATH, HEAD);
+    setHead(BASE);
+    expect(toast()?.action?.label).toBe(REMOVE_LABEL);
+  });
+
+  it("posts nothing after Remove", async () => {
+    notifyHistoryUndone(PATH, HEAD);
+    await pressAdd();
     useDawStore.setState({ feedbackToast: null });
     notifyHistoryUndone(PATH, HEAD);
     expect(toast()).toBeNull();
@@ -529,5 +626,91 @@ describe("undoing a fix whose word was added", () => {
     useDawStore.setState({ feedbackToast: null });
     notifyHistoryUndone(PATH, HEAD);
     expect(toast()).toBeNull();
+  });
+});
+
+describe("Add that outlives its fix", () => {
+  beforeEach(() => {
+    vi.mocked(suggestGlossaryEntry).mockResolvedValue(YES);
+  });
+
+  it("says the word stays listed when the fix was undone during Add", async () => {
+    await offered();
+    let finish: (value: never) => void = () => {};
+    vi.mocked(addGlossaryEntry).mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve as typeof finish;
+      }),
+    );
+    setHead(HEAD);
+    const adding = pressAdd();
+    setHead(BASE);
+    finish({
+      added: true,
+      already: false,
+      entry: ENTRY,
+      message: "ok",
+    } as never);
+    await adding;
+    expect(toast()?.message).toBe(
+      "Undid the fix. “Wazzu” stays in the word list",
+    );
+    expect(toast()?.action?.label).toBe(REMOVE_LABEL);
+    expect(toast()?.message).not.toContain("Added");
+    useDawStore.setState({ feedbackToast: null });
+    notifyHistoryUndone(PATH, HEAD);
+    expect(toast()?.action?.label).toBe(REMOVE_LABEL);
+  });
+
+  it("posts no Added toast and no link when the project changed during Add", async () => {
+    await offered();
+    let finish: (value: never) => void = () => {};
+    vi.mocked(addGlossaryEntry).mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve as typeof finish;
+      }),
+    );
+    const adding = pressAdd();
+    useDawStore.setState({ projectEpoch: 8, feedbackToast: null });
+    finish({
+      added: true,
+      already: false,
+      entry: ENTRY,
+      message: "ok",
+    } as never);
+    await adding;
+    expect(toast()).toBeNull();
+    useDawStore.setState({ projectEpoch: 3 });
+    notifyHistoryUndone(PATH, HEAD);
+    expect(toast()).toBeNull();
+  });
+});
+
+describe("aborting suggests nobody needs", () => {
+  const capture = () => {
+    const signals: AbortSignal[] = [];
+    vi.mocked(suggestGlossaryEntry).mockImplementation((...args) => {
+      signals.push(args[3] as AbortSignal);
+      return new Promise(() => {});
+    });
+    return signals;
+  };
+
+  it("aborts the older request once a newer fix is asked", async () => {
+    const signals = capture();
+    const older = ask();
+    const waiting = older?.ready();
+    askWordListOffer(wordFix(PATH, 3, "pie torch", "PyTorch"));
+    await expect(waiting).resolves.toBeNull();
+    expect(signals[0]?.aborted).toBe(true);
+    expect(signals[1]?.aborted).toBe(false);
+  });
+
+  it("aborts when the project changed before the answer", () => {
+    const signals = capture();
+    const offer = ask();
+    useDawStore.setState({ projectEpoch: 9 });
+    expect(offer?.take()).toBeNull();
+    expect(signals[0]?.aborted).toBe(true);
   });
 });

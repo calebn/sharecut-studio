@@ -773,9 +773,8 @@ export function useReviewQueue(guestShare = false) {
     const wrote: Wrote = {};
     const said =
       target && changed ? `Fixed “${target.text}” to “${text}”` : plan.message;
-    const offer = askWordListOffer(
-      target && changed ? wordFix(path, epoch, target.text, text) : null,
-    );
+    const fix = target && changed && wordFix(path, epoch, target.text, text);
+    const offer = askWordListOffer(guest || !fix ? null : fix);
     try {
       const reply: Reply | void | null = await send(
         path,

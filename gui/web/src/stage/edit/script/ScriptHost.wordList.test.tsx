@@ -88,6 +88,17 @@ describe("Fix text and the word list", () => {
     });
   });
 
+  it("hands the toast the word's own stop to return focus to, without moving focus", async () => {
+    vi.mocked(suggestGlossaryEntry).mockResolvedValue(YES);
+    render(<ScriptHost />);
+    await fixFriends("!{Enter}");
+    await act(async () => {});
+    const stop = toast()?.returnFocus?.();
+    expect(stop).toBeInstanceOf(HTMLElement);
+    expect(stop?.closest(".sys-script-body")).not.toBeNull();
+    expect(stop?.textContent).toMatch(/friends/);
+  });
+
   it("closes the field and jumps on Tab before suggest answers", async () => {
     vi.mocked(suggestGlossaryEntry).mockReturnValue(new Promise(() => {}));
     render(<ScriptHost />);

@@ -49,6 +49,7 @@ function ScriptFixPaneBoundary({ wordVisible }: { wordVisible: boolean }) {
       target.current.focus();
       return target.current.ownerDocument.activeElement === target.current;
     },
+    wordStop: (index) => (index === 5 ? target.current : null),
   });
   const { model, texts } = useScriptModel();
   const fix = useScriptFixText(

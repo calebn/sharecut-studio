@@ -305,7 +305,10 @@ export function useScriptFixText(
       // The toast carries Undo for the fix; Tab's own note then says only the jump.
       void announceFix(
         toastCopy("script.textFixed", text),
-        { undo: head },
+        {
+          undo: head,
+          returnFocus: () => pane.current?.wordStop(where) ?? null,
+        },
         offer,
       );
       // The right was lost while the correction was sent: it is written, but the

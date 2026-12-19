@@ -14,6 +14,7 @@ import {
   createRelocatedE2eProject,
   removeRelocatedE2eProject,
 } from "./liveProject";
+import { setRootFontSize } from "./rootFontSize";
 import { switchE2eProject, withShareableProject } from "./shareableProject";
 import { openGuestShare } from "./shareNavigation";
 import { openPanel, openProject, phone } from "./stageNav";
@@ -171,6 +172,12 @@ async function proof(page: Page, name: string) {
   await page.screenshot({ path: path.join(PROOF_DIR, `${name}.png`) });
 }
 
+async function redoViaHistory(page: Page, touch: boolean) {
+  const redo = page.getByRole("button", { name: "Redo", exact: true }).first();
+  if (touch) await redo.tap();
+  else await redo.click();
+}
+
 async function undoViaHistory(page: Page, touch: boolean) {
   if (!touch) {
     await page.keyboard.press("ControlOrMeta+Z");
@@ -242,6 +249,13 @@ for (const { name, width, height, touch } of LAYOUTS) {
       await expectTouchTargets(page, [REMOVE, "Dismiss"], touch);
       expect(await list(page)).toHaveLength(1);
 
+      await redoViaHistory(page, touch);
+      await expect(toast(page)).toHaveCount(0);
+      await undoViaHistory(page, touch);
+      await expect(toast(page)).toContainText(
+        "Undid the fix. “Wazzu” stays in the word list",
+      );
+
       await press(toastButton(page, REMOVE), touch);
       await expect(toast(page)).toContainText(
         "Removed “Wazzu” from the word list",
@@ -302,6 +316,14 @@ test.describe("Add to word list with a keyboard", () => {
     await expect(toastButton(page, ADD)).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(toast(page)).toContainText("Added “Wazzu”");
+    await expect(word).toBeFocused();
+    await page.keyboard.press("F8");
+    await expect(toastButton(page, "Undo add to word list")).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(toast(page)).toContainText("Removed “Wazzu”");
+    await expect(word).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(toast(page)).toHaveCount(0);
 
     const second = await fixWord(script, SECOND, "Wazzu", false);
     await expect(toast(page)).toContainText("Text fixed: Wazzu");
@@ -455,3 +477,48 @@ test("an Editor on a review link sees no offer and sends no word list request", 
     },
   );
 });
+
+for (const { name, width, height } of LAYOUTS.slice(1)) {
+  test.describe(`Add to word list at 200% text and ${name}`, () => {
+    test.use({ viewport: { width, height }, hasTouch: true });
+
+    test("Add, Undo and Dismiss stay whole inside the toast", async ({
+      page,
+    }) => {
+      const script = await openFix(page, true);
+      await setRootFontSize(page, 32);
+      await fixWord(script, FIRST, "Wazzu", true);
+      await expect(toastButton(page, ADD)).toBeVisible();
+      await expect(toastButton(page, "Undo")).toBeVisible();
+      await expect(toastButton(page, "Dismiss")).toBeVisible();
+      const card = toast(page);
+      const box = (await card.boundingBox())!;
+      const header = (await page.locator("header").first().boundingBox())!;
+      for (const label of [ADD, "Undo", "Dismiss"]) {
+        const target = (await toastButton(page, label).boundingBox())!;
+        expect(target.height, label).toBeGreaterThanOrEqual(44);
+        expect(target.y, label).toBeGreaterThanOrEqual(box.y - 1);
+        expect(target.y + target.height, label).toBeLessThanOrEqual(
+          box.y + box.height + 1,
+        );
+        expect(target.x, label).toBeGreaterThanOrEqual(box.x - 1);
+        expect(target.x + target.width, label).toBeLessThanOrEqual(
+          box.x + box.width + 1,
+        );
+        expect(target.y + target.height, label).toBeLessThanOrEqual(height);
+        expect(target.x + target.width, label).toBeLessThanOrEqual(width);
+        await expect(toastButton(page, label)).toBeInViewport({ ratio: 1 });
+      }
+      expect(
+        await card.evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
+      ).toBe(true);
+      expect(box.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
+      if (PROOF_DIR && width === 320) {
+        fs.mkdirSync(PROOF_DIR, { recursive: true });
+        await page.screenshot({
+          path: path.join(PROOF_DIR, "offer-320x568-200pct.png"),
+        });
+      }
+    });
+  });
+}
