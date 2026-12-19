@@ -1,0 +1,806 @@
+"""Camera proxy / sprite / still / manifest service (VID-07, #6034): fake runner plus one real run."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import threading
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.video_cache import DiskUsage, touch_entry
+from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
+from podcast_mcp.engines.video_proxy_plan import RELAY_MAX_SEGMENT_BYTES, ManifestAudience
+from podcast_mcp.engines.video_reframe import PixelCrop
+from podcast_mcp.services.media import video_proxies
+from podcast_mcp.services.media.video_proxies import CameraVideoSource, VideoProxyService
+from podcast_mcp.util import process
+from podcast_mcp.util.binaries import FFmpegPairResolutionError
+from podcast_mcp.util.coded_error import CodedValueError
+
+FP = "abcd1234efgh"
+FP_B = "wxyz5678ijkl"
+CAP_360 = 2 * 1024 * 1024
+GIB = 1024 * 1024 * 1024
+
+HW = VideoEncoderProbe("hw", "h264_videotoolbox", "hw: h264_videotoolbox", (), (), "sha")
+NO_ENCODER = VideoEncoderProbe("none", None, "hw: none", (), (), "sha")
+
+
+class FakeRunner:
+    """Parses the output path (last argv element) and writes ``size_for(argv)`` bytes there."""
+
+    def __init__(self, size_for: Callable[[Sequence[str]], int] | None = None) -> None:
+        self.calls: list[tuple[str, ...]] = []
+        self._size_for = size_for or (lambda _argv: 1000)
+        self._lock = threading.Lock()
+
+    def __call__(self, argv: Sequence[str]) -> None:
+        with self._lock:
+            self.calls.append(tuple(argv))
+        Path(argv[-1]).write_bytes(b"x" * self._size_for(argv))
+
+    def jobs(self) -> list[tuple[str, str]]:
+        """``(tier, stem)`` per call in order; the stem is ``seg_00001`` or ``sheet_0000``."""
+        return [(_tier_of(argv), Path(argv[-1]).name.split("-")[1]) for argv in self.calls]
+
+
+def _tier_of(argv: Sequence[str]) -> str:
+    joined = " ".join(argv)
+    for marker, tier in (("scale=960:540", "540"), ("scale=640:360", "360")):
+        if marker in joined:
+            return tier
+    return "1080" if "scale=1920:1080" in joined else "other"
+
+
+class RaisingRunner:
+    """Writes a partial file, then fails like a crashed encoder."""
+
+    def __init__(self, error: Exception) -> None:
+        self._error = error
+
+    def __call__(self, argv: Sequence[str]) -> None:
+        Path(argv[-1]).write_bytes(b"partial")
+        raise self._error
+
+
+def _source(tmp_path: Path, duration: float = 25.0, fp: str = FP) -> CameraVideoSource:
+    return CameraVideoSource(fp, tmp_path / "cam.mov", duration, 1920, 1080, 30.0)
+
+
+def _service(tmp_path: Path, **overrides: Any) -> VideoProxyService:
+    workspace = overrides.pop("workspace", tmp_path / "proj")
+    workspace.mkdir(parents=True, exist_ok=True)
+    options: dict[str, Any] = {
+        "ffmpeg_bin": "ffmpeg-fake",
+        "probe": HW,
+        "runner": FakeRunner(),
+        "local_cache_base": tmp_path / "cache",
+    }
+    options.update(overrides)
+    return VideoProxyService(workspace, **options)
+
+
+def _entry(service: VideoProxyService, quick_fp: str = FP) -> Path:
+    return service.cache_location().cache_root / quick_fp
+
+
+def _usage(total: int = 100 * GIB, free: int = 50 * GIB) -> Callable[[Path], DiskUsage]:
+    return lambda _path: DiskUsage(total=total, used=total - free, free=free)
+
+
+def _no_temp_files(service: VideoProxyService) -> bool:
+    return not list(_entry(service).rglob("part-*"))
+
+
+# --- CameraVideoSource -------------------------------------------------------------------------
+
+
+def test_source_normalizes_values(tmp_path: Path) -> None:
+    raw_path: Any = str(tmp_path / "a.mov")
+    source = CameraVideoSource(FP, raw_path, 10, 1920, 1080, fps=25)
+    assert source.source_path == tmp_path / "a.mov"
+    assert source.duration_sec == 10.0
+    assert isinstance(source.fps, float)
+
+
+_BASE: dict[str, Any] = {
+    "quick_fp": FP,
+    "source_path": Path("cam.mov"),
+    "duration_sec": 10.0,
+    "width": 1920,
+    "height": 1080,
+    "fps": 30.0,
+}
+_HOSTILE: list[tuple[str, Any]] = [
+    ("quick_fp", "../escape"),
+    ("quick_fp", "short"),
+    ("quick_fp", 12345678),
+    ("source_path", 5),
+    ("source_path", ""),
+    ("source_path", "   "),
+    ("source_path", "a\x00b.mov"),
+    ("source_path", "-rf"),
+    ("source_path", "../cam.mov"),
+    ("source_path", Path("a/../b.mov")),
+    ("duration_sec", True),
+    ("duration_sec", float("nan")),
+    ("duration_sec", float("inf")),
+    ("duration_sec", -1.0),
+    ("duration_sec", 0),
+    ("duration_sec", 1e308),
+    ("duration_sec", 10**400),
+    ("duration_sec", "10"),
+    ("duration_sec", None),
+    ("duration_sec", 49 * 3600.0),
+    ("width", True),
+    ("width", 1),
+    ("width", 1.5),
+    ("width", 10**400),
+    ("width", 40_000),
+    ("width", "1920"),
+    ("height", False),
+    ("height", 10**400),
+    ("fps", float("nan")),
+    ("fps", 0),
+    ("fps", 1000.0),
+    ("fps", True),
+    ("fps", 10**400),
+]
+
+
+@pytest.mark.parametrize(("field", "value"), _HOSTILE)
+def test_source_rejects_hostile_inputs(field: str, value: Any) -> None:
+    with pytest.raises(CodedValueError):
+        CameraVideoSource(**{**_BASE, field: value})
+
+
+# --- build ordering / cache --------------------------------------------------------------------
+
+
+def test_sprites_first_then_outward_from_playhead(tmp_path: Path) -> None:
+    runner = FakeRunner()
+    service = _service(tmp_path, runner=runner)
+    result = service.build_camera_proxies(_source(tmp_path), playhead_sec=12.0)
+
+    expected = [("other", "sheet_0000")]
+    for tier in ("540", "360"):
+        expected += [(tier, "seg_00001"), (tier, "seg_00002"), (tier, "seg_00000")]
+    assert runner.jobs() == expected
+    assert [o.status for o in result.outcomes] == ["built"] * 7
+    assert (result.built, result.cached, result.failed) == (7, 0, 0)
+    assert result.outcomes[0].asset_key == "sprites/sheet_0000.jpg"
+    assert result.outcomes[0].tier is None
+    assert result.outcomes[1].asset_key == "proxies/540p/seg_00001.mp4"
+    assert result.outcomes[1].byte_size == 1000
+    assert _no_temp_files(service)
+    assert result.cache_root == service.cache_location().cache_root
+    assert not result.redirected_for_cloud_sync
+
+
+def test_second_run_is_fully_cached_and_spawns_nothing(tmp_path: Path) -> None:
+    runner = FakeRunner()
+    service = _service(tmp_path, runner=runner)
+    source = _source(tmp_path)
+    service.build_camera_proxies(source)
+    assert len(runner.calls) == 7
+
+    again = service.build_camera_proxies(source, playhead_sec=3.0)
+    assert len(runner.calls) == 7
+    assert (again.built, again.cached, again.failed) == (0, 7, 0)
+    assert {o.byte_size for o in again.outcomes} == {1000}
+
+
+def test_cached_rebuild_never_resolves_ffmpeg_or_probe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    built: list[str | None] = []
+    probes: list[object] = []
+
+    class StubEngine:
+        def __init__(self, ffmpeg: str | None = None) -> None:
+            built.append(ffmpeg)
+            self.ffmpeg = "stub-ffmpeg"
+
+    def stub_probe(engine: object) -> VideoEncoderProbe:
+        probes.append(engine)
+        return HW
+
+    monkeypatch.setattr(video_proxies, "FFmpegEngine", StubEngine)
+    monkeypatch.setattr(video_proxies, "probe_video_encoder_tier", stub_probe)
+    runner = FakeRunner()
+    source = _source(tmp_path, duration=5.0)
+
+    first = _service(tmp_path, runner=runner, ffmpeg_bin=None, probe=None)
+    assert first.build_camera_proxies(source).built == 3
+    assert (len(built), len(probes)) == (1, 1)
+    assert {call[0] for call in runner.calls} == {"stub-ffmpeg"}
+
+    second = _service(tmp_path, runner=runner, ffmpeg_bin=None, probe=None)
+    assert second.build_camera_proxies(source).cached == 3
+    second.build_camera_manifest(source, "host")
+    second.evict_video_cache(active_quick_fps=(FP,))
+    assert (len(built), len(probes)) == (1, 1)
+
+
+def test_1080p_only_when_requested(tmp_path: Path) -> None:
+    runner = FakeRunner()
+    service = _service(tmp_path, runner=runner)
+    source = _source(tmp_path)
+    service.build_camera_proxies(source)
+    assert not any(tier == "1080" for tier, _ in runner.jobs())
+    assert not list((_entry(service) / "proxies" / "1080p").iterdir())
+
+    requested = service.build_camera_proxies(source, include_1080p_local=True)
+    assert requested.built == 3
+    assert {o.tier for o in requested.outcomes if o.status == "built"} == {"proxy_1080p_local"}
+    assert [t for t, _ in runner.jobs()][-3:] == ["1080"] * 3
+
+    via_tier = _service(tmp_path / "other", runner=FakeRunner())
+    result = via_tier.build_camera_proxies(source, tiers=("proxy_1080p_local",))
+    assert [o.tier for o in result.outcomes].count("proxy_1080p_local") == 3
+    assert result.built == 4
+
+
+def test_share_and_bucket_manifests_never_touch_1080p(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = _service(tmp_path)
+    source = _source(tmp_path)
+    service.build_camera_proxies(source, include_1080p_local=True)
+    hashed: list[str] = []
+    real_sha = video_proxies.sha256_file
+
+    def spy(path: Path) -> str:
+        hashed.append(str(path))
+        return real_sha(path)
+
+    monkeypatch.setattr(video_proxies, "sha256_file", spy)
+
+    audiences: tuple[ManifestAudience, ...] = ("share", "bucket")
+    for audience in audiences:
+        manifest = service.build_camera_manifest(source, audience)
+        payload = json.dumps(manifest.to_dict())
+        assert "1080" not in payload
+        assert str(tmp_path) not in payload
+        assert manifest.host_media_hint is None
+        assert set(manifest.tiers) == {"proxy_540p", "proxy_360p"}
+    assert hashed
+    assert not any("1080p" in path for path in hashed)
+
+    host = service.build_camera_manifest(source, "host")
+    assert [s.index for s in host.tiers["proxy_1080p_local"]] == [0, 1, 2]
+    assert "proxy_1080p_local" in json.dumps(host.to_dict())
+    assert str(tmp_path) not in json.dumps(host.to_dict())
+
+
+def test_manifest_contents_are_content_addressed(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    source = _source(tmp_path)
+    service.build_camera_proxies(source)
+    manifest = service.build_camera_manifest(source, "share")
+    segments = manifest.tiers["proxy_540p"]
+    assert [(s.index, s.start_sec, s.end_sec) for s in segments] == [
+        (0, 0.0, 10.0),
+        (1, 10.0, 20.0),
+        (2, 20.0, 25.0),
+    ]
+    seg_file = _entry(service) / "proxies" / "540p" / "seg_00001.mp4"
+    assert segments[1].sha256 == hashlib.sha256(seg_file.read_bytes()).hexdigest()
+    assert segments[1].asset_key == "proxies/540p/seg_00001.mp4"
+    assert [(s.sheet_index, s.byte_size) for s in manifest.sprites] == [(0, 1000)]
+    assert manifest.stills == ()
+    assert service.build_camera_manifest(source, "share") == manifest
+
+
+def test_manifest_before_any_build_is_empty_and_audience_is_checked(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    source = _source(tmp_path)
+    manifest = service.build_camera_manifest(source, "host")
+    assert (dict(manifest.tiers), manifest.sprites, manifest.stills) == ({}, (), ())
+    bad: Any = "guest"
+    with pytest.raises(CodedValueError):
+        service.build_camera_manifest(source, bad)
+
+
+# --- caps and failures -------------------------------------------------------------------------
+
+
+def test_over_cap_segment_is_deleted_and_never_advertised(tmp_path: Path) -> None:
+    def size_for(argv: Sequence[str]) -> int:
+        return {"540": RELAY_MAX_SEGMENT_BYTES + 1, "360": CAP_360}.get(_tier_of(argv), 1000)
+
+    service = _service(tmp_path, runner=FakeRunner(size_for))
+    source = _source(tmp_path)
+    result = service.build_camera_proxies(source)
+
+    by_tier: dict[str | None, list[Any]] = {}
+    for outcome in result.outcomes:
+        by_tier.setdefault(outcome.tier, []).append(outcome)
+    assert {o.reason for o in by_tier["proxy_540p"]} == {"segment_over_cap"}
+    assert {o.status for o in by_tier["proxy_540p"]} == {"failed"}
+    assert {o.status for o in by_tier["proxy_360p"]} == {"built"}  # exactly at the cap is allowed
+    assert not list((_entry(service) / "proxies" / "540p").iterdir())
+    assert _no_temp_files(service)
+    manifest = service.build_camera_manifest(source, "share")
+    assert set(manifest.tiers) == {"proxy_360p"}
+
+
+def test_segment_exactly_at_relay_cap_is_published(tmp_path: Path) -> None:
+    service = _service(tmp_path, runner=FakeRunner(lambda _argv: RELAY_MAX_SEGMENT_BYTES))
+    result = service.build_camera_proxies(_source(tmp_path, duration=5.0), tiers=("proxy_540p",))
+    assert [o.status for o in result.outcomes] == ["built", "built"]
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (subprocess.CalledProcessError(1, "x"), "ffmpeg_exit_1"),
+        (subprocess.TimeoutExpired("x", 1.0), "ffmpeg_timeout"),
+        (OSError("host path /secret/leak"), "ffmpeg_unavailable"),
+    ],
+)
+def test_runner_failure_reports_failed_and_leaves_nothing(
+    tmp_path: Path, error: Exception, reason: str
+) -> None:
+    service = _service(tmp_path, runner=RaisingRunner(error))
+    result = service.build_camera_proxies(_source(tmp_path, duration=5.0))
+    assert (result.built, result.failed) == (0, 3)
+    assert {o.reason for o in result.outcomes} == {reason}
+    assert all("secret" not in (o.reason or "") for o in result.outcomes)
+    assert _no_temp_files(service)
+    assert not list((_entry(service) / "proxies" / "540p").iterdir())
+    assert not list((_entry(service) / "sprites").iterdir())
+
+
+@pytest.mark.parametrize("size", [None, 0])
+def test_missing_or_empty_output_is_a_failure(tmp_path: Path, size: int | None) -> None:
+    def runner(argv: Sequence[str]) -> None:
+        if size is not None:
+            Path(argv[-1]).write_bytes(b"")
+
+    service = _service(tmp_path, runner=runner)
+    result = service.build_camera_proxies(_source(tmp_path, duration=5.0))
+    assert {o.reason for o in result.outcomes} == {"empty_output"}
+    assert _no_temp_files(service)
+
+
+def test_publish_failure_is_a_failed_job_and_cleans_the_temp(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(temp: Path, dest: Path) -> Path:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(video_proxies, "publish_completed_file", broken)
+    service = _service(tmp_path)
+    result = service.build_camera_proxies(_source(tmp_path, duration=5.0))
+    assert {o.reason for o in result.outcomes} == {"publish_failed"}
+    assert _no_temp_files(service)
+
+
+def test_no_encoder_tier_fails_proxies_but_sprites_still_build(tmp_path: Path) -> None:
+    runner = FakeRunner()
+    service = _service(tmp_path, runner=runner, probe=NO_ENCODER)
+    result = service.build_camera_proxies(_source(tmp_path))
+    assert (result.built, result.failed) == (1, 6)
+    assert result.outcomes[0].status == "built"
+    assert {o.reason for o in result.outcomes[1:]} == {"video_encoder_unavailable"}
+    assert len(runner.calls) == 1
+
+
+def test_unavailable_ffmpeg_fails_jobs_and_raises_for_stills(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def missing(_ffmpeg: str | None = None) -> None:
+        raise FFmpegPairResolutionError("no ffmpeg on this host")
+
+    monkeypatch.setattr(video_proxies, "FFmpegEngine", missing)
+    runner = FakeRunner()
+    service = _service(tmp_path, runner=runner, ffmpeg_bin=None, probe=None)
+    result = service.build_camera_proxies(_source(tmp_path, duration=5.0))
+    assert {o.reason for o in result.outcomes} == {"ffmpeg_unavailable"}
+    assert not runner.calls
+    with pytest.raises(CodedValueError) as info:
+        service.extract_full_res_still(_source(tmp_path, duration=5.0), 1.0)
+    assert info.value.code == "ffmpeg_unavailable"
+
+
+def test_invalid_binary_is_a_failed_job_not_a_crash(tmp_path: Path) -> None:
+    runner = FakeRunner()
+    service = _service(tmp_path, runner=runner, ffmpeg_bin="-bad")
+    result = service.build_camera_proxies(_source(tmp_path, duration=5.0))
+    assert {o.reason for o in result.outcomes} == {"invalid_arguments"}
+    assert not runner.calls
+
+
+def test_default_runner_uses_process_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[dict[str, Any]] = []
+
+    def fake_run(argv: Sequence[str], **kwargs: Any) -> None:
+        seen.append(kwargs)
+        Path(argv[-1]).write_bytes(b"x" * 10)
+
+    monkeypatch.setattr(process, "run", fake_run)
+    service = _service(tmp_path, runner=None)
+    result = service.build_camera_proxies(_source(tmp_path, duration=5.0))
+    assert result.built == 3
+    assert all(k["check"] and k["capture_output"] and k["timeout"] for k in seen)
+
+
+# --- cancel / max_jobs / concurrency -----------------------------------------------------------
+
+
+def test_should_cancel_stops_between_jobs(tmp_path: Path) -> None:
+    runner = FakeRunner()
+    service = _service(tmp_path, runner=runner)
+    result = service.build_camera_proxies(
+        _source(tmp_path), should_cancel=lambda: len(runner.calls) >= 2
+    )
+    assert result.cancelled
+    assert (result.built, len(runner.calls)) == (2, 2)
+
+
+def test_max_jobs_counts_only_executed_jobs(tmp_path: Path) -> None:
+    runner = FakeRunner()
+    service = _service(tmp_path, runner=runner)
+    source = _source(tmp_path)
+    first = service.build_camera_proxies(source, max_jobs=2, should_cancel=lambda: False)
+    assert (first.built, first.cancelled, len(first.outcomes)) == (2, False, 2)
+    idle = service.build_camera_proxies(source, max_jobs=0)
+    assert (idle.built, idle.cached, len(runner.calls)) == (0, 2, 2)
+
+    second = service.build_camera_proxies(source, max_jobs=2)
+    assert (second.cached, second.built) == (2, 2)
+    assert len(runner.calls) == 4
+
+
+@pytest.mark.parametrize("bad", [-1, True, 1.5, "2", float("nan")])
+def test_max_jobs_rejects_hostile_values(tmp_path: Path, bad: Any) -> None:
+    service = _service(tmp_path)
+    with pytest.raises(CodedValueError) as err:
+        service.build_camera_proxies(_source(tmp_path), max_jobs=bad)
+    assert err.value.code == "invalid_arguments"
+
+
+@pytest.mark.parametrize("bad", [None, 5, "", "   ", b"proj", object()])
+def test_workspace_must_be_a_path(bad: Any) -> None:
+    with pytest.raises(CodedValueError) as err:
+        VideoProxyService(bad)
+    assert err.value.code == "invalid_arguments"
+
+
+def test_workspace_string_is_accepted(tmp_path: Path) -> None:
+    (tmp_path / "proj").mkdir()
+    service = VideoProxyService(str(tmp_path / "proj"), local_cache_base=tmp_path / "cache")
+    assert service.cache_location().workspace_root == (tmp_path / "proj").resolve()
+
+
+@pytest.mark.parametrize("bad", ["50x50", object(), (1, 2, 3, 4)])
+def test_still_crop_must_be_a_pixel_crop(tmp_path: Path, bad: Any) -> None:
+    runner = FakeRunner()
+    service = _service(tmp_path, runner=runner)
+    with pytest.raises(CodedValueError) as err:
+        service.extract_full_res_still(_source(tmp_path), 1.0, crop=bad)
+    assert err.value.code == "invalid_arguments"
+    assert runner.calls == []
+
+
+def test_planted_link_at_the_temp_path_is_never_rendered_through(tmp_path: Path) -> None:
+    victim = tmp_path / "victim.bin"
+    victim.write_bytes(b"precious")
+    service = _service(tmp_path)
+    source = _source(tmp_path, duration=5.0)
+    service.build_camera_proxies(source, max_jobs=0)
+    sprites = _entry(service) / "sprites"
+    planted = sprites / f"part-sheet_0000-{os.getpid()}.jpg"
+    planted.symlink_to(victim)
+    result = service.build_camera_proxies(source, max_jobs=1)
+    assert result.built == 1
+    assert victim.read_bytes() == b"precious"
+    assert not planted.exists() and not planted.is_symlink()
+
+
+def test_concurrent_builds_do_not_duplicate_work(tmp_path: Path) -> None:
+    runner = FakeRunner()
+    service = _service(tmp_path, runner=runner)
+    source = _source(tmp_path)
+    barrier = threading.Barrier(2)
+    results: list[Any] = []
+
+    def work() -> None:
+        barrier.wait()
+        results.append(service.build_camera_proxies(source))
+
+    threads = [threading.Thread(target=work) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(runner.calls) == 7
+    assert sum(r.built for r in results) == 7
+    assert sum(r.cached for r in results) == 7
+    assert _no_temp_files(service)
+
+
+# --- scan hygiene ------------------------------------------------------------------------------
+
+
+def _plant_hostile_files(entry: Path, outside: Path) -> None:
+    seg = entry / "proxies" / "540p"
+    (seg / "seg_00000.mp4").write_bytes(b"g" * 500)
+    (seg / "seg_00001.mp4").symlink_to(outside)
+    (seg / "seg_00002.mp4").write_bytes(b"")
+    (seg / "part-seg_00003-1.mp4").write_bytes(b"t" * 800)
+    (seg / "seg_0003.mp4").write_bytes(b"n" * 800)
+    (seg / "seg_00004.mp4").mkdir()
+    (seg / "seg_00005.mp4").write_bytes(b"o" * (RELAY_MAX_SEGMENT_BYTES + 1))
+    (seg / "seg_00011.mp4").write_bytes(b"b" * 100)
+    sprites = entry / "sprites"
+    (sprites / "sheet_0000.jpg").write_bytes(b"s" * 300)
+    (sprites / "sheet_0005.jpg").write_bytes(b"s" * 300)
+
+
+def test_scan_and_manifest_ignore_symlinks_empty_temp_oversize_and_out_of_range(
+    tmp_path: Path,
+) -> None:
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"z" * 700)
+    service = _service(tmp_path)
+    source = _source(tmp_path, duration=100.0)
+    service.build_camera_proxies(source, max_jobs=0)
+    _plant_hostile_files(_entry(service), outside)
+
+    manifest = service.build_camera_manifest(source, "host")
+    assert [s.index for s in manifest.tiers["proxy_540p"]] == [0]
+    assert [s.sheet_index for s in manifest.sprites] == [0]
+    assert "proxy_360p" not in manifest.tiers
+
+
+def test_build_replans_around_unsafe_leaf_files(tmp_path: Path) -> None:
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"z" * 700)
+    service = _service(tmp_path)
+    source = _source(tmp_path, duration=100.0)
+    service.build_camera_proxies(source, max_jobs=0)
+    _plant_hostile_files(_entry(service), outside)
+
+    result = service.build_camera_proxies(source, tiers=("proxy_540p",))
+    by_key = {o.asset_key: o for o in result.outcomes}
+    assert by_key["proxies/540p/seg_00000.mp4"].status == "cached"
+    assert by_key["sprites/sheet_0000.jpg"].status == "cached"
+    assert by_key["proxies/540p/seg_00001.mp4"].reason == "unsafe_video_cache_path"
+    assert by_key["proxies/540p/seg_00004.mp4"].reason == "publish_failed"
+    for rebuilt in ("seg_00002", "seg_00005"):  # empty and over-cap files are rebuilt
+        assert by_key[f"proxies/540p/{rebuilt}.mp4"].status == "built"
+    assert outside.read_bytes() == b"z" * 700
+    assert (_entry(service) / "proxies" / "540p" / "seg_00005.mp4").stat().st_size == 1000
+    assert not list((_entry(service) / "proxies" / "540p").glob("part-seg_0000[0-2]*"))
+
+
+# --- stills ------------------------------------------------------------------------------------
+
+
+def test_full_res_still_is_extracted_once_then_cached(tmp_path: Path) -> None:
+    runner = FakeRunner()
+    service = _service(tmp_path, runner=runner)
+    source = _source(tmp_path)
+    first = service.extract_full_res_still(source, 12.0)
+    assert (first.cached, first.pts_ms, first.byte_size) == (False, 12000, 1000)
+    assert first.asset_key == "stills/still_0000012000.jpg"
+    assert first.path == _entry(service) / "stills" / "still_0000012000.jpg"
+    assert first.within_budget
+    assert len(runner.calls) == 1
+
+    again = service.extract_full_res_still(source, 12.0)
+    assert (again.cached, again.path, again.byte_size) == (True, first.path, 1000)
+    assert len(runner.calls) == 1
+    assert _no_temp_files(service)
+
+    manifest = service.build_camera_manifest(source, "share")
+    assert [(s.pts_ms, s.asset_key) for s in manifest.stills] == [(12000, first.asset_key)]
+
+
+def test_cropped_still_gets_its_own_unlisted_file(tmp_path: Path) -> None:
+    runner = FakeRunner()
+    service = _service(tmp_path, runner=runner)
+    source = _source(tmp_path)
+    plain = service.extract_full_res_still(source, 12.0)
+    cropped = service.extract_full_res_still(source, 12.0, crop=PixelCrop(0, 0, 640, 360))
+    assert cropped.path != plain.path
+    assert cropped.asset_key == "stills/still_0000012000_crop_0x0_640x360.jpg"
+    assert not cropped.cached
+    assert "crop=640:360:0:0" in " ".join(runner.calls[-1])
+    assert service.extract_full_res_still(source, 12.0, crop=PixelCrop(0, 0, 640, 360)).cached
+    assert len(service.build_camera_manifest(source, "host").stills) == 1
+
+
+def test_still_failure_is_coded_and_leaves_no_file(tmp_path: Path) -> None:
+    service = _service(tmp_path, runner=RaisingRunner(subprocess.CalledProcessError(1, "x")))
+    with pytest.raises(CodedValueError) as info:
+        service.extract_full_res_still(_source(tmp_path), 3.0)
+    assert info.value.code == "video_still_failed"
+    assert "ffmpeg_exit_1" in str(info.value)
+    assert not list((_entry(service) / "stills").iterdir())
+
+
+def test_still_beyond_duration_is_refused(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    with pytest.raises(CodedValueError):
+        service.extract_full_res_still(_source(tmp_path, duration=5.0), 9.0)
+
+
+def test_slow_still_reports_outside_budget(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ticks = iter([0.0, 1.0])
+    monkeypatch.setattr(video_proxies, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
+    service = _service(tmp_path)
+    result = service.extract_full_res_still(_source(tmp_path), 2.0)
+    assert not result.within_budget
+    assert not result.cached
+
+
+# --- cloud sync / eviction / storage -----------------------------------------------------------
+
+
+def test_cloud_synced_workspace_redirects_cache_out_of_the_workspace(tmp_path: Path) -> None:
+    workspace = tmp_path / "Dropbox" / "proj"
+    runner = FakeRunner()
+    service = _service(tmp_path, runner=runner, workspace=workspace)
+    source = _source(tmp_path, duration=5.0)
+    result = service.build_camera_proxies(source)
+    service.extract_full_res_still(source, 1.0)
+
+    assert result.redirected_for_cloud_sync
+    assert result.cache_root.is_relative_to((tmp_path / "cache").resolve())
+    assert (result.cache_root / FP / "sprites" / "sheet_0000.jpg").is_file()
+    assert list(workspace.rglob("*")) == []
+    status = service.inspect_video_cache_storage()
+    assert (status.redirected_for_cloud_sync, status.cloud_sync_provider) == (True, "Dropbox")
+    assert service.evict_video_cache(target_bytes=0).evicted_quick_fps == (FP,)
+    assert list(workspace.rglob("*")) == []
+
+
+def _protected_files(workspace: Path) -> dict[Path, bytes]:
+    layout = ["raw/a.wav", "export/b.mp3", "exports/c.mp3", "staging/d.tmp"]
+    layout += ["artifacts/review/e.json", "artifacts/session/f.json"]
+    files = {workspace / rel: rel.encode() for rel in layout}
+    for path, data in files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    return files
+
+
+def test_lru_eviction_frees_space_and_never_touches_protected_workspace_files(
+    tmp_path: Path,
+) -> None:
+    service = _service(tmp_path, disk_usage=_usage())
+    workspace = tmp_path / "proj"
+    protected = _protected_files(workspace)
+    for fp in (FP, FP_B):
+        service.build_camera_proxies(_source(tmp_path, fp=fp))
+    root = service.cache_location().cache_root
+    touch_entry(root, FP, now_ms=1, workspace_root=workspace)
+    touch_entry(root, FP_B, now_ms=2, workspace_root=workspace)
+    before = service.inspect_video_cache_storage().total_used_bytes
+
+    result = service.evict_video_cache(target_bytes=before - 1)
+    assert result.evicted_quick_fps == (FP,)
+    assert result.bytes_before == before
+    assert result.bytes_freed > 0
+    assert result.bytes_after == before - result.bytes_freed
+    assert not (root / FP).exists()
+    assert (root / FP_B).is_dir()
+
+    pinned = service.evict_video_cache(target_bytes=0, active_quick_fps=(FP_B,))
+    assert (pinned.evicted_quick_fps, pinned.skipped_active_quick_fps) == ((), (FP_B,))
+    assert (root / FP_B).is_dir()
+
+    last = service.evict_video_cache(target_bytes=0)
+    assert last.evicted_quick_fps == (FP_B,)
+    assert last.bytes_after == 0
+    for path, data in protected.items():
+        assert path.read_bytes() == data
+
+
+def test_default_eviction_budget_applies_without_target(tmp_path: Path) -> None:
+    service = _service(tmp_path, disk_usage=_usage(total=1000, free=900))
+    service.build_camera_proxies(_source(tmp_path, duration=5.0))
+    result = service.evict_video_cache()
+    assert result.budget_bytes == 100
+    assert result.evicted_quick_fps == (FP,)
+
+
+def test_storage_status_numbers_add_up(tmp_path: Path) -> None:
+    service = _service(tmp_path, disk_usage=_usage())
+    source = _source(tmp_path)
+    service.build_camera_proxies(source, include_1080p_local=True)
+    service.extract_full_res_still(source, 4.0)
+
+    status = service.inspect_video_cache_storage()
+    assert (status.proxies_540p_bytes, status.proxies_360p_bytes) == (3000, 3000)
+    assert (status.proxies_1080p_bytes, status.sprites_bytes, status.stills_bytes) == (
+        3000,
+        1000,
+        1000,
+    )
+    assert status.other_bytes > 0  # manifest.json
+    parts = (
+        status.proxies_540p_bytes
+        + status.proxies_360p_bytes
+        + status.proxies_1080p_bytes
+        + status.sprites_bytes
+        + status.stills_bytes
+        + status.other_bytes
+    )
+    assert status.total_used_bytes == parts
+    on_disk = sum(p.stat().st_size for p in _entry(service).rglob("*") if p.is_file())
+    assert status.total_used_bytes == on_disk
+    assert status.entry_count == 1
+    assert (status.volume_total_bytes, status.volume_free_bytes) == (100 * GIB, 50 * GIB)
+    assert status.budget_bytes == 10 * GIB
+    assert not status.over_budget
+    assert (status.reclaimable_bytes, status.pinned_bytes) == (status.total_used_bytes, 0)
+
+    pinned = service.inspect_video_cache_storage(active_quick_fps=(FP,))
+    assert (pinned.reclaimable_bytes, pinned.pinned_bytes) == (0, status.total_used_bytes)
+
+    tight = _service(tmp_path, disk_usage=_usage(total=1000, free=10))
+    assert tight.inspect_video_cache_storage().over_budget
+
+
+# --- one real ffmpeg run -----------------------------------------------------------------------
+
+
+def _noise_clip(binary: str, clip: Path) -> None:
+    graph = "testsrc2=size=1280x720:rate=15:duration=10,noise=alls=100:allf=t+u"
+    argv = [binary, "-hide_banner", "-nostdin", "-y", "-f", "lavfi", "-i", graph]
+    argv += ["-c:v", "mjpeg", "-q:v", "14", str(clip)]
+    process.run(argv, check=True, capture_output=True)
+
+
+def test_real_ffmpeg_holds_relay_caps_on_worst_case_noise(tmp_path: Path) -> None:
+    try:
+        engine = FFmpegEngine()
+    except FFmpegPairResolutionError as exc:
+        pytest.skip(f"no ffmpeg binary resolvable on this host: {exc}")
+    probe = probe_video_encoder_tier(engine)
+    if probe.tier == "none":
+        pytest.skip(f"no H.264 encoder tier available ({probe.hw_status})")
+
+    clip = tmp_path / "noise.avi"
+    _noise_clip(engine.ffmpeg, clip)
+    assert clip.stat().st_size < 64 * 1024 * 1024
+    source = CameraVideoSource(FP, clip, 10.0, 1280, 720, 15.0)
+    service = _service(tmp_path, ffmpeg_bin=None, probe=None, runner=None)
+
+    result = service.build_camera_proxies(source, include_1080p_local=True)
+    sizes = {o.asset_key: (o.status, o.byte_size, o.reason) for o in result.outcomes}
+    print(f"\nREAL-FFMPEG tier={probe.tier} clip={clip.stat().st_size} sizes={sizes}")
+    assert result.failed == 0, sizes
+    entry = _entry(service)
+    for seg in sorted((entry / "proxies" / "540p").glob("seg_*.mp4")):
+        assert 0 < seg.stat().st_size <= RELAY_MAX_SEGMENT_BYTES
+        assert seg.read_bytes()[4:8] == b"ftyp"
+    for seg in sorted((entry / "proxies" / "360p").glob("seg_*.mp4")):
+        assert 0 < seg.stat().st_size <= CAP_360
+    sheet = entry / "sprites" / "sheet_0000.jpg"
+    assert sheet.stat().st_size > 0
+    assert sheet.read_bytes()[:2] == b"\xff\xd8"
+
+    still = service.extract_full_res_still(source, 4.0)
+    assert still.path.read_bytes()[:2] == b"\xff\xd8"
+    assert service.extract_full_res_still(source, 4.0).cached
+
+    share = service.build_camera_manifest(source, "share")
+    assert "1080" not in json.dumps(share.to_dict())
+    host = service.build_camera_manifest(source, "host")
+    assert len(host.tiers["proxy_1080p_local"]) == 1
+    assert len(host.stills) == 1
+    assert service.build_camera_proxies(source, include_1080p_local=True).built == 0
+    assert _no_temp_files(service)
