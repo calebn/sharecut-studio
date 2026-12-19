@@ -391,7 +391,9 @@ the seam plus and minus the re-cut window (`recut_window_sec`, 12 s by default) 
 the same undo step, through `edits/program_direct.py`. Pinned, reviewed and
 open-comment shots never change. Resolving a comment frees its shot, and the
 picture there changes only at the next edit in that window. The three remap
-limits above still stand, so a move re-cuts only at its origin. With the
+limits above still stand, so a move re-cuts only at its origin. The director has
+two modes, auto and manual, stored as `Director.enabled` with no format change;
+pinning in auto already is the assisted case. With the
 director in manual mode an edit only remaps the shots. `edits/program_direct.py`
 is the one adapter and shot writer: the edit-time re-cut, the document commands
 and the `services/media/video_program.py` service all go through it. The
