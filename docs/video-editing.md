@@ -365,23 +365,41 @@ enforced-by:
 - tests/test_program_remap.py::test_insert_at_an_abutting_boundary_extends_the_earlier_shot
 - tests/test_program_remap.py::test_move_segment_drops_the_origin_shots_and_leaves_the_destination_uncovered
 - tests/test_video_property.py::test_random_edits_keep_the_picture_on_the_flash_frame
+- tests/test_program_direct.py::test_a_one_word_cut_re_cuts_only_the_window_around_it
+- tests/test_program_direct.py::test_pinned_reviewed_and_open_comment_shots_never_change
+- tests/test_program_direct.py::test_the_cut_and_its_re_cut_are_one_undo_step
 -->
 
 The director's output is stored as
 `program.shots`, and each shot is auto or pinned. A Script cut ripples
 everything. The director then re-cuts only the window around the change, the
 seam plus and minus 12 s, and applies it in the same undo step as the cut.
-Pinned shots, and shots that someone reviewed or commented on, never change.
+Pinned shots, shots that someone reviewed and shots with an open comment never
+change.
 
 Built in VID-03: every cut, insert and replace remaps the stored shots and
 overlays by time alone, through `edits/program_remap.py`, so a hole, a mute and a
 gap-mode punch leave the Program as it was. An insert that lands where one shot
 ends and the next begins extends the earlier shot and shifts the later one, so
-inserted audio is never an uncovered gap. Three limits stay until the windowed
-re-cut (VID-09), the same as for comments: `move_segment` cuts the Program at the
-origin and does not shift it at the destination, so the destination stays
-uncovered; a ripple trim that extends a clip, `duplicate_segment` and
-`paste_segment` do not remap the Program.
+inserted audio is never an uncovered gap. Three limits stay, the same as for
+comments: `move_segment` cuts the Program at the origin and does not shift it at
+the destination, so the destination stays uncovered; a ripple trim that extends a
+clip, `duplicate_segment` and `paste_segment` do not remap the Program.
+
+Built in VID-09 slice 3: after every cut, insert and replace the director re-cuts
+the seam plus and minus the re-cut window (`recut_window_sec`, 12 s by default) in
+the same undo step, through `edits/program_direct.py`. Pinned, reviewed and
+open-comment shots never change. Resolving a comment frees its shot, and the
+picture there changes only at the next edit in that window. The three remap
+limits above still stand, so a move re-cuts only at its origin. The director has
+two modes, auto and manual, stored as `Director.enabled` with no format change;
+pinning in auto already is the assisted case. With the
+director in manual mode an edit only remaps the shots. `edits/program_direct.py`
+is the one adapter and shot writer: the edit-time re-cut, the document commands
+and the `services/media/video_program.py` service all go through it. The
+director cuts on every audio edit already on the timeline (a join where the
+source jumps), and a dialogue track with no transcript words counts its clips as
+speech.
 
 | Switch rule | Value |
 | --- | --- |

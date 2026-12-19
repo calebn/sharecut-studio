@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TypeVar
 
@@ -11,6 +13,51 @@ _EPS = 1e-9
 
 _Timed = TypeVar("_Timed", Shot, Overlay)
 _Place = tuple[float, float | None] | None
+_Span = tuple[float, float]
+
+_edited: ContextVar[list[_Span] | None] = ContextVar("program_edited_spans", default=None)
+
+
+@contextmanager
+def collecting_edited_spans() -> Iterator[list[_Span]]:
+    spans: list[_Span] = []
+    token = _edited.set(spans)
+    try:
+        yield spans
+    finally:
+        _edited.reset(token)
+
+
+def _note(move: Callable[[float, float], _Span | None], span: _Span) -> None:
+    spans = _edited.get()
+    if spans is None:
+        return
+    moved = [m for a, b in spans if (m := move(a, b)) is not None]
+    spans[:] = [*moved, span]
+
+
+def _note_cut(cut_start: float, cut_end: float) -> None:
+    def move(a: float, b: float) -> _Span | None:
+        out = interval_remap.remap_interval_for_cut(a, b, cut_start, cut_end)
+        return None if out is None else (out.start, out.start if out.end is None else out.end)
+
+    _note(move, (cut_start, cut_start))
+
+
+def _note_insert(at: float, duration: float) -> None:
+    def move(a: float, b: float) -> _Span:
+        start = interval_remap.start_after_insert(a, at, duration)
+        return start, max(start, interval_remap.end_after_insert(a, b, at, duration))
+
+    _note(move, (at, at + duration) if duration >= 0 else (at + duration, at + duration))
+
+
+def _note_replace(from_sec: float, to_sec: float, new_length: float) -> None:
+    def move(a: float, b: float) -> _Span:
+        out = interval_remap.remap_interval_for_replace(a, b, from_sec, to_sec, new_length)
+        return out.start, out.start if out.end is None else out.end
+
+    _note(move, (from_sec, from_sec + new_length))
 
 
 @dataclass(frozen=True)
@@ -98,15 +145,19 @@ def _stored(project: EpisodeProject) -> Program | None:
 def remap_project_program_for_cuts(
     project: EpisodeProject, cuts: list[tuple[float, float]]
 ) -> None:
+    ordered = sorted(cuts, key=lambda r: r[0], reverse=True)
+    for cut_start, cut_end in ordered:
+        _note_cut(cut_start, cut_end)
     program = _stored(project)
     if program is None:
         return
-    for cut_start, cut_end in sorted(cuts, key=lambda r: r[0], reverse=True):
+    for cut_start, cut_end in ordered:
         program = remap_program_for_cut(program, cut_start, cut_end).program
     project.timeline.program = program
 
 
 def shift_project_program_for_insert(project: EpisodeProject, at: float, duration: float) -> None:
+    _note_insert(at, duration)
     program = _stored(project)
     if program is not None:
         project.timeline.program = shift_program_for_insert(program, at, duration).program
@@ -115,6 +166,7 @@ def shift_project_program_for_insert(project: EpisodeProject, at: float, duratio
 def remap_project_program_for_replace(
     project: EpisodeProject, from_sec: float, to_sec: float, new_length: float
 ) -> None:
+    _note_replace(from_sec, to_sec, new_length)
     program = _stored(project)
     if program is not None:
         project.timeline.program = remap_program_for_replace(

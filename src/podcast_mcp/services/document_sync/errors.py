@@ -78,6 +78,8 @@ CODED_PAYLOAD_TYPES = frozenset(
         "RenameSnapshot",
         "DeleteSnapshot",
         "UndeleteSnapshot",
+        "SetProgramMode",
+        "SetDirectorParams",
     }
 )
 

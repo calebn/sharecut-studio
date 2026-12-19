@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.video_fixtures import talk_project
 
 from actors import HOST_PERSON
 from podcast_mcp.edits.range_target import build_range_target
@@ -412,6 +413,13 @@ def _open(template: Path, tmp_path: Path, case: Case) -> Rig:
         return Rig(ws, ws.path.parent)
     shutil.copytree(template.parent, root)
     return Rig(ProjectWorkspace.open(root / template.name), root)
+
+
+def _open_video_workspace(root: Path) -> ProjectWorkspace:
+    root.mkdir(parents=True)
+    project = talk_project(enabled=False)
+    project.meta.workspace_dir = str(root.resolve())
+    return ProjectWorkspace.open(save_project(project))
 
 
 def _effect(t: Target) -> dict[str, Any]:
@@ -1052,6 +1060,10 @@ CASES: dict[str, Case] = {
         lambda r, t: {"track_id": "host", "corrections": [{"word_index": 0, "text": "hello"}]},
         roles=DIALOGUE,
     ),
+    "SetProgramMode": _once(lambda r, t: {"mode": "manual"}),
+    "SetDirectorParams": _once(
+        lambda r, t: {"recut_window_sec": 10.0}, build=_open_video_workspace
+    ),
 }
 
 
@@ -1070,6 +1082,7 @@ METADATA = "review, chapter, social, feed or naming metadata; no audio input"
 WORD_TEXT = "word text and confidence only; the gate reads neither"
 SNAPSHOT_ONLY = "bookmarks a point in history only; no audio input"
 PENDING = "stages or reviews edit decisions; nothing plays until one is applied"
+PICTURE = "changes only the camera Program; no audio artifact reads it"
 CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     **dict.fromkeys(
         [
@@ -1184,6 +1197,8 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     "SetTrackMeta": Cannot("the voice track's clips still play its primary recording", DIALOGUE),
     "SetTrackMute": Cannot("the player applies the mix mute"),
     "VerifyTranscript": Cannot(WORD_TEXT),
+    "SetProgramMode": Cannot(PICTURE),
+    "SetDirectorParams": Cannot(PICTURE),
 }
 
 

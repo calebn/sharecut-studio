@@ -183,6 +183,12 @@ if TYPE_CHECKING:
         TranscriptGateMovedError,
         TranscriptRefineService,
     )
+    from podcast_mcp.services.media.video_program import (
+        ProgramEditOutcome,
+        ProgramMode,
+        apply_director_params,
+        apply_program_mode,
+    )
     from podcast_mcp.services.media.video_proxies import (
         CacheEvictionResult,
         CameraVideoSource,
@@ -252,6 +258,8 @@ __all__ = [
     "OpenH264ServiceMutation",
     "OpenH264ServiceStatus",
     "OpenH264Transport",
+    "ProgramEditOutcome",
+    "ProgramMode",
     "ProxyBuildResult",
     "ProxyJobOutcome",
     "PublishedStagedMedia",
@@ -285,6 +293,8 @@ __all__ = [
     "accepted_proxy_chunk_path",
     "active_features",
     "admin_config_path",
+    "apply_director_params",
+    "apply_program_mode",
     "cached_guest_cors",
     "cached_guest_put_cors",
     "cancel_staged_batch",
@@ -513,6 +523,10 @@ _MODULE_BY_NAME = {
     "project_camera_quick_fps": "video_proxies",
     "project_has_cameras": "video_proxies",
     "resolve_project_camera_source": "video_proxies",
+    "ProgramEditOutcome": "video_program",
+    "ProgramMode": "video_program",
+    "apply_director_params": "video_program",
+    "apply_program_mode": "video_program",
 }
 
 
