@@ -95,9 +95,10 @@ def storage_restore_tool(project_path: str, verify_only: bool = False) -> CallTo
     moved into place; nothing is deleted or released and the project file is not written.
     ``verify_only=true`` checks the bucket and reports ``would_restore`` without writing. Returns
     ``{profile, verify_only, present, restored, would_restore, missing_remote,
-    checksum_mismatch, local_changed, skipped_reference, failed, failures, warnings, items}``;
-    each item is ``{path, status, key, error}``. The result has ``isError`` set when ``failures``
-    is above zero. Errors: ``storage_sync_local``, ``storage_hosted_unavailable``,
+    checksum_mismatch, local_changed, skipped_reference, not_synced, failed, failures, warnings,
+    items}``; each item is ``{path, status, key, error}``. ``not_synced`` is a source missing here
+    with no ``stored`` ledger entry and no remote copy record. The result comes as text content
+    and has ``isError`` set when ``failures`` is above zero. Errors: ``storage_sync_local``, ``storage_hosted_unavailable``,
     ``project_not_found``.
     """
     wire = restore_local(project_path, verify_only=verify_only).wire()

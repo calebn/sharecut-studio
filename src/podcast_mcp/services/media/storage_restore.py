@@ -4,8 +4,8 @@
 is restorable when the sync ledger says it is ``stored`` or its ``storage.remote`` record names a
 copy. A local file that already has the recorded sha256 and size is left alone. A local file with
 other bytes is never overwritten: the user may have edited it. A missing file is downloaded to a
-temporary file beside it, checked against the recorded sha256 and size, and only then moved into
-place. Nothing here deletes a local original, releases one, or writes the project file or the
+staged file beside it, checked against the recorded sha256 and size, and only then hard-linked
+into place, which fails if anything appeared there meanwhile. Nothing here deletes a local original, releases one, or writes the project file or the
 sync ledger.
 """
 
@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import os
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -37,7 +36,7 @@ from podcast_mcp.services.media.storage_sync import (
     read_ledger,
     sha256_of,
 )
-from podcast_mcp.util.atomic_file import atomic_write
+from podcast_mcp.util.atomic_file import NoClobberUnsupported, atomic_create_new
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.object_store import ByteSink, ObjectStoreClient
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
@@ -52,10 +51,11 @@ RestoreStatus = Literal[
     "checksum_mismatch",
     "local_changed",
     "skipped_reference",
+    "not_synced",
     "failed",
 ]
 _FAILURES: frozenset[RestoreStatus] = frozenset(
-    {"missing_remote", "checksum_mismatch", "local_changed", "failed"}
+    {"missing_remote", "checksum_mismatch", "local_changed", "not_synced", "failed"}
 )
 
 REMOTE_MISSING = "storage_restore_remote_missing"
@@ -65,6 +65,8 @@ HEAD_FAILED = "storage_restore_head_failed"
 DOWNLOAD_FAILED = "storage_restore_download_failed"
 PROFILE_MISMATCH = "storage_restore_profile_mismatch"
 OUTSIDE_WORKSPACE = "storage_restore_source_outside_workspace"
+NOT_SYNCED = "storage_restore_not_synced"
+PUBLISH_UNSUPPORTED = "storage_restore_publish_unsupported"
 
 
 class RestoreItem(TypedDict):
@@ -84,6 +86,7 @@ class RestoreResultWire(TypedDict):
     checksum_mismatch: int
     local_changed: int
     skipped_reference: int
+    not_synced: int
     failed: int
     failures: int
     warnings: list[str]
@@ -115,6 +118,7 @@ class RestoreResult:
             "checksum_mismatch": counts["checksum_mismatch"],
             "local_changed": counts["local_changed"],
             "skipped_reference": counts["skipped_reference"],
+            "not_synced": counts["not_synced"],
             "failed": counts["failed"],
             "failures": self.failures,
             "warnings": list(self.warnings),
@@ -131,7 +135,7 @@ class _Target:
     profile: str
 
 
-class _LocalChanged(Exception):
+class _RemoteGone(Exception):
     pass
 
 
@@ -221,12 +225,14 @@ class _Run:
         key = target.key if target is not None else None
         if reference:
             return self.add(path, "skipped_reference", key, None)
-        if target is None:
-            return
         try:
             local = resolve_under_workspace(self.project, path)
         except ValueError:
             return self.add(path, "failed", key, OUTSIDE_WORKSPACE)
+        if target is None:
+            if not local.is_symlink() and not local.exists():
+                self.add(path, "not_synced", None, NOT_SYNCED)
+            return
         state = _local_state(local, target)
         if state == "same":
             return self.add(path, "present", key, None)
@@ -256,20 +262,23 @@ class _Run:
     def download(self, local: Path, target: _Target) -> tuple[RestoreStatus, str | None]:
         def write(handle: IO[bytes]) -> None:
             writer = _HashingWriter(handle, target.size_bytes)
-            self.client().download_file(target.key, writer)
+            try:
+                self.client().download_file(target.key, writer)
+            except FileNotFoundError as exc:
+                raise _RemoteGone from exc
             if writer.total != target.size_bytes or writer.hexdigest() != target.sha256:
                 raise _Mismatch
-            if os.path.lexists(local):
-                raise _LocalChanged
 
         try:
-            atomic_write(local, write, creation_mode=0o666)
+            atomic_create_new(local, write, creation_mode=0o666)
         except _Mismatch:
             return "checksum_mismatch", CHECKSUM_MISMATCH
-        except _LocalChanged:
-            return "local_changed", LOCAL_CHANGED
-        except FileNotFoundError:
+        except _RemoteGone:
             return "missing_remote", REMOTE_MISSING
+        except FileExistsError:
+            return "local_changed", LOCAL_CHANGED
+        except NoClobberUnsupported:
+            return "failed", PUBLISH_UNSUPPORTED
         except Exception as exc:
             log.warning("storage restore download failed: %s", type(exc).__name__)
             return "failed", DOWNLOAD_FAILED

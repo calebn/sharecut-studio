@@ -320,3 +320,56 @@ def test_write_zip_atomic_supports_compression_and_creation_mode(tmp_path: Path)
         assert stored.stat().st_mode & 0o777 == 0o600
         assert deflated.stat().st_mode & 0o777 == 0o644
     assert list(tmp_path.glob(".*.tmp")) == []
+
+
+def test_atomic_create_new_publishes_a_file_and_leaves_no_staged_sibling(tmp_path: Path) -> None:
+    dest = tmp_path / "raw" / "a.wav"
+
+    atomic_file.atomic_create_new(dest, lambda handle: handle.write(b"fresh"))
+
+    assert dest.read_bytes() == b"fresh"
+    assert [p.name for p in dest.parent.iterdir()] == ["a.wav"]
+
+
+def test_publish_no_clobber_keeps_a_file_that_is_already_there(tmp_path: Path) -> None:
+    dest = tmp_path / "a.wav"
+    dest.write_bytes(b"theirs")
+    staged = tmp_path / ".a.wav.staged"
+    staged.write_bytes(b"ours")
+
+    with pytest.raises(FileExistsError):
+        atomic_file.publish_no_clobber(staged, dest)
+
+    assert dest.read_bytes() == b"theirs"
+    assert [p.name for p in tmp_path.iterdir()] == ["a.wav"]
+
+
+def test_atomic_create_new_keeps_a_file_created_during_fsync(tmp_path: Path) -> None:
+    dest = tmp_path / "a.wav"
+    real_fsync = os.fsync
+    armed = [True]
+
+    def fsync(fd: int) -> None:
+        if armed[0]:
+            armed[0] = False
+            dest.write_bytes(b"theirs")
+        real_fsync(fd)
+
+    with patch.object(os, "fsync", fsync), pytest.raises(FileExistsError):
+        atomic_file.atomic_create_new(dest, lambda handle: handle.write(b"ours"))
+
+    assert dest.read_bytes() == b"theirs"
+    assert [p.name for p in tmp_path.iterdir()] == ["a.wav"]
+
+
+def test_publish_no_clobber_reports_a_filesystem_without_hard_links(tmp_path: Path) -> None:
+    staged = tmp_path / ".a.wav.staged"
+    staged.write_bytes(b"ours")
+
+    with (
+        patch.object(os, "link", side_effect=PermissionError(1, "no links")),
+        pytest.raises(atomic_file.NoClobberUnsupported),
+    ):
+        atomic_file.publish_no_clobber(staged, tmp_path / "a.wav")
+
+    assert [p.name for p in tmp_path.iterdir()] == []
