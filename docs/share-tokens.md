@@ -1192,6 +1192,8 @@ evidence:
 - owner, #3125 item 4: the host can do everything; agent (MCP) edits are credited to the agent and wait for host approval by default; guests do only what their role allows
 enforced-by:
 - tests/test_actor_policy_matrix.py::test_the_agent_column_drives_real_submits
+- tests/test_agent_review_policy.py::test_a_setting_that_flips_twice_is_a_retryable_conflict
+- tests/test_agent_review_policy.py::test_the_override_flag_is_refused_from_an_agent_outside_a_hold
 - tests/test_actor_policy_matrix.py::test_every_agent_cell_is_covered_by_a_parametrized_case
 - tests/test_agent_flip.py::test_review_required_false_from_agent_still_pends
 - tests/test_agent_flip.py::test_agent_cannot_approve
@@ -1201,14 +1203,22 @@ enforced-by:
 - tests/test_agent_tool_writes_pinned.py::test_no_unlisted_tool_writes_for_an_agent
 -->
 
-A host MCP agent's document commands never change the saved episode directly.
-Each command has one agent outcome in the policy table: held (a pending item
+By default (`agent_review` is `required`) a host MCP agent's document commands never change
+the saved episode directly. Each command has one agent outcome in the policy table: held (a pending item
 credited `agent:<slug>`, answered `pending_host_approval`), proposed (a native
 pending item with the same credit), refused (`actor_not_permitted`), allowed
 (notes and proposals that change no audio), or allowed on the agent's own item
 only. An agent cannot approve, apply suggested actions, undo or restore, and
 asking for `review_required=false` or an audio-check override does not change
 that. The host approves in Studio or with `podcast edit approve`.
+
+When the project file says `agent_review: off` (no command sets it yet; the Settings switch and
+the CLI come later), the gate reads the table's second column. Held and proposed commands apply
+as the agent's own credited history step, the staged and proposed edit types skip review unless
+the agent sends `review_required: true`, and an agent may approve, update, undo or redo only its
+own plain pending item or head step. Anything held at `required` stays pending, an
+`override_audio_checks` flag from an agent is refused, and the setting is judged under the project
+lock so a write by another process is never judged under a stale value.
 
 Some MCP tools write without a document command. `resolve_triage_item_tool`,
 `track_add`, `track_set_media_tool`, `decide_grounded_copy_tool`, `kit_apply_tool`,
