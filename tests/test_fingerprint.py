@@ -58,6 +58,7 @@ STAMPED = {
     "podcast_mcp/services/document_sync/service.py",
     "podcast_mcp/services/document_sync/snapshot_cache.py",
     "podcast_mcp/services/media/proxy_original.py",
+    "podcast_mcp/services/media/storage_release.py",
     "podcast_mcp/services/media/storage_restore.py",
     "podcast_mcp/services/media/storage_sync.py",
     "podcast_mcp/services/media/waveform.py",

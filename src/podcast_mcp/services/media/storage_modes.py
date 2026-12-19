@@ -227,6 +227,22 @@ def plan_storage(
     return ProjectStorage(mode=mode, target=StorageTarget.BYO, byo_profile=byo_profile)
 
 
+def _require_originals_here(project: EpisodeProject, proposed: ProjectStorage | None) -> None:
+    freed = [
+        source.storage.remote
+        for source in project.sources
+        if source.storage is not None and source.storage.remote and source.storage.remote.released
+    ]
+    keeps_bucket = proposed is not None and all(r.profile == proposed.byo_profile for r in freed)
+    if freed and not keeps_bucket:
+        raise _refusal(
+            "storage_released_sources",
+            f"{len(freed)} original(s) were freed from this computer and live only in your "
+            "bucket. Bring them back first: podcast storage restore-local, then change the "
+            "storage mode.",
+        )
+
+
 def _block(storage: ProjectStorage | None) -> Mapping[str, Any] | None:
     return None if storage is None else storage.model_dump(mode="json", exclude_none=True)
 
@@ -247,6 +263,8 @@ def set_mode(
     current = ws.project.storage
     proposed = plan_storage(current, mode, target=target, byo_profile=byo_profile, profiles=store)
     changed = proposed != current
+    if changed:
+        _require_originals_here(ws.project, proposed)
     if apply and changed:
         from podcast_mcp.services.document_sync import submit_system_mutation
 

@@ -28,6 +28,7 @@ from podcast_mcp.models.storage import ProjectStorage, ProjectStorageMode, Stora
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.storage_modes import status_of
 from podcast_mcp.services.media.storage_profiles import ByoProfileStore
+from podcast_mcp.services.media.storage_record import released_paths
 from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.datetime_utils import now_iso
@@ -413,7 +414,8 @@ def sync_project(
 
     Refuses with ``storage_sync_local`` unless the project is Hybrid or Vault on a bring-your-own
     bucket that this computer can use. ``verify_only`` re-checks files already stored and uploads
-    nothing. A failed file is recorded and the rest continue; run it again to retry.
+    nothing, and so does a freed original (``release-local``) that is not on this computer. A
+    failed file is recorded and the rest continue; run it again to retry.
     """
     store = profiles or ByoProfileStore()
     project = ProjectWorkspace.open(project_path, adopt=False).project
@@ -421,8 +423,12 @@ def sync_project(
     originals, skipped_video = local_originals(project)
     client = (client_factory or ObjectStoreClient)(config)
     run = _Run(project, name, client, progress)
+    freed = set(released_paths(project))
     for original in originals:
-        (run.verify if verify_only else run.sync)(original)
+        gone = original.path in freed and (
+            original.abs_path is None or not original.abs_path.exists()
+        )
+        (run.verify if verify_only or gone else run.sync)(original)
     return SyncResult(name, verify_only, run.items, skipped_video, run.warnings)
 
 

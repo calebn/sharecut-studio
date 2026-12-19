@@ -14,6 +14,7 @@ from podcast_mcp.services.media import (
     parse_mode,
     parse_target,
     read_status,
+    release_local,
     restore_local,
     set_mode,
     sync_project,
@@ -105,6 +106,38 @@ def storage_restore_tool(project_path: str, verify_only: bool = False) -> CallTo
     return _outcome(wire, wire["failures"])
 
 
+def storage_release_tool(
+    project_path: str, apply: bool = False, sources: list[str] | None = None
+) -> CallToolResult:
+    """Free up space: delete originals whose verified copy is in the bucket (``podcast storage release-local``).
+
+    A dry run unless ``apply=true``: it lists each source with its status and the bytes that
+    would be freed, and writes and deletes nothing. ``sources`` limits it to those source paths
+    (default: every source). Hybrid or Vault on a bring-your-own bucket only. A source is freed
+    only when its sync ledger entry is ``stored``, a fresh HEAD shows the same size and sha256 in
+    the bucket, the local file hashes to that sha256 and size and does not change while it is
+    read, and it is not a ``reference`` or a link; any doubt skips it with a code and deletes
+    nothing. The project record (``storage.remote.released``) is saved before the one verified
+    file is deleted. Proxies and waveforms stay. Not an undo step; undo never drops the record.
+    A freed original needs ``storage_restore_tool`` before play, export, share or transcribe
+    until those read it from the bucket themselves. Returns ``{profile, apply, would_release,
+    released, already_released, skipped_reference, skipped_video, local_missing, not_synced,
+    local_changed, missing_remote, checksum_mismatch, failed, failures, bytes_freed,
+    bytes_to_free, warnings, items}``; each item is ``{path, status, key, bytes, error}``. The
+    result is text content with ``isError`` set when ``apply`` is true and ``failures`` is above
+    zero. Errors: ``storage_sync_local``, ``storage_hosted_unavailable``, ``project_not_found``,
+    ``storage_release_unknown_source``. Item codes: ``storage_release_remote_missing``,
+    ``storage_release_checksum_mismatch``, ``storage_release_local_changed``,
+    ``storage_release_local_missing``, ``storage_release_not_synced``,
+    ``storage_release_linked``, ``storage_release_head_failed``,
+    ``storage_release_profile_mismatch``, ``storage_release_source_outside_workspace``,
+    ``storage_release_record_failed``, ``storage_release_unlink_failed``,
+    ``storage_release_video_not_synced``.
+    """
+    result = release_local(project_path, sources=sources, apply=apply)
+    return _outcome(result.wire(), int(result.failed_run))
+
+
 def storage_byo_list_tool() -> str:
     """List the bring-your-own bucket profiles on this computer. Read-only.
 
@@ -129,6 +162,7 @@ def register(mcp: MCPServer) -> None:
         storage_status_tool,
         storage_set_mode_tool,
         storage_sync_tool,
+        storage_release_tool,
         storage_restore_tool,
         storage_byo_list_tool,
         storage_byo_check_tool,
