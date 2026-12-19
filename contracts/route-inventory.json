@@ -1500,6 +1500,12 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_proxies:video_manifest",
+      "method": "GET",
+      "path": "/api/video/manifest/{quick_fp}"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.video_openh264:openh264_disable",
       "method": "POST",
       "path": "/api/video/openh264/disable"
@@ -1521,6 +1527,30 @@
       "handler": "podcast_mcp.gui.routes.video_openh264:openh264_uninstall",
       "method": "POST",
       "path": "/api/video/openh264/uninstall"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_proxies:video_proxies_build",
+      "method": "POST",
+      "path": "/api/video/proxies/{quick_fp}/build"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_proxies:video_still",
+      "method": "GET",
+      "path": "/api/video/still/{quick_fp}"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_proxies:video_storage_status",
+      "method": "GET",
+      "path": "/api/video/storage"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_proxies:video_storage_evict",
+      "method": "POST",
+      "path": "/api/video/storage/evict"
     },
     {
       "gate": "host",

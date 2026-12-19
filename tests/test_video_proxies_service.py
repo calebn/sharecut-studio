@@ -19,8 +19,17 @@ from podcast_mcp.engines.video_cache import DiskUsage, touch_entry
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
 from podcast_mcp.engines.video_proxy_plan import RELAY_MAX_SEGMENT_BYTES, ManifestAudience
 from podcast_mcp.engines.video_reframe import PixelCrop
+from podcast_mcp.models.episode import EpisodeProject, SourceRecording, Track
+from podcast_mcp.models.video import Camera, CameraMedia, MediaStorage, VideoStreamInfo
 from podcast_mcp.services.media import video_proxies
-from podcast_mcp.services.media.video_proxies import CameraVideoSource, VideoProxyService
+from podcast_mcp.services.media.video_proxies import (
+    MIN_SOURCE_FPS,
+    CameraVideoSource,
+    VideoProxyService,
+    project_camera_quick_fps,
+    project_has_cameras,
+    resolve_project_camera_source,
+)
 from podcast_mcp.util import process
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
@@ -128,6 +137,8 @@ _HOSTILE: list[tuple[str, Any]] = [
     ("source_path", "   "),
     ("source_path", "a\x00b.mov"),
     ("source_path", "-rf"),
+    ("source_path", " -rf"),
+    ("source_path", "\t--flag.mov"),
     ("source_path", "../cam.mov"),
     ("source_path", Path("a/../b.mov")),
     ("duration_sec", True),
@@ -150,6 +161,8 @@ _HOSTILE: list[tuple[str, Any]] = [
     ("height", 10**400),
     ("fps", float("nan")),
     ("fps", 0),
+    ("fps", 1e-4),
+    ("fps", MIN_SOURCE_FPS * 0.5),
     ("fps", 1000.0),
     ("fps", True),
     ("fps", 10**400),
@@ -804,3 +817,165 @@ def test_real_ffmpeg_holds_relay_caps_on_worst_case_noise(tmp_path: Path) -> Non
     assert len(host.stills) == 1
     assert service.build_camera_proxies(source, include_1080p_local=True).built == 0
     assert _no_temp_files(service)
+
+
+# --- Judge hardening (#6164) & project camera resolution ---------------------------------------
+
+
+def test_source_accepts_min_fps_boundary(tmp_path: Path) -> None:
+    source = CameraVideoSource(FP, tmp_path / "slow.mov", 10.0, 640, 360, fps=MIN_SOURCE_FPS)
+    assert source.fps == MIN_SOURCE_FPS
+
+
+@pytest.mark.parametrize("bad_active", [FP, b"abcd1234efgh", bytearray(b"abcd1234efgh"), 123, None])
+def test_evict_and_storage_reject_non_iterable_or_bare_str_active_fps(
+    tmp_path: Path, bad_active: Any
+) -> None:
+    service = _service(tmp_path)
+    with pytest.raises(CodedValueError) as err1:
+        service.evict_video_cache(active_quick_fps=bad_active)
+    assert err1.value.code == "invalid_arguments"
+    with pytest.raises(CodedValueError) as err2:
+        service.inspect_video_cache_storage(active_quick_fps=bad_active)
+    assert err2.value.code == "invalid_arguments"
+
+
+@pytest.mark.parametrize("bad_item", ["../escape", "short", 42])
+def test_evict_and_storage_validate_each_active_quick_fp(tmp_path: Path, bad_item: Any) -> None:
+    service = _service(tmp_path)
+    with pytest.raises(CodedValueError) as err1:
+        service.evict_video_cache(active_quick_fps=[bad_item])
+    assert err1.value.code == "invalid_video_cache_key"
+    with pytest.raises(CodedValueError) as err2:
+        service.inspect_video_cache_storage(active_quick_fps=[bad_item])
+    assert err2.value.code == "invalid_video_cache_key"
+
+
+@pytest.mark.parametrize("bad_target", [True, False, -1, 1.5, "100"])
+def test_evict_rejects_hostile_target_bytes(tmp_path: Path, bad_target: Any) -> None:
+    service = _service(tmp_path)
+    with pytest.raises(CodedValueError) as err:
+        service.evict_video_cache(target_bytes=bad_target)
+    assert err.value.code == "invalid_arguments"
+
+
+def test_service_methods_reject_non_camera_video_source(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    bad: Any = SimpleNamespace(quick_fp=FP)
+    for fn in (
+        lambda: service.build_camera_proxies(bad),
+        lambda: service.extract_full_res_still(bad, 1.0),
+        lambda: service.build_camera_manifest(bad, "host"),
+    ):
+        with pytest.raises(CodedValueError) as err:
+            fn()
+        assert err.value.code == "invalid_arguments"
+
+
+def _video_project(tmp_path: Path) -> EpisodeProject:
+    project = EpisodeProject.create("Video Ep", str(tmp_path))
+    project.timeline.tracks = [Track(id="t1", label="Host")]
+    project.sources = [
+        SourceRecording(
+            id="s_cam1",
+            path="raw/cam1.mov",
+            duration_sec=25.0,
+            video=VideoStreamInfo(
+                codec="h264",
+                width=1920,
+                height=1080,
+                fps_num=30000,
+                fps_den=1001,
+                duration_sec=25.0,
+            ),
+            storage=MediaStorage(mode="reference", quick_fp=FP),
+        ),
+        SourceRecording(
+            id="s_cam2",
+            path=str(tmp_path / "abs_cam2.mov"),
+            duration_sec=None,
+            video=VideoStreamInfo(
+                codec="h264", width=1280, height=720, fps_num=24, fps_den=1, duration_sec=18.0
+            ),
+            storage=MediaStorage(mode="copy", quick_fp=FP_B),
+        ),
+        SourceRecording(
+            id="s_bad_fp",
+            path="raw/bad.mov",
+            storage=MediaStorage(mode="copy", quick_fp="../bad"),
+        ),
+        SourceRecording(
+            id="s_no_meta",
+            path="raw/nometa.mov",
+            storage=MediaStorage(mode="copy", quick_fp="nometa123456"),
+        ),
+        SourceRecording(
+            id="s_zero_dur",
+            path="raw/zero.mov",
+            duration_sec=0.0,
+            video=VideoStreamInfo(
+                codec="h264", width=1280, height=720, fps_num=30, fps_den=1, duration_sec=0.0
+            ),
+            storage=MediaStorage(mode="copy", quick_fp="zerodur12345"),
+        ),
+        SourceRecording(
+            id="s_unreferenced",
+            path="raw/other.mov",
+            video=VideoStreamInfo(
+                codec="h264", width=1280, height=720, fps_num=30, fps_den=1, duration_sec=10.0
+            ),
+            storage=MediaStorage(mode="copy", quick_fp="unref1234567"),
+        ),
+    ]
+    project.timeline.cameras = [
+        Camera(
+            id="cam1",
+            label="Cam 1",
+            follows_track_id="t1",
+            media=[
+                CameraMedia(id="cm1", source_id="s_cam1"),
+                CameraMedia(id="cm2", source_id="s_cam2"),
+                CameraMedia(id="cm3", source_id="s_bad_fp"),
+                CameraMedia(id="cm4", source_id="s_no_meta"),
+                CameraMedia(id="cm5", source_id="s_zero_dur"),
+            ],
+        )
+    ]
+    return project
+
+
+def test_project_camera_helpers_and_resolution(tmp_path: Path) -> None:
+    audio_only = EpisodeProject.create("Audio Ep", str(tmp_path))
+    assert not project_has_cameras(audio_only)
+    assert project_camera_quick_fps(audio_only) == ()
+    with pytest.raises(CodedValueError) as no_vid:
+        resolve_project_camera_source(audio_only, tmp_path, FP)
+    assert no_vid.value.code == "no_video"
+
+    project = _video_project(tmp_path)
+    assert project_has_cameras(project)
+    assert project_camera_quick_fps(project) == (FP, FP_B, "nometa123456", "zerodur12345")
+
+    rel_source = resolve_project_camera_source(project, tmp_path, FP)
+    assert rel_source.source_path == tmp_path / "raw" / "cam1.mov"
+    assert rel_source.duration_sec == 25.0
+    assert (rel_source.width, rel_source.height) == (1920, 1080)
+    assert abs(rel_source.fps - (30000 / 1001)) < 1e-6
+
+    abs_source = resolve_project_camera_source(project, tmp_path, FP_B)
+    assert abs_source.source_path == tmp_path / "abs_cam2.mov"
+    assert abs_source.duration_sec == 18.0
+
+    with pytest.raises(CodedValueError) as missing:
+        resolve_project_camera_source(project, tmp_path, "unref1234567")
+    assert missing.value.code == "camera_media_missing"
+
+    for bad_meta_fp in ("nometa123456", "zerodur12345"):
+        with pytest.raises(CodedValueError) as meta_err:
+            resolve_project_camera_source(project, tmp_path, bad_meta_fp)
+        assert meta_err.value.code == "video_metadata_missing"
+
+    project.sources[0].path = "../escape.mov"
+    with pytest.raises(CodedValueError) as bad_path:
+        resolve_project_camera_source(project, tmp_path, FP)
+    assert bad_path.value.code == "invalid_arguments"
