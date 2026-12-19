@@ -26,6 +26,7 @@ EXPORTS: tuple[tuple[str, str, str], ...] = (
     ("roll-join-limits.json", "min_step_gap_sec", "MIN_STEP_GAP_SEC"),
     ("video-plan.json", "plan_format", "PLAN_FORMAT"),
     ("video-plan.json", "plan_semantics_rev", "PLAN_SEMANTICS_REV"),
+    ("video-plan.json", "tick_hz", "PLAN_TICK_HZ"),
 )
 
 
