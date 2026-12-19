@@ -4,7 +4,7 @@ type HistoryUndone = (projectPath: string, undoneHead: HistoryEntryId) => void;
 
 let listener: HistoryUndone | null = null;
 
-export function registerHistoryUndone(next: HistoryUndone | null): void {
+export function registerHistoryUndone(next: HistoryUndone): void {
   listener = next;
 }
 
