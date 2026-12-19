@@ -154,6 +154,10 @@ if TYPE_CHECKING:
         ByoProfileError,
         ByoProfileStore,
     )
+    from podcast_mcp.services.media.storage_release import (
+        ReleaseResult,
+        release_local,
+    )
     from podcast_mcp.services.media.storage_restore import (
         RestoreResult,
         restore_local,
@@ -256,6 +260,7 @@ __all__ = [
     "ProxyJobOutcome",
     "PublishedStagedMedia",
     "ReadyWaveformEntry",
+    "ReleaseResult",
     "RestoreResult",
     "SpeakerService",
     "StagedMediaItem",
@@ -338,6 +343,7 @@ __all__ = [
     "proxy_manifest_payload",
     "publish_staged_items",
     "read_status",
+    "release_local",
     "render_range_audio",
     "resolve_project_camera_source",
     "restore_local",
@@ -380,6 +386,8 @@ _MODULE_BY_NAME = {
     "ByoProfile": "storage_profiles",
     "ByoProfileError": "storage_profiles",
     "ByoProfileStore": "storage_profiles",
+    "ReleaseResult": "storage_release",
+    "release_local": "storage_release",
     "RestoreResult": "storage_restore",
     "restore_local": "storage_restore",
     "StorageSyncError": "storage_sync",
