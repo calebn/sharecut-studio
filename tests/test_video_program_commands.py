@@ -439,6 +439,21 @@ def test_a_range_bridged_by_a_last_frame_hold_is_accepted(tmp_path: Path) -> Non
     assert _send(path, "PinShot", {"cam": "camA", "start": 29.0, "end": 32.0})["changed"]
 
 
+@pytest.mark.parametrize(
+    ("command", "payload"),
+    [
+        ("PinShot", {"cam": "camB", "start": 2.0, "end": 4.0, "also": [""]}),
+        ("SetShotAngle", {"shot_id": "shot-0002", "cam": "camB", "also": [""]}),
+        ("UnpinShots", {"shot_ids": [""]}),
+        ("MarkShotsReviewed", {"shot_ids": [""]}),
+    ],
+)
+def test_an_empty_id_or_camera_is_an_invalid_payload(
+    tmp_path: Path, command: str, payload: dict[str, Any]
+) -> None:
+    assert _refused(_manual(tmp_path), command, payload) == "invalid_payload"
+
+
 def test_pin_on_an_audio_only_project_is_refused(tmp_path: Path) -> None:
     project = talk_project(enabled=False)
     project.timeline.cameras = []

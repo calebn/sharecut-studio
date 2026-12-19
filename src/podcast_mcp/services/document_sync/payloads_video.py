@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from podcast_mcp.services.document_sync.proposal_payloads import DocumentCommandEnvelope
+
+_Name = Annotated[str, Field(min_length=1)]
 
 
 class SetProgramModePayload(BaseModel):
@@ -56,7 +58,7 @@ class PinShotPayload(BaseModel):
     end: float = Field(
         gt=0, allow_inf_nan=False, description="Timeline second the pin ends, after start."
     )
-    also: list[str] = Field(
+    also: list[_Name] = Field(
         default_factory=list,
         description="Cameras shown beside cam, for a 2-up, 3-up or 4-up layout.",
     )
@@ -73,7 +75,7 @@ class PinShotPayload(BaseModel):
 class UnpinShotsPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    shot_ids: list[str] | None = Field(
+    shot_ids: list[_Name] | None = Field(
         default=None, min_length=1, description="The shots to unpin. Give this or start and end."
     )
     start: float | None = Field(
@@ -98,7 +100,7 @@ class SetShotAnglePayload(BaseModel):
 
     shot_id: str = Field(min_length=1, description="The shot to re-angle. It becomes pinned.")
     cam: str = Field(min_length=1, description="The camera the shot shows.")
-    also: list[str] = Field(
+    also: list[_Name] = Field(
         default_factory=list, description="Cameras shown beside cam, for a split or grid layout."
     )
 
@@ -112,7 +114,7 @@ class SetShotAnglePayload(BaseModel):
 class MarkShotsReviewedPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    shot_ids: list[str] | None = Field(
+    shot_ids: list[_Name] | None = Field(
         default=None,
         min_length=1,
         description="The shots a person watched. Omit it for every unreviewed director shot.",
