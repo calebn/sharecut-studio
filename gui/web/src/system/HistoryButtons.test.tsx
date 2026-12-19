@@ -1,6 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FeedbackToast } from "../feedback/FeedbackToast";
+import { useDawStore } from "../state/dawStore";
 import { HistoryButtons } from "./HistoryButtons";
 
 describe("HistoryButtons", () => {
@@ -58,5 +60,87 @@ describe("HistoryButtons", () => {
     render(<HistoryButtons onUndo={onUndo} />);
     await userEvent.setup().click(screen.getByRole("button", { name: "Undo" }));
     expect(onUndo).toHaveBeenCalledOnce();
+  });
+
+  describe("pressing an unavailable control", () => {
+    beforeEach(() => {
+      vi.stubGlobal(
+        "IntersectionObserver",
+        class {
+          constructor(
+            callback: (entries: Partial<IntersectionObserverEntry>[]) => void,
+          ) {
+            callback([{ isIntersecting: true, intersectionRatio: 1 }]);
+          }
+          observe() {}
+          disconnect() {}
+        },
+      );
+      useDawStore.setState({ feedbackToast: null, statusAnnouncement: "" });
+    });
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    const unavailable = (
+      <>
+        <HistoryButtons
+          canUndo={false}
+          canRedo={false}
+          undoReason="Nothing to undo."
+          redoReason="Nothing to redo."
+        />
+        <FeedbackToast />
+      </>
+    );
+
+    it("shows the reason as a toast and announces it, without taking focus", async () => {
+      const user = userEvent.setup();
+      render(unavailable);
+      const undo = screen.getByRole("button", { name: "Undo" });
+      await user.hover(undo);
+      undo.focus();
+      expect(useDawStore.getState().feedbackToast).toBeNull();
+      await user.keyboard("{Enter}");
+      const region = screen.getByLabelText("Status messages");
+      expect(await within(region).findByText("Nothing to undo.")).toBeVisible();
+      expect(useDawStore.getState().statusAnnouncement).toBe(
+        "Nothing to undo.",
+      );
+      expect(undo).toHaveFocus();
+      await user.click(screen.getByRole("button", { name: "Redo" }));
+      expect(await within(region).findByText("Nothing to redo.")).toBeVisible();
+    });
+
+    it("does not stack a repeated press", async () => {
+      const user = userEvent.setup();
+      render(unavailable);
+      const undo = screen.getByRole("button", { name: "Undo" });
+      await user.click(undo);
+      const { statusAnnouncementSeq, feedbackToast } = useDawStore.getState();
+      await user.click(undo);
+      await user.click(undo);
+      expect(useDawStore.getState().statusAnnouncementSeq).toBe(
+        statusAnnouncementSeq,
+      );
+      expect(useDawStore.getState().feedbackToast?.id).toBe(feedbackToast?.id);
+      expect(
+        within(screen.getByLabelText("Status messages")).getAllByText(
+          "Nothing to undo.",
+        ),
+      ).toHaveLength(1);
+    });
+
+    it("says nothing while history is loading", async () => {
+      render(
+        <>
+          <HistoryButtons loading undoReason="Nothing to undo." />
+          <FeedbackToast />
+        </>,
+      );
+      await userEvent
+        .setup()
+        .click(screen.getByRole("button", { name: "Undo" }));
+      expect(useDawStore.getState().feedbackToast).toBeNull();
+    });
   });
 });

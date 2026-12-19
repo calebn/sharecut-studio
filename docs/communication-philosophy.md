@@ -269,8 +269,10 @@ is the fix, enforced in copy review.
   note shows below the action, and not while the preview is only preparing) and a
   boundary mark a viewer cannot edit (its reason shows on focus and on tap),
   and Undo and Redo in the header, Player and Inspector takeover (dimmed, no hover
-  highlight; the reason is a screen-reader-only description plus the tooltip, so
-  the dense transport does not shift, and while history is loading they have no reason).
+  highlight; pressing one shows its reason briefly as the status toast and
+  announces it politely, without moving focus, while hover and focus alone show
+  nothing; the reason is also a screen-reader-only description plus the tooltip,
+  so the dense transport does not shift, and while history is loading they have no reason).
   Native `disabled` stays for a short wait the control itself caused, such as
   a boundary edit saving; the footer's play action is the exception, which
   stays `aria-disabled` while its preview prepares (no note then, the busy
