@@ -7220,16 +7220,6 @@ input.sys-edit-fix {
   white-space: nowrap;
 }
 
-.sys-edit-find .sys-icon-btn[aria-disabled="true"] {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.sys-edit-find .sys-icon-btn[aria-disabled="true"]:hover {
-  background: transparent;
-  color: var(--color-text-secondary);
-}
-
 /* Clip (element 17) */
 
 .sys-clip {
