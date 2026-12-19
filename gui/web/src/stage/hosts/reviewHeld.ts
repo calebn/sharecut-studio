@@ -1,11 +1,11 @@
+import type { HeldCut } from "../../utils/pendingReviewPass";
+
 type LedgerEdit = {
   id: string;
   label?: string | null;
   applied?: boolean;
   review_required?: boolean;
 };
-
-export type HeldCut = { id: string; label: string; reason: string };
 
 export function addUnappliedHeld(
   held: HeldCut[],

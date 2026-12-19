@@ -27,7 +27,7 @@ export const RETRY_LABEL = "Try again";
 
 const MAX_SIDE = 200;
 
-export type WordFix = {
+type WordFix = {
   projectPath: string;
   projectEpoch: number;
   heard: string;
@@ -44,7 +44,7 @@ export const wordFix = (
 type Scope = Pick<WordFix, "projectPath" | "projectEpoch">;
 type FixOptions = AnnounceOptions & { undo: HistoryEntryId | null };
 
-export type OfferReady = {
+type OfferReady = {
   fix: WordFix;
   entry: GlossaryEntryResponse;
   actionFor(
@@ -53,7 +53,7 @@ export type OfferReady = {
   ): ToastAction;
 };
 
-export type PendingOffer = {
+type PendingOffer = {
   take(): OfferReady | null | undefined;
   ready(waitMs?: number): Promise<OfferReady | null>;
   cancel(): void;
