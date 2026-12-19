@@ -1,9 +1,8 @@
 """Multicam Program direction and shot-editing service (VID-09 Slice 3).
 
-Directs through ``edits.program_direct`` (the one director adapter and shot writer).
-The ``apply_*`` bodies run inside a document command; the workspace functions route
-through ``services.document_sync.submit_system_mutation`` (atomic, invariant-checked,
-undoable). Audio-only projects fail with ``project_has_no_video``.
+Orchestrates ``engines.video_director`` over an ``EpisodeProject`` workspace.
+Every mutation routes through ``services.document_sync.submit_system_mutation``
+(atomic, invariant-checked, undoable). Audio-only projects fail with ``no_video``.
 """
 
 from __future__ import annotations
@@ -259,7 +258,6 @@ def _outcome(project: EpisodeProject, before: str) -> ProgramEditOutcome:
 
 
 def apply_program_mode(project: EpisodeProject, mode: ProgramMode) -> ProgramEditOutcome:
-    """Turn the director on (cut the whole show now) or off (keep the shots)."""
     enabled = mode == "auto"
     if enabled:
         _require_video(project)
@@ -275,7 +273,6 @@ def apply_program_mode(project: EpisodeProject, mode: ProgramMode) -> ProgramEdi
 def apply_director_params(
     project: EpisodeProject, changes: Mapping[str, float]
 ) -> ProgramEditOutcome:
-    """Merge director settings; a shape change re-directs the show when the director is on."""
     if not changes:
         raise _refuse("name at least one director setting to change", code="director_params_empty")
     program = project.timeline.program
@@ -300,7 +297,6 @@ def apply_director_params(
 
 
 def set_program_mode(ws: ProjectWorkspace, *, mode: str) -> ProgramMutationResult:
-    """Switch the Program director between ``auto`` and ``manual``."""
     _require_video(ws.project)
     if mode not in get_args(ProgramMode):
         raise _refuse("mode must be auto or manual.")
