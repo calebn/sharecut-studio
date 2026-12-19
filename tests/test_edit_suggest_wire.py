@@ -666,7 +666,8 @@ def test_suggest_pending_edit_wire(tmp_path, name, surface):
     result = _SURFACES[surface](ws, _CASES[name])
     expected = _EXPECTED[name]
     if surface in _AGENT_SURFACES:
-        expected = {**expected, "author": "agent:agent"}
+        reason = str(expected["reason"]).replace("guest:suggest", "agent:suggest", 1)
+        expected = {**expected, "author": "agent:agent", "reason": reason}
     assert normalize(result, ws) == expected
 
 
