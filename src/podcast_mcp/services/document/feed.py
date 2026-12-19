@@ -38,7 +38,7 @@ from podcast_mcp.models.episode import ChapterMarker
 from podcast_mcp.models.feed import FieldValue, Pin, PinAuthor
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document.feed_results import FeedFieldPinResult, FeedShowLinkResult
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 from podcast_mcp.util.progress import ProgressTask, resolve_progress_task
 from podcast_mcp.util.project_state import render_lock
 
@@ -164,7 +164,8 @@ class FeedService:
         """Edit one value. Setting the empty string unsets; unsetting what holds no pin changes nothing.
 
         An episode value is a document command, so it undoes and syncs like any episode edit.
-        A show value is saved in the show store under its lock. ``show`` links or creates the show.
+        A show value is saved in the show store under its lock. ``show`` links or creates the show;
+        an agent may link an existing show only.
         """
         refuse_lone_surrogate(edit.key, getattr(edit, "value", None))
         with _progress("edit", "Saving the change"):
@@ -249,6 +250,11 @@ class FeedService:
             )
         show_id = name if name in ids else show_id_for(name)
         if show_id not in ids:
+            if by == "agent":
+                raise CodedPermissionError(
+                    "Creating a show is the host's to do; an agent may link an existing show",
+                    code="actor_not_permitted",
+                )
             # An unreadable show file is never replaced, or reported as taken, behind the person's back.
             if project.feed.show_id is not None:
                 store.profile(project.feed.show_id)

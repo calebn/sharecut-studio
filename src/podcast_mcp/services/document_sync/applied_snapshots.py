@@ -43,15 +43,23 @@ def build_applied_snapshots(
     server_seq: int,
     need_guest_snapshot: bool,
     delta_fn: Callable[..., DocumentDeltaSnapshot | DocumentResyncSnapshot],
+    hidden_edit_ids: frozenset[str] = frozenset(),
 ) -> AppliedSnapshots:
     """Build host delta and, when needed, sanitized guest delta and frozen comment snapshot."""
     guest_before: dict[str, Any] | None = None
     guest_after: dict[str, Any] | None = None
     if need_guest_snapshot:
-        from podcast_mcp.services.collaboration import sanitize_guest_document_event
+        from podcast_mcp.services.collaboration import (
+            sanitize_guest_document_event,
+            unlink_hidden_edits_in_snapshot,
+        )
 
-        guest_before = sanitize_guest_document_event({"snapshot": before})["snapshot"]
-        guest_after = sanitize_guest_document_event({"snapshot": api_snap})["snapshot"]
+        guest_before = sanitize_guest_document_event(
+            {"snapshot": unlink_hidden_edits_in_snapshot(before, hidden_edit_ids)}
+        )["snapshot"]
+        guest_after = sanitize_guest_document_event(
+            {"snapshot": unlink_hidden_edits_in_snapshot(api_snap, hidden_edit_ids)}
+        )["snapshot"]
     guest_snapshot: DocumentDeltaSnapshot | DocumentResyncSnapshot | None = None
     frozen_snapshot: dict[str, Any] | None = None
     try:

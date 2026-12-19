@@ -22,7 +22,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import FeedService
 from podcast_mcp.services.document_sync import DocumentSyncService, submit_host_document_command
 from podcast_mcp.services.pipeline import PipelineService
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 
 FIXTURES = Path(__file__).with_name("fixtures") / "feed"
 NS = {
@@ -107,13 +107,12 @@ def test_the_only_show_on_the_machine_is_the_episodes_show_with_no_linking(
     assert view.channel["channel.title"].value == "The Long River"
 
 
-def test_a_show_an_agent_creates_attributes_its_title_to_the_agent(
-    episode: Path, store: ShowStore
-) -> None:
-    view = _service(episode).set("show", "The Long River", "agent")
+def test_an_agent_cannot_create_a_show(episode: Path, store: ShowStore) -> None:
+    with pytest.raises(CodedPermissionError) as raised:
+        _service(episode).set("show", "The Long River", "agent")
 
-    assert view.channel["channel.title"].source.by == "agent"
-    assert store.profile("the-long-river").pins["channel.title"].by == "agent"
+    assert raised.value.code == "actor_not_permitted"
+    assert store.profile("the-long-river") is None
 
 
 def test_two_shows_leave_the_choice_pending_until_one_is_linked(

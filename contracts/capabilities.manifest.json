@@ -3910,7 +3910,7 @@
     },
     {
       "id": "agent.storage",
-      "label": "Storage (an agent's apply is refused)",
+      "label": "Storage (an agent's mode change is refused; sync acts at once)",
       "effect": "project",
       "service": "storage_modes, storage_sync, storage_restore",
       "industry_standard_key": false,

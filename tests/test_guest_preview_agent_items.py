@@ -116,3 +116,52 @@ def test_a_guest_hear_context_omits_held_commands_and_agent_cuts(
         assert hidden not in shown
     assert "agent secret reason" not in shown
     assert host_item.id in {row["id"] for row in info["edits"]["pending"]}
+
+
+def _link_comment(minimal_project: Path, edit_id: str, body: str) -> None:
+    submit_host_command_result(
+        str(minimal_project),
+        "AddComment",
+        {"body": body, "author": "host", "edit_decision_id": edit_id, "timeline_start": 1.0},
+    )
+
+
+def test_a_guest_never_sees_the_edit_a_comment_names_when_the_edit_is_hidden(
+    minimal_project: Path, token: str
+) -> None:
+    from podcast_mcp.services.collaboration import (
+        sanitize_guest_document_event,
+        share_daw_project_view,
+        share_project_view,
+    )
+
+    with acting_as(HOST_AGENT):
+        submit_host_command_result(
+            str(minimal_project),
+            "SuggestPendingEdit",
+            {"track_id": "host", "start": 1.0, "end": 2.0},
+        )
+    submit_host_command_result(
+        str(minimal_project), "SuggestPendingEdit", {"track_id": "host", "start": 3.0, "end": 4.0}
+    )
+    held_id = _hold_one(minimal_project)
+    items = load_project(minimal_project).edit_decisions
+    hidden_ids = {e.id for e in items if e.author == "agent:agent"} | {held_id}
+    (host_item,) = [e for e in items if e.id not in hidden_ids]
+    for hidden_id in hidden_ids - {held_id}:
+        _link_comment(minimal_project, hidden_id, "about the agent cut")
+    _link_comment(minimal_project, host_item.id, "about the host cut")
+
+    views = [
+        share_project_view(token),
+        share_daw_project_view(token, phase="full"),
+        sanitize_guest_document_event(
+            DocumentSyncService.open(minimal_project).guest_document_state(projection="full")
+        ),
+        share_audition_context_info(token, start=0.0, end=6.0, visual=False),
+    ]
+    for view in views:
+        shown = str(view)
+        for hidden_id in hidden_ids:
+            assert hidden_id not in shown
+        assert host_item.id in shown

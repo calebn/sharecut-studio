@@ -209,6 +209,12 @@ def _store_for(project: EpisodeProject) -> SyncStore:
     return _open_store(document_db_path(project), project_ref(project))
 
 
+def _hidden_edit_ids(project: EpisodeProject) -> frozenset[str]:
+    from podcast_mcp.services.collaboration import hidden_edit_ids
+
+    return hidden_edit_ids(project)
+
+
 def dump_projection_locked(
     ws: ProjectWorkspace,
     *,
@@ -644,9 +650,13 @@ class DocumentSyncService:
         """A guest's document snapshot and, read under the same lock, who owns the next Undo
         and Redo (``_history_owners``, which ``sanitize_guest_document_event`` turns into the
         viewer's two flags)."""
+        from podcast_mcp.services.collaboration import unlink_hidden_edits_in_snapshot
+
         with self._project_ownership():
             return {
-                "snapshot": self.document_snapshot(projection=projection),
+                "snapshot": unlink_hidden_edits_in_snapshot(
+                    self.document_snapshot(projection=projection), _hidden_edit_ids(self.project)
+                ),
                 "_history_owners": self._history_owners(),
             }
 
@@ -834,6 +844,7 @@ class DocumentSyncService:
                     server_seq=row["server_seq"],
                     need_guest_snapshot=need_guest_snapshot,
                     delta_fn=_delta_snapshot,
+                    hidden_edit_ids=_hidden_edit_ids(self.project),
                 )
                 api_snap = built.api_snap
                 guest_snapshot = built.guest_snapshot
