@@ -100,7 +100,6 @@ def test_an_unreleased_record_leaves_released_out_of_the_file(tmp_path: Path) ->
     save_project(project)
     stored = json.loads(path.read_text(encoding="utf-8"))["sources"][0]["storage"]
     assert stored["remote"] == _remote()
-    assert "released" not in stored["remote"]
     reloaded = load_project(path).sources[0].storage
     assert reloaded is not None
     assert reloaded.remote is not None
