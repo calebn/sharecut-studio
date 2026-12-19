@@ -192,8 +192,6 @@ class GlossaryEntryResponse(BaseModel):
 
 
 class GlossarySuggestionResponse(BaseModel):
-    """Wire payload for ``POST /api/transcript/glossary/suggest``."""
-
     suggest: bool
     reason: GlossarySkipReasonLiteral | None
     already: bool
@@ -203,8 +201,6 @@ class GlossarySuggestionResponse(BaseModel):
 
 
 class GlossaryAddResponse(BaseModel):
-    """Wire payload for ``POST /api/transcript/glossary``."""
-
     added: bool
     already: bool
     entry: GlossaryEntryResponse
@@ -212,15 +208,11 @@ class GlossaryAddResponse(BaseModel):
 
 
 class GlossaryRemoveResponse(BaseModel):
-    """Wire payload for ``DELETE /api/transcript/glossary/{entry_id}``."""
-
     removed: bool
     entry: GlossaryEntryResponse | None
 
 
 class GlossaryListResponse(BaseModel):
-    """Wire payload for ``GET /api/transcript/glossary``."""
-
     scope: Literal["episode"]
     entries: list[GlossaryEntryResponse]
     limit: int

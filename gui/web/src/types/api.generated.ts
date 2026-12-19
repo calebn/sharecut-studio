@@ -949,7 +949,6 @@ export interface GeneratingWaveformEntry {
   status?: "generating";
 }
 
-/** Wire payload for ``POST /api/transcript/glossary``. */
 export interface GlossaryAddResponse {
   added: boolean;
   already: boolean;
@@ -966,20 +965,17 @@ export interface GlossaryEntryResponse {
   added_at: string;
 }
 
-/** Wire payload for ``GET /api/transcript/glossary``. */
 export interface GlossaryListResponse {
   scope: "episode";
   entries: Array<GlossaryEntryResponse>;
   limit: number;
 }
 
-/** Wire payload for ``DELETE /api/transcript/glossary/{entry_id}``. */
 export interface GlossaryRemoveResponse {
   removed: boolean;
   entry: GlossaryEntryResponse | null;
 }
 
-/** Wire payload for ``POST /api/transcript/glossary/suggest``. */
 export interface GlossarySuggestionResponse {
   suggest: boolean;
   reason:

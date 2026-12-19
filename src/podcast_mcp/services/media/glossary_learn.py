@@ -143,8 +143,9 @@ class GlossaryLearnService:
         with self._context_lock():
             ctx = self._load()
             judgement = judge(heard, corrected, ctx)
-            entry = _entry_view(judgement, ctx.learned_replacements)
-            if entry is not None and judgement.already:
+            if judgement.already:
+                entry = _entry_view(judgement, ctx.learned_replacements)
+                assert entry is not None
                 return {
                     "added": False,
                     "already": True,
@@ -155,8 +156,8 @@ class GlossaryLearnService:
                 raise GlossaryConflictError(judgement.existing)
             if judgement.reason == "list_full":
                 raise GlossaryFullError()
-            if judgement.reason is not None or entry is None:
-                raise GlossaryNotLearnableError(judgement.reason or "unchanged")
+            if judgement.reason is not None:
+                raise GlossaryNotLearnableError(judgement.reason)
             row = LearnedReplacement(
                 id=judgement.id,
                 match=judgement.match,
@@ -180,10 +181,10 @@ class GlossaryLearnService:
     def remove(self, entry_id: str) -> GlossaryRemoveResult:
         with self._context_lock():
             ctx = self._load()
-            kept = [row for row in ctx.learned_replacements if row.id != entry_id]
-            if len(kept) == len(ctx.learned_replacements):
+            removed = next((row for row in ctx.learned_replacements if row.id == entry_id), None)
+            if removed is None:
                 return {"removed": False, "entry": None}
-            removed = next(row for row in ctx.learned_replacements if row.id == entry_id)
+            kept = [row for row in ctx.learned_replacements if row.id != entry_id]
             write_learned_replacements(self.ws.project.workspace_path(), kept)
         return {"removed": True, "entry": _row_view(removed)}
 
