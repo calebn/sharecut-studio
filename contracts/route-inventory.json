@@ -1524,6 +1524,30 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_ingest:video_cameras_list",
+      "method": "GET",
+      "path": "/api/video/cameras"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_ingest:video_cameras_import",
+      "method": "POST",
+      "path": "/api/video/cameras/import"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_ingest:video_cameras_sync",
+      "method": "POST",
+      "path": "/api/video/cameras/sync"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.video_ingest:video_camera_relink",
+      "method": "POST",
+      "path": "/api/video/cameras/{camera_id}/relink"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.video_proxies:video_manifest",
       "method": "GET",
       "path": "/api/video/manifest/{quick_fp}"

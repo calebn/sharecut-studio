@@ -3806,6 +3806,95 @@ export interface VideoCacheEvictionResponse {
   budget_bytes: number;
 }
 
+export interface VideoCameraImportResponse {
+  camera_id: string;
+  label: string;
+  follows_track_id: string;
+  lead_source_id: string;
+  media: Array<VideoImportedMediaResponse>;
+  warnings: Array<string>;
+}
+
+export interface VideoCameraMediaResponse {
+  media_id: string;
+  source_id: string;
+  kind: string;
+  label?: string | null;
+  display_path: string;
+  storage_mode?: string | null;
+  quick_fp?: string | null;
+  size_bytes?: number | null;
+  duration_sec?: number | null;
+  width?: number | null;
+  height?: number | null;
+  codec?: string | null;
+  synced: boolean;
+  sync: Array<VideoCameraSyncSummaryResponse>;
+}
+
+export interface VideoCameraRelinkResponse {
+  camera_id: string;
+  media_id: string;
+  source_id: string;
+  previous_path: string;
+  path: string;
+  verified_by: string;
+}
+
+export interface VideoCameraResponse {
+  camera_id: string;
+  label: string;
+  follows_track_id: string;
+  wide: boolean;
+  media: Array<VideoCameraMediaResponse>;
+}
+
+export interface VideoCameraSyncItemResponse {
+  camera_id: string;
+  media_id: string;
+  lead_source_id: string;
+  method: string;
+  confidence: number;
+  offset_sec: number;
+  synced: boolean;
+  detail: string;
+}
+
+export interface VideoCameraSyncResponse {
+  results: Array<VideoCameraSyncItemResponse>;
+}
+
+export interface VideoCameraSyncSummaryResponse {
+  id: string;
+  lead_source_id: string;
+  offset_sec: number;
+  drift_ppm: number;
+  lip_offset_ms: number;
+  method: string;
+  confidence: number;
+  confirmed: boolean;
+  synced: boolean;
+}
+
+export interface VideoCamerasResponse {
+  visible?: boolean;
+  cameras?: Array<VideoCameraResponse>;
+}
+
+export interface VideoImportedMediaResponse {
+  media_id: string;
+  source_id: string;
+  path: string;
+  kind: string;
+  storage_mode: string;
+  quick_fp: string;
+  sha256: string;
+  size_bytes: number;
+  sync_method: string;
+  sync_confidence: number;
+  synced: boolean;
+}
+
 export interface VideoManifestResponse {
   schema_version: number;
   audience: string;
@@ -4067,6 +4156,7 @@ export interface ApiRouteResponses {
   readonly "GET /api/transcript/refine/status": TranscriptRefineStatusView;
   readonly "GET /api/transcript/vocabulary": TranscriptVocabularyResponse;
   readonly "GET /api/tunnel/status": TunnelStatusResponse;
+  readonly "GET /api/video/cameras": VideoCamerasResponse;
   readonly "GET /api/video/manifest/{quick_fp}": VideoManifestResponse;
   readonly "GET /api/video/openh264/status": OpenH264StatusResponse;
   readonly "GET /api/video/still/{quick_fp}": VideoStillResponse;
@@ -4202,6 +4292,9 @@ export interface ApiRouteResponses {
   readonly "POST /api/transcript/refine/waive": TranscriptRefineWaiveResponse;
   readonly "POST /api/transcript/replacement-preview": TranscriptReplacementPreview;
   readonly "POST /api/transcript/word-timing-context": WordTimingContext;
+  readonly "POST /api/video/cameras/import": VideoCameraImportResponse;
+  readonly "POST /api/video/cameras/sync": VideoCameraSyncResponse;
+  readonly "POST /api/video/cameras/{camera_id}/relink": VideoCameraRelinkResponse;
   readonly "POST /api/video/openh264/disable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/enable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/uninstall": OpenH264MutationResponse;
