@@ -1235,6 +1235,7 @@ only live session state. `precorrect_transcript_tool` is held for an agent only 
 yet gated and stay open to an agent. PR 8 holds `debleed_tracks_tool`, `set_track_debleed_tool`,
 `speaker_gate_track_tool`, `speaker_attribute_tool`, `speaker_split_tool`,
 `speaker_move_lane_span_tool`, `set_transcript_vocabulary_tool`,
+`add_glossary_entry_tool`, `remove_glossary_entry_tool`,
 `transcript_refine_done_tool`, `transcript_refine_waive_tool`, `align_done_tool`,
 `align_waive_tool`, `speaker_set_count_tool`, `speaker_enroll_tool`
 and `propose_grounded_copy_tool`. PR 9 decides jobs, publication, shares, the record
@@ -1250,9 +1251,11 @@ room and storage sync: `pipeline_run`, `render_final`, `render_preview`, `export
 `record_start_tool`, `record_pause_tool`, `record_resume_tool`,
 `record_stop_tool`, `record_room_tone_tool`, `record_pre_roll_tool`,
 `record_guests_see_notes_tool`, `record_target_tool`, `record_marker_tool`,
-`record_land_tool`, `record_discard_take_tool`, `record_assign_track_tool` and
-`storage_sync_tool`, an outward upload of the audio originals that writes only its
-ledger under `artifacts/`, so it is a job and not a document edit.
+`record_land_tool`, `record_discard_take_tool`, `record_assign_track_tool`,
+`storage_sync_tool` and `storage_restore_tool`. `storage_sync_tool` is an outward upload of
+the audio originals that writes only its ledger under `artifacts/`, and `storage_restore_tool`
+puts back originals this computer lacks without touching the project file, so both are jobs
+and not document edits.
 The CLI acts as the host person unless `PODCAST_ACTOR` is set (PR 10). A named
 agent slug is asserted by the client, so one agent can withdraw another
 agent's pending items and never a host's or a guest's; this is accepted.

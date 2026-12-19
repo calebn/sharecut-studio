@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +55,8 @@ AGENT_UNGATED_TOOLS = {
             "speaker_split_tool",
             "speaker_move_lane_span_tool",
             "set_transcript_vocabulary_tool",
+            "add_glossary_entry_tool",
+            "remove_glossary_entry_tool",
             "transcript_refine_done_tool",
             "transcript_refine_waive_tool",
             "align_done_tool",
@@ -105,6 +108,7 @@ AGENT_UNGATED_TOOLS = {
             "record_discard_take_tool",
             "record_assign_track_tool",
             "storage_sync_tool",
+            "storage_restore_tool",
         ),
         9,
     ),
@@ -268,3 +272,46 @@ async def test_no_unlisted_tool_writes_for_an_agent(minimal_project: Path) -> No
                         c for c in changed if not c.startswith(JOURNALED_PREFIXES)
                     )
     assert {k: sorted(set(v)) for k, v in writers.items() if v} == {}
+
+
+RESTORED_AFTER_PLACEHOLDER_SWEEP = (
+    "add_glossary_entry_tool",
+    "remove_glossary_entry_tool",
+    "storage_restore_tool",
+)
+
+
+def test_the_tools_the_placeholder_sweep_cannot_reach_are_pinned_and_in_the_decision() -> None:
+    server = mcp_server.create_mcp_server(profile="full")
+    registered = {t.name for t in server._tool_manager.list_tools()}
+    decision = _decision_text()
+    for name in RESTORED_AFTER_PLACEHOLDER_SWEEP:
+        assert name in registered
+        assert name in AGENT_UNGATED_TOOLS
+        assert f"`{name}`" in decision
+
+
+@pytest.mark.asyncio
+async def test_an_agent_glossary_add_and_remove_act_at_once(minimal_project: Path) -> None:
+    root = minimal_project.parent
+    with without_actor():
+        async with Client(mcp_server.mcp, client_info=CLAUDE) as client:
+            added = await client.call_tool(
+                "add_glossary_entry_tool",
+                {
+                    "project_path": str(minimal_project),
+                    "heard": "wazoo",
+                    "corrected": "Wazzu",
+                },
+            )
+            assert not added.is_error
+            body = json.loads(added.content[0].text)
+            assert body.get("already") is not True
+            assert "Wazzu" in (root / "transcript_context.yaml").read_text("utf-8")
+            entry_id = body["entry"]["id"]
+            removed = await client.call_tool(
+                "remove_glossary_entry_tool",
+                {"project_path": str(minimal_project), "entry_id": entry_id},
+            )
+            assert not removed.is_error
+            assert json.loads(removed.content[0].text)["removed"] is True
