@@ -465,6 +465,9 @@ enforced-by:
 - tests/test_program_direct.py::test_a_one_word_cut_re_cuts_only_the_window_around_it
 - tests/test_program_direct.py::test_pinned_reviewed_and_open_comment_shots_never_change
 - tests/test_program_direct.py::test_the_cut_and_its_re_cut_are_one_undo_step
+- tests/test_video_program_commands.py::test_a_pin_in_auto_heals_the_fragments_next_to_it_and_manual_leaves_them
+- tests/test_video_program_commands.py::test_pinned_angled_and_reviewed_shots_survive_a_re_direct
+- tests/test_video_program_commands.py::test_an_edit_next_to_a_pin_leaves_the_pin_alone
 -->
 
 The director's output is stored as
@@ -490,7 +493,13 @@ open-comment shots never change. Resolving a comment frees its shot, and the
 picture there changes only at the next edit in that window. The three remap
 limits above still stand, so a move re-cuts only at its origin. The director has
 two modes, auto and manual, stored as `Director.enabled` with no format change;
-pinning in auto already is the assisted case. With the
+pinning in auto already is the assisted case. `PinShot`, `UnpinShots`,
+`SetShotAngle` and `MarkShotsReviewed` steer the picture by hand: in auto a pin
+or an unpin re-cuts the window around it, so no auto shot beside it is left under
+the shortest shot, and in manual the fragments stay. A pin or a re-angle needs a
+synced camera with media in the range, and a missing shot refuses the whole
+command. Only a person marks a shot reviewed, so a host agent is refused. The
+three remap limits still stand. With the
 director in manual mode an edit only remaps the shots. `edits/program_direct.py`
 is the one adapter and shot writer: the edit-time re-cut, the document commands
 and the `services/media/video_program.py` service all go through it. The
