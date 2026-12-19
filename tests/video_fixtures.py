@@ -18,6 +18,8 @@ from podcast_mcp.models import (
     Shot,
     SourceRecording,
     Track,
+    Transcript,
+    TranscriptWord,
     VideoStreamInfo,
 )
 from podcast_mcp.models.clip_timing import ClipTiming
@@ -628,3 +630,42 @@ class Rig:
     @property
     def synced_camera_ids(self) -> list[str]:
         return [c for c, truth in self.cameras.items() if truth.synced]
+
+
+TALK_SEC = 590.0
+TALK_TURN_SEC = 20.0
+WORD_STEP_SEC = 0.35
+
+
+def talk_words(track_index: int, tracks: int = 2) -> list[TranscriptWord]:
+    words: list[TranscriptWord] = []
+    t = 0.0
+    while t + 0.3 < TALK_SEC:
+        if int(t // TALK_TURN_SEC) % tracks == track_index:
+            words.append(TranscriptWord(text=f"w{len(words)}", start=t, end=t + 0.3))
+        t = round(t + WORD_STEP_SEC, 6)
+    return words
+
+
+def cut_shots(start: float, end: float, every: float, cams: tuple[str, ...]) -> list[Shot]:
+    edges = [start + every * i for i in range(int((end - start) // every))] + [end]
+    return [
+        Shot(id=f"shot-{i + 1:04d}", start=a, end=b, cam=cams[i % len(cams)])
+        for i, (a, b) in enumerate(pairwise(edges))
+    ]
+
+
+def talk_project(shots: list[Shot] | None = None, *, enabled: bool = True) -> EpisodeProject:
+    cams = [
+        make_camera(
+            cam, [media_file(f"{cam}-m0", sync_to(f"{cam}-m0", f"lead-{i}"))], track_id=f"track-{i}"
+        )
+        for i, cam in enumerate(("camA", "camB"))
+    ]
+    clips = [lane_clip(f"c{i}", 0.0, 0.0, TALK_SEC, track_id=f"track-{i}") for i in range(2)]
+    project = lane_project(clips, cameras=cams, leads=2)
+    project.transcripts = [Transcript(track_id=f"track-{i}", words=talk_words(i)) for i in range(2)]
+    chosen = cut_shots(0.0, TALK_SEC, 6.0, ("camA", "camB")) if shots is None else shots
+    project.timeline.program = Program(shots=chosen)
+    project.timeline.program.director.enabled = enabled
+    return project
