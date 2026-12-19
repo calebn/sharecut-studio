@@ -891,7 +891,10 @@ describe("InspectorSheet takeover", () => {
     );
     await userEvent.click(row.getByRole("button", { name: /^Undo/ }));
     expect(onUndo).toHaveBeenCalledTimes(1);
-    expect(row.getByRole("button", { name: /^Redo/ })).toBeDisabled();
+    expect(row.getByRole("button", { name: /^Redo/ })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Close Inspector" }),

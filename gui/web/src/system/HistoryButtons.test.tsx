@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 import { HistoryButtons } from "./HistoryButtons";
 
 describe("HistoryButtons", () => {
@@ -23,5 +24,39 @@ describe("HistoryButtons", () => {
       "title",
       "Nothing to undo.",
     );
+  });
+
+  it("keeps an unavailable Undo and Redo focusable, described by their reason, and inert", async () => {
+    const user = userEvent.setup();
+    const onUndo = vi.fn();
+    const onRedo = vi.fn();
+    render(
+      <HistoryButtons
+        canUndo={false}
+        canRedo={false}
+        undoReason="Nothing to undo."
+        redoReason="Nothing to redo."
+        onUndo={onUndo}
+        onRedo={onRedo}
+      />,
+    );
+    const undo = screen.getByRole("button", { name: "Undo" });
+    const redo = screen.getByRole("button", { name: "Redo" });
+    expect(undo).toHaveAttribute("aria-disabled", "true");
+    expect(undo).toHaveAccessibleDescription("Nothing to undo.");
+    expect(redo).toHaveAccessibleDescription("Nothing to redo.");
+    undo.focus();
+    expect(undo).toHaveFocus();
+    await user.click(undo);
+    await user.click(redo);
+    expect(onUndo).not.toHaveBeenCalled();
+    expect(onRedo).not.toHaveBeenCalled();
+  });
+
+  it("runs Undo when it is available", async () => {
+    const onUndo = vi.fn();
+    render(<HistoryButtons onUndo={onUndo} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Undo" }));
+    expect(onUndo).toHaveBeenCalledOnce();
   });
 });

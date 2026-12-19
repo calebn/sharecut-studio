@@ -13,6 +13,7 @@ import { CloseButton, Dialog } from "../ui";
 import { rootFontPx } from "../ui/rootFont";
 import { useResizeObserver } from "../ui/useResizeObserver";
 import { useStableCallback } from "../utils/useStableCallback";
+import { HistoryVerbButton } from "./HistoryButtons";
 import { InspectorRow, type InspectorRowData } from "./InspectorRow";
 import type { SystemIconName } from "./icons";
 import { isImeKey } from "./imeKey";
@@ -34,7 +35,6 @@ import {
 import { PersonAvatar, type PersonData } from "./Person";
 import { SystemIcon } from "./SystemIcon";
 import { useGrab } from "./useGrab";
-import { VerbButton } from "./VerbButton";
 
 export type InspectorSection = {
   id: string;
@@ -592,16 +592,16 @@ function Takeover({
         <>
           {history ? (
             <>
-              <VerbButton
+              <HistoryVerbButton
                 verb="undo"
-                disabled={!history.canUndo}
-                {...(history.canUndo ? {} : { title: history.undoReason })}
+                unavailable={!history.canUndo}
+                reason={history.undoReason}
                 onClick={history.onUndo}
               />
-              <VerbButton
+              <HistoryVerbButton
                 verb="redo"
-                disabled={!history.canRedo}
-                {...(history.canRedo ? {} : { title: history.redoReason })}
+                unavailable={!history.canRedo}
+                reason={history.redoReason}
                 onClick={history.onRedo}
               />
             </>

@@ -1561,7 +1561,10 @@ describe("AppHeader disabled Undo and Redo", () => {
     });
     const undo = screen.getByRole("button", { name: "Undo" });
     const redo = screen.getByRole("button", { name: "Redo" });
-    expect(undo).toBeDisabled();
+    expect(undo).toHaveAttribute("aria-disabled", "true");
+    expect(undo).toHaveAccessibleDescription(
+      "There is nothing of yours to undo.",
+    );
     expect(undo).toHaveAttribute("title", "There is nothing of yours to undo.");
     expect(redo).toHaveAttribute("title", "There is nothing of yours to redo.");
   });

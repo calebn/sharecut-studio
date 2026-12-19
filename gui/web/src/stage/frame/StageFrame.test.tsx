@@ -169,10 +169,20 @@ describe("StageFrame header", () => {
     );
   });
 
-  it("disables Undo and Redo when the history has nothing to move", () => {
+  it("keeps Undo and Redo focusable with their reason when the history has nothing to move", async () => {
+    const user = userEvent.setup();
     mount();
-    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Redo" })).toBeDisabled();
+    const before = useDawStore.getState().project;
+    for (const name of ["Undo", "Redo"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toHaveAttribute("aria-disabled", "true");
+      expect(button).not.toBeDisabled();
+      expect(button).toHaveAccessibleDescription(/\S/);
+      button.focus();
+      expect(button).toHaveFocus();
+      await user.click(button);
+    }
+    expect(useDawStore.getState().project).toBe(before);
   });
 
   it.each([
@@ -391,7 +401,10 @@ describe("StageFrame roles", () => {
       const player = screen.getByRole("group", { name: "Player" });
       for (const name of ["Undo", "Redo"]) {
         expect(within(header).queryByRole("button", { name })).toBeNull();
-        expect(within(player).getByRole("button", { name })).toBeDisabled();
+        expect(within(player).getByRole("button", { name })).toHaveAttribute(
+          "aria-disabled",
+          "true",
+        );
       }
       expect(
         within(player).getByRole("button", { name: "Undo" }),
@@ -403,7 +416,10 @@ describe("StageFrame roles", () => {
         within(player).getByRole("button", { name: /Expand player/ }),
       );
       for (const name of ["Undo", "Redo"]) {
-        expect(screen.getByRole("button", { name })).toBeDisabled();
+        expect(screen.getByRole("button", { name })).toHaveAttribute(
+          "aria-disabled",
+          "true",
+        );
       }
     });
   });
