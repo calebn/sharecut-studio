@@ -93,8 +93,8 @@ def register(mcp: MCPServer) -> None:
             "it. action review: shot_ids, or none for every unreviewed director shot; do not "
             "call review as an agent, because reviewed means a person watched the shot. "
             "The director never re-cuts pinned, reviewed or open-comment shots. Host-only; "
-            "the agent rules (changes HOLD, review Refuse) are enforced once #3125 turns on "
-            "the agent column; each change is one undo step. Codes: project_has_no_video, "
+            "the agent rules (changes HOLD, review Refuse) are enforced by the host-agent "
+            "gate; each change is one undo step. Codes: project_has_no_video, "
             "director_params_empty, invalid_director_params, invalid_arguments (a pin "
             "outside the episode), invalid_payload, camera_not_found, camera_unsynced, camera_has_no_media_here, shot_not_found."
         )
