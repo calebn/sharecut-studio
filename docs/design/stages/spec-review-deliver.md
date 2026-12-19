@@ -222,14 +222,14 @@ One icon per verb, everywhere (principle 10, 11). Labels stay as accessible name
   - Language: step ids (`transcribe_tracks`), "waive align + refine", "gate", "deps".
 - **Fate:** replace with NEW Prepare stage.
 - **Spec:**
-  - Layout desktop: three columns inside the stage frame, 24 px gutters. Left (360 px) **Sources**: one Source card per file, grouped by recording session ("Session 1 · 25 Oct", "Session 2 · 2 Nov"), and an "Add audio" Source tile (80 px) plus "Record another session" Source tile at the bottom. Center (flex) **Getting ready**: the Ready list (see "Import and transcription flow"). Right (320 px) **Help the transcriber**: vocabulary chips (CMP-VOCAB) and **Cleanup**: "How tight" segmented Light / Medium / Tight (default Medium) and "Loudness" segmented Podcast −16 / Broadcast −23 / Streaming −14 (default Podcast). At the bottom right of the center column, the Stage hand-off button.
+  - Layout desktop: three columns inside the stage frame, 24 px gutters. Left (360 px) **Sources**: one Source card per file, grouped by recording session ("Session 1 · 25 Oct", "Session 2 · 2 Nov"), and an "Add audio" Source tile (80 px) plus "Record another session" Source tile at the bottom. Center (flex) **Getting ready**: the Ready list (see "Import and transcription flow"). Right (320 px) **Help the transcriber**: vocabulary chips (CMP-VOCAB), then the **Word list** (CMP-WORDLIST), and **Cleanup**: "How tight" segmented Light / Medium / Tight (default Medium) and "Loudness" segmented Podcast −16 / Broadcast −23 / Streaming −14 (default Podcast). At the bottom right of the center column, the Stage hand-off button.
   - Primary action: "Prepare audio" is the one filled primary while nothing has run. The hand-off button stays secondary until processing finishes, then it becomes the primary: "Review 14 suggestions" (or "Edit" when there are none).
   - Anticipated next: name the speakers while transcription runs (Source cards have the name field focused-ready, Tab moves between them), then go to Review.
   - Direct manipulation: drop files on the Sources column to add; drag Source cards between sessions is not allowed (sessions are recordings); drag to reorder tracks within a session.
   - Keyboard: ⌘I add audio, Tab through speaker names, ⌘Enter takes the hand-off.
-  - Phone: one column in this order: Ready list (collapsed to a 72 px summary row "Getting ready · Transcribing 2 of 3" that expands), Sources, Help the transcriber, Cleanup. Hand-off button fixed above the mini player when ready. Add audio and Record as a 2-up bar at the top of Sources.
+  - Phone: one column in this order: Ready list (collapsed to a 72 px summary row "Getting ready · Transcribing 2 of 3" that expands), Sources, Help the transcriber (Names and terms, then Word list), Cleanup. Hand-off button fixed above the mini player when ready. Add audio and Record as a 2-up bar at the top of Sources.
   - States: empty (new project): the center shows two large Source tiles (Import audio, Record) and nothing else; processing; needs you (amber dot on the tab, the row that needs input is first and expanded); done; failed step (row red with "Try again" and a "Details" disclosure that shows plain-language cause, raw log in Help bundle).
-  - Copy: section titles "Sources", "Getting ready", "Help the transcriber", "Cleanup".
+  - Copy: section titles "Sources", "Getting ready", "Help the transcriber", "Word list", "Cleanup".
 - **Shared elements used:** Stage bar, Stage hand-off button (NEW), Source tile (NEW), Source card (NEW), Job row (NEW), Check row (NEW), segmented control, Person tile color swatches for speakers.
 - **Story to build:** `Stages/Prepare/Prepare` stories `Empty`, `Importing`, `Transcribing`, `NeedsSpeakerNames`, `NeedsModel`, `Done`, `StepFailed`, `TwoSessions`, `Phone`, `PhoneDone`.
 
@@ -278,6 +278,20 @@ One icon per verb, everywhere (principle 10, 11). Labels stay as accessible name
 - **Spec:** one field "Names and terms" with chips; Enter or comma adds a chip; Backspace on an empty field removes the last chip; chips show a person icon when they match a speaker name (speaker names from Source cards are added automatically and shown first, not removable here). Saves on every change. The 400-character limit appears only when within 40 characters ("38 left"). If transcription has already run, adding a term shows on the field: "Applies next time words are transcribed. Re-transcribe" (button) which reruns step 2 for all sources.
 - **Shared elements used:** chip input.
 - **Story to build:** `Stages/Prepare/Vocabulary` stories `Empty`, `WithChips`, `NearLimit`, `AfterTranscribe`, `Phone`.
+
+### CMP-WORDLIST · Word list (new)
+
+- **Today:** none. Words reach the list from **Add to word list** on a Fix text or Review unsure-word fix (recorded on the spec-deviation list, #4455); nothing shows or removes them.
+- **Fate:** new, in Prepare's right column under CMP-VOCAB.
+- **Spec:**
+  - Host only. Title "Word list" with one line under it: "Applied the next time the transcript is cleaned up. Words already in it stay as they are." It never offers Re-transcribe and never looks like a chip: it is a list of spellings, each row "heard → corrected" (heard muted, corrected regular, both wrap, never cut short).
+  - Newest first. Up to 6 rows show in full; from 7, the 5 newest show with "Show all N words" / "Show fewer words", expanding in place. No inner scroll.
+  - Each row has Remove (icon x, 24 px, 44 px on touch), named "Remove “heard → corrected” from the word list". Remove is immediate with an Undo toast and no confirm, because Undo restores the word (it comes back at the top). Focus moves to the next row's Remove, then the previous, then the title. A refused Undo says why in the toast.
+  - A row the cleanup cannot use says "Not used. Another spelling for these words takes priority." and stays removable.
+  - Empty: the title, the line, and "No words yet. When you fix a misheard word in Edit or Review, choose Add to word list to keep its spelling for this episode." Full (200): "The word list is full (200 words). Remove one to add another." Load failure: "Couldn't load the word list." with Try again. While loading, the title and line show and the list area stays empty.
+  - Words are never added here and there is no keyboard shortcut or palette command. The list refreshes after any add or remove in this window and when the window regains focus.
+- **Shared elements used:** Toast with Undo, quiet icon button, text button.
+- **Story to build:** `Stages/Prepare/WordList` stories `Empty`, `WithWords`, `ManyWords`, `Expanded`, `NotUsed`, `Full`, `LoadFailed`, `LongWords`, `Phone`.
 
 ### DLG-SPLIT · Split speakers
 
