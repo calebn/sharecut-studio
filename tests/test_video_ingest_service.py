@@ -1,0 +1,900 @@
+"""The video camera import, relink and sync service on a real project workspace."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from collections.abc import Callable
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+
+from podcast_mcp.engines.camera_frame import CameraFrame
+from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.engines.video_ingest_plan import StorageMode, VolumeCapabilities
+from podcast_mcp.engines.video_sync import (
+    AudioSyncEvidence,
+    ClapFlashEvidence,
+    LedgerAnchor,
+    SyncStep,
+    TimecodeInfo,
+)
+from podcast_mcp.models import Clip, EpisodeProject, SourceRecording, Track
+from podcast_mcp.models.episode import MediaAsset, TrackRole
+from podcast_mcp.models.project_format import SUPPORTED_PROJECT_VERSION
+from podcast_mcp.models.video import MAX_SYNC_STEPS
+from podcast_mcp.project.invariants import project_invariant_violations
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document_sync import submit_system_mutation
+from podcast_mcp.services.media import video_ingest as vi
+from podcast_mcp.services.media.video_ingest import (
+    SyncEvidence,
+    VideoImportOptions,
+    import_video_camera,
+    relink_camera_media,
+    sync_camera_to_track,
+)
+from podcast_mcp.util.coded_error import CodedValueError
+
+FFMPEG = shutil.which("ffmpeg")
+FFPROBE = shutil.which("ffprobe")
+COPY_VOLUME = VolumeCapabilities(
+    supports_clone=False, is_local_fixed=True, is_same_volume=False, free_bytes=10**12
+)
+
+
+def _fake_payload(codec: str = "h264", duration: str | None = "2.0") -> dict[str, Any]:
+    video: dict[str, Any] = {
+        "index": 0,
+        "codec_type": "video",
+        "codec_name": codec,
+        "width": 64,
+        "height": 48,
+        "r_frame_rate": "30000/1001",
+        "avg_frame_rate": "30000/1001",
+        "pix_fmt": "yuv420p",
+        "color_transfer": "bt709",
+    }
+    if duration is not None:
+        video["duration"] = duration
+    audio = {"index": 1, "codec_type": "audio", "codec_name": "aac", "sample_rate": "48000"}
+    audio["channels"] = 2
+    return {"streams": [video, audio], "format": {"start_time": "0.0"}}
+
+
+def _fake_probe(codec: str = "h264", duration: str | None = "2.0") -> Callable[[Path], Any]:
+    return lambda _path: _fake_payload(codec, duration)
+
+
+def _volume(_src: Path, _dest: Path) -> VolumeCapabilities:
+    return COPY_VOLUME
+
+
+def _workspace(tmp_path: Path) -> ProjectWorkspace:
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws = ProjectWorkspace.create(tmp_path / "ep")
+    submit_system_mutation(ws, "seeded", _seed_project, mode="mutate", client_id="system:test")
+    return ws
+
+
+def _seed_project(project: EpisodeProject) -> None:
+    project.sources.append(
+        SourceRecording(
+            id="lead", path="raw/lead.wav", speaker="Host", duration_sec=5.0, channels=1
+        )
+    )
+    project.timeline.tracks.append(
+        Track(
+            id="host",
+            label="Host",
+            speaker="Host",
+            media=MediaAsset(path="raw/lead.wav", duration_sec=5.0),
+        )
+    )
+    project.timeline.tracks.append(Track(id="bed", label="Bed", role=TrackRole.MUSIC))
+
+
+def _fake_file(directory: Path, name: str, payload: bytes = b"video-bytes") -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / name
+    path.write_bytes(payload)
+    return path
+
+
+def _opts(**kwargs: Any) -> VideoImportOptions:
+    return VideoImportOptions(
+        probe=kwargs.pop("probe", None) or _fake_probe(),
+        **{"volume_probe": _volume, **kwargs},
+    )
+
+
+def _import(ws: ProjectWorkspace, paths: list[Path], **kwargs: Any) -> vi.ImportVideoCameraResult:
+    probe = kwargs.pop("probe", None)
+    options = kwargs.pop("options", None) or _opts()
+    if probe is not None:
+        options = replace(options, probe=probe)
+    kwargs.setdefault("follows_track_id", "host")
+    return import_video_camera(ws, source_paths=paths, options=options, **kwargs)
+
+
+def _source(ws: ProjectWorkspace, source_id: str) -> SourceRecording:
+    source = ws.project.source_by_id(source_id)
+    assert source is not None
+    return source
+
+
+def _code(exc: pytest.ExceptionInfo[CodedValueError]) -> str:
+    return str(exc.value.code)
+
+
+# ---------------------------------------------------------------- real ffmpeg clips
+
+
+def _ffprobe_json(path: Path) -> dict[str, Any]:
+    assert FFPROBE is not None
+    done = subprocess.run(
+        [
+            FFPROBE,
+            "-v",
+            "error",
+            "-print_format",
+            "json",
+            "-show_format",
+            "-show_streams",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    return json.loads(done.stdout)
+
+
+def _make_clip(path: Path, tone_hz: int) -> Path:
+    if FFMPEG is None or FFPROBE is None:
+        pytest.skip("ffmpeg and ffprobe are not installed")
+    argv = [FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=64x48:rate=10"]
+    argv += ["-f", "lavfi", "-i", f"sine=frequency={tone_hz}:sample_rate=8000"]
+    argv += ["-t", "1", "-c:v", "prores_ks", "-c:a", "pcm_s16le", str(path)]
+    done = subprocess.run(argv, capture_output=True, text=True, timeout=120, check=False)
+    if done.returncode != 0:
+        pytest.skip(f"no ProRes encoder in this ffmpeg: {done.stderr[:120]}")
+    return path
+
+
+@pytest.fixture
+def clips(tmp_path: Path) -> list[Path]:
+    folder = tmp_path / "cards"
+    folder.mkdir()
+    return [_make_clip(folder / "GX010007.mov", 440), _make_clip(folder / "GX020007.mov", 660)]
+
+
+def test_real_import_saves_reloads_and_undoes(tmp_path: Path, clips: list[Path]) -> None:
+    ws = _workspace(tmp_path)
+    result = import_video_camera(
+        ws,
+        source_paths=clips[:1],
+        follows_track_id="host",
+        options=VideoImportOptions(probe=_ffprobe_json),
+        storage_mode="reference",
+    )
+    assert result.camera_id == "cam1" and result.lead_source_id == "lead"
+    (media,) = result.media
+    assert media.storage_mode == "reference" and media.kind == "file"
+    assert not media.synced and media.sync_confidence == 0.0
+
+    reloaded = ProjectWorkspace.open(ws.path).project
+    saved = json.loads(ws.path.read_text(encoding="utf-8"))
+    assert saved["version"] == SUPPORTED_PROJECT_VERSION
+    (camera,) = reloaded.timeline.cameras
+    assert camera.follows_track_id == "host" and camera.media[0].source_id == media.source_id
+    row = camera.media[0].sync_for("lead")
+    assert row is not None and row.unsynced and row.confidence < 3.0
+    source = reloaded.source_by_id(media.source_id)
+    assert source is not None and source.video is not None and source.storage is not None
+    assert source.video.codec == "prores" and (source.video.width, source.video.height) == (64, 48)
+    assert source.storage.size_bytes == clips[0].stat().st_size
+    assert source.storage.quick_fp == media.quick_fp and source.storage.sha256 == media.sha256
+    assert project_invariant_violations(reloaded) == []
+
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.undo()
+    assert ws.project.timeline.cameras == []
+    assert [s.id for s in ws.project.sources] == ["lead"]
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.redo()
+    assert [c.id for c in ws.project.timeline.cameras] == ["cam1"]
+    assert ws.project.source_by_id(media.source_id) is not None
+
+
+def test_real_chapters_group_into_one_camera_and_copy(tmp_path: Path, clips: list[Path]) -> None:
+    ws = _workspace(tmp_path)
+    result = import_video_camera(
+        ws,
+        source_paths=[clips[1], clips[0]],
+        follows_track_id="host",
+        options=VideoImportOptions(probe=_ffprobe_json),
+        label="Wide",
+        storage_mode="copy",
+    )
+    assert [m.kind for m in result.media] == ["chapter", "chapter"]
+    assert [m.media_id for m in result.media] == ["cam1_m1", "cam1_m2"]
+    assert result.label == "Wide"
+    copied = [ws.project.workspace_path() / m.path for m in result.media]
+    assert [p.name for p in copied] == ["GX010007.mov", "GX020007.mov"]
+    assert all(p.parent.name == "video" and p.is_file() for p in copied)
+    assert copied[0].read_bytes() == clips[0].read_bytes()
+    assert {m.storage_mode for m in result.media} == {"copy"}
+    assert not list(copied[0].parent.glob("*.tmp*"))
+
+
+def test_real_relink_follows_a_moved_file_and_undoes(tmp_path: Path, clips: list[Path]) -> None:
+    ws = _workspace(tmp_path)
+    result = import_video_camera(
+        ws,
+        source_paths=clips[:1],
+        follows_track_id="host",
+        options=VideoImportOptions(probe=_ffprobe_json),
+        storage_mode="reference",
+    )
+    media = result.media[0]
+    moved = tmp_path / "elsewhere" / "deep"
+    moved.mkdir(parents=True)
+    shutil.move(str(clips[0]), str(moved / "renamed.mov"))
+    done = relink_camera_media(
+        ws, camera_id="cam1", media_id="cam1_m1", search_roots=[tmp_path / "elsewhere"]
+    )
+    assert Path(done.path) == (moved / "renamed.mov").resolve()
+    assert done.previous_path == media.path and done.verified_by == "sha256"
+    assert done.to_dict()["media_id"] == "cam1_m1"
+    assert _source(ws, media.source_id).path == done.path
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.undo()
+    assert _source(ws, media.source_id).path == media.path
+
+
+# ---------------------------------------------------------------- import on fake probes
+
+
+def test_fake_import_copy_clone_and_reference_modes(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    card = tmp_path / "card"
+    a = _fake_file(card, "a.mp4", b"A" * 5000)
+    b = _fake_file(card, "b.mp4", b"B" * 5000)
+    c = _fake_file(card, "c.mp4", b"C" * 5000)
+    ref = _import(ws, [a], storage_mode="reference")
+    copied = _import(ws, [b], storage_mode="copy")
+    cloned = _import(
+        ws,
+        [c],
+        storage_mode="clone",
+        options=_opts(volume_probe=_volume, materialize=lambda s, d: _clone(s, d)),
+    )
+    assert [r.media[0].storage_mode for r in (ref, copied, cloned)] == [
+        "reference",
+        "copy",
+        "clone",
+    ]
+    assert Path(ref.media[0].path) == a.resolve()
+    assert (ws.project.workspace_path() / copied.media[0].path).read_bytes() == b"B" * 5000
+    assert [c_.id for c_ in ws.project.timeline.cameras] == ["cam1", "cam2", "cam3"]
+    assert project_invariant_violations(ws.project) == []
+
+
+def _clone(source: Path, dest: Path) -> StorageMode:
+    vi.copy_into_project(source, dest)
+    return "clone"
+
+
+def test_auto_mode_uses_the_engine_choice_and_default_materializer_records_a_copy(
+    tmp_path: Path,
+) -> None:
+    ws = _workspace(tmp_path)
+    clone_volume = VolumeCapabilities(
+        supports_clone=True, is_local_fixed=True, is_same_volume=True, free_bytes=10**12
+    )
+    path = _fake_file(tmp_path / "card", "a.mp4")
+    result = _import(ws, [path], options=_opts(volume_probe=lambda *_: clone_volume))
+    assert result.media[0].storage_mode == "copy"
+    assert (ws.project.workspace_path() / result.media[0].path).is_file()
+
+
+def test_a_name_clash_in_the_media_folder_gets_the_source_id_prefix(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    first = _fake_file(tmp_path / "one", "clip.mp4", b"1" * 100)
+    second = _fake_file(tmp_path / "two", "clip.mp4", b"2" * 100)
+    one = _import(ws, [first], storage_mode="copy")
+    two = _import(ws, [second], storage_mode="copy")
+    assert Path(one.media[0].path).name == "clip.mp4"
+    assert Path(two.media[0].path).name == f"{two.media[0].source_id}_clip.mp4"
+
+
+def test_a_failed_chapter_copy_removes_the_earlier_copies_and_the_edit(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    card = tmp_path / "card"
+    files = [
+        _fake_file(card, "GX010009.mp4", b"1" * 99),
+        _fake_file(card, "GX020009.mp4", b"2" * 99),
+    ]
+    calls: list[Path] = []
+
+    def flaky(source: Path, dest: Path) -> StorageMode:
+        calls.append(dest)
+        if len(calls) == 2:
+            raise CodedValueError("disk went away", code="io_failed")
+        return vi.copy_into_project(source, dest)
+
+    with pytest.raises(CodedValueError) as refusal:
+        _import(
+            ws,
+            files,
+            storage_mode="copy",
+            options=_opts(volume_probe=_volume, materialize=flaky),
+        )
+    assert _code(refusal) == "io_failed"
+    assert not calls[0].exists()
+    assert ws.project.timeline.cameras == [] and [s.id for s in ws.project.sources] == ["lead"]
+
+
+def test_import_measures_the_evidence_loader_per_file(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    seen: list[tuple[str, str]] = []
+
+    def loader(_p: EpisodeProject, lead: SourceRecording, cam: SourceRecording) -> SyncEvidence:
+        seen.append((lead.id, cam.id))
+        return SyncEvidence(manual_offset_sec=0.25, lip_offset_ms=12.0)
+
+    path = _fake_file(tmp_path / "card", "a.mp4")
+    result = _import(
+        ws,
+        [path],
+        storage_mode="reference",
+        options=_opts(sync_evidence=loader, volume_probe=_volume),
+    )
+    media = result.media[0]
+    assert seen == [("lead", media.source_id)]
+    assert media.synced and media.sync_method == "manual"
+    row = ws.project.timeline.cameras[0].media[0].sync[0]
+    assert (row.offset_sec, row.lip_offset_ms, row.confirmed) == (-0.25, 12.0, True)
+    assert ws.project.timeline.cameras[0].unsynced_for("lead") is False
+
+
+def test_result_dicts_are_plain_data(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    path = _fake_file(tmp_path / "card", "a.mp4")
+    result = _import(ws, [path], storage_mode="reference")
+    wire = result.to_dict()
+    assert wire["camera_id"] == "cam1" and wire["media"][0]["media_id"] == "cam1_m1"
+    assert json.dumps(wire)
+    assert result.media[0].to_dict()["synced"] is False
+
+
+def test_the_lead_comes_from_the_speaker_when_the_track_has_no_clips(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+
+    def add_clip(project: EpisodeProject) -> None:
+        project.timeline.clips.append(
+            Clip(
+                id="c1",
+                track_id="host",
+                source_id="lead",
+                source_start=0,
+                source_end=1,
+                timeline_start=0,
+            )
+        )
+
+    submit_system_mutation(ws, "clipped", add_clip, mode="mutate", client_id="system:test")
+    path = _fake_file(tmp_path / "card", "a.mp4")
+    assert _import(ws, [path], storage_mode="reference").lead_source_id == "lead"
+
+
+# ---------------------------------------------------------------- import guards
+
+
+def test_import_guards_refuse_with_coded_errors(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    card = tmp_path / "card"
+    good = _fake_file(card, "good.mp4")
+    link = card / "link.mp4"
+    link.symlink_to(good)
+    missing = card / "gone.mp4"
+    text = _fake_file(card, "notes.txt")
+    raw = _fake_file(card, "shot.braw")
+    other = _fake_file(card, "other.mp4")
+    bad_str: Any = str(good)
+    tiny_fps = _fake_payload()
+    tiny_fps["streams"][0]["r_frame_rate"] = "1/10000"
+    tiny_fps["streams"][0]["avg_frame_rate"] = "1/10000"
+    cases: list[tuple[str, Any, dict[str, Any]]] = [
+        ("invalid_arguments", bad_str, {}),
+        ("invalid_arguments", bytearray(b"abc"), {}),
+        ("invalid_arguments", [123], {}),
+        ("invalid_arguments", [True], {}),
+        ("invalid_arguments", [b"a.mp4"], {}),
+        ("invalid_arguments", [card / ".." / "card" / "good.mp4"], {}),
+        ("invalid_arguments", [good, good], {}),
+        ("invalid_arguments", [good], {"label": "   "}),
+        ("invalid_arguments", [good], {"follows_track_id": ""}),
+        ("invalid_arguments", [good], {"follows_track_id": "nobody"}),
+        ("invalid_arguments", [good], {"follows_track_id": "bed"}),
+        ("invalid_arguments", [good], {"storage_mode": "teleport"}),
+        ("invalid_arguments", [good], {"storage_mode": []}),
+        ("invalid_arguments", [link], {}),
+        ("invalid_arguments", [missing], {}),
+        ("invalid_arguments", [text], {}),
+        ("unsupported_codec", [raw], {}),
+        ("invalid_arguments", [good, other], {}),
+        ("unsupported_codec", [good], {"probe": _fake_probe("prores_raw")}),
+        ("unsupported_codec", [good], {"probe": _fake_probe("mpeg4")}),
+        ("invalid_arguments", [good], {"probe": _fake_probe(duration=None)}),
+        ("invalid_arguments", [good], {"probe": lambda _p: tiny_fps}),
+    ]
+    for code, paths, kwargs in cases:
+        with pytest.raises(CodedValueError) as refusal:
+            _import(ws, paths, **kwargs)
+        assert _code(refusal) == code
+    assert ws.project.timeline.cameras == []
+
+
+def test_a_track_without_audio_cannot_host_a_camera(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+
+    def add_mute_track(project: EpisodeProject) -> None:
+        project.timeline.tracks.append(Track(id="guest", label="Guest", speaker="Guest"))
+
+    submit_system_mutation(ws, "tracked", add_mute_track, mode="mutate", client_id="system:test")
+    with pytest.raises(CodedValueError) as refusal:
+        _import(ws, [_fake_file(tmp_path / "card", "a.mp4")], follows_track_id="guest")
+    assert _code(refusal) == "invalid_arguments"
+
+
+def test_import_refuses_when_the_copy_does_not_fit(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    tight = VolumeCapabilities(
+        supports_clone=False, is_local_fixed=True, is_same_volume=False, free_bytes=10
+    )
+    path = _fake_file(tmp_path / "card", "a.mp4")
+    with pytest.raises(CodedValueError) as refusal:
+        _import(
+            ws,
+            [path],
+            storage_mode="copy",
+            options=_opts(volume_probe=lambda *_: tight),
+        )
+    assert _code(refusal) == "insufficient_disk_space"
+
+
+# ---------------------------------------------------------------- relink guards
+
+
+def _referenced(ws: ProjectWorkspace, directory: Path, payload: bytes = b"V" * 4096) -> Path:
+    path = _fake_file(directory, "cam.mp4", payload)
+    _import(ws, [path], storage_mode="reference")
+    return path
+
+
+def test_relink_finds_the_moved_copy_by_fingerprint(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    original = _referenced(ws, tmp_path / "card")
+    target = tmp_path / "backup"
+    target.mkdir()
+    original.rename(target / "cam-copy.mp4")
+    done = relink_camera_media(ws, camera_id="cam1", media_id="cam1_m1", search_roots=[target])
+    assert done.verified_by == "sha256" and Path(done.path).name == "cam-copy.mp4"
+
+
+def test_relink_refuses_unknown_ids_roots_and_unmatched_files(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    _referenced(ws, tmp_path / "card")
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    plain = _fake_file(tmp_path / "plain", "file.txt")
+    link_root = tmp_path / "linked"
+    link_root.symlink_to(empty)
+    twin = tmp_path / "twins"
+    _fake_file(twin / "a", "x.mp4", b"V" * 4096)
+    _fake_file(twin / "b", "y.mp4", b"V" * 4096)
+    bad_media: dict[str, Any] = {"camera_id": "cam1", "media_id": "nope", "search_roots": [empty]}
+    bad_roots: Any = str(empty)
+    cases: list[tuple[str, dict[str, Any]]] = [
+        (
+            "invalid_arguments",
+            {"camera_id": "cam1", "media_id": "cam1_m1", "search_roots": bad_roots},
+        ),
+        (
+            "invalid_arguments",
+            {"camera_id": "nope", "media_id": "cam1_m1", "search_roots": [empty]},
+        ),
+        ("invalid_arguments", bad_media),
+        ("invalid_arguments", {"camera_id": "cam1", "media_id": "cam1_m1", "search_roots": []}),
+        (
+            "invalid_arguments",
+            {"camera_id": "cam1", "media_id": "cam1_m1", "search_roots": [plain]},
+        ),
+        (
+            "invalid_arguments",
+            {"camera_id": "cam1", "media_id": "cam1_m1", "search_roots": [link_root]},
+        ),
+        (
+            "invalid_arguments",
+            {"camera_id": "cam1", "media_id": "cam1_m1", "search_roots": [empty / ".." / "empty"]},
+        ),
+        ("relink_missing", {"camera_id": "cam1", "media_id": "cam1_m1", "search_roots": [empty]}),
+        ("relink_ambiguous", {"camera_id": "cam1", "media_id": "cam1_m1", "search_roots": [twin]}),
+    ]
+    for code, kwargs in cases:
+        with pytest.raises(CodedValueError) as refusal:
+            relink_camera_media(ws, **kwargs)
+        assert _code(refusal) == code
+
+
+def test_relink_needs_a_recorded_fingerprint(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    _referenced(ws, tmp_path / "card")
+
+    def forget(project: EpisodeProject) -> None:
+        source = project.sources[-1]
+        assert source.storage is not None
+        source.storage.quick_fp = None
+
+    submit_system_mutation(ws, "forgot", forget, mode="mutate", client_id="system:test")
+    with pytest.raises(CodedValueError) as refusal:
+        relink_camera_media(
+            ws, camera_id="cam1", media_id="cam1_m1", search_roots=[tmp_path / "card"]
+        )
+    assert _code(refusal) == "invalid_arguments"
+
+
+def test_a_match_must_be_a_plain_file_inside_the_roots_with_the_same_fingerprint(
+    tmp_path: Path,
+) -> None:
+    ws = _workspace(tmp_path)
+    original = _referenced(ws, tmp_path / "card")
+    stored = ws.project.sources[-1].storage
+    assert stored is not None
+    root = (tmp_path / "card").resolve()
+    other = _fake_file(tmp_path / "other", "o.mp4", b"V" * 4096)
+    link = root / "link.mp4"
+    link.symlink_to(original)
+    sub_real = _fake_file(tmp_path / "sub_real", "real.mp4", b"V" * 4096)
+    sub_link = root / "sub_link"
+    sub_link.symlink_to(sub_real.parent)
+    creds = _fake_file(tmp_path / "spoof", "credentials.sqlite", b"V" * 4096)
+    spoof = creds.parent / "decoy.mp4"
+    spoof.symlink_to(creds)
+    changed = _fake_file(root, "changed.mp4", b"W" * 4096)
+    mid_swapped = _fake_file(root, "mid.mp4", original.read_bytes())
+    bad_mid = _fake_file(root, "bad_mid.mp4", b"V" * 100 + b"X" + b"V" * (4096 - 101))
+    stored_with_sha = stored.model_copy(update={"sha256": "0" * 64})
+    assert vi._verified_match(original, [root], stored) == original.resolve()
+    assert vi._verified_match(mid_swapped, [root], stored) == mid_swapped.resolve()
+    for bad in (link, sub_link / "real.mp4", creds, spoof, other, changed, root / "absent.mp4"):
+        with pytest.raises(CodedValueError):
+            vi._verified_match(bad, [root, creds.parent], stored)
+    bad_roots_val: Any = [123]
+    bad_cam_id: Any = 123
+    for bad_kw in (
+        {"camera_id": "cam1", "media_id": "cam1_m1", "search_roots": [creds.parent]},
+        {"camera_id": "cam1", "media_id": "cam1_m1", "search_roots": bad_roots_val},
+        {"camera_id": bad_cam_id, "media_id": "cam1_m1", "search_roots": [root]},
+    ):
+        with pytest.raises(CodedValueError):
+            relink_camera_media(ws, **bad_kw)
+    with pytest.raises(CodedValueError) as sha_exc:
+        vi._verified_match(bad_mid, [root], stored_with_sha)
+    assert _code(sha_exc) == "relink_missing"
+    # Verify sha256 guard directly when quick_fp matches but content differs
+    with pytest.raises(CodedValueError) as sha_only_exc:
+        vi._verified_match(original, [root], stored_with_sha)
+    assert _code(sha_only_exc) == "relink_missing"
+
+
+# ---------------------------------------------------------------- the sync waterfall
+
+
+def _noise_pair(delay_sec: float) -> AudioSyncEvidence:
+    rate = 8000
+    rng = np.random.default_rng(7)
+    lead = rng.standard_normal(rate * 4)
+    cam = np.concatenate([np.zeros(int(delay_sec * rate)), lead])[: rate * 4]
+    return AudioSyncEvidence(lead_pcm=lead, cam_pcm=cam, sample_rate=rate, estimate_drift=False)
+
+
+def _unrelated_pair() -> AudioSyncEvidence:
+    rng = np.random.default_rng(1)
+    other = np.random.default_rng(2)
+    return AudioSyncEvidence(
+        lead_pcm=rng.standard_normal(32000),
+        cam_pcm=other.standard_normal(32000),
+        sample_rate=8000,
+        estimate_drift=False,
+    )
+
+
+@pytest.fixture
+def imported(tmp_path: Path) -> ProjectWorkspace:
+    ws = _workspace(tmp_path)
+    _import(ws, [_fake_file(tmp_path / "card", "a.mp4")], storage_mode="reference")
+    return ws
+
+
+def _sync(ws: ProjectWorkspace, evidence: Any) -> vi.SyncCameraResult:
+    return sync_camera_to_track(ws, camera_id="cam1", media_id="cam1_m1", evidence=evidence)
+
+
+def test_audio_evidence_syncs_and_undo_restores_the_unsynced_row(
+    imported: ProjectWorkspace,
+) -> None:
+    done = _sync(imported, SyncEvidence(audio=_noise_pair(0.5)))
+    assert done.synced and done.method == "audio" and done.confidence >= 3.0
+    assert abs(done.offset_sec - 0.5) < 0.01
+    rows = imported.project.timeline.cameras[0].media[0].sync
+    assert len(rows) == 1 and rows[0].usable and rows[0].id == "cam1_m1_sync"
+    assert done.to_dict()["lead_source_id"] == "lead"
+    with write_grant(WriteGrantKind.DISPATCHER):
+        imported.undo()
+    assert imported.project.timeline.cameras[0].media[0].sync[0].unsynced
+
+
+@pytest.mark.parametrize(
+    ("evidence", "method", "lead_t", "expected_pts"),
+    [
+        (
+            SyncEvidence(ledger_anchors=[LedgerAnchor(1.0, 2.5), LedgerAnchor(9.0, 10.5)]),
+            "ledger",
+            3.0,
+            1.5,
+        ),
+        (
+            SyncEvidence(
+                clap=ClapFlashEvidence(
+                    lead_audio_peaks_sec=(1.0, 2.0, 3.5), cam_audio_peaks_sec=(1.5, 2.5, 4.0)
+                )
+            ),
+            "clap",
+            1.0,
+            1.5,
+        ),
+        (
+            SyncEvidence(timecode=TimecodeInfo("01:00:00:00", "01:00:02:00", 25.0)),
+            "timecode",
+            2.5,
+            0.5,
+        ),
+        (SyncEvidence(manual_offset_sec=-0.4), "manual", 0.5, 0.9),
+    ],
+)
+def test_every_waterfall_method_reaches_the_project(
+    imported: ProjectWorkspace,
+    evidence: SyncEvidence,
+    method: str,
+    lead_t: float,
+    expected_pts: float,
+) -> None:
+    def seed_clip(project: EpisodeProject) -> None:
+        project.timeline.clips.append(
+            Clip(
+                id="c1",
+                track_id="host",
+                source_id="lead",
+                source_start=0,
+                source_end=5,
+                timeline_start=0,
+            )
+        )
+
+    submit_system_mutation(imported, "clipped", seed_clip, mode="mutate", client_id="system:test")
+    done = _sync(imported, evidence)
+    assert done.synced and done.method == method
+    row = imported.project.timeline.cameras[0].media[0].sync_for("lead")
+    assert (
+        row is not None
+        and row.method == method
+        and row.usable
+        and row.offset_sec == done.offset_sec
+    )
+    frame = SessionTimeline(imported.project).camera_frame_at("cam1", lead_t)
+    assert isinstance(frame, CameraFrame) and abs(frame.pts_sec - expected_pts) < 1e-3
+
+
+def test_weak_evidence_stays_unsynced_and_a_loader_is_called(imported: ProjectWorkspace) -> None:
+    calls: list[str] = []
+
+    def loader(_p: EpisodeProject, lead: SourceRecording, cam: SourceRecording) -> SyncEvidence:
+        calls.append(f"{lead.id}->{cam.id}")
+        return SyncEvidence(audio=_unrelated_pair())
+
+    done = _sync(imported, loader)
+    assert calls == ["lead->cam1_src1"]
+    assert not done.synced and done.confidence < 3.0
+    assert imported.project.timeline.cameras[0].media[0].sync[0].unsynced
+
+
+def test_no_evidence_is_an_honest_unsynced_row(imported: ProjectWorkspace) -> None:
+    done = _sync(imported, None)
+    assert not done.synced and done.confidence == 0.0 and done.detail
+    assert len(imported.project.timeline.cameras[0].media[0].sync) == 1
+
+
+def test_a_loader_may_return_nothing(imported: ProjectWorkspace) -> None:
+    assert not _sync(imported, lambda *_: None).synced
+
+
+def test_a_new_lead_adds_a_second_sync_row(imported: ProjectWorkspace) -> None:
+    def second_lead(project: EpisodeProject) -> None:
+        project.sources.append(SourceRecording(id="lead2", path="raw/l2.wav", speaker="Host"))
+        project.timeline.clips.append(
+            Clip(
+                id="c2",
+                track_id="host",
+                source_id="lead2",
+                source_start=0,
+                source_end=1,
+                timeline_start=0,
+            )
+        )
+
+    submit_system_mutation(imported, "swapped", second_lead, mode="mutate", client_id="system:test")
+    done = _sync(imported, SyncEvidence(manual_offset_sec=1.0))
+    assert done.lead_source_id == "lead2"
+    rows = imported.project.timeline.cameras[0].media[0].sync
+    assert sorted(r.lead_source_id for r in rows) == ["lead", "lead2"]
+
+
+def test_sync_refuses_unknown_camera_and_media(imported: ProjectWorkspace) -> None:
+    for camera_id, media_id in (("nope", "cam1_m1"), ("cam1", "nope")):
+        with pytest.raises(CodedValueError) as refusal:
+            sync_camera_to_track(imported, camera_id=camera_id, media_id=media_id)
+        assert _code(refusal) == "invalid_arguments"
+
+
+def test_a_clip_on_a_camera_recording_is_never_the_lead(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    first = _import(ws, [_fake_file(tmp_path / "card", "a.mp4")], storage_mode="reference")
+
+    def clip_the_camera(project: EpisodeProject) -> None:
+        project.timeline.clips.append(
+            Clip(
+                id="cv",
+                track_id="host",
+                source_id=first.media[0].source_id,
+                source_start=0,
+                source_end=1,
+                timeline_start=0,
+            )
+        )
+
+    submit_system_mutation(ws, "clipped", clip_the_camera, mode="mutate", client_id="system:test")
+    second = _import(ws, [_fake_file(tmp_path / "card", "b.mp4", b"b")], storage_mode="reference")
+    assert second.lead_source_id == "lead"
+
+
+def test_lead_resolution_handles_track_media_pad_clips_and_undo(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+
+    def setup_tracks(project: EpisodeProject) -> None:
+        project.sources.append(
+            SourceRecording(id="room-tone-host", path="raw/rt.wav", speaker="Host")
+        )
+        project.timeline.clips.append(
+            Clip(
+                id="pad",
+                track_id="host",
+                source_id="room-tone-host",
+                source_start=0,
+                source_end=1,
+                timeline_start=0,
+            )
+        )
+        project.timeline.tracks.append(
+            Track(
+                id="t_vid03",
+                label="Guest",
+                speaker=None,
+                media=MediaAsset(path="raw/lead.wav", duration_sec=5.0),
+            )
+        )
+        project.timeline.clips.append(
+            Clip(
+                id="c_vid03",
+                track_id="t_vid03",
+                source_id="room-tone-host",
+                source_start=0,
+                source_end=1,
+                timeline_start=0,
+            )
+        )
+        project.timeline.tracks.append(
+            Track(
+                id="t_new",
+                label="New",
+                speaker="New",
+                media=MediaAsset(
+                    path="raw/new.wav", duration_sec=5.0, sample_rate=48000, channels=1
+                ),
+            )
+        )
+        project.timeline.clips.append(
+            Clip(
+                id="c_new",
+                track_id="t_new",
+                source_id=None,
+                source_start=0,
+                source_end=5,
+                timeline_start=0,
+            )
+        )
+
+    submit_system_mutation(ws, "tracks", setup_tracks, mode="mutate", client_id="system:test")
+    card = tmp_path / "card"
+    assert (
+        _import(
+            ws, [_fake_file(card, "a.mp4")], follows_track_id="t_vid03", storage_mode="reference"
+        ).lead_source_id
+        == "lead"
+    )
+    res = _import(
+        ws,
+        [_fake_file(card, "b.mp4", b"b")],
+        follows_track_id="t_new",
+        storage_mode="reference",
+        options=_opts(sync_evidence=SyncEvidence(manual_offset_sec=-0.2)),
+    )
+    assert res.lead_source_id == "t_new_src1"
+    frame = SessionTimeline(ws.project).camera_frame_at(res.camera_id, 0.5)
+    assert isinstance(frame, CameraFrame) and abs(frame.pts_sec - 0.7) < 1e-6
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.undo()
+    assert ws.project.source_by_id("t_new_src1") is None
+
+
+def test_sync_inversion_handles_steps_drift_and_post_callback_rollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = vi._sync_row(
+        vi.CameraSyncMeasurement(
+            media_id="m",
+            lead_source_id="lead",
+            offset_sec=2.0,
+            drift_ppm=-1000.0,
+            steps=(SyncStep(-3.0, 0.2), SyncStep(10.0, 0.5), SyncStep(10.2, -0.5)),
+            method="manual",
+            confidence=3.0,
+            confirmed=True,
+        ),
+        "r1",
+    )
+    assert row.drift_ppm == 1000.0 and len(row.steps) == 1
+    with pytest.raises(CodedValueError):
+        vi._sync_row(
+            vi.CameraSyncMeasurement(
+                media_id="m", lead_source_id="l", offset_sec=0.0, drift_ppm=-2e6
+            ),
+            "r",
+        )
+    with pytest.raises(CodedValueError):
+        many = tuple(SyncStep(float(i), 0.1) for i in range(1, MAX_SYNC_STEPS + 2))
+        vi._sync_row(
+            vi.CameraSyncMeasurement(media_id="m", lead_source_id="l", offset_sec=0.0, steps=many),
+            "r",
+        )
+
+    ws = _workspace(tmp_path)
+    monkeypatch.setattr(
+        vi,
+        "_submit_mutation",
+        lambda w, _b, _a, fn, **_k: (
+            fn(w.project),
+            (_ for _ in ()).throw(CodedValueError("err", code="io_failed")),
+        ),
+    )
+    with pytest.raises(CodedValueError):
+        _import(ws, [_fake_file(tmp_path / "card", "c.mp4")], storage_mode="copy")
+    assert list((ws.project.raw_dir() / vi.VIDEO_DIR).glob("*.mp4")) == []
