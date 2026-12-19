@@ -107,12 +107,14 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `SetClipsFade` | `fades` (array[object]) | — |
 | `SetClipsGain` | `gains` (array[object]) | — |
 | `SetDeliverSkip` | `output` (chapters \| listen \| feed \| clips), `skip` (boolean) | — |
+| `SetDirectorParams` | — | `interjection_sec` (number \| null), `lead_in_sec` (number \| null), `max_shot_sec` (number \| null), `min_shot_sec` (number \| null), `recut_window_sec` (number \| null) |
 | `SetEffectBypass` | `bypass` (boolean), `effect_index` (integer), `track_id` (string) | — |
 | `SetEnvelope` | `expected_points` (array[object]), `track_id` (string) | `points` (array[object]) |
 | `SetFeedField` | `key` (string), `value` (string \| integer \| number \| boolean \| array) | `by` (person \| agent \| guest) |
 | `SetFeedShow` | `show_id` (string \| null) | — |
 | `SetJoinFadeLimit` | `ms` (integer \| null) | — |
 | `SetJoinMode` | `clip_id` (string), `join_in_mode` (fade \| crossfade \| cut) | — |
+| `SetProgramMode` | `mode` (auto \| manual) | — |
 | `SetRecordSessionName` | `name` (string), `session_id` (string) | — |
 | `SetTrackFader` | `fader_db` (number), `track_id` (string) | — |
 | `SetTrackMedia` | `rel_path` (string), `track_id` (string) | — |
@@ -144,7 +146,7 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `UpdateSocialClipDetails` | `id` (string) | `approved` (boolean \| null), `title` (string \| null) |
 | `VerifyTranscript` | `corrections` (array[object]), `track_id` (string) | — |
 
-_Generated 112 command types._
+_Generated 114 command types._
 
 - Regenerate: `make schema-export`
 - CI / pre-commit: `make generated-check`

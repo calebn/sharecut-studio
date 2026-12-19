@@ -933,6 +933,18 @@
         "host_person": "allow"
       }
     },
+    "SetDirectorParams": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
     "SetEffectBypass": {
       "agent": {
         "rule": "hold"
@@ -1000,6 +1012,18 @@
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      }
+    },
+    "SetProgramMode": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"

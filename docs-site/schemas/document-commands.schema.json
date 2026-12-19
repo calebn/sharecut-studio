@@ -11589,6 +11589,189 @@
       "title": "SetDeliverSkipPayload",
       "type": "object"
     },
+    "SetDirectorParamsCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/SetDirectorParamsPayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "SetDirectorParams",
+          "default": "SetDirectorParams",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "SetDirectorParamsCommand",
+      "type": "object"
+    },
+    "SetDirectorParamsPayload": {
+      "additionalProperties": false,
+      "properties": {
+        "interjection_sec": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Speech shorter than this does not switch the angle.",
+          "title": "Interjection Sec"
+        },
+        "lead_in_sec": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How far ahead of a speaker's first word the cut lands.",
+          "title": "Lead In Sec"
+        },
+        "max_shot_sec": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Longest shot, at least twice min_shot_sec.",
+          "title": "Max Shot Sec"
+        },
+        "min_shot_sec": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Shortest shot.",
+          "title": "Min Shot Sec"
+        },
+        "recut_window_sec": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How far either side of an edit the director re-cuts.",
+          "title": "Recut Window Sec"
+        }
+      },
+      "title": "SetDirectorParamsPayload",
+      "type": "object"
+    },
     "SetEffectBypassCommand": {
       "properties": {
         "causation_id": {
@@ -12402,6 +12585,130 @@
         "join_in_mode"
       ],
       "title": "SetJoinModePayload",
+      "type": "object"
+    },
+    "SetProgramModeCommand": {
+      "properties": {
+        "causation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Causation Id"
+        },
+        "client_id": {
+          "title": "Client Id",
+          "type": "string"
+        },
+        "client_seq": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Client Seq"
+        },
+        "command_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Command Id"
+        },
+        "expected_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileStampBody"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "payload": {
+          "$ref": "#/$defs/SetProgramModePayload"
+        },
+        "role": {
+          "default": "viewer",
+          "enum": [
+            "agent",
+            "viewer",
+            "cli",
+            "guest"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "structural_mode": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Structural Mode"
+        },
+        "token": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Token"
+        },
+        "type": {
+          "const": "SetProgramMode",
+          "default": "SetProgramMode",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "client_id",
+        "payload"
+      ],
+      "title": "SetProgramModeCommand",
+      "type": "object"
+    },
+    "SetProgramModePayload": {
+      "properties": {
+        "mode": {
+          "description": "auto: the director cuts the whole show now and re-cuts the window around each later edit. manual: shots stay as they are and edits only move them.",
+          "enum": [
+            "auto",
+            "manual"
+          ],
+          "title": "Mode",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode"
+      ],
+      "title": "SetProgramModePayload",
       "type": "object"
     },
     "SetRecordSessionNameCommand": {
@@ -16981,12 +17288,14 @@
       "SetClipsFade": "#/$defs/SetClipsFadeCommand",
       "SetClipsGain": "#/$defs/SetClipsGainCommand",
       "SetDeliverSkip": "#/$defs/SetDeliverSkipCommand",
+      "SetDirectorParams": "#/$defs/SetDirectorParamsCommand",
       "SetEffectBypass": "#/$defs/SetEffectBypassCommand",
       "SetEnvelope": "#/$defs/SetEnvelopeCommand",
       "SetFeedField": "#/$defs/SetFeedFieldCommand",
       "SetFeedShow": "#/$defs/SetFeedShowCommand",
       "SetJoinFadeLimit": "#/$defs/SetJoinFadeLimitCommand",
       "SetJoinMode": "#/$defs/SetJoinModeCommand",
+      "SetProgramMode": "#/$defs/SetProgramModeCommand",
       "SetRecordSessionName": "#/$defs/SetRecordSessionNameCommand",
       "SetTrackFader": "#/$defs/SetTrackFaderCommand",
       "SetTrackMedia": "#/$defs/SetTrackMediaCommand",
@@ -17278,6 +17587,12 @@
     },
     {
       "$ref": "#/$defs/KeepRoomToneBedCommand"
+    },
+    {
+      "$ref": "#/$defs/SetProgramModeCommand"
+    },
+    {
+      "$ref": "#/$defs/SetDirectorParamsCommand"
     },
     {
       "$ref": "#/$defs/ProposeCommandCommand"

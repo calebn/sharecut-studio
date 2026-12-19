@@ -227,6 +227,9 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Grounded show notes | project | `list_grounded_copy_tool`, `propose_grounded_copy_tool`, `decide_grounded_copy_tool` | `podcast feed copy` | `podcast-show-notes` | — |
 | Read Deliver status | view | `deliver_status_tool` | `podcast deliver status` | — | — |
 | Probe a camera frame | view | `camera_frame_tool` | `podcast video frame` | — | — |
+| Show the camera Program | view | `video_program_tool` | `podcast video program show` | — | — |
+| Set the director mode | project | `video_program_tool` | `podcast video program mode` | — | — |
+| Change director settings | project | `video_program_tool` | `podcast video program params` | — | — |
 
 ## Hub skills
 
