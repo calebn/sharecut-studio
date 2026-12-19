@@ -17,6 +17,10 @@ import type { FixTextVia as AskedVia } from "../../../system/scriptGesture";
 import type { ScriptSpan } from "../../../system/scriptPieces";
 import { reportDetachedWordFailure } from "../../../transcript/detachedWordFailure";
 import { submitWordCorrection } from "../../../transcript/wordCorrection";
+import {
+  announceFix,
+  askWordListOffer,
+} from "../../../transcript/wordListOffer";
 import { errorMessage } from "../../../utils/apiError";
 import { toastCopy } from "../../../utils/toastCatalog";
 import { useStableCallback } from "../../../utils/useStableCallback";
@@ -265,6 +269,12 @@ export function useScriptFixText(
         }),
         action: "fix" as const,
       });
+      const offer = askWordListOffer({
+        projectPath,
+        projectEpoch,
+        heard: original,
+        corrected: text,
+      });
       let head: Awaited<ReturnType<typeof submitWordCorrection>>;
       try {
         head = await submitWordCorrection(
@@ -277,6 +287,7 @@ export function useScriptFixText(
           pin.first.sourceId,
         );
       } catch (reason) {
+        offer?.cancel();
         const current = useDawStore.getState();
         if (
           current.projectPath !== projectPath ||
@@ -292,9 +303,11 @@ export function useScriptFixText(
         return message;
       }
       // The toast carries Undo for the fix; Tab's own note then says only the jump.
-      useDawStore
-        .getState()
-        .announceStatus(toastCopy("script.textFixed", text), { undo: head });
+      void announceFix(
+        toastCopy("script.textFixed", text),
+        { undo: head },
+        offer,
+      );
       // The right was lost while the correction was sent: it is written, but the
       // Script no longer moves the reader.
       if (!enabledNow.current) return;
