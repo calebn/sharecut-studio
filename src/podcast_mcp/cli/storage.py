@@ -17,6 +17,7 @@ from podcast_mcp.services.media import (
     parse_mode,
     parse_target,
     read_status,
+    restore_local,
     set_mode,
     sync_project,
 )
@@ -102,6 +103,35 @@ def sync_cmd(
         if wire["skipped_video"]:
             typer.echo(f"Video not synced yet: {len(wire['skipped_video'])} file(s).")
     if wire["failed"]:
+        raise typer.Exit(1)
+
+
+@storage_app.command("restore-local")
+def restore_local_cmd(
+    project: str = _PROJECT,
+    verify_only: bool = typer.Option(
+        False, "--verify-only", help="Report what would be restored; write nothing"
+    ),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Download originals missing from this computer back from your bucket, checked by sha256.
+
+    A local file with other bytes is never overwritten. Exits 1 if any file fails.
+    """
+    wire = restore_local(project, verify_only=verify_only).wire()
+    if as_json:
+        typer.echo(_json(wire))
+    else:
+        for item in wire["items"]:
+            line = f"{item['path']}: {item['status']}"
+            typer.echo(f"{line} ({item['error']})" if item["error"] else line)
+        typer.echo(
+            f"Restored {wire['restored']}, would restore {wire['would_restore']}, "
+            f"present {wire['present']}, failed {wire['failures']}."
+        )
+        for warning in wire["warnings"]:
+            typer.echo(f"Warning: {warning}")
+    if wire["failures"]:
         raise typer.Exit(1)
 
 

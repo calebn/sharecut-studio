@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, BinaryIO, Literal, TypeAlias
+from typing import Any, BinaryIO, Literal, Protocol, TypeAlias
 
 from podcast_mcp.config.runtime import ObjectStoreConfig, load_object_store_config
 
@@ -23,6 +23,10 @@ SHA256_UNSUPPORTED_CODES = frozenset(
     {"NotImplemented", "InvalidRequest", "InvalidArgument", "XAmzContentSHA256Mismatch"}
 )
 RANGE_REJECTED_STATUSES = frozenset({403, 416})
+
+
+class ByteSink(Protocol):
+    def write(self, data: bytes, /) -> int: ...
 
 
 class ObjectTooLargeError(ValueError):
@@ -301,6 +305,24 @@ class ObjectStoreClient:
             raise RangeReadError(f"short read: {got} of {want} bytes")
         total = str(resp.get("ContentRange") or "").rpartition("/")[2]
         return ObjectRange(got, str(resp.get("ETag") or ""), int(total) if total.isdigit() else -1)
+
+    def download_file(self, object_key: str, dest: ByteSink) -> None:
+        """Stream ``object_key`` into ``dest`` in order; ``FileNotFoundError`` when it is absent."""
+        try:
+            resp = self._client.get_object(Bucket=self._cfg.bucket, Key=object_key)
+        except Exception as exc:
+            if _is_missing_key_error(exc):
+                raise FileNotFoundError(f"object not found: {object_key}") from exc
+            raise
+        body = resp["Body"]
+        try:
+            for chunk in body.iter_chunks(chunk_size=1024 * 1024):
+                if chunk:
+                    dest.write(chunk)
+        finally:
+            close = getattr(body, "close", None)
+            if callable(close):
+                close()
 
     def download_bytes(self, object_key: str, *, max_bytes: int) -> bytes:
         """Download ``object_key`` enforcing ``max_bytes`` before and during streaming.
@@ -607,6 +629,7 @@ __all__ = [
     "MULTIPART_MAX_PARTS",
     "MULTIPART_PART_BYTES",
     "MULTIPART_PROBE_PREFIX",
+    "ByteSink",
     "MultipartIncompleteError",
     "MultipartPart",
     "MultipartPartSizeError",

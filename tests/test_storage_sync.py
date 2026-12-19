@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from mcp.types import CallToolResult, TextContent
 from typer.testing import CliRunner
 
 from podcast_mcp.cli.main import app
@@ -31,7 +32,7 @@ from podcast_mcp.services.media.storage_sync import (
     read_ledger,
     sync_project,
 )
-from podcast_mcp.util.object_store import ObjectHead
+from podcast_mcp.util.object_store import ByteSink, ObjectHead
 
 HYBRID = ProjectStorageMode.HYBRID
 BYO = StorageTarget.BYO
@@ -73,6 +74,9 @@ class FakeStore:
             size += 1
         self.uploads.append(object_key)
         self.objects[object_key] = (size, meta)
+
+    def download_file(self, object_key: str, dest: ByteSink) -> None:
+        raise NotImplementedError
 
     def delete_object(self, object_key: str) -> None:
         self.objects.pop(object_key, None)
@@ -121,6 +125,16 @@ def _make(tmp_workspace: Path, files: Mapping[str, bytes], *, hybrid: bool = Tru
 @pytest.fixture
 def project(tmp_workspace: Path) -> Path:
     return _make(tmp_workspace, {"a.wav": b"alpha" * 1000, "b.wav": b"bravo" * 2000})
+
+
+def _tool_text(result: CallToolResult) -> str:
+    content = result.content[0]
+    assert isinstance(content, TextContent)
+    return content.text
+
+
+def _tool_json(result: CallToolResult) -> Any:
+    return json.loads(_tool_text(result))
 
 
 def _sha(data: bytes) -> str:
@@ -493,7 +507,7 @@ def test_i5_cli_and_mcp_call_the_one_service_and_agree(
     assert cli.exit_code == 0
     first = json.loads(cli.output)
     assert first["uploaded"] == 2
-    mcp = json.loads(storage_tools.storage_sync_tool(str(project)))
+    mcp = _tool_json(storage_tools.storage_sync_tool(str(project)))
     assert mcp["already_stored"] == 2 and mcp["uploaded"] == 0
     assert {k: v for k, v in first.items() if k not in ("uploaded", "already_stored", "items")} == {
         k: v for k, v in mcp.items() if k not in ("uploaded", "already_stored", "items")
@@ -501,7 +515,7 @@ def test_i5_cli_and_mcp_call_the_one_service_and_agree(
     verify_cli = json.loads(
         runner.invoke(app, ["storage", "sync", str(project), "--verify-only", "--json"]).output
     )
-    verify_mcp = json.loads(storage_tools.storage_sync_tool(str(project), verify_only=True))
+    verify_mcp = _tool_json(storage_tools.storage_sync_tool(str(project), verify_only=True))
     assert verify_cli["verified"] == verify_mcp["verified"] == 2
 
 
@@ -538,7 +552,7 @@ def test_no_credential_reaches_the_ledger_the_output_or_the_project(
     outputs = [
         runner.invoke(app, ["storage", "sync", str(project), "--json"]).output,
         runner.invoke(app, ["storage", "sync", str(project)]).output,
-        storage_tools.storage_sync_tool(str(project)),
+        _tool_text(storage_tools.storage_sync_tool(str(project))),
         ledger_path(load_project(project)).read_text(encoding="utf-8"),
         project.read_text(encoding="utf-8"),
         repr(sync_project(str(project), profiles=host, client_factory=lambda _c: store)),
