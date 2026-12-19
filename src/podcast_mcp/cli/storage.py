@@ -18,6 +18,7 @@ from podcast_mcp.services.media import (
     parse_target,
     read_status,
     set_mode,
+    sync_project,
 )
 
 storage_app = typer.Typer(help="Where a project's media lives: this computer, or a bucket.")
@@ -74,6 +75,32 @@ def set_mode_cmd(
     else:
         typer.echo(f"Would change storage from {result['from_mode']} to {result['to_mode']}.")
         typer.echo("Run again with --apply to make the change.")
+
+
+@storage_app.command("sync")
+def sync_cmd(
+    project: str = _PROJECT,
+    verify_only: bool = typer.Option(
+        False, "--verify-only", help="Re-check files already copied; upload nothing"
+    ),
+    as_json: bool = typer.Option(False, "--json"),
+) -> None:
+    """Copy the project's audio originals to its bucket, then check each copy."""
+    wire = sync_project(project, verify_only=verify_only).wire()
+    if as_json:
+        typer.echo(_json(wire))
+    else:
+        typer.echo(
+            f"Uploaded {wire['uploaded']}, already stored {wire['already_stored']}, "
+            f"verified {wire['verified']}, failed {wire['failed']}, pending {wire['pending']}."
+        )
+        for item in wire["items"]:
+            if item["error"]:
+                typer.echo(f"{item['path']}: {item['error']}", err=True)
+        for warning in wire["warnings"]:
+            typer.echo(f"Warning: {warning}")
+    if wire["failed"]:
+        raise typer.Exit(1)
 
 
 @byo_app.command("list")

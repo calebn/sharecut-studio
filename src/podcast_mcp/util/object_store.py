@@ -6,8 +6,8 @@ import base64
 import hashlib
 import logging
 import uuid
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, BinaryIO, Literal, TypeAlias
 
@@ -59,6 +59,7 @@ class RangeRejectedError(RuntimeError):
 class ObjectHead:
     size: int
     etag: str
+    metadata: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -156,8 +157,11 @@ class ObjectStoreClient:
         *,
         content_type: str = "audio/mpeg",
         acl: str = "private",
+        metadata: Mapping[str, str] | None = None,
     ) -> None:
-        extra = {"ContentType": content_type, "ACL": acl}
+        extra: dict[str, Any] = {"ContentType": content_type, "ACL": acl}
+        if metadata:
+            extra["Metadata"] = dict(metadata)
         self._client.upload_file(
             str(local_path),
             self._cfg.bucket,
@@ -244,7 +248,11 @@ class ObjectStoreClient:
             if _is_missing_key_error(exc):
                 return None
             raise
-        return ObjectHead(int(resp["ContentLength"]), str(resp.get("ETag") or ""))
+        return ObjectHead(
+            int(resp["ContentLength"]),
+            str(resp.get("ETag") or ""),
+            {str(k).lower(): str(v) for k, v in (resp.get("Metadata") or {}).items()},
+        )
 
     def get_range(
         self, object_key: str, start: int, end: int, *, if_match: str, into: memoryview

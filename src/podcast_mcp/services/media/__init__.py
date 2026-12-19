@@ -141,6 +141,11 @@ if TYPE_CHECKING:
         ByoProfileError,
         ByoProfileStore,
     )
+    from podcast_mcp.services.media.storage_sync import (
+        StorageSyncError,
+        SyncResult,
+        sync_project,
+    )
     from podcast_mcp.services.media.streamed_download import (
         DownloadCancelled,
         DownloadHashMismatch,
@@ -214,6 +219,8 @@ __all__ = [
     "StaleWaveformKeyError",
     "StorageModeError",
     "StorageStatus",
+    "StorageSyncError",
+    "SyncResult",
     "TranscriptChangedSinceReviewError",
     "TranscriptContextBusyError",
     "TranscriptGateMovedError",
@@ -293,6 +300,7 @@ __all__ = [
     "status_of",
     "suggest_alignment_for_manifest",
     "suggest_result_to_dict",
+    "sync_project",
     "tile_bytes",
     "unique_raw_path",
     "upload_review_version_to_object_store",
@@ -322,6 +330,9 @@ _MODULE_BY_NAME = {
     "ByoProfile": "storage_profiles",
     "ByoProfileError": "storage_profiles",
     "ByoProfileStore": "storage_profiles",
+    "StorageSyncError": "storage_sync",
+    "SyncResult": "storage_sync",
+    "sync_project": "storage_sync",
     "export_reaper_session": "daw_session",
     "daw_format_blocker": "daw_session",
     "export_daw_archive": "daw_session",
