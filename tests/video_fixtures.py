@@ -313,6 +313,10 @@ BEEP_FIRST_SEC = 0.25
 BEEP_PERIOD_SEC = 0.5
 BEEP_LEN_SEC = 0.08
 SYNC_ERROR_SEC = 0.005
+LIP_MIN_MS = 15.0
+LIP_MAX_MS = 40.0
+SCALED_CLIP_SHARE = 0.3
+SCALE_PPM_RANGE = (600.0, 1000.0)
 DRIFT_CHOICES_PPM = (0.0, 60.0, -60.0)
 CFR_RATES = ((24000, 1001), (25, 1), (30, 1), (60, 1))
 VFR_PATTERN_LEN = 48
@@ -384,10 +388,11 @@ class CameraTruth:
     steps: list[tuple[float, float]]
     media: list[MediaTruth] = field(default_factory=list)
     synced: bool = True
+    lip: float = 0.0
 
     def clock(self, session_sec: float) -> float:
         jumps = math.fsum(delta for at, delta in self.steps if at <= session_sec)
-        return (session_sec + jumps) * (1.0 + self.drift) + self.offset
+        return (session_sec + jumps) * (1.0 + self.drift) + self.offset + self.lip
 
     def flash(self, session_sec: float) -> Flash:
         clock = self.clock(session_sec)
@@ -432,6 +437,7 @@ class Rig:
         )
         self._fit_sources(sources)
         update_timeline_duration(self.project)
+        self.project.timeline.program.overlays = self._overlays()
 
     def _lead_sources(self, t: int) -> list[SourceRecording]:
         rng = self.rng
@@ -472,16 +478,17 @@ class Rig:
             for a, b in pairwise(edges):
                 if b - a < 0.3 or a < cursor:
                     continue
-                clips.append(
-                    lane_clip(
-                        f"t{t}-{lead.source_id}-{len(clips):03d}",
-                        a + shift,
-                        a,
-                        b,
-                        track_id=f"track-{t}",
-                        source_id=lead.source_id,
-                    )
+                clip = lane_clip(
+                    f"t{t}-{lead.source_id}-{len(clips):03d}",
+                    a + shift,
+                    a,
+                    b,
+                    track_id=f"track-{t}",
+                    source_id=lead.source_id,
+                    timing=self._scaled_timing(),
                 )
+                clips.append(clip)
+                shift += (b - a) * (clip.time_scale - 1.0)
                 cursor = b
                 roll = rng.random()
                 if roll < 0.25:
@@ -491,6 +498,23 @@ class Rig:
                     cursor = b + skipped
                     shift -= skipped
         return clips
+
+    def _scaled_timing(self) -> ClipTiming | None:
+        if self.rng.random() >= SCALED_CLIP_SHARE:
+            return None
+        ppm = self.rng.choice((-1.0, 1.0)) * self.rng.uniform(*SCALE_PPM_RANGE)
+        return ClipTiming(steps=[], drift_ppm=ppm)
+
+    def _overlays(self) -> list[Overlay]:
+        rng = self.rng
+        overlays = []
+        for index in range(rng.randint(2, 6)):
+            start = rng.uniform(0.0, self.total - 2.0)
+            end = min(start + rng.uniform(1.0, 30.0), self.total)
+            overlays.append(
+                Overlay(id=f"ov-{index}", kind="still", start=start, end=end, ref="raw/card.png")
+            )
+        return overlays
 
     def _camera(
         self, camera_id: str, index: int, synced: bool
@@ -509,6 +533,7 @@ class Rig:
             rng.uniform(-4.0, 4.0),
             steps,
             synced=synced,
+            lip=rng.choice((-1.0, 1.0)) * rng.uniform(LIP_MIN_MS, LIP_MAX_MS) / 1e3,
         )
         self.cameras[camera_id] = truth
         end = truth.clock(self.session_end + 5.0) + 5.0
@@ -562,6 +587,7 @@ class Rig:
                     confidence=6.0 if truth.synced else UNSYNCED_CONFIDENCE,
                     drift_ppm=truth.drift * 1e6,
                     steps=tuple((at - lead.base, delta) for at, delta in truth.steps),
+                    lip_offset_ms=truth.lip * 1e3,
                 )
             )
         pair = media_file(media_id, *rows, duration=b - a)
