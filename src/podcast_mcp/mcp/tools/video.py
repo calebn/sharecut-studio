@@ -50,8 +50,8 @@ def register(mcp: MCPServer) -> None:
             "manual keeps the shots and edits only move them. action params: director is a "
             "dict of min_shot_sec, max_shot_sec, interjection_sec, lead_in_sec, "
             "recut_window_sec; in auto a shot-length change re-cuts the show. Pinned, "
-            "reviewed and open-comment shots never change. Each change is one undo step; an "
-            "agent's change waits for the host. Codes: project_has_no_video, "
+            "reviewed and open-comment shots never change. Host-only; each change is one "
+            "undo step. Codes: project_has_no_video, "
             "director_params_empty, invalid_director_params, invalid_arguments."
         )
     )(video_program_tool)
