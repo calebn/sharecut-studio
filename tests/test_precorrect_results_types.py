@@ -12,6 +12,8 @@ from podcast_mcp.project.transcript_context import (
     DEFAULT_PROMPT_PRIMER,
     AnalysisSettings,
     CrossTrackSettings,
+    LearnedReplacement,
+    LearnedRow,
     ReplacementRow,
     ReplacementRule,
     SkipSpan,
@@ -34,6 +36,7 @@ def test_typed_dicts_are_total():
         TranscriptVocabularyView,
         TranscriptContextView,
         ReplacementRow,
+        LearnedRow,
         SkipSpanRow,
         CrossTrackSettings,
         SpeakerIdSettings,
@@ -81,12 +84,14 @@ def test_context_view_matches_context_to_dict():
         show_title="Show",
         terms=["Alpha"],
         replacements=[ReplacementRule(match="a", replace="b")],
+        learned_replacements=[LearnedReplacement("id1", "c", "d", "word", "2026-01-01")],
         skip_spans=[SkipSpan(start_sec=1.0, end_sec=2.0)],
     )
     result = context_to_dict(ctx)
     assert type(result) is dict
     assert list(result) == _keys(TranscriptContextView)
     assert list(result["replacements"][0]) == _keys(ReplacementRow)
+    assert list(result["learned_replacements"][0]) == _keys(LearnedRow)
     assert list(result["skip_spans"][0]) == _keys(SkipSpanRow)
     assert list(result["cross_track"]) == _keys(CrossTrackSettings)
     assert list(result["analysis"]) == _keys(AnalysisSettings)

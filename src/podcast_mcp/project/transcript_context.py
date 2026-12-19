@@ -17,6 +17,7 @@ from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.dicts import deep_merge
 from podcast_mcp.util.file_locks import hold_shared_file_lock
 from podcast_mcp.util.project_state import transcript_context_lock_path
+from podcast_mcp.util.wer import normalize_token
 
 _GLOBAL_DEFAULTS_PATH = defaults_dir() / "transcript_glossary.yaml"
 
@@ -26,6 +27,8 @@ _GLOBAL_DEFAULTS_PATH = defaults_dir() / "transcript_glossary.yaml"
 # condition_on_previous_text on, that first window's style then carries through the
 # rest of the file (#769). Always prepended, even with no vocabulary set.
 DEFAULT_PROMPT_PRIMER = "Podcast episode transcript."
+
+LEARNED_MATCH_TYPES = ("word", "homophone")
 
 VOCABULARY_MAX_ENTRIES = 100
 VOCABULARY_MAX_ENTRY_CHARS = 100
@@ -51,6 +54,16 @@ class ReplacementRule:
     match: str
     replace: str
     match_type: str = "phrase"
+    learned: bool = False
+
+
+@dataclass(frozen=True)
+class LearnedReplacement:
+    id: str
+    match: str
+    replace: str
+    match_type: str
+    added_at: str
 
 
 @dataclass(frozen=True)
@@ -105,6 +118,7 @@ class TranscriptContext:
     guest_names: list[str] = field(default_factory=list)
     vocabulary_revision: str | None = None
     replacements: list[ReplacementRule] = field(default_factory=list)
+    learned_replacements: list[LearnedReplacement] = field(default_factory=list)
     preserve_tokens: list[str] = field(default_factory=list)
     skip_spans: list[SkipSpan] = field(default_factory=list)
     filler_tokens: list[str] = field(default_factory=list)
@@ -112,6 +126,17 @@ class TranscriptContext:
     transcribe: dict[str, Any] = field(default_factory=dict)
     speaker_id: SpeakerIdConfig = field(default_factory=SpeakerIdConfig)
     garble_patterns: list[str] = field(default_factory=list)
+
+    def glossary_rules(self) -> list[ReplacementRule]:
+        hand_keys = {replacement_match_key(r.match) for r in self.replacements}
+        learned = [
+            ReplacementRule(row.match, row.replace, row.match_type, learned=True)
+            for row in self.learned_replacements
+            if replacement_match_key(row.match) not in hand_keys
+        ]
+        return sorted(
+            [*self.replacements, *learned], key=lambda r: len(r.match.split()), reverse=True
+        )
 
     def transcription_vocabulary(self) -> TranscriptionVocabulary:
         return TranscriptionVocabulary(self.initial_prompt_text(), self.vocabulary_revision)
@@ -231,6 +256,33 @@ def _parse_replacements(raw: list[Any] | None) -> list[ReplacementRule]:
     return rules
 
 
+def replacement_match_key(text: str) -> str:
+    return " ".join(token for token in (normalize_token(t) for t in text.split()) if token)
+
+
+def _parse_learned(raw: list[Any] | None) -> list[LearnedReplacement]:
+    rows: list[LearnedReplacement] = []
+    for item in raw or []:
+        if not isinstance(item, dict):
+            continue
+        row_id = str(item.get("id", "")).strip()
+        match = str(item.get("match", "")).strip()
+        replace = str(item.get("replace", "")).strip()
+        match_type = str(item.get("match_type", "")).strip()
+        if not row_id or not match or not replace or match_type not in LEARNED_MATCH_TYPES:
+            continue
+        rows.append(
+            LearnedReplacement(
+                id=row_id,
+                match=match,
+                replace=replace,
+                match_type=match_type,
+                added_at=str(item.get("added_at", "")),
+            )
+        )
+    return rows
+
+
 def _parse_skip_spans(raw: list[Any] | None) -> list[SkipSpan]:
     spans: list[SkipSpan] = []
     for item in raw or []:
@@ -305,6 +357,7 @@ def context_from_dict(data: dict[str, Any]) -> TranscriptContext:
         guest_names=list(data.get("guest_names") or []),
         vocabulary_revision=data.get("vocabulary_revision"),
         replacements=_parse_replacements(data.get("replacements")),
+        learned_replacements=_parse_learned(data.get("learned_replacements")),
         preserve_tokens=[str(t).lower() for t in (data.get("preserve_tokens") or [])],
         skip_spans=_parse_skip_spans(data.get("skip_spans")),
         filler_tokens=[str(t).lower() for t in (data.get("filler_tokens") or [])],
@@ -319,6 +372,14 @@ class ReplacementRow(TypedDict):
     match: str
     replace: str
     match_type: str
+
+
+class LearnedRow(TypedDict):
+    id: str
+    match: str
+    replace: str
+    match_type: str
+    added_at: str
 
 
 class SkipSpanRow(TypedDict):
@@ -365,6 +426,7 @@ class TranscriptContextView(TypedDict):
     guest_names: list[str]
     vocabulary_revision: str | None
     replacements: list[ReplacementRow]
+    learned_replacements: list[LearnedRow]
     preserve_tokens: list[str]
     skip_spans: list[SkipSpanRow]
     filler_tokens: list[str]
@@ -372,6 +434,16 @@ class TranscriptContextView(TypedDict):
     transcribe: Mapping[str, Any]
     analysis: AnalysisSettings
     garble_patterns: list[str]
+
+
+def learned_row(row: LearnedReplacement) -> LearnedRow:
+    return {
+        "id": row.id,
+        "match": row.match,
+        "replace": row.replace,
+        "match_type": row.match_type,
+        "added_at": row.added_at,
+    }
 
 
 def context_to_dict(ctx: TranscriptContext) -> TranscriptContextView:
@@ -389,6 +461,7 @@ def context_to_dict(ctx: TranscriptContext) -> TranscriptContextView:
             }
             for r in ctx.replacements
         ],
+        "learned_replacements": [learned_row(r) for r in ctx.learned_replacements],
         "preserve_tokens": ctx.preserve_tokens,
         "skip_spans": [
             {
@@ -470,6 +543,9 @@ def _episode_diff(full: dict[str, Any], lower: dict[str, Any]) -> dict[str, Any]
     for key, value in full.items():
         if key == "vocabulary_revision":
             out[key] = value
+        elif key == "learned_replacements":
+            if value:
+                out[key] = value
         elif key == "replacements":
             known = {
                 (_replacement_key(row), row.get("replace"), row.get("match_type"))
@@ -489,6 +565,15 @@ def _episode_diff(full: dict[str, Any], lower: dict[str, Any]) -> dict[str, Any]
         elif key not in lower or lower[key] != value:
             out[key] = value
     return out
+
+
+def write_learned_replacements(workspace: Path, rows: list[LearnedReplacement]) -> Path:
+    path = workspace / "transcript_context.yaml"
+    with context_lock(workspace):
+        raw = _load_yaml(path)
+        raw["learned_replacements"] = [dict(learned_row(r)) for r in rows]
+        write_text_atomic(path, yaml.safe_dump(raw, sort_keys=False))
+    return path
 
 
 def load_transcript_context(

@@ -280,6 +280,39 @@ def _find_glossary_word_matches(
     return hits
 
 
+def _is_person_fix(word: TranscriptWord) -> bool:
+    return word.confidence == 1.0 and word.alignment_score is None
+
+
+def _rule_hits(
+    tr_words: list[TranscriptWord],
+    rule: ReplacementRule,
+    preserve: set[str],
+    index: _TokenIndex,
+    ctx: TranscriptContext,
+) -> list[tuple[int, int, str]]:
+    if rule.match_type == "word":
+        found = _find_glossary_word_matches(tr_words, rule, preserve, index)
+    else:
+        found = _find_glossary_phrase_matches(tr_words, rule, preserve, index)
+    return [
+        (start, end, repl)
+        for start, end, repl in found
+        if not _in_skip_span(tr_words[start].start, ctx)
+        and not (rule.learned and any(_is_person_fix(w) for w in tr_words[start : end + 1]))
+    ]
+
+
+def count_glossary_hits(
+    project: EpisodeProject, ctx: TranscriptContext, rule: ReplacementRule
+) -> int:
+    preserve = _normalised_preserve(ctx.preserve_tokens)
+    return sum(
+        len(_rule_hits(tr.words, rule, preserve, _build_token_index(tr.words), ctx))
+        for tr in project.transcripts
+    )
+
+
 def run_glossary_pass(
     project: EpisodeProject,
     ctx: TranscriptContext,
@@ -303,20 +336,16 @@ def run_glossary_pass(
             phrases: list[dict[str, Any]] = []
             word_fixes: list[dict[str, Any]] = []
             token_index = _build_token_index(tr.words)
-            for rule in ctx.replacements:
-                if rule.match_type == "word":
-                    finder = _find_glossary_word_matches
-                else:
-                    finder = _find_glossary_phrase_matches
-                for start, end, repl in finder(tr.words, rule, preserve, token_index):
-                    if _in_skip_span(tr.words[start].start, ctx):
-                        continue
+            for rule in ctx.glossary_rules():
+                learned_mark: dict[str, Any] = {"learned": True} if rule.learned else {}
+                for start, end, repl in _rule_hits(tr.words, rule, preserve, token_index, ctx):
                     if rule.match_type == "word":
                         word_fixes.append(
                             {
                                 "word_index": start,
                                 "text": repl,
                                 "match": rule.match,
+                                **learned_mark,
                             }
                         )
                     else:
@@ -326,6 +355,7 @@ def run_glossary_pass(
                                 "end_word_index": end,
                                 "text": repl,
                                 "match": rule.match,
+                                **learned_mark,
                             }
                         )
 
