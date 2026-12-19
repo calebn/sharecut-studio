@@ -430,6 +430,50 @@ async def test_an_agent_can_still_pin_an_episode_listing_value(project: Path) ->
     assert "is the host's to run" not in reply.content[0].text
 
 
+def _show_files() -> list[Path]:
+    from podcast_mcp.feed.show_store import default_directory
+
+    return sorted(default_directory().glob("*.yaml"))
+
+
+@pytest.mark.asyncio
+async def test_an_agent_cannot_create_a_show_through_feed_set(project: Path) -> None:
+    bytes_before = project.read_bytes()
+    rows = _journal(project)
+    reply = await _agent_call(
+        "feed_set", {"project_path": str(project), "field": "show", "value": "Brand New Show"}
+    )
+    assert reply.is_error is True
+    assert "host's to do" in reply.content[0].text
+    assert _show_files() == []
+    assert project.read_bytes() == bytes_before
+    assert _journal(project) == rows
+
+
+@pytest.mark.asyncio
+async def test_an_agent_linking_an_existing_show_is_held(project: Path) -> None:
+    from podcast_mcp.feed.show_store import ShowStore, default_directory
+
+    ShowStore(default_directory()).create("The Long River", "person")
+    files = _show_files()
+    reply = await _agent_call(
+        "feed_set", {"project_path": str(project), "field": "show", "value": "The Long River"}
+    )
+    assert reply.is_error is False
+    assert "pending_host_approval" in reply.content[0].text
+    assert load_project(project).feed.show_id is None
+    assert _show_files() == files
+
+
+def test_a_host_still_creates_and_links_a_new_show(project: Path) -> None:
+    from podcast_mcp.services.app import ProjectWorkspace
+    from podcast_mcp.services.document.feed import FeedService
+
+    FeedService(ProjectWorkspace.open(str(project))).set("show", "Brand New Show", "person")
+    assert len(_show_files()) == 1
+    assert load_project(project).feed.show_id == "brand-new-show"
+
+
 def test_an_agent_cannot_delete_a_comment_thread_that_holds_another_partys_reply(
     project: Path, as_agent: None
 ) -> None:
