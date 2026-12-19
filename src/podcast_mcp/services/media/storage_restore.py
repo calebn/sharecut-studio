@@ -14,11 +14,10 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
-import secrets
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal, get_args
+from typing import IO, Literal, get_args
 
 from typing_extensions import TypedDict
 
@@ -38,7 +37,7 @@ from podcast_mcp.services.media.storage_sync import (
     read_ledger,
     sha256_of,
 )
-from podcast_mcp.util.atomic_file import _fsync_directory
+from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.object_store import ByteSink, ObjectStoreClient
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
@@ -130,6 +129,10 @@ class _Target:
     sha256: str
     size_bytes: int
     profile: str
+
+
+class _LocalChanged(Exception):
+    pass
 
 
 class _Mismatch(Exception):
@@ -251,38 +254,26 @@ class _Run:
         self.add(path, status, key, error)
 
     def download(self, local: Path, target: _Target) -> tuple[RestoreStatus, str | None]:
-        temp = local.with_name(f".{local.name}.restore-{secrets.token_hex(8)}")
-        placed = False
-        try:
-            local.parent.mkdir(parents=True, exist_ok=True)
-            fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
-        except OSError as exc:
-            log.warning("storage restore could not start: %s", type(exc).__name__)
-            return "failed", DOWNLOAD_FAILED
-        try:
-            with os.fdopen(fd, "wb") as out:
-                writer = _HashingWriter(out, target.size_bytes)
-                self.client().download_file(target.key, writer)
-                out.flush()
-                os.fsync(out.fileno())
+        def write(handle: IO[bytes]) -> None:
+            writer = _HashingWriter(handle, target.size_bytes)
+            self.client().download_file(target.key, writer)
             if writer.total != target.size_bytes or writer.hexdigest() != target.sha256:
-                return "checksum_mismatch", CHECKSUM_MISMATCH
+                raise _Mismatch
             if os.path.lexists(local):
-                return "local_changed", LOCAL_CHANGED
-            os.replace(temp, local)
-            placed = True
-            _fsync_directory(local.parent)
-            return "restored", None
+                raise _LocalChanged
+
+        try:
+            atomic_write(local, write, creation_mode=0o666)
         except _Mismatch:
             return "checksum_mismatch", CHECKSUM_MISMATCH
+        except _LocalChanged:
+            return "local_changed", LOCAL_CHANGED
         except FileNotFoundError:
             return "missing_remote", REMOTE_MISSING
         except Exception as exc:
             log.warning("storage restore download failed: %s", type(exc).__name__)
             return "failed", DOWNLOAD_FAILED
-        finally:
-            if not placed:
-                temp.unlink(missing_ok=True)
+        return "restored", None
 
 
 def restore_local(
