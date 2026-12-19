@@ -96,13 +96,13 @@ class SpeakerService:
     ) -> SpeakerCountSaved:
         workspace = self.ws.project.workspace_path()
         with context_lock(workspace):
-            ctx = load_transcript_context(workspace)
+            ctx = self._load_context()
             ctx.speaker_id = replace(
                 ctx.speaker_id,
                 expected_speaker_count=count,
                 speaker_count_source=source,
             )
-            path = ctx.save(workspace)
+            path = ctx.save(workspace, defaults=self.ws.effective_config())
         return {
             "expected_speaker_count": count,
             "speaker_count_source": source,

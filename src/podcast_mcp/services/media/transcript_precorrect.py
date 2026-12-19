@@ -89,9 +89,8 @@ class TranscriptPrecorrectService:
         Raises ValueError when changed vocabulary would be truncated in the Whisper prompt,
         and TranscriptContextBusyError when another writer holds the lock.
         """
-        workspace = self.ws.project.workspace_path()
         with self._context_lock():
-            current = load_transcript_context(workspace)
+            current = self.load_context()
             return self._save_context_locked(ctx, current)
 
     def _save_context_locked(self, ctx: TranscriptContext, current: TranscriptContext) -> str:
@@ -104,7 +103,7 @@ class TranscriptPrecorrectService:
             ctx.vocabulary_revision = new_vocabulary_revision()
         else:
             ctx.vocabulary_revision = current.vocabulary_revision
-        return str(ctx.save(self.ws.project.workspace_path()))
+        return str(ctx.save(self.ws.project.workspace_path(), defaults=self.ws.effective_config()))
 
     def update_context(
         self,
@@ -121,9 +120,8 @@ class TranscriptPrecorrectService:
         or when changed terms or guest names break the entry limits, and TranscriptContextBusyError
         when another writer holds the lock.
         """
-        workspace = self.ws.project.workspace_path()
         with self._context_lock():
-            current = load_transcript_context(workspace)
+            current = self.load_context()
             merged = {**context_to_dict(current), **(values or {})}
             if terms:
                 merged["terms"] = [*(merged.get("terms") or []), *terms]
@@ -204,9 +202,8 @@ class TranscriptPrecorrectService:
         """
         cleaned_terms = _clean_vocabulary(terms)
         cleaned_names = _clean_vocabulary(guest_names)
-        workspace = self.ws.project.workspace_path()
         with self._context_lock():
-            current = load_transcript_context(workspace)
+            current = self.load_context()
             if base_revision != current.vocabulary_revision:
                 raise VocabularyConflictError(
                     "Vocabulary changed in another window; reload it before saving"

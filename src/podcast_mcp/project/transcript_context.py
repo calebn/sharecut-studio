@@ -173,10 +173,12 @@ class TranscriptContext:
     def context_path(self, workspace: Path) -> Path:
         return workspace / "transcript_context.yaml"
 
-    def save(self, workspace: Path) -> Path:
+    def save(self, workspace: Path, *, defaults: Mapping[str, Any] | None = None) -> Path:
         """Atomically replace transcript_context.yaml under ``context_lock`` (re-entrant)."""
         path = self.context_path(workspace)
-        text = yaml.safe_dump(context_to_dict(self), sort_keys=False)
+        lower = context_to_dict(context_from_dict(_lower_layers(workspace, defaults)))
+        episode = _episode_diff(dict(context_to_dict(self)), dict(lower))
+        text = yaml.safe_dump(episode, sort_keys=False)
         with context_lock(workspace):
             write_text_atomic(path, text)
         return path
@@ -429,13 +431,22 @@ def context_to_dict(ctx: TranscriptContext) -> TranscriptContextView:
     }
 
 
-def load_transcript_context(
-    workspace: Path,
-    *,
-    defaults: Mapping[str, Any] | None = None,
-) -> TranscriptContext:
-    """Load layered transcript context: glossary defaults, pipeline speaker_id, show, episode."""
-    merged: dict[str, Any] = _load_yaml(_GLOBAL_DEFAULTS_PATH)
+def _replacement_key(row: Mapping[str, Any]) -> str:
+    return " ".join(str(row.get("match", "")).lower().split())
+
+
+def _union_replacements(*layers: list[Any] | None) -> list[Any]:
+    merged: dict[str, Any] = {}
+    for layer in layers:
+        for row in layer or []:
+            if isinstance(row, Mapping):
+                merged[_replacement_key(row)] = row
+    return list(merged.values())
+
+
+def _lower_layers(workspace: Path, defaults: Mapping[str, Any] | None) -> dict[str, Any]:
+    global_layer = _load_yaml(_GLOBAL_DEFAULTS_PATH)
+    merged: dict[str, Any] = global_layer
     effective = load_defaults() if defaults is None else defaults
     analysis_cfg = effective.get("analysis")
     if isinstance(analysis_cfg, Mapping):
@@ -446,9 +457,50 @@ def load_transcript_context(
                 {"analysis": {"speaker_id": dict(speaker_cfg)}},
                 skip_private=False,
             )
-    show_path = workspace / "show_glossary.yaml"
-    # Context YAML keeps `_`-prefixed keys (e.g. free-form `transcribe` extras).
-    merged = deep_merge(merged, _load_yaml(show_path), skip_private=False)
-    episode_path = workspace / "transcript_context.yaml"
-    merged = deep_merge(merged, _load_yaml(episode_path), skip_private=False)
+    show_layer = _load_yaml(workspace / "show_glossary.yaml")
+    merged = deep_merge(merged, show_layer, skip_private=False)
+    merged["replacements"] = _union_replacements(
+        global_layer.get("replacements"), show_layer.get("replacements")
+    )
+    return merged
+
+
+def _episode_diff(full: dict[str, Any], lower: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, value in full.items():
+        if key == "vocabulary_revision":
+            out[key] = value
+        elif key == "replacements":
+            known = {
+                (_replacement_key(row), row.get("replace"), row.get("match_type"))
+                for row in lower.get("replacements") or []
+            }
+            rows = [
+                row
+                for row in value
+                if (_replacement_key(row), row.get("replace"), row.get("match_type")) not in known
+            ]
+            if rows:
+                out[key] = rows
+        elif isinstance(value, dict) and isinstance(lower.get(key), dict):
+            nested = _episode_diff(value, lower[key])
+            if nested:
+                out[key] = nested
+        elif key not in lower or lower[key] != value:
+            out[key] = value
+    return out
+
+
+def load_transcript_context(
+    workspace: Path,
+    *,
+    defaults: Mapping[str, Any] | None = None,
+) -> TranscriptContext:
+    """Load layered transcript context: glossary defaults, pipeline speaker_id, show, episode."""
+    lower = _lower_layers(workspace, defaults)
+    episode = _load_yaml(workspace / "transcript_context.yaml")
+    merged = deep_merge(lower, episode, skip_private=False)
+    merged["replacements"] = _union_replacements(
+        lower.get("replacements"), episode.get("replacements")
+    )
     return context_from_dict(merged)
