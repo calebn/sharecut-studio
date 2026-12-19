@@ -128,16 +128,18 @@ class TranscriptContext:
     speaker_id: SpeakerIdConfig = field(default_factory=SpeakerIdConfig)
     garble_patterns: list[str] = field(default_factory=list)
 
+    def learned_is_active(self, row: LearnedReplacement) -> bool:
+        key = replacement_match_key(row.match)
+        if any(replacement_match_key(r.match) == key for r in self.replacements):
+            return False
+        replace_key = replacement_match_key(row.replace)
+        return not any(clashes(key, replace_key, h) for h in self.replacements)
+
     def glossary_rules(self) -> list[ReplacementRule]:
-        hand_keys = {replacement_match_key(r.match) for r in self.replacements}
         learned = [
             ReplacementRule(row.match, row.replace, row.match_type, learned=True)
             for row in self.learned_replacements
-            if replacement_match_key(row.match) not in hand_keys
-            and not any(
-                clashes(replacement_match_key(row.match), replacement_match_key(row.replace), h)
-                for h in self.replacements
-            )
+            if self.learned_is_active(row)
         ]
         return sorted(
             [*self.replacements, *learned], key=lambda r: len(r.match.split()), reverse=True

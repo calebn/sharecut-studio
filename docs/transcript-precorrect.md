@@ -105,7 +105,8 @@ word in place until pressed. The list applies at the next cleanup; existing word
 - **Precedence.** A hand `replacements` rule with the same match wins over a
   learned row. Rules run longest first, hand before learned on ties. A word
   already claimed by an earlier rule is left alone. A learned row that chains
-  or cycles with a hand rule is inactive (it stays listed). Learned rules skip a
+  or cycles with a hand rule is inactive (`list` still returns it, with
+  `active: false`). Learned rules skip a
   word at full confidence with no aligner score, which a person's fix (and an
   earlier automatic fix) leaves.
 - **Judgement.** `suggest` trims the pair to the words that differ

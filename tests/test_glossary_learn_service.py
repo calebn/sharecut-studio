@@ -117,6 +117,17 @@ def test_add_after_the_token_is_preserved_is_already_and_writes_nothing(
         service.add("wazoo", "Wazu")
 
 
+def test_list_marks_a_row_a_hand_rule_overrides_as_inactive(ws: ProjectWorkspace) -> None:
+    service = GlossaryLearnService(ws)
+    service.add("wazoo", "Wazzu")
+    service.add("cube cuddle", "kubectl")
+    TranscriptPrecorrectService(ws).update_context(
+        values={"replacements": [{"match": "wazzu", "replace": "Wazoo", "match_type": "word"}]}
+    )
+    listed = service.list()["entries"]
+    assert {row["match"]: row["active"] for row in listed} == {"wazoo": False, "cube cuddle": True}
+
+
 def test_refusals_raise_coded_errors(ws: ProjectWorkspace) -> None:
     service = GlossaryLearnService(ws)
     with pytest.raises(GlossaryNotLearnableError) as refused:

@@ -191,6 +191,10 @@ class GlossaryEntryResponse(BaseModel):
     added_at: str
 
 
+class GlossaryListEntryResponse(GlossaryEntryResponse):
+    active: bool
+
+
 class GlossarySuggestionResponse(BaseModel):
     suggest: bool
     reason: GlossarySkipReasonLiteral | None
@@ -214,7 +218,7 @@ class GlossaryRemoveResponse(BaseModel):
 
 class GlossaryListResponse(BaseModel):
     scope: Literal["episode"]
-    entries: list[GlossaryEntryResponse]
+    entries: list[GlossaryListEntryResponse]
     limit: int
 
 
@@ -393,6 +397,7 @@ __all__ = [
     "ExportedFileRowResponse",
     "GlossaryAddResponse",
     "GlossaryEntryResponse",
+    "GlossaryListEntryResponse",
     "GlossaryListResponse",
     "GlossaryRemoveResponse",
     "GlossarySuggestionResponse",
