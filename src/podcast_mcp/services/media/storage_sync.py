@@ -32,7 +32,7 @@ from podcast_mcp.util.atomic_json import load_json_object, write_json_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.datetime_utils import now_iso
 from podcast_mcp.util.fingerprint import file_stamp
-from podcast_mcp.util.object_store import ObjectHead, ObjectStoreClient
+from podcast_mcp.util.object_store import ByteSink, ObjectHead, ObjectStoreClient
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
 
 log = logging.getLogger(__name__)
@@ -58,6 +58,8 @@ class StorageSyncError(CodedValueError):
 
 class SyncStore(Protocol):
     def head_object(self, object_key: str) -> ObjectHead | None: ...
+
+    def download_file(self, object_key: str, dest: ByteSink) -> None: ...
 
     def upload_file(
         self,
@@ -206,7 +208,7 @@ def _write_ledger(path: Path, entries: Mapping[str, LedgerEntry]) -> None:
     )
 
 
-def _byo_target(
+def byo_target(
     storage: ProjectStorage | None, profiles: ByoProfileStore, features: Collection[str] | None
 ) -> tuple[str, ObjectStoreConfig]:
     if storage is None or storage.mode is ProjectStorageMode.LOCAL:
@@ -255,7 +257,7 @@ def local_originals(project: EpisodeProject) -> tuple[list[_Original], list[str]
     return list(found.values()), video
 
 
-def _sha256_of(path: Path) -> tuple[str, int]:
+def sha256_of(path: Path) -> tuple[str, int]:
     digest = hashlib.sha256()
     total = 0
     with path.open("rb") as handle:
@@ -338,7 +340,7 @@ class _Run:
             return self.fail(base, "storage_sync_source_outside_workspace")
         try:
             before = file_stamp(original.abs_path).content
-            sha256, size = _sha256_of(original.abs_path)
+            sha256, size = sha256_of(original.abs_path)
         except OSError:
             return self.fail(base, "storage_sync_source_missing")
         key = remote_key(self.project, sha256, original.path)
@@ -415,7 +417,7 @@ def sync_project(
     """
     store = profiles or ByoProfileStore()
     project = ProjectWorkspace.open(project_path, adopt=False).project
-    name, config = _byo_target(project.storage, store, features)
+    name, config = byo_target(project.storage, store, features)
     originals, skipped_video = local_originals(project)
     client = (client_factory or ObjectStoreClient)(config)
     run = _Run(project, name, client, progress)
@@ -426,6 +428,7 @@ def sync_project(
 
 __all__ = [
     "LEDGER_RELPATH",
+    "SHA256_METADATA",
     "ClientFactory",
     "LedgerEntry",
     "StorageSyncError",
@@ -434,9 +437,11 @@ __all__ = [
     "SyncResultWire",
     "SyncState",
     "SyncStore",
+    "byo_target",
     "ledger_path",
     "local_originals",
     "read_ledger",
     "remote_key",
+    "sha256_of",
     "sync_project",
 ]

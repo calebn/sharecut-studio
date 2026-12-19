@@ -3919,7 +3919,7 @@
       "id": "agent.storage",
       "label": "Storage",
       "effect": "project",
-      "service": "storage_modes, storage_sync",
+      "service": "storage_modes, storage_sync, storage_restore",
       "industry_standard_key": false,
       "gates": [
         "host"
@@ -3929,6 +3929,7 @@
           "storage_status_tool",
           "storage_set_mode_tool",
           "storage_sync_tool",
+          "storage_restore_tool",
           "storage_byo_list_tool",
           "storage_byo_check_tool"
         ],
