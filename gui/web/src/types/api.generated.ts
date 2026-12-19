@@ -3739,6 +3739,98 @@ export interface UploadChunkStaged {
   channels: number | null;
 }
 
+export interface VideoCacheEvictionResponse {
+  evicted_quick_fps: Array<string>;
+  skipped_active_quick_fps: Array<string>;
+  skipped_unsafe_entries: Array<string>;
+  bytes_freed: number;
+  bytes_before: number;
+  bytes_after: number;
+  budget_bytes: number;
+}
+
+export interface VideoManifestResponse {
+  schema_version: number;
+  audience: string;
+  quick_fp: string;
+  duration_sec: number;
+  tiers: Record<string, Array<VideoManifestSegmentResponse>>;
+  sprites: Array<VideoManifestSpriteResponse>;
+  stills: Array<VideoManifestStillResponse>;
+  manifest_version: string;
+}
+
+export interface VideoManifestSegmentResponse {
+  index: number;
+  start_sec: number;
+  end_sec: number;
+  sha256: string;
+  byte_size: number;
+  asset_key: string;
+}
+
+export interface VideoManifestSpriteResponse {
+  sheet_index: number;
+  sha256: string;
+  byte_size: number;
+  asset_key: string;
+}
+
+export interface VideoManifestStillResponse {
+  pts_ms: number;
+  sha256: string;
+  byte_size: number;
+  asset_key: string;
+}
+
+export interface VideoProxyBuildResponse {
+  quick_fp: string;
+  outcomes: Array<VideoProxyJobOutcomeResponse>;
+  built: number;
+  cached: number;
+  failed: number;
+  cancelled: boolean;
+  redirected_for_cloud_sync: boolean;
+}
+
+export interface VideoProxyJobOutcomeResponse {
+  asset_key: string;
+  kind: string;
+  tier?: string | null;
+  status: string;
+  byte_size: number;
+  reason?: string | null;
+}
+
+export interface VideoProxyStorageResponse {
+  visible?: boolean;
+  redirected_for_cloud_sync?: boolean;
+  cloud_sync_provider?: string | null;
+  budget_bytes?: number;
+  volume_total_bytes?: number;
+  volume_free_bytes?: number;
+  total_used_bytes?: number;
+  reclaimable_bytes?: number;
+  pinned_bytes?: number;
+  over_budget?: boolean;
+  entry_count?: number;
+  proxies_540p_bytes?: number;
+  proxies_360p_bytes?: number;
+  proxies_1080p_bytes?: number;
+  sprites_bytes?: number;
+  stills_bytes?: number;
+  other_bytes?: number;
+}
+
+export interface VideoStillResponse {
+  quick_fp: string;
+  asset_key: string;
+  pts_ms: number;
+  byte_size: number;
+  cached: boolean;
+  within_budget: boolean;
+}
+
 /** The mix trim a warm measured and the status of each side it pre-rendered. */
 export interface WarmPreviewResult {
   trim_db: number;
@@ -3916,7 +4008,10 @@ export interface ApiRouteResponses {
   readonly "GET /api/transcript/refine/status": TranscriptRefineStatusView;
   readonly "GET /api/transcript/vocabulary": TranscriptVocabularyResponse;
   readonly "GET /api/tunnel/status": TunnelStatusResponse;
+  readonly "GET /api/video/manifest/{quick_fp}": VideoManifestResponse;
   readonly "GET /api/video/openh264/status": OpenH264StatusResponse;
+  readonly "GET /api/video/still/{quick_fp}": VideoStillResponse;
+  readonly "GET /api/video/storage": VideoProxyStorageResponse;
   readonly "GET /api/waveform-snap": WaveformSnapWindow;
   readonly "GET /api/waveform/status": WaveformStatusResult;
   readonly "GET /auth/login": AuthLoginOptionsResponse;
@@ -4049,6 +4144,8 @@ export interface ApiRouteResponses {
   readonly "POST /api/video/openh264/disable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/enable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/uninstall": OpenH264MutationResponse;
+  readonly "POST /api/video/proxies/{quick_fp}/build": VideoProxyBuildResponse;
+  readonly "POST /api/video/storage/evict": VideoCacheEvictionResponse;
   readonly "POST /auth/agent-credential": AgentCredentialResponse;
   readonly "POST /auth/logout": AuthLogoutResponse;
   readonly "POST /auth/magic-link": AuthMagicLinkResponse;

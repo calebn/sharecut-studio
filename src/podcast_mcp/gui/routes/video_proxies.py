@@ -1,0 +1,293 @@
+"""Host-only HTTP adapter for derived video proxy, still, manifest, and cache storage routes."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable
+from pathlib import Path
+from typing import TypeVar
+
+from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
+
+from podcast_mcp.gui.routes.deps import coded_http_error, resolve_project
+from podcast_mcp.models import EpisodeProject, load_project
+from podcast_mcp.services.media import (
+    CameraVideoSource,
+    VideoProxyService,
+    project_camera_quick_fps,
+    project_has_cameras,
+    resolve_project_camera_source,
+)
+from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.redact import mentions_host_path
+from podcast_mcp.util.video_gate import video_enabled
+
+router = APIRouter()
+_T = TypeVar("_T")
+
+_CONFLICT_CODES = frozenset({"no_video", "video_metadata_missing"})
+_SERVER_ERROR_CODES = frozenset(
+    {"video_still_failed", "ffmpeg_unavailable", "video_encoder_unavailable"}
+)
+
+
+class _FromAttr(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class VideoStorageEvictRequest(BaseModel):
+    target_bytes: StrictInt | None = Field(default=None, ge=0)
+    active_quick_fps: list[StrictStr] = Field(default_factory=list)
+
+
+class VideoProxyBuildRequest(BaseModel):
+    playhead_sec: StrictFloat | StrictInt = Field(default=0.0, ge=0.0, allow_inf_nan=False)
+    include_1080p: StrictBool = False
+    max_jobs: StrictInt | None = Field(default=None, ge=0)
+
+
+class VideoProxyStorageResponse(_FromAttr):
+    visible: bool = False
+    redirected_for_cloud_sync: bool = False
+    cloud_sync_provider: str | None = None
+    budget_bytes: int = 0
+    volume_total_bytes: int = 0
+    volume_free_bytes: int = 0
+    total_used_bytes: int = 0
+    reclaimable_bytes: int = 0
+    pinned_bytes: int = 0
+    over_budget: bool = False
+    entry_count: int = 0
+    proxies_540p_bytes: int = 0
+    proxies_360p_bytes: int = 0
+    proxies_1080p_bytes: int = 0
+    sprites_bytes: int = 0
+    stills_bytes: int = 0
+    other_bytes: int = 0
+
+
+class VideoCacheEvictionResponse(_FromAttr):
+    evicted_quick_fps: list[str]
+    skipped_active_quick_fps: list[str]
+    skipped_unsafe_entries: list[str]
+    bytes_freed: int
+    bytes_before: int
+    bytes_after: int
+    budget_bytes: int
+
+
+class VideoManifestSegmentResponse(_FromAttr):
+    index: int
+    start_sec: float
+    end_sec: float
+    sha256: str
+    byte_size: int
+    asset_key: str
+
+
+class VideoManifestSpriteResponse(_FromAttr):
+    sheet_index: int
+    sha256: str
+    byte_size: int
+    asset_key: str
+
+
+class VideoManifestStillResponse(_FromAttr):
+    pts_ms: int
+    sha256: str
+    byte_size: int
+    asset_key: str
+
+
+class VideoManifestResponse(BaseModel):
+    schema_version: int
+    audience: str
+    quick_fp: str
+    duration_sec: float
+    tiers: dict[str, list[VideoManifestSegmentResponse]]
+    sprites: list[VideoManifestSpriteResponse]
+    stills: list[VideoManifestStillResponse]
+    manifest_version: str
+
+
+class VideoProxyJobOutcomeResponse(_FromAttr):
+    asset_key: str
+    kind: str
+    tier: str | None = None
+    status: str
+    byte_size: int
+    reason: str | None = None
+
+
+class VideoProxyBuildResponse(_FromAttr):
+    quick_fp: str
+    outcomes: list[VideoProxyJobOutcomeResponse]
+    built: int
+    cached: int
+    failed: int
+    cancelled: bool
+    redirected_for_cloud_sync: bool
+
+
+class VideoStillResponse(_FromAttr):
+    quick_fp: str
+    asset_key: str
+    pts_ms: int
+    byte_size: int
+    cached: bool
+    within_budget: bool
+
+
+def _service(request: Request, workspace: Path) -> VideoProxyService:
+    svc = getattr(request.app.state, "video_proxy_service", None)
+    return svc if isinstance(svc, VideoProxyService) else VideoProxyService(workspace)
+
+
+def _require_video_enabled() -> None:
+    if not video_enabled():
+        raise coded_http_error(403, "Video editing is disabled", code="video_disabled")
+
+
+def _coded_error(exc: CodedValueError) -> HTTPException:
+    raw = str(exc)
+    detail = "Request failed" if mentions_host_path(raw) else raw
+    status = (
+        404
+        if exc.code == "camera_media_missing"
+        else 409
+        if exc.code in _CONFLICT_CODES
+        else 500
+        if exc.code in _SERVER_ERROR_CODES
+        else 400
+    )
+    return coded_http_error(status, detail, code=exc.code)
+
+
+def _call(fn: Callable[[], _T]) -> _T:
+    try:
+        return fn()
+    except CodedValueError as exc:
+        raise _coded_error(exc) from exc
+
+
+def _active_project_path(request: Request, path: str | None) -> Path | None:
+    if path is not None:
+        return resolve_project(path, request)
+    served = getattr(request.app.state, "served_project", None)
+    return resolve_project(str(served), request) if served is not None else None
+
+
+def _load_active_project(request: Request, path: str | None) -> tuple[EpisodeProject, Path]:
+    project_path = _active_project_path(request, path)
+    if project_path is None:
+        raise coded_http_error(400, "No active project is open.", code="no_active_project")
+    return load_project(project_path), project_path.parent
+
+
+def _camera_context(
+    request: Request, path: str | None, quick_fp: str
+) -> tuple[VideoProxyService, CameraVideoSource]:
+    _require_video_enabled()
+    project, workspace = _load_active_project(request, path)
+    source = _call(lambda: resolve_project_camera_source(project, workspace, quick_fp))
+    return _service(request, workspace), source
+
+
+@router.get("/api/video/storage", response_model=VideoProxyStorageResponse)
+def video_storage_status(
+    request: Request, path: str | None = Query(None)
+) -> VideoProxyStorageResponse:
+    if not video_enabled():
+        return VideoProxyStorageResponse(visible=False)
+    project_path = _active_project_path(request, path)
+    if project_path is None:
+        return VideoProxyStorageResponse(visible=False)
+    project = load_project(project_path)
+    if not project_has_cameras(project):
+        return VideoProxyStorageResponse(visible=False)
+    status = _call(
+        lambda: _service(request, project_path.parent).inspect_video_cache_storage(
+            active_quick_fps=project_camera_quick_fps(project)
+        )
+    )
+    return VideoProxyStorageResponse.model_validate(status).model_copy(update={"visible": True})
+
+
+@router.post("/api/video/storage/evict", response_model=VideoCacheEvictionResponse)
+def video_storage_evict(
+    body: VideoStorageEvictRequest, request: Request, path: str | None = Query(None)
+) -> VideoCacheEvictionResponse:
+    _require_video_enabled()
+    project, workspace = _load_active_project(request, path)
+    if not project_has_cameras(project):
+        raise _coded_error(CodedValueError("This project has no video.", code="no_video"))
+    result = _call(
+        lambda: _service(request, workspace).evict_video_cache(
+            target_bytes=body.target_bytes, active_quick_fps=tuple(body.active_quick_fps)
+        )
+    )
+    safe_unsafe = [
+        "unsafe_cache_root" if mentions_host_path(entry) else entry
+        for entry in result.skipped_unsafe_entries
+    ]
+    return VideoCacheEvictionResponse.model_validate(result).model_copy(
+        update={"skipped_unsafe_entries": safe_unsafe}
+    )
+
+
+@router.get("/api/video/manifest/{quick_fp}", response_model=VideoManifestResponse)
+def video_manifest(
+    quick_fp: str, request: Request, path: str | None = Query(None)
+) -> VideoManifestResponse:
+    svc, source = _camera_context(request, path, quick_fp)
+    manifest = _call(lambda: svc.build_camera_manifest(source, "host"))
+    return VideoManifestResponse(
+        schema_version=manifest.schema_version,
+        audience=manifest.audience,
+        quick_fp=manifest.quick_fp,
+        duration_sec=manifest.duration_sec,
+        tiers={
+            tier: [VideoManifestSegmentResponse.model_validate(seg) for seg in segs]
+            for tier, segs in manifest.tiers.items()
+        },
+        sprites=[VideoManifestSpriteResponse.model_validate(s) for s in manifest.sprites],
+        stills=[VideoManifestStillResponse.model_validate(s) for s in manifest.stills],
+        manifest_version=manifest.manifest_version,
+    )
+
+
+@router.post("/api/video/proxies/{quick_fp}/build", response_model=VideoProxyBuildResponse)
+def video_proxies_build(
+    quick_fp: str,
+    body: VideoProxyBuildRequest,
+    request: Request,
+    path: str | None = Query(None),
+) -> VideoProxyBuildResponse:
+    svc, source = _camera_context(request, path, quick_fp)
+    result = _call(
+        lambda: svc.build_camera_proxies(
+            source,
+            playhead_sec=float(body.playhead_sec),
+            include_1080p_local=body.include_1080p,
+            max_jobs=body.max_jobs,
+        )
+    )
+    return VideoProxyBuildResponse.model_validate(result)
+
+
+@router.get("/api/video/still/{quick_fp}", response_model=VideoStillResponse)
+def video_still(
+    quick_fp: str,
+    request: Request,
+    source_sec: float = Query(0.0),
+    path: str | None = Query(None),
+) -> VideoStillResponse:
+    _require_video_enabled()
+    if not math.isfinite(source_sec) or source_sec < 0.0:
+        raise coded_http_error(
+            400, "source_sec must be a finite non-negative number", code="invalid_arguments"
+        )
+    svc, source = _camera_context(request, path, quick_fp)
+    still = _call(lambda: svc.extract_full_res_still(source, source_sec))
+    return VideoStillResponse.model_validate(still)

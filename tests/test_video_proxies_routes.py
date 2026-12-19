@@ -1,0 +1,456 @@
+"""Host HTTP route tests for derived video proxies, stills, manifests, and cache storage (#6171)."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from podcast_mcp.engines.video_cache import DiskUsage
+from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe
+from podcast_mcp.gui.server import create_app
+from podcast_mcp.models import EpisodeProject, SourceRecording, Track, save_project
+from podcast_mcp.models.video import Camera, CameraMedia, MediaStorage, VideoStreamInfo
+from podcast_mcp.services.media import VideoProxyService
+from podcast_mcp.util.coded_error import CodedValueError
+
+FP = "abcd1234efgh"
+FP_B = "wxyz5678ijkl"
+GIB = 1024 * 1024 * 1024
+HW = VideoEncoderProbe("hw", "h264_videotoolbox", "hw: h264_videotoolbox", (), (), "sha")
+
+
+class _FakeRunner:
+    def __init__(self, payload_size: int = 1024) -> None:
+        self.calls: list[tuple[str, ...]] = []
+        self._size = payload_size
+
+    def __call__(self, argv: Sequence[str]) -> None:
+        self.calls.append(tuple(argv))
+        Path(argv[-1]).write_bytes(b"v" * self._size)
+
+
+class _FailingRunner:
+    def __call__(self, argv: Sequence[str]) -> None:
+        raise subprocess.CalledProcessError(1, list(argv))
+
+
+def _usage(total: int = 100 * GIB, free: int = 50 * GIB) -> Any:
+    return lambda _path: DiskUsage(total=total, used=total - free, free=free)
+
+
+def _save_audio_project(workspace: Path) -> Path:
+    workspace.mkdir(parents=True, exist_ok=True)
+    proj = EpisodeProject.create("Audio Episode", str(workspace))
+    proj.timeline.tracks = [Track(id="t1", label="Host")]
+    return save_project(proj)
+
+
+def _save_video_project(workspace: Path, *, include_bad_meta: bool = False) -> Path:
+    workspace.mkdir(parents=True, exist_ok=True)
+    proj = EpisodeProject.create("Video Episode", str(workspace))
+    proj.timeline.tracks = [Track(id="t1", label="Host")]
+    sources = [
+        SourceRecording(
+            id="s_cam1",
+            path="raw/cam1.mov",
+            duration_sec=25.0,
+            video=VideoStreamInfo(
+                codec="h264", width=1920, height=1080, fps_num=30, fps_den=1, duration_sec=25.0
+            ),
+            storage=MediaStorage(mode="reference", quick_fp=FP),
+        ),
+        SourceRecording(
+            id="s_cam2",
+            path="raw/cam2.mov",
+            duration_sec=15.0,
+            video=VideoStreamInfo(
+                codec="h264", width=1280, height=720, fps_num=24, fps_den=1, duration_sec=15.0
+            ),
+            storage=MediaStorage(mode="copy", quick_fp=FP_B),
+        ),
+    ]
+    media = [
+        CameraMedia(id="cm1", source_id="s_cam1"),
+        CameraMedia(id="cm2", source_id="s_cam2"),
+    ]
+    if include_bad_meta:
+        sources.append(
+            SourceRecording(
+                id="s_nometa",
+                path="raw/nometa.mov",
+                storage=MediaStorage(mode="copy", quick_fp="nometa123456"),
+            )
+        )
+        media.append(CameraMedia(id="cm3", source_id="s_nometa"))
+    proj.sources = sources
+    proj.timeline.cameras = [
+        Camera(id="cam1", label="Host Cam", follows_track_id="t1", media=media)
+    ]
+    return save_project(proj)
+
+
+def _make_client(
+    tmp_path: Path,
+    *,
+    served_project: Path | None = None,
+    runner: Any = None,
+    inject_service: bool = True,
+) -> tuple[TestClient, Any]:
+    app = create_app(served_project=served_project, host_mcp=False)
+    if inject_service and served_project is not None:
+        app.state.video_proxy_service = VideoProxyService(
+            served_project.parent,
+            ffmpeg_bin="ffmpeg-fake",
+            probe=HW,
+            runner=runner if runner is not None else _FakeRunner(),
+            local_cache_base=tmp_path / "local_cache",
+            disk_usage=_usage(),
+        )
+    return TestClient(app), app
+
+
+# --- PODCAST_VIDEO=0 gate ----------------------------------------------------------------------
+
+
+def test_video_gate_disabled_hides_storage_and_refuses_operations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "0")
+    proj_path = _save_video_project(tmp_path / "ep")
+    client, _ = _make_client(tmp_path, served_project=proj_path)
+
+    resp = client.get("/api/video/storage")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["visible"] is False
+    assert body["total_used_bytes"] == 0
+    assert not (tmp_path / "ep" / "artifacts" / "video").exists()
+
+    # Also works with no open project at all when disabled.
+    bare_client, _ = _make_client(tmp_path, served_project=None, inject_service=False)
+    assert bare_client.get("/api/video/storage").json()["visible"] is False
+
+    for method, url, payload in (
+        ("POST", "/api/video/storage/evict", {}),
+        ("GET", f"/api/video/manifest/{FP}", None),
+        ("POST", f"/api/video/proxies/{FP}/build", {}),
+        ("GET", f"/api/video/still/{FP}?source_sec=1.0", None),
+    ):
+        res = client.request(method, url, json=payload)
+        assert res.status_code == 403, (method, url)
+        assert res.headers["X-Sharecut-Error-Code"] == "video_disabled"
+
+
+# --- no open project & audio-only sovereignty --------------------------------------------------
+
+
+def test_no_open_project_hides_storage_and_refuses_camera_routes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    client, _ = _make_client(tmp_path, served_project=None, inject_service=False)
+
+    resp = client.get("/api/video/storage")
+    assert resp.status_code == 200
+    assert resp.json()["visible"] is False
+
+    for method, url, payload in (
+        ("POST", "/api/video/storage/evict", {}),
+        ("GET", f"/api/video/manifest/{FP}", None),
+        ("POST", f"/api/video/proxies/{FP}/build", {}),
+        ("GET", f"/api/video/still/{FP}?source_sec=1.0", None),
+    ):
+        res = client.request(method, url, json=payload)
+        assert res.status_code == 400
+        assert res.headers["X-Sharecut-Error-Code"] == "no_active_project"
+
+
+def test_audio_only_project_hides_storage_and_refuses_without_creating_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    proj_path = _save_audio_project(tmp_path / "audio_ep")
+    client, _ = _make_client(tmp_path, served_project=proj_path)
+
+    storage = client.get("/api/video/storage")
+    assert storage.status_code == 200
+    assert storage.json()["visible"] is False
+    assert storage.json()["total_used_bytes"] == 0
+    assert not (tmp_path / "audio_ep" / "artifacts" / "video").exists()
+
+    for method, url, payload in (
+        ("POST", "/api/video/storage/evict", {}),
+        ("GET", f"/api/video/manifest/{FP}", None),
+        ("POST", f"/api/video/proxies/{FP}/build", {}),
+        ("GET", f"/api/video/still/{FP}?source_sec=1.0", None),
+    ):
+        res = client.request(method, url, json=payload)
+        assert res.status_code == 409
+        assert res.headers["X-Sharecut-Error-Code"] == "no_video"
+        assert str(tmp_path) not in res.text
+
+
+# --- full Format 2.22 video lifecycle ----------------------------------------------------------
+
+
+def test_video_project_full_proxy_manifest_still_storage_and_evict_lifecycle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    proj_path = _save_video_project(tmp_path / "vid_ep")
+    runner = _FakeRunner(payload_size=1000)
+    client, _ = _make_client(tmp_path, served_project=proj_path, runner=runner)
+
+    initial_storage = client.get("/api/video/storage")
+    assert initial_storage.status_code == 200
+    s0 = initial_storage.json()
+    assert s0["visible"] is True
+    assert s0["total_used_bytes"] == 0
+    assert "cache_root" not in s0
+    assert str(tmp_path) not in initial_storage.text
+
+    build = client.post(
+        f"/api/video/proxies/{FP}/build",
+        json={"playhead_sec": 12.0, "include_1080p": True},
+    )
+    assert build.status_code == 200
+    b_data = build.json()
+    assert b_data["quick_fp"] == FP
+    assert b_data["built"] == 10
+    assert b_data["cached"] == 0
+    assert b_data["failed"] == 0
+    assert b_data["cancelled"] is False
+    assert "cache_root" not in b_data
+    assert str(tmp_path) not in build.text
+
+    # Build with max_jobs=0 reports cached outcomes only.
+    cached_build = client.post(
+        f"/api/video/proxies/{FP}/build",
+        json={"playhead_sec": 0.0, "include_1080p": False, "max_jobs": 0},
+    )
+    assert cached_build.status_code == 200
+    assert cached_build.json()["built"] == 0
+    assert cached_build.json()["cached"] == 7
+
+    still1 = client.get(f"/api/video/still/{FP}", params={"source_sec": 4.0})
+    assert still1.status_code == 200
+    st1 = still1.json()
+    assert st1["quick_fp"] == FP
+    assert st1["asset_key"] == "stills/still_0000004000.jpg"
+    assert st1["pts_ms"] == 4000
+    assert st1["byte_size"] == 1000
+    assert st1["cached"] is False
+    assert "path" not in st1
+    assert str(tmp_path) not in still1.text
+
+    still2 = client.get(f"/api/video/still/{FP}", params={"source_sec": 4.0})
+    assert still2.status_code == 200
+    assert still2.json()["cached"] is True
+
+    manifest = client.get(f"/api/video/manifest/{FP}")
+    assert manifest.status_code == 200
+    m_data = manifest.json()
+    assert m_data["audience"] == "host"
+    assert m_data["quick_fp"] == FP
+    assert set(m_data["tiers"]) == {"proxy_540p", "proxy_360p", "proxy_1080p_local"}
+    assert len(m_data["sprites"]) == 1
+    assert len(m_data["stills"]) == 1
+    assert m_data["stills"][0]["asset_key"] == "stills/still_0000004000.jpg"
+    assert str(tmp_path) not in manifest.text
+
+    after_storage = client.get("/api/video/storage", params={"path": str(proj_path)})
+    assert after_storage.status_code == 200
+    s1 = after_storage.json()
+    assert s1["visible"] is True
+    assert s1["entry_count"] == 1
+    assert s1["proxies_540p_bytes"] == 3000
+    assert s1["proxies_360p_bytes"] == 3000
+    assert s1["proxies_1080p_bytes"] == 3000
+    assert s1["sprites_bytes"] == 1000
+    assert s1["stills_bytes"] == 1000
+    assert s1["pinned_bytes"] == s1["total_used_bytes"]
+    assert s1["reclaimable_bytes"] == 0
+
+    pinned_evict = client.post(
+        "/api/video/storage/evict",
+        json={"target_bytes": 0, "active_quick_fps": [FP]},
+    )
+    assert pinned_evict.status_code == 200
+    assert pinned_evict.json()["evicted_quick_fps"] == []
+    assert pinned_evict.json()["skipped_active_quick_fps"] == [FP]
+
+    evict = client.post("/api/video/storage/evict", json={"target_bytes": 0})
+    assert evict.status_code == 200
+    e_data = evict.json()
+    assert e_data["evicted_quick_fps"] == [FP]
+    assert e_data["bytes_freed"] == s1["total_used_bytes"]
+    assert e_data["bytes_after"] == 0
+
+
+def test_default_service_instantiation_and_path_pinning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    proj_path = _save_video_project(tmp_path / "ep_a")
+    other_path = _save_video_project(tmp_path / "ep_b")
+    client, _ = _make_client(tmp_path, served_project=proj_path, inject_service=False)
+
+    ok = client.get("/api/video/storage")
+    assert ok.status_code == 200
+    assert ok.json()["visible"] is True
+
+    forbidden = client.get("/api/video/storage", params={"path": str(other_path)})
+    assert forbidden.status_code == 403
+    assert forbidden.headers["X-Sharecut-Error-Code"] == "project_path_not_allowed"
+
+
+# --- error mapping, path scrubbing, and hostile inputs -----------------------------------------
+
+
+def test_camera_missing_bad_metadata_still_failure_and_path_scrubbing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    proj_path = _save_video_project(tmp_path / "ep_err", include_bad_meta=True)
+    client, app = _make_client(tmp_path, served_project=proj_path, runner=_FailingRunner())
+
+    missing = client.get("/api/video/manifest/unknown12345")
+    assert missing.status_code == 404
+    assert missing.headers["X-Sharecut-Error-Code"] == "camera_media_missing"
+
+    bad_key = client.get("/api/video/manifest/short")
+    assert bad_key.status_code == 400
+    assert bad_key.headers["X-Sharecut-Error-Code"] == "invalid_video_cache_key"
+
+    bad_meta = client.get("/api/video/manifest/nometa123456")
+    assert bad_meta.status_code == 409
+    assert bad_meta.headers["X-Sharecut-Error-Code"] == "video_metadata_missing"
+
+    still_fail = client.get(f"/api/video/still/{FP}", params={"source_sec": 1.0})
+    assert still_fail.status_code == 500
+    assert still_fail.headers["X-Sharecut-Error-Code"] == "video_still_failed"
+    assert str(tmp_path) not in still_fail.text
+
+    for bad_sec in (-1.0, float("nan"), float("inf")):
+        bad_q = client.get(f"/api/video/still/{FP}", params={"source_sec": str(bad_sec)})
+        assert bad_q.status_code == 400
+        assert bad_q.headers["X-Sharecut-Error-Code"] == "invalid_arguments"
+
+    # Error detail containing a host path must be scrubbed.
+    def _leaking_inspect(*_args: Any, **_kwargs: Any) -> Any:
+        raise CodedValueError(f"failed at {tmp_path}/secret/dir", code="invalid_arguments")
+
+    monkeypatch.setattr(
+        app.state.video_proxy_service, "inspect_video_cache_storage", _leaking_inspect
+    )
+    scrubbed = client.get("/api/video/storage")
+    assert scrubbed.status_code == 400
+    assert scrubbed.json()["detail"] == "Request failed"
+    assert str(tmp_path) not in scrubbed.text
+
+
+def test_evict_scrubs_host_path_from_unsafe_cache_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    proj_path = _save_video_project(tmp_path / "ep_sym")
+    client, _ = _make_client(tmp_path, served_project=proj_path)
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    artifacts = proj_path.parent / "artifacts"
+    artifacts.mkdir(parents=True, exist_ok=True)
+    (artifacts / "video").symlink_to(outside)
+
+    resp = client.post("/api/video/storage/evict", json={"target_bytes": 0})
+    assert resp.status_code == 200
+    assert resp.json()["skipped_unsafe_entries"] == ["unsafe_cache_root"]
+    assert str(tmp_path) not in resp.text
+
+
+@pytest.mark.parametrize(
+    ("url", "payload"),
+    [
+        ("/api/video/storage/evict", {"target_bytes": -1}),
+        ("/api/video/storage/evict", {"target_bytes": True}),
+        ("/api/video/storage/evict", {"target_bytes": 1.5}),
+        ("/api/video/storage/evict", {"target_bytes": "10"}),
+        ("/api/video/storage/evict", {"active_quick_fps": FP}),
+        ("/api/video/storage/evict", {"active_quick_fps": [123]}),
+        (f"/api/video/proxies/{FP}/build", {"playhead_sec": -1.0}),
+        (f"/api/video/proxies/{FP}/build", {"playhead_sec": True}),
+        (f"/api/video/proxies/{FP}/build", {"include_1080p": "true"}),
+        (f"/api/video/proxies/{FP}/build", {"max_jobs": -1}),
+        (f"/api/video/proxies/{FP}/build", {"max_jobs": True}),
+    ],
+)
+def test_hostile_request_payloads_rejected_422(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, url: str, payload: dict[str, Any]
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    proj_path = _save_video_project(tmp_path / "ep_422")
+    client, _ = _make_client(tmp_path, served_project=proj_path)
+
+    resp = client.post(
+        url, content=json.dumps(payload), headers={"Content-Type": "application/json"}
+    )
+    assert resp.status_code == 422
+    assert resp.headers["X-Sharecut-Error-Code"] == "invalid_request"
+
+
+def test_evict_rejects_invalid_quick_fp_item_in_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    proj_path = _save_video_project(tmp_path / "ep_badfp")
+    client, _ = _make_client(tmp_path, served_project=proj_path)
+
+    resp = client.post("/api/video/storage/evict", json={"active_quick_fps": ["../escape"]})
+    assert resp.status_code == 400
+    assert resp.headers["X-Sharecut-Error-Code"] == "invalid_video_cache_key"
+
+
+# --- host-only middleware & authz gates --------------------------------------------------------
+
+
+def test_host_origin_binding_and_host_gate_enforce_host_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    proj_path = _save_video_project(tmp_path / "ep_auth")
+    client, _ = _make_client(tmp_path, served_project=proj_path)
+
+    evil_origin = client.get("/api/video/storage", headers={"Origin": "https://evil.example"})
+    assert evil_origin.status_code == 403
+
+    evil_host = client.get("/api/video/storage", headers={"Host": "evil.example"})
+    assert evil_host.status_code == 400
+
+    relayed = client.get("/api/video/storage", headers={"X-Sharecut-Relayed": "1"})
+    assert relayed.status_code == 403
+    assert relayed.headers["X-Sharecut-Error-Code"] == "authz_denied"
+
+    monkeypatch.setenv("PODCAST_SESSION_AUTHZ", "strict")
+    monkeypatch.setenv("PODCAST_SESSION_TOKEN", "host-secret-token")
+    remote_client = TestClient(client.app, client=("203.0.113.10", 50000))
+    no_token = remote_client.get("/api/video/storage")
+    assert no_token.status_code == 403
+    assert no_token.headers["X-Sharecut-Error-Code"] == "authz_denied"
+
+    wrong_token = remote_client.get(
+        "/api/video/storage", headers={"X-Podcast-Token": "guest-share-token"}
+    )
+    assert wrong_token.status_code == 403
+    assert wrong_token.headers["X-Sharecut-Error-Code"] == "authz_denied"
+
+    with_token = remote_client.get(
+        "/api/video/storage", headers={"X-Podcast-Token": "host-secret-token"}
+    )
+    assert with_token.status_code == 200
+    assert with_token.json()["visible"] is True

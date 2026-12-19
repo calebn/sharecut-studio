@@ -63,6 +63,7 @@ from podcast_mcp.engines.video_proxy_plan import (
     validate_relative_asset_key,
 )
 from podcast_mcp.engines.video_reframe import PixelCrop
+from podcast_mcp.models.episode import EpisodeProject
 from podcast_mcp.util import process
 from podcast_mcp.util.atomic_file import publish_completed_file
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
@@ -73,6 +74,7 @@ JobStatus = Literal["built", "cached", "failed"]
 Runner = Callable[[Sequence[str]], None]
 
 MAX_SOURCE_DURATION_SEC = 48 * 3600.0
+MIN_SOURCE_FPS = 1.0 / 1001.0
 MAX_SOURCE_FPS = 240.0
 MAX_SOURCE_DIMENSION = 32_768
 _RUN_TIMEOUT_SEC = 900.0
@@ -89,15 +91,17 @@ def _invalid(message: str) -> CodedValueError:
     return CodedValueError(message, code="invalid_arguments")
 
 
-def _positive(value: float, name: str, maximum: float) -> float:
+def _positive(value: float, name: str, maximum: float, *, minimum: float = 0.0) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise _invalid(f"{name} must be a finite number")
     try:
         out = float(value)
     except OverflowError:
         raise _invalid(f"{name} is out of range") from None
-    if not math.isfinite(out) or out <= 0.0 or out > maximum:
-        raise _invalid(f"{name} must be finite, > 0 and <= {maximum:g}")
+    too_small = out < minimum if minimum > 0.0 else out <= 0.0
+    if not math.isfinite(out) or too_small or out > maximum:
+        bound = f">= {minimum:g}" if minimum > 0.0 else "> 0"
+        raise _invalid(f"{name} must be finite, {bound} and <= {maximum:g}")
     return out
 
 
@@ -105,10 +109,22 @@ def _dimension(value: int, name: str) -> int:
     if (
         isinstance(value, bool)
         or not isinstance(value, int)
-        or not 2 <= value <= (MAX_SOURCE_DIMENSION)
+        or not 2 <= value <= MAX_SOURCE_DIMENSION
     ):
         raise _invalid(f"{name} must be an integer in [2, {MAX_SOURCE_DIMENSION}]")
     return value
+
+
+def _plain_path(raw: object) -> Path:
+    text = str(raw) if isinstance(raw, (str, Path)) else ""
+    if (
+        not text.strip()
+        or _CONTROL_RE.search(text)
+        or text.lstrip().startswith("-")
+        or ".." in Path(text).parts
+    ):
+        raise _invalid("source_path must be a plain file path")
+    return Path(text)
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,24 +140,16 @@ class CameraVideoSource:
 
     def __post_init__(self) -> None:
         validate_quick_fp(self.quick_fp)
-        raw = self.source_path
-        text = str(raw) if isinstance(raw, (str, Path)) else ""
-        if (
-            not text.strip()
-            or _CONTROL_RE.search(text)
-            or text.startswith("-")
-            or ".." in Path(text).parts
-        ):
-            raise _invalid("source_path must be a plain file path")
-        object.__setattr__(self, "source_path", Path(text))
-        object.__setattr__(
+        set_attr = object.__setattr__
+        set_attr(self, "source_path", _plain_path(self.source_path))
+        set_attr(
             self,
             "duration_sec",
             _positive(self.duration_sec, "duration_sec", MAX_SOURCE_DURATION_SEC),
         )
-        object.__setattr__(self, "width", _dimension(self.width, "width"))
-        object.__setattr__(self, "height", _dimension(self.height, "height"))
-        object.__setattr__(self, "fps", _positive(self.fps, "fps", MAX_SOURCE_FPS))
+        set_attr(self, "width", _dimension(self.width, "width"))
+        set_attr(self, "height", _dimension(self.height, "height"))
+        set_attr(self, "fps", _positive(self.fps, "fps", MAX_SOURCE_FPS, minimum=MIN_SOURCE_FPS))
 
 
 @dataclass(frozen=True, slots=True)
@@ -302,6 +310,72 @@ def _default_runner(argv: Sequence[str]) -> None:
     process.run(argv, check=True, capture_output=True, timeout=_RUN_TIMEOUT_SEC)
 
 
+def _require_source(source: CameraVideoSource) -> str:
+    if not isinstance(source, CameraVideoSource):
+        raise _invalid("source must be a CameraVideoSource")
+    return validate_quick_fp(source.quick_fp)
+
+
+def _validate_active_quick_fps(active_quick_fps: Iterable[str]) -> tuple[str, ...]:
+    if isinstance(active_quick_fps, (str, bytes, bytearray)) or not isinstance(
+        active_quick_fps, Iterable
+    ):
+        raise _invalid("active_quick_fps must be an iterable of quick_fp strings")
+    return tuple(validate_quick_fp(fp) for fp in active_quick_fps)
+
+
+def _validate_target_bytes(target_bytes: int | None) -> int | None:
+    if target_bytes is not None and (
+        isinstance(target_bytes, bool) or not isinstance(target_bytes, int) or target_bytes < 0
+    ):
+        raise _invalid("target_bytes must be a non-negative integer")
+    return target_bytes
+
+
+def project_has_cameras(project: EpisodeProject) -> bool:
+    """Return whether *project* has any registered cameras on its timeline."""
+    return bool(project.timeline.cameras)
+
+
+def project_camera_quick_fps(project: EpisodeProject) -> tuple[str, ...]:
+    """Return unique valid ``quick_fp`` keys for camera media referenced by *project*."""
+    ids = {media.source_id for cam in project.timeline.cameras for media in cam.media}
+    fps: list[str] = []
+    for src in project.sources:
+        raw = src.storage.quick_fp if src.id in ids and src.storage is not None else None
+        if raw:
+            try:
+                fps.append(validate_quick_fp(raw))
+            except CodedValueError:
+                continue
+    return tuple(dict.fromkeys(fps))
+
+
+def resolve_project_camera_source(
+    project: EpisodeProject, workspace: Path, quick_fp: str
+) -> CameraVideoSource:
+    """Resolve one camera-referenced ``SourceRecording`` in *project* into a ``CameraVideoSource``."""
+    fp = validate_quick_fp(quick_fp)
+    if not project.timeline.cameras:
+        raise CodedValueError("This project has no video.", code="no_video")
+    ids = {media.source_id for cam in project.timeline.cameras for media in cam.media}
+    src = next(
+        (s for s in project.sources if s.id in ids and s.storage and s.storage.quick_fp == fp),
+        None,
+    )
+    if src is None:
+        raise CodedValueError("Camera media missing from project.", code="camera_media_missing")
+    v = src.video
+    duration = (src.duration_sec if src.duration_sec is not None else v.duration_sec) if v else 0.0
+    if v is None or duration <= 0.0:
+        raise CodedValueError(
+            "Camera video metadata is unavailable.", code="video_metadata_missing"
+        )
+    raw_path = _plain_path(src.path)
+    media_path = raw_path if raw_path.is_absolute() else workspace / raw_path
+    return CameraVideoSource(fp, media_path, duration, v.width, v.height, v.fps_num / v.fps_den)
+
+
 def _still_filename(plan: FullResStillPlan, crop: PixelCrop | None) -> str:
     base = f"still_{plan.pts_ms:010d}"
     if crop is None:
@@ -438,12 +512,12 @@ class VideoProxyService:
         max_jobs: int | None = None,
     ) -> ProxyBuildResult:
         """Build sprites, then base proxies outward from the playhead, then optional 1080p."""
+        fp = _require_source(source)
         if max_jobs is not None and (
             isinstance(max_jobs, bool) or not isinstance(max_jobs, int) or max_jobs < 0
         ):
             raise _invalid("max_jobs must be a non-negative integer")
         loc = self.cache_location()
-        fp = source.quick_fp
         outcomes: list[ProxyJobOutcome] = []
         cancelled = False
         with _entry_lock(loc.cache_root, fp):
@@ -496,11 +570,11 @@ class VideoProxyService:
         self, source: CameraVideoSource, at_sec: float, *, crop: PixelCrop | None = None
     ) -> StillExtractResult:
         """Extract (or re-use) the frame-aligned full-resolution still at *at_sec*."""
+        fp = _require_source(source)
         if crop is not None and not isinstance(crop, PixelCrop):
             raise _invalid("crop must be a PixelCrop or None")
         plan = self._plan_still(source, at_sec)
         loc = self.cache_location()
-        fp = source.quick_fp
         name = _still_filename(plan, crop)
         with _entry_lock(loc.cache_root, fp):
             ensure_cache_entry(loc.cache_root, fp, workspace_root=loc.workspace_root)
@@ -532,8 +606,9 @@ class VideoProxyService:
         self, source: CameraVideoSource, audience: ManifestAudience
     ) -> VideoManifest:
         """Hash the published assets into an audience-scoped manifest (never lists 1080p to guests)."""
+        fp = _require_source(source)
         loc = self.cache_location()
-        fp, duration = source.quick_fp, source.duration_sec
+        duration = source.duration_sec
         tiers: dict[ProxyTier, tuple[ManifestSegment, ...]] = {}
         for spec in PROXY_TIER_SPECS.values():
             if spec.local_only and audience != "host":
@@ -575,8 +650,8 @@ class VideoProxyService:
         loc = self.cache_location()
         result = evict_lru(
             loc.cache_root,
-            target_bytes=target_bytes,
-            active_quick_fps=active_quick_fps,
+            target_bytes=_validate_target_bytes(target_bytes),
+            active_quick_fps=_validate_active_quick_fps(active_quick_fps),
             disk_usage=self._disk_usage,
             workspace_root=loc.workspace_root,
         )
@@ -595,9 +670,11 @@ class VideoProxyService:
     ) -> VideoProxyStorageStatus:
         """Report per-bucket usage, the budget and what an eviction could reclaim."""
         summary = inspect_cache_storage(
-            self.cache_location(), active_quick_fps=active_quick_fps, disk_usage=self._disk_usage
+            self.cache_location(),
+            active_quick_fps=_validate_active_quick_fps(active_quick_fps),
+            disk_usage=self._disk_usage,
         )
-        buckets = summary.buckets
+        b = summary.buckets
         return VideoProxyStorageStatus(
             summary.cache_root,
             summary.redirected_for_cloud_sync,
@@ -610,10 +687,10 @@ class VideoProxyService:
             summary.pinned_bytes,
             summary.over_budget,
             summary.entry_count,
-            buckets.proxies_540p_bytes,
-            buckets.proxies_360p_bytes,
-            buckets.proxies_1080p_bytes,
-            buckets.sprites_bytes,
-            buckets.stills_bytes,
-            buckets.other_bytes,
+            b.proxies_540p_bytes,
+            b.proxies_360p_bytes,
+            b.proxies_1080p_bytes,
+            b.sprites_bytes,
+            b.stills_bytes,
+            b.other_bytes,
         )
