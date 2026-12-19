@@ -521,18 +521,15 @@ def _existing_rules(ctx: TranscriptContext) -> list[ExistingRule]:
     return [*hand, *learned]
 
 
-def _clash(
-    key: str, replace: str, ctx: TranscriptContext
-) -> tuple[GlossarySkipReason, ExistingRule] | None:
+def _clash(key: str, replace: str, ctx: TranscriptContext) -> ExistingRule | None:
     replace_key = replacement_match_key(replace)
     chained: ExistingRule | None = None
     for rule in _existing_rules(ctx):
-        rule_key = replacement_match_key(rule.match)
-        if rule_key == key:
-            return ("already" if rule.replace.strip() == replace else "conflict"), rule
+        if replacement_match_key(rule.match) == key:
+            return rule
         if chained is None and clashes(key, replace_key, rule):
             chained = rule
-    return ("conflict", chained) if chained is not None else None
+    return chained
 
 
 def _same_pair(key: str, replace: str, ctx: TranscriptContext) -> ExistingRule | None:
@@ -604,7 +601,7 @@ def judge(
         return verdict("preserved")
     clash = _clash(key, replace, ctx)
     if clash is not None:
-        return verdict(clash[0], clash[1])
+        return verdict("conflict", clash)
     if len(ctx.learned_replacements) >= LEARNED_LIST_LIMIT:
         return verdict("list_full")
     return verdict(None)
