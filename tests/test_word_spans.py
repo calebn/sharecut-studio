@@ -64,7 +64,7 @@ def test_backchannel_over_silence_is_trimmed_onto_its_voice_at_the_end() -> None
 
     assert trim_implausible_words(words, audio, CAPS) == (1, 0)
 
-    assert _spans(words) == [("hair.", 1.0, 1.4), ("-huh.", 7.59, 8.01)]
+    assert _spans(words) == [("hair.", 1.0, 1.4), ("-huh.", 7.58, 8.02)]
     assert words[1].trimmed_from == (2.0, 8.0)
     assert words[0].trimmed_from is None
 
@@ -94,7 +94,7 @@ def test_voice_nearest_the_end_wins_and_earlier_runs_join_only_inside_the_cap() 
 
     trim_implausible_words(words, audio, CAPS)
 
-    assert _spans(words) == [("Uh", 6.59, 7.31)]
+    assert _spans(words) == [("Uh", 6.58, 7.32)]
 
 
 def test_ordinary_word_and_held_word_under_the_cap_are_untouched() -> None:
@@ -120,7 +120,7 @@ def test_voice_just_past_the_span_end_is_where_the_token_lands() -> None:
 
     assert trim_implausible_words(words, audio, CAPS) == (1, 0)
 
-    assert _spans(words) == [("-huh.", 8.03, 8.3), ("Big", 13.0, 13.4)]
+    assert _spans(words) == [("-huh.", 8.02, 8.3), ("Big", 13.0, 13.4)]
 
 
 def test_voice_past_the_span_end_that_the_next_word_starts_on_stays_with_it() -> None:
@@ -132,7 +132,7 @@ def test_voice_past_the_span_end_that_the_next_word_starts_on_stays_with_it() ->
 
     trim_implausible_words(words, audio, CAPS)
 
-    assert _spans(words) == [("Uh", 7.59, 7.81), ("-huh.", 8.04, 8.7)]
+    assert _spans(words) == [("Uh", 7.58, 7.82), ("-huh.", 8.04, 8.7)]
 
 
 def test_token_holding_more_voice_than_its_cap_is_untouched_and_marked_overlong() -> None:
@@ -180,7 +180,7 @@ def test_second_pass_changes_nothing() -> None:
         None,
         (23.6, 25.0),
     ]
-    assert _spans(words)[-1] == ("Uh", 25.03, 25.3)
+    assert _spans(words)[-1] == ("Uh", 25.02, 25.3)
 
 
 def _write_wav(path: Path, samples: np.ndarray) -> None:
@@ -221,7 +221,7 @@ def test_project_pass_trims_each_dialogue_transcript_from_its_recording(
     words = project.transcripts[0].words
     if readable:
         assert counts == {"Track lana": (1, 0)}
-        assert _spans(words) == [("-huh.", 7.59, 8.01)]
+        assert _spans(words) == [("-huh.", 7.58, 8.02)]
     else:
         assert counts == {}
         assert _spans(words) == [("-huh.", 2.0, 8.0)]

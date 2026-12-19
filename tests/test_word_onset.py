@@ -161,7 +161,7 @@ def test_no_onset_before_the_planned_end():
     [
         # The voice runs 80 ms past the word end: it ends with its last audible frame,
         # as a voiced run does (lab "So" at 230.78 voices until 230.98).
-        (1.08, 1.09),
+        (1.08, 1.099),
         # A voice that stops at the word end reports the word end.
         (1.0, 1.0),
     ],
@@ -176,14 +176,14 @@ def test_voice_end_is_none_when_the_voice_runs_through_the_ceiling():
     cache = _cache((0.6, _voice(round(0.8 * RATE))))
 
     assert voice_end(cache, 1.0, 1.3) is None
-    assert voice_end(cache, 1.0, 1.5) == pytest.approx(1.41, abs=1e-6)
+    assert voice_end(cache, 1.0, 1.5) == pytest.approx(1.419, abs=1e-6)
 
 
 def test_voice_onset_walks_back_to_the_last_quiet_frame():
     # The next word voices 110 ms before its word start.
     cache = _cache((1.49, _voice(round(0.4 * RATE))))
 
-    assert voice_onset(cache, 1.6, 1.0) == pytest.approx(1.48, abs=1e-6)
+    assert voice_onset(cache, 1.6, 1.0) == pytest.approx(1.471, abs=1e-6)
     assert voice_onset(cache, 1.6, 1.55) is None
 
 
@@ -264,9 +264,9 @@ def test_voice_edges_are_the_same_at_every_recording_level(gain_db):
     # "So" voices on past its word time until its decay is 27 dB under the speech;
     # the "uh" voices from the dip.
     assert so_end == pytest.approx(0.6 + 27 / 220, abs=0.02)
-    assert uh_onset == pytest.approx(1.70, abs=0.011)
-    assert voice_end(scaled, 0.5, 1.4) == pytest.approx(so_end, abs=0.011)
-    assert voice_onset(scaled, 1.95, 1.45) == pytest.approx(uh_onset, abs=0.011)
+    assert uh_onset == pytest.approx(1.682, abs=0.002)
+    assert voice_end(scaled, 0.5, 1.4) == pytest.approx(so_end, abs=0.002)
+    assert voice_onset(scaled, 1.95, 1.45) == pytest.approx(uh_onset, abs=0.002)
 
 
 @pytest.mark.parametrize(
@@ -274,9 +274,9 @@ def test_voice_edges_are_the_same_at_every_recording_level(gain_db):
     [
         # A dip 1 dB over the -47 dBFS floor is still the valley between the "ss" and
         # the "uh", 18 and 26 dB under them (lab 706.00: 19 and 28 dB).
-        (-28.0, -46.0, 1.70),
+        (-28.0, -46.0, 1.68),
         # So is a dip under the floor.
-        (-28.0, -50.0, 1.70),
+        (-28.0, -50.0, 1.695),
         # A valley 7 dB over the floor is not where a voice ends, deep as it is: walks
         # would stop at stop closures inside words. The "uh" runs on from "digress.".
         (-22.0, -40.0, None),
@@ -289,7 +289,7 @@ def test_a_valley_near_the_floor_ends_a_voice(ss_db, dip_db, onset):
 
     assert cache.profile.voice_floor_db == pytest.approx(-47.0, abs=0.5)
     found = voice_onset(cache, 1.95, 1.45)
-    assert found == (None if onset is None else pytest.approx(onset, abs=0.011))
+    assert found == (None if onset is None else pytest.approx(onset, abs=0.002))
 
 
 @pytest.mark.parametrize(
@@ -486,3 +486,73 @@ def test_the_next_kept_word_starts_at_or_after_the_end_and_is_not_suppressed():
     hidden = _words(("hidden", 1.0, 1.25, True), ("kept", 1.5, 1.75, False))
 
     assert next_kept_word(hidden, 0.0).text == "kept"
+
+
+def _filler_then_word(gap: float, *, burst: bool) -> tuple[TrackAudioCache, float]:
+    """A filler at -20 dB that ends at 1.3 with a 60 ms tail falling 30 dB, then a word
+    ``gap`` seconds after the tail's end: a plosive burst into voice, or voice alone."""
+    tail_end = 1.36
+    word = tail_end + gap
+    segments = [_voice_envelope((1.0, -20.0), (1.3, -20.0), (tail_end, -50.0))]
+    if burst:
+        segments.append((word - 0.01, _burst(-28.0)))
+    segments.append(_voice_envelope((word, -24.0), (word + 0.2, -22.0)))
+    return _cache(*segments), word
+
+
+@pytest.mark.parametrize("burst", [False, True])
+@pytest.mark.parametrize("gap", [0.02, 0.05, 0.1, 0.2])
+def test_a_word_right_after_a_fillers_tail_is_still_an_onset(gap, burst):
+    cache, word = _filler_then_word(gap, burst=burst)
+    onset = next_onset(cache, 1.3, word + 0.1)
+    assert onset is not None
+    assert word - 0.04 <= onset.sec <= word + 0.01
+    assert onset.kind is (OnsetKind.BURST if burst else onset.kind)
+
+
+def test_a_click_in_the_fillers_own_falling_tail_is_not_an_onset():
+    cache = _cache(
+        _voice_envelope((1.0, -20.0), (1.3, -20.0), (1.36, -45.0)),
+        (1.29, _burst(-42.0)),
+    )
+    assert next_onset(cache, 1.34, 1.6) is None
+
+
+def test_a_gradual_onset_below_a_valleys_fade_in_cap_moves_the_edge_and_leaves_the_cap():
+    from dataclasses import replace
+
+    from podcast_mcp.config.defaults import load_defaults
+    from podcast_mcp.edits.tighten.candidate import _CutCandidate
+    from podcast_mcp.edits.tighten.plan import _CutPlan, _shrink_to_next_onset
+
+    cache = _cache(
+        (1.0, _voice(round(0.3 * RATE))),
+        (1.42, _ramp(round(0.1 * RATE), from_db=-90.0, to_db=-50.0)),
+        (1.52, _ramp(4000, from_db=-50.0, to_db=-35.0)),
+    )
+    candidate = _CutCandidate(
+        track_id="host", start=1.0, end=1.4, reason="filler:acoustic", cut_kind="filler"
+    )
+    plan = replace(
+        _CutPlan.for_cut(1.0, 1.5, mute=True, pad=None, reason="filler:fixture"), next_burst=1.52
+    )
+
+    shrunk = _shrink_to_next_onset(plan, candidate, audio_cache=cache, defaults=load_defaults())
+
+    assert isinstance(shrunk, _CutPlan)
+    assert shrunk.end == pytest.approx(1.46, abs=0.03)
+    assert shrunk.end < plan.end
+    assert shrunk.next_burst == 1.52
+
+
+@pytest.mark.parametrize("gap", [0.0, 0.02, 0.05])
+def test_a_word_louder_than_the_filler_is_an_onset_from_any_filler_end(gap):
+    word = 1.36 + gap
+    cache = _cache(
+        _voice_envelope((1.0, -30.0), (1.3, -30.0), (1.36, -42.0)),
+        _voice_envelope((word, -42.0), (word + 0.015, -22.0), (word + 0.3, -22.0)),
+    )
+    for step in range(12):
+        onset = next_onset(cache, 1.3 + 0.001 * step, word + 0.15)
+        assert onset is not None, step
+        assert word - 0.04 <= onset.sec <= word + 0.02, (step, onset)

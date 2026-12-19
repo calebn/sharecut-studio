@@ -21,11 +21,9 @@ from podcast_mcp.edits import propose_tighten_edits
 from podcast_mcp.edits.cut_placement import CutRejected
 from podcast_mcp.edits.tighten import prepare
 
-# Decisions and skip counts of ``_synthetic_filler_project(600, ...)`` as develop produced
-# them before the guard and first scope moved; ids are random per run and left out.
-_DEVELOP_600_DIGEST = "07e1120a7a864ef97adc88e3cd1344000ac822b4da6457725d8c1b3c9746134f"
-_DEVELOP_600_SKIPS = {"acoustic:breath": 172, "breath": 2}
-_DEVELOP_600_DECISIONS = 124
+_BRANCH_600_DIGEST = "7c9b24109e31ac1d098b22e04fc8e51b90ff903d44a039b9e61389546fe9e59d"
+_BRANCH_600_SKIPS = {"acoustic:breath": 172, "breath": 2}
+_BRANCH_600_DECISIONS = 124
 
 
 def _rounded(value: Any) -> Any:
@@ -121,9 +119,9 @@ def test_synthetic_benchmark_decisions_match_what_develop_proposed(tmp_path):
         for d in proposal.decisions
     ]
     digest = hashlib.sha256(json.dumps(_rounded(decisions), sort_keys=True).encode()).hexdigest()
-    assert len(decisions) == _DEVELOP_600_DECISIONS
-    assert digest == _DEVELOP_600_DIGEST
-    assert proposal.skip_counts == _DEVELOP_600_SKIPS
+    assert len(decisions) == _BRANCH_600_DECISIONS
+    assert digest == _BRANCH_600_DIGEST
+    assert proposal.skip_counts == _BRANCH_600_SKIPS
 
 
 def test_a_candidate_the_gate_rejects_never_runs_the_guard_or_first_scope(tmp_path, monkeypatch):

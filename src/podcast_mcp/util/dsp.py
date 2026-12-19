@@ -85,6 +85,36 @@ def frame_rms_db(
     return out
 
 
+_RMS_CHUNK_FRAMES = 1 << 15
+
+
+def sliding_rms_db(
+    samples: np.ndarray, frame: int, hop: int, *, floor_db: float = DIGITAL_SILENCE_DB
+) -> np.ndarray:
+    """Per-frame RMS dB for ``frame``-sample windows every ``hop`` samples, from one running sum.
+
+    The same frames as :func:`frame_rms_db`, but the cost is linear in ``samples`` however
+    small ``hop`` is, so a window can be read every sample or every millisecond.
+    """
+    if frame <= 0 or hop <= 0 or samples.size < frame:
+        return np.empty(0, dtype=np.float64)
+    count = (samples.size - frame) // hop + 1
+    out = np.empty(count, dtype=np.float64)
+    for first in range(0, count, _RMS_CHUNK_FRAMES):
+        last = min(count, first + _RMS_CHUNK_FRAMES)
+        part = samples[first * hop : (last - 1) * hop + frame]
+        running = np.cumsum(np.square(part, dtype=np.float64))
+        ends = running[frame - 1 :: hop]
+        power = ends.copy()
+        np.subtract(ends[1:], running[hop - 1 :: hop][: ends.size - 1], out=power[1:])
+        rms = np.sqrt(np.maximum(power, 0.0) / frame)
+        level = np.full(rms.shape, floor_db, dtype=np.float64)
+        loud = rms >= DIGITAL_SILENCE_RMS
+        level[loud] = 20.0 * np.log10(rms[loud])
+        out[first:last] = level
+    return out
+
+
 class BandShape(Hashable, Protocol):
     """The gain a zero-phase band applies, and how much white noise it passes."""
 
@@ -193,6 +223,27 @@ def band_filter(samples: np.ndarray, sample_rate: int, band: BandShape) -> np.nd
     spectrum *= _band_gain_curve(size, sample_rate, band)
     filtered = np.fft.irfft(spectrum, n=size)[: samples.size]
     return np.where(samples != 0.0, filtered, 0.0).astype(samples.dtype, copy=False)
+
+
+def band_filters(
+    samples: np.ndarray, sample_rate: int, bands: tuple[BandShape, ...]
+) -> tuple[np.ndarray, ...]:
+    """:func:`band_filter` through each of ``bands``, with the forward FFT done once."""
+    if samples.size < 64:
+        return tuple(samples for _ in bands)
+    size = next_fast_len(samples.size)
+    spectrum = np.fft.rfft(samples, n=size)
+    live = samples != 0.0
+    return tuple(
+        np.where(
+            live,
+            np.fft.irfft(spectrum * _band_gain_curve(size, sample_rate, band), n=size)[
+                : samples.size
+            ],
+            0.0,
+        ).astype(samples.dtype, copy=False)
+        for band in bands
+    )
 
 
 def frame_bands_filtered_db(

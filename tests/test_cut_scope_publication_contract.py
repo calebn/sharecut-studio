@@ -53,7 +53,7 @@ def test_moved_filler_edge_needs_available_assessment_before_publication(
     result, cfg = _filler(tmp_path, monkeypatch, moved=True)
     control = propose_tighten_edits(result.model_copy(deep=True), cfg, replace_existing=False)
     assert [(d.start, d.end, d.scope) for d in control.decisions] == [
-        (pytest.approx(0.78), pytest.approx(1.5), "session")
+        (pytest.approx(0.771), pytest.approx(1.5), "session")
     ]
     before = result.model_dump(mode="json")
     assessed = []
@@ -71,7 +71,7 @@ def test_moved_filler_edge_needs_available_assessment_before_publication(
 
     # The gate rejects on the moved span before the first scope runs, so that scope is never
     # asked about the unmoved (1, 1.5) span of a candidate that was never going to publish.
-    assert assessed == [pytest.approx((0.78, 1.5))]
+    assert assessed == [pytest.approx((0.771, 1.5))]
     assert proposal.skip_counts == {"scope_unavailable": 1}
     assert proposal.decisions == []
     assert result.model_dump(mode="json") == before
@@ -89,7 +89,7 @@ def test_a_peer_speaking_over_the_moved_edge_keeps_a_session_ripple_for_review(
     proposal = propose_tighten_edits(result, cfg, replace_existing=False)
 
     (decision,) = proposal.decisions
-    assert (decision.start, decision.end) == (pytest.approx(0.78), pytest.approx(1.5))
+    assert (decision.start, decision.end) == (pytest.approx(0.771), pytest.approx(1.5))
     assert (decision.scope, decision.review_required) == ("session", True)
     assert "other_speaking:guest" in decision.reason
     assert decision.cut_speech is not None
@@ -168,7 +168,7 @@ def test_mute_proposal_stays_publishable_with_a_failing_peer_assessor(
     proposal = propose_tighten_edits(result, cfg, replace_existing=False, edit_mode="mute")
 
     assert [(d.start, d.end, d.type, d.scope) for d in proposal.decisions] == [
-        (pytest.approx(0.78), pytest.approx(1.5), EditDecisionType.MUTE, "track")
+        (pytest.approx(0.771), pytest.approx(1.5), EditDecisionType.MUTE, "track")
     ]
     assert proposal.skip_counts == {}
     assert [d.id for d in result.edit_decisions] == ["kept", proposal.decisions[0].id]

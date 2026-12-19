@@ -257,6 +257,8 @@ def _apply_and_coalesce_cuts(
         )
     this_run = [e for e in working.edit_decisions if e.id in proposed_ids]
     _flag_possible_words(project, cfg, this_run, audio_caches, skip_counts)
+    if session_air is not None:
+        session_air.release()
     return working.edit_decisions, this_run
 
 

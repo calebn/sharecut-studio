@@ -10,7 +10,7 @@ or tonal HVAC drone is never scored voiced.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -280,6 +280,37 @@ def _iter_probe_frames(
     return np.lib.stride_tricks.sliding_window_view(samples, frame)[::hop]
 
 
+def _yin_pairs(
+    frames: np.ndarray,
+    sr: int,
+    *,
+    fmin: float,
+    fmax: float,
+    threshold: float,
+    interior: bool,
+    min_rms: float,
+    reject_hum: bool,
+) -> Iterator[tuple[float, float]]:
+    rms_gate = max(0.0, float(min_rms))
+    for row in frames:
+        if rms_gate > 0.0 and linear_rms(row) < rms_gate:
+            yield (0.0, 0.0)
+            continue
+        res = yin_frame(
+            row,
+            sr,
+            fmin=fmin,
+            fmax=fmax,
+            threshold=threshold,
+            reject_hum=reject_hum,
+            interior=interior,
+        )
+        if res.voiced and res.f0_hz is not None:
+            yield (res.confidence, res.f0_hz)
+        else:
+            yield (0.0, 0.0)
+
+
 def yin_pitch_probes(
     samples: np.ndarray,
     sr: int,
@@ -298,28 +329,51 @@ def yin_pitch_probes(
     Silent, sub-``min_rms``, unvoiced, or mains-hum frames emit ``(0.0, 0.0)``.
     """
     frames = _iter_probe_frames(samples, sr, probe_sec, hop_sec)
-    if frames.shape[0] == 0:
-        return ()
-    rms_gate = max(0.0, float(min_rms))
-    out: list[tuple[float, float]] = []
-    for row in frames:
-        if rms_gate > 0.0 and linear_rms(row) < rms_gate:
-            out.append((0.0, 0.0))
-            continue
-        res = yin_frame(
-            row,
+    return tuple(
+        _yin_pairs(
+            frames,
             sr,
             fmin=fmin,
             fmax=fmax,
             threshold=threshold,
-            reject_hum=reject_hum,
             interior=interior,
+            min_rms=min_rms,
+            reject_hum=reject_hum,
         )
-        if res.voiced and res.f0_hz is not None:
-            out.append((res.confidence, res.f0_hz))
-        else:
-            out.append((0.0, 0.0))
-    return tuple(out)
+    )
+
+
+def yin_voiced_enough(
+    samples: np.ndarray,
+    sr: int,
+    *,
+    need: int,
+    peak: float,
+    probe_sec: float = DEFAULT_PROBE_SEC,
+    hop_sec: float = DEFAULT_HOP_SEC,
+    fmin: float = F0_MIN_HZ,
+    fmax: float = F0_MAX_HZ,
+    interior: bool = False,
+) -> bool | None:
+    """Whether ``need`` probes reach confidence ``peak``, as counting :func:`yin_voicing_probes`
+    says it, but stopping at the ``need``-th; ``None`` when there are fewer than ``need``
+    probes and too few of them voiced."""
+    frames = _iter_probe_frames(samples, sr, probe_sec, hop_sec)
+    voiced = 0
+    for conf, _f0 in _yin_pairs(
+        frames,
+        sr,
+        fmin=fmin,
+        fmax=fmax,
+        threshold=YIN_THRESHOLD,
+        interior=interior,
+        min_rms=DIGITAL_SILENCE_RMS,
+        reject_hum=True,
+    ):
+        voiced += conf >= peak
+        if voiced >= need:
+            return True
+    return False if frames.shape[0] >= need else None
 
 
 def yin_voicing_probes(

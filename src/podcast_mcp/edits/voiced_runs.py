@@ -2,10 +2,11 @@
 
 Tighten proposals need one measurement in two places (#815, #818): does a cut edge
 sit inside the voice of a word that stays, and does a pause span hold speech the
-transcript missed. Both read the same runs: 20 ms level frames every 10 ms at or
+transcript missed. Both read the same runs: 20 ms level frames every millisecond at or
 above a floor, bridged across dips shorter than a stop closure, kept
 only when enough frames carry a clear speech-pitch autocorrelation peak (so breaths,
-clicks and room tone never form a run).
+clicks and room tone never form a run). The frames start on the query's own anchor,
+not on file time 0, so a run's bounds do not move when the file starts later (#1449).
 
 ``edits.join_speech`` measures the same phenomenon at existing clip splices with a
 floor relative to the window's loud frames. Proposal spans can be many seconds of
@@ -15,31 +16,26 @@ voice floor (``LevelProfile.voice_floor_db``).
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 
 import numpy as np
 
 from podcast_mcp.engines.pcm_cache import TrackRmsCache
-from podcast_mcp.util.dsp import (
-    bool_runs,
-    bridge_short_dips,
-    frame_rms_db,
-    valley_basins,
-)
+from podcast_mcp.util.dsp import bool_runs, bridge_short_dips, valley_basins
 from podcast_mcp.util.voicing import (
     DEFAULT_PROBE_SEC,
     F0_MAX_HZ,
     F0_MIN_HZ,
     yin_pitch_probes,
-    yin_voicing_probes,
+    yin_voiced_enough,
 )
 
 VoicedRun = tuple[float, float]
-"""Half-open ``(start, end)`` in source seconds, quantized to the 10 ms frame grid."""
+"""Half-open ``(start, end)`` in source seconds, quantized to the level hop (:data:`LEVEL_HOP_SEC`)."""
 
 FRAME_SEC = 0.02
 HOP_SEC = 0.01
+LEVEL_HOP_SEC = 0.001
 PROBE_SEC = DEFAULT_PROBE_SEC
 _BRIDGE_SEC = 0.03
 _F0_MIN_HZ = F0_MIN_HZ
@@ -76,23 +72,21 @@ def audible_runs(
     :func:`~podcast_mcp.util.dsp.valley_basins`): the sound before it and the sound
     after it are two runs (#1358).
 
-    Frames start on the absolute 10 ms grid, so a run's bounds depend only on the
-    audio, not on the window the caller asked for. A run edge is exact to one frame:
-    the level surely holds over ``(run.start + FRAME_SEC, run.end - FRAME_SEC)`` and
-    surely drops outside ``[run.start, run.end]``. Dips shorter than a stop closure
+    Frames start every :data:`LEVEL_HOP_SEC` from ``start``, so a run's bounds are the
+    same sound's wherever the file starts. A run edge is exact to one hop of the frame
+    start: the level surely holds over ``(run.start + FRAME_SEC, run.end - FRAME_SEC)``
+    and surely drops outside ``[run.start, run.end]``. Dips shorter than a stop closure
     do not end a run.
     """
-    sr = int(audio.sample_rate)
-    frame = max(1, round(sr * FRAME_SEC))
-    hop = max(1, round(sr * HOP_SEC))
-    t0 = math.floor(max(0.0, start) / HOP_SEC) * HOP_SEC
-    levels = frame_rms_db(audio.window(t0, end), frame, hop)
-    if levels.size == 0:
+    frames = audio.frame_levels(start, start, end, frame_sec=FRAME_SEC, hop_sec=LEVEL_HOP_SEC)
+    if frames.levels.size == 0:
         return []
-    active = bridge_short_dips(levels >= floor_db, max(1, round(_BRIDGE_SEC / HOP_SEC)))
+    active = bridge_short_dips(
+        frames.levels >= floor_db, max(1, round(_BRIDGE_SEC / frames.hop_sec))
+    )
     if split_at_valleys:
-        active &= ~valley_basins(levels, HEARD_APART_DEPTH_DB)
-    return [(t0 + i * hop / sr, t0 + ((j - 1) * hop + frame) / sr) for i, j in bool_runs(active)]
+        active &= ~valley_basins(frames.levels, HEARD_APART_DEPTH_DB)
+    return [(frames.time(i), frames.time(j - 1) + FRAME_SEC) for i, j in bool_runs(active)]
 
 
 def carries_quiet_speech_pitch(
@@ -137,18 +131,17 @@ def carries_speech_pitch(
     interior CMNDF minimum (see :func:`~podcast_mcp.util.voicing.yin_frame`), so low-frequency
     room noise is not taken for a voice.
     """
-    probes = yin_voicing_probes(
+    return yin_voiced_enough(
         samples,
         sample_rate,
+        need=_MIN_VOICED_FRAMES,
+        peak=VOICED_PEAK,
         probe_sec=PROBE_SEC,
         hop_sec=HOP_SEC,
         fmin=_F0_MIN_HZ,
         fmax=_F0_MAX_HZ,
         interior=interior,
     )
-    if sum(1 for conf in probes if conf >= VOICED_PEAK) >= _MIN_VOICED_FRAMES:
-        return True
-    return False if len(probes) >= _MIN_VOICED_FRAMES else None
 
 
 def voiced_runs(
@@ -171,8 +164,17 @@ def voiced_runs(
 
 
 def run_straddling(runs: Sequence[VoicedRun], t: float) -> VoicedRun | None:
-    """The run that surely holds voice on both sides of ``t``, if any."""
-    return next((r for r in runs if r[0] + FRAME_SEC < t < r[1] - FRAME_SEC), None)
+    """The run that holds voice on both sides of ``t``, if any.
+
+    A run runs from the start of its first audible frame to the end of its last. The voice
+    that made the first frame audible entered it in its last hop, so it starts about a frame
+    after the run does; the voice that made the last frame audible is in its first hop, so
+    it ends about a frame before the run does. The margins are not the same on both sides:
+    ``t`` must lie a frame after the run's start, which leaves about 1 ms of voice before
+    it, and a frame and a half before the run's end, which leaves about 11 ms of voice
+    after it.
+    """
+    return next((r for r in runs if r[0] + FRAME_SEC < t < r[1] - 1.5 * FRAME_SEC), None)
 
 
 def voiced_sec_inside(runs: Sequence[VoicedRun], start: float, end: float) -> float:
