@@ -10,7 +10,6 @@ from actors import HOST_AGENT, guest_actor
 from podcast_mcp.models import EpisodeProject, Program, load_project, save_project
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document_sync import DocumentSyncService
-from podcast_mcp.services.document_sync import policy as gate_policy
 from podcast_mcp.services.document_sync.commands import DocumentCommand
 from podcast_mcp.services.document_sync.host_submit import (
     submit_host_command_result,
@@ -168,10 +167,7 @@ def test_a_shot_length_change_in_auto_re_directs_around_locked_shots(tmp_path: P
     assert max(s.end - s.start for s in after if s.source == "auto") <= 8.0 + 1e-6
 
 
-def test_a_host_agent_change_waits_for_the_host(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(gate_policy, "HOST_AGENT_GATE_ROW", "host_agent")
+def test_a_host_agent_change_waits_for_the_host(tmp_path: Path) -> None:
     path = _manual(tmp_path)
     before = _program(path).model_dump_json()
     known = {e.id for e in load_project(path).edit_decisions}
