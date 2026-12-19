@@ -46,6 +46,7 @@ from podcast_mcp.services.document_sync.edit_handler_results import (
     StageTextMatchCutResult,
     UpdatePendingEditResult,
 )
+from podcast_mcp.services.document_sync.staged_replies import apply_now, staged_reply
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -303,15 +304,16 @@ def apply_fade_recommendation_list(ws: ProjectWorkspace, p: dict[str, Any]) -> M
 
 def stage_time_range_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> StageCutResult:
     kwargs = {"reason": p["reason"]} if p.get("reason") is not None else {}
-    EditService(ws).cut_time_range(
+    cuts = EditService(ws).cut_time_range(
         str(p["track_id"]),
         float(p["start"]),
         float(p["end"]),
         review_required=p.get("review_required") is not False,
         use_inaudible_opt=p.get("use_inaudible_opt"),
+        apply_now=apply_now(p),
         **kwargs,
     )
-    return {}
+    return staged_reply(ws, cuts)
 
 
 def stage_text_match_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> StageTextMatchCutResult:
@@ -322,31 +324,34 @@ def stage_text_match_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> StageTextMa
         match_all=p.get("match_all") is True,
         review_required=p.get("review_required") is not False,
         use_inaudible_opt=p.get("use_inaudible_opt"),
+        apply_now=apply_now(p),
     )
     if not cuts:
         return {"edits": [], "unchanged": True}
-    return {"edits": [e.model_dump(exclude={"bound_pad"}) for e in cuts]}
+    return {"edits": [e.model_dump(exclude={"bound_pad"}) for e in cuts], **staged_reply(ws, cuts)}
 
 
 def stage_utterance_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> StageCutResult:
-    EditService(ws).cut_utterance(
+    cuts = EditService(ws).cut_utterance(
         int(p["utterance_index"]),
         review_required=p.get("review_required") is not False,
         use_inaudible_opt=p.get("use_inaudible_opt"),
+        apply_now=apply_now(p),
     )
-    return {}
+    return staged_reply(ws, cuts)
 
 
 def stage_words_cut(ws: ProjectWorkspace, p: dict[str, Any]) -> StageCutResult:
-    EditService(ws).cut_words(
+    cuts = EditService(ws).cut_words(
         str(p["track_id"]),
         int(p["start_word_index"]),
         int(p["end_word_index"]),
         source_id=p.get("source_id"),
         review_required=p.get("review_required") is not False,
         use_inaudible_opt=p.get("use_inaudible_opt"),
+        apply_now=apply_now(p),
     )
-    return {}
+    return staged_reply(ws, cuts)
 
 
 def add_effect(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any]:
@@ -565,14 +570,16 @@ def propose_tighten(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any
 
 def apply_edit_plan(ws: ProjectWorkspace, p: dict[str, Any]) -> ApplyEditPlanResult:
     review_required = p.get("review_required") is not False
-    n = EditService(ws).apply_plan(
+    rows = EditService(ws).apply_plan(
         p["edits"],
         review_required=review_required,
         use_inaudible_opt=p["use_inaudible_opt"],
+        leave_held_pending=apply_now(p),
     )
     return {
         "operation": "apply_edit_plan",
-        "entries_added": n,
+        "entries_added": len(rows),
+        **staged_reply(ws, rows),
         "review_required": review_required,
         "use_inaudible_opt": p["use_inaudible_opt"],
     }

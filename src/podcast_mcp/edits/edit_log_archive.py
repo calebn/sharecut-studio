@@ -12,7 +12,7 @@ from podcast_mcp.models import (
     EditDecision,
     EpisodeProject,
 )
-from podcast_mcp.project.history.author import current_history_author
+from podcast_mcp.models.actor import current_history_author
 
 
 def _new_log_id() -> str:

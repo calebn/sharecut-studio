@@ -16,7 +16,7 @@ from podcast_mcp.edits.cut_application import (
 from podcast_mcp.edits.cut_placement import CutScopeHold
 from podcast_mcp.edits.cut_policy import decision_policy
 from podcast_mcp.edits.cut_safety import CutScopeUnavailable, resolve_cut_scope
-from podcast_mcp.edits.edit_author import current_edit_author, current_queued_under
+from podcast_mcp.edits.edit_author import current_authorship, current_queued_under
 from podcast_mcp.edits.edit_reasons import (
     GUEST_SUGGEST_SPLIT_REASON,
     NL_MANUAL_REASON,
@@ -316,8 +316,7 @@ def add_remove_decision(
         replace_gap_sec=replace_gap,
         source_id=source_id if source_aware else None,
         source_timeline_span=placement_witness,
-        author=current_edit_author(),
-        queued_under=current_queued_under(),
+        **current_authorship(),
     )
     require_source_remove(project, decision)
     if guard is not None and guard.blocked:

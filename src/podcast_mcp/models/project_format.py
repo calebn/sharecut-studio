@@ -477,12 +477,15 @@ def serialize_edit_triage(
     record: EditDecision | AppliedEditRecord, handler: SerializerFunctionWrapHandler
 ) -> dict[str, Any]:
     data: dict[str, Any] = handler(record)
-    if record.triage_rationale is None:
-        data.pop("triage_rationale", None)
-    if record.triage_source is None:
-        data.pop("triage_source", None)
-    if getattr(record, "command_proposal", False) is None:
-        data.pop("command_proposal", None)
+    for name in [
+        "triage_rationale",
+        "triage_source",
+        "command_proposal",
+        "queued_under",
+        "applied_by",
+    ]:
+        if getattr(record, name, False) is None:
+            data.pop(name, None)
     return data
 
 

@@ -17,7 +17,14 @@ pytestmark = pytest.mark.usefixtures("mcp_acts_as_host")
 
 episode = _episode_fixture
 
-_REPLY_KEYS = {"operation", "entries_added", "review_required", "use_inaudible_opt"}
+_REPLY_KEYS = {
+    "operation",
+    "entries_added",
+    "status",
+    "edit_ids",
+    "review_required",
+    "use_inaudible_opt",
+}
 _RANGE_ERROR = "end must be greater than start. Pick an end after the start."
 _SCOPE_ERROR = (
     "A selected cut was not applied because the selected audio no longer has one complete, "
@@ -65,12 +72,15 @@ def _untouched(path: Path, before: bytes) -> None:
     assert _status(path)["total"] == 0
 
 
-def test_pending_plan_reply_has_exactly_the_four_keys(episode):
+def test_pending_plan_reply_has_exactly_the_six_keys(episode):
     reply = json.loads(apply_edit_plan_tool(str(episode), [_entry(2, 3)]))
     assert set(reply) == _REPLY_KEYS
+    (pending,) = load_project(episode).edit_decisions
     assert reply == {
         "operation": "apply_edit_plan",
         "entries_added": 1,
+        "status": "pending_host_approval",
+        "edit_ids": [pending.id],
         "review_required": True,
         "use_inaudible_opt": None,
     }
@@ -88,6 +98,8 @@ def test_reply_counts_every_entry_and_echoes_the_flags(episode):
     assert reply == {
         "operation": "apply_edit_plan",
         "entries_added": 2,
+        "status": "pending_host_approval",
+        "edit_ids": [d.id for d in load_project(episode).edit_decisions],
         "review_required": False,
         "use_inaudible_opt": False,
     }

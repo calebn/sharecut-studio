@@ -11,13 +11,8 @@ from podcast_mcp.config.defaults import unsure_word_confidence
 from podcast_mcp.edits import (
     TightenProposal,
     apply_auto_edits,
-    apply_edit_plan,
     approve_edits,
     build_edit_context_json,
-    cut_text_match,
-    cut_time_range,
-    cut_utterance,
-    cut_words,
     edit_impact_report,
     format_edit_impact_markdown,
     format_transcript_timestamps,
@@ -37,7 +32,6 @@ from podcast_mcp.edits.decisions import (
     PendingEditBaseline,
     require_pending_edit_baseline,
 )
-from podcast_mcp.edits.edit_reasons import NL_RANGE_REASON
 from podcast_mcp.edits.envelopes import volume_envelope_baseline
 from podcast_mcp.edits.join_continuity import assess_existing_join
 from podcast_mcp.edits.pending_ops import is_pending_op
@@ -86,12 +80,13 @@ from .boundary import (
 from .edit_restore import applied_edits_with_restore, revert_applied
 from .pending_ops import PendingOpsServiceMixin
 from .render_status import render_status_with_pending
+from .staged_cuts import StagedCutsServiceMixin
 
 log = logging.getLogger(__name__)
 T = TypeVar("T")
 
 
-class EditService(PendingOpsServiceMixin, CutMutatingService):
+class EditService(StagedCutsServiceMixin, PendingOpsServiceMixin, CutMutatingService):
     def _require_refine_clear(self) -> None:
         REFINE_GATE.assert_clear(self.ws.project, defaults=self.ws.effective_config())
 
@@ -133,126 +128,6 @@ class EditService(PendingOpsServiceMixin, CutMutatingService):
             track_id=track_id,
             speaker=speaker,
             defaults=self.ws.effective_config(),
-        )
-
-    def cut_time_range(
-        self,
-        track_id: str,
-        start: float,
-        end: float,
-        *,
-        reason: str = NL_RANGE_REASON,
-        review_required: bool = True,
-        use_inaudible_opt: bool | None = None,
-    ) -> None:
-        self._mutate_refined(
-            "cut time range",
-            lambda p: cut_time_range(
-                p,
-                track_id,
-                start,
-                end,
-                reason=reason,
-                review_required=review_required,
-                use_inaudible_opt=use_inaudible_opt,
-                defaults=self.ws.effective_config(),
-            ),
-        )
-
-    def cut_text_match(
-        self,
-        query: str,
-        *,
-        track_id: str | None = None,
-        speaker: str | None = None,
-        match_all: bool = False,
-        review_required: bool = True,
-        use_inaudible_opt: bool | None = None,
-    ) -> list[EditDecision]:
-        self._require_refine_clear()
-        with self.ws.transaction():
-            if not self.search(query, track_id=track_id, speaker=speaker):
-                return []
-            return self.ws.mutate(
-                "before cut text match",
-                "after cut text match",
-                self._binding(
-                    lambda p: cut_text_match(
-                        p,
-                        query,
-                        track_id=track_id,
-                        speaker=speaker,
-                        match_all=match_all,
-                        review_required=review_required,
-                        use_inaudible_opt=use_inaudible_opt,
-                        defaults=self.ws.effective_config(),
-                    )
-                ),
-            )
-
-    def cut_utterance(
-        self,
-        utterance_index: int,
-        *,
-        review_required: bool = True,
-        use_inaudible_opt: bool | None = None,
-    ) -> None:
-        self._mutate_refined(
-            "cut utterance",
-            lambda p: cut_utterance(
-                p,
-                utterance_index,
-                review_required=review_required,
-                use_inaudible_opt=use_inaudible_opt,
-                defaults=self.ws.effective_config(),
-            ),
-        )
-
-    def cut_words(
-        self,
-        track_id: str,
-        start_word_index: int,
-        end_word_index: int,
-        *,
-        source_id: str | None = None,
-        review_required: bool = True,
-        use_inaudible_opt: bool | None = None,
-    ) -> None:
-        self._mutate_refined(
-            "cut words",
-            lambda p: cut_words(
-                p,
-                track_id,
-                start_word_index,
-                end_word_index,
-                source_id=source_id,
-                review_required=review_required,
-                use_inaudible_opt=use_inaudible_opt,
-                defaults=self.ws.effective_config(),
-            ),
-        )
-
-    def apply_plan(
-        self,
-        edits: list[dict[str, Any]],
-        *,
-        review_required: bool = True,
-        use_inaudible_opt: bool | None = None,
-    ) -> int:
-        self._require_refine_clear()
-
-        def mutate(p: EpisodeProject) -> int:
-            created = apply_edit_plan(
-                p,
-                edits,
-                review_required=review_required,
-                use_inaudible_opt=use_inaudible_opt,
-                defaults=self.ws.effective_config(),
-            )
-            return len(created)
-
-        return self.ws.mutate(
-            "before apply edit plan", "after apply edit plan", self._binding(mutate)
         )
 
     def list_decisions(

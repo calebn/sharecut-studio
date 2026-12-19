@@ -183,17 +183,19 @@ def test_typeddict_required_and_optional_keys() -> None:
     assert UpdatePendingEditResult.__required_keys__ == frozenset({"edit"})
     assert UpdatePendingEditResult.__optional_keys__ == frozenset()
 
-    assert StageCutResult.__required_keys__ == frozenset()
+    assert StageCutResult.__required_keys__ == frozenset({"status", "edit_ids"})
     assert StageCutResult.__optional_keys__ == frozenset()
 
     assert StageTextMatchCutResult.__required_keys__ == frozenset({"edits"})
-    assert StageTextMatchCutResult.__optional_keys__ == frozenset({"unchanged"})
+    assert StageTextMatchCutResult.__optional_keys__ == frozenset(
+        {"unchanged", "status", "edit_ids"}
+    )
 
     assert ApplyAutoEditsResult.__required_keys__ == frozenset({"operation", "applied_count"})
     assert ApplyAutoEditsResult.__optional_keys__ == frozenset()
 
     assert ApplyEditPlanResult.__required_keys__ == frozenset(
-        {"operation", "entries_added", "review_required", "use_inaudible_opt"}
+        {"operation", "entries_added", "status", "edit_ids", "review_required", "use_inaudible_opt"}
     )
     assert ApplyEditPlanResult.__optional_keys__ == frozenset()
 

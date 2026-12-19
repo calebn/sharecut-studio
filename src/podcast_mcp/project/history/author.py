@@ -11,18 +11,11 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 from podcast_mcp.models.actor import (
-    HOST_AUTHOR,
     SYSTEM_AUTHOR,
     System,
     acting_as,
-    author_of,
-    peek_actor,
+    current_history_author,
 )
-
-
-def current_history_author() -> str:
-    actor = peek_actor()
-    return HOST_AUTHOR if actor is None else author_of(actor)
 
 
 @contextmanager
