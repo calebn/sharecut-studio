@@ -10,17 +10,26 @@ from podcast_mcp.util.coded_error import CodedPermissionError
 AGENT_AUTHORED_COMMENTS = frozenset({"AddComment", "AddReply"})
 
 
+def _settle_plan_entries(entries: list[dict[str, Any]], review_all: bool) -> list[dict[str, Any]]:
+    return [
+        {
+            **e,
+            "applied": not (
+                review_all or e.get("review_required") is True or e.get("applied") is False
+            ),
+            "review_required": True,
+        }
+        for e in entries
+    ]
+
+
 def _settle_review(gate: Gate, command_type: str, payload: dict[str, Any]) -> None:
-    entries = payload.get("edits") if command_type == "ApplyEditPlan" else None
-    if gate.agent_review == "required":
-        payload["review_required"] = True
-        if entries is not None:
-            payload["edits"] = [{**e, "applied": False, "review_required": True} for e in entries]
-    elif payload.get("review_required") is None:
-        payload["review_required"] = False
+    waived = gate.agent_review == "off" and payload.get("review_required") is not True
+    payload["review_required"] = True
+    if waived:
         payload[REVIEW_WAIVED] = True
-    elif payload["review_required"] is False:
-        payload[REVIEW_WAIVED] = True
+    if command_type == "ApplyEditPlan":
+        payload["edits"] = _settle_plan_entries(payload["edits"], review_all=not waived)
 
 
 def shape_agent_payload(gate: Gate, command_type: str, payload: dict[str, Any]) -> None:
@@ -28,6 +37,8 @@ def shape_agent_payload(gate: Gate, command_type: str, payload: dict[str, Any]) 
         return
     if command_type in AGENT_AUTHORED_COMMENTS:
         payload["author"] = gate.edit_author
+    if command_type == "SetFeedField":
+        payload["by"] = "agent"
     if payload.get(OVERRIDE_FLAG) is True:
         raise CodedPermissionError(
             "an agent may not override the audio checks; the host decides",

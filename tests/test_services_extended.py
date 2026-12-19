@@ -1430,7 +1430,9 @@ def test_edit_search_with_speaker_filter(minimal_project, sample_wav) -> None:
 def test_edit_cut_text_match(minimal_project, sample_wav) -> None:
     ws = _dialogue_workspace(minimal_project, sample_wav)
     fake = [MagicMock()]
-    with patch("podcast_mcp.services.document.edit.cut_text_match", return_value=fake) as cut:
+    with patch(
+        "podcast_mcp.services.document.staged_cuts.cut_text_match", return_value=fake
+    ) as cut:
         out = EditService(ws).cut_text_match("podcast", speaker="Host")
     cut.assert_called_once()
     assert out is fake

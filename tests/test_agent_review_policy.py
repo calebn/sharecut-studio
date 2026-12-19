@@ -3,12 +3,13 @@ from __future__ import annotations
 import shutil
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from actors import HOST_AGENT, HOST_PERSON, HTTP_AGENT, NAMED_AGENT, guest_actor
+from actors import HOST_AGENT, HTTP_AGENT, NAMED_AGENT, guest_actor
 from fixtures.command_samples import (
     OTHER_EDIT,
     OWN_AUTHOR,
@@ -30,6 +31,7 @@ from podcast_mcp.services.document_sync import (
 from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.services.document_sync.generic import describe_document_commands
+from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.services.document_sync.registry import COMMANDS
 from podcast_mcp.util.coded_error import CodedPermissionError
 
@@ -385,31 +387,86 @@ STAGED = REVIEWABLE[:5]
 PROPOSED = REVIEWABLE[5:]
 
 
+def _only_track_a_speaks(svc: DocumentSyncService) -> None:
+    project = load_project(svc.ws.path)
+    project.transcript_data.per_track = [
+        t for t in project.transcript_data.per_track if t.track_id == "a"
+    ]
+    with write_grant(WriteGrantKind.DISPATCHER):
+        save_project(project)
+
+
+def _agent_items(svc: DocumentSyncService) -> list[EditDecision]:
+    return [e for e in load_project(svc.ws.path).edit_decisions if e.author == AGENT]
+
+
 @pytest.mark.parametrize("command_type", STAGED)
-def test_staged_types_skip_review_at_off_unless_the_agent_asks_for_it(
+def test_reviewable_types_never_leave_an_orphan_at_off(
     cell: Callable[[AgentReview], DocumentSyncService], command_type: str
 ) -> None:
-    skipped = cell("off")
-    _, added = _through_tools(skipped, command_type)
-    assert added
-    assert {e.author for e in added} == {AGENT}
-    person = cell("off")
-    with acting_as(HOST_PERSON):
-        submit_host_command_result(
-            str(person.ws.path),
-            command_type,  # type: ignore[arg-type]
-            _payload(command_type, review_required=False),
-        )
-    flags = [
-        e.review_required
-        for e in load_project(person.ws.path).edit_decisions
-        if e.author is None and not e.applied and e.id not in {OWN_EDIT, OTHER_EDIT, "tighten-hit"}
-    ]
-    assert [e.review_required for e in added] == flags
+    svc = cell("off")
+    _only_track_a_speaks(svc)
+    before = load_project(svc.ws.path)
+    steps = len(before.history.entries)
+    result, added = _through_tools(svc, command_type)
+    after = load_project(svc.ws.path)
+    assert result["status"] == "applied"
+    assert [c.model_dump() for c in after.clips] != [c.model_dump() for c in before.clips]
+    assert [e.author for e in after.history.entries[steps:] if e.author != "system"] == [AGENT]
+    assert not [e for e in _agent_items(svc) if not e.applied and not e.review_required]
+    assert not added
+
     asked = cell("off")
-    _, pending = _through_tools(asked, command_type, review_required=True)
+    _only_track_a_speaks(asked)
+    clips = [c.model_dump() for c in asked.ws.project.clips]
+    result, pending = _through_tools(asked, command_type, review_required=True)
+    assert result["status"] == "pending_host_approval"
     assert pending
     assert all(e.review_required and not e.applied and e.author == AGENT for e in pending)
+    assert [c.model_dump() for c in load_project(asked.ws.path).clips] == clips
+
+
+@pytest.mark.parametrize("command_type", STAGED[1:4])
+def test_a_cut_the_acoustic_check_holds_stays_queued_and_is_not_reported_applied(
+    cell: Callable[[AgentReview], DocumentSyncService], command_type: str
+) -> None:
+    svc = cell("off")
+    clips = [c.model_dump() for c in svc.ws.project.clips]
+    result, pending = _through_tools(svc, command_type)
+    assert result["status"] != "applied"
+    assert pending
+    assert all(e.review_required and not e.applied and e.author == AGENT for e in pending)
+    assert [c.model_dump() for c in load_project(svc.ws.path).clips] == clips
+
+
+def test_a_plan_entry_under_a_review_request_pends_whatever_it_says_about_applied(
+    cell: Callable[[AgentReview], DocumentSyncService],
+) -> None:
+    svc = cell("off")
+    _only_track_a_speaks(svc)
+    clips = [c.model_dump() for c in svc.ws.project.clips]
+    edits = [{"track_id": "a", "start": 1.0, "end": 1.4, "applied": True}]
+    result, pending = _through_tools(svc, "ApplyEditPlan", edits=edits, review_required=True)
+    assert result["status"] == "pending_host_approval"
+    assert [(e.review_required, e.applied) for e in pending] == [(True, False)]
+    assert [c.model_dump() for c in load_project(svc.ws.path).clips] == clips
+
+
+def test_a_plan_applies_only_the_entries_that_did_not_ask_for_review_at_off(
+    cell: Callable[[AgentReview], DocumentSyncService],
+) -> None:
+    svc = cell("off")
+    _only_track_a_speaks(svc)
+    edits = [
+        {"track_id": "a", "start": 1.0, "end": 1.4},
+        {"track_id": "a", "start": 3.0, "end": 3.4, "review_required": True},
+        {"track_id": "a", "start": 4.5, "end": 4.9, "applied": False},
+    ]
+    _, pending = _through_tools(svc, "ApplyEditPlan", edits=edits)
+    assert len(pending) == 2
+    assert all(e.start > 2 for e in pending)
+    assert all(e.review_required and not e.applied for e in pending)
+    assert not [e for e in _agent_items(svc) if not e.applied and not e.review_required]
 
 
 @pytest.mark.parametrize("command_type", PROPOSED)
@@ -743,3 +800,18 @@ def test_an_agent_deletes_or_renames_only_its_own_snapshot_at_off(
     assert _agent(svc, "DeleteSnapshot", snapshot_id=mine) == "ran"
     assert _agent(svc, "UndeleteSnapshot", snapshot_id=mine) == "ran"
     assert _snapshot_id(svc, "renamed") == mine
+
+
+@pytest.mark.parametrize("by", [None, "person", "agent"])
+def test_an_agent_feed_pin_reads_as_the_agent(
+    cell: Callable[[AgentReview], DocumentSyncService], by: str | None
+) -> None:
+    svc = cell("off")
+    extra = {} if by is None else {"by": by}
+    command = agent_command(svc, "SetFeedField", key="item.title", value="Pinned")
+    payload = {k: v for k, v in command.payload.items() if k != "by"} | extra
+    svc.submit(
+        replace(command, payload=dict(validate_payload("SetFeedField", payload))),
+        actor=NAMED_AGENT,
+    )
+    assert load_project(svc.ws.path).feed.pins["item.title"].by == "agent"

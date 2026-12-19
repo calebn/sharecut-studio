@@ -6,6 +6,7 @@ from typing import Any
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits import cut_application
+from podcast_mcp.edits.staged_approval import approve_staged
 from podcast_mcp.edits.transcript_cuts import add_remove_decision
 from podcast_mcp.models import EditDecision, EpisodeProject
 from podcast_mcp.project import merge as project_merge
@@ -20,6 +21,7 @@ def apply_edit_plan(
     crossfade_ms: int = 10,
     review_required: bool = True,
     use_inaudible_opt: bool | None = None,
+    leave_held_pending: bool = False,
     defaults: EffectiveConfig,
 ) -> list[EditDecision]:
     """Stage and optionally approve a bulk list of edit-plan cuts atomically."""
@@ -52,7 +54,10 @@ def apply_edit_plan(
         requested -= merged
         if apply_now:
             requested.add(decision.id)
-    if requested:
+    if requested and leave_held_pending:
+        approve_staged(candidate, sorted(requested), defaults=defaults)
+        requested -= {row.id for row in candidate.edit_decisions}
+    elif requested:
         cut_application.approve_edits(candidate, sorted(requested), defaults=defaults)
     project_merge.adopt_project_state(project, candidate)
     return [row.model_copy(update={"applied": row.id in requested}) for row in created]

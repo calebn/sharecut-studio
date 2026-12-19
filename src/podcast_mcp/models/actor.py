@@ -110,6 +110,11 @@ def peek_actor() -> Actor | None:
     return _actor.get()
 
 
+def current_history_author() -> str:
+    actor = peek_actor()
+    return HOST_AUTHOR if actor is None else author_of(actor)
+
+
 def current_actor() -> Actor:
     actor = _actor.get()
     if actor is None:

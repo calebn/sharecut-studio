@@ -8,6 +8,7 @@ import pytest
 from host_review import apply_edit_plan_tool
 from podcast_mcp.edits.transcript_refine_status import TranscriptRefineRequiredError
 from podcast_mcp.mcp.tools.history import history_list, history_status_tool, history_undo
+from podcast_mcp.models import load_project
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.util.coded_error import CodedValueError
 from test_apply_edit_plan_tool_pin import _clips, _decisions, _entry
@@ -78,6 +79,8 @@ def test_the_reply_keys_are_unchanged(episode):
     assert reply == {
         "operation": "apply_edit_plan",
         "entries_added": 1,
+        "status": "pending_host_approval",
+        "edit_ids": [d.id for d in load_project(episode).edit_decisions],
         "review_required": False,
         "use_inaudible_opt": None,
     }

@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import Any
 
 from podcast_mcp.models.agent_policy import AgentReview
 
@@ -16,6 +17,10 @@ def current_edit_author() -> str | None:
 
 def current_queued_under() -> AgentReview | None:
     return _QUEUED_UNDER.get()
+
+
+def current_authorship() -> dict[str, Any]:
+    return {"author": _AUTHOR.get(), "queued_under": _QUEUED_UNDER.get()}
 
 
 @contextmanager

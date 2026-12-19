@@ -84,6 +84,7 @@ class AppliedEditWire(TypedDict):
     cut_confidence: float | None
     params: dict[str, Any]
     restore: RestoreStateWire
+    applied_by: NotRequired[str | None]
     triage_rationale: NotRequired[str | None]
     triage_source: NotRequired[Literal["agent", "human"] | None]
 
@@ -191,5 +192,6 @@ class SuggestedEdit(TypedDict):
     ducking_proposal: dict[str, Any] | None
     envelope_proposal: dict[str, Any] | None
     command_proposal: NotRequired[dict[str, Any] | None]
+    queued_under: NotRequired[Literal["required", "off"] | None]
     triage_rationale: NotRequired[str | None]
     triage_source: NotRequired[Literal["agent", "human"] | None]

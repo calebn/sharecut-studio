@@ -59,7 +59,10 @@ class UpdatePendingEditResult(TypedDict):
 
 
 class StageCutResult(TypedDict):
-    """Empty ack returned by cut-staging handlers that persist pending edits."""
+    """Whether a staged cut applied in the same step or waits for the host."""
+
+    status: Literal["applied", "pending_host_approval"]
+    edit_ids: list[str]
 
 
 class StageTextMatchCutResult(TypedDict):
@@ -67,6 +70,8 @@ class StageTextMatchCutResult(TypedDict):
 
     edits: list[dict[str, Any]]
     unchanged: NotRequired[Literal[True]]
+    status: NotRequired[Literal["applied", "pending_host_approval"]]
+    edit_ids: NotRequired[list[str]]
 
 
 class ApplyAutoEditsResult(TypedDict):
@@ -81,5 +86,7 @@ class ApplyEditPlanResult(TypedDict):
 
     operation: Literal["apply_edit_plan"]
     entries_added: int
+    status: Literal["applied", "pending_host_approval"]
+    edit_ids: list[str]
     review_required: bool
     use_inaudible_opt: bool | None

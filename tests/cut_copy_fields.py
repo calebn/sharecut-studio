@@ -29,7 +29,7 @@ SHARED_FIELDS: dict[str, str] = {
         "codec color duration_sec fps_den fps_num frame_count hdr height pix_fmt rotation start_pts_sec timecode vfr width"
     ),
     "AppliedEditRecord": (
-        "applied_at boundary_mode crossfade_ms cut_confidence decision_ids id inverse operation "
+        "applied_at applied_by boundary_mode crossfade_ms cut_confidence decision_ids id inverse operation "
         "params reason source_end source_start timeline_end timeline_start track_ids "
         "triage_rationale triage_source"
     ),
