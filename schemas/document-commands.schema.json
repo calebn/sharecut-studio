@@ -12694,6 +12694,7 @@
       "type": "object"
     },
     "SetProgramModePayload": {
+      "additionalProperties": false,
       "properties": {
         "mode": {
           "description": "auto: the director cuts the whole show now and re-cuts the window around each later edit. manual: shots stay as they are and edits only move them.",

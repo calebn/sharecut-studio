@@ -8,6 +8,8 @@ from podcast_mcp.services.document_sync.proposal_payloads import DocumentCommand
 
 
 class SetProgramModePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     mode: Literal["auto", "manual"] = Field(
         description="auto: the director cuts the whole show now and re-cuts the window around "
         "each later edit. manual: shots stay as they are and edits only move them."

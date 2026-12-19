@@ -106,6 +106,20 @@ def test_auto_without_cameras_is_refused(tmp_path: Path) -> None:
     assert _refused(path, "SetProgramMode", {"mode": "auto"}) == "project_has_no_video"
 
 
+def test_director_settings_on_an_audio_only_project_are_refused(tmp_path: Path) -> None:
+    project = talk_project(enabled=False)
+    project.timeline.cameras = []
+    path = _saved(tmp_path, project)
+    entries = _entries(path)
+    assert _refused(path, "SetDirectorParams", {"min_shot_sec": 3.0}) == "project_has_no_video"
+    assert _entries(path) == entries
+
+
+def test_a_program_mode_with_an_unknown_field_is_refused(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    assert _refused(path, "SetProgramMode", {"mode": "auto", "x": 1}) == "invalid_payload"
+
+
 @pytest.mark.parametrize(
     ("payload", "code"),
     [
