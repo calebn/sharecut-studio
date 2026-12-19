@@ -155,7 +155,7 @@ class GroundedCopyService:
             names.extend(ctx.terms)
             names.extend(ctx.guest_names)
             names.extend(ctx.preserve_tokens)
-            names.extend(r.replace for r in ctx.replacements if r.replace)
+            names.extend(r.replace for r in ctx.glossary_rules() if r.replace)
         except OSError:
             pass
         try:

@@ -4,6 +4,7 @@ import pytest
 
 from podcast_mcp.edits.glossary_learn import (
     COMMON_ENGLISH_WORDS,
+    GLOSSARY_TEXT_MAX_CHARS,
     LEARNED_LIST_LIMIT,
     judge,
     learned_id,
@@ -162,3 +163,36 @@ def test_multi_word_filler_guard_and_empty_heard_text() -> None:
     ctx = TranscriptContext(languages=["de"], filler_tokens=["sort of"])
     assert judge("sort of", "Sortov", ctx).reason == "common_word"
     assert judge("  ", "x", TranscriptContext()).reason == "no_letters"
+
+
+def test_stored_pair_stays_already_when_a_later_check_would_refuse_it() -> None:
+    row = _learned("the", "Thea")
+    ctx = TranscriptContext(learned_replacements=[row])
+    judgement = judge("the", "Thea", ctx)
+    assert (judgement.suggest, judgement.reason) == (False, "already")
+    assert judgement.existing is not None
+    assert judgement.id == row.id
+    assert judge("the", "Theo", ctx).reason == "common_word"
+
+
+def test_stored_pair_stays_already_after_the_token_is_preserved() -> None:
+    ctx = TranscriptContext(
+        learned_replacements=[_learned("wazoo", "Wazzu")], preserve_tokens=["wazoo"]
+    )
+    assert judge("wazoo", "Wazzu", ctx).reason == "already"
+    assert judge("wazoo", "Wazu", ctx).reason == "preserved"
+
+
+def test_hand_rule_pair_is_already_before_the_common_word_check() -> None:
+    ctx = TranscriptContext(replacements=[ReplacementRule("the", "Thea", "word")])
+    assert judge("the", "Thea", ctx).reason == "already"
+
+
+def test_input_over_the_bound_is_too_long_and_the_bound_itself_is_fine() -> None:
+    ctx = TranscriptContext()
+    pad = "p" * (GLOSSARY_TEXT_MAX_CHARS - len(" wazoo"))
+    at_limit = judge(f"{pad} wazoo", f"{pad} Wazzu", ctx)
+    assert (at_limit.suggest, at_limit.match, at_limit.replace) == (True, "wazoo", "Wazzu")
+    over = judge(f"{pad}p wazoo", f"{pad}p Wazzu", ctx)
+    assert (over.suggest, over.reason, over.match, over.replace) == (False, "too_long", "", "")
+    assert judge("wazoo", "Wazzu " + "y" * GLOSSARY_TEXT_MAX_CHARS, ctx).reason == "too_long"

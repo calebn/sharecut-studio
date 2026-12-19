@@ -104,6 +104,19 @@ def test_cli_and_mcp_refuse_with_the_same_code(project: Path) -> None:
     assert refusal is not None and refusal.code == "glossary_conflict"
 
 
+def test_cli_and_mcp_bound_the_input_length(project: Path) -> None:
+    path = str(project)
+    long_text = "Wazzu " + "y" * 200
+    refused = _cli("add", "--project", path, "--heard", "wazoo", "--corrected", long_text)
+    assert refused.exit_code != 0
+    assert "glossary_not_learnable" in refused.output
+    offer = json.loads(mcp_server.suggest_glossary_entry_tool(path, "wazoo", long_text))
+    assert (offer["suggest"], offer["reason"], offer["entry"]) == (False, "too_long", None)
+    with pytest.raises(CodedError) as raised:
+        mcp_server.add_glossary_entry_tool(path, long_text, "Wazzu")
+    assert raised.value.code == "glossary_not_learnable"
+
+
 def test_the_tools_are_host_only_in_the_transcript_profile() -> None:
     host = host_profile_tools("transcript")
     remote = remote_profile_tools("transcript")
