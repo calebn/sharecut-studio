@@ -9,6 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  fetchOpenH264Status,
   moveProject,
   pickFolder,
   revealProject,
@@ -36,6 +37,7 @@ import { setChrome } from "../test/chrome";
 import { deferred } from "../test/deferred";
 import { waitForDialogFocus } from "../test/dialogFocus";
 import { minimalProject } from "../test/fixtures";
+import { openH264Status } from "../test/openh264Fixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import { ApiError } from "../utils/apiError";
 import {
@@ -61,6 +63,7 @@ vi.mock("../api", async (importOriginal) => ({
   pickFolder: vi.fn(),
   moveProject: vi.fn(),
   setJoinFadeLimitCommand: vi.fn(async () => ({})),
+  fetchOpenH264Status: vi.fn(),
   listRecentProjects: vi.fn(async () => []),
 }));
 
@@ -162,6 +165,50 @@ describe("SettingsHost rows", () => {
       "Models",
       "Segment library",
     ]);
+  });
+});
+
+describe("Video encoder", () => {
+  function VideoHarness({ video }: { video: boolean }) {
+    return (
+      <ModelsContext.Provider
+        value={{
+          ...modelsApi({ status: modelStatus(registryRows()) }),
+          video,
+        }}
+      >
+        <SettingsHost />
+      </ModelsContext.Provider>
+    );
+  }
+
+  it("sits between Collaboration and Models once video is on", async () => {
+    vi.mocked(fetchOpenH264Status).mockResolvedValue(openH264Status());
+    inProject();
+    render(<VideoHarness video />);
+    const sheet = await openSettings();
+    await within(sheet).findByRole("region", { name: "Video encoder" });
+    expect(rowNames(sheet)).toEqual([
+      "Appearance",
+      "Saved in",
+      "Longest automatic join fade",
+      "Collaboration",
+      "Video encoder",
+      "Models",
+      "Segment library",
+      "Commands and shortcuts",
+    ]);
+  });
+
+  it("is absent, and asks the host nothing, while video is off", async () => {
+    vi.mocked(fetchOpenH264Status).mockClear();
+    inProject();
+    render(<VideoHarness video={false} />);
+    const sheet = await openSettings();
+    expect(
+      within(sheet).queryByRole("region", { name: "Video encoder" }),
+    ).not.toBeInTheDocument();
+    expect(fetchOpenH264Status).not.toHaveBeenCalled();
   });
 });
 

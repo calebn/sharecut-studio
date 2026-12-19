@@ -28,6 +28,7 @@ import { useDaw } from "../state/useDaw";
 import { ApiError, errorMessage } from "../utils/apiError";
 import { projectUrl } from "../utils/projectUrl";
 import { carryStagePrefs } from "../utils/stagePref";
+import { OpenH264Section } from "./OpenH264Section";
 import { SettingsSheet } from "./SettingsSheet";
 
 /** The folder that holds a project file, for either path separator. */
@@ -315,6 +316,7 @@ export function SettingsHost() {
           ? { show: showPointers, onChange: setShowOthersPointers }
           : undefined
       }
+      openH264={<OpenH264Section />}
       onOpenModels={() => {
         setSettingsSheetOpen(false);
         setModelsSheetOpen(true);

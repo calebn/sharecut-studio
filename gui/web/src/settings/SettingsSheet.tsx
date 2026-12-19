@@ -1,4 +1,10 @@
-import { type RefObject, useEffect, useId, useRef } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useId,
+  useRef,
+} from "react";
 import { COMMANDS_AND_SHORTCUTS } from "../commands/catalog";
 import type { ThemePreference } from "../hooks/useTheme";
 import { AppearanceControl } from "../system/AppearanceControl";
@@ -59,6 +65,8 @@ export type SettingsSheetProps = {
   joinFadeLimit?: SettingsJoinFadeLimit;
   /** Inside a project only: whether other people's pointers are drawn on this screen. */
   pointers?: SettingsPointers;
+  /** The video encoder opt-in; the host passes it, and it renders nothing when video is off. */
+  openH264?: ReactNode;
   onOpenModels: () => void;
   onOpenSegments: () => void;
   /** Inside a project only. */
@@ -204,6 +212,7 @@ export function SettingsSheet({
   savedIn,
   joinFadeLimit,
   pointers,
+  openH264,
   onOpenModels,
   onOpenSegments,
   onOpenShortcuts,
@@ -292,6 +301,7 @@ export function SettingsSheet({
         ) : null}
         {joinFadeLimit ? <JoinFadeLimitRow {...joinFadeLimit} /> : null}
         {pointers ? <PointersRow {...pointers} /> : null}
+        {openH264}
         <div className="settings-sheet-nav-list">
           <NavRow
             icon="cloud-download"
