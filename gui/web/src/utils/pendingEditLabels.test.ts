@@ -25,6 +25,7 @@ describe("pendingTypeLabel", () => {
 describe("pendingReasonLabel", () => {
   it.each([
     ["guest:suggest", "other", "Suggested by guest"],
+    ["agent:suggest", "other", "Suggested by assistant"],
     ["guest:suggest_split", "other", "Split suggested by guest"],
     ["guest:suggest_delete", "other", "Delete suggested by guest"],
     [
@@ -146,6 +147,13 @@ describe("plainReason", () => {
     expect(plainReason("guest:suggest", "other", { author: true })).toBe(
       "Suggested by guest",
     );
+  });
+
+  it("names an assistant suggestion and keeps it with the author", () => {
+    expect(plainReason("agent:suggest", "other", { author: true })).toBe(
+      "Suggested by assistant",
+    );
+    expect(plainReason("agent:suggest", "other", { author: false })).toBeNull();
   });
 
   it("passes a plain human reason through and drops an empty one", () => {

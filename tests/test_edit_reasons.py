@@ -1,11 +1,26 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import get_args
 
+import pytest
+
+from actors import HOST_PERSON, NAMED_AGENT
 from podcast_mcp.config.defaults import repo_root
 from podcast_mcp.edits.cut_policy import ReviewKind, review_kind
-from podcast_mcp.edits.edit_reasons import LABELLED_REASON_CODES, LABELLED_REASON_PREFIXES
+from podcast_mcp.edits.edit_reasons import (
+    AGENT_SUGGEST_REASON,
+    GUEST_HOST_EDIT_REASON,
+    GUEST_SUGGEST_REASON,
+    LABELLED_REASON_CODES,
+    LABELLED_REASON_PREFIXES,
+    guest_edit_reason,
+)
+from podcast_mcp.models import Clip, MediaAsset, Track, load_project, save_project
+from podcast_mcp.models.actor import Actor, acting_as
+from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document_sync import submit_host_command_result
 
 _UTILS = repo_root() / "gui" / "web" / "src" / "utils"
 
@@ -42,3 +57,43 @@ def test_gui_queue_groups_are_the_non_other_review_kinds() -> None:
     assert sorted(k for k in kinds if k not in ("suggestion", "pickup")) == sorted(
         k for k in get_args(ReviewKind) if k != "other"
     )
+
+
+@pytest.fixture
+def project_with_clip(minimal_project: Path) -> Path:
+    ws = ProjectWorkspace.open(minimal_project)
+    ws.project.tracks = [Track(id="host", label="host", media=MediaAsset(path="raw/host.wav"))]
+    ws.project.clips = [
+        Clip(id="c1", track_id="host", source_start=0, source_end=10, timeline_start=0)
+    ]
+    save_project(ws.project, minimal_project)
+    return minimal_project
+
+
+def _suggest_reason(project: Path, actor: Actor, **extra: object) -> str | None:
+    payload = {"track_id": "host", "start": 1.0, "end": 2.0, **extra}
+    before = {e.id for e in load_project(project).edit_decisions}
+    with acting_as(actor):
+        submit_host_command_result(str(project), "SuggestPendingEdit", payload)
+    (added,) = [e for e in load_project(project).edit_decisions if e.id not in before]
+    return added.reason
+
+
+def test_an_agent_suggestion_without_a_reason_is_stored_as_agent_suggest(
+    project_with_clip: Path,
+) -> None:
+    assert (
+        _suggest_reason(project_with_clip, NAMED_AGENT) == AGENT_SUGGEST_REASON == "agent:suggest"
+    )
+
+
+def test_an_agent_suggestion_keeps_a_reason_it_was_given(project_with_clip: Path) -> None:
+    assert _suggest_reason(project_with_clip, NAMED_AGENT, reason="breath") == "breath"
+
+
+def test_a_host_suggestion_without_a_reason_stays_guest_suggest(project_with_clip: Path) -> None:
+    assert _suggest_reason(project_with_clip, HOST_PERSON) == GUEST_SUGGEST_REASON
+
+
+def test_an_agent_suggestion_reads_to_a_guest_as_an_edit_by_the_host() -> None:
+    assert guest_edit_reason(AGENT_SUGGEST_REASON) == GUEST_HOST_EDIT_REASON
