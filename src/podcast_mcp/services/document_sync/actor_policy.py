@@ -22,7 +22,6 @@ from collections.abc import Collection, Mapping
 from podcast_mcp.models.agent_policy import (
     ActorClass,
     AgentReview,
-    AgentRule,
     Allow,
     AllowOwn,
     Hold,
@@ -61,7 +60,8 @@ _RANK: Mapping[ReviewRole, int] = {
 }
 
 
-def _agent_verdict(rule: AgentRule, agent_review: AgentReview) -> Verdict:
+def _agent_verdict(spec: CommandSpec, agent_review: AgentReview) -> Verdict:
+    rule = spec.agent_off if agent_review == "off" and spec.agent_off is not None else spec.agent
     match rule:
         case Hold():
             return Verdict.ALLOW if agent_review == "off" else Verdict.HOLD
@@ -108,7 +108,7 @@ def verdict(
     if cls == "host_person":
         return Verdict.ALLOW
     if cls == "host_agent":
-        return _agent_verdict(spec.agent, agent_review)
+        return _agent_verdict(spec, agent_review)
     return _guest_verdict(REVIEW_ROLE_CAPABILITIES[_GUEST_ROLES[cls]], spec)
 
 

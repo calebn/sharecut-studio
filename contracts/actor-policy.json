@@ -1,5 +1,5 @@
 {
-  "agent_review_off": "hold and propose read as allow; refuse and allow_own unchanged",
+  "agent_review_off": "hold and propose read as allow; allow and refuse unchanged; a command with an agent_off rule reads as that rule",
   "commands": {
     "AcceptSessionSuggestion": {
       "agent": {
@@ -7,6 +7,13 @@
         "rule": "refuse"
       },
       "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "refuse",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
@@ -25,6 +32,13 @@
         "guest_viewer": "refuse",
         "host_agent": "allow",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "AddChapter": {
@@ -37,6 +51,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "AddComment": {
@@ -45,6 +66,13 @@
         "rule": "allow"
       },
       "verdicts": {
+        "guest_commenter": "allow",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
         "guest_commenter": "allow",
         "guest_editor": "allow",
         "guest_viewer": "refuse",
@@ -62,6 +90,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "AddReply": {
@@ -70,6 +105,13 @@
         "rule": "allow"
       },
       "verdicts": {
+        "guest_commenter": "allow",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
         "guest_commenter": "allow",
         "guest_editor": "allow",
         "guest_viewer": "refuse",
@@ -88,6 +130,13 @@
         "guest_viewer": "refuse",
         "host_agent": "allow",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "AddTrack": {
@@ -99,6 +148,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -112,6 +168,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "ApplyDucking": {
@@ -123,6 +186,13 @@
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -137,6 +207,13 @@
         "guest_viewer": "refuse",
         "host_agent": "propose",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "ApplyFadeRecommendationList": {
@@ -148,6 +225,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -161,6 +245,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "ApplySuggestedActions": {
@@ -169,6 +260,13 @@
         "rule": "refuse"
       },
       "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "refuse",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
         "guest_commenter": "refuse",
         "guest_editor": "allow",
         "guest_viewer": "refuse",
@@ -185,6 +283,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -205,11 +310,22 @@
         "reason": "deciding a proposal is the host's job",
         "rule": "refuse"
       },
+      "agent_off": {
+        "reason": "decides only its own plain pending item; never a held command",
+        "rule": "allow_own"
+      },
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "refuse",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow_own",
         "host_person": "allow"
       }
     },
@@ -219,6 +335,13 @@
         "rule": "refuse"
       },
       "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "refuse",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
@@ -236,6 +359,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "ClearFeedField": {
@@ -247,6 +377,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -260,6 +397,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "CorrectTranscriptWord": {
@@ -271,6 +415,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -284,6 +435,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "CutRange": {
@@ -296,6 +454,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "DeleteChapter": {
@@ -307,6 +472,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -321,6 +493,13 @@
         "guest_viewer": "refuse",
         "host_agent": "propose",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "propose",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "DeleteComment": {
@@ -329,6 +508,13 @@
         "rule": "allow_own"
       },
       "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow_own",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
@@ -346,6 +532,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "DeleteSocialClip": {
@@ -358,6 +551,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "DuplicateSegment": {
@@ -369,6 +569,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -383,6 +590,13 @@
         "guest_viewer": "refuse",
         "host_agent": "propose",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "propose",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "ExtractRoomToneBed": {
@@ -394,6 +608,13 @@
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -407,6 +628,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "FillRoomTone": {
@@ -418,6 +646,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -431,6 +666,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "InsertGap": {
@@ -442,6 +684,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -455,6 +704,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "KeepRoomToneBed": {
@@ -466,6 +722,13 @@
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -479,6 +742,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "MoveByText": {
@@ -490,6 +760,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -503,6 +780,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "MoveSegment": {
@@ -514,6 +798,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -527,6 +818,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "PrecorrectTranscript": {
@@ -539,6 +837,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "ProposeChapter": {
@@ -547,6 +852,13 @@
         "rule": "allow"
       },
       "verdicts": {
+        "guest_commenter": "allow",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
         "guest_commenter": "allow",
         "guest_editor": "allow",
         "guest_viewer": "refuse",
@@ -565,6 +877,13 @@
         "guest_viewer": "refuse",
         "host_agent": "refuse",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "refuse",
+        "host_person": "allow"
       }
     },
     "ProposeDucking": {
@@ -573,6 +892,13 @@
         "rule": "allow"
       },
       "verdicts": {
+        "guest_commenter": "allow",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
         "guest_commenter": "allow",
         "guest_editor": "allow",
         "guest_viewer": "refuse",
@@ -591,6 +917,13 @@
         "guest_viewer": "refuse",
         "host_agent": "allow",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "allow",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "ProposeSocialClips": {
@@ -602,6 +935,13 @@
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -615,6 +955,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "ReconcileTranscript": {
@@ -627,6 +974,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "RedoHistory": {
@@ -634,11 +988,22 @@
         "reason": "moves the host's history head; an agent withdraws its own work with RejectEdits",
         "rule": "refuse"
       },
+      "agent_off": {
+        "reason": "moves only a history step the agent wrote or undid",
+        "rule": "allow_own"
+      },
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "refuse",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow_own",
         "host_person": "allow"
       }
     },
@@ -648,6 +1013,13 @@
         "rule": "allow_own"
       },
       "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow_own",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
         "guest_commenter": "refuse",
         "guest_editor": "allow",
         "guest_viewer": "refuse",
@@ -665,6 +1037,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "RemoveEffect": {
@@ -676,6 +1055,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -689,6 +1075,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "RenameProject": {
@@ -700,6 +1093,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -713,6 +1113,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "ReorderTrack": {
@@ -724,6 +1131,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -737,6 +1151,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "ReplaceTranscriptMatches": {
@@ -748,6 +1169,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -761,6 +1189,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "RestoreAppliedEdit": {
@@ -772,6 +1207,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -785,6 +1227,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "RestoreHistory": {
@@ -793,6 +1242,13 @@
         "rule": "refuse"
       },
       "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "refuse",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
@@ -810,6 +1266,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "RollClipJoin": {
@@ -822,6 +1285,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "SaveSnapshot": {
@@ -830,6 +1300,13 @@
         "rule": "allow"
       },
       "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
@@ -847,6 +1324,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "SetActionDone": {
@@ -858,6 +1342,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "allow",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -871,6 +1362,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "SetClipFade": {
@@ -882,6 +1380,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -895,6 +1400,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "SetClipJoin": {
@@ -906,6 +1418,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -919,6 +1438,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "SetClipsGain": {
@@ -930,6 +1456,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -943,6 +1476,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "SetDirectorParams": {
@@ -954,6 +1494,13 @@
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -967,6 +1514,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "SetEnvelope": {
@@ -978,6 +1532,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -991,6 +1552,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "SetFeedShow": {
@@ -1002,6 +1570,13 @@
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -1015,6 +1590,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "SetJoinMode": {
@@ -1026,6 +1608,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -1039,6 +1628,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "SetRecordSessionName": {
@@ -1050,6 +1646,13 @@
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -1063,6 +1666,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "SetTrackMedia": {
@@ -1074,6 +1684,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -1087,6 +1704,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "SetTrackMute": {
@@ -1098,6 +1722,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -1111,6 +1742,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "SetTranscriptWordSuppressed": {
@@ -1122,6 +1760,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -1135,6 +1780,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "SetTranscriptWordsIgnored": {
@@ -1146,6 +1798,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -1159,6 +1818,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "SkipSessionSuggestion": {
@@ -1167,6 +1833,13 @@
         "rule": "refuse"
       },
       "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "refuse",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
         "guest_commenter": "refuse",
         "guest_editor": "refuse",
         "guest_viewer": "refuse",
@@ -1185,6 +1858,13 @@
         "guest_viewer": "refuse",
         "host_agent": "propose",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "propose",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "StageTextMatchCut": {
@@ -1197,6 +1877,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "propose",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -1211,6 +1898,13 @@
         "guest_viewer": "refuse",
         "host_agent": "propose",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "StageUtteranceCut": {
@@ -1223,6 +1917,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "propose",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -1237,6 +1938,13 @@
         "guest_viewer": "refuse",
         "host_agent": "propose",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "StripSilence": {
@@ -1249,6 +1957,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "SuggestPendingEdit": {
@@ -1257,6 +1972,13 @@
         "rule": "allow"
       },
       "verdicts": {
+        "guest_commenter": "allow",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
         "guest_commenter": "allow",
         "guest_editor": "allow",
         "guest_viewer": "refuse",
@@ -1274,6 +1996,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "SuppressLowAudibility": {
@@ -1285,6 +2014,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -1298,6 +2034,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "UndeleteSnapshot": {
@@ -1310,6 +2053,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "UndoHistory": {
@@ -1317,11 +2067,22 @@
         "reason": "moves the host's history head; an agent withdraws its own work with RejectEdits",
         "rule": "refuse"
       },
+      "agent_off": {
+        "reason": "moves only a history step the agent wrote or undid",
+        "rule": "allow_own"
+      },
       "verdicts": {
         "guest_commenter": "refuse",
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "refuse",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow_own",
         "host_person": "allow"
       }
     },
@@ -1334,6 +2095,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -1348,17 +2116,35 @@
         "guest_viewer": "refuse",
         "host_agent": "allow_own",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow_own",
+        "host_person": "allow"
       }
     },
     "UpdatePendingEdit": {
       "agent": {
         "rule": "hold"
       },
+      "agent_off": {
+        "reason": "updates only its own pending item",
+        "rule": "allow_own"
+      },
       "verdicts": {
         "guest_commenter": "allow_own",
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "allow_own",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow_own",
         "host_person": "allow"
       }
     },
@@ -1372,6 +2158,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "UpdateSocialClip": {
@@ -1383,6 +2176,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },
@@ -1396,6 +2196,13 @@
         "guest_viewer": "refuse",
         "host_agent": "hold",
         "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
       }
     },
     "VerifyTranscript": {
@@ -1407,6 +2214,13 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     }

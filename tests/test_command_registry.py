@@ -48,15 +48,15 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
     "AddReply": ("AddReplyPayload", "comments.add_reply", "comment", "allow"),
     "SetActionDone": ("SetActionDonePayload", "comments.set_action_done", "comment", "hold"),
     "AddAction": ("AddActionPayload", "comments.add_action", "comment", "allow"),
-    "UndoHistory": ("UndoHistoryPayload", "history.undo_history", "editor", "refuse"),
-    "RedoHistory": ("RedoHistoryPayload", "history.redo_history", "editor", "refuse"),
+    "UndoHistory": ("UndoHistoryPayload", "history.undo_history", "editor", "refuse/allow_own"),
+    "RedoHistory": ("RedoHistoryPayload", "history.redo_history", "editor", "refuse/allow_own"),
     "RestoreHistory": ("RestoreHistoryPayload", "history.restore_history", "host", "refuse"),
     "ProposeCommand": ("ProposeCommandPayload", "proposals.propose_command", "host", "refuse"),
     "SaveSnapshot": ("SaveSnapshotPayload", "history.save_snapshot", "host", "allow"),
     "RenameSnapshot": ("RenameSnapshotPayload", "history.rename_snapshot", "host", "hold"),
     "DeleteSnapshot": ("DeleteSnapshotPayload", "history.delete_snapshot", "host", "hold"),
     "UndeleteSnapshot": ("UndeleteSnapshotPayload", "history.undelete_snapshot", "host", "hold"),
-    "ApproveEdits": ("ApproveEditsPayload", "edits.approve_edits", "editor", "refuse"),
+    "ApproveEdits": ("ApproveEditsPayload", "edits.approve_edits", "editor", "refuse/allow_own"),
     "RejectEdits": ("RejectEditsPayload", "edits.reject_edits", "editor", "allow_own"),
     "ApplySuggestedActions": (
         "ApplySuggestedActionsPayload",
@@ -68,7 +68,7 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
         "UpdatePendingEditPayload",
         "edits.update_pending_edit",
         "commenter+apply",
-        "hold",
+        "hold/allow_own",
     ),
     "RestoreAppliedEdit": (
         "RestoreAppliedEditPayload",
@@ -422,7 +422,9 @@ def test_command_type_payload_handler_and_access(command_type: str) -> None:
     assert COMMANDS[command_type].payload.__name__ == payload
     assert _handler_name(COMMANDS[command_type].handler) == handler
     assert _access(command_type) == access
-    assert _agent_label(COMMANDS[command_type].agent) == agent
+    spec = COMMANDS[command_type]
+    off = "" if spec.agent_off is None else f"/{_agent_label(spec.agent_off)}"
+    assert _agent_label(spec.agent) + off == agent
 
 
 def test_role_sets_are_exactly_the_snapshot() -> None:

@@ -21,21 +21,34 @@ RULE_NAMES = {
     "AllowOwn": "allow_own",
     "Refuse": "refuse",
 }
-AGENT_REVIEW_OFF = "hold and propose read as allow; refuse and allow_own unchanged"
+AGENT_REVIEW_OFF = (
+    "hold and propose read as allow; allow and refuse unchanged; a command with an agent_off "
+    "rule reads as that rule"
+)
 
 
 def generate() -> str:
     from podcast_mcp.services.document_sync import COMMANDS, policy_matrix
 
     required = policy_matrix("required")
+    off = policy_matrix("off")
     commands: dict[str, dict[str, object]] = {}
     for command_type, spec in COMMANDS.items():
-        commands[command_type] = {
+        entry: dict[str, object] = {
             "agent": {"rule": RULE_NAMES[type(spec.agent).__name__], **asdict(spec.agent)},
             "verdicts": {
                 cls: verdict.value for (t, cls), verdict in required.items() if t == command_type
             },
+            "verdicts_off": {
+                cls: verdict.value for (t, cls), verdict in off.items() if t == command_type
+            },
         }
+        if spec.agent_off is not None:
+            entry["agent_off"] = {
+                "rule": RULE_NAMES[type(spec.agent_off).__name__],
+                **asdict(spec.agent_off),
+            }
+        commands[command_type] = entry
     model = {"agent_review_off": AGENT_REVIEW_OFF, "commands": commands}
     return json.dumps(model, indent=2, sort_keys=True) + "\n"
 

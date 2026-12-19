@@ -9,6 +9,7 @@ from podcast_mcp.services.document_sync.command_spec import (
     GUI_SENT,
     HOLD,
     MOVES_HEAD,
+    OWN_HEAD_STEP,
     CommandSpec,
     named,
 )
@@ -28,6 +29,7 @@ HISTORY_COMMAND_SPECS: dict[str, CommandSpec] = {
         mcp=named("history_undo"),
         cli=named("podcast undo"),
         agent=MOVES_HEAD,
+        agent_off=OWN_HEAD_STEP,
     ),
     "RedoHistory": CommandSpec(
         payload=p.RedoHistoryPayload,
@@ -37,6 +39,7 @@ HISTORY_COMMAND_SPECS: dict[str, CommandSpec] = {
         mcp=named("history_redo"),
         cli=named("podcast redo"),
         agent=MOVES_HEAD,
+        agent_off=OWN_HEAD_STEP,
     ),
     "RestoreHistory": CommandSpec(
         payload=p.RestoreHistoryPayload,

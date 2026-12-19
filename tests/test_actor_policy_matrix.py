@@ -454,9 +454,13 @@ def test_the_host_person_may_do_everything_and_deciding_is_never_an_agents() -> 
 
 def test_turning_agent_review_off_frees_only_what_it_held_or_proposed() -> None:
     required, off = policy_matrix("required"), policy_matrix("off")
+    explicit = {t for t, s in COMMANDS.items() if s.agent_off is not None}
+    assert explicit == {"ApproveEdits", "UpdatePendingEdit", "UndoHistory", "RedoHistory"}
     for key, verdict_required in required.items():
         if key[1] != "host_agent":
             assert off[key] is verdict_required
+        elif key[0] in explicit:
+            assert off[key] is Verdict.ALLOW_OWN
         elif verdict_required in (Verdict.HOLD, Verdict.PROPOSE):
             assert off[key] is Verdict.ALLOW
         else:
@@ -498,6 +502,15 @@ def test_generated_policy_contract_is_current() -> None:
         assert entry["agent"] == {"rule": names[type(rule)], **dataclasses.asdict(rule)}
         expected = {c: verdict(c, command_type) for c in ACTOR_CLASSES}
         assert entry["verdicts"] == {c: v.value for c, v in expected.items()}
+        off = {c: verdict(c, command_type, agent_review="off") for c in ACTOR_CLASSES}
+        assert entry["verdicts_off"] == {c: v.value for c, v in off.items()}
+        explicit = COMMANDS[command_type].agent_off
+        assert ("agent_off" in entry) == (explicit is not None)
+        if explicit is not None:
+            assert entry["agent_off"] == {
+                "rule": names[type(explicit)],
+                **dataclasses.asdict(explicit),
+            }
 
 
 def test_samples_cover_every_command(template: Path) -> None:
@@ -518,9 +531,10 @@ AGENT_AUTHOR = author_of(NAMED_AGENT)
 PREVIEW_ANSWERS = {"RestoreAppliedEdit"}
 
 
-def _agent_cell(fresh: Callable[[], Cell]) -> Cell:
+def _agent_cell(fresh: Callable[[], Cell], review: str = "required") -> Cell:
     cell = fresh()
     project = load_project(cell.file)
+    project.meta.agent_review = review  # type: ignore[assignment]
     project.edit_decisions.append(
         EditDecision(
             id=AGENT_OWN_EDIT,
@@ -579,17 +593,18 @@ def _agent_outcome(cell: Cell, command_type: str, override: Mapping[str, Any]) -
 
 
 AGENT_CELLS = [
-    pytest.param(t, v, id=f"{t}|{v.value}")
+    pytest.param(t, review, v, id=f"{t}|{review}|{v.value}")
+    for review in AGENT_REVIEWS
     for t in ALL_TYPES
-    if (v := verdict("host_agent", t)) is not Verdict.ALLOW_OWN
+    if (v := verdict("host_agent", t, agent_review=review)) is not Verdict.ALLOW_OWN
 ]
 
 
-@pytest.mark.parametrize(("command_type", "expected"), AGENT_CELLS)
+@pytest.mark.parametrize(("command_type", "review", "expected"), AGENT_CELLS)
 def test_the_agent_column_drives_real_submits(
-    fresh: Callable[[], Cell], command_type: str, expected: Verdict
+    fresh: Callable[[], Cell], command_type: str, review: str, expected: Verdict
 ) -> None:
-    cell = _agent_cell(fresh)
+    cell = _agent_cell(fresh, review)
     known = _pending_ids(cell)
     rows = _journal_rows(cell)
     document = _without_pending_items(cell)
@@ -619,17 +634,52 @@ def test_the_agent_column_drives_real_submits(
             assert not [d for d in added if d.type.value == "command"]
 
 
-@pytest.mark.parametrize("command_type", sorted(AGENT_OWN_TARGETS))
-def test_an_agent_changes_only_its_own_item(fresh: Callable[[], Cell], command_type: str) -> None:
-    assert verdict("host_agent", command_type) is Verdict.ALLOW_OWN
-    cell = _agent_cell(fresh)
-    assert _agent_outcome(cell, command_type, AGENT_OWN_TARGETS[command_type]) == "ran"
-    other = _agent_cell(fresh)
+AGENT_OWN_OFF_TARGETS: dict[str, dict[str, Any]] = {
+    "ApproveEdits": {"ids": [AGENT_OWN_EDIT]},
+    "UpdatePendingEdit": {"id": AGENT_OWN_EDIT, "start": 6.1, "end": 6.4},
+}
+OWN_STEP_TYPES = ("UndoHistory", "RedoHistory")
+
+
+OWN_CELLS = [
+    pytest.param(t, review, id=f"{t}|{review}")
+    for review in AGENT_REVIEWS
+    for t in sorted(AGENT_OWN_TARGETS | AGENT_OWN_OFF_TARGETS)
+    if verdict("host_agent", t, agent_review=review) is Verdict.ALLOW_OWN
+]
+
+
+@pytest.mark.parametrize(("command_type", "review"), OWN_CELLS)
+def test_an_agent_changes_only_its_own_item(
+    fresh: Callable[[], Cell], command_type: str, review: str
+) -> None:
+    target = (AGENT_OWN_TARGETS | AGENT_OWN_OFF_TARGETS)[command_type]
+    cell = _agent_cell(fresh, review)
+    assert _agent_outcome(cell, command_type, target) == "ran"
+    other = _agent_cell(fresh, review)
     rows = _journal_rows(other)
     assert _agent_outcome(other, command_type, {}) == "refused:actor_not_permitted"
     assert _journal_rows(other) == rows
 
 
+@pytest.mark.parametrize("command_type", OWN_STEP_TYPES)
+def test_an_agent_moves_only_its_own_head_step_at_off(
+    fresh: Callable[[], Cell], command_type: str
+) -> None:
+    assert verdict("host_agent", command_type) is Verdict.REFUSE
+    assert verdict("host_agent", command_type, agent_review="off") is Verdict.ALLOW_OWN
+    cell = _agent_cell(fresh, "off")
+    head = {"expected_head_id": cell.svc.ws.project.history.head_id()}
+    assert _agent_outcome(cell, command_type, head) == "refused:actor_not_permitted"
+    assert _agent_outcome(cell, "SetClipGain", {}) == "ran"
+    head = {"expected_head_id": cell.svc.ws.project.history.head_id()}
+    if command_type == "RedoHistory":
+        assert _agent_outcome(cell, "UndoHistory", head) == "ran"
+        head = {"expected_head_id": cell.svc.ws.project.history.head_id()}
+    assert _agent_outcome(cell, command_type, head) == "ran"
+
+
 def test_every_agent_cell_is_covered_by_a_parametrized_case() -> None:
-    covered = {p.values[0] for p in AGENT_CELLS} | set(AGENT_OWN_TARGETS)
+    covered = {p.values[0] for p in AGENT_CELLS} | {p.values[0] for p in OWN_CELLS}
+    covered |= set(OWN_STEP_TYPES)
     assert covered == set(ALL_TYPES)

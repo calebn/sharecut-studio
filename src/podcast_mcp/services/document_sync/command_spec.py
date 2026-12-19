@@ -33,6 +33,9 @@ HOST_DECIDES = Refuse("deciding a proposal is the host's job")
 MOVES_HEAD = Refuse(
     "moves the host's history head; an agent withdraws its own work with RejectEdits"
 )
+OWN_PLAIN_ITEM = AllowOwn("decides only its own plain pending item; never a held command")
+OWN_PENDING_ITEM = AllowOwn("updates only its own pending item")
+OWN_HEAD_STEP = AllowOwn("moves only a history step the agent wrote or undid")
 
 
 @dataclass(frozen=True)
@@ -110,6 +113,8 @@ class CommandSpec:
     ``preview`` is an optional read-only hook returning a preview result without mutating or
     journaling, or ``None`` when the command should run as a real edit. ``agent`` is the rule for
     the host's MCP agent and has no default, so a new command cannot reach agents unchosen.
+    ``agent_off`` is the rule once the host lets agents apply directly; ``None`` derives it
+    (Hold and Propose become Allow, the rest stay).
     ``guest_capability`` is the capability a comments-family command needs from a share.
     ``commenter_own_only`` limits a Commenter to the author's own pending edits.
     ``describe`` summarises a payload for the host; it defaults to the generic describer.
@@ -127,6 +132,7 @@ class CommandSpec:
     generic_refusal: str | None = None
     preview: PreviewHandler | None = None
     agent: AgentRule = field(kw_only=True)
+    agent_off: AgentRule | None = field(default=None, kw_only=True)
     guest_capability: GuestCapability | None = field(default=None, kw_only=True)
     commenter_own_only: bool = field(default=False, kw_only=True)
     describe: Describer = field(default=default_describer, kw_only=True)
