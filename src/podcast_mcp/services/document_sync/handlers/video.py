@@ -2,24 +2,32 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, TypedDict
 
 from podcast_mcp.edits import program_edit
 from podcast_mcp.edits.program_edit import ProgramEditOutcome
 from podcast_mcp.services.app import ProjectWorkspace
 
 
-def _reply(ws: ProjectWorkspace, outcome: ProgramEditOutcome) -> dict[str, Any]:
-    return {
-        "changed": outcome.changed,
-        "switch_count": outcome.switch_count,
-        "summary": outcome.summary,
-        "history_head_id": ws.project.history.head_id(),
-        "edit_head_id": ws.project.history.edit_head_id(),
-    }
+class ProgramEditReply(TypedDict):
+    changed: bool
+    switch_count: int
+    summary: str
+    history_head_id: str
+    edit_head_id: str
 
 
-def set_program_mode(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def _reply(ws: ProjectWorkspace, outcome: ProgramEditOutcome) -> ProgramEditReply:
+    return ProgramEditReply(
+        changed=outcome.changed,
+        switch_count=outcome.switch_count,
+        summary=outcome.summary,
+        history_head_id=ws.project.history.head_id(),
+        edit_head_id=ws.project.history.edit_head_id(),
+    )
+
+
+def set_program_mode(ws: ProjectWorkspace, p: dict[str, Any]) -> ProgramEditReply:
     mode = p["mode"]
     outcome = ws.mutate(
         f"before director {mode}",
@@ -31,7 +39,7 @@ def set_program_mode(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
     return _reply(ws, outcome)
 
 
-def set_director_params(ws: ProjectWorkspace, p: dict[str, Any]) -> dict[str, Any]:
+def set_director_params(ws: ProjectWorkspace, p: dict[str, Any]) -> ProgramEditReply:
     changes = {k: v for k, v in p.items() if v is not None}
     outcome = ws.mutate(
         "before director settings",

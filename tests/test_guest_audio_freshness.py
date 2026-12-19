@@ -1052,6 +1052,8 @@ CASES: dict[str, Case] = {
         lambda r, t: {"track_id": "host", "corrections": [{"word_index": 0, "text": "hello"}]},
         roles=DIALOGUE,
     ),
+    "SetProgramMode": _once(lambda r, t: {"mode": "manual"}),
+    "SetDirectorParams": _once(lambda r, t: {"recut_window_sec": 10.0}),
 }
 
 
@@ -1070,6 +1072,7 @@ METADATA = "review, chapter, social, feed or naming metadata; no audio input"
 WORD_TEXT = "word text and confidence only; the gate reads neither"
 SNAPSHOT_ONLY = "bookmarks a point in history only; no audio input"
 PENDING = "stages or reviews edit decisions; nothing plays until one is applied"
+PICTURE = "changes only the camera Program; no audio artifact reads it"
 CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     **dict.fromkeys(
         [
@@ -1184,6 +1187,8 @@ CANNOT_MOVE_AUDIO: dict[str, Cannot] = {
     "SetTrackMeta": Cannot("the voice track's clips still play its primary recording", DIALOGUE),
     "SetTrackMute": Cannot("the player applies the mix mute"),
     "VerifyTranscript": Cannot(WORD_TEXT),
+    "SetProgramMode": Cannot(PICTURE),
+    "SetDirectorParams": Cannot(PICTURE),
 }
 
 
