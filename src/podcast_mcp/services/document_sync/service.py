@@ -53,6 +53,7 @@ from podcast_mcp.services.document_sync.applied_snapshots import (
 from podcast_mcp.services.document_sync.applied_snapshots import (
     build_applied_snapshots,
     has_guest_listeners,
+    published_applied,
 )
 from podcast_mcp.services.document_sync.applied_snapshots import (
     host_document_event as host_document_event,
@@ -629,14 +630,13 @@ class DocumentSyncService:
             "snapshot": api_snap,
             "server_seq": row["server_seq"] if server_seq is None else server_seq,
         }
-        published: dict[str, Any] = {
-            **event,
-            "_history_owners": history_owners or self._history_owners(),
-        }
-        if guest_snapshot is not None:
-            published["_guest_snapshot"] = guest_snapshot
-        if frozen_snapshot is not None:
-            published["_frozen_snapshot"] = frozen_snapshot
+        published = published_applied(
+            event,
+            project=self.project,
+            history_owners=history_owners or self._history_owners(),
+            guest_snapshot=guest_snapshot,
+            frozen_snapshot=frozen_snapshot,
+        )
         get_hub().publish(self._project_key, published)
         return event
 
