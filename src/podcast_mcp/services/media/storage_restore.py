@@ -11,7 +11,6 @@ sync ledger.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import logging
 import os
@@ -19,7 +18,7 @@ import secrets
 from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 
 from typing_extensions import TypedDict
 
@@ -39,6 +38,7 @@ from podcast_mcp.services.media.storage_sync import (
     read_ledger,
     sha256_of,
 )
+from podcast_mcp.util.atomic_file import _fsync_directory
 from podcast_mcp.util.fingerprint import file_stamp
 from podcast_mcp.util.object_store import ByteSink, ObjectStoreClient
 from podcast_mcp.util.workspace_paths import resolve_under_workspace
@@ -57,16 +57,6 @@ RestoreStatus = Literal[
 ]
 _FAILURES: frozenset[RestoreStatus] = frozenset(
     {"missing_remote", "checksum_mismatch", "local_changed", "failed"}
-)
-_COUNTED: tuple[RestoreStatus, ...] = (
-    "present",
-    "restored",
-    "would_restore",
-    "missing_remote",
-    "checksum_mismatch",
-    "local_changed",
-    "skipped_reference",
-    "failed",
 )
 
 REMOTE_MISSING = "storage_restore_remote_missing"
@@ -113,7 +103,9 @@ class RestoreResult:
         return sum(1 for item in self.items if item["status"] in _FAILURES)
 
     def wire(self) -> RestoreResultWire:
-        counts = {s: sum(1 for item in self.items if item["status"] == s) for s in _COUNTED}
+        counts = {
+            s: sum(1 for item in self.items if item["status"] == s) for s in get_args(RestoreStatus)
+        }
         return {
             "profile": self.profile,
             "verify_only": self.verify_only,
@@ -195,15 +187,6 @@ def _local_state(path: Path, target: _Target) -> Literal["absent", "same", "chan
     if after != before:
         return "changed"
     return "same" if (sha256, size) == (target.sha256, target.size_bytes) else "changed"
-
-
-def _sync_directory(directory: Path) -> None:
-    with contextlib.suppress(OSError):
-        fd = os.open(directory, os.O_RDONLY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
 
 
 class _Run:
@@ -288,7 +271,7 @@ class _Run:
                 return "local_changed", LOCAL_CHANGED
             os.replace(temp, local)
             placed = True
-            _sync_directory(local.parent)
+            _fsync_directory(local.parent)
             return "restored", None
         except _Mismatch:
             return "checksum_mismatch", CHECKSUM_MISMATCH
@@ -332,7 +315,6 @@ def restore_local(
 
 
 __all__ = [
-    "CHECKSUM_MISMATCH",
     "RestoreItem",
     "RestoreResult",
     "RestoreResultWire",
