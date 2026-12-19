@@ -170,6 +170,10 @@ def test_http_maps_refusals_to_422_and_409_with_the_code_header(project: Path, c
     )
     assert refused.status_code == 422
     assert refused.headers[CODE] == "glossary_not_learnable"
+    assert refused.json()["detail"] == {
+        "detail": "That is a short or very common word, and a rule for it would rewrite correct text.",
+        "reason": "common_word",
+    }
 
     client.post(
         "/api/transcript/glossary", json={"path": path, "heard": "wazoo", "corrected": "Wazzu"}
