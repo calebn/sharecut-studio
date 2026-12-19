@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import time
 from random import Random
+from typing import Any
 
 import pytest
 from tests.video_fixtures import lane_clip, lane_project
@@ -19,13 +19,23 @@ def long_project(shots: int):
     return with_output(lane_project([lane_clip("c1", 0.0, 0.0, length)], shots=rows))
 
 
-def test_long_project_builds_within_bound() -> None:
+def test_long_project_clips_a_bounded_number_of_cues(monkeypatch: pytest.MonkeyPatch) -> None:
     project = long_project(3000)
     cues = [caption_cue(i + 1, i + 0.25, i + 0.75, f"line {i}") for i in range(3000)]
-    started = time.monotonic()
+    real = video_plan._clip
+    calls = 0
+
+    def counting(*args: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        return real(*args)
+
+    monkeypatch.setattr(video_plan, "_clip", counting)
     plan = build_render_plan(project, OUTPUT_ID, caption_cues=cues, caption_style="s")
-    assert time.monotonic() - started < 15.0
+    pieces = len(plan.pieces)
     assert sum(len(p.captions) for p in plan.pieces) == 3000
+    assert pieces >= 3000
+    assert calls <= 20 * pieces
 
 
 @pytest.mark.parametrize("seed", range(8))
