@@ -203,33 +203,29 @@ def _write_ledger(path: Path, entries: Mapping[str, LedgerEntry]) -> None:
     )
 
 
-def _refusal(code: str, message: str) -> StorageSyncError:
-    return StorageSyncError(message, code=code)
-
-
 def _byo_target(
     storage: ProjectStorage | None, profiles: ByoProfileStore, features: Collection[str] | None
 ) -> tuple[str, ObjectStoreConfig]:
     if storage is None or storage.mode is ProjectStorageMode.LOCAL:
-        raise _refusal(
-            "storage_sync_local",
+        raise StorageSyncError(
             "This project is Local, so there is nothing to sync. "
             "Move it to your own bucket first: podcast storage set-mode",
+            code="storage_sync_local",
         )
     if storage.target is StorageTarget.HOSTED:
-        raise _refusal(
-            "storage_hosted_unavailable",
+        raise StorageSyncError(
             "Hosted storage needs a ShareCut account and is not available yet. "
             "Use your own bucket: --target byo --profile NAME.",
+            code="storage_hosted_unavailable",
         )
     status = status_of(storage, profiles=profiles, features=features)
     name = storage.byo_profile or ""
     config = profiles.object_store_config(name)
     if status.effective_mode == ProjectStorageMode.LOCAL.value or config is None:
         detail = " ".join(status.warnings)
-        raise _refusal(
-            "storage_sync_local",
+        raise StorageSyncError(
             f"This project works as Local on this computer, so it is not synced. {detail}".strip(),
+            code="storage_sync_local",
         )
     return name, config
 
