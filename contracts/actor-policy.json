@@ -766,6 +766,26 @@
         "host_person": "allow"
       }
     },
+    "MarkShotsReviewed": {
+      "agent": {
+        "reason": "reviewed means a person watched the shot",
+        "rule": "refuse"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "refuse",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "refuse",
+        "host_person": "allow"
+      }
+    },
     "MoveByText": {
       "agent": {
         "rule": "hold"
@@ -837,6 +857,25 @@
       "verdicts_off": {
         "guest_commenter": "refuse",
         "guest_editor": "allow",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
+    "PinShot": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
         "guest_viewer": "refuse",
         "host_agent": "allow",
         "host_person": "allow"
@@ -1699,6 +1738,25 @@
         "host_person": "allow"
       }
     },
+    "SetShotAngle": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
+        "host_person": "allow"
+      }
+    },
     "SetTrackFader": {
       "agent": {
         "rule": "hold"
@@ -2126,6 +2184,25 @@
         "guest_editor": "allow",
         "guest_viewer": "refuse",
         "host_agent": "allow_own",
+        "host_person": "allow"
+      }
+    },
+    "UnpinShots": {
+      "agent": {
+        "rule": "hold"
+      },
+      "verdicts": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "hold",
+        "host_person": "allow"
+      },
+      "verdicts_off": {
+        "guest_commenter": "refuse",
+        "guest_editor": "refuse",
+        "guest_viewer": "refuse",
+        "host_agent": "allow",
         "host_person": "allow"
       }
     },

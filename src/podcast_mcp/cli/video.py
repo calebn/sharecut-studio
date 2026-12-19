@@ -12,7 +12,9 @@ from podcast_mcp.services.document import camera_frame_probe, program_show
 from podcast_mcp.services.document_sync import submit_host_command_result
 
 video_app = typer.Typer(help="Camera and picture probes.")
-program_app = typer.Typer(help="Direct the camera Program: show it, set the mode or settings.")
+program_app = typer.Typer(
+    help="Direct the camera Program: show it, set mode or settings, pin, unpin, angle, review."
+)
 video_app.add_typer(program_app, name="program")
 
 
@@ -83,3 +85,55 @@ def program_params_cmd(
     payload = {k: v for k, v in given.items() if v is not None}
     result = submit_host_command_result(project, "SetDirectorParams", payload)
     _echo("director settings", result, json_out)
+
+
+@program_app.command("pin")
+def program_pin_cmd(
+    cam: str = typer.Argument(..., help="Camera id"),
+    project: Path = typer.Option(..., "--project"),
+    start: float = typer.Option(..., "--start", help="Timeline seconds"),
+    end: float = typer.Option(..., "--end", help="Timeline seconds"),
+    also: list[str] = typer.Option([], "--also", help="Another camera for a split or grid"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    payload = {"cam": cam, "start": start, "end": end, "also": also}
+    _echo(f"pinned {cam}", submit_host_command_result(project, "PinShot", payload), json_out)
+
+
+@program_app.command("unpin")
+def program_unpin_cmd(
+    project: Path = typer.Option(..., "--project"),
+    shot: list[str] = typer.Option([], "--shot", help="Shot id, repeatable"),
+    start: float | None = typer.Option(None, "--start", help="Timeline seconds"),
+    end: float | None = typer.Option(None, "--end", help="Timeline seconds"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    payload = {"shot_ids": shot or None, "start": start, "end": end}
+    result = submit_host_command_result(project, "UnpinShots", payload)
+    _echo("unpinned", result, json_out)
+    if result["still_locked"] and not json_out:
+        typer.echo(f"still locked: {', '.join(result['still_locked'])}")
+
+
+@program_app.command("angle")
+def program_angle_cmd(
+    shot: str = typer.Argument(..., help="Shot id"),
+    cam: str = typer.Argument(..., help="Camera id"),
+    project: Path = typer.Option(..., "--project"),
+    also: list[str] = typer.Option([], "--also", help="Another camera for a split or grid"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    payload = {"shot_id": shot, "cam": cam, "also": also}
+    _echo(
+        f"{shot} on {cam}", submit_host_command_result(project, "SetShotAngle", payload), json_out
+    )
+
+
+@program_app.command("review")
+def program_review_cmd(
+    project: Path = typer.Option(..., "--project"),
+    shot: list[str] = typer.Option([], "--shot", help="Shot id, repeatable; none means all"),
+    json_out: bool = typer.Option(False, "--json"),
+) -> None:
+    payload = {"shot_ids": shot or None}
+    _echo("reviewed", submit_host_command_result(project, "MarkShotsReviewed", payload), json_out)

@@ -18,11 +18,15 @@ from pydantic import ValidationError
 from podcast_mcp.edits.program_direct import (
     direct_full,
     duration_of,
+    locks,
     next_shot_number,
+    redirect_after_edit,
     redirect_program,
     switch_count,
 )
 from podcast_mcp.engines import video_director as vd
+from podcast_mcp.engines.camera_frame import CameraSpan
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import Camera, Director, EpisodeProject, Shot
 from podcast_mcp.models.video import ShotSource
 from podcast_mcp.util.coded_error import CodedValueError
@@ -242,6 +246,7 @@ def direct_project_program(
 class ProgramEditOutcome:
     changed: bool
     switch_count: int
+    still_locked: tuple[str, ...] = ()
 
     @property
     def summary(self) -> str:
@@ -249,11 +254,14 @@ class ProgramEditOutcome:
         return f"Director made {self.switch_count} {noun}"
 
 
-def _outcome(project: EpisodeProject, before: str) -> ProgramEditOutcome:
+def _outcome(
+    project: EpisodeProject, before: str, still_locked: tuple[str, ...] = ()
+) -> ProgramEditOutcome:
     program = project.timeline.program
     return ProgramEditOutcome(
         changed=program.model_dump_json() != before,
         switch_count=switch_count(program.shots, duration_of(project)),
+        still_locked=still_locked,
     )
 
 
@@ -530,3 +538,118 @@ def mark_shots_reviewed(
         "mark_shots_reviewed",
         lambda s: setattr(s, "reviewed", reviewed),
     )
+
+
+def _check_cameras(
+    project: EpisodeProject, camera_ids: Sequence[str], start: float, end: float
+) -> None:
+    cameras = {c.id: c for c in project.timeline.cameras}
+    for camera_id in camera_ids:
+        if camera_id not in cameras:
+            raise _refuse(f"No camera {camera_id!r}.", code="camera_not_found")
+        if not _synced(cameras[camera_id]):
+            raise _refuse(f"Camera {camera_id!r} is unsynced.", code="camera_unsynced")
+    timeline = SessionTimeline(project, frozen=True)
+    for camera_id in camera_ids:
+        spans = timeline.camera_spans(cameras[camera_id], start, end)
+        if not any(
+            isinstance(sp, CameraSpan)
+            and sp.how != "hold"
+            and sp.timeline_end > start
+            and sp.timeline_start < end
+            for sp in spans
+        ):
+            raise _refuse(
+                f"Camera {camera_id!r} has no media between {start:g}s and {end:g}s.",
+                code="camera_has_no_media_here",
+            )
+
+
+def _layout_reason(also: Sequence[str]) -> str:
+    return "layout_override" if also else "manual_pin"
+
+
+def apply_pin_shot(
+    project: EpisodeProject, cam: str, start: float, end: float, also: Sequence[str]
+) -> ProgramEditOutcome:
+    _require_video(project)
+    program = project.timeline.program
+    before = program.model_dump_json()
+    lo, hi = round(start, 6), round(min(end, duration_of(project)), 6)
+    if hi - lo <= _EPS:
+        raise _refuse("The pin lies outside the episode.")
+    _check_cameras(project, [cam, *also], lo, hi)
+    twin = any(
+        s.source == "pinned"
+        and (s.cam, s.also) == (cam, list(also))
+        and abs(s.start - lo) <= _EPS
+        and abs(s.end - hi) <= _EPS
+        for s in program.shots
+    )
+    if not twin:
+        program.shots, _ = _splice_shot(
+            program.shots, (lo, hi), cam, tuple(also), _layout_reason(also)
+        )
+        redirect_after_edit(project, [(lo, hi)])
+    return _outcome(project, before)
+
+
+def _pick_shots(project: EpisodeProject, shot_ids: Sequence[str]) -> list[Shot]:
+    by_id = {s.id: s for s in project.timeline.program.shots}
+    missing = [sid for sid in dict.fromkeys(shot_ids) if sid not in by_id]
+    if missing:
+        raise _refuse(f"No shot {', '.join(missing)}.", code="shot_not_found")
+    return [by_id[sid] for sid in dict.fromkeys(shot_ids)]
+
+
+def apply_unpin_shots(
+    project: EpisodeProject, shot_ids: Sequence[str] | None, start: float | None, end: float | None
+) -> ProgramEditOutcome:
+    _require_video(project)
+    program = project.timeline.program
+    before = program.model_dump_json()
+    if shot_ids is not None:
+        chosen = _pick_shots(project, shot_ids)
+    else:
+        chosen = [
+            s
+            for s in program.shots
+            if s.source == "pinned" and s.start < (end or 0.0) and s.end > (start or 0.0)
+        ]
+    flipped = [s for s in chosen if s.source == "pinned"]
+    for shot in flipped:
+        shot.source = "auto"
+    held = locks(project)
+    still = tuple(s.id for s in chosen if s.id in held)
+    if flipped:
+        redirect_after_edit(project, [(s.start, s.end) for s in flipped])
+    return _outcome(project, before, still)
+
+
+def apply_set_shot_angle(
+    project: EpisodeProject, shot_id: str, cam: str, also: Sequence[str]
+) -> ProgramEditOutcome:
+    _require_video(project)
+    program = project.timeline.program
+    before = program.model_dump_json()
+    (shot,) = _pick_shots(project, [shot_id])
+    _check_cameras(project, [cam, *also], shot.start, shot.end)
+    if (shot.cam, shot.also, shot.source) != (cam, list(also), "pinned"):
+        shot.cam, shot.also, shot.source = cam, list(also), "pinned"
+        shot.reason = _layout_reason(also)
+    return _outcome(project, before)
+
+
+def apply_mark_shots_reviewed(
+    project: EpisodeProject, shot_ids: Sequence[str] | None
+) -> ProgramEditOutcome:
+    _require_video(project)
+    program = project.timeline.program
+    before = program.model_dump_json()
+    if shot_ids is None:
+        chosen = [s for s in program.shots if s.source == "auto"]
+    else:
+        chosen = _pick_shots(project, shot_ids)
+    for shot in chosen:
+        shot.reviewed = True
+    return _outcome(project, before)

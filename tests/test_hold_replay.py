@@ -397,6 +397,7 @@ _NOT_REPLAYABLE_ON_THE_FIXTURE = {
     "InsertSegment": "no segment library",
     "KeepRoomToneBed": "changes nothing on the fixture",
     "LabelSpeakerWindow": "needs the speaker model",
+    "PinShot": "the fixture has no video",
     "ProposeTighten": "needs the transcript refine pass",
     "RenameSnapshot": "changes nothing on the fixture",
     "ReplaceRoomToneBed": "changes nothing on the fixture",
@@ -408,10 +409,12 @@ _NOT_REPLAYABLE_ON_THE_FIXTURE = {
     "SelectSessionTake": "no session",
     "SetDirectorParams": "the fixture has no video",
     "SetRecordSessionName": "no session",
+    "SetShotAngle": "the fixture has no video",
     "SetTranscriptWordTiming": "timing changed",
     "ShortenWordGaps": "no gaps on the fixture",
     "TrimClipEdge": "stale edge",
     "UndeleteSnapshot": "changes nothing on the fixture",
+    "UnpinShots": "the fixture has no video",
     "UpdateSegment": "no segment library",
 }
 

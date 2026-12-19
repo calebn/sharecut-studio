@@ -231,6 +231,10 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Show the camera Program | view | `video_program_tool` | `podcast video program show` | — | — |
 | Set the director mode | project | `video_program_tool` | `podcast video program mode` | — | — |
 | Change director settings | project | `video_program_tool` | `podcast video program params` | — | — |
+| Pin a camera over a range | project | `video_program_tool` | `podcast video program pin` | — | — |
+| Unpin shots | project | `video_program_tool` | `podcast video program unpin` | — | — |
+| Change a shot's angle | project | `video_program_tool` | `podcast video program angle` | — | — |
+| Mark shots reviewed | project | `video_program_tool` | `podcast video program review` | — | — |
 
 ## Hub skills
 

@@ -646,6 +646,23 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     label: "Change director settings",
     tooltip: "Change shot lengths, cut lead and how far an edit re-cuts",
   },
+  "daw.video.pinShot": {
+    label: "Pin a camera over a range",
+    tooltip:
+      "Hold one camera, or a split, over a range the director leaves alone",
+  },
+  "daw.video.unpinShots": {
+    label: "Unpin shots",
+    tooltip: "Give pinned shots back to the director",
+  },
+  "daw.video.shotAngle": {
+    label: "Change a shot's angle",
+    tooltip: "Show another camera in one shot and pin it",
+  },
+  "daw.video.reviewShots": {
+    label: "Mark shots reviewed",
+    tooltip: "Keep the shots you watched from being re-cut",
+  },
 };
 
 export const GUI_SURFACE_TO_CAPABILITY: Record<string, string> = {

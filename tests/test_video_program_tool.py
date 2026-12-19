@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from tests.video_fixtures import strip_video, talk_project
@@ -10,7 +11,7 @@ from typer.testing import CliRunner
 from podcast_mcp.cli.main import app
 from podcast_mcp.mcp.tools.video import video_program_tool
 from podcast_mcp.models import EpisodeProject, load_project, save_project
-from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.coded_error import CodedError, CodedValueError
 
 runner = CliRunner()
 
@@ -96,3 +97,99 @@ def test_cli_mode_and_params_print_one_line(tmp_path: Path) -> None:
     assert line.startswith("director settings · Director made ")
     director = load_project(path).timeline.program.director
     assert (director.recut_window_sec, director.lead_in_sec) == (8.0, 0.1)
+
+
+def _program(path: Path) -> str:
+    return load_project(path).timeline.program.model_dump_json()
+
+
+def _mcp(path: Path, action: str, **kwargs: Any) -> dict[str, Any]:
+    return json.loads(video_program_tool(str(path), action, **kwargs))
+
+
+def test_mcp_steers_the_picture_one_step_at_a_time(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    pinned = _mcp(path, "pin", cam="camB", start=14.0, end=16.0)
+    assert pinned["changed"] is True
+    shots = load_project(path).timeline.program.shots
+    pin = next(s for s in shots if s.start == 14.0)
+    assert (pin.cam, pin.source, pin.end) == ("camB", "pinned", 16.0)
+
+    angled = _mcp(path, "angle", shot_id="shot-0001", cam="camB", also=["camA"])
+    assert angled["changed"] is True
+    reviewed = _mcp(path, "review", shot_ids=["shot-0003"])
+    assert reviewed["changed"] is True
+    unpinned = _mcp(path, "unpin", shot_ids=[pin.id, "shot-0001"])
+    assert unpinned["still_locked"] == []
+    final = load_project(path).timeline.program.shots
+    assert [s.id for s in final if s.source == "pinned"] == []
+    assert [s.id for s in final if s.reviewed] == ["shot-0003"]
+
+
+@pytest.mark.parametrize(
+    ("action", "kwargs", "needs"),
+    [
+        ("pin", {"cam": "camB"}, "start, end"),
+        ("angle", {"shot_id": "shot-0001"}, "cam"),
+        ("angle", {"cam": "camA"}, "shot_id"),
+    ],
+)
+def test_mcp_names_the_missing_steering_argument(
+    tmp_path: Path, action: str, kwargs: dict[str, Any], needs: str
+) -> None:
+    with pytest.raises(CodedValueError) as raised:
+        video_program_tool(str(_manual(tmp_path)), action, **kwargs)
+    assert raised.value.code == "invalid_arguments"
+    assert needs in str(raised.value)
+
+
+def test_mcp_unpin_needs_ids_or_a_range(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    with pytest.raises(CodedError) as raised:
+        video_program_tool(str(path), "unpin")
+    assert raised.value.code == "invalid_payload"
+    assert _mcp(path, "unpin", start=100.0, end=101.0)["changed"] is False
+
+
+def test_mcp_and_cli_steer_to_the_same_program(tmp_path: Path) -> None:
+    by_tool = _manual(tmp_path / "tool")
+    by_cli = _manual(tmp_path / "cli")
+    _mcp(by_tool, "pin", cam="camB", start=14.0, end=16.0, also=["camA"])
+    _mcp(by_tool, "angle", shot_id="shot-0001", cam="camB")
+    _mcp(by_tool, "review", shot_ids=["shot-0003"])
+    _mcp(by_tool, "review")
+    _mcp(by_tool, "unpin", start=0.0, end=7.0)
+
+    _cli("pin", "camB", "--project", str(by_cli), "--start", "14", "--end", "16", "--also", "camA")
+    _cli("angle", "shot-0001", "camB", "--project", str(by_cli))
+    _cli("review", "--project", str(by_cli), "--shot", "shot-0003")
+    _cli("review", "--project", str(by_cli))
+    _cli("unpin", "--project", str(by_cli), "--start", "0", "--end", "7")
+
+    assert _program(by_tool) == _program(by_cli)
+    shots = load_project(by_cli).timeline.program.shots
+    assert not any(s.source == "pinned" and s.start < 7.0 for s in shots)
+    assert all(s.reviewed for s in shots if s.source == "auto" and s.start >= 7.0)
+
+
+def test_cli_json_equals_the_mcp_reply_and_lines_are_one_line(tmp_path: Path) -> None:
+    by_tool = _manual(tmp_path / "tool")
+    by_cli = _manual(tmp_path / "cli")
+    expected = _mcp(by_tool, "pin", cam="camB", start=14.0, end=16.0)
+    got = json.loads(
+        _cli("pin", "camB", "--project", str(by_cli), "--start", "14", "--end", "16", "--json")
+    )
+    assert set(got) == set(expected)
+    assert (got["changed"], got["switch_count"]) == (expected["changed"], expected["switch_count"])
+
+    line = _cli("angle", "shot-0001", "camB", "--project", str(by_cli))
+    assert line.startswith("shot-0001 on camB · Director made ")
+    assert line.count("\n") == 1
+
+
+def test_cli_unpin_says_which_shots_are_still_locked(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    _mcp(path, "angle", shot_id="shot-0002", cam="camA")
+    _mcp(path, "review", shot_ids=["shot-0002"])
+    out = _cli("unpin", "--project", str(path), "--shot", "shot-0002")
+    assert out.splitlines()[-1] == "still locked: shot-0002"

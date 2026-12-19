@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from podcast_mcp.services.document_sync.proposal_payloads import DocumentCommandEnvelope
 
@@ -48,6 +48,81 @@ class SetDirectorParamsPayload(BaseModel):
     )
 
 
+class PinShotPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    cam: str = Field(min_length=1, description="The camera the pinned shot shows.")
+    start: float = Field(ge=0, allow_inf_nan=False, description="Timeline second the pin starts.")
+    end: float = Field(
+        gt=0, allow_inf_nan=False, description="Timeline second the pin ends, after start."
+    )
+    also: list[str] = Field(
+        default_factory=list,
+        description="Cameras shown beside cam, for a 2-up, 3-up or 4-up layout.",
+    )
+
+    @model_validator(mode="after")
+    def _ordered_and_distinct(self) -> PinShotPayload:
+        if self.end <= self.start:
+            raise ValueError("end must be after start")
+        if _repeats(self.cam, self.also):
+            raise ValueError("also must name each other camera once and not cam")
+        return self
+
+
+class UnpinShotsPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    shot_ids: list[str] | None = Field(
+        default=None, min_length=1, description="The shots to unpin. Give this or start and end."
+    )
+    start: float | None = Field(
+        default=None, ge=0, allow_inf_nan=False, description="Start of a range of pins to unpin."
+    )
+    end: float | None = Field(
+        default=None, gt=0, allow_inf_nan=False, description="End of a range of pins to unpin."
+    )
+
+    @model_validator(mode="after")
+    def _ids_xor_range(self) -> UnpinShotsPayload:
+        ranged = self.start is not None or self.end is not None
+        if (self.shot_ids is not None) == ranged:
+            raise ValueError("give shot_ids or a start and end range, not both or neither")
+        if ranged and (self.start is None or self.end is None or self.end <= self.start):
+            raise ValueError("a range needs start and end, with end after start")
+        return self
+
+
+class SetShotAnglePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    shot_id: str = Field(min_length=1, description="The shot to re-angle. It becomes pinned.")
+    cam: str = Field(min_length=1, description="The camera the shot shows.")
+    also: list[str] = Field(
+        default_factory=list, description="Cameras shown beside cam, for a split or grid layout."
+    )
+
+    @model_validator(mode="after")
+    def _distinct_cameras(self) -> SetShotAnglePayload:
+        if _repeats(self.cam, self.also):
+            raise ValueError("also must name each other camera once and not cam")
+        return self
+
+
+class MarkShotsReviewedPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    shot_ids: list[str] | None = Field(
+        default=None,
+        min_length=1,
+        description="The shots a person watched. Omit it for every unreviewed director shot.",
+    )
+
+
+def _repeats(cam: str, also: list[str]) -> bool:
+    return cam in also or len(set(also)) != len(also)
+
+
 class SetProgramModeCommand(DocumentCommandEnvelope):
     type: Literal["SetProgramMode"] = "SetProgramMode"
     payload: SetProgramModePayload
@@ -58,4 +133,31 @@ class SetDirectorParamsCommand(DocumentCommandEnvelope):
     payload: SetDirectorParamsPayload
 
 
-VideoCommand = SetProgramModeCommand | SetDirectorParamsCommand
+class PinShotCommand(DocumentCommandEnvelope):
+    type: Literal["PinShot"] = "PinShot"
+    payload: PinShotPayload
+
+
+class UnpinShotsCommand(DocumentCommandEnvelope):
+    type: Literal["UnpinShots"] = "UnpinShots"
+    payload: UnpinShotsPayload
+
+
+class SetShotAngleCommand(DocumentCommandEnvelope):
+    type: Literal["SetShotAngle"] = "SetShotAngle"
+    payload: SetShotAnglePayload
+
+
+class MarkShotsReviewedCommand(DocumentCommandEnvelope):
+    type: Literal["MarkShotsReviewed"] = "MarkShotsReviewed"
+    payload: MarkShotsReviewedPayload
+
+
+VideoCommand = (
+    SetProgramModeCommand
+    | SetDirectorParamsCommand
+    | PinShotCommand
+    | UnpinShotsCommand
+    | SetShotAngleCommand
+    | MarkShotsReviewedCommand
+)

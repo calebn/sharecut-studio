@@ -40,10 +40,12 @@ export type DocumentCommandType =
   | "InsertSegment"
   | "KeepRoomToneBed"
   | "LabelSpeakerWindow"
+  | "MarkShotsReviewed"
   | "MoveByText"
   | "MoveClips"
   | "MoveSegment"
   | "PasteSegment"
+  | "PinShot"
   | "PrecorrectTranscript"
   | "ProposeChapter"
   | "ProposeCommand"
@@ -88,6 +90,7 @@ export type DocumentCommandType =
   | "SetJoinMode"
   | "SetProgramMode"
   | "SetRecordSessionName"
+  | "SetShotAngle"
   | "SetTrackFader"
   | "SetTrackMedia"
   | "SetTrackMeta"
@@ -110,6 +113,7 @@ export type DocumentCommandType =
   | "TrimClipEdge"
   | "UndeleteSnapshot"
   | "UndoHistory"
+  | "UnpinShots"
   | "UpdateChapter"
   | "UpdateComment"
   | "UpdatePendingEdit"
@@ -159,10 +163,12 @@ export const DocumentCommand = {
   InsertSegment: "InsertSegment",
   KeepRoomToneBed: "KeepRoomToneBed",
   LabelSpeakerWindow: "LabelSpeakerWindow",
+  MarkShotsReviewed: "MarkShotsReviewed",
   MoveByText: "MoveByText",
   MoveClips: "MoveClips",
   MoveSegment: "MoveSegment",
   PasteSegment: "PasteSegment",
+  PinShot: "PinShot",
   PrecorrectTranscript: "PrecorrectTranscript",
   ProposeChapter: "ProposeChapter",
   ProposeCommand: "ProposeCommand",
@@ -207,6 +213,7 @@ export const DocumentCommand = {
   SetJoinMode: "SetJoinMode",
   SetProgramMode: "SetProgramMode",
   SetRecordSessionName: "SetRecordSessionName",
+  SetShotAngle: "SetShotAngle",
   SetTrackFader: "SetTrackFader",
   SetTrackMedia: "SetTrackMedia",
   SetTrackMeta: "SetTrackMeta",
@@ -229,6 +236,7 @@ export const DocumentCommand = {
   TrimClipEdge: "TrimClipEdge",
   UndeleteSnapshot: "UndeleteSnapshot",
   UndoHistory: "UndoHistory",
+  UnpinShots: "UnpinShots",
   UpdateChapter: "UpdateChapter",
   UpdateComment: "UpdateComment",
   UpdatePendingEdit: "UpdatePendingEdit",

@@ -4,10 +4,18 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.video_fixtures import talk_project
+from tests.video_fixtures import make_camera, media_file, sync_to, talk_project
 
 from actors import HOST_AGENT, guest_actor
-from podcast_mcp.models import EpisodeProject, Program, load_project, save_project
+from podcast_mcp.models import (
+    EpisodeProject,
+    Program,
+    TimelineComment,
+    load_project,
+    save_project,
+)
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.services.document_sync.commands import DocumentCommand
@@ -16,6 +24,7 @@ from podcast_mcp.services.document_sync.host_submit import (
     submit_host_document_command,
 )
 from podcast_mcp.util.coded_error import CodedError
+from ripple_helpers import ripple_cut
 
 REPLY_KEYS = {"changed", "switch_count", "summary", "history_head_id", "edit_head_id"}
 
@@ -200,6 +209,402 @@ def test_a_share_role_is_refused(tmp_path: Path, role: str) -> None:
                 client_id="guest",
                 client_seq=1,
                 role="guest",
+            ),
+            actor=guest_actor(capabilities_for_role(role)),
+        )
+    assert raised.value.code == "share_capability_required"
+
+
+def _extra_camera(project: EpisodeProject, camera_id: str, *, rows: bool, duration: float) -> None:
+    sync = [sync_to(f"{camera_id}-m0", "lead-0")] if rows else []
+    camera, sources = make_camera(
+        camera_id, [media_file(f"{camera_id}-m0", *sync, duration=duration)], track_id="track-0"
+    )
+    project.timeline.cameras.append(camera)
+    project.sources.extend(sources)
+
+
+def _rich(tmp_path: Path, *, enabled: bool = False) -> Path:
+    project = talk_project(enabled=enabled)
+    _extra_camera(project, "camShort", rows=True, duration=50.0)
+    _extra_camera(project, "camLoose", rows=False, duration=700.0)
+    return _saved(tmp_path, project)
+
+
+def _shot(path: Path, shot_id: str):
+    return next(s for s in _program(path).shots if s.id == shot_id)
+
+
+def _edit(path: Path, change) -> None:
+    project = load_project(path)
+    change(project)
+    save_project(project)
+
+
+def _comment(shot_id_start: float) -> TimelineComment:
+    return TimelineComment(
+        id=f"c-{shot_id_start}",
+        body="note",
+        author="host",
+        created_at="2026-12-01T00:00:00Z",
+        timeline_start=shot_id_start,
+        timeline_end=shot_id_start + 1.0,
+    )
+
+
+def _round_trip(path: Path, command: str, payload: dict[str, Any]) -> dict[str, Any]:
+    before = _program(path).model_dump_json()
+    sent = len(_types(path))
+    reply = _send(path, command, payload)
+    assert set(reply) >= REPLY_KEYS
+    assert reply["changed"] is True
+    assert _types(path)[sent:] == [command]
+    _undo(path)
+    assert _program(path).model_dump_json() == before
+    return reply
+
+
+def test_pin_splits_the_shot_and_is_one_undo_step(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    reply = _round_trip(path, "PinShot", {"cam": "camB", "start": 2.0, "end": 4.0})
+    assert reply["summary"] == f"Director made {reply['switch_count']} switches"
+
+    _send(path, "PinShot", {"cam": "camB", "start": 2.0, "end": 4.0})
+    pinned = [s for s in _program(path).shots if s.source == "pinned"]
+    assert [(s.start, s.end, s.cam, s.reason) for s in pinned] == [(2.0, 4.0, "camB", "manual_pin")]
+    edges = [(s.start, s.end, s.cam) for s in _program(path).shots[:3]]
+    assert edges == [(0.0, 2.0, "camA"), (2.0, 4.0, "camB"), (4.0, 6.0, "camA")]
+
+
+def test_pin_with_also_is_a_layout_override(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    _send(path, "PinShot", {"cam": "camA", "start": 6.0, "end": 12.0, "also": ["camB"]})
+    shot = next(s for s in _program(path).shots if s.source == "pinned")
+    assert (shot.cam, shot.also, shot.reason) == ("camA", ["camB"], "layout_override")
+
+
+def test_pinning_the_same_thing_twice_changes_nothing_the_second_time(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    _send(path, "PinShot", {"cam": "camB", "start": 2.0, "end": 4.0})
+    entries, program = _entries(path), _program(path).model_dump_json()
+
+    again = _send(path, "PinShot", {"cam": "camB", "start": 2.0, "end": 4.0})
+
+    assert again["changed"] is False
+    assert _entries(path) == entries
+    assert _program(path).model_dump_json() == program
+
+
+def test_a_pin_in_auto_heals_the_fragments_next_to_it_and_manual_leaves_them(
+    tmp_path: Path,
+) -> None:
+    payload = {"cam": "camB", "start": 55.0, "end": 59.5}
+    auto = _saved(tmp_path / "auto", talk_project(enabled=True))
+    manual = _saved(tmp_path / "manual", talk_project(enabled=False))
+    _send(auto, "PinShot", payload)
+    _send(manual, "PinShot", payload)
+
+    def short(path: Path) -> list[str]:
+        return [
+            s.id
+            for s in _program(path).shots
+            if s.source == "auto" and s.end - s.start < 2.0 - 1e-6
+        ]
+
+    assert short(manual) != []
+    assert short(auto) == []
+    assert next(s for s in _program(auto).shots if s.source == "pinned").cam == "camB"
+
+
+@pytest.mark.parametrize(
+    ("payload", "code"),
+    [
+        ({"cam": "nope", "start": 2.0, "end": 4.0}, "camera_not_found"),
+        ({"cam": "camB", "start": 2.0, "end": 4.0, "also": ["nope"]}, "camera_not_found"),
+        ({"cam": "camLoose", "start": 2.0, "end": 4.0}, "camera_unsynced"),
+        ({"cam": "camB", "start": 2.0, "end": 4.0, "also": ["camLoose"]}, "camera_unsynced"),
+        ({"cam": "camShort", "start": 200.0, "end": 204.0}, "camera_has_no_media_here"),
+        ({"cam": "camB", "start": 4.0, "end": 2.0}, "invalid_payload"),
+        ({"cam": "camB", "start": 2.0, "end": 2.0}, "invalid_payload"),
+        ({"cam": "camB", "start": 2.0, "end": 4.0, "x": 1}, "invalid_payload"),
+    ],
+)
+def test_a_bad_pin_is_refused_and_changes_nothing(
+    tmp_path: Path, payload: dict[str, Any], code: str
+) -> None:
+    path = _rich(tmp_path)
+    entries, program = _entries(path), _program(path).model_dump_json()
+    assert _refused(path, "PinShot", payload) == code
+    assert (_entries(path), _program(path).model_dump_json()) == (entries, program)
+
+
+def test_pin_on_an_audio_only_project_is_refused(tmp_path: Path) -> None:
+    project = talk_project(enabled=False)
+    project.timeline.cameras = []
+    path = _saved(tmp_path, project)
+    assert _refused(path, "PinShot", {"cam": "camA", "start": 1.0, "end": 2.0}) == (
+        "project_has_no_video"
+    )
+
+
+def test_unpin_by_ids_returns_the_shots_to_the_director(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    _edit(
+        path,
+        lambda p: [setattr(p.timeline.program.shots[i], "source", "pinned") for i in (1, 2, 3)],
+    )
+    reply = _round_trip(path, "UnpinShots", {"shot_ids": ["shot-0002", "shot-0003"]})
+    assert reply["still_locked"] == []
+
+    _send(path, "UnpinShots", {"shot_ids": ["shot-0002", "shot-0003"]})
+    assert [s.id for s in _program(path).shots if s.source == "pinned"] == ["shot-0004"]
+
+
+def test_unpin_by_range_takes_every_pin_the_range_touches(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    _edit(
+        path,
+        lambda p: [setattr(p.timeline.program.shots[i], "source", "pinned") for i in (1, 2, 3)],
+    )
+    _send(path, "UnpinShots", {"start": 7.0, "end": 13.0})
+    assert [s.id for s in _program(path).shots if s.source == "pinned"] == ["shot-0004"]
+
+
+def test_unpin_reports_the_shots_a_review_or_comment_still_holds(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+
+    def setup(p: EpisodeProject) -> None:
+        shots = p.timeline.program.shots
+        for i in (1, 2, 3):
+            shots[i].source = "pinned"
+        shots[2].reviewed = True
+        p.review.comments.append(_comment(shots[3].start + 1.0))
+
+    _edit(path, setup)
+    reply = _send(path, "UnpinShots", {"shot_ids": ["shot-0002", "shot-0003", "shot-0004"]})
+    assert reply["still_locked"] == ["shot-0003", "shot-0004"]
+    assert [s.id for s in _program(path).shots if s.source == "pinned"] == []
+
+
+def test_unpinning_what_is_not_pinned_changes_nothing(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    _send(path, "PinShot", {"cam": "camB", "start": 2.0, "end": 4.0})
+    entries = _entries(path)
+    reply = _send(path, "UnpinShots", {"shot_ids": ["shot-0002"]})
+    assert reply["changed"] is False
+    assert _entries(path) == entries
+
+
+@pytest.mark.parametrize(
+    ("payload", "code"),
+    [
+        ({}, "invalid_payload"),
+        ({"shot_ids": ["shot-0002"], "start": 1.0, "end": 2.0}, "invalid_payload"),
+        ({"start": 1.0}, "invalid_payload"),
+        ({"shot_ids": []}, "invalid_payload"),
+        ({"start": 4.0, "end": 2.0}, "invalid_payload"),
+        ({"shot_ids": ["shot-0002", "shot-9999"]}, "shot_not_found"),
+    ],
+)
+def test_a_bad_unpin_is_refused_whole(tmp_path: Path, payload: dict[str, Any], code: str) -> None:
+    path = _manual(tmp_path)
+    _edit(path, lambda p: setattr(p.timeline.program.shots[1], "source", "pinned"))
+    entries, program = _entries(path), _program(path).model_dump_json()
+    assert _refused(path, "UnpinShots", payload) == code
+    assert (_entries(path), _program(path).model_dump_json()) == (entries, program)
+
+
+def test_unpin_in_auto_re_cuts_around_the_shot(tmp_path: Path) -> None:
+    path = _saved(tmp_path, talk_project(enabled=True))
+    _send(path, "PinShot", {"cam": "camB", "start": 1.0, "end": 5.5})
+    pinned = next(s for s in _program(path).shots if s.source == "pinned")
+    _send(path, "UnpinShots", {"shot_ids": [pinned.id]})
+    assert all(s.source == "auto" for s in _program(path).shots)
+    assert all(s.end - s.start >= 2.0 - 1e-6 for s in _program(path).shots[:6])
+
+
+def test_set_shot_angle_pins_the_shot_on_the_camera(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    _round_trip(path, "SetShotAngle", {"shot_id": "shot-0002", "cam": "camA"})
+    _send(path, "SetShotAngle", {"shot_id": "shot-0002", "cam": "camA"})
+    shot = _shot(path, "shot-0002")
+    assert (shot.cam, shot.source, shot.reason, shot.also) == ("camA", "pinned", "manual_pin", [])
+    assert (shot.start, shot.end) == (6.0, 12.0)
+
+
+def test_set_shot_angle_with_also_is_a_layout_override(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    _send(path, "SetShotAngle", {"shot_id": "shot-0001", "cam": "camA", "also": ["camB"]})
+    shot = _shot(path, "shot-0001")
+    assert (shot.also, shot.reason, shot.source) == (["camB"], "layout_override", "pinned")
+
+
+def test_setting_the_same_angle_twice_changes_nothing_the_second_time(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    _send(path, "SetShotAngle", {"shot_id": "shot-0002", "cam": "camA"})
+    entries = _entries(path)
+    again = _send(path, "SetShotAngle", {"shot_id": "shot-0002", "cam": "camA"})
+    assert again["changed"] is False
+    assert _entries(path) == entries
+
+
+@pytest.mark.parametrize(
+    ("payload", "code"),
+    [
+        ({"shot_id": "shot-9999", "cam": "camA"}, "shot_not_found"),
+        ({"shot_id": "shot-0002", "cam": "nope"}, "camera_not_found"),
+        ({"shot_id": "shot-0002", "cam": "camLoose"}, "camera_unsynced"),
+        ({"shot_id": "shot-0020", "cam": "camShort"}, "camera_has_no_media_here"),
+        ({"shot_id": "shot-0002", "cam": "camA", "also": ["camA"]}, "invalid_payload"),
+        ({"cam": "camA"}, "invalid_payload"),
+    ],
+)
+def test_a_bad_angle_is_refused_and_changes_nothing(
+    tmp_path: Path, payload: dict[str, Any], code: str
+) -> None:
+    path = _rich(tmp_path)
+    _send(path, "PinShot", {"cam": "camB", "start": 2.0, "end": 4.0})
+    entries, program = _entries(path), _program(path).model_dump_json()
+    assert _refused(path, "SetShotAngle", payload) == code
+    assert (_entries(path), _program(path).model_dump_json()) == (entries, program)
+
+
+def test_mark_reviewed_by_ids_and_then_all(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    _round_trip(path, "MarkShotsReviewed", {"shot_ids": ["shot-0002", "shot-0003"]})
+    _send(path, "MarkShotsReviewed", {"shot_ids": ["shot-0002", "shot-0003"]})
+    assert [s.id for s in _program(path).shots if s.reviewed] == ["shot-0002", "shot-0003"]
+
+    _edit(path, lambda p: setattr(p.timeline.program.shots[4], "source", "pinned"))
+    _round_trip(path, "MarkShotsReviewed", {})
+    _send(path, "MarkShotsReviewed", {})
+    shots = _program(path).shots
+    assert all(s.reviewed for s in shots if s.source == "auto")
+    assert not shots[4].reviewed
+
+
+def test_reviewing_what_is_reviewed_changes_nothing(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    _send(path, "MarkShotsReviewed", {})
+    entries = _entries(path)
+    assert _send(path, "MarkShotsReviewed", {})["changed"] is False
+    assert _send(path, "MarkShotsReviewed", {"shot_ids": ["shot-0002"]})["changed"] is False
+    assert _entries(path) == entries
+
+
+def test_marking_an_unknown_shot_reviewed_marks_none(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    entries = _entries(path)
+    assert _refused(path, "MarkShotsReviewed", {"shot_ids": ["shot-0002", "nope"]}) == (
+        "shot_not_found"
+    )
+    assert _refused(path, "MarkShotsReviewed", {"shot_ids": []}) == "invalid_payload"
+    assert not any(s.reviewed for s in _program(path).shots)
+    assert _entries(path) == entries
+
+
+def test_pinned_angled_and_reviewed_shots_survive_a_re_direct(tmp_path: Path) -> None:
+    path = _saved(tmp_path, talk_project(enabled=True))
+    _send(path, "PinShot", {"cam": "camB", "start": 20.0, "end": 26.0})
+    _send(path, "SetShotAngle", {"shot_id": "shot-0010", "cam": "camB"})
+    _send(path, "MarkShotsReviewed", {"shot_ids": ["shot-0020"]})
+    keep = [s for s in _program(path).shots if s.source == "pinned" or s.reviewed]
+    assert len(keep) == 3
+
+    _send(path, "SetDirectorParams", {"min_shot_sec": 3.0, "max_shot_sec": 8.0})
+    _send(path, "SetProgramMode", {"mode": "manual"})
+    _send(path, "SetProgramMode", {"mode": "auto"})
+
+    assert all(s in _program(path).shots for s in keep)
+
+
+def test_an_edit_next_to_a_pin_leaves_the_pin_alone(tmp_path: Path) -> None:
+    path = _saved(tmp_path, talk_project(enabled=True))
+    _send(path, "PinShot", {"cam": "camB", "start": 20.0, "end": 26.0})
+    pin = next(s for s in _program(path).shots if s.source == "pinned")
+    ws = ProjectWorkspace.open(path)
+
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.mutate(
+            "before cut",
+            "after cut",
+            lambda p: ripple_cut(p, 27.0, 28.0, use_inaudible_opt=False),
+        )
+
+    after = [s for s in _program(path).shots if s.source == "pinned"]
+    assert [(s.id, s.cam, s.start, s.end) for s in after] == [(pin.id, "camB", 20.0, 26.0)]
+
+
+@pytest.mark.parametrize(
+    ("command", "payload"),
+    [
+        ("PinShot", {"cam": "camB", "start": 2.0, "end": 4.0}),
+        ("UnpinShots", {"shot_ids": ["shot-0001"]}),
+        ("SetShotAngle", {"shot_id": "shot-0001", "cam": "camB"}),
+    ],
+)
+def test_a_host_agent_steering_the_picture_waits_for_the_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, payload: dict[str, Any]
+) -> None:
+    monkeypatch.setattr(gate_policy, "HOST_AGENT_GATE_ROW", "host_agent")
+    path = _manual(tmp_path)
+    before = _program(path).model_dump_json()
+    known = {e.id for e in load_project(path).edit_decisions}
+
+    DocumentSyncService.open(str(path)).submit(
+        DocumentCommand(
+            type=command, payload=payload, client_id="agent", client_seq=None, role="agent"
+        ),
+        actor=HOST_AGENT,
+    )
+
+    held = [e for e in load_project(path).edit_decisions if e.id not in known]
+    assert _program(path).model_dump_json() == before
+    assert len(held) == 1
+    assert held[0].command_proposal is not None
+
+
+def test_a_host_agent_cannot_mark_shots_reviewed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(gate_policy, "HOST_AGENT_GATE_ROW", "host_agent")
+    path = _manual(tmp_path)
+    known = {e.id for e in load_project(path).edit_decisions}
+
+    with pytest.raises(PermissionError):
+        DocumentSyncService.open(str(path)).submit(
+            DocumentCommand(
+                type="MarkShotsReviewed",
+                payload={},
+                client_id="agent",
+                client_seq=None,
+                role="agent",
+            ),
+            actor=HOST_AGENT,
+        )
+
+    assert not any(s.reviewed for s in _program(path).shots)
+    assert {e.id for e in load_project(path).edit_decisions} == known
+
+
+@pytest.mark.parametrize(
+    ("command", "payload"),
+    [
+        ("PinShot", {"cam": "camB", "start": 2.0, "end": 4.0}),
+        ("UnpinShots", {"shot_ids": ["shot-0001"]}),
+        ("SetShotAngle", {"shot_id": "shot-0001", "cam": "camB"}),
+        ("MarkShotsReviewed", {}),
+    ],
+)
+@pytest.mark.parametrize("role", ["viewer", "commenter", "editor"])
+def test_a_share_role_cannot_steer_the_picture(
+    tmp_path: Path, role: str, command: str, payload: dict[str, Any]
+) -> None:
+    path = _manual(tmp_path)
+    with pytest.raises(PermissionError) as raised:
+        DocumentSyncService.open(str(path)).submit(
+            DocumentCommand(
+                type=command, payload=payload, client_id="guest", client_seq=1, role="guest"
             ),
             actor=guest_actor(capabilities_for_role(role)),
         )
