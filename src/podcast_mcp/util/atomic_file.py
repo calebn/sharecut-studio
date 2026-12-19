@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 import secrets
 import unicodedata
@@ -130,6 +131,46 @@ def publish_completed_file(
     finally:
         with contextlib.suppress(OSError):
             temp.unlink(missing_ok=True)
+
+
+class NoClobberUnsupported(OSError):
+    """The filesystem cannot publish a file without risking an overwrite (no hard links)."""
+
+
+_LINK_UNSUPPORTED = frozenset({errno.EPERM, errno.ENOSYS, errno.EXDEV, errno.ENOTSUP})
+
+
+def publish_no_clobber(staged: Path, dest: Path) -> Path:
+    """Hard-link a complete staged file to ``dest``; never replace what is there.
+
+    Raises ``FileExistsError`` when ``dest`` exists and ``NoClobberUnsupported`` when the
+    filesystem has no hard links. The staged file is removed on every path.
+    """
+    try:
+        try:
+            os.link(staged, dest)
+        except OSError as exc:
+            if not isinstance(exc, FileExistsError) and exc.errno in _LINK_UNSUPPORTED:
+                raise NoClobberUnsupported(exc.errno, "hard links unsupported") from exc
+            raise
+        staged.unlink(missing_ok=True)
+        _fsync_directory(dest.parent)
+        return dest
+    finally:
+        with contextlib.suppress(OSError):
+            staged.unlink(missing_ok=True)
+
+
+def atomic_create_new(
+    dest: Path, write: Callable[[IO[bytes]], object], *, creation_mode: int = 0o600
+) -> Path:
+    """Write ``dest`` durably only if nothing exists there at publish time.
+
+    Raises ``FileExistsError`` when something appeared at ``dest``; that file is untouched.
+    """
+    staged = dest.with_name(_temp_sibling_name(dest.name, f"staged-{secrets.token_hex(8)}"))
+    atomic_write(staged, write, creation_mode=creation_mode)
+    return publish_no_clobber(staged, dest)
 
 
 def _fsync_directory(directory: Path) -> None:

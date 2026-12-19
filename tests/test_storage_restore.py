@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import errno
 import hashlib
 import io
 import json
@@ -154,7 +155,7 @@ def _statuses(result: Any) -> dict[str, str]:
 
 
 def _leftovers(raw: Path) -> list[str]:
-    return sorted(p.name for p in raw.iterdir() if ".restore-" in p.name)
+    return sorted(p.name for p in raw.iterdir() if p.name.startswith("."))
 
 
 def _tool_text(result: CallToolResult) -> str:
@@ -260,6 +261,32 @@ def test_a_stream_longer_than_the_recorded_size_is_refused_and_cleaned_up(
     assert _leftovers(raw) == []
 
 
+def test_an_oversize_stream_is_cut_off_before_it_is_fully_read(
+    project: Path, profiles: ByoProfileStore, store: MemStore
+) -> None:
+    _synced(project, profiles, store)
+    raw = _raw(project)
+    (raw / "a.wav").unlink()
+    store.extra = b"x" * 100_000
+    written: list[int] = []
+    original = store.download_file
+
+    def counting(object_key: str, dest: ByteSink) -> None:
+        class Spy:
+            def write(self, data: bytes) -> int:
+                written.append(len(data))
+                return dest.write(data)
+
+        original(object_key, Spy())
+
+    store.download_file = counting  # type: ignore[method-assign]
+    result = _restore(project, profiles, store)
+
+    assert _statuses(result)["raw/a.wav"] == "checksum_mismatch"
+    assert sum(written) <= len(ALPHA) + 1000
+    assert sorted(p.name for p in raw.iterdir()) == ["b.wav"]
+
+
 def test_an_interrupted_download_leaves_the_target_untouched_and_no_temp_file(
     project: Path, profiles: ByoProfileStore, store: MemStore
 ) -> None:
@@ -334,6 +361,82 @@ def test_a_file_that_appears_during_the_download_is_not_replaced(
     assert _statuses(result)["raw/a.wav"] == "local_changed"
     assert (raw / "a.wav").read_bytes() == b"typed meanwhile"
     assert _leftovers(raw) == []
+
+
+@pytest.mark.parametrize("window", ["fsync", "publish"])
+def test_a_file_created_while_the_download_is_published_survives(
+    project: Path,
+    profiles: ByoProfileStore,
+    store: MemStore,
+    monkeypatch: pytest.MonkeyPatch,
+    window: str,
+) -> None:
+    _synced(project, profiles, store)
+    raw = _raw(project)
+    (raw / "a.wav").unlink()
+    real_fsync = os.fsync
+    real_link = os.link
+    armed = [True]
+
+    def drop_user_file() -> None:
+        if armed[0]:
+            armed[0] = False
+            (raw / "a.wav").write_bytes(b"typed meanwhile")
+
+    def fsync(fd: int) -> None:
+        if window == "fsync":
+            drop_user_file()
+        real_fsync(fd)
+
+    def link(src: Any, dst: Any, **kw: Any) -> None:
+        if window == "publish":
+            drop_user_file()
+        real_link(src, dst, **kw)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    monkeypatch.setattr(os, "link", link)
+    result = _restore(project, profiles, store)
+
+    assert _statuses(result)["raw/a.wav"] == "local_changed"
+    assert result.items[0]["error"] == "storage_restore_local_changed"
+    assert (raw / "a.wav").read_bytes() == b"typed meanwhile"
+    assert sorted(p.name for p in raw.iterdir()) == ["a.wav", "b.wav"]
+
+
+def test_a_filesystem_without_hard_links_fails_without_clobbering(
+    project: Path, profiles: ByoProfileStore, store: MemStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _synced(project, profiles, store)
+    raw = _raw(project)
+    (raw / "a.wav").unlink()
+
+    def no_links(src: Any, dst: Any, **kw: Any) -> None:
+        raise PermissionError(errno.EPERM, "links not supported")
+
+    monkeypatch.setattr(os, "link", no_links)
+    result = _restore(project, profiles, store)
+
+    assert _statuses(result)["raw/a.wav"] == "failed"
+    assert result.items[0]["error"] == "storage_restore_publish_unsupported"
+    assert sorted(p.name for p in raw.iterdir()) == ["b.wav"]
+
+
+def test_a_local_error_during_the_download_is_not_blamed_on_the_bucket(
+    project: Path, profiles: ByoProfileStore, store: MemStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _synced(project, profiles, store)
+    raw = _raw(project)
+    (raw / "a.wav").unlink()
+
+    def vanished(src: Any, dst: Any, **kw: Any) -> None:
+        raise FileNotFoundError(errno.ENOENT, "directory vanished")
+
+    monkeypatch.setattr(os, "link", vanished)
+    result = _restore(project, profiles, store)
+
+    assert _statuses(result)["raw/a.wav"] == "failed"
+    assert result.items[0]["error"] == "storage_restore_download_failed"
+    assert sorted(p.name for p in raw.iterdir()) == ["b.wav"]
 
 
 def test_present_files_are_hashed_not_trusted_by_mtime_and_left_untouched(
@@ -717,3 +820,74 @@ def test_the_real_object_store_client_round_trips_through_moto(
         client = ObjectStoreClient(config)
         with pytest.raises(FileNotFoundError):
             client.download_file("originals/nope", io.BytesIO())
+
+
+def test_a_missing_source_that_was_never_synced_is_reported_not_synced(
+    project: Path, host: ByoProfileStore, store: MemStore
+) -> None:
+    raw = _raw(project)
+    (raw / "a.wav").unlink()
+
+    result = restore_local(str(project))
+
+    assert _statuses(result) == {"raw/a.wav": "not_synced"}
+    assert result.items[0]["error"] == "storage_restore_not_synced"
+    assert result.failures == 1
+    assert result.wire()["not_synced"] == 1
+    assert store.downloads == []
+    assert sorted(p.name for p in raw.iterdir()) == ["b.wav"]
+    cli = runner.invoke(app, ["storage", "restore-local", str(project)])
+    assert cli.exit_code == 1
+    assert "raw/a.wav: not_synced (storage_restore_not_synced)" in cli.output
+    as_json = json.loads(
+        runner.invoke(app, ["storage", "restore-local", str(project), "--json"]).output
+    )
+    assert as_json["not_synced"] == 1 and as_json["failures"] == 1
+    tool = storage_tools.storage_restore_tool(str(project))
+    assert tool.is_error is True
+    assert json.loads(_tool_text(tool))["items"][0]["status"] == "not_synced"
+
+
+def test_a_present_source_without_a_ledger_entry_stays_silent(
+    project: Path, host: ByoProfileStore, store: MemStore
+) -> None:
+    result = restore_local(str(project))
+
+    assert result.items == []
+    assert result.failures == 0
+
+
+def test_a_missing_source_whose_ledger_entry_failed_is_reported_not_synced(
+    project: Path, host: ByoProfileStore, store: MemStore
+) -> None:
+    _synced(project, host, store)
+    path = ledger_path(load_project(project))
+    ledger = json.loads(path.read_text(encoding="utf-8"))
+    ledger["entries"]["raw/a.wav"]["state"] = "failed"
+    path.write_text(json.dumps(ledger), encoding="utf-8")
+    (_raw(project) / "a.wav").unlink()
+
+    result = restore_local(str(project))
+
+    assert _statuses(result) == {"raw/a.wav": "not_synced", "raw/b.wav": "present"}
+    assert result.failures == 1
+    assert store.downloads == []
+
+
+def test_a_missing_reference_source_is_skipped_not_reported_unsynced(
+    tmp_workspace: Path, host: ByoProfileStore, store: MemStore
+) -> None:
+    made = EpisodeProject.create("restore_episode", str(tmp_workspace))
+    made.ensure_dirs()
+    made.sources.append(
+        SourceRecording(id="ref", path="raw/ref.wav", storage=MediaStorage(mode="reference"))
+    )
+    made.storage = ProjectStorage(
+        mode=ProjectStorageMode.HYBRID, target=StorageTarget.BYO, byo_profile="studio"
+    )
+    project = save_project(made)
+
+    result = restore_local(str(project))
+
+    assert _statuses(result) == {"raw/ref.wav": "skipped_reference"}
+    assert result.failures == 0
