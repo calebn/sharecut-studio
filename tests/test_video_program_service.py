@@ -527,7 +527,7 @@ def test_redirect_window_preserves_outside_pinned_reviewed_and_commented(tmp_pat
     # Full pass with locked shots still preserves locked shots (pin-in, rev-in, commented)
     full = direct_project_program(ws)
     assert full.enabled is True and full.mode == "auto"
-    assert full.preserved_shot_count >= 5
+    assert full.preserved_shot_count == 5
     full_ids = {s.id for s in ws.project.timeline.program.shots}
     assert {"pin-in", "rev-in", "cmt-spans", "cmt-range", "cmt-point"} <= full_ids
 
