@@ -15,6 +15,7 @@ import type {
 } from "../types/api.generated";
 import type { HistoryEntryId } from "../types/project";
 import { ApiError, errorMessage } from "../utils/apiError";
+import { entryPlace } from "../utils/entryUndone";
 import { toastCopy } from "../utils/toastCatalog";
 
 export const OFFER_WAIT_MS = 300;
@@ -185,12 +186,15 @@ async function addNow(offered: Offered): Promise<void> {
     const shown = shortWords(reply.entry.replace);
     if (!reply.added)
       return announce(toastCopy("wordList.already", shown), { returnFocus });
-    link(fix.projectPath, undo, {
+    const found: Link = {
       epoch: fix.projectEpoch,
       entry: reply.entry,
       heard: fix.heard,
       corrected: fix.corrected,
-    });
+    };
+    link(fix.projectPath, undo, found);
+    if (entryPlace(useDawStore.getState().project?.history, undo) === "undone")
+      return offerRemove(fix, undo, found);
     announce(toastCopy("wordList.added", shown), {
       returnFocus,
       reverse: {
@@ -214,6 +218,34 @@ async function addNow(offered: Offered): Promise<void> {
     );
     announceError(failure.text, { returnFocus, action: failure.action });
   }
+}
+
+function offerRemove(scope: Scope, head: HistoryEntryId, found: Link): void {
+  const action = once(REMOVE_LABEL, () => removeNow(scope, found));
+  announce(toastCopy("wordList.stillListed", shortWords(found.entry.replace)), {
+    action,
+  });
+  unwatch?.();
+  const shown = useDawStore.getState().feedbackToast;
+  if (shown?.action !== action) return;
+  const id = shown.id;
+  let seenHead = useDawStore.getState().project?.history?.head_id ?? null;
+  const end = () => {
+    stop();
+    if (unwatch === end) unwatch = null;
+  };
+  const stop = useDawStore.subscribe((state) => {
+    if (!isCurrent(scope) || state.feedbackToast?.id !== id) return end();
+    const history = state.project?.history;
+    const now = history?.head_id ?? null;
+    if (now === seenHead) return;
+    seenHead = now;
+    if (entryPlace(history, head) === "present") {
+      end();
+      state.dismissFeedbackToast(id);
+    }
+  });
+  unwatch = end;
 }
 
 function watchOffer(
@@ -276,16 +308,23 @@ export function askWordListOffer(fix: WordFix | null): PendingOffer | null {
     )
     .finally(() => wake?.());
 
+  const drop = (): null => {
+    closed = true;
+    controller.abort();
+    return null;
+  };
+
   const verdict = (): OfferReady | null | undefined => {
-    if (closed || mine !== seq) return null;
-    if (answer === undefined) return undefined;
+    if (closed || mine !== seq) return drop();
+    if (answer === undefined) return isCurrent(typed) ? undefined : drop();
     const entry = answer?.entry;
     if (!answer?.suggest || !entry) {
       if (answer?.reason === "already")
         settle(projectPath, [pairKey(typed), ...(entry ? [entry.id] : [])]);
       return null;
     }
-    if (isSettled(projectPath, entry.id) || !isCurrent(typed)) return null;
+    if (isSettled(projectPath, entry.id)) return null;
+    if (!isCurrent(typed)) return drop();
     return {
       fix: typed,
       entry,
@@ -335,6 +374,12 @@ export function announceFix(
   offer: PendingOffer | null,
 ): void | Promise<void> {
   const { undo } = options;
+  const scope = {
+    projectPath: useDawStore.getState().projectPath,
+    projectEpoch: useDawStore.getState().projectEpoch,
+  };
+  const headBefore = useDawStore.getState().project?.history?.head_id ?? null;
+  const toastBefore = useDawStore.getState().feedbackToast?.id ?? null;
   const send = (ready: OfferReady | null): void => {
     if (!ready || !undo) return announce(message, options);
     const action = ready.actionFor(undo, options.returnFocus);
@@ -348,19 +393,27 @@ export function announceFix(
   }
   const now = offer.take();
   if (now !== undefined) return send(now);
-  return offer.ready().then(send);
+  return offer.ready().then((ready) => {
+    if (!isCurrent(scope)) return;
+    const live = useDawStore.getState();
+    const head = live.project?.history?.head_id ?? null;
+    const shown = live.feedbackToast;
+    if (
+      (head !== headBefore && head !== undo) ||
+      (shown !== null && shown.id !== toastBefore)
+    )
+      return announce(message, { ...options, toast: false, action: undefined });
+    send(ready);
+  });
 }
 
 function onHistoryUndone(projectPath: string, head: HistoryEntryId): void {
   const byHead = links.get(projectPath);
   const found = byHead?.get(head);
   if (!byHead || !found) return;
-  byHead.delete(head);
   const scope = { projectPath, projectEpoch: found.epoch };
   if (!isCurrent(scope)) return;
-  announce(toastCopy("wordList.stillListed", shortWords(found.entry.replace)), {
-    action: once(REMOVE_LABEL, () => removeNow(scope, found)),
-  });
+  offerRemove(scope, head, found);
 }
 
 export function registerWordListUndoWatch(): void {

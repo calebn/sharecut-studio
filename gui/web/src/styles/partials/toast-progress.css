@@ -48,6 +48,25 @@
     );
   }
 
+  .ui-toast:has(
+    > .ui-control:not([data-toast-dismiss])
+      ~ .ui-control:not([data-toast-dismiss])
+  ):not(:has(.ui-toast-message--progress)) {
+    max-block-size: none;
+    overflow-y: visible;
+  }
+
+  .ui-toast:has(
+      > .ui-control:not([data-toast-dismiss])
+        ~ .ui-control:not([data-toast-dismiss])
+    )
+    .ui-toast-message:not(.ui-toast-message--progress) {
+    max-block-size: min(
+      3lh,
+      max(1lh, calc(25svh - 2 * var(--space-1) - 2 * var(--touch-min)))
+    );
+  }
+
   /* 2 * space-1 stands in for the border and the message line being up to 0.25rem taller than this button's 1lh; the compact toast has no block padding. */
   /* The phone/tablet selector exists to beat ui.css:880-885; it wins on specificity, and daw.css imports toast-progress.css after ui.css (lines 14-15) for the rest. */
   .ui-toast > [data-toast-dismiss],

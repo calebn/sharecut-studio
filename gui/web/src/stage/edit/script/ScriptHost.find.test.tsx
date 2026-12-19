@@ -71,6 +71,7 @@ vi.mock("../../../system/ScriptPane", async (original) => {
           clearScrollIntent: () => inner.current?.clearScrollIntent(),
           focusFind: () => inner.current?.focusFind() ?? false,
           focusWord: (index) => inner.current?.focusWord(index) ?? false,
+          wordStop: (index) => inner.current?.wordStop(index) ?? null,
           scrollToWord: (index, block) => {
             scrolled.to.push(index);
             return inner.current?.scrollToWord(index, block) ?? false;

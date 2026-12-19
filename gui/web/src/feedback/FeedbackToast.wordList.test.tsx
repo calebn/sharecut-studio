@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildCommandContext } from "../commands/context";
 import { clearRegisteredCommands, execute } from "../commands/execute";
 import { registerDawCommands } from "../commands/register";
+import { _resetQueuedMovesForTests, queueMove } from "../commands/undoWait";
 import { paletteCommands } from "../stage/dialogs/commandPaletteRows";
 import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
@@ -14,6 +15,7 @@ import {
   UNDO_ADD_NAME,
 } from "../transcript/wordListOffer";
 import type { HistoryEntryId } from "../types/project";
+import { BUSY_REASON } from "../ui/disabledReason";
 import { FeedbackToast } from "./FeedbackToast";
 
 vi.mock("../api", async (importOriginal) => ({
@@ -121,5 +123,157 @@ describe("FeedbackToast word list states", () => {
     });
     expect(buttonNames()).toEqual([REMOVE_LABEL, "Dismiss"]);
     await expectNoA11yViolations(document.body);
+  });
+
+  describe("keyboard focus through Add and Remove", () => {
+    const gate = () => {
+      let open: () => void = () => {};
+      const wait = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      return { wait, open };
+    };
+
+    function withWord() {
+      const view = render(
+        <>
+          <button type="button">word</button>
+          <FeedbackToast />
+        </>,
+      );
+      const word = screen.getByRole("button", { name: "word" });
+      word.focus();
+      return { word, view };
+    }
+
+    const added = () =>
+      useDawStore
+        .getState()
+        .announceStatus("Added “Wazzu” to this episode's word list", {
+          returnFocus: () => screen.getByRole("button", { name: "word" }),
+          reverse: {
+            run: async () => true,
+            done: "Removed “Wazzu” from the word list",
+            undoAriaLabel: UNDO_ADD_NAME,
+          },
+        });
+
+    it("keeps focus on the word while Add runs and after Added posts", async () => {
+      const user = userEvent.setup();
+      const { word } = withWord();
+      const { wait, open } = gate();
+      act(() => {
+        useDawStore.getState().announceStatus("Text fixed: Wazzu", {
+          undo: head,
+          returnFocus: () => word,
+          action: {
+            label: ADD_LABEL,
+            run: async () => {
+              await wait;
+              added();
+            },
+          },
+        });
+      });
+      await execute("feedback.focusToast");
+      expect(screen.getByRole("button", { name: ADD_LABEL })).toHaveFocus();
+      await user.keyboard("{Enter}");
+      expect(word).toHaveFocus();
+      await act(async () => {
+        open();
+        await wait;
+      });
+      expect(
+        screen.getByRole("button", { name: UNDO_ADD_NAME }),
+      ).toBeInTheDocument();
+      expect(word).toHaveFocus();
+      await expectNoA11yViolations(document.body);
+    });
+
+    it("keeps focus on the word while Remove runs", async () => {
+      const user = userEvent.setup();
+      const { word } = withWord();
+      const { wait, open } = gate();
+      act(() => {
+        useDawStore
+          .getState()
+          .announceStatus("Undid the fix. “Wazzu” stays in the word list", {
+            action: {
+              label: REMOVE_LABEL,
+              run: async () => {
+                await wait;
+                useDawStore
+                  .getState()
+                  .announceStatus("Removed “Wazzu” from the word list", {
+                    reverse: {
+                      run: async () => true,
+                      done: "Added “Wazzu” back to the word list",
+                    },
+                  });
+              },
+            },
+          });
+      });
+      await execute("feedback.focusToast");
+      await user.keyboard("{Enter}");
+      expect(word).toHaveFocus();
+      await act(async () => {
+        open();
+        await wait;
+      });
+      expect(screen.getByText(/^Removed/)).toBeInTheDocument();
+      expect(word).toHaveFocus();
+    });
+
+    it("returns focus to the word after Undo on the Added toast", async () => {
+      const user = userEvent.setup();
+      const { word } = withWord();
+      act(() => added());
+      await execute("feedback.focusToast");
+      expect(screen.getByRole("button", { name: UNDO_ADD_NAME })).toHaveFocus();
+      await user.keyboard("{Enter}");
+      await act(async () => {});
+      expect(word).toHaveFocus();
+    });
+  });
+
+  describe("Undo and Add guard each other", () => {
+    afterEach(() => _resetQueuedMovesForTests());
+
+    it("disables Undo while Add runs", async () => {
+      const user = userEvent.setup();
+      let open: () => void = () => {};
+      offer(
+        vi.fn(
+          () =>
+            new Promise<void>((resolve) => {
+              open = resolve;
+            }),
+        ),
+      );
+      await user.click(screen.getByRole("button", { name: ADD_LABEL }));
+      const undo = screen.getByRole("button", { name: "Undo" });
+      expect(undo).toBeDisabled();
+      expect(undo).toHaveAttribute("title", BUSY_REASON);
+      await act(async () => open());
+    });
+
+    it("disables Add while the fix's own Undo is queued", () => {
+      offer();
+      act(() => {
+        queueMove("/tmp/ep", "undo", head);
+      });
+      const add = screen.getByRole("button", { name: ADD_LABEL });
+      expect(add).toBeDisabled();
+      expect(add).toHaveAttribute("title", BUSY_REASON);
+    });
+
+    it("keeps Add live while a different step's Undo is queued", () => {
+      offer();
+      act(() => {
+        queueMove("/tmp/ep", "undo", "other" as HistoryEntryId);
+      });
+      expect(screen.getByRole("button", { name: ADD_LABEL })).toBeEnabled();
+    });
   });
 });

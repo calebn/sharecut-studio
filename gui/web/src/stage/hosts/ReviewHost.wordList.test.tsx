@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { suggestGlossaryEntry } from "../../api";
@@ -19,7 +19,12 @@ import { forgetWordListOffersForTests } from "../../transcript/wordListOffer";
 import type { HistoryEntryId } from "../../types/project";
 import { useReviewQueue } from "./useReviewQueue";
 
-const wire = vi.hoisted(() => ({ correct: vi.fn(), approve: vi.fn() }));
+const wire = vi.hoisted(() => ({
+  correct: vi.fn(),
+  approve: vi.fn(),
+  check: vi.fn(),
+  mark: vi.fn(),
+}));
 vi.mock("../../services/offlineQueue/offlineAttention", () => ({
   useOfflineAttention: () => ({
     pending: 0,
@@ -34,7 +39,8 @@ vi.mock("../../services/offlineQueue/offlineAttention", () => ({
 }));
 vi.mock("../../api", async (original) => ({
   ...(await original<typeof import("../../api")>()),
-  loadTranscriptCheck: async () => null,
+  loadTranscriptCheck: wire.check,
+  markTranscriptCheckDone: wire.mark,
   correctTranscriptWord: wire.correct,
   approveEdits: wire.approve,
   suggestGlossaryEntry: vi.fn(),
@@ -116,8 +122,8 @@ function project() {
   });
 }
 
-function App() {
-  const queue = useReviewQueue();
+function App({ guestShare = false }: { guestShare?: boolean }) {
+  const queue = useReviewQueue(guestShare);
   return <ReviewStage {...queue.stageProps} />;
 }
 
@@ -156,6 +162,8 @@ beforeEach(() => {
       project: project(),
     }),
   );
+  wire.check.mockReset().mockResolvedValue(null);
+  wire.mark.mockReset();
   wire.correct.mockReset().mockResolvedValue("h1" as HistoryEntryId);
   vi.mocked(suggestGlossaryEntry)
     .mockReset()
@@ -209,4 +217,72 @@ it("stops the request when the correction fails", async () => {
   await fixValid("Wazzu");
   expect(signal?.aborted).toBe(true);
   expect(toast()?.action ?? null).toBeNull();
+});
+
+const DONE_CHECK = {
+  status: "done",
+  clear: true,
+  stale: false,
+  mode: "require",
+  fingerprint: "f1",
+  low_confidence_words: 0,
+  low_confidence_threshold: 0.5,
+};
+
+async function decideWord(text: string) {
+  const view = renderHook(() => useReviewQueue());
+  await act(async () => {});
+  await act(async () => {
+    await view.result.current.stageProps.onDecide({
+      ids: ["word:host::1", "edit:p1"],
+      result: "applied",
+      text,
+    });
+  });
+}
+
+it("keeps the plain toast when the fix leaves a cut held for a closer look", async () => {
+  vi.mocked(suggestGlossaryEntry).mockResolvedValue(YES);
+  await decideWord("Wazzu");
+  expect(toast()?.message).toMatch(/held for a closer look|held 1/);
+  expect(toast()?.action ?? null).toBeNull();
+});
+
+it("offers Add on the toast that carries the check note", async () => {
+  vi.mocked(suggestGlossaryEntry).mockResolvedValue(YES);
+  wire.check.mockResolvedValue(DONE_CHECK);
+  wire.mark.mockRejectedValue(new Error("down"));
+  render(<App />);
+  await act(async () => {});
+  await fixValid("Wazzu");
+  expect(toast()).toMatchObject({
+    message:
+      "Fixed “valid” to “Wazzu”. The transcript check could not be kept. Mark it checked again.",
+    action: { label: "Add to word list" },
+  });
+});
+
+it("never asks for a guest session", async () => {
+  vi.mocked(suggestGlossaryEntry).mockResolvedValue(YES);
+  useDawStore.setState({
+    guestMode: "edit",
+    shareCapabilities: ["play", "view", "comment", "edit"],
+  });
+  await decideWord("Wazzu");
+  expect(suggestGlossaryEntry).not.toHaveBeenCalled();
+  expect(toast()?.action ?? null).toBeNull();
+});
+
+it("posts no toast when the project switched during the wait", async () => {
+  vi.mocked(suggestGlossaryEntry).mockReturnValue(new Promise(() => {}));
+  render(<App />);
+  await fixValid("Wazzu");
+  expect(toast()).toBeNull();
+  useDawStore.setState({
+    projectEpoch: useDawStore.getState().projectEpoch + 1,
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  });
+  expect(toast()).toBeNull();
 });

@@ -286,6 +286,8 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
         ? restoreOrigin(returnFocusRef.current)
         : null) ??
       restoreOrigin(origin) ??
+      restoreOrigin(preF8FocusRef.current) ??
+      restoreOrigin(toast?.returnFocus?.() ?? null) ??
       currentSheetClose(host);
     returnFocusRef.current = null;
     const active = document.activeElement;
@@ -447,7 +449,10 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
     const focusOrigin = () => {
       const active = document.activeElement;
       if (!active || active === document.body || portal.contains(active))
-        restoreOrigin(returnFocus?.() ?? null)?.focus({ preventScroll: true });
+        (
+          restoreOrigin(returnFocus?.() ?? null) ??
+          restoreOrigin(preF8FocusRef.current)
+        )?.focus({ preventScroll: true });
     };
     if (share && share.deadline <= Date.now()) {
       focusOrigin();
@@ -569,6 +574,10 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
       }),
     [],
   );
+  const undoQueued =
+    waiting?.action === "undo" &&
+    waiting.target !== null &&
+    waiting.target === toast?.undo;
   return createPortal(
     <Toast
       className={
@@ -610,16 +619,16 @@ export function FeedbackToast({ host = null }: { host?: HTMLElement | null }) {
       undoAriaLabel={toast?.reverse?.undoAriaLabel}
       actionLabel={toast?.action?.label}
       onAction={runnableAction ? () => void act(runnableAction.run) : undefined}
-      actionDisabledReason={acting ? BUSY_REASON : undefined}
+      actionDisabledReason={
+        acting || undoing || undoQueued ? BUSY_REASON : undefined
+      }
       undoDisabledReason={
-        undoing || reversingId !== null ? BUSY_REASON : undefined
+        undoing || acting || reversingId !== null ? BUSY_REASON : undefined
       }
       undoNote={
         share
           ? shareRetry
-          : waiting?.action === "undo" &&
-              waiting.target !== null &&
-              waiting.target === toast?.undo
+          : undoQueued
             ? runsAfterSaveCopy("undo")
             : saving
               ? readyAfterSaveCopy("undo")
