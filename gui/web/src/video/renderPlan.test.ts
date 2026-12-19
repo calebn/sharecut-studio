@@ -107,7 +107,66 @@ describe("parseRenderPlan refuses", () => {
     expect(errorOf({ ...base, pieces: [...huge, ...pieces.slice(1)] })).toBe(
       "unsafe",
     );
-    expect(errorOf({ ...base, tick_hz: 2 ** 50 })).toBe("unsafe");
+    expect(errorOf({ ...base, fps: [30, 2 ** 40] })).toBe("unsafe");
+    const row = { rel: [0, 2 ** 52], lines: ["x"] };
+    const wide = [{ ...first(pieces), captions: [row] }, ...pieces.slice(1)];
+    expect(errorOf({ ...base, pieces: wide })).toBe("unsafe");
+  });
+
+  it("a null or non-object piece or layer", () => {
+    const first0 = first(pieces);
+    const layers = first0.layers as unknown[];
+    const withPiece = (piece: unknown) => ({
+      ...base,
+      pieces: [piece, ...pieces.slice(1)],
+    });
+    expect(errorOf(withPiece(null))).toBe("shape");
+    expect(errorOf(withPiece("piece"))).toBe("shape");
+    expect(errorOf(withPiece({ ...first0, layers: null }))).toBe("shape");
+    for (const layer of [null, 7, [1]]) {
+      expect(
+        errorOf(withPiece({ ...first0, layers: [layer, ...layers.slice(1)] })),
+      ).toBe("shape");
+    }
+  });
+
+  it("missing or malformed caption and overlay rows", () => {
+    const first0 = first(pieces);
+    const withPiece = (patch: Record<string, unknown>) => ({
+      ...base,
+      pieces: [{ ...first0, ...patch }, ...pieces.slice(1)],
+    });
+    const bad = [undefined, null, {}, [null], [{ lines: [] }]];
+    for (const rows of bad) {
+      expect(errorOf(withPiece({ captions: rows }))).toBe("shape");
+      expect(errorOf(withPiece({ overlays: rows }))).toBe("shape");
+    }
+    for (const rel of [[0], [0, "1"], [0, 1, 2], "ab", null]) {
+      expect(errorOf(withPiece({ captions: [{ rel, lines: [] }] }))).toBe(
+        "shape",
+      );
+    }
+  });
+
+  it("a tick rate other than the contract constant", () => {
+    expect(errorOf({ ...base, tick_hz: 1 })).toBe("shape");
+    expect(errorOf({ ...base, tick_hz: undefined })).toBe("shape");
+  });
+
+  it("ratio elements that are not integers", () => {
+    const first0 = first(pieces);
+    const layers = first0.layers as Record<string, unknown>[];
+    const withStep = (step: unknown) => ({
+      ...base,
+      pieces: [
+        { ...first0, layers: [{ ...first(layers), step }, ...layers.slice(1)] },
+        ...pieces.slice(1),
+      ],
+    });
+    expect(errorOf({ ...base, fps: ["30", 1] })).toBe("shape");
+    expect(errorOf({ ...base, fps: [30, null] })).toBe("shape");
+    expect(errorOf(withStep(["1", 1]))).toBe("shape");
+    expect(errorOf(withStep([1, "2"]))).toBe("shape");
   });
 });
 

@@ -1,4 +1,8 @@
-import { PLAN_FORMAT, PLAN_SEMANTICS_REV } from "../types/limits.generated";
+import {
+  PLAN_FORMAT,
+  PLAN_SEMANTICS_REV,
+  PLAN_TICK_HZ,
+} from "../types/limits.generated";
 
 export type Rect = readonly [number, number, number, number];
 export type Ratio = readonly [number, number];
@@ -120,31 +124,63 @@ const LAYOUT_SLOTS: Readonly<Record<PlanPiece["layout"], number>> = {
 
 const isPicture = (layer: PlanLayer): layer is PictureLayer => "media" in layer;
 
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 const isRatio = (value: unknown, minNum: number): boolean =>
   Array.isArray(value) &&
   value.length === 2 &&
+  Number.isInteger(value[0]) &&
+  Number.isInteger(value[1]) &&
   value[0] >= minNum &&
   value[1] > 0;
 
+const isSpan = (value: unknown): boolean =>
+  Array.isArray(value) &&
+  value.length === 2 &&
+  Number.isInteger(value[0]) &&
+  Number.isInteger(value[1]);
+
+const isRect = (value: unknown): boolean =>
+  Array.isArray(value) && value.length === 4;
+
+function badLayer(layer: unknown, mediaCount: number): string | null {
+  if (!isObject(layer)) return "layer";
+  if (!isPicture(layer as PlanLayer)) return null;
+  const media = layer.media;
+  const known =
+    typeof media === "number" &&
+    Number.isInteger(media) &&
+    media >= 0 &&
+    media < mediaCount;
+  if (!known) return "media";
+  if (!isRatio(layer.step, 0)) return "step";
+  return isRect(layer.crop) && isRect(layer.dest) ? null : "rect";
+}
+
+function badRows(rows: unknown): boolean {
+  return (
+    !Array.isArray(rows) || !rows.every((r) => isObject(r) && isSpan(r.rel))
+  );
+}
+
 function badShape(plan: RenderPlan): string | null {
   if (!isRatio(plan.fps, 1)) return "fps";
+  if (plan.tick_hz !== PLAN_TICK_HZ) return "tick_hz";
+  const mediaCount = Array.isArray(plan.media) ? plan.media.length : 0;
   for (const [i, piece] of plan.pieces.entries()) {
+    if (!isObject(piece)) return `pieces[${i}]`;
     const slots = LAYOUT_SLOTS[piece.layout];
-    if (slots === undefined || piece.layers?.length !== slots) {
+    if (slots === undefined || !Array.isArray(piece.layers)) {
       return `pieces[${i}].layout`;
     }
+    if (piece.layers.length !== slots) return `pieces[${i}].layout`;
     for (const layer of piece.layers) {
-      if (!isPicture(layer)) continue;
-      const known =
-        Number.isInteger(layer.media) &&
-        layer.media >= 0 &&
-        layer.media < (plan.media?.length ?? 0);
-      if (!known) return `pieces[${i}].media`;
-      if (!isRatio(layer.step, 0)) return `pieces[${i}].step`;
-      if (layer.crop?.length !== 4 || layer.dest?.length !== 4) {
-        return `pieces[${i}].rect`;
-      }
+      const bad = badLayer(layer, mediaCount);
+      if (bad !== null) return `pieces[${i}].${bad}`;
     }
+    if (badRows(piece.captions)) return `pieces[${i}].captions`;
+    if (badRows(piece.overlays)) return `pieces[${i}].overlays`;
   }
   return null;
 }
@@ -171,6 +207,10 @@ function unsafeProduct(plan: RenderPlan): string | null {
       ) {
         return `pieces[${i}]`;
       }
+    }
+    for (const row of [...piece.captions, ...piece.overlays]) {
+      const reach = Math.max(Math.abs(row.rel[0]), Math.abs(row.rel[1]));
+      if (reach * plan.fps[0] > Number.MAX_SAFE_INTEGER) return `pieces[${i}]`;
     }
   }
   return null;
