@@ -195,7 +195,7 @@ def test_gitleaks_config_extends_defaults_with_scoped_digest_allowlists() -> Non
     rule = config["rules"][0]
     assert "regex" not in rule  # inherits the default detector
 
-    assert len(rule["allowlists"]) == 2
+    assert len(rule["allowlists"]) == 3
     allow = rule["allowlists"][0]
     assert allow["condition"] == "AND"
     assert allow["regexTarget"] == "line"
@@ -248,6 +248,36 @@ def test_gitleaks_document_certificates_allow_only_exact_public_fixture_values()
         assert not any(re.fullmatch(pattern, path) for pattern in allow["paths"])
     unknown = '"base_token": "' + "0123456789abcdef" * 4 + '",'
     assert not any(re.search(pattern, unknown) for pattern in allow["regexes"])
+
+
+def test_gitleaks_video_plan_keys_allow_only_sha256_piece_digests() -> None:
+    config = tomllib.loads(GITLEAKS_CONFIG.read_text(encoding="utf-8"))
+    allow = config["rules"][0]["allowlists"][2]
+    assert allow["condition"] == "AND"
+    assert allow["regexTarget"] == "line"
+    assert len(allow["paths"]) == 1
+    path_pat = allow["paths"][0]
+    assert re.fullmatch(path_pat, "tests/fixtures/video_plan/drift_ppm.json")
+    assert re.fullmatch(path_pat, "tests/fixtures/video_plan/layouts_2_3_4.json")
+    for non_fixture in (
+        "src/podcast_mcp/api.py",
+        "tests/fixtures/document_delta/small-move.json",
+        "tests/fixtures/video_plan/drift_ppm.json.bak",
+        "tests/fixtures/video_plan/sub/drift_ppm.json",
+    ):
+        assert not re.fullmatch(path_pat, non_fixture)
+
+    digest = "0123456789abcdef" * 4
+    regexes = allow["regexes"]
+    assert any(re.search(pattern, f'   "key": "{digest}",') for pattern in regexes)
+    assert any(re.search(pattern, f'   "key": "{digest}"') for pattern in regexes)
+    for rejected in (
+        f'   "api_key": "{digest}",',
+        f'   "key": "{digest[:-1]}",',
+        f'   "key": "{digest.upper()}",',
+        '   "key": "sk-live-secret-token-value",',
+    ):
+        assert not any(re.search(pattern, rejected) for pattern in regexes)
 
 
 def test_every_model_pin_line_is_allowlisted_or_standalone() -> None:

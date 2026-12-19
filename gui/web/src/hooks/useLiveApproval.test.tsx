@@ -4,7 +4,10 @@ import * as api from "../api/liveApproval";
 import { rememberFrozenReview } from "../frozenReview";
 import { shareProjectKey } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
-import { noteLiveApprovalChanged } from "../state/liveApprovalSync";
+import {
+  noteLiveApprovalChanged,
+  rememberGuestLiveApproval,
+} from "../state/liveApprovalSync";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import { useLiveApproval } from "./useLiveApproval";
 
@@ -412,5 +415,62 @@ describe("useLiveApproval", () => {
     await Promise.resolve();
     expect(api.getGuestLiveApproval).toHaveBeenCalledTimes(1);
     listenHook.unmount();
+  });
+
+  it("renders bootstrapped guest live approval synchronously on first ready frame", async () => {
+    const seededKey = shareProjectKey("boot-tok");
+    let resolveGet!: (v: api.GuestLiveApprovalResponse) => void;
+    vi.mocked(api.getGuestLiveApproval).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveGet = resolve;
+        }),
+    );
+
+    rememberGuestLiveApproval(`${seededKey}|comment`, {
+      status: "none",
+      can_approve: true,
+      reviewer_role: "commenter",
+      reviewer_label: null,
+      approved_edit_head_id: null,
+      approved_at: null,
+      current_edit_head_id: "h1",
+      pinned: false,
+      version_id: null,
+      version_label: null,
+      changed_bands: [],
+    });
+    useDawStore
+      .getState()
+      .hydrate(
+        seededKey,
+        minimalProject({ tracks: [sampleTrack({ id: "host" })] }),
+        "comment",
+        ["play", "view", "comment"],
+      );
+
+    const { result, unmount } = renderHook(() => useLiveApproval(true));
+    // Available immediately on first render before GET /api/review/{token}/approval settles.
+    expect(result.current?.kind).toBe("guest");
+    expect(result.current?.status).toBe("none");
+
+    await act(async () => {
+      resolveGet({
+        status: "approved",
+        can_approve: true,
+        reviewer_role: "commenter",
+        reviewer_label: "Guest",
+        approved_edit_head_id: "h1",
+        approved_at: "2026-12-19T00:00:00Z",
+        current_edit_head_id: "h1",
+        pinned: false,
+        version_id: null,
+        version_label: null,
+        changed_bands: [],
+      });
+      await Promise.resolve();
+    });
+    expect(result.current?.status).toBe("approved");
+    unmount();
   });
 });

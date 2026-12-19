@@ -15510,6 +15510,16 @@
             "title": "Link Follows Latest",
             "type": "boolean"
           },
+          "live_approval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuestLiveApprovalResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "meta": {
             "$ref": "#/components/schemas/GuestReviewMetaResponse"
           },

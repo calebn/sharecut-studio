@@ -1897,6 +1897,11 @@ def share_project_view(token: str) -> _sr.ShareProjectView:
         "tracks": [],
         "capabilities": caps,
     }
+    from podcast_mcp.services.collaboration.live_approval import LiveApprovalService
+
+    live_approval = LiveApprovalService.guest_status_for_view(row, ws)
+    if live_approval is not None:
+        out["live_approval"] = live_approval
     return cast(_sr.ShareProjectView, _sp.apply_pause_to_project_view(row, ws, out, frozen=frozen))
 
 

@@ -2892,6 +2892,7 @@ export interface ReviewProjectViewResponse {
   comments: Array<TimelineComment>;
   tracks: Array<TrackView>;
   capabilities: Array<string>;
+  live_approval?: GuestLiveApprovalResponse | null;
 }
 
 export interface RollBoundaryEdit {

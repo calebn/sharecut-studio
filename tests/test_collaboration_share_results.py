@@ -374,7 +374,9 @@ def test_typeddict_required_and_optional_keys() -> None:
             "capabilities",
         }
     )
-    assert ShareProjectView.__optional_keys__ == frozenset({"sharing_paused", "paused_at"})
+    assert ShareProjectView.__optional_keys__ == frozenset(
+        {"sharing_paused", "paused_at", "live_approval"}
+    )
 
     assert SharePendingPreviewInfo.__required_keys__ == frozenset(
         {

@@ -5,6 +5,7 @@ from typing import Any, Literal, NotRequired
 
 from typing_extensions import TypedDict
 
+from podcast_mcp.engines.audio_basis_diff import ChangedBand
 from podcast_mcp.services.collaboration.ice_config import IceServerDict
 
 
@@ -247,6 +248,20 @@ class GuestReviewVersion(TypedDict):
     mp3_relpath: str | None
 
 
+class GuestLiveApprovalResult(TypedDict):
+    status: Literal["none", "approved", "changed_since_approved"]
+    can_approve: bool
+    reviewer_role: str
+    reviewer_label: str | None
+    approved_edit_head_id: str | None
+    approved_at: str | None
+    current_edit_head_id: str
+    pinned: bool
+    version_id: str | None
+    version_label: str | None
+    changed_bands: list[ChangedBand]
+
+
 class ShareProjectView(TypedDict):
     mode: Literal["review"]
     guest_mode: str
@@ -264,6 +279,7 @@ class ShareProjectView(TypedDict):
     comments: list[dict[str, Any]]
     tracks: list[dict[str, Any]]
     capabilities: list[str]
+    live_approval: NotRequired[GuestLiveApprovalResult | None]
 
 
 class SharePendingPreviewInfo(TypedDict):

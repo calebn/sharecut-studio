@@ -960,3 +960,80 @@ def test_live_approval_edge_branches_dedupe_pinned_viewer_filter_and_cli_errors(
     with pytest.raises(sqlite3.OperationalError):
         store_mod.open_approval_store(ws.project, create=False)
     assert store_mod.open_approval_store(ws_empty.project, create=False) is None
+
+
+def test_review_project_bootstrap_embeds_live_approval_without_breaking_deliver_listen(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    from podcast_mcp.services.collaboration import share_project_view
+    from podcast_mcp.services.collaboration.review_shares import create_listen_share
+    from podcast_mcp.services.collaboration.review_versions import (
+        TIMELINE_SNAPSHOT_FORMAT,
+        TIMELINE_SNAPSHOT_NAME,
+        review_artifacts_dir,
+    )
+
+    monkeypatch.setenv("PODCAST_SHARE_REGISTRY", str(tmp_path / "share_registry.sqlite"))
+    ws = _make_workspace(tmp_path)
+    snap_dir = review_artifacts_dir(ws.project) / "v1"
+    snap_dir.mkdir(parents=True, exist_ok=True)
+    (snap_dir / TIMELINE_SNAPSHOT_NAME).write_text(
+        json.dumps({"format": TIMELINE_SNAPSHOT_FORMAT, "view": {"timeline_duration_sec": 60.0}})
+    )
+    commenter = _mint_share(ws, role="commenter", follow_latest=True)
+    viewer = _mint_share(ws, role="viewer", follow_latest=True)
+    listen = create_listen_share(ws.project, review_version_id="v1", capabilities=["play", "view"])
+
+    client = TestClient(create_app())
+
+    commenter_res = client.get(f"/api/review/{commenter['token']}/project")
+    assert commenter_res.status_code == 200
+    assert commenter_res.json()["live_approval"] == LiveApprovalService.guest_status(
+        commenter["token"]
+    )
+
+    LiveApprovalService.guest_approve(commenter["token"], reviewer_name="Pat")
+    viewer_res = client.get(f"/api/review/{viewer['token']}/project")
+    assert viewer_res.status_code == 200
+    assert viewer_res.json()["live_approval"] == LiveApprovalService.guest_status(viewer["token"])
+    assert viewer_res.json()["live_approval"]["status"] == "approved"
+
+    # Deliver Listen links omit live_approval cleanly.
+    listen_res = client.get(f"/api/review/{listen['token']}/project")
+    assert listen_res.status_code == 200
+    assert listen_res.json()["live_approval"] is None
+    assert "live_approval" not in share_project_view(listen["token"])
+
+    # Unavailable pinned version degrades guest_status_for_view -> None instead of breaking /project.
+    pinned_missing_ver = ShareService(ws).create(
+        review_version_id="v1",
+        capabilities=capabilities_for_role("commenter"),
+        follow_latest=False,
+    )
+    assert (
+        LiveApprovalService.guest_status_for_view(
+            {
+                "id": pinned_missing_ver["id"],
+                "capabilities": capabilities_for_role("commenter"),
+                "follow_latest": True,
+            },
+            ws,
+        )
+        is not None
+    )
+    with write_grant(WriteGrantKind.DISPATCHER):
+        ws.mutate("clear versions", "clear versions", lambda p: p.review.versions.clear())
+    assert (
+        LiveApprovalService.guest_status_for_view(
+            {
+                "id": pinned_missing_ver["id"],
+                "review_version_id": "missing",
+                "capabilities": capabilities_for_role("commenter"),
+                "follow_latest": False,
+            },
+            ws,
+        )
+        is None
+    )

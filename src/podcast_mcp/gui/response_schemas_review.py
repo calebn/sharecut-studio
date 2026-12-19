@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, RootModel
+from pydantic import BaseModel, ConfigDict, Field, RootModel
 
 from podcast_mcp.gui.response_schemas import (
     BoundaryContext,
@@ -73,6 +73,33 @@ class GuestReviewVersionResponse(BaseModel):
     mp3_relpath: str | None = None
 
 
+ApprovalStatus = Literal["none", "approved", "changed_since_approved"]
+
+
+class LiveApprovalChangedBand(BaseModel):
+    track_id: str
+    track_label: str
+    kind: Literal["audio", "level_fx", "timing"]
+    source_id: str | None = None
+    source: str | None = None
+    source_intervals: list[list[float]] = Field(default_factory=list)
+    summary: str
+
+
+class GuestLiveApprovalResponse(BaseModel):
+    status: ApprovalStatus
+    can_approve: bool
+    reviewer_role: str
+    reviewer_label: str | None = None
+    approved_edit_head_id: str | None = None
+    approved_at: str | None = None
+    current_edit_head_id: str
+    pinned: bool = False
+    version_id: str | None = None
+    version_label: str | None = None
+    changed_bands: list[LiveApprovalChangedBand] = Field(default_factory=list)
+
+
 class GuestNewerVersionResponse(BaseModel):
     """Summary of the latest published review version when a pinned link is behind."""
 
@@ -99,6 +126,7 @@ class ReviewProjectViewResponse(BaseModel):
     comments: list[TimelineComment]
     tracks: list[TrackView]
     capabilities: list[str]
+    live_approval: GuestLiveApprovalResponse | None = None
 
 
 class ReviewPeaksResponse(RootModel[list[float]]):
@@ -501,6 +529,7 @@ class GuestDeliverStatusResponse(BaseModel):
 
 
 __all__ = [
+    "ApprovalStatus",
     "BoundaryContext",
     "CommentActionItemResult",
     "CommentReplyResult",
@@ -535,6 +564,7 @@ __all__ = [
     "GuestJob",
     "GuestJobEnvelopeResponse",
     "GuestJobsStatus",
+    "GuestLiveApprovalResponse",
     "GuestNewerVersionResponse",
     "GuestProjectMetaResponse",
     "GuestProxyCorsBlockedResponse",
@@ -549,6 +579,7 @@ __all__ = [
     "GuestTranscriptExportResponse",
     "GuestTranscriptVocabularyResponse",
     "HostProxyManifestResponse",
+    "LiveApprovalChangedBand",
     "MediaUploadCancelResponse",
     "MediaUploadResponse",
     "ProjectProjectionPatchResponse",
