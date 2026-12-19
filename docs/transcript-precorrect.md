@@ -52,7 +52,8 @@ existing words.
 The glossary pass keeps a word's edge punctuation: with `wazoo` -> `Wazzu`,
 `wazoo,` becomes `Wazzu,` (a replacement that carries its own punctuation on a
 side is left as written). `phrase` rules match across edge punctuation
-(`new york,` hits `new york`; interior punctuation must still match), and
+(`new york,` hits `new york`, and a rule's own `match` is edge-stripped the same
+way so `dr.` still hits `Dr.`; interior punctuation must still match), and
 `preserve_tokens` compare case- and punctuation-insensitively. A hit whose text
 already equals the replacement is not proposed, so a second run reports zero.
 
