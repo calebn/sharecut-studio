@@ -1,0 +1,66 @@
+{
+ "aspect": "16:9",
+ "format": "sharecut.video-plan",
+ "fps": [
+  30000,
+  1001
+ ],
+ "frames": 599,
+ "media": [
+  {
+   "fps": [
+    30000,
+    1001
+   ],
+   "h": 1080,
+   "key": "qfp:fp-cam0-m0",
+   "rotation": 0,
+   "vfr": 0,
+   "w": 1920
+  }
+ ],
+ "out": [
+  1920,
+  1080
+ ],
+ "pieces": [
+  {
+   "captions": [],
+   "f0": 0,
+   "frames": 601,
+   "key": "97c6252c2b90e38e222224f6bc73f38deceef75658904091c1ac6136c98d9a5c",
+   "layers": [
+    {
+     "chunk": 0,
+     "crop": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "dest": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "media": 0,
+     "s_in": 96000,
+     "step": [
+      8008,
+      5
+     ],
+     "z": 0
+    }
+   ],
+   "layout": "single",
+   "overlays": [],
+   "t_in": 0,
+   "t_out": 960000,
+   "take": 599
+  }
+ ],
+ "plan_hash": "c608fc1e76abd40ca8ed284540826cb6340cfbf80d2d3e4b4d1e6c28099ecc1b",
+ "rev": 2,
+ "tick_hz": 48000
+}

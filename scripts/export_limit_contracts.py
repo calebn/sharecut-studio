@@ -24,6 +24,9 @@ EXPORTS: tuple[tuple[str, str, str], ...] = (
     ("join-length-limits.json", "split_micro_fade_ms", "SPLIT_MICRO_FADE_MS"),
     ("ripple-scope.json", "edge_eps_sec", "RIPPLE_EDGE_EPS_SEC"),
     ("roll-join-limits.json", "min_step_gap_sec", "MIN_STEP_GAP_SEC"),
+    ("video-plan.json", "plan_format", "PLAN_FORMAT"),
+    ("video-plan.json", "plan_semantics_rev", "PLAN_SEMANTICS_REV"),
+    ("video-plan.json", "tick_hz", "PLAN_TICK_HZ"),
 )
 
 
@@ -32,7 +35,7 @@ def generate() -> str:
     for contract, key, name in EXPORTS:
         data = json.loads((ROOT / "contracts" / contract).read_text(encoding="utf-8"))
         lines.append(f"/** `{contract}` `constants.{key}` */")
-        lines.append(f"export const {name} = {data['constants'][key]!r};")
+        lines.append(f"export const {name} = {json.dumps(data['constants'][key])};")
     lines.append("")
     return "\n".join(lines)
 

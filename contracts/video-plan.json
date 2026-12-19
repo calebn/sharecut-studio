@@ -1,0 +1,251 @@
+{
+  "constants": {
+    "tick_hz": 48000,
+    "source_chunk_sec": 60,
+    "min_piece_frames": 2,
+    "hold_last_frame_max_sec": 0.5,
+    "plan_format": "sharecut.video-plan",
+    "plan_semantics_rev": 2
+  },
+  "layouts": {
+    "single": {
+      "landscape": [
+        [
+          0,
+          0,
+          2,
+          2
+        ]
+      ],
+      "portrait": [
+        [
+          0,
+          0,
+          2,
+          2
+        ]
+      ]
+    },
+    "split_2up": {
+      "landscape": [
+        [
+          0,
+          0,
+          1,
+          2
+        ],
+        [
+          1,
+          0,
+          1,
+          2
+        ]
+      ],
+      "portrait": [
+        [
+          0,
+          0,
+          2,
+          1
+        ],
+        [
+          0,
+          1,
+          2,
+          1
+        ]
+      ]
+    },
+    "grid_3up": {
+      "landscape": [
+        [
+          0,
+          0,
+          1,
+          2
+        ],
+        [
+          1,
+          0,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ]
+      ],
+      "portrait": [
+        [
+          0,
+          0,
+          2,
+          1
+        ],
+        [
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ]
+      ]
+    },
+    "grid_4up": {
+      "landscape": [
+        [
+          0,
+          0,
+          1,
+          1
+        ],
+        [
+          1,
+          0,
+          1,
+          1
+        ],
+        [
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ]
+      ],
+      "portrait": [
+        [
+          0,
+          0,
+          1,
+          1
+        ],
+        [
+          1,
+          0,
+          1,
+          1
+        ],
+        [
+          0,
+          1,
+          1,
+          1
+        ],
+        [
+          1,
+          1,
+          1,
+          1
+        ]
+      ]
+    }
+  },
+  "golden_digests": {
+    "2": {
+      "single_camera_identity": "1c090334c5ad3d42c837af610f9de6d14b42dfeab67aff36cff387721072b7c3",
+      "cut_mid_shot": "995675b53ff495b1d98b92c5b21957aab71625188b04f6adb4709189fabcf559",
+      "seam_on_a_tie": "46a2ad4e5d2c23885213d9504482279167483ce7d3ef907e6af822e43138363f",
+      "chunk_crossing": "6aa8a2d65b918581a5357b69da6b377df74c318a7fb983a7d712c9c8bf1eb138",
+      "hole_hold_short": "7d4562cb2c9664170665e5232848474d83b8847539800f1a031ea0de0f4941b4",
+      "hole_long_angle": "005e8e30e4bc0fad19b0fdb715e1d3fc6c6a1a2882cf07d08da92a14e1cee5ef",
+      "no_camera_slate": "36726a459e209ca5d68c08597d22d89e07191c1d0619ad9bdcf7391efad6eb9a",
+      "pad_continuity": "941f3e8ee6f30a9547c1d35ab5cd7d5206623394e8ef506a9d48a93ef75903c0",
+      "layouts_2_3_4": "4ed3e8f75c89c572d75c31ca87587b37fc538b1edc1b82a41d3da3e33c5be176",
+      "vertical_9x16": "0a079c8474abaef35f355c60e3d6e45f17dfcca7344b0da017acc49b22c93ebc",
+      "vfr_and_2997": "7775884c94ad2a236ac1b1924713f8a4bc693e57cac140dcf2c1e302b19af75c",
+      "drift_ppm": "b7934c224e2214dc19fb204d0c24f6bf3f3a9b0c9696a44d4af39a6d85721a72",
+      "captions_overlays": "c1e8c573a8430290bd69228070de67abfa767417a26baad063752ad0abf6c63a"
+    }
+  },
+  "probes": [
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 96000, "z": 0}], "overlays": []}, "frame": 0, "golden": "single_camera_identity"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 336240, "z": 0}], "overlays": []}, "frame": 150, "golden": "single_camera_identity"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 574878, "z": 0}], "overlays": []}, "frame": 299, "golden": "single_camera_identity"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 96000, "z": 0}], "overlays": []}, "frame": 0, "golden": "cut_mid_shot"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 336240, "z": 0}], "overlays": []}, "frame": 150, "golden": "cut_mid_shot"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 574878, "z": 0}], "overlays": []}, "frame": 299, "golden": "cut_mid_shot"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 768000, "z": 0}], "overlays": []}, "frame": 300, "golden": "cut_mid_shot"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 1150782, "z": 0}], "overlays": []}, "frame": 539, "golden": "cut_mid_shot"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 1533564, "z": 0}], "overlays": []}, "frame": 778, "golden": "cut_mid_shot"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 1535040, "z": 0}], "overlays": []}, "frame": 779, "golden": "cut_mid_shot"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 96000, "z": 0}], "overlays": []}, "frame": 0, "golden": "seam_on_a_tie"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 337841, "z": 0}], "overlays": []}, "frame": 151, "golden": "seam_on_a_tie"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 578081, "z": 0}], "overlays": []}, "frame": 301, "golden": "seam_on_a_tie"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 768000, "z": 0}], "overlays": []}, "frame": 302, "golden": "seam_on_a_tie"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 1149180, "z": 0}], "overlays": []}, "frame": 540, "golden": "seam_on_a_tie"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 1530361, "z": 0}], "overlays": []}, "frame": 778, "golden": "seam_on_a_tie"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 1531516, "z": 0}], "overlays": []}, "frame": 779, "golden": "seam_on_a_tie"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 1533117, "z": 0}], "overlays": []}, "frame": 780, "golden": "seam_on_a_tie"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 1534719, "z": 0}], "overlays": []}, "frame": 781, "golden": "seam_on_a_tie"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 96000, "z": 0}], "overlays": []}, "frame": 0, "golden": "chunk_crossing"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 1487790, "z": 0}], "overlays": []}, "frame": 869, "golden": "chunk_crossing"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 2877979, "z": 0}], "overlays": []}, "frame": 1737, "golden": "chunk_crossing"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 2880000, "z": 0}], "overlays": []}, "frame": 1738, "golden": "chunk_crossing"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 4319838, "z": 0}], "overlays": []}, "frame": 2637, "golden": "chunk_crossing"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 5758075, "z": 0}], "overlays": []}, "frame": 3535, "golden": "chunk_crossing"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 5760000, "z": 0}], "overlays": []}, "frame": 3536, "golden": "chunk_crossing"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 6528768, "z": 0}], "overlays": []}, "frame": 4016, "golden": "chunk_crossing"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 7295934, "z": 0}], "overlays": []}, "frame": 4495, "golden": "chunk_crossing"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 96000, "z": 0}], "overlays": []}, "frame": 0, "golden": "hole_hold_short"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 336240, "z": 0}], "overlays": []}, "frame": 150, "golden": "hole_hold_short"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 574878, "z": 0}], "overlays": []}, "frame": 299, "golden": "hole_hold_short"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 576000, "z": 0}], "overlays": []}, "frame": 300, "golden": "hole_hold_short"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 576000, "z": 0}], "overlays": []}, "frame": 304, "golden": "hole_hold_short"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 576000, "z": 0}], "overlays": []}, "frame": 308, "golden": "hole_hold_short"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 768000, "z": 0}], "overlays": []}, "frame": 309, "golden": "hole_hold_short"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 1000232, "z": 0}], "overlays": []}, "frame": 454, "golden": "hole_hold_short"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 1534700, "z": 0}], "overlays": []}, "frame": 787, "golden": "hole_hold_short"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 96000, "z": 0}], "overlays": []}, "frame": 0, "golden": "hole_long_angle"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 336240, "z": 0}], "overlays": []}, "frame": 150, "golden": "hole_long_angle"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 574878, "z": 0}], "overlays": []}, "frame": 299, "golden": "hole_long_angle"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 576000, "z": 0}], "overlays": []}, "frame": 300, "golden": "hole_long_angle"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 648072, "z": 0}], "overlays": []}, "frame": 345, "golden": "hole_long_angle"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 718542, "z": 0}], "overlays": []}, "frame": 389, "golden": "hole_long_angle"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 768000, "z": 0}], "overlays": []}, "frame": 390, "golden": "hole_long_angle"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 934566, "z": 0}], "overlays": []}, "frame": 494, "golden": "hole_long_angle"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 1534446, "z": 0}], "overlays": []}, "frame": 898, "golden": "hole_long_angle"},
+    {"expected": {"captions": [], "layers": [{"dest": [0, 0, 1920, 1080], "slate": "no_camera", "z": 0}], "overlays": []}, "frame": 0, "golden": "no_camera_slate"},
+    {"expected": {"captions": [], "layers": [{"dest": [0, 0, 1920, 1080], "slate": "no_camera", "z": 0}], "overlays": []}, "frame": 150, "golden": "no_camera_slate"},
+    {"expected": {"captions": [], "layers": [{"dest": [0, 0, 1920, 1080], "slate": "no_camera", "z": 0}], "overlays": []}, "frame": 299, "golden": "no_camera_slate"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 96000, "z": 0}], "overlays": []}, "frame": 0, "golden": "pad_continuity"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 574878, "z": 0}], "overlays": []}, "frame": 299, "golden": "pad_continuity"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 1053756, "z": 0}], "overlays": []}, "frame": 598, "golden": "pad_continuity"},
+    {"expected": {"captions": [], "layers": [{"crop": [480, 0, 960, 1080], "dest": [0, 0, 960, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 96000, "z": 0}, {"crop": [480, 0, 960, 1080], "dest": [960, 0, 960, 1080], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 96000, "z": 1}], "overlays": []}, "frame": 0, "golden": "layouts_2_3_4"},
+    {"expected": {"captions": [], "layers": [{"crop": [480, 0, 960, 1080], "dest": [0, 0, 960, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 192096, "z": 0}, {"crop": [480, 0, 960, 1080], "dest": [960, 0, 960, 1080], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 192096, "z": 1}], "overlays": []}, "frame": 60, "golden": "layouts_2_3_4"},
+    {"expected": {"captions": [], "layers": [{"crop": [480, 0, 960, 1080], "dest": [0, 0, 960, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 286590, "z": 0}, {"crop": [480, 0, 960, 1080], "dest": [960, 0, 960, 1080], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 286590, "z": 1}], "overlays": []}, "frame": 119, "golden": "layouts_2_3_4"},
+    {"expected": {"captions": [], "layers": [{"crop": [480, 0, 960, 1080], "dest": [0, 0, 960, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 288000, "z": 0}, {"crop": [0, 0, 1920, 1080], "dest": [960, 0, 960, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 288000, "z": 1}, {"crop": [0, 0, 1920, 1080], "dest": [960, 540, 960, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 288000, "z": 2}], "overlays": []}, "frame": 120, "golden": "layouts_2_3_4"},
+    {"expected": {"captions": [], "layers": [{"crop": [480, 0, 960, 1080], "dest": [0, 0, 960, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 384096, "z": 0}, {"crop": [0, 0, 1920, 1080], "dest": [960, 0, 960, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 384096, "z": 1}, {"crop": [0, 0, 1920, 1080], "dest": [960, 540, 960, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 384096, "z": 2}], "overlays": []}, "frame": 180, "golden": "layouts_2_3_4"},
+    {"expected": {"captions": [], "layers": [{"crop": [480, 0, 960, 1080], "dest": [0, 0, 960, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 478590, "z": 0}, {"crop": [0, 0, 1920, 1080], "dest": [960, 0, 960, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 478590, "z": 1}, {"crop": [0, 0, 1920, 1080], "dest": [960, 540, 960, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 478590, "z": 2}], "overlays": []}, "frame": 239, "golden": "layouts_2_3_4"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 960, 540], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 480000, "z": 0}, {"crop": [0, 0, 1920, 1080], "dest": [960, 0, 960, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 480000, "z": 1}, {"crop": [0, 0, 1920, 1080], "dest": [0, 540, 960, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 480000, "z": 2}, {"crop": [0, 0, 1920, 1080], "dest": [960, 540, 960, 540], "mediaKey": "qfp:fp-cam3-m0", "sourceTick": 480000, "z": 3}], "overlays": []}, "frame": 240, "golden": "layouts_2_3_4"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 960, 540], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 528048, "z": 0}, {"crop": [0, 0, 1920, 1080], "dest": [960, 0, 960, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 528048, "z": 1}, {"crop": [0, 0, 1920, 1080], "dest": [0, 540, 960, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 528048, "z": 2}, {"crop": [0, 0, 1920, 1080], "dest": [960, 540, 960, 540], "mediaKey": "qfp:fp-cam3-m0", "sourceTick": 528048, "z": 3}], "overlays": []}, "frame": 270, "golden": "layouts_2_3_4"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 960, 540], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 670494, "z": 0}, {"crop": [0, 0, 1920, 1080], "dest": [960, 0, 960, 540], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 670494, "z": 1}, {"crop": [0, 0, 1920, 1080], "dest": [0, 540, 960, 540], "mediaKey": "qfp:fp-cam2-m0", "sourceTick": 670494, "z": 2}, {"dest": [960, 540, 960, 540], "slate": "no_camera", "z": 3}], "overlays": []}, "frame": 359, "golden": "layouts_2_3_4"},
+    {"expected": {"captions": [], "layers": [{"crop": [272, 0, 608, 1080], "dest": [0, 0, 1080, 1920], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 96000, "z": 0}], "overlays": []}, "frame": 0, "golden": "vertical_9x16"},
+    {"expected": {"captions": [], "layers": [{"crop": [272, 0, 608, 1080], "dest": [0, 0, 1080, 1920], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 336240, "z": 0}], "overlays": []}, "frame": 150, "golden": "vertical_9x16"},
+    {"expected": {"captions": [], "layers": [{"crop": [272, 0, 608, 1080], "dest": [0, 0, 1080, 1920], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 574878, "z": 0}], "overlays": []}, "frame": 299, "golden": "vertical_9x16"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 96000, "z": 0}], "overlays": []}, "frame": 0, "golden": "vfr_and_2997"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 216120, "z": 0}], "overlays": []}, "frame": 75, "golden": "vfr_and_2997"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 334638, "z": 0}], "overlays": []}, "frame": 149, "golden": "vfr_and_2997"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 336000, "z": 0}], "overlays": []}, "frame": 150, "golden": "vfr_and_2997"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 456120, "z": 0}], "overlays": []}, "frame": 225, "golden": "vfr_and_2997"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam1-m0", "sourceTick": 574638, "z": 0}], "overlays": []}, "frame": 299, "golden": "vfr_and_2997"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 96000, "z": 0}], "overlays": []}, "frame": 0, "golden": "drift_ppm"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 575117, "z": 0}], "overlays": []}, "frame": 299, "golden": "drift_ppm"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 1054235, "z": 0}], "overlays": []}, "frame": 598, "golden": "drift_ppm"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 96000, "z": 0}], "overlays": []}, "frame": 0, "golden": "captions_overlays"},
+    {"expected": {"captions": [["and welcome"]], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 336240, "z": 0}], "overlays": [{"content": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd", "dest": [0, 0, 1920, 1080], "kind": "lower_third", "z": 2}]}, "frame": 150, "golden": "captions_overlays"},
+    {"expected": {"captions": [], "layers": [{"crop": [0, 0, 1920, 1080], "dest": [0, 0, 1920, 1080], "mediaKey": "qfp:fp-cam0-m0", "sourceTick": 574878, "z": 0}], "overlays": []}, "frame": 299, "golden": "captions_overlays"}
+  ]
+}

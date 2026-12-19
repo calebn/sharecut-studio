@@ -1,0 +1,42 @@
+{
+ "aspect": "16:9",
+ "format": "sharecut.video-plan",
+ "fps": [
+  30000,
+  1001
+ ],
+ "frames": 300,
+ "media": [],
+ "out": [
+  1920,
+  1080
+ ],
+ "pieces": [
+  {
+   "captions": [],
+   "f0": 0,
+   "frames": 301,
+   "key": "d1646353a9767f370b303bb452317b0c5ba5bf5d37ee920bc0b6c491fed79c9d",
+   "layers": [
+    {
+     "dest": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "slate": "no_camera",
+     "z": 0
+    }
+   ],
+   "layout": "single",
+   "overlays": [],
+   "t_in": 0,
+   "t_out": 480000,
+   "take": 300
+  }
+ ],
+ "plan_hash": "c1f4ad29993060920145be0aa11f23ac665a0896be2b447c94bb468de5d55ec2",
+ "rev": 2,
+ "tick_hz": 48000
+}

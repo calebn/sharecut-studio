@@ -205,14 +205,8 @@ sees abandoned PR branches. The root `.gitleaksignore` is read from the checked-
 `commit:file:rule:line` fingerprints (no rule or path allowlist), since history cannot be rewritten. Build new key-shaped fixtures at runtime. Test credentials use
 obvious placeholders; public state certificates retain their real digest format.
 `.gitleaks.toml` extends the default rules with scoped allowlists on `generic-api-key`.
-The first matches lines in
-`src/podcast_mcp/engines/models/whisper.py` / `engines/models/word_aligner.py` that pin a model file by sha256
-(`_…_SHA256 = "<64 hex>"` constants and `("<file>", "<64 hex>")` entries). It matches lines,
-not commit fingerprints, so it still holds after a rebase-merge rewrites SHAs;
-`tests/test_secret_scan_workflow.py` checks its scope and that every pin line fits it.
-The second matches only the three exact public `base_token` SHA-256 predecessor
-certificates in the document-delta golden fixtures. These identify state and grant no
-authentication authority. Other fields, files, and digest values remain scanned.
+The first matches lines in `src/podcast_mcp/engines/models/whisper.py` / `engines/models/word_aligner.py` that pin a model file by sha256 (`_…_SHA256 = "<64 hex>"` constants and `("<file>", "<64 hex>")` entries). It matches lines, not commit fingerprints, so it still holds after a rebase-merge rewrites SHAs; `tests/test_secret_scan_workflow.py` checks its scope and that every pin line fits it.
+The second matches only the three exact public `base_token` SHA-256 predecessor certificates in the document-delta golden fixtures. These identify state and grant no authentication authority. The third matches only `"key": "<64 hex>"` lines in `tests/fixtures/video_plan/*.json` (render plan piece keys). Other fields, key names (including `plan_hash`), files, and digests remain scanned.
 Do not add inline `# gitleaks:allow` comments to those modules; the same test rejects them.
 The companion public-tree provider/marker test scans blobs in the Git index, not ignored
 cache files or the mutable checkout, so staged public contents are the tested boundary.

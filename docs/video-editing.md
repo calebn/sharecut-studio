@@ -160,6 +160,7 @@ decided-by: calebn
 evidence:
 - #6027 and #6026, the video editing epic (owner go, 2026-12-18)
 enforced-by:
+- tests/test_video_plan_contract.py::test_contract_probes_are_what_the_plan_shows
 - docs-sync: decision-video
 -->
 
@@ -180,13 +181,17 @@ picture:
 Every moment of the timeline has one defined picture, so preview and export
 agree.
 
-### Decision: Cuts stay sample-exact and the picture is sampled by PTS
+Rule 2 is amended by D-video-piece-sampling: the switch lands on the first
+output frame whose middle is at or after the seam.
+
+### Superseded decision: Cuts stay sample-exact and the picture is sampled by PTS
 
 <!-- decision
 id: D-video-sample-exact-cuts
-status: accepted
+status: superseded
 date: 2026-12-18
 decided-by: calebn
+superseded-by: D-video-piece-sampling
 evidence:
 - #6027 and #6026, the video editing epic (owner go, 2026-12-18)
 enforced-by:
@@ -199,6 +204,83 @@ largest PTS at or before the mapped time. A piece shorter than 2 frames holds
 the previous frame. Output has a constant frame rate, snapped from the dominant
 camera. Variable-frame-rate sources need no special case, because sampling reads
 PTS, not frame numbers.
+
+### Decision: The picture is sampled on each piece's own grid
+
+<!-- decision
+id: D-video-piece-sampling
+status: accepted
+date: 2026-12-18
+decided-by: calebn
+supersedes: D-video-sample-exact-cuts
+evidence:
+- #6031 render plan design and #6038 re-export target: a 1-word cut re-renders at most the 2 pieces beside it
+- Measured on 12 projects x 19 later pieces: under the rule above, 44 to 75 percent of pieces after a sample-exact cut show different source frames (30, 29.97, 25 and 60 to 30 fps); anchored to the piece's in-point, none do
+- Asserted on 12 seeded random projects: every frame shows a source frame within one output frame of the audio, with no accumulation across cuts, and a seam switches the picture on the first frame whose middle is at or after it, tie included (golden seam_on_a_tie)
+enforced-by:
+- tests/test_video_plan.py::test_a_one_word_cut_rehashes_at_most_two_pieces
+- tests/test_video_plan.py::test_later_keys_survive_a_cut_off_the_tick_grid
+- tests/test_video_plan.py::test_every_frame_shows_a_source_frame_within_one_output_frame_of_the_audio
+- tests/test_video_plan.py::test_a_seam_switches_the_picture_on_the_first_frame_whose_middle_follows_it
+- tests/test_video_plan.py::test_a_frame_whose_middle_is_exactly_on_the_seam_belongs_to_the_later_piece
+- tests/test_video_plan.py::test_the_plan_ends_within_one_output_frame_of_the_audio
+- tests/test_video_plan.py::test_a_chunk_edge_next_to_a_shot_edge_makes_no_sliver
+- tests/test_video_plan.py::test_reused_pieces_match_a_clean_full_render_frame_by_frame
+- docs-sync: decision-video
+-->
+
+This block supersedes D-video-sample-exact-cuts. Caleb approved the replacement
+on 2026-12-18 (decision card, "Approve the new rule"); PLAN.md 15.1 and 15.2
+set the rule and its verdicts, which are the text below.
+The old rule sampled every output frame on one global grid. A cut that removes
+less than a whole frame moves every later shot to a new phase on that grid, so
+about half of the later pieces would show different source frames and every
+render piece after the cut would re-render. This rule anchors each piece to its
+own source in-point instead.
+
+The render plan (`engines/video_plan.py`) cuts the Program into pieces at every
+shot edge, seam, camera hole and 60 s source chunk. A piece has timeline bounds
+`T_in` and `T_out` in 1/48000 s ticks and, per camera layer, a source in-point
+`S_in` (the layer's PTS at `T_in`).
+
+1. Placement, the seam rule. An output frame belongs to the piece that starts at
+   the first frame whose middle, `(k + 0.5) / fps`, is at or after the seam. The
+   arithmetic is integer only (exact rationals over 1/48000 s ticks) and a tie,
+   a middle exactly on the seam, goes to the later piece, so the rule equals
+   `round(T_in * fps)` except at exact ties. The golden `seam_on_a_tie` pins it.
+   A piece's take `N` is the next piece's start minus its own, so `N` varies by
+   plus or minus 1 with phase. The last piece runs to the frame the same rule
+   gives for the end of the audio. A piece that covers no frame is dropped. This
+   also amends rule 2 of D-video-picture-rule: the picture switches on the
+   first frame whose middle is at or after the seam.
+2. Content. A piece renders `ceil(L * fps / 48000) + 1` frames, where `L` is the
+   length in ticks, the float difference of its bounds rounded once. It is fixed
+   by source times alone. Its local frame j shows the source frame with the
+   largest PTS at or before `S_in + j * scale / fps`. A held frame has scale 0.
+3. Concat keeps the first `N` frames of each piece, never more than the piece
+   rendered. `N` is not part of the key. Export encodes with no B-frames and
+   closed GOPs, so dropping the trailing frames needs no re-encode.
+
+Edits keep audio sample precision, and video never snaps a cut to a frame. A
+piece shorter than 2 frames holds the previous frame. Output has a constant
+frame rate. Variable-frame-rate sources need no special case, because sampling
+reads PTS, not frame numbers.
+
+The output frame rate is stored on the Program output as `fps_num` and
+`fps_den` (positive integers, default 30/1, for example 30000/1001). It changes only
+by an explicit command, never after a cut: a silent change would rehash every
+piece and change the cadence. No such command exists yet, so the stored value
+stays at its default until one is added. The plan reads the stored fields and
+never derives the rate from a camera.
+
+Picture and sound stay within one output frame. The sampling instant of each
+frame is within half an output frame of the audio-exact time, and the frame
+shown can trail by up to one more source frame (source quantization). The error
+never accumulates. Output time is not part of a piece's key, so a ripple leaves
+every later piece's key unchanged.
+
+The count of pieces a director re-cut re-renders is not asserted here. That test
+moves to VID-11 (#6038) as an acceptance line.
 
 ### Decision: Sync is measured, and the director skips an Unsynced camera
 
@@ -421,3 +503,11 @@ the first path that works.
 A video keeper never uses the relay body path. The TURN sizing in
 recording-session.md assumes 48 kbps Opus monitor audio. A 4K keeper
 targets 35 Mbps, many times that (target figure to be confirmed by the spikes).
+
+## Render plan
+
+`engines/video_plan.build_render_plan` turns one Program output into a hashed, integer-only plan that preview and export both draw (#6031). `video_plan_pieces.py` owns time: it walks `picture_spans`, splits each span at every camera span edge, seam, shot edge and 60 s source chunk edge, and applies the piece sampling rule (D-video-piece-sampling in [video-editing.md](video-editing.md)). An output frame belongs to the piece that starts at the first frame whose middle, `(k + 0.5) / fps`, is at or after the seam (`seam_frame`, exact integer arithmetic, a middle exactly on the seam goes to the later piece, golden `seam_on_a_tie`), so picture and sound stay within one output frame and the error never accumulates (each frame samples within half a frame of the audio, and the decoder can show a frame up to one source frame earlier than that instant). A 60 s chunk edge within one frame of another edge makes no piece, and the piece that crosses it keeps the chunk of its in-point. It renders `ceil(L * fps / 48000) + 1` frames, with `L` its length in ticks (the float difference of its bounds, rounded once), the concat keeps the first `take`, and it samples its own grid from its source in-point, local frame j at `S_in + floor(j * step)` ticks, with `step` an exact rational. `video_plan_layers.py` owns space: the layout from the camera count, the slot rectangles from `contracts/video-plan.json`, and the framing precedence (shot, camera, output, centre) as an even pixel crop of the upright original.
+
+Each piece has a key: the SHA-256 of its media content key, source chunk, in-point within the chunk, step, frame count, crops, destinations, fps, output size, and its caption and overlay rows relative to the piece start. A row's offsets come from the float difference to the piece start, rounded once, so a cut off the tick grid cannot move them. Placement (`f0`, `take`, `t_in`), entity ids, review flags, gain, mute and comments stay out of it, so a sample-exact ripple leaves every later key unchanged and a 1-word cut re-renders at most the 2 pieces beside it plus pieces whose captions changed. The encoder is not known at plan time: the export cache keys a rendered piece by the piece key plus its encoder fingerprint, so one plan serves preview and every encoder tier. `plan_hash` covers the whole document, placement included, and names one exact export. Rounding is semantics: each float becomes an integer once, and a golden that changes requires a bump of `plan_semantics_rev` (`scripts/export_video_plan_goldens.py` refuses otherwise). The output fps is stored on `ProgramOutput` as `fps_num` and `fps_den` and changes only by an explicit command, never after a cut, so a cut that changes which camera dominates leaves every key unchanged. The size is still chosen from the dominant camera. This supersedes the output-grid chunk hashes in `engines/video_export_presets.py` and `engines/video_export_orchestrator.py`, which go when export moves to pieces.
+
+`gui/web/src/video/renderPlan.ts` parses a plan at the boundary (format, revision, integers only, tiling, safe integer products) and samples a frame with the same integer formula. Vitest checks it against every golden in `tests/fixtures/video_plan` and every probe the Python builder wrote into the contract.

@@ -195,7 +195,7 @@ def test_gitleaks_config_extends_defaults_with_scoped_digest_allowlists() -> Non
     rule = config["rules"][0]
     assert "regex" not in rule  # inherits the default detector
 
-    assert len(rule["allowlists"]) == 2
+    assert len(rule["allowlists"]) == 3
     allow = rule["allowlists"][0]
     assert allow["condition"] == "AND"
     assert allow["regexTarget"] == "line"
@@ -248,6 +248,36 @@ def test_gitleaks_document_certificates_allow_only_exact_public_fixture_values()
         assert not any(re.fullmatch(pattern, path) for pattern in allow["paths"])
     unknown = '"base_token": "' + "0123456789abcdef" * 4 + '",'
     assert not any(re.search(pattern, unknown) for pattern in allow["regexes"])
+
+
+def test_gitleaks_render_plan_allowlist_matches_piece_key_lines_only() -> None:
+    config = tomllib.loads(GITLEAKS_CONFIG.read_text(encoding="utf-8"))
+    allow = config["rules"][0]["allowlists"][2]
+    assert allow["condition"] == "AND"
+    assert allow["regexTarget"] == "line"
+    digest = "0123456789abcdef" * 4
+
+    def allowed(line: str) -> bool:
+        return any(re.search(pattern, line) for pattern in allow["regexes"])
+
+    def in_scope(path: str) -> bool:
+        return any(re.fullmatch(pattern, path) for pattern in allow["paths"])
+
+    goldens = sorted((ROOT / "tests/fixtures/video_plan").glob("*.json"))
+    assert goldens
+    for golden in goldens:
+        assert in_scope(golden.relative_to(ROOT).as_posix())
+        for line in golden.read_text(encoding="utf-8").splitlines():
+            if '"key": "' in line and re.search(r"[0-9a-f]{64}", line):
+                assert allowed(line), line
+
+    assert allowed(f'    "key": "{digest}",')
+    assert not allowed(f'    "api_key": "{digest}",')
+    assert not allowed(f'    "key": "{digest[:-1]}",')
+    assert not allowed('    "key": "AKIAIOSFODNN7EXAMPLE",')
+    assert not in_scope("tests/fixtures/video_plan/nested/chunk_crossing.json")
+    assert not in_scope("tests/fixtures/video_plan/chunk_crossing.json.backup")
+    assert not in_scope("tests/fixtures/other/chunk_crossing.json")
 
 
 def test_every_model_pin_line_is_allowlisted_or_standalone() -> None:

@@ -35,6 +35,9 @@ gap tolerance, split micro fade, ripple edge epsilon) sit in the `constants` blo
 `ripple-scope.json`. Python reads them through `util/contracts.py`; the GUI reads
 `gui/web/src/types/limits.generated.ts`, written by
 `scripts/export_limit_contracts.py` (`make schema-export`).
+The same file carries the render plan's format name and semantics revision from
+`contracts/video-plan.json`, which `gui/web/src/video/renderPlan.ts` checks
+before it reads a plan.
 A trim that newly moves a whole follower below timeline zero by more than 1 ns
 raises `ripple_before_zero` before any lane changes. This preserves the rendered
 source clock without cutting source audio or clamping one follower. Drag,

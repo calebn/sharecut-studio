@@ -42,7 +42,7 @@ export type SnappedCameraPts = {
 
 /**
  * Snap a mapped target time to the largest camera frame PTS at or before
- * `targetSec` (`D-video-sample-exact-cuts`).
+ * `targetSec` (`D-video-piece-sampling`).
  */
 export function snapToCameraPts(
   targetSec: number,

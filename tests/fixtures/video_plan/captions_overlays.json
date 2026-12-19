@@ -1,0 +1,102 @@
+{
+ "aspect": "16:9",
+ "caption_style": "style-1",
+ "format": "sharecut.video-plan",
+ "fps": [
+  30000,
+  1001
+ ],
+ "frames": 300,
+ "media": [
+  {
+   "fps": [
+    30000,
+    1001
+   ],
+   "h": 1080,
+   "key": "qfp:fp-cam0-m0",
+   "rotation": 0,
+   "vfr": 0,
+   "w": 1920
+  }
+ ],
+ "out": [
+  1920,
+  1080
+ ],
+ "pieces": [
+  {
+   "captions": [
+    {
+     "lines": [
+      "hello there"
+     ],
+     "rel": [
+      24000,
+      153600
+     ]
+    },
+    {
+     "lines": [
+      "and welcome"
+     ],
+     "rel": [
+      163200,
+      336000
+     ]
+    }
+   ],
+   "f0": 0,
+   "frames": 301,
+   "key": "1e98ec995f5febdcfa656446e636211aa35beb894393598f13be946cdbc5b183",
+   "layers": [
+    {
+     "chunk": 0,
+     "crop": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "dest": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "media": 0,
+     "s_in": 96000,
+     "step": [
+      8008,
+      5
+     ],
+     "z": 0
+    }
+   ],
+   "layout": "single",
+   "overlays": [
+    {
+     "content": "sha256:cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+     "dest": [
+      0,
+      0,
+      1920,
+      1080
+     ],
+     "kind": "lower_third",
+     "rel": [
+      96000,
+      288000
+     ],
+     "z": 2
+    }
+   ],
+   "t_in": 0,
+   "t_out": 480000,
+   "take": 300
+  }
+ ],
+ "plan_hash": "520083bdd354b1da1013668e804586c3790b55fc938d336440d7ab94fd63b15c",
+ "rev": 2,
+ "tick_hz": 48000
+}
