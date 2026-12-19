@@ -504,7 +504,7 @@ whatever lies under its range, and a remainder keeps its lock. A pin or a
 re-angle needs a synced camera with media across the whole range, and a missing
 shot refuses the whole command. An unpin frees a pinned or reviewed shot and
 clears its review. Only a person marks a shot reviewed: the agent rule refuses a
-host agent, enforced once #3125 lands. The three remap limits still stand. With the
+host agent through the host-agent gate. The three remap limits still stand. With the
 director in manual mode an edit only remaps the shots. `edits/program_direct.py`
 is the one adapter and shot writer: the edit-time re-cut, the document commands
 and the `services/media/video_program.py` service all go through it. The
