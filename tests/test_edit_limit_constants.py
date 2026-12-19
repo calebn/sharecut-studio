@@ -57,5 +57,6 @@ def test_gui_constants_are_the_server_constants() -> None:
         "RIPPLE_EDGE_EPS_SEC": ripple._EDGE_EPS_SEC,
         "MIN_STEP_GAP_SEC": clip_timing.MIN_STEP_GAP_SEC,
         "PLAN_SEMANTICS_REV": _constants("video-plan.json")["plan_semantics_rev"],
+        "PLAN_TICK_HZ": _constants("video-plan.json")["tick_hz"],
     }
     assert 'export const PLAN_FORMAT = "sharecut.video-plan";' in ts
