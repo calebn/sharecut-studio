@@ -128,6 +128,10 @@ class ProposeChapterPayload(BaseModel):
     title: str
     end: float | None = Field(default=None, ge=0.0, allow_inf_nan=False)
     url: str | None = None
+    review_required: bool = Field(
+        default=True,
+        description="False applies the edit now when the host lets assistants apply directly.",
+    )
     reason: str = ""
 
     @model_validator(mode="after")
@@ -144,6 +148,10 @@ class ProposeDuckingPayload(DuckingConfigBase):
         default=None,
         max_length=ENVELOPE_POINTS_MAX,
         description="Optional baseline volume points as [{id, time, value}] checked against target tracks.",
+    )
+    review_required: bool = Field(
+        default=True,
+        description="False applies the edit now when the host lets assistants apply directly.",
     )
     reason: str = ""
 
@@ -168,6 +176,10 @@ class ProposeEnvelopePayload(BaseModel):
         default=None,
         max_length=ENVELOPE_POINTS_MAX,
         description="Optional track baseline volume points as [{id, time, value}].",
+    )
+    review_required: bool = Field(
+        default=True,
+        description="False applies the edit now when the host lets assistants apply directly.",
     )
     reason: str = ""
 

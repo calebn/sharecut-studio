@@ -160,6 +160,7 @@ from podcast_mcp.services.document_sync.proposal_payloads import (
 from podcast_mcp.services.document_sync.proposal_payloads import (
     ProposeEnvelopePayload as ProposeEnvelopePayload,
 )
+from podcast_mcp.services.document_sync.reviewable import REVIEWABLE_BY_DEFAULT
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.plain_text import PlainText, require_plain_text
 from podcast_mcp.util.text import has_meaningful_text
@@ -1837,6 +1838,11 @@ def validate_payload(command_type: str, payload: Mapping[str, Any] | None) -> Ma
             raise
         raise coded_payload_error(command_type, exc) from exc
     out = validated.model_dump(mode="python")
+    if (
+        command_type in REVIEWABLE_BY_DEFAULT
+        and "review_required" not in validated.model_fields_set
+    ):
+        out.pop("review_required", None)
     if "extracts" in out and isinstance(out["extracts"], list):
         out["extracts"] = [
             e if isinstance(e, dict) else e.model_dump() if hasattr(e, "model_dump") else dict(e)
