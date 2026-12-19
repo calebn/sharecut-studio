@@ -66,6 +66,40 @@ def guest_visible_project(project: EpisodeProject) -> EpisodeProject:
     return project.model_copy(update={"editorial": editorial, "review": review})
 
 
+_EDIT_ROW_KEYS = frozenset({"pending_edits", "edit_decisions"})
+
+
+def _collect_hidden_ids(node: Any, found: set[str]) -> None:
+    if isinstance(node, Mapping):
+        for key, value in node.items():
+            if key in _EDIT_ROW_KEYS and isinstance(value, list):
+                found.update(
+                    str(row["id"]) for row in value if hidden_from_guests(row) and row.get("id")
+                )
+            else:
+                _collect_hidden_ids(value, found)
+    elif isinstance(node, list):
+        for item in node:
+            _collect_hidden_ids(item, found)
+
+
+def _unlink_everywhere(node: Any, hidden: frozenset[str]) -> Any:
+    if isinstance(node, Mapping):
+        out = {k: _unlink_everywhere(v, hidden) for k, v in node.items()}
+        if out.get("edit_decision_id") in hidden:
+            out["edit_decision_id"] = None
+        return out
+    if isinstance(node, list):
+        return [_unlink_everywhere(item, hidden) for item in node]
+    return node
+
+
+def unlink_hidden_in_event(event: Mapping[str, Any], known: frozenset[str] = frozenset()) -> Any:
+    found = set(known)
+    _collect_hidden_ids(event, found)
+    return _unlink_everywhere(event, frozenset(found)) if found else dict(event)
+
+
 def guest_event_type(command: Mapping[str, Any]) -> Any:
     command_type = command.get("type")
     if command_type in _AGENT_EVENT_TYPES or (
