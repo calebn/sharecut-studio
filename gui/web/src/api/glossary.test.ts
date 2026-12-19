@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../utils/apiError";
 import {
   addGlossaryEntry,
+  listGlossaryEntries,
   removeGlossaryEntry,
   suggestGlossaryEntry,
 } from "./glossary";
@@ -81,6 +82,24 @@ describe("word list client", () => {
     expect(init?.method).toBe("DELETE");
   });
 
+  it("gets the list with the encoded path and the abort signal", async () => {
+    const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      json({
+        scope: "episode",
+        entries: [{ ...ENTRY, active: true }],
+        limit: 200,
+      }),
+    );
+    const controller = new AbortController();
+    const reply = await listGlossaryEntries("/tmp/my ep", controller.signal);
+    expect(reply.entries).toHaveLength(1);
+    expect(reply.limit).toBe(200);
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe("/api/transcript/glossary?path=%2Ftmp%2Fmy%20ep");
+    expect(init?.method ?? "GET").toBe("GET");
+    expect(init?.signal).toBe(controller.signal);
+  });
+
   it("refuses share and recording keys without sending a request", async () => {
     const fetch = vi.spyOn(globalThis, "fetch");
     for (const key of ["share:abc", "record:abc"]) {
@@ -91,6 +110,9 @@ describe("word list client", () => {
         "only available to the host",
       );
       await expect(removeGlossaryEntry(key, "id")).rejects.toThrow(
+        "only available to the host",
+      );
+      await expect(listGlossaryEntries(key)).rejects.toThrow(
         "only available to the host",
       );
     }

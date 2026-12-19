@@ -69,6 +69,7 @@ export type PrepareViewProps = {
   onRetranscribe?: () => void;
   /** Replaces the vocabulary field; a plain line stands in when nothing is given. */
   vocabulary?: ReactNode;
+  learned?: ReactNode;
   cleanup: CleanupSettings;
   onCleanup: (next: CleanupSettings) => void;
   /** One line under the title: what the plan keeps, or what the last run reused. */
@@ -164,6 +165,7 @@ export function PrepareView({
   needsRetranscribe,
   onRetranscribe,
   vocabulary,
+  learned,
   cleanup,
   onCleanup,
   handoff,
@@ -222,6 +224,16 @@ export function PrepareView({
         root.current?.querySelector<HTMLElement>(
           "[data-split-panel] input, [data-split-entry] button, [data-topology-cards] button, .sys-prepare-summary, .sys-prepare-tools button",
         );
+    }
+    if (target.closest("[data-word-list]")) {
+      const inList = (selector: string) =>
+        root.current?.querySelector<HTMLElement>(
+          `[data-word-list] ${selector}`,
+        );
+      return () =>
+        inList(".sys-wordlist-remove") ??
+        inList(".sys-wordlist-more") ??
+        inList("h3");
     }
     const near = (items: HTMLElement[], at: number) =>
       items.slice(at + 1).find((item) => item.isConnected) ??
@@ -461,6 +473,7 @@ export function PrepareView({
                 Speaker names from Sources are shared with the transcriber.
               </p>
             ))}
+          {learned}
           <h3 id={ids.cleanup} className="sys-prepare-subtitle">
             Cleanup
           </h3>

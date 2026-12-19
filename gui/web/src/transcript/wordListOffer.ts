@@ -11,12 +11,17 @@ import { useDawStore } from "../state/dawStore";
 import type { AnnounceOptions, ToastAction } from "../state/types";
 import type {
   GlossaryEntryResponse,
+  GlossaryListEntryResponse,
   GlossarySuggestionResponse,
 } from "../types/api.generated";
 import type { HistoryEntryId } from "../types/project";
 import { ApiError, errorMessage } from "../utils/apiError";
 import { entryPlace } from "../utils/entryUndone";
 import { toastCopy } from "../utils/toastCatalog";
+import {
+  notifyWordListChanged,
+  resetWordListChangedForTests,
+} from "./wordListChanged";
 
 export const OFFER_WAIT_MS = 300;
 export const ADD_LABEL = "Add to word list";
@@ -74,6 +79,7 @@ type Offered = {
 };
 
 const settled = new Map<string, Set<string>>();
+const settledWith = new Map<string, Map<string, Set<string>>>();
 const links = new Map<string, Map<HistoryEntryId, Link>>();
 let seq = 0;
 let release: (() => void) | null = null;
@@ -81,10 +87,37 @@ let unwatch: (() => void) | null = null;
 
 const pairKey = (fix: WordFix) => `${fix.heard}\u0000${fix.corrected}`;
 
+const isPairKey = (key: string) => key.includes("\u0000");
+
 function settle(projectPath: string, keys: readonly string[]): void {
   const known = settled.get(projectPath) ?? new Set<string>();
   for (const key of keys) known.add(key);
   settled.set(projectPath, known);
+  const pairs = keys.filter(isPairKey);
+  if (pairs.length === 0) return;
+  const together =
+    settledWith.get(projectPath) ?? new Map<string, Set<string>>();
+  for (const id of keys.filter((key) => !isPairKey(key))) {
+    const bound = together.get(id) ?? new Set<string>();
+    for (const pair of pairs) bound.add(pair);
+    together.set(id, bound);
+  }
+  settledWith.set(projectPath, together);
+}
+
+function unsettle(projectPath: string, entryId: string): void {
+  const known = settled.get(projectPath);
+  const together = settledWith.get(projectPath);
+  if (!known) return;
+  const pairs = new Set(together?.get(entryId) ?? []);
+  known.delete(entryId);
+  for (const [id, bound] of together ?? []) {
+    if (id !== entryId && ![...pairs].some((pair) => bound.has(pair))) continue;
+    known.delete(id);
+    together?.delete(id);
+  }
+  for (const pair of pairs) known.delete(pair);
+  together?.delete(entryId);
 }
 
 const isSettled = (projectPath: string, key: string) =>
@@ -133,31 +166,95 @@ function unlink(projectPath: string, entryId: string): void {
     if (value.entry.id === entryId) links.get(projectPath)?.delete(head);
 }
 
-async function removeNow(scope: Scope, found: Link): Promise<void> {
-  const word = shortWords(found.entry.replace);
-  if (!isCurrent(scope)) return announceError(toastCopy("wordList.reopen"));
-  try {
-    await removeGlossaryEntry(scope.projectPath, found.entry.id);
-  } catch (error) {
-    if (!isCurrent(scope)) return;
-    return announceError(
-      toastCopy("wordList.notRemoved", word, errorMessage(error)),
-    );
+const NO_RETRY: ToastAction = { label: RETRY_LABEL, run: async () => {} };
+
+type Removal = "removed" | "failed" | "stale";
+
+type RemoveOptions = {
+  settle: boolean;
+  returnFocus?: AnnounceOptions["returnFocus"];
+};
+
+function removeFailure(error: unknown, word: string, retry: ToastAction) {
+  const code = error instanceof ApiError ? error.code : null;
+  if (code === "project_busy")
+    return { text: toastCopy("wordList.removeBusy", word), action: retry };
+  const text = toastCopy("wordList.notRemoved", word, errorMessage(error));
+  return code === NETWORK_ERROR_CODE ? { text, action: retry } : { text };
+}
+
+async function removeAndAnnounce(
+  scope: Scope,
+  entry: Pick<GlossaryEntryResponse, "id" | "replace">,
+  re: { heard: string; corrected: string },
+  options: RemoveOptions,
+): Promise<Removal> {
+  const word = shortWords(entry.replace);
+  if (!isCurrent(scope)) {
+    announceError(toastCopy("wordList.reopen"));
+    return "stale";
   }
-  if (!isCurrent(scope)) return;
-  unlink(scope.projectPath, found.entry.id);
-  settle(scope.projectPath, [found.entry.id]);
+  try {
+    await removeGlossaryEntry(scope.projectPath, entry.id);
+  } catch (error) {
+    if (!isCurrent(scope)) return "stale";
+    const failure = removeFailure(
+      error,
+      word,
+      once(RETRY_LABEL, async () => {
+        await removeAndAnnounce(scope, entry, re, options);
+      }),
+    );
+    announceError(failure.text, { action: failure.action });
+    return "failed";
+  }
+  if (!isCurrent(scope)) return "stale";
+  unlink(scope.projectPath, entry.id);
+  if (options.settle) settle(scope.projectPath, [entry.id]);
+  else unsettle(scope.projectPath, entry.id);
+  notifyWordListChanged(scope.projectPath, { kind: "removed", id: entry.id });
   announce(toastCopy("wordList.removed", word), {
+    returnFocus: options.returnFocus,
     reverse: {
       run: async () => {
         if (!isCurrent(scope)) return false;
-        await addGlossaryEntry(scope.projectPath, found.heard, found.corrected);
-        return true;
+        try {
+          const reply = await addGlossaryEntry(
+            scope.projectPath,
+            re.heard,
+            re.corrected,
+          );
+          notifyWordListChanged(scope.projectPath, {
+            kind: "added",
+            entry: reply.entry,
+          });
+          return true;
+        } catch (error) {
+          return addFailure(error, word, NO_RETRY).text;
+        }
       },
       done: toastCopy("wordList.readded", word),
       undoAriaLabel: UNDO_REMOVE_NAME,
     },
   });
+  return "removed";
+}
+
+async function removeNow(scope: Scope, found: Link): Promise<void> {
+  await removeAndAnnounce(scope, found.entry, found, { settle: true });
+}
+
+export function removeWordFromList(
+  scope: Scope,
+  row: GlossaryListEntryResponse,
+  options: { returnFocus?: AnnounceOptions["returnFocus"] },
+): Promise<Removal> {
+  return removeAndAnnounce(
+    scope,
+    row,
+    { heard: row.match, corrected: row.replace },
+    { settle: false, returnFocus: options.returnFocus },
+  );
 }
 
 function addFailure(error: unknown, word: string, retry: ToastAction) {
@@ -183,6 +280,10 @@ async function addNow(offered: Offered): Promise<void> {
     );
     if (!isCurrent(fix)) return;
     settle(fix.projectPath, [pairKey(fix), entry.id, reply.entry.id]);
+    notifyWordListChanged(fix.projectPath, {
+      kind: "added",
+      entry: reply.entry,
+    });
     const shown = shortWords(reply.entry.replace);
     if (!reply.added)
       return announce(toastCopy("wordList.already", shown), { returnFocus });
@@ -200,9 +301,17 @@ async function addNow(offered: Offered): Promise<void> {
       reverse: {
         run: async () => {
           if (!isCurrent(fix)) return false;
-          await removeGlossaryEntry(fix.projectPath, reply.entry.id);
+          try {
+            await removeGlossaryEntry(fix.projectPath, reply.entry.id);
+          } catch (error) {
+            return removeFailure(error, shown, NO_RETRY).text;
+          }
           unlink(fix.projectPath, reply.entry.id);
           settle(fix.projectPath, [pairKey(fix), reply.entry.id]);
+          notifyWordListChanged(fix.projectPath, {
+            kind: "removed",
+            id: reply.entry.id,
+          });
           return true;
         },
         done: toastCopy("wordList.removed", shown),
@@ -422,7 +531,9 @@ export function registerWordListUndoWatch(): void {
 
 export function forgetWordListOffersForTests(): void {
   settled.clear();
+  settledWith.clear();
   links.clear();
+  resetWordListChangedForTests();
   seq = 0;
   release = null;
   unwatch?.();

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   addGlossaryEntry,
+  NETWORK_ERROR_CODE,
   removeGlossaryEntry,
   suggestGlossaryEntry,
 } from "../api";
@@ -11,6 +12,8 @@ import { minimalProject } from "../test/fixtures";
 import type { GlossarySuggestionResponse } from "../types/api.generated";
 import type { HistoryEntryId } from "../types/project";
 import { ApiError } from "../utils/apiError";
+import { toastCopy } from "../utils/toastCatalog";
+import { onWordListChanged, type WordListChange } from "./wordListChanged";
 import {
   ADD_LABEL,
   announceFix,
@@ -20,6 +23,7 @@ import {
   REMOVE_LABEL,
   RETRY_LABEL,
   registerWordListUndoWatch,
+  removeWordFromList,
   UNDO_ADD_NAME,
   UNDO_REMOVE_NAME,
   wordFix,
@@ -538,11 +542,13 @@ describe("Add", () => {
     expect(removeGlossaryEntry).not.toHaveBeenCalled();
   });
 
-  it("lets a failed delete reach the toast's own failure copy", async () => {
+  it("returns the failure copy as a refusal when the delete fails", async () => {
     vi.mocked(removeGlossaryEntry).mockRejectedValue(new Error("down"));
     await offered();
     await pressAdd();
-    await expect(toast()?.reverse?.run()).rejects.toThrow("down");
+    expect(await toast()?.reverse?.run()).toBe(
+      "Couldn't remove “Wazzu” from the word list. down",
+    );
   });
 });
 
@@ -712,5 +718,180 @@ describe("aborting suggests nobody needs", () => {
     useDawStore.setState({ projectEpoch: 9 });
     expect(offer?.take()).toBeNull();
     expect(signals[0]?.aborted).toBe(true);
+  });
+});
+
+const ROW = { ...ENTRY, active: true };
+const SERVER_TEXT = "learned rules are full";
+const scope = () => ({ projectPath: PATH, projectEpoch: 3 });
+const apiError = (code: string, status = 409) =>
+  new ApiError(SERVER_TEXT, code, status);
+
+describe("removing a word from the Prepare list", () => {
+  beforeEach(() => {
+    vi.mocked(suggestGlossaryEntry).mockResolvedValue(YES);
+  });
+
+  it("offers the same pair again after a view remove of a word added from the toast", async () => {
+    await offered();
+    await pressAdd();
+    useDawStore.setState({ feedbackToast: null });
+    expect(ask()).toBeNull();
+    expect(await removeWordFromList(scope(), ROW, {})).toBe("removed");
+    vi.mocked(suggestGlossaryEntry).mockClear();
+    expect(ask()).not.toBeNull();
+    expect(suggestGlossaryEntry).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps a word removed by the History-undo toast settled", async () => {
+    await offered();
+    await pressAdd();
+    notifyHistoryUndone(PATH, HEAD);
+    await pressAdd();
+    expect(toast()?.message).toBe("Removed “Wazzu” from the word list");
+    expect(ask()).toBeNull();
+  });
+
+  it("unlinks the word so a History undo of the original fix posts no remove offer", async () => {
+    await offered();
+    await pressAdd();
+    await removeWordFromList(scope(), ROW, {});
+    useDawStore.setState({ feedbackToast: null });
+    notifyHistoryUndone(PATH, HEAD);
+    expect(toast()).toBeNull();
+  });
+
+  it("deletes by id, treats removed false as success and announces Removed with Undo", async () => {
+    vi.mocked(removeGlossaryEntry).mockResolvedValue({
+      removed: false,
+      entry: null,
+    });
+    expect(await removeWordFromList(scope(), ROW, {})).toBe("removed");
+    expect(removeGlossaryEntry).toHaveBeenCalledWith(PATH, "entry-1");
+    expect(toast()?.message).toBe("Removed “Wazzu” from the word list");
+    expect(toast()?.reverse?.undoAriaLabel).toBe(UNDO_REMOVE_NAME);
+  });
+
+  it("hands the focus resolver to the toast", async () => {
+    const returnFocus = () => null;
+    await removeWordFromList(scope(), ROW, { returnFocus });
+    expect(toast()?.returnFocus).toBe(returnFocus);
+  });
+
+  it("reports a failed delete with Try again on a network error", async () => {
+    vi.mocked(removeGlossaryEntry).mockRejectedValue(
+      new ApiError("offline", NETWORK_ERROR_CODE),
+    );
+    expect(await removeWordFromList(scope(), ROW, {})).toBe("failed");
+    expect(toast()?.tone).toBe("error");
+    expect(toast()?.action?.label).toBe(RETRY_LABEL);
+  });
+
+  it("says the episode is busy in mapped copy, never the server text", async () => {
+    vi.mocked(removeGlossaryEntry).mockRejectedValue(
+      apiError("project_busy", 503),
+    );
+    expect(await removeWordFromList(scope(), ROW, {})).toBe("failed");
+    expect(toast()?.message).toBe(toastCopy("wordList.removeBusy", "Wazzu"));
+    expect(toast()?.message).not.toContain(SERVER_TEXT);
+    expect(toast()?.action?.label).toBe(RETRY_LABEL);
+  });
+
+  it("is stale when the project changed", async () => {
+    useDawStore.setState({ projectEpoch: 9 });
+    expect(await removeWordFromList(scope(), ROW, {})).toBe("stale");
+    expect(removeGlossaryEntry).not.toHaveBeenCalled();
+    expect(toast()?.message).toBe(toastCopy("wordList.reopen"));
+  });
+});
+
+describe("Undo that is refused", () => {
+  const removedToast = async () => {
+    await removeWordFromList(scope(), ROW, {});
+    return toast()?.reverse;
+  };
+
+  it.each([
+    ["glossary_conflict", toastCopy("wordList.changed", "Wazzu")],
+    ["glossary_not_learnable", toastCopy("wordList.changed", "Wazzu")],
+    ["glossary_full", toastCopy("wordList.full")],
+    ["project_busy", toastCopy("wordList.busy", "Wazzu")],
+  ])("answers a re-add refused with %s in mapped copy", async (code, copy) => {
+    const reverse = await removedToast();
+    vi.mocked(addGlossaryEntry).mockRejectedValue(apiError(code));
+    const outcome = await reverse?.run();
+    expect(outcome).toBe(copy);
+    expect(String(outcome)).not.toContain("learned rules");
+  });
+
+  it("answers an unmapped re-add failure with the not-added line, not a throw", async () => {
+    const reverse = await removedToast();
+    vi.mocked(addGlossaryEntry).mockRejectedValue(new Error("down"));
+    expect(await reverse?.run()).toBe(
+      toastCopy("wordList.notAdded", "Wazzu", "down"),
+    );
+  });
+
+  it("answers an Added-toast Undo refused as busy with wordList.removeBusy", async () => {
+    vi.mocked(suggestGlossaryEntry).mockResolvedValue(YES);
+    await offered();
+    await pressAdd();
+    vi.mocked(removeGlossaryEntry).mockRejectedValue(
+      apiError("project_busy", 503),
+    );
+    const outcome = await toast()?.reverse?.run();
+    expect(outcome).toBe(toastCopy("wordList.removeBusy", "Wazzu"));
+    expect(String(outcome)).not.toContain("learned rules");
+  });
+});
+
+describe("word list change events", () => {
+  const seen: WordListChange[] = [];
+  beforeEach(() => {
+    seen.length = 0;
+    onWordListChanged(PATH, (change) => seen.push(change));
+  });
+
+  it("fires on add, on already listed, on both Undos and on the view remove", async () => {
+    vi.mocked(suggestGlossaryEntry).mockResolvedValue(YES);
+    await offered();
+    await pressAdd();
+    expect(seen).toEqual([{ kind: "added", entry: ENTRY }]);
+    await toast()?.reverse?.run();
+    expect(seen.at(-1)).toEqual({ kind: "removed", id: "entry-1" });
+    await removeWordFromList(scope(), ROW, {});
+    expect(seen.at(-1)).toEqual({ kind: "removed", id: "entry-1" });
+    await toast()?.reverse?.run();
+    expect(seen.at(-1)).toEqual({ kind: "added", entry: ENTRY });
+    vi.mocked(addGlossaryEntry).mockResolvedValue({
+      added: false,
+      already: true,
+      entry: ENTRY,
+      message: "ok",
+    });
+    seen.length = 0;
+    useDawStore.setState({ feedbackToast: null });
+    forgetWordListOffersForTests();
+    registerWordListUndoWatch();
+    onWordListChanged(PATH, (change) => seen.push(change));
+    await offered();
+    await pressAdd();
+    expect(seen).toEqual([{ kind: "added", entry: ENTRY }]);
+  });
+
+  it("fires on the Remove-from-word-list path", async () => {
+    vi.mocked(suggestGlossaryEntry).mockResolvedValue(YES);
+    await offered();
+    await pressAdd();
+    seen.length = 0;
+    notifyHistoryUndone(PATH, HEAD);
+    await pressAdd();
+    expect(seen).toEqual([{ kind: "removed", id: "entry-1" }]);
+  });
+
+  it("stays quiet when a delete fails", async () => {
+    vi.mocked(removeGlossaryEntry).mockRejectedValue(new Error("down"));
+    await removeWordFromList(scope(), ROW, {});
+    expect(seen).toEqual([]);
   });
 });

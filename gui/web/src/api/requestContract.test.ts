@@ -10,6 +10,7 @@ import {
 import { postGuestDocumentCommand } from "./documentTransport";
 import {
   addGlossaryEntry,
+  listGlossaryEntries,
   removeGlossaryEntry,
   suggestGlossaryEntry,
 } from "./glossary";
@@ -105,6 +106,7 @@ describe("host requests carry the session token", () => {
     await suggestGlossaryEntry(HOST, "wazoo", "Wazzu");
     await addGlossaryEntry(HOST, "wazoo", "Wazzu");
     await removeGlossaryEntry(HOST, "g 1");
+    await listGlossaryEntries(HOST);
     expect(seen).toEqual([
       { url: "/api/pipeline/steps", method: "GET", token: "host-secret" },
       {
@@ -157,6 +159,11 @@ describe("host requests carry the session token", () => {
       {
         url: "/api/transcript/glossary/g%201?path=%2Ftmp%2Fep%20one.project.json",
         method: "DELETE",
+        token: "host-secret",
+      },
+      {
+        url: "/api/transcript/glossary?path=%2Ftmp%2Fep%20one.project.json",
+        method: "GET",
         token: "host-secret",
       },
     ]);

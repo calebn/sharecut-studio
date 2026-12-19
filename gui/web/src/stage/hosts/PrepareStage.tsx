@@ -1,6 +1,7 @@
 import { memo, useCallback } from "react";
 import { useProfilePreparation } from "../../hooks/useLevelProfileWarm";
 import { useViewportClass } from "../../hooks/useViewportClass";
+import { LearnedWordsHost } from "../../stages/prepare/LearnedWordsHost";
 import { SplitSpeakersPanel } from "../../stages/prepare/SplitSpeakersPanel";
 import { TopologyCards } from "../../stages/prepare/TopologyCard";
 import { usePrepareModel } from "../../stages/prepare/usePrepareModel";
@@ -14,6 +15,8 @@ import { PrepareStageView } from "./PrepareStageView";
 export type PrepareStageProps = {
   loadFailure?: LoadFailure | null;
 };
+
+const LEARNED = <LearnedWordsHost />;
 
 function PrepareStageAdapter({ loadFailure }: PrepareStageProps) {
   const loaded = useDawStore((s) => s.project != null);
@@ -48,7 +51,13 @@ function PrepareStageAdapter({ loadFailure }: PrepareStageProps) {
       state={hostStateOf(loaded ? true : null, loadFailure)}
       failure={loadFailure}
       scrollRef={scrollRef}
-      view={{ ...model.view, profilePreparation, topology, splitSpeakers }}
+      view={{
+        ...model.view,
+        profilePreparation,
+        topology,
+        splitSpeakers,
+        learned: LEARNED,
+      }}
       advanced={model.advanced}
     />
   );

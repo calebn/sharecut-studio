@@ -424,6 +424,8 @@ export const TOAST_COPY = {
     `Couldn't remove “${word}” from the word list. ${detail}`,
   "wordList.readded": (word: string) => `Added “${word}” back to the word list`,
   "wordList.removed": (word: string) => `Removed “${word}” from the word list`,
+  "wordList.removeBusy": (word: string) =>
+    `Couldn't remove “${word}” yet: the episode is busy.`,
   "wordList.reopen": "Open the episode again to change its word list.",
   "wordList.stillListed": (word: string) =>
     `Undid the fix. “${word}” stays in the word list`,

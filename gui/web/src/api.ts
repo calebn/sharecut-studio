@@ -174,6 +174,7 @@ export {
 } from "./api/feed";
 export {
   addGlossaryEntry,
+  listGlossaryEntries,
   removeGlossaryEntry,
   suggestGlossaryEntry,
 } from "./api/glossary";
