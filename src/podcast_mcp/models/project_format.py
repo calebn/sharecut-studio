@@ -12,6 +12,7 @@ from typing import IO, TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, SerializerFunctionWrapHandler, TypeAdapter
 
 from podcast_mcp.models.inline_json import dump_indented, timeline_video_fields
+from podcast_mcp.models.project_steps import agent_suggestions_to_agent_reason
 from podcast_mcp.models.words_revision import words_revision
 from podcast_mcp.util.atomic_file import atomic_write
 from podcast_mcp.util.coded_error import CodedValueError
@@ -25,7 +26,7 @@ if TYPE_CHECKING:
         TranscriptWord,
     )
 
-SUPPORTED_PROJECT_VERSION = "2.23"
+SUPPORTED_PROJECT_VERSION = "2.24"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -175,6 +176,7 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.20": ("2.21", _add_project_storage),
     "2.21": ("2.22", _additive_only),
     "2.22": ("2.23", _additive_only),
+    "2.23": ("2.24", agent_suggestions_to_agent_reason),
 }
 
 

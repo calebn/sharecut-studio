@@ -18,6 +18,7 @@ from podcast_mcp.models.project_format import (
     migrate_document,
     strip_legacy_bleed_fields,
 )
+from podcast_mcp.models.project_steps import agent_suggestions_to_agent_reason
 from podcast_mcp.util.atomic_json import write_text_atomic
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import project_commit_lock
@@ -111,7 +112,7 @@ def _upgrade_document(data: dict[str, Any], project_file: Path) -> str:
 
 
 def _migrate_staged_snapshots(staging: Path) -> None:
-    """Apply format field removals to copied history snapshots so upgraded workspaces stay valid."""
+    """Apply the format steps that change stored values to copied history snapshots."""
     snapshots_dir = staging / "history" / "snapshots"
     if not snapshots_dir.is_dir():
         return
@@ -123,6 +124,7 @@ def _migrate_staged_snapshots(staging: Path) -> None:
             continue
         before = json.dumps(raw, sort_keys=True)
         strip_legacy_bleed_fields(raw)
+        agent_suggestions_to_agent_reason(raw)
         if json.dumps(raw, sort_keys=True) != before:
             write_text_atomic(
                 snap_path,

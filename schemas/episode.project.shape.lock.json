@@ -1,5 +1,5 @@
 {
-  "project_version": "2.23",
+  "project_version": "2.24",
   "schemas": {
     "serialization": {
       "$defs": {
@@ -2158,7 +2158,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.23",
+              "default": "2.24",
               "type": "string"
             }
           },
@@ -3023,6 +3023,14 @@
         },
         "ProjectMeta": {
           "properties": {
+            "agent_review": {
+              "default": "required",
+              "enum": [
+                "required",
+                "off"
+              ],
+              "type": "string"
+            },
             "analysis_reads_first_audio_stream": {
               "default": false,
               "type": "boolean"
@@ -8088,7 +8096,7 @@
               "$ref": "#/$defs/TranscriptsSection"
             },
             "version": {
-              "default": "2.23",
+              "default": "2.24",
               "type": "string"
             }
           },
@@ -8953,6 +8961,14 @@
         },
         "ProjectMeta": {
           "properties": {
+            "agent_review": {
+              "default": "required",
+              "enum": [
+                "required",
+                "off"
+              ],
+              "type": "string"
+            },
             "analysis_reads_first_audio_stream": {
               "default": false,
               "type": "boolean"

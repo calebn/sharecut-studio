@@ -15,6 +15,7 @@ from github_yaml import load_github_yaml
 from podcast_mcp.cli.main import app
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.models import load_project
+from podcast_mcp.project.upgrade import upgrade_workspace
 from script_loader import load_script
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -189,8 +190,36 @@ def test_committed_lock_and_complete_development_corpus() -> None:
 def test_the_develop_2_20_capture_upgrades_through_the_cli_to_the_current_version() -> None:
     released = ROOT / compat.CORPUS / "released" / "develop-2-20"
     assert compat.read_json(released / compat.PROJECT)["version"] == "2.20"
-    assert compat.SUPPORTED_PROJECT_VERSION == "2.23"
+    assert compat.SUPPORTED_PROJECT_VERSION == "2.24"
     compat.assert_upgrade(released)
+
+
+def test_the_develop_2_23_capture_upgrades_through_the_cli_and_moves_agent_suggestions() -> None:
+    released = ROOT / compat.CORPUS / "released" / "develop-2-23"
+    assert compat.read_json(released / compat.PROJECT)["version"] == "2.23"
+    compat.assert_upgrade(released)
+
+
+def test_the_develop_2_23_upgrade_rewrites_history_snapshots_with_the_project(
+    tmp_path,
+) -> None:
+    source = tmp_path / "source"
+    shutil.copytree(ROOT / compat.CORPUS / "released" / "develop-2-23", source)
+    output = tmp_path / "upgraded" / compat.PROJECT
+    result = upgrade_workspace(source / compat.PROJECT, output.parent)
+    assert result.to_version == "2.24"
+    reasons = {
+        d["id"]: d["reason"] for d in compat.read_json(output)["editorial"]["edit_decisions"]
+    }
+    assert reasons == {"pend0": "agent:suggest", "pend1": "guest:suggest", "pend2": "nl:manual"}
+    snapshots = sorted((output.parent / "history" / "snapshots").glob("*.json"))
+    stored = {
+        d["reason"]
+        for file in snapshots
+        for d in compat.read_json(file)["editorial"]["edit_decisions"]
+        if d["author"] == "agent:claude-code" and d["reason"] != "nl:manual"
+    }
+    assert stored == {"agent:suggest"}
 
 
 def test_the_video_development_corpus_holds_cameras_and_a_program_and_replays() -> None:

@@ -21,6 +21,7 @@ from pydantic import (
 
 from podcast_mcp.models import clip_timing
 from podcast_mcp.models import comment_anchors as _ca
+from podcast_mcp.models.agent_policy import AgentReview
 from podcast_mcp.models.clip_presence import serialize_clip_presence
 from podcast_mcp.models.clip_timing import ClipTiming, VirtualPiece
 from podcast_mcp.models.deliver_skip import (
@@ -1091,6 +1092,9 @@ class ProjectMeta(BaseModel):
     schema_id: str = "podcast-mcp/episode/2"
     ingest_alignment: dict[str, SpeakerIngestAlignment] | None = None
     analysis_reads_first_audio_stream: bool = False
+    agent_review: AgentReview = Field(
+        default="required", exclude_if=lambda value: value == "required"
+    )
 
 
 class SourceRecording(VideoSource):

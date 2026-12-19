@@ -52,11 +52,11 @@ def test_a_2_22_project_reloads_and_saves_without_a_remote_record(tmp_path: Path
     before = json.loads(path.read_text(encoding="utf-8"))
     assert before["version"] == "2.22"
     project = load_project(path)
-    assert project.version == SUPPORTED_PROJECT_VERSION == "2.23"
+    assert project.version == SUPPORTED_PROJECT_VERSION == "2.24"
     assert all(source.storage is None for source in project.sources)
     save_project(project)
     saved = json.loads(path.read_text(encoding="utf-8"))
-    assert saved["version"] == "2.23"
+    assert saved["version"] == "2.24"
     assert "remote" not in path.read_text(encoding="utf-8")
     assert saved["sources"] == before["sources"]
     assert saved["timeline"] == before["timeline"]
@@ -157,7 +157,7 @@ def test_a_built_remote_copy_is_frozen() -> None:
 def test_an_illegal_record_is_refused_on_load_without_echoing_a_credential(tmp_path: Path) -> None:
     path = _workspace(tmp_path, DEVELOP_2_22)
     document = json.loads(path.read_text(encoding="utf-8"))
-    document["version"] = "2.23"
+    document["version"] = "2.24"
     document["sources"][0]["storage"] = _storage(remote=_remote(secret_access_key="hunter2"))
     path.write_text(json.dumps(document, indent=2), encoding="utf-8")
     with pytest.raises(ProjectUnreadableError) as refusal:
@@ -183,12 +183,12 @@ def test_older_versions_migrate_to_2_23_changing_only_the_version(source: Path) 
     document = json.loads((source / "episode.sharecut").read_text(encoding="utf-8"))
     before = json.loads(json.dumps(document))
     migrate_document(document)
-    assert document["version"] == "2.23"
-    before["version"] = "2.23"
+    assert document["version"] == "2.24"
+    before["version"] = "2.24"
     assert document == before
 
 
-@pytest.mark.parametrize("version", ["2.24", "2.23.1"])
+@pytest.mark.parametrize("version", ["2.25", "2.24.1"])
 def test_a_newer_file_is_refused_as_project_version_newer(tmp_path: Path, version: str) -> None:
     path = _workspace(tmp_path, DEVELOP_2_22)
     document = json.loads(path.read_text(encoding="utf-8"))
