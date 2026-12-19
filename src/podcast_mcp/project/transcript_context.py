@@ -277,17 +277,12 @@ class _RulePair(Protocol):
     def replace(self) -> str: ...
 
 
-def _self_normalising(rule: _RulePair) -> bool:
-    return replacement_match_key(rule.match) == replacement_match_key(rule.replace)
-
-
 def clashes(match_key: str, replace_key: str, rule: _RulePair) -> bool:
-    if _self_normalising(rule):
+    rule_match = replacement_match_key(rule.match)
+    rule_replace = replacement_match_key(rule.replace)
+    if rule_match == rule_replace:
         return False
-    return (
-        replacement_match_key(rule.match) == replace_key
-        or replacement_match_key(rule.replace) == match_key
-    )
+    return rule_match == replace_key or rule_replace == match_key
 
 
 def _parse_learned(raw: list[Any] | None) -> list[LearnedReplacement]:
