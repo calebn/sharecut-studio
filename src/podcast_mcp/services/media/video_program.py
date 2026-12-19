@@ -242,7 +242,12 @@ class ProgramEditOutcome:
     @property
     def summary(self) -> str:
         noun = "switch" if self.switch_count == 1 else "switches"
-        return f"Director made {self.switch_count} {noun}"
+        text = f"Director made {self.switch_count} {noun}"
+        return (
+            f"{text}. Resolve the comment to free {', '.join(self.still_locked)}"
+            if self.still_locked
+            else text
+        )
 
 
 def _outcome(
@@ -439,18 +444,15 @@ def apply_unpin_shots(
     if shot_ids is not None:
         chosen = _pick_shots(project, shot_ids)
     else:
-        chosen = [
-            s
-            for s in program.shots
-            if s.source == "pinned" and s.start < (end or 0.0) and s.end > (start or 0.0)
-        ]
-    flipped = [s for s in chosen if s.source == "pinned"]
-    for shot in flipped:
+        chosen = [s for s in program.shots if s.start < (end or 0.0) and s.end > (start or 0.0)]
+    freed = [s for s in chosen if s.source == "pinned" or s.reviewed]
+    for shot in freed:
         shot.source = "auto"
+        shot.reviewed = False
     held = locks(project)
-    still = tuple(s.id for s in chosen if s.id in held)
-    if flipped:
-        redirect_after_edit(project, [(s.start, s.end) for s in flipped])
+    still = tuple(s.id for s in freed if s.id in held)
+    if freed:
+        redirect_after_edit(project, [(s.start, s.end) for s in freed])
     return _outcome(project, before, still)
 
 

@@ -382,8 +382,53 @@ def test_unpin_reports_the_shots_a_review_or_comment_still_holds(tmp_path: Path)
 
     _edit(path, setup)
     reply = _send(path, "UnpinShots", {"shot_ids": ["shot-0002", "shot-0003", "shot-0004"]})
-    assert reply["still_locked"] == ["shot-0003", "shot-0004"]
+    assert reply["still_locked"] == ["shot-0004"]
     assert [s.id for s in _program(path).shots if s.source == "pinned"] == []
+    assert not any(s.reviewed for s in _program(path).shots)
+
+
+def test_unpin_frees_a_pinned_and_reviewed_shot_and_re_cuts_in_auto(tmp_path: Path) -> None:
+    path = _saved(tmp_path, talk_project(enabled=True))
+    _send(path, "PinShot", {"cam": "camB", "start": 20.0, "end": 26.0})
+    pin = next(s for s in _program(path).shots if s.source == "pinned")
+    _send(path, "MarkShotsReviewed", {"shot_ids": [pin.id]})
+
+    reply = _send(path, "UnpinShots", {"shot_ids": [pin.id]})
+
+    assert (reply["changed"], reply["still_locked"]) == (True, [])
+    assert all(s.source == "auto" and not s.reviewed for s in _program(path).shots)
+    assert all(s.end - s.start >= 2.0 - 1e-6 for s in _program(path).shots[:6])
+
+
+def test_unpin_by_id_frees_a_reviewed_director_shot(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    _send(path, "MarkShotsReviewed", {"shot_ids": ["shot-0002"]})
+    reply = _send(path, "UnpinShots", {"shot_ids": ["shot-0002"]})
+    assert reply["changed"] is True
+    assert not _shot(path, "shot-0002").reviewed
+
+
+def test_unpin_over_the_whole_show_undoes_a_bulk_review(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    _send(path, "MarkShotsReviewed", {})
+    assert all(s.reviewed for s in _program(path).shots)
+    _send(path, "UnpinShots", {"start": 0.0, "end": 10000.0})
+    assert not any(s.reviewed for s in _program(path).shots)
+
+
+def test_a_reviewed_shot_under_an_open_comment_is_freed_but_listed(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+
+    def setup(p: EpisodeProject) -> None:
+        shot = p.timeline.program.shots[1]
+        shot.reviewed = True
+        p.review.comments.append(_comment(shot.start + 1.0))
+
+    _edit(path, setup)
+    reply = _send(path, "UnpinShots", {"shot_ids": ["shot-0002"]})
+    assert reply["still_locked"] == ["shot-0002"]
+    assert reply["summary"].endswith("Resolve the comment to free shot-0002")
+    assert not _shot(path, "shot-0002").reviewed
 
 
 def test_unpinning_what_is_not_pinned_changes_nothing(tmp_path: Path) -> None:
