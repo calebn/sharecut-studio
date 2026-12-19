@@ -564,15 +564,16 @@ def propose_tighten(ws: ProjectWorkspace, p: dict[str, Any]) -> Mapping[str, Any
 
 
 def apply_edit_plan(ws: ProjectWorkspace, p: dict[str, Any]) -> ApplyEditPlanResult:
+    review_required = p.get("review_required") is not False
     n = EditService(ws).apply_plan(
         p["edits"],
-        review_required=p.get("review_required") is not False,
+        review_required=review_required,
         use_inaudible_opt=p["use_inaudible_opt"],
     )
     return {
         "operation": "apply_edit_plan",
         "entries_added": n,
-        "review_required": p.get("review_required") is not False,
+        "review_required": review_required,
         "use_inaudible_opt": p["use_inaudible_opt"],
     }
 
