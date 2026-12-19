@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -165,3 +166,41 @@ def test_a_guest_never_sees_the_edit_a_comment_names_when_the_edit_is_hidden(
         for hidden_id in hidden_ids:
             assert hidden_id not in shown
         assert host_item.id in shown
+
+
+def _guest_comment_submits(minimal_project: Path) -> tuple[dict[str, Any], dict[str, Any]]:
+    from actors import guest_actor
+    from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
+    from podcast_mcp.services.document_sync.commands import DocumentCommand
+
+    editor = guest_actor(capabilities_for_role("editor"), "share:abc")
+    svc = DocumentSyncService.open(minimal_project)
+    command = DocumentCommand(
+        type="SuggestPendingEdit",
+        payload={"track_id": "host", "start": 5.0, "end": 6.0},
+        client_id="guest-1",
+        role="guest",
+        client_seq=1,
+    )
+    first = svc.submit(command, actor=editor, audience="guest", include_snapshot=True)
+    second = svc.submit(command, actor=editor, audience="guest", include_snapshot=True)
+    return dict(first), dict(second)
+
+
+def test_a_guest_retry_reply_never_names_a_hidden_agent_edit(
+    minimal_project: Path, token: str
+) -> None:
+    with acting_as(HOST_AGENT):
+        submit_host_command_result(
+            str(minimal_project),
+            "SuggestPendingEdit",
+            {"track_id": "host", "start": 1.0, "end": 2.0},
+        )
+    (hidden,) = [e.id for e in load_project(minimal_project).edit_decisions]
+    _link_comment(minimal_project, hidden, "about the agent cut")
+    first, second = _guest_comment_submits(minimal_project)
+    assert not first.get("idempotent")
+    assert second["idempotent"] is True
+    assert "about the agent cut" in str(second)
+    assert hidden not in str(first)
+    assert hidden not in str(second)
