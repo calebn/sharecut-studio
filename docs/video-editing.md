@@ -478,8 +478,8 @@ The director's output is stored as
 `program.shots`, and each shot is auto or pinned. A Script cut ripples
 everything. The director then re-cuts only the window around the change, the
 seam plus and minus 12 s, and applies it in the same undo step as the cut.
-Pinned shots, shots that someone reviewed and shots with an open comment never
-change.
+The director never re-cuts pinned shots, shots that someone reviewed or shots
+with an open comment; only a pin, which overwrites what lies under it, replaces them.
 
 Built in VID-03: every cut, insert and replace remaps the stored shots and
 overlays by time alone, through `edits/program_remap.py`, so a hole, a mute and a
@@ -500,7 +500,7 @@ two modes, auto and manual, stored as `Director.enabled` with no format change;
 pinning in auto already is the assisted case. `PinShot`, `UnpinShots`,
 `SetShotAngle` and `MarkShotsReviewed` steer the picture by hand: in auto a pin
 or an unpin re-cuts the window around it, so no auto shot beside it is left under
-the shortest shot, and in manual the fragments stay. A pin overwrites
+the shortest shot while its camera covers the widened range, and in manual the fragments stay. A pin overwrites
 whatever lies under its range, and a remainder keeps its lock. A pin or a
 re-angle needs a synced camera with media across the whole range, and a missing
 shot refuses the whole command. An unpin frees a pinned or reviewed shot and
