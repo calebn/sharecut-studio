@@ -13,6 +13,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
     ShareService,
     guest_edit_impact_view,
+    share_add_comment,
     share_audition_context_info,
     share_pending_preview_info,
 )
@@ -204,3 +205,31 @@ def test_a_guest_retry_reply_never_names_a_hidden_agent_edit(
     assert "about the agent cut" in str(second)
     assert hidden not in str(first)
     assert hidden not in str(second)
+
+
+def test_a_guest_comment_on_a_hidden_edit_gets_the_missing_edit_error(
+    minimal_project: Path, token: str
+) -> None:
+    with acting_as(HOST_AGENT):
+        submit_host_command_result(
+            str(minimal_project),
+            "SuggestPendingEdit",
+            {"track_id": "host", "start": 1.0, "end": 2.0},
+        )
+    (hidden,) = [e.id for e in load_project(minimal_project).edit_decisions]
+    link = ShareService(ProjectWorkspace.open(minimal_project)).create(
+        review_version_id="ver-1", capabilities=["view", "comment"], follow_latest=True
+    )
+    codes = []
+    for edit_id in (hidden, "no-such-edit"):
+        with pytest.raises(CodedError) as raised:
+            share_add_comment(
+                str(link["token"]),
+                body="x",
+                author="g",
+                timeline_start=1.0,
+                edit_decision_id=edit_id,
+            )
+        codes.append(str(raised.value.code))
+    assert codes == ["edit_not_found", "edit_not_found"]
+    assert load_project(minimal_project).comments == []

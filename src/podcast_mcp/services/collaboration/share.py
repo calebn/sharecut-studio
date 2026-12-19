@@ -2672,6 +2672,8 @@ def share_add_comment(
 ) -> Mapping[str, Any]:
     row, ws = open_share_workspace(token)
     authorize_document_command(row.get("capabilities") or [], "AddComment")
+    if edit_decision_id is not None:
+        guest_scope.refuse_unseen_edit(ws.project, edit_decision_id)
     stored_id = guest_post_id(row, comment_id)
     who = guest_display_name(author)
     return submit_guest_comment_command(
