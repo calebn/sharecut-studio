@@ -476,7 +476,7 @@ class CameraFrameMixin:
             if seam is not None and lo + _EDGE < seam < hi:
                 found = self.camera_frame_at(camera, seam)
                 return replace(found, seam=True) if isinstance(found, CameraFrame) else found
-        return self.camera_frame_at(camera, lo + _EDGE)
+        return self.camera_frame_at(camera, lo)
 
     def eligible_cameras(self, t: float) -> list[str]:
         return [
