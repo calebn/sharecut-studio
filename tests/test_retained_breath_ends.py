@@ -396,7 +396,7 @@ def test_a_peers_onset_at_a_ripple_edge_shrinks_the_pause_trim_and_labels_it(tmp
     assert not isinstance(result, CutRejected)
     assert (result.start, result.end, result.reason, result.review_required) == (
         pytest.approx(4.9),
-        pytest.approx(5.22),
+        pytest.approx(5.22, abs=0.006),
         "pause:1.15s:air_edges",
         False,
     )
@@ -451,7 +451,7 @@ def test_pause_air_labels_its_own_move_and_holds_an_unsettled_voice_edge(
     unmoved, walked = propose(4.90), propose(5.00)
 
     assert not isinstance(unmoved, CutRejected)
-    assert (unmoved.start, unmoved.end) == pytest.approx((4.90, 5.40))
+    assert (unmoved.start, unmoved.end) == pytest.approx((4.90, 5.40), abs=0.006)
     assert (unmoved.reason, unmoved.review_required) == ("pause:candidate", False)
     if walk == "voiced":
         assert walked == CutRejected("unsettled_edges")
@@ -460,7 +460,7 @@ def test_pause_air_labels_its_own_move_and_holds_an_unsettled_voice_edge(
         assert [(c.source_start, c.source_end) for c in project.clips] == [(0.0, 10.2)]
         return
     assert not isinstance(walked, CutRejected)
-    assert (walked.start, walked.end) == pytest.approx((5.00, 5.40))
+    assert (walked.start, walked.end) == pytest.approx((5.00, 5.40), abs=0.006)
     assert (walked.reason, walked.review_required) == ("pause:candidate", False)
 
 

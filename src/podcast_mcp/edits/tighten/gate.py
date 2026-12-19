@@ -19,6 +19,7 @@ from podcast_mcp.edits.session_air import SessionAir
 from podcast_mcp.edits.tighten_reasons import (
     ACOUSTIC_FILLER_REASON,
 )
+from podcast_mcp.engines.level_profile import LEVEL_FRAME_SEC
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import (
     EpisodeProject,
@@ -53,6 +54,11 @@ from podcast_mcp.edits.tighten.repeats import (
 # Labels a pause trim that moved off the span pacing proposed (onto the air inside the
 # pause); unlike the other edge flags it raises no review.
 _AIR_EDGES_FLAG = "air_edges"
+
+
+def _moved_off(air_span: tuple[float, float], paced: tuple[float, float]) -> bool:
+    """Whether the air moved either edge of the span pacing proposed by over a frame."""
+    return any(abs(a - b) > LEVEL_FRAME_SEC + 1e-9 for a, b in zip(air_span, paced, strict=True))
 
 
 @dataclass(frozen=True)
@@ -180,7 +186,7 @@ def _gate_cut_edges(
         )
         if isinstance(air, PauseAirSkip):
             return CutRejected(air.value)
-        off_proposal = air.span != paced
+        off_proposal = _moved_off(air.span, paced)
         cut_start, cut_end = air.span
         heard_pause = air.silence_sec
         if audio_cache is not None:

@@ -151,7 +151,9 @@ def test_guard_touching_partial_replay_keeps_conservative_activity(tmp_path):
 
     assert isinstance(guards, list)
     assert isinstance(observed, MeasuredPause)
-    assert min(sound.lo for sound in observed.activity if sound.hi > 5) == pytest.approx(4.95)
+    assert min(sound.lo for sound in observed.activity if sound.hi > 5) == pytest.approx(
+        4.95, abs=0.002
+    )
     assert air.sounds_in(4.7, 5.2) == guards
 
 

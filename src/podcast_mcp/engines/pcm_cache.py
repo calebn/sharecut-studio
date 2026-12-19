@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import math
 from collections.abc import Callable, Hashable
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -38,7 +39,13 @@ from podcast_mcp.engines.ungated_audio import (
     load_published_stem_mono,
 )
 from podcast_mcp.models import EpisodeProject
-from podcast_mcp.util.dsp import DIGITAL_SILENCE_DB, SPEECH_BAND, band_filter, rms_db
+from podcast_mcp.util.dsp import (
+    DIGITAL_SILENCE_DB,
+    SPEECH_BAND,
+    band_filter,
+    rms_db,
+    sliding_rms_db,
+)
 from podcast_mcp.util.fingerprint import file_stamp
 
 if TYPE_CHECKING:
@@ -50,6 +57,34 @@ RMS_SAMPLE_RATE = 8000
 # Frames count talk time as well as leak strength, so the ratio must exceed any plausible
 # split of the talking (one speaker under 2% of it); the Daniela pair measures 164.
 ONE_WAY_RATIO = 50
+
+
+@dataclass(frozen=True)
+class FrameLevels:
+    """Levels of ``frame_sec`` windows that start every ``hop_sec`` from ``origin_sec``.
+
+    The grid is laid on the query's own anchor sample, not on file time 0, so the same
+    sound read from a file that starts later gives the same levels, to the sample.
+    ``samples`` holds the audio the windows cover.
+    """
+
+    levels: np.ndarray
+    samples: np.ndarray
+    origin_sec: float
+    hop_sec: float
+    frame: int
+    hop: int
+
+    def time(self, k: int) -> float:
+        """The start (timeline seconds) of window ``k``."""
+        return self.origin_sec + k * self.hop_sec
+
+    def index(self, t: float) -> int:
+        """The window that starts at or just before ``t``, which is read as the sample nearest it."""
+        return round((t - self.origin_sec) * (self.hop / self.hop_sec)) // self.hop
+
+
+FRAME_READS_KEPT = 1024
 
 
 @dataclass
@@ -69,6 +104,9 @@ class TrackRmsCache:
     sample_rate: int = RMS_SAMPLE_RATE
     timeline_offset_sec: float = 0.0
     recording_profile: LevelProfile | None = field(default=None, repr=False)
+    _frame_reads: dict[tuple[int, int, int, int], FrameLevels] = field(
+        default_factory=dict, init=False, repr=False, compare=False
+    )
 
     @cached_property
     def profile(self) -> LevelProfile:
@@ -148,6 +186,41 @@ class TrackRmsCache:
         if rng is None:
             return np.empty(0, dtype=self.samples.dtype)
         return self.samples[rng[0] : rng[1]]
+
+    def frame_levels(
+        self, anchor: float, start: float, end: float, *, frame_sec: float, hop_sec: float
+    ) -> FrameLevels:
+        """RMS levels (dB) of the ``frame_sec`` windows that start on ``anchor`` and every ``hop_sec`` from it.
+
+        ``anchor`` is rounded to a sample and the windows run from the last grid point at
+        or before ``start`` to the last one that ends by ``end``. Each is a difference of one
+        running sum of squares over this span, so the cost is the span's, not the track's.
+        """
+        rate = int(self.sample_rate)
+        frame = max(1, round(rate * frame_sec))
+        hop = max(1, round(rate * hop_sec))
+        at = round(max(0.0, anchor - self.timeline_offset_sec) * rate)
+        lo = round(max(0.0, start - self.timeline_offset_sec) * rate)
+        hi = round(max(0.0, end - self.timeline_offset_sec) * rate)
+        first = at - hop * min(math.ceil((at - lo) / hop), at // hop)
+        key = (first, hi, frame, hop)
+        kept = self._frame_reads.get(key)
+        if kept is not None:
+            return kept
+        origin = first / rate + self.timeline_offset_sec
+        span = self.window(origin, hi / rate + self.timeline_offset_sec)
+        read = FrameLevels(
+            levels=sliding_rms_db(span, frame, hop),
+            samples=span,
+            origin_sec=origin,
+            hop_sec=hop / rate,
+            frame=frame,
+            hop=hop,
+        )
+        if len(self._frame_reads) >= FRAME_READS_KEPT:
+            self._frame_reads.clear()
+        self._frame_reads[key] = read
+        return read
 
     def rms_db(
         self, t_start: float, t_end: float, *, floor_db: float = DIGITAL_SILENCE_DB

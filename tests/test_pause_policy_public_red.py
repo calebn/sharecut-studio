@@ -237,7 +237,7 @@ def test_enabled_guards_hold_unknown_peer_audio_and_accept_repaired_original_aud
     assert EditService(ws).approve(["pause"]) == 1
     record = load_project(ws.path).editorial.edit_log[0]
     assert record.decision_ids == ["pause"]
-    assert record.source_end == pytest.approx(1.8)
+    assert record.source_end == pytest.approx(1.8, abs=0.002)
     assert record.params["replace_gap_sec"] is None
     assert record.params["pad_samples"] == []
 
@@ -312,7 +312,7 @@ def test_selected_saved_batch_with_held_pause_restores_bytes_mirrors_and_history
     saved = load_project(ws.path)
     assert [e.id for e in saved.edit_decisions] == ["filler"]
     assert saved.editorial.edit_log[0].decision_ids == ["pause"]
-    assert saved.editorial.edit_log[0].source_end == pytest.approx(1.8)
+    assert saved.editorial.edit_log[0].source_end == pytest.approx(1.8, abs=0.002)
     assert saved.editorial.edit_log[0].params["replace_gap_sec"] is None
 
 
@@ -372,7 +372,7 @@ def test_suggested_hold_changes_neither_snapshot_nor_canonical_saved_bytes(tmp_p
     cfg["tighten"].update(min_retained_solo_pause_sec=0.55, min_retained_pause_sec=0.18)
     apply_for_suggested(snapshot, resolve_pending_preview(snapshot, "pause"), defaults=cfg)
     assert snapshot.editorial.edit_log[0].decision_ids == ["pause"]
-    assert snapshot.editorial.edit_log[0].source_end == pytest.approx(1.8)
+    assert snapshot.editorial.edit_log[0].source_end == pytest.approx(1.8, abs=0.002)
     assert snapshot.editorial.edit_log[0].params["replace_gap_sec"] is None
     assert files(tmp_path) == before_files
 

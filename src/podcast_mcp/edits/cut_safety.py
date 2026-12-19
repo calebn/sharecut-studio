@@ -67,7 +67,7 @@ from podcast_mcp.edits.join_splice_dsp import (
 from podcast_mcp.edits.pause_floor import retained_pause_floor_sec
 from podcast_mcp.edits.range_target import resolve_range
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent
-from podcast_mcp.edits.session_air import GeometricPause, SessionAir
+from podcast_mcp.edits.session_air import SOUND_EDGE_TOL_SEC, GeometricPause, SessionAir
 from podcast_mcp.edits.speech_energy_guard import SpeechEnergyGuardResult
 from podcast_mcp.edits.tighten_reasons import (
     is_acoustic_filler_reason,
@@ -84,7 +84,6 @@ from podcast_mcp.edits.voiced_runs import (
 from podcast_mcp.edits.word_onset import edge_decays_into_valley, next_kept_word
 from podcast_mcp.engines import speaker_id, track_evidence
 from podcast_mcp.engines.level_profile import (
-    LEVEL_FRAME_SEC,
     LevelProfile,
     frame_levels_db,
     level_profile,
@@ -136,13 +135,9 @@ def protect_cut_breaths(
     read = _audio_reader(project, track_id, sample_rate, audio_cache)
     if read is None:
         return no_evidence
-    context_start = max(
-        0.0, math.floor((start - _LEVEL_CONTEXT_SEC) / LEVEL_FRAME_SEC + 1e-9) * LEVEL_FRAME_SEC
-    )
-    before_end = math.floor(start / LEVEL_FRAME_SEC + 1e-9) * LEVEL_FRAME_SEC
-    after_start = math.ceil(end / LEVEL_FRAME_SEC - 1e-9) * LEVEL_FRAME_SEC
-    before = _read_evidence(read, context_start, before_end - context_start)
-    after = _read_evidence(read, after_start, _LEVEL_CONTEXT_SEC)
+    context_start = max(0.0, start - _LEVEL_CONTEXT_SEC)
+    before = _read_evidence(read, context_start, start - context_start)
+    after = _read_evidence(read, end, _LEVEL_CONTEXT_SEC)
     context = np.concatenate([before, after])
     if not np.all(np.isfinite(context)):
         return no_evidence
@@ -152,10 +147,7 @@ def protect_cut_breaths(
     words = word_index or CutWordIndex.build(project, track_id)
     windows = []
     for edge in (start, end):
-        origin = max(
-            0.0,
-            math.floor((edge - _LEVEL_CONTEXT_SEC) / LEVEL_FRAME_SEC + 1e-9) * LEVEL_FRAME_SEC,
-        )
+        origin = max(0.0, edge - _LEVEL_CONTEXT_SEC)
         samples = _read_evidence(read, origin, edge + _LEVEL_CONTEXT_SEC - origin)
         windows.append((origin, samples))
 
@@ -467,7 +459,7 @@ def assess_proposed_cut(
 
 
 EDGE_NUDGE_MAX_SEC = 0.5
-VOICE_EDGE_PAD_SEC = 0.06
+VOICE_EDGE_PAD_SEC = 0.051
 INTERIOR_SPEECH_MIN_SEC = 0.1
 
 
@@ -1030,8 +1022,10 @@ def assess_held_pause(
             if isinstance(sounds, PauseAirSkip):
                 return CutRejected(sounds.value)
             if any(
-                (not s.removable and min(s.hi, span[1]) - max(s.lo, span[0]) > 1e-6)
-                or any(s.lo + 1e-6 < edge < s.hi - 1e-6 for edge in span)
+                (not s.removable and min(s.hi, span[1]) - max(s.lo, span[0]) > SOUND_EDGE_TOL_SEC)
+                or any(
+                    s.lo + SOUND_EDGE_TOL_SEC < edge < s.hi - SOUND_EDGE_TOL_SEC for edge in span
+                )
                 for s in sounds
             ):
                 return CutRejected("pause_air")
@@ -1042,7 +1036,7 @@ def assess_held_pause(
         floor, _solo = retained_pause_floor_sec(
             project, tid, before.end, after.start, defaults, None
         )
-        if retained < floor - 1e-6:
+        if retained < floor - SOUND_EDGE_TOL_SEC:
             return CutRejected("no_air")
     removal = RippleRemoval.of([TrackExtent(tid, float(span[0]), float(span[1]))])
     effects = bind_pause_effects(

@@ -268,6 +268,8 @@ Known limits:
   is the recording, not the levels: the same audio scaled in floating point decides the
   same.
 
+Voice edges are read where the question is, not on a file-wide grid (#1449). `TrackRmsCache.frame_levels` gives the RMS of 20 ms windows that start every 1 ms from an anchor sample the caller names (a word's start or end, a filler's end, the first sample asked for), from one running sum of squares over the span asked for, so the same sound gives the same levels in a file that starts later. The level profile, the voice floor and the room model still read the whole track on the 10 ms grid anchored at file time 0; see `docs/filler-cut-quality.md` § Voice edges do not move with the file start. Pause sounds are read the same way (`edits/sound_window.py`): levels every millisecond of a window the query anchors (read from per-sample levels kept in blocks under a 256 MB budget per process, least recently read dropped first), the room's local line interpolated between 10 ms lattice points counted from the window's first sample, dips bridged in those steps, so a sound's edges are at millisecond resolution and do not follow the recording's start. The room, speech level and one-sound verdict stay whole-recording statistics.
+
 ## High-bleed warning
 
 The full cleanup report shares decoded processed-stem RMS caches across its

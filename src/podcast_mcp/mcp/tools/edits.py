@@ -568,7 +568,7 @@ def propose_edits(
     ``edit_mode`` is ``ripple`` (default, from ``tighten.edit_mode``) or ``mute``.
     Mute proposes ``EditDecisionType.MUTE`` filler hits and skips pause
     candidates (muting a pause is a no-op). A ``pause:`` trim is shrunk to the air inside
-    the pause, labelled ``:air_edges`` when it differs from the span pacing proposed, and
+    the pause, labelled ``:air_edges`` when an edge moved more than 10 ms off the span pacing proposed, and
     proposed only when it removes at least a tenth of its pause (``imperceptible`` skips
     the rest). It is reviewed or applied by the checks a filler gets. ``intensity`` is ``light`` /
     ``medium`` / ``aggressive`` (default from ``tighten.intensity``, else medium):
