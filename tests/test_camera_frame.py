@@ -331,6 +331,22 @@ def test_output_frame_one_float_step_before_a_seam_shows_the_picture_after_it() 
     assert shown.pts_sec == pytest.approx(16.0, abs=1e-6)
 
 
+@pytest.mark.parametrize(
+    "seam",
+    [10.0, math.nextafter(10.0, 11.0), math.nextafter(10.0, 9.0), 10.0 - 5e-10, 10.0 + 5e-10],
+)
+def test_output_frame_starting_on_a_seam_keeps_the_seam_flag(seam: float) -> None:
+    clips = [lane_clip("a", 0.0, 0.0, seam), lane_clip("b", seam, 14.0, 30.0)]
+    timeline = SessionTimeline(lane_project(clips))
+    shown = timeline.frame_for_output(CAMERA_ID, 300, 30)
+    assert isinstance(shown, CameraFrame)
+    assert shown.seam
+    assert shown.pts_sec == pytest.approx(16.0, abs=1e-6)
+    earlier = timeline.frame_for_output(CAMERA_ID, 298, 30)
+    assert isinstance(earlier, CameraFrame)
+    assert not earlier.seam
+
+
 def test_unsynced_media_never_answers_with_a_frame() -> None:
     low = lane_project(
         [lane_clip("c1", 0.0, 0.0, 20.0)], cameras=one_camera(sync_to("cam0-m0", confidence=2.9))
