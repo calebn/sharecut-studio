@@ -7,6 +7,7 @@ import pytest
 from tests.video_fixtures import lane_clip, make_camera, media_file, sync_to, talk_project
 
 from actors import HOST_AGENT, guest_actor
+from podcast_mcp.edits.program_direct import locks
 from podcast_mcp.models import (
     EpisodeProject,
     Program,
@@ -274,6 +275,30 @@ def test_pin_splits_the_shot_and_is_one_undo_step(tmp_path: Path) -> None:
     assert [(s.start, s.end, s.cam, s.reason) for s in pinned] == [(2.0, 4.0, "camB", "manual_pin")]
     edges = [(s.start, s.end, s.cam) for s in _program(path).shots[:3]]
     assert edges == [(0.0, 2.0, "camA"), (2.0, 4.0, "camB"), (4.0, 6.0, "camA")]
+
+
+def test_a_pin_overwrites_the_pin_a_reviewed_shot_and_a_commented_shot_under_it(
+    tmp_path: Path,
+) -> None:
+    path = _manual(tmp_path)
+    _send(path, "PinShot", {"cam": "camA", "start": 10.0, "end": 20.0})
+    old = next(s.id for s in _program(path).shots if s.source == "pinned")
+    _send(path, "PinShot", {"cam": "camB", "start": 5.0, "end": 30.0})
+    shots = _program(path).shots
+    assert old not in [s.id for s in shots]
+    assert [(s.start, s.end, s.cam) for s in shots if s.source == "pinned"] == [(5.0, 30.0, "camB")]
+
+    path = _manual(tmp_path / "reviewed")
+    _send(path, "MarkShotsReviewed", {"shot_ids": ["shot-0010"]})
+    _send(path, "PinShot", {"cam": "camB", "start": 57.0, "end": 63.0})
+    kept = _shot(path, "shot-0010")
+    assert (kept.start, kept.end, kept.reviewed) == (54.0, 57.0, True)
+
+    path = _manual(tmp_path / "commented")
+    _edit(path, lambda p: p.review.comments.append(_comment(91.0)))
+    _send(path, "PinShot", {"cam": "camB", "start": 90.0, "end": 91.2})
+    rest = next(s for s in _program(path).shots if abs(s.start - 91.2) < 1e-6)
+    assert (rest.end, rest.id in locks(load_project(path))) == (96.0, True)
 
 
 def test_pin_with_also_is_a_layout_override(tmp_path: Path) -> None:
