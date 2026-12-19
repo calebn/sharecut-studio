@@ -27,6 +27,7 @@ from podcast_mcp.project.store import ProjectStore, WriteGrantKind, write_grant
 
 CLAUDE = Implementation(name="claude-code", version="1")
 JOURNALED_PREFIXES = ("history/", "artifacts/session", "artifacts/studio-")
+GATE_JOURNAL = "artifacts/session"
 POLICY_OWNED_KEYS = frozenset({"edit_decisions", "document_sync", "editorial", "history", "review"})
 SWEEP_SKIPPED_PREFIXES = ("open_gui", "set_session_", "seek_session", "stop_session")
 TOOL_ARGS = {"storage_set_mode_tool": {"mode": "local"}}
@@ -213,8 +214,10 @@ def _tree(root: Path) -> dict[str, bytes]:
 
 
 @pytest.mark.asyncio
-async def test_no_unlisted_tool_writes_for_an_agent(minimal_project: Path) -> None:
+@pytest.mark.parametrize("review", ["required", "off"])
+async def test_no_unlisted_tool_writes_for_an_agent(minimal_project: Path, review: str) -> None:
     project = load_project(minimal_project)
+    project.meta.agent_review = review  # type: ignore[assignment]
     project.tracks = [
         Track(id=t, label=t, media=MediaAsset(path="raw/host.wav")) for t in ("host", "guest")
     ]
@@ -268,8 +271,9 @@ async def test_no_unlisted_tool_writes_for_an_agent(minimal_project: Path) -> No
                         for k in state.keys() | after_state.keys()
                         if state.get(k) != after_state.get(k)
                     ]
+                    gated = review == "off" and any(c.startswith(GATE_JOURNAL) for c in changed)
                     writers.setdefault(tool.name, []).extend(
-                        c for c in changed if not c.startswith(JOURNALED_PREFIXES)
+                        c for c in changed if not gated and not c.startswith(JOURNALED_PREFIXES)
                     )
     assert {k: sorted(set(v)) for k, v in writers.items() if v} == {}
 

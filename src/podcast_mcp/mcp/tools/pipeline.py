@@ -191,10 +191,12 @@ def set_envelope(
     points: JsonObjectList,
     expected_points: JsonObjectList | None = None,
 ) -> str:
-    """Propose a volume automation envelope for a track; the host approves it.
+    """Propose a volume automation envelope for a track; the host approves it unless the host
+    let assistants apply directly (check ``status``).
 
     Submits ``ProposeEnvelope`` to queue a reviewable pending proposal without mutating
-    track envelopes; the host approves it in Studio's Review Queue.
+    track envelopes; it waits in Studio's Review Queue unless the host let assistants apply
+    directly.
     ``expected_points`` is the ``[{id, time, value}]`` list you last read; if the envelope
     changed since, the call fails with a conflict instead of overwriting the edit. When
     omitted, the envelope as read at call time is the baseline.
@@ -227,7 +229,8 @@ def apply_ducking_tool(
     """Duck music under speech: propose volume keyframes while people speak (dry_run previews).
 
     ``dry_run=true`` previews. Otherwise it submits ``ProposeDucking`` to queue a reviewable
-    pending proposal without mutating track envelopes; the host approves it in Studio.
+    pending proposal without mutating track envelopes; it waits in Studio unless the host let
+    assistants apply directly.
 
     ``timing`` optionally overrides ``attack_sec``, ``hold_sec``, ``release_sec``,
     ``min_gap_sec``, or ``min_speech_sec``. ``track_ids`` omitted ducks every unmuted music

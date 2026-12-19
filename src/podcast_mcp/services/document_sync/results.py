@@ -195,8 +195,8 @@ class ProposePendingOpResult(TypedDict):
     decision_id: str
     operation: Literal["propose_chapter", "propose_ducking", "propose_envelope"]
     type: Literal["add_chapter", "apply_ducking", "set_envelope"]
-    status: Literal["pending_review"]
-    pending: Literal[True]
+    status: Literal["pending_review", "applied"]
+    pending: bool
     decision: dict[str, Any]
     chapter: NotRequired[dict[str, Any]]
     plan_token: NotRequired[str | None]

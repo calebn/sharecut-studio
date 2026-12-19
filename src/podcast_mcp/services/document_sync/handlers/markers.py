@@ -27,6 +27,7 @@ from podcast_mcp.services.document_sync.results import (
     RejectSocialClipsResult,
     SetEnvelopeResult,
 )
+from podcast_mcp.services.document_sync.reviewable import REVIEW_WAIVED
 from podcast_mcp.services.pipeline import PipelineService
 from podcast_mcp.util.coded_error import CodedValueError
 
@@ -197,15 +198,20 @@ def _pending_op_result(
     *,
     operation: Literal["propose_chapter", "propose_ducking", "propose_envelope"],
     op_type: Literal["add_chapter", "apply_ducking", "set_envelope"],
+    applied: bool = False,
 ) -> ProposePendingOpResult:
     return {
         "decision_id": decision.id,
         "operation": operation,
         "type": op_type,
-        "status": "pending_review",
-        "pending": True,
+        "status": "applied" if applied else "pending_review",
+        "pending": not applied,
         "decision": decision.model_dump(exclude={"bound_pad"}),
     }
+
+
+def _waived(p: Mapping[str, Any]) -> bool:
+    return p.get(REVIEW_WAIVED) is True
 
 
 def _resolved_reason(p: Mapping[str, Any], default: str) -> str:
@@ -221,8 +227,11 @@ def handle_propose_chapter(ws: ProjectWorkspace, p: dict[str, Any]) -> ProposePe
         url=str(p["url"]) if p.get("url") is not None else None,
         reason=_resolved_reason(p, NL_CHAPTER_REASON),
         author=p.get("_author"),
+        apply_now=_waived(p),
     )
-    out = _pending_op_result(decision, operation="propose_chapter", op_type="add_chapter")
+    out = _pending_op_result(
+        decision, operation="propose_chapter", op_type="add_chapter", applied=_waived(p)
+    )
     out["chapter"] = decision.chapter_proposal.model_dump() if decision.chapter_proposal else {}
     return out
 
@@ -248,6 +257,7 @@ def handle_propose_ducking(ws: ProjectWorkspace, p: dict[str, Any]) -> ProposePe
             depth_db=p.get("depth_db"),
             reason=_resolved_reason(p, NL_DUCKING_REASON),
             author=p.get("_author"),
+            apply_now=_waived(p),
             **options,
         )
     except CodedValueError as exc:
@@ -255,7 +265,9 @@ def handle_propose_ducking(ws: ProjectWorkspace, p: dict[str, Any]) -> ProposePe
             raise DocumentConflictError(str(exc)) from exc
         raise
     proposal = decision.ducking_proposal
-    out = _pending_op_result(decision, operation="propose_ducking", op_type="apply_ducking")
+    out = _pending_op_result(
+        decision, operation="propose_ducking", op_type="apply_ducking", applied=_waived(p)
+    )
     out["plan_token"] = proposal.plan_token if proposal else None
     out["affected_tracks"] = list(proposal.target_track_ids) if proposal else []
     return out
@@ -270,13 +282,16 @@ def handle_propose_envelope(ws: ProjectWorkspace, p: dict[str, Any]) -> ProposeP
             expected_points=p.get("expected_points"),
             reason=_resolved_reason(p, NL_ENVELOPE_REASON),
             author=p.get("_author"),
+            apply_now=_waived(p),
         )
     except CodedValueError as exc:
         if exc.code in {"document_conflict", "envelope_track_missing"}:
             raise DocumentConflictError(str(exc)) from exc
         raise
     proposal = decision.envelope_proposal
-    out = _pending_op_result(decision, operation="propose_envelope", op_type="set_envelope")
+    out = _pending_op_result(
+        decision, operation="propose_envelope", op_type="set_envelope", applied=_waived(p)
+    )
     out["track_id"] = track_id
     out["count"] = len(proposal.points) if proposal else 0
     return out

@@ -11723,6 +11723,12 @@
             "title": "Reason",
             "type": "string"
           },
+          "review_required": {
+            "default": true,
+            "description": "False applies the edit now when the host lets assistants apply directly.",
+            "title": "Review Required",
+            "type": "boolean"
+          },
           "time": {
             "minimum": 0.0,
             "title": "Time",
@@ -12088,6 +12094,12 @@
             "title": "Release Sec",
             "type": "number"
           },
+          "review_required": {
+            "default": true,
+            "description": "False applies the edit now when the host lets assistants apply directly.",
+            "title": "Review Required",
+            "type": "boolean"
+          },
           "track_ids": {
             "anyOf": [
               {
@@ -12241,6 +12253,12 @@
             "default": "",
             "title": "Reason",
             "type": "string"
+          },
+          "review_required": {
+            "default": true,
+            "description": "False applies the edit now when the host lets assistants apply directly.",
+            "title": "Review Required",
+            "type": "boolean"
           },
           "track_id": {
             "title": "Track Id",

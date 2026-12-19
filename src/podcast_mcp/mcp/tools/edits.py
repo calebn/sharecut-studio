@@ -103,7 +103,8 @@ def cut_time_range_tool(
     reason: str = NL_RANGE_REASON,
     use_inaudible_opt: bool | None = None,
 ) -> str:
-    """Stage a pending cut of a time range on a track; the host approves it in Studio."""
+    """Stage a cut of a time range on a track. It waits for the host in Studio unless the host
+    let assistants apply directly."""
     submit_host_command_result(
         project_path,
         "StageTimeRangeCut",

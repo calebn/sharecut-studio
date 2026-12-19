@@ -75,10 +75,10 @@ Raw JSON Schema (site copy): [document-commands.schema.json](../schemas/document
 | `MoveSegment` | `insert_at` (number), `source_end` (number), `source_start` (number) | — |
 | `PasteSegment` | `duration` (number), `insert_at` (number), `mode` (ripple \| gap) | `extracts` (array[object]) |
 | `PrecorrectTranscript` | — | — |
-| `ProposeChapter` | `time` (number), `title` (string) | `end` (number \| null), `reason` (string), `url` (string \| null) |
+| `ProposeChapter` | `time` (number), `title` (string) | `end` (number \| null), `reason` (string), `review_required` (boolean), `url` (string \| null) |
 | `ProposeCommand` | `command_type` (string), `proposed_command_id` (string) | `payload` (object) |
-| `ProposeDucking` | — | `attack_sec` (number), `depth_db` (number \| null), `dialogue_track_ids` (array \| null), `expected_plan_token` (string \| null), `expected_points` (array \| null), `hold_sec` (number), `min_gap_sec` (number), `min_speech_sec` (number), `reason` (string), `release_sec` (number), `track_ids` (array \| null) |
-| `ProposeEnvelope` | `track_id` (string) | `expected_points` (array \| null), `points` (array[object]), `reason` (string) |
+| `ProposeDucking` | — | `attack_sec` (number), `depth_db` (number \| null), `dialogue_track_ids` (array \| null), `expected_plan_token` (string \| null), `expected_points` (array \| null), `hold_sec` (number), `min_gap_sec` (number), `min_speech_sec` (number), `reason` (string), `release_sec` (number), `review_required` (boolean), `track_ids` (array \| null) |
+| `ProposeEnvelope` | `track_id` (string) | `expected_points` (array \| null), `points` (array[object]), `reason` (string), `review_required` (boolean) |
 | `ProposeSocialClips` | — | `max_clips` (integer \| null), `platform` (string \| null) |
 | `ProposeTighten` | — | `edit_mode` (string \| null), `intensity` (string \| null) |
 | `ReconcileTranscript` | — | `dry_run` (boolean \| null), `end_sec` (number \| null), `speaker` (string \| null), `start_sec` (number \| null), `track_id` (string \| null) |
