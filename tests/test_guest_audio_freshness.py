@@ -43,7 +43,6 @@ from podcast_mcp.models import (
 )
 from podcast_mcp.models.episode import (
     InsertAnchor,
-    ProxyClipBasis,
     RangeInterval,
     RecordSessionRecord,
     SessionSuggestion,
@@ -51,6 +50,7 @@ from podcast_mcp.models.episode import (
     StagedTake,
     TrackRole,
 )
+from podcast_mcp.models.proxy_basis import ProxyClipBasis
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.project.transcript_context import SpeakerIdConfig, TranscriptContext
 from podcast_mcp.services.app import ProjectWorkspace
