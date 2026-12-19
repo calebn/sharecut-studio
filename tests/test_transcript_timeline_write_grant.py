@@ -104,7 +104,7 @@ def seeded_project(tmp_path: Path) -> str:
 @pytest.mark.parametrize(
     ("registrar", "expected_count"),
     [
-        (transcript_tools.register, 32),
+        (transcript_tools.register, 36),
         (timeline_tools.register, 47),
     ],
 )

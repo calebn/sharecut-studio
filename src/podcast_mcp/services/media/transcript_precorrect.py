@@ -94,6 +94,7 @@ class TranscriptPrecorrectService:
             return self._save_context_locked(ctx, current)
 
     def _save_context_locked(self, ctx: TranscriptContext, current: TranscriptContext) -> str:
+        ctx.learned_replacements = list(current.learned_replacements)
         if (ctx.terms, ctx.guest_names, ctx.initial_prompt_text()) != (
             current.terms,
             current.guest_names,

@@ -12,6 +12,7 @@ from podcast_mcp.edits.glossary_learn import LEARNED_LIST_LIMIT, learned_id
 from podcast_mcp.models import Transcript, TranscriptWord, load_project, save_project
 from podcast_mcp.project.transcript_context import (
     LearnedReplacement,
+    TranscriptContext,
     load_transcript_context,
 )
 from podcast_mcp.services.app import ProjectWorkspace
@@ -253,3 +254,36 @@ def test_learned_rule_still_applies_after_a_vocabulary_save(ws: ProjectWorkspace
         "again",
     ]
     assert all(fix["learned"] is True for fix in report["fixes"])
+
+
+def test_generic_context_writers_cannot_write_learned_rows(ws: ProjectWorkspace) -> None:
+    precorrect = TranscriptPrecorrectService(ws)
+    precorrect.update_context(
+        values={
+            "learned_replacements": [
+                {"id": "x", "match": "the", "replace": "Thea", "match_type": "word", "added_at": ""}
+            ]
+        }
+    )
+    assert _ids(ws) == []
+    entry = GlossaryLearnService(ws).add("wazoo", "Wazzu")["entry"]
+    precorrect.set_context(TranscriptContext())
+    assert _ids(ws) == [entry["id"]]
+    precorrect.update_context(
+        values={"learned_replacements": [{"match": "a", "replace": "b", "match_type": "word"}]}
+    )
+    assert _ids(ws) == [entry["id"]]
+
+
+def test_a_hand_edited_row_id_is_recomputed_on_load(ws: ProjectWorkspace) -> None:
+    path = ws.project.workspace_path() / CONTEXT_FILE
+    row = {
+        "id": "stored00id00",
+        "match": "wazoo",
+        "replace": "Wazzu",
+        "match_type": "word",
+        "added_at": "",
+    }
+    path.write_text(yaml.safe_dump({"learned_replacements": [row, dict(row, id="other")]}))
+    assert _ids(ws) == [learned_id("wazoo", "Wazzu")]
+    assert GlossaryLearnService(ws).remove("stored00id00")["removed"] is False

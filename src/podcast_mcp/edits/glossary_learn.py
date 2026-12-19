@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import re
 from dataclasses import dataclass
 from typing import Literal
@@ -8,6 +7,8 @@ from typing import Literal
 from podcast_mcp.project.transcript_context import (
     VOCABULARY_MAX_ENTRY_CHARS,
     TranscriptContext,
+    clashes,
+    learned_id,
     replacement_match_key,
 )
 from podcast_mcp.util.text import collapse_whitespace
@@ -30,9 +31,50 @@ LEARNED_LIST_LIMIT = 200
 MAX_SPAN_TOKENS = 4
 MIN_LETTERS_ENGLISH = 3
 MIN_LETTERS_OTHER = 4
+MIN_CHARS_CJK = 2
 
 COMMON_ENGLISH_WORDS = frozenset(
     {
+        "i'm",
+        "i've",
+        "i'll",
+        "i'd",
+        "you're",
+        "you've",
+        "you'll",
+        "you'd",
+        "he's",
+        "she's",
+        "it's",
+        "we're",
+        "we've",
+        "we'll",
+        "we'd",
+        "they're",
+        "they've",
+        "they'll",
+        "they'd",
+        "that's",
+        "there's",
+        "here's",
+        "what's",
+        "who's",
+        "let's",
+        "don't",
+        "doesn't",
+        "didn't",
+        "can't",
+        "won't",
+        "isn't",
+        "aren't",
+        "wasn't",
+        "weren't",
+        "haven't",
+        "hasn't",
+        "hadn't",
+        "wouldn't",
+        "couldn't",
+        "shouldn't",
         "a",
         "able",
         "about",
@@ -397,6 +439,7 @@ COMMON_ENGLISH_WORDS = frozenset(
     }
 )
 
+_CJK = re.compile("[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
 _EDGE_LEAD = re.compile(r"^[^\w']+")
 _EDGE_TRAIL = re.compile(r"[^\w']+$")
 
@@ -423,10 +466,6 @@ class Judgement:
         return self.reason == "already"
 
 
-def learned_id(match_key: str, replace: str) -> str:
-    return hashlib.sha1(f"{match_key}\x1f{replace}".encode()).hexdigest()[:12]
-
-
 def _strip_edges(text: str) -> str:
     return _EDGE_TRAIL.sub("", _EDGE_LEAD.sub("", text)).strip()
 
@@ -445,6 +484,10 @@ def _trim_to_difference(heard: list[str], corrected: list[str]) -> tuple[list[st
     return heard, corrected
 
 
+def _bare(token: str) -> str:
+    return normalize_token(token).replace("'", "")
+
+
 def _contains_sequence(haystack: list[str], needle: list[str]) -> bool:
     size = len(needle)
     return any(haystack[i : i + size] == needle for i in range(len(haystack) - size + 1))
@@ -457,10 +500,15 @@ def _is_english(ctx: TranscriptContext) -> bool:
 def _is_common(heard_tokens: list[str], ctx: TranscriptContext) -> bool:
     english = _is_english(ctx)
     if len(heard_tokens) == 1:
-        letters = sum(ch.isalpha() for ch in heard_tokens[0])
-        if letters < (MIN_LETTERS_ENGLISH if english else MIN_LETTERS_OTHER):
+        token = heard_tokens[0]
+        letters = sum(ch.isalpha() for ch in token)
+        if _CJK.search(token):
+            minimum = MIN_CHARS_CJK
+        else:
+            minimum = MIN_LETTERS_ENGLISH if english else MIN_LETTERS_OTHER
+        if letters < minimum:
             return True
-    fillers = {normalize_token(t) for t in ctx.filler_tokens}
+    fillers = {replacement_match_key(t) for t in ctx.filler_tokens}
     if " ".join(heard_tokens) in fillers:
         return True
     return english and all(tok in COMMON_ENGLISH_WORDS for tok in heard_tokens)
@@ -481,9 +529,7 @@ def _clash(
         rule_key = replacement_match_key(rule.match)
         if rule_key == key:
             return ("already" if rule.replace.strip() == replace else "conflict"), rule
-        if chained is None and (
-            rule_key == replace_key or replacement_match_key(rule.replace) == key
-        ):
+        if chained is None and clashes(key, replace_key, rule):
             chained = rule
     return ("conflict", chained) if chained is not None else None
 
@@ -515,13 +561,16 @@ def judge(
 
     if heard_text == corrected_text:
         return verdict("unchanged")
+    if not heard_text.strip():
+        match, replace = "", _strip_edges(corrected_text)
+        return verdict("no_letters")
     if not heard_tokens and not corrected_tokens:
         match, replace = heard_text, corrected_text
         return verdict("case_or_punctuation_only")
     if not heard_tokens:
         match, replace = _strip_edges(heard_text), _strip_edges(corrected_text)
         return verdict("expands_itself")
-    if [normalize_token(t) for t in heard_tokens] == [normalize_token(t) for t in corrected_tokens]:
+    if [_bare(t) for t in heard_tokens] == [_bare(t) for t in corrected_tokens]:
         return verdict("case_or_punctuation_only")
     if not any(ch.isalpha() for ch in replace) or not replacement_match_key(match):
         return verdict("no_letters")

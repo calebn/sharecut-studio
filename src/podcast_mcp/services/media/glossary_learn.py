@@ -37,10 +37,11 @@ from podcast_mcp.util.project_state import TRANSCRIPT_CONTEXT_BUSY_MESSAGE
 _REASON_MESSAGES: dict[GlossarySkipReason, str] = {
     "unchanged": "Nothing changed between the two texts.",
     "case_or_punctuation_only": "Only case or punctuation changed, which the word list does not learn.",
-    "no_letters": "Both texts need letters or digits; punctuation alone is not a word-list entry.",
+    "no_letters": "The corrected text needs a letter, and the heard text needs a word; "
+    "punctuation or digits alone are not a word-list entry.",
     "too_long": "That is too long for a word-list entry; use at most 4 words and 100 characters.",
     "expands_itself": "The corrected text contains the heard text, so the rule would apply to its own output.",
-    "common_word": "That is a very common word, and a rule for it would rewrite correct text.",
+    "common_word": "That is a short or very common word, and a rule for it would rewrite correct text.",
     "preserved": "That word is on the preserve list, so the word list would never change it.",
     "already": "That rule is already in the word list.",
     "conflict": "That rule conflicts with one already in the word list.",

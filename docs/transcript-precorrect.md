@@ -92,17 +92,22 @@ None is available to guests, relayed callers or remote MCP.
 
 - **Storage.** Rows live in the `learned_replacements` key of
   `transcript_context.yaml` (`id`, `match`, `replace`, `match_type`, `added_at`),
-  written only by these verbs, so a hand-edited `show_glossary.yaml` is never
+  written only by these verbs (`context set --file` ignores a
+  `learned_replacements` key), so a hand-edited `show_glossary.yaml` is never
   rewritten. `add` and `remove` do not change `vocabulary_revision`, so they
   never prompt a re-transcribe. The key survives every context save.
 - **Precedence.** A hand `replacements` rule with the same match wins over a
-  learned row. Learned rules skip a word a person already fixed.
+  learned row. Rules run longest first, hand before learned on ties. A word
+  already claimed by an earlier rule is left alone. A learned row that chains
+  or cycles with a hand rule is inactive (it stays listed). Learned rules skip a
+  word at full confidence with no aligner score, which a person's fix (and an
+  earlier automatic fix) leaves.
 - **Judgement.** `suggest` trims the pair to the words that differ
   (`pie torch is` to `PyTorch is` learns `pie torch` -> `PyTorch`), then refuses
   with a `reason`: `unchanged`, `case_or_punctuation_only`, `no_letters`
   (nothing to match or nothing to write, punctuation alone included),
   `too_long` (over 4 words or 100 characters), `expands_itself` (`Sam` ->
-  `Sam Altman`), `common_word` (a short word, a frequent English word, or a
+  `Sam Altman`), `common_word` (a short word (CJK: one character), a frequent English word, or a
   filler token), `preserved`, `already` and `conflict`. One word learns as a
   `word` rule and two to four as `homophone`; never `phrase`. `occurrences`
   counts the hits still left in the episode, for the offer only.

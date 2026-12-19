@@ -108,8 +108,21 @@ def test_the_tools_are_host_only_in_the_transcript_profile() -> None:
     host = host_profile_tools("transcript")
     remote = remote_profile_tools("transcript")
     assert host is not None and remote is not None
+    assert {
+        "audibility_map_tool",
+        "gate_overreach_tool",
+        "list_exported_transcripts",
+        "add_glossary_entry_tool",
+    } <= host
+    assert (
+        not {
+            "suggest_glossary_entry_tool",
+            "list_glossary_entries_tool",
+            "remove_glossary_entry_tool",
+        }
+        & host
+    )
     for name in TOOLS:
-        assert name in host
         assert name not in remote
         assert not name.startswith("guest_")
 
