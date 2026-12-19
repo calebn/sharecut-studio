@@ -1220,16 +1220,18 @@ the in-memory working set; `play_audio_tool`, `play_transcript_query_tool`,
 `play_compose_tool`, `play_ab_tool`, `play_pending_preview_tool`, `play_compare_tool` and
 `hear_session_suggestion_tool` (with `rerender=true`, or when no premix exists) write only the
 premix, the play cache and the render metadata that goes with them, as `render_preview` does;
-`triage_review_queue_tool` with `include_audio=true` writes only play-cache audio;
-`ingest_suggest_alignment_tool` writes only diagnostic images, under `diag_dir` when given.
+`play_ab_wavs_tool` and `triage_review_queue_tool` with `include_audio=true` write only play-cache audio;
+`audition_context_tool` and `ingest_suggest_alignment_tool` write only diagnostic images (the latter under
+`diag_dir` when given); reading tools may fill the peak and waveform caches.
 The session tools `open_gui_tool`, `set_session_*`, `seek_session_*` and `stop_session_*` change
-only live session state. The tools below are not
+only live session state. `precorrect_transcript_tool` is held for an agent: it submits the
+`PrecorrectTranscript` command. The tools below are not
 yet gated and stay open to an agent. PR 8 holds `debleed_tracks_tool`, `set_track_debleed_tool`,
 `speaker_gate_track_tool`, `speaker_attribute_tool`, `speaker_split_tool`,
 `speaker_move_lane_span_tool`, `set_transcript_vocabulary_tool`,
 `transcript_refine_done_tool`, `transcript_refine_waive_tool`, `align_done_tool`,
-`align_waive_tool`, `speaker_set_count_tool`, `speaker_enroll_tool`,
-`propose_grounded_copy_tool` and `precorrect_transcript_tool`. PR 9 decides jobs, publication, shares and the record
+`align_waive_tool`, `speaker_set_count_tool`, `speaker_enroll_tool`
+and `propose_grounded_copy_tool`. PR 9 decides jobs, publication, shares and the record
 room: `pipeline_run`, `render_final`, `render_preview`, `export_audio_tool`,
 `bounce_audio_tool`, `export_transcript`, `cancel_export_tool`,
 `audio_diagnostics_tool`, `ingest_verify_alignment_tool`, `transcribe_track`,

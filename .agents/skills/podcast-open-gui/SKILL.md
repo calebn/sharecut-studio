@@ -36,7 +36,7 @@ podcast gui --project /path/to/episode.sharecut
 
 1. Call `open_gui_tool(project_path=…)` — idempotent; reuses a healthy server on `:8765`.
 2. Tell the user the returned `url` (includes `?project=`).
-3. After edits (cut/approve/pipeline), the viewer live-reloads from project mtime; use session tools to seek/highlight what changed.
+3. After edits (cut/approve/pipeline), the viewer live-reloads from project mtime (an agent's held edits show as pending items for the host to approve); use session tools to seek/highlight what changed.
 4. To drive the open episode from Cursor/Claude **without stdio**, connect Streamable HTTP to `http://127.0.0.1:8765/mcp` (home or Menu → **Connect agent…**; loopback bind only). Keep the GUI running. Skill/docs: [gui-integration.md](../../../docs/gui-integration.md) § Local host MCP.
 5. Prefer browser transport for “show me” moments; use `podcast-play-audition` for OS speaker audition.
 

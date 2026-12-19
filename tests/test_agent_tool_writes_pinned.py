@@ -42,6 +42,8 @@ AGENT_REFUSED_TOOLS = (
     "storage_set_mode_tool",
 )
 
+AGENT_HELD_TOOLS = ("precorrect_transcript_tool",)
+
 AGENT_UNGATED_TOOLS = {
     **dict.fromkeys(
         (
@@ -59,7 +61,6 @@ AGENT_UNGATED_TOOLS = {
             "speaker_set_count_tool",
             "speaker_enroll_tool",
             "propose_grounded_copy_tool",
-            "precorrect_transcript_tool",
         ),
         8,
     ),
@@ -116,6 +117,8 @@ AGENT_UNGATED_TOOLS = {
             "play_compare_tool",
             "hear_session_suggestion_tool",
             "ingest_suggest_alignment_tool",
+            "audition_context_tool",
+            "play_ab_wavs_tool",
             "pipeline_analyze_tool",
             "triage_review_queue_tool",
         ),
@@ -134,16 +137,19 @@ def _decision_text() -> str:
 
 def test_the_two_lists_do_not_overlap() -> None:
     assert not set(AGENT_REFUSED_TOOLS) & set(AGENT_UNGATED_TOOLS)
+    assert not set(AGENT_HELD_TOOLS) & {*AGENT_REFUSED_TOOLS, *AGENT_UNGATED_TOOLS}
 
 
 @pytest.mark.asyncio
 async def test_every_pinned_tool_is_registered_and_named_in_the_decision() -> None:
     server = mcp_server.create_mcp_server(profile="full")
     registered = {t.name for t in server._tool_manager.list_tools()}
-    pinned = {*AGENT_REFUSED_TOOLS, *AGENT_UNGATED_TOOLS}
+    pinned = {*AGENT_REFUSED_TOOLS, *AGENT_HELD_TOOLS, *AGENT_UNGATED_TOOLS}
     assert pinned <= registered, sorted(pinned - registered)
     decision = _decision_text()
-    missing = [name for name in AGENT_UNGATED_TOOLS if f"`{name}`" not in decision]
+    missing = [
+        name for name in (*AGENT_HELD_TOOLS, *AGENT_UNGATED_TOOLS) if f"`{name}`" not in decision
+    ]
     assert missing == []
 
 
@@ -229,7 +235,7 @@ async def test_no_unlisted_tool_writes_for_an_agent(minimal_project: Path) -> No
     )
     with write_grant(WriteGrantKind.DISPATCHER):
         ProjectStore(minimal_project).commit(project)
-    pinned = {*AGENT_REFUSED_TOOLS, *AGENT_UNGATED_TOOLS}
+    pinned = {*AGENT_REFUSED_TOOLS, *AGENT_HELD_TOOLS, *AGENT_UNGATED_TOOLS}
     root = minimal_project.parent
     writers: dict[str, list[str]] = {}
     with without_actor():
