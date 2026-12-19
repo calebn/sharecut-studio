@@ -22,19 +22,14 @@ export function HistoryVerbButton({
 }: HistoryVerbButtonProps) {
   const noteId = useId();
   const note = unavailable ? reason : undefined;
+  const shownTitle = unavailable ? note : title;
   return (
     <>
       <VerbButton
         {...rest}
         {...(unavailable ? { "aria-disabled": true } : {})}
         {...(note ? { "aria-describedby": noteId } : {})}
-        {...(unavailable
-          ? note
-            ? { title: note }
-            : {}
-          : title
-            ? { title }
-            : {})}
+        {...(shownTitle ? { title: shownTitle } : {})}
         onClick={
           unavailable
             ? note
