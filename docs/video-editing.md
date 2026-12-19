@@ -181,6 +181,9 @@ picture:
 Every moment of the timeline has one defined picture, so preview and export
 agree.
 
+Rule 2 is amended by D-video-piece-sampling: the switch lands on the first
+output frame whose middle is at or after the seam.
+
 ### Superseded decision: Cuts stay sample-exact and the picture is sampled by PTS
 
 <!-- decision
@@ -250,8 +253,9 @@ shot edge, seam, camera hole and 60 s source chunk. A piece has timeline bounds
    gives for the end of the audio. A piece that covers no frame is dropped. This
    also amends rule 2 of D-video-picture-rule: the picture switches on the
    first frame whose middle is at or after the seam.
-2. Content. A piece renders `ceil((T_out - T_in) * fps) + 1` frames, fixed by
-   source times alone. Its local frame j shows the source frame with the
+2. Content. A piece renders `ceil(L * fps / 48000) + 1` frames, where `L` is the
+   length in ticks, the float difference of its bounds rounded once. It is fixed
+   by source times alone. Its local frame j shows the source frame with the
    largest PTS at or before `S_in + j * scale / fps`. A held frame has scale 0.
 3. Concat keeps the first `N` frames of each piece, never more than the piece
    rendered. `N` is not part of the key. Export encodes with no B-frames and
@@ -263,11 +267,11 @@ frame rate. Variable-frame-rate sources need no special case, because sampling
 reads PTS, not frame numbers.
 
 The output frame rate is stored on the Program output as `fps_num` and
-`fps_den` (positive integers, default 30/1, for example 30000/1001). It is set
-once, when the output is created, from the dominant camera, and changes only by
-an explicit command (Deliver or the Program inspector), never after a cut: a
-silent change would rehash every piece and change the cadence. The plan reads
-the stored fields and never derives the rate from a camera.
+`fps_den` (positive integers, default 30/1, for example 30000/1001). It changes only
+by an explicit command, never after a cut: a silent change would rehash every
+piece and change the cadence. No such command exists yet, so the stored value
+stays at its default until one is added. The plan reads the stored fields and
+never derives the rate from a camera.
 
 Picture and sound stay within one output frame. The sampling instant of each
 frame is within half an output frame of the audio-exact time, and the frame
@@ -502,7 +506,7 @@ targets 35 Mbps, many times that (target figure to be confirmed by the spikes).
 
 ## Render plan
 
-`engines/video_plan.build_render_plan` turns one Program output into a hashed, integer-only plan that preview and export both draw (#6031). `video_plan_pieces.py` owns time: it walks `picture_spans`, splits each span at every camera span edge, seam, shot edge and 60 s source chunk edge, and applies the piece sampling rule (D-video-piece-sampling in [video-editing.md](video-editing.md)). An output frame belongs to the piece that starts at the first frame whose middle, `(k + 0.5) / fps`, is at or after the seam (`seam_frame`, exact integer arithmetic, a middle exactly on the seam goes to the later piece, golden `seam_on_a_tie`), so picture and sound stay within one output frame and the error never accumulates (each frame samples within half a frame of the audio, and the decoder can show a frame up to one source frame earlier than that instant). A 60 s chunk edge within one frame of another edge makes no piece, and the piece that crosses it keeps the chunk of its in-point. It renders `ceil(length * fps) + 1` frames, the concat keeps the first `take`, and it samples its own grid from its source in-point, local frame j at `S_in + floor(j * step)` ticks, with `step` an exact rational. `video_plan_layers.py` owns space: the layout from the camera count, the slot rectangles from `contracts/video-plan.json`, and the framing precedence (shot, camera, output, centre) as an even pixel crop of the upright original.
+`engines/video_plan.build_render_plan` turns one Program output into a hashed, integer-only plan that preview and export both draw (#6031). `video_plan_pieces.py` owns time: it walks `picture_spans`, splits each span at every camera span edge, seam, shot edge and 60 s source chunk edge, and applies the piece sampling rule (D-video-piece-sampling in [video-editing.md](video-editing.md)). An output frame belongs to the piece that starts at the first frame whose middle, `(k + 0.5) / fps`, is at or after the seam (`seam_frame`, exact integer arithmetic, a middle exactly on the seam goes to the later piece, golden `seam_on_a_tie`), so picture and sound stay within one output frame and the error never accumulates (each frame samples within half a frame of the audio, and the decoder can show a frame up to one source frame earlier than that instant). A 60 s chunk edge within one frame of another edge makes no piece, and the piece that crosses it keeps the chunk of its in-point. It renders `ceil(L * fps / 48000) + 1` frames, with `L` its length in ticks (the float difference of its bounds, rounded once), the concat keeps the first `take`, and it samples its own grid from its source in-point, local frame j at `S_in + floor(j * step)` ticks, with `step` an exact rational. `video_plan_layers.py` owns space: the layout from the camera count, the slot rectangles from `contracts/video-plan.json`, and the framing precedence (shot, camera, output, centre) as an even pixel crop of the upright original.
 
 Each piece has a key: the SHA-256 of its media content key, source chunk, in-point within the chunk, step, frame count, crops, destinations, fps, output size, and its caption and overlay rows relative to the piece start. A row's offsets come from the float difference to the piece start, rounded once, so a cut off the tick grid cannot move them. Placement (`f0`, `take`, `t_in`), entity ids, review flags, gain, mute and comments stay out of it, so a sample-exact ripple leaves every later key unchanged and a 1-word cut re-renders at most the 2 pieces beside it plus pieces whose captions changed. The encoder is not known at plan time: the export cache keys a rendered piece by the piece key plus its encoder fingerprint, so one plan serves preview and every encoder tier. `plan_hash` covers the whole document, placement included, and names one exact export. Rounding is semantics: each float becomes an integer once, and a golden that changes requires a bump of `plan_semantics_rev` (`scripts/export_video_plan_goldens.py` refuses otherwise). The output fps is stored on `ProgramOutput` as `fps_num` and `fps_den` and changes only by an explicit command, never after a cut, so a cut that changes which camera dominates leaves every key unchanged. The size is still chosen from the dominant camera. This supersedes the output-grid chunk hashes in `engines/video_export_presets.py` and `engines/video_export_orchestrator.py`, which go when export moves to pieces.
 
