@@ -38,6 +38,7 @@ from podcast_mcp.models import (
 from podcast_mcp.project.invariants import project_invariant_violations
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media.video_program import apply_program_mode
 from ripple_helpers import ripple_cut, ripple_cut_spans, trim
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -360,3 +361,38 @@ def test_an_unrounded_cut_inside_an_auto_program_saves(tmp_path: Path) -> None:
         lambda p: ripple_cut(p, 185.15471006491282, 186.18268217364857, use_inaudible_opt=False),
     )
     assert project_invariant_violations(load_project(path)) == []
+
+
+def _framed(project: EpisodeProject, lo: float, hi: float, reason: str | None = None) -> None:
+    framed = FrameBox(aspect="16:9", zoom=1.5)
+    shots = project.timeline.program.shots
+    for i, s in enumerate(shots):
+        if lo <= s.start < hi:
+            shots[i] = s.model_copy(
+                update={"also": ["camA"], "framing": {"16:9": framed}, "reason": reason}
+            )
+
+
+def test_a_re_cut_near_the_show_start_does_not_inherit_layout_metadata(tmp_path: Path) -> None:
+    auto_project, manual_project = talk_project(), talk_project(enabled=False)
+    for project in (auto_project, manual_project):
+        _framed(project, 0.0, 40.0, "layout_override")
+    auto = _saved(tmp_path / "auto", auto_project)
+    manual = _saved(tmp_path / "manual", manual_project)
+    _cut(auto, 10.1, 10.4)
+    _cut(manual, 10.1, 10.4)
+    plain = _program(manual).shots
+    changed = [s for s in _program(auto).shots if s not in plain]
+    assert changed
+    for s in changed:
+        assert s.also == [] and s.framing is None, s.id
+        assert s.reason in get_args(ShotReason) and s.reason != "layout_override", s.id
+
+
+def test_switching_a_framed_program_to_auto_gives_every_auto_shot_a_reason() -> None:
+    project = talk_project(enabled=False)
+    _framed(project, 0.0, TALK_SEC)
+    apply_program_mode(project, "auto")
+    auto = [s for s in project.timeline.program.shots if s.source == "auto"]
+    assert auto
+    assert all(s.reason in get_args(ShotReason) for s in auto)
