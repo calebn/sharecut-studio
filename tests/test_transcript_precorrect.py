@@ -1954,6 +1954,21 @@ def test_glossary_rules_order_and_flags() -> None:
     ]
 
 
+def test_hand_rule_with_same_match_key_drops_learned_row() -> None:
+    ctx = TranscriptContext(
+        replacements=[ReplacementRule("wazoo", "Wazzu", "word")],
+        learned_replacements=[
+            _learned_row("wazoo", "Wazu"),
+            _learned_row("Wazoo", "Wazuu"),
+            _learned_row("pie torch", "PyTorch", "homophone"),
+        ],
+    )
+    assert [(r.match, r.replace, r.learned) for r in ctx.glossary_rules()] == [
+        ("pie torch", "PyTorch", True),
+        ("wazoo", "Wazzu", False),
+    ]
+
+
 def test_overlapping_learned_homophones_do_not_delete_a_word() -> None:
     p = _glossary_project("use", "pie", "torch", "light", "daily")
     ctx = _learned_ctx(

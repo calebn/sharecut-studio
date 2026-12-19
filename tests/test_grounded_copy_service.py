@@ -24,6 +24,11 @@ from podcast_mcp.models import (
     TranscriptWord,
     save_project,
 )
+from podcast_mcp.project.transcript_context import (
+    LearnedReplacement,
+    learned_id,
+    write_learned_replacements,
+)
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import (
     ClipService,
@@ -460,3 +465,44 @@ def test_clip_copy_decide_and_check_enforce_live_clip_state_and_conflict_guard(
     with pytest.raises(CodedValueError) as deleted_exc:
         svc.decide(accept_ids=[id1])
     assert deleted_exc.value.code == "social_clip_not_found"
+
+
+def _propose_wazzu_bullet(ws: ProjectWorkspace) -> list[str]:
+    proposed = GroundedCopyService(ws).propose(
+        show_notes=[
+            {
+                "at_sec": 4.0,
+                "text": "Tested studio microphones with Wazzu.",
+                "source_quote": "tested three studio microphones",
+            }
+        ],
+        include_detected_callouts=False,
+    )
+    bullet = proposed["proposed_show_notes"][0]
+    return [i["kind"] for i in bullet["grounding_issues"]]
+
+
+def _write_learned_wazzu(ws: ProjectWorkspace) -> None:
+    write_learned_replacements(
+        ws.project.workspace_path(),
+        [
+            LearnedReplacement(
+                id=learned_id("wazoo", "Wazzu"),
+                match="wazoo",
+                replace="Wazzu",
+                match_type="word",
+                added_at="",
+            )
+        ],
+    )
+
+
+def test_learned_replacement_names_ground_only_while_active(tmp_path: Path) -> None:
+    ws = _make_episode(tmp_path)
+    assert "unsupported_name" in _propose_wazzu_bullet(ws)
+    _write_learned_wazzu(ws)
+    assert "unsupported_name" not in _propose_wazzu_bullet(ws)
+    (ws.project.workspace_path() / "show_glossary.yaml").write_text(
+        "replacements:\n  - match: wazzu\n    replace: Wazoo\n    match_type: word\n"
+    )
+    assert "unsupported_name" in _propose_wazzu_bullet(ws)

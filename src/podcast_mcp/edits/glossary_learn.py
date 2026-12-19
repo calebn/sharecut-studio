@@ -32,6 +32,7 @@ MAX_SPAN_TOKENS = 4
 MIN_LETTERS_ENGLISH = 3
 MIN_LETTERS_OTHER = 4
 MIN_CHARS_CJK = 2
+GLOSSARY_TEXT_MAX_CHARS = 200
 
 COMMON_ENGLISH_WORDS = frozenset(
     {
@@ -534,16 +535,20 @@ def _clash(
     return ("conflict", chained) if chained is not None else None
 
 
+def _same_pair(key: str, replace: str, ctx: TranscriptContext) -> ExistingRule | None:
+    for rule in _existing_rules(ctx):
+        if replacement_match_key(rule.match) == key and rule.replace.strip() == replace:
+            return rule
+    return None
+
+
 def judge(
     heard: str,
     corrected: str,
     ctx: TranscriptContext,
 ) -> Judgement:
-    heard_text = collapse_whitespace(heard)
-    corrected_text = collapse_whitespace(corrected)
-    heard_tokens, corrected_tokens = _trim_to_difference(heard_text.split(), corrected_text.split())
-    match = _strip_edges(" ".join(heard_tokens))
-    replace = _strip_edges(" ".join(corrected_tokens))
+    match = ""
+    replace = ""
 
     def verdict(
         reason: GlossarySkipReason | None, existing: ExistingRule | None = None
@@ -559,6 +564,13 @@ def judge(
             existing=existing,
         )
 
+    if max(len(heard), len(corrected)) > GLOSSARY_TEXT_MAX_CHARS:
+        return verdict("too_long")
+    heard_text = collapse_whitespace(heard)
+    corrected_text = collapse_whitespace(corrected)
+    heard_tokens, corrected_tokens = _trim_to_difference(heard_text.split(), corrected_text.split())
+    match = _strip_edges(" ".join(heard_tokens))
+    replace = _strip_edges(" ".join(corrected_tokens))
     if heard_text == corrected_text:
         return verdict("unchanged")
     if not heard_text.strip():
@@ -582,6 +594,9 @@ def judge(
     key = replacement_match_key(match)
     if _contains_sequence(replacement_match_key(replace).split(), key.split()):
         return verdict("expands_itself")
+    same = _same_pair(key, replace, ctx)
+    if same is not None:
+        return verdict("already", same)
     if _is_common(key.split(), ctx):
         return verdict("common_word")
     preserved = {normalize_token(t) for t in ctx.preserve_tokens}

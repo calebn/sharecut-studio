@@ -11,6 +11,7 @@ from pydantic import (
     field_validator,
 )
 
+from podcast_mcp.edits.glossary_learn import GLOSSARY_TEXT_MAX_CHARS
 from podcast_mcp.export.daw_format import DawFormat
 from podcast_mcp.feed.model import FeedEdit
 from podcast_mcp.models.episode import DeliverSkipOutput, ExactRangeTarget, TrackRole
@@ -121,8 +122,8 @@ class TranscriptVocabularyPutRequest(BaseModel):
 class TranscriptGlossaryTextRequest(BaseModel):
     model_config = {"extra": "forbid"}
     path: str
-    heard: str = Field(max_length=200)
-    corrected: str = Field(max_length=200)
+    heard: str = Field(max_length=GLOSSARY_TEXT_MAX_CHARS)
+    corrected: str = Field(max_length=GLOSSARY_TEXT_MAX_CHARS)
 
 
 class BootstrapRunRequest(BaseModel):

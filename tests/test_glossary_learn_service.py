@@ -102,6 +102,21 @@ def test_add_twice_is_already_and_writes_once(ws: ProjectWorkspace) -> None:
     assert len(service.list()["entries"]) == 1
 
 
+def test_add_after_the_token_is_preserved_is_already_and_writes_nothing(
+    ws: ProjectWorkspace,
+) -> None:
+    service = GlossaryLearnService(ws)
+    first = service.add("wazoo", "Wazzu")
+    TranscriptPrecorrectService(ws).update_context(values={"preserve_tokens": ["wazoo"]})
+    before = _yaml(ws)
+    again = service.add("wazoo", "Wazzu")
+    assert (again["added"], again["already"]) == (False, True)
+    assert again["entry"] == first["entry"]
+    assert _yaml(ws) == before
+    with pytest.raises(GlossaryNotLearnableError):
+        service.add("wazoo", "Wazu")
+
+
 def test_refusals_raise_coded_errors(ws: ProjectWorkspace) -> None:
     service = GlossaryLearnService(ws)
     with pytest.raises(GlossaryNotLearnableError) as refused:
