@@ -7,6 +7,7 @@ from typing import Any
 from mcp.server import MCPServer
 from mcp.types import CallToolResult, TextContent
 
+from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.services.media import (
     check_profile,
@@ -50,13 +51,16 @@ def storage_set_mode_tool(
     """Plan a change to where this project's media lives (``podcast storage set-mode``).
 
     A dry run by default: it returns ``{applied, dry_run, changed, from, to, from_mode, to_mode}``
-    and writes nothing. Pass ``apply=true`` to commit it. ``mode`` is ``local`` (clears the
-    setting; takes no target), or ``hybrid`` with ``target="byo"`` and ``byo_profile`` naming a
-    profile from ``storage_byo_list_tool``. Hosted storage and ``vault`` are not available yet.
-    Storage is project metadata: it is not an undo step. Errors: ``storage_mode_invalid``,
-    ``storage_hosted_unavailable``, ``storage_vault_unavailable``, ``storage_profile_required``,
-    ``storage_profile_unknown``, ``storage_local_takes_no_target``, ``storage_workspace_linked``.
+    and writes nothing. Pass ``apply=true`` to commit it; an agent's ``apply=true`` is refused.
+    ``mode`` is ``local`` (clears the setting; takes no target), or ``hybrid`` with
+    ``target="byo"`` and ``byo_profile`` naming a profile from ``storage_byo_list_tool``. Hosted
+    storage and ``vault`` are not available yet. Storage is project metadata: it is not an undo
+    step. Errors: ``storage_mode_invalid``, ``storage_hosted_unavailable``,
+    ``storage_vault_unavailable``, ``storage_profile_required``, ``storage_profile_unknown``,
+    ``storage_local_takes_no_target``, ``storage_workspace_linked``.
     """
+    if apply:
+        refuse_host_agent("storage_set_mode_tool")
     return to_json(
         set_mode(
             project_path,

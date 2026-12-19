@@ -73,7 +73,7 @@ Progress is automatic on MCP/CLI (relay tool headlines; do not invent status). S
 
 `speaker_enroll_tool`, `speaker_compare_window_tool`, `speaker_compare_pair_tool`, `speaker_gate_track_tool`, `speaker_label_tool`, `speaker_set_count_tool`, `speaker_attribute_tool`, `speaker_split_tool`, `speaker_move_lane_span_tool`, `speaker_score_tool`, `speaker_profiles_tool`, `speaker_doctor_tool`
 
-`speaker_label_tool` with `dry_run` off (or `podcast speaker label --apply`) saves the labels as one undo step that an open Studio sees.
+`speaker_label_tool` with `dry_run` off (or `podcast speaker label --apply`) saves the labels as one undo step that an open Studio sees. A host agent's apply is held for the host.
 
 ## Hand off to audition
 

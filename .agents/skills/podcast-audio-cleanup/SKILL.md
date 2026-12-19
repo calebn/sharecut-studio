@@ -23,7 +23,7 @@ description: >-
 - A host agent's `add_effect_tool`, `remove_effect_tool`, `set_effect_bypass_tool` and fade calls are held for host approval; check the chain and re-render only after the host approves.
 - `set_effect_bypass_tool(project_path, effect_index=…, bypass=…, speaker=…)` — A/B without removing the chain entry (Sharecut Studio Track inspector effect on/off switches use the same path via `SetEffectBypass`)
 - `extract_room_tone_bed_tool` / `clear_extracted_room_tone_bed_tool` (`podcast track room-tone extract|clear`) — cut a room-tone bed for one track from its own quiet stretch, or take that extracted bed off; one undo step each, a recorded bed is never replaced or removed, and with no clean stretch the reply says why. Explicit removal sticks across automatic preparation until successful explicit Extract; Undo and Redo restore the intent with the bed.
-- `fill_with_room_tone_tool` — fill clip gaps with room tone from the track: its recorded bed (or the bed the `extract_room_tone_beds` step (`room_tone.extract_bed`, on by default) cut from the track's own audio), else a steady stretch at its noise floor near each gap. A Zoom-gated track has none, so its gaps stay silent
+- `fill_with_room_tone_tool` (held for a host agent) — fill clip gaps with room tone from the track: its recorded bed (or the bed the `extract_room_tone_beds` step (`room_tone.extract_bed`, on by default) cut from the track's own audio), else a steady stretch at its noise floor near each gap. A Zoom-gated track has none, so its gaps stay silent
 - **Dead air inside a gated track** (Zoom and lossy/dithered conferencing tracks drop to digital silence or a near-floor gate plateau between words, so the mix goes dead where everyone is quiet, or a voice seems to cut in and out): the pipeline's `fill_gate_holes` step fills those source-gate holes (including lossy AAC/Opus/MP3 and 24-bit dithered plateaus, down to 15 dB room SNR), on by default (`gate_fill.mode: auto`). Run it alone with `pipeline_run(only_step="fill_gate_holes")` / `podcast pipeline run --only fill_gate_holes`. Source order: the track's recorded bed, then comfort noise matched to its own noise under its speech, never another track. Own audio, our mutes, cuts and pads are untouched (a bleed-gate mute has its own fill: [Bleed mute fill](../../../docs/audio-engineering.md#bleed-mute-fill)). Undo `after fill_gate_holes`, or set `gate_fill.mode: off` and run it again, to remove it. Rules and lab evidence: [audio-engineering.md § Gate fill](../../../docs/audio-engineering.md#gate-fill-fill_gate_holes).
 - After adding or removing effects, re-run `balance_tracks`: it measures loudness through the track's chain.
 - `check_loudness_tool` — measure LUFS on export/premix; for tracked project audio, its
@@ -48,7 +48,7 @@ measurements retain their values and automatic audio stream selection.
 - `fade_joins_tool` — declick butt-splice fades at all abutting joins (default dialogue mode)
 - `crossfade_joins_tool` — opt-in overlapping crossfade (music beds, explicit blend)
 - `set_clip_join_tool` — one join's mode and fades together (crossfade sets both fades to `length_ms`; cut zeroes them)
-- `apply_low_audibility_suppression_tool` — targeted suppression by word keys
+- `apply_low_audibility_suppression_tool` (held for a host agent) — targeted suppression by word keys
 - `bleed_words_tool` / `apply_bleed_suppression_tool` — bleed-only suppress (not inaudible)
 - `overlap_duplicates_tool` — overlapping cross-track word pairs in a time window
 
