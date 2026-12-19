@@ -15,10 +15,10 @@ import numpy as np
 import pytest
 from mcp.types import AudioContent, TextContent
 
+from host_review import approve_edits_tool
 from podcast_mcp.edits.decision_updates import update_pending_edit
 from podcast_mcp.edits.unsure_words import hold_unsure_cuts
 from podcast_mcp.mcp.server import (
-    approve_edits_tool,
     audition_context_tool,
     history_redo,
     history_undo,

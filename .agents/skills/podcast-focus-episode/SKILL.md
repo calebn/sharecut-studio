@@ -50,8 +50,8 @@ This is editorial judgment (content edit + rough cut), not mechanical density
 
 **Write:** `artifacts/focus_brief.md` (agent-produced theme analysis + cut plan).
 
-**Mutate:** `apply_edit_plan_tool`, `approve_edits_tool`, `edit_impact_report_tool`,
-`play_transcript_query_tool`, `play_audio_tool`, `history_snapshot`, `history_undo`.
+**Mutate:** `apply_edit_plan_tool`, `edit_impact_report_tool`,
+`play_transcript_query_tool`, `play_audio_tool`, `history_snapshot`; the host undoes in Studio or the CLI.
 
 See **podcast-play-audition** for playback rules (`track:` vs source vs `processed:`) and for the context check you run on every applied join before export (§ Ears: `speech_crosses_cut`, `echo_risk`).
 
@@ -146,7 +146,7 @@ Do **not** remove >**15%** in one batch without explicit user consent.
 
 Omit track and speaker for session handoffs; explicit selectors analyze one lane. Use the [handoff evidence contract](../../../docs/inaudible-cuts.md#narrative-handoffs). Re-clear refinement after word removal; pause-only trims preserve clearance. See the [refinement gate](../../../docs/transcript-workflow.md#agent-gate-require_transcript_refine).
 
-`apply_edit_plan_tool` with **`review_required: true`** and segment-aligned
+`apply_edit_plan_tool` (every entry queues as a pending proposal for the host) with segment-aligned
 `start`/`end` from the outline.
 
 **Structural content cuts** (the `focus:dead_start` pre-show, whole off-topic runs, meta talk) span every speaker. After the user signs off on the kept ranges, remove them with `ripple_delete_tool` (no `track_ids`: a whole-session time cut, which returns `needs_confirmation` listing the speech it cuts; show the person that list, and use trusted interactive approval in Studio; text consent cannot authorize an MCP retry), from the end toward the start: mid-episode runs first (`suggest_handoff_cut_tool` → `ripple_delete_tool(use_inaudible_opt=false)`), then the dead start (`start=0`) last, because it shifts everything after it. A programmatic `apply_edit_plan_tool` cut with peer speech holds for interactive review; it never silently becomes a track-local punch. Then tighten; the refine gate stays clear through the ripple. Order: [docs/pipeline.md § Long raw sessions](../../../docs/pipeline.md#long-raw-sessions-content-cut-before-tighten).
@@ -156,7 +156,7 @@ Present the brief + impact report. **Lead with theme**, not minutes removed.
 ### Phase 4 — Listen loop
 
 Audition `REVIEW` and any disputed cut on **one track** (**podcast-play-audition**).
-User approves → `approve_edits_tool` → `assemble_timeline` → `merge_transcript`. Re-clear the refine gate after approving cuts that remove words, then tighten the kept range.
+Host approves in Studio Review (`podcast edit approve`; an agent cannot) → `assemble_timeline` → `merge_transcript`. Re-clear the refine gate after approving cuts that remove words, then tighten the kept range.
 
 ### Phase 5 — Optional duration pass
 
@@ -189,7 +189,7 @@ podcast pipeline run --project episode.sharecut --only analyze_focus_cuts
 ## Rules for agents
 
 - **Theme before scissors** — infer focus from the transcript; duration is optional.
-- Default `review_required: true` on all focus cuts.
+- Every focus cut waits for the host to approve.
 - Write `artifacts/focus_brief.md` before proposing cuts.
 - Chunk reading is for context limits only; judgments must use the whole-episode map.
 - Bilingual / Spanglish: prefer REVIEW over aggressive divert labels.

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import host_review
 import join_quality_fixtures
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import (
@@ -53,13 +54,13 @@ def test_edit_impact_and_list(tmp_path):
 def test_approve_reject_edits(tmp_path):
     path = mcp_server.episode_create(str(tmp_path / "ws3"))
     _project(Path(path))
-    mcp_server.cut_time_range_tool(path, "host", 0.5, 1.5, review_required=True)
+    mcp_server.cut_time_range_tool(path, "host", 0.5, 1.5)
     proj = load_project(Path(path))
     eid = proj.edit_decisions[0].id
-    mcp_server.approve_edits_tool(path, [eid])
+    host_review.approve_edits_tool(path, [eid])
     proj2 = load_project(Path(path))
     assert not any(e.id == eid for e in proj2.edit_decisions)
-    mcp_server.cut_time_range_tool(path, "host", 2.0, 3.0, review_required=True)
+    mcp_server.cut_time_range_tool(path, "host", 2.0, 3.0)
     proj2 = load_project(Path(path))
     eid2 = proj2.edit_decisions[0].id
     mcp_server.reject_edits_tool(path, [eid2])

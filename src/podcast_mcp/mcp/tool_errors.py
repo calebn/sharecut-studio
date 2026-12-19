@@ -24,7 +24,10 @@ import logging
 from typing import Any
 
 from mcp.server.mcpserver.exceptions import UnexpectedToolError
+from mcp.types import CallToolResult, TextContent
 
+from podcast_mcp.mcp.serialize import to_json
+from podcast_mcp.services.document_sync import held_cause
 from podcast_mcp.services.pipeline import WHISPER_MODEL_IDS
 from podcast_mcp.util.mcp_call_tool import CallNext, wrap_call_tool
 from podcast_mcp.util.tool_refusal import ToolRefusal, refusal_tool_result, tool_refusal
@@ -49,6 +52,15 @@ def with_download_hint(refusal: ToolRefusal) -> ToolRefusal:
     return ToolRefusal(f"{refusal.message}\n{hint}", refusal.code, {**extra, **added})
 
 
+def pending_tool_result(envelope: dict[str, Any]) -> CallToolResult:
+    text = to_json(envelope)
+    return CallToolResult(
+        content=[TextContent(type="text", text=text)],
+        structured_content={"result": text},
+        is_error=False,
+    )
+
+
 def install_tool_errors(server: Any) -> None:
     """Wrap ``MCPServer.call_tool`` so a busy lock or a refusal returns a structured result.
 
@@ -63,6 +75,9 @@ def install_tool_errors(server: Any) -> None:
         try:
             return await call_next(arguments)
         except UnexpectedToolError as exc:
+            held = held_cause(exc)
+            if held is not None:
+                return pending_tool_result(held.envelope)
             refusal = tool_refusal(exc)
             if refusal is None:
                 raise

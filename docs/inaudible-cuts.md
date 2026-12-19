@@ -92,7 +92,7 @@ placed overlapping actors stay outside the saved predecessor crossfade chain.
 
 - Transcript cuts: `cut_time_range`, `cut_text_match`, `cut_utterance`, `cut_words`, `apply_edit_plan`.
 - **Filler/pause tighten** — proposals use waveform optimization when `tighten.inaudible_opt: true` (default). Lexicon membership is in [filler-cut-quality.md](filler-cut-quality.md); discourse markers (`like`, `you know`, …) are demoted there and are not cut from fluent speech.
-- Timeline cuts: `ripple_delete`, `ripple_delete_text`, `shorten_gaps`, clip split/rejoin. `shorten_gaps` plans every track's pauses against one clip snapshot, merges them into disjoint spans, and applies them as one ripple cut so clip holes, fades, edit records, and regional render invalidations retain their usual behavior. The MCP tool submits it as the host-only `ShortenWordGaps` command, so it adds two history steps (before and after) and one journal row.
+- Timeline cuts: `ripple_delete`, `ripple_delete_text`, `shorten_gaps`, clip split/rejoin. `shorten_gaps` plans every track's pauses against one clip snapshot, merges them into disjoint spans, and applies them as one ripple cut so clip holes, fades, edit records, and regional render invalidations retain their usual behavior. The MCP tool submits it as the `ShortenWordGaps` command (an agent's call is held for the host), so it adds two history steps (before and after) and one journal row.
 - `strip_silence` rebuilds speech islands between silences (padding from silence interiors). Silence is a run of 10 ms frames, read at 16 kHz (`frame_levels_db`), under the track's own audibility floor (its voice floor) plus `over_voice_floor_db`, lasting at least `min_duration_sec` (`engines/silence.quiet_intervals`); a track with no live audio is silence end to end, and a track whose voice does not stand out of its room has no silence to strip. It does **not** run `optimize_source_cut_range`. Joins still get micro-fades via `recommend_micro_fades`.
 
 NL editing tools and CLI commands are listed in [nl-editing.md](nl-editing.md).
@@ -359,7 +359,7 @@ See also [filler-cut-quality.md](filler-cut-quality.md) for gate + re-enable cri
 - `suggest_handoff_cut_tool` — retain ~1s on each keep, snap to quiet, for narrative handoffs (timeline clock); prefer with `use_inaudible_opt=false`.
 - `join_quality_tool` / `join_qa_sweep_tool` — score one join or sweep every splice (default timebase `timeline`); sweep rows carry `speech` (voiced speech cut through at the join) and the report `speech_cross_count`.
 - `audition_context_tool` — `speech_crosses_cut` for every splice in the window plus `echo_risk` and `clip_skew`; its `evidence.fix` names the `trim_clip_edge_tool` call, already run through the trim's own audio check (`evidence.fix_check`: `passes`, `held` with the reasons, or `unchecked`; `mode=ripple` for a session-wide cut, so every track's edge moves and the episode stays in sync; `mode=gap` for a track-local punch, so only that clip's edge moves).
-- `join_label_tool` — record explicit pass/fail A/B labels into `artifacts/join_labels.jsonl`.
+- `join_label_tool` — record explicit pass/fail A/B labels into `artifacts/join_labels.jsonl` (an agent call is refused).
 - `update_pending_edit_tool` — nudge a pending decision’s source range; `snap=true` (default) runs `optimize_source_cut_range` before save (ShareCut Studio drag/inspector uses the same path via `UpdatePendingEdit`).
 - Cut tools accept optional `use_inaudible_opt=false` to skip optimization for one call.
 

@@ -8,6 +8,7 @@ from mcp.server import MCPServer
 from pydantic import BeforeValidator
 
 from podcast_mcp.feed.grounded_copy import ProposalStatus
+from podcast_mcp.mcp.actor_boundary import refuse_host_agent
 from podcast_mcp.mcp.serialize import to_json
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import FeedService, FeedViewKind, GroundedCopyService
@@ -42,11 +43,12 @@ def feed_set(
     field: str,
     value: Annotated[str, BeforeValidator(_text)],
 ) -> str:
-    """Pin one podcast-listing value, as an agent. An episode value undoes with history.
+    """Propose a listing value as an agent; the host approves it. Episode values undo with history.
 
-    ``item.*`` keys are pinned on this episode. ``show`` links the episode to a show by
-    name, creating it when new; the link undoes with history, not the show creation.
-    ``channel.*`` keys change the show every episode shares and are not undone by history.
+    ``item.*`` keys are pinned on this episode. ``show`` links the episode to an existing
+    show by name; the link is held for the host. A new name is refused: creating a show is the
+    host's, and the link undoes with history, not the show creation.
+    ``channel.*`` keys change the show every episode shares: refused for an agent.
 
     ``field`` is a key from ``feed_read``, such as ``item.intro``, ``item.title``,
     ``item.notes``, ``item.enclosure.url``, ``item.season`` or ``item.person[Name].href``.
@@ -54,8 +56,10 @@ def feed_set(
     ``item.notes`` pins the whole notes text, so prefer ``item.intro``. Blank text
     unsets. ``value`` is text; a number or true/false is read as its text, so ``2`` and ``"2"`` both
     set season 2. Chapters, clips, speakers and transcripts are edited where they live, not here.
-    Returns the updated facts. Not ``add_chapter_tool``.
+    Returns the updated facts, or ``pending_host_approval``. Not ``add_chapter_tool``.
     """
+    if field.startswith("channel."):
+        refuse_host_agent("feed_set")
     view = FeedService(ProjectWorkspace.open(project_path)).set(field, value, "agent")
     return to_json(view.wire())
 
@@ -65,8 +69,10 @@ def feed_unset(project_path: str, field: str) -> str:
 
     Also how to take the new automatic value after ``feed_read`` reports a pin whose
     source changed. Unsetting a field that holds no pin changes nothing. An episode value undoes
-    with history; a show value (``channel.*``) is dropped from the show and does not.
+    with history. A show value (``channel.*``) is refused for an agent.
     """
+    if field.startswith("channel."):
+        refuse_host_agent("feed_unset")
     view = FeedService(ProjectWorkspace.open(project_path)).unset(field, "agent")
     return to_json(view.wire())
 
@@ -139,13 +145,14 @@ def decide_grounded_copy_tool(
     reject_ids: list[str] | None = None,
     allow_ungrounded: bool = False,
 ) -> str:
-    """Accept or reject pending grounded show-note bullets and approved-clip copy proposals.
+    """Host only: accept or reject pending grounded show-note bullets and clip copy proposals.
 
     Accepted show-note bullets feed ``feed_read(..., "notes_html")`` and ``feed_write`` without
     overwriting pinned ``item.notes`` or ``item.intro``. Accepted clip copy updates the approved
     clip's title and enriches exported clip JSON sidecars. Refuses ungrounded proposals unless
     ``allow_ungrounded=True``.
     """
+    refuse_host_agent("decide_grounded_copy_tool")
     result = GroundedCopyService(ProjectWorkspace.open(project_path)).decide(
         accept_ids=accept_ids or (),
         reject_ids=reject_ids or (),

@@ -2,7 +2,7 @@
 name: podcast-edit-natural-language
 description: >-
   Edit podcast episodes by what was said: search transcript, cut by text or time,
-  approve edits, preview audio. Use when removing a line or topic, trimming
+  propose edits, preview audio. Use when removing a line or topic, trimming
   dialogue, cleaning up a transition, leaving a beat, or punchline-to-pivot
   handoffs (suggest_handoff_cut_tool — not word-edge cuts + default absorb).
   Not filler/pause density (podcast-tighten-dialogue) or theme/spine cuts
@@ -25,9 +25,9 @@ Use **podcast-mcp** tools (stdio MCP). Raw files in `raw/` are never modified; o
    - `propose_range_cut_tool` cuts a hole across chosen lanes (later clips keep their places); pass `mode="ripple"` to close the span on every dialogue lane instead, as a Script cut does. Agents only propose it; the host approves it.
    - Copy and paste like Studio: `copy_segment_tool` (read-only clipboard for a range, all tracks or `track_ids`), then `paste_segment_tool` at `insert_at` (`mode="ripple"`, the default, opens the time on every dialogue lane; `mode="gap"` pastes over the pasted lanes in place; paste again to repeat; an unknown track/source or bad range is rejected with a `paste_*` code and nothing is written). To cut and paste, copy before you cut. Use `move_segment_tool` instead when the source range should close up.
 5. Cleanup analysis: `analyze_cleanup_tool`, `recommend_fades_tool`, `gate_overreach_tool`, `low_audibility_words_tool` (see **podcast-audio-cleanup**).
-6. Review: `list_edit_decisions_tool`, `edit_impact_report_tool`, `approve_edits_tool`, `reject_edits_tool`, `update_pending_edit_tool` (nudge + snap), `revert_applied_edit_tool` (`record_ids`, `dry_run`; restore applied edits whose `restore.state` from `list_applied_edits_tool` is `ready` (source MUTE archives, exact-range and off-speaker mutes that restore exactly, and auto-applied ripple cuts; a cut a later cut touched is `blocked` with `blocked_by`, restore that first); returns a `RestoreResult`). `history_only` records (clip removals, timeline range cuts that leave a gap, range mutes that overlapped an existing mute) refuse with `local_restore_requires_history`; a mute a later no-inverse mute covers returns `overlapped_by_unrestorable_mute`. Use `history_status`, then `history_undo` with the current `expected_head_id` for the whole action. History Undo also undoes the other edits in that action. You may need to undo later actions first.
-7. Audio: `render_preview`, then **`audition_context_tool` on every applied join** (a ±3 s window around each `timeline_start` of a spliced clip, or `join_qa_sweep_tool` for all of them) before `render_final`. It is your ears: fix every `speech_crosses_cut` with the call in its `evidence.fix` (`trim_clip_edge_tool`, `mode=ripple` on a session-wide cut so every track moves with it, `mode=gap` on a punch; or re-cut to a handoff silence) and confirm every `echo_risk` by listening or from its per-pair evidence before gating with **podcast-mute-bleed**; a `clip_skew` means undo the last single-track trim. Then audition with `play_transcript_query_tool` or `play_audio_tool`. For a pending session remove, `play_pending_preview_tool` (Suggested / Current / A/B) before approve (see `podcast-play-audition`).
-8. Safety: `history_undo` with `rerender=true` if needed.
+6. Review: `list_edit_decisions_tool`, `edit_impact_report_tool`, `reject_edits_tool` (your own proposals only; you cannot approve, the host does in Studio Review), `update_pending_edit_tool` (nudge + snap), `revert_applied_edit_tool` (an agent's call is held for the host, so verify after the host approves; `record_ids`, `dry_run`; restore applied edits whose `restore.state` from `list_applied_edits_tool` is `ready` (source MUTE archives, exact-range and off-speaker mutes that restore exactly, and auto-applied ripple cuts; a cut a later cut touched is `blocked` with `blocked_by`, restore that first); returns a `RestoreResult`). `history_only` records (clip removals, timeline range cuts that leave a gap, range mutes that overlapped an existing mute) refuse with `local_restore_requires_history`; a mute a later no-inverse mute covers returns `overlapped_by_unrestorable_mute`. Use `history_status`, then the host runs `history_undo` with the current `expected_head_id` for the whole action (an agent is refused). History Undo also undoes the other edits in that action. You may need to undo later actions first.
+7. Audio: `render_preview`, then **`audition_context_tool` on every applied join** (a ±3 s window around each `timeline_start` of a spliced clip, or `join_qa_sweep_tool` for all of them) before `render_final`. It is your ears: fix every `speech_crosses_cut` with the call in its `evidence.fix` (`trim_clip_edge_tool`, `mode=ripple` on a session-wide cut so every track moves with it, `mode=gap` on a punch; or re-cut to a handoff silence) and confirm every `echo_risk` by listening or from its per-pair evidence before gating with **podcast-mute-bleed**; a `clip_skew` means the host should undo the last single-track trim (an agent is refused undo). Then audition with `play_transcript_query_tool` or `play_audio_tool`. For a pending session remove, `play_pending_preview_tool` (Suggested / Current / A/B) before approve (see `podcast-play-audition`).
+8. Safety: the host undoes with `rerender=true` if needed; an agent withdraws its own pending proposal with `reject_edits_tool`.
 
 When the user names a collaborator’s selection (“cut the clip Alice has selected”), call `get_session_presence_tool` and use that client’s `selection` id.
 
@@ -54,10 +54,10 @@ Ordinary source cuts prove the original request before optimization and the fina
 5. Map user intent to cuts:
    - *Long raw session / "cut it down to the show"* → **content cut before tighten** (below), then tighten.
    - *Focus episode / cut tangents / target length* → skill **podcast-focus-episode** (phased spine + review loop).
-   - *Remove topic X* → `search_transcript_tool` → confirm span → `cut_time_range_tool` or `cut_text_match_tool` with `review_required=true` unless user said auto-apply.
+   - *Remove topic X* → `search_transcript_tool` → confirm span → `cut_time_range_tool` or `cut_text_match_tool`; it queues a pending proposal for the host.
    - *Delete utterance N* → `cut_utterance_tool`.
    - *Tighten fillers* → skill **podcast-tighten-dialogue** (`propose_edits`, then
-     listen-first review / `approve_edits`; optional `intensity=light|medium|aggressive` (the GUI working-set tier is not read here; pass it explicitly), optional `edit_mode=mute` to silence
+     listen-first review after the host approves the run in Studio; optional `intensity=light|medium|aggressive` (the GUI working-set tier is not read here; pass it explicitly), optional `edit_mode=mute` to silence
      in place; do not bulk `apply_edits` on a production episode). Tighten may
      also propose `filler:acoustic` hits (voiced audio the ASR missed inside a
      word gap); they are always review-only — play each before approving. A `pause:`
@@ -67,7 +67,7 @@ Ordinary source cuts prove the original request before optimization and the fina
      (`cut_scope_changed`).
    Every ordinary SOURCE REMOVE, including NL and Focus, requires complete unique continuous origin-media geometry before publication and at the actual final consumed window. Replay, source holes and unselected overlaps hold. Finite implicit primary media is materialized; unknown extent and intentionally empty lanes hold. Stored track pauses cannot punch. The hold identifies the cut; saved selected approval restores the batch before promising no selected change. Automatic holds and Suggested preview snapshots retain their distinct behavior. Reject it or select the intended timeline part; speech confirmation does not resolve ambiguous geometry.
 6. `edit_impact_report_tool` (markdown=true) — show seconds removed and pending review.
-7. `play_pending_preview_tool` (Suggested) so the user hears the approved result before deciding; then `approve_edits_tool` with `ids` (a list of edit ids) — applies cuts to the clip timeline (not just flags).
+7. `play_pending_preview_tool` (Suggested) so the user hears the result before deciding; the host then approves in Studio Review or `podcast edit approve --ids` (an agent cannot approve; its other edits answer `pending_host_approval` until then).
 8. `render_preview` — then `audition_context_tool` on each applied join (step 7 of the harness list; no `speech_crosses_cut` / `echo_risk` left unaddressed), then `play_transcript_query_tool` or `play_audio_tool` on the span so the user can hear it (not only the premix path).
 9. `render_final` or `pipeline_run(from_step=assemble_timeline)` when approved and every join has passed the context check.
 
@@ -101,7 +101,7 @@ On a raw session, remove the dead start, off-topic runs and meta talk **before**
 | Overlap blend at joins (music) | `crossfade_joins_tool` |
 | One join's mode + fades (fade / crossfade / cut) | `set_clip_join_tool` (not `set_join_mode_tool`, which leaves the fades unset) |
 | Check if gate ruined words | `gate_overreach_tool(speaker=…)` after `add_effect_tool(preset="gate")` |
-| Add chapter | search → `add_chapter_tool(at_time, title)` (`review_required=true` default queues proposal for `approve_edits_tool` / Studio Review; pass `review_required=false` to apply immediately) |
+| Add chapter | search → `add_chapter_tool(at_time, title)` (always queues a proposal for Studio Review) |
 | Remove chapter | `remove_chapter_tool(title)` |
 | Leave / work review comments | skill **podcast-timeline-comments** — `add_comment_tool` / `list_comments_tool` / `resolve_comment_tool` (timeline clock) |
 
@@ -116,10 +116,10 @@ On a raw session, remove the dead start, off-topic runs and meta talk **before**
 ## Rules
 
 - Do not remove >15% of duration without explicit user approval.
-- NL cuts use `review_required=true` by default; use `approve_edits_tool` before final export.
+- NL cuts always queue for the host; ask the host to approve in Studio Review before final export.
 - Every applied join gets an `audition_context_tool` check (or one `join_qa_sweep_tool`) before export; a `speech_crosses_cut` or `clip_skew` you did not act on is a defect you shipped blind. An `echo_risk` is confirmed by listening or by its per-pair evidence before you gate anything.
 - Never hand-edit `episode.sharecut`; use MCP tools only.
-- After `history_undo`, use `rerender=true` or `render_preview` to refresh premix.
+- After the host's undo, use `rerender=true` or `render_preview` to refresh premix.
 
 ## Bulk plan from agent
 

@@ -504,7 +504,7 @@ enforced-by:
 -->
 
 A Viewer can view and play. A Commenter can also comment and suggest. An
-Editor can also edit directly and approve or reject suggestions. There is no
+Editor can also edit directly and approve or reject the suggestions they can see. There is no
 suggest-only level: a share that holds `suggest` without the rest of the
 Commenter set is a Viewer and runs no document command.
 
@@ -616,7 +616,7 @@ host. The host can publish a new mix and send a new pinned link. See
 
 | Role | Reads the transcript (timed words) | Transcript **Select** | Range Cut / Mute (DAW, transcript, guest MCP) | Retime a pending edit | Approve / Reject pending edits | Approve episode (live & pinned review links, excl. Listen) |
 |--------------|-----|-----|-----|-----|-----|-----|
-| Editor | Yes, with confidence and unsure words | Yes | **Cut** / **Mute** apply at once, one History step | Any pending edit | Any, exact range proposals included | Yes (**Approve episode** / **Re-approve episode** / **Withdraw**) |
+| Editor | Yes, with confidence and unsure words | Yes | **Cut** / **Mute** apply at once, one History step | Any visible pending edit | Any visible one, exact range proposals included | Yes (**Approve episode** / **Re-approve episode** / **Withdraw**) |
 | Commenter | Yes, with confidence and unsure words | Yes | **Suggest cut** / **Suggest mute** create a pending edit for review | Only its own suggestions (pending edits its share authored) | Refused | Yes (**Approve episode** / **Re-approve episode** / **Withdraw**) |
 | Viewer | Yes: text and timing only, so the Script follows playback and a tap seeks | No | Refused by the document-command gate | Refused | Refused | Read-only status (`403 share_capability_required` on write) |
 | A share with no role | No (no document access, so no transcript route answers) | No | Refused | Refused | Refused | Refused (`403 live_approval_unavailable`) |
@@ -654,8 +654,9 @@ records `EditDecision.author`, `share:` plus the share's opaque registry `id`
 token, so nothing in the author is derived from the token and a copied project
 leaks no share credential. The id belongs to one share, not its slug: revoking and
 recreating a link, or a coolname recycled after cooldown, gets a new id, and the
-old suggestions belong to no guest. Host and agent edits, and edits saved before
-authorship, have no author and belong to no guest. A Commenter retimes only
+old suggestions belong to no guest. Host edits, and edits saved before
+authorship, have no author and belong to no guest. An agent's edit carries `agent:<slug>` and
+is held for the host; a guest never receives agent-authored held rows. A Commenter retimes only
 edits whose author is its own share, and coalescing never merges pending edits
 with different authors (`transcript_cuts.coalesce_edits`). Every pending-edit row
 in the projection carries its `author`, the same row for every guest, and the guest
@@ -1179,6 +1180,82 @@ The first exact range release (#532) let only the host apply a range edit.
 The decision above replaced that for `edit` guests on 2026-10-06. Agents
 still propose, and export stays host-only
 ([daw-editing.md § Exact selected ranges](daw-editing.md#exact-selected-ranges)).
+
+### Decision: Host agent edits wait for the host
+
+<!-- decision
+id: D-host-agent-edits-wait-for-the-host
+status: accepted
+date: 2026-12-18
+decided-by: calebn
+evidence:
+- owner, #3125 item 4: the host can do everything; agent (MCP) edits are credited to the agent and wait for host approval by default; guests do only what their role allows
+enforced-by:
+- tests/test_actor_policy_matrix.py::test_the_agent_column_drives_real_submits
+- tests/test_actor_policy_matrix.py::test_every_agent_cell_is_covered_by_a_parametrized_case
+- tests/test_agent_flip.py::test_review_required_false_from_agent_still_pends
+- tests/test_agent_flip.py::test_agent_cannot_approve
+- tests/test_agent_flip.py::test_host_only_tools_refuse_an_agent
+- tests/test_agent_flip.py::test_a_host_storage_apply_still_changes_the_project
+- tests/test_agent_tool_writes_pinned.py::test_every_pinned_tool_is_registered_and_named_in_the_decision
+- tests/test_agent_tool_writes_pinned.py::test_no_unlisted_tool_writes_for_an_agent
+-->
+
+A host MCP agent's document commands never change the saved episode directly.
+Each command has one agent outcome in the policy table: held (a pending item
+credited `agent:<slug>`, answered `pending_host_approval`), proposed (a native
+pending item with the same credit), refused (`actor_not_permitted`), allowed
+(notes and proposals that change no audio), or allowed on the agent's own item
+only. An agent cannot approve, apply suggested actions, undo or restore, and
+asking for `review_required=false` or an audio-check override does not change
+that. The host approves in Studio or with `podcast edit approve`.
+
+Some MCP tools write without a document command. `resolve_triage_item_tool`,
+`track_add`, `track_set_media_tool`, `decide_grounded_copy_tool`, `kit_apply_tool`,
+`join_label_tool`, `storage_set_mode_tool` with `apply=true` (a dry run stays open) and the
+`channel.*` keys of `feed_set` and `feed_unset` are the host's to run, so an agent call is
+refused. That refused list (including show creation) covers MCP tools only until PR 10: the CLI
+writers that take `PODCAST_ACTOR=agent` (`podcast feed set show NewShow`,
+`podcast storage set-mode --apply`) still run until then. Some tools write only derived or ephemeral output that is not part of the saved
+episode, so they stay open to an agent: `pipeline_analyze_tool` with `apply=true` changes only
+the in-memory working set; `play_audio_tool`, `play_transcript_query_tool`,
+`play_compose_tool`, `play_ab_tool`, `play_pending_preview_tool`, `play_compare_tool` and
+`hear_session_suggestion_tool` (with `rerender=true`, or when no premix exists) write only the
+premix, the play cache and the render metadata that goes with them, as `render_preview` does;
+`play_compare_tool` and `render_preview` also refresh the derived per-word `audibility_status`
+in `transcripts/<track>.json`;
+`play_ab_wavs_tool` and `triage_review_queue_tool` with `include_audio=true` write only play-cache audio;
+`audition_context_tool` writes diagnostic images, and play-cache WAVs with `fresh` or
+`include_audio`; `ingest_suggest_alignment_tool` writes diagnostic images (under
+`diag_dir` when given); reading tools may fill the peak and waveform caches.
+The session tools `open_gui_tool`, `set_session_*`, `seek_session_*` and `stop_session_*` change
+only live session state. `precorrect_transcript_tool` is held for an agent only with `dry_run=false`: it submits the
+`PrecorrectTranscript` command. The default dry run writes
+`artifacts/transcript_precorrect_report.json` at once (derived). The tools below are not
+yet gated and stay open to an agent. PR 8 holds `debleed_tracks_tool`, `set_track_debleed_tool`,
+`speaker_gate_track_tool`, `speaker_attribute_tool`, `speaker_split_tool`,
+`speaker_move_lane_span_tool`, `set_transcript_vocabulary_tool`,
+`transcript_refine_done_tool`, `transcript_refine_waive_tool`, `align_done_tool`,
+`align_waive_tool`, `speaker_set_count_tool`, `speaker_enroll_tool`
+and `propose_grounded_copy_tool`. PR 9 decides jobs, publication, shares, the record
+room and storage sync: `pipeline_run`, `render_final`, `render_preview`, `export_audio_tool`,
+`bounce_audio_tool`, `export_transcript`, `cancel_export_tool`,
+`audio_diagnostics_tool`, `ingest_verify_alignment_tool`, `transcribe_track`,
+`ingest_import_folder_tool`, `episode_create`, `model_download`,
+`pipeline_set_config_tool`, `feed_write`, `export_social_clips_tool`,
+`kit_save_tool`, `segment_save_tool`, `create_review_share_tool`,
+`create_record_room_tool`, `revoke_record_room_tool`, `update_listen_link_tool`,
+`set_review_share_paused_tool`, `set_active_review_version_tool`,
+`publish_review_version_tool`, `clear_review_approval_tool`,
+`record_start_tool`, `record_pause_tool`, `record_resume_tool`,
+`record_stop_tool`, `record_room_tone_tool`, `record_pre_roll_tool`,
+`record_guests_see_notes_tool`, `record_target_tool`, `record_marker_tool`,
+`record_land_tool`, `record_discard_take_tool`, `record_assign_track_tool` and
+`storage_sync_tool`, an outward upload of the audio originals that writes only its
+ledger under `artifacts/`, so it is a job and not a document edit.
+The CLI acts as the host person unless `PODCAST_ACTOR` is set (PR 10). A named
+agent slug is asserted by the client, so one agent can withdraw another
+agent's pending items and never a host's or a guest's; this is accepted.
 
 ### Login policy
 

@@ -28,14 +28,12 @@
     "default_profile": "full",
     "profiles": {
       "edit": {
-        "description": "Dialogue and timeline editing: NL cuts, clip operations, pending edit approve/reject, audition preview, and undo/redo.",
+        "description": "Dialogue and timeline editing: NL cuts, clip operations, pending edit reject (an agent's own only), audition preview, and host-only undo/redo.",
         "host_tools": [
           "add_chapter_tool",
           "apply_ducking_tool",
           "apply_edit_plan_tool",
           "apply_edits",
-          "apply_suggested_actions_tool",
-          "approve_edits_tool",
           "audition_context_tool",
           "build_edit_context",
           "cut_text_match_tool",
@@ -170,8 +168,6 @@
           "add_comment_action_tool",
           "add_comment_reply_tool",
           "add_comment_tool",
-          "apply_suggested_actions_tool",
-          "approve_edits_tool",
           "audition_context_tool",
           "build_edit_context",
           "create_review_share_tool",
@@ -725,13 +721,10 @@
       ],
       "surfaces": {
         "cli": "podcast edit apply-suggested",
-        "mcp": [
-          "apply_suggested_actions_tool"
-        ],
         "skill": "podcast-tighten-dialogue"
       },
       "omit": {
-        "keyboard_reason": "host CLI/MCP only; Review applies a single Lower from its own row",
+        "keyboard_reason": "host CLI only; Review applies a single Lower from its own row",
         "guest": true
       },
       "tooltip": "Give a list of sounds each its own suggested action in one undo step",
@@ -3476,7 +3469,6 @@
           "join_qa_sweep_tool",
           "join_label_tool",
           "list_edit_decisions_tool",
-          "approve_edits_tool",
           "reject_edits_tool",
           "update_pending_edit_tool",
           "revert_applied_edit_tool",
@@ -3918,7 +3910,7 @@
     },
     {
       "id": "agent.storage",
-      "label": "Storage",
+      "label": "Storage (an agent's apply is refused; its dry run and sync act at once)",
       "effect": "project",
       "service": "storage_modes, storage_sync, storage_restore",
       "industry_standard_key": false,
@@ -4514,7 +4506,7 @@
         "cli": "podcast doc submit"
       },
       "omit": {
-        "keyboard_reason": "level in dB, set from the clip Inspector or the agent"
+        "keyboard_reason": "level in dB, set from the clip Inspector, or by the agent once the host approves"
       },
       "presence": {
         "cursor": "none",
@@ -4542,7 +4534,7 @@
         "cli": "podcast edit set-clip-auto-reduction"
       },
       "omit": {
-        "keyboard_reason": "per-clip toggle, set from the agent, CLI, or inspector"
+        "keyboard_reason": "per-clip toggle, set from the agent once the host approves, the CLI, or the inspector"
       },
       "presence": {
         "cursor": "none",
@@ -4594,7 +4586,7 @@
         "cli": "podcast episode set-join-fade-limit"
       },
       "omit": {
-        "keyboard_reason": "a project setting, set from the Settings sheet or the agent"
+        "keyboard_reason": "a project setting, set from the Settings sheet, or by the agent once the host approves"
       },
       "presence": {
         "cursor": "none",

@@ -29,6 +29,8 @@ from podcast_mcp.project.store import (
 from podcast_mcp.services.document_sync import SYSTEM_MUTATION, DocumentCommand, DocumentSyncService
 from podcast_mcp.util.coded_error import CodedValueError
 
+pytestmark = pytest.mark.usefixtures("mcp_acts_as_host")
+
 EPISODE_TOOLS_PATH = Path(__file__).resolve().parents[1] / "src/podcast_mcp/mcp/tools/episode.py"
 
 
@@ -161,7 +163,7 @@ def test_track_set_volume_nonfinite_and_bounds_raise_coded_out_of_range(
 
 @pytest.mark.asyncio
 async def test_track_add_and_set_media_mcp_tools_use_dispatcher_without_legacy_mcp(
-    seeded_project: str, sample_wav: Path
+    seeded_project: str, sample_wav: Path, mcp_acts_as_host: None
 ) -> None:
     async with Client(mcp_server.mcp) as client:
         added = await client.call_tool(

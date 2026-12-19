@@ -27,6 +27,8 @@ from podcast_mcp.services.document_sync import DocumentSyncService
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.proxy_paths import RELAYED_REQUEST_HEADER
 
+pytestmark = pytest.mark.usefixtures("mcp_acts_as_host")
+
 runner = CliRunner()
 CODE = "X-Sharecut-Error-Code"
 

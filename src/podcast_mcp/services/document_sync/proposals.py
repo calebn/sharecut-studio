@@ -29,16 +29,17 @@ from podcast_mcp.services.document_sync.commands import (
 from podcast_mcp.services.document_sync.edit_handler_results import HeldEditSummary
 from podcast_mcp.services.document_sync.expected_file import check_expected_file
 from podcast_mcp.services.document_sync.payloads import validate_payload
-from podcast_mcp.services.document_sync.policy import Gate, agent_reads_its_own_column
-from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
+from podcast_mcp.services.document_sync.policy import Gate
+from podcast_mcp.util.coded_error import CodedPermissionError
 
 if TYPE_CHECKING:
-    from podcast_mcp.services.document_sync import service_results as sr
     from podcast_mcp.services.document_sync.service import DocumentSyncService
 
 log = logging.getLogger(__name__)
 
-DECIDING_COMMANDS = frozenset({"ApproveEdits", "RejectEdits"})
+GUEST_DECIDING_COMMANDS = frozenset(
+    {"ApproveEdits", "RejectEdits", "ApplySuggestedActions", "UpdatePendingEdit"}
+)
 
 
 def hold_rewrite(command: DocumentCommand, gate: Gate) -> tuple[DocumentCommand, Gate]:
@@ -68,14 +69,40 @@ def audit_outcome(result: Mapping[str, Any]) -> Literal["applied", "unchanged", 
     return "applied"
 
 
-def leave_held_commands_to_the_host(command: DocumentCommand, project: EpisodeProject) -> None:
-    if command.type not in DECIDING_COMMANDS:
-        return
-    held = {e.id for e in project.edit_decisions if e.command_proposal is not None}
-    if held.intersection(map(str, command.payload.get("ids") or [])):
+def is_agent_item(item: EditDecision) -> bool:
+    return item.command_proposal is not None or agent_slug_of(item.author) is not None
+
+
+def _named_ids(payload: Mapping[str, Any]) -> set[str]:
+    ids = payload.get("ids")
+    overrides = payload.get("overrides")
+    named = {str(i) for i in ids} if isinstance(ids, list) else set()
+    named |= {str(i) for i in overrides} if isinstance(overrides, Mapping) else set()
+    return named | ({str(payload["id"])} if payload.get("id") is not None else set())
+
+
+def leave_agent_items_to_the_host(
+    command: DocumentCommand, project: EpisodeProject
+) -> Mapping[str, Any]:
+    if command.type not in GUEST_DECIDING_COMMANDS:
+        return command.payload
+    agent_items = [e for e in project.edit_decisions if is_agent_item(e)]
+    if {e.id for e in agent_items} & _named_ids(command.payload):
         raise CodedPermissionError(
             "the host decides edits an agent proposed", code="host_decides_agent_proposals"
         )
+    if (
+        command.type == "ApplySuggestedActions"
+        and agent_items
+        and command.payload.get("ids") is None
+        and command.payload.get("revise") is not True
+    ):
+        skipped = {e.id for e in agent_items}
+        return {
+            **command.payload,
+            "ids": [e.id for e in project.edit_decisions if e.id not in skipped],
+        }
+    return command.payload
 
 
 def approves_commands(
@@ -111,15 +138,6 @@ class _Report:
 def _result_of(reply: Any) -> Mapping[str, Any]:
     result = ((reply.get("command") or {}).get("payload") or {}).get("result")
     return result if isinstance(result, dict) else {}
-
-
-def hold_for_test(
-    svc: DocumentSyncService, command: DocumentCommand, actor: HostAgent
-) -> sr.DocumentSubmitResult:
-    if verdict("host_agent", command.type) is not Verdict.HOLD:
-        raise CodedValueError(f"{command.type} is not held for the host", code="command_not_held")
-    with agent_reads_its_own_column():
-        return svc.submit(command, actor=actor)
 
 
 def approve_held(

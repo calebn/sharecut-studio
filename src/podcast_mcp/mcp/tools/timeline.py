@@ -650,8 +650,8 @@ def delete_clips_tool(
     ``mode="ripple"`` closes the clips' spans on every dialogue track, so speakers stay
     in sync. A ripple that would cut speech outside the deleted clips (another track's,
     or an unselected clip's on the same track) changes nothing and returns
-    ``needs_confirmation``; repeat with ``override_audio_checks=true`` to apply it
-    anyway (recorded). Submits ``DeleteClip`` on the document plane; undoable.
+    ``needs_confirmation``; the host decides whether to apply it anyway.
+    Submits ``DeleteClip`` on the document plane; undoable.
     For a time range across tracks use ``ripple_delete_tool``.
     """
     payload: dict[str, Any] = {
@@ -713,7 +713,7 @@ def paste_segment_tool(
     replaces ``[insert_at, insert_at + duration)`` on the pasted dialogue, music or
     sound-effect tracks. The same clipboard can be pasted again. A clipboard naming an
     ineligible track, unknown source or impossible range is rejected with a ``paste_*``
-    code. Submits ``PasteSegment`` on the document plane; undoable.
+    code. Submits ``PasteSegment`` on the document plane; an agent's paste is held for the host.
     """
     return to_json(submit_paste_segment(project_path, insert_at, clipboard, mode=EditMode(mode)))
 

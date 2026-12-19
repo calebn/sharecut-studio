@@ -170,7 +170,7 @@ def precorrect_report_tool(project_path: str, command_id: str) -> str:
 
 
 def transcript_refine_status_tool(project_path: str) -> str:
-    """Report the transcript-refine gate status (blocking approve_edits while open)."""
+    """Report the transcript-refine gate status (while open it blocks focus, tighten and NL edits)."""
     ws = ProjectWorkspace.open(project_path)
     return to_json(TranscriptRefineService(ws).status())
 

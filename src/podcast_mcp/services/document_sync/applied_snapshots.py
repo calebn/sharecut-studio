@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.document_sync.projection_delta import diff_projection
 from podcast_mcp.services.document_sync.projection_types import ViewProjection
 from podcast_mcp.services.document_sync.service_results import (
@@ -43,15 +44,20 @@ def build_applied_snapshots(
     server_seq: int,
     need_guest_snapshot: bool,
     delta_fn: Callable[..., DocumentDeltaSnapshot | DocumentResyncSnapshot],
+    project: EpisodeProject,
 ) -> AppliedSnapshots:
     """Build host delta and, when needed, sanitized guest delta and frozen comment snapshot."""
     guest_before: dict[str, Any] | None = None
     guest_after: dict[str, Any] | None = None
     if need_guest_snapshot:
-        from podcast_mcp.services.collaboration import sanitize_guest_document_event
+        from podcast_mcp.services.collaboration import sanitize_guest_document_event, unlink_edits
 
-        guest_before = sanitize_guest_document_event({"snapshot": before})["snapshot"]
-        guest_after = sanitize_guest_document_event({"snapshot": api_snap})["snapshot"]
+        guest_before = sanitize_guest_document_event({"snapshot": unlink_edits(project, before)})[
+            "snapshot"
+        ]
+        guest_after = sanitize_guest_document_event({"snapshot": unlink_edits(project, api_snap)})[
+            "snapshot"
+        ]
     guest_snapshot: DocumentDeltaSnapshot | DocumentResyncSnapshot | None = None
     frozen_snapshot: dict[str, Any] | None = None
     try:
@@ -116,7 +122,31 @@ def _delta_snapshot(
     return cast(DocumentDeltaSnapshot, {**envelope, "delta": delta})
 
 
-_GUEST_ONLY_KEYS = frozenset({"_guest_snapshot", "_frozen_snapshot", "_history_owners"})
+_GUEST_ONLY_KEYS = frozenset(
+    {"_guest_snapshot", "_frozen_snapshot", "_history_owners", "_hidden_edit_ids"}
+)
+
+
+def published_applied(
+    event: Mapping[str, Any],
+    *,
+    project: EpisodeProject,
+    history_owners: Any,
+    guest_snapshot: Mapping[str, Any] | None,
+    frozen_snapshot: Mapping[str, Any] | None,
+) -> Mapping[str, Any]:
+    from podcast_mcp.services.collaboration import hidden_edit_ids
+
+    published: dict[str, Any] = {
+        **event,
+        "_history_owners": history_owners,
+        "_hidden_edit_ids": hidden_edit_ids(project),
+    }
+    if guest_snapshot is not None:
+        published["_guest_snapshot"] = guest_snapshot
+    if frozen_snapshot is not None:
+        published["_frozen_snapshot"] = frozen_snapshot
+    return published
 
 
 def host_document_event(event: Mapping[str, Any]) -> Mapping[str, Any]:

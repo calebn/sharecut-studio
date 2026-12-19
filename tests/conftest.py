@@ -24,7 +24,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from actors import HOST_AGENT, HOST_PERSON
+from actors import HOST_PERSON
 from podcast_mcp.config.defaults import repo_root
 from podcast_mcp.config.runtime import forget_non_enrolling_relays
 from podcast_mcp.engines import timeline_render
@@ -197,7 +197,25 @@ def _private_windows_test_directory(tmp_path: Path) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _ambient_host_agent() -> Iterator[None]:
+def _ambient_host_person() -> Iterator[None]:
+    with acting_as(HOST_PERSON):
+        yield
+
+
+@pytest.fixture
+def mcp_acts_as_host(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    from actors import HOST_AGENT
+    from podcast_mcp.mcp import actor_boundary
+    from podcast_mcp.models.actor import HostAgent
+    from podcast_mcp.services.document_sync import policy
+
+    real = policy.actor_class
+
+    def as_host(actor):
+        return "host_person" if isinstance(actor, HostAgent) else real(actor)
+
+    monkeypatch.setattr(policy, "actor_class", as_host)
+    monkeypatch.setattr(actor_boundary, "actor_class", as_host)
     with acting_as(HOST_AGENT):
         yield
 

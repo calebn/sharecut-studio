@@ -30,7 +30,7 @@ Transcript hub: **podcast-transcript-workflow** — [docs/transcript-workflow.md
 14. focus_from_transcript (no-op unless `focus.auto_apply: true`)
 15. analyze_fillers_pauses (no-op unless `tighten.enabled: true`)
 16. tighten_from_transcript (no-op unless `tighten.enabled: true`)
-17. apply_sound_actions (`tighten.apply_non_speech`, **on by default**, independent of `tighten.enabled`) — applies each non-speech sound's suggested action (a laugh with another speaker over it is lowered, an unclear sound is left, a cut is ripple across every dialogue track) in one undo step; the summary names what it applied and how many cuts went over another speaker. Filler, pause, repetition and restart proposals are not touched. When tighten analysis did not run, the step finds those sounds itself without the Whisper word probe (#1608). Undo `after apply_sound_actions` to revert it; set `tighten.apply_non_speech: false` to leave the sounds pending.
+17. apply_sound_actions (`tighten.apply_non_speech`, **on by default**, independent of `tighten.enabled`) — applies each non-speech sound's suggested action (a laugh with another speaker over it is lowered, an unclear sound is left, a cut is ripple across every dialogue track) in one undo step; the summary names what it applied and how many cuts went over another speaker. Filler, pause, repetition and restart proposals are not touched. When tighten analysis did not run, the step finds those sounds itself without the Whisper word probe (#1608). The host undoes `after apply_sound_actions` to revert it; set `tighten.apply_non_speech: false` to leave the sounds pending.
 18. clean_audio — default HPF unless a fresh dialogue chain has positive clean-source evidence
 19. compress_tracks — default compressor with the same fresh-chain bypass; explicit FX/custom settings and uncertain sources retain normal processing. See [automatic cleanup bypass](../../../docs/audio-engineering.md#automatic-cleanup-bypass).
 20. balance_tracks
@@ -43,7 +43,7 @@ Transcript hub: **podcast-transcript-workflow** — [docs/transcript-workflow.md
 **Alignment:** After ASR, `align_tracks` places whole-file dialogue clips on one session clock (see **podcast-align-audio**). Unattended runs keep the scorer result and waive `require_align_accept` when `align.accept.mode` is `waive_unattended`. Agents clear the gate with listen + `podcast align done`.
 
 Human review for focus cuts: after `analyze_focus_cuts`, use `list_edit_decisions_tool` /
-`approve_edits_tool` (see **podcast-focus-episode**), then resume `--from analyze_fillers_pauses`.
+host approval in Studio Review (see **podcast-focus-episode**), then resume `--from analyze_fillers_pauses`.
 
 Resume notes: `--from reconcile_transcript` starts at **pass 1**. For pass 2 only, use `--from assemble_timeline`.
 
@@ -109,7 +109,7 @@ until replacing it is confirmed.
    `My_Episode_Part_1_2.wav`)
 2. Tweak `edit_decisions` or `automation_envelopes` in project JSON; change a
    track's level with `track_set_volume_tool` and mute it with
-   `track_set_mute_tool` (saved mix, undoable; only re-mixes on refresh)
+   `track_set_mute_tool` (saved mix, undoable; only re-mixes on refresh; a host agent's call is held for host approval, so re-run only after the host approves)
 3. Re-run from the affected step
 
 ## MCP

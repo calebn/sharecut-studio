@@ -6,11 +6,11 @@ import json
 
 import pytest
 
-from actors import CLI_PERSON, HOST_AGENT, guest_actor
+from actors import CLI_PERSON, guest_actor
+from host_review import approve_edits_tool
 from pause_policy_public_helpers import workspace
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
-from podcast_mcp.mcp.tools.edits import approve_edits_tool
 from podcast_mcp.mcp.tools.timeline import ripple_delete_text_tool
 from podcast_mcp.models import TranscriptWord, load_project, save_project
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
@@ -43,11 +43,11 @@ def test_host_mcp_approve_all_reports_held_then_override_applies_and_records(tmp
     assert _override_record(ws.path) == {
         "kind": "owner_override",
         "actor": "mcp:host",
-        "surface": "agent",
+        "surface": "viewer",
     }
 
 
-def test_host_mcp_ripple_delete_text_override_records_the_agent_surface(episode):
+def test_host_mcp_ripple_delete_text_override_records_the_host_surface(episode):
     project = load_project(episode)
     host = next(t for t in project.transcripts if t.track_id == "host")
     host.words.append(TranscriptWord(text="um", start=10.0, end=11.0))
@@ -62,7 +62,7 @@ def test_host_mcp_ripple_delete_text_override_records_the_agent_surface(episode)
     assert _override_record(episode) == {
         "kind": "owner_override",
         "actor": "mcp:host",
-        "surface": "agent",
+        "surface": "viewer",
     }
 
 
@@ -88,7 +88,7 @@ def test_host_mcp_held_edit_is_listed_with_its_finding_and_the_override(tmp_path
     assert ws.project.model_dump(mode="json") == before
 
 
-@pytest.mark.parametrize("role", ["guest", "agent", "cli"])
+@pytest.mark.parametrize("role", ["guest", "cli"])
 def test_document_command_override_works_for_every_role_and_records_actor(
     tmp_path, monkeypatch, role
 ):
@@ -97,7 +97,6 @@ def test_document_command_override_works_for_every_role_and_records_actor(
     svc = DocumentSyncService.open(ws.path)
     actor = {
         "guest": guest_actor(capabilities_for_role("editor"), "share:abc"),
-        "agent": HOST_AGENT,
         "cli": CLI_PERSON,
     }[role]
 

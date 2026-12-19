@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from podcast_mcp.models import EditMode
-from podcast_mcp.models.actor import Intent, current_host_actor
+from podcast_mcp.models.actor import HostAgent, Intent, current_host_actor
 from podcast_mcp.models.history import HISTORY_ROOT_ID
 from podcast_mcp.project.history import StaleHistoryError
 from podcast_mcp.services.app import ProjectWorkspace
@@ -23,6 +23,7 @@ from podcast_mcp.services.document_sync.commands import (
 )
 from podcast_mcp.services.document_sync.errors import DocumentConflictError
 from podcast_mcp.services.document_sync.handlers.history import UNGUARDED_HISTORY_MOVES
+from podcast_mcp.services.document_sync.held import raise_if_held
 from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.services.document_sync.service import DocumentSyncService
 from podcast_mcp.util.coded_error import CodedKeyError, CodedValueError
@@ -75,7 +76,7 @@ def submit_host_document_command(
         if not command_id:
             raise CodedValueError("command_id must be nonempty", code="command_id_empty")
         cmd.command_id = command_id
-    return cast(
+    reply = cast(
         dict[str, Any],
         svc.submit(
             cmd,
@@ -85,6 +86,20 @@ def submit_host_document_command(
             include_snapshot=include_snapshot,
         ),
     )
+    result = host_command_result(reply)
+    if (
+        isinstance(actor, HostAgent)
+        and result.get("status") == "held"
+        and result["decision_id"]
+        not in {e.id for e in ProjectWorkspace.open(project_path).project.edit_decisions}
+    ):
+        raise CodedValueError(
+            "The host already decided this request (approved, rejected or undone). "
+            "Check list_edit_decisions_tool or history before sending it again.",
+            code="proposal_already_decided",
+        )
+    raise_if_held(actor, result)
+    return reply
 
 
 def host_command_result(reply: Mapping[str, Any]) -> Mapping[str, Any]:

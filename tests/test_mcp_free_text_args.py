@@ -25,6 +25,8 @@ from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.mcp.args import FreeTextFuncMetadata, install_free_text_args, is_free_text
 from podcast_mcp.models import Transcript, TranscriptWord, load_project, save_project
 
+pytestmark = pytest.mark.usefixtures("mcp_acts_as_host")
+
 # Strings an agent may legitimately write that are also valid JSON.
 JSON_LOOKING_TEXT = ("null", "[1]", '{"a": 1}', "123", "true", "[laughter]")
 
@@ -86,7 +88,7 @@ def _seed_word(path: str, text: str) -> None:
 
 
 @pytest.mark.asyncio
-async def test_client_expected_text_null_is_checked(tmp_path, sample_wav) -> None:
+async def test_client_expected_text_null_is_checked(tmp_path, sample_wav, mcp_acts_as_host) -> None:
     """``expected_text="null"`` is a guard against the text "null", not an omitted guard."""
     path = mcp_server.episode_create(str(tmp_path / "ws"))
     mcp_server.track_add(path, "host", str(sample_wav), role="dialogue")

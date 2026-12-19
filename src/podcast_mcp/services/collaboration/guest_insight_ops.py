@@ -24,6 +24,7 @@ from podcast_mcp.edits.edit_reasons import guest_edit_reason
 from podcast_mcp.engines.clips_ops import JOIN_GAP_TOLERANCE_SEC
 from podcast_mcp.models import AppliedEditRecord
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration import guest_scope
 from podcast_mcp.services.collaboration.guest_project_ops import guest_only_keys
 from podcast_mcp.services.collaboration.guest_results import (
     GuestDeliverStatusView,
@@ -281,7 +282,7 @@ def guest_edit_impact_view(
     report = (
         _frozen_edit_impact_report(snap["view"])
         if snap is not None
-        else edit_impact_report(ws.project)
+        else edit_impact_report(guest_scope.guest_visible_project(ws.project))
     )
     mask = WITHHELD if markdown else None
     rows = report["segments"]

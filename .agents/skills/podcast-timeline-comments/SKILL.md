@@ -12,7 +12,7 @@ description: >-
 
 Comments live in `review.comments[]` on the episode project. Times are **timeline seconds** (session/deliverable clock), like chapters — not source-media time.
 
-Prefer **MCP tools** when operating as an agent. CLI mirrors the same `CommentService` mutations (all undoable via `history_undo`).
+Prefer **MCP tools** when operating as an agent. CLI mirrors the same `CommentService` mutations (all undoable by the host in Studio or the CLI).
 
 ## MCP tools (first-class)
 
@@ -28,7 +28,7 @@ Prefer **MCP tools** when operating as an agent. CLI mirrors the same `CommentSe
 | `resolve_comment_tool` | Resolve or reopen (`resolved=false`); pass `by` |
 | `delete_comment_tool` | Remove (undoable) |
 
-Identity: always set `author` / `by` to a stable string (`"agent"`, human name, or email). No auth yet — these fields are the audit trail.
+Identity: always set `author` / `by` to a stable string (`"agent"`, human name, or email). No auth yet — these fields are the audit trail. A host agent's comments and replies are credited `agent:<slug>` whatever `author` it passes, and a named agent may update or delete only its own; resolving or checking off an action is held for the host (`pending_host_approval`).
 
 One **Ask thread per pending decision**: pass `edit_decision_id` on the first `add_comment_tool`. Later notes use `add_comment_reply_tool` — a second root with the same id is rejected. Approve/Reject does not auto-resolve. In Sharecut Studio the pending inspector shows that thread (selecting the comment while the cut is still pending opens Pending, not the generic comment inspector).
 
@@ -63,7 +63,7 @@ When the user asks to “work the comments”, “clear review feedback”, or s
    - Host notes about **transitions / “clean up the handoff” / “need a beat”** → follow **podcast-inaudible-cuts** § Narrative handoffs (`suggest_handoff_cut_tool` → mid-silence ripple with `use_inaudible_opt=false`). Do **not** word→word ripple with default absorb.
 4. `set_comment_action_done_tool(..., by="agent")` for each finished TODO
 5. `resolve_comment_tool(..., by="agent")` when the whole note is addressed
-6. If something was wrong: `history_undo` (comment mutations are history-safe)
+6. If something was wrong: the host undoes it in Studio or the CLI; an agent deletes or edits its own comment
 
 ### Leave feedback as an agent
 
@@ -72,6 +72,8 @@ When the user asks you to note something for later (or for a human):
 1. Prefer anchoring with `search_transcript_tool` → use match **`timeline_start` / `timeline_end`**
 2. `add_comment_tool(project_path, body=…, author="agent", timeline_start=…, timeline_end=…, track_ids=["host"], action_texts=["Cut this"])`
 3. Confirm in the DAW Comments tab / markers after project reload
+
+A comment changes no audio, so an agent's comment is saved at once; any edit an agent makes from a comment's action waits for host approval.
 
 ### Comments from Align tracks
 

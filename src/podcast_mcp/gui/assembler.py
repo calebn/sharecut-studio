@@ -256,7 +256,7 @@ def _assemble_project_view_fields(
         "effects_by_track": effects_by_track,
         "envelopes": [e.model_dump() for e in project.mix.automation_envelopes],
         "social_clips": social_clips_for_view(project),
-        "comments": comments_for_view(project),
+        "comments": _comments(project, is_host),
         "render_status": render_status,
         "edit_impact": impact,
         "history": history_payload,
@@ -265,6 +265,14 @@ def _assemble_project_view_fields(
         "deliver_empty": deliver_empty,
     }
     return fields, track_views
+
+
+def _comments(project: Any, is_host: bool) -> list[dict[str, Any]]:
+    if is_host:
+        return comments_for_view(project)
+    from podcast_mcp.services.collaboration import unlink_edits
+
+    return unlink_edits(project, {"comments": comments_for_view(project)})["comments"]
 
 
 def build_project_view(
@@ -317,7 +325,7 @@ def dump_project_projection(
     if proj is ViewProjection.TRACKS:
         return {"tracks": [t.model_dump() for t in build_track_views(ws)]}
     if proj is ViewProjection.COMMENTS:
-        return {"comments": comments_for_view(ws.project)}
+        return {"comments": _comments(ws.project, audience == "host")}
     if proj is ViewProjection.CLIPS:
         edit = EditService(ws)
         return _freshness_patch(

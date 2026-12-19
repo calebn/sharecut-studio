@@ -33,7 +33,7 @@ Precorrect `--apply` resets status to **pending**. After that, a done or waived 
 
 | Apply path | Undo steps |
 |------------|------------|
-| `apply_transcript_cleanup_tool` | **1 per batch** (preferred) |
+| `apply_transcript_cleanup_tool` | **1 per batch** (preferred); an agent's transcript edits return `pending_host_approval` and apply when the host approves in Studio Review |
 | `verify_transcript_tool` | 1 per batch (words only) |
 | `correct_transcript_phrase_tool` | 1 per phrase |
 | `correct_transcript_tool` | 1 per word (avoid many) |
@@ -47,12 +47,12 @@ Never call `correct_word` / `correct_phrase` outside `ProjectWorkspace.mutate`.
 | Tool | Use |
 |------|-----|
 | `transcript_refine_brief_tool` | Start here — glossary, deferred/garble counts, low-confidence and `suspect_hallucination` counts (with a sample to review / suppress), combined path |
-| `triage_review_queue_tool` / `resolve_triage_item_tool` | Single-call ranked bundle combining `deferred_queue`, `low_confidence` / suspect words, and pending edit holds with surrounding cross-track audible + suppressed bleed captions, acoustic `floor_margin_db`, and optional bounded `AudioContent` clips; record auditable word/edit pre-resolutions via `resolve_triage_item_tool` |
+| `triage_review_queue_tool` / `resolve_triage_item_tool` (resolving is host only; an agent is refused) | Single-call ranked bundle combining `deferred_queue`, `low_confidence` / suspect words, and pending edit holds with surrounding cross-track audible + suppressed bleed captions, acoustic `floor_margin_db`, and optional bounded `AudioContent` clips; `resolve_triage_item_tool` records word/edit pre-resolutions and is host only (an agent reads the queue and proposes) |
 | `low_confidence_words_tool` | Work queue (`threshold` is any float; the default is the one unsure line, config `analysis.unsure_word_confidence`, 0.7 as shipped, which is also the brief's count; suppressed words are not listed) |
 | `search_transcript_tool` | Find garbled patterns before fixing |
 | `apply_transcript_cleanup_tool` | Batch words + phrases (one undo step) |
 | `play_audio_tool` / `play_transcript_query_tool` | Audition before proposing |
-| `history_undo` | Revert last batch |
+| host undo (Studio or CLI) | Revert last batch; an agent cannot call `history_undo` |
 | `transcript_refine_done_tool` | Clear the hard gate |
 
 Bleed triage belongs in **reconcile**, not here. Do not reopen ownership of suppressed bleed words.
@@ -100,7 +100,7 @@ For bleed-overlap homophones or both tracks garble differently, hand off to [pod
 ## Apply, verify, clear gate
 
 1. One `apply_transcript_cleanup_tool` per track per approved batch
-2. `search_transcript_tool` for old garbled strings — zero hits
+2. Once the host approves the held corrections, `search_transcript_tool` for old garbled strings — zero hits
 3. Spot-check `transcripts/combined.json`
 4. **`transcript_refine_done_tool`** (or CLI `refine-done`) with a short notes summary
 

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
+import host_review
 from podcast_mcp.cli.main import app
 from podcast_mcp.edits.tighten_hits import (
     is_harsh_tighten_hit,
@@ -166,7 +167,7 @@ def test_studio_view_sends_the_review_kind_and_raw_sound_kind(tmp_path, sample_w
 def test_apply_suggested_actions_tool_applies_every_listed_sound(tmp_path, sample_wav) -> None:
     path = mcp_server.episode_create(str(tmp_path / "ws"))
     _seed(path, sample_wav)
-    out = json.loads(mcp_server.apply_suggested_actions_tool(path, ["safe", "nl"]))
+    out = json.loads(host_review.apply_suggested_actions_tool(path, ["safe", "nl"]))
     assert out["applied"] == {"cut": 1}
     assert out["held"] == []
     assert _pending(path) == ["join", "nl", "review", "risky"]
@@ -175,7 +176,7 @@ def test_apply_suggested_actions_tool_applies_every_listed_sound(tmp_path, sampl
 def test_approve_edits_tool_needs_ids(tmp_path) -> None:
     path = mcp_server.episode_create(str(tmp_path / "ws"))
     with pytest.raises(CodedValueError, match="pass ids or all_pending=true"):
-        mcp_server.approve_edits_tool(path)
+        host_review.approve_edits_tool(path)
 
 
 def test_cli_apply_suggested_is_one_undo_step(tmp_path, ten_second_silence_wav) -> None:

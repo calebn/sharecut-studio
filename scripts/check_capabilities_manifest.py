@@ -315,8 +315,8 @@ def presence_errors(cap: dict[str, Any]) -> list[str]:
 def mcp_surface_errors(cap: dict[str, Any]) -> list[str]:
     """Host MCP names only, each listed once per row.
 
-    One tool may serve several capabilities (approve_edits_tool applies one tighten
-    hit or all eligible ones), so a name may repeat across rows.
+    One tool may serve several capabilities (cut_time_range_tool serves several cut
+    rows), so a name may repeat across rows.
     """
     cid = cap.get("id", "<unknown>")
     names = _as_list((cap.get("surfaces") or {}).get("mcp"))
@@ -553,6 +553,8 @@ def _mcp_profile_errors(data: dict[str, Any], live_mcp: set[str]) -> list[str]:
             continue
         expected_host = sorted(spec.host_tools) if spec.host_tools is not None else None
         expected_remote = sorted(spec.remote_tools) if spec.remote_tools is not None else None
+        if entry.get("description") != spec.description:
+            errors.append(f"mcp_profiles.{name}.description out of sync with util/mcp_profiles.py")
         if entry.get("host_tools") != expected_host:
             errors.append(f"mcp_profiles.{name}.host_tools out of sync with util/mcp_profiles.py")
         if entry.get("remote_tools") != expected_remote:
@@ -573,6 +575,25 @@ def _mcp_profile_errors(data: dict[str, Any], live_mcp: set[str]) -> list[str]:
                 errors.append(
                     f"mcp_profiles.{name} remote count {len(spec.remote_tools)} > {MCP_PROFILE_TOOL_CAP}"
                 )
+    errors.extend(_mcp_setup_table_errors())
+    return errors
+
+
+def _mcp_setup_table_errors() -> list[str]:
+    from podcast_mcp.util.mcp_profiles import MCP_PROFILES
+
+    text = (ROOT / "docs" / "mcp-setup.md").read_text(encoding="utf-8")
+    rows = {
+        m[1]: (int(m[2]), int(m[3]))
+        for m in re.finditer(r"^\| `(\w+)` \| (\d+) \| (\d+) \|", text, re.M)
+    }
+    errors: list[str] = []
+    for name, spec in MCP_PROFILES.items():
+        if spec.host_tools is None or spec.remote_tools is None:
+            continue
+        live = (len(spec.host_tools), len(spec.remote_tools))
+        if rows.get(name) != live:
+            errors.append(f"docs/mcp-setup.md profile row {name}={rows.get(name)} != live {live}")
     return errors
 
 

@@ -9,8 +9,8 @@ description: >-
 
 ## Tools
 
-- `add_chapter_tool(project_path, at_time, title, end=None, url=None, review_required=True)` — `at_time` is **timeline seconds** (position on the mastered export), not source-media time. By default (`review_required=True`), submits `ProposeChapter` to queue a pending proposal for `approve_edits_tool` or Studio Review; pass `review_required=False` to apply `AddChapter` directly (CLI `podcast edit add-chapter` applies directly by default, or queues with `--propose`).
-- `update_chapter_tool(project_path, title, at_time=None, new_title=None, new_time=None)` — rename or retime one chapter (timeline seconds), found by title and by `at_time` when titles repeat; one history step, undo with `history_undo`. CLI: `podcast edit update-chapter --title T [--at-time S] [--new-title N] [--new-time S]`. Refuses `chapter_not_found` and `chapter_ambiguous` (two chapters share the title at different times and no `at_time` was given; the message lists their times). Exact duplicate rows (same title and time) update the first.
+- `add_chapter_tool(project_path, at_time, title, end=None, url=None)` — `at_time` is **timeline seconds** (position on the mastered export), not source-media time. It always submits `ProposeChapter`, a pending proposal credited to the agent that the host approves in Studio Review (CLI `podcast edit add-chapter` applies directly as the host person, or queues with `--propose`).
+- `update_chapter_tool(project_path, title, at_time=None, new_title=None, new_time=None)` — rename or retime one chapter (timeline seconds), found by title and by `at_time` when titles repeat; one history step, which the host undoes in Studio or the CLI (an agent's change is held for the host). CLI: `podcast edit update-chapter --title T [--at-time S] [--new-title N] [--new-time S]`. Refuses `chapter_not_found` and `chapter_ambiguous` (two chapters share the title at different times and no `at_time` was given; the message lists their times). Exact duplicate rows (same title and time) update the first.
 - `remove_chapter_tool(project_path, title)` — remove by title (all markers with that title)
 - `list_chapters_tool`
 - Sharecut Studio / guest document command `DeleteChapter` matches `(time, title)` when two chapters share a title
@@ -31,7 +31,7 @@ Cuts and replace keep the rule too: when a cut or a session replace squeezes two
 ## NL workflow
 
 1. `search_transcript_tool("interview starts")` → use match **`timeline_start`** (the mapped deliverable clock), not `start` (source clock). If `timeline_start` is `null`, that span was cut — pick another anchor.
-2. `add_chapter_tool(project_path, at_time=timeline_start, title="Interview")` (then `approve_edits_tool` if `review_required=True`, or pass `review_required=False` when explicit direct application was requested)
+2. `add_chapter_tool(project_path, at_time=timeline_start, title="Interview")` (a pending proposal; tell the host to approve it in Studio Review)
 3. `render_final` or full pipeline to refresh export
 
 Using `start` (source seconds) here would place chapters at the wrong point on the edited audio whenever cuts precede the anchor.

@@ -271,7 +271,7 @@ class ApproveEditsPayload(BaseModel):
             "(`analysis.unsure_word_confidence`) is not applied. It stays pending and is "
             "reported in `held` with reason `unsure_word`; every other edit applies as one "
             "history step. The server checks the saved words at approval time, not a list the "
-            "client sends. The CLI and MCP approve-all send it; approving one cut by name does not. "
+            "client sends. The CLI approve-all sends it; approving one cut by name does not. "
             "The Studio Review Queue's Cut all sends it. A guest's multi-edit approve always behaves "
             "as if it were true."
         ),

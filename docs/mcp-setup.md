@@ -341,11 +341,13 @@ sets all stay under **40 tools** (`contracts/capabilities.manifest.json` →
 
 | Profile | Host tools | Remote tools | Focus |
 | ------- | ---------- | ------------ | ----- |
-| `edit` | 39 | 21 | Dialogue & timeline editing, NL cuts, pending review approve/reject, preview audio, undo/redo |
+| `edit` | 37 | 24 | Dialogue & timeline editing, NL cuts, pending edit reject (an agent's own only), preview audio, host-only undo/redo |
 | `transcript` | 40 | 19 | ASR transcription, reconcile, precorrect, refine, speaker attribution, transcript exports |
-| `review` | 39 | 17 | Review shares & versions, timeline comments/actions, audition play, Studio session sync |
+| `review` | 38 | 20 | Review shares & versions, timeline comments/actions, audition play, Studio session sync |
 | `pipeline` | 39 | 21 | Pipeline config/analyze/run, ingest/align, cleanup/FX, debleed, room tone, render/export |
 | `full` *(default)* | All | All allowed | Unfiltered server tool list |
+
+A host MCP agent's edits are credited to the agent and wait for the host to approve them in the Review Queue; some tools are refused for an agent, and the derived-output tools stay open to it (both lists are in the decision "Host agent edits wait for the host" in [share tokens](share-tokens.md)). The tools the decision "Host agent edits wait for the host" in [share tokens](share-tokens.md) lists as PR 8 and PR 9 still act at once for an agent until those PRs land.
 
 - **Local stdio:** pass `--profile <name>` or set `PODCAST_MCP_PROFILE=<name>`:
 

@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from actors import HOST_AGENT, HOST_PERSON, guest_actor
+from actors import HOST_AGENT, HOST_PERSON, NAMED_AGENT, guest_actor
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.cut_application import approve_edits
 from podcast_mcp.edits.decision_updates import update_pending_edit
@@ -29,6 +29,7 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
+from podcast_mcp.models.actor import acting_as
 from podcast_mcp.models.episode import ExactRangeTarget, RangeInterval, TrackRole
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
@@ -740,21 +741,22 @@ def test_a_host_route_that_proposes_structural_edits_still_decides_exact_ranges(
 
 
 def test_supported_agent_cannot_approve_exact_proposal(minimal_project):
-    from podcast_mcp.mcp.tools.edits import approve_edits_tool
     from podcast_mcp.services.document_sync import submit_host_document_command
 
     ws = ProjectWorkspace.open(minimal_project)
     fixture(ws.project)
     save_project(ws.project)
-    result = submit_host_document_command(
-        str(minimal_project), "EditSelectedRange", command(target(ws.project)).payload
-    )
-    proposal = load_project(minimal_project).edit_decisions[0]
-    assert result["ok"]
-    with pytest.raises(PermissionError):
-        submit_host_document_command(str(minimal_project), "ApproveEdits", {"ids": [proposal.id]})
-    with pytest.raises(PermissionError):
-        approve_edits_tool(str(minimal_project), [proposal.id])
+    with acting_as(NAMED_AGENT):
+        result = submit_host_document_command(
+            str(minimal_project), "EditSelectedRange", command(target(ws.project)).payload
+        )
+        proposal = load_project(minimal_project).edit_decisions[0]
+        assert result["ok"]
+        assert proposal.author == "agent:test"
+        for deciding in ("ApproveEdits", "ApplySuggestedActions"):
+            with pytest.raises(PermissionError) as raised:
+                submit_host_document_command(str(minimal_project), deciding, {"ids": [proposal.id]})
+            assert raised.value.code == "actor_not_permitted"
     assert len(load_project(minimal_project).edit_decisions) == 1
 
 
@@ -856,11 +858,15 @@ def test_propose_range_cut_tool_assesses_edges_and_human_approval_overrides(mini
     ]
     save_project(ws.project)
     before = deepcopy(ws.project.clips)
-    out = json.loads(propose_range_cut_tool(str(minimal_project), 1.2, 1.4, "agent-cut-1", ["a"]))
+    with acting_as(NAMED_AGENT):
+        out = json.loads(
+            propose_range_cut_tool(str(minimal_project), 1.2, 1.4, "agent-cut-1", ["a"])
+        )
     assert (out["action_ids"], out["proposed"]) == (["agent-cut-1"], True)
     saved = load_project(minimal_project)
     assert saved.clips == before
     (proposal,) = saved.edit_decisions
+    assert proposal.author == "agent:test"
     assert proposal.exact_range is not None
     assert proposal.exact_range.track_ids == ["a"]
     assert proposal.review_required

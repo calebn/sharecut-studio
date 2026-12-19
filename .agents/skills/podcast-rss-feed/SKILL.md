@@ -23,17 +23,17 @@ The listing is computed on every read from the project, `export/` and the episod
 | `feed_write(project_path)` | `podcast feed write -p P` | Write `<name>.feed.xml` next to the exported audio. Refused while a blocker stands; a second call writes nothing |
 | | `podcast feed fields` | Every key, how it is edited and which feed tags it feeds |
 
-Each episode edit is one undo step: `history_undo` reverses it. Show values (`channel.*`) are saved in the show file and are not part of the episode's history.
+Each episode edit is one undo step the host can reverse in Studio or the CLI; an agent's `feed_set` of an `item.*` key is held for the host, and of `show` is held only when it links an existing show (creating a show is the host's). Show values (`channel.*`) are saved in the show file, are not part of the episode's history, and `feed_set` and `feed_unset` refuse them for an agent.
 
 ## Set up the show
 
-Do this once per podcast, and only with the person's words for each value. Never invent a title, description, owner email or hosting address.
+Do this once per podcast, and only with the person's words for each value. Never invent a title, description, owner email or hosting address. An agent cannot set `channel.*` rows: the host sets them in Studio or with `podcast feed set`, and the agent proposes `item.*` and links an existing `show` only.
 
-1. `feed_read(project_path, "show")`. `kind: none` means no show yet: ask the person for the show's name, then `feed_set(project_path, "show", name)`. It creates the show and links the episode; the link undoes with history, not the independent show creation. `kind: choose` lists the shows on this machine: ask which, then `feed_set(project_path, "show", id)`. `kind: ready` needs nothing.
-2. Fill the rows the findings name, one `feed_set` each: `channel.description`, `channel.link`, `channel.category`, `channel.explicit`, `channel.author`, `channel.owner.name`, `channel.owner.email`, `channel.image` (an https address or a `.jpg` / `.png` path on this machine).
-3. Ask where files will be hosted and set `channel.mediaUrl` to the address with `{file}` where the file name goes, for example `https://cdn.example.com/show/{file}`.
+1. `feed_read(project_path, "show")`. `kind: none` means no show yet: an agent cannot create one (a new name is refused with `actor_not_permitted`): ask the host to run `podcast feed set show NAME` or create it in Studio, then link it with `feed_set(project_path, "show", id)`; the link undoes with history. `kind: choose` lists the shows on this machine: ask which, then `feed_set(project_path, "show", id)`. `kind: ready` needs nothing.
+2. Tell the host which rows the findings name, for the host to set, one each: `channel.description`, `channel.link`, `channel.category`, `channel.explicit`, `channel.author`, `channel.owner.name`, `channel.owner.email`, `channel.image` (an https address or a `.jpg` / `.png` path on this machine).
+3. Ask where files will be hosted and have the host set `channel.mediaUrl` to the address with `{file}` where the file name goes, for example `https://cdn.example.com/show/{file}`.
    Use a public address and keep credentials with the hosting service. If the listing reports credentials in a saved address, replace or clear the named field before writing the feed.
-4. Name the hosts the way they appear as speakers: `feed_set(project_path, "channel.person[Ana Reyes].role", "host")`, then `.href` or `.img` if the person gives them. A speaker who is not on the list is a guest.
+4. Name the hosts the way they appear as speakers: the host runs `podcast feed set -p P "channel.person[Ana Reyes].role" host`, then `.href` or `.img` if the person gives them. A speaker who is not on the list is a guest.
 5. Optional rows (`channel.funding`, `channel.license`, `channel.locked`, `channel.medium`, `item.funding` and the rest of `podcast feed fields`) are set only when the person asks for them.
 
 Episode numbers are automatic: the first `feed_write` of an episode takes the show's next number. Set `item.season` or `channel.season` only when the person gives one.
@@ -50,10 +50,10 @@ The intro is the one value only a person or agent can supply. It leads the show 
 
 1. `feed_read(project_path)` and look at `item.intro`. If it is pending, read the chapters (`sections.chapters`), the people (`sections.credits`) and, when the transcript is the only source, `get_transcript` or `search_transcript_tool` for what the episode covers.
 2. Write one or two plain sentences about this episode. No HTML, no markdown, no timestamps, no host or show name unless it matters to the topic. Keep it under about 300 characters.
-3. `feed_set(project_path, "item.intro", text)`. It is marked as an agent pin so the person can see who wrote it and change it.
+3. `feed_set(project_path, "item.intro", text)`. It waits for the host's approval in the Review Queue, then shows as an agent pin so the person can see who wrote it and change it.
 4. `feed_read(project_path, "notes_html")` to show the person the notes it produced. Tell them they can edit the intro or `feed_unset` it.
 
-Do not set `item.notes` to write an intro: that pins the entire notes text and stops the chapters and credits updating. Use it only when the person asks for hand-written notes. For timestamped, transcript-grounded show-note bullets and explicit `"link in the notes"` callouts, use `podcast-show-notes` (`propose_grounded_copy_tool` / `decide_grounded_copy_tool`): accepted bullets feed automatic show notes without overwriting pinned `item.intro` or `item.notes`.
+Do not set `item.notes` to write an intro: that pins the entire notes text and stops the chapters and credits updating. Use it only when the person asks for hand-written notes. For timestamped, transcript-grounded show-note bullets and explicit `"link in the notes"` callouts, use `podcast-show-notes` (`propose_grounded_copy_tool` / `decide_grounded_copy_tool`; not guest tools, an agent may propose and its decide call is refused): accepted bullets feed automatic show notes without overwriting pinned `item.intro` or `item.notes`.
 
 ## Read what is missing
 

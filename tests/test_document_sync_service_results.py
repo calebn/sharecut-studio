@@ -11,7 +11,7 @@ from pydantic import TypeAdapter
 
 import test_service_result_types as guard
 from actors import HOST_PERSON
-from podcast_mcp.models import EpisodeProject, SavedDocumentCommand, save_project
+from podcast_mcp.models import EpisodeProject, ProjectMeta, SavedDocumentCommand, save_project
 from podcast_mcp.models.history import StepOwners
 from podcast_mcp.services import document_sync as doc_facade
 from podcast_mcp.services.document import HistoryService
@@ -176,6 +176,8 @@ def test_typeddict_required_and_optional_keys() -> None:
             "review_result",
             "split_outcome",
             "guest_step",
+            "outcome",
+            "proposal_ids",
         }
     )
 
@@ -502,6 +504,7 @@ def test_extracted_snapshot_and_reply_builders_host_and_guest() -> None:
         "ts_ns": 123,
     }
     retry_snap: DocumentSnapshot = {"server_seq": 5, "resync": True}
+    project = EpisodeProject(meta=ProjectMeta(name="retry", workspace_dir="."))
     owners_called = 0
 
     def _owners() -> StepOwners:
@@ -510,7 +513,7 @@ def test_extracted_snapshot_and_reply_builders_host_and_guest() -> None:
         return StepOwners("host", None)
 
     host_retry = reply_mod.build_retry_reply(
-        existing_row, retry_snap, audience="host", history_owners_fn=_owners
+        existing_row, retry_snap, project, _owners, audience="host"
     )
     _strict_validate(DocumentRetryReply, host_retry)
     assert owners_called == 0
@@ -518,7 +521,7 @@ def test_extracted_snapshot_and_reply_builders_host_and_guest() -> None:
     assert host_retry["review_result"] == {"count": 1, "held": [], "approved_ids": ["e1"]}
 
     guest_retry = reply_mod.build_retry_reply(
-        existing_row, retry_snap, audience="guest", history_owners_fn=_owners
+        existing_row, retry_snap, project, _owners, audience="guest"
     )
     _strict_validate(GuestDocumentSubmitReply, guest_retry)
     assert owners_called == 1

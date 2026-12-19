@@ -406,7 +406,7 @@ def test_cli_approve_one_id_cuts_the_unsure_word(tmp_path):
 def test_mcp_approve_all_pending_holds_unsure_cuts_without_the_override_hint(tmp_path):
     import json
 
-    from podcast_mcp.mcp.tools.edits import approve_edits_tool
+    from host_review import approve_edits_tool
 
     ws = _open(tmp_path)
     out = json.loads(approve_edits_tool(str(ws.path), all_pending=True))
@@ -418,11 +418,9 @@ def test_mcp_approve_all_pending_holds_unsure_cuts_without_the_override_hint(tmp
 
 
 def test_the_tool_descriptions_cite_the_config_key_not_a_number():
-    from podcast_mcp.mcp.tools.edits import approve_edits_tool
     from podcast_mcp.mcp.tools.transcript import low_confidence_words_tool
 
     assert "analysis.unsure_word_confidence" in (low_confidence_words_tool.__doc__ or "")
-    assert "analysis.unsure_word_confidence" in (approve_edits_tool.__doc__ or "")
 
 
 # --- review fixes: guest word text, single-cut bulk ---------------------------------------
@@ -466,7 +464,7 @@ def test_cli_all_with_one_pending_unsure_cut_holds_it(tmp_path):
 def test_mcp_all_pending_with_one_pending_unsure_cut_holds_it(tmp_path):
     import json
 
-    from podcast_mcp.mcp.tools.edits import approve_edits_tool
+    from host_review import approve_edits_tool
 
     ws = _open(tmp_path, cuts=[_cut("only", 3.0, 3.2, review_required=True)])
     out = json.loads(approve_edits_tool(str(ws.path), all_pending=True))

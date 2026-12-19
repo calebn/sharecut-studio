@@ -39,6 +39,8 @@ from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.util.coded_error import CodedValueError
 from podcast_mcp.util.project_state import render_lock_held
 
+pytestmark = pytest.mark.usefixtures("mcp_acts_as_host")
+
 HISTORY_TOOLS_PATH = Path(__file__).resolve().parents[1] / "src/podcast_mcp/mcp/tools/history.py"
 
 

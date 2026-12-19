@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import host_review
 from podcast_mcp.config.defaults import load_defaults
 from podcast_mcp.edits.cut_application import apply_auto_edits, approve_edits
 from podcast_mcp.edits.source_removals import ScopeChangedAtApproval
@@ -193,7 +194,6 @@ def test_applying_auto_edits_leaves_a_cut_a_peer_speaks_through_pending(tmp_path
 def test_the_approve_tool_refuses_a_held_cut_and_leaves_the_project_as_it_was(
     tmp_path: Path,
 ) -> None:
-    from podcast_mcp.mcp import server as mcp_server
     from podcast_mcp.models import load_project, save_project
 
     project = _project(tmp_path, burst=(25.2, 25.8))
@@ -201,7 +201,7 @@ def test_the_approve_tool_refuses_a_held_cut_and_leaves_the_project_as_it_was(
     path = tmp_path / "episode.sharecut"
     save_project(project, path)
 
-    reply = json.loads(mcp_server.approve_edits_tool(str(path), ["b"]))
+    reply = json.loads(host_review.approve_edits_tool(str(path), ["b"]))
 
     assert reply["approved_count"] == 0
     assert [row["id"] for row in reply["held"]] == ["b"]
@@ -259,14 +259,13 @@ def _original_trims_project(tmp_path: Path) -> EpisodeProject:
 def test_original_auto_trims_keep_the_intervening_guest_without_replaying_source(
     tmp_path: Path,
 ) -> None:
-    from podcast_mcp.mcp import server as mcp_server
     from podcast_mcp.models import load_project, save_project
 
     project = _original_trims_project(tmp_path)
     path = tmp_path / "episode.sharecut"
     save_project(project, path)
 
-    result = json.loads(mcp_server.apply_suggested_actions_tool(str(path)))
+    result = json.loads(host_review.apply_suggested_actions_tool(str(path)))
 
     assert "needs_confirmation" not in result
     assert result["applied_count"] == 2

@@ -472,7 +472,7 @@ Known limits: a combined recording whose level control drifts by 5 dB or more, o
 
 | Finding | Actions |
 | --- | --- |
-| `combined_call_recording` | **Replace with solo file** (`track_set_media_tool`), or **Extract automatically using** the peer (`debleed_tracks_tool`; de-bleed already takes a combined copy about 30 dB down outside crosstalk, and some of the peer's voice can remain where both talk at once) |
+| `combined_call_recording` | **Replace with solo file** (`track_set_media_tool`, host only), or **Extract automatically using** the peer (`debleed_tracks_tool`; de-bleed already takes a combined copy about 30 dB down outside crosstalk, and some of the peer's voice can remain where both talk at once) |
 | `duplicate` | **Replace with solo files**, or **Mute** one copy (`track_set_mute_tool`) |
 
 Each finding carries a timeline preview of its track (`engines/topology_preview.py`): the ten seconds holding the most of whichever voice talks less, given at least 2 s of each, the earliest of equal spots, started in a pause up to 1 s earlier when one keeps nearly as much (within 0.5 s). The peer's speaker talks where the clean peer track sits 12 dB over its room (shifted by the reported lag) and the track does not lead it by 9 dB or more, each against its own voice (so the owner echoing into the clean mic does not count), and the track's own speaker where the track does while the peer is quiet (100 ms margin each side); runs under 100 ms do not count. When no ten seconds hold both, two five-second clips stand in, one per voice (`peer`, then `own`), each left out with under 1 s of its voice. Two clips on one span (a recording under about 5 s) become one. A duplicate's preview is the ten seconds with the most talking. With fewer than two dialogue tracks nothing is decoded.
@@ -680,7 +680,7 @@ What you hear: after a split, the reply plays on the neighbour's lane, not the r
 What to do:
 
 - Listen to each lane at hand-overs after `--apply`, as the [speaker attribution skill](../.agents/skills/podcast-speaker-attribution/SKILL.md) says, and use `--dry-run` first to read `low_confidence_sec`.
-- To try more enrollment, undo the split (`history_undo`), then rerun `podcast speaker split --enroll NAME=START:END` (repeatable per speaker), dry-run first. Give several clean spans, each at least a few seconds of only that speaker. This may not move the reply: #1204's tests with whole declared spans still chose the wrong speaker.
+- To try more enrollment, have the host undo the split (an agent cannot run `history_undo`), then rerun `podcast speaker split --enroll NAME=START:END` (repeatable per speaker), dry-run first. Give several clean spans, each at least a few seconds of only that speaker. This may not move the reply: #1204's tests with whole declared spans still chose the wrong speaker.
 - If a reply stays on the wrong lane, select that span on the wrong lane and use **Move to {speaker}** in range actions (CLI `podcast speaker move-lane-span`, MCP `speaker_move_lane_span_tool`) to mute it there and reopen the sibling lane. One undo step. Range mute alone only silences the wrong lane; it does not reopen the right one.
 
 Reopen #1204 on a user report, or when a method for short utterances passes the actual-run gate named in the block.

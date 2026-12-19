@@ -26,7 +26,8 @@ from podcast_mcp.edits.range_target import RangeChangedError
 from podcast_mcp.edits.transcript_correct import TranscriptTextChangedError
 from podcast_mcp.edits.transcript_timing import TranscriptTimingChangedError
 from podcast_mcp.models import EpisodeProject, SavedDocumentCommand
-from podcast_mcp.models.actor import Guest, HostAgent, Intent, SubmitActor, acting_as
+from podcast_mcp.models.actor import Guest, Intent, SubmitActor, acting_as
+from podcast_mcp.models.agent_policy import Verdict
 from podcast_mcp.models.history import StepOwners
 from podcast_mcp.project.history import StaleHistoryError
 from podcast_mcp.project.precorrect_report import precorrect_report_reference
@@ -42,6 +43,7 @@ from podcast_mcp.services.document_sync import service_results as sr
 from podcast_mcp.services.document_sync.actor import (
     audit_kind,
 )
+from podcast_mcp.services.document_sync.agent_forms import shape_agent_payload
 from podcast_mcp.services.document_sync.applied_snapshots import (
     _delta_snapshot as _delta_snapshot,
 )
@@ -51,6 +53,7 @@ from podcast_mcp.services.document_sync.applied_snapshots import (
 from podcast_mcp.services.document_sync.applied_snapshots import (
     build_applied_snapshots,
     has_guest_listeners,
+    published_applied,
 )
 from podcast_mcp.services.document_sync.applied_snapshots import (
     host_document_event as host_document_event,
@@ -72,6 +75,7 @@ from podcast_mcp.services.document_sync.handlers.comments import (
     guest_comment_repeat,
     guest_repeat_reply,
 )
+from podcast_mcp.services.document_sync.own_items import authorize_own_targets
 from podcast_mcp.services.document_sync.policy import Gate, open_gate
 from podcast_mcp.services.document_sync.projection_types import (
     ViewProjection,
@@ -626,14 +630,13 @@ class DocumentSyncService:
             "snapshot": api_snap,
             "server_seq": row["server_seq"] if server_seq is None else server_seq,
         }
-        published: dict[str, Any] = {
-            **event,
-            "_history_owners": history_owners or self._history_owners(),
-        }
-        if guest_snapshot is not None:
-            published["_guest_snapshot"] = guest_snapshot
-        if frozen_snapshot is not None:
-            published["_frozen_snapshot"] = frozen_snapshot
+        published = published_applied(
+            event,
+            project=self.project,
+            history_owners=history_owners or self._history_owners(),
+            guest_snapshot=guest_snapshot,
+            frozen_snapshot=frozen_snapshot,
+        )
         get_hub().publish(self._project_key, published)
         return event
 
@@ -641,9 +644,13 @@ class DocumentSyncService:
         """A guest's document snapshot and, read under the same lock, who owns the next Undo
         and Redo (``_history_owners``, which ``sanitize_guest_document_event`` turns into the
         viewer's two flags)."""
+        from podcast_mcp.services.collaboration import unlink_edits
+
         with self._project_ownership():
             return {
-                "snapshot": self.document_snapshot(projection=projection),
+                "snapshot": unlink_edits(
+                    self.project, self.document_snapshot(projection=projection)
+                ),
                 "_history_owners": self._history_owners(),
             }
 
@@ -744,9 +751,6 @@ class DocumentSyncService:
                 raise failure from exc
             raise
 
-    def hold_for_test(self, command: DocumentCommand, actor: HostAgent) -> sr.DocumentSubmitResult:
-        return proposals.hold_for_test(self, command, actor)
-
     def submit_system(
         self,
         label: str,
@@ -834,6 +838,7 @@ class DocumentSyncService:
                     server_seq=row["server_seq"],
                     need_guest_snapshot=need_guest_snapshot,
                     delta_fn=_delta_snapshot,
+                    project=self.project,
                 )
                 api_snap = built.api_snap
                 guest_snapshot = built.guest_snapshot
@@ -878,7 +883,9 @@ class DocumentSyncService:
 
             authorize_document_payload(actor.capabilities, command.type, command.payload)
             command.payload = dict(stamp_guest_payload(command.type, command.payload))
-            proposals.leave_held_commands_to_the_host(command, self.ws.project)
+            command.payload = dict(
+                proposals.leave_agent_items_to_the_host(command, self.ws.project)
+            )
         if held.type in _APPLIES_CUTS and wait_for_room_tone:
             from podcast_mcp.engines.room_tone import APPROVE_POOL_WAIT_SEC, await_room_tone_pools
 
@@ -940,10 +947,7 @@ class DocumentSyncService:
                 if need_snapshot and file_before is not None and "resync" not in retry_snap:
                     retry_snap["file_before"] = file_before
                 return build_retry_reply(
-                    existing,
-                    retry_snap,
-                    audience=audience,
-                    history_owners_fn=self._history_owners,
+                    existing, retry_snap, self.project, self._history_owners, audience=audience
                 )
             guest_repeat = guest_comment_repeat(self.ws.project, command, trusted_context)
             if guest_repeat is not None:
@@ -1096,13 +1100,11 @@ class DocumentSyncService:
         from podcast_mcp.services.document_sync.policy import (
             AGENT_CREDITED_COMMANDS,
             AUTHORED_COMMANDS,
-            authorize_own,
             may_decide_exact_range,
             must_skip_unsure,
             must_skip_unsure_suggested,
             range_mode,
             range_reason,
-            refuse_unchecked_own,
             structural_mode,
         )
 
@@ -1122,15 +1124,13 @@ class DocumentSyncService:
 
             validated = dict(validate_payload(command.type, command.payload))
             command = replace(command, payload=validated)
-        refuse_unchecked_own(gate, command.type)
-        if command.type == "UpdatePendingEdit":
-            edit_id = command.payload.get("id")
-            target = next((e for e in self.ws.project.edit_decisions if e.id == edit_id), None)
-            if target is not None:
-                authorize_own(gate, target.author)
+        authorize_own_targets(gate, command.type, command.payload, self.ws.project)
         payload = dict(command.payload)
+        shape_agent_payload(gate, command.type, payload)
         if command.type in {"ApproveEdits", "RejectEdits"}:
-            payload["_allow_exact"] = may_decide_exact_range(gate)
+            payload["_allow_exact"] = may_decide_exact_range(gate) or (
+                gate.row == "host_agent" and gate.verdict is Verdict.ALLOW_OWN
+            )
         if command.type == "ApproveEdits":
             payload["skip_unsure"] = must_skip_unsure(
                 gate, payload.get("ids"), payload.get("skip_unsure") is True

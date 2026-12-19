@@ -18,7 +18,6 @@ from filelock import Timeout
 from typing_extensions import TypedDict
 
 from podcast_mcp.config.runtime import ready_relay_config
-from podcast_mcp.edits.comments import comments_for_view
 from podcast_mcp.edits.edit_reasons import guest_edit_reason
 from podcast_mcp.edits.pending_preview import DEFAULT_PAD_SEC, PendingPreviewSpan
 from podcast_mcp.engines.play_audit import premix_path
@@ -27,9 +26,9 @@ from podcast_mcp.models.episode import EpisodeProject, ExactRangeTarget
 from podcast_mcp.models.history import HISTORY_ROOT_ID, StepOwners
 from podcast_mcp.project.io import EPISODE_PROJECT_FILENAME, adopt_retired_entry_file, open_project
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.collaboration import guest_scope, preview_urls, share_pending
 from podcast_mcp.services.collaboration import listen_link as _ll
 from podcast_mcp.services.collaboration import share_pause as _sp
-from podcast_mcp.services.collaboration import share_pending
 from podcast_mcp.services.collaboration import share_results as _sr
 from podcast_mcp.services.collaboration.frozen_view import (
     LIVE_COMMENTS,
@@ -1622,7 +1621,7 @@ def sanitize_guest_project_view(
             if isinstance(row, dict)
             else row
             for row in out["pending_edits"]
-            if not (isinstance(row, dict) and row.get("type") == "command")
+            if not guest_scope.hidden_from_guests(row)
         ]
     if "render_status" in out:
         out["render_status"] = _sanitize_guest_render_status(out.get("render_status"))
@@ -1660,7 +1659,10 @@ def sanitize_guest_document_event(
     ``share:<id>``) on a frame that is not a resync, it becomes that viewer's ``can_undo``
     and ``can_redo`` in ``snapshot.history``.
     """
-    out = dict(event)
+    known = event.get("_hidden_edit_ids")
+    hidden = frozenset(known) if isinstance(known, (set, frozenset, list, tuple)) else frozenset()
+    out = dict(guest_scope.unlink_hidden_in_event(event, hidden))
+    out.pop("_hidden_edit_ids", None)
     owners = out.pop("_history_owners", None)
     out.pop("_frozen_snapshot", None)
     guest_snapshot = out.pop("_guest_snapshot", None)
@@ -1668,7 +1670,7 @@ def sanitize_guest_document_event(
         out["snapshot"] = guest_snapshot
     cmd = out.get("command")
     if isinstance(cmd, dict):
-        out["command"] = {"type": cmd.get("type")}
+        out["command"] = {"type": guest_scope.guest_event_type(cmd)}
     snap = out.get("snapshot")
     if isinstance(snap, dict):
         snap = dict(snap)
@@ -1891,7 +1893,7 @@ def share_project_view(token: str) -> _sr.ShareProjectView:
         "frozen_review_view": frozen is not None,
         "link_follows_latest": not pinned,
         "newer_version": newer,
-        "comments": comments_for_view(project),
+        "comments": guest_scope.guest_comments_for_view(project),
         "tracks": [],
         "capabilities": caps,
     }
@@ -1928,7 +1930,7 @@ def _frozen_project_view(
         return dumped, owners
     with operation(project_ref(ws.project)), document_submit_lock(ws.project):
         ws.reload()
-        dumped["comments"] = comments_for_view(ws.project)
+        dumped["comments"] = guest_scope.guest_comments_for_view(ws.project)
         if projection in LIVE_HISTORY:
             status = HistoryService(ws).status()
             dumped["history"] = {
@@ -2215,11 +2217,15 @@ def share_daw_audio_path(
     )
 
 
-def _require_pending_preview_caps(token: str) -> tuple[Mapping[str, Any], ProjectWorkspace]:
+def _require_pending_preview_caps(
+    token: str, edit_id: str | None = None
+) -> tuple[Mapping[str, Any], ProjectWorkspace]:
     row, ws = require_share_cap(token, CAP_PLAY)
     if not has_capability(row.get("capabilities"), CAP_VIEW):
         raise CodedPermissionError("share does not allow view", code="share_capability_required")
     _sp.refuse_frozen_or_paused(row, ws, "Previewing live audio")
+    if edit_id is not None:
+        guest_scope.refuse_unseen_edit(ws.project, edit_id)
     return row, ws
 
 
@@ -2230,30 +2236,10 @@ def _normalize_pending_preview_mode(mode: str | None) -> str:
     return kind
 
 
-def _pending_preview_audio_url(token: str, edit_id: str, mode: str, pad_sec: float) -> str:
-    from urllib.parse import urlencode
-
-    qs = urlencode({"edit_id": edit_id, "mode": mode, "pad_sec": str(pad_sec)})
-    return f"/api/review/{token}/daw/pending-preview?{qs}"
-
-
-def _pending_preview_image_url(
-    token: str, edit_id: str, mode: str, kind: str, pad_sec: float
-) -> str:
-    from urllib.parse import urlencode
-
-    qs = urlencode({"edit_id": edit_id, "mode": mode, "kind": kind, "pad_sec": str(pad_sec)})
-    return f"/api/review/{token}/daw/pending-preview-image?{qs}"
-
-
-def _pending_preview_png_path(wav: Path, kind: str) -> Path:
-    return wav.with_name(f"{wav.stem}_{kind}.png")
-
-
 def _render_pending_preview_png(wav: Path, kind: str) -> Path:
     from podcast_mcp.engines.ffmpeg import FFmpegEngine
 
-    png = _pending_preview_png_path(wav, kind)
+    png = preview_urls.png_path(wav, kind)
     if png.is_file():
         return png
     eng = FFmpegEngine()
@@ -2279,7 +2265,7 @@ def share_pending_preview_wav_cached(
     from podcast_mcp.services.document import PlayService
 
     kind = _normalize_pending_preview_mode(mode)
-    _, ws = _require_pending_preview_caps(token)
+    _, ws = _require_pending_preview_caps(token, edit_id)
     require_room_tone_pools(ws.project, wait_sec=0.0)
     return PlayService(ws).pending_preview_cached_wav(edit_id, mode=kind, pad_sec=pad_sec)
 
@@ -2299,7 +2285,7 @@ def share_pending_preview_wav(
     from podcast_mcp.services.document import PlayService
 
     kind = _normalize_pending_preview_mode(mode)
-    _, ws = _require_pending_preview_caps(token)
+    _, ws = _require_pending_preview_caps(token, edit_id)
     premix = premix_path(ws.project)
     if not premix.is_file():
         raise CodedFileNotFoundError("premix.wav not found", code="no_mix")
@@ -2325,7 +2311,7 @@ def share_pending_preview_span(
     from podcast_mcp.services.document import PlayService
 
     kind = _normalize_pending_preview_mode(mode)
-    _, ws = _require_pending_preview_caps(token)
+    _, ws = _require_pending_preview_caps(token, edit_id)
     return PlayService(ws).pending_preview_span(edit_id, wav, mode=kind, pad_sec=pad_sec)
 
 
@@ -2343,7 +2329,7 @@ def share_pending_preview_image_cached(
     wav = share_pending_preview_wav_cached(token, edit_id=edit_id, mode=mode, pad_sec=pad_sec)
     if wav is None:
         return None
-    png = _pending_preview_png_path(wav, image_kind)
+    png = preview_urls.png_path(wav, image_kind)
     return png if png.is_file() else None
 
 
@@ -2375,7 +2361,7 @@ def share_pending_preview_info(
     from podcast_mcp.edits.pending_preview import resolve_pending_preview
 
     kind = _normalize_pending_preview_mode(mode)
-    _, ws = _require_pending_preview_caps(token)
+    _, ws = _require_pending_preview_caps(token, edit_id)
     with operation(project_ref(ws.project)):
         window = resolve_pending_preview(ws.project, edit_id, pad_sec=pad_sec)
         wav = share_pending_preview_wav(token, edit_id=edit_id, mode=kind, pad_sec=pad_sec)
@@ -2383,7 +2369,7 @@ def share_pending_preview_info(
             token, edit_id=edit_id, mode=kind, pad_sec=pad_sec, wav=wav
         )
         out: _sr.SharePendingPreviewInfo = {
-            "audio_path": _pending_preview_audio_url(token, edit_id, kind, pad_sec),
+            "audio_path": preview_urls.audio_url(token, edit_id, kind, pad_sec),
             "edit_id": edit_id,
             "mode": kind,
             "pad_sec": pad_sec,
@@ -2406,8 +2392,8 @@ def share_pending_preview_info(
             share_pending_preview_image(
                 token, edit_id=edit_id, mode=kind, kind="spec", pad_sec=pad_sec
             )
-            out["wave_path"] = _pending_preview_image_url(token, edit_id, kind, "wave", pad_sec)
-            out["spec_path"] = _pending_preview_image_url(token, edit_id, kind, "spec", pad_sec)
+            out["wave_path"] = preview_urls.image_url(token, edit_id, kind, "wave", pad_sec)
+            out["spec_path"] = preview_urls.image_url(token, edit_id, kind, "spec", pad_sec)
         return out
 
 
@@ -2533,7 +2519,7 @@ def share_audition_context_info(
     _, ws = _require_pending_preview_caps(token)
     with operation(project_ref(ws.project)):
         ctx = build_audition_context(
-            ws.project,
+            guest_scope.guest_visible_project(ws.project),
             start,
             end,
             detail="summary",

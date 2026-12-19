@@ -82,6 +82,7 @@ def test_discovery_tool_lists_types_and_returns_one_schema() -> None:
     assert one["payload_schema"]["required"] == ["time", "title"]
 
 
+@pytest.mark.usefixtures("mcp_acts_as_host")
 def test_submit_journals_one_typed_row_and_one_history_step(project: str) -> None:
     before = _history(project)
     seq_before = len(_journal(project))

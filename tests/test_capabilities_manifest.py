@@ -141,8 +141,8 @@ def test_mcp_name_repeated_within_a_row_is_an_error() -> None:
 def test_manifest_gives_the_suggested_actions_tool_a_row() -> None:
     data = json.loads((ROOT / "contracts" / "capabilities.manifest.json").read_text())
     rows = {c["id"]: c["surfaces"].get("mcp") for c in data["capabilities"]}
-    assert "apply_suggested_actions_tool" in rows["daw.review.applySuggestedActions"]
-    assert "approve_edits_tool" in rows["agent.edits"]
+    assert not rows["daw.review.applySuggestedActions"]
+    assert "approve_edits_tool" not in rows["agent.edits"]
 
 
 def test_agent_reason_beside_an_agent_surface_is_an_error() -> None:
@@ -448,6 +448,22 @@ def test_manifest_mcp_profiles_match_runtime_and_stay_under_cap() -> None:
     data = json.loads((ROOT / "contracts" / "capabilities.manifest.json").read_text())
     errors = mod._mcp_profile_errors(data, mod._mcp_tools())
     assert errors == []
+
+
+def test_mcp_setup_profile_table_counts_must_match_the_live_profiles(
+    tmp_path: Path, monkeypatch
+) -> None:
+    mod = load_script("check_capabilities_manifest")
+    assert mod._mcp_setup_table_errors() == []
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    text = (ROOT / "docs" / "mcp-setup.md").read_text()
+    (docs / "mcp-setup.md").write_text(
+        text.replace("| `review` | 38 | 20 |", "| `review` | 39 | 17 |")
+    )
+    monkeypatch.setattr(mod, "ROOT", tmp_path)
+    (error,) = mod._mcp_setup_table_errors()
+    assert "review=(39, 17) != live (38, 20)" in error
 
 
 def _render_block(data: dict) -> str:

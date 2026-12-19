@@ -1,0 +1,115 @@
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from podcast_mcp.edits.comments import comments_for_view
+from podcast_mcp.models import EpisodeProject
+from podcast_mcp.models.actor import agent_slug_of
+from podcast_mcp.util.coded_error import CodedKeyError
+
+HELD_COMMAND_ROW = "command"
+HOST_ONLY_EVENT_TYPE = "ExternalMutate"
+_AGENT_EVENT_TYPES = frozenset({"ProposeCommand"})
+
+
+def hidden_from_guests(row: object) -> bool:
+    if not isinstance(row, Mapping):
+        return False
+    return row.get("type") == HELD_COMMAND_ROW or agent_slug_of(row.get("author")) is not None
+
+
+def hidden_edit_ids(project: EpisodeProject) -> frozenset[str]:
+    return frozenset(
+        e.id for e in project.edit_decisions if hidden_from_guests(e.model_dump(mode="json"))
+    )
+
+
+def unlink_hidden_edits(comments: Any, hidden: frozenset[str]) -> Any:
+    if not hidden or not isinstance(comments, list):
+        return comments
+    return [
+        {**c, "edit_decision_id": None}
+        if isinstance(c, Mapping) and c.get("edit_decision_id") in hidden
+        else c
+        for c in comments
+    ]
+
+
+def guest_comments_for_view(project: EpisodeProject) -> list[dict[str, Any]]:
+    return unlink_hidden_edits(comments_for_view(project), hidden_edit_ids(project))
+
+
+def unlink_hidden_edits_in_snapshot(snapshot: Mapping[str, Any], hidden: frozenset[str]) -> Any:
+    out = dict(snapshot)
+    if "comments" in out:
+        out["comments"] = unlink_hidden_edits(out["comments"], hidden)
+    for key in ("project", "patch"):
+        if isinstance(out.get(key), Mapping) and "comments" in out[key]:
+            out[key] = {**out[key], "comments": unlink_hidden_edits(out[key]["comments"], hidden)}
+    return out
+
+
+def unlink_edits(project: EpisodeProject, snapshot: Mapping[str, Any]) -> Any:
+    return unlink_hidden_edits_in_snapshot(snapshot, hidden_edit_ids(project))
+
+
+def guest_visible_project(project: EpisodeProject) -> EpisodeProject:
+    hidden = hidden_edit_ids(project)
+    seen = [e for e in project.edit_decisions if e.id not in hidden]
+    comments = [
+        c.model_copy(update={"edit_decision_id": None}) if c.edit_decision_id in hidden else c
+        for c in project.comments
+    ]
+    editorial = project.editorial.model_copy(update={"edit_decisions": seen})
+    review = project.review.model_copy(update={"comments": comments})
+    return project.model_copy(update={"editorial": editorial, "review": review})
+
+
+_EDIT_ROW_KEYS = frozenset({"pending_edits", "edit_decisions"})
+
+
+def _collect_hidden_ids(node: Any, found: set[str]) -> None:
+    if isinstance(node, Mapping):
+        for key, value in node.items():
+            if key in _EDIT_ROW_KEYS and isinstance(value, list):
+                found.update(
+                    str(row["id"]) for row in value if hidden_from_guests(row) and row.get("id")
+                )
+            else:
+                _collect_hidden_ids(value, found)
+    elif isinstance(node, list):
+        for item in node:
+            _collect_hidden_ids(item, found)
+
+
+def _unlink_everywhere(node: Any, hidden: frozenset[str]) -> Any:
+    if isinstance(node, Mapping):
+        out = {k: _unlink_everywhere(v, hidden) for k, v in node.items()}
+        if out.get("edit_decision_id") in hidden:
+            out["edit_decision_id"] = None
+        return out
+    if isinstance(node, list):
+        return [_unlink_everywhere(item, hidden) for item in node]
+    return node
+
+
+def unlink_hidden_in_event(event: Mapping[str, Any], known: frozenset[str] = frozenset()) -> Any:
+    found = set(known)
+    _collect_hidden_ids(event, found)
+    return _unlink_everywhere(event, frozenset(found)) if found else dict(event)
+
+
+def guest_event_type(command: Mapping[str, Any]) -> Any:
+    command_type = command.get("type")
+    if command_type in _AGENT_EVENT_TYPES or (
+        command.get("role") == "agent" and command_type != "SystemMutation"
+    ):
+        return HOST_ONLY_EVENT_TYPE
+    return command_type
+
+
+def refuse_unseen_edit(project: EpisodeProject, edit_id: str) -> None:
+    edit = next((e for e in project.edit_decisions if e.id == edit_id), None)
+    if edit is not None and hidden_from_guests(edit.model_dump(mode="json")):
+        raise CodedKeyError(f"pending edit not found: {edit_id}", code="edit_not_found")

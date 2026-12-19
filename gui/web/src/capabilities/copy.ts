@@ -423,7 +423,10 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
   "agent.gui": { label: "Open ShareCut Studio GUI" },
   "agent.segments": { label: "Segment library" },
   "agent.kits": { label: "Kits" },
-  "agent.storage": { label: "Storage" },
+  "agent.storage": {
+    label:
+      "Storage (an agent's apply is refused; its dry run and sync act at once)",
+  },
   "agent.document": { label: "Generic document commands" },
   "daw.transcript.correct": {
     label: "Correct transcript",

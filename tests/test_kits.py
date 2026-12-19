@@ -39,6 +39,8 @@ from podcast_mcp.util.coded_error import CodedValueError
 from segment_helpers import make_segment_dir
 from test_segments_insert import _flac, _layout, _save, project  # noqa: F401
 
+pytestmark = pytest.mark.usefixtures("mcp_acts_as_host")
+
 runner = CliRunner()
 
 
