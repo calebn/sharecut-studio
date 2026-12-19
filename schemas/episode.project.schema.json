@@ -154,7 +154,7 @@
         "key": { "type": "string", "minLength": 1 },
         "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "size_bytes": { "type": "integer", "minimum": 0 },
-        "verified_at": { "type": "string", "format": "date-time" },
+        "verified_at": { "type": "string" },
         "released": { "type": "boolean", "default": false }
       }
     },
