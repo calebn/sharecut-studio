@@ -415,9 +415,7 @@ class Judgement:
     match: str
     replace: str
     match_type: str
-    match_key: str
     id: str
-    occurrences: int
     existing: ExistingRule | None = None
 
     @property
@@ -494,8 +492,6 @@ def judge(
     heard: str,
     corrected: str,
     ctx: TranscriptContext,
-    *,
-    occurrences: int = 0,
 ) -> Judgement:
     heard_text = collapse_whitespace(heard)
     corrected_text = collapse_whitespace(corrected)
@@ -513,9 +509,7 @@ def judge(
             match=match,
             replace=replace,
             match_type="word" if len(match.split()) == 1 else "homophone",
-            match_key=key,
             id=learned_id(key, replace),
-            occurrences=occurrences,
             existing=existing,
         )
 

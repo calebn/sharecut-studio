@@ -120,9 +120,6 @@ class GlossaryLearnService:
             self.ws.project.workspace_path(), defaults=self.ws.effective_config()
         )
 
-    def _write_learned_locked(self, rows: list[LearnedReplacement]) -> None:
-        write_learned_replacements(self.ws.project.workspace_path(), rows)
-
     def suggest(self, heard: str, corrected: str) -> GlossarySuggestion:
         ctx = self._load()
         judgement = judge(heard, corrected, ctx)
@@ -166,7 +163,9 @@ class GlossaryLearnService:
                 match_type=judgement.match_type,
                 added_at=now_iso(),
             )
-            self._write_learned_locked([*ctx.learned_replacements, row])
+            write_learned_replacements(
+                self.ws.project.workspace_path(), [*ctx.learned_replacements, row]
+            )
         return {
             "added": True,
             "already": False,
@@ -184,7 +183,7 @@ class GlossaryLearnService:
             if len(kept) == len(ctx.learned_replacements):
                 return {"removed": False, "entry": None}
             removed = next(row for row in ctx.learned_replacements if row.id == entry_id)
-            self._write_learned_locked(kept)
+            write_learned_replacements(self.ws.project.workspace_path(), kept)
         return {"removed": True, "entry": _row_view(removed)}
 
     def list(self) -> GlossaryListView:

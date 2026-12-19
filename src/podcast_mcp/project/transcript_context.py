@@ -571,7 +571,7 @@ def write_learned_replacements(workspace: Path, rows: list[LearnedReplacement]) 
     path = workspace / "transcript_context.yaml"
     with context_lock(workspace):
         raw = _load_yaml(path)
-        raw["learned_replacements"] = [dict(learned_row(r)) for r in rows]
+        raw["learned_replacements"] = [learned_row(r) for r in rows]
         write_text_atomic(path, yaml.safe_dump(raw, sort_keys=False))
     return path
 
