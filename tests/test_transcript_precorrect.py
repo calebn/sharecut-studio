@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 from typing import Any
 from unittest.mock import patch
@@ -1753,6 +1754,24 @@ def test_glossary_phrase_rule_requires_interior_punctuation_to_match() -> None:
     assert run_glossary_pass(p, ctx, dry_run=True)["count"] == 0
 
 
+@pytest.mark.parametrize(
+    ("match", "texts"),
+    [("dr.", ["Dr."]), ("u.s.", ["U.S."]), ("new york.", ["new", "york."])],
+)
+def test_glossary_phrase_rule_with_edge_punctuation_in_match_still_matches(
+    match: str, texts: list[str]
+) -> None:
+    p = _glossary_project("hi", *texts)
+    ctx = _glossary_ctx(ReplacementRule(match, "X", "phrase"))
+    assert run_glossary_pass(p, ctx, dry_run=True)["count"] == 1
+
+
+def test_glossary_phrase_rule_with_edge_punctuation_in_match_keeps_interior_exact() -> None:
+    p = _glossary_project("hi", "u", "s.")
+    ctx = _glossary_ctx(ReplacementRule("u.s.", "X", "phrase"))
+    assert run_glossary_pass(p, ctx, dry_run=True)["count"] == 0
+
+
 def test_glossary_homophone_rule_matches_across_punctuation() -> None:
     p = _glossary_project("pie", "torch.")
     ctx = _glossary_ctx(ReplacementRule("pie torch", "PyTorch", "homophone"))
@@ -1785,8 +1804,6 @@ def test_glossary_preserve_tokens_are_normalised() -> None:
 
 
 def test_glossary_many_rules_over_long_transcript_stays_fast() -> None:
-    import time
-
     words = [f"w{i % 500}" for i in range(50_000)]
     p = _glossary_project(*words)
     rules = [ReplacementRule(f"w{i}", f"W{i}", "word") for i in range(200)]
@@ -1795,4 +1812,4 @@ def test_glossary_many_rules_over_long_transcript_stays_fast() -> None:
     report = run_glossary_pass(p, ctx, dry_run=True)
     elapsed = time.perf_counter() - started
     assert report["count"] == 200 * 100
-    assert elapsed < 30.0
+    assert elapsed < 1.5

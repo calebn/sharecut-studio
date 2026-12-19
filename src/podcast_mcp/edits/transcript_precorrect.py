@@ -195,7 +195,7 @@ def _find_glossary_phrase_matches(
         return []
     idx = index if index is not None else _build_token_index(words)
     is_phrase = rule.match_type == "phrase"
-    match_lower = rule.match.lower()
+    match_lower = (_strip_span_edges(match_tokens) or rule.match).lower()
     target = normalize_token(rule.match)
     first_key = normalize_token(match_tokens[0])
     starts: Iterable[int] = (
@@ -214,7 +214,7 @@ def _find_glossary_phrase_matches(
             continue
         span_tokens = [w.text for w in span]
         if is_phrase:
-            if _strip_span_edges(span_tokens).lower() != match_lower:
+            if (_strip_span_edges(span_tokens) or " ".join(span_tokens)).lower() != match_lower:
                 continue
         elif "".join(idx.tokens[i : i + n]) != target:
             continue
