@@ -485,3 +485,16 @@ def test_a_name_with_a_lone_surrogate_is_a_422_with_the_name_code(
     )
     assert res.status_code == 422, res.text
     assert res.headers[CODE] == "kit_name_invalid"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"name": "x"}, {"name": "x", "entries": [], "extra": 1}],
+    ids=["entries-missing", "unknown-field"],
+)
+def test_a_malformed_body_is_a_422_with_the_invalid_request_code(
+    client: TestClient, body: dict[str, Any]
+) -> None:
+    res = client.post("/api/kits", json=body)
+    assert res.status_code == 422, res.text
+    assert res.headers[CODE] == "invalid_request"
