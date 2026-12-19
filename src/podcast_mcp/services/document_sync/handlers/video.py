@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from typing import Any, TypedDict
 
-from podcast_mcp.edits import program_edit
-from podcast_mcp.edits.program_edit import ProgramEditOutcome
 from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.media.video_program import (
+    ProgramEditOutcome,
+    apply_director_params,
+    apply_program_mode,
+)
 
 
 class ProgramEditReply(TypedDict):
@@ -32,7 +35,7 @@ def set_program_mode(ws: ProjectWorkspace, p: dict[str, Any]) -> ProgramEditRepl
     outcome = ws.mutate(
         f"before director {mode}",
         f"after director {mode}",
-        lambda project: program_edit.set_mode(project, mode),
+        lambda project: apply_program_mode(project, mode),
         operation="set_program_mode",
         params={"mode": mode},
     )
@@ -44,7 +47,7 @@ def set_director_params(ws: ProjectWorkspace, p: dict[str, Any]) -> ProgramEditR
     outcome = ws.mutate(
         "before director settings",
         "after director settings",
-        lambda project: program_edit.set_params(project, changes),
+        lambda project: apply_director_params(project, changes),
         operation="set_director_params",
         params=changes,
     )

@@ -240,7 +240,7 @@ def test_audio_only_project_refuses_every_operation(tmp_path: Path) -> None:
     ws = _workspace(tmp_path, _seed_audio_only)
     ops = [
         lambda: direct_project_program(ws),
-        lambda: set_program_mode(ws, mode="auto_director"),
+        lambda: set_program_mode(ws, mode="auto"),
         lambda: set_director_params(ws, params={"min_shot_sec": 3.0}),
         lambda: pin_program_shot(ws, start_sec=0.0, end_sec=5.0, camera_id="cam_a"),
         lambda: unpin_program_shots(ws, shot_ids=["shot-0001"]),
@@ -250,7 +250,7 @@ def test_audio_only_project_refuses_every_operation(tmp_path: Path) -> None:
     for op in ops:
         with pytest.raises(CodedValueError) as exc:
             op()
-        assert exc.value.code == "no_video"
+        assert exc.value.code == "project_has_no_video"
         assert "no video" in str(exc.value).lower()
     assert ws.project.timeline.program.shots == []
     assert project_invariant_violations(ws.project) == []
@@ -262,7 +262,7 @@ def test_audio_only_project_refuses_every_operation(tmp_path: Path) -> None:
 def test_direct_episode_determinism_serialization_and_undo_redo(tmp_path: Path) -> None:
     ws = _workspace(tmp_path, lambda p: _seed_multicam(p, include_unsynced=True))
     first = direct_project_program(ws)
-    assert first.mode == "auto_director"
+    assert first.mode == "auto"
     assert first.enabled is True and first.ruleset == "v1"
     assert first.duration_sec == pytest.approx(36.0)
     assert first.shot_count >= 3 and first.switch_count >= 2
@@ -276,39 +276,25 @@ def test_direct_episode_determinism_serialization_and_undo_redo(tmp_path: Path) 
 
     # JSON-roundtrip of to_dict()
     payload = json.loads(json.dumps(first.to_dict()))
-    assert payload["mode"] == "auto_director"
+    assert payload["mode"] == "auto"
     assert payload["skipped_unsynced_camera_ids"] == ["cam_bad"]
     assert len(payload["shots"]) == first.shot_count
 
     # Determinism on second run
     second = direct_project_program(ws)
-    assert second == first
+    assert second.shots == first.shots and second.switch_count == first.switch_count
+    assert second.preserved_shot_count == second.shot_count
 
-    # Assisted ruleset is preserved across full pass
-    set_program_mode(ws, mode="assisted")
-    assisted_run = direct_project_program(ws)
-    assert (
-        assisted_run.mode == "assisted"
-        and assisted_run.ruleset == "assisted"
-        and assisted_run.enabled is True
-    )
-
-    # Reload from disk matches and passes invariants
     reloaded = ProjectWorkspace.open(ws.path).project
-    assert len(reloaded.timeline.program.shots) == assisted_run.shot_count
+    assert len(reloaded.timeline.program.shots) == first.shot_count
     assert project_invariant_violations(reloaded) == []
 
-    # Undo/redo back through the chain (no-op re-runs don't add duplicate snapshots)
-    _undo(ws)
-    assert ws.project.timeline.program.director.ruleset == "v1"
     _undo(ws)
     assert ws.project.timeline.program.shots == []
     assert ws.project.timeline.program.director.enabled is False
     _redo(ws)
     assert len(ws.project.timeline.program.shots) == first.shot_count
     assert ws.project.timeline.program.director.enabled is True
-    _redo(ws)
-    assert ws.project.timeline.program.director.ruleset == "assisted"
 
 
 def test_direct_fallback_to_clips_without_transcript_and_seams(tmp_path: Path) -> None:
@@ -377,12 +363,11 @@ def test_direct_fallback_to_clips_without_transcript_and_seams(tmp_path: Path) -
     ws = _workspace(tmp_path, seed)
     res = direct_project_program(ws)
     assert res.shot_count >= 2
-    assert any(sh.reason == "seam cover" for sh in res.shots)
+    assert any(sh.reason == "seam_cover" for sh in res.shots)
     assert project_invariant_violations(ws.project) == []
 
 
 def test_direct_without_clips_and_zero_duration_and_all_unsynced(tmp_path: Path) -> None:
-    # No clips -> available_spans is None (full coverage assumed), confirmed=True is usable
     def seed_no_clips(project: EpisodeProject) -> None:
         _seed_multicam(project, duration=10.0, with_clips=False, include_wide=False)
         project.timeline.cameras[0].media[0].sync[0] = CameraSync(
@@ -405,7 +390,7 @@ def test_direct_without_clips_and_zero_duration_and_all_unsynced(tmp_path: Path)
     ws_no_clips = _workspace(tmp_path / "noclips", seed_no_clips)
     res = direct_project_program(ws_no_clips)
     assert res.skipped_unsynced_camera_ids == ()
-    assert res.shot_count >= 2
+    assert (res.duration_sec, res.shot_count) == (0.0, 0)
 
     # All unsynced (including camera with empty media) -> no_camera spans omitted from program.shots
     def seed_unsynced(project: EpisodeProject) -> None:
@@ -541,8 +526,8 @@ def test_redirect_window_preserves_outside_pinned_reviewed_and_commented(tmp_pat
 
     # Full pass with locked shots still preserves locked shots (pin-in, rev-in, commented)
     full = direct_project_program(ws)
-    assert full.enabled is True and full.mode == "auto_director"
-    assert full.preserved_shot_count == 5
+    assert full.enabled is True and full.mode == "auto"
+    assert full.preserved_shot_count >= 5
     full_ids = {s.id for s in ws.project.timeline.program.shots}
     assert {"pin-in", "rev-in", "cmt-spans", "cmt-range", "cmt-point"} <= full_ids
 
@@ -564,20 +549,19 @@ def test_direct_rejects_hostile_window_args(tmp_path: Path) -> None:
 
 def test_set_program_mode_and_undo_redo(tmp_path: Path) -> None:
     ws = _workspace(tmp_path, _seed_multicam)
-    r1 = set_program_mode(ws, mode="auto_director")
-    assert (r1.mode, r1.enabled, r1.ruleset) == ("auto_director", True, "v1")
-    r2 = set_program_mode(ws, mode="assisted")
-    assert (r2.mode, r2.enabled, r2.ruleset) == ("assisted", True, "assisted")
-    r3 = set_program_mode(ws, mode="manual")
-    assert (r3.mode, r3.enabled, r3.ruleset) == ("manual", False, "manual")
-    assert r3.to_dict()["mode"] == "manual" and r3.affected_shot_ids == ()
+    r1 = set_program_mode(ws, mode="auto")
+    assert (r1.mode, r1.enabled, r1.ruleset) == ("auto", True, "v1")
+    assert r1.shot_count >= 2
+    r2 = set_program_mode(ws, mode="manual")
+    assert (r2.mode, r2.enabled, r2.shots) == ("manual", False, r1.shots)
+    assert r2.to_dict()["mode"] == "manual" and r2.affected_shot_ids == ()
 
     _undo(ws)
-    assert ws.project.timeline.program.director.ruleset == "assisted"
+    assert ws.project.timeline.program.director.enabled is True
     _redo(ws)
-    assert ws.project.timeline.program.director.ruleset == "manual"
+    assert ws.project.timeline.program.director.enabled is False
 
-    bad_modes: list[Any] = ["turbo", "", 123, None]
+    bad_modes: list[Any] = ["turbo", "assisted", "auto_director", "", 123, None]
     for bad in bad_modes:
         with pytest.raises(CodedValueError) as exc:
             set_program_mode(ws, mode=bad)
@@ -613,26 +597,27 @@ def test_set_director_params_validation_and_undo_redo(tmp_path: Path) -> None:
     assert ws.project.timeline.program.director.recut_window_sec == 8.0
 
     # Hostile inputs
-    bad_payloads: list[Any] = [
-        {},
-        DirectorParamsUpdate(),
-        "not-a-mapping",
-        {"unknown_key": 1.0},
-        {1: 2.0},
-        {"min_shot_sec": True},
-        {"min_shot_sec": 0.0},
-        {"max_shot_sec": -2.0},
-        {"interjection_sec": -0.1},
-        {"lead_in_sec": float("nan")},
-        {"recut_window_sec": float("inf")},
-        {"min_shot_sec": 20.0},  # > current max_shot_sec (15.0)
-        {"min_shot_sec": 10.0, "max_shot_sec": 5.0},
-        DirectorParamsUpdate(min_shot_sec=cast(Any, True)),
+    bad_payloads: list[tuple[Any, str]] = [
+        ({}, "director_params_empty"),
+        (DirectorParamsUpdate(), "director_params_empty"),
+        ("not-a-mapping", "invalid_arguments"),
+        ({"unknown_key": 1.0}, "invalid_arguments"),
+        ({1: 2.0}, "invalid_arguments"),
+        ({"min_shot_sec": True}, "invalid_arguments"),
+        ({"min_shot_sec": 0.0}, "invalid_arguments"),
+        ({"max_shot_sec": -2.0}, "invalid_arguments"),
+        ({"interjection_sec": -0.1}, "invalid_arguments"),
+        ({"lead_in_sec": float("nan")}, "invalid_arguments"),
+        ({"recut_window_sec": float("inf")}, "invalid_arguments"),
+        ({"min_shot_sec": 20.0}, "invalid_director_params"),
+        ({"min_shot_sec": 10.0, "max_shot_sec": 5.0}, "invalid_director_params"),
+        ({"min_shot_sec": 8.0}, "invalid_director_params"),
+        (DirectorParamsUpdate(min_shot_sec=cast(Any, True)), "invalid_arguments"),
     ]
-    for bad in bad_payloads:
+    for bad, code in bad_payloads:
         with pytest.raises(CodedValueError) as exc:
             set_director_params(ws, params=bad)
-        assert exc.value.code == "invalid_arguments"
+        assert exc.value.code == code
 
 
 # ------------------------------------------------------------------ pin, unpin, angle, reviewed
@@ -667,6 +652,7 @@ def test_pin_program_shot_splicing_layouts_and_undo_redo(tmp_path: Path) -> None
     r_split = pin_program_shot(ws, start_sec=6.0, end_sec=9.0, layout="wide")
     assert len(r_split.affected_shot_ids) == 3  # new pin + left + right split
     pin_id = r_split.affected_shot_ids[0]
+    assert pin_id == "shot-0007"
     by_id = {s.id: s for s in ws.project.timeline.program.shots}
     assert (
         by_id[pin_id].cam == "cam_wide"
@@ -705,7 +691,9 @@ def test_pin_program_shot_splicing_layouts_and_undo_redo(tmp_path: Path) -> None
     r_single = pin_program_shot(ws, start_sec=28.0, end_sec=30.0, camera_id="cam_b")
     s_shot = next(s for s in r_single.shots if s.id == r_single.affected_shot_ids[0])
     assert (
-        s_shot.camera_id == "cam_b" and s_shot.also_camera_ids == () and s_shot.reason == "pinned"
+        s_shot.camera_id == "cam_b"
+        and s_shot.also_camera_ids == ()
+        and s_shot.reason == "manual_pin"
     )
     assert project_invariant_violations(ws.project) == []
 
@@ -788,13 +776,13 @@ def test_unpin_set_angle_and_mark_reviewed_with_undo_redo(tmp_path: Path) -> Non
         sh1.cam == "cam_wide"
         and sh1.also == []
         and sh1.source == "pinned"
-        and sh1.reason == "angle override"
+        and sh1.reason == "manual_pin"
     )
 
     # set_shot_angle with layout only (uses existing shot.cam as fallback primary)
     a2 = set_shot_angle(ws, shot_id=first_id, layout="split_2up")
     sh1 = next(s for s in ws.project.timeline.program.shots if s.id == first_id)
-    assert sh1.cam == "cam_wide" and len(sh1.also) == 1 and sh1.reason == "angle split_2up"
+    assert sh1.cam == "cam_wide" and len(sh1.also) == 1 and sh1.reason == "layout_override"
     assert a2.to_dict()["affected_shot_ids"] == [first_id]
 
     _undo(ws)

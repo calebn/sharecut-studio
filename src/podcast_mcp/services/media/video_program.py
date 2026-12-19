@@ -1,8 +1,9 @@
 """Multicam Program direction and shot-editing service (VID-09 Slice 3).
 
-Orchestrates ``engines.video_director`` over an ``EpisodeProject`` workspace.
-Every mutation routes through ``services.document_sync.submit_system_mutation``
-(atomic, invariant-checked, undoable). Audio-only projects fail with ``no_video``.
+Directs through ``edits.program_direct`` (the one director adapter and shot writer).
+The ``apply_*`` bodies run inside a document command; the workspace functions route
+through ``services.document_sync.submit_system_mutation`` (atomic, invariant-checked,
+undoable). Audio-only projects fail with ``project_has_no_video``.
 """
 
 from __future__ import annotations
@@ -11,31 +12,32 @@ import itertools
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
-from typing import Any, Literal, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast, get_args
 
+from pydantic import ValidationError
+
+from podcast_mcp.edits.program_direct import (
+    direct_full,
+    duration_of,
+    next_shot_number,
+    redirect_program,
+    switch_count,
+)
 from podcast_mcp.engines import video_director as vd
-from podcast_mcp.engines.camera_frame import CONTINUITY_TOL_SEC, PAD_SOURCE_PREFIXES, CameraSpan
-from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.engines.timeline_render import timeline_duration_sec
-from podcast_mcp.models import Camera, Director, EpisodeProject, Shot, TimelineComment
+from podcast_mcp.models import Camera, Director, EpisodeProject, Shot
 from podcast_mcp.models.video import ShotSource
-from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.coded_error import CodedValueError
-from podcast_mcp.util.timebase import TimelineSec
-from podcast_mcp.util.tracks import dialogue_track_ids
 
-ProgramMode = Literal["auto_director", "assisted", "manual"]
+if TYPE_CHECKING:
+    from podcast_mcp.services.app import ProjectWorkspace
+
+ProgramMode = Literal["auto", "manual"]
 ShotLayout = Literal["single", "wide", "split_2up", "grid_3up", "grid_4up", "pip"]
 
 _EPS = 1e-6
-_TURN_MERGE_GAP_SEC = 0.35
+_SHAPE = ("min_shot_sec", "max_shot_sec", "interjection_sec", "lead_in_sec")
 _T = TypeVar("_T")
 
-_MODES: Mapping[str, tuple[bool, str]] = {
-    "auto_director": (True, "v1"),
-    "assisted": (True, "assisted"),
-    "manual": (False, "manual"),
-}
 _LAYOUTS: Mapping[str, tuple[ShotLayout, int]] = {
     "single": ("single", 1),
     "wide": ("wide", 1),
@@ -125,7 +127,7 @@ def _refuse(message: str, code: str = "invalid_arguments") -> CodedValueError:
 
 def _require_video(project: EpisodeProject) -> None:
     if not project.timeline.cameras:
-        raise _refuse("This project has no video.", code="no_video")
+        raise _refuse("This project has no video.", code="project_has_no_video")
 
 
 def _require_finite(value: object, name: str, *, strict_positive: bool = False) -> float:
@@ -141,9 +143,7 @@ def _require_finite(value: object, name: str, *, strict_positive: bool = False) 
 
 
 def _program_mode(d: Director) -> ProgramMode:
-    if not d.enabled:
-        return "manual"
-    return "assisted" if d.ruleset == "assisted" else "auto_director"
+    return "auto" if d.enabled else "manual"
 
 
 def _shot_summaries(shots: Sequence[Shot]) -> tuple[ProgramShotSummary, ...]:
@@ -189,162 +189,16 @@ def _synced(cam: Camera) -> bool:
     return any(row.usable for media in cam.media for row in media.sync)
 
 
-def _extract_cameras(
-    project: EpisodeProject, tl: SessionTimeline, dur: float
-) -> tuple[vd.CameraAngle, ...]:
-    angles: list[vd.CameraAngle] = []
-    for idx, cam in enumerate(project.timeline.cameras):
-        synced = _synced(cam)
-        avail: tuple[vd.TimeSpan, ...] | None = None
-        if synced and dur > _EPS and tl.lane_clip_spans(cam.follows_track_id):
-            avail = tuple(
-                vd.TimeSpan(sp.timeline_start, sp.timeline_end)
-                for sp in tl.camera_spans(cam.id, 0.0, dur)
-                if isinstance(sp, CameraSpan)
-                and sp.how != "hold"
-                and sp.timeline_end > sp.timeline_start + _EPS
-            )
-        role: vd.CameraRole = "wide" if cam.wide else "speaker"
-        angles.append(vd.CameraAngle(cam.id, role, cam.follows_track_id, synced, None, avail, idx))
-    return tuple(angles)
-
-
-def _extract_turns_and_seams(
-    project: EpisodeProject, tl: SessionTimeline, dur: float
-) -> tuple[tuple[vd.SpeechTurn, ...], tuple[vd.AudioSeam, ...]]:
-    if dur <= _EPS:
-        return (), ()
-    turns: list[vd.SpeechTurn] = []
-    seams: list[vd.AudioSeam] = []
-    for tid in dialogue_track_ids(project):
-        clips = [
-            sp
-            for sp in sorted(
-                tl.lane_clip_spans(tid),
-                key=lambda x: (float(x.timeline_start), float(x.timeline_end)),
-            )
-            if not (sp.clip.source_id and sp.clip.source_id.startswith(PAD_SOURCE_PREFIXES))
-            and float(sp.timeline_end) > float(sp.timeline_start) + _EPS
-        ]
-        for a, b in itertools.pairwise(clips):
-            da = float(a.timeline_end) - float(a.source_end)
-            db = float(b.timeline_start) - float(b.source_start)
-            same = a.clip.source_id == b.clip.source_id and abs(da - db) <= CONTINUITY_TOL_SEC
-            seam_t = float(b.timeline_start)
-            if not same and 0.0 <= seam_t <= dur:
-                seams.append(vd.AudioSeam(seam_t, tid, "cut"))
-        words = tl.word_intervals_timeline(
-            tid, TimelineSec(0.0), TimelineSec(dur), merge_gap_sec=_TURN_MERGE_GAP_SEC
-        )
-        if words:
-            turns.extend(vd.SpeechTurn(tid, float(s), float(e), float(s)) for s, e in words)
-        elif (tr := project.transcript_for_track(tid)) is None or not tr.words:
-            for sp in clips:
-                t0, t1 = float(sp.timeline_start), min(dur, float(sp.timeline_end))
-                turns.append(vd.SpeechTurn(tid, t0, t1, t0))
-    return tuple(turns), tuple(seams)
-
-
-def _comment_overlaps(c: TimelineComment, start: float, end: float) -> bool:
-    if c.timeline_spans:
-        return any(sp.start < end - _EPS and sp.end > start + _EPS for sp in c.timeline_spans)
-    if c.timeline_end is not None and c.timeline_end > c.timeline_start + _EPS:
-        return c.timeline_start < end - _EPS and c.timeline_end > start + _EPS
-    return start - _EPS <= c.timeline_start < end - _EPS
-
-
-def _stored_pairs(project: EpisodeProject) -> list[tuple[Shot, vd.DirectorShot]]:
-    cmts = project.review.comments
-    return [
-        (
-            sh,
-            vd.DirectorShot(
-                sh.id,
-                sh.start,
-                sh.end,
-                camera_id=sh.cam,
-                origin=sh.source,
-                reviewed=sh.reviewed,
-                commented=any(_comment_overlaps(c, sh.start, sh.end) for c in cmts),
-                reason=sh.reason or "",
-            ),
-        )
-        for sh in sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end))
-    ]
-
-
-def _map_plan(plan: vd.DirectorPlan, kept: Mapping[str, Shot]) -> tuple[list[Shot], int]:
-    mapped: list[Shot] = []
-    preserved = 0
-    for d in plan.shots:
-        if d.camera_id is None:
-            continue
-        if (orig := kept.get(d.shot_id)) is not None:
-            preserved += 1
-            upd = {"start": d.start_sec, "end": d.end_sec, "cam": d.camera_id}
-            mapped.append(orig.model_copy(update=upd))
-            continue
-        rsn = d.reason or None
-        mapped.append(
-            Shot(
-                id=d.shot_id,
-                start=d.start_sec,
-                end=d.end_sec,
-                cam=d.camera_id,
-                source=d.origin,
-                reviewed=d.reviewed,
-                reason=rsn,
-            )
-        )
-    return mapped, preserved
-
-
-def _run_plan(
-    project: EpisodeProject, seam_sec: float | None, radius_sec: float
-) -> tuple[vd.DirectorPlan, Mapping[str, Shot]]:
-    dur = round(float(timeline_duration_sec(project)), 6)
-    tl = SessionTimeline(project)
-    cams = _extract_cameras(project, tl, dur)
-    turns, seams = _extract_turns_and_seams(project, tl, dur)
-    d = project.timeline.program.director
-    cfg = vd.DirectorConfig(
-        d.min_shot_sec, d.max_shot_sec, d.interjection_sec, d.lead_in_sec, 0.5, d.recut_window_sec
-    )
-    pairs = _stored_pairs(project)
-    if seam_sec is None:
-        locked = [(sh, x) for sh, x in pairs if x.is_locked and x.start_sec < dur - _EPS]
-        if not locked:
-            plan = vd.direct_episode(
-                duration_sec=dur, cameras=cams, turns=turns, seams=seams, config=cfg
-            )
-            return plan, {}
-        dshots, kept, eff_s, eff_r = [x for _, x in locked], {s.id: s for s, _ in locked}, 0.0, dur
-    else:
-        lo, hi = (
-            max(0.0, round(seam_sec - radius_sec, 6)),
-            min(dur, round(seam_sec + radius_sec, 6)),
-        )
-        dshots = [x for _, x in pairs]
-        kept = {
-            sh.id: sh
-            for sh, x in pairs
-            if x.start_sec < dur - _EPS
-            and (x.is_locked or x.start_sec < lo - _EPS or min(x.end_sec, dur) > hi + _EPS)
-        }
-        eff_s, eff_r = seam_sec, radius_sec
-    return (
-        vd.redirect_window(
-            dshots,
-            seam_sec=eff_s,
-            duration_sec=dur,
-            cameras=cams,
-            turns=turns,
-            seams=seams,
-            config=cfg,
-            window_sec=eff_r,
-        ),
-        kept,
-    )
+def _holes(shots: Sequence[Shot], duration: float) -> tuple[vd.TimeSpan, ...]:
+    holes: list[vd.TimeSpan] = []
+    cursor = 0.0
+    for sh in sorted(shots, key=lambda s: (s.start, s.end)):
+        if sh.start - cursor > _EPS:
+            holes.append(vd.TimeSpan(cursor, sh.start))
+        cursor = max(cursor, sh.end)
+    if duration - cursor > _EPS:
+        holes.append(vd.TimeSpan(cursor, duration))
+    return tuple(holes)
 
 
 def direct_project_program(
@@ -359,24 +213,25 @@ def direct_project_program(
 
     def apply(project: EpisodeProject) -> DirectProgramResult:
         _require_video(project)
-        plan, kept = _run_plan(project, seam, radius)
-        mapped, preserved = _map_plan(plan, kept)
         prog = project.timeline.program
-        prog.shots = mapped
+        before = {s.id for s in prog.shots}
         if seam is None:
             prog.director.enabled = True
-            prog.director.ruleset = "assisted" if prog.director.ruleset == "assisted" else "v1"
+            direct_full(project)
+        else:
+            redirect_program(project, [(seam, seam)], radius)
+        duration = duration_of(project)
         shots, d = _shot_summaries(prog.shots), prog.director
         return DirectProgramResult(
             _program_mode(d),
             d.enabled,
             d.ruleset,
-            plan.duration_sec,
-            plan.switch_count,
+            duration,
+            switch_count(prog.shots, duration),
             len(shots),
-            preserved,
-            plan.skipped_unsynced_camera_ids,
-            plan.no_camera_spans,
+            sum(s.id in before for s in prog.shots),
+            tuple(c.id for c in project.timeline.cameras if not _synced(c)),
+            _holes(prog.shots, duration),
             shots,
         )
 
@@ -384,16 +239,75 @@ def direct_project_program(
     return _submit(ws, label, "direct_project_program", apply)
 
 
+@dataclass(frozen=True)
+class ProgramEditOutcome:
+    changed: bool
+    switch_count: int
+
+    @property
+    def summary(self) -> str:
+        noun = "switch" if self.switch_count == 1 else "switches"
+        return f"Director made {self.switch_count} {noun}"
+
+
+def _outcome(project: EpisodeProject, before: str) -> ProgramEditOutcome:
+    program = project.timeline.program
+    return ProgramEditOutcome(
+        changed=program.model_dump_json() != before,
+        switch_count=switch_count(program.shots, duration_of(project)),
+    )
+
+
+def apply_program_mode(project: EpisodeProject, mode: ProgramMode) -> ProgramEditOutcome:
+    """Turn the director on (cut the whole show now) or off (keep the shots)."""
+    enabled = mode == "auto"
+    if enabled:
+        _require_video(project)
+    program = project.timeline.program
+    before = program.model_dump_json()
+    if program.director.enabled != enabled:
+        program.director = program.director.model_copy(update={"enabled": enabled})
+        if enabled:
+            direct_full(project)
+    return _outcome(project, before)
+
+
+def apply_director_params(
+    project: EpisodeProject, changes: Mapping[str, float]
+) -> ProgramEditOutcome:
+    """Merge director settings; a shape change re-directs the show when the director is on."""
+    if not changes:
+        raise _refuse("name at least one director setting to change", code="director_params_empty")
+    program = project.timeline.program
+    before = program.model_dump_json()
+    old = program.director
+    try:
+        new = Director.model_validate({**old.model_dump(), **changes})
+    except ValidationError as exc:
+        raise _refuse(str(exc), code="invalid_director_params") from exc
+    if new.max_shot_sec < 2 * new.min_shot_sec:
+        raise _refuse(
+            "max_shot_sec must be at least twice min_shot_sec", code="invalid_director_params"
+        )
+    program.director = new
+    if (
+        new.enabled
+        and project.timeline.cameras
+        and any(getattr(old, key) != getattr(new, key) for key in _SHAPE)
+    ):
+        direct_full(project)
+    return _outcome(project, before)
+
+
 def set_program_mode(ws: ProjectWorkspace, *, mode: str) -> ProgramMutationResult:
-    """Switch the Program director between ``auto_director``, ``assisted`` and ``manual``."""
+    """Switch the Program director between ``auto`` and ``manual``."""
     _require_video(ws.project)
-    if not isinstance(mode, str) or mode not in _MODES:
-        raise _refuse("mode must be one of auto_director, assisted, or manual.")
-    enabled, ruleset = _MODES[mode]
+    if mode not in get_args(ProgramMode):
+        raise _refuse("mode must be auto or manual.")
+    chosen = cast(ProgramMode, mode)
 
     def apply(project: EpisodeProject) -> tuple[str, ...]:
-        d = project.timeline.program.director
-        d.enabled, d.ruleset = enabled, ruleset
+        apply_program_mode(project, chosen)
         return ()
 
     return _mutate(ws, f"set program mode {mode}", "set_program_mode", apply)
@@ -410,17 +324,9 @@ def _parse_params(params: DirectorParamsUpdate | Mapping[str, Any]) -> Mapping[s
         raw = params
     else:
         raise _refuse("params must be a DirectorParamsUpdate or mapping.")
-    if not raw:
-        raise _refuse("Provide at least one director parameter to update.")
     return {
         k: _require_finite(raw[k], k, strict_positive=pos) for k, pos in _PARAM_FIELDS if k in raw
     }
-
-
-def _updated_director(cur: Director, upd: Mapping[str, float]) -> Director:
-    if upd.get("min_shot_sec", cur.min_shot_sec) > upd.get("max_shot_sec", cur.max_shot_sec):
-        raise _refuse("min_shot_sec must not exceed max_shot_sec.")
-    return cur.model_copy(update=dict(upd))
 
 
 def set_director_params(
@@ -429,12 +335,9 @@ def set_director_params(
     """Update one or more stored ``Director`` switch thresholds atomically."""
     _require_video(ws.project)
     updates = _parse_params(params)
-    _updated_director(ws.project.timeline.program.director, updates)
 
     def apply(project: EpisodeProject) -> tuple[str, ...]:
-        project.timeline.program.director = _updated_director(
-            project.timeline.program.director, updates
-        )
+        apply_director_params(project, updates)
         return ()
 
     return _mutate(ws, "update director params", "set_director_params", apply)
@@ -446,7 +349,7 @@ def _resolve_angle(
     camera_id: str | None,
     layout: str | None,
     fallback_id: str | None = None,
-) -> tuple[str, tuple[str, ...], ShotLayout]:
+) -> tuple[str, tuple[str, ...]]:
     if camera_id is None and layout is None:
         raise _refuse("Specify camera_id or layout.")
     if layout is None:
@@ -479,28 +382,24 @@ def _resolve_angle(
     else:
         raise _refuse("No synced cameras are available.", code="unsynced_camera")
     if needed == 1:
-        return primary.id, (), resolved
+        return primary.id, ()
     others = sorted((c for c in synced if c.id != primary.id), key=lambda c: c.wide)
     if len(others) < needed - 1:
         raise _refuse(
             f"Layout {resolved!r} requires {needed} synced cameras; only {1 + len(others)} available.",
             code="insufficient_cameras",
         )
-    return primary.id, tuple(c.id for c in others[: needed - 1]), resolved
+    return primary.id, tuple(c.id for c in others[: needed - 1])
 
 
 def _splice_shot(
     shots: Sequence[Shot], span: tuple[float, float], cam: str, also: tuple[str, ...], reason: str
 ) -> tuple[list[Shot], tuple[str, ...]]:
     lo, hi = span
-    taken = {s.id for s in shots}
+    numbers = itertools.count(next_shot_number(shots))
 
     def alloc_id() -> str:
-        n = 1
-        while (cid := f"shot-{n:04d}") in taken:
-            n += 1
-        taken.add(cid)
-        return cid
+        return f"shot-{next(numbers):04d}"
 
     pin_id = alloc_id()
     affected, out = [pin_id], []
@@ -543,8 +442,8 @@ def pin_program_shot(
     _resolve_angle(ws.project, camera_id=camera_id, layout=layout)
 
     def apply(project: EpisodeProject) -> tuple[str, ...]:
-        cam_id, also_ids, resolved = _resolve_angle(project, camera_id=camera_id, layout=layout)
-        reason = f"pinned {resolved}" if layout is not None else "pinned"
+        cam_id, also_ids = _resolve_angle(project, camera_id=camera_id, layout=layout)
+        reason = "layout_override" if also_ids else "manual_pin"
         spliced, affected = _splice_shot(
             project.timeline.program.shots, (s, e), cam_id, also_ids, reason
         )
@@ -610,11 +509,11 @@ def set_shot_angle(
 
     def apply(project: EpisodeProject) -> tuple[str, ...]:
         _, (sh,) = _locate_shots(project, (shot_id,))
-        cam_id, also_ids, resolved = _resolve_angle(
+        cam_id, also_ids = _resolve_angle(
             project, camera_id=camera_id, layout=layout, fallback_id=sh.cam
         )
         sh.cam, sh.also, sh.source = cam_id, list(also_ids), "pinned"
-        sh.reason = f"angle {resolved}" if layout is not None else "angle override"
+        sh.reason = "layout_override" if also_ids else "manual_pin"
         return (sh.id,)
 
     return _mutate(ws, f"set angle {shot_id}", "set_shot_angle", apply)

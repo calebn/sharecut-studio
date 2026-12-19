@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import itertools
 import re
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from typing import Literal
 
-from podcast_mcp.engines.camera_frame import CameraSpan
+from podcast_mcp.engines.camera_frame import CONTINUITY_TOL_SEC, PAD_SOURCE_PREFIXES, CameraSpan
 from podcast_mcp.engines.session_timeline import SessionTimeline, SourceSpanMapper
 from podcast_mcp.engines.utterance_runs import recording_span_mapper, transcript_word_runs
 from podcast_mcp.engines.video_director import (
@@ -18,6 +19,7 @@ from podcast_mcp.engines.video_director import (
 )
 from podcast_mcp.models import Director, EpisodeProject, Shot, TimelineComment
 from podcast_mcp.util.timebase import SourceSec
+from podcast_mcp.util.tracks import dialogue_track_ids
 
 ShotReason = Literal[
     "active_speaker",
@@ -123,11 +125,56 @@ def _turns(
             for start, end in mappers[key](a, b)
             if end > lo and start < hi and end > start
         )
+    turns.extend(_untranscribed_turns(timeline, project, lo, hi))
     return sorted(turns, key=lambda t: (t.start_sec, t.track_id))
 
 
-def _seams(spans: Sequence[tuple[float, float]], duration: float) -> list[AudioSeam]:
-    edges = {t for span in spans for t in span if 0.0 < t < duration}
+def _lane_clips(timeline: SessionTimeline, track_id: str) -> Iterator[tuple[float, float, bool]]:
+    clips = sorted(
+        (
+            sp
+            for sp in timeline.lane_clip_spans(track_id)
+            if not (sp.clip.source_id or "").startswith(PAD_SOURCE_PREFIXES)
+            and sp.timeline_end - sp.timeline_start > _EPS
+        ),
+        key=lambda sp: (sp.timeline_start, sp.timeline_end),
+    )
+    prev = None
+    for sp in clips:
+        seam = prev is not None and not (
+            prev.clip.source_id == sp.clip.source_id
+            and abs((prev.timeline_end - prev.source_end) - (sp.timeline_start - sp.source_start))
+            <= CONTINUITY_TOL_SEC
+        )
+        yield float(sp.timeline_start), float(sp.timeline_end), seam
+        prev = sp
+
+
+def _untranscribed_turns(
+    timeline: SessionTimeline, project: EpisodeProject, lo: float, hi: float
+) -> list[SpeechTurn]:
+    return [
+        SpeechTurn(track_id, a, b, first_word_sec=a)
+        for track_id in dialogue_track_ids(project)
+        if not ((tr := project.transcript_for_track(track_id)) and tr.words)
+        for a, b, _ in _lane_clips(timeline, track_id)
+        if b > lo and a < hi
+    ]
+
+
+def _seams(
+    timeline: SessionTimeline,
+    project: EpisodeProject,
+    spans: Sequence[tuple[float, float]],
+    duration: float,
+) -> list[AudioSeam]:
+    joins = (
+        a
+        for track_id in dialogue_track_ids(project)
+        for a, _, seam in _lane_clips(timeline, track_id)
+        if seam
+    )
+    edges = {round(t, 6) for t in itertools.chain(joins, *spans) if 0.0 < t < duration}
     return [AudioSeam(t, kind="cut") for t in sorted(edges)]
 
 
@@ -166,7 +213,7 @@ def _engine_shots(
     return out
 
 
-def _next_number(shots: Sequence[Shot]) -> int:
+def next_shot_number(shots: Sequence[Shot]) -> int:
     found = (_SHOT_NUMBER.fullmatch(s.id) for s in shots)
     return 1 + max((int(m.group(1)) for m in found if m), default=0)
 
@@ -174,7 +221,7 @@ def _next_number(shots: Sequence[Shot]) -> int:
 def write_plan(project: EpisodeProject, plan: Sequence[DirectorShot], known: set[str]) -> None:
     program = project.timeline.program
     stored = {s.id: s for s in program.shots if s.id in known}
-    number = _next_number(program.shots)
+    number = next_shot_number(program.shots)
     shots = [s for s in program.shots if s.id not in known]
     for sh in plan:
         if sh.camera_id is None:
@@ -251,7 +298,7 @@ def redirect_program(
     pad = project.timeline.program.director.max_shot_sec
     lo, hi = max(0.0, windows[0][0] - pad), windows[-1][1] + pad
     cameras, turns = _cameras(timeline, project, lo, hi), _turns(timeline, project, lo, hi)
-    seams = _seams(spans, duration)
+    seams = _seams(timeline, project, spans, duration)
     config = director_config(project.timeline.program.director)
     current: Sequence[DirectorShot] = _slice(
         _engine_shots(project, duration, lock_map), lo, hi, duration
