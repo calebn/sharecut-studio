@@ -3,23 +3,26 @@ from __future__ import annotations
 import os
 import random
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from functools import partial
 from math import ceil, floor
-from typing import TypeVar
+from pathlib import Path
+from typing import TypeVar, get_args
 
 import pytest
 from tests.video_fixtures import (
     BEEP_LEN_SEC,
     EDGE_MARGIN_SEC,
     SYNC_ERROR_SEC,
+    TALK_SEC,
     UNSYNCED_CAMERA,
     CameraTruth,
     Flash,
     LeadAudio,
     Rig,
     lane_clip,
+    talk_project,
 )
 from tests.video_rig_program import (
     after_cut,
@@ -31,11 +34,13 @@ from tests.video_rig_program import (
 )
 
 from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.comment_remap import remap_review_anchors_for_replace
 from podcast_mcp.edits.cut_application import (
     TimelineCut,
     apply_timeline_cut,
     apply_trim,
 )
+from podcast_mcp.edits.program_direct import ShotReason, direct_full, locks
 from podcast_mcp.edits.program_remap import remap_project_program_for_replace
 from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, plan_trim
 from podcast_mcp.edits.timeline_ops import insert_gap, move_segment, split_clips_at
@@ -43,11 +48,23 @@ from podcast_mcp.engines.camera_frame import CameraFrame, CameraSpan, Hole
 from podcast_mcp.engines.clips_ops import update_timeline_duration
 from podcast_mcp.engines.mute_regions import add_source_mute
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.models import Clip, CutIntent, EditMode, EpisodeProject, Program
+from podcast_mcp.models import (
+    Clip,
+    CutIntent,
+    EditMode,
+    EpisodeProject,
+    Program,
+    Shot,
+    TimelineComment,
+    save_project,
+)
 from podcast_mcp.models.episode import ClipMuteRegion
 from podcast_mcp.models.project_format import apply_editable_snapshot, snapshot_editable_state
 from podcast_mcp.project.invariants import project_invariant_violations
+from podcast_mcp.project.store import WriteGrantKind, write_grant
+from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.util.coded_error import CodedValueError
+from ripple_helpers import ripple_cut
 
 _T = TypeVar("_T")
 SEQUENCES = int(os.environ.get("PODCAST_VIDEO_PROPERTY_SEQUENCES", "300"))
@@ -762,3 +779,69 @@ def test_replace_remaps_overlays_like_the_oracle() -> None:
             assert_spans(overlay_spans(rig.project), expected, (seed, lo, hi, new))
             cases += len(expected)
     assert cases > 200
+
+
+def _seed_locks(project: EpisodeProject, rng: random.Random) -> None:
+    shots = project.timeline.program.shots
+    picked = rng.sample(range(len(shots)), 12)
+    for n, i in enumerate(picked):
+        shot = shots[i].model_copy(update={"cam": "camB" if shots[i].cam == "camA" else "camA"})
+        shots[i] = shot
+        if n % 3 == 0:
+            shots[i] = shot.model_copy(update={"source": "pinned"})
+        elif n % 3 == 1:
+            shots[i] = shot.model_copy(update={"reviewed": True})
+        else:
+            mid = (shot.start + shot.end) / 2
+            project.review.comments.append(
+                TimelineComment(
+                    id=f"c-{n}",
+                    body="note",
+                    author="host",
+                    created_at="2026-12-01T00:00:00Z",
+                    timeline_start=mid,
+                )
+            )
+
+
+def _random_edit(rng: random.Random, total: float) -> Callable[[EpisodeProject], object]:
+    at = round(rng.uniform(5.0, total - 30.0), 3)
+    span = round(rng.uniform(0.2, 6.0), 3)
+    kind = rng.choice(("cut", "insert", "replace"))
+    if kind == "cut":
+        return lambda p: ripple_cut(p, at, at + span, use_inaudible_opt=False)
+    if kind == "insert":
+        return lambda p: insert_gap(p, at, span, defaults=load_defaults(), shift_anchors=True)
+    new = round(rng.uniform(0.2, 6.0), 3)
+    return lambda p: remap_review_anchors_for_replace(p, at, at + span, new)
+
+
+def _shots_by_id(ws: ProjectWorkspace, ids: Collection[str]) -> dict[str, Shot]:
+    return {s.id: s for s in ws.project.timeline.program.shots if s.id in ids}
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_random_edits_in_auto_mode_keep_locked_shots(tmp_path: Path, seed: int) -> None:
+    rng = random.Random(seed)
+    project = talk_project([])
+    direct_full(project)
+    _seed_locks(project, rng)
+    spaces: list[ProjectWorkspace] = []
+    with write_grant(WriteGrantKind.DISPATCHER):
+        for name, enabled in (("auto", True), ("manual", False)):
+            twin = project.model_copy(deep=True)
+            twin.timeline.program.director.enabled = enabled
+            (tmp_path / name).mkdir()
+            twin.meta.workspace_dir = str((tmp_path / name).resolve())
+            spaces.append(ProjectWorkspace.open(save_project(twin)))
+        for step in range(6):
+            edit = _random_edit(rng, TALK_SEC)
+            for ws in spaces:
+                ws.mutate(f"before {step}", f"after {step}", edit)
+            auto, manual = spaces
+            held = locks(manual.project)
+            assert held, (seed, step)
+            assert _shots_by_id(auto, held) == _shots_by_id(manual, held), (seed, step)
+            shots = auto.project.timeline.program.shots
+            reasons = {s.reason for s in shots if s.source == "auto"}
+            assert reasons <= set(get_args(ShotReason)), (seed, step, reasons)

@@ -6,7 +6,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from podcast_mcp.engines.session_timeline import word_source_span
+from podcast_mcp.engines.session_timeline import (
+    SessionTimeline,
+    SourceSpanMapper,
+    clip_plays_lane,
+    word_source_span,
+)
 from podcast_mcp.models import (
     CombinedTranscript,
     CombinedUtterance,
@@ -185,6 +190,16 @@ def transcript_word_runs(project: EpisodeProject) -> list[TranscriptWordRun]:
             )
     out.sort(key=lambda r: r.words[0].start)
     return out
+
+
+def recording_span_mapper(
+    timeline: SessionTimeline, project: EpisodeProject, track_id: str, source_id: str | None
+) -> SourceSpanMapper:
+    """Map spans of ``track_id``'s ``source_id`` recording to the timeline spans that play them."""
+    selected = project.equivalent_source_ids(track_id, source_id)
+    clipped = any(clip_plays_lane(project, c, track_id) for c in project.clips)
+    whole_track = not clipped and None in selected
+    return timeline.source_span_mapper(track_id, source_ids=None if whole_track else selected)
 
 
 RowTextKey = tuple[float, float, str]

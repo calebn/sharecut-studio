@@ -6,9 +6,9 @@ from dataclasses import dataclass
 
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.engines import TranscriptionEngine
-from podcast_mcp.engines.session_timeline import SessionTimeline, clip_plays_lane
+from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.transcript_sync import merge_transcripts_via_engine
-from podcast_mcp.engines.utterance_runs import combined_transcript_rows
+from podcast_mcp.engines.utterance_runs import combined_transcript_rows, recording_span_mapper
 from podcast_mcp.models import (
     CombinedTranscript,
     EpisodeProject,
@@ -39,15 +39,8 @@ def timeline_span_for_source(
     src_start: float,
     src_end: float,
 ) -> tuple[float | None, float | None]:
-    timeline = SessionTimeline(project)
-    lane_clips = [c for c in project.clips if clip_plays_lane(project, c, track_id)]
-    selected_source_ids = project.equivalent_source_ids(track_id, source_id)
-    if not lane_clips and None in selected_source_ids:
-        spans = timeline.map_source_span(track_id, SourceSec(src_start), SourceSec(src_end))
-    else:
-        spans = timeline.map_placements_source_span(
-            track_id, selected_source_ids, SourceSec(src_start), SourceSec(src_end)
-        )
+    mapper = recording_span_mapper(SessionTimeline(project), project, track_id, source_id)
+    spans = mapper(SourceSec(src_start), SourceSec(src_end))
     return (float(spans[0][0]), float(spans[-1][1])) if spans else (None, None)
 
 

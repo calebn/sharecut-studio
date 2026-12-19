@@ -1,0 +1,291 @@
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from typing import Literal
+
+from podcast_mcp.engines.camera_frame import CameraSpan
+from podcast_mcp.engines.session_timeline import SessionTimeline, SourceSpanMapper
+from podcast_mcp.engines.utterance_runs import recording_span_mapper, transcript_word_runs
+from podcast_mcp.engines.video_director import (
+    AudioSeam,
+    CameraAngle,
+    DirectorConfig,
+    DirectorShot,
+    SpeechTurn,
+    TimeSpan,
+    redirect_window,
+)
+from podcast_mcp.models import Director, EpisodeProject, Shot, TimelineComment
+from podcast_mcp.util.timebase import SourceSec
+
+ShotReason = Literal[
+    "active_speaker",
+    "cut_lead",
+    "interjection_hold",
+    "seam_cover",
+    "monologue_cutaway",
+    "hole_hold",
+    "hole_fallback",
+    "no_camera_slate",
+    "manual_pin",
+    "live_switch",
+    "layout_override",
+    "default_wide",
+    "hold_primary",
+]
+LockedBy = Literal["pin", "reviewed", "comment"]
+
+ENGINE_REASON: dict[str, ShotReason] = {
+    "primary speaker": "active_speaker",
+    "cut lead 120ms": "cut_lead",
+    "seam cover": "seam_cover",
+    "long shot cutaway": "monologue_cutaway",
+    "hole hold <= 0.5s": "hole_hold",
+    "hole fallback": "hole_fallback",
+    "no synced camera media": "no_camera_slate",
+    "default wide": "default_wide",
+    "hold primary angle": "hold_primary",
+}
+_STORED_REASON: dict[str, str] = {code: literal for literal, code in ENGINE_REASON.items()}
+_SHOT_NUMBER = re.compile(r"shot-(\d+)")
+_EPS = 1e-6
+
+
+def director_config(d: Director) -> DirectorConfig:
+    return DirectorConfig(
+        min_shot_sec=d.min_shot_sec,
+        max_shot_sec=d.max_shot_sec,
+        interjection_max_sec=d.interjection_sec,
+        cut_lead_sec=d.lead_in_sec,
+        window_sec=d.recut_window_sec,
+    )
+
+
+def duration_of(project: EpisodeProject) -> float:
+    return max((c.timeline_end for c in project.clips), default=0.0)
+
+
+def _comment_hits(comment: TimelineComment, shot: Shot) -> bool:
+    if comment.timeline_spans:
+        return any(r.start < shot.end and r.end > shot.start for r in comment.timeline_spans)
+    end = comment.timeline_end
+    if end is None or end <= comment.timeline_start:
+        return shot.start <= comment.timeline_start < shot.end
+    return comment.timeline_start < shot.end and end > shot.start
+
+
+def locks(project: EpisodeProject) -> dict[str, LockedBy]:
+    open_comments = [c for c in project.review.comments if not c.resolved]
+    out: dict[str, LockedBy] = {}
+    for shot in project.timeline.program.shots:
+        if shot.source == "pinned":
+            out[shot.id] = "pin"
+        elif shot.reviewed:
+            out[shot.id] = "reviewed"
+        elif any(_comment_hits(c, shot) for c in open_comments):
+            out[shot.id] = "comment"
+    return out
+
+
+def _cameras(
+    timeline: SessionTimeline, project: EpisodeProject, lo: float, hi: float
+) -> list[CameraAngle]:
+    return [
+        CameraAngle(
+            cam.id,
+            role="wide" if cam.wide else "speaker",
+            follows_track_id=cam.follows_track_id,
+            synced=True,
+            priority=index,
+            available_spans=tuple(
+                TimeSpan(span.timeline_start, span.timeline_end)
+                for span in timeline.camera_spans(cam, lo, hi)
+                if isinstance(span, CameraSpan) and span.how != "hold"
+            ),
+        )
+        for index, cam in enumerate(project.timeline.cameras)
+    ]
+
+
+def _turns(
+    timeline: SessionTimeline, project: EpisodeProject, lo: float, hi: float
+) -> list[SpeechTurn]:
+    mappers: dict[tuple[str, str | None], SourceSpanMapper] = {}
+    turns: list[SpeechTurn] = []
+    for run in transcript_word_runs(project):
+        key = (run.track_id, run.source_id)
+        if key not in mappers:
+            mappers[key] = recording_span_mapper(timeline, project, *key)
+        a, b = SourceSec(run.words[0].start), SourceSec(run.words[-1].end)
+        turns.extend(
+            SpeechTurn(run.track_id, start, end, first_word_sec=start)
+            for start, end in mappers[key](a, b)
+            if end > lo and start < hi and end > start
+        )
+    return sorted(turns, key=lambda t: (t.start_sec, t.track_id))
+
+
+def _seams(spans: Sequence[tuple[float, float]], duration: float) -> list[AudioSeam]:
+    edges = {t for span in spans for t in span if 0.0 < t < duration}
+    return [AudioSeam(t, kind="cut") for t in sorted(edges)]
+
+
+def _gap(n: int, a: float, b: float) -> DirectorShot:
+    return DirectorShot(f"gap-{n}", a, b, kind="no_camera", reason="no synced camera media")
+
+
+def _engine_shots(
+    project: EpisodeProject, duration: float, lock_map: dict[str, LockedBy]
+) -> list[DirectorShot]:
+    out: list[DirectorShot] = []
+    cursor = 0.0
+    for shot in sorted(project.timeline.program.shots, key=lambda s: (s.start, s.end)):
+        end = min(shot.end, duration)
+        if end - shot.start <= _EPS:
+            continue
+        if shot.start - cursor > _EPS:
+            out.append(_gap(len(out), cursor, shot.start))
+        reason = shot.reason or ""
+        out.append(
+            DirectorShot(
+                shot.id,
+                shot.start,
+                end,
+                "camera",
+                shot.cam,
+                origin=shot.source,
+                reviewed=shot.reviewed,
+                commented=lock_map.get(shot.id) == "comment",
+                reason=_STORED_REASON.get(reason, reason),
+            )
+        )
+        cursor = max(cursor, end)
+    if duration - cursor > _EPS:
+        out.append(_gap(len(out), cursor, duration))
+    return out
+
+
+def _next_number(shots: Sequence[Shot]) -> int:
+    found = (_SHOT_NUMBER.fullmatch(s.id) for s in shots)
+    return 1 + max((int(m.group(1)) for m in found if m), default=0)
+
+
+def write_plan(project: EpisodeProject, plan: Sequence[DirectorShot], known: set[str]) -> None:
+    program = project.timeline.program
+    stored = {s.id: s for s in program.shots if s.id in known}
+    number = _next_number(program.shots)
+    shots = [s for s in program.shots if s.id not in known]
+    for sh in plan:
+        if sh.camera_id is None:
+            continue
+        old = stored.get(sh.shot_id)
+        if old is not None and old.cam == sh.camera_id:
+            bounds = {"start": sh.start_sec, "end": sh.end_sec}
+            same = (round(old.start, 6), round(old.end, 6)) == (sh.start_sec, sh.end_sec)
+            shots.append(old if same else old.model_copy(update=bounds))
+            continue
+        shots.append(
+            Shot(
+                id=f"shot-{number:04d}",
+                start=sh.start_sec,
+                end=sh.end_sec,
+                cam=sh.camera_id,
+                reason=ENGINE_REASON.get(sh.reason, sh.reason or None),
+            )
+        )
+        number += 1
+    shots.sort(key=lambda s: (s.start, s.end))
+    if shots != program.shots:
+        program.shots = shots
+
+
+def _slice(
+    shots: Sequence[DirectorShot], lo: float, hi: float, duration: float
+) -> list[DirectorShot]:
+    inside = [s for s in shots if s.end_sec > lo and s.start_sec < hi]
+    left = min((s.start_sec for s in inside), default=lo)
+    right = max((s.end_sec for s in inside), default=hi)
+    head = [_gap(-1, 0.0, left)] if left > _EPS else []
+    tail = [_gap(-2, right, duration)] if duration - right > _EPS else []
+    return [*head, *inside, *tail]
+
+
+def _snap(t: float, shots: Sequence[Shot], shortest: float) -> float:
+    inside = next((s for s in shots if s.start < t < s.end), None)
+    if inside is None:
+        return t
+    if t - inside.start < shortest:
+        return inside.start
+    return inside.end if inside.end - t < shortest else t
+
+
+def _windows(
+    project: EpisodeProject,
+    spans: Sequence[tuple[float, float]],
+    margin: float,
+    lock_map: dict[str, LockedBy],
+) -> list[tuple[float, float]]:
+    duration = duration_of(project)
+    free = [s for s in project.timeline.program.shots if s.id not in lock_map]
+    shortest = project.timeline.program.director.min_shot_sec
+    out: list[tuple[float, float]] = []
+    bounded = ((max(0.0, a - margin), min(duration, b + margin)) for a, b in spans)
+    for a, b in sorted((_snap(a, free, shortest), _snap(b, free, shortest)) for a, b in bounded):
+        if out and a <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], b))
+        elif b > a:
+            out.append((a, b))
+    return out
+
+
+def redirect_program(
+    project: EpisodeProject, spans: Sequence[tuple[float, float]], margin: float
+) -> None:
+    duration = duration_of(project)
+    lock_map = locks(project)
+    windows = _windows(project, spans, margin, lock_map)
+    if not windows:
+        return
+    timeline = SessionTimeline(project, frozen=True)
+    pad = project.timeline.program.director.max_shot_sec
+    lo, hi = max(0.0, windows[0][0] - pad), windows[-1][1] + pad
+    cameras, turns = _cameras(timeline, project, lo, hi), _turns(timeline, project, lo, hi)
+    seams = _seams(spans, duration)
+    config = director_config(project.timeline.program.director)
+    current: Sequence[DirectorShot] = _slice(
+        _engine_shots(project, duration, lock_map), lo, hi, duration
+    )
+    known = {sh.shot_id for sh in current}
+    for a, b in windows:
+        current = redirect_window(
+            current,
+            seam_sec=(a + b) / 2.0,
+            window_sec=(b - a) / 2.0,
+            duration_sec=duration,
+            cameras=cameras,
+            turns=turns,
+            seams=seams,
+            config=config,
+        ).shots
+    write_plan(project, current, known)
+
+
+def redirect_after_edit(project: EpisodeProject, spans: list[tuple[float, float]]) -> None:
+    director = project.timeline.program.director
+    if director.enabled and project.timeline.cameras:
+        redirect_program(project, spans, director.recut_window_sec)
+
+
+def direct_full(project: EpisodeProject) -> None:
+    redirect_program(project, [(0.0, duration_of(project))], 0.0)
+
+
+def switch_count(shots: Sequence[Shot], duration: float) -> int:
+    count, prev, cursor = 0, None, 0.0
+    for shot in sorted(shots, key=lambda s: (s.start, s.end)):
+        if shot.start - cursor > _EPS and prev is not None:
+            count, prev = count + 1, None
+        count += int(prev is not None and shot.cam != prev)
+        prev, cursor = shot.cam, max(cursor, shot.end)
+    return count + int(prev is not None and duration - cursor > _EPS)
