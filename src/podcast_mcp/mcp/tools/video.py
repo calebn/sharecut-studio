@@ -47,7 +47,9 @@ def _steer(
     if action == "angle":
         _need(action, shot_id=shot_id, cam=cam)
         return "SetShotAngle", {"shot_id": shot_id, "cam": cam, "also": also or []}
-    return "MarkShotsReviewed", {"shot_ids": shot_ids}
+    if action == "review":
+        return "MarkShotsReviewed", {"shot_ids": shot_ids}
+    raise CodedValueError(f"unknown action {action}", code="invalid_arguments")
 
 
 def video_program_tool(

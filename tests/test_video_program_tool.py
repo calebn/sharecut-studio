@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from tests.video_fixtures import strip_video, talk_project
@@ -193,3 +193,11 @@ def test_cli_unpin_says_which_shots_are_still_locked(tmp_path: Path) -> None:
     _mcp(path, "review", shot_ids=["shot-0002"])
     out = _cli("unpin", "--project", str(path), "--shot", "shot-0002")
     assert out.splitlines()[-1] == "still locked: shot-0002"
+
+
+def test_mcp_refuses_an_unknown_action_and_reviews_nothing(tmp_path: Path) -> None:
+    path = _manual(tmp_path)
+    with pytest.raises(CodedValueError) as raised:
+        video_program_tool(str(path), cast(Any, "bogus"))
+    assert raised.value.code == "invalid_arguments"
+    assert not any(s.reviewed for s in load_project(path).timeline.program.shots)
