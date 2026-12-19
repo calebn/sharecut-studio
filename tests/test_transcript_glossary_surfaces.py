@@ -154,6 +154,7 @@ def test_http_round_trip_returns_200_for_already_and_removed_false(project: Path
     listed = client.get("/api/transcript/glossary", params={"path": str(project)})
     assert listed.status_code == 200
     assert [row["id"] for row in listed.json()["entries"]] == [entry_id]
+    assert [row["active"] for row in listed.json()["entries"]] == [True]
     assert listed.json() == json.loads(mcp_server.list_glossary_entries_tool(str(project)))
 
     for expected in (True, False):

@@ -965,9 +965,19 @@ export interface GlossaryEntryResponse {
   added_at: string;
 }
 
+export interface GlossaryListEntryResponse {
+  id: string;
+  match: string;
+  replace: string;
+  match_type: "word" | "homophone";
+  scope: "episode";
+  added_at: string;
+  active: boolean;
+}
+
 export interface GlossaryListResponse {
   scope: "episode";
-  entries: Array<GlossaryEntryResponse>;
+  entries: Array<GlossaryListEntryResponse>;
   limit: number;
 }
 

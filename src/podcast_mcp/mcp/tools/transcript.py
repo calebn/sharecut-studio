@@ -143,7 +143,7 @@ def remove_glossary_entry_tool(project_path: str, entry_id: str) -> str:
 
 
 def list_glossary_entries_tool(project_path: str) -> str:
-    """List the learned word-list entries of this episode, with scope and the entry limit."""
+    """List the learned word-list entries of this episode (active=false when a hand rule overrides one), with scope and the entry limit."""
     ws = ProjectWorkspace.open(project_path)
     return to_json(GlossaryLearnService(ws).list())
 

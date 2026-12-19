@@ -192,6 +192,9 @@ class GlossaryLearnService:
         ctx = self._load()
         return {
             "scope": "episode",
-            "entries": [_row_view(row) for row in ctx.learned_replacements],
+            "entries": [
+                {**_row_view(row), "active": ctx.learned_is_active(row)}
+                for row in ctx.learned_replacements
+            ],
             "limit": LEARNED_LIST_LIMIT,
         }

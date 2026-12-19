@@ -16,6 +16,10 @@ class GlossaryEntryView(TypedDict):
     added_at: str
 
 
+class GlossaryListEntryView(GlossaryEntryView):
+    active: bool
+
+
 class GlossarySuggestion(TypedDict):
     suggest: bool
     reason: GlossarySkipReason | None
@@ -39,5 +43,5 @@ class GlossaryRemoveResult(TypedDict):
 
 class GlossaryListView(TypedDict):
     scope: GlossaryScope
-    entries: list[GlossaryEntryView]
+    entries: list[GlossaryListEntryView]
     limit: int
