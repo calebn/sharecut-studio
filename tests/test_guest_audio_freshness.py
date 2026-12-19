@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.video_fixtures import talk_project
 
 from actors import HOST_PERSON
 from podcast_mcp.edits.range_target import build_range_target
@@ -412,6 +413,13 @@ def _open(template: Path, tmp_path: Path, case: Case) -> Rig:
         return Rig(ws, ws.path.parent)
     shutil.copytree(template.parent, root)
     return Rig(ProjectWorkspace.open(root / template.name), root)
+
+
+def _open_video_workspace(root: Path) -> ProjectWorkspace:
+    root.mkdir(parents=True)
+    project = talk_project(enabled=False)
+    project.meta.workspace_dir = str(root.resolve())
+    return ProjectWorkspace.open(save_project(project))
 
 
 def _effect(t: Target) -> dict[str, Any]:
@@ -1053,7 +1061,9 @@ CASES: dict[str, Case] = {
         roles=DIALOGUE,
     ),
     "SetProgramMode": _once(lambda r, t: {"mode": "manual"}),
-    "SetDirectorParams": _once(lambda r, t: {"recut_window_sec": 10.0}),
+    "SetDirectorParams": _once(
+        lambda r, t: {"recut_window_sec": 10.0}, build=_open_video_workspace
+    ),
 }
 
 
