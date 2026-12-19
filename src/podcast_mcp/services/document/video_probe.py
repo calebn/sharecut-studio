@@ -7,7 +7,7 @@ from typing import Literal
 
 from podcast_mcp.engines.camera_frame import CameraFrame, Hole, Picture
 from podcast_mcp.engines.session_timeline import SessionTimeline
-from podcast_mcp.services.app import ProjectWorkspace
+from podcast_mcp.services.document.read_only_open import open_read_only
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -26,7 +26,7 @@ def camera_frame_probe(project_path: Path | str, camera_id: str, at_sec: float) 
             f"at_sec must be a finite number of seconds, zero or later; got {at_sec!r}",
             code="invalid_time",
         )
-    project = ProjectWorkspace.open(project_path, adopt=False).project
+    project = open_read_only(project_path).project
     if not project.timeline.cameras:
         raise CodedValueError("this project has no video", code="project_has_no_video")
     timeline = SessionTimeline(project)
