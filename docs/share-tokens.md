@@ -1214,7 +1214,9 @@ Some MCP tools write without a document command. `resolve_triage_item_tool`,
 `track_add`, `track_set_media_tool`, `decide_grounded_copy_tool`, `kit_apply_tool`,
 `join_label_tool`, `storage_set_mode_tool` with `apply=true` (a dry run stays open) and the
 `channel.*` keys of `feed_set` and `feed_unset` are the host's to run, so an agent call is
-refused. Some tools write only derived or ephemeral output that is not part of the saved
+refused. That refused list (including show creation) covers MCP tools only until PR 10: the CLI
+writers that take `PODCAST_ACTOR=agent` (`podcast feed set show NewShow`,
+`podcast storage set-mode --apply`) still run until then. Some tools write only derived or ephemeral output that is not part of the saved
 episode, so they stay open to an agent: `pipeline_analyze_tool` with `apply=true` changes only
 the in-memory working set; `play_audio_tool`, `play_transcript_query_tool`,
 `play_compose_tool`, `play_ab_tool`, `play_pending_preview_tool`, `play_compare_tool` and

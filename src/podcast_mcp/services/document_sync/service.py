@@ -947,10 +947,7 @@ class DocumentSyncService:
                 if need_snapshot and file_before is not None and "resync" not in retry_snap:
                     retry_snap["file_before"] = file_before
                 return build_retry_reply(
-                    existing,
-                    retry_snap,
-                    audience=audience,
-                    history_owners_fn=self._history_owners,
+                    existing, retry_snap, self.project, self._history_owners, audience=audience
                 )
             guest_repeat = guest_comment_repeat(self.ws.project, command, trusted_context)
             if guest_repeat is not None:
