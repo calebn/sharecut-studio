@@ -104,6 +104,7 @@ AGENT_UNGATED_TOOLS = {
             "record_land_tool",
             "record_discard_take_tool",
             "record_assign_track_tool",
+            "storage_sync_tool",
         ),
         9,
     ),
