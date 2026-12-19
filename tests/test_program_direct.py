@@ -35,6 +35,7 @@ from podcast_mcp.models import (
     load_project,
     save_project,
 )
+from podcast_mcp.project.invariants import project_invariant_violations
 from podcast_mcp.project.store import WriteGrantKind, write_grant
 from podcast_mcp.services.app import ProjectWorkspace
 from ripple_helpers import ripple_cut, ripple_cut_spans, trim
@@ -346,3 +347,16 @@ def test_a_full_direct_with_nothing_locked_equals_direct_episode() -> None:
     got = [(s.start, s.end, s.cam, s.reason) for s in project.timeline.program.shots]
     assert got == expected
     assert switch_count(project.timeline.program.shots, TALK_SEC) == plan.switch_count
+
+
+def test_an_unrounded_cut_inside_an_auto_program_saves(tmp_path: Path) -> None:
+    project = talk_project([])
+    direct_full(project)
+    path = _saved(tmp_path, project)
+    ws = ProjectWorkspace.open(path)
+    ws.mutate(
+        "before cut",
+        "after cut",
+        lambda p: ripple_cut(p, 185.15471006491282, 186.18268217364857, use_inaudible_opt=False),
+    )
+    assert project_invariant_violations(load_project(path)) == []
