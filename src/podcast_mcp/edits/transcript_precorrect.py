@@ -336,9 +336,14 @@ def run_glossary_pass(
             phrases: list[dict[str, Any]] = []
             word_fixes: list[dict[str, Any]] = []
             token_index = _build_token_index(tr.words)
+            claimed: set[int] = set()
             for rule in ctx.glossary_rules():
                 learned_mark: dict[str, Any] = {"learned": True} if rule.learned else {}
                 for start, end, repl in _rule_hits(tr.words, rule, preserve, token_index, ctx):
+                    span = range(start, end + 1)
+                    if any(i in claimed for i in span):
+                        continue
+                    claimed.update(span)
                     if rule.match_type == "word":
                         word_fixes.append(
                             {

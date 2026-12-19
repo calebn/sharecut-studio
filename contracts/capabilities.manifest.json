@@ -104,15 +104,17 @@
           "apply_bleed_suppression_tool",
           "apply_low_audibility_suppression_tool",
           "apply_transcript_cleanup_tool",
+          "audibility_map_tool",
           "bleed_words_tool",
           "correct_transcript_phrase_tool",
           "correct_transcript_tool",
           "export_transcript",
           "find_replace_transcript_tool",
           "flagged_words_tool",
+          "gate_overreach_tool",
           "get_transcript",
           "get_transcript_vocabulary_tool",
-          "list_glossary_entries_tool",
+          "list_exported_transcripts",
           "low_audibility_words_tool",
           "low_confidence_words_tool",
           "overlap_duplicates_tool",
@@ -122,7 +124,6 @@
           "precorrect_transcript_tool",
           "reconcile_transcript_tool",
           "reconciliation_status_tool",
-          "remove_glossary_entry_tool",
           "search_transcript_tool",
           "set_transcript_vocabulary_tool",
           "set_word_automatic_tool",
@@ -133,7 +134,6 @@
           "speaker_enroll_tool",
           "speaker_label_tool",
           "speaker_profiles_tool",
-          "suggest_glossary_entry_tool",
           "transcribe_track",
           "transcript_refine_brief_tool",
           "transcript_refine_done_tool",
@@ -5208,7 +5208,7 @@
       "id": "daw.feed.groundedCopy",
       "label": "Grounded show notes",
       "effect": "project",
-      "service": "GroundedCopyService (Deliver \u203a Show notes and feed GroundedCopyTray via /api/feed/grounded-copy*, CLI, MCP); pending proposals live in artifacts/deliver/grounded_copy.json and feed notes_html / clip export sidecars once accepted without overwriting pinned text",
+      "service": "GroundedCopyService (Deliver › Show notes and feed GroundedCopyTray via /api/feed/grounded-copy*, CLI, MCP); pending proposals live in artifacts/deliver/grounded_copy.json and feed notes_html / clip export sidecars once accepted without overwriting pinned text",
       "industry_standard_key": false,
       "gates": [
         "hostProjectLoaded"
@@ -5223,7 +5223,7 @@
         "skill": "podcast-show-notes"
       },
       "omit": {
-        "keyboard_reason": "Reviewed from Deliver \u203a Show notes and feed, CLI, MCP, and skill; no global keyboard shortcut"
+        "keyboard_reason": "Reviewed from Deliver › Show notes and feed, CLI, MCP, and skill; no global keyboard shortcut"
       },
       "presence": {
         "cursor": "none",

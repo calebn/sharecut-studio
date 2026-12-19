@@ -130,3 +130,35 @@ def test_id_is_stable_and_ignores_case_and_punctuation_of_the_heard_side() -> No
 def test_common_words_exclude_the_accepted_examples() -> None:
     assert {"the", "their", "there", "sam"} & COMMON_ENGLISH_WORDS == {"the", "their", "there"}
     assert not {"pie", "torch", "wazoo", "kubectl", "inciting", "fear"} & COMMON_ENGLISH_WORDS
+
+
+def test_hand_case_fix_rule_does_not_block_an_add_but_a_real_chain_does() -> None:
+    fix = TranscriptContext(replacements=[ReplacementRule("github", "GitHub", "word")])
+    assert judge("get hub", "GitHub", fix).suggest is True
+    chain = TranscriptContext(replacements=[ReplacementRule("github", "Git Hub", "word")])
+    assert judge("get hub", "GitHub", chain).reason == "conflict"
+
+
+@pytest.mark.parametrize(
+    ("heard", "corrected", "reason"),
+    [
+        ("it's", "its", "case_or_punctuation_only"),
+        ("don't", "dont", "case_or_punctuation_only"),
+        ("you're", "your", "common_word"),
+        ("they're", "their", "common_word"),
+    ],
+)
+def test_contractions_are_not_learnable(heard, corrected, reason) -> None:
+    assert judge(heard, corrected, TranscriptContext(languages=["en"])).reason == reason
+
+
+def test_cjk_single_tokens_count_characters_not_letters() -> None:
+    ctx = TranscriptContext(languages=["ja"])
+    assert judge("東京", "とうきょう", ctx).suggest is True
+    assert judge("日", "火", ctx).reason == "common_word"
+
+
+def test_multi_word_filler_guard_and_empty_heard_text() -> None:
+    ctx = TranscriptContext(languages=["de"], filler_tokens=["sort of"])
+    assert judge("sort of", "Sortov", ctx).reason == "common_word"
+    assert judge("  ", "x", TranscriptContext()).reason == "no_letters"

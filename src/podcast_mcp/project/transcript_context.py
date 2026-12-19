@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 from uuid import uuid4
 
 import yaml
@@ -133,6 +134,10 @@ class TranscriptContext:
             ReplacementRule(row.match, row.replace, row.match_type, learned=True)
             for row in self.learned_replacements
             if replacement_match_key(row.match) not in hand_keys
+            and not any(
+                clashes(replacement_match_key(row.match), replacement_match_key(row.replace), h)
+                for h in self.replacements
+            )
         ]
         return sorted(
             [*self.replacements, *learned], key=lambda r: len(r.match.split()), reverse=True
@@ -260,17 +265,46 @@ def replacement_match_key(text: str) -> str:
     return " ".join(token for token in (normalize_token(t) for t in text.split()) if token)
 
 
+def learned_id(match_key: str, replace: str) -> str:
+    return hashlib.sha1(f"{match_key}\x1f{replace}".encode()).hexdigest()[:12]
+
+
+class _RulePair(Protocol):
+    @property
+    def match(self) -> str: ...
+
+    @property
+    def replace(self) -> str: ...
+
+
+def _self_normalising(rule: _RulePair) -> bool:
+    return replacement_match_key(rule.match) == replacement_match_key(rule.replace)
+
+
+def clashes(match_key: str, replace_key: str, rule: _RulePair) -> bool:
+    if _self_normalising(rule):
+        return False
+    return (
+        replacement_match_key(rule.match) == replace_key
+        or replacement_match_key(rule.replace) == match_key
+    )
+
+
 def _parse_learned(raw: list[Any] | None) -> list[LearnedReplacement]:
     rows: list[LearnedReplacement] = []
+    seen: set[str] = set()
     for item in raw or []:
         if not isinstance(item, dict):
             continue
-        row_id = str(item.get("id", "")).strip()
         match = str(item.get("match", "")).strip()
         replace = str(item.get("replace", "")).strip()
         match_type = str(item.get("match_type", "")).strip()
-        if not row_id or not match or not replace or match_type not in LEARNED_MATCH_TYPES:
+        if not match or not replace or match_type not in LEARNED_MATCH_TYPES:
             continue
+        row_id = learned_id(replacement_match_key(match), replace)
+        if row_id in seen:
+            continue
+        seen.add(row_id)
         rows.append(
             LearnedReplacement(
                 id=row_id,

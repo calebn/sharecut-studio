@@ -572,7 +572,7 @@ Show-specific names belong here, not in global `.agents/defaults/transcript_glos
 
 Replacements keep the matched word's edge punctuation (`wazoo,` becomes `Wazzu,`), and `phrase` rules match across it (`new york,` hits `new york`).
 
-For one mishearing, fix it, then `suggest_glossary_entry_tool` (`podcast transcript glossary suggest`), ask the person, and `add_glossary_entry_tool` to keep it in this episode's learned word list; `remove_glossary_entry_tool` undoes it and `list_glossary_entries_tool` shows the list. Keep hand edits of `show_glossary.yaml` for show-wide lists. See [transcript-precorrect.md](transcript-precorrect.md#learned-words).
+For one mishearing, fix it, then `suggest_glossary_entry_tool` (`podcast transcript glossary suggest`), ask the person, and `add_glossary_entry_tool` to keep it in this episode's learned word list; `remove_glossary_entry_tool` undoes it and `list_glossary_entries_tool` shows the list. Keep hand edits of `show_glossary.yaml` for show-wide lists. With `--profile transcript` only `add_glossary_entry_tool` is loaded (it judges the pair again and refuses what `suggest` would); use the `full` profile or the CLI for the rest. See [transcript-precorrect.md](transcript-precorrect.md#learned-words).
 
 ## Agent gate (`require_transcript_refine`)
 

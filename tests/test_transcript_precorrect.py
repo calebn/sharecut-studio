@@ -1952,3 +1952,39 @@ def test_glossary_rules_order_and_flags() -> None:
         ("teh", False),
         ("wazoo", True),
     ]
+
+
+def test_overlapping_learned_homophones_do_not_delete_a_word() -> None:
+    p = _glossary_project("use", "pie", "torch", "light", "daily")
+    ctx = _learned_ctx(
+        _learned_row("pie torch", "PyTorch", "homophone"),
+        _learned_row("torch light", "Torchlight", "homophone"),
+    )
+    report = run_glossary_pass(p, ctx, dry_run=False)
+    assert [w.text for w in p.transcripts[0].words] == ["use", "PyTorch", "light", "daily"]
+    assert report["count"] == 1
+
+
+def test_overlapping_phrase_and_word_rule_count_once() -> None:
+    p = _glossary_project("pie", "torch,")
+    ctx = _learned_ctx(
+        _learned_row("pie torch", "PyTorch", "homophone"), _learned_row("torch", "Torch2")
+    )
+    report = run_glossary_pass(p, ctx, dry_run=False)
+    assert [w.text for w in p.transcripts[0].words] == ["PyTorch,"]
+    assert report["count"] == 1
+
+
+def test_learned_row_cycling_with_a_hand_rule_is_inactive_and_runs_agree() -> None:
+    ctx = _learned_ctx(
+        _learned_row("wazoo", "Wazzu"),
+        replacements=[ReplacementRule("wazzu", "Wazoo", "word")],
+    )
+    assert [(r.match, r.learned) for r in ctx.glossary_rules()] == [("wazzu", False)]
+    p = _glossary_project("Wazzu")
+    p.transcripts[0].words[0].alignment_score = 0.5
+    texts = []
+    for _ in range(2):
+        run_glossary_pass(p, ctx, dry_run=False)
+        texts.append(p.transcripts[0].words[0].text)
+    assert texts[0] == texts[1]
