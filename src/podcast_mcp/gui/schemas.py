@@ -118,6 +118,13 @@ class TranscriptVocabularyPutRequest(BaseModel):
     base_revision: str | None
 
 
+class TranscriptGlossaryTextRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    path: str
+    heard: str = Field(max_length=200)
+    corrected: str = Field(max_length=200)
+
+
 class BootstrapRunRequest(BaseModel):
     """Studio model downloads for Whisper, RNNoise, the word aligner and the speaker model."""
 

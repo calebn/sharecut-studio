@@ -220,6 +220,7 @@ Host/agent capabilities without a ShareCut Studio `command` id (pipeline, transc
 | Generic document commands | project | `document_command_schema_tool`, `submit_document_command_tool` | `podcast doc` | — | yes |
 | Correct transcript | project | `correct_transcript_tool`, `correct_transcript_phrase_tool` | `podcast transcript correct` | — | — |
 | Set longest automatic join fade | project | `set_join_fade_limit_tool` | `podcast episode set-join-fade-limit` | — | — |
+| Learn a word fix | project | `suggest_glossary_entry_tool`, `add_glossary_entry_tool`, `remove_glossary_entry_tool`, `list_glossary_entries_tool` | `podcast transcript glossary` | `podcast-transcript-correct` | yes |
 | Read podcast listing | view | `feed_read` | `podcast feed show` | `podcast-rss-feed` | — |
 | Edit podcast listing | project | `feed_set`, `feed_unset` | `podcast feed set` | `podcast-rss-feed` | — |
 | Write podcast feed file | project | `feed_write` | `podcast feed write` | `podcast-rss-feed` | — |
@@ -258,7 +259,7 @@ Scoped MCP profiles keep both local (`podcast-mcp --profile <name>`, `/mcp?profi
 | Profile | Host tools | Remote tools | Description |
 | ------- | ---------- | ------------ | ----------- |
 | `edit` | 39 | 24 | Dialogue and timeline editing: NL cuts, clip operations, pending edit approve/reject, audition preview, and undo/redo. |
-| `transcript` | 39 | 19 | Transcript workflow: ASR transcription, reconcile, precorrect, refine, word fixes, speaker attribution, and transcript exports. |
+| `transcript` | 40 | 19 | Transcript workflow: ASR transcription, reconcile, precorrect, refine, word fixes, speaker attribution, and transcript exports. |
 | `review` | 40 | 20 | Collaborative review: shares, review versions, timeline comments/actions, session suggestions, audition playback, and Studio session sync. |
 | `pipeline` | 39 | 21 | Audio pipeline: ingest/alignment, cleanup/FX, bleed reduction, room tone, diagnostics, loudness check, render, and audio export. |
 | `full` | all | all allowed | All registered MCP tools (default). |

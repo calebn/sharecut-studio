@@ -17,6 +17,7 @@ from podcast_mcp.services.document_sync import (
     validate_payload,
 )
 from podcast_mcp.services.media import (
+    GlossaryLearnService,
     TranscriptPrecorrectService,
     TranscriptRefineService,
 )
@@ -110,6 +111,41 @@ def set_transcript_vocabulary_tool(
             base_revision=base_revision,
         )
     )
+
+
+def suggest_glossary_entry_tool(project_path: str, heard: str, corrected: str) -> str:
+    """Check whether a fixed word is worth keeping in the episode word list; changes nothing.
+
+    heard is the text as transcribed, corrected is the fix. Result: suggest, reason (why
+    not), already, entry (id, match, replace), occurrences (more hits still in this
+    episode) and scope. Call it after a name fix, then ask the person before
+    add_glossary_entry_tool.
+    """
+    ws = ProjectWorkspace.open(project_path)
+    return to_json(GlossaryLearnService(ws).suggest(heard, corrected))
+
+
+def add_glossary_entry_tool(project_path: str, heard: str, corrected: str) -> str:
+    """Add a fixed word to the episode word list; changes future precorrect runs, not existing words.
+
+    Ask the person before calling. Re-checks the pair under the project lock. already is
+    true when the rule exists (nothing written). Errors: glossary_not_learnable,
+    glossary_conflict, glossary_full, project_busy. Undo with remove_glossary_entry_tool.
+    """
+    ws = ProjectWorkspace.open(project_path)
+    return to_json(GlossaryLearnService(ws).add(heard, corrected))
+
+
+def remove_glossary_entry_tool(project_path: str, entry_id: str) -> str:
+    """Remove a learned word-list entry by the id add or list returned; removed=false when gone."""
+    ws = ProjectWorkspace.open(project_path)
+    return to_json(GlossaryLearnService(ws).remove(entry_id))
+
+
+def list_glossary_entries_tool(project_path: str) -> str:
+    """List the learned word-list entries of this episode, with scope and the entry limit."""
+    ws = ProjectWorkspace.open(project_path)
+    return to_json(GlossaryLearnService(ws).list())
 
 
 def precorrect_transcript_tool(
@@ -625,6 +661,10 @@ def register(mcp: MCPServer) -> None:
         get_transcript,
         get_transcript_vocabulary_tool,
         set_transcript_vocabulary_tool,
+        suggest_glossary_entry_tool,
+        add_glossary_entry_tool,
+        remove_glossary_entry_tool,
+        list_glossary_entries_tool,
         export_transcript,
         list_exported_transcripts,
         precorrect_transcript_tool,

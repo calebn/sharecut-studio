@@ -526,6 +526,11 @@ export const CAPABILITY_COPY: Record<string, CapabilityCopy> = {
     tooltip:
       "Preview literal replacements across all source transcripts, then apply all of them, or one chosen match, as one undoable pass.",
   },
+  "daw.transcript.learnWordFix": {
+    label: "Learn a word fix",
+    tooltip:
+      "Keep a fixed word or name in the episode word list so future precorrect runs fix it again; suggest first, add only after the person agrees, remove undoes it.",
+  },
   "daw.range.play": { label: "Play range", tooltip: "Play range" },
   "daw.range.cut": {
     label: "Cut selected range",

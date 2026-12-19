@@ -118,7 +118,7 @@ For bleed-overlap homophones or both tracks garble differently, hand off to [pod
 | Word with `snapped_from` (start moved by `align_tracks` onto its track's opening, #1059) | A gate opened partway into it, so its start is only on another mic; see the `Align tracks` comment there. A word that is whole but plays late on its own track is never moved. Re-timing it by hand (`set_word_timing_tool`) keeps your start: later `align_tracks` runs leave a word you timed alone, and correcting its text or phrase (`correct_transcript_phrase_tool`, find-replace) keeps both your timing and a snap |
 | Word with `overlong` (queued as `anomalous_word_duration`, #979) | Its span holds more of the speaker's voice than one token can; listen across it and transcribe the missing words |
 
-Add episode-specific entries to `show_glossary.yaml`.
+Add show-wide entries to `show_glossary.yaml`. For one mishearing you just fixed, call `suggest_glossary_entry_tool`, ask the person, then `add_glossary_entry_tool` (`podcast transcript glossary add`).
 
 ## Pair with
 

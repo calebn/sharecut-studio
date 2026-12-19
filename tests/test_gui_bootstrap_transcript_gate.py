@@ -24,6 +24,10 @@ ROUTES = [
     ("POST", "/api/transcript/refine/reopen"),
     ("POST", "/api/transcript/replacement-preview"),
     ("POST", "/api/transcript/word-timing-context"),
+    ("POST", "/api/transcript/glossary/suggest"),
+    ("POST", "/api/transcript/glossary"),
+    ("DELETE", "/api/transcript/glossary/abc"),
+    ("GET", "/api/transcript/glossary"),
 ]
 
 

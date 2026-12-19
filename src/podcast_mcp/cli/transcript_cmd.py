@@ -16,6 +16,7 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import TranscriptService
 from podcast_mcp.services.document_sync import DocumentConflictError, submit_host_command_result
 from podcast_mcp.services.media import (
+    GlossaryLearnService,
     TranscriptContextBusyError,
     TranscriptPrecorrectService,
     TranscriptRefineService,
@@ -27,6 +28,8 @@ from podcast_mcp.util.text import has_meaningful_text
 transcript_app = typer.Typer(help="Transcript correction and export.")
 context_app = typer.Typer(help="Episode transcript context and glossary.")
 transcript_app.add_typer(context_app, name="context")
+glossary_app = typer.Typer(help="Learned word list: fix a heard word once, keep it fixed.")
+transcript_app.add_typer(glossary_app, name="glossary")
 
 
 def _caption_limits(
@@ -530,3 +533,44 @@ def transcript_context_set_cmd(
         typer.echo(f"Error: {TRANSCRIPT_CONTEXT_BUSY_MESSAGE}", err=True)
         raise typer.Exit(1) from exc
     typer.echo(f"Wrote {path}")
+
+
+def _echo_glossary(result: object) -> None:
+    typer.echo(json.dumps(result, indent=2))
+
+
+@glossary_app.command("suggest")
+def transcript_glossary_suggest_cmd(
+    project: Path = typer.Option(..., "--project"),
+    heard: str = typer.Option(..., "--heard", help="The text as transcribed."),
+    corrected: str = typer.Option(..., "--corrected", help="The text as fixed."),
+) -> None:
+    ws = ProjectWorkspace.open(project)
+    _echo_glossary(GlossaryLearnService(ws).suggest(heard, corrected))
+
+
+@glossary_app.command("add")
+def transcript_glossary_add_cmd(
+    project: Path = typer.Option(..., "--project"),
+    heard: str = typer.Option(..., "--heard", help="The text as transcribed."),
+    corrected: str = typer.Option(..., "--corrected", help="The text as fixed."),
+) -> None:
+    ws = ProjectWorkspace.open(project)
+    _echo_glossary(GlossaryLearnService(ws).add(heard, corrected))
+
+
+@glossary_app.command("remove")
+def transcript_glossary_remove_cmd(
+    project: Path = typer.Option(..., "--project"),
+    entry_id: str = typer.Option(..., "--id", help="Entry id from suggest, add or list."),
+) -> None:
+    ws = ProjectWorkspace.open(project)
+    _echo_glossary(GlossaryLearnService(ws).remove(entry_id))
+
+
+@glossary_app.command("list")
+def transcript_glossary_list_cmd(
+    project: Path = typer.Option(..., "--project"),
+) -> None:
+    ws = ProjectWorkspace.open(project)
+    _echo_glossary(GlossaryLearnService(ws).list())

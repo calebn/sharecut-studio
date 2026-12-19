@@ -497,6 +497,12 @@ export interface TranscriptExportRequest {
   with_text?: boolean;
 }
 
+export interface TranscriptGlossaryTextRequest {
+  path: string;
+  heard: string;
+  corrected: string;
+}
+
 export interface TranscriptRefineDoneRequest {
   path: string;
   notes?: string | null;

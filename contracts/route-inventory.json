@@ -1434,6 +1434,30 @@
     },
     {
       "gate": "host",
+      "handler": "podcast_mcp.gui.routes.transcript:transcript_glossary_list",
+      "method": "GET",
+      "path": "/api/transcript/glossary"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.transcript:transcript_glossary_add",
+      "method": "POST",
+      "path": "/api/transcript/glossary"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.transcript:transcript_glossary_suggest",
+      "method": "POST",
+      "path": "/api/transcript/glossary/suggest"
+    },
+    {
+      "gate": "host",
+      "handler": "podcast_mcp.gui.routes.transcript:transcript_glossary_remove",
+      "method": "DELETE",
+      "path": "/api/transcript/glossary/{entry_id}"
+    },
+    {
+      "gate": "host",
       "handler": "podcast_mcp.gui.routes.transcript:transcript_language_status",
       "method": "GET",
       "path": "/api/transcript/language-status"

@@ -12,7 +12,7 @@ description: >-
 
 Hub: [podcast-transcript-workflow](../podcast-transcript-workflow/SKILL.md). **Layer 2 (rules)** — no agent judgment.
 
-Prerequisite: `{workspace}/show_glossary.yaml` for show-specific replacements.
+Prerequisite: `{workspace}/show_glossary.yaml` for show-specific replacements. For a single mishearing use `podcast transcript glossary add` (after `suggest` and the person's yes) instead of hand-editing; keep hand edits for show-wide lists.
 
 ## When to run
 

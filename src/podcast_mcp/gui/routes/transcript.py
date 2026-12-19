@@ -4,9 +4,14 @@ from collections.abc import Mapping
 from typing import Any
 
 from fastapi import APIRouter, Query, Request
+from fastapi import Path as PathParam
 
 from podcast_mcp.edits.transcript_timing import TranscriptTimingChangedError, WordTimingTarget
 from podcast_mcp.gui.response_schemas_media import (
+    GlossaryAddResponse,
+    GlossaryListResponse,
+    GlossaryRemoveResponse,
+    GlossarySuggestionResponse,
     PrecorrectReportAvailableResponse,
     PrecorrectReportUnavailableResponse,
     TranscriptLanguageStatusResponse,
@@ -21,6 +26,7 @@ from podcast_mcp.gui.routes.deps import (
     resolve_project,
 )
 from podcast_mcp.gui.schemas import (
+    TranscriptGlossaryTextRequest,
     TranscriptRefineDoneRequest,
     TranscriptRefineReopenRequest,
     TranscriptRefineStatusView,
@@ -32,6 +38,10 @@ from podcast_mcp.gui.schemas import (
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.document import TranscriptService
 from podcast_mcp.services.media import (
+    GlossaryConflictError,
+    GlossaryFullError,
+    GlossaryLearnService,
+    GlossaryNotLearnableError,
     TranscriptChangedSinceReviewError,
     TranscriptGateMovedError,
     TranscriptPrecorrectService,
@@ -79,6 +89,50 @@ def transcript_vocabulary_put(
         raise coded_exception_error(409, exc, code="vocabulary_conflict") from exc
     except ValueError as exc:
         raise bad_request_error(exc) from exc
+
+
+@router.post("/api/transcript/glossary/suggest", response_model=GlossarySuggestionResponse)
+def transcript_glossary_suggest(
+    req: TranscriptGlossaryTextRequest,
+    request: Request,
+) -> dict[str, Any]:
+    project_path = resolve_project(req.path, request)
+    return dict(
+        GlossaryLearnService(ProjectWorkspace.open(project_path)).suggest(req.heard, req.corrected)
+    )
+
+
+@router.post("/api/transcript/glossary", response_model=GlossaryAddResponse)
+def transcript_glossary_add(
+    req: TranscriptGlossaryTextRequest,
+    request: Request,
+) -> dict[str, Any]:
+    project_path = resolve_project(req.path, request)
+    try:
+        return dict(
+            GlossaryLearnService(ProjectWorkspace.open(project_path)).add(req.heard, req.corrected)
+        )
+    except (GlossaryNotLearnableError, GlossaryConflictError, GlossaryFullError) as exc:
+        raise coded_exception_error(exc.http_status, exc, code=exc.code) from exc
+
+
+@router.delete("/api/transcript/glossary/{entry_id}", response_model=GlossaryRemoveResponse)
+def transcript_glossary_remove(
+    request: Request,
+    entry_id: str = PathParam(..., max_length=64),
+    path: str = Query(...),
+) -> dict[str, Any]:
+    project_path = resolve_project(path, request)
+    return dict(GlossaryLearnService(ProjectWorkspace.open(project_path)).remove(entry_id))
+
+
+@router.get("/api/transcript/glossary", response_model=GlossaryListResponse)
+def transcript_glossary_list(
+    request: Request,
+    path: str = Query(...),
+) -> dict[str, Any]:
+    project_path = resolve_project(path, request)
+    return dict(GlossaryLearnService(ProjectWorkspace.open(project_path)).list())
 
 
 @router.get(

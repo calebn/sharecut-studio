@@ -167,6 +167,65 @@ class TranscriptVocabularyResponse(BaseModel):
     edited_tracks: list[str]
 
 
+GlossaryMatchType = Literal["word", "homophone"]
+GlossarySkipReasonLiteral = Literal[
+    "unchanged",
+    "case_or_punctuation_only",
+    "no_letters",
+    "too_long",
+    "expands_itself",
+    "common_word",
+    "preserved",
+    "already",
+    "conflict",
+    "list_full",
+]
+
+
+class GlossaryEntryResponse(BaseModel):
+    id: str
+    match: str
+    replace: str
+    match_type: GlossaryMatchType
+    scope: Literal["episode"]
+    added_at: str
+
+
+class GlossarySuggestionResponse(BaseModel):
+    """Wire payload for ``POST /api/transcript/glossary/suggest``."""
+
+    suggest: bool
+    reason: GlossarySkipReasonLiteral | None
+    already: bool
+    entry: GlossaryEntryResponse | None
+    occurrences: int
+    scope: Literal["episode"]
+
+
+class GlossaryAddResponse(BaseModel):
+    """Wire payload for ``POST /api/transcript/glossary``."""
+
+    added: bool
+    already: bool
+    entry: GlossaryEntryResponse
+    message: str
+
+
+class GlossaryRemoveResponse(BaseModel):
+    """Wire payload for ``DELETE /api/transcript/glossary/{entry_id}``."""
+
+    removed: bool
+    entry: GlossaryEntryResponse | None
+
+
+class GlossaryListResponse(BaseModel):
+    """Wire payload for ``GET /api/transcript/glossary``."""
+
+    scope: Literal["episode"]
+    entries: list[GlossaryEntryResponse]
+    limit: int
+
+
 class PrecorrectReportUnavailableResponse(BaseModel):
     command_id: str
     report_id: str
@@ -340,6 +399,11 @@ __all__ = [
     "ExportFilesListResponse",
     "ExportJobStartedResponse",
     "ExportedFileRowResponse",
+    "GlossaryAddResponse",
+    "GlossaryEntryResponse",
+    "GlossaryListResponse",
+    "GlossaryRemoveResponse",
+    "GlossarySuggestionResponse",
     "HandoffCancelResponse",
     "HandoffPingResponse",
     "SegmentAddResultResponse",
