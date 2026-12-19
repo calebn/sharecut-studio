@@ -2517,7 +2517,7 @@ def share_audition_context_info(
     _, ws = _require_pending_preview_caps(token)
     with operation(project_ref(ws.project)):
         ctx = build_audition_context(
-            ws.project,
+            guest_scope.guest_visible_project(ws.project),
             start,
             end,
             detail="summary",

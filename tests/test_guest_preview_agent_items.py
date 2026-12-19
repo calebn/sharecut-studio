@@ -5,15 +5,17 @@ from pathlib import Path
 import pytest
 
 from actors import HOST_AGENT
+from hold_support import hold
 from podcast_mcp.models import Clip, MediaAsset, ReviewMixVersion, Track, load_project, save_project
 from podcast_mcp.models.actor import acting_as
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import (
     ShareService,
     guest_edit_impact_view,
+    share_audition_context_info,
     share_pending_preview_info,
 )
-from podcast_mcp.services.document_sync import submit_host_command_result
+from podcast_mcp.services.document_sync import DocumentSyncService, submit_host_command_result
 from podcast_mcp.util.coded_error import CodedError
 
 
@@ -82,3 +84,35 @@ def test_a_guest_edit_impact_view_omits_agent_items(minimal_project: Path, token
         assert agent_item.id not in str(view)
         assert "agent secret reason" not in str(view)
     assert guest_edit_impact_view(ws, markdown=False)["pending_review_count"] == 0
+
+
+def _hold_one(minimal_project: Path) -> str:
+    svc = DocumentSyncService.open(minimal_project)
+    held_id = hold(svc, "SetEnvelope", "held-ctx")
+    return str(held_id)
+
+
+def test_a_guest_hear_context_omits_held_commands_and_agent_cuts(
+    minimal_project: Path, token: str
+) -> None:
+    with acting_as(HOST_AGENT):
+        submit_host_command_result(
+            str(minimal_project),
+            "SuggestPendingEdit",
+            {"track_id": "host", "start": 1.0, "end": 2.0, "reason": "agent secret reason"},
+        )
+    submit_host_command_result(
+        str(minimal_project),
+        "SuggestPendingEdit",
+        {"track_id": "host", "start": 3.0, "end": 4.0, "reason": "host reason"},
+    )
+    held_id = _hold_one(minimal_project)
+    items = load_project(minimal_project).edit_decisions
+    agent_ids = {e.id for e in items if e.author == "agent:agent"} | {held_id}
+    (host_item,) = [e for e in items if e.id not in agent_ids]
+    info = share_audition_context_info(token, start=0.0, end=6.0, visual=False)
+    shown = str(info)
+    for hidden in agent_ids:
+        assert hidden not in shown
+    assert "agent secret reason" not in shown
+    assert host_item.id in {row["id"] for row in info["edits"]["pending"]}

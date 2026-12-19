@@ -1220,12 +1220,16 @@ the in-memory working set; `play_audio_tool`, `play_transcript_query_tool`,
 `play_compose_tool`, `play_ab_tool`, `play_pending_preview_tool`, `play_compare_tool` and
 `hear_session_suggestion_tool` (with `rerender=true`, or when no premix exists) write only the
 premix, the play cache and the render metadata that goes with them, as `render_preview` does;
+`play_compare_tool` and `render_preview` also refresh the derived per-word `audibility_status`
+in `transcripts/<track>.json`;
 `play_ab_wavs_tool` and `triage_review_queue_tool` with `include_audio=true` write only play-cache audio;
-`audition_context_tool` and `ingest_suggest_alignment_tool` write only diagnostic images (the latter under
+`audition_context_tool` writes diagnostic images, and play-cache WAVs with `fresh` or
+`include_audio`; `ingest_suggest_alignment_tool` writes diagnostic images (under
 `diag_dir` when given); reading tools may fill the peak and waveform caches.
 The session tools `open_gui_tool`, `set_session_*`, `seek_session_*` and `stop_session_*` change
-only live session state. `precorrect_transcript_tool` is held for an agent: it submits the
-`PrecorrectTranscript` command. The tools below are not
+only live session state. `precorrect_transcript_tool` is held for an agent only with `dry_run=false`: it submits the
+`PrecorrectTranscript` command. The default dry run writes
+`artifacts/transcript_precorrect_report.json` at once (derived). The tools below are not
 yet gated and stay open to an agent. PR 8 holds `debleed_tracks_tool`, `set_track_debleed_tool`,
 `speaker_gate_track_tool`, `speaker_attribute_tool`, `speaker_split_tool`,
 `speaker_move_lane_span_tool`, `set_transcript_vocabulary_tool`,

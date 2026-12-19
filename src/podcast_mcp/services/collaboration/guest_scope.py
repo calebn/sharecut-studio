@@ -18,6 +18,12 @@ def hidden_from_guests(row: object) -> bool:
     return row.get("type") == HELD_COMMAND_ROW or agent_slug_of(row.get("author")) is not None
 
 
+def guest_visible_project(project: EpisodeProject) -> EpisodeProject:
+    seen = [e for e in project.edit_decisions if not hidden_from_guests(e.model_dump(mode="json"))]
+    editorial = project.editorial.model_copy(update={"edit_decisions": seen})
+    return project.model_copy(update={"editorial": editorial})
+
+
 def guest_event_type(command: Mapping[str, Any]) -> Any:
     command_type = command.get("type")
     if command_type in _AGENT_EVENT_TYPES or (

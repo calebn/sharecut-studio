@@ -83,7 +83,7 @@ def debleed_tracks_tool(
     Produces per-track de-bled source WAVs under ``artifacts/debleed/`` using lag-compensated
     expander + spectral postfilter de-bleed before compression and mastering. Tracks with
     ``debleed_disabled=true`` are bypassed. One History Undo by the host reverses the change; an
-    agent's call follows its policy row.
+    agent's call has no policy row yet and acts at once (held in PR 8).
     """
     ws = ProjectWorkspace.open(project_path)
     return to_json(
