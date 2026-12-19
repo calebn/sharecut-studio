@@ -11,12 +11,11 @@ from pydantic import (
     field_validator,
 )
 
-from podcast_mcp.edits.glossary_learn import GLOSSARY_TEXT_MAX_CHARS
 from podcast_mcp.export.daw_format import DawFormat
 from podcast_mcp.feed.model import FeedEdit
 from podcast_mcp.models.episode import DeliverSkipOutput, ExactRangeTarget, TrackRole
 from podcast_mcp.models.feed import PinAuthor
-from podcast_mcp.project.transcript_context import VOCABULARY_MAX_ENTRIES
+from podcast_mcp.project.transcript_context import GLOSSARY_TEXT_MAX_CHARS, VOCABULARY_MAX_ENTRIES
 from podcast_mcp.services.collaboration import DEFAULT_TRANSCRIPT_EXPORT_FORMATS, ReviewRole
 from podcast_mcp.services.document_sync import (
     COMMENT_BODY_MAX,

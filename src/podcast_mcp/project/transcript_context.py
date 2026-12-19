@@ -33,6 +33,7 @@ LEARNED_MATCH_TYPES = ("word", "homophone")
 
 VOCABULARY_MAX_ENTRIES = 100
 VOCABULARY_MAX_ENTRY_CHARS = 100
+GLOSSARY_TEXT_MAX_CHARS = 200
 
 
 def _truncate_vocabulary(vocabulary: str, limit: int) -> str:
