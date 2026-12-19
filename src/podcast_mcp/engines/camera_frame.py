@@ -473,7 +473,7 @@ class CameraFrameMixin:
         hi = float(output_frame_time(fps_num, fps_den, n + 1))
         for span in self.camera_spans(camera, lo, hi):
             seam = span.seam_at if isinstance(span, CameraSpan) else None
-            if seam is not None and lo + _EDGE < seam < hi:
+            if seam is not None and lo - _EDGE <= seam < hi:
                 found = self.camera_frame_at(camera, seam)
                 return replace(found, seam=True) if isinstance(found, CameraFrame) else found
         return self.camera_frame_at(camera, lo + _EDGE)
