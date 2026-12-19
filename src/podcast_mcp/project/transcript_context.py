@@ -266,7 +266,9 @@ def replacement_match_key(text: str) -> str:
 
 
 def learned_id(match_key: str, replace: str) -> str:
-    return hashlib.sha1(f"{match_key}\x1f{replace}".encode()).hexdigest()[:12]
+    return hashlib.sha1(f"{match_key}\x1f{replace}".encode(), usedforsecurity=False).hexdigest()[
+        :12
+    ]
 
 
 class _RulePair(Protocol):
