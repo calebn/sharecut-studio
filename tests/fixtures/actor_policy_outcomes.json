@@ -308,7 +308,7 @@
   "SetDirectorParams|guest_commenter": "refused:share_capability_required",
   "SetDirectorParams|guest_editor": "refused:share_capability_required",
   "SetDirectorParams|guest_viewer": "refused:share_capability_required",
-  "SetDirectorParams|host_person": "applied",
+  "SetDirectorParams|host_person": "handler_error:project_has_no_video",
   "SetEffectBypass|guest_commenter": "refused:share_capability_required",
   "SetEffectBypass|guest_editor": "applied",
   "SetEffectBypass|guest_viewer": "refused:share_capability_required",
