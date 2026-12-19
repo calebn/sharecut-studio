@@ -1,0 +1,674 @@
+from __future__ import annotations
+
+import os
+import random
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass
+from math import ceil, floor
+from typing import TypeVar
+
+import pytest
+from tests.video_fixtures import (
+    BEEP_LEN_SEC,
+    EDGE_MARGIN_SEC,
+    SYNC_ERROR_SEC,
+    UNSYNCED_CAMERA,
+    CameraTruth,
+    Flash,
+    LeadAudio,
+    Rig,
+    lane_clip,
+)
+
+from podcast_mcp.config.defaults import load_defaults
+from podcast_mcp.edits.cut_application import (
+    TimelineCut,
+    apply_timeline_cut,
+    apply_trim,
+)
+from podcast_mcp.edits.ripple import RippleRemoval, TrackExtent, plan_trim
+from podcast_mcp.edits.timeline_ops import insert_gap, move_segment, split_clips_at
+from podcast_mcp.engines.camera_frame import (
+    HOLD_LAST_FRAME_MAX_SEC,
+    CameraFrame,
+    CameraSpan,
+    Hole,
+)
+from podcast_mcp.engines.clips_ops import update_timeline_duration
+from podcast_mcp.engines.mute_regions import add_source_mute
+from podcast_mcp.engines.session_timeline import SessionTimeline
+from podcast_mcp.models import Clip, CutIntent, EditMode, EpisodeProject, Program
+from podcast_mcp.models.episode import ClipMuteRegion
+from podcast_mcp.models.project_format import apply_editable_snapshot, snapshot_editable_state
+from podcast_mcp.project.invariants import project_invariant_violations
+from podcast_mcp.util.coded_error import CodedValueError
+
+_T = TypeVar("_T")
+SEQUENCES = int(os.environ.get("PODCAST_VIDEO_PROPERTY_SEQUENCES", "300"))
+SEEDS_PER_CHUNK = 50
+SLOW_ENABLED = bool(os.environ.get("PODCAST_VIDEO_PROPERTY_SLOW"))
+SLOW_SEQUENCES = 10_000
+SLOW_SEEDS_PER_CHUNK = 100
+MAX_OPS = 12
+OUTPUT_FPS = (30000, 1001)
+OUTPUT_FRAME_SEC = OUTPUT_FPS[1] / OUTPUT_FPS[0]
+SAMPLE_PER_CLIP = 2
+EDGE_ONSETS_PER_CLIP = 2
+MAX_ONSETS_PER_SEQUENCE = 120
+HOLE_LENGTHS = (0.3, 0.5, 0.8, 2.0, 5.0)
+CUT_LENGTHS = (0.2, 0.5, 0.8, 1.5, 3.0, 6.0)
+GEOMETRY_EPS = 1e-6
+FLOORS_PER_SEQUENCE = {
+    "heard": 25.0,
+    "muted": 4.0,
+    "hole_continuity": 1.0,
+    "hold": 1.2,
+    "long_gap": 10.0,
+    "seam": 7.0,
+    "output_frame": 30.0,
+    "unsynced": 15.0,
+    "constant_shift": 2.0,
+}
+OP_WEIGHTS = {
+    "cut": 3,
+    "gap": 3,
+    "pad": 3,
+    "insert": 2,
+    "trim": 3,
+    "move": 1,
+    "split": 2,
+    "mute_region": 2,
+    "mute_track": 1,
+    "hop": 1,
+}
+PROGRAM_UNCHANGED_OPS = frozenset({"gap", "split", "mute_region", "mute_track", "hop"})
+PROGRAM_NOT_REMAPPED_OPS = frozenset({"move", "trim"})
+REFUSALS = (CodedValueError,)
+
+
+@dataclass(frozen=True)
+class Op:
+    kind: str
+    u: tuple[float, float, float, float]
+
+    def __str__(self) -> str:
+        return f"{self.kind}{tuple(round(x, 4) for x in self.u)}"
+
+
+@dataclass(frozen=True)
+class Applied:
+    cut: tuple[float, float] | None = None
+    refused: bool = False
+
+
+def random_ops(seed: int) -> list[Op]:
+    rng = random.Random(seed * 7919 + 17)
+    kinds = [k for k, w in OP_WEIGHTS.items() for _ in range(w)]
+    count = rng.randint(1, MAX_OPS)
+    return [
+        Op(rng.choice(kinds), (rng.random(), rng.random(), rng.random(), rng.random()))
+        for _ in range(count)
+    ]
+
+
+def track_ids(project: EpisodeProject) -> list[str]:
+    return [t.id for t in project.timeline.tracks]
+
+
+def pick(items: Sequence[_T], u: float) -> _T:
+    return items[min(int(u * len(items)), len(items) - 1)]
+
+
+def timeline_clips(project: EpisodeProject, track_id: str) -> list[Clip]:
+    return sorted(
+        (c for c in project.timeline.clips if c.track_id == track_id),
+        key=lambda c: c.timeline_start,
+    )
+
+
+def is_pad(clip: Clip) -> bool:
+    return (clip.source_id or "").startswith("room-tone-")
+
+
+def cut_range(project: EpisodeProject, op: Op, lengths: tuple[float, ...]) -> tuple[float, float]:
+    length = pick(lengths, op.u[1])
+    duration = project.timeline.duration_sec or 0.0
+    start = round(op.u[2] * max(duration - length - 0.01, 0.0), 3)
+    return start, round(start + length, 3)
+
+
+def run_cut(project: EpisodeProject, track_id: str, span: tuple[float, float], mode: EditMode):
+    removal = RippleRemoval.of([TrackExtent(track_id, *span)])
+    return apply_timeline_cut(
+        project,
+        TimelineCut(removal, mode),
+        application_intent=CutIntent.HUMAN_BOUNDARIES,
+        params={},
+        defaults=load_defaults(),
+    )
+
+
+def lay_pad(rig: Rig, op: Op, at: float, length: float, serial: int) -> None:
+    project = rig.project
+    own = op.u[3] > 0.85
+    for tid in track_ids(project):
+        source_id = f"room-tone-{tid}"
+        start = 0.0
+        if own:
+            lead = rig.leads_of(tid)[0]
+            source_id = lead.source_id
+            start = round(op.u[0] * max(lead.duration - length - 1.0, 0.0), 3)
+        project.timeline.clips.append(
+            lane_clip(
+                f"pad-{serial}-{tid}",
+                at,
+                start,
+                start + length,
+                track_id=tid,
+                source_id=source_id,
+            )
+        )
+    update_timeline_duration(project)
+
+
+def apply_pad(rig: Rig, op: Op, serial: int) -> Applied:
+    project = rig.project
+    tid = pick(track_ids(project), op.u[0])
+    span = cut_range(project, op, CUT_LENGTHS)
+    equal = op.u[3] < 0.5
+    pad = round(span[1] - span[0] if equal else 0.1 + op.u[3] * 2.0, 3)
+    run_cut(project, tid, span, EditMode.RIPPLE)
+    insert_gap(project, span[0], pad, defaults=load_defaults(), shift_anchors=True)
+    lay_pad(rig, op, span[0], pad, serial)
+    return Applied(cut=span)
+
+
+def apply_trim_op(project: EpisodeProject, op: Op) -> Applied:
+    clips = [c for c in project.timeline.clips if not is_pad(c)]
+    clip = pick(sorted(clips, key=lambda c: (c.track_id, c.timeline_start)), op.u[0])
+    edge = "in" if op.u[1] < 0.5 else "out"
+    span = clip.source_end - clip.source_start
+    base = clip.source_start if edge == "in" else clip.source_end
+    target = round(base + (op.u[2] - 0.45) * min(span, 4.0), 3)
+    mode = EditMode.RIPPLE if op.u[3] < 0.6 else EditMode.GAP
+    plan = plan_trim(project, clip.id, edge, target, mode)
+    if plan.unchanged:
+        return Applied(refused=True)
+    apply_trim(
+        project, plan, application_intent=CutIntent.HUMAN_BOUNDARIES, defaults=load_defaults()
+    )
+    return Applied()
+
+
+def apply_mute_region(project: EpisodeProject, op: Op) -> Applied:
+    clips = [c for c in project.timeline.clips if not is_pad(c)]
+    clip = pick(sorted(clips, key=lambda c: (c.track_id, c.timeline_start)), op.u[0])
+    length = min(0.2 + op.u[1] * 3.0, clip.source_end - clip.source_start)
+    start = clip.source_start + op.u[2] * (clip.source_end - clip.source_start - length)
+    region = ClipMuteRegion(start_s=round(start, 3), end_s=round(start + length, 3))
+    return Applied(refused=not add_source_mute(clip, region))
+
+
+def apply_move(project: EpisodeProject, op: Op) -> Applied:
+    duration = project.timeline.duration_sec or 0.0
+    length = 0.5 + op.u[1] * 7.5
+    start = round(op.u[0] * max(duration - length - 0.01, 0.0), 3)
+    destination = round(op.u[2] * duration, 3)
+    move_segment(project, start, round(start + length, 3), destination, defaults=load_defaults())
+    return Applied(cut=(start, round(start + length, 3)))
+
+
+def apply_op(rig: Rig, op: Op, serial: int) -> Applied:
+    project = rig.project
+    duration = project.timeline.duration_sec or 0.0
+    if op.kind in ("cut", "gap"):
+        tid = pick(track_ids(project), op.u[0])
+        mode = EditMode.RIPPLE if op.kind == "cut" else EditMode.GAP
+        lengths = CUT_LENGTHS if op.kind == "cut" else HOLE_LENGTHS
+        span = cut_range(project, op, lengths)
+        run_cut(project, tid, span, mode)
+        return Applied(cut=span if mode is EditMode.RIPPLE else None)
+    if op.kind == "pad":
+        return apply_pad(rig, op, serial)
+    if op.kind == "insert":
+        insert_gap(
+            project,
+            round(op.u[0] * duration, 3),
+            round(0.2 + op.u[1] * 3.0, 3),
+            defaults=load_defaults(),
+            shift_anchors=True,
+        )
+        return Applied()
+    if op.kind == "trim":
+        return apply_trim_op(project, op)
+    if op.kind == "move":
+        return apply_move(project, op)
+    if op.kind == "split":
+        split_clips_at(project, round(op.u[0] * duration, 3), None, defaults=load_defaults())
+        return Applied()
+    if op.kind == "mute_region":
+        return apply_mute_region(project, op)
+    pick(project.timeline.tracks, op.u[0]).muted = True
+    return Applied()
+
+
+def program_shots(project: EpisodeProject) -> dict[str, tuple[float, float, str, str]]:
+    return {s.id: (s.start, s.end, s.cam, s.source) for s in project.timeline.program.shots}
+
+
+def overhang(shots: dict[str, tuple[float, float, str, str]], duration: float) -> float:
+    return max([e - duration for _, e, _, _ in shots.values()] + [0.0])
+
+
+def assert_program_after(
+    before: dict[str, tuple[float, float, str, str]],
+    duration_before: float,
+    project: EpisodeProject,
+    op: Op,
+    applied: Applied,
+) -> None:
+    after = program_shots(project)
+    assert not project_invariant_violations(project)
+    assert set(after) <= set(before)
+    for shot_id, (_, _, cam, source) in after.items():
+        assert before[shot_id][2:] == (cam, source)
+    if op.kind in PROGRAM_UNCHANGED_OPS or applied.refused:
+        assert after == before
+    if op.kind == "insert":
+        assert set(after) == set(before)
+    if op.kind in ("cut", "pad"):
+        assert applied.cut is not None
+        dropped = set(before) - set(after)
+        lo, hi = applied.cut
+        assert all(
+            before[i][0] >= lo - GEOMETRY_EPS and before[i][1] <= hi + GEOMETRY_EPS for i in dropped
+        )
+    if op.kind not in PROGRAM_NOT_REMAPPED_OPS:
+        limit = (project.timeline.duration_sec or 0.0) + overhang(before, duration_before)
+        assert all(0.0 <= s <= e <= limit + GEOMETRY_EPS for s, e, _, _ in after.values())
+
+
+def restore_hop(project: EpisodeProject, pair: tuple[dict, dict]) -> None:
+    apply_editable_snapshot(project, pair[0])
+    apply_editable_snapshot(project, pair[1])
+
+
+def timeline_state(project: EpisodeProject) -> str:
+    return project.timeline.model_dump_json()
+
+
+@dataclass(frozen=True)
+class Piece:
+    clip: Clip
+    lead: LeadAudio
+
+    @property
+    def shift_start(self) -> float:
+        return self.clip.timeline_start - self.clip.source_start
+
+    @property
+    def shift_end(self) -> float:
+        return self.clip.timeline_end - self.clip.source_end
+
+
+def lane_pieces(rig: Rig, track_id: str) -> list[Piece]:
+    pieces = []
+    for clip in timeline_clips(rig.project, track_id):
+        lead = rig.lead_for(clip)
+        if lead is not None and not is_pad(clip):
+            pieces.append(Piece(clip, lead))
+    return pieces
+
+
+def cameras_on(rig: Rig, track_id: str) -> list[CameraTruth]:
+    return [c for c in rig.cameras.values() if c.track_id == track_id and c.synced]
+
+
+def frame_distance(truth: CameraTruth, flash: Flash, found: CameraFrame) -> int:
+    media = next(m for m in truth.media if m.media_id == found.media_id)
+    return abs(media.frames.index_at(found.pts_sec) - flash.index)
+
+
+def expect_flash(
+    truth: CameraTruth, flash: Flash, shown: CameraFrame | Hole, how: str, label: str
+) -> bool:
+    if flash.margin < EDGE_MARGIN_SEC:
+        return False
+    if flash.media_id is None:
+        assert shown == Hole(truth.camera_id, "outside_media"), (label, shown)
+        return False
+    assert isinstance(shown, CameraFrame), (label, shown)
+    assert shown.how == how, (label, shown)
+    assert shown.media_id == flash.media_id, (label, shown, flash)
+    assert frame_distance(truth, flash, shown) <= 1, (label, shown, flash)
+    return True
+
+
+def heard_onsets(rig: Rig, rng: random.Random) -> list[tuple[Piece, int]]:
+    chosen: list[tuple[Piece, int]] = []
+    for track_id in track_ids(rig.project):
+        for piece in lane_pieces(rig, track_id):
+            ks = list(piece.lead.onsets_within(piece.clip.source_start, piece.clip.source_end))
+            picks = {*ks[:EDGE_ONSETS_PER_CLIP], *ks[-EDGE_ONSETS_PER_CLIP:]}
+            if ks:
+                picks.update(rng.choice(ks) for _ in range(SAMPLE_PER_CLIP))
+            chosen.extend((piece, k) for k in sorted(picks))
+    rng.shuffle(chosen)
+    return chosen[:MAX_ONSETS_PER_SEQUENCE]
+
+
+def covering(rig: Rig, track_id: str, t: float) -> int:
+    return sum(
+        1
+        for p in lane_pieces(rig, track_id)
+        if p.clip.timeline_start - GEOMETRY_EPS <= t < p.clip.timeline_end + GEOMETRY_EPS
+    )
+
+
+def is_muted(rig: Rig, piece: Piece, onset: float) -> bool:
+    track = rig.project.track_by_id(piece.clip.track_id)
+    assert track is not None
+    touched = any(
+        r.start_s < onset + BEEP_LEN_SEC and onset < r.end_s for r in piece.clip.mute_regions
+    )
+    return track.muted or touched
+
+
+def next_boundary(rig: Rig, track_id: str, t: float) -> float:
+    edges = [
+        e
+        for p in lane_pieces(rig, track_id)
+        for e in (p.clip.timeline_start, p.clip.timeline_end)
+        if e > t + GEOMETRY_EPS
+    ]
+    return min(edges, default=float("inf"))
+
+
+def check_onsets(rig: Rig, st: SessionTimeline, counts: Counter[str], rng: random.Random) -> None:
+    for piece, k in heard_onsets(rig, rng):
+        clip, lead = piece.clip, piece.lead
+        onset = lead.onset(k)
+        t = clip.source_to_timeline(onset)
+        assert t is not None
+        if covering(rig, clip.track_id, t) != 1:
+            continue
+        kind = "muted" if is_muted(rig, piece, onset) else "heard"
+        for truth in cameras_on(rig, clip.track_id):
+            flash = rig.flash(truth.camera_id, lead, onset)
+            shown = st.camera_frame_at(truth.camera_id, t)
+            label = f"{kind} {truth.camera_id} {clip.id} onset {k} at {t}"
+            if expect_flash(truth, flash, shown, "mapped", label):
+                counts[kind] += 1
+                check_output_frame(rig, st, truth, flash, t, counts, label)
+            check_unsynced(rig, st, t, counts)
+            check_picture(rig, st, t, label)
+
+
+def check_output_frame(
+    rig: Rig,
+    st: SessionTimeline,
+    truth: CameraTruth,
+    flash: Flash,
+    t: float,
+    counts: Counter[str],
+    label: str,
+) -> None:
+    n = floor(t * OUTPUT_FPS[0] / OUTPUT_FPS[1])
+    hi = (n + 1) * OUTPUT_FRAME_SEC
+    if next_boundary(rig, truth.track_id, n * OUTPUT_FRAME_SEC) < hi + GEOMETRY_EPS:
+        return
+    shown = st.frame_for_output(truth.camera_id, n, *OUTPUT_FPS)
+    assert isinstance(shown, CameraFrame), (label, shown)
+    low = flash.local_pts - OUTPUT_FRAME_SEC - 2 * SYNC_ERROR_SEC
+    assert low <= shown.pts_sec <= flash.local_pts + 2 * SYNC_ERROR_SEC, (label, shown, flash)
+    counts["output_frame"] += 1
+
+
+def check_unsynced(rig: Rig, st: SessionTimeline, t: float, counts: Counter[str]) -> None:
+    if UNSYNCED_CAMERA not in rig.cameras:
+        return
+    shown = st.camera_frame_at(UNSYNCED_CAMERA, t)
+    assert isinstance(shown, Hole), (t, shown)
+    assert isinstance(st.frame_for_output(UNSYNCED_CAMERA, floor(t * 30), 30, 1), Hole)
+    counts["unsynced"] += 1
+
+
+def check_picture(rig: Rig, st: SessionTimeline, t: float, label: str) -> None:
+    picture = st.picture_at(t)
+    if picture.frame is None:
+        assert picture.kind == "no_camera", (label, picture)
+        return
+    assert picture.camera_id in rig.synced_camera_ids, (label, picture)
+    assert picture.camera_id is not None
+    assert st.camera_frame_at(picture.camera_id, t) == picture.frame, (label, picture)
+
+
+def hole_probes(lo: float, hi: float) -> list[float]:
+    length = hi - lo
+    if length < 4 * GEOMETRY_EPS:
+        return []
+    return [lo + length / 2, lo + min(0.1, length / 4)]
+
+
+def check_hole(
+    rig: Rig,
+    st: SessionTimeline,
+    truth: CameraTruth,
+    before: Piece,
+    after: Piece | None,
+    counts: Counter[str],
+) -> None:
+    lo = before.clip.timeline_end
+    hi = after.clip.timeline_start if after is not None else lo + 3.0
+    if before.clip.timeline_end > hi - 4 * GEOMETRY_EPS:
+        return
+    equal = (
+        after is not None
+        and before.lead == after.lead
+        and abs(before.shift_end - after.shift_start) <= GEOMETRY_EPS
+    )
+    length = hi - lo
+    for t in hole_probes(lo, hi):
+        label = f"hole {truth.camera_id} {lo:.3f}-{hi:.3f} at {t:.3f}"
+        shown = st.camera_frame_at(truth.camera_id, t)
+        check_picture(rig, st, t, label)
+        check_unsynced(rig, st, t, counts)
+        if equal:
+            flash = rig.flash(truth.camera_id, before.lead, t - before.shift_end)
+            if expect_flash(truth, flash, shown, "continuity", label):
+                counts["hole_continuity"] += 1
+        elif after is None or length > HOLD_LAST_FRAME_MAX_SEC + GEOMETRY_EPS:
+            assert shown == Hole(truth.camera_id, "long_gap"), (label, shown)
+            counts["long_gap"] += 1
+        elif length < HOLD_LAST_FRAME_MAX_SEC - GEOMETRY_EPS:
+            flash = rig.flash(truth.camera_id, before.lead, before.clip.source_end)
+            if expect_flash(truth, flash, shown, "hold", label):
+                counts["hold"] += 1
+
+
+def check_seam(
+    rig: Rig, st: SessionTimeline, truth: CameraTruth, after: Piece, counts: Counter[str]
+) -> None:
+    seam = after.clip.timeline_start
+    n = floor(seam * OUTPUT_FPS[0] / OUTPUT_FPS[1])
+    lo, hi = n * OUTPUT_FRAME_SEC, (n + 1) * OUTPUT_FRAME_SEC
+    if not lo + 1e-4 < seam < hi - 1e-4:
+        return
+    inside = [
+        e
+        for p in lane_pieces(rig, truth.track_id)
+        for e in (p.clip.timeline_start, p.clip.timeline_end)
+        if lo - GEOMETRY_EPS < e < hi + GEOMETRY_EPS and abs(e - seam) > GEOMETRY_EPS
+    ]
+    if inside:
+        return
+    flash = rig.flash(truth.camera_id, after.lead, after.clip.source_start)
+    if flash.margin < EDGE_MARGIN_SEC or flash.media_id is None:
+        return
+    shown = st.frame_for_output(truth.camera_id, n, *OUTPUT_FPS)
+    assert isinstance(shown, CameraFrame), (seam, shown)
+    assert shown.seam, (seam, shown)
+    assert frame_distance(truth, flash, shown) <= 1, (seam, shown, flash)
+    counts["seam"] += 1
+
+
+def check_lane(rig: Rig, st: SessionTimeline, track_id: str, counts: Counter[str]) -> None:
+    pieces = lane_pieces(rig, track_id)
+    for truth in cameras_on(rig, track_id):
+        first = pieces[0]
+        if first.clip.timeline_start > 4 * GEOMETRY_EPS:
+            t = first.clip.timeline_start / 2
+            assert st.camera_frame_at(truth.camera_id, t) == Hole(truth.camera_id, "no_lead_clip")
+        for before, after in zip(pieces, [*pieces[1:], None], strict=True):
+            check_hole(rig, st, truth, before, after, counts)
+            if after is not None and not continuous(before, after):
+                check_seam(rig, st, truth, after, counts)
+
+
+def continuous(before: Piece, after: Piece) -> bool:
+    return before.lead == after.lead and abs(before.shift_end - after.shift_start) <= GEOMETRY_EPS
+
+
+def check_constant_shift(
+    rig: Rig, st: SessionTimeline, rng: random.Random, counts: Counter[str]
+) -> None:
+    for track_id in track_ids(rig.project):
+        for piece in rng.sample(
+            lane_pieces(rig, track_id), k=min(4, len(lane_pieces(rig, track_id)))
+        ):
+            clip = piece.clip
+            length = clip.timeline_end - clip.timeline_start
+            if length < 0.4:
+                continue
+            for truth in cameras_on(rig, track_id):
+                check_piece_rate(rig, st, truth, piece, counts)
+
+
+def check_piece_rate(
+    rig: Rig, st: SessionTimeline, truth: CameraTruth, piece: Piece, counts: Counter[str]
+) -> None:
+    clip = piece.clip
+    length = clip.timeline_end - clip.timeline_start
+    t1, t2 = clip.timeline_start + 0.1 * length, clip.timeline_start + 0.9 * length
+    a, b = st.camera_frame_at(truth.camera_id, t1), st.camera_frame_at(truth.camera_id, t2)
+    if not (isinstance(a, CameraFrame) and isinstance(b, CameraFrame)):
+        return
+    if a.media_id != b.media_id:
+        return
+    lead1, lead2 = t1 - piece.shift_start, t2 - piece.shift_start
+    if any(lead1 < at <= lead2 for at, _ in truth.steps):
+        return
+    drift = 1.0 + truth.drift
+    assert abs((b.pts_sec - a.pts_sec) - (lead2 - lead1) * drift) < 1e-6, (truth.camera_id, a, b)
+    spans = st.camera_spans(truth.camera_id, t1, t2)
+    assert all(abs(s.scale - drift) < 1e-9 for s in spans if isinstance(s, CameraSpan))
+    counts["constant_shift"] += 1
+
+
+def check_final(rig: Rig, rng: random.Random) -> Counter[str]:
+    counts: Counter[str] = Counter()
+    st = SessionTimeline(rig.project, frozen=True)
+    check_onsets(rig, st, counts, rng)
+    for track_id in track_ids(rig.project):
+        check_lane(rig, st, track_id, counts)
+    check_constant_shift(rig, st, rng, counts)
+    return counts
+
+
+def hop_follows(ops: list[Op], index: int) -> bool:
+    return index + 1 < len(ops) and ops[index + 1].kind == "hop"
+
+
+def run_sequence(seed: int, ops: list[Op]) -> Counter[str]:
+    rig = Rig(seed)
+    project = rig.project
+    pair: tuple[dict, dict] | None = None
+    for serial, op in enumerate(ops):
+        before = program_shots(project)
+        duration_before = project.timeline.duration_sec or 0.0
+        if op.kind == "hop":
+            applied = Applied()
+            if pair is not None:
+                state = timeline_state(project)
+                restore_hop(project, pair)
+                assert timeline_state(project) == state
+        else:
+            snapshot = snapshot_editable_state(project) if hop_follows(ops, serial) else None
+            try:
+                applied = apply_op(rig, op, serial)
+            except REFUSALS:
+                applied = Applied(refused=True)
+            if snapshot is not None:
+                pair = (snapshot, snapshot_editable_state(project))
+        assert_program_after(before, duration_before, project, op, applied)
+    return check_final(rig, random.Random(seed))
+
+
+def shrink(seed: int, ops: list[Op]) -> list[Op]:
+    for n in range(len(ops) + 1):
+        try:
+            run_sequence(seed, ops[:n])
+        except AssertionError:
+            return ops[:n]
+    return ops
+
+
+def run_checked(seed: int) -> Counter[str]:
+    ops = random_ops(seed)
+    try:
+        return run_sequence(seed, ops)
+    except AssertionError as err:
+        minimal = shrink(seed, ops)
+        listing = "; ".join(str(op) for op in minimal)
+        raise AssertionError(f"seed {seed}: {err}\nops ({len(minimal)}): {listing}") from err
+
+
+def run_seeds(seeds: range) -> Counter[str]:
+    total: Counter[str] = Counter()
+    for seed in seeds:
+        total.update(run_checked(seed))
+    return total
+
+
+def assert_floors(total: Counter[str], seeds: int) -> None:
+    short = {
+        k: (total[k], ceil(f * seeds))
+        for k, f in FLOORS_PER_SEQUENCE.items()
+        if total[k] < f * seeds
+    }
+    assert not short, short
+
+
+def chunks(count: int, size: int) -> list[range]:
+    return [range(lo, min(lo + size, count)) for lo in range(0, count, size)]
+
+
+@pytest.mark.parametrize(
+    "seeds", chunks(SEQUENCES, SEEDS_PER_CHUNK), ids=lambda r: f"{r.start}-{r.stop}"
+)
+def test_random_edits_keep_the_picture_on_the_flash_frame(seeds: range) -> None:
+    assert_floors(run_seeds(seeds), len(seeds))
+
+
+@pytest.mark.slow
+@pytest.mark.timeout(3600)
+@pytest.mark.skipif(
+    not SLOW_ENABLED, reason="set PODCAST_VIDEO_PROPERTY_SLOW=1 to run 10,000 seeds"
+)
+@pytest.mark.parametrize(
+    "seeds", chunks(SLOW_SEQUENCES, SLOW_SEEDS_PER_CHUNK), ids=lambda r: f"{r.start}-{r.stop}"
+)
+def test_random_edits_slow_lane(seeds: range) -> None:
+    assert_floors(run_seeds(seeds), len(seeds))
+
+
+def rig_state(seed: int) -> tuple[str, list[str]]:
+    project = Rig(seed).project
+    return project.timeline.model_dump_json(), [s.model_dump_json() for s in project.sources]
+
+
+def test_the_rig_is_deterministic_per_seed() -> None:
+    assert rig_state(11) == rig_state(11)
+    assert rig_state(11) != rig_state(12)
+    assert Rig(11).project.timeline.program != Program()

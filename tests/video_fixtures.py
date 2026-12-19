@@ -1,7 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+import math
+import random
+from bisect import bisect_right
+from dataclasses import dataclass, field
+from itertools import accumulate, cycle, islice, pairwise, takewhile
 
+from podcast_mcp.engines.clips_ops import update_timeline_duration
 from podcast_mcp.models import (
     Camera,
     CameraMedia,
@@ -302,3 +307,298 @@ def room_tone_source(track_id: str = LEAD_TRACK) -> SourceRecording:
         sample_rate=48000,
         channels=1,
     )
+
+
+BEEP_FIRST_SEC = 0.25
+BEEP_PERIOD_SEC = 0.5
+BEEP_LEN_SEC = 0.08
+SYNC_ERROR_SEC = 0.005
+DRIFT_CHOICES_PPM = (0.0, 60.0, -60.0)
+CFR_RATES = ((24000, 1001), (25, 1), (30, 1), (60, 1))
+VFR_PATTERN_LEN = 48
+VFR_MIN_FRAME_SEC = 1 / 60
+VFR_MAX_FRAME_SEC = 1 / 20
+CAMERA_VARIANTS = ("single", "chaptered", "gapped", "stepped")
+UNSYNCED_CAMERA = "cam-b"
+UNSYNCED_CONFIDENCE = 2.0
+EDGE_MARGIN_SEC = 0.05
+
+
+@dataclass
+class FrameTable:
+    fps_num: int
+    fps_den: int
+    vfr: tuple[float, ...] = ()
+
+    def index_at(self, local_pts: float) -> int:
+        if self.vfr:
+            return max(bisect_right(self.vfr, local_pts) - 1, 0)
+        return max(math.floor(local_pts * self.fps_num / self.fps_den + 1e-9), 0)
+
+
+def vfr_table(rng: random.Random, duration: float) -> FrameTable:
+    pattern = [rng.uniform(VFR_MIN_FRAME_SEC, VFR_MAX_FRAME_SEC) for _ in range(VFR_PATTERN_LEN)]
+    stamps = accumulate(islice(cycle(pattern), int(duration * 60) + 2), initial=0.0)
+    return FrameTable(30, 1, tuple(takewhile(lambda p: p < duration, stamps)))
+
+
+@dataclass(frozen=True)
+class LeadAudio:
+    source_id: str
+    track_id: str
+    base: float
+    duration: float
+
+    def onset(self, k: int) -> float:
+        return BEEP_FIRST_SEC + k * BEEP_PERIOD_SEC
+
+    def onsets_within(self, start: float, end: float) -> range:
+        first = math.ceil((start - BEEP_FIRST_SEC) / BEEP_PERIOD_SEC - 1e-9)
+        last = math.floor((end - BEEP_LEN_SEC - BEEP_FIRST_SEC) / BEEP_PERIOD_SEC + 1e-9)
+        return range(max(first, 0), last + 1)
+
+
+@dataclass(frozen=True)
+class MediaTruth:
+    media_id: str
+    start: float
+    end: float
+    frames: FrameTable
+
+
+@dataclass(frozen=True)
+class Flash:
+    media_id: str | None
+    index: int
+    local_pts: float
+    margin: float
+
+
+@dataclass
+class CameraTruth:
+    camera_id: str
+    track_id: str
+    variant: str
+    drift: float
+    offset: float
+    steps: list[tuple[float, float]]
+    media: list[MediaTruth] = field(default_factory=list)
+    synced: bool = True
+
+    def clock(self, session_sec: float) -> float:
+        jumps = math.fsum(delta for at, delta in self.steps if at <= session_sec)
+        return (session_sec + jumps) * (1.0 + self.drift) + self.offset
+
+    def flash(self, session_sec: float) -> Flash:
+        clock = self.clock(session_sec)
+        edges = [e for m in self.media for e in (m.start, m.end)]
+        margin = min(
+            [abs(clock - e) for e in edges] + [abs(session_sec - at) for at, _ in self.steps]
+        )
+        for m in self.media:
+            if m.start <= clock < m.end:
+                local = clock - m.start
+                return Flash(m.media_id, m.frames.index_at(local), local, margin)
+        return Flash(None, 0, clock, margin)
+
+
+class Rig:
+    def __init__(self, seed: int) -> None:
+        self.seed = seed
+        rng = random.Random(seed)
+        self.rng = rng
+        self.track_count = rng.choice((2, 3))
+        self.pause_resume = rng.random() < 0.35
+        self.leads: dict[str, LeadAudio] = {}
+        self.cameras: dict[str, CameraTruth] = {}
+        sources: list[SourceRecording] = []
+        for t in range(self.track_count):
+            sources.extend(self._lead_sources(t))
+        clips = [c for t in range(self.track_count) for c in self._track_clips(t)]
+        self.total = max(c.timeline_end for c in clips)
+        self.session_end = max(lead.base + lead.duration for lead in self.leads.values())
+        camera_pairs: list[tuple[Camera, list[SourceRecording]]] = []
+        for index in range(rng.choice((1, 2, 3))):
+            camera_pairs.append(self._camera(f"cam{index}", index % self.track_count, True))
+        if rng.random() < 0.4:
+            camera_pairs.append(self._camera(UNSYNCED_CAMERA, 0, False))
+        shots = self._shots([c.id for c, _ in camera_pairs])
+        self.project = lane_project(
+            clips,
+            cameras=camera_pairs,
+            leads=self.track_count,
+            shots=shots,
+            extra_sources=[room_tone_source(f"track-{t}") for t in range(self.track_count)],
+        )
+        self._fit_sources(sources)
+        update_timeline_duration(self.project)
+
+    def _lead_sources(self, t: int) -> list[SourceRecording]:
+        rng = self.rng
+        first = rng.uniform(360.0, 600.0)
+        self.leads[f"lead-{t}"] = LeadAudio(f"lead-{t}", f"track-{t}", 0.0, first)
+        out = [lead_source(t, first)]
+        if self.pause_resume:
+            second = rng.uniform(120.0, 240.0)
+            base = first + rng.uniform(2.0, 20.0)
+            self.leads[f"lead-{t}b"] = LeadAudio(f"lead-{t}b", f"track-{t}", base, second)
+            extra = lead_source(t, second).model_copy(
+                update={"id": f"lead-{t}b", "path": f"raw/lead-{t}b.wav"}
+            )
+            out.append(extra)
+        return out
+
+    def _fit_sources(self, sources: list[SourceRecording]) -> None:
+        by_id = {s.id: s for s in sources}
+        known = {s.id for s in self.project.sources}
+        for source in self.project.sources:
+            if source.id in by_id:
+                source.duration_sec = by_id[source.id].duration_sec
+        self.project.sources.extend(s for s in sources if s.id not in known)
+        for track in self.project.timeline.tracks:
+            assert track.media is not None
+            track.media.duration_sec = self.leads[track.id.replace("track", "lead")].duration
+
+    def _track_clips(self, t: int) -> list[Clip]:
+        rng = self.rng
+        clips: list[Clip] = []
+        for lead in self.leads_of(f"track-{t}"):
+            wanted = rng.randint(10, 30)
+            cuts = sorted(rng.uniform(0.0, lead.duration) for _ in range(wanted - 1))
+            edges = [0.0, *cuts, lead.duration]
+            prior_end = max((c.timeline_end for c in clips), default=0.0)
+            shift = prior_end + rng.uniform(0.0, 2.0)
+            cursor = 0.0
+            for a, b in pairwise(edges):
+                if b - a < 0.3 or a < cursor:
+                    continue
+                clips.append(
+                    lane_clip(
+                        f"t{t}-{lead.source_id}-{len(clips):03d}",
+                        a + shift,
+                        a,
+                        b,
+                        track_id=f"track-{t}",
+                        source_id=lead.source_id,
+                    )
+                )
+                cursor = b
+                roll = rng.random()
+                if roll < 0.25:
+                    shift += rng.uniform(0.05, 3.0)
+                elif roll < 0.4:
+                    skipped = rng.uniform(0.2, 4.0)
+                    cursor = b + skipped
+                    shift -= skipped
+        return clips
+
+    def _camera(
+        self, camera_id: str, index: int, synced: bool
+    ) -> tuple[Camera, list[SourceRecording]]:
+        rng = self.rng
+        track_id = f"track-{index}"
+        variant = rng.choice(CAMERA_VARIANTS) if synced else "single"
+        if variant == "stepped" and self.pause_resume:
+            variant = "single"
+        steps = self._steps(variant)
+        truth = CameraTruth(
+            camera_id,
+            track_id,
+            variant,
+            rng.choice(DRIFT_CHOICES_PPM) / 1e6,
+            rng.uniform(-4.0, 4.0),
+            steps,
+            synced=synced,
+        )
+        self.cameras[camera_id] = truth
+        end = truth.clock(self.session_end + 5.0) + 5.0
+        windows = self._windows(variant, end)
+        frames_by_media: list[tuple[str, float, float, FrameTable]] = []
+        for i, (a, b) in enumerate(windows):
+            frames_by_media.append((f"{camera_id}-m{i}", a, b, self._frames(b - a)))
+        truth.media = [MediaTruth(m, a, b, f) for m, a, b, f in frames_by_media]
+        pairs = [self._media_pair(truth, m, a, b, f) for m, a, b, f in frames_by_media]
+        return make_camera(camera_id, pairs, track_id=track_id, wide=camera_id == "cam0")
+
+    def _steps(self, variant: str) -> list[tuple[float, float]]:
+        if variant != "stepped":
+            return []
+        rng = self.rng
+        times = sorted(rng.sample(range(20, 300), rng.randint(1, 3)))
+        return [(t + 0.125, rng.choice((-1.0, 1.0)) * rng.uniform(0.3, 1.5)) for t in times]
+
+    def _windows(self, variant: str, end: float) -> list[tuple[float, float]]:
+        rng = self.rng
+        if variant in ("single", "stepped"):
+            return [(0.0, end)]
+        count = rng.randint(4, 9)
+        cuts = sorted(rng.uniform(5.0, end - 5.0) for _ in range(count - 1))
+        edges = [0.0, *cuts, end]
+        gap = (lambda: rng.uniform(2.0, 20.0)) if variant == "gapped" else (lambda: 0.0)
+        windows: list[tuple[float, float]] = []
+        for a, b in pairwise(edges):
+            pause = gap()
+            start = a + pause
+            if b - start > 1.0:
+                windows.append((start, b))
+        return windows
+
+    def _frames(self, duration: float) -> FrameTable:
+        if self.rng.random() < 0.4:
+            return vfr_table(self.rng, duration)
+        return FrameTable(*self.rng.choice(CFR_RATES))
+
+    def _media_pair(
+        self, truth: CameraTruth, media_id: str, a: float, b: float, frames: FrameTable
+    ) -> tuple[CameraMedia, SourceRecording]:
+        rows = []
+        for lead in self.leads_of(truth.track_id):
+            offset = lead.base * (1.0 + truth.drift) + truth.offset - a
+            rows.append(
+                sync_to(
+                    media_id,
+                    lead.source_id,
+                    offset + self.rng.uniform(-SYNC_ERROR_SEC, SYNC_ERROR_SEC),
+                    confidence=6.0 if truth.synced else UNSYNCED_CONFIDENCE,
+                    drift_ppm=truth.drift * 1e6,
+                    steps=tuple((at - lead.base, delta) for at, delta in truth.steps),
+                )
+            )
+        pair = media_file(media_id, *rows, duration=b - a)
+        info = pair[1].video
+        assert info is not None
+        pair[1].video = info.model_copy(
+            update={"fps_num": frames.fps_num, "fps_den": frames.fps_den}
+        )
+        return pair
+
+    def _shots(self, camera_ids: list[str]) -> list[Shot]:
+        rng = self.rng
+        shots: list[Shot] = []
+        at = 0.0
+        while at < self.total - 5.0:
+            end = min(round(at + rng.uniform(4.0, 40.0), 3), math.floor(self.total * 1000) / 1000)
+            shots.append(
+                Shot(
+                    id=f"shot-{len(shots):03d}",
+                    start=at,
+                    end=end,
+                    cam=rng.choice(camera_ids),
+                    source="pinned" if rng.random() < 0.2 else "auto",
+                )
+            )
+            at = end + (rng.uniform(0.5, 3.0) if rng.random() < 0.1 else 0.0)
+        return shots
+
+    def leads_of(self, track_id: str) -> list[LeadAudio]:
+        return [lead for lead in self.leads.values() if lead.track_id == track_id]
+
+    def lead_for(self, clip: Clip) -> LeadAudio | None:
+        return self.leads.get(clip.source_id or "")
+
+    def flash(self, camera_id: str, lead: LeadAudio, source_sec: float) -> Flash:
+        return self.cameras[camera_id].flash(lead.base + source_sec)
+
+    @property
+    def synced_camera_ids(self) -> list[str]:
+        return [c for c, truth in self.cameras.items() if truth.synced]
