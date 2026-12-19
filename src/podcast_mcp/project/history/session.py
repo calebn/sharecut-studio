@@ -10,6 +10,8 @@ from typing import Any, TypeVar
 from podcast_mcp.config.defaults import EffectiveConfig
 from podcast_mcp.edits.audio_check_override import OVERRIDE_PARAM, active_override, stamp_params
 from podcast_mcp.edits.decisions import retire_unplayed_pending
+from podcast_mcp.edits.program_direct import redirect_after_edit
+from podcast_mcp.edits.program_remap import collecting_edited_spans
 from podcast_mcp.edits.transcript_reconcile import maybe_auto_reconcile
 from podcast_mcp.engines.play_audit import (
     changed_render_hashes,
@@ -147,7 +149,10 @@ def _run_mutation_locked(
         on_failure=on_failure,
     ):
         inputs_before = combined_inputs_key(project)
-        result = mutate(project)
+        with collecting_edited_spans() as spans:
+            result = mutate(project)
+        if spans:
+            redirect_after_edit(project, spans)
         if pending_epilogue := _epilogue.get():
             pending_epilogue.pop()(project)
         override = active_override()
