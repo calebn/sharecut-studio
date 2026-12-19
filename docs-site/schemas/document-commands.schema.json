@@ -6424,6 +6424,7 @@
           "anyOf": [
             {
               "items": {
+                "minLength": 1,
                 "type": "string"
               },
               "minItems": 1,
@@ -7186,6 +7187,7 @@
         "also": {
           "description": "Cameras shown beside cam, for a 2-up, 3-up or 4-up layout.",
           "items": {
+            "minLength": 1,
             "type": "string"
           },
           "title": "Also",
@@ -13498,6 +13500,7 @@
         "also": {
           "description": "Cameras shown beside cam, for a split or grid layout.",
           "items": {
+            "minLength": 1,
             "type": "string"
           },
           "title": "Also",
@@ -16919,6 +16922,7 @@
           "anyOf": [
             {
               "items": {
+                "minLength": 1,
                 "type": "string"
               },
               "minItems": 1,
