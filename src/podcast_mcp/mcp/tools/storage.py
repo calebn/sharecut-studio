@@ -12,6 +12,7 @@ from podcast_mcp.services.media import (
     parse_target,
     read_status,
     set_mode,
+    sync_project,
 )
 
 
@@ -55,6 +56,21 @@ def storage_set_mode_tool(
     )
 
 
+def storage_sync_tool(project_path: str, verify_only: bool = False) -> str:
+    """Copy this project's audio originals to its bucket and verify them (``podcast storage sync``).
+
+    Hybrid or Vault on a bring-your-own bucket only. Each original goes to a content-addressed
+    key and counts as stored only after the bucket shows the same size and sha256; no local file
+    is ever changed or deleted. ``verify_only=true`` re-checks files already stored and uploads
+    nothing. Video, proxies, snapshots and review media are not synced yet. Returns
+    ``{profile, verify_only, uploaded, already_stored, verified, failed, pending, skipped_video,
+    warnings, items}``; each item is ``{path, state, action, key, error}`` with ``state`` one of
+    ``uploading``, ``stored``, ``failed``. A failed file keeps its ``error`` code; run again to
+    retry. Errors: ``storage_sync_local``, ``storage_hosted_unavailable``, ``project_not_found``.
+    """
+    return to_json(sync_project(project_path, verify_only=verify_only).wire())
+
+
 def storage_byo_list_tool() -> str:
     """List the bring-your-own bucket profiles on this computer. Read-only.
 
@@ -78,6 +94,7 @@ def register(mcp: MCPServer) -> None:
     for fn in (
         storage_status_tool,
         storage_set_mode_tool,
+        storage_sync_tool,
         storage_byo_list_tool,
         storage_byo_check_tool,
     ):
