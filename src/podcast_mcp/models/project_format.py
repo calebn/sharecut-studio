@@ -25,7 +25,7 @@ if TYPE_CHECKING:
         TranscriptWord,
     )
 
-SUPPORTED_PROJECT_VERSION = "2.22"
+SUPPORTED_PROJECT_VERSION = "2.23"
 
 Step = Callable[[dict[str, Any]], None]
 
@@ -139,16 +139,13 @@ def _add_comment_time_mentions(data: dict[str, Any]) -> None:
     del data
 
 
-def _add_command_proposals(data: dict[str, Any]) -> None:
-    del data
-
-
 def _add_project_storage(data: dict[str, Any]) -> None:
     """2.20 to 2.21: ``storage`` is new and absent means Local (#6124)."""
     del data
 
 
-def _add_video_model(data: dict[str, Any]) -> None:
+def _additive_only(data: dict[str, Any]) -> None:
+    """A step whose new fields are optional and omitted when empty: nothing to move."""
     del data
 
 
@@ -174,9 +171,10 @@ STEPS: dict[str, tuple[str, Step]] = {
     "2.16": ("2.17", _add_deliver_skip_and_version_edit_head),
     "2.17": ("2.18", _add_comment_source_anchors),
     "2.18": ("2.19", _add_comment_time_mentions),
-    "2.19": ("2.20", _add_command_proposals),
+    "2.19": ("2.20", _additive_only),
     "2.20": ("2.21", _add_project_storage),
-    "2.21": ("2.22", _add_video_model),
+    "2.21": ("2.22", _additive_only),
+    "2.22": ("2.23", _additive_only),
 }
 
 

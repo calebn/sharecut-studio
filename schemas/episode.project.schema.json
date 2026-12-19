@@ -5,7 +5,7 @@
   "type": "object",
   "required": ["version", "meta", "timeline", "editorial", "transcripts", "mix", "render"],
   "properties": {
-    "version": { "const": "2.22" },
+    "version": { "const": "2.23" },
     "meta": { "$ref": "#/$defs/ProjectMeta" },
     "sources": { "type": "array", "items": { "$ref": "#/$defs/SourceRecording" } },
     "timeline": { "$ref": "#/$defs/TimelineSection" },
@@ -137,7 +137,25 @@
         "quick_fp": { "type": ["string", "null"] },
         "sha256": { "type": ["string", "null"] },
         "size_bytes": { "type": ["integer", "null"], "minimum": 0 },
-        "bookmark": { "type": ["string", "null"] }
+        "bookmark": { "type": ["string", "null"] },
+        "remote": {
+          "anyOf": [{ "$ref": "#/$defs/RemoteCopy" }, { "type": "null" }],
+          "description": "A verified copy in a bring-your-own bucket (format 2.23). Absent means owned and local. released is illegal for a reference source and needs sha256 and size_bytes equal to the copy's."
+        }
+      }
+    },
+    "RemoteCopy": {
+      "type": "object",
+      "required": ["profile", "key", "sha256", "size_bytes", "verified_at"],
+      "additionalProperties": false,
+      "description": "Where a verified copy of an original lives and whether the local file may have been freed (format 2.23). profile is a name kept in settings and the keychain, never a credential.",
+      "properties": {
+        "profile": { "type": "string", "minLength": 1 },
+        "key": { "type": "string", "minLength": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "size_bytes": { "type": "integer", "minimum": 0 },
+        "verified_at": { "type": "string", "format": "date-time" },
+        "released": { "type": "boolean", "default": false }
       }
     },
     "SyncStep": {

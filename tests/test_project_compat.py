@@ -189,7 +189,7 @@ def test_committed_lock_and_complete_development_corpus() -> None:
 def test_the_develop_2_20_capture_upgrades_through_the_cli_to_the_current_version() -> None:
     released = ROOT / compat.CORPUS / "released" / "develop-2-20"
     assert compat.read_json(released / compat.PROJECT)["version"] == "2.20"
-    assert compat.SUPPORTED_PROJECT_VERSION == "2.22"
+    assert compat.SUPPORTED_PROJECT_VERSION == "2.23"
     compat.assert_upgrade(released)
 
 
