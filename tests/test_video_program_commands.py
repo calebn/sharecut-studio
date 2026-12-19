@@ -705,9 +705,8 @@ def test_an_edit_next_to_a_pin_leaves_the_pin_alone(tmp_path: Path) -> None:
     ],
 )
 def test_a_host_agent_steering_the_picture_waits_for_the_host(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str, payload: dict[str, Any]
+    tmp_path: Path, command: str, payload: dict[str, Any]
 ) -> None:
-    monkeypatch.setattr(gate_policy, "HOST_AGENT_GATE_ROW", "host_agent")
     path = _manual(tmp_path)
     before = _program(path).model_dump_json()
     known = {e.id for e in load_project(path).edit_decisions}
@@ -725,10 +724,7 @@ def test_a_host_agent_steering_the_picture_waits_for_the_host(
     assert held[0].command_proposal is not None
 
 
-def test_a_host_agent_cannot_mark_shots_reviewed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(gate_policy, "HOST_AGENT_GATE_ROW", "host_agent")
+def test_a_host_agent_cannot_mark_shots_reviewed(tmp_path: Path) -> None:
     path = _manual(tmp_path)
     known = {e.id for e in load_project(path).edit_decisions}
 
