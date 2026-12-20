@@ -8,11 +8,8 @@ from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import (
     ProgramEditOutcome,
     apply_director_params,
-    apply_mark_shots_reviewed,
-    apply_pin_shot,
+    apply_pin_edit,
     apply_program_mode,
-    apply_set_shot_angle,
-    apply_unpin_shots,
 )
 
 
@@ -66,7 +63,7 @@ def pin_shot(ws: ProjectWorkspace, p: dict[str, Any]) -> ProgramEditReply:
     outcome = ws.mutate(
         "before pin shot",
         "after pin shot",
-        lambda project: apply_pin_shot(project, p["cam"], p["start"], p["end"], p.get("also", [])),
+        lambda project: apply_pin_edit(project, "pin_shot", p),
         operation="pin_shot",
         params=p,
     )
@@ -77,7 +74,7 @@ def unpin_shots(ws: ProjectWorkspace, p: dict[str, Any]) -> UnpinReply:
     outcome = ws.mutate(
         "before unpin shots",
         "after unpin shots",
-        lambda project: apply_unpin_shots(project, p.get("shot_ids"), p.get("start"), p.get("end")),
+        lambda project: apply_pin_edit(project, "unpin_shots", p),
         operation="unpin_shots",
         params={k: v for k, v in p.items() if v is not None},
     )
@@ -88,7 +85,7 @@ def set_shot_angle(ws: ProjectWorkspace, p: dict[str, Any]) -> ProgramEditReply:
     outcome = ws.mutate(
         "before set shot angle",
         "after set shot angle",
-        lambda project: apply_set_shot_angle(project, p["shot_id"], p["cam"], p.get("also", [])),
+        lambda project: apply_pin_edit(project, "set_shot_angle", p),
         operation="set_shot_angle",
         params=p,
     )
@@ -99,7 +96,7 @@ def mark_shots_reviewed(ws: ProjectWorkspace, p: dict[str, Any]) -> ProgramEditR
     outcome = ws.mutate(
         "before mark shots reviewed",
         "after mark shots reviewed",
-        lambda project: apply_mark_shots_reviewed(project, p.get("shot_ids")),
+        lambda project: apply_pin_edit(project, "mark_shots_reviewed", p),
         operation="mark_shots_reviewed",
         params={k: v for k, v in p.items() if v is not None},
     )
