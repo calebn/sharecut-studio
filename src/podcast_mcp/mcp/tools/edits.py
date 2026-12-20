@@ -95,6 +95,11 @@ def search_transcript_tool(
     return to_json([m.__dict__ for m in matches])
 
 
+def _stage_status(result: Any) -> dict[str, Any]:
+    """The ``status`` (applied or pending_host_approval) and ``edit_ids`` of a staged cut."""
+    return {"status": result["status"], "edit_ids": result["edit_ids"]}
+
+
 def cut_time_range_tool(
     project_path: str,
     track_id: str,
@@ -103,9 +108,12 @@ def cut_time_range_tool(
     reason: str = NL_RANGE_REASON,
     use_inaudible_opt: bool | None = None,
 ) -> str:
-    """Stage a cut of a time range on a track. It waits for the host in Studio unless the host
-    let assistants apply directly."""
-    submit_host_command_result(
+    """Stage a cut of a time range on a track.
+
+    The reply carries ``status`` (``pending_host_approval`` or ``applied``) and ``edit_ids``. It
+    waits for the host unless the host lets assistants apply directly (agent review ``off``).
+    """
+    result = submit_host_command_result(
         project_path,
         "StageTimeRangeCut",
         {
@@ -116,7 +124,7 @@ def cut_time_range_tool(
             "use_inaudible_opt": use_inaudible_opt,
         },
     )
-    return to_json({"track_id": track_id, "start": start, "end": end})
+    return to_json({"track_id": track_id, "start": start, "end": end, **_stage_status(result)})
 
 
 def cut_text_match_tool(
@@ -129,7 +137,8 @@ def cut_text_match_tool(
 ) -> str:
     """Stage a cut for the first text match, or every match with match_all=True.
 
-    It waits for the host by default, unless the host set agent review off.
+    Replies ``{edits, status, edit_ids}``. It waits for the host (``pending_host_approval``) unless
+    the host lets assistants apply directly (agent review ``off``), then ``status`` is ``applied``.
     """
     result = submit_host_command_result(
         project_path,
@@ -142,7 +151,7 @@ def cut_text_match_tool(
             "use_inaudible_opt": use_inaudible_opt,
         },
     )
-    return to_json(result["edits"])
+    return to_json(result)
 
 
 def cut_utterance_tool(
@@ -150,8 +159,11 @@ def cut_utterance_tool(
     utterance_index: int,
     use_inaudible_opt: bool | None = None,
 ) -> str:
-    """Stage a cut of one utterance by its index; it waits for the host unless agent review is off."""
-    submit_host_command_result(
+    """Stage a cut of one utterance by its index.
+
+    The reply carries ``status`` (``pending_host_approval`` or ``applied``) and ``edit_ids``.
+    """
+    result = submit_host_command_result(
         project_path,
         "StageUtteranceCut",
         {
@@ -164,6 +176,7 @@ def cut_utterance_tool(
             "operation": "cut_utterance",
             "utterance_index": utterance_index,
             "use_inaudible_opt": use_inaudible_opt,
+            **_stage_status(result),
         }
     )
 
@@ -176,8 +189,11 @@ def cut_words_tool(
     use_inaudible_opt: bool | None = None,
     source_id: str | None = None,
 ) -> str:
-    """Stage a cut of a word-index range; it waits for the host unless agent review is off."""
-    submit_host_command_result(
+    """Stage a cut of a word-index range.
+
+    The reply carries ``status`` (``pending_host_approval`` or ``applied``) and ``edit_ids``.
+    """
+    result = submit_host_command_result(
         project_path,
         "StageWordsCut",
         {
@@ -196,6 +212,7 @@ def cut_words_tool(
             "start_word_index": start_word_index,
             "end_word_index": end_word_index,
             "use_inaudible_opt": use_inaudible_opt,
+            **_stage_status(result),
         }
     )
 

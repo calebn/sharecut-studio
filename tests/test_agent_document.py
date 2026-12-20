@@ -544,7 +544,7 @@ def test_cut_text_match_returns_its_own_staged_cut_when_another_writer_commits_a
     returned = json.loads(
         mcp_edits.cut_text_match_tool(path, "beta", track_id="host", use_inaudible_opt=False)
     )
-    assert any(e["reason"].startswith("nl:match") for e in returned)
+    assert any(e["reason"].startswith("nl:match") for e in returned["edits"])
 
 
 @pytest.mark.asyncio
