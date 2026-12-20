@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   fetchVideoCameras,
+  fetchVideoManifest,
   type ReframeUpdateResponse,
   setCameraReframe,
   type VideoCameraResponse,
+  type VideoManifestResponse,
   type WireReframeAspect,
 } from "../api";
 import { errorMessage, isAbortError } from "../utils/apiError";
@@ -15,6 +17,7 @@ import type {
   FrameSourceTierDecision,
   MonitorInteractionMode,
 } from "../video/frameSourceTiers";
+import { manifestTierSegments } from "../video/monitorSlotMedia";
 import {
   type AngleSheetLayoutKind,
   applyCompactReframeAction,
@@ -57,6 +60,9 @@ export type PhoneVideoControlsModel = {
   readonly cameras: readonly VideoCameraResponse[];
   readonly activeCamera: VideoCameraResponse | null;
   readonly activeCameraId: string | null;
+  readonly activeQuickFp: string | null;
+  readonly activeManifest: VideoManifestResponse | null;
+  readonly manifestLoading: boolean;
   readonly activeLayout: AngleSheetLayoutKind;
   readonly monitorSize: PhoneMonitorSize;
   readonly sheetDetent: PhoneSheetDetent;
@@ -115,6 +121,41 @@ function cameraHasSyncedMedia(cam: VideoCameraResponse): boolean {
   return cam.media.some((m) => m.synced);
 }
 
+function primaryQuickFp(cam: VideoCameraResponse | null): string | null {
+  if (!cam) return null;
+  const preferred =
+    cam.media.find(
+      (item) =>
+        item.synced &&
+        typeof item.quick_fp === "string" &&
+        item.quick_fp.trim() !== "",
+    ) ??
+    cam.media.find(
+      (item) =>
+        typeof item.quick_fp === "string" && item.quick_fp.trim() !== "",
+    );
+  return preferred && typeof preferred.quick_fp === "string"
+    ? preferred.quick_fp.trim()
+    : null;
+}
+
+function dropProjectKeys<T>(
+  map: Readonly<Record<string, T>>,
+  projectPath: string,
+): Readonly<Record<string, T>> {
+  const prefix = `${projectPath}\0`;
+  let changed = false;
+  const next: Record<string, T> = {};
+  for (const [k, v] of Object.entries(map)) {
+    if (k.startsWith(prefix)) {
+      changed = true;
+    } else {
+      next[k] = v;
+    }
+  }
+  return changed ? next : map;
+}
+
 /**
  * Host-only Phone Edit Video Controls hook (`VID-12` Slice 1):
  * manages clamped phone monitor/sheet sizing, 360p mobile frame-source tier
@@ -161,6 +202,12 @@ export function usePhoneVideoControls(
   const [lastReframeByKey, setLastReframeByKey] = useState<
     Readonly<Record<string, ReframeUpdateResponse>>
   >({});
+  const [manifestByKey, setManifestByKey] = useState<
+    Readonly<Record<string, VideoManifestResponse>>
+  >({});
+  const [manifestFailedKeys, setManifestFailedKeys] = useState<
+    Readonly<Record<string, true>>
+  >({});
 
   const {
     run: runMutation,
@@ -170,7 +217,9 @@ export function usePhoneVideoControls(
 
   const mountedRef = useRef(true);
   const requestIdRef = useRef(0);
+  const manifestReqIdRef = useRef(0);
   const loadControllerRef = useRef<AbortController | null>(null);
+  const manifestControllerRef = useRef<AbortController | null>(null);
   const mutationControllerRef = useRef<AbortController | null>(null);
   const projectPathRef = useRef(projectPath);
   const active = enabled && projectPath.trim() !== "";
@@ -180,8 +229,11 @@ export function usePhoneVideoControls(
     return () => {
       mountedRef.current = false;
       requestIdRef.current += 1;
+      manifestReqIdRef.current += 1;
       loadControllerRef.current?.abort();
       loadControllerRef.current = null;
+      manifestControllerRef.current?.abort();
+      manifestControllerRef.current = null;
       mutationControllerRef.current?.abort();
       mutationControllerRef.current = null;
     };
@@ -274,6 +326,8 @@ export function usePhoneVideoControls(
         visible,
         cameras: visible ? camResp.cameras : EMPTY_CAMERAS,
       });
+      setManifestByKey((prev) => dropProjectKeys(prev, targetPath));
+      setManifestFailedKeys((prev) => dropProjectKeys(prev, targetPath));
       setSettledKey(targetPath);
       setErrorOwner(null);
       setError(null);
@@ -362,22 +416,111 @@ export function usePhoneVideoControls(
     ],
   );
 
-  const tierDecision = useMemo(
-    () =>
-      resolvePhoneEditorVideoTier({
-        mode,
-        hasCameraMedia: (activeCamera?.media.length ?? 0) > 0,
-        online,
-        availableTiers: {
-          proxy360p: (activeCamera?.media.length ?? 0) > 0,
-          proxy540p: true,
-          proxy1080pLocal: true,
-          fullResStill: (activeCamera?.media.length ?? 0) > 0,
-          spriteScrub: (activeCamera?.media.length ?? 0) > 0,
+  const effectiveMonitorSize = angleSheet.sheet.monitor.effectiveSize;
+  const activeQuickFp = visible ? primaryQuickFp(activeCamera) : null;
+  const manifestScopeKey =
+    active &&
+    visible &&
+    effectiveMonitorSize !== "off" &&
+    activeQuickFp !== null
+      ? cameraScopedKey(projectPath, activeQuickFp)
+      : null;
+
+  useEffect(() => {
+    if (!manifestScopeKey || !activeQuickFp) {
+      manifestReqIdRef.current += 1;
+      manifestControllerRef.current?.abort();
+      manifestControllerRef.current = null;
+      return;
+    }
+    if (
+      ownGet(manifestByKey, manifestScopeKey) !== undefined ||
+      ownGet(manifestFailedKeys, manifestScopeKey) === true
+    ) {
+      return;
+    }
+
+    manifestControllerRef.current?.abort();
+    const controller = new AbortController();
+    manifestControllerRef.current = controller;
+    manifestReqIdRef.current += 1;
+    const reqId = manifestReqIdRef.current;
+    const targetPath = projectPath;
+    const targetScopeKey = manifestScopeKey;
+
+    const isCurrent = () =>
+      mountedRef.current &&
+      manifestReqIdRef.current === reqId &&
+      !controller.signal.aborted &&
+      projectPathRef.current === targetPath;
+
+    fetchVideoManifest(targetPath, activeQuickFp, controller.signal)
+      .then(
+        (manifest) => {
+          if (!isCurrent()) return;
+          setManifestByKey((prev) => ({ ...prev, [targetScopeKey]: manifest }));
         },
-      }),
-    [activeCamera, mode, online],
-  );
+        (failure: unknown) => {
+          if (!isCurrent() || isAbortError(failure)) return;
+          setManifestFailedKeys((prev) => ({
+            ...prev,
+            [targetScopeKey]: true,
+          }));
+        },
+      )
+      .finally(() => {
+        if (manifestControllerRef.current === controller) {
+          manifestControllerRef.current = null;
+        }
+      });
+
+    return () => {
+      manifestReqIdRef.current += 1;
+      controller.abort();
+      if (manifestControllerRef.current === controller) {
+        manifestControllerRef.current = null;
+      }
+    };
+  }, [
+    activeQuickFp,
+    manifestByKey,
+    manifestFailedKeys,
+    manifestScopeKey,
+    projectPath,
+  ]);
+
+  const activeManifest =
+    manifestScopeKey !== null
+      ? (ownGet(manifestByKey, manifestScopeKey) ?? null)
+      : null;
+  const manifestLoading =
+    manifestScopeKey !== null &&
+    activeManifest === null &&
+    ownGet(manifestFailedKeys, manifestScopeKey) !== true;
+
+  const tierDecision = useMemo(() => {
+    const hasCameraMedia = (activeCamera?.media.length ?? 0) > 0;
+    const hasProxy360p =
+      activeManifest !== null &&
+      manifestTierSegments(activeManifest, "proxy_360p").length > 0;
+    const hasFullResStill =
+      activeManifest !== null && activeManifest.stills.length > 0;
+    const hasSpriteScrub =
+      activeManifest !== null && activeManifest.sprites.length > 0;
+
+    return resolvePhoneEditorVideoTier({
+      mode,
+      hasCameraMedia,
+      online,
+      availableTiers: {
+        proxy360p: hasProxy360p,
+        proxy540p: false,
+        proxy1080pLocal: false,
+        fullResStill: hasFullResStill,
+        spriteScrub: hasSpriteScrub,
+      },
+    });
+  }, [activeCamera, activeManifest, mode, online]);
 
   const reframeRow = useMemo(
     () =>
@@ -401,6 +544,13 @@ export function usePhoneVideoControls(
     (size: PhoneMonitorSize) => {
       if (!active) return;
       setMonitorSizeByPath((prev) => ({ ...prev, [projectPath]: size }));
+      if (size === "off") {
+        manifestReqIdRef.current += 1;
+        manifestControllerRef.current?.abort();
+        manifestControllerRef.current = null;
+        setManifestByKey((prev) => dropProjectKeys(prev, projectPath));
+        setManifestFailedKeys((prev) => dropProjectKeys(prev, projectPath));
+      }
     },
     [active, projectPath],
   );
@@ -531,6 +681,9 @@ export function usePhoneVideoControls(
     cameras,
     activeCamera,
     activeCameraId,
+    activeQuickFp,
+    activeManifest,
+    manifestLoading,
     activeLayout,
     monitorSize,
     sheetDetent,

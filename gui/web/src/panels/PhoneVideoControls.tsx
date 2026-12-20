@@ -1,8 +1,9 @@
-import { type ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import {
   type PhoneVideoControlsModel,
   usePhoneVideoControls,
 } from "../hooks/usePhoneVideoControls";
+import { useDaw } from "../state/useDaw";
 import {
   Button,
   InlineError,
@@ -16,12 +17,14 @@ import type {
   PhoneSheetDetent,
 } from "../video/compositorLayout";
 import type { VideoFrameSourceTier } from "../video/frameSourceTiers";
+import type { MonitorSlotMediaInput } from "../video/monitorSlotMedia";
 import type {
   CompactReframeAction,
   CompactReframeButton,
   PanDirection,
 } from "../video/phoneEditControls";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
+import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
 
 const SECTION_LABEL = "Phone video controls";
 
@@ -90,6 +93,24 @@ export function PhoneVideoControlsView({
   const hasSyncedActiveCamera =
     model.activeCamera !== null &&
     model.activeCamera.media.some((media) => media.synced);
+  const effectiveMonitorSize = model.angleSheet.sheet.monitor.effectiveSize;
+  const previewEntry = useMemo<MonitorSlotMediaInput | undefined>(() => {
+    if (effectiveMonitorSize === "off" || !model.activeCamera) {
+      return undefined;
+    }
+    return {
+      quickFp: model.activeQuickFp,
+      manifest: model.activeManifest,
+      still: null,
+      tierDecision: model.tierDecision,
+    };
+  }, [
+    effectiveMonitorSize,
+    model.activeCamera,
+    model.activeManifest,
+    model.activeQuickFp,
+    model.tierDecision,
+  ]);
 
   return (
     <section
@@ -144,8 +165,31 @@ export function PhoneVideoControlsView({
           </SegmentedControl>
         </div>
         <p className="phone-video-meta">
-          {`Monitor: ${model.angleSheet.sheet.monitor.effectiveSize} · Script floor: ${model.angleSheet.sheet.visibleScriptLines} lines${model.angleSheet.sheet.clamped ? " (clamped)" : ""}`}
+          {`Monitor: ${effectiveMonitorSize} · Script floor: ${model.angleSheet.sheet.visibleScriptLines} lines${model.angleSheet.sheet.clamped ? " (clamped)" : ""}`}
         </p>
+        {effectiveMonitorSize !== "off" && model.activeCamera ? (
+          <div
+            className="phone-video-preview"
+            data-size={effectiveMonitorSize}
+            data-aspect={model.reframeState.aspectRatio}
+            role="region"
+            aria-label="Phone video preview"
+          >
+            <VideoMonitorSlotMedia
+              entry={previewEntry}
+              fit="contain"
+              lipOffsetMs={0}
+            />
+            <div className="phone-video-preview-overlay">
+              <Pill tone="neutral">{activeCameraLabel}</Pill>
+              {model.manifestLoading ? (
+                <span className="phone-video-meta">Loading preview…</span>
+              ) : model.activeManifest === null ? (
+                <span className="phone-video-meta">Preview unavailable</span>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
       </div>
 
       <div className="phone-video-section" aria-label="Camera angle sheet">
@@ -251,9 +295,11 @@ function PhoneVideoControlsHost({
   readonly projectPath: string;
   readonly emptyFallback?: ReactNode;
 }) {
+  const isPlaying = useDaw((s) => s.isPlaying);
   const model = usePhoneVideoControls({
     enabled: true,
     projectPath,
+    mode: isPlaying ? "playing" : "paused",
   });
   if (!model.visible) {
     if (model.error) {
