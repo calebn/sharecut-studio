@@ -72,7 +72,10 @@ def test_uri_safety_and_manifest_sanitization() -> None:
         "./",
         "/",
         "/api/share/",
+        "/api/share/?h=1",
+        "/api/share/.",
         "/api/review/",
+        "/api/review/?x=1",
         "/Users/host/raw/camA.mov",
         "/root/secret.mp4",
         "/etc/passwd",
@@ -87,6 +90,12 @@ def test_uri_safety_and_manifest_sanitization() -> None:
         "/api/share/tok-1/%2e%2e/secret.mp4",
         "%252e%252e/%252e%252e/secret.mp4",
         "%2fUsers%2fhost%2fraw.mov",
+        "/api/share/tok-1/100%valid.jpg",
+        "/api/share/tok-1/%zz/bad.jpg",
+        "/api/share/tok-1/trailing%",
+        "/api/share/tok-1/%ff/bad-utf8.jpg",
+        "/api/share/tok-1/%c0%af/overlong.jpg",
+        "/api/share/tok-1/ctrl%09tab.jpg",
         "review/tok-1/stills/bad\x00.jpg",
         "/api/share/tok-1/..\\secret.mp4",
         "%" + ("25" * 10) + "2e",
@@ -94,7 +103,7 @@ def test_uri_safety_and_manifest_sanitization() -> None:
     )
     for bad in unsafe_uris:
         assert not is_safe_guest_picture_uri(bad), f"expected unsafe rejection for {bad!r}"
-    assert is_safe_guest_picture_uri("/api/share/tok-1/100%valid.jpg")
+    assert is_safe_guest_picture_uri("/api/share/tok-1/clip%20name.mp4")
 
     dirty = (
         *_safe_entries(),
@@ -521,8 +530,50 @@ def test_build_guest_review_picture_payload_gating_and_wire_contract() -> None:
         },
     }
 
-    # Pin / frozen integrity mismatches fail closed with CodedValueError
+    # Trimmed pinnedVersion normalization and pin/frozen alignment mismatches fail closed
+    untrimmed_pin = PinnedReviewPictureVersion(
+        version_id=" v1 ",
+        version_label=" Cut 1 ",
+        manifest_version=" mv-pin ",
+        expected_segment_hashes=(f" {segs[0].hash} ", f" {segs[1].hash} "),
+    )
+    normalized_wire = build_guest_review_picture_payload(
+        GuestReviewPictureRequest(
+            video_enabled=True,
+            manifest_version="mv-pin",
+            entries=entries,
+            pinned_version=untrimmed_pin,
+            frozen_manifest=frozen_m,
+            egress_budget=evaluate_review_egress_budget(100, 100),
+        )
+    )
+    assert normalized_wire is not None
+    assert normalized_wire["pinnedVersion"] == {
+        "versionId": "v1",
+        "versionLabel": "Cut 1",
+        "manifestVersion": "mv-pin",
+        "expectedSegmentHashes": [segs[0].hash, segs[1].hash],
+    }
+    assert normalized_wire["egressExhausted"] is True
+
+    # Pin without frozen_manifest (even frozen_review=False) & orphan frozen_manifest fail closed
     for bad_pin_req in (
+        GuestReviewPictureRequest(
+            video_enabled=True,
+            frozen_review=False,
+            manifest_version="mv-pin",
+            entries=entries,
+            pinned_version=pin,
+            frozen_manifest=None,
+        ),
+        GuestReviewPictureRequest(
+            video_enabled=True,
+            frozen_review=False,
+            manifest_version="mv-pin",
+            entries=entries,
+            pinned_version=None,
+            frozen_manifest=frozen_m,
+        ),
         GuestReviewPictureRequest(
             video_enabled=True,
             manifest_version="mv-other",
