@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from podcast_mcp.edits.transcript_precorrect import apply_glossary_plan
 from podcast_mcp.edits.transcript_timing import WordTimingTarget
 from podcast_mcp.project.precorrect_report import precorrect_report_reference
 from podcast_mcp.services.app import ProjectWorkspace
@@ -187,7 +188,7 @@ def apply_word_list(ws: ProjectWorkspace, p: dict[str, Any]) -> GlossaryApplyRes
         ws.mutate(
             "before applying the word list",
             "after applying the word list",
-            lambda _project: service.apply_plan(plan),
+            lambda _project: apply_glossary_plan(plan),
             operation="apply_word_list",
             params={},
         )

@@ -14,7 +14,6 @@ from podcast_mcp.edits.glossary_learn import (
 )
 from podcast_mcp.edits.transcript_precorrect import (
     GlossaryPlan,
-    apply_glossary_plan,
     count_glossary_hits,
     plan_glossary_fixes,
 )
@@ -232,9 +231,6 @@ class GlossaryLearnService:
         if expected_plan_token is not None and expected_plan_token != plan.token:
             raise WordListPlanStaleError()
         return plan
-
-    def apply_plan(self, plan: GlossaryPlan) -> None:
-        apply_glossary_plan(plan)
 
     def apply_result(
         self, plan: GlossaryPlan, *, dry_run: bool, applied: bool

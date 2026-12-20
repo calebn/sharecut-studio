@@ -83,7 +83,6 @@ def find_glossary_phrase_matches(
     preserve: set[str],
     index: TokenIndex | None = None,
 ) -> list[tuple[int, int, str]]:
-    """Return (start_idx, end_idx, replacement_text) for phrase rules."""
     match_tokens = rule.match.split()
     if not match_tokens:
         return []
