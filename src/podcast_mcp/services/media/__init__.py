@@ -266,11 +266,7 @@ if TYPE_CHECKING:
         ProgramEditOutcome,
         ProgramMode,
         apply_director_params,
-        apply_mark_shots_reviewed,
-        apply_pin_shot,
         apply_program_mode,
-        apply_set_shot_angle,
-        apply_unpin_shots,
     )
     from podcast_mcp.services.media.video_proxies import (
         CacheEvictionResult,
@@ -477,11 +473,7 @@ __all__ = [
     "add_project_overlay",
     "admin_config_path",
     "apply_director_params",
-    "apply_mark_shots_reviewed",
-    "apply_pin_shot",
     "apply_program_mode",
-    "apply_set_shot_angle",
-    "apply_unpin_shots",
     "audit_camera_segment_continuity",
     "audit_ios_privacy_manifest",
     "auto_reframe_camera",
@@ -764,11 +756,7 @@ for _mod, _syms in (
         "StillExtractResult VideoProxyService VideoProxyStorageStatus project_camera_quick_fps "
         "project_has_cameras resolve_project_camera_source",
     ),
-    (
-        "video_program",
-        "ProgramEditOutcome ProgramMode apply_director_params apply_mark_shots_reviewed "
-        "apply_pin_shot apply_program_mode apply_set_shot_angle apply_unpin_shots",
-    ),
+    ("video_program", "ProgramEditOutcome ProgramMode apply_director_params apply_program_mode"),
     (
         "video_reframe",
         "AutoReframeResult CaptionsConfigResult FaceDetection FaceLandmarks Point2D "
