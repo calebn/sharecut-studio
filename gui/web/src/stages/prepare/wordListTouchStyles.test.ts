@@ -26,7 +26,10 @@ describe("word list touch styles", () => {
     expect(remove).toMatch(/block-size:\s*var\(--touch-min\)/);
     expect(remove).toMatch(/min-inline-size:\s*var\(--touch-min\)/);
     expect(remove).toMatch(
-      /margin:\s*calc\(\(1\.5rem - var\(--touch-min\)\) \/ 2\)/,
+      /margin-block:\s*calc\(\(1\.5rem - var\(--touch-min\)\) \/ 2\)/,
+    );
+    expect(remove).toMatch(
+      /margin-inline:\s*calc\(\(1\.5rem - var\(--touch-min\)\) \/ 2\) 0/,
     );
   });
 
