@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 import math
+import struct
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
 from podcast_mcp.engines.video_overlays import BrandTemplate, TimelineCut, TimelineInsert
+from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
 from podcast_mcp.models import (
     Camera,
     CameraMedia,
@@ -44,6 +47,8 @@ from podcast_mcp.services.media.video_overlays import (
     ripple_project_overlays,
     update_project_overlay,
 )
+from podcast_mcp.util import process
+from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
 
 
@@ -972,3 +977,220 @@ def test_ripple_project_overlays_sequential_original_framing_and_undo(tmp_path: 
     with pytest.raises(CodedValueError) as bad_item:
         ripple_project_overlays(ws, edits=bad_item_arg)
     assert bad_item.value.code == "invalid_arguments"
+
+
+def _png_bytes(w: int, h: int) -> bytes:
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", len(ihdr)) + b"IHDR" + ihdr + b"\x00" * 4
+
+
+def _jpeg_bytes(w: int, h: int) -> bytes:
+    sof0 = b"\xff\xc0" + struct.pack(">HBHHB", 11, 8, h, w, 1) + b"\x01\x11\x00"
+    return b"\xff\xd8" + sof0 + b"\xff\xd9"
+
+
+def _webp_vp8l_bytes(w: int, h: int) -> bytes:
+    bits = ((w - 1) & 0x3FFF) | (((h - 1) & 0x3FFF) << 14)
+    payload = b"\x2f" + struct.pack("<I", bits)
+    return (
+        b"RIFF"
+        + struct.pack("<I", 12 + len(payload))
+        + b"WEBP"
+        + b"VP8L"
+        + struct.pack("<I", len(payload))
+        + payload
+    )
+
+
+def _webp_vp8x_bytes(w: int, h: int) -> bytes:
+    payload = b"\x10\x00\x00\x00" + (w - 1).to_bytes(3, "little") + (h - 1).to_bytes(3, "little")
+    return (
+        b"RIFF"
+        + struct.pack("<I", 12 + len(payload))
+        + b"WEBP"
+        + b"VP8X"
+        + struct.pack("<I", len(payload))
+        + payload
+    )
+
+
+def test_still_auto_probe_and_update_produce_exact_layout_rects(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    ws_root = ws.path.parent
+    _touch_media(ws_root, "raw/stills/portrait.png", _png_bytes(400, 800))
+    _touch_media(ws_root, "raw/stills/photo.jpg", _jpeg_bytes(600, 900))
+    _touch_media(ws_root, "raw/stills/square_l.webp", _webp_vp8l_bytes(500, 500))
+    _touch_media(ws_root, "raw/stills/square_x.webp", _webp_vp8x_bytes(500, 500))
+
+    add_project_overlay(
+        ws,
+        kind="still",
+        ref="still_png",
+        start_sec=0.0,
+        end_sec=2.0,
+        options=OverlayAddOptions(overlay_id="ov_png", media_path="raw/stills/portrait.png"),
+    )
+    add_project_overlay(
+        ws,
+        kind="still",
+        ref="still_jpg",
+        start_sec=3.0,
+        end_sec=5.0,
+        options=OverlayAddOptions(overlay_id="ov_jpg", media_path="raw/stills/photo.jpg"),
+    )
+    add_project_overlay(
+        ws,
+        kind="still",
+        ref="still_webpl",
+        start_sec=6.0,
+        end_sec=8.0,
+        options=OverlayAddOptions(overlay_id="ov_webpl", media_path="raw/stills/square_l.webp"),
+    )
+    # Also verify update_project_overlay registers VideoStreamInfo on new media_path
+    update_project_overlay(
+        ws,
+        overlay_id="ov_webpl",
+        update=OverlayUpdateSpec(ref="still_webpx", media_path="raw/stills/square_x.webp"),
+    )
+
+    s_png = ws.project.source_by_id("still_png")
+    s_jpg = ws.project.source_by_id("still_jpg")
+    s_webpx = ws.project.source_by_id("still_webpx")
+    assert s_png is not None and s_png.video == VideoStreamInfo(
+        codec="png", width=400, height=800, fps_num=1, fps_den=1, duration_sec=0.0
+    )
+    assert s_jpg is not None and s_jpg.video == VideoStreamInfo(
+        codec="jpeg", width=600, height=900, fps_num=1, fps_den=1, duration_sec=0.0
+    )
+    assert s_webpx is not None and s_webpx.video == VideoStreamInfo(
+        codec="webp", width=500, height=500, fps_num=1, fps_den=1, duration_sec=0.0
+    )
+
+    p_png = plan_project_overlay_layout(
+        ws, t_sec=1.0, options=OverlayPlanOptions(fit_mode="contain")
+    )
+    assert (p_png.items[0].rect.width, p_png.items[0].rect.height) == (540, 1080)
+    assert p_png.items[0].rect.x == 690
+
+    p_jpg = plan_project_overlay_layout(
+        ws, t_sec=4.0, options=OverlayPlanOptions(fit_mode="contain")
+    )
+    assert (p_jpg.items[0].rect.width, p_jpg.items[0].rect.height) == (720, 1080)
+    assert p_jpg.items[0].rect.x == 600
+
+    p_webp = plan_project_overlay_layout(
+        ws, t_sec=7.0, options=OverlayPlanOptions(fit_mode="contain")
+    )
+    assert (p_webp.items[0].rect.width, p_webp.items[0].rect.height) == (1080, 1080)
+    assert p_webp.items[0].rect.x == 420
+
+
+def test_real_ffmpeg_broll_auto_probe_and_rotated_layout(tmp_path: Path) -> None:
+    try:
+        eng = FFmpegEngine()
+    except FFmpegPairResolutionError:
+        pytest.skip("FFmpeg binary unavailable in this environment")
+
+    ws = _workspace(tmp_path)
+    ws_root = ws.path.parent
+    broll_rel = "raw/broll/rotated.mp4"
+    broll_abs = ws_root / broll_rel
+    broll_abs.parent.mkdir(parents=True, exist_ok=True)
+    process.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-noautorotate",
+            "-display_rotation:v:0",
+            "90",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=navy:s=320x180:r=30:d=0.4",
+            "-c:v",
+            "mpeg4",
+            "-pix_fmt",
+            "yuv420p",
+            str(broll_abs),
+        ],
+        check=True,
+    )
+
+    add_project_overlay(
+        ws,
+        kind="broll",
+        ref="broll_rot",
+        start_sec=1.0,
+        end_sec=3.0,
+        options=OverlayAddOptions(overlay_id="ov_rot", media_path=broll_rel),
+    )
+    src = ws.project.source_by_id("broll_rot")
+    assert src is not None and src.video is not None
+    assert (src.video.width, src.video.height) == (320, 180)
+    assert src.video.rotation == 90
+    assert effective_display_dimensions(src.video.width, src.video.height, src.video.rotation) == (
+        180,
+        320,
+    )
+    assert src.video.duration_sec > 0.0
+    assert src.duration_sec == pytest.approx(src.video.duration_sec)
+    assert src.video.codec
+
+    plan = plan_project_overlay_layout(
+        ws,
+        t_sec=2.0,
+        aspect="16:9",
+        width=1920,
+        height=1080,
+        options=OverlayPlanOptions(fit_mode="contain"),
+    )
+    rect = plan.items[0].rect
+    assert rect.height == 1080
+    assert rect.width < rect.height  # portrait 180x320 pillarboxed inside 16:9
+
+
+def test_dummy_bytes_graceful_fallback_and_legacy_still_layout_containment(tmp_path: Path) -> None:
+    ws = _workspace(tmp_path)
+    ws_root = ws.path.parent
+    _touch_media(ws_root, "raw/stills/corrupt.png", b"not-valid-png")
+    _touch_media(ws_root, "raw/stills/legacy.png", _png_bytes(400, 800))
+    outside_png = tmp_path / "outside.png"
+    outside_png.write_bytes(_png_bytes(400, 800))
+
+    add_project_overlay(
+        ws,
+        kind="still",
+        ref="still_bad",
+        start_sec=0.0,
+        end_sec=2.0,
+        options=OverlayAddOptions(overlay_id="ov_bad", media_path="raw/stills/corrupt.png"),
+    )
+    bad_src = ws.project.source_by_id("still_bad")
+    assert bad_src is not None and bad_src.video is None
+
+    # Seed legacy video=None sources and verify disk fallback + containment blocking
+    def seed_legacy(project: EpisodeProject) -> None:
+        project.sources.append(SourceRecording(id="still_legacy", path="raw/stills/legacy.png"))
+        project.sources.append(SourceRecording(id="still_outside", path="../outside.png"))
+        project.timeline.program.overlays.append(
+            Overlay(id="ov_legacy", kind="still", start=4.0, end=6.0, ref="still_legacy", z=0)
+        )
+        project.timeline.program.overlays.append(
+            Overlay(id="ov_outside", kind="still", start=7.0, end=9.0, ref="still_outside", z=0)
+        )
+
+    submit_system_mutation(ws, "seed legacy", seed_legacy, mode="mutate", client_id="system:test")
+
+    legacy_plan = plan_project_overlay_layout(
+        ws, t_sec=5.0, options=OverlayPlanOptions(fit_mode="contain")
+    )
+    assert (legacy_plan.items[0].rect.width, legacy_plan.items[0].rect.height) == (540, 1080)
+
+    outside_plan = plan_project_overlay_layout(
+        ws, t_sec=8.0, options=OverlayPlanOptions(fit_mode="contain")
+    )
+    # Blocked outside-workspace path never probes ../outside.png, falling back to canvas dims
+    assert (outside_plan.items[0].rect.width, outside_plan.items[0].rect.height) == (1920, 1080)

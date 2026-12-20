@@ -17,9 +17,8 @@ import os
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
-from fractions import Fraction
 from pathlib import Path
-from typing import Any, Literal, TypeVar
+from typing import Any, TypeVar
 
 from podcast_mcp.engines.camera_frame import PAD_SOURCE_PREFIXES
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
@@ -41,7 +40,11 @@ from podcast_mcp.engines.video_ingest_plan import (
     group_camera_chapters,
     plan_video_ingest_preflight,
 )
-from podcast_mcp.engines.video_probe_parser import VideoProbeMetadata, parse_video_probe_payload
+from podcast_mcp.engines.video_probe_parser import (
+    VideoProbeMetadata,
+    parse_video_probe_payload,
+    video_stream_info_from_probe,
+)
 from podcast_mcp.engines.video_sync import (
     AudioSyncEvidence,
     CameraSyncMeasurement,
@@ -58,7 +61,6 @@ from podcast_mcp.models import (
     MediaStorage,
     SourceRecording,
     Track,
-    VideoStreamInfo,
 )
 from podcast_mcp.models.episode import TrackRole
 from podcast_mcp.models.video import MAX_DRIFT_PPM, MAX_SYNC_STEPS, MediaKind, SyncStep
@@ -72,11 +74,6 @@ VIDEO_DIR = "video"
 _INVALID = "invalid_arguments"
 _T = TypeVar("_T")
 _MODES: dict[str, StorageMode] = {"reference": "reference", "clone": "clone", "copy": "copy"}
-_HDR_WIRE: dict[str, Literal["hlg", "pq", "dv"]] = {
-    "hlg": "hlg",
-    "hdr10_pq": "pq",
-    "dolby_vision": "dv",
-}
 
 VideoProbeFn = Callable[[Path], Mapping[str, Any]]
 MaterializeFn = Callable[[Path, Path], StorageMode]
@@ -325,36 +322,6 @@ def _inspect(path: Path, probe: VideoProbeFn) -> _Inspected:
     )
 
 
-def _stream_info(meta: VideoProbeMetadata) -> VideoStreamInfo:
-    fps = Fraction(meta.frame_rate.nominal_fps).limit_denominator(1001)
-    if fps.numerator <= 0 or fps.denominator <= 0:
-        raise _refuse(f"Video frame rate {meta.frame_rate.nominal_fps!r} is not supported.")
-    color = {
-        key: value
-        for key, value in (
-            ("transfer", meta.color.color_transfer),
-            ("primaries", meta.color.color_primaries),
-            ("space", meta.color.color_space),
-        )
-        if value
-    }
-    return VideoStreamInfo(
-        codec=meta.codec_name,
-        width=meta.coded_width,
-        height=meta.coded_height,
-        fps_num=fps.numerator,
-        fps_den=fps.denominator,
-        vfr=meta.frame_rate.is_vfr,
-        rotation=meta.rotation_deg,
-        duration_sec=meta.duration_sec or 0.0,
-        start_pts_sec=meta.start_time_sec or 0.0,
-        pix_fmt=meta.color.pix_fmt,
-        hdr=_HDR_WIRE.get(meta.color.hdr_kind),
-        color=color or None,
-        timecode=meta.timecode.value if meta.timecode is not None else None,
-    )
-
-
 def _preflight(
     items: Sequence[_Inspected], dest_dir: Path, volume_probe: VolumeProbeFn | None
 ) -> VideoIngestPreflight:
@@ -482,7 +449,7 @@ def _add_media(
             duration_sec=item.meta.duration_sec,
             sample_rate=audio.sample_rate if audio else None,
             channels=audio.channels if audio else None,
-            video=_stream_info(item.meta),
+            video=video_stream_info_from_probe(item.meta),
             storage=MediaStorage(
                 mode=mode, quick_fp=item.quick_fp, sha256=item.sha256, size_bytes=item.size_bytes
             ),

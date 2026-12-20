@@ -14,10 +14,16 @@ from pathlib import Path
 from typing import Any, Literal
 
 from podcast_mcp.engines import video_overlays as _vo
+from podcast_mcp.engines.ffmpeg import FFmpegEngine
+from podcast_mcp.engines.video_image_probe import probe_image_file
 from podcast_mcp.engines.video_overlays import BrandTemplate, TimelineCut, TimelineInsert
-from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
+from podcast_mcp.engines.video_probe_parser import (
+    effective_display_dimensions,
+    parse_video_probe_payload,
+    video_stream_info_from_probe,
+)
 from podcast_mcp.engines.video_reframe import AspectRatio, parse_aspect_ratio
-from podcast_mcp.models import EpisodeProject, SourceRecording
+from podcast_mcp.models import EpisodeProject, SourceRecording, VideoStreamInfo
 from podcast_mcp.models.video import Aspect, FrameBox, Overlay, OverlayKind
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media.video_export import _resolve_contained_path
@@ -219,8 +225,34 @@ def _merge_framing(
     return out
 
 
+def _probe_overlay_source_video(kind: OverlayKind, media_file: Path) -> VideoStreamInfo | None:
+    if kind == "still":
+        info = probe_image_file(media_file)
+        if info is None or info.codec not in ("png", "jpeg", "webp"):
+            return None
+        return VideoStreamInfo(
+            codec=info.codec,
+            width=info.width,
+            height=info.height,
+            fps_num=1,
+            fps_den=1,
+            duration_sec=0.0,
+        )
+    if kind == "broll":
+        try:
+            payload = FFmpegEngine().probe_video_json(media_file)
+            return video_stream_info_from_probe(parse_video_probe_payload(payload))
+        except (CodedValueError, OSError, RuntimeError, ValueError):
+            return None
+    return None
+
+
 def _resolve_media(
-    project: EpisodeProject, ws_root: Path, ref: str, media_path: Path | str | None
+    project: EpisodeProject,
+    ws_root: Path,
+    kind: OverlayKind,
+    ref: str,
+    media_path: Path | str | None,
 ) -> SourceRecording | None:
     existing = project.source_by_id(ref)
     if media_path is not None:
@@ -232,7 +264,13 @@ def _resolve_media(
                 raise _err(f"Source {ref!r} is already bound to a different media path.")
             return None
         rel = res.relative_to(ws_root.expanduser().resolve()).as_posix()
-        return SourceRecording(id=ref, path=rel)
+        video = _probe_overlay_source_video(kind, res)
+        dur = (
+            video.duration_sec
+            if (kind == "broll" and video is not None and video.duration_sec > 0)
+            else None
+        )
+        return SourceRecording(id=ref, path=rel, duration_sec=dur, video=video)
     if existing is None:
         raise _err(f"Overlay media source {ref!r} is absent from project sources.", "missing_media")
     if not _resolve_contained_path(ws_root, existing.path, label=f"source {ref!r}").is_file():
@@ -405,7 +443,7 @@ def _build_added(
         return (
             replace(lt, overlay_id=_unique_id(lt.overlay_id, used)) if eid is None else lt
         ), None
-    new_src = _resolve_media(ws.project, ws.path.parent, ref, o.media_path)
+    new_src = _resolve_media(ws.project, ws.path.parent, kind, ref, o.media_path)
     slug = _SLUG_RE.sub("-", ref).strip("-") or kind
     oid = _unique_id(f"{kind}-{slug}-{round(s0 * 1000)}", used) if eid is None else eid
     return _vo.VideoOverlay(oid, kind, o.z, s0, s1, _vo.MediaOverlayContent(ref)), new_src
@@ -488,7 +526,7 @@ def _apply_timing_and_ref(
                 row=cur.row,
             )
     elif u.ref is not None or u.media_path is not None:
-        new_src = _resolve_media(ws.project, ws.path.parent, nref, u.media_path)
+        new_src = _resolve_media(ws.project, ws.path.parent, target.kind, nref, u.media_path)
     if nref == target.ref:
         return eng, new_src
     nm = _speaker_name(ws.project, nref)
@@ -555,6 +593,33 @@ def remove_project_overlay(
     return _commit_mutation(ws, "remove", oid, rem, fr, (dig, None))
 
 
+def _overlay_source_dims(
+    project: EpisodeProject, ws_root: Path, overlays: Sequence[_vo.VideoOverlay]
+) -> dict[str, tuple[int, int]]:
+    sdims: dict[str, tuple[int, int]] = {
+        s.id: effective_display_dimensions(s.video.width, s.video.height, s.video.rotation)
+        for s in project.sources
+        if s.video is not None
+    }
+    for ov in overlays:
+        if ov.kind != "still" or not isinstance(ov.content, _vo.MediaOverlayContent):
+            continue
+        aid = ov.content.asset_id
+        if aid in sdims:
+            continue
+        src = project.source_by_id(aid)
+        if src is None:
+            continue
+        try:
+            contained = _resolve_contained_path(ws_root, src.path, label=f"source {src.id!r}")
+        except CodedValueError:
+            continue
+        info = probe_image_file(contained)
+        if info is not None and info.codec in ("png", "jpeg", "webp"):
+            sdims[aid] = (info.width, info.height)
+    return sdims
+
+
 def plan_project_overlay_layout(
     ws: ProjectWorkspace,
     *,
@@ -580,11 +645,7 @@ def plan_project_overlay_layout(
     eng = _to_engine(ws.project, ws.project.timeline.program.overlays, o)
     if o.phone_single_row:
         eng = _vo.enforce_phone_single_row(eng, drop_conflicts=o.drop_phone_conflicts)
-    sdims = {
-        s.id: effective_display_dimensions(s.video.width, s.video.height, s.video.rotation)
-        for s in ws.project.sources
-        if s.video is not None
-    }
+    sdims = _overlay_source_dims(ws.project, ws.path.parent, eng)
     renders = _vo.plan_overlay_frame(
         eng, ct, aspect=asp, canvas_width=width, canvas_height=height, source_dims=sdims
     )
