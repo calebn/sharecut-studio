@@ -10,8 +10,8 @@ import { SystemIcon } from "../../system/SystemIcon";
 import { Button } from "../../ui";
 import type { WordListState, WordRow } from "./useWordList";
 
-export const SHOW_ALL_FROM = 7;
-export const COLLAPSED_ROWS = 5;
+const SHOW_ALL_FROM = 7;
+const COLLAPSED_ROWS = 5;
 
 export type LearnedWordsProps = {
   state: WordListState;

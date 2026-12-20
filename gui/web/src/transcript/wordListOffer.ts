@@ -240,10 +240,6 @@ async function removeAndAnnounce(
   return "removed";
 }
 
-async function removeNow(scope: Scope, found: Link): Promise<void> {
-  await removeAndAnnounce(scope, found.entry, found, { settle: true });
-}
-
 export function removeWordFromList(
   scope: Scope,
   row: GlossaryListEntryResponse,
@@ -330,7 +326,9 @@ async function addNow(offered: Offered): Promise<void> {
 }
 
 function offerRemove(scope: Scope, head: HistoryEntryId, found: Link): void {
-  const action = once(REMOVE_LABEL, () => removeNow(scope, found));
+  const action = once(REMOVE_LABEL, async () => {
+    await removeAndAnnounce(scope, found.entry, found, { settle: true });
+  });
   announce(toastCopy("wordList.stillListed", shortWords(found.entry.replace)), {
     action,
   });
