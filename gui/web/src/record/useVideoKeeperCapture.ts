@@ -1,4 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type BrowserVideoCaptureFactories,
+  type BrowserVideoCaptureSession,
+  type MediaStreamLike,
+  startBrowserVideoCapture,
+} from "./keeper/browserVideoCapture";
 import type {
   DataChannelLike,
   PeerConnectionLike,
@@ -8,6 +14,7 @@ import type {
   Measured4kProbe,
   VideoKeeperCapabilityReport,
 } from "./keeper/videoCapabilities";
+import type { ActiveVideoRungId } from "./keeper/videoKeeperJournal";
 import {
   createVideoKeeperRuntime,
   type KeeperNotice,
@@ -56,6 +63,8 @@ export type UseVideoKeeperCaptureOptions = {
   readonly pacerOptions?: VideoUploadPacerOptions;
   readonly peer?: PeerConnectionLike;
   readonly channel?: DataChannelLike;
+  readonly mediaStream?: MediaStreamLike | null;
+  readonly captureFactories?: BrowserVideoCaptureFactories;
   readonly onSegmentSealed?: (segment: SealedSegmentDescriptor) => void;
   readonly onNotice?: (notice: KeeperNotice) => void;
   readonly nowMs?: () => number;
@@ -180,6 +189,8 @@ export function useVideoKeeperCapture(
     pacerOptions,
     peer,
     channel,
+    mediaStream = null,
+    captureFactories,
     onSegmentSealed,
     onNotice,
     nowMs = defaultNowMs,
@@ -220,6 +231,7 @@ export function useVideoKeeperCapture(
   const epochRef = useRef(0);
   const recordingEpochRef = useRef(0);
   const runtimeRef = useRef<VideoKeeperRuntime | null>(null);
+  const captureRef = useRef<BrowserVideoCaptureSession | null>(null);
   const pacerRef = useRef<VideoUploadPacer | null>(null);
   const pacerUnsubRef = useRef<(() => void) | null>(null);
   const audioGateReleaseRef = useRef<(() => void) | null>(null);
@@ -292,9 +304,20 @@ export function useVideoKeeperCapture(
     recordingEpochRef.current += 1;
     releaseAudioGate();
 
+    const activeCapture = captureRef.current;
+    captureRef.current = null;
     const activeRuntime = runtimeRef.current;
     runtimeRef.current = null;
-    if (activeRuntime) {
+    if (activeCapture) {
+      void activeCapture
+        .stop()
+        .catch(() => undefined)
+        .finally(() => {
+          if (activeRuntime) {
+            void activeRuntime.stop().catch(() => undefined);
+          }
+        });
+    } else if (activeRuntime) {
       void activeRuntime.stop().catch(() => undefined);
     }
 
@@ -502,6 +525,45 @@ export function useVideoKeeperCapture(
           return null;
         }
         runtimeRef.current = runtime;
+        if (
+          mediaStream &&
+          (nextStatus.tier === "K2" || nextStatus.tier === "K3") &&
+          !nextStatus.videoStopped
+        ) {
+          try {
+            const session = startBrowserVideoCapture({
+              tier: nextStatus.tier,
+              stream: mediaStream,
+              initialRung: nextStatus.rung as ActiveVideoRungId,
+              mimeType: preflightReport.mediaRecorderMp4MimeType,
+              factories: captureFactories,
+              onFragment: async (fragment) => {
+                if (runtimeRef.current !== runtime) return;
+                const snap = runtime.snapshot();
+                if (
+                  snap.durableLenBytes === 0 &&
+                  snap.pendingFragments.length === 0 &&
+                  fragment.hasKeyframe === false
+                ) {
+                  return;
+                }
+                await runtime.pushFragment(fragment);
+                if (mountedRef.current && runtimeRef.current === runtime) {
+                  setStatus(runtime.status());
+                }
+              },
+              onError: (err) => {
+                if (mountedRef.current && runtimeRef.current === runtime) {
+                  setError(err.message);
+                }
+              },
+            });
+            captureRef.current = session;
+          } catch (err) {
+            runtimeRef.current = null;
+            throw err;
+          }
+        }
         setStatus(nextStatus);
         setPacerSnapshot(pacer.snapshot());
         return nextStatus;
@@ -539,6 +601,8 @@ export function useVideoKeeperCapture(
       digestSha256,
       peer,
       channel,
+      mediaStream,
+      captureFactories,
       onSegmentSealed,
       onNotice,
     ]);
@@ -546,9 +610,14 @@ export function useVideoKeeperCapture(
   const stopRecording =
     useCallback(async (): Promise<VideoKeeperStatus | null> => {
       recordingEpochRef.current += 1;
+      const capture = captureRef.current;
+      captureRef.current = null;
       const runtime = runtimeRef.current;
-      if (!runtime) return null;
       try {
+        if (capture) {
+          await capture.stop().catch(() => undefined);
+        }
+        if (!runtime) return null;
         const nextStatus = await runtime.stop();
         if (mountedRef.current) {
           setStatus(nextStatus);
@@ -587,11 +656,27 @@ export function useVideoKeeperCapture(
   const reportPressure = useCallback(
     async (signals: PressureTelemetry): Promise<void> => {
       if (!enabled || !runtimeRef.current) return;
+      const prevRung = runtimeRef.current.status().rung;
       let decision: Awaited<
         ReturnType<VideoKeeperRuntime["reportSignals"]>
       > | null = null;
       try {
         decision = await runtimeRef.current.reportSignals(signals);
+        if (captureRef.current && decision) {
+          if (decision.videoStopped) {
+            const cap = captureRef.current;
+            captureRef.current = null;
+            await cap.stop().catch(() => undefined);
+          } else if (
+            decision.rung &&
+            decision.rung !== "audio-only" &&
+            decision.rung !== prevRung
+          ) {
+            await captureRef.current.reconfigure(
+              decision.rung as ActiveVideoRungId,
+            );
+          }
+        }
       } finally {
         if (mountedRef.current && runtimeRef.current) {
           setStatus(runtimeRef.current.status());
