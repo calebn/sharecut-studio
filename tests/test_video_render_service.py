@@ -29,7 +29,7 @@ from podcast_mcp.models import (
     save_project,
 )
 from podcast_mcp.models.episode import TrackRole
-from podcast_mcp.models.video import ProgramOutput
+from podcast_mcp.models.video import ProgramOutput, SyncStep
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media import _video_render_captions as vcap
 from podcast_mcp.services.media import _video_render_sources as vsrc
@@ -624,14 +624,18 @@ def test_chunked_video_render_cache_and_social_clip_with_mock_runner(
 
     empty_win = vcap.shift_ass_text(sample_ass, start_sec=100.0, end_sec=105.0)
     assert "Dialogue:" not in empty_win and "[Events]" in empty_win
-    gap_src, _gap_sid, gap_pts = vsrc.resolve_camera_source_pts(
+    cp_gap = ve.plan_project_social_clip(
+        ws, clip_id="clip_gap_fb", start_sec=85.0, end_sec=86.0, write_sidecar=False
+    )
+    ws.project.timeline.program.shots.clear()
+    gap_slices = vsrc.resolve_social_shot_slices(
         ws.project,
         {"src_cam_a": Path("/a"), "src_cam_b": Path("/b")},
         SessionTimeline(ws.project),
-        "cam_a",
-        95.0,
+        cp_gap,
+        _vp.FrameRate(30, 1),
     )
-    assert gap_src == Path("/a") and gap_pts is None
+    assert gap_slices[0].src_file == Path("/a") and gap_slices[0].source_start_sec == 85.0
 
 
 def test_video_render_validation_readiness_and_failure_paths(
@@ -967,17 +971,19 @@ def test_video_render_fps_level_and_session_timeline_sync_pts(
         ffmpeg_bin="ffmpeg",
     )
     assert vid_res.total_chunks == 2
-    assert len(vid_calls) == 3
-    # Chunk 0 (t=0.0): hits cam_a_m1 (src_cam_a) at source PTS 5.0, H.264 level 4.2 for 60 fps
+    assert len(vid_calls) == 5  # Chunk 0 (seg0 [0..30] + seg1 [30..60] + concat) + Chunk 1 + mux
+    # Chunk 0 sub-slice 0 (t=0..30): cam_a_m1 (src_cam_a) at PTS 5.0, H.264 level 4.2 for 60 fps
     assert any("cam_a.mp4" in tok for tok in vid_calls[0])
     assert vid_calls[0][vid_calls[0].index("-level:v") + 1] == "4.2"
     assert (
-        "trim=start=1.000000:duration=60.000000,setpts=PTS-STARTPTS"
+        "trim=start=1.000000:duration=30.000000,setpts=PTS-STARTPTS"
         in (vid_calls[0][vid_calls[0].index("-filter_complex") + 1])
     )
-    # Chunk 1 (t=60.0): switches to cam_a_m2 (src_cam_b) at source PTS 60.0 - 25.0 = 35.0
+    # Chunk 0 sub-slice 1 (t=30..60) switches cleanly at seg1 boundary, then Chunk 1 [60..90] PTS 35.0
     assert any("cam_b.mp4" in tok for tok in vid_calls[1])
-    assert "34.000000" in vid_calls[1]
+    assert vid_calls[2][vid_calls[2].index("-f") + 1] == "concat"
+    assert any("cam_b.mp4" in tok for tok in vid_calls[3])
+    assert "34.000000" in vid_calls[3]
 
     # Social clip at [40.0, 45.0]: slices cam_b.mp4 at PTS 15.0 (40 - 25), audio still windows 40..45
     clip_calls: list[list[str]] = []
@@ -998,22 +1004,18 @@ def test_video_render_fps_level_and_session_timeline_sync_pts(
     assert "14.000000" in clip_calls[0]  # MediaSeek at 15.0 with 1.0s preroll -> -ss 14.0
     assert "39.000000" in clip_calls[1]  # master audio seek at timeline 40.0 -> -ss 39.0
 
-    # Fallback branches in resolve_camera_source_pts / resolve_social_shot_slices without sync or cameras
-    fb_path, fb_sid, fb_pts = vsrc.resolve_camera_source_pts(
+    # Fallback branches in _fallback_camera_source / resolve_social_shot_slices without sync or cameras
+    fb_path, fb_sid, fb_pts = vsrc._fallback_camera_source(
         ws.project,
         {"src_cam_a": Path("/a")},
-        SessionTimeline(ws.project),
         "unknown_cam",
-        0.0,
         fallback_source_id="src_cam_a",
     )
     assert fb_path == Path("/a") and fb_sid == "src_cam_a" and fb_pts is None
-    fb_any_path, fb_any_sid, fb_any_pts = vsrc.resolve_camera_source_pts(
+    fb_any_path, fb_any_sid, fb_any_pts = vsrc._fallback_camera_source(
         ws.project,
         {"src_cam_x": Path("/x")},
-        SessionTimeline(ws.project),
         "unknown_cam",
-        0.0,
     )
     assert fb_any_path == Path("/x") and fb_any_sid == "src_cam_x" and fb_any_pts is None
 
@@ -1024,32 +1026,26 @@ def test_video_render_fps_level_and_session_timeline_sync_pts(
     assert md_exc.value.code == "missing_media"
 
     ws_unsynced = _setup_video_ws(tmp_path / "ep_unsync", duration_sec=5.0, synced=False)
-    un_path, un_sid, un_pts = vsrc.resolve_camera_source_pts(
+    un_path, un_sid, un_pts = vsrc._fallback_camera_source(
         ws_unsynced.project,
         {"src_cam_a": Path("/u")},
-        SessionTimeline(ws_unsynced.project),
         "cam_a",
-        1.0,
     )
     assert un_path == Path("/u") and un_sid == "src_cam_a" and un_pts is None
 
-    un_fb, un_fb_sid, un_fb_pts = vsrc.resolve_camera_source_pts(
+    un_fb, un_fb_sid, un_fb_pts = vsrc._fallback_camera_source(
         ws_unsynced.project,
         {"src_cam_a": Path("/fb")},
-        SessionTimeline(ws_unsynced.project),
         "cam_a",
-        1.0,
         fallback_source_id="src_cam_a",
     )
     assert un_fb == Path("/fb") and un_fb_sid == "src_cam_a" and un_fb_pts is None
 
     ws_unsynced.project.timeline.cameras[0].media.clear()
-    un_empty, un_empty_sid, un_empty_pts = vsrc.resolve_camera_source_pts(
+    un_empty, un_empty_sid, un_empty_pts = vsrc._fallback_camera_source(
         ws_unsynced.project,
         {"src_cam_a": Path("/em")},
-        SessionTimeline(ws_unsynced.project),
         "cam_a",
-        1.0,
     )
     assert un_empty == Path("/em") and un_empty_sid == "src_cam_a" and un_empty_pts is None
 
@@ -1476,5 +1472,468 @@ def test_real_ffmpeg_two_camera_multicam_episode_and_social_clip(tmp_path: Path)
         assert stream_types == {"video", "audio"}
         v_stream = next(st for st in info["streams"] if st["codec_type"] == "video")
         assert int(v_stream["nb_frames"]) == min_frames
+        dur = float(info["format"]["duration"])
+        assert lo <= dur <= hi
+
+
+def test_intrashot_camera_spans_ripple_segment_step_hole_and_ass_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ve, "probe_video_encoder_tier", lambda *_a: _HW_PROBE)
+
+    # 1. Audio ripple cut mid-shot splits 1 shot into 2 slices with jumped source PTS + new cache key
+    ws_rip_dir = tmp_path / "ep_rip"
+    ws_rip = _setup_video_ws(ws_rip_dir, duration_sec=2.0)
+    ws_rip.project.sources[1] = SourceRecording(
+        id="src_cam_a",
+        label="Cam A",
+        path="raw/cam_a.mp4",
+        duration_sec=10.0,
+        channels=2,
+        sample_rate=48_000,
+        video=VideoStreamInfo(
+            codec="h264", width=1920, height=1080, fps_num=30, fps_den=1, duration_sec=10.0
+        ),
+    )
+    ws_rip.project.sources[0] = SourceRecording(
+        id="audio_host",
+        path="raw/host.wav",
+        speaker="Alice",
+        duration_sec=10.0,
+        sample_rate=48_000,
+        channels=1,
+    )
+    ws_rip.project.timeline.clips = [
+        Clip(
+            id="c_pre",
+            source_id="audio_host",
+            track_id="t1",
+            source_start=0.0,
+            source_end=0.8,
+            timeline_start=0.0,
+        ),
+        Clip(
+            id="c_post",
+            source_id="audio_host",
+            track_id="t1",
+            source_start=5.0,
+            source_end=6.2,
+            timeline_start=0.8,
+        ),
+    ]
+    ws_rip.project.timeline.program.shots = [Shot(id="sh_one", start=0.0, end=2.0, cam="cam_a")]
+    save_project(ws_rip.project, ws_rip.path)
+
+    rip_plan = ve.plan_project_video_export(ws_rip, preset_id="youtube_1080p", probe=_HW_PROBE)
+    rip_srcs = vsrc.resolve_camera_sources(ws_rip, ws_rip_dir)
+    rip_slices = vsrc.resolve_chunk_shot_slices(
+        ws_rip.project,
+        rip_srcs,
+        SessionTimeline(ws_rip.project),
+        rip_plan.chunks[0],
+        rip_plan.render_plan.entries[0],
+    )
+    assert len(rip_slices) == 2
+    assert rip_slices[0].source_start_sec == pytest.approx(0.0)
+    assert rip_slices[0].chunk.frame_count == 24
+    assert rip_slices[1].source_start_sec == pytest.approx(5.0)
+    assert rip_slices[1].chunk.frame_count == 36
+    key_before = vsrc.chunk_sync_cache_key(rip_plan.render_plan.entries[0].chunk_hash, rip_slices)
+
+    ws_rip.project.timeline.clips[1] = Clip(
+        id="c_post",
+        source_id="audio_host",
+        track_id="t1",
+        source_start=6.5,
+        source_end=7.7,
+        timeline_start=0.8,
+    )
+    save_project(ws_rip.project, ws_rip.path)
+    rip_slices_2 = vsrc.resolve_chunk_shot_slices(
+        ws_rip.project,
+        rip_srcs,
+        SessionTimeline(ws_rip.project),
+        rip_plan.chunks[0],
+        rip_plan.render_plan.entries[0],
+    )
+    assert rip_slices_2[1].source_start_sec == pytest.approx(6.5)
+    assert (
+        vsrc.chunk_sync_cache_key(rip_plan.render_plan.entries[0].chunk_hash, rip_slices_2)
+        != key_before
+    )
+
+    # 2. Multi-file CameraMedia segment switch mid-shot + start_pts_sec normalization
+    ws_seg_dir = tmp_path / "ep_seg"
+    ws_seg = _setup_video_ws(ws_seg_dir, duration_sec=2.0)
+    (ws_seg_dir / "raw" / "cam_seg1.mp4").write_bytes(b"seg1-bytes")
+    ws_seg.project.sources[1] = SourceRecording(
+        id="src_cam_a",
+        label="Cam Seg 0",
+        path="raw/cam_a.mp4",
+        duration_sec=1.0,
+        channels=2,
+        sample_rate=48_000,
+        video=VideoStreamInfo(
+            codec="h264",
+            width=1920,
+            height=1080,
+            fps_num=30,
+            fps_den=1,
+            duration_sec=1.0,
+            start_pts_sec=10.0,
+        ),
+    )
+    ws_seg.project.sources.append(
+        SourceRecording(
+            id="src_seg1",
+            label="Cam Seg 1",
+            path="raw/cam_seg1.mp4",
+            duration_sec=2.0,
+            channels=2,
+            sample_rate=48_000,
+            video=VideoStreamInfo(
+                codec="h264",
+                width=1920,
+                height=1080,
+                fps_num=30,
+                fps_den=1,
+                duration_sec=2.0,
+                start_pts_sec=20.0,
+            ),
+        )
+    )
+    ws_seg.project.timeline.cameras[0].media = [
+        CameraMedia(
+            id="seg_m0",
+            source_id="src_cam_a",
+            sync=[
+                CameraSync(
+                    id="s0",
+                    lead_source_id="audio_host",
+                    offset_sec=10.0,
+                    method="timecode",
+                    confidence=5.0,
+                    confirmed=True,
+                )
+            ],
+        ),
+        CameraMedia(
+            id="seg_m1",
+            source_id="src_seg1",
+            sync=[
+                CameraSync(
+                    id="s1",
+                    lead_source_id="audio_host",
+                    offset_sec=19.0,
+                    method="timecode",
+                    confidence=5.0,
+                    confirmed=True,
+                )
+            ],
+        ),
+    ]
+    ws_seg.project.timeline.program.shots = [Shot(id="sh_seg", start=0.0, end=2.0, cam="cam_a")]
+    save_project(ws_seg.project, ws_seg.path)
+
+    seg_calls: list[list[str]] = []
+    seg_res = svc.render_project_video(
+        ws_seg,
+        probe=_HW_PROBE,
+        runner=_fake_runner(seg_calls),
+        ffmpeg_bin="ffmpeg",
+    )
+    assert seg_res.chunks_rendered == 1 and len(seg_calls) == 4
+    assert any("cam_a.mp4" in tok for tok in seg_calls[0])
+    assert any("cam_seg1.mp4" in tok for tok in seg_calls[1])
+    assert (
+        "trim=start=0.000000:duration=1.000000"
+        in (seg_calls[0][seg_calls[0].index("-filter_complex") + 1])
+    )
+    assert (
+        "trim=start=0.000000:duration=1.000000"
+        in (seg_calls[1][seg_calls[1].index("-filter_complex") + 1])
+    )
+
+    # 3. CameraSync step jump mid-shot splits cleanly at step seam
+    ws_step_dir = tmp_path / "ep_step"
+    ws_step = _setup_video_ws(ws_step_dir, duration_sec=2.0)
+    ws_step.project.sources[1] = SourceRecording(
+        id="src_cam_a",
+        label="Cam Step",
+        path="raw/cam_a.mp4",
+        duration_sec=10.0,
+        channels=2,
+        sample_rate=48_000,
+        video=VideoStreamInfo(
+            codec="h264", width=1920, height=1080, fps_num=30, fps_den=1, duration_sec=10.0
+        ),
+    )
+    ws_step.project.timeline.cameras[0].media[0].sync = [
+        CameraSync(
+            id="s_step",
+            lead_source_id="audio_host",
+            offset_sec=0.0,
+            steps=[SyncStep(at_sec=1.0, delta_sec=0.5)],
+            method="timecode",
+            confidence=5.0,
+            confirmed=True,
+        )
+    ]
+    save_project(ws_step.project, ws_step.path)
+    step_plan = ve.plan_project_video_export(ws_step, preset_id="youtube_1080p", probe=_HW_PROBE)
+    step_slices = vsrc.resolve_chunk_shot_slices(
+        ws_step.project,
+        vsrc.resolve_camera_sources(ws_step, ws_step_dir),
+        SessionTimeline(ws_step.project),
+        step_plan.chunks[0],
+        step_plan.render_plan.entries[0],
+    )
+    assert len(step_slices) == 2
+    assert step_slices[0].source_start_sec == pytest.approx(0.0)
+    assert step_slices[1].source_start_sec == pytest.approx(1.5)
+
+    # 4. Mid-shot HoleSpan (long audio gap) falls back cleanly and preserves exact sum(nf) == 60
+    ws_hole_dir = tmp_path / "ep_hole"
+    ws_hole = _setup_video_ws(ws_hole_dir, duration_sec=2.0)
+    ws_hole.project.sources[0].duration_sec = 5.0
+    ws_hole.project.sources[1].duration_sec = 5.0
+    assert ws_hole.project.sources[1].video is not None
+    ws_hole.project.sources[1].video.duration_sec = 5.0
+    ws_hole.project.timeline.clips = [
+        Clip(
+            id="c_h1",
+            source_id="audio_host",
+            track_id="t1",
+            source_start=0.0,
+            source_end=0.6,
+            timeline_start=0.0,
+        ),
+        Clip(
+            id="c_h2",
+            source_id="audio_host",
+            track_id="t1",
+            source_start=2.0,
+            source_end=2.6,
+            timeline_start=1.4,
+        ),
+    ]
+    save_project(ws_hole.project, ws_hole.path)
+    hole_plan = ve.plan_project_video_export(ws_hole, preset_id="youtube_1080p", probe=_HW_PROBE)
+    hole_slices = vsrc.resolve_chunk_shot_slices(
+        ws_hole.project,
+        vsrc.resolve_camera_sources(ws_hole, ws_hole_dir),
+        SessionTimeline(ws_hole.project),
+        hole_plan.chunks[0],
+        hole_plan.render_plan.entries[0],
+    )
+    assert [sl.chunk.frame_count for sl in hole_slices] == [18, 24, 18]
+    assert sum(sl.chunk.frame_count for sl in hole_slices) == 60
+    assert hole_slices[1].source_start_sec is None
+
+    # Fallback parity in resolve_chunk_shot_slices: Hole on cam_a never inherits cam_b's sp0.source_id
+    ws_fb_par = _setup_video_ws(ws_hole_dir, duration_sec=1.0, synced=False)
+    (ws_hole_dir / "raw" / "cam_b_par.mp4").write_bytes(b"cam-b-par")
+    ws_fb_par.project.sources.append(
+        SourceRecording(
+            id="src_cam_b_par",
+            label="Cam B",
+            path="raw/cam_b_par.mp4",
+            duration_sec=1.0,
+            channels=2,
+            sample_rate=48_000,
+            video=VideoStreamInfo(
+                codec="h264", width=1920, height=1080, fps_num=30, fps_den=1, duration_sec=1.0
+            ),
+        )
+    )
+    ws_fb_par.project.timeline.program.shots.clear()
+    save_project(ws_fb_par.project, ws_fb_par.path)
+    degen_other = _vo.ExportChunkSpec(
+        index=0,
+        start_sec=0.0,
+        end_sec=1.0,
+        frame_count=30,
+        shot_spans=(_vo.ChunkShotSpan("src_cam_b_par", 5.0, 6.0, "cam_b"),),
+    )
+    par_slices = vsrc.resolve_chunk_shot_slices(
+        ws_fb_par.project,
+        {"src_cam_a": Path("/cam_a"), "src_cam_b_par": Path("/cam_b")},
+        SessionTimeline(ws_fb_par.project),
+        degen_other,
+        _vo.IncrementalChunkEntry(0, 0.0, 1.0, 30, "a" * 64, False, "cache/c0.mp4"),
+    )
+    assert par_slices[0].source_id == "src_cam_a"
+
+    # 5. Unconditional .captions-*.ass cleanup even when _bin() fails after ass_cb executes
+    err_svc = svc.VideoRenderService(probe=_HW_PROBE, runner=_fake_runner([]), ffmpeg_bin=None)
+    monkeypatch.setattr(
+        svc,
+        "FFmpegEngine",
+        lambda *_a, **_kw: (_ for _ in ()).throw(FFmpegPairResolutionError("missing")),
+    )
+    with pytest.raises(CodedValueError) as ass_err:
+        err_svc.render_project_social_clip(
+            ws_step,
+            clip_id="clip_ass_cleanup",
+            start_sec=0.0,
+            end_sec=1.0,
+            options=svc.SocialClipRenderOptions(burn_captions=True, write_sidecar=False),
+        )
+    assert ass_err.value.code == "ffmpeg_unavailable"
+    assert not list((ws_step_dir / "export" / "clips").glob(".captions-*"))
+
+
+def test_real_ffmpeg_intrashot_segment_switch_episode_and_social_clip(tmp_path: Path) -> None:
+    try:
+        eng = FFmpegEngine()
+    except FFmpegPairResolutionError:
+        pytest.skip("FFmpeg binary unavailable in this environment")
+    live_probe = probe_video_encoder_tier(eng)
+    if live_probe.tier == "none":
+        pytest.skip("No compatible H.264 encoder available in this environment")
+
+    ws_dir = tmp_path / "ep_live_seg"
+    ws = _setup_video_ws(ws_dir, duration_sec=1.0, with_video_file=False, with_master_audio=False)
+    seg0 = ws_dir / "raw" / "cam_a.mp4"
+    seg1 = ws_dir / "raw" / "cam_seg1.mp4"
+    master_wav = ws_dir / "export" / "mastered.wav"
+    master_wav.parent.mkdir(parents=True, exist_ok=True)
+    enc = live_probe.encoder or "libopenh264"
+
+    for seg_path, color in ((seg0, "green"), (seg1, "yellow")):
+        subprocess.run(
+            [
+                eng.ffmpeg,
+                "-y",
+                "-f",
+                "lavfi",
+                "-i",
+                f"color=c={color}:s=320x240:r=30:d=0.6",
+                "-c:v",
+                enc,
+                "-pix_fmt",
+                "yuv420p",
+                "-g",
+                "15",
+                str(seg_path),
+            ],
+            check=True,
+            capture_output=True,
+            timeout=60,
+        )
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=1.1",
+            "-ar",
+            "48000",
+            "-ac",
+            "1",
+            str(master_wav),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+
+    ws.project.sources[1] = SourceRecording(
+        id="src_cam_a",
+        label="Seg 0",
+        path="raw/cam_a.mp4",
+        duration_sec=0.5,
+        channels=2,
+        sample_rate=48_000,
+        video=VideoStreamInfo(
+            codec="h264", width=320, height=240, fps_num=30, fps_den=1, duration_sec=0.5
+        ),
+    )
+    ws.project.sources.append(
+        SourceRecording(
+            id="src_seg1",
+            label="Seg 1",
+            path="raw/cam_seg1.mp4",
+            duration_sec=0.6,
+            channels=2,
+            sample_rate=48_000,
+            video=VideoStreamInfo(
+                codec="h264", width=320, height=240, fps_num=30, fps_den=1, duration_sec=0.6
+            ),
+        )
+    )
+    ws.project.timeline.cameras[0].media = [
+        CameraMedia(
+            id="live_seg0",
+            source_id="src_cam_a",
+            sync=[
+                CameraSync(
+                    id="ls0",
+                    lead_source_id="audio_host",
+                    offset_sec=0.0,
+                    method="timecode",
+                    confidence=5.0,
+                    confirmed=True,
+                )
+            ],
+        ),
+        CameraMedia(
+            id="live_seg1",
+            source_id="src_seg1",
+            sync=[
+                CameraSync(
+                    id="ls1",
+                    lead_source_id="audio_host",
+                    offset_sec=-0.5,
+                    method="timecode",
+                    confidence=5.0,
+                    confirmed=True,
+                )
+            ],
+        ),
+    ]
+    ws.project.timeline.program.shots = [Shot(id="one_shot", start=0.0, end=1.0, cam="cam_a")]
+    save_project(ws.project, ws.path)
+
+    ep_res = svc.render_project_video(
+        ws, options=svc.VideoRenderOptions(preset_id="youtube_1080p"), ffmpeg_bin=eng.ffmpeg
+    )
+    ep_out = ws_dir / ep_res.output_relpath
+    clip_res = svc.render_project_social_clip(
+        ws,
+        clip_id="live_intrashot_seg",
+        start_sec=0.2,
+        end_sec=0.8,
+        options=svc.SocialClipRenderOptions(preset_id="social_vertical", burn_captions=False),
+        ffmpeg_bin=eng.ffmpeg,
+    )
+    clip_out = ws_dir / clip_res.video_relpath
+
+    for out_file, lo, hi, expected_frames in (
+        (ep_out, 0.9, 1.2, 30),
+        (clip_out, 0.5, 0.75, 18),
+    ):
+        info = json.loads(
+            subprocess.check_output(
+                [
+                    eng.ffprobe,
+                    "-v",
+                    "error",
+                    "-show_entries",
+                    "stream=codec_type,nb_frames:format=duration",
+                    "-of",
+                    "json",
+                    str(out_file),
+                ],
+                text=True,
+                timeout=30,
+            )
+        )
+        stream_types = {st["codec_type"] for st in info["streams"]}
+        assert stream_types == {"video", "audio"}
+        v_stream = next(st for st in info["streams"] if st["codec_type"] == "video")
+        assert int(v_stream["nb_frames"]) == expected_frames
         dur = float(info["format"]["duration"])
         assert lo <= dur <= hi
