@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import bisect
+import hashlib
 import json
 import logging
 import math
@@ -32,6 +33,7 @@ from podcast_mcp.engines.pcm_cache import TrackRmsCacheSet
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.text import collapse_whitespace
 from podcast_mcp.util.timebase import SourceSec
 from podcast_mcp.util.tracks import dialogue_track_ids
 
@@ -84,6 +86,7 @@ class _ItemSpec:
     model: dict[str, Any]
     edit: dict[str, Any] | None = None
     word_ref: dict[str, Any] | None = None
+    item_ref: str | None = None
     join_qa: dict[str, Any] | None = None
     timebase: str = "source"
 
@@ -360,6 +363,7 @@ def _make_item_row(ctx: _TriageContext, spec: _ItemSpec) -> dict[str, Any]:
         "flags": spec.flags,
         "edit": spec.edit,
         "word_ref": spec.word_ref,
+        "item_ref": spec.item_ref,
         "cross_track_captions": _cross_track_captions(ctx, spec.tl_start, spec.tl_end),
         "acoustic": spec.acoustic,
         "model": spec.model,
@@ -479,6 +483,11 @@ def _load_deferred_queue(project: EpisodeProject) -> list[dict[str, Any]]:
     return [row for row in queue if isinstance(row, dict)] if isinstance(queue, list) else []
 
 
+def word_fingerprint(word: TranscriptWord) -> str:
+    key = f"{round(float(word.start) * 1000)}|{collapse_whitespace(word.text)}"
+    return hashlib.sha1(key.encode("utf-8"), usedforsecurity=False).hexdigest()[:10]
+
+
 def _word_item_id(track_id: str, source_id: str | None, word_index: int) -> str:
     return (
         f"word:{track_id}:{source_id}:{word_index}"
@@ -507,10 +516,12 @@ def _build_word_item(
     bucket, rec = classify_word_item(
         tid, word, acoustic=acoustic, model=model, extra_kind=extra_kind
     )
+    item_id = _word_item_id(tid, tr.source_id, word_index)
+    fingerprint = word_fingerprint(word)
     return _make_item_row(
         ctx,
         _ItemSpec(
-            item_id=_word_item_id(tid, tr.source_id, word_index),
+            item_id=item_id,
             item_kind=item_kind,
             bucket=bucket,
             track_id=tid,
@@ -524,7 +535,13 @@ def _build_word_item(
             recommendation=rec,
             acoustic=acoustic,
             model=model,
-            word_ref={"track_id": tid, "source_id": tr.source_id, "word_index": word_index},
+            word_ref={
+                "track_id": tid,
+                "source_id": tr.source_id,
+                "word_index": word_index,
+                "fingerprint": fingerprint,
+            },
+            item_ref=f"{item_id}#{fingerprint}",
         ),
     )
 
