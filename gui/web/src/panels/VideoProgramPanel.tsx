@@ -1,4 +1,5 @@
 import { type KeyboardEvent, useCallback, useMemo } from "react";
+import { seekLimitSec } from "../audio/proxyMath";
 import { seekTransport } from "../commands/seek";
 import {
   useVideoProgram,
@@ -17,6 +18,11 @@ import { formatTimecodeCompact } from "../utils/time";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 
 const SECTION_LABEL = "Program director";
+const GRID_LAYOUT_LABELS: Readonly<Record<string, string>> = {
+  split_2up: "2-up",
+  grid_3up: "3-up",
+  grid_4up: "4-up",
+};
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -48,6 +54,7 @@ export function VideoProgramPanelView({
       })
     ) {
       event.preventDefault();
+      event.stopPropagation();
     }
   };
 
@@ -168,9 +175,15 @@ export function VideoProgramPanelView({
                         {item.hotkeyHint}
                       </span>
                     ) : null}
-                    <span>{item.label}</span>
+                    <span>
+                      {item.gridLayout
+                        ? `${item.label} (${GRID_LAYOUT_LABELS[item.gridLayout] ?? item.gridLayout})`
+                        : item.label}
+                    </span>
                     {item.isLivePinned ? (
                       <Pill tone="warning">Live pin</Pill>
+                    ) : item.isPreviewing ? (
+                      <Pill tone="audition">Preview</Pill>
                     ) : item.statusLabel ? (
                       <Pill tone="neutral">{item.statusLabel}</Pill>
                     ) : null}
@@ -359,6 +372,10 @@ function VideoProgramPanelHost({
 }) {
   const isPlaying = useDaw((s) => s.isPlaying);
   const projectTracks = useDaw((s) => s.project?.tracks);
+  const project = useDaw((s) => s.project);
+  const rawLimit = seekLimitSec(project);
+  const durationSec =
+    Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined;
   const readPlayheadSec = useCallback(
     () => useDawStore.getState().playheadSec,
     [],
@@ -384,6 +401,7 @@ function VideoProgramPanelHost({
     enabled: true,
     projectPath,
     isPlaying,
+    durationSec,
     trackSpeakerById,
     getPlayheadSec: readPlayheadSec,
     onSeek: handleSeek,

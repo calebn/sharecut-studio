@@ -177,4 +177,132 @@ describe("useVideoProgram", () => {
     await waitFor(() => expect(result.current.visible).toBe(true));
     expect(result.current.directShowCard.hiddenReason).toBe("waiting_for_sync");
   });
+
+  it("blocks unsynced keyboard pins/previews, survives backward seek during live pin, toggles pin cleanly, and handles ep-a -> ep-b -> ep-a aborts", async () => {
+    let camBSynced = false;
+    vi.mocked(fetchVideoCameras).mockImplementation(async () => ({
+      visible: true,
+      cameras: [
+        videoCamera({
+          camera_id: "",
+          label: "Ignored empty id",
+          media: [videoCameraMedia({ synced: true })],
+        }),
+        videoCamera({
+          camera_id: "cam-1",
+          label: "Host",
+          follows_track_id: "t-host",
+          media: [videoCameraMedia({ synced: camBSynced })],
+        }),
+        videoCamera({
+          camera_id: "cam-1",
+          label: "Duplicate",
+          media: [videoCameraMedia({ synced: true })],
+        }),
+        videoCamera({
+          camera_id: "cam-2",
+          label: "Guest",
+          follows_track_id: "t-guest",
+          media: [videoCameraMedia({ media_id: "m2", synced: true })],
+        }),
+      ],
+    }));
+
+    let playhead = 8;
+    const { result, rerender } = renderHook(
+      ({
+        path,
+        playing,
+      }: {
+        readonly path: string;
+        readonly playing: boolean;
+      }) =>
+        useVideoProgram({
+          enabled: true,
+          projectPath: path,
+          isPlaying: playing,
+          durationSec: 10,
+          initialShots: [
+            {
+              shotId: "shot-pin-1",
+              startSec: 0,
+              endSec: 5,
+              origin: "pinned",
+              kind: "camera",
+              cameraId: "cam-2",
+              layout: "single",
+              reason: "manual_pin",
+              pinned: true,
+              reviewed: false,
+            },
+            {
+              shotId: "shot-auto-2",
+              startSec: 5,
+              endSec: 10,
+              origin: "auto",
+              kind: "camera",
+              cameraId: "cam-2",
+              layout: "single",
+              reason: "active_speaker",
+              pinned: false,
+              reviewed: false,
+            },
+          ],
+          getPlayheadSec: () => playhead,
+        }),
+      { initialProps: { path: PROJECT_PATH, playing: true } },
+    );
+
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    // Blank and duplicate camera_ids filtered; unsynced cam-1 blocks keyboard pin + preview
+    expect(result.current.cameras).toHaveLength(2);
+    let unsyncedHandled = false;
+    act(() => {
+      unsyncedHandled = result.current.handleSwitchKey({
+        code: "Digit1",
+        key: "1",
+      });
+    });
+    expect(unsyncedHandled).toBe(true);
+    expect(result.current.hasActivePin).toBe(false);
+    expect(result.current.notice).toContain("still syncing");
+
+    // Live pin cam-2 at playhead=8, then seek backward to 3 -> switch without throwing RangeError
+    act(() => {
+      result.current.handleSwitchKey({ code: "Digit2", key: "2" });
+    });
+    expect(result.current.hasActivePin).toBe(true);
+    playhead = 3;
+    act(() => {
+      result.current.handleSwitchKey({ code: "KeyW", key: "w" });
+    });
+    expect(result.current.hasActivePin).toBe(true);
+
+    // Paused switch targets shot at playhead=8 (shot-auto-2) and clears stale activeLivePin
+    rerender({ path: PROJECT_PATH, playing: false });
+    playhead = 8;
+    act(() => {
+      result.current.handleSwitchKey({ code: "KeyG", key: "g" });
+    });
+    expect(result.current.hasActivePin).toBe(false);
+    expect(result.current.activeShot?.shotId).toBe("shot-auto-2");
+    expect(result.current.activeShot?.origin).toBe("pinned");
+
+    // Unpin restores origin="auto", layout-matching reason="layout_override", and canMarkReviewed=true
+    act(() => {
+      result.current.toggleShotPin("shot-auto-2");
+    });
+    expect(result.current.activeShot?.origin).toBe("auto");
+    expect(result.current.activeShot?.reason).toBe("layout_override");
+    expect(result.current.inspector.canMarkReviewed).toBe(true);
+
+    // Race check: ep-a -> ep-b -> ep-a + await refresh() updates synced cam-1
+    camBSynced = true;
+    rerender({ path: "/episodes/ep-b/episode.sharecut", playing: false });
+    rerender({ path: PROJECT_PATH, playing: false });
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.cameras[0]?.synced).toBe(true);
+  });
 });
