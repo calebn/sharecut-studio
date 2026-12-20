@@ -155,9 +155,10 @@ def set_agent_review(
     out = submit_host_command_result(
         project, "SetAgentReview", {"mode": mode}, client_id=cli_actor()
     )
-    typer.echo(
-        json.dumps({"agent_review": out["agent_review"], "previous": out.get("previous", mode)})
-    )
+    shown = {"agent_review": out["agent_review"], "previous": out.get("previous", mode)}
+    if out.get("unchanged"):
+        shown["unchanged"] = True
+    typer.echo(json.dumps(shown))
 
 
 @episode_app.command("upgrade")

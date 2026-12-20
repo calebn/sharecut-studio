@@ -1280,7 +1280,7 @@ date: 2026-12-20
 decided-by: calebn
 evidence:
 - owner, #3125 item 4: the host can do everything; one host switch lets the host's own agents apply edits without waiting, and the default stays waiting
-- trails/3125b architect judge, section 7c and rulings 13 and 18: the switch, its command, its refusals, and why ProposeTighten and ProposeSocialClips stay held by default
+- #3125 design ruling 13: ProposeTighten and ProposeSocialClips stay held by default, because a rerun drops host-retimed hits (edits/tighten/propose.py _keep_on_reproposal) and host-retitled candidates (clips/social.py replace_existing); the switch to off is the one-step answer
 enforced-by:
 - tests/test_agent_review_setting.py::test_the_host_person_sets_off_with_a_journal_row_and_no_history_step
 - tests/test_agent_review_setting.py::test_an_agent_is_refused_at_both_settings_and_nothing_changes
@@ -1296,7 +1296,7 @@ enforced-by:
 changes it, with the `SetAgentReview` command: `podcast episode set-agent-review --mode
 required|off`, which prints the previous and the new value. The command takes no history step
 (the typed journal row, with the actor kind `host_person`, is its record), so Undo, Redo and
-`RestoreHistory` never move it, and setting the value it already has changes nothing. An agent
+`RestoreHistory` never move it, and setting the value it already has leaves the project file as it is (the call still adds a journal row, and the CLI prints `unchanged: true`). An agent
 is refused `actor_not_permitted` at both settings, a guest is refused
 `share_capability_required`, no MCP tool submits it and `submit_document_command_tool`
 refuses it. A guest sees the event as `ExternalMutate`, and the value is never in a guest's
@@ -1309,19 +1309,15 @@ held and proposed commands apply as the agent's own credited, undoable history s
 agent may approve, update, undo or redo only its own plain pending item or head step. It does not
 free `SetAgentReview`, an exact range (`EditSelectedRange` stays a proposal), anything a guest
 or the host staged, or an `override_audio_checks` flag. Items already waiting when the host
-turns it `off` stay pending until the host decides them. The gate reads the value under the
-project lock, so a change from another process is never judged under a stale read.
+turns it `off` stay pending until the host decides them. The gate judges an agent's command on the value it read, checks that value again under the
+project lock, and reruns the command once if it changed (`agent_review_changed` if it changes again), so a change from another process is never judged under a stale read.
 
 `ProposeTighten` and `ProposeSocialClips` stay held at the default, because a rerun drops the
 host's retimed hits and retitled candidates; the host who wants them applied at once switches
 the setting to `off`. A rule that applies them only when a run would replace nothing is a later
 change.
 
-Known limits, accepted: the CLI acts as the host person unless `PODCAST_ACTOR` names an
-agent, so an agent that shells out without that variable can run the command; an HTTP client
-that claims the `cli` or `viewer` role is the host person
-([daw-editing.md](daw-editing.md), owner credential); and someone who edits the project file
-by hand can set the value. Detecting a coding agent's shell is PR 10.
+Known limits, accepted: no MCP tool changes the value, but the CLI acts as the host person unless `PODCAST_ACTOR` names an agent, so an agent that shells out without that variable can run `podcast episode set-agent-review`; the skills tell agents never to run it. An HTTP client holding the owner credential is the host person unless it sends role `agent`, and the role defaults to `viewer` ([daw-editing.md](daw-editing.md), owner credential). Any process that can write the project file, an agent's shell or a script included, can change `meta.agent_review` directly; that change writes no journal row and no audit, and the gate adopts it. Detecting a coding agent's shell is PR 10. Studio's notice of a change (7d) reacts to any adopted change of the value, not only to a `SetAgentReview` row.
 
 ### Login policy
 

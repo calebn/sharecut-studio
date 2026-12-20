@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from mcp.client import Client
 from mcp.types import Implementation
 from typer.testing import CliRunner
@@ -16,6 +17,7 @@ from fixtures.command_samples import OWN_AUTHOR, build_fixture_project
 from hold_support import host
 from podcast_mcp.cli.main import app as cli_app
 from podcast_mcp.gui.assembler import build_project_view
+from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import load_project, save_project
 from podcast_mcp.models.actor import without_actor
@@ -27,6 +29,7 @@ from podcast_mcp.services.collaboration.share import (
 )
 from podcast_mcp.services.collaboration.share_capabilities import capabilities_for_role
 from podcast_mcp.services.document_sync import DocumentCommand, DocumentSyncService
+from podcast_mcp.services.document_sync import service as service_mod
 from podcast_mcp.services.document_sync.actor_policy import verdict
 from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.services.document_sync.registry import COMMANDS
@@ -198,11 +201,18 @@ def test_history_moves_never_change_the_setting(cell: Callable[..., DocumentSync
 
 
 def test_guests_see_neither_the_value_nor_the_event_type(
-    cell: Callable[..., DocumentSyncService],
+    cell: Callable[..., DocumentSyncService], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     svc = cell("required")
     host_view = build_project_view(svc.ws, audience="host").model_dump(mode="json")
     assert host_view["meta"]["agent_review"] == "required"
+    published: list[Any] = []
+    real = service_mod.published_applied
+    monkeypatch.setattr(
+        service_mod,
+        "published_applied",
+        lambda event, **kw: published.append(real(event, **kw)) or published[-1],
+    )
     reply = _set(svc, "off")
     guest_view = sanitize_guest_project_view(
         build_project_view(svc.ws, audience="host").model_dump(mode="json")
@@ -210,10 +220,10 @@ def test_guests_see_neither_the_value_nor_the_event_type(
     assert "agent_review" not in guest_view["meta"]
     audience_view = build_project_view(svc.ws, audience="guest").model_dump(mode="json")
     assert "agent_review" not in audience_view["meta"]
-    event = sanitize_guest_document_event(
-        {"command": {"type": "SetAgentReview", "role": "editor", "payload": {"result": {}}}}
-    )
+    event = sanitize_guest_document_event(published[-1])
     assert event["command"] == {"type": "ExternalMutate"}
+    text = json.dumps(event, default=str)
+    assert "SetAgentReview" not in text and "agent_review" not in text and '"off"' not in text
     assert reply["command"]["type"] == "SetAgentReview"
 
 
@@ -268,7 +278,11 @@ def test_the_cli_changes_the_value_and_prints_previous_and_new(
     assert json.loads(off.stdout) == {"agent_review": "off", "previous": "required"}
     assert _stored(svc) == "off"
     again = _cli(svc.ws.path, "--mode", "off")
-    assert json.loads(again.stdout) == {"agent_review": "off", "previous": "off"}
+    assert json.loads(again.stdout) == {
+        "agent_review": "off",
+        "previous": "off",
+        "unchanged": True,
+    }
     info = runner.invoke(cli_app, ["info", "--project", str(svc.ws.path)], env=ENV)
     assert json.loads(info.stdout)["agent_review"] == "off"
     back = _cli(svc.ws.path, "--mode", "required")
@@ -360,3 +374,49 @@ def test_the_command_is_host_only_and_both_agent_readings_refuse() -> None:
     assert verdict("host_agent", "SetAgentReview") is Verdict.REFUSE
     assert verdict("host_agent", "SetAgentReview", agent_review="off") is Verdict.REFUSE
     assert verdict("host_person", "SetAgentReview") is Verdict.ALLOW
+
+
+def test_podcast_doc_submit_refuses_the_setting_even_for_the_host(
+    cell: Callable[..., DocumentSyncService],
+) -> None:
+    svc = cell("required")
+    before = svc.ws.path.read_bytes()
+    out = runner.invoke(
+        cli_app,
+        [
+            "doc",
+            "submit",
+            "SetAgentReview",
+            "--project",
+            str(svc.ws.path),
+            "--payload",
+            '{"mode": "off"}',
+        ],
+        env=ENV,
+    )
+    assert out.exit_code != 0 and "document_command_not_generic" in out.output
+    assert svc.ws.path.read_bytes() == before
+
+
+def test_the_host_http_route_maps_the_role_to_the_actor(
+    cell: Callable[..., DocumentSyncService],
+) -> None:
+    svc = cell("required")
+    client = TestClient(create_app())
+    url = f"/api/document/command?path={svc.ws.path}"
+
+    def body(role: str) -> dict[str, Any]:
+        command = DocumentCommand(
+            type="SetAgentReview",
+            payload={"mode": "off"},
+            client_id="web",
+            client_seq=None,
+            role=role,  # type: ignore[arg-type]
+        )
+        return dict(command.to_row())
+
+    before = svc.ws.path.read_bytes()
+    assert client.post(url, json=body("agent")).status_code == 403
+    assert svc.ws.path.read_bytes() == before
+    assert client.post(url, json=body("viewer")).status_code == 200
+    assert _stored(svc) == "off"
