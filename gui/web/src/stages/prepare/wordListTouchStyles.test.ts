@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { partial, rule } from "../../test/cssRules";
 
@@ -25,11 +28,10 @@ describe("word list touch styles", () => {
     expect(remove).toMatch(/inline-size:\s*var\(--touch-min\)/);
     expect(remove).toMatch(/block-size:\s*var\(--touch-min\)/);
     expect(remove).toMatch(/min-inline-size:\s*var\(--touch-min\)/);
-    expect(remove).toMatch(
-      /margin-block:\s*calc\(\(1\.5rem - var\(--touch-min\)\) \/ 2\)/,
-    );
-    expect(remove).toMatch(
-      /margin-inline:\s*calc\(\(1\.5rem - var\(--touch-min\)\) \/ 2\) 0/,
+    expect(remove).not.toMatch(/margin[^;]*1\.5rem - var\(--touch-min\)/);
+    expect(remove).not.toMatch(/margin[^;]*-/);
+    expect(coarseBlock(css)).toMatch(
+      /\.sys-wordlist-row\s*\{[^}]*min-block-size:\s*var\(--touch-min\)/,
     );
   });
 
@@ -45,5 +47,18 @@ describe("word list touch styles", () => {
     );
     expect(rule(css, ".sys-wordlist-text")).toMatch(/min-inline-size:\s*0/);
     expect(css).not.toMatch(/\.sys-wordlist[^{]*\{[^}]*text-overflow/);
+  });
+
+  it("uses only spacing tokens that tokens.css defines", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const tokens = readFileSync(
+      join(here, "../../styles/theme/tokens.css"),
+      "utf8",
+    );
+    const used = new Set(
+      [...css.matchAll(/var\((--space-\d+)\)/g)].map((m) => m[1]!),
+    );
+    expect(used.size).toBeGreaterThan(0);
+    for (const name of used) expect(tokens).toContain(`${name}:`);
   });
 });

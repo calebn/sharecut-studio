@@ -175,6 +175,11 @@ type RemoveOptions = {
   returnFocus?: AnnounceOptions["returnFocus"];
 };
 
+function overridden(word: string): string {
+  document.querySelector<HTMLElement>("[data-word-list] h3")?.focus();
+  return toastCopy("wordList.overridden", word);
+}
+
 function removeFailure(error: unknown, word: string, retry: ToastAction) {
   const code = error instanceof ApiError ? error.code : null;
   if (code === "project_busy")
@@ -224,12 +229,15 @@ async function removeAndAnnounce(
             re.heard,
             re.corrected,
           );
+          if (!reply.added && !reply.entry.added_at) return overridden(word);
           notifyWordListChanged(scope.projectPath, {
             kind: "added",
             entry: reply.entry,
           });
           return true;
         } catch (error) {
+          if (error instanceof ApiError && error.code === "glossary_conflict")
+            return overridden(word);
           return addFailure(error, word, NO_RETRY).text;
         }
       },
@@ -276,10 +284,11 @@ async function addNow(offered: Offered): Promise<void> {
     );
     if (!isCurrent(fix)) return;
     settle(fix.projectPath, [pairKey(fix), entry.id, reply.entry.id]);
-    notifyWordListChanged(fix.projectPath, {
-      kind: "added",
-      entry: reply.entry,
-    });
+    if (reply.added || reply.entry.added_at)
+      notifyWordListChanged(fix.projectPath, {
+        kind: "added",
+        entry: reply.entry,
+      });
     const shown = shortWords(reply.entry.replace);
     if (!reply.added)
       return announce(toastCopy("wordList.already", shown), { returnFocus });

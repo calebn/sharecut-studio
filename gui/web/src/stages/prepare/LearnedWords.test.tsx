@@ -1,6 +1,6 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GlossaryListEntryResponse } from "../../types/api.generated";
 import { LearnedWords } from "./LearnedWords";
 import type { WordListState } from "./useWordList";
@@ -242,5 +242,45 @@ describe("LearnedWords focus after Remove", () => {
     button.focus();
     rerender(view, ready(without(rows, "id-2")));
     expect(document.activeElement).toBe(button);
+  });
+});
+
+describe("LearnedWords double press on Remove", () => {
+  afterEach(() => vi.useRealTimers());
+
+  const first = () => screen.getAllByRole("button", { name: /^Remove / })[0]!;
+
+  it("removes one word when a double-click lands on the row that slid up", () => {
+    vi.useFakeTimers();
+    const rows = rowsOf(3);
+    const view = setup(ready(rows));
+    fireEvent.click(first());
+    view.view.rerender(
+      <LearnedWords
+        state={ready(rows.slice(1))}
+        onRemove={view.onRemove}
+        onRetry={view.onRetry}
+      />,
+    );
+    vi.advanceTimersByTime(100);
+    fireEvent.click(first());
+    expect(view.onRemove).toHaveBeenCalledTimes(1);
+    expect(view.onRemove).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "id-1" }),
+    );
+  });
+
+  it("removes again once the window has passed, for a click or the keyboard", async () => {
+    vi.useFakeTimers();
+    const view = setup(ready(rowsOf(3)));
+    fireEvent.click(first());
+    vi.advanceTimersByTime(600);
+    fireEvent.click(first());
+    expect(view.onRemove).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(600);
+    first().focus();
+    fireEvent.keyDown(first(), { key: "Enter" });
+    fireEvent.click(first());
+    expect(view.onRemove).toHaveBeenCalledTimes(3);
   });
 });
