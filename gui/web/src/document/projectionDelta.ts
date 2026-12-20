@@ -22,8 +22,10 @@ const roots = [
   "transcript",
   "deliver_skip",
   "deliver_empty",
+  "video",
 ] as const;
-type Root = (typeof roots)[number];
+export type ProjectionRoot = (typeof roots)[number];
+type Root = ProjectionRoot;
 const collections = [
   "tracks",
   "chapters",
@@ -42,6 +44,7 @@ const collections = [
   "history_entries",
   "utterances",
   "applied_records",
+  "program_shots",
 ] as const;
 type Collection = (typeof collections)[number];
 type Section = Root | Collection;
@@ -93,6 +96,7 @@ const groups: Partial<Record<Root, readonly string[]>> = {
   edit_impact: ["segments"],
   history: ["groups", "entries"],
   transcript: ["utterances"],
+  video: ["shots"],
 };
 const children: Record<string, [Root, string]> = {
   clip_rows: ["clips", "tracks"],
@@ -104,6 +108,7 @@ const children: Record<string, [Root, string]> = {
   history_entries: ["history", "entries"],
   utterances: ["transcript", "utterances"],
   applied_records: ["applied_edits", "records"],
+  program_shots: ["video", "shots"],
 };
 const memberSections: Record<string, Collection> = {
   records: "applied_records",
@@ -112,6 +117,7 @@ const memberSections: Record<string, Collection> = {
   groups: "history_groups",
   entries: "history_entries",
   utterances: "utterances",
+  shots: "program_shots",
 };
 const forbidden = new Set(["__proto__", "constructor", "prototype"]);
 const MAX_ITEMS = 200_000;
@@ -294,6 +300,7 @@ export function parseProjectionDelta(value: unknown): ProjectionDelta {
       "envelopes",
       "mix",
       "transcript_audio",
+      "program",
     ].includes(projection)
   )
     fail();
@@ -322,7 +329,12 @@ export function parseProjectionDelta(value: unknown): ProjectionDelta {
         else if (section === "project_path") string(op.value);
         else if (section === "timeline_duration_sec") {
           if (typeof op.value !== "number") fail();
-        } else if (!(section === "transcript" && op.value === null))
+        } else if (
+          !(
+            (section === "transcript" || section === "video") &&
+            op.value === null
+          )
+        )
           object(op.value);
         return { type: "replace", section, parent, value: op.value };
       }

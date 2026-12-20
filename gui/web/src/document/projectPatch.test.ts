@@ -7,6 +7,7 @@ import {
   sampleComment,
   sampleTrack,
 } from "../test/fixtures";
+import { programShot, programView } from "../test/programFixtures";
 import {
   HISTORY_ROOT_ID,
   type ProjectView,
@@ -38,6 +39,16 @@ describe("mergeProjectPatch", () => {
     });
     expect(applied?.history.head_id).toBe(head);
     expect(applied?.history.edit_head_id).toBeUndefined();
+  });
+
+  it("merges the Program block in and keeps it when a patch omits it", () => {
+    const base = minimalProject();
+    const video = programView({ shots: [programShot("s1", 0, 3, "camA")] });
+    const merged = mergeProjectPatch(base, { video });
+    expect(merged.video).toEqual(video);
+    const later = mergeProjectPatch(merged, { comments: [] });
+    expect(later.video).toBe(merged.video);
+    expect(mergeProjectPatch(merged, { video: null }).video).toBeNull();
   });
 
   it("keeps identity for keys omitted from the patch", () => {

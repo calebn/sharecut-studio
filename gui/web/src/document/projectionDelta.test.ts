@@ -2,8 +2,19 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { first } from "../test/at";
 import { minimalProject } from "../test/fixtures";
+import { programShot, programView } from "../test/programFixtures";
 import type { ProjectView } from "../types/project";
-import { applyProjectionDelta, parseProjectionDelta } from "./projectionDelta";
+import {
+  applyProjectionDelta,
+  type ProjectionRoot,
+  parseProjectionDelta,
+} from "./projectionDelta";
+
+type Equal<A, B> =
+  (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2
+    ? true
+    : false;
+const rootsMatchProjectView: Equal<ProjectionRoot, keyof ProjectView> = true;
 
 function vector(name: string): {
   before: ProjectView;
@@ -23,7 +34,7 @@ function vector(name: string): {
   };
 }
 describe("closed projection deltas", () => {
-  for (const name of ["small-move", "small-word", "small-regroup"])
+  for (const name of ["small-move", "small-word", "small-regroup", "small-pin"])
     it(`reconstructs the real ${name} projection without mutating its predecessor`, () => {
       const { before, after, delta } = vector(name);
       const saved = structuredClone(before);
@@ -132,5 +143,66 @@ describe("closed projection deltas", () => {
     });
     expect(() => applyProjectionDelta(before, parsed)).toThrow();
     expect(before).toEqual(saved);
+  });
+  it("keeps the delta roots equal to the ProjectView fields", () => {
+    expect(rootsMatchProjectView).toBe(true);
+  });
+  it("accepts the program projection and refuses an unknown one", () => {
+    const header = {
+      base_seq: 0,
+      base_token: "a".repeat(64),
+      audience: "host",
+      operations: [],
+    };
+    expect(
+      parseProjectionDelta({ ...header, projection: "program" }).projection,
+    ).toBe("program");
+    expect(() =>
+      parseProjectionDelta({ ...header, projection: "programs" }),
+    ).toThrow();
+  });
+  it("replaces video with null, removes its shots and keeps a later pin delta valid", () => {
+    const shots = [programShot("s1", 0, 3, "camA")];
+    const before = minimalProject({ video: programView({ shots }) });
+    const header = {
+      base_seq: 0,
+      base_token: "a".repeat(64),
+      audience: "host",
+      projection: "shell",
+    };
+    const removed = applyProjectionDelta(
+      before,
+      parseProjectionDelta({
+        ...header,
+        operations: [
+          { type: "replace", section: "video", parent: null, value: null },
+          { type: "remove", section: "program_shots", parent: null },
+        ],
+      }),
+    );
+    expect(removed.video).toBeNull();
+    const { video: _video, ...bare } = before;
+    const { shots: _shots, ...headOnly } = programView();
+    const added = applyProjectionDelta(
+      minimalProject(bare),
+      parseProjectionDelta({
+        ...header,
+        operations: [
+          {
+            type: "replace",
+            section: "video",
+            parent: null,
+            value: headOnly,
+          },
+          {
+            type: "replace",
+            section: "program_shots",
+            parent: null,
+            value: shots,
+          },
+        ],
+      }),
+    );
+    expect(added.video?.shots).toEqual(shots);
   });
 });
