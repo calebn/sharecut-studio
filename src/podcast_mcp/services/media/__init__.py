@@ -266,6 +266,7 @@ if TYPE_CHECKING:
         ProgramEditOutcome,
         ProgramMode,
         apply_director_params,
+        apply_pin_edit,
         apply_program_mode,
     )
     from podcast_mcp.services.media.video_proxies import (
@@ -473,6 +474,7 @@ __all__ = [
     "add_project_overlay",
     "admin_config_path",
     "apply_director_params",
+    "apply_pin_edit",
     "apply_program_mode",
     "audit_camera_segment_continuity",
     "audit_ios_privacy_manifest",
@@ -758,8 +760,7 @@ for _mod, _syms in (
     ),
     (
         "video_program",
-        "ProgramEditOutcome ProgramMode apply_director_params apply_mark_shots_reviewed"
-        " apply_pin_shot apply_program_mode apply_set_shot_angle apply_unpin_shots",
+        "ProgramEditOutcome ProgramMode apply_director_params apply_pin_edit apply_program_mode",
     ),
     (
         "video_reframe",

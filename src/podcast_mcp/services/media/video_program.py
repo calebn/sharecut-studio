@@ -517,3 +517,24 @@ def apply_mark_shots_reviewed(
     for shot in chosen:
         shot.reviewed = True
     return _outcome(project, before)
+
+
+PinEdit = Literal["pin_shot", "unpin_shots", "set_shot_angle", "mark_shots_reviewed"]
+
+
+def apply_pin_edit(
+    project: EpisodeProject, edit: PinEdit, payload: Mapping[str, Any]
+) -> ProgramEditOutcome:
+    if edit == "pin_shot":
+        return apply_pin_shot(
+            project, payload["cam"], payload["start"], payload["end"], payload.get("also", [])
+        )
+    if edit == "unpin_shots":
+        return apply_unpin_shots(
+            project, payload.get("shot_ids"), payload.get("start"), payload.get("end")
+        )
+    if edit == "set_shot_angle":
+        return apply_set_shot_angle(
+            project, payload["shot_id"], payload["cam"], payload.get("also", [])
+        )
+    return apply_mark_shots_reviewed(project, payload.get("shot_ids"))
