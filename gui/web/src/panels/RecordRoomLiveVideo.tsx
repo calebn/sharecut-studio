@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useModels } from "../models";
 import {
   type CameraPermissionsNavigator,
+  cameraGrantFailed,
   defaultBrowserVideoAdapter,
   mapRoomToLiveVideo,
   prefersReducedMotionNow,
@@ -73,11 +74,13 @@ function RecordRoomLiveVideoActive({
   } = camera;
 
   const cameraGranted = cameraStatus === "granted";
+  const preflightCameraGranted =
+    !cameraGrantFailed(cameraStatus) && cameraStatus !== "lost";
   const keeper = useVideoKeeperCapture({
     enabled: true,
     cameraId: cameraSelectedDeviceId || "default-camera",
     takeIndex: snapshot.take_index,
-    cameraGranted,
+    cameraGranted: preflightCameraGranted,
     online,
     adapter: preflightAdapter,
   });
@@ -114,7 +117,7 @@ function RecordRoomLiveVideoActive({
 
   useEffect(() => {
     void keeperActionsRef.current.runPreflight();
-  }, [cameraGranted, snapshot.session_id, snapshot.take_index]);
+  }, [preflightCameraGranted, snapshot.session_id, snapshot.take_index]);
 
   const recordingActive = snapshot.state === "recording" && cameraGranted;
   const takeKey = `${snapshot.session_id}:${String(snapshot.take_index)}`;

@@ -171,6 +171,10 @@ describe("RecordRoomLiveVideo", () => {
     });
     expect(getUserMedia).not.toHaveBeenCalled();
     expect(screen.queryByLabelText("Local camera preview")).toBeNull();
+    // Preflight shows real K2 capacity, non-zero estimate, and Keep storage BEFORE Enable camera.
+    expect(await screen.findByText("K2 · Full recovery")).toBeTruthy();
+    expect(screen.queryByText(/0 B estimated/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Keep storage" })).toBeTruthy();
 
     await user.click(enableBtn);
 
@@ -179,7 +183,6 @@ describe("RecordRoomLiveVideo", () => {
     )) as HTMLVideoElement;
     expect(preview.srcObject).toBe(front.stream);
     expect(getUserMedia).toHaveBeenCalledWith({ audio: false, video: true });
-    expect(await screen.findByText("K2 · Full recovery")).toBeTruthy();
     expect(await screen.findByText("Screen awake")).toBeTruthy();
 
     await expectNoA11yViolations(container);
@@ -231,18 +234,22 @@ describe("RecordRoomLiveVideo", () => {
       />,
     );
 
+    // K3 Reduced recovery and Keep storage are visible before clicking Enable camera.
+    expect(await screen.findByText("Reduced recovery")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Keep storage" })).toBeTruthy();
+
     await user.click(
       await screen.findByRole("button", { name: "Enable camera" }),
     );
-    expect(await screen.findByText(/Camera access is blocked\./)).toBeTruthy();
+    const deniedEl = await screen.findByText(/Camera access is blocked\./);
+    expect(deniedEl.getAttribute("role")).toBe("status");
 
     await user.click(screen.getByRole("button", { name: "Enable camera" }));
     expect(await screen.findByText("Reduced recovery")).toBeTruthy();
 
-    const keepStorageBtn = await screen.findByRole("button", {
-      name: "Keep storage",
-    });
-    await user.click(keepStorageBtn);
+    await user.click(
+      await screen.findByRole("button", { name: "Keep storage" }),
+    );
     expect(persistStorage).toHaveBeenCalledTimes(1);
     expect(await screen.findByText("Storage kept")).toBeTruthy();
 

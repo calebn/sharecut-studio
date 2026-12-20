@@ -158,6 +158,13 @@ export function RecordLiveVideoBody({
   const keeperPill = browserKeeper
     ? keeperTierLabel(browserKeeper.tier, browserKeeper.badge)
     : null;
+  const selectableCameraDevices = localCamera
+    ? localCamera.devices.filter((device) => device.deviceId.length > 0)
+    : [];
+  const isStoragePersisted = Boolean(
+    browserKeeper?.status?.storagePersisted === true ||
+      browserKeeper?.preflight?.storage.persisted === true,
+  );
   const hasKeeperSection = Boolean(
     browserKeeper &&
       (browserKeeper.preflight ||
@@ -245,7 +252,7 @@ export function RecordLiveVideoBody({
             {localCamera.status === "granted" ? (
               <Pill tone="ok">Camera ready</Pill>
             ) : null}
-            {localCamera.devices.length > 1 ? (
+            {selectableCameraDevices.length > 1 ? (
               <div className="record-live-video-row">
                 <label
                   htmlFor={cameraSelectId}
@@ -261,7 +268,7 @@ export function RecordLiveVideoBody({
                     localCamera.onSelectDevice?.(event.target.value)
                   }
                 >
-                  {localCamera.devices.map((device) => (
+                  {selectableCameraDevices.map((device) => (
                     <option key={device.deviceId} value={device.deviceId}>
                       {device.label}
                     </option>
@@ -282,9 +289,15 @@ export function RecordLiveVideoBody({
             />
           ) : null}
 
-          {isCameraFailureStatus(localCamera.status) ? (
-            <InlineError message={localCamera.copy} origin="state" />
-          ) : localCamera.copy ? (
+          <InlineError
+            message={
+              isCameraFailureStatus(localCamera.status)
+                ? localCamera.copy
+                : null
+            }
+            origin="state"
+          />
+          {!isCameraFailureStatus(localCamera.status) && localCamera.copy ? (
             <p className="record-live-video-meta" role="status">
               {localCamera.promptSlow
                 ? "Waiting for system camera confirmation…"
@@ -317,12 +330,10 @@ export function RecordLiveVideoBody({
               "high_priority_active" ? (
               <Pill tone="warning">Audio upload priority</Pill>
             ) : null}
-            {browserKeeper.preflight?.storage.persisted === true ? (
-              <Pill tone="ok">Storage kept</Pill>
-            ) : null}
+            {isStoragePersisted ? <Pill tone="ok">Storage kept</Pill> : null}
             {browserKeeper.onRequestPersist &&
             browserKeeper.preflight &&
-            browserKeeper.preflight.storage.persisted !== true &&
+            !isStoragePersisted &&
             browserKeeper.tier !== "K4" ? (
               <Button
                 disabledReason={
@@ -362,8 +373,7 @@ export function RecordLiveVideoBody({
           browserKeeper.preflight.capabilities.k4Message &&
           !(
             browserKeeper.preflight.capabilities.k4Reason === "camera_denied" &&
-            localCamera &&
-            localCamera.status !== "denied"
+            localCamera !== null
           ) ? (
             <p className="record-live-video-meta">
               {browserKeeper.preflight.capabilities.k4Message}
