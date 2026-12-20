@@ -158,6 +158,10 @@ describe("GuestReviewPicture", () => {
       screen.getByRole("heading", { level: 2, name: "Review picture" }),
     ).toBeInTheDocument();
     expect(screen.getByText("review/tok-1/360p/seg-0.mp4")).toBeInTheDocument();
+    expect(container.querySelector("video")).toHaveAttribute(
+      "src",
+      "review/tok-1/360p/seg-0.mp4",
+    );
     expect(container.textContent).not.toContain("/var/host");
 
     await user.click(screen.getByRole("radio", { name: "Save data" }));

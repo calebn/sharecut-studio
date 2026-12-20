@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import {
   type ReviewPictureModel,
   type SaveDataChoice,
@@ -14,6 +15,7 @@ import {
 import type { PillTone } from "../ui/pillClassName";
 import type { VideoFrameSourceTier } from "../video/frameSourceTiers";
 import type { CommentFrameAttachment } from "../video/reviewPicture";
+import { attachVideoElementClockSync } from "./videoElementSync";
 
 const SECTION_LABEL = "Review picture";
 
@@ -42,17 +44,66 @@ function tierPillTone(tier: VideoFrameSourceTier | "none"): PillTone {
   return "warning";
 }
 
-function stageClassName(aspectRatio: ReviewPictureAspect): string {
-  if (aspectRatio === "9:16") {
-    return "review-picture-stage review-picture-stage--9-16";
-  }
-  if (aspectRatio === "1:1") {
-    return "review-picture-stage review-picture-stage--1-1";
-  }
-  if (aspectRatio === "4:5") {
-    return "review-picture-stage review-picture-stage--4-5";
-  }
-  return "review-picture-stage";
+function isProxyVideoTier(tier: string): boolean {
+  return tier === "proxy_360p" || tier === "proxy_540p";
+}
+
+function ReviewPictureVideo({
+  uri,
+  segmentStartSec,
+  segmentEndSec,
+  onLoadedData,
+  onError,
+}: {
+  readonly uri: string;
+  readonly segmentStartSec: number;
+  readonly segmentEndSec?: number;
+  readonly onLoadedData: () => void;
+  readonly onError: () => void;
+}) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) {
+      return undefined;
+    }
+    return attachVideoElementClockSync(video, {
+      segmentStartSec,
+      segmentEndSec,
+    });
+  }, [segmentEndSec, segmentStartSec, uri]);
+
+  return (
+    <video
+      ref={videoRef}
+      className="review-picture-media"
+      src={uri}
+      muted
+      playsInline
+      preload="metadata"
+      aria-hidden="true"
+      tabIndex={-1}
+      data-media-kind="video"
+      onLoadedData={onLoadedData}
+      onError={onError}
+    />
+  );
+}
+
+function stageClassName(
+  aspectRatio: ReviewPictureAspect,
+  hasMedia: boolean,
+): string {
+  const base =
+    aspectRatio === "9:16"
+      ? "review-picture-stage review-picture-stage--9-16"
+      : aspectRatio === "1:1"
+        ? "review-picture-stage review-picture-stage--1-1"
+        : aspectRatio === "4:5"
+          ? "review-picture-stage review-picture-stage--4-5"
+          : "review-picture-stage";
+  return hasMedia ? `${base} review-picture-stage--media` : base;
 }
 
 export function ReviewPictureBody({
@@ -79,6 +130,17 @@ export function ReviewPictureBody({
     pinnedUnavailable,
     sanitizedManifest,
   } = model;
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+
+  const mediaFailed = activeEntry !== null && failedUrl === activeEntry.uri;
+  const activeIsStill = activeEntry?.tier === "full_res_still";
+  const activeIsVideo =
+    activeEntry !== null && isProxyVideoTier(activeEntry.tier);
+  const hasMedia =
+    !pinnedUnavailable &&
+    activeEntry !== null &&
+    !mediaFailed &&
+    (activeIsStill || activeIsVideo);
 
   const attachDisabledReason = pinnedUnavailable
     ? "Pinned review version is unavailable."
@@ -124,14 +186,33 @@ export function ReviewPictureBody({
         </SegmentedControl>
       </div>
 
-      <div
-        className={stageClassName(aspectRatio)}
-        aria-label="Sanitized review picture stage"
-      >
+      <div className={stageClassName(aspectRatio, hasMedia)}>
         {pinnedUnavailable ? (
           <p className="review-picture-notice">
             Pinned review cut is unavailable; audio review stays active.
           </p>
+        ) : hasMedia && activeEntry && activeIsStill ? (
+          <img
+            className="review-picture-media"
+            src={activeEntry.uri}
+            alt=""
+            decoding="async"
+            data-media-kind="still"
+            onLoad={() => {
+              if (failedUrl !== null) setFailedUrl(null);
+            }}
+            onError={() => setFailedUrl(activeEntry.uri)}
+          />
+        ) : hasMedia && activeEntry && activeIsVideo ? (
+          <ReviewPictureVideo
+            uri={activeEntry.uri}
+            segmentStartSec={activeEntry.startSec ?? 0}
+            segmentEndSec={activeEntry.endSec}
+            onLoadedData={() => {
+              if (failedUrl !== null) setFailedUrl(null);
+            }}
+            onError={() => setFailedUrl(activeEntry.uri)}
+          />
         ) : activeEntry ? (
           <>
             <p className="review-picture-meta">{activeEntry.uri}</p>
@@ -145,6 +226,15 @@ export function ReviewPictureBody({
           </p>
         )}
       </div>
+
+      {hasMedia && activeEntry ? (
+        <div className="review-picture-caption">
+          <p className="review-picture-meta">{activeEntry.uri}</p>
+          <p className="review-picture-notice">
+            {`Active tier: ${tierPillLabel(tierSelection.tier)}${tierSelection.saveData ? " (Data Saver)" : ""}`}
+          </p>
+        </div>
+      ) : null}
 
       {canAttachFrame ? (
         <div className="review-picture-row">
