@@ -84,6 +84,23 @@ export interface AuthUserResponse {
   created_at: string;
 }
 
+export interface AutoReframeResponse {
+  camera_id: string;
+  aspect: string;
+  cx: number;
+  cy: number;
+  zoom: number;
+  source: string;
+  pixel_crop: PixelCropResponse;
+  sampled_frames: number;
+  face_frames: number;
+  face_count_median: number;
+  split_recommended: boolean;
+  outlier_count: number;
+  confidence: number;
+  applied: boolean;
+}
+
 export interface BleedRegion {
   kind: "late_gate" | "bleed_mute:off_speaker";
   actual_source: SourceSpan;
@@ -253,6 +270,12 @@ export interface BoundaryLimits {
 export interface BoundaryPosition {
   source_sec: number;
   timeline_sec: number;
+}
+
+export interface CaptionsConfigResponse {
+  enabled: boolean;
+  style_id?: string | null;
+  max_lines: number;
 }
 
 export interface ChooseShow {
@@ -2126,6 +2149,13 @@ export interface PipelineStepsResponse {
   steps: Array<string>;
 }
 
+export interface PixelCropResponse {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface PopulatedHistoryDiffResult {
   from_index: number;
   to_index: number;
@@ -2869,6 +2899,28 @@ export interface RecoveryLinkSummary {
   token: string;
   url: string;
   expires_at: string | null;
+}
+
+export interface ReframeUpdateResponse {
+  target_kind: "camera" | "shot";
+  target_id: string;
+  aspect?: string | null;
+  cx?: number | null;
+  cy?: number | null;
+  zoom?: number | null;
+  cleared?: boolean;
+}
+
+export interface RenderedCaptionsResponse {
+  fmt: "ass" | "srt" | "vtt";
+  aspect: "16:9" | "9:16" | "1:1" | "4:5";
+  width: number;
+  height: number;
+  highlight_active_word: boolean;
+  cue_count: number;
+  word_count: number;
+  captions_digest: string;
+  text: string;
 }
 
 /** Wire payload for ``GET /api/review/{token}/peaks`` (512 loudness values 0..1, or ``[]``). */
@@ -4295,7 +4347,9 @@ export interface ApiRouteResponses {
   readonly "POST /api/transcript/word-timing-context": WordTimingContext;
   readonly "POST /api/video/cameras/import": VideoCameraImportResponse;
   readonly "POST /api/video/cameras/sync": VideoCameraSyncResponse;
+  readonly "POST /api/video/cameras/{camera_id}/auto-reframe": AutoReframeResponse;
   readonly "POST /api/video/cameras/{camera_id}/relink": VideoCameraRelinkResponse;
+  readonly "POST /api/video/captions/render": RenderedCaptionsResponse;
   readonly "POST /api/video/openh264/disable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/enable": OpenH264MutationResponse;
   readonly "POST /api/video/openh264/uninstall": OpenH264MutationResponse;
@@ -4313,4 +4367,7 @@ export interface ApiRouteResponses {
   readonly "PUT /api/pipeline/config": PipelineConfigResponse;
   readonly "PUT /api/review/{token}/daw/transcript/vocabulary": GuestTranscriptVocabularyResponse;
   readonly "PUT /api/transcript/vocabulary": TranscriptVocabularyResponse;
+  readonly "PUT /api/video/cameras/{camera_id}/reframe": ReframeUpdateResponse;
+  readonly "PUT /api/video/captions/config": CaptionsConfigResponse;
+  readonly "PUT /api/video/shots/{shot_id}/reframe": ReframeUpdateResponse;
 }

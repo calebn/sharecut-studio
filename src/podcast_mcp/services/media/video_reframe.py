@@ -27,7 +27,7 @@ from podcast_mcp.engines.video_captions import (
     render_srt,
     render_vtt,
 )
-from podcast_mcp.engines.video_face_yunet import FaceDetection
+from podcast_mcp.engines.video_face_yunet import FaceDetection, FaceLandmarks, Point2D
 from podcast_mcp.engines.video_probe_parser import effective_display_dimensions
 from podcast_mcp.engines.video_reframe import (
     AspectRatio,
@@ -47,6 +47,23 @@ _INVALID = "invalid_arguments"
 _WIRE_ASPECTS: frozenset[str] = frozenset({"16:9", "9:16", "1:1"})
 _FRAME_BOX_KEYS: frozenset[str] = frozenset({"aspect", "cx", "cy", "zoom"})
 _T = TypeVar("_T")
+
+__all__ = [
+    "AutoReframeResult",
+    "CaptionsConfigResult",
+    "FaceDetection",
+    "FaceLandmarks",
+    "Point2D",
+    "ReframeConfig",
+    "ReframeUpdateResult",
+    "RenderedCaptionsResult",
+    "SampledFrameDetections",
+    "auto_reframe_camera",
+    "configure_program_captions",
+    "render_project_captions",
+    "set_camera_reframe",
+    "set_shot_reframe",
+]
 
 
 @dataclass(frozen=True)
