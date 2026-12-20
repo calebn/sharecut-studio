@@ -116,6 +116,7 @@ class RecordBootstrapLivePayload(TypedDict):
     room: RecordBootstrapRoomCaps
     build: RecordBootstrapBuild
     expires_at: str | None
+    video_enabled: bool
     ice_servers: list[IceServerDict]
     ice_expires_at_ms: int | None
 

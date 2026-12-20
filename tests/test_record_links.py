@@ -260,6 +260,7 @@ def test_rec_route_200_for_record_token_and_index_html(
 def test_rec_bootstrap_guest_vs_producer_role(
     minimal_project, sample_wav, tmp_workspace, monkeypatch, tmp_path
 ):
+    monkeypatch.delenv("PODCAST_VIDEO", raising=False)
     ws = _seed_premix(minimal_project, sample_wav)
     room = ShareService(ws).create_record_room()
     client = TestClient(create_app(static_dir=_dist(tmp_path)))
@@ -267,7 +268,29 @@ def test_rec_bootstrap_guest_vs_producer_role(
     prod = client.get(f"/api/rec/{room['producer']['token']}/bootstrap")
     assert guest.status_code == 200
     assert guest.json()["role"] == "guest"
+    assert guest.json()["video_enabled"] is False
     assert prod.json()["role"] == "producer"
+    assert prod.json()["video_enabled"] is False
+
+
+def test_rec_bootstrap_video_enabled_gate(
+    minimal_project, sample_wav, tmp_workspace, monkeypatch, tmp_path
+):
+    monkeypatch.setenv("PODCAST_VIDEO", "0")
+    ws = _seed_premix(minimal_project, sample_wav)
+    room = ShareService(ws).create_record_room()
+    client = TestClient(create_app(static_dir=_dist(tmp_path)))
+    guest_off = client.get(f"/api/rec/{room['guest']['token']}/bootstrap")
+    assert guest_off.status_code == 200
+    assert guest_off.json()["video_enabled"] is False
+
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    guest_on = client.get(f"/api/rec/{room['guest']['token']}/bootstrap")
+    prod_on = client.get(f"/api/rec/{room['producer']['token']}/bootstrap")
+    assert guest_on.status_code == 200
+    assert prod_on.status_code == 200
+    assert guest_on.json()["video_enabled"] is True
+    assert prod_on.json()["video_enabled"] is True
 
 
 def test_rec_features_manifest(minimal_project, sample_wav, tmp_workspace, monkeypatch, tmp_path):

@@ -127,6 +127,24 @@ describe("loadRecordBootstrap", () => {
     expect(isRecordRecoveryBootstrap(outcome.bootstrap)).toBe(false);
   });
 
+  it.each([false, true])(
+    "preserves video_enabled=%s on live bootstrap responses",
+    async (videoEnabled) => {
+      stubFetch(
+        reply(
+          200,
+          JSON.stringify({ ...BOOTSTRAP, video_enabled: videoEnabled }),
+        ),
+      );
+      const outcome = await loadRecordBootstrap("rec-tok");
+      expect(outcome.failure).toBeNull();
+      expect(isRecordRecoveryBootstrap(outcome.bootstrap)).toBe(false);
+      if (outcome.bootstrap && !isRecordRecoveryBootstrap(outcome.bootstrap)) {
+        expect(outcome.bootstrap.video_enabled).toBe(videoEnabled);
+      }
+    },
+  );
+
   it("discriminates record_recovery bootstrap payloads cleanly", async () => {
     stubFetch(reply(200, JSON.stringify(RECOVERY_BOOTSTRAP)));
     const outcome = await loadRecordBootstrap("recover-tok");

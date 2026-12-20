@@ -239,6 +239,7 @@ def test_typeddict_required_and_optional_keys() -> None:
             "ice_servers",
             "ice_expires_at_ms",
             "expires_at",
+            "video_enabled",
         }
     )
     assert RecordBootstrapRecoveryPayload.__required_keys__ == frozenset(
@@ -692,6 +693,7 @@ def test_record_bootstrap_wire_parity(tmp_workspace: Path) -> None:
     live_payload = record_bootstrap(live_lookup)
     assert type(live_payload) is dict
     assert live_payload["mode"] == "record"
+    assert live_payload["video_enabled"] is False
     _strict_validate(RecordBootstrapLivePayload, live_payload)
     _strict_validate(RecordBootstrapPayload, live_payload)
 
@@ -707,6 +709,7 @@ def test_record_bootstrap_wire_parity(tmp_workspace: Path) -> None:
     rec_payload = record_bootstrap(rec_lookup)
     assert type(rec_payload) is dict
     assert rec_payload["mode"] == "record_recovery"
+    assert "video_enabled" not in rec_payload
     _strict_validate(RecordBootstrapRecoveryPayload, rec_payload)
     _strict_validate(RecordBootstrapPayload, rec_payload)
     assert SHARE_KIND_REVIEW == "review"

@@ -2772,6 +2772,7 @@ export interface RecordBootstrapLiveResponse {
   room: RecordBootstrapRoomCapsResponse;
   build: RecordBootstrapBuildResponse;
   expires_at: string | null;
+  video_enabled?: boolean;
   ice_servers?: Array<IceServerResponse>;
   ice_expires_at_ms?: number | null;
 }
