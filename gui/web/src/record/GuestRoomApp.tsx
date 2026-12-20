@@ -76,6 +76,7 @@ import {
   type UnsentOriginKeeperFile,
 } from "./upload/recovery";
 import { IDLE_KEEPER_ACTIONS } from "./upload/useKeeperRecoveryActions";
+import { isAudioUploadPriorityActive } from "./upload/useRecordUpload";
 import {
   type KeeperIdentity,
   useGuestRoom,
@@ -603,12 +604,9 @@ function GuestRoomSession({
     endEarly: roomTone.endEarly,
     cancel: roomTone.cancel,
   });
-  if (capturingTone) {
-    alerts.push(capturingTone);
-  }
-  if (keeperActions.error) {
+  if (capturingTone) alerts.push(capturingTone);
+  if (keeperActions.error)
     alerts.push({ kind: "generic", message: keeperActions.error });
-  }
 
   const meId = me?.participant_id;
   const watchers = lookingInCount(snapshot?.watchers);
@@ -816,6 +814,7 @@ function GuestRoomSession({
             localParticipantId={me?.participant_id ?? null}
             online={connected}
             viewerWidth={viewerWidth}
+            audioUploadActive={!producer && isAudioUploadPriorityActive(upload)}
             people={people}
             headingLevel={2}
             videoEnabled={videoEnabledProp}

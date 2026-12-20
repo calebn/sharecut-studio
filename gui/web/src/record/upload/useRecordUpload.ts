@@ -56,6 +56,23 @@ export type RecordUploadProgress = {
 };
 
 /**
+ * True while audio upload work still needs network headroom ahead of video.
+ * Bare `pending` (before `transport.status()` settles with `total === 0` or
+ * after `fileAck` is true) does not throttle live video capture.
+ */
+export function isAudioUploadPriorityActive(
+  progress: Pick<
+    RecordUploadProgress,
+    "uploading" | "pending" | "total" | "fileAck"
+  >,
+): boolean {
+  return (
+    progress.uploading ||
+    (progress.pending && progress.total > 0 && !progress.fileAck)
+  );
+}
+
+/**
  * Capture is settled once nothing more can be written: not recording and not
  * finalizing, or finalization latched a failure (it will not finish on its
  * own, so recovery and export must become available).

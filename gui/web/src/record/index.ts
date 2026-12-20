@@ -84,6 +84,7 @@ export {
   startBrowserVideoCapture,
   type VideoEncoderLike,
 } from "./keeper/browserVideoCapture";
+export { type VideoWriterSink } from "./keeper/videoKeeperRuntime";
 export {
   type CrashableVideoStorage,
   createCrashableVideoStorage,
@@ -194,6 +195,7 @@ export {
   type SessionTarget,
 } from "./types";
 export { UploadStatus } from "./UploadStatus";
+export { isAudioUploadPriorityActive } from "./upload/useRecordUpload";
 export {
   type UseCameraPermissionOptions,
   type UseCameraPermissionResult,

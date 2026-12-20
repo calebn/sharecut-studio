@@ -245,6 +245,7 @@ describe("RecordLiveVideoPanel", () => {
             videoStopped: false,
             segmentIndex: 0,
             durableLenBytes: 0,
+            totalDurableBytes: 0,
             pendingBytes: 0,
             pausedReason: "high_priority_active",
             wakeLockHeld: true,
@@ -274,6 +275,9 @@ describe("RecordLiveVideoPanel", () => {
     expect(screen.getByText("Screen awake")).toBeTruthy();
     expect(screen.getByText("Audio upload priority")).toBeTruthy();
     expect(
+      screen.getByText("Capturing 1080p30 · 0 B saved · 0 sealed"),
+    ).toBeTruthy();
+    expect(
       screen.getByText("Browser video recovery is reduced to ~4s segments."),
     ).toBeTruthy();
 
@@ -287,5 +291,115 @@ describe("RecordLiveVideoPanel", () => {
 
     unmount();
     expect(videoEl.srcObject).toBeNull();
+  });
+
+  it("renders durable bytes saved and sealed segments count in active and stopped keeper states", async () => {
+    const { container, rerender } = render(
+      <RecordLiveVideoPanel
+        videoEnabled={true}
+        roomCapabilityVideo={true}
+        participants={makeParticipants(2)}
+        preflightInput={null}
+        browserKeeper={{
+          preflight: null,
+          tier: "K2",
+          badge: null,
+          status: {
+            phase: "recording",
+            tier: "K2",
+            rung: "4k30",
+            reducedRecoveryBadge: false,
+            videoStopped: false,
+            segmentIndex: 1,
+            durableLenBytes: 0,
+            totalDurableBytes: 2_097_152,
+            pendingBytes: 0,
+            pausedReason: null,
+            wakeLockHeld: true,
+            storagePersisted: true,
+            notices: [],
+          },
+          pacerSnapshot: null,
+          audioUploadActive: false,
+          error: null,
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByText("Capturing 4k30 · 2.0 MiB saved · 1 sealed"),
+    ).toBeTruthy();
+    await expectNoA11yViolations(container);
+
+    rerender(
+      <RecordLiveVideoPanel
+        videoEnabled={true}
+        roomCapabilityVideo={true}
+        participants={makeParticipants(2)}
+        preflightInput={null}
+        browserKeeper={{
+          preflight: null,
+          tier: "K2",
+          badge: null,
+          status: {
+            phase: "stopped",
+            tier: "K2",
+            rung: "720p30",
+            reducedRecoveryBadge: false,
+            videoStopped: false,
+            segmentIndex: 2,
+            durableLenBytes: 0,
+            totalDurableBytes: 1_572_864,
+            pendingBytes: 0,
+            pausedReason: null,
+            wakeLockHeld: false,
+            storagePersisted: true,
+            notices: [],
+          },
+          pacerSnapshot: null,
+          audioUploadActive: false,
+          error: null,
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByText("Captured 720p30 · 1.5 MiB saved · 2 sealed"),
+    ).toBeTruthy();
+    await expectNoA11yViolations(container);
+
+    rerender(
+      <RecordLiveVideoPanel
+        videoEnabled={true}
+        roomCapabilityVideo={true}
+        participants={makeParticipants(2)}
+        preflightInput={null}
+        browserKeeper={{
+          preflight: null,
+          tier: "K4",
+          badge: null,
+          status: {
+            phase: "recording",
+            tier: "K4",
+            rung: "audio-only",
+            reducedRecoveryBadge: false,
+            videoStopped: true,
+            segmentIndex: 0,
+            durableLenBytes: 0,
+            totalDurableBytes: 0,
+            pendingBytes: 0,
+            pausedReason: null,
+            wakeLockHeld: false,
+            storagePersisted: false,
+            notices: [],
+          },
+          pacerSnapshot: null,
+          audioUploadActive: false,
+          error: null,
+        }}
+      />,
+    );
+
+    expect(screen.queryByText(/Capturing audio-only/i)).toBeNull();
   });
 });
