@@ -294,6 +294,7 @@ def test_ended_room_recovery_resume_chunks_and_land_exact_audio(
     assert boot_json["build"] == {"capture": False, "monitor": False, "upload": True}
     assert [t["take_index"] for t in boot_json["takes"]] == [0]
     assert boot_json["uploads"]["segments"][0]["acked_parts"] == [0]
+    assert "video_enabled" not in boot_json
     assert str(ws.project.workspace_dir) not in json.dumps(boot_json)
     assert HOST_PARTICIPANT_ID not in json.dumps(boot_json)
 

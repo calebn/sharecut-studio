@@ -477,6 +477,7 @@ class RecordBootstrapLiveResponse(BaseModel):
     room: RecordBootstrapRoomCapsResponse
     build: RecordBootstrapBuildResponse
     expires_at: str | None
+    video_enabled: bool = False
     ice_servers: list[IceServerResponse] = Field(default_factory=list)
     ice_expires_at_ms: int | None = None
 

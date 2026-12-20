@@ -13041,6 +13041,11 @@
               }
             ],
             "title": "Token"
+          },
+          "video_enabled": {
+            "default": false,
+            "title": "Video Enabled",
+            "type": "boolean"
           }
         },
         "required": [

@@ -32,6 +32,7 @@ from podcast_mcp.services.collaboration.share_results import (
     RecordRecoveryBootstrapTake,
 )
 from podcast_mcp.util.coded_error import CodedKeyError, CodedPermissionError
+from podcast_mcp.util.video_gate import video_enabled
 
 RECORDED_CAP = 4
 PRODUCER_CAP = 2
@@ -180,6 +181,7 @@ def record_bootstrap(row: Mapping[str, Any]) -> RecordBootstrapPayload:
         "room": base_payload["room"],
         "build": base_payload["build"],
         "expires_at": base_payload["expires_at"],
+        "video_enabled": video_enabled(),
         # Attached after path-stripping: base64 HMAC-SHA1 TURN credentials can start with "/".
         "ice_servers": ice_bundle["ice_servers"],
         "ice_expires_at_ms": ice_bundle["expires_at_ms"],
