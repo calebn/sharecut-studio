@@ -341,5 +341,59 @@ describe("VideoWorkspacePanel", () => {
       'button[aria-pressed="true"]',
     );
     expect(pressedCam).toHaveTextContent("Guest Camera");
+
+    // Clearing and typing a custom Shot ID in Reframe must persist cleanly even with non-empty project shots.
+    const shotInput = screen.getByLabelText("Shot ID");
+    await user.clear(shotInput);
+    expect(shotInput).toHaveValue("");
+    await user.type(shotInput, "custom-shot-7");
+    expect(shotInput).toHaveValue("custom-shot-7");
+  });
+
+  it("preserves cleared and typed Shot ID in Reframe when project.video.program.shots is populated", async () => {
+    const camerasPayload = {
+      visible: true,
+      cameras: [
+        {
+          camera_id: "cam-a",
+          label: "Host Camera",
+          follows_track_id: "track-1",
+          wide: false,
+          media: [],
+        },
+      ],
+    };
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify(camerasPayload), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+
+    const projectWithShots = {
+      ...minimalProject({
+        tracks: [sampleTrack({ id: "track-1", label: "Host" })],
+      }),
+      video: {
+        program: {
+          shots: [
+            { id: "shot-prog-1", s: 0, e: 4, c: "cam-a" },
+            { id: "shot-prog-2", s: 4, e: 8, c: "cam-a" },
+          ],
+        },
+      },
+    };
+    useDawStore.getState().hydrate(PROJECT_PATH, projectWithShots);
+    useDawStore.setState({ guestMode: null });
+
+    const user = userEvent.setup();
+    renderWorkspace(true, { initialTab: "reframe" });
+
+    const shotInput = await screen.findByLabelText("Shot ID");
+    expect(shotInput).toHaveValue("shot-prog-1");
+    await user.clear(shotInput);
+    expect(shotInput).toHaveValue("");
+    await user.type(shotInput, "shot-custom");
+    expect(shotInput).toHaveValue("shot-custom");
   });
 });

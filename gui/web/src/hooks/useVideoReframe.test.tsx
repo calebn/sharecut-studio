@@ -349,4 +349,79 @@ describe("useVideoReframe", () => {
     await waitFor(() => expect(result.current.selectedCameraId).toBe("cam-a"));
     expect(result.current.selectedShotId).toBe("shot-10");
   });
+
+  it("handles controlled parent echo on clear/custom Shot ID and external jump back to earlier ID", async () => {
+    const camA = videoCamera({ camera_id: "cam-a", label: "Host" });
+    const camB = videoCamera({ camera_id: "cam-b", label: "Guest" });
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [camA, camB],
+    });
+
+    const { result, rerender } = renderHook(
+      ({
+        initialCameraId,
+        initialShotId,
+      }: {
+        readonly initialCameraId: string | null;
+        readonly initialShotId: string | null;
+      }) =>
+        useVideoReframe({
+          enabled: true,
+          projectPath: "/ep-controlled",
+          shotIds: ["shot-1", "shot-2"],
+          initialCameraId,
+          initialShotId,
+          onSelectCamera: (nextCam) => {
+            rerender({
+              initialCameraId: nextCam,
+              initialShotId,
+            });
+          },
+          onSelectShot: (nextShot) => {
+            rerender({
+              initialCameraId,
+              initialShotId: nextShot.trim() || null,
+            });
+          },
+        }),
+      {
+        initialProps: {
+          initialCameraId: "cam-b" as string | null,
+          initialShotId: "shot-2" as string | null,
+        },
+      },
+    );
+
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    expect(result.current.selectedCameraId).toBe("cam-b");
+    expect(result.current.selectedShotId).toBe("shot-2");
+
+    // Clearing Shot ID must remain empty even as controlled parent echoes null.
+    act(() => {
+      result.current.setSelectedShotId("");
+    });
+    expect(result.current.selectedShotId).toBe("");
+
+    // Typing a custom prefix not in shotIds must not snap back to shotIds[0].
+    act(() => {
+      result.current.setSelectedShotId("c");
+    });
+    expect(result.current.selectedShotId).toBe("c");
+    act(() => {
+      result.current.setSelectedShotId("custom-9");
+    });
+    expect(result.current.selectedShotId).toBe("custom-9");
+
+    // Switching camera manually echoes cam-a without reverting.
+    act(() => {
+      result.current.setSelectedCameraId("cam-a");
+    });
+    expect(result.current.selectedCameraId).toBe("cam-a");
+
+    // External jump back to the original IDs must succeed (no stale forInitial lock).
+    rerender({ initialCameraId: "cam-b", initialShotId: "shot-2" });
+    expect(result.current.selectedCameraId).toBe("cam-b");
+    expect(result.current.selectedShotId).toBe("shot-2");
+  });
 });
