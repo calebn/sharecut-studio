@@ -353,9 +353,9 @@ The table covers all registered `podcast edit` commands. `Typed` means the comma
 | `applied` | None | Read or analysis only. |
 | `restore-edit` | Typed `RestoreAppliedEdit` | One command row; no external notification. A `--dry-run`, and a Restore that plans to a conflict, journal no row and write no project change. |
 | `search` | None | Read or analysis only. |
-| `cut-range` | Typed `StageTimeRangeCut` | One command row; stages time-range cut for review by default; at `off` an agent's cut applies at once. |
-| `cut-text` | Typed `StageTextMatchCut` | One command row; returns exact staged cuts for the matched query. |
-| `cut-utterance` | Typed `StageUtteranceCut` | One command row; stages utterance cut for review by default; at `off` an agent's cut applies at once. |
+| `cut-range` | Typed `StageTimeRangeCut` | One command row; stages time-range cut for review by default; at `off` an agent's cut applies at once. The MCP tool replies `status` (`pending_host_approval` or `applied`) and `edit_ids` beside `track_id`, `start` and `end`. |
+| `cut-text` | Typed `StageTextMatchCut` | One command row; returns exact staged cuts for the matched query, with `status` and `edit_ids`: held for review by default, applied at once at `off` for an agent. |
+| `cut-utterance` | Typed `StageUtteranceCut` | One command row; stages utterance cut for review by default; at `off` an agent's cut applies at once. The MCP tool replies `status` and `edit_ids` beside its `operation` keys. |
 | `approve` | Typed `ApproveEdits` | One command row (`intent="apply"`, `HostPerson("cli")`); preserves exact-range permission, partial holds, CLI override stamp, and output. |
 | `held` | None | Read or analysis only. |
 | `apply-suggested` | Typed `ApplySuggestedActions` | One command row (journals role `cli`, `HostPerson("cli")`); preserves batch history, revise, held metadata, and CLI override stamp. |
