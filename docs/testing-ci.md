@@ -561,6 +561,10 @@ with axe before the collected results are asserted.
 | renders Guest Review picture, toggles data saver, attaches/removes frame, and passes axe on Chromium and WebKit | `gui/web/e2e-compat/video-guest-compat.spec.ts` | Core flow | Pass | Pass | Not run |
 | keeps Record room strictly audio-only with zero camera requests when PODCAST_VIDEO is off | `gui/web/e2e-compat/video-guest-compat.spec.ts` | getUserMedia | Pass | Pass | Not run |
 | renders Record room Live video with deny-by-default camera and preflight, passing axe on Chromium and WebKit | `gui/web/e2e-compat/video-guest-compat.spec.ts` | getUserMedia | Pass | Pass | Not run |
+| keeps /rec/<token> strictly audio-only with zero video DOM or camera requests when video_enabled is off | `gui/web/e2e-compat/video-record-compat.spec.ts` | getUserMedia | Pass | Pass | Not run |
+| fails closed with zero Live room video DOM when video_enabled is true without video capability | `gui/web/e2e-compat/video-record-compat.spec.ts` | Core flow | Pass | Pass | Not run |
+| renders Live room video on desktop with preflight, camera mode toggle, and OPFS context on Chromium and WebKit | `gui/web/e2e-compat/video-record-compat.spec.ts` | getUserMedia | Pass | Pass | Not run |
+| adapts Live room video cleanly to 390x844 phone viewport with touch controls, zero overflow, and axe clean | `gui/web/e2e-compat/video-record-compat.spec.ts` | CSS / layout | Pass | Pass | Not run |
 
 Two compat Chromium specs have exact main Chromium owners:
 
