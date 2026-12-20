@@ -107,6 +107,12 @@ def test_share_create_and_api(minimal_project, sample_wav, tmp_workspace, monkey
     r = client.get(f"/api/review/{token}/project")
     assert r.status_code == 200
     assert r.json()["meta"]["name"]
+    assert r.json()["video_enabled"] is False
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    r_video = client.get(f"/api/review/{token}/project")
+    assert r_video.status_code == 200
+    assert r_video.json()["video_enabled"] is True
+    monkeypatch.delenv("PODCAST_VIDEO", raising=False)
 
     feats = client.get(f"/api/review/{token}/features")
     assert feats.status_code == 200

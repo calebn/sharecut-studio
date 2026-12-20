@@ -44,6 +44,7 @@ type ProjectSlice = Pick<
   | "guestMode"
   | "shareCapabilities"
   | "shareTranscriptWords"
+  | "shareVideoEnabled"
   | "shareAuthor"
   | "frozenReview"
   | "reviewPeaks"
@@ -119,6 +120,7 @@ export const createProjectSlice: StateCreator<
     guestMode: null as string | null,
     shareCapabilities: null as string[] | null,
     shareTranscriptWords: false,
+    shareVideoEnabled: false,
     shareAuthor: null as string | null,
     frozenReview: false,
     reviewPeaks: [] as readonly number[],
@@ -185,6 +187,7 @@ export const createProjectSlice: StateCreator<
       shareCapabilities = null,
       shareAuthor = null,
       shareTranscriptWords = false,
+      shareVideoEnabled = false,
     ) => {
       const prev = get();
       const samePath = prev.projectPath === projectPath;
@@ -222,6 +225,7 @@ export const createProjectSlice: StateCreator<
         frozenReview,
         shareCapabilities,
         shareTranscriptWords,
+        shareVideoEnabled,
         shareAuthor,
         ...uiAlwaysInitial(),
         // Preserve transport on a same-project shell refresh. A project switch

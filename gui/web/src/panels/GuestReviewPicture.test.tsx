@@ -174,4 +174,43 @@ describe("GuestReviewPicture", () => {
 
     await expectNoA11yViolations(container);
   });
+
+  it("reads shareVideoEnabled from store on guest shares when videoEnabled prop is omitted", () => {
+    useDawStore
+      .getState()
+      .hydrate(
+        "share:tok-store",
+        minimalProject({ review_picture: PAYLOAD }),
+        "comment",
+        ["view", "comment"],
+        null,
+        false,
+        false,
+      );
+    const { container: offContainer, unmount: unmountOff } = render(
+      <GuestReviewPicture guestShare />,
+    );
+    expect(offContainer.querySelector("section")).toBeNull();
+    unmountOff();
+
+    useDawStore
+      .getState()
+      .hydrate(
+        "share:tok-store",
+        minimalProject({ review_picture: PAYLOAD }),
+        "comment",
+        ["view", "comment"],
+        null,
+        false,
+        true,
+      );
+    render(
+      <main>
+        <GuestReviewPicture guestShare />
+      </main>,
+    );
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Review picture" }),
+    ).toBeInTheDocument();
+  });
 });

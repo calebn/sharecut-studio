@@ -342,6 +342,8 @@ export interface DawState extends HistoryPreviewSliceState {
   shareCapabilities: string[] | null;
   /** Whether the server sends this share timed transcript words (bootstrap `reads_transcript_words`); false for a host. */
   shareTranscriptWords: boolean;
+  /** Whether the server has `PODCAST_VIDEO` enabled for this share (bootstrap `video_enabled`); false for a host or audio-only share. */
+  shareVideoEnabled: boolean;
   /** This guest's share author (``PendingEditView.author``) from bootstrap; null for host. */
   shareAuthor: string | null;
   /** Whether this review link plays a published copy (bootstrap `frozen_review_view`); false for a host. */
@@ -744,5 +746,6 @@ export interface DawStore
     shareCapabilities?: string[] | null,
     shareAuthor?: string | null,
     shareTranscriptWords?: boolean,
+    shareVideoEnabled?: boolean,
   ) => void;
 }

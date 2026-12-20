@@ -15,6 +15,7 @@ export function DawProvider({
   guestMode = null,
   shareCapabilities = null,
   shareTranscriptWords = false,
+  shareVideoEnabled = false,
   shareAuthor = null,
   shareName = null,
 }: {
@@ -24,6 +25,7 @@ export function DawProvider({
   guestMode?: string | null;
   shareCapabilities?: string[] | null;
   shareTranscriptWords?: boolean;
+  shareVideoEnabled?: boolean;
   shareAuthor?: string | null;
   shareName?: string | null;
 }) {
@@ -38,6 +40,7 @@ export function DawProvider({
         frozenReview: isFrozenReviewKey(projectPath),
         shareCapabilities,
         shareTranscriptWords,
+        shareVideoEnabled,
         shareAuthor,
       });
       return;
@@ -50,6 +53,7 @@ export function DawProvider({
       shareCapabilities,
       shareAuthor,
       shareTranscriptWords,
+      shareVideoEnabled,
     );
   }, [
     hydrate,
@@ -59,6 +63,7 @@ export function DawProvider({
     shareCapabilities,
     shareAuthor,
     shareTranscriptWords,
+    shareVideoEnabled,
   ]);
   return (
     <ShareNameContext.Provider value={shareName}>
