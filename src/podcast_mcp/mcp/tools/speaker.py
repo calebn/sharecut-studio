@@ -74,7 +74,7 @@ def speaker_label_tool(
     """Assign the window's speaker label on a track (dry_run by default).
 
     An apply submits ``LabelSpeakerWindow``, which saves the labels; undoable. An agent's apply
-    is held for the host.
+    is held for the host by default (unless the host set agent review off).
     """
     if dry_run:
         ws = ProjectWorkspace.open(project_path)

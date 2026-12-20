@@ -86,7 +86,8 @@ def segment_insert_tool(
     A dialogue segment cannot be placed ``own_lane``. The edit goes through the document plane
     as ``InsertSegment``:
     it is journaled, shows in Studio at once and is one undo step the host can undo. When you are
-    an agent it is held for the host (``pending_host_approval``), not applied. Use
+    an agent it is held for the host by default (``pending_host_approval``), not applied, unless
+    the host set agent review off. Use
     ``dry_run=true`` first: it reports the new duration and what would move, and changes
     nothing (it also probes the segment's audio, so it refuses what the insert would).
     The dry run reports ``timeline_revision``: pass it as ``expected_revision`` on the insert and it is refused with ``segment_timeline_changed`` if
@@ -120,7 +121,7 @@ def segment_update_tool(
     apply: bool = False,
     expected_revision: str | None = None,
 ) -> str:
-    """Preview a same-layout clip replacement; an agent's apply is held for the host."""
+    """Preview a same-layout clip replacement; an agent's apply is held for the host by default."""
     return to_json(
         submit_segment_update(
             project_path, clip_id, version, dry_run=not apply, expected_revision=expected_revision

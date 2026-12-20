@@ -43,7 +43,7 @@ def feed_set(
     field: str,
     value: Annotated[str, BeforeValidator(_text)],
 ) -> str:
-    """Set a listing value as an agent; it waits for the host. Episode values undo with history.
+    """Set a listing value as an agent; by default it waits for the host. Episode values undo.
 
     ``item.*`` keys are pinned on this episode. ``show`` links the episode to an existing
     show by name; the link is held for the host. A new name is refused: creating a show is the

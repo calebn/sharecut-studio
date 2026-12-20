@@ -865,3 +865,49 @@ def test_the_own_only_rows_hold_a_foreign_target_at_required_and_refuse_it_at_of
     after = load_project(svc.ws.path)
     assert [r.id for r in after.editorial.edit_log] == log
     assert _snapshot_id(svc, "theirs") == snapshot
+
+
+@pytest.mark.parametrize("by", ["host", "Guest Alice"])
+def test_an_agent_credits_a_resolution_and_a_completion_to_itself(
+    cell: Callable[[AgentReview], DocumentSyncService], by: str
+) -> None:
+    svc = cell("off")
+    for command_type in ("ResolveComment", "SetActionDone"):
+        command = agent_command(svc, command_type)
+        payload = command.payload | {"by": by}
+        svc.submit(
+            replace(command, payload=dict(validate_payload(command_type, payload))),
+            actor=NAMED_AGENT,
+        )
+    comment = next(c for c in load_project(svc.ws.path).comments if c.resolved)
+    assert comment.resolved_by == AGENT
+    assert [a.completed_by for a in comment.action_items if a.done] == [AGENT]
+
+
+def test_a_caller_supplied_review_waiver_never_survives_at_required(
+    cell: Callable[[AgentReview], DocumentSyncService],
+) -> None:
+    svc = cell("required")
+    clips = [c.model_dump() for c in svc.ws.project.clips]
+    command = replace(
+        agent_command(svc, "StageTimeRangeCut", track_id="c", start=5.0, end=5.4),
+        payload={"track_id": "c", "start": 5.0, "end": 5.4, "_review_waived": True},
+    )
+    svc.submit(command, actor=NAMED_AGENT)
+    after = load_project(svc.ws.path)
+    assert [c.model_dump() for c in after.clips] == clips
+    assert [e for e in _pending(svc) if e.author == AGENT] != []
+
+
+def test_an_apply_now_stage_at_off_leaves_an_item_queued_at_required_pending(
+    cell: Callable[[AgentReview], DocumentSyncService],
+) -> None:
+    svc = cell("required")
+    held = _stage(svc, start=5.0)
+    set_review(svc.ws.path, "off")
+    svc = DocumentSyncService.open(svc.ws.path)
+    command = agent_command(svc, "StageTimeRangeCut", track_id="c", start=5.4, end=5.8)
+    command.payload.pop("review_required", None)
+    svc.submit(command, actor=NAMED_AGENT)
+    pending = [e for e in _pending(svc) if e.author == AGENT]
+    assert [(e.id, e.queued_under) for e in pending] == [(held, "required")]

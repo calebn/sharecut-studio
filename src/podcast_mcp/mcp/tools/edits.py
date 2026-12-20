@@ -127,7 +127,10 @@ def cut_text_match_tool(
     match_all: bool = False,
     use_inaudible_opt: bool | None = None,
 ) -> str:
-    """Stage a pending cut for the first text match, or every match with match_all=True."""
+    """Stage a cut for the first text match, or every match with match_all=True.
+
+    It waits for the host by default, unless the host set agent review off.
+    """
     result = submit_host_command_result(
         project_path,
         "StageTextMatchCut",
@@ -147,7 +150,7 @@ def cut_utterance_tool(
     utterance_index: int,
     use_inaudible_opt: bool | None = None,
 ) -> str:
-    """Stage a pending cut of one utterance by its index."""
+    """Stage a cut of one utterance by its index; it waits for the host unless agent review is off."""
     submit_host_command_result(
         project_path,
         "StageUtteranceCut",
@@ -173,7 +176,7 @@ def cut_words_tool(
     use_inaudible_opt: bool | None = None,
     source_id: str | None = None,
 ) -> str:
-    """Stage a pending cut of a word-index range on a track."""
+    """Stage a cut of a word-index range; it waits for the host unless agent review is off."""
     submit_host_command_result(
         project_path,
         "StageWordsCut",
@@ -423,7 +426,7 @@ def _audit(project_path: str, ids: list[str]) -> tuple[dict[str, str], bool]:
 def propose_edits(
     project_path: str, edit_mode: str | None = None, intensity: str | None = None
 ) -> str:
-    """Propose filler/pause tighten edits; an agent's run waits for the host, then its hits appear.
+    """Propose filler/pause tighten edits; an agent's run waits for the host by default.
 
     Returns a JSON object ``{operation, edits, skip_counts, summary}`` (not a
     bare array — breaking vs older list-of-decisions clients). ``operation`` is
