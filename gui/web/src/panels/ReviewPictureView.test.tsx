@@ -170,4 +170,44 @@ describe("ReviewPictureView", () => {
       ),
     ).toBeInTheDocument();
   });
+
+  it("hides attach button when canAttachFrame is false and reads getCurrentTimeSec when currentTimeSec is omitted", async () => {
+    const user = userEvent.setup();
+    const onAttachFrame = vi.fn();
+    const getCurrentTimeSec = vi.fn(() => 8.25);
+
+    const { rerender } = render(
+      <ReviewPictureView
+        videoEnabled={true}
+        pictureEnabled={true}
+        rawManifest={GUEST_MANIFEST}
+        canAttachFrame={false}
+        onAttachFrame={onAttachFrame}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Attach frame to comment" }),
+    ).not.toBeInTheDocument();
+
+    rerender(
+      <ReviewPictureView
+        videoEnabled={true}
+        pictureEnabled={true}
+        rawManifest={GUEST_MANIFEST}
+        canAttachFrame={true}
+        getCurrentTimeSec={getCurrentTimeSec}
+        onAttachFrame={onAttachFrame}
+      />,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Attach frame to comment" }),
+    );
+    expect(getCurrentTimeSec).toHaveBeenCalledTimes(1);
+    expect(onAttachFrame).toHaveBeenCalledWith(
+      expect.objectContaining({
+        timelineSec: 8.25,
+        sourceSec: 8.25,
+      }),
+    );
+  });
 });

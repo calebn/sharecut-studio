@@ -14,7 +14,7 @@ import { useDawStore } from "../../state/dawStore";
 import { hostCauseNow } from "../../state/hostReach";
 import { useDaw } from "../../state/useDaw";
 import type { BodyEdit } from "../../system/Composer";
-import { InlineError } from "../../ui";
+import { Button, InlineError } from "../../ui";
 import {
   capCommentName,
   commitCommentActor,
@@ -24,6 +24,8 @@ import {
   savedGuestName,
   sessionDisplayName,
 } from "../../utils/commentAuthor";
+import { formatTimeShort } from "../../utils/time";
+import type { CommentFrameAttachment } from "../../video/reviewPicture";
 import { ActionItemsField } from "./ActionItemsField";
 import { filledActions } from "./actionItems";
 import { ComposeAnchor } from "./ComposeAnchor";
@@ -95,6 +97,10 @@ export function useCommentComposer({
     scope: [],
     actionLines: [],
   }));
+  const [attachedFrame, setAttachedFrame] = useState<{
+    projectPath: string;
+    attachment: CommentFrameAttachment;
+  } | null>(null);
   const draftPresent = commentDraft !== null;
   // The next comment starts on all tracks again.
   if (options.draftPresent !== draftPresent) {
@@ -103,7 +109,14 @@ export function useCommentComposer({
       scope: draftPresent ? options.scope : [],
       actionLines: draftPresent ? options.actionLines : [],
     });
+    if (!draftPresent && attachedFrame !== null) {
+      setAttachedFrame(null);
+    }
   }
+  const activeAttachedFrame =
+    mayComment && attachedFrame?.projectPath === projectPath
+      ? attachedFrame.attachment
+      : null;
   const { scope, actionLines } = options;
   const tracks = project?.tracks;
   const draftNamesTracks = (commentDraft?.trackIds?.length ?? 0) > 0;
@@ -166,10 +179,24 @@ export function useCommentComposer({
   };
   const close = () => {
     setOptions((current) => ({ ...current, scope: [], actionLines: [] }));
+    setAttachedFrame(null);
     leave("discard");
   };
   /** Listen layout: the typed text and its time wait for the next Comment. */
   const collapse = () => leave("close");
+
+  const attachPictureFrame = (attachment: CommentFrameAttachment) => {
+    if (!mayComment) return;
+    postComment.setError(null);
+    setAttachedFrame({ projectPath, attachment });
+    dispatchComposer({
+      type: "open",
+      anchor: { startSec: attachment.timelineSec, endSec: null },
+      replacePin: true,
+      listen,
+    });
+    composeRef.current?.focus();
+  };
 
   // A guest who blanks a saved name posts under it, so show it. The generic
   // "Guest" label stays out of the field: a first post never needs a name.
@@ -205,6 +232,7 @@ export function useCommentComposer({
       setName((typed) => (capCommentName(typed) ? typed : savedGuestName()));
     }
     setOptions((current) => ({ ...current, scope: [], actionLines: [] }));
+    setAttachedFrame(null);
     const say = useDawStore.getState().announceStatus;
     if (result.kept && token) {
       say(keptLine("Comment", hostCauseNow(token)));
@@ -263,6 +291,24 @@ export function useCommentComposer({
         state={sending ? "posting" : "idle"}
         inputRef={composeRef}
       />
+      {activeAttachedFrame ? (
+        <div className="review-picture-attached">
+          <span className="review-picture-attached-label">
+            {`Picture frame @ ${formatTimeShort(activeAttachedFrame.timelineSec)}`}
+          </span>
+          <Button
+            variant="link"
+            className="review-picture-attached-remove"
+            aria-label={`Remove attached picture frame at ${formatTimeShort(activeAttachedFrame.timelineSec)}`}
+            onClick={() => {
+              setAttachedFrame(null);
+              composeRef.current?.focus();
+            }}
+          >
+            Remove
+          </Button>
+        </div>
+      ) : null}
       {scopeTracks ? (
         <TrackScope
           tracks={scopeTracks}
@@ -286,5 +332,5 @@ export function useCommentComposer({
     </div>
   ) : undefined;
 
-  return { composer, posted, open, composeRef, collapse };
+  return { composer, posted, open, composeRef, collapse, attachPictureFrame };
 }
