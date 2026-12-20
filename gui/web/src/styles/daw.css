@@ -25,6 +25,7 @@
 @import "./partials/video-overlays.css";
 @import "./partials/video-segment-landing.css";
 @import "./partials/video-multipart.css";
+@import "./partials/video-native-capture.css";
 @import "./partials/phone-video-controls.css";
 @import "./partials/review-picture.css";
 @import "./partials/record-live-video.css";
