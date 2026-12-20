@@ -25,7 +25,7 @@ import type {
   CompositorSlotPlan,
 } from "../video/compositorLayout";
 import type { VideoFrameSourceTier } from "../video/frameSourceTiers";
-import { resolveMonitorSlotMedia } from "../video/monitorSlotMedia";
+import { manifestTierSegments } from "../video/monitorSlotMedia";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoFilmstripBar } from "./VideoFilmstripBar";
 import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
@@ -98,13 +98,7 @@ function activeAssetSummary(
     tier === "proxy_360p" ||
     tier === "proxy_1080p_local"
   ) {
-    const key =
-      tier === "proxy_360p"
-        ? "360p"
-        : tier === "proxy_540p"
-          ? "540p"
-          : "1080p_local";
-    const segs = manifest.tiers[key] ?? [];
+    const segs = manifestTierSegments(manifest, tier);
     const match =
       segs.find(
         (s) => s.start_sec <= targetVideoSec && targetVideoSec <= s.end_sec,
@@ -253,10 +247,6 @@ export function VideoMonitorPanel({
             const asset = entry
               ? activeAssetSummary(entry, model.targetVideoSec)
               : null;
-            const mediaSurface = resolveMonitorSlotMedia(
-              entry,
-              model.targetVideoSec,
-            );
 
             return (
               <div
@@ -264,7 +254,6 @@ export function VideoMonitorPanel({
                 className="video-monitor-slot"
                 data-slot-kind="camera"
                 data-tier={tier}
-                data-media-kind={mediaSurface.kind}
                 data-selected={isSelected ? "true" : undefined}
                 style={slotStyle(slot, model.framePlan)}
               >

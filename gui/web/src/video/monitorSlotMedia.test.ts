@@ -236,6 +236,63 @@ describe("resolveMonitorSlotMedia", () => {
         10,
       ),
     ).toMatchObject({ kind: "video", tier: "proxy_1080p_local" });
+
+    // Canonical backend tier keys ("proxy_360p", "proxy_540p", "proxy_1080p_local")
+    const canonicalManifest = videoManifest({
+      duration_sec: 60,
+      tiers: {
+        proxy_540p: [
+          {
+            index: 0,
+            start_sec: 0,
+            end_sec: 60,
+            sha256: "hc540",
+            byte_size: 1000,
+            asset_key: "proxies/fp-cam-a/proxy_540p/0000.mp4",
+          },
+        ],
+      },
+    });
+    expect(
+      resolveMonitorSlotMedia(makeEntry({ manifest: canonicalManifest }), 15),
+    ).toMatchObject({
+      kind: "video",
+      tier: "proxy_540p",
+      url: "/api/video/assets/fp-cam-a/proxies/fp-cam-a/proxy_540p/0000.mp4",
+    });
+
+    // Rejects negative captured still pts_ms and zero-length segment at end_sec
+    expect(
+      resolveMonitorSlotMedia(
+        makeEntry({
+          tierDecision: makeDecision("full_res_still", "paused_full_res_still"),
+          still: videoStill({ pts_ms: -1 }),
+        }),
+        0,
+      ),
+    ).toEqual({ kind: "none" });
+    expect(
+      resolveMonitorSlotMedia(
+        makeEntry({
+          manifest: videoManifest({
+            duration_sec: 60,
+            tiers: {
+              proxy_540p: [
+                {
+                  index: 0,
+                  start_sec: 60,
+                  end_sec: 60,
+                  sha256: "hz",
+                  byte_size: 0,
+                  asset_key: "proxies/fp-cam-a/proxy_540p/empty.mp4",
+                },
+              ],
+            },
+          }),
+        }),
+        60,
+      ),
+    ).toEqual({ kind: "none" });
   });
 
   it("returns none for slate, sprite_scrub, missing quickFp, or unsafe asset paths", () => {

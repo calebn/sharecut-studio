@@ -6,15 +6,24 @@
  */
 
 import type {
+  VideoManifestResponse,
   VideoManifestSegmentResponse,
   VideoManifestStillResponse,
+  VideoStillResponse,
 } from "../api";
-import type { CameraMonitorState } from "../hooks/useVideoMonitor";
+import type { VideoFrameSourceTier } from "./frameSourceTiers";
 import {
   type AVSyncAction,
   audioClockToVideoTargetSec,
   evaluateAVSyncError,
 } from "./lipSyncCalibration";
+
+export type MonitorSlotMediaInput = {
+  readonly quickFp: string | null;
+  readonly manifest: VideoManifestResponse | null;
+  readonly still: VideoStillResponse | null;
+  readonly tierDecision: { readonly tier: VideoFrameSourceTier };
+};
 
 export const DEFAULT_MONITOR_VIDEO_FPS = 30;
 
@@ -158,6 +167,23 @@ function tierManifestKey(
   return "1080p_local";
 }
 
+/**
+ * Reads segments for a proxy tier from a manifest, checking canonical backend
+ * keys (`proxy_360p`, `proxy_540p`, `proxy_1080p_local`) first and falling
+ * back to legacy shorthand keys (`360p`, `540p`, `1080p_local`).
+ */
+export function manifestTierSegments(
+  manifest: VideoManifestResponse | null | undefined,
+  tier: MonitorProxyTier,
+): readonly VideoManifestSegmentResponse[] {
+  if (!manifest) return [];
+  const canonical = manifest.tiers[tier];
+  if (canonical && canonical.length > 0) {
+    return canonical;
+  }
+  return manifest.tiers[tierManifestKey(tier)] ?? canonical ?? [];
+}
+
 function isProxyTier(tier: string): tier is MonitorProxyTier {
   return (
     tier === "proxy_360p" ||
@@ -205,7 +231,7 @@ function findMatchingSegment(
       if (
         Number.isFinite(seg.start_sec) &&
         Number.isFinite(seg.end_sec) &&
-        seg.end_sec >= seg.start_sec &&
+        seg.end_sec > seg.start_sec &&
         targetVideoSec >= seg.start_sec &&
         Math.abs(seg.end_sec - targetVideoSec) <= DURATION_END_EPSILON_SEC
       ) {
@@ -243,7 +269,7 @@ function pickManifestStill(
 }
 
 function resolveStillSurface(
-  entry: CameraMonitorState,
+  entry: MonitorSlotMediaInput,
   entryQuickFp: string | null,
   targetVideoSec: number,
 ): MonitorSlotMediaSurface {
@@ -253,7 +279,12 @@ function resolveStillSurface(
       entry.still.quick_fp || entryQuickFp,
       entry.still.asset_key,
     );
-    if (!assetKey || !url || !Number.isFinite(entry.still.pts_ms)) {
+    if (
+      !assetKey ||
+      !url ||
+      !Number.isFinite(entry.still.pts_ms) ||
+      entry.still.pts_ms < 0
+    ) {
       return { kind: "none" };
     }
     return {
@@ -288,7 +319,7 @@ function resolveStillSurface(
  * for a compositor slot from its tier decision, manifest, and target time.
  */
 export function resolveMonitorSlotMedia(
-  entry: CameraMonitorState | undefined,
+  entry: MonitorSlotMediaInput | undefined,
   targetVideoSec: number,
 ): MonitorSlotMediaSurface {
   if (!entry) {
@@ -312,7 +343,7 @@ export function resolveMonitorSlotMedia(
   if (isProxyTier(tier)) {
     const manifest = entry.manifest;
     if (manifest) {
-      const segments = manifest.tiers[tierManifestKey(tier)] ?? [];
+      const segments = manifestTierSegments(manifest, tier);
       const seg = findMatchingSegment(
         segments,
         targetVideoSec,

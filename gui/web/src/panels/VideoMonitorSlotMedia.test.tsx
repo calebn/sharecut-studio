@@ -227,4 +227,66 @@ describe("VideoMonitorSlotMedia", () => {
     pauseStub.mockRestore();
     playStub.mockRestore();
   });
+
+  it("scrubs paused manifest.stills against live playheadSec and clears failedUrl after subsequent load", () => {
+    useDawStore.setState({ playheadSec: 2, isPlaying: false });
+    const entry: CameraMonitorState = {
+      camera: videoCamera(),
+      quickFp: "fp-cam-a",
+      manifest: videoManifest({
+        stills: [
+          {
+            pts_ms: 2000,
+            sha256: "s1",
+            byte_size: 100,
+            asset_key: "stills/fp-cam-a/2000.jpg",
+          },
+          {
+            pts_ms: 18000,
+            sha256: "s2",
+            byte_size: 100,
+            asset_key: "stills/fp-cam-a/18000.jpg",
+          },
+        ],
+      }),
+      still: null,
+      tierDecision: {
+        tier: "full_res_still",
+        reason: "paused_full_res_still",
+        decodesOriginal4K: false,
+        localOnlyAllowed: false,
+      },
+    };
+
+    const { container } = render(
+      <VideoMonitorSlotMedia entry={entry} fit="contain" lipOffsetMs={0} />,
+    );
+    const img1 = container.querySelector("img") as HTMLImageElement;
+    expect(img1).toHaveAttribute(
+      "src",
+      "/api/video/assets/fp-cam-a/stills/fp-cam-a/2000.jpg",
+    );
+
+    // Failure at 2s clears once 18s still loads, allowing retry on revisit.
+    fireEvent.error(img1);
+    expect(container).toBeEmptyDOMElement();
+
+    act(() => {
+      useDawStore.setState({ playheadSec: 17.5 });
+    });
+    const img2 = container.querySelector("img") as HTMLImageElement;
+    expect(img2).toHaveAttribute(
+      "src",
+      "/api/video/assets/fp-cam-a/stills/fp-cam-a/18000.jpg",
+    );
+    fireEvent.load(img2);
+
+    act(() => {
+      useDawStore.setState({ playheadSec: 2.1 });
+    });
+    expect(container.querySelector("img")).toHaveAttribute(
+      "src",
+      "/api/video/assets/fp-cam-a/stills/fp-cam-a/2000.jpg",
+    );
+  });
 });
