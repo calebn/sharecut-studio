@@ -6,6 +6,7 @@ import {
 } from "../hooks/useVideoWorkspace";
 import { useModels } from "../models";
 import { useDaw } from "../state/useDaw";
+import { Button } from "../ui";
 import { Tab, TabList } from "../ui/Tabs";
 import { VideoExportPanel } from "./VideoExportPanel";
 import { VideoIngestPanel } from "./VideoIngestPanel";
@@ -23,10 +24,31 @@ export type VideoWorkspacePanelProps = {
   readonly renderPanel?: (tab: VideoWorkspaceTabId) => ReactNode;
 };
 
-function renderDefaultPanel(tab: VideoWorkspaceTabId): ReactNode {
+function renderDefaultPanel(
+  tab: VideoWorkspaceTabId,
+  onSelectTab: (tab: VideoWorkspaceTabId) => void,
+): ReactNode {
   switch (tab) {
     case "monitor":
-      return <VideoMonitor />;
+      return (
+        <VideoMonitor
+          emptyFallback={
+            <div className="video-workspace-empty">
+              <h4 className="video-workspace-empty-title">
+                No video cameras yet
+              </h4>
+              <p className="video-workspace-empty-copy">
+                Add or link a camera in Cameras to preview video here.
+              </p>
+              <div>
+                <Button onClick={() => onSelectTab("cameras")}>
+                  Open Cameras
+                </Button>
+              </div>
+            </div>
+          }
+        />
+      );
     case "cameras":
       return <VideoIngestPanel />;
     case "reframe":
@@ -46,7 +68,7 @@ function renderDefaultPanel(tab: VideoWorkspaceTabId): ReactNode {
 
 export function VideoWorkspacePanelView({
   model,
-  renderPanel = renderDefaultPanel,
+  renderPanel,
 }: {
   readonly model: VideoWorkspaceModel;
   readonly renderPanel?: (tab: VideoWorkspaceTabId) => ReactNode;
@@ -82,7 +104,9 @@ export function VideoWorkspacePanelView({
         aria-labelledby={activeTabId}
         className="video-workspace-tabpanel"
       >
-        {renderPanel(model.activeTab)}
+        {renderPanel
+          ? renderPanel(model.activeTab)
+          : renderDefaultPanel(model.activeTab, model.selectTab)}
       </div>
     </section>
   );
@@ -107,7 +131,7 @@ function VideoWorkspacePanelHost({
 
 /**
  * Host-only `PODCAST_VIDEO`-gated Studio Video Workspace shell (`VID-08`
- * Slice 3): lazily mounts only the active video tab panel and renders `null`
+ * Slice 3/4): lazily mounts only the active video tab panel and renders `null`
  * with zero network calls when video is disabled, for guests, or on Home.
  */
 export function VideoWorkspacePanel({
@@ -116,15 +140,20 @@ export function VideoWorkspacePanel({
 }: VideoWorkspacePanelProps) {
   const video = useModels().video;
   const guestMode = useDaw((s) => s.guestMode);
-  const project = useDaw((s) => s.project);
+  const hasProject = useDaw((s) => s.project !== null);
   const projectPath = useDaw((s) => s.projectPath);
-
-  return video &&
+  const cleanPath = projectPath.trim();
+  const hostActive =
+    video &&
     guestMode === null &&
-    project !== null &&
-    projectPath !== "" ? (
+    hasProject &&
+    cleanPath !== "" &&
+    !cleanPath.startsWith("share:") &&
+    !cleanPath.startsWith("record:");
+
+  return hostActive ? (
     <VideoWorkspacePanelHost
-      projectPath={projectPath}
+      projectPath={cleanPath}
       initialTab={initialTab}
       renderPanel={renderPanel}
     />

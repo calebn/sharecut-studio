@@ -1,4 +1,4 @@
-import { type CSSProperties, useCallback } from "react";
+import { type CSSProperties, type ReactNode, useCallback } from "react";
 import {
   type CameraMonitorState,
   MAX_MONITOR_LIP_OFFSET_MS,
@@ -115,15 +115,27 @@ function activeAssetSummary(
 
 export function VideoMonitorPanel({
   model,
+  emptyFallback,
 }: {
   readonly model: VideoMonitorModel;
+  readonly emptyFallback?: ReactNode;
 }) {
   if (!model.visible) {
-    return model.error ? (
-      <section className="video-monitor" aria-label={SECTION_LABEL}>
-        <InlineError message={model.error} />
-      </section>
-    ) : null;
+    if (model.error) {
+      return (
+        <section className="video-monitor" aria-label={SECTION_LABEL}>
+          <InlineError message={model.error} />
+        </section>
+      );
+    }
+    if (model.loading && emptyFallback) {
+      return (
+        <section className="video-monitor" aria-label={SECTION_LABEL}>
+          <p className="video-monitor-meta">Checking cameras…</p>
+        </section>
+      );
+    }
+    return emptyFallback ? <>{emptyFallback}</> : null;
   }
 
   const cameraMap = new Map<string, CameraMonitorState>(
@@ -346,7 +358,13 @@ export function VideoMonitorPanel({
   );
 }
 
-function VideoMonitorHost({ projectPath }: { readonly projectPath: string }) {
+function VideoMonitorHost({
+  projectPath,
+  emptyFallback,
+}: {
+  readonly projectPath: string;
+  readonly emptyFallback?: ReactNode;
+}) {
   const isPlaying = useDaw((s) => s.isPlaying);
   const readPlayheadSec = useCallback(
     () => useDawStore.getState().playheadSec,
@@ -358,14 +376,18 @@ function VideoMonitorHost({ projectPath }: { readonly projectPath: string }) {
     getPlayheadSec: readPlayheadSec,
     mode: isPlaying ? "playing" : "paused",
   });
-  return <VideoMonitorPanel model={model} />;
+  return <VideoMonitorPanel model={model} emptyFallback={emptyFallback} />;
 }
 
 /**
  * Host-only desktop video monitor: renders nothing when video is disabled,
  * for guests, on Home, or on audio-only episodes.
  */
-export function VideoMonitor() {
+export function VideoMonitor({
+  emptyFallback,
+}: {
+  readonly emptyFallback?: ReactNode;
+} = {}) {
   const video = useModels().video;
   const guestMode = useDaw((s) => s.guestMode);
   const project = useDaw((s) => s.project);
@@ -374,6 +396,6 @@ export function VideoMonitor() {
     guestMode === null &&
     project !== null &&
     projectPath !== "" ? (
-    <VideoMonitorHost projectPath={projectPath} />
+    <VideoMonitorHost projectPath={projectPath} emptyFallback={emptyFallback} />
   ) : null;
 }
