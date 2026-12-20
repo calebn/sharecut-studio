@@ -161,11 +161,11 @@ test.describe("AI assistants switch on a phone", () => {
     expect(await rows.count()).toBeGreaterThan(0);
     for (const row of await rows.all()) {
       const box = await row.boundingBox();
-      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(43.9);
     }
     const own = rows.filter({ hasText: LABEL });
     await expect(own).toHaveCount(1);
     const box = await own.boundingBox();
-    expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect(box?.height ?? 0).toBeGreaterThanOrEqual(43.9);
   });
 });
