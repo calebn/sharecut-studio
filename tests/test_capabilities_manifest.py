@@ -375,7 +375,7 @@ def _pin_errors(data: dict) -> list[str]:
     }
     pinned = {
         "gap": PINNED_GAP_TYPES,
-        "exempt": set(),
+        "exempt": {"SetAgentReview"},
         "manifest_rows_without_cli": PINNED_ROWS_WITHOUT_CLI,
         "manifest_rows_without_mcp": PINNED_ROWS_WITHOUT_MCP,
     }

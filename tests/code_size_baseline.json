@@ -42,7 +42,7 @@
     "services/collaboration/share_registry.py": 1073,
     "services/collaboration/tunnel.py": 850,
     "services/document/timeline.py": 836,
-    "services/document_sync/payloads.py": 1859,
+    "services/document_sync/payloads.py": 1851,
     "services/document_sync/registry.py": 969,
     "services/document_sync/service.py": 1364,
     "services/jobs/manager.py": 953,

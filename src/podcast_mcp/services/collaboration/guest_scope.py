@@ -10,7 +10,7 @@ from podcast_mcp.util.coded_error import CodedKeyError
 
 HELD_COMMAND_ROW = "command"
 HOST_ONLY_EVENT_TYPE = "ExternalMutate"
-_AGENT_EVENT_TYPES = frozenset({"ProposeCommand"})
+_MASKED_EVENT_TYPES = frozenset({"ProposeCommand", "SetAgentReview"})
 
 
 def hidden_from_guests(row: object) -> bool:
@@ -102,7 +102,7 @@ def unlink_hidden_in_event(event: Mapping[str, Any], known: frozenset[str] = fro
 
 def guest_event_type(command: Mapping[str, Any]) -> Any:
     command_type = command.get("type")
-    if command_type in _AGENT_EVENT_TYPES or (
+    if command_type in _MASKED_EVENT_TYPES or (
         command.get("role") == "agent" and command_type != "SystemMutation"
     ):
         return HOST_ONLY_EVENT_TYPE

@@ -110,6 +110,7 @@ DocumentCommandType = Literal[
     "CutRange",
     "RippleDeleteText",
     "RenameProject",
+    "SetAgentReview",
     "SetRecordSessionName",
     "AcceptSessionSuggestion",
     "SkipSessionSuggestion",

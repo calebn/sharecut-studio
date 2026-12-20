@@ -235,8 +235,9 @@ def _assemble_project_view_fields(
             history_groups=include_words,
         ),
     }
-
     is_host = audience == "host"
+    if is_host:
+        meta["agent_review"] = project.meta.agent_review
     raw_skip = list(project.editorial.deliver_skip)
     deliver_skip = raw_skip if is_host else [o for o in raw_skip if o in {"chapters", "feed"}]
     deliver_empty = dict(deliver_outputs_empty(ws, include_host_only=is_host))

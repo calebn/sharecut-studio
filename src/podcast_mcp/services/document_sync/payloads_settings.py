@@ -1,0 +1,24 @@
+"""Host-only project setting payloads: whether the host's assistants wait for review."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from podcast_mcp.models.agent_policy import AgentReview
+from podcast_mcp.services.document_sync.proposal_payloads import DocumentCommandEnvelope
+
+
+class SetAgentReviewPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: AgentReview = Field(
+        description="required: the host's assistants wait for the host to approve their edits "
+        "(the default). off: the host lets assistants apply edits directly."
+    )
+
+
+class SetAgentReviewCommand(DocumentCommandEnvelope):
+    type: Literal["SetAgentReview"] = "SetAgentReview"
+    payload: SetAgentReviewPayload

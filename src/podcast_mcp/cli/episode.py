@@ -6,6 +6,7 @@ from pathlib import Path
 import typer
 
 from podcast_mcp.cli.cut_speech import cli_actor
+from podcast_mcp.models.agent_policy import AgentReview
 from podcast_mcp.project.upgrade import upgrade_workspace
 from podcast_mcp.services.app import ProjectWorkspace, resolve_workspace_dir
 from podcast_mcp.services.document import EpisodeService, TranscriptService
@@ -138,6 +139,25 @@ def set_join_fade_limit(
         client_id=cli_actor(),
     )
     typer.echo(json.dumps(dict(out)))
+
+
+@episode_app.command("set-agent-review")
+def set_agent_review(
+    project: Path = typer.Option(..., "--project", help="episode.sharecut"),
+    mode: AgentReview = typer.Option(
+        ...,
+        "--mode",
+        help="required: your assistants' edits wait for you in the Review Queue (default). "
+        "off: your assistants apply edits directly; you can still undo them in History",
+    ),
+) -> None:
+    """Choose whether the assistants you connect wait for your review. Host only."""
+    out = submit_host_command_result(
+        project, "SetAgentReview", {"mode": mode}, client_id=cli_actor()
+    )
+    typer.echo(
+        json.dumps({"agent_review": out["agent_review"], "previous": out.get("previous", mode)})
+    )
 
 
 @episode_app.command("upgrade")

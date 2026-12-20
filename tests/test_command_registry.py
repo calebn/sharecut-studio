@@ -364,6 +364,12 @@ SNAPSHOT: dict[str, tuple[str, str, str, str]] = {
     "CutRange": ("CutRangePayload", "edits.cut_range", "editor", "hold"),
     "RippleDeleteText": ("RippleDeleteTextPayload", "edits.ripple_delete_text", "editor", "hold"),
     "RenameProject": ("RenameProjectPayload", "episode.rename_project", "editor", "hold"),
+    "SetAgentReview": (
+        "SetAgentReviewPayload",
+        "settings.set_agent_review",
+        "host",
+        "refuse",
+    ),
     "SetRecordSessionName": (
         "SetRecordSessionNamePayload",
         "episode.set_record_session_name",
@@ -423,7 +429,7 @@ def _agent_label(rule: AgentRule) -> str:
 
 def test_snapshot_covers_every_command_type() -> None:
     assert set(SNAPSHOT) == set(get_args(DocumentCommandType))
-    assert len(SNAPSHOT) == 115
+    assert len(SNAPSHOT) == 116
 
 
 @pytest.mark.parametrize("command_type", sorted(SNAPSHOT))

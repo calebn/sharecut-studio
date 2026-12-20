@@ -19,7 +19,8 @@ FRESH = """{
   "pending_edits": 0,
   "chapters": 0,
   "applied_edits": 0,
-  "reconciliation_stale": false
+  "reconciliation_stale": false,
+  "agent_review": "required"
 }"""
 
 STALE = """{
@@ -33,6 +34,7 @@ STALE = """{
   "chapters": 0,
   "applied_edits": 0,
   "reconciliation_stale": false,
+  "agent_review": "required",
   "stale_audio_streams": {
     "files": [
       {
