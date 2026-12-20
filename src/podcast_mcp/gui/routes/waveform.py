@@ -44,6 +44,14 @@ IMMUTABLE = "private, max-age=31536000, immutable"
 OCTET_STREAM_RESPONSES: dict[int | str, dict[str, Any]] = {
     200: {"description": "Raw bins", "content": {"application/octet-stream": {}}}
 }
+PEAKS_RESPONSES: dict[int | str, dict[str, Any]] = {
+    400: {"description": "The request was refused"},
+    403: {"description": "The link does not allow playback"},
+    404: {"description": "Unknown or expired link, or a version this link does not play"},
+    429: {"description": "Rate limit or audio concurrency cap reached"},
+    500: {"description": "Internal error"},
+    503: {"description": "The project is busy"},
+}
 
 T = TypeVar("T")
 

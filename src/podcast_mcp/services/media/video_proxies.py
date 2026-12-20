@@ -87,6 +87,9 @@ _STILL_RE = re.compile(r"still_(\d{10})\.jpg")
 _BUCKET_BY_RELPATH: Mapping[tuple[str, ...], CacheBucket] = MappingProxyType(
     {rel: bucket for bucket, rel in CACHE_BUCKET_RELPATHS.items()}
 )
+_GUEST_REVIEW_PICTURE_BUCKETS: frozenset[CacheBucket] = frozenset(
+    {"proxies_360p", "proxies_540p", "stills"}
+)
 _ASSET_MIME_TYPES: Mapping[str, str] = MappingProxyType(
     {
         ".mp4": "video/mp4",
@@ -756,3 +759,18 @@ class VideoProxyService:
             asset_key=key,
             size_bytes=info.st_size,
         )
+
+    def resolve_guest_review_picture_asset(self, quick_fp: str, asset_key: str) -> CachedVideoAsset:
+        """Resolve a guest-safe (360p/540p proxy or still) asset inside ``{quick_fp}`` cache."""
+        fp = validate_quick_fp(quick_fp)
+        key = validate_relative_asset_key(asset_key)
+        parts = tuple(key.split("/"))
+        bucket = _BUCKET_BY_RELPATH.get(parts[:-1])
+        if bucket is None:
+            raise _invalid(f"asset_key must target a derived video bucket: {key!r}")
+        if bucket not in _GUEST_REVIEW_PICTURE_BUCKETS:
+            raise CodedValueError(
+                f"asset_key is not available for guest review picture: {key!r}",
+                code="forbidden",
+            )
+        return self.resolve_cached_video_asset(fp, key)

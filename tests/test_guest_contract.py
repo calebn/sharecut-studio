@@ -19,6 +19,7 @@ from podcast_mcp.gui.routes import (
     record_share,
     record_upload_direct,
     remote_mcp,
+    review_picture,
     review_share,
 )
 from podcast_mcp.gui.routes.guest_ws_common import GUEST_MALFORMED_LIMIT
@@ -184,6 +185,7 @@ def _build_world(tmp_path: Path, sample_wav: Path, folder: str) -> World:
 @pytest.fixture(autouse=True)
 def _remote_mcp_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PODCAST_GUEST_RENDER", "1")
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
 
 
 @pytest.fixture
@@ -261,6 +263,9 @@ PROBES: dict[tuple[str, str], Probe] = {
     ),
     ("GET", "/api/review/{token}/features"): Probe(_review("share_features_manifest")),
     ("GET", "/api/review/{token}/audio"): Probe(_review("share_audio_path")),
+    ("GET", "/api/review/{token}/picture/{quick_fp}/{asset_path:path}"): Probe(
+        Site(review_picture, "resolve_review_picture_target")
+    ),
     ("GET", "/api/review/{token}/peaks"): Probe(_review("review_peaks_target"), no_store=True),
     ("GET", "/api/review/{token}/daw/project"): Probe(_review("share_daw_project_view")),
     ("GET", "/api/review/{token}/feed"): Probe(_review("FeedService")),

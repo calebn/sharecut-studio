@@ -98,6 +98,7 @@ using MCP; REST `/comments*` is the HTTP twin for clients that do not use docume
 | `POST` | `…/feed/edit` | `Editor` | Change one plain show value (not the hosting address, not choosing the show, not artwork named by a file path) |
 | `POST` | `…/feed/write` | `Editor` | Write the episode's podcast feed file; returns the listing view |
 | `GET` | `…/peaks` | `play` | Frozen review mix overview peaks: 512 values 0..1, [] when unavailable |
+| `GET` | `…/picture/{quick_fp}/{asset_path}` | `view (non-Listen)` | Guest-safe 360p/540p proxy or full-res still stream with Range support (requires PODCAST_VIDEO=1) |
 | `GET` | `…/project` | `token` | Review-share project JSON: capabilities, guest mode, review version |
 | `GET` | `…rec/bootstrap` | `kind=record` | Record lobby bootstrap JSON (no review mix; includes STUN/TURN ICE config on live rooms) |
 | `GET` | `…rec/features` | `kind=record` | Extension / feature manifest |

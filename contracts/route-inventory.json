@@ -1206,6 +1206,18 @@
     },
     {
       "gate": "guest",
+      "handler": "podcast_mcp.gui.routes.review_share:get_review_picture",
+      "method": "GET",
+      "path": "/api/review/{token}/picture/{quick_fp}/{asset_path:path}"
+    },
+    {
+      "gate": "guest",
+      "handler": "podcast_mcp.gui.routes.review_share:get_review_picture",
+      "method": "HEAD",
+      "path": "/api/review/{token}/picture/{quick_fp}/{asset_path:path}"
+    },
+    {
+      "gate": "guest",
       "handler": "podcast_mcp.gui.routes.review_share:get_review_project",
       "method": "GET",
       "path": "/api/review/{token}/project"
