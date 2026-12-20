@@ -28,6 +28,13 @@ from podcast_mcp.services.media._video_render_captions import (
     sync_social_sidecar,
     write_shifted_ass_text,
 )
+from podcast_mcp.services.media._video_render_overlays import (
+    ResolvedRenderOverlay,
+    chunk_overlay_cache_key,
+    chunk_overlay_inputs,
+    overlays_for_slices,
+    resolve_project_render_overlays,
+)
 from podcast_mcp.services.media._video_render_sources import (
     ResolvedSlice,
     chunk_sync_cache_key,
@@ -159,6 +166,7 @@ class _RenderTarget:
     fps: _vp.FrameRate
     probe: VideoEncoderProbe
     allow_hevc: bool
+    overlays: tuple[ResolvedRenderOverlay, ...] = ()
 
 
 def _run_ffmpeg_to_path(
@@ -287,6 +295,8 @@ class VideoRenderService:
         sources: Mapping[str, Path],
         opts: VideoRenderOptions,
         probe: VideoEncoderProbe,
+        *,
+        overlays: Sequence[ResolvedRenderOverlay] = (),
     ) -> Mapping[str, str]:
         ws_root = ws.path.parent.expanduser().resolve()
         cache_rel = validate_cache_dir_rel(opts.cache_dir_rel)
@@ -302,6 +312,7 @@ class VideoRenderService:
             spec = initial.chunks[entry.index]
             slices = resolve_chunk_shot_slices(ws.project, sources, timeline, spec, entry)
             key = chunk_sync_cache_key(entry.chunk_hash, slices)
+            key = chunk_overlay_cache_key(key, overlays_for_slices(overlays, slices))
             rel = f"{cache_rel}/{key}.mp4"
             dest = _resolve_contained_path(ws_root, rel, label="chunk_path")
             if _published_size(dest) > 0:
@@ -325,6 +336,7 @@ class VideoRenderService:
                 source_start_sec=sl.source_start_sec,
                 source_mode=sl.source_mode,
                 subtitles_ass_path=ass_path,
+                overlays=chunk_overlay_inputs(target.overlays, sl.chunk),
                 allow_hevc_hardware=target.allow_hevc,
                 hevc_legal_cleared=target.allow_hevc,
                 ffmpeg_bin=self._bin(),
@@ -400,12 +412,14 @@ class VideoRenderService:
         plan: ProjectChunkExportPlanResult,
         sources: Mapping[str, Path],
         opts: VideoRenderOptions,
+        *,
+        overlays: tuple[ResolvedRenderOverlay, ...] = (),
     ) -> tuple[list[Path], int, int]:
         ws_root = ws.path.parent.expanduser().resolve()
         probe = self._probe()
         preset = _resolve_preset(opts.preset_id)
         avail = self._availability(preset, probe, allow_hevc=opts.allow_hevc_hardware, fps=plan.fps)
-        target = _RenderTarget(preset, avail, plan.fps, probe, opts.allow_hevc_hardware)
+        target = _RenderTarget(preset, avail, plan.fps, probe, opts.allow_hevc_hardware, overlays)
         cache_rel = validate_cache_dir_rel(opts.cache_dir_rel)
         timeline = SessionTimeline(ws.project)
         chunk_paths: list[Path] = []
@@ -415,6 +429,7 @@ class VideoRenderService:
             spec = plan.chunks[entry.index]
             slices = resolve_chunk_shot_slices(ws.project, sources, timeline, spec, entry)
             key = chunk_sync_cache_key(entry.chunk_hash, slices)
+            key = chunk_overlay_cache_key(key, overlays_for_slices(overlays, slices))
             cpath = _resolve_contained_path(ws_root, f"{cache_rel}/{key}.mp4", label="chunk_path")
             if _published_size(cpath) > 0:
                 cache_hits += 1
@@ -504,8 +519,11 @@ class VideoRenderService:
             ws, ws_root, opts.master_audio_path, require_master_audio=opts.require_master_audio
         )
         sources = resolve_camera_sources(ws, ws_root)
+        fps = _program_fps(ws.project, preset)
+        avail = self._availability(preset, probe, allow_hevc=opts.allow_hevc_hardware, fps=fps)
+        overlays = resolve_project_render_overlays(ws, ws_root, preset=preset, availability=avail)
         cache_rel = validate_cache_dir_rel(opts.cache_dir_rel)
-        cached_map = self._cached_chunk_map(ws, sources, opts, probe)
+        cached_map = self._cached_chunk_map(ws, sources, opts, probe, overlays=overlays)
         plan = plan_project_video_export(
             ws,
             preset_id=preset.id,
@@ -513,9 +531,8 @@ class VideoRenderService:
             cached_chunk_hashes=cached_map,
             allow_hevc_hardware=opts.allow_hevc_hardware,
         )
-        avail = self._availability(preset, probe, allow_hevc=opts.allow_hevc_hardware, fps=plan.fps)
         chunk_paths, cache_hits, chunks_rendered = self._render_missing_chunks(
-            ws, plan, sources, opts
+            ws, plan, sources, opts, overlays=overlays
         )
         cache_dir = (ws_root / cache_rel).resolve()
         size, mux_digest, muxed = self._mux_chunks_to_dest(
@@ -624,12 +641,19 @@ class VideoRenderService:
         probe = self._probe()
         avail = self._availability(preset, probe, allow_hevc=opts.allow_hevc_hardware, fps=fps)
         sources = resolve_camera_sources(ws, ws_root)
+        overlays = resolve_project_render_overlays(
+            ws,
+            ws_root,
+            preset=preset,
+            availability=avail,
+            window=(clip_plan.start_sec, clip_plan.end_sec),
+        )
         timeline = SessionTimeline(ws.project)
         slices = resolve_social_shot_slices(ws.project, sources, timeline, clip_plan, fps)
         master_audio = resolve_master_audio(
             ws, ws_root, None, require_master_audio=opts.require_master_audio
         )
-        target = _RenderTarget(preset, avail, fps, probe, opts.allow_hevc_hardware)
+        target = _RenderTarget(preset, avail, fps, probe, opts.allow_hevc_hardware, overlays)
         size, final_digest, muxed = self._render_clip_with_optional_captions(
             ws,
             slices,
