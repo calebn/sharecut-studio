@@ -94,7 +94,23 @@
   border-color: var(--color-border-strong);
 }
 
+.video-monitor-media {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  background: var(--color-bg-canvas);
+}
+
+.video-monitor-media[data-fit="contain"] {
+  object-fit: contain;
+}
+
 .video-monitor-slot-top {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -109,6 +125,8 @@
 }
 
 .video-monitor-slot-meta {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

@@ -1,4 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -195,5 +201,40 @@ describe("VideoMonitor", () => {
     renderMonitor(true);
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Cameras temporarily unavailable");
+  });
+
+  it("renders live <video> in playing mode, falls back cleanly on media error, and passes axe", async () => {
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(
+      () => undefined,
+    );
+    setHostProject();
+    useDawStore.setState({ playheadSec: 8, isPlaying: true });
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [videoCamera({ camera_id: "cam-a", label: "Host" })],
+    });
+    vi.mocked(fetchVideoManifest).mockResolvedValue(
+      videoManifest({ quick_fp: "fp-cam-a" }),
+    );
+
+    const { container } = renderMonitor(true);
+    const viewport = await screen.findByRole("region", {
+      name: "Compositor viewport",
+    });
+    const video = viewport.querySelector("video");
+    expect(video).not.toBeNull();
+    expect(video).toHaveAttribute(
+      "src",
+      "/api/video/assets/fp-cam-a/proxies/fp-cam-a/540p/0000.mp4",
+    );
+
+    await expectNoA11yViolations(container);
+
+    // Media failure hides broken video surface while preserving slot controls & metadata.
+    fireEvent.error(video as HTMLVideoElement);
+    expect(viewport.querySelector("video")).toBeNull();
+    expect(within(viewport).getByText("Host")).toBeInTheDocument();
+    vi.restoreAllMocks();
   });
 });

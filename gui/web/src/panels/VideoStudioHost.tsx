@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useViewportClass } from "../hooks/useViewportClass";
 import { Sheet } from "../system/Sheet";
 import { Button, SegmentedControl, ToggleButton } from "../ui";
@@ -14,7 +14,6 @@ function VideoStudioHostContent() {
   const [compactView, setCompactView] = useState<"phone" | "workspace">(
     "phone",
   );
-  const triggerRef = useRef<HTMLButtonElement>(null);
 
   const handleClose = () => {
     setOpen(false);
@@ -23,7 +22,6 @@ function VideoStudioHostContent() {
   return (
     <aside className="video-studio-host" aria-label={VIDEO_STUDIO_LABEL}>
       <Button
-        ref={triggerRef}
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
