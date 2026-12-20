@@ -196,6 +196,10 @@ def test_real_ffmpeg_chunk_render_cache_reuse_and_social_clip(tmp_path: Path) ->
 
     ws_dir = tmp_path / "ep_live"
     ws = _setup_video_ws(ws_dir, duration_sec=0.5, with_video_file=False, with_master_audio=False)
+    assert ws.project.sources[1].video is not None
+    ws.project.sources[1].video.width = 320
+    ws.project.sources[1].video.height = 240
+    save_project(ws.project, ws.path)
     raw_cam = ws_dir / "raw" / "cam_a.mp4"
     master_wav = ws_dir / "export" / "mastered.wav"
     master_wav.parent.mkdir(parents=True, exist_ok=True)
@@ -290,6 +294,9 @@ def test_real_ffmpeg_chunk_render_cache_reuse_and_social_clip(tmp_path: Path) ->
         TranscriptWord(text="Inside", start=0.7, end=1.2),
         TranscriptWord(text="Late", start=1.7, end=1.9),
     ]
+    assert ws_mid.project.sources[1].video is not None
+    ws_mid.project.sources[1].video.width = 320
+    ws_mid.project.sources[1].video.height = 240
     save_project(ws_mid.project, ws_mid.path)
     mid_cam = ws_mid_dir / "raw" / "cam_a.mp4"
     mid_wav = ws_mid_dir / "export" / "mastered.wav"
@@ -1373,6 +1380,9 @@ def test_real_ffmpeg_two_camera_multicam_episode_and_social_clip(tmp_path: Path)
         timeout=60,
     )
 
+    assert ws.project.sources[1].video is not None
+    ws.project.sources[1].video.width = 320
+    ws.project.sources[1].video.height = 240
     ws.project.sources.append(
         SourceRecording(
             id="src_cam_b",
@@ -3739,3 +3749,271 @@ def test_real_ffmpeg_composite_co_camera_framing_shift_pixels(tmp_path: Path) ->
     # Left crop (cx=0.2) samples pure green half of cam_b; right crop (cx=0.8) samples yellow half.
     assert left_b[0] < 60 and left_b[1] > 180 and left_b[2] < 60, left_b
     assert right_b[0] > 180 and right_b[1] > 180 and right_b[2] < 60, right_b
+
+
+def test_single_camera_shot_framing_cover_crop_coalescing_and_cache_key(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import hashlib
+
+    monkeypatch.setattr(ve, "probe_video_encoder_tier", lambda *_a: _HW_PROBE)
+
+    ws_dir = tmp_path / "ep_single_reframe"
+    ws = _setup_video_ws(ws_dir, duration_sec=2.0, with_video_file=True, with_master_audio=True)
+    ws.project.timeline.program.shots = [Shot(id="s1", start=0.0, end=2.0, cam="cam_a")]
+    save_project(ws.project, ws.path)
+
+    srcs = vsrc.resolve_camera_sources(ws, ws_dir)
+    tl = SessionTimeline(ws.project)
+    plan_16x9 = ve.plan_project_video_export(ws, preset_id="youtube_1080p", probe=_HW_PROBE)
+    sl_16x9 = vsrc.resolve_chunk_shot_slices(
+        ws.project, srcs, tl, plan_16x9.chunks[0], plan_16x9.render_plan.entries[0]
+    )
+    assert len(sl_16x9) == 1 and sl_16x9[0].crop is None
+    # Exact legacy single-camera hash invariance when sl.crop is None:
+    legacy_hash = hashlib.sha256(
+        f"{plan_16x9.render_plan.entries[0].chunk_hash}\0play:src_cam_a:0.000000@0.000000-2.000000".encode()
+    ).hexdigest()
+    assert (
+        vsrc.chunk_sync_cache_key(plan_16x9.render_plan.entries[0].chunk_hash, sl_16x9)
+        == legacy_hash
+    )
+
+    # 16:9 -> 9:16 social vertical computes cover crop even without FrameBox overrides (no stretch).
+    clip_plan = ve.plan_project_social_clip(
+        ws, clip_id="clip_v", start_sec=0.0, end_sec=2.0, preset_id="social_vertical"
+    )
+    sl_vert = vsrc.resolve_social_shot_slices(
+        ws.project, srcs, tl, clip_plan, _vp.FrameRate(30, 1), canvas=(1080, 1920, "9:16")
+    )
+    assert sl_vert[0].crop == vsrc.PixelCrop(656, 0, 608, 1080)
+
+    # Mid-chunk Shot.framing change prevents coalescing and invalidates cache key.
+    ws.project.timeline.cameras[0].framing_default = FrameBox(
+        aspect="16:9", cx=0.9, cy=0.5, zoom=1.5
+    )
+    ws.project.timeline.program.shots = [
+        Shot(
+            id="s_left",
+            start=0.0,
+            end=1.0,
+            cam="cam_a",
+            framing={"9:16": FrameBox(aspect="9:16", cx=0.1, cy=0.5, zoom=1.0)},
+        ),
+        Shot(
+            id="s_right",
+            start=1.0,
+            end=2.0,
+            cam="cam_a",
+            framing={"9:16": FrameBox(aspect="9:16", cx=0.8, cy=0.5, zoom=1.0)},
+        ),
+    ]
+    save_project(ws.project, ws.path)
+    tl_split = SessionTimeline(ws.project)
+    sl_split = vsrc.resolve_social_shot_slices(
+        ws.project, srcs, tl_split, clip_plan, _vp.FrameRate(30, 1), canvas=(1080, 1920, "9:16")
+    )
+    assert len(sl_split) == 2
+    assert sl_split[0].crop is not None and sl_split[0].crop.x == 0
+    assert sl_split[1].crop is not None and sl_split[1].crop.x > sl_split[0].crop.x
+    assert vsrc.chunk_sync_cache_key("h" * 64, sl_split) != vsrc.chunk_sync_cache_key(
+        "h" * 64, [replace(sl_split[0], crop=None), replace(sl_split[1], crop=None)]
+    )
+
+    # 4:5 portrait fallback maps Shot.framing["9:16"]; uncovered gaps use camera framing_default.
+    ws.project.timeline.program.shots = [
+        Shot(
+            id="s_mid",
+            start=0.0,
+            end=1.0,
+            cam="cam_a",
+            framing={"9:16": FrameBox(aspect="9:16", cx=0.1, cy=0.5, zoom=1.0)},
+        )
+    ]
+    save_project(ws.project, ws.path)
+    sl_port = vsrc.resolve_social_shot_slices(
+        ws.project,
+        srcs,
+        SessionTimeline(ws.project),
+        clip_plan,
+        _vp.FrameRate(30, 1),
+        canvas=(1080, 1350, "4:5"),
+    )
+    assert len(sl_port) == 2
+    assert sl_port[0].crop is not None and sl_port[0].crop.x == 0
+    # Uncovered gap [1.0, 2.0] falls back to cam_a.framing_default (cx=0.9, zoom=1.5)
+    assert sl_port[1].crop is not None and sl_port[1].crop.x > 0 and sl_port[1].crop.height == 720
+
+    # Rotated 90deg source (effective 1080x1920): slate -> None, 9:16 -> None, 16:9 -> vertical crop.
+    assert ws.project.sources[1].video is not None
+    ws.project.sources[1].video.rotation = 90
+    ws.project.timeline.cameras[0].framing_default = None
+    ws.project.timeline.program.shots = [Shot(id="s_rot", start=0.0, end=2.0, cam="cam_a")]
+    save_project(ws.project, ws.path)
+    sl_rot_v = vsrc.resolve_social_shot_slices(
+        ws.project,
+        srcs,
+        SessionTimeline(ws.project),
+        clip_plan,
+        _vp.FrameRate(30, 1),
+        canvas=(1080, 1920, "9:16"),
+    )
+    assert sl_rot_v[0].crop is None
+    sl_rot_h = vsrc.resolve_social_shot_slices(
+        ws.project,
+        srcs,
+        SessionTimeline(ws.project),
+        clip_plan,
+        _vp.FrameRate(30, 1),
+        canvas=(1920, 1080, "16:9"),
+    )
+    assert sl_rot_h[0].crop == vsrc.PixelCrop(0, 656, 1080, 608)
+    assert (
+        vsrc._single_slice_crop(ws.project, "cam_a", "missing", (0.0, 1.0), (1080, 1920, "9:16"))
+        is None
+    )
+
+    # Render invocation forwards crop= into single-cam FFmpeg argv.
+    ws.project.sources[1].video.rotation = 0
+    ws.project.timeline.cameras[0].framing_default = FrameBox(
+        aspect="16:9", cx=0.2, cy=0.5, zoom=1.5
+    )
+    save_project(ws.project, ws.path)
+    calls: list[list[str]] = []
+    svc.render_project_social_clip(
+        ws,
+        clip_id="vert_crop_argv",
+        start_sec=0.0,
+        end_sec=2.0,
+        options=svc.SocialClipRenderOptions(preset_id="social_vertical", write_sidecar=False),
+        probe=_HW_PROBE,
+        runner=_fake_runner(calls),
+        ffmpeg_bin="ffmpeg",
+    )
+    fc = next(c[c.index("-filter_complex") + 1] for c in calls if "-filter_complex" in c)
+    assert "crop=404:720:182:180,scale=1080:1920:" in fc
+
+
+def test_real_ffmpeg_single_camera_vertical_reframe_shift_pixels(tmp_path: Path) -> None:
+    try:
+        eng = FFmpegEngine()
+    except FFmpegPairResolutionError:
+        pytest.skip("FFmpeg binary unavailable in this environment")
+    live_probe = probe_video_encoder_tier(eng)
+    if live_probe.tier == "none":
+        pytest.skip("No compatible H.264 encoder available in this environment")
+
+    ws_dir = tmp_path / "ep_live_single_vert"
+    ws = _setup_video_ws(ws_dir, duration_sec=1.0, with_video_file=False, with_master_audio=False)
+    cam_a = ws_dir / "raw" / "cam_a.mp4"
+    master_wav = ws_dir / "export" / "mastered.wav"
+    master_wav.parent.mkdir(parents=True, exist_ok=True)
+    enc = live_probe.encoder or "libopenh264"
+
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=black:s=320x180:r=30:d=1.0",
+            "-vf",
+            "geq=r='if(lt(X,W/2),0,255)':g='255':b='0'",
+            "-c:v",
+            enc,
+            "-pix_fmt",
+            "yuv420p",
+            str(cam_a),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    subprocess.run(
+        [
+            eng.ffmpeg,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=48000:duration=1.1",
+            "-ar",
+            "48000",
+            "-ac",
+            "1",
+            str(master_wav),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    ws.project.sources[1] = SourceRecording(
+        id="src_cam_a",
+        label="Cam A",
+        path="raw/cam_a.mp4",
+        duration_sec=1.0,
+        channels=2,
+        sample_rate=48_000,
+        video=VideoStreamInfo(
+            codec="h264", width=320, height=180, fps_num=30, fps_den=1, duration_sec=1.0
+        ),
+    )
+    ws.project.timeline.program.shots = [Shot(id="s_v", start=0.0, end=1.0, cam="cam_a")]
+
+    def _render_center_pixel(clip_id: str, cx: float) -> tuple[int, int, int]:
+        ws.project.timeline.cameras[0].framing_default = FrameBox(
+            aspect="16:9", cx=cx, cy=0.5, zoom=1.5
+        )
+        save_project(ws.project, ws.path)
+        res = svc.render_project_social_clip(
+            ws,
+            clip_id=clip_id,
+            start_sec=0.0,
+            end_sec=1.0,
+            options=svc.SocialClipRenderOptions(preset_id="social_vertical", write_sidecar=False),
+            ffmpeg_bin=eng.ffmpeg,
+        )
+        clip_path = ws_dir / res.video_relpath
+        dims_out = subprocess.check_output(
+            [
+                eng.ffprobe,
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=width,height",
+                "-of",
+                "csv=p=0:s=x",
+                str(clip_path),
+            ],
+            text=True,
+            timeout=15,
+        ).strip()
+        assert dims_out == "1080x1920"
+        raw_rgb = subprocess.check_output(
+            [
+                eng.ffmpeg,
+                "-v",
+                "error",
+                "-i",
+                str(clip_path),
+                "-vframes",
+                "1",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgb24",
+                "pipe:1",
+            ],
+            timeout=30,
+        )
+        p = ((1920 // 2) * 1080 + (1080 // 2)) * 3
+        return raw_rgb[p], raw_rgb[p + 1], raw_rgb[p + 2]
+
+    px_left = _render_center_pixel("clip_left", 0.2)
+    px_right = _render_center_pixel("clip_right", 0.8)
+    assert px_left[0] < 60 and px_left[1] > 180 and px_left[2] < 60, px_left
+    assert px_right[0] > 180 and px_right[1] > 180 and px_right[2] < 60, px_right

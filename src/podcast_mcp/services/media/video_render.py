@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import stat
 import tempfile
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
@@ -15,40 +14,36 @@ from podcast_mcp.engines import video_export_orchestrator as _veo
 from podcast_mcp.engines import video_export_presets as _vp
 from podcast_mcp.engines import video_overlays as _vo
 from podcast_mcp.engines.ffmpeg import FFmpegEngine
-from podcast_mcp.engines.ffmpeg.video_args import (
-    ChunkRenderOptions,
-    build_chunk_render_args,
-    build_concat_video_args,
-    build_mux_master_args,
-    ffmpeg_args_digest,
-)
-from podcast_mcp.engines.ffmpeg.video_composite_args import (
-    CompositeTileInput,
-    build_composite_chunk_render_args,
-)
 from podcast_mcp.engines.session_timeline import SessionTimeline
 from podcast_mcp.engines.video_encoder_tier import VideoEncoderProbe, probe_video_encoder_tier
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.media._video_render_captions import (
-    ResolvedLowerThird,
     chunk_lower_third_cache_key,
     lower_thirds_for_slices,
     render_clip_ass_text,
     resolve_project_lower_thirds,
     sync_social_sidecar,
-    write_chunk_ass_text,
+)
+from podcast_mcp.services.media._video_render_chunks import (
+    RenderTarget,
+    Runner,
+    _default_runner,
+    _published_size,
+    mux_chunks_to_dest,
+    render_slices_to_dest,
+    validate_brand_template,
+)
+from podcast_mcp.services.media._video_render_chunks import (
+    _run_ffmpeg_to_path as _run_ffmpeg_to_path,
 )
 from podcast_mcp.services.media._video_render_overlays import (
-    ResolvedRenderOverlay,
     chunk_overlay_cache_key,
-    chunk_overlay_inputs,
     overlays_for_slices,
     resolve_project_render_overlays,
 )
 from podcast_mcp.services.media._video_render_sources import (
     ResolvedSlice,
     chunk_sync_cache_key,
-    concat_line,
     resolve_camera_sources,
     resolve_chunk_shot_slices,
     resolve_master_audio,
@@ -67,15 +62,9 @@ from podcast_mcp.services.media.video_export import (
     plan_project_social_clip,
     plan_project_video_export,
 )
-from podcast_mcp.util import process
-from podcast_mcp.util.atomic_file import publish_completed_file
-from podcast_mcp.util.atomic_json import copy_file_atomic, write_json_atomic
+from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
-
-Runner = Callable[[Sequence[str]], None]
-
-_RUN_TIMEOUT_SEC = 900.0
 
 
 def _err(message: str, code: str = "invalid_arguments") -> CodedValueError:
@@ -149,92 +138,6 @@ class SocialClipRenderResult(_DictResult):
     bytes_written: int
     duration_sec: float
     master_audio_muxed: bool
-
-
-def _default_runner(argv: Sequence[str]) -> None:
-    process.run(argv, check=True, capture_output=True, timeout=_RUN_TIMEOUT_SEC)
-
-
-def _published_size(path: Path) -> int:
-    try:
-        info = path.lstat()
-    except OSError:
-        return 0
-    return info.st_size if stat.S_ISREG(info.st_mode) else 0
-
-
-def _failure_code(exc: Exception) -> str:
-    if isinstance(exc, process.CalledProcessError):
-        return f"ffmpeg_exit_{exc.returncode}"
-    if isinstance(exc, process.TimeoutExpired):
-        return "ffmpeg_timeout"
-    return "ffmpeg_unavailable"
-
-
-@dataclass(frozen=True)
-class _RenderTarget:
-    preset: _vp.VideoExportPreset
-    avail: _vp.PresetAvailability
-    fps: _vp.FrameRate
-    probe: VideoEncoderProbe
-    allow_hevc: bool
-    overlays: tuple[ResolvedRenderOverlay, ...] = ()
-    lower_thirds: tuple[ResolvedLowerThird, ...] = ()
-    brand_template: _vo.BrandTemplate | None = None
-
-    def chunk_ass_cb(
-        self, dest_dir: Path, base_ass: str | None = None
-    ) -> Callable[[_vp.ExportChunk], Path | None] | None:
-        if base_ass is None and not self.lower_thirds:
-            return None
-        geom = (self.avail.effective_width, self.avail.effective_height, self.preset.aspect)
-        return lambda ch: write_chunk_ass_text(
-            base_ass, self.lower_thirds, self.brand_template, ch, dest_dir=dest_dir, geometry=geom
-        )
-
-
-def _validate_brand_template(tpl: _vo.BrandTemplate | None) -> _vo.BrandTemplate | None:
-    if tpl is not None and not isinstance(tpl, _vo.BrandTemplate):
-        raise _err("brand_template must be a BrandTemplate or None.")
-    return tpl
-
-
-def _run_ffmpeg_to_path(
-    runner: Runner,
-    argv_builder: Callable[[Path], tuple[str, ...]],
-    temp: Path,
-) -> tuple[int, str]:
-    temp.unlink(missing_ok=True)
-    argv = argv_builder(temp)
-    digest = ffmpeg_args_digest(argv)
-    try:
-        runner(argv)
-    except (process.CalledProcessError, process.TimeoutExpired, OSError) as exc:
-        raise _err(f"Video render failed ({_failure_code(exc)}).", "video_render_failed") from exc
-    size = _published_size(temp)
-    if size <= 0:
-        raise _err("Video render produced an empty output file.", "video_render_failed")
-    return size, digest
-
-
-def _run_ffmpeg_to_dest(
-    runner: Runner,
-    argv_builder: Callable[[Path], tuple[str, ...]],
-    dest: Path,
-) -> tuple[int, str]:
-    """Run FFmpeg into a hidden temp file beside *dest* and atomically publish it."""
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(
-        prefix=".part-", suffix=".mp4", dir=dest.parent, delete=False
-    ) as tf:
-        temp = Path(tf.name)
-    try:
-        size, digest = _run_ffmpeg_to_path(runner, argv_builder, temp)
-        publish_completed_file(temp, dest)
-        return size, digest
-    finally:
-        with contextlib.suppress(OSError):
-            temp.unlink(missing_ok=True)
 
 
 class VideoRenderService:
@@ -326,7 +229,7 @@ class VideoRenderService:
         timeline: SessionTimeline,
         spec: _veo.ExportChunkSpec,
         entry: _veo.IncrementalChunkEntry,
-        target: _RenderTarget,
+        target: RenderTarget,
     ) -> tuple[tuple[ResolvedSlice, ...], str]:
         canvas = (target.avail.effective_width, target.avail.effective_height, target.preset.aspect)
         slices = resolve_chunk_shot_slices(
@@ -343,7 +246,7 @@ class VideoRenderService:
         ws: ProjectWorkspace,
         sources: Mapping[str, Path],
         opts: VideoRenderOptions,
-        target: _RenderTarget,
+        target: RenderTarget,
     ) -> Mapping[str, str]:
         ws_root = ws.path.parent.expanduser().resolve()
         cache_rel = validate_cache_dir_rel(opts.cache_dir_rel)
@@ -364,126 +267,19 @@ class VideoRenderService:
                 found[entry.chunk_hash] = rel
         return found
 
-    def _render_single_slice(
-        self,
-        sl: ResolvedSlice,
-        target: _RenderTarget,
-        dest: Path,
-        *,
-        ass_cb: Callable[[_vp.ExportChunk], Path | None] | None = None,
-    ) -> tuple[int, str]:
-        ass_path: Path | None = None
-        try:
-            if ass_cb is not None:
-                ass_path = ass_cb(sl.chunk)
-            ro = ChunkRenderOptions(
-                fps=target.fps,
-                source_start_sec=sl.source_start_sec,
-                source_mode=sl.source_mode,
-                subtitles_ass_path=ass_path,
-                overlays=chunk_overlay_inputs(target.overlays, sl.chunk),
-                allow_hevc_hardware=target.allow_hevc,
-                hevc_legal_cleared=target.allow_hevc,
-                ffmpeg_bin=self._bin(),
-            )
-
-            def _build_args(dest_path: Path) -> tuple[str, ...]:
-                if sl.tiles:
-                    tile_inputs = tuple(
-                        CompositeTileInput(
-                            camera_id=t.camera_id,
-                            source_path=None if t.source_mode == "slate" else t.src_file,
-                            source_start_sec=t.source_start_sec,
-                            source_mode=t.source_mode,
-                            crop=t.crop,
-                            source_dims=t.source_dims,
-                        )
-                        for t in sl.tiles
-                    )
-                    return build_composite_chunk_render_args(
-                        tile_inputs,
-                        dest_path,
-                        preset=target.preset,
-                        availability=target.avail,
-                        chunk=sl.chunk,
-                        probe=target.probe,
-                        options=ro,
-                    )
-                return build_chunk_render_args(
-                    sl.src_file,
-                    dest_path,
-                    preset=target.preset,
-                    availability=target.avail,
-                    chunk=sl.chunk,
-                    probe=target.probe,
-                    options=ro,
-                )
-
-            return _run_ffmpeg_to_dest(self._runner, _build_args, dest)
-        finally:
-            if ass_path is not None:
-                with contextlib.suppress(OSError):
-                    ass_path.unlink(missing_ok=True)
-
-    def _render_slices_to_dest(
-        self,
-        slices: Sequence[ResolvedSlice],
-        target: _RenderTarget,
-        dest: Path,
-        *,
-        ass_cb: Callable[[_vp.ExportChunk], Path | None] | None = None,
-    ) -> tuple[int, str]:
-        if len(slices) == 1:
-            return self._render_single_slice(slices[0], target, dest, ass_cb=ass_cb)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        bin_cmd = self._bin()
-        sub_paths: list[Path] = []
-        concat_path: Path | None = None
-        try:
-            for idx, sl in enumerate(slices):
-                with tempfile.NamedTemporaryFile(
-                    prefix=f".sub-{idx}-", suffix=".mp4", dir=dest.parent, delete=False
-                ) as sf:
-                    sub_p = Path(sf.name)
-                sub_paths.append(sub_p)
-                self._render_single_slice(sl, target, sub_p, ass_cb=ass_cb)
-            with tempfile.NamedTemporaryFile(
-                mode="w",
-                encoding="utf-8",
-                prefix=".concat-",
-                suffix=".txt",
-                dir=dest.parent,
-                delete=False,
-            ) as tf:
-                concat_file = Path(tf.name)
-                concat_path = concat_file
-                for sp in sub_paths:
-                    tf.write(concat_line(sp))
-            return _run_ffmpeg_to_dest(
-                self._runner,
-                lambda t: build_concat_video_args(concat_file, t, ffmpeg_bin=bin_cmd),
-                dest,
-            )
-        finally:
-            if concat_path is not None:
-                with contextlib.suppress(OSError):
-                    concat_path.unlink(missing_ok=True)
-            for sp in sub_paths:
-                with contextlib.suppress(OSError):
-                    sp.unlink(missing_ok=True)
-
     def _render_missing_chunks(
         self,
         ws: ProjectWorkspace,
         plan: ProjectChunkExportPlanResult,
         sources: Mapping[str, Path],
         opts: VideoRenderOptions,
-        target: _RenderTarget,
+        target: RenderTarget,
     ) -> tuple[list[Path], int, int]:
         ws_root = ws.path.parent.expanduser().resolve()
         cache_rel = validate_cache_dir_rel(opts.cache_dir_rel)
         ass_cb = target.chunk_ass_cb((ws_root / cache_rel).resolve())
         timeline = SessionTimeline(ws.project)
+        bin_cmd = self._bin()
         chunk_paths: list[Path] = []
         cache_hits = 0
         chunks_rendered = 0
@@ -496,63 +292,10 @@ class VideoRenderService:
                 cache_hits += 1
                 chunk_paths.append(cpath)
                 continue
-            self._render_slices_to_dest(slices, target, cpath, ass_cb=ass_cb)
+            render_slices_to_dest(self._runner, bin_cmd, slices, target, cpath, ass_cb=ass_cb)
             chunks_rendered += 1
             chunk_paths.append(cpath)
         return chunk_paths, cache_hits, chunks_rendered
-
-    def _mux_chunks_to_dest(
-        self,
-        chunk_paths: Sequence[Path],
-        master_audio: Path | None,
-        out_dest: Path,
-        concat_dir: Path,
-        *,
-        audio_window: tuple[float, float] | None = None,
-    ) -> tuple[int, str, bool]:
-        if master_audio is None:
-            if len(chunk_paths) != 1:
-                raise _err(
-                    "Master audio file is required when muxing multiple video chunks.",
-                    "missing_media",
-                )
-            out_dest.parent.mkdir(parents=True, exist_ok=True)
-            copy_file_atomic(chunk_paths[0], out_dest)
-            digest = hashlib.sha256(chunk_paths[0].name.encode("utf-8")).hexdigest()
-            return _published_size(out_dest), digest, False
-
-        bin_cmd = self._bin()
-        concat_dir.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(
-            mode="w",
-            encoding="utf-8",
-            prefix=".concat-",
-            suffix=".txt",
-            dir=concat_dir,
-            delete=False,
-        ) as tf:
-            concat_path = Path(tf.name)
-            for chunk_path in chunk_paths:
-                tf.write(concat_line(chunk_path))
-        a_start, a_dur = audio_window if audio_window is not None else (None, None)
-        try:
-            size, digest = _run_ffmpeg_to_dest(
-                self._runner,
-                lambda temp: build_mux_master_args(
-                    concat_path,
-                    master_audio,
-                    temp,
-                    shortest=audio_window is not None,
-                    ffmpeg_bin=bin_cmd,
-                    audio_start_sec=a_start,
-                    audio_duration_sec=a_dur,
-                ),
-                out_dest,
-            )
-            return size, digest, True
-        finally:
-            with contextlib.suppress(OSError):
-                concat_path.unlink(missing_ok=True)
 
     def render_project_video(
         self,
@@ -565,7 +308,7 @@ class VideoRenderService:
         opts = options if options is not None else VideoRenderOptions()
         if not isinstance(opts, VideoRenderOptions):
             raise _err("options must be a VideoRenderOptions or None.")
-        tpl = _validate_brand_template(opts.brand_template)
+        tpl = validate_brand_template(opts.brand_template)
         _require_video(ws)
         preset = _resolve_preset(opts.preset_id)
         ws_root = ws.path.parent.expanduser().resolve()
@@ -585,7 +328,7 @@ class VideoRenderService:
         avail = self._availability(preset, probe, allow_hevc=opts.allow_hevc_hardware, fps=fps)
         overlays = resolve_project_render_overlays(ws, ws_root, preset=preset, availability=avail)
         lower_thirds = resolve_project_lower_thirds(ws, preset=preset, availability=avail)
-        target = _RenderTarget(
+        target = RenderTarget(
             preset, avail, fps, probe, opts.allow_hevc_hardware, overlays, lower_thirds, tpl
         )
         cache_rel = validate_cache_dir_rel(opts.cache_dir_rel)
@@ -601,8 +344,8 @@ class VideoRenderService:
             ws, plan, sources, opts, target
         )
         cache_dir = (ws_root / cache_rel).resolve()
-        size, mux_digest, muxed = self._mux_chunks_to_dest(
-            chunk_paths, master_audio, out_dest, cache_dir
+        size, mux_digest, muxed = mux_chunks_to_dest(
+            self._runner, self._bin(), chunk_paths, master_audio, out_dest, cache_dir
         )
         combined = hashlib.sha256(
             f"{mux_digest}:{'|'.join(e.chunk_hash for e in plan.render_plan.entries)}".encode()
@@ -626,7 +369,7 @@ class VideoRenderService:
         self,
         ws: ProjectWorkspace,
         slices: Sequence[ResolvedSlice],
-        target: _RenderTarget,
+        target: RenderTarget,
         out_media: tuple[Path, Path | None, tuple[float, float]],
         opts: SocialClipRenderOptions,
     ) -> tuple[int, str, bool]:
@@ -647,9 +390,14 @@ class VideoRenderService:
             prefix=".clipchunk-", suffix=".mp4", dir=out_dest.parent, delete=False
         ) as cf:
             chunk_temp = Path(cf.name)
+        bin_cmd = self._bin()
         try:
-            _, clip_digest = self._render_slices_to_dest(slices, target, chunk_temp, ass_cb=ass_cb)
-            size, mux_digest, muxed = self._mux_chunks_to_dest(
+            _, clip_digest = render_slices_to_dest(
+                self._runner, bin_cmd, slices, target, chunk_temp, ass_cb=ass_cb
+            )
+            size, mux_digest, muxed = mux_chunks_to_dest(
+                self._runner,
+                bin_cmd,
                 (chunk_temp,),
                 master_audio,
                 out_dest,
@@ -681,7 +429,7 @@ class VideoRenderService:
             raise _err("burn_captions must be a bool.")
         if not isinstance(opts.allow_hevc_hardware, bool):
             raise _err("allow_hevc_hardware must be a bool.")
-        tpl = _validate_brand_template(opts.brand_template)
+        tpl = validate_brand_template(opts.brand_template)
 
         clip_plan = plan_project_social_clip(
             ws,
@@ -731,7 +479,7 @@ class VideoRenderService:
         master_audio = resolve_master_audio(
             ws, ws_root, None, require_master_audio=opts.require_master_audio
         )
-        target = _RenderTarget(
+        target = RenderTarget(
             preset,
             avail,
             fps,
