@@ -1,0 +1,376 @@
+import { describe, expect, it } from "vitest";
+import type { CameraMonitorState } from "../hooks/useVideoMonitor";
+import {
+  videoCamera,
+  videoManifest,
+  videoStill,
+} from "../test/videoMonitorFixtures";
+import type {
+  FrameSourceTierReason,
+  VideoFrameSourceTier,
+} from "./frameSourceTiers";
+import {
+  buildMonitorAssetUrl,
+  computeMonitorVideoSyncAction,
+  resolveMonitorSlotMedia,
+  sanitizeMonitorAssetPath,
+} from "./monitorSlotMedia";
+
+function makeDecision(
+  tier: VideoFrameSourceTier,
+  reason: FrameSourceTierReason,
+) {
+  return {
+    tier,
+    reason,
+    decodesOriginal4K: false as const,
+    localOnlyAllowed: tier === "proxy_1080p_local",
+  };
+}
+
+function makeEntry(
+  overrides: Partial<CameraMonitorState> = {},
+): CameraMonitorState {
+  return {
+    camera: videoCamera(),
+    quickFp: "fp-cam-a",
+    manifest: videoManifest(),
+    still: null,
+    tierDecision: makeDecision("proxy_540p", "desktop_540p"),
+    ...overrides,
+  };
+}
+
+describe("sanitizeMonitorAssetPath & buildMonitorAssetUrl", () => {
+  it("accepts clean relative keys and encodes quick_fp cleanly", () => {
+    expect(sanitizeMonitorAssetPath("proxies/fp-cam-a/540p/0000.mp4")).toBe(
+      "proxies/fp-cam-a/540p/0000.mp4",
+    );
+    expect(
+      buildMonitorAssetUrl("fp:cam/a".replace("/", "-"), "stills/fp/12500.jpg"),
+    ).toBe("/api/video/assets/fp%3Acam-a/stills/fp/12500.jpg");
+  });
+
+  it("rejects control chars before trim, traversal, host roots, schemes, and malformed percent escapes", () => {
+    const badAssets = [
+      "",
+      "   ",
+      "\nproxies/fp-cam-a/540p/0000.mp4",
+      "proxies/\u0000a.mp4",
+      "../secret.mp4",
+      "proxies/../secret.mp4",
+      "./proxies/a.mp4",
+      "/proxies/a.mp4",
+      "proxies//a.mp4",
+      "proxies/a.mp4?token=1",
+      "proxies/a.mp4#frag",
+      "/Users/caleb/raw.mp4",
+      "https://evil.example/a.mp4",
+      "javascript:alert(1)",
+      "file:///Users/raw.mp4",
+      "//evil.example/a.mp4",
+      "proxies\\a.mp4",
+      "proxies/%zz/a.mp4",
+      "proxies/%2e%2e/a.mp4",
+      "proxies/%252e%252e/a.mp4",
+    ];
+    for (const raw of badAssets) {
+      expect(sanitizeMonitorAssetPath(raw)).toBeNull();
+      expect(buildMonitorAssetUrl("fp-cam-a", raw)).toBeNull();
+    }
+
+    expect(buildMonitorAssetUrl("", "proxies/a.mp4")).toBeNull();
+    expect(buildMonitorAssetUrl("../bad", "proxies/a.mp4")).toBeNull();
+    expect(buildMonitorAssetUrl("fp\nbad", "proxies/a.mp4")).toBeNull();
+  });
+});
+
+describe("resolveMonitorSlotMedia", () => {
+  it("resolves paused stills from entry.still or nearest manifest.stills", () => {
+    const fromCaptured = resolveMonitorSlotMedia(
+      makeEntry({
+        tierDecision: makeDecision("full_res_still", "paused_full_res_still"),
+        still: videoStill({
+          quick_fp: "fp-cam-a",
+          asset_key: "stills/fp-cam-a/12500.jpg",
+          pts_ms: 12500,
+        }),
+      }),
+      12.5,
+    );
+    expect(fromCaptured).toEqual({
+      kind: "still",
+      url: "/api/video/assets/fp-cam-a/stills/fp-cam-a/12500.jpg",
+      assetKey: "stills/fp-cam-a/12500.jpg",
+      ptsMs: 12500,
+    });
+
+    const fromManifest = resolveMonitorSlotMedia(
+      makeEntry({
+        tierDecision: makeDecision("full_res_still", "paused_full_res_still"),
+        manifest: videoManifest({
+          stills: [
+            {
+              pts_ms: 2000,
+              sha256: "s1",
+              byte_size: 1000,
+              asset_key: "stills/fp-cam-a/2000.jpg",
+            },
+            {
+              pts_ms: 18000,
+              sha256: "s2",
+              byte_size: 1000,
+              asset_key: "stills/fp-cam-a/18000.jpg",
+            },
+          ],
+        }),
+      }),
+      17.4,
+    );
+    expect(fromManifest).toEqual({
+      kind: "still",
+      url: "/api/video/assets/fp-cam-a/stills/fp-cam-a/18000.jpg",
+      assetKey: "stills/fp-cam-a/18000.jpg",
+      ptsMs: 18000,
+    });
+  });
+
+  it("resolves proxy segments with half-open [start, end), matches exact duration end, and returns none out of range", () => {
+    const manifest = videoManifest({
+      duration_sec: 120,
+      tiers: {
+        "540p": [
+          {
+            index: 0,
+            start_sec: 0,
+            end_sec: 60,
+            sha256: "h0",
+            byte_size: 1000,
+            asset_key: "proxies/fp-cam-a/540p/0000.mp4",
+          },
+          {
+            index: 1,
+            start_sec: 60,
+            end_sec: 120,
+            sha256: "h1",
+            byte_size: 1000,
+            asset_key: "proxies/fp-cam-a/540p/0001.mp4",
+          },
+        ],
+        "360p": [
+          {
+            index: 0,
+            start_sec: 0,
+            end_sec: 120,
+            sha256: "h360",
+            byte_size: 500,
+            asset_key: "proxies/fp-cam-a/360p/0000.mp4",
+          },
+        ],
+        "1080p_local": [
+          {
+            index: 0,
+            start_sec: 0,
+            end_sec: 120,
+            sha256: "h1080",
+            byte_size: 2000,
+            asset_key: "proxies/fp-cam-a/1080p/0000.mp4",
+          },
+        ],
+      },
+    });
+    const entry = makeEntry({ manifest });
+
+    expect(resolveMonitorSlotMedia(entry, 0)).toEqual({
+      kind: "video",
+      url: "/api/video/assets/fp-cam-a/proxies/fp-cam-a/540p/0000.mp4",
+      assetKey: "proxies/fp-cam-a/540p/0000.mp4",
+      segmentStartSec: 0,
+      segmentEndSec: 60,
+      tier: "proxy_540p",
+    });
+
+    // Exact boundary 60.0 enters segment 1 (half-open [0, 60) excluded).
+    expect(resolveMonitorSlotMedia(entry, 60)).toEqual({
+      kind: "video",
+      url: "/api/video/assets/fp-cam-a/proxies/fp-cam-a/540p/0001.mp4",
+      assetKey: "proxies/fp-cam-a/540p/0001.mp4",
+      segmentStartSec: 60,
+      segmentEndSec: 120,
+      tier: "proxy_540p",
+    });
+
+    // Exact end of duration resolves final segment cleanly.
+    expect(resolveMonitorSlotMedia(entry, 120)).toEqual({
+      kind: "video",
+      url: "/api/video/assets/fp-cam-a/proxies/fp-cam-a/540p/0001.mp4",
+      assetKey: "proxies/fp-cam-a/540p/0001.mp4",
+      segmentStartSec: 60,
+      segmentEndSec: 120,
+      tier: "proxy_540p",
+    });
+
+    // Out-of-range times do NOT fall back to segment 0.
+    expect(resolveMonitorSlotMedia(entry, 125)).toEqual({ kind: "none" });
+    expect(resolveMonitorSlotMedia(entry, -1)).toEqual({ kind: "none" });
+
+    expect(
+      resolveMonitorSlotMedia(
+        makeEntry({
+          manifest,
+          tierDecision: makeDecision("proxy_360p", "phone_or_tunnel_360p"),
+        }),
+        10,
+      ),
+    ).toMatchObject({ kind: "video", tier: "proxy_360p" });
+
+    expect(
+      resolveMonitorSlotMedia(
+        makeEntry({
+          manifest,
+          tierDecision: makeDecision(
+            "proxy_1080p_local",
+            "desktop_local_1080p_opt_in",
+          ),
+        }),
+        10,
+      ),
+    ).toMatchObject({ kind: "video", tier: "proxy_1080p_local" });
+  });
+
+  it("returns none for slate, sprite_scrub, missing quickFp, or unsafe asset paths", () => {
+    expect(resolveMonitorSlotMedia(undefined, 0)).toEqual({ kind: "none" });
+    expect(
+      resolveMonitorSlotMedia(
+        makeEntry({
+          tierDecision: makeDecision("no_camera_slate", "no_camera_media"),
+        }),
+        5,
+      ),
+    ).toEqual({ kind: "none" });
+    expect(
+      resolveMonitorSlotMedia(
+        makeEntry({
+          tierDecision: makeDecision(
+            "offline_slate",
+            "offline_no_cached_source",
+          ),
+        }),
+        5,
+      ),
+    ).toEqual({ kind: "none" });
+    expect(
+      resolveMonitorSlotMedia(
+        makeEntry({
+          tierDecision: makeDecision("sprite_scrub", "fast_scrub_sprites"),
+        }),
+        5,
+      ),
+    ).toEqual({ kind: "none" });
+    expect(
+      resolveMonitorSlotMedia(
+        makeEntry({
+          quickFp: null,
+          manifest: videoManifest({ quick_fp: "" }),
+        }),
+        5,
+      ),
+    ).toEqual({ kind: "none" });
+    expect(
+      resolveMonitorSlotMedia(
+        makeEntry({
+          manifest: videoManifest({
+            tiers: {
+              "540p": [
+                {
+                  index: 0,
+                  start_sec: 0,
+                  end_sec: 60,
+                  sha256: "h0",
+                  byte_size: 1000,
+                  asset_key: "../escape.mp4",
+                },
+              ],
+            },
+          }),
+        }),
+        5,
+      ),
+    ).toEqual({ kind: "none" });
+  });
+});
+
+describe("computeMonitorVideoSyncAction", () => {
+  it("applies lip offset, segment-local subtraction, hold deadband, rate nudge, and hard seek", () => {
+    // Target: 72.5 + 0.1 = 72.6 => segmentStartSec 60 => localTargetSec 12.6
+    const hold = computeMonitorVideoSyncAction({
+      audioSec: 72.5,
+      lipOffsetMs: 100,
+      segmentStartSec: 60,
+      segmentEndSec: 120,
+      actualLocalSec: 12.605, // 0.15 frames at 30fps <= 0.5 frames
+      isPlaying: true,
+      fps: 30,
+    });
+    expect(hold).toMatchObject({
+      action: "hold",
+      shouldPlay: true,
+      playbackRate: 1,
+      seekToSec: null,
+    });
+    expect(hold.localTargetSec).toBeCloseTo(12.6, 9);
+
+    // 1.5 frames behind -> rate nudge within [0.97, 1.03]
+    const nudge = computeMonitorVideoSyncAction({
+      audioSec: 72.5,
+      lipOffsetMs: 100,
+      segmentStartSec: 60,
+      segmentEndSec: 120,
+      actualLocalSec: 12.55,
+      isPlaying: true,
+      fps: 30,
+    });
+    expect(nudge.action).toBe("nudge_rate");
+    expect(nudge.shouldPlay).toBe(true);
+    expect(nudge.playbackRate).toBeGreaterThan(1);
+    expect(nudge.playbackRate).toBeLessThanOrEqual(1.03);
+    expect(nudge.seekToSec).toBeNull();
+
+    // >3 frames off -> hard seek
+    const seek = computeMonitorVideoSyncAction({
+      audioSec: 72.5,
+      lipOffsetMs: 100,
+      segmentStartSec: 60,
+      segmentEndSec: 120,
+      actualLocalSec: 10,
+      isPlaying: true,
+      fps: 30,
+    });
+    expect(seek).toMatchObject({
+      action: "hard_seek",
+      shouldPlay: true,
+      playbackRate: 1,
+    });
+    expect(seek.seekToSec).toBeCloseTo(12.6, 9);
+    expect(seek.localTargetSec).toBeCloseTo(12.6, 9);
+  });
+
+  it("pauses and keeps playbackRate=1 when audio is paused", () => {
+    const paused = computeMonitorVideoSyncAction({
+      audioSec: 15,
+      lipOffsetMs: 0,
+      segmentStartSec: 0,
+      segmentEndSec: 60,
+      actualLocalSec: 4,
+      isPlaying: false,
+      fps: 30,
+    });
+    expect(paused).toEqual({
+      action: "hard_seek",
+      shouldPlay: false,
+      playbackRate: 1,
+      seekToSec: 15,
+      localTargetSec: 15,
+    });
+  });
+});

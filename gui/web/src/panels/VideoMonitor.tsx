@@ -25,8 +25,10 @@ import type {
   CompositorSlotPlan,
 } from "../video/compositorLayout";
 import type { VideoFrameSourceTier } from "../video/frameSourceTiers";
+import { resolveMonitorSlotMedia } from "../video/monitorSlotMedia";
 import { useHostVideoProjectPath } from "./useHostVideoProjectPath";
 import { VideoFilmstripBar } from "./VideoFilmstripBar";
+import { VideoMonitorSlotMedia } from "./VideoMonitorSlotMedia";
 
 const SECTION_LABEL = "Video monitor";
 const ASPECT_OPTIONS: readonly AspectRatio[] = ["16:9", "9:16", "1:1", "4:5"];
@@ -251,6 +253,10 @@ export function VideoMonitorPanel({
             const asset = entry
               ? activeAssetSummary(entry, model.targetVideoSec)
               : null;
+            const mediaSurface = resolveMonitorSlotMedia(
+              entry,
+              model.targetVideoSec,
+            );
 
             return (
               <div
@@ -258,9 +264,16 @@ export function VideoMonitorPanel({
                 className="video-monitor-slot"
                 data-slot-kind="camera"
                 data-tier={tier}
+                data-media-kind={mediaSurface.kind}
                 data-selected={isSelected ? "true" : undefined}
                 style={slotStyle(slot, model.framePlan)}
               >
+                <VideoMonitorSlotMedia
+                  entry={entry}
+                  fallbackTargetSec={model.targetVideoSec}
+                  fit={slot.fit}
+                  lipOffsetMs={model.lipOffsetMs}
+                />
                 <div className="video-monitor-slot-top">
                   <ToggleButton
                     className="video-monitor-cam-select"
