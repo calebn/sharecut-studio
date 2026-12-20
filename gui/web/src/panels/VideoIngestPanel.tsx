@@ -1,0 +1,303 @@
+import { useId, useMemo } from "react";
+import type { VideoCameraMediaResponse, VideoStorageMode } from "../api";
+import { useVideoIngest, type VideoIngestModel } from "../hooks/useVideoIngest";
+import { useModels } from "../models";
+import { useDaw } from "../state/useDaw";
+import {
+  Button,
+  InlineError,
+  Pill,
+  SegmentedControl,
+  ToggleButton,
+} from "../ui";
+import { BUSY_REASON } from "../ui/disabledReason";
+
+const SECTION_LABEL = "Video cameras";
+const STORAGE_OPTIONS: readonly {
+  readonly id: VideoStorageMode;
+  readonly label: string;
+}[] = [
+  { id: "auto", label: "Auto" },
+  { id: "reference", label: "Reference" },
+  { id: "clone", label: "Clone" },
+  { id: "copy", label: "Copy" },
+];
+
+function mediaSummary(media: VideoCameraMediaResponse): string {
+  const parts = [media.display_path];
+  if (media.width && media.height) {
+    parts.push(`${media.width}x${media.height}`);
+  }
+  if (media.codec) {
+    parts.push(media.codec);
+  }
+  if (media.storage_mode) {
+    parts.push(media.storage_mode);
+  }
+  return parts.join(" · ");
+}
+
+function syncSummaryLabel(media: VideoCameraMediaResponse): string {
+  const latest = media.sync[0];
+  if (!latest) {
+    return media.synced ? "Synced" : "Needs sync";
+  }
+  const pct = Math.round(latest.confidence * 100);
+  const state = latest.confirmed
+    ? "Confirmed"
+    : latest.synced
+      ? "Synced"
+      : "Needs sync";
+  return `${state} (${latest.method}, ${pct}%)`;
+}
+
+export function VideoIngestPanelView({
+  model,
+}: {
+  readonly model: VideoIngestModel;
+}) {
+  const searchRootsId = useId();
+  const sourcePathsId = useId();
+  const trackInputId = useId();
+  const labelInputId = useId();
+  const offsetInputId = useId();
+  const lipInputId = useId();
+
+  const hasCameras = model.cameras.length > 0;
+  const hasSearchRoots = model.searchRootsText.trim().length > 0;
+  const importDisabledReason = model.busy
+    ? BUSY_REASON
+    : !model.importDraft.sourcePathsText.trim()
+      ? "Enter at least one camera file."
+      : !model.importDraft.followsTrackId.trim()
+        ? "Enter the track ID this camera follows."
+        : undefined;
+
+  return (
+    <section
+      className="video-ingest-panel"
+      aria-label={SECTION_LABEL}
+      aria-busy={model.busy || undefined}
+    >
+      <div className="video-ingest-header">
+        <h3 className="video-ingest-title">{SECTION_LABEL}</h3>
+        <div className="video-ingest-row">
+          <Button
+            disabledReason={
+              model.busy
+                ? BUSY_REASON
+                : !hasCameras
+                  ? "Import a camera first."
+                  : undefined
+            }
+            onClick={() => void model.syncCameras(null)}
+          >
+            Sync all cameras
+          </Button>
+        </div>
+      </div>
+
+      {hasCameras ? (
+        <>
+          <div className="video-ingest-row">
+            <label className="video-ingest-field" htmlFor={searchRootsId}>
+              <span>Relink search folders</span>
+              <input
+                id={searchRootsId}
+                className="video-ingest-input"
+                type="text"
+                value={model.searchRootsText}
+                onChange={(event) =>
+                  model.setSearchRootsText(event.target.value)
+                }
+              />
+            </label>
+          </div>
+          <ul className="video-ingest-list">
+            {model.cameras.map((cam) => {
+              const title = cam.label.trim() || cam.camera_id;
+              return (
+                <li key={cam.camera_id} className="video-ingest-card">
+                  <div className="video-ingest-row">
+                    <strong>{title}</strong>
+                    <span className="video-ingest-meta">
+                      {`Follows ${cam.follows_track_id}`}
+                    </span>
+                    <Button
+                      disabledReason={model.busy ? BUSY_REASON : undefined}
+                      onClick={() => void model.syncCameras(cam.camera_id)}
+                    >
+                      {`Sync ${title}`}
+                    </Button>
+                  </div>
+                  {cam.media.map((media) => (
+                    <div key={media.media_id} className="video-ingest-row">
+                      <span className="video-ingest-meta">
+                        {mediaSummary(media)}
+                      </span>
+                      <Pill tone={media.synced ? "ok" : "warning"}>
+                        {syncSummaryLabel(media)}
+                      </Pill>
+                      <Button
+                        disabledReason={
+                          model.busy
+                            ? BUSY_REASON
+                            : !hasSearchRoots
+                              ? "Enter search folders to relink."
+                              : undefined
+                        }
+                        onClick={() =>
+                          void model.relinkMedia(cam.camera_id, media.media_id)
+                        }
+                      >
+                        {`Relink ${media.media_id}`}
+                      </Button>
+                    </div>
+                  ))}
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      ) : (
+        <p className="video-ingest-empty">No cameras imported yet.</p>
+      )}
+
+      <div
+        className="video-ingest-form"
+        role="group"
+        aria-label="Import camera"
+      >
+        <div className="video-ingest-row">
+          <label className="video-ingest-field" htmlFor={sourcePathsId}>
+            <span>Camera files</span>
+            <input
+              id={sourcePathsId}
+              className="video-ingest-input"
+              type="text"
+              value={model.importDraft.sourcePathsText}
+              onChange={(event) => model.setSourcePathsText(event.target.value)}
+            />
+          </label>
+          <label className="video-ingest-field" htmlFor={trackInputId}>
+            <span>Follows track ID</span>
+            <input
+              id={trackInputId}
+              className="video-ingest-input"
+              type="text"
+              value={model.importDraft.followsTrackId}
+              onChange={(event) => model.setFollowsTrackId(event.target.value)}
+            />
+          </label>
+          <label className="video-ingest-field" htmlFor={labelInputId}>
+            <span>Camera label (optional)</span>
+            <input
+              id={labelInputId}
+              className="video-ingest-input"
+              type="text"
+              value={model.importDraft.label}
+              onChange={(event) => model.setCameraLabel(event.target.value)}
+            />
+          </label>
+        </div>
+
+        <div className="video-ingest-row">
+          <SegmentedControl label="Storage mode">
+            {STORAGE_OPTIONS.map((option) => (
+              <ToggleButton
+                key={option.id}
+                quiet
+                pressed={model.importDraft.storageMode === option.id}
+                onClick={() => model.setStorageMode(option.id)}
+              >
+                {option.label}
+              </ToggleButton>
+            ))}
+          </SegmentedControl>
+          <label className="video-ingest-field" htmlFor={offsetInputId}>
+            <span>Manual offset (sec)</span>
+            <input
+              id={offsetInputId}
+              className="video-ingest-input"
+              type="text"
+              value={model.importDraft.manualOffsetText}
+              onChange={(event) =>
+                model.setManualOffsetText(event.target.value)
+              }
+            />
+          </label>
+          <label className="video-ingest-field" htmlFor={lipInputId}>
+            <span>Lip-sync offset (ms)</span>
+            <input
+              id={lipInputId}
+              className="video-ingest-input"
+              type="text"
+              value={model.importDraft.lipOffsetText}
+              onChange={(event) => model.setLipOffsetText(event.target.value)}
+            />
+          </label>
+          <Button
+            variant="primary"
+            disabledReason={importDisabledReason}
+            onClick={() => void model.importCamera()}
+          >
+            {model.busy ? "Working…" : "Import camera"}
+          </Button>
+        </div>
+      </div>
+
+      {model.lastImport ? (
+        <p className="video-ingest-meta" role="status">
+          {`Imported ${model.lastImport.label.trim() || model.lastImport.camera_id} (${model.lastImport.media.length} media).`}
+        </p>
+      ) : null}
+      {model.lastRelink ? (
+        <p className="video-ingest-meta" role="status">
+          {`Relinked ${model.lastRelink.media_id} (${model.lastRelink.verified_by}).`}
+        </p>
+      ) : null}
+      {model.lastSync ? (
+        <p className="video-ingest-meta" role="status">
+          {`Synced ${model.lastSync.results.length} camera media items.`}
+        </p>
+      ) : null}
+
+      <InlineError message={model.error} />
+    </section>
+  );
+}
+
+function VideoIngestPanelHost({
+  projectPath,
+}: {
+  readonly projectPath: string;
+}) {
+  const tracks = useDaw((s) => s.project?.tracks);
+  const trackIds = useMemo(
+    () => (tracks ?? []).map((track) => track.id),
+    [tracks],
+  );
+  const model = useVideoIngest({
+    enabled: true,
+    projectPath,
+    trackIds,
+  });
+  return <VideoIngestPanelView model={model} />;
+}
+
+/**
+ * Host-only Video Cameras panel (Import, Relink & Sync): renders nothing when
+ * video is disabled, for guests, or on Home.
+ */
+export function VideoIngestPanel() {
+  const video = useModels().video;
+  const guestMode = useDaw((s) => s.guestMode);
+  const project = useDaw((s) => s.project);
+  const projectPath = useDaw((s) => s.projectPath);
+  return video &&
+    guestMode === null &&
+    project !== null &&
+    projectPath !== "" ? (
+    <VideoIngestPanelHost projectPath={projectPath} />
+  ) : null;
+}

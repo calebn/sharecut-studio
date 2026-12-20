@@ -1,0 +1,195 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  fetchVideoCameras,
+  importVideoCameras,
+  relinkVideoCamera,
+  syncVideoCameras,
+} from "../api";
+import { type ModelsApi, ModelsContext } from "../models/useModels";
+import { useDawStore } from "../state/dawStore";
+import { expectNoA11yViolations } from "../test/a11y";
+import { minimalProject, sampleTrack } from "../test/fixtures";
+import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
+import {
+  videoCameraImportResult,
+  videoCameraRelinkResult,
+  videoCameraSyncResult,
+} from "../test/videoIngestFixtures";
+import { videoCamera, videoCameraMedia } from "../test/videoMonitorFixtures";
+import { VideoIngestPanel } from "./VideoIngestPanel";
+
+vi.mock("../api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../api")>()),
+  fetchVideoCameras: vi.fn(),
+  importVideoCameras: vi.fn(),
+  relinkVideoCamera: vi.fn(),
+  syncVideoCameras: vi.fn(),
+}));
+
+const PROJECT_PATH = "/episodes/ep-12/episode.sharecut";
+
+function models(video: boolean): ModelsApi {
+  return {
+    ...modelsApi({ status: modelStatus(registryRows()) }),
+    video,
+  };
+}
+
+function setHostProject() {
+  useDawStore.getState().hydrate(
+    PROJECT_PATH,
+    minimalProject({
+      tracks: [sampleTrack({ id: "track-1", label: "Host" })],
+    }),
+  );
+  useDawStore.setState({ guestMode: null });
+}
+
+function clearHostProject() {
+  useDawStore.setState({ project: null, projectPath: "", guestMode: null });
+}
+
+function renderPanel(video = true) {
+  return render(
+    <ModelsContext.Provider value={models(video)}>
+      <VideoIngestPanel />
+    </ModelsContext.Provider>,
+  );
+}
+
+beforeEach(() => {
+  clearHostProject();
+  vi.clearAllMocks();
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("VideoIngestPanel", () => {
+  it("renders nothing and makes zero network requests when video is disabled, on Home, or for guests", () => {
+    setHostProject();
+    const off = renderPanel(false);
+    expect(off.container).toBeEmptyDOMElement();
+    expect(fetchVideoCameras).not.toHaveBeenCalled();
+
+    useDawStore.setState({ guestMode: "view" });
+    const guest = renderPanel(true);
+    expect(guest.container).toBeEmptyDOMElement();
+    expect(fetchVideoCameras).not.toHaveBeenCalled();
+
+    clearHostProject();
+    const home = renderPanel(true);
+    expect(home.container).toBeEmptyDOMElement();
+    expect(fetchVideoCameras).not.toHaveBeenCalled();
+  });
+
+  it("imports a camera into an initially empty host project and supports relink + sync", async () => {
+    setHostProject();
+    const importedCam = videoCamera({
+      camera_id: "cam-a",
+      label: "   ",
+      follows_track_id: "track-1",
+      media: [
+        videoCameraMedia({
+          media_id: "media-a",
+          display_path: "cameras/cam-a.mp4",
+          width: 3840,
+          height: 2160,
+          codec: "hevc",
+          storage_mode: "copy",
+          synced: true,
+        }),
+      ],
+    });
+    vi.mocked(fetchVideoCameras)
+      .mockResolvedValueOnce({ visible: false, cameras: [] })
+      .mockResolvedValue({ visible: true, cameras: [importedCam] });
+    vi.mocked(importVideoCameras).mockResolvedValue(videoCameraImportResult());
+    vi.mocked(relinkVideoCamera).mockResolvedValue(videoCameraRelinkResult());
+    vi.mocked(syncVideoCameras).mockResolvedValue(videoCameraSyncResult());
+
+    const user = userEvent.setup();
+    const { container } = renderPanel(true);
+
+    const panel = await screen.findByRole("region", { name: "Video cameras" });
+    expect(
+      within(panel).getByText("No cameras imported yet."),
+    ).toBeInTheDocument();
+    expect(
+      within(panel).getByRole("button", { name: "Sync all cameras" }),
+    ).toBeDisabled();
+
+    await user.type(
+      within(panel).getByLabelText("Camera files"),
+      "cameras/cam-a.mp4",
+    );
+    await user.click(within(panel).getByRole("button", { name: "Copy" }));
+    await user.click(
+      within(panel).getByRole("button", { name: "Import camera" }),
+    );
+
+    await waitFor(() =>
+      expect(importVideoCameras).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectPath: PROJECT_PATH,
+          sourcePaths: ["cameras/cam-a.mp4"],
+          followsTrackId: "track-1",
+          storageMode: "copy",
+        }),
+      ),
+    );
+
+    // Blank camera label falls back cleanly to camera_id ("cam-a").
+    expect(await within(panel).findByText("cam-a")).toBeInTheDocument();
+    expect(
+      within(panel).getByText("cameras/cam-a.mp4 · 3840x2160 · hevc · copy"),
+    ).toBeInTheDocument();
+
+    const relinkBtn = within(panel).getByRole("button", {
+      name: "Relink media-a",
+    });
+    expect(relinkBtn).toBeDisabled();
+    await user.type(
+      within(panel).getByLabelText("Relink search folders"),
+      "/media/roots",
+    );
+    expect(relinkBtn).toBeEnabled();
+    await user.click(relinkBtn);
+
+    await waitFor(() =>
+      expect(relinkVideoCamera).toHaveBeenCalledWith(
+        expect.objectContaining({
+          cameraId: "cam-a",
+          mediaId: "media-a",
+          searchRoots: ["/media/roots"],
+        }),
+      ),
+    );
+
+    await user.click(within(panel).getByRole("button", { name: "Sync cam-a" }));
+    await waitFor(() =>
+      expect(syncVideoCameras).toHaveBeenCalledWith(
+        expect.objectContaining({ cameraId: "cam-a" }),
+      ),
+    );
+    expect(
+      await within(panel).findByText("Synced 1 camera media items."),
+    ).toBeInTheDocument();
+
+    await expectNoA11yViolations(container);
+  });
+
+  it("displays an accessible error when camera loading or mutation fails", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockRejectedValue(
+      new Error("Video editing is disabled"),
+    );
+
+    renderPanel(true);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Video editing is disabled");
+  });
+});
