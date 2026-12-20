@@ -1181,7 +1181,7 @@ The decision above replaced that for `edit` guests on 2026-10-06. Agents
 still propose, and export stays host-only
 ([daw-editing.md § Exact selected ranges](daw-editing.md#exact-selected-ranges)).
 
-### Decision: Host agent edits wait for the host
+### Decision: Host agent edits wait for the host by default
 
 <!-- decision
 id: D-host-agent-edits-wait-for-the-host
@@ -1204,7 +1204,7 @@ enforced-by:
 -->
 
 By default (`agent_review` is `required`) a host MCP agent's document commands never change
-the saved episode directly. Each command has one agent outcome in the policy table: held (a pending item
+the saved episode directly; the host can let its assistants apply them (next decision). Each command has one agent outcome in the policy table: held (a pending item
 credited `agent:<slug>`, answered `pending_host_approval`), proposed (a native
 pending item with the same credit), refused (`actor_not_permitted`), allowed
 (notes and proposals that change no audio), or allowed on the agent's own item
@@ -1212,8 +1212,8 @@ only. An agent cannot approve, apply suggested actions, undo or restore, and
 asking for `review_required=false` or an audio-check override does not change
 that. The host approves in Studio or with `podcast edit approve`.
 
-When the project file says `agent_review: off` (no command sets it yet; the Settings switch and
-the CLI come later), the gate reads the table's second column. Held and proposed commands apply
+When the host switches `agent_review` to `off` (the next decision: `podcast episode
+set-agent-review --mode off`), the gate reads the table's second column. Held and proposed commands apply
 as the agent's own credited history step, apart from `EditSelectedRange`, which stays a proposal, the staged and proposed edit types skip review unless
 the agent sends `review_required: true`, and an agent may approve, update, restore, undo or redo only its
 own plain pending item or head step, and rename or delete only its own snapshots. Refused commands still refuse. An item queued at `required` stays pending, an
@@ -1270,6 +1270,58 @@ and not document edits.
 The CLI acts as the host person unless `PODCAST_ACTOR` is set (PR 10). A named
 agent slug is asserted by the client, so one agent can withdraw another
 agent's pending items and never a host's or a guest's; this is accepted.
+
+### Decision: The host chooses whether assistants wait for review
+
+<!-- decision
+id: D-host-chooses-agent-review
+status: accepted
+date: 2026-12-20
+decided-by: calebn
+evidence:
+- owner, #3125 item 4: the host can do everything; one host switch lets the host's own agents apply edits without waiting, and the default stays waiting
+- trails/3125b architect judge, section 7c and rulings 13 and 18: the switch, its command, its refusals, and why ProposeTighten and ProposeSocialClips stay held by default
+enforced-by:
+- tests/test_agent_review_setting.py::test_the_host_person_sets_off_with_a_journal_row_and_no_history_step
+- tests/test_agent_review_setting.py::test_an_agent_is_refused_at_both_settings_and_nothing_changes
+- tests/test_agent_review_setting.py::test_a_guest_is_refused_whatever_the_role
+- tests/test_agent_review_setting.py::test_history_moves_never_change_the_setting
+- tests/test_agent_review_setting.py::test_guests_see_neither_the_value_nor_the_event_type
+- tests/test_agent_review_setting.py::test_no_registered_mcp_tool_submits_the_setting_and_the_generic_tool_refuses_it
+- tests/test_agent_review_setting.py::test_at_off_the_real_tools_apply_and_review_required_makes_them_wait
+- tests/test_actor_policy_matrix.py::test_the_agent_column_drives_real_submits
+-->
+
+`ProjectMeta.agent_review` is `required` (the default) or `off`. Only the host person
+changes it, with the `SetAgentReview` command: `podcast episode set-agent-review --mode
+required|off`, which prints the previous and the new value. The command takes no history step
+(the typed journal row, with the actor kind `host_person`, is its record), so Undo, Redo and
+`RestoreHistory` never move it, and setting the value it already has changes nothing. An agent
+is refused `actor_not_permitted` at both settings, a guest is refused
+`share_capability_required`, no MCP tool submits it and `submit_document_command_tool`
+refuses it. A guest sees the event as `ExternalMutate`, and the value is never in a guest's
+view of the project. `podcast info` and the MCP session state show the value to the host's
+own callers.
+
+`off` frees what the second column of the policy table says (see
+[Host agent edits wait for the host by default](#decision-host-agent-edits-wait-for-the-host-by-default)):
+held and proposed commands apply as the agent's own credited, undoable history step, and an
+agent may approve, update, undo or redo only its own plain pending item or head step. It does not
+free `SetAgentReview`, an exact range (`EditSelectedRange` stays a proposal), anything a guest
+or the host staged, or an `override_audio_checks` flag. Items already waiting when the host
+turns it `off` stay pending until the host decides them. The gate reads the value under the
+project lock, so a change from another process is never judged under a stale read.
+
+`ProposeTighten` and `ProposeSocialClips` stay held at the default, because a rerun drops the
+host's retimed hits and retitled candidates; the host who wants them applied at once switches
+the setting to `off`. A rule that applies them only when a run would replace nothing is a later
+change.
+
+Known limits, accepted: the CLI acts as the host person unless `PODCAST_ACTOR` names an
+agent, so an agent that shells out without that variable can run the command; an HTTP client
+that claims the `cli` or `viewer` role is the host person
+([daw-editing.md](daw-editing.md), owner credential); and someone who edits the project file
+by hand can set the value. Detecting a coding agent's shell is PR 10.
 
 ### Login policy
 

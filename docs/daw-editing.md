@@ -634,7 +634,7 @@ Disjoint islands preserve timeline distance as silence. Export runs in place fro
 Host and Editor Cut/Mute apply; Commenters create one pending action
 (Suggest cut / Suggest mute). Offline guest range edits replay as proposals. A
 guest MCP agent follows its share's role (Editor applies, Commenter proposes); host MCP
-by default (`agent_review` `required`; the host can set it to `off` in the project file) agent edits wait for the host to approve (held or proposed, credited to the agent). Disabled controls explain missing capabilities. Export is
+by default (`agent_review` `required`; the host switches it with `podcast episode set-agent-review --mode off|required`) agent edits wait for the host to approve (held or proposed, credited to the agent). Disabled controls explain missing capabilities. Export is
 host-only; exact approval/rejection needs the host or an Editor, through trusted adapters. Owner credentials cannot tell the owner from an agent deliberately using the owner's credentials. Guest permissions follow [the share's capabilities](share-tokens.md#decision-guest-powers-follow-the-shares-capabilities). Manual ranges and exact-only approval do not require transcript
 refinement; source and narrative workflows retain their existing gate.
 
