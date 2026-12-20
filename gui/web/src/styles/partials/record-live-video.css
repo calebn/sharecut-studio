@@ -109,6 +109,46 @@
   background: var(--color-bg-elevated);
 }
 
+.record-live-video-camera,
+.record-live-video-keeper {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-elevated);
+  min-inline-size: 0;
+}
+
+.record-live-video-label {
+  font-size: var(--font-size-small);
+  color: var(--color-text-secondary);
+}
+
+.record-live-video-select {
+  font: inherit;
+  font-size: var(--font-size-field-small);
+  color: var(--color-text-primary);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-1) var(--space-3);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.record-live-video-preview {
+  display: block;
+  inline-size: 100%;
+  max-inline-size: 20rem;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-surface);
+}
+
 @container record-live-video (min-width: 34rem) {
   .record-live-video-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
