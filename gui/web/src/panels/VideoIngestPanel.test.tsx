@@ -211,9 +211,40 @@ describe("VideoIngestPanel", () => {
     );
 
     const panel = await screen.findByRole("region", { name: "Video cameras" });
+    expect(
+      within(panel).queryByRole("button", {
+        name: "Open Guest Cam in Monitor",
+      }),
+    ).toBeNull();
     await user.click(
       await within(panel).findByRole("button", { name: "Reframe Guest Cam" }),
     );
     expect(onOpenReframe).toHaveBeenCalledWith("cam-b");
+  });
+
+  it("renders a Monitor button per camera when onOpenMonitor is provided and omits it standalone", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({ camera_id: "cam-a", label: "Host Cam" }),
+        videoCamera({ camera_id: "cam-b", label: "Guest Cam" }),
+      ],
+    });
+    const onOpenMonitor = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <ModelsContext.Provider value={models(true)}>
+        <VideoIngestPanel onOpenMonitor={onOpenMonitor} />
+      </ModelsContext.Provider>,
+    );
+
+    const panel = await screen.findByRole("region", { name: "Video cameras" });
+    await user.click(
+      await within(panel).findByRole("button", {
+        name: "Open Guest Cam in Monitor",
+      }),
+    );
+    expect(onOpenMonitor).toHaveBeenCalledWith("cam-b");
   });
 });

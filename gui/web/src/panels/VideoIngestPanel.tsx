@@ -53,14 +53,17 @@ function syncSummaryLabel(media: VideoCameraMediaResponse): string {
 
 export type VideoIngestPanelProps = {
   readonly onOpenReframe?: (cameraId: string) => void;
+  readonly onOpenMonitor?: (cameraId: string) => void;
 };
 
 export function VideoIngestPanelView({
   model,
   onOpenReframe,
+  onOpenMonitor,
 }: {
   readonly model: VideoIngestModel;
   readonly onOpenReframe?: (cameraId: string) => void;
+  readonly onOpenMonitor?: (cameraId: string) => void;
 }) {
   const searchRootsId = useId();
   const sourcePathsId = useId();
@@ -135,6 +138,14 @@ export function VideoIngestPanelView({
                     >
                       {`Sync ${title}`}
                     </Button>
+                    {onOpenMonitor ? (
+                      <Button
+                        aria-label={`Open ${title} in Monitor`}
+                        onClick={() => onOpenMonitor(cam.camera_id)}
+                      >
+                        Monitor
+                      </Button>
+                    ) : null}
                     {onOpenReframe ? (
                       <Button
                         aria-label={`Reframe ${title}`}
@@ -284,9 +295,11 @@ export function VideoIngestPanelView({
 function VideoIngestPanelHost({
   projectPath,
   onOpenReframe,
+  onOpenMonitor,
 }: {
   readonly projectPath: string;
   readonly onOpenReframe?: (cameraId: string) => void;
+  readonly onOpenMonitor?: (cameraId: string) => void;
 }) {
   const tracks = useDaw((s) => s.project?.tracks);
   const trackIds = useMemo(
@@ -298,7 +311,13 @@ function VideoIngestPanelHost({
     projectPath,
     trackIds,
   });
-  return <VideoIngestPanelView model={model} onOpenReframe={onOpenReframe} />;
+  return (
+    <VideoIngestPanelView
+      model={model}
+      onOpenReframe={onOpenReframe}
+      onOpenMonitor={onOpenMonitor}
+    />
+  );
 }
 
 /**
@@ -307,6 +326,7 @@ function VideoIngestPanelHost({
  */
 export function VideoIngestPanel({
   onOpenReframe,
+  onOpenMonitor,
 }: VideoIngestPanelProps = {}) {
   const video = useModels().video;
   const guestMode = useDaw((s) => s.guestMode);
@@ -319,6 +339,7 @@ export function VideoIngestPanel({
     <VideoIngestPanelHost
       projectPath={projectPath}
       onOpenReframe={onOpenReframe}
+      onOpenMonitor={onOpenMonitor}
     />
   ) : null;
 }

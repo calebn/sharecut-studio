@@ -37,14 +37,17 @@ function isEditableElement(target: EventTarget | null): boolean {
 
 export type VideoProgramPanelProps = {
   readonly onOpenReframe?: (shotId: string, cameraId?: string) => void;
+  readonly onOpenMonitor?: (cameraId: string) => void;
 };
 
 export function VideoProgramPanelView({
   model,
   onOpenReframe,
+  onOpenMonitor,
 }: {
   readonly model: VideoProgramModel;
   readonly onOpenReframe?: (shotId: string, cameraId?: string) => void;
+  readonly onOpenMonitor?: (cameraId: string) => void;
 }) {
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (
@@ -355,6 +358,22 @@ export function VideoProgramPanelView({
                   Mark shot reviewed
                 </Button>
               ) : null}
+              {onOpenMonitor ? (
+                <Button
+                  disabledReason={
+                    !activeShot.cameraId
+                      ? "This shot has no camera assigned."
+                      : undefined
+                  }
+                  onClick={() => {
+                    if (activeShot.cameraId) {
+                      onOpenMonitor(activeShot.cameraId);
+                    }
+                  }}
+                >
+                  Open Monitor
+                </Button>
+              ) : null}
               {onOpenReframe ? (
                 <Button
                   onClick={() =>
@@ -386,9 +405,11 @@ export function VideoProgramPanelView({
 function VideoProgramPanelHost({
   projectPath,
   onOpenReframe,
+  onOpenMonitor,
 }: {
   readonly projectPath: string;
   readonly onOpenReframe?: (shotId: string, cameraId?: string) => void;
+  readonly onOpenMonitor?: (cameraId: string) => void;
 }) {
   const isPlaying = useDaw((s) => s.isPlaying);
   const projectTracks = useDaw((s) => s.project?.tracks);
@@ -430,7 +451,13 @@ function VideoProgramPanelHost({
     onSeek: handleSeek,
   });
 
-  return <VideoProgramPanelView model={model} onOpenReframe={onOpenReframe} />;
+  return (
+    <VideoProgramPanelView
+      model={model}
+      onOpenReframe={onOpenReframe}
+      onOpenMonitor={onOpenMonitor}
+    />
+  );
 }
 
 /**
@@ -439,12 +466,14 @@ function VideoProgramPanelHost({
  */
 export function VideoProgramPanel({
   onOpenReframe,
+  onOpenMonitor,
 }: VideoProgramPanelProps = {}) {
   const hostPath = useHostVideoProjectPath();
   return hostPath !== null ? (
     <VideoProgramPanelHost
       projectPath={hostPath}
       onOpenReframe={onOpenReframe}
+      onOpenMonitor={onOpenMonitor}
     />
   ) : null;
 }

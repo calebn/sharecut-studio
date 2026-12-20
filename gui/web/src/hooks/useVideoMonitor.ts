@@ -20,7 +20,6 @@ import {
   planCompositorFrame,
 } from "../video/compositorLayout";
 import {
-  type AvailableVideoTiers,
   type FrameSourceTierDecision,
   type MonitorDeviceClass,
   type MonitorInteractionMode,
@@ -30,7 +29,18 @@ import {
   audioClockToVideoTargetSec,
   clampLipOffsetMs,
 } from "../video/lipSyncCalibration";
-import { manifestTierSegments } from "../video/monitorSlotMedia";
+import {
+  availableTiersFor,
+  liveTargetVideoSec,
+  omitRecordKey,
+  ownGet,
+  primaryMediaDimensions,
+  primaryQuickFp,
+} from "../video/monitorHelpers";
+import {
+  normalizeFocusId,
+  resolveSelectedCameraId,
+} from "../video/videoReframeMath";
 import { useProjectMutation } from "./useProjectMutation";
 
 export const MIN_MONITOR_LIP_OFFSET_MS = -150;
@@ -87,6 +97,8 @@ export type UseVideoMonitorOptions = {
   readonly isTunnelOrShare?: boolean;
   readonly hostLocal1080pOptIn?: boolean;
   readonly online?: boolean;
+  readonly initialCameraId?: string | null;
+  readonly onSelectCamera?: (cameraId: string) => void;
 };
 
 export type VideoMonitorModel = {
@@ -94,6 +106,7 @@ export type VideoMonitorModel = {
   readonly loading: boolean;
   readonly busy: boolean;
   readonly error: string | null;
+  readonly reloadEpoch: number;
   readonly buildingProxies: boolean;
   readonly lastProxyBuild: VideoProxyBuildResponse | null;
   readonly proxyBuildError: string | null;
@@ -115,68 +128,6 @@ export type VideoMonitorModel = {
   }) => Promise<VideoProxyBuildResponse | null>;
   readonly refresh: () => Promise<void>;
 };
-
-function liveTargetVideoSec(
-  getPlayheadSec: (() => number) | undefined,
-  playheadSec: number,
-  lipOffsetMs: number,
-): number {
-  const livePlayhead = getPlayheadSec ? getPlayheadSec() : playheadSec;
-  const safeSec = Number.isFinite(livePlayhead) ? Math.max(0, livePlayhead) : 0;
-  return Math.max(0, audioClockToVideoTargetSec(safeSec, lipOffsetMs));
-}
-
-function primaryQuickFp(camera: VideoCameraResponse): string | null {
-  for (const item of camera.media) {
-    if (typeof item.quick_fp === "string") {
-      const clean = item.quick_fp.trim();
-      if (clean.length > 0) return clean;
-    }
-  }
-  return null;
-}
-
-function primaryMediaDimensions(camera: VideoCameraResponse): {
-  width: number;
-  height: number;
-} {
-  for (const item of camera.media) {
-    if (
-      typeof item.width === "number" &&
-      Number.isFinite(item.width) &&
-      item.width > 0 &&
-      typeof item.height === "number" &&
-      Number.isFinite(item.height) &&
-      item.height > 0
-    ) {
-      return { width: item.width, height: item.height };
-    }
-  }
-  return { width: 16, height: 9 };
-}
-
-function availableTiersFor(
-  manifest: VideoManifestResponse | null,
-  hasMedia: boolean,
-): AvailableVideoTiers {
-  if (!manifest) {
-    return {
-      proxy360p: false,
-      proxy540p: false,
-      proxy1080pLocal: false,
-      fullResStill: hasMedia,
-      spriteScrub: false,
-    };
-  }
-  return {
-    proxy360p: manifestTierSegments(manifest, "proxy_360p").length > 0,
-    proxy540p: manifestTierSegments(manifest, "proxy_540p").length > 0,
-    proxy1080pLocal:
-      manifestTierSegments(manifest, "proxy_1080p_local").length > 0,
-    fullResStill: hasMedia || manifest.stills.length > 0,
-    spriteScrub: manifest.sprites.length > 0,
-  };
-}
 
 function readStoredAspectRatio(): AspectRatio {
   const raw = readLocal(ASPECT_STORAGE_KEY);
@@ -278,11 +229,15 @@ export function useVideoMonitor(
     isTunnelOrShare = false,
     hostLocal1080pOptIn = false,
     online = true,
+    initialCameraId = null,
+    onSelectCamera,
   } = options;
+  const normalizedInitialCameraId = normalizeFocusId(initialCameraId);
 
   const [snapshot, setSnapshot] = useState<MonitorSnapshot | null>(null);
   const [errorOwner, setErrorOwner] = useState<string | null>(null);
   const [busyPath, setBusyPath] = useState<string | null>(null);
+  const [reloadEpoch, setReloadEpoch] = useState(0);
   const [proxyBuildState, setProxyBuildState] =
     useState<ProxyBuildState | null>(null);
   const [aspectRatio, setAspectRatioState] = useState<AspectRatio>(
@@ -293,6 +248,13 @@ export function useVideoMonitor(
   const [selectedCameraByPath, setSelectedCameraByPath] = useState<
     Readonly<Record<string, string>>
   >({});
+  const [prevInitialCameraByPath, setPrevInitialCameraByPath] = useState<
+    Readonly<Record<string, string | null>>
+  >({});
+  const [pendingCameraEcho, setPendingCameraEcho] = useState<{
+    readonly projectPath: string;
+    readonly expected: string | null;
+  } | null>(null);
   const [lipOffsetByPath, setLipOffsetByPath] = useState<
     Readonly<Record<string, number>>
   >({});
@@ -311,6 +273,31 @@ export function useVideoMonitor(
   const proxyControllerRef = useRef<AbortController | null>(null);
   const projectPathRef = useRef(projectPath);
   const active = enabled && projectPath.trim() !== "";
+
+  if (active) {
+    const hasSeenCamera = Object.hasOwn(prevInitialCameraByPath, projectPath);
+    const prevCam = ownGet(prevInitialCameraByPath, projectPath);
+    if (!hasSeenCamera || prevCam !== normalizedInitialCameraId) {
+      setPrevInitialCameraByPath((prev) => ({
+        ...prev,
+        [projectPath]: normalizedInitialCameraId,
+      }));
+      const isOwnCamEcho =
+        pendingCameraEcho !== null &&
+        pendingCameraEcho.projectPath === projectPath &&
+        pendingCameraEcho.expected === normalizedInitialCameraId;
+      if (isOwnCamEcho) {
+        setPendingCameraEcho(null);
+      } else if (hasSeenCamera) {
+        if (pendingCameraEcho?.projectPath === projectPath) {
+          setPendingCameraEcho(null);
+        }
+        if (Object.hasOwn(selectedCameraByPath, projectPath)) {
+          setSelectedCameraByPath((prev) => omitRecordKey(prev, projectPath));
+        }
+      }
+    }
+  }
 
   useEffect(() => {
     mountedRef.current = true;
@@ -382,6 +369,7 @@ export function useVideoMonitor(
 
   const refresh = useCallback(async (): Promise<void> => {
     if (!active) return;
+    setReloadEpoch((prev) => prev + 1);
     loadControllerRef.current?.abort();
     const controller = new AbortController();
     loadControllerRef.current = controller;
@@ -436,14 +424,15 @@ export function useVideoMonitor(
     });
   }, [scoped, mode, deviceClass, isTunnelOrShare, online, hostLocal1080pOptIn]);
 
-  const selectedCameraId = useMemo(() => {
-    if (cameraStates.length === 0) return null;
-    const picked = selectedCameraByPath[projectPath];
-    if (picked && cameraStates.some((c) => c.camera.camera_id === picked)) {
-      return picked;
-    }
-    return cameraStates[0]?.camera.camera_id ?? null;
-  }, [cameraStates, projectPath, selectedCameraByPath]);
+  const selectedCameraId = useMemo(
+    () =>
+      resolveSelectedCameraId({
+        cameras: scoped?.visible ? scoped.cameras : [],
+        manual: ownGet(selectedCameraByPath, projectPath) ?? undefined,
+        initialCameraId: normalizedInitialCameraId,
+      }),
+    [normalizedInitialCameraId, projectPath, scoped, selectedCameraByPath],
+  );
 
   const selectedCameraQuickFp =
     (
@@ -540,8 +529,13 @@ export function useVideoMonitor(
     (cameraId: string) => {
       if (!active) return;
       setSelectedCameraByPath((prev) => ({ ...prev, [projectPath]: cameraId }));
+      const expected = normalizeFocusId(cameraId);
+      if (onSelectCamera && expected !== normalizedInitialCameraId) {
+        setPendingCameraEcho({ projectPath, expected });
+      }
+      onSelectCamera?.(cameraId);
     },
-    [active, projectPath],
+    [active, normalizedInitialCameraId, onSelectCamera, projectPath],
   );
 
   const setAspectRatio = useCallback((next: AspectRatio) => {
@@ -763,6 +757,7 @@ export function useVideoMonitor(
     loading,
     busy: active && busyPath === projectPath,
     error: active && errorOwner === projectPath ? error : null,
+    reloadEpoch,
     buildingProxies: Boolean(scopedProxyBuild?.building),
     lastProxyBuild: scopedProxyBuild?.result ?? null,
     proxyBuildError: scopedProxyBuild?.error ?? null,

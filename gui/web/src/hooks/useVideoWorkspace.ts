@@ -47,6 +47,7 @@ export type VideoWorkspaceModel = {
   readonly selectTab: (tab: VideoWorkspaceTabId) => void;
   readonly selectCamera: (cameraId: string | null) => void;
   readonly selectShot: (shotId: string | null) => void;
+  readonly openMonitorForCamera: (cameraId: string) => void;
   readonly openReframeForCamera: (cameraId: string) => void;
   readonly openReframeForShot: (shotId: string, cameraId?: string) => void;
 };
@@ -111,10 +112,14 @@ export function useVideoWorkspace(
     ? ownGet(focusedShotByPath, cleanPath)
     : null;
 
-  const selectTab = (tab: VideoWorkspaceTabId) => {
-    if (!active || !isVideoWorkspaceTabId(tab)) return;
+  const switchTab = (tab: VideoWorkspaceTabId) => {
     setTabByPath((prev) => ({ ...prev, [cleanPath]: tab }));
     writeLocal(storageKey(cleanPath), tab);
+  };
+
+  const selectTab = (tab: VideoWorkspaceTabId) => {
+    if (!active || !isVideoWorkspaceTabId(tab)) return;
+    switchTab(tab);
   };
 
   const selectCamera = (cameraId: string | null) => {
@@ -129,6 +134,18 @@ export function useVideoWorkspace(
     setFocusedShotByPath((prev) => ({ ...prev, [cleanPath]: nextId }));
   };
 
+  const openMonitorForCamera = (cameraId: string) => {
+    if (!active) return;
+    const nextCamera = normalizeFocusId(cameraId);
+    if (nextCamera !== null) {
+      setFocusedCameraByPath((prev) => ({
+        ...prev,
+        [cleanPath]: nextCamera,
+      }));
+    }
+    switchTab("monitor");
+  };
+
   const openReframeForCamera = (cameraId: string) => {
     if (!active) return;
     const nextCamera = normalizeFocusId(cameraId);
@@ -138,8 +155,7 @@ export function useVideoWorkspace(
         [cleanPath]: nextCamera,
       }));
     }
-    setTabByPath((prev) => ({ ...prev, [cleanPath]: "reframe" }));
-    writeLocal(storageKey(cleanPath), "reframe");
+    switchTab("reframe");
   };
 
   const openReframeForShot = (shotId: string, cameraId?: string) => {
@@ -155,8 +171,7 @@ export function useVideoWorkspace(
         [cleanPath]: nextCamera,
       }));
     }
-    setTabByPath((prev) => ({ ...prev, [cleanPath]: "reframe" }));
-    writeLocal(storageKey(cleanPath), "reframe");
+    switchTab("reframe");
   };
 
   return {
@@ -167,6 +182,7 @@ export function useVideoWorkspace(
     selectTab,
     selectCamera,
     selectShot,
+    openMonitorForCamera,
     openReframeForCamera,
     openReframeForShot,
   };

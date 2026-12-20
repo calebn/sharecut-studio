@@ -396,4 +396,140 @@ describe("VideoWorkspacePanel", () => {
     await user.type(shotInput, "shot-custom");
     expect(shotInput).toHaveValue("shot-custom");
   });
+
+  it("supports 4-way camera jumps across Cameras -> Monitor -> Reframe and Program -> Monitor", async () => {
+    const syncedMedia = {
+      media_id: "m-1",
+      source_id: "src-1",
+      kind: "video",
+      label: "clip.mp4",
+      display_path: "cameras/cam-a.mp4",
+      storage_mode: "reference",
+      quick_fp: "fp-1",
+      size_bytes: 1024,
+      duration_sec: 30,
+      width: 1920,
+      height: 1080,
+      codec: "h264",
+      synced: true,
+      sync: [],
+    };
+    const camerasPayload = {
+      visible: true,
+      cameras: [
+        {
+          camera_id: "cam-a",
+          label: "Host Camera",
+          follows_track_id: "track-1",
+          wide: false,
+          media: [syncedMedia],
+        },
+        {
+          camera_id: "cam-b",
+          label: "Guest Camera",
+          follows_track_id: "track-2",
+          wide: false,
+          media: [{ ...syncedMedia, media_id: "m-2", quick_fp: "fp-2" }],
+        },
+      ],
+    };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof Request
+            ? input.url
+            : input.href;
+      if (url.includes("/api/video/overlays")) {
+        return new Response(JSON.stringify({ visible: false, overlays: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/api/video/manifest")) {
+        return new Response(
+          JSON.stringify({
+            schema_version: 1,
+            audience: "host",
+            quick_fp: "fp-2",
+            duration_sec: 30,
+            tiers: {},
+            sprites: [],
+            stills: [],
+            manifest_version: "v1",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify(camerasPayload), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    useDawStore.getState().hydrate(
+      PROJECT_PATH,
+      minimalProject({
+        tracks: [
+          sampleTrack({ id: "track-1", label: "Host" }),
+          sampleTrack({ id: "track-2", label: "Guest" }),
+        ],
+      }),
+    );
+    useDawStore.setState({ guestMode: null });
+
+    const user = userEvent.setup();
+    renderWorkspace(true, { initialTab: "cameras" });
+
+    // Cameras -> Monitor on Guest Camera
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Open Guest Camera in Monitor",
+      }),
+    );
+    expect(screen.getByRole("tab", { name: "Monitor" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const angleGroup = await screen.findByRole("group", {
+      name: "Camera angle",
+    });
+    expect(
+      angleGroup.querySelector('button[aria-pressed="true"]'),
+    ).toHaveTextContent("Guest Camera");
+
+    // Monitor -> Reframe keeps Guest Camera focused
+    await user.click(screen.getByRole("button", { name: "Reframe" }));
+    expect(screen.getByRole("tab", { name: "Reframe" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const reframePanel = await screen.findByRole("region", {
+      name: "Video reframe and captions",
+    });
+    await waitFor(() => {
+      expect(
+        reframePanel.querySelector('button[aria-pressed="true"]'),
+      ).toHaveTextContent("Guest Camera");
+    });
+
+    // Program -> Monitor focuses Host Camera on shot 1
+    await user.click(screen.getByRole("tab", { name: "Program" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Direct the show" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Open Monitor" }));
+    expect(screen.getByRole("tab", { name: "Monitor" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await waitFor(() => {
+      const updatedAngleGroup = screen.getByRole("group", {
+        name: "Camera angle",
+      });
+      expect(
+        updatedAngleGroup.querySelector('button[aria-pressed="true"]'),
+      ).toHaveTextContent("Host Camera");
+    });
+  });
 });

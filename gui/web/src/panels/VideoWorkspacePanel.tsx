@@ -29,6 +29,9 @@ function renderDefaultPanel(model: VideoWorkspaceModel): ReactNode {
     case "monitor":
       return (
         <VideoMonitor
+          initialCameraId={model.focusedCameraId}
+          onSelectCamera={model.selectCamera}
+          onOpenReframe={model.openReframeForCamera}
           emptyFallback={
             <div className="video-workspace-empty">
               <h4 className="video-workspace-empty-title">
@@ -47,9 +50,19 @@ function renderDefaultPanel(model: VideoWorkspaceModel): ReactNode {
         />
       );
     case "cameras":
-      return <VideoIngestPanel onOpenReframe={model.openReframeForCamera} />;
+      return (
+        <VideoIngestPanel
+          onOpenReframe={model.openReframeForCamera}
+          onOpenMonitor={model.openMonitorForCamera}
+        />
+      );
     case "program":
-      return <VideoProgramPanel onOpenReframe={model.openReframeForShot} />;
+      return (
+        <VideoProgramPanel
+          onOpenReframe={model.openReframeForShot}
+          onOpenMonitor={model.openMonitorForCamera}
+        />
+      );
     case "reframe":
       return (
         <VideoReframePanel

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildMonitorOverlaysFromList,
+  buildMonitorOverlaysFromResponse,
   EMPTY_MONITOR_OVERLAY_BUNDLE,
   extractMonitorOverlays,
   planActiveMonitorOverlays,
@@ -193,5 +194,68 @@ describe("monitorOverlays pure adapter", () => {
       aspectRatio: "16:9",
     });
     expect(afterEnd.layers).toEqual([]);
+  });
+
+  it("extracts project.video.program overlays and builds from OverlayEntryResponse[] with speaker & dim resolution", () => {
+    const fromVideoProgram = extractMonitorOverlays({
+      tracks: [{ id: "trk-host", speaker: "Maya" }],
+      video: {
+        program: {
+          overlays: [
+            {
+              id: "lt-video",
+              kind: "lower_third",
+              start: 1,
+              end: 4,
+              ref: "trk-host",
+              z: 0,
+            },
+          ],
+        },
+      },
+    });
+    expect(fromVideoProgram.overlays).toHaveLength(1);
+    const ltVideo = fromVideoProgram.overlays[0];
+    if (ltVideo?.content.kind === "lower_third") {
+      expect(ltVideo.content.displayName).toBe("Maya");
+    }
+
+    const fromApiEntries = buildMonitorOverlaysFromResponse(
+      [
+        {
+          id: "ov-api-lt",
+          kind: "lower_third",
+          start_sec: 0,
+          end_sec: 4,
+          duration_sec: 4,
+          ref: "trk-host",
+          z: -1,
+        },
+        {
+          id: "ov-api-broll",
+          kind: "broll",
+          start_sec: 2,
+          end_sec: 6,
+          duration_sec: 4,
+          ref: "src-broll",
+          z: 2,
+          media_path: "/Users/host/private/demo.mp4",
+        },
+      ],
+      {
+        tracks: [{ id: "trk-host", speaker: "Maya" }],
+        sources: [
+          {
+            id: "src-broll",
+            video: { width: 1080, height: 1920, rotation: 270 },
+          },
+        ],
+      },
+    );
+    expect(fromApiEntries.overlays).toHaveLength(2);
+    expect(fromApiEntries.sourceDims["src-broll"]).toEqual([1920, 1080]);
+    expect(fromApiEntries.mediaLabels["src-broll"]).toBe("demo.mp4");
+    expect(fromApiEntries.overlays[0]?.row).toBe(0);
+    expect(fromApiEntries.overlays[1]?.row).toBe(3);
   });
 });

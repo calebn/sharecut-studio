@@ -536,4 +536,65 @@ describe("useVideoMonitor", () => {
     expect(result.current.lastProxyBuild).toEqual(videoProxyBuild());
     expect(result.current.proxyBuildError).toBe("Manifest locked");
   });
+
+  it("distinguishes controlled parent echoes from external initialCameraId jumps per project", async () => {
+    const camA = videoCamera({ camera_id: "cam-a", label: "Host" });
+    const camB = videoCamera({
+      camera_id: "cam-b",
+      label: "Guest",
+      media: [videoCameraMedia({ quick_fp: "fp-cam-b" })],
+    });
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [camA, camB],
+    });
+    vi.mocked(fetchVideoManifest).mockResolvedValue(videoManifest());
+
+    const parentFocusSpy = vi.fn();
+    const { result, rerender } = renderHook(
+      ({
+        path,
+        initialCameraId,
+      }: {
+        readonly path: string;
+        readonly initialCameraId: string | null;
+      }) =>
+        useVideoMonitor({
+          enabled: true,
+          projectPath: path,
+          initialCameraId,
+          onSelectCamera: parentFocusSpy,
+        }),
+      {
+        initialProps: {
+          path: "/ep-focus",
+          initialCameraId: "cam-b" as string | null,
+        },
+      },
+    );
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.selectedCameraId).toBe("cam-b");
+
+    // Manual pick emits parent callback, and parent echoing "cam-a" does not reset manual state.
+    act(() => {
+      result.current.setSelectedCameraId("cam-a");
+    });
+    expect(parentFocusSpy).toHaveBeenCalledWith("cam-a");
+    expect(result.current.selectedCameraId).toBe("cam-a");
+
+    rerender({ path: "/ep-focus", initialCameraId: "cam-a" });
+    expect(result.current.selectedCameraId).toBe("cam-a");
+
+    // Genuine external jump (e.g. from Cameras or Program) overrides prior manual pick.
+    rerender({ path: "/ep-focus", initialCameraId: "cam-b" });
+    expect(result.current.selectedCameraId).toBe("cam-b");
+
+    // Refresh increments reloadEpoch for downstream live overlay hydration.
+    const epochBefore = result.current.reloadEpoch;
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.reloadEpoch).toBe(epochBefore + 1);
+  });
 });

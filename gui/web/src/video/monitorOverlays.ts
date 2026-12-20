@@ -363,8 +363,8 @@ export function buildMonitorOverlaysFromList(
 }
 
 /**
- * Extracts live monitor overlays from an episode/project object (`timeline.program.overlays`
- * or `program.overlays`), resolving speaker names and source dimensions safely.
+ * Extracts live monitor overlays from an episode/project object (`timeline.program.overlays`,
+ * `program.overlays`, or `video.program.overlays`), resolving speaker names and source dimensions safely.
  */
 export function extractMonitorOverlays(
   projectRaw: unknown,
@@ -375,15 +375,37 @@ export function extractMonitorOverlays(
   const timeline = isPlainRecord(projectRaw.timeline)
     ? projectRaw.timeline
     : null;
+  const video = isPlainRecord(projectRaw.video) ? projectRaw.video : null;
   const program = isPlainRecord(timeline?.program)
     ? timeline.program
     : isPlainRecord(projectRaw.program)
       ? projectRaw.program
-      : null;
+      : isPlainRecord(video?.program)
+        ? video.program
+        : null;
   const overlaysRaw = program?.overlays ?? projectRaw.overlays;
   const tracksRaw = timeline?.tracks ?? projectRaw.tracks;
   const sourcesRaw = projectRaw.sources;
   return buildMonitorOverlaysFromList(overlaysRaw, tracksRaw, sourcesRaw);
+}
+
+/**
+ * Converts `GET /api/video/overlays` entries (`OverlayEntryResponse[]`) with
+ * track speaker names and source dims extracted from `projectRaw`.
+ */
+export function buildMonitorOverlaysFromResponse(
+  entriesRaw: unknown,
+  projectRaw: unknown,
+): MonitorOverlayPreviewBundle {
+  if (!isPlainRecord(projectRaw)) {
+    return buildMonitorOverlaysFromList(entriesRaw);
+  }
+  const timeline = isPlainRecord(projectRaw.timeline)
+    ? projectRaw.timeline
+    : null;
+  const tracksRaw = timeline?.tracks ?? projectRaw.tracks;
+  const sourcesRaw = projectRaw.sources;
+  return buildMonitorOverlaysFromList(entriesRaw, tracksRaw, sourcesRaw);
 }
 
 /**

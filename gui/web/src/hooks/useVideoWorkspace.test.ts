@@ -151,5 +151,11 @@ describe("useVideoWorkspace", () => {
     });
     expect(result.current.focusedCameraId).toBeNull();
     expect(result.current.focusedShotId).toBe("shot-9");
+
+    act(() => {
+      result.current.openMonitorForCamera("  cam-z ");
+    });
+    expect(result.current.activeTab).toBe("monitor");
+    expect(result.current.focusedCameraId).toBe("cam-z");
   });
 });
