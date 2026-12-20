@@ -1,8 +1,9 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listGlossaryEntries } from "../../api";
 import { execute } from "../../commands/execute";
+import { setWordListApplying } from "../../commands/wordListApplying";
 import { useDawStore } from "../../state/dawStore";
 import { LearnedWordsHost } from "./LearnedWordsHost";
 
@@ -69,8 +70,19 @@ describe("LearnedWordsHost", () => {
     const button = await screen.findByRole("button", {
       name: "Apply to transcript",
     });
+    let finish!: () => void;
+    run.mockImplementationOnce(() => {
+      setWordListApplying(true);
+      return new Promise((resolve) => {
+        finish = () => {
+          setWordListApplying(false);
+          resolve({ status: "ok" });
+        };
+      });
+    });
     await userEvent.click(button);
     expect(run).toHaveBeenCalledWith("transcript.applyWordList", {});
+    act(() => finish());
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
   });
 

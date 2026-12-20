@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listGlossaryEntries } from "../../api";
 import { execute } from "../../commands/execute";
+import { setWordListApplying } from "../../commands/wordListApplying";
 import { notifyWordListChanged } from "../../transcript/wordListChanged";
 import { removeWordFromList } from "../../transcript/wordListOffer";
 import type {
@@ -349,14 +350,16 @@ describe("useWordList focus and visibility", () => {
 });
 
 describe("useWordList apply", () => {
-  it("sends one apply for the open episode, reports applying, and loads the list again", async () => {
+  it("sends the apply command, reports applying, and loads the list again", async () => {
     const slow = deferred<{ status: "ok" }>();
-    applyToTranscript.mockReturnValueOnce(slow.promise);
+    applyToTranscript.mockImplementationOnce(() => {
+      setWordListApplying(true);
+      return slow.promise.finally(() => setWordListApplying(false));
+    });
     const { result } = renderHook(() => useWordList("/p", 1, true));
     await waitFor(() => expect(result.current.state.status).toBe("ready"));
     expect(list).toHaveBeenCalledTimes(1);
     act(() => {
-      result.current.apply();
       result.current.apply();
     });
     expect(result.current.applying).toBe(true);
@@ -365,6 +368,18 @@ describe("useWordList apply", () => {
       "transcript.applyWordList",
     );
     await act(async () => slow.resolve({ status: "ok" }));
+    expect(result.current.applying).toBe(false);
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  });
+
+  it("reports applying and loads the list again when an apply the toast started finishes", async () => {
+    const { result } = renderHook(() => useWordList("/p", 1, true));
+    await waitFor(() => expect(result.current.state.status).toBe("ready"));
+    expect(list).toHaveBeenCalledTimes(1);
+    act(() => setWordListApplying(true));
+    expect(result.current.applying).toBe(true);
+    expect(applyToTranscript).not.toHaveBeenCalled();
+    act(() => setWordListApplying(false));
     expect(result.current.applying).toBe(false);
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
   });

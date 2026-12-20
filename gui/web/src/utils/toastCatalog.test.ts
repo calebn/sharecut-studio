@@ -12,6 +12,35 @@ describe("wordList.removeBusy", () => {
   });
 });
 
+describe("wordList apply copy", () => {
+  it("counts the places the word list was applied in", () => {
+    expect(toastCopy("wordList.applied", 1)).toBe(
+      "Applied the word list in 1 place.",
+    );
+    expect(toastCopy("wordList.applied", 3)).toBe(
+      "Applied the word list in 3 places.",
+    );
+  });
+
+  it("says each outcome that changed nothing in its own plain line", () => {
+    expect(toastCopy("wordList.applyNothing")).toBe(
+      "Nothing to change in the transcript.",
+    );
+    expect(toastCopy("wordList.applyBusy")).toBe(
+      "Couldn't apply the word list yet: the episode is busy.",
+    );
+    expect(toastCopy("wordList.applyRunning")).toBe(
+      "Couldn't apply the word list: wait for the run or export to finish.",
+    );
+    expect(toastCopy("wordList.applyFailed")).toBe(
+      "Couldn't apply the word list. Try again.",
+    );
+    expect(toastCopy("wordList.applyQueued")).toBe(
+      "Apply queued. Still sending.",
+    );
+  });
+});
+
 describe("range.kept", () => {
   const kept = (
     verb: "cut" | "mute",

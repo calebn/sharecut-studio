@@ -346,19 +346,32 @@ for (const { name, width, height, touch } of LAYOUTS) {
       await expect(rows(page).first()).toContainText(added.replace);
     });
 
-    test("Apply to transcript fixes the word in the Script and its toast Undo restores it", async ({
-      page,
-    }) => {
+    async function seedApplicableWord(page: Page) {
       await openProject(page, projectPath);
       if (touch && width < 500) await phone.showText(page);
       const script = await openScript(page);
-      const word = script.locator(
-        '.sys-script-word[data-word-key="reference::3"]',
-      );
-      const original = (await word.innerText()).trim();
+      const original = (
+        await script
+          .locator('.sys-script-word[data-word-key="reference::3"]')
+          .innerText()
+      ).trim();
       await seed(page, [[original, "Wazzu"]]);
       await goToStage(page, "prepare");
       await expect(rows(page)).toHaveCount(1);
+      return original;
+    }
+
+    async function scriptWord(page: Page) {
+      await goToStage(page, "edit");
+      const script = await openScript(page);
+      return script.locator('.sys-script-word[data-word-key="reference::3"]');
+    }
+
+    test("the toast Undo right after Apply to transcript restores the word", async ({
+      page,
+    }) => {
+      const original = await seedApplicableWord(page);
+      await expectPageAxeClean(page);
       const apply = applyButton(page);
       if (touch) await expectTouchTarget(apply);
       await proof(page, `apply-button-${width}x${height}`);
@@ -366,22 +379,27 @@ for (const { name, width, height, touch } of LAYOUTS) {
       await expect(toast(page)).toContainText("Applied the word list in");
       await expect(apply).toBeFocused();
       await expect(apply).not.toHaveAttribute("aria-busy", "true");
-      await expectPageAxeClean(page);
-      await goToStage(page, "edit");
-      const after = await openScript(page);
-      await expect(
-        after.locator('.sys-script-word[data-word-key="reference::3"]'),
-      ).toContainText("Wazzu");
-      await goToStage(page, "prepare");
       await press(
         toast(page).getByRole("button", { name: UNDO_APPLY, exact: true }),
         touch,
       );
-      await goToStage(page, "edit");
-      const undone = await openScript(page);
-      await expect(
-        undone.locator('.sys-script-word[data-word-key="reference::3"]'),
-      ).toContainText(original);
+      await expect(await scriptWord(page)).toContainText(original);
+    });
+
+    test("Apply to transcript fixes the word in the Script and History undoes the step it names", async ({
+      page,
+    }) => {
+      const original = await seedApplicableWord(page);
+      await press(applyButton(page), touch);
+      await expect(toast(page)).toContainText("Applied the word list in");
+      await expect(await scriptWord(page)).toContainText("Wazzu");
+      const undo = page.locator('button[aria-label="Undo"]:visible').first();
+      await expect(undo).toHaveAttribute(
+        "title",
+        /^Undo Applied the word list/,
+      );
+      await press(undo, touch);
+      await expect(await scriptWord(page)).toContainText(original);
     });
 
     test("Apply to transcript shows on a long list without opening Show all", async ({
