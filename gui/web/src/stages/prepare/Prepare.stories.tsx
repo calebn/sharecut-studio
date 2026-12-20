@@ -4,6 +4,7 @@ import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { viewportStoryParameters } from "../../storybook/storyLayout";
 import { fileDataTransfer, fireDrag } from "../../storybook/storyPlay";
 import { withModels } from "../../test/modelsStory";
+import { LearnedWords } from "./LearnedWords";
 import {
   type CleanupSettings,
   PrepareView,
@@ -21,6 +22,7 @@ import {
   TAKES_PROCESSED,
   TAKES_WITH_NEW,
   UNNAMED_TAKES,
+  wordRows,
 } from "./prepareFixture";
 import type { SourceActions } from "./prepareTypes";
 
@@ -38,6 +40,14 @@ const sourceActions: SourceActions = {
   onReorder: fn(),
   onDropAudio: fn(),
 };
+
+const withWords = (count: number) => (
+  <LearnedWords
+    state={{ status: "ready", rows: wordRows(count), limit: 200 }}
+    onRemove={fn()}
+    onRetry={fn()}
+  />
+);
 
 const WAITING = {
   label: "Review suggestions",
@@ -281,6 +291,7 @@ export const Done: Story = {
     rows: ROWS.done,
     readySummary: "Getting ready: all done",
     handoff: READY,
+    learned: withWords(3),
   },
   render: live,
   play: async ({ args, canvasElement }) => {
@@ -288,6 +299,9 @@ export const Done: Story = {
     await expect(stageStatus(canvasElement)).toHaveTextContent(
       "Done. Review 14 suggestions.",
     );
+    await expect(
+      canvas.getByRole("heading", { level: 3, name: "Word list" }),
+    ).toBeVisible();
     await expect(
       canvas.getAllByRole("button", { name: /Review 14 suggestions/ }),
     ).toHaveLength(1);
@@ -507,6 +521,7 @@ export const PhoneDone: Story = {
     rows: ROWS.done,
     readySummary: "Getting ready: all done",
     handoff: READY,
+    learned: withWords(9),
   },
   render: live,
 };

@@ -1,5 +1,6 @@
 import type { NeedTarget } from "../../models";
 import { PEOPLE, VOICE_PEAKS } from "../../system/prepareFixtures";
+import type { GlossaryListEntryResponse } from "../../types/api.generated";
 import type { PrepareSession, PrepareSource } from "./prepareTypes";
 import type { ReadyRowData } from "./ReadyList";
 
@@ -378,3 +379,47 @@ export const NEAR_LIMIT_TERMS: readonly string[] = [
   "Mediterranean Cartographers",
   "Interstellar Fermentation",
 ];
+
+export function wordRow(
+  n: number,
+  over: Partial<GlossaryListEntryResponse> = {},
+): GlossaryListEntryResponse {
+  return {
+    id: `word-${n}`,
+    match: `heard ${n}`,
+    replace: `Fixed ${n}`,
+    match_type: "word",
+    scope: "episode",
+    added_at: `2026-12-${String(30 - n).padStart(2, "0")}T09:00:00Z`,
+    active: true,
+    ...over,
+  };
+}
+
+const NAMED_WORDS: readonly [string, string][] = [
+  ["wazoo", "Wazzu"],
+  ["okonkwo adeyemi", "Okonkwo-Adeyemi"],
+  ["tessellate", "Tessellate"],
+  ["kettle bell", "Kettlebell"],
+  ["quetzal quotes", "Quetzalcoatlus"],
+  ["mnemo seen", "Mnemosyne"],
+  ["hyper ion", "Hyperion"],
+  ["chiara scuro", "chiaroscuro"],
+  ["bio lumen essence", "bioluminescence"],
+  ["sharecut studio", "Sharecut Studio"],
+  ["nine eleven", "9/11"],
+  ["cat o nine tails", "cat-o'-nine-tails"],
+];
+
+export function wordRows(count: number): GlossaryListEntryResponse[] {
+  return Array.from({ length: count }, (_, at) => {
+    const [match, replace] = NAMED_WORDS[at % NAMED_WORDS.length] ?? [
+      `heard ${at}`,
+      `Fixed ${at}`,
+    ];
+    return wordRow(at + 1, {
+      match: at < NAMED_WORDS.length ? match : `${match} ${at}`,
+      replace: at < NAMED_WORDS.length ? replace : `${replace} ${at}`,
+    });
+  });
+}
