@@ -8,6 +8,7 @@ import { expectNoA11yViolations } from "../test/a11y";
 import { minimalProject, sampleTrack } from "../test/fixtures";
 import { modelStatus, modelsApi, registryRows } from "../test/renderWithModels";
 import { videoCamera } from "../test/videoMonitorFixtures";
+import { ApiError } from "../utils/apiError";
 import { VideoSegmentLandingPanel } from "./VideoSegmentLandingPanel";
 
 const PROJECT_PATH = "/episodes/ep-12/episode.sharecut";
@@ -183,5 +184,31 @@ describe("VideoSegmentLandingPanel", () => {
     expect(screen.getByText("Segment is currently recording")).toBeTruthy();
 
     await expectNoA11yViolations(container);
+  });
+
+  it("renders empty-segment notice on HTTP 400 has no landed segments without blocking transport/reclaim", async () => {
+    setHostProject();
+    vi.spyOn(api, "fetchVideoCameras").mockResolvedValue({
+      visible: true,
+      cameras: [videoCamera({ camera_id: "cam-a", label: "Cam A" })],
+    });
+    vi.spyOn(api, "fetchCameraSegmentContinuity").mockRejectedValue(
+      new ApiError(
+        "Camera 'cam-a' has no landed segments.",
+        "invalid_arguments",
+        400,
+      ),
+    );
+
+    renderPanel(true);
+    expect(await screen.findByText("No segments")).toBeTruthy();
+    expect(
+      screen.getByText("No video segments landed for this camera yet."),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Check transport" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Check reclaim" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
   });
 });

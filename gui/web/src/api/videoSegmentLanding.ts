@@ -398,6 +398,21 @@ export async function landVideoSegment(
   const sha256 = requireNonEmpty(options.sha256, "SHA-256 digest");
   const segmentPath = requireNonEmpty(options.segmentPath, "segment path");
 
+  const ledgerAnchors = options.ledgerAnchors
+    ? options.ledgerAnchors.map((anchor) => ({
+        media_pts_sec: requireFinite(anchor.media_pts_sec, "Anchor PTS"),
+        lead_sec: requireFinite(anchor.lead_sec, "Anchor lead time"),
+      }))
+    : [];
+  const expectedBytes =
+    options.expectedBytes != null
+      ? requireNonNegInt(options.expectedBytes, "Expected bytes")
+      : null;
+  const expectedSegmentCount =
+    options.expectedSegmentCount != null
+      ? requireNonNegInt(options.expectedSegmentCount, "Expected segment count")
+      : null;
+
   const payload = {
     take_id: takeId,
     participant_id: participantId,
@@ -414,9 +429,9 @@ export async function landVideoSegment(
     quick_fp: options.quickFp ?? null,
     codec: options.codec ?? "h264",
     lead_source_id: options.leadSourceId ?? null,
-    ledger_anchors: options.ledgerAnchors ? [...options.ledgerAnchors] : [],
-    expected_bytes: options.expectedBytes ?? null,
-    expected_segment_count: options.expectedSegmentCount ?? null,
+    ledger_anchors: ledgerAnchors,
+    expected_bytes: expectedBytes,
+    expected_segment_count: expectedSegmentCount,
   };
   const res = await apiFetch(
     cleanPath,
@@ -484,13 +499,17 @@ export async function evaluateCameraSegmentReclaim(
   const cleanCameraId = requireNonEmpty(options.cameraId, "camera ID");
   const takeId = requireNonEmpty(options.takeId, "take ID");
   const segmentIndex = requireNonNegInt(options.segmentIndex, "Segment index");
+  const durableBytes =
+    options.durableBytes != null
+      ? requireNonNegInt(options.durableBytes, "Durable bytes")
+      : null;
   const payload = {
     take_id: takeId,
     segment_index: segmentIndex,
     file_ack_received: Boolean(options.fileAckReceived),
     is_active_capture: Boolean(options.isActiveCapture),
     already_reclaimed: Boolean(options.alreadyReclaimed),
-    durable_bytes: options.durableBytes ?? null,
+    durable_bytes: durableBytes,
     verify_disk_sha256: options.verifyDiskSha256 ?? true,
   };
   const res = await apiFetch(

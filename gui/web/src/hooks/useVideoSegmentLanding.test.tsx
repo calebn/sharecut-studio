@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as api from "../api";
 import { videoCamera } from "../test/videoMonitorFixtures";
+import { ApiError } from "../utils/apiError";
 import { useVideoSegmentLanding } from "./useVideoSegmentLanding";
 
 const PROJECT_A = "/episodes/ep-a/episode.sharecut";
@@ -193,5 +194,52 @@ describe("useVideoSegmentLanding", () => {
       await pendingAction;
     });
     expect(result.current.error).toBeNull();
+  });
+
+  it("treats 0-segment HTTP 400 invalid_arguments cleanly and isolates camera-switch continuity failures", async () => {
+    vi.spyOn(api, "fetchVideoCameras").mockResolvedValue({
+      visible: true,
+      cameras: [
+        videoCamera({ camera_id: "cam-a", label: "Cam A" }),
+        videoCamera({ camera_id: "cam-b", label: "Cam B" }),
+      ],
+    });
+    const contSpy = vi
+      .spyOn(api, "fetchCameraSegmentContinuity")
+      .mockRejectedValueOnce(
+        new ApiError(
+          "Camera 'cam-a' has no landed segments.",
+          "invalid_arguments",
+          400,
+        ),
+      )
+      .mockRejectedValueOnce(
+        new ApiError(
+          "Camera has segments from multiple takes; pass take_id explicitly.",
+          "invalid_arguments",
+          400,
+        ),
+      );
+
+    const { result } = renderHook(() =>
+      useVideoSegmentLanding({ enabled: true, projectPath: PROJECT_A }),
+    );
+    await waitFor(() => expect(result.current.visible).toBe(true));
+    expect(result.current.selectedCameraId).toBe("cam-a");
+    expect(result.current.error).toBeNull();
+    expect(result.current.continuity?.spans).toEqual([]);
+    expect(result.current.reclaimDraft.takeId).toBe("take-1");
+
+    act(() => {
+      result.current.selectCamera("cam-a");
+    });
+    expect(contSpy).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      result.current.selectCamera("cam-b");
+    });
+    await waitFor(() => expect(result.current.selectedCameraId).toBe("cam-b"));
+    expect(result.current.continuity).toBeNull();
+    expect(result.current.error).toMatch(/multiple takes/i);
   });
 });

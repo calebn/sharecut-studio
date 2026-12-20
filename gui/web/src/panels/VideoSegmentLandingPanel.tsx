@@ -88,9 +88,13 @@ export function VideoSegmentLandingPanelView({
         <div className="video-segment-landing-row">
           <h3 className="video-segment-landing-title">{SECTION_LABEL}</h3>
           {continuity ? (
-            <Pill tone={continuity.has_gaps ? "warning" : "ok"}>
-              {continuity.has_gaps ? "Gaps found" : "Continuous"}
-            </Pill>
+            continuity.spans.length === 0 ? (
+              <Pill tone="neutral">No segments</Pill>
+            ) : (
+              <Pill tone={continuity.has_gaps ? "warning" : "ok"}>
+                {continuity.has_gaps ? "Gaps found" : "Continuous"}
+              </Pill>
+            )
           ) : null}
         </div>
         <Button
@@ -372,7 +376,7 @@ function VideoSegmentLandingPanelHost({
         className="video-segment-landing-panel"
         aria-label={SECTION_LABEL}
       >
-        <InlineError message={model.error} origin="state" />
+        <InlineError message={model.error} origin="action" />
         <div className="video-segment-landing-row">
           <Button
             disabledReason={
