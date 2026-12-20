@@ -34,15 +34,20 @@ def _settle_review(gate: Gate, command_type: str, payload: dict[str, Any]) -> No
         payload["edits"] = _settle_plan_entries(payload["edits"], review_all=not waived)
 
 
+def stamp_agent_credit(command_type: str, payload: dict[str, Any], author: str | None) -> None:
+    """Force the credit fields of an agent's command to the agent, whatever it sent."""
+    if command_type in AGENT_AUTHORED_COMMENTS:
+        payload["author"] = author
+    if command_type in AGENT_CREDITED_COMMENTS:
+        payload["by"] = author
+    if command_type == "SetFeedField":
+        payload["by"] = "agent"
+
+
 def shape_agent_payload(gate: Gate, command_type: str, payload: dict[str, Any]) -> None:
     if gate.row != "host_agent":
         return
-    if command_type in AGENT_AUTHORED_COMMENTS:
-        payload["author"] = gate.edit_author
-    if command_type in AGENT_CREDITED_COMMENTS:
-        payload["by"] = gate.edit_author
-    if command_type == "SetFeedField":
-        payload["by"] = "agent"
+    stamp_agent_credit(command_type, payload, gate.edit_author)
     if payload.get(OVERRIDE_FLAG) is True:
         raise CodedPermissionError(
             "an agent may not override the audio checks; the host decides",

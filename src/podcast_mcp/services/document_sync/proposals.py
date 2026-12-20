@@ -20,6 +20,7 @@ from podcast_mcp.models.actor import (
 from podcast_mcp.models.agent_policy import Verdict
 from podcast_mcp.project.history.session import mutation_epilogue
 from podcast_mcp.services.document_sync.actor_policy import verdict
+from podcast_mcp.services.document_sync.agent_forms import stamp_agent_credit
 from podcast_mcp.services.document_sync.commands import (
     PROGRAMMATIC_COMMAND,
     DocumentCommand,
@@ -49,13 +50,15 @@ def hold_rewrite(command: DocumentCommand, gate: Gate) -> tuple[DocumentCommand,
         )
     if gate.verdict is not Verdict.HOLD:
         return command, gate
+    held_payload = dict(validate_payload(command.type, command.payload))
+    stamp_agent_credit(command.type, held_payload, gate.edit_author)
     held = replace(
         command,
         type="ProposeCommand",
         payload={
             "command_type": command.type,
             "proposed_command_id": command.command_id,
-            "payload": dict(validate_payload(command.type, command.payload)),
+            "payload": held_payload,
         },
     )
     return held, replace(gate, verdict=Verdict.ALLOW)
@@ -253,9 +256,11 @@ def _replay_held(
             "command_not_held",
         )
         return
+    payload = dict(proposal.payload)
+    stamp_agent_credit(proposal.command_type, payload, item.author)
     inner = DocumentCommand(
         type=cast(DocumentCommandType, proposal.command_type),
-        payload=dict(proposal.payload),
+        payload=payload,
         client_id=command.client_id,
         role=command.role,
         client_seq=None,

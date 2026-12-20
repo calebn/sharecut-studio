@@ -884,6 +884,65 @@ def test_an_agent_credits_a_resolution_and_a_completion_to_itself(
     assert [a.completed_by for a in comment.action_items if a.done] == [AGENT]
 
 
+FORGED_CREDITS = [
+    ("ResolveComment", "Caleb (host)"),
+    ("SetActionDone", "Guest Alice"),
+    ("SetFeedField", "person"),
+]
+
+
+def _assert_agent_credit(svc: DocumentSyncService, command_type: str) -> None:
+    project = load_project(svc.ws.path)
+    if command_type == "SetFeedField":
+        assert project.feed.pins["item.title"].by == "agent"
+    elif command_type == "ResolveComment":
+        assert [c.resolved_by for c in project.comments if c.resolved] == [AGENT]
+    else:
+        done = [a.completed_by for c in project.comments for a in c.action_items if a.done]
+        assert done == [AGENT]
+
+
+def _forged(svc: DocumentSyncService, command_type: str, by: str) -> dict[str, Any]:
+    extra = {"key": "item.title", "value": "Pinned"} if command_type == "SetFeedField" else {}
+    return {**agent_command(svc, command_type, **extra).payload, "by": by}
+
+
+@pytest.mark.parametrize(("command_type", "by"), FORGED_CREDITS)
+def test_a_held_credit_is_the_agent_on_the_card_and_after_the_host_approves(
+    cell: Callable[[AgentReview], DocumentSyncService], command_type: str, by: str
+) -> None:
+    svc = cell("required")
+    command = agent_command(svc, command_type)
+    forged = replace(command, payload=_forged(svc, command_type, by))
+    svc.submit(forged, actor=NAMED_AGENT)
+    item = held_items(svc)[-1]
+    assert item.command_proposal is not None
+    assert item.command_proposal.payload["by"] in (AGENT, "agent")
+    assert by not in item.reason
+    host(svc, "ApproveEdits", ids=[item.id])
+    _assert_agent_credit(svc, command_type)
+
+
+@pytest.mark.parametrize(("command_type", "by"), FORGED_CREDITS)
+def test_an_item_stored_with_a_forged_credit_replays_credited_to_its_agent(
+    cell: Callable[[AgentReview], DocumentSyncService], command_type: str, by: str
+) -> None:
+    svc = cell("required")
+    with write_grant(WriteGrantKind.DISPATCHER):
+        decision = EditService(svc.ws).propose_command(
+            command_type=command_type,
+            payload=_forged(svc, command_type, by),
+            proposed_command_id=f"stored-{command_type}",
+            summary=f"Held {command_type}",
+            overrides_audio_checks=False,
+            span=None,
+            track_ids=[],
+            author=AGENT,
+        )
+    host(svc, "ApproveEdits", ids=[decision.id])
+    _assert_agent_credit(svc, command_type)
+
+
 def test_a_caller_supplied_review_waiver_never_survives_at_required(
     cell: Callable[[AgentReview], DocumentSyncService],
 ) -> None:
