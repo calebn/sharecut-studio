@@ -344,3 +344,24 @@ def test_review_project_omits_review_picture_on_audio_only_episode(
     assert res.status_code == 200
     assert res.json()["video_enabled"] is True
     assert res.json()["review_picture"] is None
+
+
+def test_openapi_schema_preserves_nested_guest_review_picture_models() -> None:
+    app = create_app()
+    schemas = app.openapi()["components"]["schemas"]
+    assert "GuestReviewPictureResponse" in schemas
+    assert "GuestReviewPictureManifestResponse" in schemas
+    assert "GuestReviewPictureManifestEntryResponse" in schemas
+    assert "GuestReviewPicturePinnedVersionResponse" in schemas
+    assert "GuestReviewPictureVersionedManifestsResponse" in schemas
+    props = schemas["GuestReviewPictureResponse"]["properties"]
+    assert set(props) >= {
+        "enabled",
+        "deliver_listen",
+        "manifest",
+        "pinnedVersion",
+        "versionedManifests",
+        "cameraId",
+        "egressBudget",
+        "egressExhausted",
+    }

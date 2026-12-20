@@ -760,6 +760,18 @@ def test_video_proxy_service_build_guest_review_picture_gating_and_sanitization(
             token="tok 1",
             video_enabled=True,
             deliver_listen=False,
+            capabilities=None,
+            guest_mode="view",
+            frozen_review=False,
+        )
+        is None
+    )
+    assert (
+        svc.build_guest_review_picture(
+            cam_proj,
+            token="tok 1",
+            video_enabled=True,
+            deliver_listen=False,
             capabilities=["play"],
             guest_mode="view",
             frozen_review=False,
@@ -828,6 +840,136 @@ def test_video_proxy_service_build_guest_review_picture_gating_and_sanitization(
             guest_mode="view",
             frozen_review=True,
             review_version_id="ver-1",
+        )
+        is None
+    )
+
+
+def test_video_proxy_service_multipart_camera_media_offsets_and_cross_part_gaps(
+    tmp_path: Any,
+) -> None:
+    from podcast_mcp.models import (
+        Camera,
+        CameraMedia,
+        EpisodeProject,
+        MediaStorage,
+        SourceRecording,
+        Track,
+        VideoStreamInfo,
+    )
+    from podcast_mcp.services.media import VideoProxyService
+
+    ws = tmp_path / "ep_multi"
+    ws.mkdir()
+    fp1 = "1111aaaa2222bbbb"
+    fp2 = "3333cccc4444dddd"
+    proj = EpisodeProject(
+        meta={"name": "Multipart", "workspace_dir": str(ws)},
+        sources=[
+            SourceRecording(
+                id="src_m0",
+                label="Part 0",
+                path="raw/part0.mp4",
+                duration_sec=10.0,
+                video=VideoStreamInfo(
+                    codec="h264", width=1920, height=1080, fps_num=30, fps_den=1, duration_sec=10.0
+                ),
+                storage=MediaStorage(mode="copy", quick_fp=fp1),
+            ),
+            SourceRecording(
+                id="src_m1",
+                label="Part 1",
+                path="raw/part1.mp4",
+                duration_sec=12.0,
+                video=VideoStreamInfo(
+                    codec="h264", width=1920, height=1080, fps_num=30, fps_den=1, duration_sec=12.0
+                ),
+                storage=MediaStorage(mode="copy", quick_fp=fp2),
+            ),
+        ],
+        timeline={
+            "tracks": [Track(id="t1", label="H")],
+            "cameras": [
+                Camera(
+                    id="cam_multi",
+                    label="Multi",
+                    follows_track_id="t1",
+                    media=[
+                        CameraMedia(id="cm0", source_id="src_m0"),
+                        CameraMedia(id="cm1", source_id="src_m1"),
+                    ],
+                )
+            ],
+        },
+    )
+    svc = VideoProxyService(ws)
+    root = svc.cache_location().cache_root
+    for fp, rel, data in (
+        (fp1, "proxies/540p/seg_00000.mp4", b"m0-540-0"),
+        (fp1, "stills/still_0000001000.jpg", b"m0-still-1s"),
+        (fp2, "proxies/540p/seg_00000.mp4", b"m1-540-0"),
+        (fp2, "proxies/540p/seg_00001.mp4", b"m1-540-1"),
+        (fp2, "stills/still_0000002000.jpg", b"m1-still-2s"),
+    ):
+        p = root / fp / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(data)
+
+    live = svc.build_guest_review_picture(
+        proj,
+        token="tok-m",
+        video_enabled=True,
+        deliver_listen=False,
+        capabilities=["play", "view"],
+        guest_mode="view",
+        frozen_review=False,
+        review_version_id="v1",
+    )
+    assert live is not None
+    entries = live["manifest"]["entries"]
+    assert [(e["tier"], e["segmentIndex"], e["startSec"], e["endSec"]) for e in entries] == [
+        ("proxy_540p", 0, 0.0, 10.0),
+        ("full_res_still", 0, 0.0, 10.0),
+        ("proxy_540p", 1, 10.0, 20.0),
+        ("proxy_540p", 2, 20.0, 22.0),
+        ("full_res_still", 1, 10.0, 20.0),
+    ]
+    assert [s["index"] for s in live["versionedManifests"]["liveManifest"]["segments"]] == [0, 1, 2]
+
+    frozen = svc.build_guest_review_picture(
+        proj,
+        token="tok-m",
+        video_enabled=True,
+        deliver_listen=False,
+        capabilities=["play", "view"],
+        guest_mode="view",
+        frozen_review=True,
+        review_version_id="v1",
+        review_version_label="Mix v1",
+    )
+    assert frozen is not None
+    assert len(frozen["pinnedVersion"]["expectedSegmentHashes"]) == 3
+    assert [s["index"] for s in frozen["versionedManifests"]["frozenManifest"]["segments"]] == [
+        0,
+        1,
+        2,
+    ]
+
+    # Cross-part gap: m0 is 20s long missing seg_00001 while m1 only has seg_00000 -> [0, 2].
+    proj.sources[0].duration_sec = 20.0
+    assert proj.sources[0].video is not None
+    proj.sources[0].video.duration_sec = 20.0
+    (root / fp2 / "proxies/540p/seg_00001.mp4").unlink()
+    assert (
+        svc.build_guest_review_picture(
+            proj,
+            token="tok-m",
+            video_enabled=True,
+            deliver_listen=False,
+            capabilities=["play", "view"],
+            guest_mode="view",
+            frozen_review=True,
+            review_version_id="v1",
         )
         is None
     )

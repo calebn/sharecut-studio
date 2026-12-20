@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel, model_serializer
+from pydantic import BaseModel, ConfigDict, Field, GetJsonSchemaHandler, RootModel, model_serializer
+from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import CoreSchema
 
 from podcast_mcp.gui.response_schemas import (
     BoundaryContext,
@@ -113,6 +115,14 @@ class _DropNoneReviewModel(BaseModel):
     @model_serializer(mode="wrap", when_used="json")
     def _omit_none(self, handler: Any) -> dict[str, Any]:
         return {k: v for k, v in handler(self).items() if v is not None}
+
+    @classmethod
+    def __get_pydantic_json_schema__(
+        cls, core_schema: CoreSchema, handler: GetJsonSchemaHandler
+    ) -> JsonSchemaValue:
+        _ = cls
+        stripped = {k: v for k, v in core_schema.items() if k != "serialization"}
+        return super().__get_pydantic_json_schema__(cast(CoreSchema, stripped), handler)
 
 
 class GuestReviewPictureManifestEntryResponse(_DropNoneReviewModel):
