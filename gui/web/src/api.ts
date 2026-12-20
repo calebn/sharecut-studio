@@ -524,6 +524,26 @@ export {
   fetchVideoStill,
 } from "./api/videoMonitor";
 export type {
+  BucketLifecycleRuleSummaryResponse,
+  BucketLifecycleStatusKind,
+  BucketPartLimitsInput,
+  CompleteMultipartPartResponse,
+  EvaluateVideoRecordingBucketOptions,
+  MultipartChecksumMode,
+  MultipartMediaKind,
+  MultipartPartPlanResponse,
+  MultipartSessionQuotaResponse,
+  ObjectStoreProviderKind,
+  PlanVideoMultipartUploadOptions,
+  RecordingBucketEvaluationResponse,
+  RecordingMultipartPlanResponse,
+  UploadedPartInput,
+} from "./api/videoMultipart";
+export {
+  evaluateVideoRecordingBucket,
+  planVideoMultipartUpload,
+} from "./api/videoMultipart";
+export type {
   AddVideoOverlayOptions,
   BrandTemplateResponse,
   FetchVideoOverlaysOptions,
