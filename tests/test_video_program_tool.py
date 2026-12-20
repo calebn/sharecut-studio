@@ -46,7 +46,8 @@ def test_mcp_show_reads_the_program_and_adds_no_history(tmp_path: Path) -> None:
     assert (first["locked_by"], first["layout"], first["also"]) == ("pin", 2, ["camB"])
     assert view["shots"][1]["locked_by"] is None
     assert view["unreviewed_ids"] == [s["id"] for s in view["shots"][1:]]
-    assert view["unsynced_camera_ids"] == []
+    assert [(c["id"], c["synced"]) for c in view["cameras"]] == [("camA", True), ("camB", True)]
+    assert "unsynced_camera_ids" not in view
     assert view["summary"] == f"Director made {view['switch_count']} switches"
     assert len(load_project(path).history.entries) == entries
 

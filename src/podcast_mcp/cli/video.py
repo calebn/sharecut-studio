@@ -50,7 +50,7 @@ def program_show_cmd(
 ) -> None:
     view = program_show(project)
     if json_out:
-        typer.echo(json.dumps(asdict(view), indent=2))
+        typer.echo(view.model_dump_json(indent=2))
         return
     typer.echo(f"director {view.mode} · {view.summary} · {len(view.unreviewed_ids)} to review")
 
