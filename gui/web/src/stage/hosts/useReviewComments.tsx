@@ -84,7 +84,7 @@ export function useReviewComments(guest: boolean) {
   const listen = usesListenLayout(shell, guestMode, handheld);
   const short = useShortLayoutViewport();
   const docked = shell === "phone" && guest && !listen && !short;
-  const { composer, posted, open } = useCommentComposer({
+  const { composer, posted, open, attachPictureFrame } = useCommentComposer({
     guest,
     listen,
     docked,
@@ -379,6 +379,7 @@ export function useReviewComments(guest: boolean) {
       onReply: () => replyRef.current?.focus(),
     },
     onComment: mayComment ? open : undefined,
+    onAttachPictureFrame: mayComment ? attachPictureFrame : undefined,
     onResolve: (id: string, nav: CommentNav) => {
       const commentId = commentIdOf(id);
       if (commentId) void resolve(commentId, true, nav);

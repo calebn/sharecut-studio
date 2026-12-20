@@ -1,11 +1,14 @@
 import { useShallow } from "zustand/react/shallow";
+import { useQuantizedPlayheadSec } from "../hooks/useQuantizedPlayheadSec";
 import { useModels } from "../models";
-import { isGuestSession } from "../shareMode";
+import { canComment, isGuestSession } from "../shareMode";
 import { useDawStore } from "../state/dawStore";
 import type { GuestReviewPicturePayload } from "../types/project";
 import type { MonitorDeviceClass } from "../video/frameSourceTiers";
 import {
+  isDeliverListenShare,
   mapReviewShareToPicture,
+  quantizeReviewTimeSec,
   readNavigatorConnectionSignals,
 } from "../video/mapReviewShareToPicture";
 import type { CommentFrameAttachment } from "../video/reviewPicture";
@@ -13,6 +16,10 @@ import {
   type ReviewPictureAspect,
   ReviewPictureView,
 } from "./ReviewPictureView";
+
+function readLivePlayheadSec(): number {
+  return useDawStore.getState().playheadSec;
+}
 
 export type GuestReviewPictureProps = {
   readonly guestShare?: boolean;
@@ -23,6 +30,7 @@ export type GuestReviewPictureProps = {
   readonly quantizedTimeSec?: number;
   readonly currentTimeSec?: number;
   readonly aspectRatio?: ReviewPictureAspect;
+  readonly canAttachFrame?: boolean;
   readonly onAttachFrame?: (attachment: CommentFrameAttachment) => void;
 };
 
@@ -41,6 +49,7 @@ export function GuestReviewPicture({
   quantizedTimeSec,
   currentTimeSec,
   aspectRatio,
+  canAttachFrame,
   onAttachFrame,
 }: GuestReviewPictureProps) {
   const modelsVideo = useModels().video;
@@ -66,8 +75,31 @@ export function GuestReviewPicture({
     reviewPictureOverride !== undefined
       ? reviewPictureOverride
       : projectReviewPicture;
+  const deliverListen = isDeliverListenShare(
+    guestMode,
+    shareCapabilities,
+    payload?.deliver_listen,
+  );
+  const frozenMissingPin = frozenReview === true && !payload?.pinnedVersion;
+  const isEligible =
+    isGuest &&
+    effectiveVideoEnabled &&
+    payload?.manifest != null &&
+    payload.enabled !== false &&
+    !deliverListen &&
+    !frozenMissingPin;
+  const explicitQuantizedSec =
+    quantizedTimeSec !== undefined
+      ? quantizedTimeSec
+      : currentTimeSec !== undefined
+        ? quantizeReviewTimeSec(currentTimeSec)
+        : undefined;
+  const resolvedQuantizedTimeSec = useQuantizedPlayheadSec(
+    isEligible,
+    explicitQuantizedSec,
+  );
 
-  if (!isGuest || !effectiveVideoEnabled || !payload?.manifest) {
+  if (!isEligible || !payload?.manifest) {
     return null;
   }
 
@@ -90,7 +122,7 @@ export function GuestReviewPicture({
     effectiveType: net.effectiveType,
     egressExhausted: payload.egressExhausted,
     cameraId: payload.cameraId,
-    quantizedTimeSec,
+    quantizedTimeSec: resolvedQuantizedTimeSec,
     sourceSec: currentTimeSec,
     online: net.online,
   });
@@ -99,11 +131,20 @@ export function GuestReviewPicture({
     return null;
   }
 
+  const allowAttachFrame =
+    canAttachFrame ??
+    (onAttachFrame !== undefined ||
+      canComment(projectPath, guestMode, shareCapabilities));
+
   return (
     <ReviewPictureView
       headingLevel={headingLevel}
       aspectRatio={aspectRatio}
       currentTimeSec={currentTimeSec}
+      getCurrentTimeSec={
+        currentTimeSec === undefined ? readLivePlayheadSec : undefined
+      }
+      canAttachFrame={allowAttachFrame}
       onAttachFrame={onAttachFrame}
       {...mapped}
     />

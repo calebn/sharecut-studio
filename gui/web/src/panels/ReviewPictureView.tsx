@@ -58,13 +58,17 @@ function stageClassName(aspectRatio: ReviewPictureAspect): string {
 export function ReviewPictureBody({
   model,
   onAttachFrame,
+  canAttachFrame = true,
   currentTimeSec,
+  getCurrentTimeSec,
   aspectRatio = "16:9",
   headingLevel = 3,
 }: {
   readonly model: ReviewPictureModel;
   readonly onAttachFrame?: (attachment: CommentFrameAttachment) => void;
+  readonly canAttachFrame?: boolean;
   readonly currentTimeSec?: number;
+  readonly getCurrentTimeSec?: () => number;
   readonly aspectRatio?: ReviewPictureAspect;
   readonly headingLevel?: 2 | 3;
 }) {
@@ -142,17 +146,20 @@ export function ReviewPictureBody({
         )}
       </div>
 
-      <div className="review-picture-row">
-        <Button
-          disabledReason={attachDisabledReason}
-          onClick={() => {
-            const attached = model.attachFrameAnchor(currentTimeSec);
-            if (attached) onAttachFrame?.(attached);
-          }}
-        >
-          Attach frame to comment
-        </Button>
-      </div>
+      {canAttachFrame ? (
+        <div className="review-picture-row">
+          <Button
+            disabledReason={attachDisabledReason}
+            onClick={() => {
+              const captureSec = currentTimeSec ?? getCurrentTimeSec?.();
+              const attached = model.attachFrameAnchor(captureSec);
+              if (attached) onAttachFrame?.(attached);
+            }}
+          >
+            Attach frame to comment
+          </Button>
+        </div>
+      ) : null}
 
       {model.lastAttachment ? (
         <p className="review-picture-meta" role="status">
@@ -167,7 +174,9 @@ export function ReviewPictureBody({
 
 export type ReviewPictureViewProps = UseReviewPictureOptions & {
   readonly onAttachFrame?: (attachment: CommentFrameAttachment) => void;
+  readonly canAttachFrame?: boolean;
   readonly currentTimeSec?: number;
+  readonly getCurrentTimeSec?: () => number;
   readonly aspectRatio?: ReviewPictureAspect;
   readonly headingLevel?: 2 | 3;
 };
@@ -180,7 +189,9 @@ export type ReviewPictureViewProps = UseReviewPictureOptions & {
 export function ReviewPictureView(props: ReviewPictureViewProps) {
   const {
     onAttachFrame,
+    canAttachFrame = true,
     currentTimeSec,
+    getCurrentTimeSec,
     aspectRatio,
     headingLevel = 3,
     ...hookOptions
@@ -204,7 +215,9 @@ export function ReviewPictureView(props: ReviewPictureViewProps) {
     <ReviewPictureBody
       model={model}
       onAttachFrame={onAttachFrame}
+      canAttachFrame={canAttachFrame}
       currentTimeSec={currentTimeSec}
+      getCurrentTimeSec={getCurrentTimeSec}
       aspectRatio={aspectRatio}
       headingLevel={headingLevel}
     />

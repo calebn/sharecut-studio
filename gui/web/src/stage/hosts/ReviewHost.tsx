@@ -203,7 +203,7 @@ function ReviewHostAdapter({
       videoEnabled={videoEnabled}
       reviewPictureOverride={reviewPicture}
       deviceClass={shell === "phone" || handheld ? "phone" : "desktop"}
-      onAttachFrame={onAttachPictureFrame}
+      onAttachFrame={onAttachPictureFrame ?? queue.onAttachPictureFrame}
     />
   ) : undefined;
 

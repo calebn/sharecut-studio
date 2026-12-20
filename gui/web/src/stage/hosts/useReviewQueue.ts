@@ -1014,6 +1014,7 @@ export function useReviewQueue(guestShare = false) {
   });
 
   return {
+    onAttachPictureFrame: comments.onAttachPictureFrame,
     stageProps: {
       ...session.props,
       ref: stageRef,
