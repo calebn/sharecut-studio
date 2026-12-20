@@ -80,6 +80,9 @@ export function useCameraPermission(
   const preferredDeviceId = options.deviceId ?? "";
   const customNavigator = options.navigator;
 
+  const [prevEnabled, setPrevEnabled] = useState(enabled);
+  const [prevPreferredDeviceId, setPrevPreferredDeviceId] =
+    useState(preferredDeviceId);
   const [status, setStatus] = useState<CameraPermissionStatus>("idle");
   const [permState, setPermState] = useState<PermissionState | null>(null);
   const [promptSlow, setPromptSlow] = useState(false);
@@ -88,6 +91,22 @@ export function useCameraPermission(
   const [devices, setDevices] = useState<readonly CameraDeviceOption[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState(preferredDeviceId);
   const [staleDeviceId, setStaleDeviceId] = useState<string | null>(null);
+
+  if (prevEnabled !== enabled) {
+    setPrevEnabled(enabled);
+    setStatus("idle");
+    setPermState(null);
+    setPromptSlow(false);
+    setErrorName(null);
+    setStream(null);
+    setDevices([]);
+    setStaleDeviceId(null);
+  }
+  if (prevPreferredDeviceId !== preferredDeviceId) {
+    setPrevPreferredDeviceId(preferredDeviceId);
+    setSelectedDeviceId(preferredDeviceId);
+    setStaleDeviceId(null);
+  }
 
   const mountedRef = useRef(true);
   const navigatorRef = useRef(customNavigator);
@@ -139,8 +158,17 @@ export function useCameraPermission(
     let activePerm: PermissionStatus | null = null;
 
     const syncFromPerm = () => {
-      if (!cancelled && activePerm) {
-        setPermState(activePerm.state);
+      if (cancelled || !activePerm) return;
+      const nextState = activePerm.state;
+      setPermState(nextState);
+      if (nextState === "denied") {
+        if (streamRef.current) {
+          teardownStream();
+          setStream(null);
+          setStatus("lost");
+        }
+      } else if (nextState === "granted") {
+        setStatus((curr) => (curr === "denied" ? "idle" : curr));
       }
     };
 

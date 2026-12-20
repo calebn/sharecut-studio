@@ -262,4 +262,112 @@ describe("useCameraPermission", () => {
     expect(fake.track.stop).toHaveBeenCalledTimes(1);
     expect(result.current.status).toBe("idle");
   });
+
+  it("resets dead stream when enabled toggles true -> false -> true and tracks deviceId prop changes", async () => {
+    const first = makeFakeStream("cam-1");
+    const second = makeFakeStream("cam-2");
+    const getUserMedia = vi
+      .fn()
+      .mockResolvedValueOnce(first.stream)
+      .mockResolvedValueOnce(second.stream);
+
+    const { result, rerender } = renderHook(
+      ({ enabled, deviceId }: { enabled: boolean; deviceId?: string }) =>
+        useCameraPermission({
+          enabled,
+          deviceId,
+          navigator: {
+            mediaDevices: {
+              getUserMedia,
+              enumerateDevices: async () => [],
+            },
+          },
+        }),
+      { initialProps: { enabled: true, deviceId: "cam-1" } },
+    );
+
+    await act(async () => {
+      await result.current.requestCamera();
+    });
+    expect(result.current.status).toBe("granted");
+    expect(result.current.stream).toBe(first.stream);
+
+    rerender({ enabled: false, deviceId: "cam-1" });
+    expect(first.track.stop).toHaveBeenCalledTimes(1);
+    expect(result.current.status).toBe("idle");
+    expect(result.current.stream).toBeNull();
+
+    // Toggling enabled back to true must NOT resurrect the stopped MediaStream.
+    rerender({ enabled: true, deviceId: "cam-2" });
+    expect(result.current.status).toBe("idle");
+    expect(result.current.stream).toBeNull();
+    expect(result.current.selectedDeviceId).toBe("cam-2");
+
+    await act(async () => {
+      await result.current.requestCamera();
+    });
+    expect(getUserMedia).toHaveBeenNthCalledWith(2, {
+      audio: false,
+      video: { deviceId: { exact: "cam-2" } },
+    });
+  });
+
+  it("stops live stream when PermissionStatus changes to denied and clears denied when unblocked", async () => {
+    const live = makeFakeStream("cam-live");
+    const getUserMedia = vi.fn(async () => live.stream);
+    const permListeners = new Set<() => void>();
+    const permObj: {
+      state: PermissionState;
+      addEventListener: (_t: string, cb: () => void) => void;
+      removeEventListener: (_t: string, cb: () => void) => void;
+    } = {
+      state: "prompt",
+      addEventListener: (_t, cb) => permListeners.add(cb),
+      removeEventListener: (_t, cb) => permListeners.delete(cb),
+    };
+
+    const { result } = renderHook(() =>
+      useCameraPermission({
+        enabled: true,
+        navigator: {
+          permissions: {
+            query: async () => permObj as unknown as PermissionStatus,
+          },
+          mediaDevices: {
+            getUserMedia,
+            enumerateDevices: async () => [],
+          },
+        },
+      }),
+    );
+
+    await act(async () => {
+      await result.current.requestCamera();
+    });
+    expect(result.current.status).toBe("granted");
+
+    // Browser revokes permission -> live tracks stop and status becomes lost.
+    act(() => {
+      permObj.state = "denied";
+      for (const cb of permListeners) cb();
+    });
+    expect(live.track.stop).toHaveBeenCalledTimes(1);
+    expect(result.current.status).toBe("lost");
+    expect(result.current.stream).toBeNull();
+
+    // If user later grants access via site settings after a denied state, allow re-request.
+    getUserMedia.mockRejectedValueOnce(
+      new DOMException("blocked", "NotAllowedError"),
+    );
+    await act(async () => {
+      await result.current.requestCamera();
+    });
+    expect(result.current.status).toBe("denied");
+
+    act(() => {
+      permObj.state = "granted";
+      for (const cb of permListeners) cb();
+    });
+    expect(result.current.status).toBe("idle");
+  });
 });

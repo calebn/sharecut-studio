@@ -144,6 +144,8 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+const defaultNowMs = (): number => Date.now();
+
 /**
  * React lifecycle hook bridging browser preflight probes, Wake Lock, upload
  * priority pacing (`heartbeat > audio > video`), and `createVideoKeeperRuntime`.
@@ -180,9 +182,14 @@ export function useVideoKeeperCapture(
     channel,
     onSegmentSealed,
     onNotice,
-    nowMs = () => Date.now(),
+    nowMs = defaultNowMs,
   } = options;
+  const normalizedCameraId = cameraId.trim() || "default-camera";
 
+  const [prevEnabled, setPrevEnabled] = useState(enabled);
+  const [prevAudioUploadProp, setPrevAudioUploadProp] = useState(
+    audioUploadActiveProp,
+  );
   const [preflight, setPreflight] = useState<VideoPreflightReport | null>(null);
   const [preflighting, setPreflighting] = useState(false);
   const [status, setStatus] = useState<VideoKeeperStatus | null>(null);
@@ -193,10 +200,25 @@ export function useVideoKeeperCapture(
   >(null);
   const [error, setError] = useState<string | null>(null);
 
+  if (prevEnabled !== enabled) {
+    setPrevEnabled(enabled);
+    setPreflight(null);
+    setPreflighting(false);
+    setStatus(null);
+    setPacerSnapshot(null);
+    setAudioUploadOverride(null);
+    setError(null);
+  }
+  if (prevAudioUploadProp !== audioUploadActiveProp) {
+    setPrevAudioUploadProp(audioUploadActiveProp);
+    setAudioUploadOverride(null);
+  }
+
   const audioUploadActive = audioUploadOverride ?? audioUploadActiveProp;
 
   const mountedRef = useRef(true);
   const epochRef = useRef(0);
+  const recordingEpochRef = useRef(0);
   const runtimeRef = useRef<VideoKeeperRuntime | null>(null);
   const pacerRef = useRef<VideoUploadPacer | null>(null);
   const pacerUnsubRef = useRef<(() => void) | null>(null);
@@ -216,21 +238,28 @@ export function useVideoKeeperCapture(
         return;
       }
       if (!pacer || audioGateReleaseRef.current) return;
+      let gateStarted = false;
       let releaseGate: () => void = () => undefined;
       const gatePromise = new Promise<void>((resolve) => {
         releaseGate = resolve;
       });
-      audioGateReleaseRef.current = () => {
-        resolveSafe(releaseGate);
-      };
       const task = pacer.enqueue({
         lane: "audio",
         id: "audio-upload-priority-gate",
         tag: "audio-priority-gate",
-        run: () => gatePromise,
+        run: () => {
+          gateStarted = true;
+          return gatePromise;
+        },
       });
       // Prevent unhandled rejection when pacer.cancelAll runs on unmount/disable.
       void task.promise.catch(() => undefined);
+      audioGateReleaseRef.current = () => {
+        resolveSafe(releaseGate);
+        if (!gateStarted) {
+          task.cancel("audio-upload-idle");
+        }
+      };
     },
     [releaseAudioGate],
   );
@@ -260,6 +289,7 @@ export function useVideoKeeperCapture(
 
   const teardownActive = useCallback(() => {
     epochRef.current += 1;
+    recordingEpochRef.current += 1;
     releaseAudioGate();
 
     const activeRuntime = runtimeRef.current;
@@ -361,9 +391,6 @@ export function useVideoKeeperCapture(
   const startRecording =
     useCallback(async (): Promise<VideoKeeperStatus | null> => {
       if (!enabled || !mountedRef.current) return null;
-      const epoch = epochRef.current;
-      setError(null);
-
       if (runtimeRef.current) {
         const currentStatus = runtimeRef.current.status();
         if (currentStatus.phase === "recording") {
@@ -372,7 +399,13 @@ export function useVideoKeeperCapture(
         }
       }
 
+      const epoch = epochRef.current;
+      const startEpoch = recordingEpochRef.current + 1;
+      recordingEpochRef.current = startEpoch;
+      setError(null);
+
       const activeAdapter = adapter ?? defaultBrowserVideoAdapter();
+      const wakeLockAdapter = adapter ? (adapter.wakeLock ?? {}) : undefined;
       const pacer = ensurePacer();
       if (!pacer) return null;
 
@@ -393,13 +426,17 @@ export function useVideoKeeperCapture(
         adapter: activeAdapter,
       });
 
-      if (!mountedRef.current || epochRef.current !== epoch) {
+      if (
+        !mountedRef.current ||
+        epochRef.current !== epoch ||
+        recordingEpochRef.current !== startEpoch
+      ) {
         return null;
       }
       setPreflight(preflightReport);
 
       const runtime = createVideoKeeperRuntime({
-        cameraId,
+        cameraId: normalizedCameraId,
         takeIndex,
         bucketConfigured,
         rungInput: {
@@ -436,7 +473,13 @@ export function useVideoKeeperCapture(
               segmentIndex,
               durableLenBytes,
             )),
-        requestWakeLock: () => acquireScreenWakeLock(activeAdapter.wakeLock),
+        requestWakeLock: async () => {
+          const lock = await acquireScreenWakeLock(wakeLockAdapter);
+          if (!lock.held) {
+            throw new Error("Screen wake lock unavailable");
+          }
+          return lock;
+        },
         requestStoragePersist: () =>
           activeAdapter.persistStorage
             ? activeAdapter.persistStorage()
@@ -450,7 +493,11 @@ export function useVideoKeeperCapture(
 
       try {
         const nextStatus = await runtime.start();
-        if (!mountedRef.current || epochRef.current !== epoch) {
+        if (
+          !mountedRef.current ||
+          epochRef.current !== epoch ||
+          recordingEpochRef.current !== startEpoch
+        ) {
           await runtime.stop().catch(() => undefined);
           return null;
         }
@@ -459,7 +506,12 @@ export function useVideoKeeperCapture(
         setPacerSnapshot(pacer.snapshot());
         return nextStatus;
       } catch (err) {
-        if (mountedRef.current && epochRef.current === epoch) {
+        await runtime.stop().catch(() => undefined);
+        if (
+          mountedRef.current &&
+          epochRef.current === epoch &&
+          recordingEpochRef.current === startEpoch
+        ) {
           setError(errorMessage(err));
         }
         return null;
@@ -479,7 +531,7 @@ export function useVideoKeeperCapture(
       expectedTakeMinutes,
       pacedUplinkBps,
       measured4kProbe,
-      cameraId,
+      normalizedCameraId,
       takeIndex,
       bucketConfigured,
       nowMs,
@@ -493,6 +545,7 @@ export function useVideoKeeperCapture(
 
   const stopRecording =
     useCallback(async (): Promise<VideoKeeperStatus | null> => {
+      recordingEpochRef.current += 1;
       const runtime = runtimeRef.current;
       if (!runtime) return null;
       try {
@@ -520,9 +573,12 @@ export function useVideoKeeperCapture(
       readonly hasKeyframe?: boolean;
     }): Promise<void> => {
       if (!enabled || !runtimeRef.current) return;
-      await runtimeRef.current.pushFragment(fragment);
-      if (mountedRef.current) {
-        setStatus(runtimeRef.current.status());
+      try {
+        await runtimeRef.current.pushFragment(fragment);
+      } finally {
+        if (mountedRef.current && runtimeRef.current) {
+          setStatus(runtimeRef.current.status());
+        }
       }
     },
     [enabled],
@@ -531,11 +587,17 @@ export function useVideoKeeperCapture(
   const reportPressure = useCallback(
     async (signals: PressureTelemetry): Promise<void> => {
       if (!enabled || !runtimeRef.current) return;
-      const decision = await runtimeRef.current.reportSignals(signals);
-      if (mountedRef.current) {
-        setStatus(runtimeRef.current.status());
-        if (decision && pacerRef.current) {
-          setPacerSnapshot(pacerRef.current.snapshot());
+      let decision: Awaited<
+        ReturnType<VideoKeeperRuntime["reportSignals"]>
+      > | null = null;
+      try {
+        decision = await runtimeRef.current.reportSignals(signals);
+      } finally {
+        if (mountedRef.current && runtimeRef.current) {
+          setStatus(runtimeRef.current.status());
+          if (decision && pacerRef.current) {
+            setPacerSnapshot(pacerRef.current.snapshot());
+          }
         }
       }
     },

@@ -122,6 +122,7 @@ describe("videoPreflight", () => {
 
   it("manages Screen Wake Lock idempotently and fails open when unsupported or rejected", async () => {
     const unsupported = await acquireScreenWakeLock(undefined);
+    expect(unsupported.held).toBe(false);
     await expect(unsupported.release()).resolves.toBeUndefined();
 
     const rejected = await acquireScreenWakeLock({
@@ -129,6 +130,7 @@ describe("videoPreflight", () => {
         throw new DOMException("not visible", "NotAllowedError");
       },
     });
+    expect(rejected.held).toBe(false);
     await expect(rejected.release()).resolves.toBeUndefined();
 
     const releaseSpy = vi.fn(async () => {
@@ -137,12 +139,13 @@ describe("videoPreflight", () => {
     const held = await acquireScreenWakeLock({
       request: async () => ({ released: false, release: releaseSpy }),
     });
+    expect(held.held).toBe(true);
     await held.release();
     await held.release();
     expect(releaseSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("provides a safe default browser adapter in jsdom", async () => {
+  it("provides a safe default browser adapter and delegates OPFS probe via createOpfsSink", async () => {
     const adapter = defaultBrowserVideoAdapter();
     expect(adapter.isNativeApp?.()).toBe(false);
     expect(adapter.hasVideoEncoder?.()).toBe(false);
@@ -150,5 +153,29 @@ describe("videoPreflight", () => {
       adapter.probeWorkerMediaStreamTrackProcessor?.(),
     ).resolves.toBe(false);
     await expect(adapter.probeOpfsWritable?.()).resolves.toBe(false);
+
+    const removeEntry = vi.fn(async () => undefined);
+    const write = vi.fn(async () => undefined);
+    const close = vi.fn(async () => undefined);
+    vi.stubGlobal("navigator", {
+      storage: {
+        getDirectory: async () => ({
+          getDirectoryHandle: async () => ({
+            getFileHandle: async () => ({
+              createWritable: async () => ({ write, close }),
+            }),
+            removeEntry,
+          }),
+        }),
+      },
+    });
+    try {
+      await expect(adapter.probeOpfsWritable?.()).resolves.toBe(true);
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(removeEntry).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

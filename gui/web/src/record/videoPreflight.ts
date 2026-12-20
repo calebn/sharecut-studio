@@ -1,3 +1,4 @@
+import { createOpfsSink } from "./keeper/opfsSink";
 import {
   computeFreeAndVideoBytes,
   detectVideoKeeperCapabilities,
@@ -16,6 +17,10 @@ import type { WakeLockHandle } from "./keeper/videoKeeperRuntime";
 export type WakeLockSentinelLike = {
   readonly released?: boolean;
   readonly release?: () => Promise<void> | void;
+};
+
+export type AcquiredWakeLockHandle = WakeLockHandle & {
+  readonly held: boolean;
 };
 
 export type WakeLockAdapter = {
@@ -164,27 +169,9 @@ async function probeWebCodecsH264Default(): Promise<boolean> {
 }
 
 async function probeOpfsWritableDefault(): Promise<boolean> {
-  const nav =
-    typeof navigator !== "undefined"
-      ? (navigator as Navigator & {
-          storage?: StorageManager & {
-            getDirectory?: () => Promise<FileSystemDirectoryHandle>;
-          };
-        })
-      : undefined;
-  if (!nav?.storage || typeof nav.storage.getDirectory !== "function") {
-    return false;
-  }
   try {
-    await nav.storage.getDirectory();
-    const fileHandleCtor = Reflect.get(globalThis, "FileSystemFileHandle") as
-      | { readonly prototype?: object }
-      | undefined;
-    const handleProto = fileHandleCtor?.prototype;
-    if (!handleProto) return false;
-    return (
-      "createSyncAccessHandle" in handleProto || "createWritable" in handleProto
-    );
+    await createOpfsSink({ verifyWritable: true });
+    return true;
   } catch {
     return false;
   }
@@ -426,7 +413,7 @@ export async function probeVideoPreflight(
  */
 export async function acquireScreenWakeLock(
   adapter?: WakeLockAdapter,
-): Promise<WakeLockHandle> {
+): Promise<AcquiredWakeLockHandle> {
   const wakeLock =
     adapter ??
     (typeof navigator !== "undefined"
@@ -434,18 +421,19 @@ export async function acquireScreenWakeLock(
       : undefined);
 
   if (!wakeLock || typeof wakeLock.request !== "function") {
-    return { release: () => Promise.resolve() };
+    return { held: false, release: () => Promise.resolve() };
   }
 
   let sentinel: WakeLockSentinelLike;
   try {
     sentinel = await wakeLock.request("screen");
   } catch {
-    return { release: () => Promise.resolve() };
+    return { held: false, release: () => Promise.resolve() };
   }
 
   let released = false;
   return {
+    held: true,
     release: async () => {
       if (released || sentinel.released) return;
       released = true;
