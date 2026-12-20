@@ -31,6 +31,7 @@ from podcast_mcp.services.document import (
     deliver_outputs_empty,
 )
 from podcast_mcp.services.document_sync import ViewProjection, parse_view_projection
+from podcast_mcp.services.document_sync.agent_review_notice import agent_review_changed
 from podcast_mcp.services.jobs import shared_job_manager
 from podcast_mcp.services.media import project_basis
 from podcast_mcp.util.batch_scope import batch_scope, frozen_state
@@ -238,6 +239,8 @@ def _assemble_project_view_fields(
     is_host = audience == "host"
     if is_host:
         meta["agent_review"] = project.meta.agent_review
+        if (changed := agent_review_changed(project)) is not None:
+            meta["agent_review_changed"] = changed
     raw_skip = list(project.editorial.deliver_skip)
     deliver_skip = raw_skip if is_host else [o for o in raw_skip if o in {"chapters", "feed"}]
     deliver_empty = dict(deliver_outputs_empty(ws, include_host_only=is_host))
