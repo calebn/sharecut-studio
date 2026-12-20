@@ -10,6 +10,7 @@ from typing import TypeVar
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
+from podcast_mcp.gui.pinned_file_response import PinnedFileResponse
 from podcast_mcp.gui.routes.deps import coded_http_error, resolve_project
 from podcast_mcp.models import EpisodeProject, load_project
 from podcast_mcp.services.media import (
@@ -26,10 +27,16 @@ from podcast_mcp.util.video_gate import video_enabled
 router = APIRouter()
 _T = TypeVar("_T")
 
+_NOT_FOUND_CODES = frozenset({"camera_media_missing", "not_found"})
 _CONFLICT_CODES = frozenset({"no_video", "video_metadata_missing"})
 _SERVER_ERROR_CODES = frozenset(
     {"video_still_failed", "ffmpeg_unavailable", "video_encoder_unavailable"}
 )
+_ASSET_CACHE_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control": "private, max-age=300",
+    "Accept-Ranges": "bytes",
+}
 
 
 class _FromAttr(BaseModel):
@@ -154,7 +161,7 @@ def _coded_error(exc: CodedValueError) -> HTTPException:
     detail = "Request failed" if mentions_host_path(raw) else raw
     status = (
         404
-        if exc.code == "camera_media_missing"
+        if exc.code in _NOT_FOUND_CODES
         else 409
         if exc.code in _CONFLICT_CODES
         else 500
@@ -291,3 +298,32 @@ def video_still(
     svc, source = _camera_context(request, path, quick_fp)
     still = _call(lambda: svc.extract_full_res_still(source, source_sec))
     return VideoStillResponse.model_validate(still)
+
+
+@router.api_route(
+    "/api/video/assets/{quick_fp}/{asset_path:path}",
+    methods=["GET", "HEAD"],
+    response_class=PinnedFileResponse,
+)
+def video_asset(
+    quick_fp: str,
+    asset_path: str,
+    request: Request,
+    path: str | None = Query(None),
+) -> PinnedFileResponse:
+    """Stream one validated proxy segment, sprite sheet, or full-res still with byte ranges."""
+    svc, source = _camera_context(request, path, quick_fp)
+    asset = _call(lambda: svc.resolve_cached_video_asset(source.quick_fp, asset_path))
+    try:
+        return PinnedFileResponse(
+            asset.path,
+            media_type=asset.media_type,
+            content_disposition_type="inline",
+            headers=_ASSET_CACHE_HEADERS,
+        )
+    except FileNotFoundError as exc:
+        raise coded_http_error(404, "Cached video asset not found.", code="not_found") from exc
+    except (OSError, ValueError) as exc:
+        raise coded_http_error(
+            400, "Cached video asset cannot be served.", code="invalid_arguments"
+        ) from exc

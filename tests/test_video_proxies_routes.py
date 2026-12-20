@@ -141,6 +141,7 @@ def test_video_gate_disabled_hides_storage_and_refuses_operations(
         ("GET", f"/api/video/manifest/{FP}", None),
         ("POST", f"/api/video/proxies/{FP}/build", {}),
         ("GET", f"/api/video/still/{FP}?source_sec=1.0", None),
+        ("GET", f"/api/video/assets/{FP}/proxies/540p/seg_00000.mp4", None),
     ):
         res = client.request(method, url, json=payload)
         assert res.status_code == 403, (method, url)
@@ -165,6 +166,7 @@ def test_no_open_project_hides_storage_and_refuses_camera_routes(
         ("GET", f"/api/video/manifest/{FP}", None),
         ("POST", f"/api/video/proxies/{FP}/build", {}),
         ("GET", f"/api/video/still/{FP}?source_sec=1.0", None),
+        ("GET", f"/api/video/assets/{FP}/proxies/540p/seg_00000.mp4", None),
     ):
         res = client.request(method, url, json=payload)
         assert res.status_code == 400
@@ -189,6 +191,7 @@ def test_audio_only_project_hides_storage_and_refuses_without_creating_cache(
         ("GET", f"/api/video/manifest/{FP}", None),
         ("POST", f"/api/video/proxies/{FP}/build", {}),
         ("GET", f"/api/video/still/{FP}?source_sec=1.0", None),
+        ("GET", f"/api/video/assets/{FP}/proxies/540p/seg_00000.mp4", None),
     ):
         res = client.request(method, url, json=payload)
         assert res.status_code == 409
@@ -454,3 +457,128 @@ def test_host_origin_binding_and_host_gate_enforce_host_only(
     )
     assert with_token.status_code == 200
     assert with_token.json()["visible"] is True
+
+
+def test_video_asset_serving_ranges_mimes_and_security(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PODCAST_VIDEO", "1")
+    ep_a = tmp_path / "ep_assets"
+    ep_b = tmp_path / "ep_other"
+    proj_path = _save_video_project(ep_a)
+    other_path = _save_video_project(ep_b)
+
+    def _custom_runner(argv: Sequence[str]) -> None:
+        out = Path(argv[-1])
+        name = out.name
+        if "seg_" in name:
+            out.write_bytes(bytes(range(64)))
+        elif "sheet_" in name:
+            out.write_bytes(b"JPEG-SPRITE-DATA")
+        else:
+            out.write_bytes(b"JPEG-STILL-DATA")
+
+    client, app = _make_client(tmp_path, served_project=proj_path, runner=_custom_runner)
+
+    build_res = client.post(
+        f"/api/video/proxies/{FP}/build", json={"playhead_sec": 0.0, "include_1080p": True}
+    )
+    assert build_res.status_code == 200
+    still_res = client.get(f"/api/video/still/{FP}", params={"source_sec": 1.0})
+    assert still_res.status_code == 200
+    manifest_res = client.get(f"/api/video/manifest/{FP}")
+    assert manifest_res.status_code == 200
+    manifest = manifest_res.json()
+
+    mp4_key = manifest["tiers"]["proxy_540p"][0]["asset_key"]
+    sprite_key = manifest["sprites"][0]["asset_key"]
+    still_key = still_res.json()["asset_key"]
+
+    full = client.get(f"/api/video/assets/{FP}/{mp4_key}")
+    assert full.status_code == 200
+    assert full.headers["content-type"] == "video/mp4"
+    assert full.headers["accept-ranges"] == "bytes"
+    assert full.headers["x-content-type-options"] == "nosniff"
+    assert full.headers["cache-control"] == "private, max-age=300"
+    assert full.content == bytes(range(64))
+
+    head = client.head(f"/api/video/assets/{FP}/{mp4_key}")
+    assert head.status_code == 200
+    assert head.headers["content-type"] == "video/mp4"
+    assert head.headers["content-length"] == "64"
+    assert head.content == b""
+
+    ranged = client.get(f"/api/video/assets/{FP}/{mp4_key}", headers={"Range": "bytes=0-15"})
+    assert ranged.status_code == 206
+    assert ranged.headers["accept-ranges"] == "bytes"
+    assert ranged.headers["content-range"] == "bytes 0-15/64"
+    assert ranged.headers["content-length"] == "16"
+    assert ranged.headers["x-content-type-options"] == "nosniff"
+    assert ranged.content == bytes(range(16))
+
+    for key, mime, payload in (
+        (sprite_key, "image/jpeg", b"JPEG-SPRITE-DATA"),
+        (still_key, "image/jpeg", b"JPEG-STILL-DATA"),
+    ):
+        img = client.get(f"/api/video/assets/{FP}/{key}")
+        assert img.status_code == 200
+        assert img.headers["content-type"] == mime
+        assert img.headers["x-content-type-options"] == "nosniff"
+        assert img.content == payload
+
+    cache_entry = app.state.video_proxy_service.cache_location().cache_root / FP
+    (cache_entry / "stills" / "frame.png").write_bytes(b"PNG-DATA")
+    (cache_entry / "sprites" / "sheet_0009.webp").write_bytes(b"WEBP-DATA")
+    assert (
+        client.get(f"/api/video/assets/{FP}/stills/frame.png").headers["content-type"]
+        == "image/png"
+    )
+    assert (
+        client.get(f"/api/video/assets/{FP}/sprites/sheet_0009.webp").headers["content-type"]
+        == "image/webp"
+    )
+
+    # Unknown / cross-project quick_fp refused
+    unk = client.get(f"/api/video/assets/unknown12345/{mp4_key}")
+    assert unk.status_code == 404
+    assert unk.headers["X-Sharecut-Error-Code"] == "camera_media_missing"
+
+    cross_proj = client.get(f"/api/video/assets/{FP}/{mp4_key}", params={"path": str(other_path)})
+    assert cross_proj.status_code == 403
+    assert cross_proj.headers["X-Sharecut-Error-Code"] == "project_path_not_allowed"
+
+    # Host-only relay header blocked
+    relayed = client.get(f"/api/video/assets/{FP}/{mp4_key}", headers={"X-Sharecut-Relayed": "1"})
+    assert relayed.status_code == 403
+    assert relayed.headers["X-Sharecut-Error-Code"] == "authz_denied"
+
+    # Missing file -> 404 not_found
+    missing_asset = client.get(f"/api/video/assets/{FP}/proxies/540p/seg_99999.mp4")
+    assert missing_asset.status_code == 404
+    assert missing_asset.headers["X-Sharecut-Error-Code"] == "not_found"
+
+    # Directory path, disallowed extensions, traversal, encoding tricks -> 400
+    (cache_entry / "proxies" / "540p" / "subdir.mp4").mkdir(parents=True, exist_ok=True)
+    for bad_suffix in (
+        "proxies/540p/subdir.mp4",
+        "sprites/manifest.json",
+        "stills/notes.txt",
+        "proxies/540p/script.py",
+        "other/seg_00000.mp4",
+        "%2e%2e/secret.mp4",
+        "%252e%252e/secret.mp4",
+        "/etc/passwd",
+        "proxies\\540p\\seg_00000.mp4",
+    ):
+        bad = client.get(f"/api/video/assets/{FP}/{bad_suffix}")
+        assert bad.status_code == 400, (bad_suffix, bad.status_code, bad.text)
+        assert str(tmp_path) not in bad.text
+
+    # Symlink escape pointing outside cache root -> refused cleanly without leaking path
+    secret = tmp_path / "host_secret.mp4"
+    secret.write_bytes(b"SECRET")
+    (cache_entry / "sprites" / "leak.jpg").symlink_to(secret)
+    sym = client.get(f"/api/video/assets/{FP}/sprites/leak.jpg")
+    assert sym.status_code == 400
+    assert sym.headers["X-Sharecut-Error-Code"] == "unsafe_video_cache_path"
+    assert str(tmp_path) not in sym.text
