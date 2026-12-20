@@ -28,9 +28,10 @@ export function useAgentReviewNotice() {
   useEffect(() => {
     const before = seen.current;
     seen.current = mode === undefined ? null : { path: projectPath, mode };
-    if (mode === undefined || before === null) return;
-    if (before.path !== projectPath || before.mode === mode) return;
-    if (takeSentHere(projectPath, mode)) return;
+    if (mode === undefined) return;
+    const mine = takeSentHere(projectPath, mode);
+    if (before === null || before.path !== projectPath) return;
+    if (before.mode === mode || mine) return;
     useDawStore.getState().announceStatus(agentReviewToast(mode, changed));
   }, [projectPath, mode, changed]);
 }

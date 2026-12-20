@@ -4,8 +4,10 @@ The journal row of the last ``SetAgentReview`` that changed something names the 
 the surface and the time. The project file can also be rewritten outside ShareCut, and the
 gate adopts that value with no row. So the notice trusts a row only while the current value
 equals the value that row set (no row means the default); any other value was adopted from
-the file and reads ``{at: None, actor_kind: "unknown", surface: "file"}``. A file write that
-restores the value the last row set cannot be told apart from that row.
+the file and reads ``{at: None, actor_kind: "unknown", surface: "file"}``. It compares only the current value with that row, so a file write that is reverted before the
+next view leaves no notice, even if agents applied edits in between, and a file write that
+restores the row's value reads as that row. An unreadable journal reads ``surface: "unknown"``
+unless the value is the default.
 """
 
 from __future__ import annotations
@@ -16,21 +18,32 @@ from typing import Any
 
 from podcast_mcp.models import EpisodeProject
 from podcast_mcp.services.document_sync.service import document_db_path
-from podcast_mcp.services.session_sync import cached_sync_store_if_exists
+from podcast_mcp.services.session_sync import (
+    JournalCommandRow,
+    best_effort_meta,
+    cached_sync_store_if_exists,
+)
 from podcast_mcp.util.workspace_admission import project_ref
 
 DEFAULT_AGENT_REVIEW = "required"
 _SURFACE_OF_ROLE = {"viewer": "studio", "cli": "cli"}
 _FROM_THE_FILE = {"at": None, "actor_kind": "unknown", "surface": "file"}
+_UNREADABLE = {"at": None, "actor_kind": "unknown", "surface": "unknown"}
 
 
 def agent_review_changed(project: EpisodeProject) -> dict[str, Any] | None:
     """Who last changed ``agent_review`` and when, or ``None`` while it is still the default."""
-    store = cached_sync_store_if_exists(
-        document_db_path(project), workspace_ref=project_ref(project)
-    )
-    row = store.last_command_of_type("SetAgentReview") if store is not None else None
+    db_path = document_db_path(project)
+
+    def read() -> tuple[bool, JournalCommandRow | None]:
+        store = cached_sync_store_if_exists(db_path, workspace_ref=project_ref(project))
+        return True, store.last_command_of_type("SetAgentReview") if store else None
+
+    unread: tuple[bool, JournalCommandRow | None] = (False, None)
+    read_ok, row = best_effort_meta(read, unread, what="agent review notice", path=db_path)
     current = project.meta.agent_review
+    if not read_ok:
+        return None if current == DEFAULT_AGENT_REVIEW else dict(_UNREADABLE)
     if row is None:
         return None if current == DEFAULT_AGENT_REVIEW else dict(_FROM_THE_FILE)
     result = row["payload"].get("result") or {}

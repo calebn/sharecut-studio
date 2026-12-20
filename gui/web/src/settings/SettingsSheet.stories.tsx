@@ -418,7 +418,7 @@ export const AssistantsApplyWithWaiting: Story = {
     agentReview: {
       ...waitingAssistants(3),
       applying: true,
-      lastChanged: "Last changed by you from the command line, 2:02 PM.",
+      lastChanged: "Last changed from the command line, 2:02 PM.",
     },
   },
   play: async ({ args, canvasElement, viewMode }) => {
