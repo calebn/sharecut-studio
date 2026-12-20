@@ -386,10 +386,12 @@ def _check_tighten_pause(
     _project: EpisodeProject,
 ) -> str | None:
     payload = _find_payload(calls, "propose_edits")
-    if payload is None or payload.get("status") != "pending_host_approval":
-        return f"expected a pending_host_approval envelope, got: {payload}"
+    if payload is None or payload.get("operation") != "propose_edits" or not payload.get("edits"):
+        return f"expected propose_edits payload with proposed edits, got: {payload}"
+    if not any((d.reason or "").startswith(("pause:", "filler:")) for d in decisions):
+        return "expected pause or filler tighten decisions"
     if not any(d.author and d.author.startswith("agent:") for d in decisions):
-        return "expected the held tighten to be credited to the agent"
+        return "expected the applied tighten hits to be credited to the agent"
     return None
 
 
@@ -730,8 +732,8 @@ def build_eval_cases() -> list[EvalCase]:
             category="tighten",
             prompt="Propose filler and pause tighten edits for the episode.",
             is_proposal=True,
-            expected_decision_types=("command",),
-            expected_review_required=True,
+            expected_decision_types=("remove",),
+            expected_review_required=None,
             expected_proposal_kind=None,
             expected_min_decisions=1,
             build_steps=lambda p: [
