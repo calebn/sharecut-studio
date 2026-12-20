@@ -61,6 +61,7 @@ from podcast_mcp.gui.routes import (
     video_overlays,
     video_proxies,
     video_reframe,
+    video_segment_landing,
     waveform,
 )
 from podcast_mcp.gui.routes.deps import (
@@ -427,6 +428,7 @@ def create_app(
     app.include_router(video_overlays.router, dependencies=[Depends(host_gate)])
     app.include_router(video_proxies.router, dependencies=[Depends(host_gate)])
     app.include_router(video_reframe.router, dependencies=[Depends(host_gate)])
+    app.include_router(video_segment_landing.router, dependencies=[Depends(host_gate)])
     app.include_router(host_proxy.router)
 
     registry = load_extensions()

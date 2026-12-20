@@ -15,6 +15,7 @@ from typing import Any, Literal
 from podcast_mcp.engines import video_segment_landing as _eng
 from podcast_mcp.engines import video_sync as _sync_eng
 from podcast_mcp.engines.video_identity import compute_quick_fp
+from podcast_mcp.engines.video_segment_landing import SegmentLedgerAnchor as SegmentLedgerAnchor
 from podcast_mcp.models import (
     Camera,
     CameraMedia,
@@ -66,7 +67,7 @@ class VideoSegmentSpec:
     quick_fp: str | None = None
     codec: str = "h264"
     lead_source_id: str | None = None
-    ledger_anchors: tuple[_eng.SegmentLedgerAnchor, ...] = ()
+    ledger_anchors: tuple[SegmentLedgerAnchor, ...] = ()
     expected_bytes: int | None = None
 
 
@@ -174,7 +175,7 @@ class _SegmentMeta:
     start_session_sec: float
     sync_offset_sec: float
     sync_confidence: float
-    anchors: tuple[_eng.SegmentLedgerAnchor, ...]
+    anchors: tuple[SegmentLedgerAnchor, ...]
 
 
 def _err(msg: str, code: str = "invalid_arguments") -> CodedValueError:
@@ -272,13 +273,13 @@ def _decode_segment_meta(raw: str | None, media_id: str) -> _SegmentMeta:
     raw_anchors = data.get("anchors", [])
     if not isinstance(raw_anchors, Sequence) or isinstance(raw_anchors, str | bytes):
         raise _err(f"Segment media {media_id!r} has invalid anchors metadata.")
-    anchors: list[_eng.SegmentLedgerAnchor] = []
+    anchors: list[SegmentLedgerAnchor] = []
     for pair in raw_anchors:
         if not isinstance(pair, Sequence) or isinstance(pair, str | bytes) or len(pair) != 2:
             raise _err(f"Segment media {media_id!r} has malformed anchor pair.")
         a_pts = _finite_float(pair[0], "anchor.media_pts_sec", media_id, non_neg=True)
         a_lead = _finite_float(pair[1], "anchor.lead_sec", media_id)
-        anchors.append(_eng.SegmentLedgerAnchor(a_pts, a_lead))
+        anchors.append(SegmentLedgerAnchor(a_pts, a_lead))
     sm_lit: Literal["ledger", "session_clock"] = "ledger" if sm == "ledger" else "session_clock"
     fkeys = ("start_session_sec", "sync_offset_sec", "sync_confidence")
     fvals = [
@@ -290,7 +291,7 @@ def _decode_segment_meta(raw: str | None, media_id: str) -> _SegmentMeta:
 
 
 def _sync_steps_from_anchors(
-    anchors: Sequence[_eng.SegmentLedgerAnchor], base_offset_sec: float
+    anchors: Sequence[SegmentLedgerAnchor], base_offset_sec: float
 ) -> tuple[_sync_eng.SyncStep, ...]:
     steps: list[_sync_eng.SyncStep] = []
     cum, last_pts = base_offset_sec, -1.0
