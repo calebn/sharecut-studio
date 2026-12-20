@@ -54,7 +54,7 @@
     "services/record/service.py": 1258,
     "services/record/upload.py": 1631,
     "services/remote_mcp/tools.py": 959,
-    "services/session_sync/log.py": 873,
+    "services/session_sync/log.py": 872,
     "services/support/diagnostics_outbox.py": 1443,
     "services/support/report_submission.py": 825,
     "util/model_manifest.py": 889,

@@ -93,6 +93,7 @@ class SqlBundle:
     insert_generated_command: str
     commands_after: str
     command_at: str
+    last_of_type: str
     update_command_audit: str
     select_command_audit: str
     prune_clients: str
@@ -220,6 +221,10 @@ def _sql_bundle(prefix: str) -> SqlBundle:
             "SELECT __COLS__ FROM __COMMANDS__ WHERE server_seq > ? ORDER BY server_seq ASC"
         ),
         command_at=bind("SELECT __COLS__ FROM __COMMANDS__ WHERE server_seq = ?"),
+        last_of_type=bind(
+            "SELECT __COLS__ FROM __COMMANDS__ WHERE type = ? AND COALESCE(outcome, '') != 'unchanged' "
+            "ORDER BY server_seq DESC LIMIT 1"
+        ),
         update_command_audit=bind(_UPDATE_COMMAND_AUDIT_SQL),
         select_command_audit=bind(
             "SELECT actor_kind, actor_author, outcome, file_before, file_after "

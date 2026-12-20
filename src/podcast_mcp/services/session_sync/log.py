@@ -511,10 +511,7 @@ class SyncStore:
         self,
         mutator: Callable[[dict[str, Any]], Mapping[str, Any] | None],
     ) -> Mapping[str, Any] | None:
-        """Apply *mutator* to the snapshot under the store lock.
-
-        Return ``None`` from *mutator* to skip the write.
-        """
+        """Apply *mutator* to the snapshot under the store lock; ``None`` skips the write."""
         with self.write_transaction():
             snap = self._get_snapshot_unlocked()
             if snap is None:
@@ -574,11 +571,7 @@ class SyncStore:
         payload: dict[str, Any],
         causation_id: str | None,
     ) -> JournalCommandRow:
-        """Insert command; returns full row including server_seq.
-
-        Idempotent on (client_id, client_seq). When enforce_command_ids is set,
-        a retry must also have the same command_id.
-        """
+        """Insert a command (idempotent on client_id and client_seq); returns the full row."""
         with store_access(self._workspace_ref, self._lock):
             return self._append_command_unlocked(
                 command_id=command_id,
@@ -719,6 +712,12 @@ class SyncStore:
         """The journal row at ``server_seq`` (the PK), or ``None``."""
         with store_access(self._workspace_ref, self._lock):
             row = self._conn.execute(self._sql.command_at, (server_seq,)).fetchone()
+        return self._row_to_cmd(row) if row is not None else None
+
+    def last_command_of_type(self, type: str) -> JournalCommandRow | None:
+        """The newest journal row of ``type`` that changed something, or ``None``."""
+        with store_access(self._workspace_ref, self._lock):
+            row = self._conn.execute(self._sql.last_of_type, (type,)).fetchone()
         return self._row_to_cmd(row) if row is not None else None
 
     def audit_at(self, server_seq: int) -> CommandAudit | None:
