@@ -54,8 +54,9 @@ class StagedCutsServiceMixin:
             waiting = {e.id for e in p.edit_decisions}
             made = make(p)
             decisions = made if isinstance(made, list) else [made]
-            fresh = [d.id for d in decisions if d.id not in waiting]
-            if apply_now and fresh:
+            fresh = list(dict.fromkeys(d.id for d in decisions if d.id not in waiting))
+            absorbed = waiting - {e.id for e in p.edit_decisions}
+            if apply_now and fresh and not absorbed:
                 approve_staged(p, fresh, defaults=self.ws.effective_config())
                 applied = set(fresh) - {e.id for e in p.edit_decisions}
                 return [d.model_copy(update={"applied": d.id in applied}) for d in decisions]

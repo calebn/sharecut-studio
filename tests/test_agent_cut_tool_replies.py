@@ -141,6 +141,37 @@ async def test_a_cut_that_merges_into_an_audition_item_leaves_it_waiting_at_off(
 
 
 @pytest.mark.asyncio
+async def test_a_cut_that_absorbs_an_audition_item_does_not_apply_it_at_off(
+    cell: Callable[[AgentReview], Path],
+) -> None:
+    path = cell("off")
+    staged = await _send(
+        path,
+        "submit_document_command_tool",
+        {
+            "command_type": "StageTimeRangeCut",
+            "payload": {
+                "track_id": "c",
+                "start": 5.3,
+                "end": 5.8,
+                "use_inaudible_opt": False,
+                "review_required": True,
+            },
+        },
+        CLAUDE,
+    )
+    (staged_id,) = staged["result"]["edit_ids"]
+    earlier = {"track_id": "c", "start": 5.0, "end": 5.4, "use_inaudible_opt": False}
+    reply = await _send(path, "cut_time_range_tool", earlier, CLAUDE)
+    assert reply["status"] == "pending_host_approval"
+    after = load_project(path)
+    assert not any(e.applied for e in after.edit_decisions)
+    assert not after.editorial.edit_log or all(
+        staged_id not in r.decision_ids for r in after.editorial.edit_log
+    )
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(("review", "applied"), [("off", True), ("required", False)])
 async def test_text_match_rows_say_whether_each_cut_applied(
     cell: Callable[[AgentReview], Path], review: AgentReview, applied: bool
