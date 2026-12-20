@@ -70,7 +70,9 @@ describe("a pending-edit range save shows its value before the server answers", 
         throw new TypeError("offline");
       }),
     );
-    expect(await updatePendingEdit(path, "p1", 20, 25, false, undefined, baseline)).toMatchObject({
+    expect(
+      await updatePendingEdit(path, "p1", 20, 25, false, undefined, baseline),
+    ).toMatchObject({
       queued: true,
     });
     expect(shown()).toEqual([20, 25, 25]);
@@ -93,7 +95,15 @@ describe("a pending-edit range save shows its value before the server answers", 
       "fetch",
       vi.fn(() => gate.promise),
     );
-    const saving = updatePendingEdit(path, "p1", 20, 25, false, undefined, baseline);
+    const saving = updatePendingEdit(
+      path,
+      "p1",
+      20,
+      25,
+      false,
+      undefined,
+      baseline,
+    );
     await Promise.resolve();
     expect(shown()).toEqual([20, 25, 25]);
     gate.resolve(
