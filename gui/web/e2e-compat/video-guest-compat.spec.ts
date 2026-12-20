@@ -18,9 +18,40 @@ const TINY_PNG = Buffer.from(
   "base64",
 );
 
+const TINY_MP4 = Buffer.from(
+  "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAMrbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAA" +
+    "AAAD6AAAAMgAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAA" +
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAlV0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAAB" +
+    "AAAAAAAAAMgAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAA" +
+    "ABAAAAAQAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAADIAAAAAAABAAAAAAHNbWRpYQAAACBtZGhk" +
+    "AAAAAAAAAAAAAAAAAAAoAAAACABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRl" +
+    "b0hhbmRsZXIAAAABeG1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAA" +
+    "AQAAAAx1cmwgAAAAAQAAAThzdGJsAAAAuHN0c2QAAAAAAAAAAQAAAKhhdmMxAAAAAAAAAAEAAAAAAAAA" +
+    "AAAAAAAAAAAAABAAEABIAAAASAAAAAAAAAABFUxhdmM2My4yNC4xMDAgbGlieDI2NAAAAAAAAAAAAAAA" +
+    "GP//AAAALmF2Y0MBQsAK/+EAFmdCwArZHsBEAAADAAQAAAMAUDxImSABAAVoy4PLIAAAABBwYXNwAAAA" +
+    "AQAAAAEAAAAUYnRydAAAAAAAAGXgAAAAAAAAABhzdHRzAAAAAAAAAAEAAAACAAAEAAAAABRzdHNzAAAA" +
+    "AAAAAAEAAAABAAAAHHN0c2MAAAAAAAAAAQAAAAEAAAACAAAAAQAAABxzdHN6AAAAAAAAAAAAAAACAAAC" +
+    "gwAAAAkAAAAUc3RjbwAAAAAAAAABAAADWwAAAGJ1ZHRhAAAAWm1ldGEAAAAAAAAAIWhkbHIAAAAAAAAA" +
+    "AG1kaXJhcHBsAAAAAAAAAAAAAAAALWlsc3QAAAAlqXRvbwAAAB1kYXRhAAAAAQAAAABMYXZmNjMuMTYu" +
+    "MTAwAAAACGZyZWUAAAKUbWRhdAAAAnEGBf//bdxF6b3m2Ui3lizYINkj7u94MjY0IC0gY29yZSAxNjUg" +
+    "cjMyMjIgYjM1NjA1YSAtIEguMjY0L01QRUctNCBBVkMgY29kZWMgLSBDb3B5bGVmdCAyMDAzLTIwMjUg" +
+    "LSBodHRwOi8vd3d3LnZpZGVvbGFuLm9yZy94MjY0Lmh0bWwgLSBvcHRpb25zOiBjYWJhYz0wIHJlZj0z" +
+    "IGRlYmxvY2s9MTowOjAgYW5hbHlzZT0weDE6MHgxMTEgbWU9aGV4IHN1Ym1lPTcgcHN5PTEgcHN5X3Jk" +
+    "PTEuMDA6MC4wMCBtaXhlZF9yZWY9MSBtZV9yYW5nZT0xNiBjaHJvbWFfbWU9MSB0cmVsbGlzPTEgOHg4" +
+    "ZGN0PTAgY3FtPTAgZGVhZHpvbmU9MjEsMTEgZmFzdF9wc2tpcD0xIGNocm9tYV9xcF9vZmZzZXQ9LTIg" +
+    "dGhyZWFkcz0xIGxvb2thaGVhZF90aHJlYWRzPTEgc2xpY2VkX3RocmVhZHM9MCBucj0wIGRlY2ltYXRl" +
+    "PTEgaW50ZXJsYWNlZD0wIGJsdXJheV9jb21wYXQ9MCBjb25zdHJhaW5lZF9pbnRyYT0wIGJmcmFtZXM9" +
+    "MCB3ZWlnaHRwPTAga2V5aW50PTI1MCBrZXlpbnRfbWluPTEwIHNjZW5lY3V0PTQwIGludHJhX3JlZnJl" +
+    "c2g9MCByY19sb29rYWhlYWQ9NDAgcmM9Y3JmIG1idHJlZT0xIGNyZj0yMy4wIHFjb21wPTAuNjAgcXBt" +
+    "aW49MCBxcG1heD02OSBxcHN0ZXA9NCBpcF9yYXRpbz0xLjQwIGFxPTE6MS4wMACAAAAACmWIhA7yYoAA" +
+    "vv4AAAAFQZo4G+o=",
+  "base64",
+);
+
 type GumCall = { audio: boolean; video: boolean };
 
 function makeReviewPicturePayload(token: string) {
+  const base = `/api/review/${encodeURIComponent(token)}`;
   return {
     enabled: true,
     cameraId: "cam-compat",
@@ -29,7 +60,7 @@ function makeReviewPicturePayload(token: string) {
       entries: [
         {
           tier: "proxy_540p" as const,
-          uri: `review/${token}/540p/seg-0.mp4`,
+          uri: `${base}/540p/seg-0.mp4`,
           segmentIndex: 0,
           segmentHash: "h-540-0",
           startSec: 0,
@@ -37,7 +68,7 @@ function makeReviewPicturePayload(token: string) {
         },
         {
           tier: "proxy_360p" as const,
-          uri: `review/${token}/360p/seg-0.mp4`,
+          uri: `${base}/360p/seg-0.mp4`,
           segmentIndex: 0,
           segmentHash: "h-360-0",
           startSec: 0,
@@ -45,7 +76,7 @@ function makeReviewPicturePayload(token: string) {
         },
         {
           tier: "full_res_still" as const,
-          uri: `review/${token}/stills/still-0.jpg`,
+          uri: `${base}/stills/still-0.jpg`,
           segmentIndex: 0,
           segmentHash: "h-still-0",
           startSec: 0,
@@ -63,26 +94,6 @@ async function expectNoHorizontalOverflow(page: Page) {
   }));
   expect(layout.scrollWidth).toBeLessThanOrEqual(
     layout.clientWidth + SUBPIXEL_TOLERANCE,
-  );
-}
-
-async function enableVideoHostFlag(page: Page) {
-  await page.route(
-    (url) => url.pathname === "/api/bootstrap/status",
-    async (route) => {
-      const response = await route.fetch();
-      const raw = (await response.json()) as {
-        host?: Record<string, unknown>;
-      };
-      await route.fulfill({
-        status: response.status(),
-        contentType: "application/json",
-        body: JSON.stringify({
-          ...raw,
-          host: { ...(raw.host ?? {}), video: true },
-        }),
-      });
-    },
   );
 }
 
@@ -280,7 +291,36 @@ test.describe("video guest compat (Chromium & WebKit)", () => {
               (url.pathname.endsWith(".mp4") || url.pathname.endsWith(".jpg")),
             async (route) => {
               if (route.request().url().endsWith(".mp4")) {
-                await route.fulfill({ status: 204, body: "" });
+                const range = route.request().headers()["range"];
+                if (range) {
+                  const match = /^bytes=(\d+)-(\d*)$/.exec(range);
+                  const start = match ? Number(match[1]) : 0;
+                  const end =
+                    match && match[2]
+                      ? Math.min(TINY_MP4.length - 1, Number(match[2]))
+                      : TINY_MP4.length - 1;
+                  const slice = TINY_MP4.subarray(start, end + 1);
+                  await route.fulfill({
+                    status: 206,
+                    headers: {
+                      "Accept-Ranges": "bytes",
+                      "Content-Range": `bytes ${start}-${end}/${TINY_MP4.length}`,
+                      "Content-Length": String(slice.length),
+                      "Content-Type": "video/mp4",
+                    },
+                    body: slice,
+                  });
+                  return;
+                }
+                await route.fulfill({
+                  status: 200,
+                  headers: {
+                    "Accept-Ranges": "bytes",
+                    "Content-Length": String(TINY_MP4.length),
+                    "Content-Type": "video/mp4",
+                  },
+                  body: TINY_MP4,
+                });
                 return;
               }
               await route.fulfill({
@@ -300,6 +340,7 @@ test.describe("video guest compat (Chromium & WebKit)", () => {
           await expect(
             picturePanel.getByRole("heading", { name: "Review picture" }),
           ).toBeVisible();
+          await expect(picturePanel.locator("[data-media-kind]")).toBeVisible();
 
           const dataSaver = picturePanel.getByRole("radiogroup", {
             name: "Data saver mode",
@@ -416,7 +457,6 @@ test.describe("video guest compat (Chromium & WebKit)", () => {
           const pageErrors: string[] = [];
           guest.on("pageerror", (error) => pageErrors.push(error.message));
 
-          await enableVideoHostFlag(guest);
           const recBootstrapPath = `/api/rec/${encodeURIComponent(room.guest.token)}/bootstrap`;
           await guest.route(
             (url) => url.pathname === recBootstrapPath,

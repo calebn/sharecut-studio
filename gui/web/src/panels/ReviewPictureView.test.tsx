@@ -1,9 +1,51 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { useDawStore } from "../state/dawStore";
 import { expectNoA11yViolations } from "../test/a11y";
 import type { RawGuestVideoManifest } from "../video/reviewPicture";
 import { ReviewPictureView } from "./ReviewPictureView";
+
+function stubMediaElement(
+  video: HTMLVideoElement,
+  initial: { currentTime?: number; paused?: boolean } = {},
+) {
+  let paused = initial.paused ?? true;
+  let currentTime = initial.currentTime ?? 0;
+  const playSpy = vi.fn(async () => {
+    paused = false;
+  });
+  const pauseSpy = vi.fn(() => {
+    paused = true;
+  });
+
+  Object.defineProperty(video, "paused", {
+    configurable: true,
+    get: () => paused,
+  });
+  Object.defineProperty(video, "currentTime", {
+    configurable: true,
+    get: () => currentTime,
+    set: (value: number) => {
+      currentTime = value;
+    },
+  });
+  Object.defineProperty(video, "play", {
+    configurable: true,
+    value: playSpy,
+  });
+  Object.defineProperty(video, "pause", {
+    configurable: true,
+    value: pauseSpy,
+  });
+
+  return {
+    playSpy,
+    pauseSpy,
+    readTime: () => currentTime,
+    isPaused: () => paused,
+  };
+}
 
 const GUEST_MANIFEST: RawGuestVideoManifest = {
   manifestVersion: "rev-v2",
@@ -46,6 +88,7 @@ describe("ReviewPictureView", () => {
   afterEach(() => {
     window.localStorage.clear();
     vi.restoreAllMocks();
+    useDawStore.setState({ playheadSec: 0, isPlaying: false });
   });
 
   it("renders null when video is disabled, picture is disabled, or no safe guest entries exist", () => {
@@ -209,5 +252,154 @@ describe("ReviewPictureView", () => {
         sourceSec: 8.25,
       }),
     );
+  });
+
+  it("renders <video> for proxy tiers, syncs imperatively to useDawStore playhead without React re-renders, and cleans up", () => {
+    const subscribeSpy = vi.spyOn(useDawStore, "subscribe");
+    useDawStore.setState({ playheadSec: 14.2, isPlaying: false });
+    let renderCount = 0;
+
+    function Probe() {
+      renderCount += 1;
+      return (
+        <ReviewPictureView
+          videoEnabled={true}
+          pictureEnabled={true}
+          bandwidthMbps={5.0}
+          quantizedTimeSec={10}
+          rawManifest={{
+            manifestVersion: "rev-seg",
+            entries: [
+              {
+                tier: "proxy_540p",
+                uri: "/api/review/tok-1/540p/seg-10.mp4",
+                segmentIndex: 1,
+                segmentHash: "hash-10",
+                startSec: 10,
+                endSec: 20,
+              },
+            ],
+          }}
+        />
+      );
+    }
+
+    const { container, unmount } = render(<Probe />);
+    const video = container.querySelector("video") as HTMLVideoElement | null;
+    expect(video).not.toBeNull();
+    if (!video) return;
+
+    expect(video).toHaveAttribute("src", "/api/review/tok-1/540p/seg-10.mp4");
+    expect(video).toHaveAttribute("data-media-kind", "video");
+    expect(video).toHaveAttribute("aria-hidden", "true");
+    expect(subscribeSpy).toHaveBeenCalledTimes(1);
+
+    const media = stubMediaElement(video, { currentTime: 0, paused: true });
+    act(() => {
+      useDawStore.setState({ playheadSec: 14.25, isPlaying: true });
+    });
+    expect(media.readTime()).toBeCloseTo(4.25, 2);
+    expect(media.playSpy).toHaveBeenCalled();
+    expect(renderCount).toBe(1);
+
+    act(() => {
+      useDawStore.setState({ playheadSec: 14.3, isPlaying: false });
+    });
+    expect(media.pauseSpy).toHaveBeenCalled();
+    expect(renderCount).toBe(1);
+
+    video.playbackRate = 1.04;
+    unmount();
+    expect(video.playbackRate).toBe(1);
+    expect(media.isPaused()).toBe(true);
+  });
+
+  it("renders <img> for full_res_still with zero store subscriptions and handles onError fallback & recovery", async () => {
+    const user = userEvent.setup();
+    const subscribeSpy = vi.spyOn(useDawStore, "subscribe");
+    const stillOnlyManifest: RawGuestVideoManifest = {
+      manifestVersion: "rev-still",
+      entries: [
+        {
+          tier: "full_res_still",
+          uri: "/api/review/tok-1/stills/still-0.jpg",
+          segmentIndex: 0,
+          segmentHash: "hash-still",
+          startSec: 0,
+          endSec: 10,
+        },
+      ],
+    };
+
+    const { container, rerender } = render(
+      <ReviewPictureView
+        videoEnabled={true}
+        pictureEnabled={true}
+        interactionMode="paused"
+        rawManifest={stillOnlyManifest}
+      />,
+    );
+    expect(subscribeSpy).not.toHaveBeenCalled();
+
+    const img = container.querySelector("img");
+    expect(img).not.toBeNull();
+    expect(img).toHaveAttribute("src", "/api/review/tok-1/stills/still-0.jpg");
+    expect(img).toHaveAttribute("alt", "");
+    expect(img).toHaveAttribute("data-media-kind", "still");
+    await expectNoA11yViolations(container);
+
+    // Media error hides broken <img> cleanly while keeping fallback URI/tier copy visible.
+    fireEvent.error(img as HTMLImageElement);
+    expect(container.querySelector("img")).toBeNull();
+    expect(
+      screen.getByText("/api/review/tok-1/stills/still-0.jpg"),
+    ).toBeInTheDocument();
+
+    // Switching to another active URL recovers cleanly; switching to proxy renders <video>.
+    rerender(
+      <ReviewPictureView
+        videoEnabled={true}
+        pictureEnabled={true}
+        bandwidthMbps={5.0}
+        rawManifest={GUEST_MANIFEST}
+        storageKeyScope="tok-recover"
+      />,
+    );
+    const video = container.querySelector("video");
+    expect(video).not.toBeNull();
+    expect(video).toHaveAttribute("src", "review/tok-1/540p/seg-0.mp4");
+
+    fireEvent.error(video as HTMLVideoElement);
+    expect(container.querySelector("video")).toBeNull();
+
+    // Switching Data Saver loads the 360p entry cleanly.
+    await user.click(screen.getByRole("radio", { name: "Save data" }));
+    const sdVideo = container.querySelector("video");
+    expect(sdVideo).not.toBeNull();
+    expect(sdVideo).toHaveAttribute("src", "review/tok-1/360p/seg-0.mp4");
+    fireEvent.loadedData(sdVideo as HTMLVideoElement);
+
+    // Gated/unavailable/paused render zero media elements and zero store subscriptions.
+    subscribeSpy.mockClear();
+    rerender(
+      <ReviewPictureView
+        videoEnabled={true}
+        pictureEnabled={true}
+        rawManifest={{
+          manifestVersion: "rev-proxy-only",
+          entries: [
+            {
+              tier: "proxy_360p",
+              uri: "review/tok-1/360p/seg-0.mp4",
+              segmentIndex: 0,
+            },
+          ],
+        }}
+        egressExhausted={true}
+      />,
+    );
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.querySelector("video")).toBeNull();
+    expect(subscribeSpy).not.toHaveBeenCalled();
   });
 });
