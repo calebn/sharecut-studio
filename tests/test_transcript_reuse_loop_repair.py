@@ -163,6 +163,20 @@ def test_a_person_decision_inside_a_loop_leaves_the_transcript_alone(
     assert words_revision() == revision
 
 
+@pytest.mark.parametrize("source", ["person", "agent", "unknown"])
+def test_a_deliberate_word_inside_a_loop_leaves_an_unflagged_transcript_alone(
+    minimal_project, sample_wav, tmp_workspace, source
+):
+    words = _words()
+    words[CLEAN + 10].text_source = source
+    proj = _project(minimal_project, sample_wav, tmp_workspace, words)
+    assert not proj.transcripts[0].user_edited
+    summary, loops = _run(proj)
+    assert len(proj.transcripts[0].words) == CLEAN + LOOPED
+    assert loops == []
+    assert "looped" not in summary
+
+
 def test_a_clean_transcript_is_a_no_op(minimal_project, sample_wav, tmp_workspace):
     proj = _project(minimal_project, sample_wav, tmp_workspace, _clean_words())
     revision = words_revision()

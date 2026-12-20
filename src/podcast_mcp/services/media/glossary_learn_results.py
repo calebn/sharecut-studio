@@ -59,6 +59,7 @@ class GlossaryApplyResult(TypedDict):
     transcripts: list[GlossaryApplyTranscript]
     bleed_copies: int
     held_back: int
+    held_back_unknown: int
     refine_stale: bool
     plan_token: str
     dry_run: bool

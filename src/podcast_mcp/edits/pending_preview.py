@@ -218,7 +218,7 @@ def suggested_transcript_digest(
             "per_track": {
                 "__all__": {
                     "user_edited": True,
-                    "words": {"__all__": {"text", "confidence", "alignment_score"}},
+                    "words": {"__all__": {"text", "confidence", "alignment_score", "text_source"}},
                 },
             },
             "combined": True,

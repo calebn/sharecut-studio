@@ -23,8 +23,8 @@ def in_skip_span(start: float, ctx: TranscriptContext) -> bool:
     return any(span.start_sec <= start < span.end_sec for span in ctx.skip_spans)
 
 
-def _is_person_fix(word: TranscriptWord) -> bool:
-    return word.confidence == 1.0 and word.alignment_score is None
+def _only_unknown(words: list[TranscriptWord]) -> bool:
+    return not any(w.text_source in ("person", "agent") for w in words)
 
 
 @dataclass(frozen=True)
@@ -54,7 +54,7 @@ def _rule_candidates(
 
 
 def _is_held_back(tr_words: list[TranscriptWord], rule: ReplacementRule, hit: GlossaryHit) -> bool:
-    return rule.learned and any(_is_person_fix(w) for w in tr_words[hit.start : hit.end + 1])
+    return rule.learned and any(w.text_is_deliberate for w in tr_words[hit.start : hit.end + 1])
 
 
 def _rule_hits(
@@ -117,6 +117,7 @@ def _bounds(item: Mapping[str, Any]) -> tuple[int, int]:
 class GlossaryPlan:
     transcripts: list[TranscriptFixes] = field(default_factory=list)
     held_back: int = 0
+    held_back_unknown: int = 0
     learned_ids: tuple[str, ...] = ()
     token: str = ""
 
@@ -154,9 +155,10 @@ def plan_transcript(
     token_index: TokenIndex,
     *,
     only_learned: bool,
-) -> tuple[TranscriptFixes, int]:
+) -> tuple[TranscriptFixes, int, int]:
     fixes = TranscriptFixes(tr)
     held = 0
+    held_unknown = 0
     held_words: set[int] = set()
     claimed: set[int] = set()
     for rule in rules:
@@ -168,6 +170,7 @@ def plan_transcript(
             if _is_held_back(tr.words, rule, hit):
                 if held_words.isdisjoint(span):
                     held += 1
+                    held_unknown += _only_unknown(tr.words[hit.start : hit.end + 1])
                 held_words.update(span)
                 continue
             claimed.update(span)
@@ -193,7 +196,7 @@ def plan_transcript(
                         **learned_mark,
                     }
                 )
-    return fixes, held
+    return fixes, held, held_unknown
 
 
 def learned_ids(ctx: TranscriptContext) -> tuple[str, ...]:
@@ -239,6 +242,7 @@ def _plan_bleed_twins(
     by_transcript: dict[int, TranscriptFixes],
     indexes: dict[int, TokenIndex],
     ctx: TranscriptContext,
+    plan: GlossaryPlan,
 ) -> None:
     used: dict[int, set[int]] = {}
     for fixes in list(by_transcript.values()):
@@ -262,6 +266,10 @@ def _plan_bleed_twins(
                 )
                 taken.update(range(at, end + 1))
                 if text == " ".join(w.text for w in old):
+                    continue
+                if any(w.text_is_deliberate for w in old):
+                    plan.held_back += 1
+                    plan.held_back_unknown += _only_unknown(old)
                     continue
                 target = by_transcript.setdefault(id(other), TranscriptFixes(other))
                 if rule.match_type == "word":
@@ -289,14 +297,15 @@ def plan_glossary_fixes(
     indexes = {id(tr): build_token_index(tr.words) for tr in project.transcripts}
     by_transcript: dict[int, TranscriptFixes] = {}
     for tr in project.transcripts:
-        fixes, held = plan_transcript(
+        fixes, held, held_unknown = plan_transcript(
             tr, rules, preserve, ctx, indexes[id(tr)], only_learned=only_learned
         )
         plan.held_back += held
+        plan.held_back_unknown += held_unknown
         if fixes.count:
             by_transcript[id(tr)] = fixes
     if only_learned:
-        _plan_bleed_twins(project, by_transcript, indexes, ctx)
+        _plan_bleed_twins(project, by_transcript, indexes, ctx, plan)
     plan.transcripts = [
         by_transcript[id(tr)] for tr in project.transcripts if id(tr) in by_transcript
     ]
@@ -317,12 +326,17 @@ def _bleed_corrections(fixes: TranscriptFixes) -> tuple[list[dict[str, Any]], li
     return words, phrases
 
 
+def _hand_rule_override(item: dict[str, Any]) -> dict[str, Any]:
+    return item if item.get("learned") else {**item, "override_deliberate": True}
+
+
 def apply_glossary_plan(plan: GlossaryPlan) -> None:
     for fixes in plan.transcripts:
         twin_words, twin_phrases = _bleed_corrections(fixes)
         apply_corrections_to_transcript(
             fixes.transcript,
-            words=[*fixes.word_fixes, *twin_words],
-            phrases=[*fixes.phrases, *twin_phrases],
+            source="auto",
+            words=[*map(_hand_rule_override, fixes.word_fixes), *twin_words],
+            phrases=[*map(_hand_rule_override, fixes.phrases), *twin_phrases],
             keep_evidence=True,
         )

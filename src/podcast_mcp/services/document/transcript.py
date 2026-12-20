@@ -22,6 +22,7 @@ from podcast_mcp.edits.transcript_correct import (
     set_word_automatic,
     set_word_suppressed,
     set_words_ignored,
+    text_source_for_writer,
     verify_words,
 )
 from podcast_mcp.edits.transcript_cuts import format_transcript_timestamps
@@ -737,7 +738,9 @@ class TranscriptService(WorkspaceService):
         """History-safe batch: word + phrase corrections in one undo step."""
 
         def mutate(p: EpisodeProject) -> int:
-            return apply_transcript_corrections(p, track_id, words=words, phrases=phrases)
+            return apply_transcript_corrections(
+                p, track_id, source=text_source_for_writer(), words=words, phrases=phrases
+            )
 
         return self.ws.mutate(
             "before transcript cleanup",

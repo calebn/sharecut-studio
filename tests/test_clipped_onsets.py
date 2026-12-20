@@ -617,9 +617,9 @@ def test_a_rebuilt_phrase_carries_timing_provenance_by_rule() -> None:
     later = TranscriptWord(text="so", start=2.4, end=2.8, snapped_from=2.3)
     timed = TranscriptWord(text="um", start=2.8, end=3.2, timing_edited=True)
 
-    split = build_phrase_replacement([snapped, later], "And then so")
-    merged = build_phrase_replacement([snapped, later], "And")
-    with_person = build_phrase_replacement([snapped, timed], "And um")
+    split = build_phrase_replacement([snapped, later], "And then so", source="person")
+    merged = build_phrase_replacement([snapped, later], "And", source="person")
+    with_person = build_phrase_replacement([snapped, timed], "And um", source="person")
 
     # A snap moves to the rebuilt word on its start; one with no such word ends with it.
     assert [(w.snapped_from, w.timing_edited) for w in split] == [

@@ -8,7 +8,11 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from podcast_mcp.edits.transcript_correct import build_phrase_replacement, correct_transcript_word
+from podcast_mcp.edits.transcript_correct import (
+    build_phrase_replacement,
+    correct_transcript_word,
+    text_source_for_writer,
+)
 from podcast_mcp.models import EpisodeProject, Transcript, TranscriptWord
 from podcast_mcp.models.words_revision import set_words
 from podcast_mcp.util.coded_error import CodedValueError
@@ -154,6 +158,7 @@ def plan_transcript_replacement(
 
 
 def apply_transcript_replacement(project: EpisodeProject, plan: TranscriptReplacementPlan) -> int:
+    source = text_source_for_writer()
     grouped: dict[tuple[str, str | None], list[TranscriptReplacement]] = {}
     for match in plan.matches:
         grouped.setdefault(match.transcript.key, []).append(match)
@@ -162,7 +167,7 @@ def apply_transcript_replacement(project: EpisodeProject, plan: TranscriptReplac
         if len(matches[0].words) == len(matches[0].tokens):
             for match in matches:
                 for offset, text in enumerate(match.tokens):
-                    correct_transcript_word(transcript, match.start + offset, text)
+                    correct_transcript_word(transcript, match.start + offset, text, source=source)
         else:
             words: list[TranscriptWord] = []
             cursor = 0
@@ -172,6 +177,7 @@ def apply_transcript_replacement(project: EpisodeProject, plan: TranscriptReplac
                     build_phrase_replacement(
                         match.words,
                         " ".join(match.tokens),
+                        source=source,
                         preserve_audibility_lock=True,
                     )
                 )
