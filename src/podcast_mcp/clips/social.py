@@ -193,6 +193,15 @@ def is_manual_social_clip(clip: SocialClipCandidate) -> bool:
     return clip.id.startswith(_MANUAL_CLIP_PREFIX)
 
 
+def _keep_on_reproposal(clip: SocialClipCandidate) -> bool:
+    return clip.approved or is_manual_social_clip(clip)
+
+
+def propose_social_clips_replaces(project: EpisodeProject) -> bool:
+    """True when ``propose_social_clips`` (``unapproved``) would drop any existing candidate."""
+    return any(not _keep_on_reproposal(c) for c in project.social_clip_candidates)
+
+
 def propose_social_clips(
     project: EpisodeProject,
     defaults: dict[str, Any],
@@ -265,7 +274,7 @@ def propose_social_clips(
     kept = (
         []
         if replace_existing == "all"
-        else [c for c in project.social_clip_candidates if c.approved or is_manual_social_clip(c)]
+        else [c for c in project.social_clip_candidates if _keep_on_reproposal(c)]
     )
     scored = [
         c

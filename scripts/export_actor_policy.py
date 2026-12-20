@@ -16,14 +16,15 @@ if _SRC not in sys.path:
 
 RULE_NAMES = {
     "Hold": "hold",
+    "HoldIf": "hold_if",
     "Propose": "propose",
     "Allow": "allow",
     "AllowOwn": "allow_own",
     "Refuse": "refuse",
 }
 AGENT_REVIEW_OFF = (
-    "hold and propose read as allow; allow and refuse unchanged; a command with an agent_off "
-    "rule reads as that rule"
+    "hold, hold_if and propose read as allow; allow and refuse unchanged; a command with an "
+    "agent_off rule reads as that rule"
 )
 
 

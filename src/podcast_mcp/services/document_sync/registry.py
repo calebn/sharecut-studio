@@ -24,7 +24,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any, get_args
 
-from podcast_mcp.models.agent_policy import Propose
+from podcast_mcp.models.agent_policy import HoldIf, Propose
 from podcast_mcp.services.app import ProjectWorkspace
 from podcast_mcp.services.collaboration import ReviewRole
 from podcast_mcp.services.document_sync import payloads as p
@@ -699,7 +699,11 @@ COMMANDS: Mapping[str, CommandSpec] = MappingProxyType(
             gui=NO_GUI_SENDER,
             mcp=named("propose_edits"),
             cli=named("podcast propose-edits"),
-            agent=HOLD,
+            agent=HoldIf(
+                "replaces_tighten",
+                "rerunning drops pending tighten hits and regenerated auto-cuts; "
+                "allowed when replacing nothing",
+            ),
         ),
         "ApplyEditPlan": CommandSpec(
             payload=p.ApplyEditPlanPayload,

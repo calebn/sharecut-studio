@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import json
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -16,10 +17,21 @@ from actors import CLI_PERSON, HOST_AGENT, HOST_PERSON, HTTP_AGENT, NAMED_AGENT,
 from fixtures.command_samples import OWN_AUTHOR, build_fixture_project
 from hold_support import host
 from podcast_mcp.cli.main import app as cli_app
+from podcast_mcp.clips.social import propose_social_clips_replaces
+from podcast_mcp.edits.tighten.propose import propose_tighten_replaces
 from podcast_mcp.gui.assembler import build_project_view
 from podcast_mcp.gui.server import create_app
 from podcast_mcp.mcp import server as mcp_server
-from podcast_mcp.models import load_project, save_project
+from podcast_mcp.models import (
+    CombinedTranscript,
+    CombinedUtterance,
+    EditDecision,
+    SocialClipCandidate,
+    Transcript,
+    TranscriptWord,
+    load_project,
+    save_project,
+)
 from podcast_mcp.models.actor import without_actor
 from podcast_mcp.models.agent_policy import AgentReview, Verdict
 from podcast_mcp.project.store import WriteGrantKind, write_grant
@@ -420,3 +432,245 @@ def test_the_host_http_route_maps_the_role_to_the_actor(
     assert svc.ws.path.read_bytes() == before
     assert client.post(url, json=body("viewer")).status_code == 200
     assert _stored(svc) == "off"
+
+
+def _save(svc: DocumentSyncService) -> DocumentSyncService:
+    with write_grant(WriteGrantKind.DISPATCHER):
+        save_project(svc.ws.project)
+    return DocumentSyncService.open(svc.ws.path)
+
+
+def _submit_as_agent(
+    svc: DocumentSyncService, command_type: str, payload: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    cmd = DocumentCommand(
+        type=command_type,  # type: ignore[arg-type]
+        payload=dict(validate_payload(command_type, payload or {})),
+        client_id="mcp-agent",
+        client_seq=None,
+        role="agent",
+    )
+    return dict(svc.submit(cmd, actor=NAMED_AGENT)["command"]["payload"]["result"])
+
+
+def test_propose_tighten_applies_when_replacing_nothing_and_holds_otherwise(
+    cell: Callable[..., DocumentSyncService],
+) -> None:
+    svc = cell("required")
+    kept_manual = EditDecision(
+        id="kept-manual",
+        track_id="a",
+        start=0.5,
+        end=0.9,
+        reason="manual:cut",
+        review_required=True,
+        applied=False,
+    )
+    kept_reviewed = EditDecision(
+        id="kept-reviewed",
+        track_id="a",
+        start=1.5,
+        end=1.8,
+        reason="filler:um",
+        review_required=True,
+        applied=True,
+    )
+    svc.ws.project.edit_decisions = [kept_manual, kept_reviewed]
+    svc.ws.project.transcript_data.per_track = [
+        Transcript(
+            track_id="a",
+            words=[
+                TranscriptWord(text="hello", start=0.0, end=0.4),
+                TranscriptWord(text="um", start=2.0, end=2.4),
+                TranscriptWord(text="world", start=2.8, end=3.2),
+            ],
+        )
+    ]
+    svc = _save(svc)
+
+    assert not propose_tighten_replaces(svc.ws.project)
+    assert verdict("host_agent", "ProposeTighten", project=svc.ws.project) is Verdict.ALLOW
+    assert verdict("host_agent", "ProposeTighten") is Verdict.HOLD
+
+    rows_before = len(svc.store.commands_after(0))
+    applied = _submit_as_agent(svc, "ProposeTighten")
+    assert applied.get("status") != "held"
+    after = load_project(svc.ws.path)
+    assert {e.id for e in after.edit_decisions} >= {"kept-manual", "kept-reviewed"}
+    assert not [e for e in after.edit_decisions if e.command_proposal is not None]
+    assert [r["type"] for r in svc.store.commands_after(0)[rows_before:]] == ["ProposeTighten"]
+
+    # Adding a pending tighten decision (e.g. a host-retimed filler hit) switches verdict to HOLD.
+    svc = DocumentSyncService.open(svc.ws.path)
+    if not propose_tighten_replaces(svc.ws.project):
+        svc.ws.project.edit_decisions.append(
+            EditDecision(
+                id="retimed-filler",
+                track_id="a",
+                start=2.05,
+                end=2.35,
+                reason="filler:um",
+                review_required=True,
+                applied=False,
+            )
+        )
+        svc = _save(svc)
+    assert propose_tighten_replaces(svc.ws.project)
+    assert verdict("host_agent", "ProposeTighten", project=svc.ws.project) is Verdict.HOLD
+
+    before_ids = [e.id for e in svc.ws.project.edit_decisions]
+    held = _submit_as_agent(svc, "ProposeTighten")
+    assert held["status"] == "held"
+    reloaded = load_project(svc.ws.path)
+    held_cmds = [e for e in reloaded.edit_decisions if e.command_proposal is not None]
+    assert len(held_cmds) == 1
+    assert held_cmds[0].command_proposal is not None
+    assert held_cmds[0].command_proposal.command_type == "ProposeTighten"
+    assert [e.id for e in reloaded.edit_decisions if e.command_proposal is None] == before_ids
+
+    # An unreviewed applied filler/pause cut is also regenerated on rerun, so it holds too.
+    svc.ws.project.edit_decisions = [
+        EditDecision(
+            id="applied-auto-filler",
+            track_id="a",
+            start=2.0,
+            end=2.4,
+            reason="filler:um",
+            review_required=False,
+            applied=True,
+        )
+    ]
+    svc = _save(svc)
+    assert propose_tighten_replaces(svc.ws.project)
+    assert verdict("host_agent", "ProposeTighten", project=svc.ws.project) is Verdict.HOLD
+
+
+def test_propose_social_clips_applies_when_replacing_nothing_and_holds_otherwise(
+    cell: Callable[..., DocumentSyncService],
+) -> None:
+    svc = cell("required")
+    manual = SocialClipCandidate(
+        id="manual_keep",
+        track_id="a",
+        start=40.0,
+        end=60.0,
+        title_suggestion="Manual",
+        review_required=True,
+        approved=False,
+    )
+    approved = SocialClipCandidate(
+        id="clip-approved",
+        track_id="a",
+        start=80.0,
+        end=100.0,
+        title_suggestion="Approved",
+        review_required=False,
+        approved=True,
+    )
+    svc.ws.project.transcript_data.per_track = []
+    svc.ws.project.social.clip_candidates = [manual, approved]
+    svc.ws.project.combined_transcript = CombinedTranscript(
+        utterances=[
+            CombinedUtterance(
+                track_id="a",
+                speaker="Host",
+                start=120.0,
+                end=145.0,
+                text="Why does this work? Here is the secret in 3 steps!",
+            )
+        ]
+    )
+    svc.ws.project.clips[1].source_end = 200.0
+    assert svc.ws.project.tracks[0].media is not None
+    svc.ws.project.tracks[0].media.duration_sec = 300.0
+    svc = _save(svc)
+
+    assert not propose_social_clips_replaces(svc.ws.project)
+    assert verdict("host_agent", "ProposeSocialClips", project=svc.ws.project) is Verdict.ALLOW
+    assert verdict("host_agent", "ProposeSocialClips") is Verdict.HOLD
+
+    rows_before = len(svc.store.commands_after(0))
+    applied = _submit_as_agent(svc, "ProposeSocialClips", {"max_clips": 2})
+    assert applied.get("status") != "held"
+    assert applied["proposed"] >= 1
+    after = load_project(svc.ws.path)
+    assert {c.id for c in after.social.clip_candidates[:2]} == {"manual_keep", "clip-approved"}
+    assert len(after.social.clip_candidates) >= 3
+    assert not [e for e in after.edit_decisions if e.command_proposal is not None]
+    assert [r["type"] for r in svc.store.commands_after(0)[rows_before:]] == ["ProposeSocialClips"]
+
+    # An unapproved auto-proposed candidate (even host-retitled) would be dropped -> HOLD.
+    svc = DocumentSyncService.open(svc.ws.path)
+    unapproved = next(
+        c for c in svc.ws.project.social.clip_candidates if not c.approved and c.id != "manual_keep"
+    )
+    unapproved.title_suggestion = "Host retitled hook"
+    svc = _save(svc)
+    assert propose_social_clips_replaces(svc.ws.project)
+    assert verdict("host_agent", "ProposeSocialClips", project=svc.ws.project) is Verdict.HOLD
+
+    held = _submit_as_agent(svc, "ProposeSocialClips", {"max_clips": 2})
+    assert held["status"] == "held"
+    reloaded = load_project(svc.ws.path)
+    assert [
+        c.title_suggestion for c in reloaded.social.clip_candidates if c.id == unapproved.id
+    ] == ["Host retitled hook"]
+    held_cmds = [e for e in reloaded.edit_decisions if e.command_proposal is not None]
+    assert [e.command_proposal.command_type for e in held_cmds if e.command_proposal] == [
+        "ProposeSocialClips"
+    ]
+
+
+def test_conditional_propose_rechecks_under_the_project_lock(
+    cell: Callable[..., DocumentSyncService],
+) -> None:
+    svc = cell("required")
+    svc.ws.project.social.clip_candidates = []
+    svc.ws.project.combined_transcript = CombinedTranscript(
+        utterances=[
+            CombinedUtterance(
+                track_id="a",
+                speaker="Host",
+                start=120.0,
+                end=145.0,
+                text="Why does this work? Here is the secret in 3 steps!",
+            )
+        ]
+    )
+    assert svc.ws.project.tracks[0].media is not None
+    svc.ws.project.tracks[0].media.duration_sec = 300.0
+    svc = _save(svc)
+
+    injected = False
+    real_lock = svc._journal_write_lock
+
+    @contextmanager
+    def inject_unapproved_clip() -> Iterator[Any]:
+        nonlocal injected
+        if not injected:
+            injected = True
+            on_disk = load_project(svc.ws.path)
+            on_disk.social.clip_candidates.append(
+                SocialClipCandidate(
+                    id="concurrent-retitled",
+                    track_id="a",
+                    start=10.0,
+                    end=30.0,
+                    title_suggestion="Concurrent title",
+                )
+            )
+            with write_grant(WriteGrantKind.DISPATCHER):
+                save_project(on_disk)
+        with real_lock() as store:
+            yield store
+
+    svc._journal_write_lock = inject_unapproved_clip  # type: ignore[method-assign]
+    result = _submit_as_agent(svc, "ProposeSocialClips", {"max_clips": 2})
+    assert injected
+    assert result["status"] == "held"
+    reloaded = load_project(svc.ws.path)
+    assert [c.id for c in reloaded.social.clip_candidates] == ["concurrent-retitled"]
+    held_cmds = [e for e in reloaded.edit_decisions if e.command_proposal is not None]
+    assert [e.command_proposal.command_type for e in held_cmds if e.command_proposal] == [
+        "ProposeSocialClips"
+    ]

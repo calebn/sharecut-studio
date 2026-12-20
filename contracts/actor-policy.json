@@ -1,5 +1,5 @@
 {
-  "agent_review_off": "hold and propose read as allow; allow and refuse unchanged; a command with an agent_off rule reads as that rule",
+  "agent_review_off": "hold, hold_if and propose read as allow; allow and refuse unchanged; a command with an agent_off rule reads as that rule",
   "commands": {
     "AcceptSessionSuggestion": {
       "agent": {
@@ -943,7 +943,9 @@
     },
     "ProposeSocialClips": {
       "agent": {
-        "rule": "hold"
+        "condition": "replaces_social_clips",
+        "reason": "rerunning drops unapproved clip candidates; allowed when replacing nothing",
+        "rule": "hold_if"
       },
       "verdicts": {
         "guest_commenter": "refuse",
@@ -962,7 +964,9 @@
     },
     "ProposeTighten": {
       "agent": {
-        "rule": "hold"
+        "condition": "replaces_tighten",
+        "reason": "rerunning drops pending tighten hits and regenerated auto-cuts; allowed when replacing nothing",
+        "rule": "hold_if"
       },
       "verdicts": {
         "guest_commenter": "refuse",

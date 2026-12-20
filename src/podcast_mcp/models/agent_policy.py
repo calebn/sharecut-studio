@@ -7,6 +7,7 @@ from typing import Literal
 from podcast_mcp.util.coded_error import CodedValueError
 
 ProposeForm = Literal["range", "structural", "review_required"]
+HoldCondition = Literal["replaces_tighten", "replaces_social_clips"]
 ActorClass = Literal["host_person", "host_agent", "guest_viewer", "guest_commenter", "guest_editor"]
 AgentReview = Literal["required", "off"]
 
@@ -27,6 +28,15 @@ def _needs_reason(kind: str, reason: str) -> None:
 @dataclass(frozen=True)
 class Hold:
     pass
+
+
+@dataclass(frozen=True)
+class HoldIf:
+    condition: HoldCondition
+    reason: str
+
+    def __post_init__(self) -> None:
+        _needs_reason("hold-if", self.reason)
 
 
 @dataclass(frozen=True)
@@ -58,4 +68,4 @@ class Refuse:
         _needs_reason("refuse", self.reason)
 
 
-AgentRule = Hold | Propose | Allow | AllowOwn | Refuse
+AgentRule = Hold | HoldIf | Propose | Allow | AllowOwn | Refuse

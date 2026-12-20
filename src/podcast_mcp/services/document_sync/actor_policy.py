@@ -18,14 +18,19 @@ chooses its rule. ``contracts/actor-policy.json`` is generated from this table.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 
+from podcast_mcp.clips.social import propose_social_clips_replaces
+from podcast_mcp.edits.tighten.propose import propose_tighten_replaces
+from podcast_mcp.models import EpisodeProject
 from podcast_mcp.models.agent_policy import (
     ActorClass,
     AgentReview,
     Allow,
     AllowOwn,
     Hold,
+    HoldCondition,
+    HoldIf,
     Propose,
     Refuse,
     Verdict,
@@ -62,13 +67,27 @@ _RANK: Mapping[ReviewRole, int] = {
 }
 
 
-def _agent_verdict(spec: CommandSpec, agent_review: AgentReview) -> Verdict:
+_HOLD_CONDITIONS: Mapping[HoldCondition, Callable[[EpisodeProject], bool]] = {
+    "replaces_tighten": propose_tighten_replaces,
+    "replaces_social_clips": propose_social_clips_replaces,
+}
+
+
+def _agent_verdict(
+    spec: CommandSpec, agent_review: AgentReview, *, project: EpisodeProject | None = None
+) -> Verdict:
     explicit = agent_review == "off" and spec.agent_off is not None
     rule = spec.agent_off if explicit and spec.agent_off is not None else spec.agent
     loosened = agent_review == "off" and not explicit
     match rule:
         case Hold():
             return Verdict.ALLOW if loosened else Verdict.HOLD
+        case HoldIf(condition=condition):
+            if loosened:
+                return Verdict.ALLOW
+            if project is None or _HOLD_CONDITIONS[condition](project):
+                return Verdict.HOLD
+            return Verdict.ALLOW
         case Propose():
             return Verdict.ALLOW if loosened else Verdict.PROPOSE
         case Allow():
@@ -80,7 +99,9 @@ def _agent_verdict(spec: CommandSpec, agent_review: AgentReview) -> Verdict:
 
 
 def agent_reason_off(command_type: str, spec: CommandSpec) -> str | None:
-    loosened = isinstance(spec.agent, Hold | Propose) or command_type in REVIEWABLE_BY_DEFAULT
+    loosened = (
+        isinstance(spec.agent, Hold | HoldIf | Propose) or command_type in REVIEWABLE_BY_DEFAULT
+    )
     if spec.agent_off is None and loosened:
         return LOOSENED_AT_OFF
     return getattr(spec.agent_off or spec.agent, "reason", None)
@@ -113,13 +134,17 @@ def guest_verdict(capabilities: Collection[str], command_type: str) -> Verdict:
 
 
 def verdict(
-    cls: ActorClass, command_type: str, *, agent_review: AgentReview = "required"
+    cls: ActorClass,
+    command_type: str,
+    *,
+    agent_review: AgentReview = "required",
+    project: EpisodeProject | None = None,
 ) -> Verdict:
     spec = _spec(command_type)
     if cls == "host_person":
         return Verdict.ALLOW
     if cls == "host_agent":
-        return _agent_verdict(spec, agent_review)
+        return _agent_verdict(spec, agent_review, project=project)
     return _guest_verdict(REVIEW_ROLE_CAPABILITIES[_GUEST_ROLES[cls]], spec)
 
 

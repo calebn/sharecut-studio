@@ -873,7 +873,7 @@ class DocumentSyncService:
             command.type,
             intent,
             share_checked_comment=trusted_context.share_checked_comment,
-            agent_review=self.ws.project.meta.agent_review,
+            project=self.ws.project,
         )
         gate = replace(gate, edit_author=credit) if credit else gate
         held, held_gate = proposals.hold_rewrite(command, gate)
