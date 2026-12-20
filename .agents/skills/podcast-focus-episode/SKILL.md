@@ -146,7 +146,7 @@ Do **not** remove >**15%** in one batch without explicit user consent.
 
 Omit track and speaker for session handoffs; explicit selectors analyze one lane. Use the [handoff evidence contract](../../../docs/inaudible-cuts.md#narrative-handoffs). Re-clear refinement after word removal; pause-only trims preserve clearance. See the [refinement gate](../../../docs/transcript-workflow.md#agent-gate-require_transcript_refine).
 
-`apply_edit_plan_tool` (every entry queues as a pending proposal for the host) with segment-aligned
+`apply_edit_plan_tool` (by default every entry queues as a pending proposal for the host; at agent review `off` an entry applies unless it sets `review_required: true` or `applied: false`) with segment-aligned
 `start`/`end` from the outline.
 
 **Structural content cuts** (the `focus:dead_start` pre-show, whole off-topic runs, meta talk) span every speaker. After the user signs off on the kept ranges, remove them with `ripple_delete_tool` (no `track_ids`: a whole-session time cut, which returns `needs_confirmation` listing the speech it cuts; show the person that list, and use trusted interactive approval in Studio; text consent cannot authorize an MCP retry), from the end toward the start: mid-episode runs first (`suggest_handoff_cut_tool` → `ripple_delete_tool(use_inaudible_opt=false)`), then the dead start (`start=0`) last, because it shifts everything after it. A programmatic `apply_edit_plan_tool` cut with peer speech holds for interactive review; it never silently becomes a track-local punch. Then tighten; the refine gate stays clear through the ripple. Order: [docs/pipeline.md § Long raw sessions](../../../docs/pipeline.md#long-raw-sessions-content-cut-before-tighten).

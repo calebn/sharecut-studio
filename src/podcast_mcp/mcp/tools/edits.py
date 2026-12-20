@@ -110,8 +110,9 @@ def cut_time_range_tool(
 ) -> str:
     """Stage a cut of a time range on a track.
 
-    The reply carries ``status`` (``pending_host_approval`` or ``applied``) and ``edit_ids``. It
-    waits for the host unless the host lets assistants apply directly (agent review ``off``).
+    The reply carries ``status`` (``pending_host_approval`` while any listed id waits, else
+    ``applied``) and ``edit_ids``.
+    It waits for the host unless the host lets assistants apply directly (agent review ``off``).
     """
     result = submit_host_command_result(
         project_path,
@@ -137,8 +138,10 @@ def cut_text_match_tool(
 ) -> str:
     """Stage a cut for the first text match, or every match with match_all=True.
 
-    Replies ``{edits, status, edit_ids}``. It waits for the host (``pending_host_approval``) unless
-    the host lets assistants apply directly (agent review ``off``), then ``status`` is ``applied``.
+    Replies ``{edits, status, edit_ids}``: ``edits`` are the cuts this call staged (every match
+    with ``match_all``), each with ``applied``. ``status`` is ``pending_host_approval`` while any
+    of them waits, and ``applied`` when the host lets assistants apply directly (agent review
+    ``off``). A query with no match replies ``{edits: [], unchanged: true}``.
     """
     result = submit_host_command_result(
         project_path,
@@ -161,7 +164,8 @@ def cut_utterance_tool(
 ) -> str:
     """Stage a cut of one utterance by its index.
 
-    The reply carries ``status`` (``pending_host_approval`` or ``applied``) and ``edit_ids``.
+    The reply carries ``status`` (``pending_host_approval`` while any listed id waits, else
+    ``applied``) and ``edit_ids``.
     """
     result = submit_host_command_result(
         project_path,
@@ -191,7 +195,8 @@ def cut_words_tool(
 ) -> str:
     """Stage a cut of a word-index range.
 
-    The reply carries ``status`` (``pending_host_approval`` or ``applied``) and ``edit_ids``.
+    The reply carries ``status`` (``pending_host_approval`` while any listed id waits, else
+    ``applied``) and ``edit_ids``.
     """
     result = submit_host_command_result(
         project_path,
@@ -394,7 +399,9 @@ def update_pending_edit_tool(
 
     ``expected`` is required: the edit as you last read it (``track_id``, ``type``, ``timebase``,
     ``start``, ``end`` from ``list_edit_decisions_tool``). If the saved edit differs, nothing
-    changes (``pending_edit_changed``).
+    changes (``pending_edit_changed``). By default an agent's call is held for the host, and the
+    baseline is checked when the host approves (a changed edit then stays in the Review Queue with
+    ``pending_edit_changed`` for the host to reject). At agent review ``off`` it is checked at once.
 
     ``override_audio_checks=true`` keeps the exact bounds given (no snapping or holds from the
     automatic cut-position checks) and records the override.

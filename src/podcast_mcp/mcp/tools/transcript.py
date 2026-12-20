@@ -155,10 +155,11 @@ def apply_glossary_entries_tool(
     entry (apply_word_list); nothing is recorded when there is nothing to change. A finished
     transcript refine needs a new pass (refine_stale is true also if it already did). A
     suppressed bleed copy of a changed word on another mic gets the same spelling so the pair
-    stays matched (bleed_copies); it is not counted in changed. When agent review is on,
-    dry_run=false is held for the host to approve: the reply has status
-    pending_host_approval and proposal_ids, not changed; the preview is never held. Errors: job_running while a run or
-    export is going, word_list_plan_stale, project_busy.
+    stays matched (bleed_copies); it is not counted in changed. By default (agent review
+    `required`) an agent's dry_run=false is held for the host to approve: the reply has status
+    pending_host_approval and proposal_ids, not changed; at `off` it applies at once; the
+    preview is never held. Errors: job_running while a run or export is going,
+    word_list_plan_stale, project_busy.
     """
     payload: dict[str, object] = {"dry_run": dry_run}
     if expected_plan_token is not None:

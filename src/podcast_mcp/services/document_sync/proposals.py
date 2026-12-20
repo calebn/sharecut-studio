@@ -5,6 +5,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from pydantic import ValidationError
+
 from podcast_mcp.edits.command_proposals import settle_command
 from podcast_mcp.models import EditDecision, EpisodeProject
 from podcast_mcp.models.actor import (
@@ -31,7 +33,7 @@ from podcast_mcp.services.document_sync.edit_handler_results import HeldEditSumm
 from podcast_mcp.services.document_sync.expected_file import check_expected_file
 from podcast_mcp.services.document_sync.payloads import validate_payload
 from podcast_mcp.services.document_sync.policy import Gate
-from podcast_mcp.util.coded_error import CodedPermissionError
+from podcast_mcp.util.coded_error import CodedPermissionError, CodedValueError
 
 if TYPE_CHECKING:
     from podcast_mcp.services.document_sync.service import DocumentSyncService
@@ -256,7 +258,11 @@ def _replay_held(
             "command_not_held",
         )
         return
-    payload = dict(proposal.payload)
+    try:
+        payload = dict(validate_payload(proposal.command_type, proposal.payload))
+    except (CodedValueError, ValidationError) as exc:
+        stays(str(exc), getattr(exc, "code", "invalid_payload"))
+        return
     stamp_agent_credit(proposal.command_type, payload, item.author)
     inner = DocumentCommand(
         type=cast(DocumentCommandType, proposal.command_type),

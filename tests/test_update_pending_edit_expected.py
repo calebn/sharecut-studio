@@ -9,17 +9,19 @@ from typing import Any
 import pytest
 from mcp.client import Client
 from mcp.types import Implementation
-from pydantic import ValidationError
 
 from fixtures.command_samples import OWN_EDIT, build_fixture_project
+from hold_support import held_items, host
 from pending_baseline import pending_baseline
 from podcast_mcp.mcp import server as mcp_server
 from podcast_mcp.models import EditDecision, load_project, save_project
 from podcast_mcp.models.actor import without_actor
 from podcast_mcp.models.agent_policy import AgentReview
 from podcast_mcp.project.store import WriteGrantKind, write_grant
-from podcast_mcp.services.document_sync import submit_host_document_command
+from podcast_mcp.services.document import EditService
+from podcast_mcp.services.document_sync import DocumentSyncService, submit_host_document_command
 from podcast_mcp.services.document_sync.payloads import validate_payload
+from podcast_mcp.util.coded_error import CodedValueError
 
 CLAUDE = Implementation(name="claude-code", version="1")
 MINE = "mine"
@@ -62,8 +64,9 @@ def test_the_payload_requires_the_pending_edit_baseline(
 ) -> None:
     path = cell("required")
     bare = {"id": OWN_EDIT, "start": 1.0, "end": 1.4, "snap": False}
-    with pytest.raises(ValidationError) as raised:
+    with pytest.raises(CodedValueError) as raised:
         validate_payload("UpdatePendingEdit", bare)
+    assert raised.value.code == "invalid_payload"
     assert "expected" in str(raised.value)
     assert validate_payload(
         "UpdatePendingEdit", {**bare, "expected": pending_baseline(load_project(path), MINE)}
@@ -75,13 +78,15 @@ def test_a_host_command_without_the_baseline_is_refused_and_changes_nothing(
 ) -> None:
     path = cell("required")
     before = path.read_bytes()
-    with pytest.raises(ValidationError):
+    with pytest.raises(CodedValueError) as raised:
         submit_host_document_command(
             path,
             "UpdatePendingEdit",
             {"id": OWN_EDIT, "start": 1.0, "end": 1.4, "snap": False},
             command_id="no-baseline",
         )
+    assert raised.value.code == "invalid_payload"
+    assert "expected" in str(raised.value)
     assert path.read_bytes() == before
 
 
@@ -125,3 +130,42 @@ async def test_a_stale_baseline_changes_nothing(cell: Callable[[AgentReview], Pa
     assert result.is_error is True
     assert "pending_edit_changed" in json.dumps(result.structured_content)
     assert path.read_bytes() == before
+
+
+def test_a_held_update_saved_without_a_baseline_stays_with_a_reason(
+    cell: Callable[[AgentReview], Path],
+) -> None:
+    svc = DocumentSyncService.open(cell("required"))
+    with write_grant(WriteGrantKind.DISPATCHER):
+        held = EditService(svc.ws).propose_command(
+            command_type="UpdatePendingEdit",
+            payload={"id": MINE, "start": 12.1, "end": 12.3, "snap": False},
+            proposed_command_id="legacy-update",
+            summary="Held UpdatePendingEdit saved without a baseline",
+            overrides_audio_checks=False,
+            span=None,
+            track_ids=[],
+            author="agent:claude-code",
+        )
+    approved = host(svc, "ApproveEdits", ids=[held.id])
+    assert approved["held"][0]["code"] == "invalid_payload"
+    assert "expected" in approved["held"][0]["reason"]
+    assert [e.id for e in held_items(svc)] == [held.id]
+    rejected = host(svc, "RejectEdits", ids=[held.id])
+    assert rejected["count"] == 1
+    assert held_items(svc) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("review", ["required", "off"])
+async def test_the_tool_names_the_missing_baseline_keys(
+    cell: Callable[[AgentReview], Path], review: AgentReview
+) -> None:
+    result = await _tool(
+        cell(review),
+        start=1.0,
+        end=1.4,
+        expected={"track_id": "c", "type": "remove", "start": 1.0, "end": 2.0},
+    )
+    assert result.is_error is True
+    assert "expected.timebase" in result.content[0].text
