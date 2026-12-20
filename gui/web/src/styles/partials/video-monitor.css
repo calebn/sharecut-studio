@@ -177,6 +177,12 @@
   margin-inline-start: auto;
 }
 
+.video-monitor-proxy-status {
+  margin: 0;
+  font-size: var(--font-size-small);
+  color: var(--color-text-secondary);
+}
+
 .video-filmstrip {
   display: flex;
   flex-direction: column;

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  buildVideoProxies,
   fetchVideoCameras,
   fetchVideoManifest,
   fetchVideoStill,
   type VideoCameraResponse,
   type VideoManifestResponse,
+  type VideoProxyBuildResponse,
   type VideoStillResponse,
 } from "../api";
 import { errorMessage, isAbortError } from "../utils/apiError";
@@ -38,6 +40,7 @@ const ASPECT_STORAGE_KEY = "sharecut:videoMonitor:aspectRatio";
 const LAYOUT_STORAGE_KEY = "sharecut:videoMonitor:layout";
 const LIP_OFFSET_STORAGE_PREFIX = "sharecut:videoMonitor:lipOffsetMs:";
 const LOAD_FAILED = "Couldn't read the project cameras. Try again.";
+const PROXY_BUILD_FAILED = "Couldn't build video proxies. Try again.";
 const CANVAS_SCALE = 40;
 
 const VALID_ASPECT_RATIOS = ["16:9", "9:16", "1:1", "4:5"] as const;
@@ -55,6 +58,13 @@ type MonitorSnapshot = {
   readonly cameras: readonly VideoCameraResponse[];
   readonly manifests: Readonly<Record<string, VideoManifestResponse>>;
   readonly stills: Readonly<Record<string, VideoStillResponse>>;
+};
+
+type ProxyBuildState = {
+  readonly scopeKey: string;
+  readonly building: boolean;
+  readonly result: VideoProxyBuildResponse | null;
+  readonly error: string | null;
 };
 
 export type CameraMonitorState = {
@@ -82,6 +92,9 @@ export type VideoMonitorModel = {
   readonly loading: boolean;
   readonly busy: boolean;
   readonly error: string | null;
+  readonly buildingProxies: boolean;
+  readonly lastProxyBuild: VideoProxyBuildResponse | null;
+  readonly proxyBuildError: string | null;
   readonly cameras: readonly CameraMonitorState[];
   readonly selectedCameraId: string | null;
   readonly aspectRatio: AspectRatio;
@@ -95,8 +108,21 @@ export type VideoMonitorModel = {
   readonly nudgeLipOffset: (deltaMs: number) => void;
   readonly resetLipOffset: () => void;
   readonly captureStill: (quickFp?: string) => Promise<void>;
+  readonly buildProxies: (options?: {
+    readonly include1080p?: boolean;
+  }) => Promise<VideoProxyBuildResponse | null>;
   readonly refresh: () => Promise<void>;
 };
+
+function liveTargetVideoSec(
+  getPlayheadSec: (() => number) | undefined,
+  playheadSec: number,
+  lipOffsetMs: number,
+): number {
+  const livePlayhead = getPlayheadSec ? getPlayheadSec() : playheadSec;
+  const safeSec = Number.isFinite(livePlayhead) ? Math.max(0, livePlayhead) : 0;
+  return Math.max(0, audioClockToVideoTargetSec(safeSec, lipOffsetMs));
+}
 
 function primaryQuickFp(camera: VideoCameraResponse): string | null {
   for (const item of camera.media) {
@@ -255,6 +281,8 @@ export function useVideoMonitor(
   const [snapshot, setSnapshot] = useState<MonitorSnapshot | null>(null);
   const [errorOwner, setErrorOwner] = useState<string | null>(null);
   const [busyPath, setBusyPath] = useState<string | null>(null);
+  const [proxyBuildState, setProxyBuildState] =
+    useState<ProxyBuildState | null>(null);
   const [aspectRatio, setAspectRatioState] = useState<AspectRatio>(
     readStoredAspectRatio,
   );
@@ -275,8 +303,10 @@ export function useVideoMonitor(
 
   const mountedRef = useRef(true);
   const requestIdRef = useRef(0);
+  const proxyRequestIdRef = useRef(0);
   const loadControllerRef = useRef<AbortController | null>(null);
   const stillControllerRef = useRef<AbortController | null>(null);
+  const proxyControllerRef = useRef<AbortController | null>(null);
   const projectPathRef = useRef(projectPath);
   const active = enabled && projectPath.trim() !== "";
 
@@ -285,10 +315,13 @@ export function useVideoMonitor(
     return () => {
       mountedRef.current = false;
       requestIdRef.current += 1;
+      proxyRequestIdRef.current += 1;
       loadControllerRef.current?.abort();
       loadControllerRef.current = null;
       stillControllerRef.current?.abort();
       stillControllerRef.current = null;
+      proxyControllerRef.current?.abort();
+      proxyControllerRef.current = null;
     };
   }, []);
 
@@ -409,6 +442,23 @@ export function useVideoMonitor(
     }
     return cameraStates[0]?.camera.camera_id ?? null;
   }, [cameraStates, projectPath, selectedCameraByPath]);
+
+  const proxyScopeKey = active
+    ? `${projectPath}::${selectedCameraId ?? ""}`
+    : null;
+
+  useEffect(() => {
+    return () => {
+      proxyRequestIdRef.current += 1;
+      proxyControllerRef.current?.abort();
+      proxyControllerRef.current = null;
+    };
+  }, [proxyScopeKey]);
+
+  const scopedProxyBuild =
+    proxyScopeKey !== null && proxyBuildState?.scopeKey === proxyScopeKey
+      ? proxyBuildState
+      : null;
 
   const effectiveLayout: CompositorLayoutKind =
     cameraStates.length <= 1 && layout !== "single" && layout !== "wide"
@@ -534,11 +584,7 @@ export function useVideoMonitor(
       stillControllerRef.current = controller;
       setBusyPath(projectPath);
       const targetPath = projectPath;
-      const livePlayhead = getPlayheadSec ? getPlayheadSec() : playheadSec;
-      const safeSec = Number.isFinite(livePlayhead)
-        ? Math.max(0, livePlayhead)
-        : 0;
-      const sec = Math.max(0, audioClockToVideoTargetSec(safeSec, lipOffsetMs));
+      const sec = liveTargetVideoSec(getPlayheadSec, playheadSec, lipOffsetMs);
       try {
         const outcome = await runMutation(async () => {
           const still = await fetchVideoStill(
@@ -588,11 +634,123 @@ export function useVideoMonitor(
     ],
   );
 
+  const buildProxies = useCallback(
+    async (buildOptions?: {
+      readonly include1080p?: boolean;
+    }): Promise<VideoProxyBuildResponse | null> => {
+      if (
+        !active ||
+        proxyScopeKey === null ||
+        proxyControllerRef.current !== null
+      ) {
+        return null;
+      }
+      const targetCam =
+        cameraStates.find((c) => c.camera.camera_id === selectedCameraId) ??
+        cameraStates[0];
+      const fp = targetCam?.quickFp ?? null;
+      if (!fp) return null;
+
+      const controller = new AbortController();
+      proxyControllerRef.current = controller;
+      proxyRequestIdRef.current += 1;
+      const requestId = proxyRequestIdRef.current;
+      const targetPath = projectPath;
+      const targetScope = proxyScopeKey;
+      const sec = liveTargetVideoSec(getPlayheadSec, playheadSec, lipOffsetMs);
+
+      const isCurrent = () =>
+        mountedRef.current &&
+        proxyRequestIdRef.current === requestId &&
+        !controller.signal.aborted;
+
+      setProxyBuildState({
+        scopeKey: targetScope,
+        building: true,
+        result: null,
+        error: null,
+      });
+      try {
+        const result = await buildVideoProxies(
+          targetPath,
+          fp,
+          {
+            playheadSec: sec,
+            include1080p: Boolean(buildOptions?.include1080p),
+          },
+          controller.signal,
+        );
+        if (!isCurrent()) return null;
+        setProxyBuildState({
+          scopeKey: targetScope,
+          building: false,
+          result,
+          error: null,
+        });
+        try {
+          const refreshed = await fetchVideoManifest(
+            targetPath,
+            fp,
+            controller.signal,
+          );
+          if (isCurrent() && projectPathRef.current === targetPath) {
+            setSnapshot((prev) =>
+              prev && prev.projectPath === targetPath
+                ? {
+                    ...prev,
+                    manifests: { ...prev.manifests, [fp]: refreshed },
+                  }
+                : prev,
+            );
+          }
+        } catch (refreshErr: unknown) {
+          if (!isCurrent() || isAbortError(refreshErr)) {
+            return result;
+          }
+        }
+        return result;
+      } catch (failure: unknown) {
+        if (!isCurrent() || isAbortError(failure)) return null;
+        setProxyBuildState({
+          scopeKey: targetScope,
+          building: false,
+          result: null,
+          error: errorMessage(failure, PROXY_BUILD_FAILED),
+        });
+        return null;
+      } finally {
+        if (proxyControllerRef.current === controller) {
+          proxyControllerRef.current = null;
+        }
+        if (mountedRef.current) {
+          setProxyBuildState((prev) =>
+            prev && prev.scopeKey === targetScope && prev.building
+              ? { ...prev, building: false }
+              : prev,
+          );
+        }
+      }
+    },
+    [
+      active,
+      cameraStates,
+      getPlayheadSec,
+      lipOffsetMs,
+      playheadSec,
+      projectPath,
+      proxyScopeKey,
+      selectedCameraId,
+    ],
+  );
+
   return {
     visible: Boolean(scoped?.visible),
     loading,
     busy: active && busyPath === projectPath,
     error: active && errorOwner === projectPath ? error : null,
+    buildingProxies: Boolean(scopedProxyBuild?.building),
+    lastProxyBuild: scopedProxyBuild?.result ?? null,
+    proxyBuildError: scopedProxyBuild?.error ?? null,
     cameras: cameraStates,
     selectedCameraId,
     aspectRatio,
@@ -606,6 +764,7 @@ export function useVideoMonitor(
     nudgeLipOffset,
     resetLipOffset,
     captureStill,
+    buildProxies,
     refresh,
   };
 }

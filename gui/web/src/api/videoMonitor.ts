@@ -2,6 +2,7 @@ import type {
   VideoCameraResponse,
   VideoCamerasResponse,
   VideoManifestResponse,
+  VideoProxyBuildResponse,
   VideoStillResponse,
 } from "../types/api.generated";
 import { apiFetch } from "./http";
@@ -15,6 +16,8 @@ export type {
   VideoManifestSegmentResponse,
   VideoManifestSpriteResponse,
   VideoManifestStillResponse,
+  VideoProxyBuildResponse,
+  VideoProxyJobOutcomeResponse,
   VideoStillResponse,
 } from "../types/api.generated";
 
@@ -23,8 +26,15 @@ export type VideoCamerasSnapshot = {
   readonly cameras: readonly VideoCameraResponse[];
 };
 
+export type BuildVideoProxiesOptions = {
+  readonly playheadSec?: number;
+  readonly include1080p?: boolean;
+  readonly maxJobs?: number;
+};
+
 const CAMERAS_PATH = "/api/video/cameras";
 const MANIFEST_PATH = "/api/video/manifest";
+const PROXIES_PATH = "/api/video/proxies";
 const STILL_PATH = "/api/video/still";
 
 function requireProjectPath(projectPath: string): string {
@@ -65,6 +75,44 @@ function isRecord(body: unknown): body is Record<string, unknown> {
 
 function isFiniteNonNeg(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function isNonNegInt(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+function isValidProxyOutcome(entry: unknown): boolean {
+  return (
+    isRecord(entry) &&
+    typeof entry.asset_key === "string" &&
+    entry.asset_key.trim().length > 0 &&
+    typeof entry.kind === "string" &&
+    entry.kind.trim().length > 0 &&
+    (entry.tier === undefined ||
+      entry.tier === null ||
+      typeof entry.tier === "string") &&
+    typeof entry.status === "string" &&
+    entry.status.trim().length > 0 &&
+    isNonNegInt(entry.byte_size) &&
+    (entry.reason === undefined ||
+      entry.reason === null ||
+      typeof entry.reason === "string")
+  );
+}
+
+function isValidProxyBuild(body: unknown): body is VideoProxyBuildResponse {
+  return (
+    isRecord(body) &&
+    typeof body.quick_fp === "string" &&
+    body.quick_fp.trim().length > 0 &&
+    Array.isArray(body.outcomes) &&
+    body.outcomes.every(isValidProxyOutcome) &&
+    isNonNegInt(body.built) &&
+    isNonNegInt(body.cached) &&
+    isNonNegInt(body.failed) &&
+    typeof body.cancelled === "boolean" &&
+    typeof body.redirected_for_cloud_sync === "boolean"
+  );
 }
 
 function isValidCamera(entry: unknown): entry is VideoCameraResponse {
@@ -190,6 +238,54 @@ export async function fetchVideoStill(
   const body: unknown = await res.json();
   if (!isValidStill(body)) {
     throw new Error("The video frame still response was unreadable.");
+  }
+  return body;
+}
+
+/** Host-only build of playable proxy segments and scrubbing sprites for one camera `quick_fp`. */
+export async function buildVideoProxies(
+  projectPath: string,
+  quickFp: string,
+  options: BuildVideoProxiesOptions = {},
+  signal?: AbortSignal,
+): Promise<VideoProxyBuildResponse> {
+  const cleanFp = requireQuickFp(quickFp);
+  const playheadSec = options.playheadSec ?? 0;
+  if (!isFiniteNonNeg(playheadSec)) {
+    throw new Error("A non-negative playhead time is required.");
+  }
+  if (options.maxJobs !== undefined && !isNonNegInt(options.maxJobs)) {
+    throw new Error("Max jobs must be a non-negative whole number.");
+  }
+  const payload: {
+    playhead_sec: number;
+    include_1080p: boolean;
+    max_jobs?: number;
+  } = {
+    playhead_sec: playheadSec,
+    include_1080p: Boolean(options.include1080p),
+  };
+  if (options.maxJobs !== undefined) {
+    payload.max_jobs = options.maxJobs;
+  }
+  const res = await apiFetch(
+    projectPath,
+    {
+      host: withProjectPath(
+        `${PROXIES_PATH}/${encodeURIComponent(cleanFp)}/build`,
+        projectPath,
+      ),
+    },
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal,
+    },
+  );
+  const body: unknown = await res.json();
+  if (!isValidProxyBuild(body)) {
+    throw new Error("The video proxy build response was unreadable.");
   }
   return body;
 }

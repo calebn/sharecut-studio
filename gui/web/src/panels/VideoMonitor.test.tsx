@@ -8,10 +8,12 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  buildVideoProxies,
   fetchVideoCameras,
   fetchVideoManifest,
   fetchVideoStill,
   type VideoManifestResponse,
+  type VideoProxyBuildResponse,
 } from "../api";
 import { type ModelsApi, ModelsContext } from "../models/useModels";
 import { useDawStore } from "../state/dawStore";
@@ -22,12 +24,14 @@ import {
   videoCamera,
   videoCameraMedia,
   videoManifest,
+  videoProxyBuild,
   videoStill,
 } from "../test/videoMonitorFixtures";
 import { VideoMonitor } from "./VideoMonitor";
 
 vi.mock("../api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api")>()),
+  buildVideoProxies: vi.fn(),
   fetchVideoCameras: vi.fn(),
   fetchVideoManifest: vi.fn(),
   fetchVideoStill: vi.fn(),
@@ -250,5 +254,81 @@ describe("VideoMonitor", () => {
     expect(viewport.querySelector("video")).toBeNull();
     expect(within(viewport).getByText("Host")).toBeInTheDocument();
     vi.restoreAllMocks();
+  });
+
+  it("builds proxies from monitor footer, refreshes playback manifest, and handles errors", async () => {
+    const user = userEvent.setup();
+    setHostProject();
+    useDawStore.setState({ playheadSec: 8, isPlaying: true });
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [videoCamera({ camera_id: "cam-a", label: "Host" })],
+    });
+    vi.mocked(fetchVideoManifest)
+      .mockResolvedValueOnce(
+        videoManifest({ quick_fp: "fp-cam-a", tiers: {}, sprites: [] }),
+      )
+      .mockResolvedValueOnce(videoManifest({ quick_fp: "fp-cam-a" }));
+
+    let resolveBuild!: (value: VideoProxyBuildResponse) => void;
+    vi.mocked(buildVideoProxies).mockReturnValue(
+      new Promise<VideoProxyBuildResponse>((resolve) => {
+        resolveBuild = resolve;
+      }),
+    );
+
+    const { container } = renderMonitor(true);
+    const buildButton = await screen.findByRole("button", {
+      name: "Build proxies",
+    });
+    const viewport = screen.getByRole("region", {
+      name: "Compositor viewport",
+    });
+    expect(viewport.querySelector("video")).toBeNull();
+
+    await user.click(buildButton);
+    const busyButton = screen.getByRole("button", {
+      name: "Building proxies…",
+    });
+    expect(busyButton).toBeDisabled();
+    expect(busyButton).toHaveAttribute("aria-busy", "true");
+
+    resolveBuild(videoProxyBuild());
+
+    const status = await screen.findByText(
+      "Proxies ready: 2 built, 1 cached (2 segments, 1 sprite).",
+    );
+    expect(status).toHaveAttribute("role", "status");
+    expect(status.textContent).not.toContain("/episodes/");
+    expect(status.textContent).not.toContain("proxies/");
+
+    await waitFor(() => {
+      expect(viewport.querySelector("video")).not.toBeNull();
+    });
+    await expectNoA11yViolations(container);
+
+    // Subsequent build error surfaces InlineError without dropping camera controls.
+    vi.mocked(buildVideoProxies).mockRejectedValueOnce(new Error("Disk full"));
+    await user.click(screen.getByRole("button", { name: "Build proxies" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Disk full");
+    expect(screen.getByText("Host")).toBeInTheDocument();
+  });
+
+  it("disables Build proxies when the active camera has no video media", async () => {
+    setHostProject();
+    vi.mocked(fetchVideoCameras).mockResolvedValue({
+      visible: true,
+      cameras: [videoCamera({ camera_id: "cam-empty", media: [] })],
+    });
+
+    renderMonitor(true);
+    const buildButton = await screen.findByRole("button", {
+      name: "Build proxies",
+    });
+    expect(buildButton).toBeDisabled();
+    expect(buildButton).toHaveAttribute(
+      "title",
+      "Select a camera with video media first.",
+    );
   });
 });
