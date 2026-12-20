@@ -4125,7 +4125,10 @@ def test_render_project_video_mid_render_cancellation_preserves_cache_and_cleans
     _assert_no_host_paths(rec, ws_dir)
 
 
-def test_render_project_social_clip_progress_and_pre_mux_cancellation(tmp_path: Path) -> None:
+def test_render_project_social_clip_progress_and_pre_mux_cancellation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ve, "probe_video_encoder_tier", lambda *_a: _SW_PROBE)
     ws_dir = tmp_path / "ep_social_prog"
     ws = _setup_video_ws(ws_dir, duration_sec=6.0)
     calls: list[list[str]] = []
