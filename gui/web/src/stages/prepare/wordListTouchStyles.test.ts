@@ -14,7 +14,7 @@ function coarseBlock(css: string): string {
 }
 
 describe("word list touch styles", () => {
-  const css = partial("system.css");
+  const css = partial("system-wordlist.css");
 
   it("keeps Remove at 24 px for a fine pointer", () => {
     const base = rule(css, ".sys-wordlist-remove");

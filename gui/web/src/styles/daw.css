@@ -31,6 +31,7 @@
 @import "./partials/stage-hosts.css";
 @import "./partials/save-light.css";
 @import "./partials/system.css";
+@import "./partials/system-wordlist.css";
 @import "./partials/system-topology.css";
 @import "./partials/system-split-speakers.css";
 @import "./partials/system-save-failed.css";
