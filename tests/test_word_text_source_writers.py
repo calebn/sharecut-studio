@@ -189,14 +189,16 @@ def _run(
     return before, _words(cell.path)
 
 
-def test_every_command_that_changes_word_text_is_classified(template: Path, tmp_path: Path) -> None:
-    observed: set[str] = set()
-    for command_type in sorted(SAMPLES):
-        result = _run(template, tmp_path, "studio_person", command_type)
-        if result is not None and _changed(*result):
-            observed.add(command_type)
-    assert observed <= ACTOR_WRITTEN | AUTOMATED, sorted(observed - ACTOR_WRITTEN - AUTOMATED)
-    assert observed >= ACTOR_WRITTEN, sorted(ACTOR_WRITTEN - observed)
+@pytest.mark.parametrize("command_type", sorted(SAMPLES))
+def test_every_command_that_changes_word_text_is_classified(
+    template: Path, tmp_path: Path, command_type: str
+) -> None:
+    result = _run(template, tmp_path, "studio_person", command_type)
+    changed = result is not None and bool(_changed(*result))
+    if command_type in ACTOR_WRITTEN:
+        assert changed, command_type
+    elif changed:
+        assert command_type in AUTOMATED, command_type
 
 
 @pytest.mark.parametrize("actor", sorted(ACTORS))

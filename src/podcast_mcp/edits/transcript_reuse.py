@@ -508,7 +508,8 @@ def repair_reused_loops(project: EpisodeProject, plan: TranscribePlan) -> list[d
     window ratios are stored). Archive slots keep their place: their ordinals count the
     active words, so they are renumbered around the dropped ones. A transcript with
     ``user_edited`` or a person's decision on any word (locked, ignored or re-timed) is
-    left alone, with a warning when it holds a loop. Returns one entry per repaired job
+    left alone, with a warning when it holds a loop; so is one with a word written on
+    purpose inside the loop. Returns one entry per repaired job
     in the shape of ``asr_loop_drops``; a repaired transcript has no loop left, so a
     later run returns nothing.
     """
@@ -518,12 +519,20 @@ def repair_reused_loops(project: EpisodeProject, plan: TranscribePlan) -> list[d
         transcript = stored.get(job.key)
         if transcript is None or not transcript.words:
             continue
-        if transcript.user_edited or any(
-            w.audibility_locked or w.ignored or w.timing_edited or w.text_is_deliberate
-            for w in transcript.words
+        preview = drop_looped_words(transcript.words)
+        if (
+            transcript.user_edited
+            or any(
+                w.audibility_locked
+                or w.ignored
+                or w.timing_edited
+                or w.text_source in ("person", "agent")
+                for w in transcript.words
+            )
+            or any(w.text_is_deliberate for w in preview.dropped)
         ):
-            if drop_looped_words(transcript.words).dropped:
-                log.warning("kept a loop in %s: it holds a person's edits", job.label)
+            if preview.dropped:
+                log.warning("kept a loop in %s: it holds edited words", job.label)
             continue
         ordinals = {id(w): o for o, w in transcript.active_words_with_ordinals()}
         report = guard_transcript(transcript)
