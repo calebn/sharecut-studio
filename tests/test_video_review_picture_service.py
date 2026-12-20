@@ -1,0 +1,564 @@
+"""Tests for backend Guest Review Picture manifest, segment diff & pinning service (#6261)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+import pytest
+
+from podcast_mcp.services.media.video_review_picture import (
+    GUEST_SAFE_PICTURE_TIERS,
+    REVIEW_SEGMENT_DURATION_SEC,
+    GuestReviewPictureRequest,
+    PinnedReviewPictureVersion,
+    ReviewPictureManifestEntry,
+    ReviewSegmentDescriptor,
+    VersionedReviewPictureManifest,
+    build_guest_review_picture_payload,
+    build_guest_review_picture_result,
+    build_pinned_review_version,
+    diff_review_segment_manifests,
+    evaluate_review_egress_budget,
+    is_safe_guest_picture_uri,
+    plan_review_segments,
+    sanitize_guest_picture_manifest,
+)
+from podcast_mcp.util.coded_error import CodedValueError
+
+
+def _safe_entries() -> tuple[ReviewPictureManifestEntry, ...]:
+    return (
+        ReviewPictureManifestEntry(
+            tier="proxy_360p",
+            uri="/api/share/tok-1/video/360p/seg-000.mp4?h=aaa",
+            segment_index=0,
+            segment_hash="h0",
+            bytes=120_000,
+            start_sec=0.0,
+            end_sec=10.0,
+        ),
+        ReviewPictureManifestEntry(
+            tier="proxy_540p",
+            uri="/api/review/tok-1/video/540p/seg-000.mp4?h=bbb",
+            segment_index=0,
+            segment_hash="h0-540",
+            bytes=240_000,
+            start_sec=0.0,
+            end_sec=10.0,
+        ),
+        ReviewPictureManifestEntry(
+            tier="full_res_still",
+            uri="review/tok-1/stills/still-0.jpg",
+            segment_index=0,
+            segment_hash="h0-still",
+            bytes=45_000,
+            start_sec=0.0,
+            end_sec=10.0,
+        ),
+    )
+
+
+def test_uri_safety_and_manifest_sanitization() -> None:
+    assert sorted(GUEST_SAFE_PICTURE_TIERS) == ["full_res_still", "proxy_360p", "proxy_540p"]
+    assert is_safe_guest_picture_uri("/api/share/tok-1/video/360p/seg-0.mp4?h=1")
+    assert is_safe_guest_picture_uri("/api/review/tok-1/stills/still-0.jpg")
+    assert is_safe_guest_picture_uri("review/tok-1/stills/still-0.jpg")
+
+    unsafe_uris = (
+        "",
+        "   ",
+        ".",
+        "./",
+        "/",
+        "/api/share/",
+        "/api/review/",
+        "/Users/host/raw/camA.mov",
+        "/root/secret.mp4",
+        "/etc/passwd",
+        "/var/tmp/raw.mov",
+        "//evil.example/track.mp4",
+        "file:///Users/host/raw.mov",
+        "javascript:alert(1)",
+        "data:text/html,<script>alert(1)</script>",
+        "https://evil.example/track.mp4",
+        "http://127.0.0.1:8080/video.mp4",
+        "C:\\Users\\host\\raw.mov",
+        "/api/share/tok-1/%2e%2e/secret.mp4",
+        "%252e%252e/%252e%252e/secret.mp4",
+        "%2fUsers%2fhost%2fraw.mov",
+        "review/tok-1/stills/bad\x00.jpg",
+        "/api/share/tok-1/..\\secret.mp4",
+        "%" + ("25" * 10) + "2e",
+        123,
+    )
+    for bad in unsafe_uris:
+        assert not is_safe_guest_picture_uri(bad), f"expected unsafe rejection for {bad!r}"
+    assert is_safe_guest_picture_uri("/api/share/tok-1/100%valid.jpg")
+
+    dirty = (
+        *_safe_entries(),
+        ReviewPictureManifestEntry(tier="proxy_1080p_local", uri="/api/share/tok-1/1080p.mp4"),
+        ReviewPictureManifestEntry(tier="sprite_scrub", uri="/api/share/tok-1/sprite.jpg"),
+        ReviewPictureManifestEntry(tier="original_4k", uri="/api/share/tok-1/orig.mov"),
+        ReviewPictureManifestEntry(
+            tier="proxy_360p", uri="/api/share/tok-1/local.mp4", local_only=True
+        ),
+        ReviewPictureManifestEntry(
+            tier="proxy_360p", uri="/api/share/tok-1/dup-seg0.mp4", segment_index=0
+        ),
+        ReviewPictureManifestEntry(tier="proxy_360p", uri="javascript:alert(1)"),
+        ReviewPictureManifestEntry(tier="proxy_360p", uri="file:///Users/host/cam.mov"),
+        ReviewPictureManifestEntry(tier="full_res_still", uri="/Users/host/still.jpg"),
+    )
+    sanitized = sanitize_guest_picture_manifest("mv-1", dirty)
+    assert sanitized.manifest_version == "mv-1"
+    assert len(sanitized.entries) == 3
+    assert sanitized.stripped_count == 8
+    assert [e.tier for e in sanitized.entries] == ["proxy_360p", "proxy_540p", "full_res_still"]
+
+    wire = sanitized.to_wire()
+    assert wire["manifestVersion"] == "mv-1"
+    assert wire["entries"][0] == {
+        "tier": "proxy_360p",
+        "uri": "/api/share/tok-1/video/360p/seg-000.mp4?h=aaa",
+        "segmentIndex": 0,
+        "segmentHash": "h0",
+        "bytes": 120_000,
+        "startSec": 0.0,
+        "endSec": 10.0,
+    }
+
+    with pytest.raises(CodedValueError):
+        sanitize_guest_picture_manifest(
+            "mv-1",
+            [
+                ReviewPictureManifestEntry(
+                    tier="proxy_360p", uri="/api/share/tok/a.mp4", start_sec=5.0, end_sec=2.0
+                )
+            ],
+        )
+    with pytest.raises(CodedValueError):
+        sanitize_guest_picture_manifest(
+            "mv-1",
+            [
+                ReviewPictureManifestEntry(
+                    tier="proxy_360p", uri="/api/share/tok/a.mp4", start_sec=-1.0
+                )
+            ],
+        )
+    with pytest.raises(CodedValueError):
+        sanitize_guest_picture_manifest(" ", _safe_entries())
+    non_str_ver: Any = 123
+    with pytest.raises(CodedValueError):
+        sanitize_guest_picture_manifest(non_str_ver, _safe_entries())
+
+    minimal_wire = ReviewPictureManifestEntry(
+        tier="full_res_still", uri="review/tok/still.jpg"
+    ).to_wire()
+    assert minimal_wire == {"tier": "full_res_still", "uri": "review/tok/still.jpg"}
+
+
+def test_plan_review_segments_and_incremental_diff() -> None:
+    assert REVIEW_SEGMENT_DURATION_SEC == 10.0
+    frozen_segs = plan_review_segments(
+        25.5,
+        [100_000, 110_000, 55_000],
+        content_tokens=["chunk-a", "chunk-b", b"chunk-c"],
+    )
+    assert [(s.index, s.start_sec, s.end_sec, s.bytes) for s in frozen_segs] == [
+        (0, 0.0, 10.0, 100_000),
+        (1, 10.0, 20.0, 110_000),
+        (2, 20.0, 25.5, 55_000),
+    ]
+    assert all(len(s.hash) == 64 for s in frozen_segs)
+
+    # Exact multiple produces exact count without spurious empty tail
+    exact_segs = plan_review_segments(30.0, [10, 20, 30])
+    assert [(s.start_sec, s.end_sec) for s in exact_segs] == [
+        (0.0, 10.0),
+        (10.0, 20.0),
+        (20.0, 30.0),
+    ]
+
+    # Single-word edit changes only segment 1 hash while reusing segments 0 and 2
+    live_segs = plan_review_segments(
+        35.0,
+        [100_000, 115_000, 55_000, 90_000],
+        content_tokens=["chunk-a", "chunk-b-edited", b"chunk-c", "chunk-d"],
+    )
+    diff_add = diff_review_segment_manifests(
+        VersionedReviewPictureManifest(manifest_version="mv-1", segments=frozen_segs),
+        VersionedReviewPictureManifest(manifest_version="mv-2", segments=live_segs),
+    )
+    assert [s.index for s in diff_add.reused_segments] == [0, 2]
+    assert [s.index for s in diff_add.changed_segments] == [1, 3]
+    assert diff_add.removed_indices == ()
+    assert diff_add.reused_bytes == 155_000
+    assert diff_add.delta_bytes == 205_000
+    assert diff_add.total_live_bytes == 360_000
+    assert diff_add.saved_bytes == 155_000
+
+    # Tail trim marks index 2 removed
+    diff_trim = diff_review_segment_manifests(frozen_segs, frozen_segs[:2])
+    assert diff_trim.removed_indices == (2,)
+    assert diff_trim.delta_bytes == 0
+    assert diff_trim.reused_bytes == 210_000
+
+    for bad_call in (
+        lambda: plan_review_segments(0.0, [10]),
+        lambda: plan_review_segments(float("nan"), [10]),
+        lambda: plan_review_segments(True, [10]),
+        lambda: plan_review_segments(10.0, [0]),
+        lambda: plan_review_segments(10.0, [True]),
+        lambda: plan_review_segments(10.0, [100, 200]),
+        lambda: plan_review_segments(10.0, [100], content_tokens=["a", "b"]),
+        lambda: plan_review_segments(10.0, [100], content_tokens=[""]),
+        lambda: diff_review_segment_manifests(
+            [
+                ReviewSegmentDescriptor(0, "h", 10, 0.0, 5.0),
+                ReviewSegmentDescriptor(0, "h2", 10, 5.0, 10.0),
+            ],
+            frozen_segs,
+        ),
+        lambda: diff_review_segment_manifests(
+            [ReviewSegmentDescriptor(0, "h", 10, 5.0, 2.0)],
+            frozen_segs,
+        ),
+    ):
+        with pytest.raises(CodedValueError):
+            bad_call()
+
+
+def test_frozen_version_pinning_and_egress_budget() -> None:
+    segs = plan_review_segments(20.0, [100_000, 100_000])
+    sanitized = sanitize_guest_picture_manifest("mv-frozen", _safe_entries())
+    pin = build_pinned_review_version(
+        version_id="ver-1",
+        version_label="Mix v1",
+        manifest_version="mv-frozen",
+        segments=segs,
+        manifest=sanitized,
+    )
+    assert pin.to_wire() == {
+        "versionId": "ver-1",
+        "versionLabel": "Mix v1",
+        "manifestVersion": "mv-frozen",
+        "expectedSegmentHashes": [segs[0].hash, segs[1].hash],
+    }
+
+    with pytest.raises(CodedValueError) as bad_mver:
+        build_pinned_review_version(
+            version_id="ver-1",
+            manifest_version="mv-other",
+            segments=segs,
+            manifest=sanitized,
+        )
+    assert bad_mver.value.code == "frozen_review_view_unavailable"
+
+    with pytest.raises(CodedValueError) as bad_gap:
+        build_pinned_review_version(
+            version_id="ver-1",
+            manifest_version="mv-frozen",
+            segments=[ReviewSegmentDescriptor(1, "h1", 100, 10.0, 20.0)],
+        )
+    assert bad_gap.value.code == "frozen_review_view_unavailable"
+
+    within = evaluate_review_egress_budget(1_000, 900, 100)
+    assert within.allowed and not within.egress_exhausted and within.remaining_bytes == 100
+    assert within.reason == "within_budget"
+
+    over_next = evaluate_review_egress_budget(1_000, 900, 101)
+    assert not over_next.allowed and over_next.egress_exhausted
+    assert over_next.reason == "segment_exceeds_remaining_cap"
+
+    at_cap = evaluate_review_egress_budget(1_000, 1_000)
+    assert not at_cap.allowed and at_cap.egress_exhausted and at_cap.reason == "egress_cap_reached"
+
+    zero_cap = evaluate_review_egress_budget(0, 0)
+    assert not zero_cap.allowed and zero_cap.egress_exhausted
+
+    for bad_budget in (
+        lambda: evaluate_review_egress_budget(-1, 0),
+        lambda: evaluate_review_egress_budget(100, -1),
+        lambda: evaluate_review_egress_budget(100, 0, -5),
+        lambda: evaluate_review_egress_budget(True, 0),
+    ):
+        with pytest.raises(CodedValueError):
+            bad_budget()
+
+
+def test_build_guest_review_picture_payload_gating_and_wire_contract() -> None:
+    entries = (
+        *_safe_entries(),
+        ReviewPictureManifestEntry(tier="proxy_1080p_local", uri="/api/share/tok/1080p.mp4"),
+        ReviewPictureManifestEntry(tier="proxy_360p", uri="file:///Users/host/cam.mov"),
+    )
+    segs = plan_review_segments(20.0, [100_000, 120_000])
+    sanitized = sanitize_guest_picture_manifest("mv-pin", entries)
+    pin = build_pinned_review_version(
+        version_id="v1",
+        version_label="Cut 1",
+        manifest_version="mv-pin",
+        segments=segs,
+        manifest=sanitized,
+    )
+    frozen_m = VersionedReviewPictureManifest(
+        version_id="v1", manifest_version="mv-pin", segments=segs
+    )
+    live_m = VersionedReviewPictureManifest(manifest_version="mv-live", segments=segs)
+    budget = evaluate_review_egress_budget(80_000_000, 1_000_000, 500_000)
+
+    # Strict omission cases
+    assert (
+        build_guest_review_picture_payload(
+            GuestReviewPictureRequest(
+                video_enabled=False, manifest_version="mv-pin", entries=entries
+            )
+        )
+        is None
+    )
+    assert (
+        build_guest_review_picture_payload(
+            GuestReviewPictureRequest(
+                video_enabled=True, deliver_listen=True, manifest_version="mv-pin", entries=entries
+            )
+        )
+        is None
+    )
+    assert (
+        build_guest_review_picture_payload(
+            GuestReviewPictureRequest(
+                video_enabled=True,
+                guest_mode="deliver_listen",
+                manifest_version="mv-pin",
+                entries=entries,
+            )
+        )
+        is None
+    )
+    assert (
+        build_guest_review_picture_payload(
+            GuestReviewPictureRequest(
+                video_enabled=True,
+                share_capabilities=["play", "download"],
+                manifest_version="mv-pin",
+                entries=entries,
+            )
+        )
+        is None
+    )
+    assert (
+        build_guest_review_picture_payload(
+            GuestReviewPictureRequest(
+                video_enabled=True,
+                picture_enabled=False,
+                manifest_version="mv-pin",
+                entries=entries,
+            )
+        )
+        is None
+    )
+    assert (
+        build_guest_review_picture_payload(
+            GuestReviewPictureRequest(
+                video_enabled=True,
+                frozen_review=True,
+                pinned_version=None,
+                manifest_version="mv-pin",
+                entries=entries,
+            )
+        )
+        is None
+    )
+    assert (
+        build_guest_review_picture_payload(
+            GuestReviewPictureRequest(video_enabled=True, manifest_version=" ", entries=entries)
+        )
+        is None
+    )
+    assert (
+        build_guest_review_picture_payload(
+            GuestReviewPictureRequest(
+                video_enabled=True,
+                manifest_version="mv-pin",
+                entries=(
+                    ReviewPictureManifestEntry(
+                        tier="proxy_1080p_local", uri="/api/share/tok/1080p.mp4"
+                    ),
+                    ReviewPictureManifestEntry(tier="proxy_360p", uri="javascript:alert(1)"),
+                ),
+            )
+        )
+        is None
+    )
+
+    req = GuestReviewPictureRequest(
+        video_enabled=True,
+        deliver_listen=False,
+        picture_enabled=True,
+        manifest_version="mv-pin",
+        entries=entries,
+        guest_mode="view",
+        share_capabilities=["play", "view"],
+        pinned_version=pin,
+        frozen_review=True,
+        frozen_manifest=frozen_m,
+        live_manifest=live_m,
+        camera_id="cam_a",
+        egress_budget=budget,
+    )
+    result = build_guest_review_picture_result(req)
+    assert result is not None and result.manifest.stripped_count == 2
+    wire: Mapping[str, Any] | None = build_guest_review_picture_payload(req)
+    assert wire == {
+        "enabled": True,
+        "deliver_listen": False,
+        "manifest": {
+            "manifestVersion": "mv-pin",
+            "entries": [
+                {
+                    "tier": "proxy_360p",
+                    "uri": "/api/share/tok-1/video/360p/seg-000.mp4?h=aaa",
+                    "segmentIndex": 0,
+                    "segmentHash": "h0",
+                    "bytes": 120_000,
+                    "startSec": 0.0,
+                    "endSec": 10.0,
+                },
+                {
+                    "tier": "proxy_540p",
+                    "uri": "/api/review/tok-1/video/540p/seg-000.mp4?h=bbb",
+                    "segmentIndex": 0,
+                    "segmentHash": "h0-540",
+                    "bytes": 240_000,
+                    "startSec": 0.0,
+                    "endSec": 10.0,
+                },
+                {
+                    "tier": "full_res_still",
+                    "uri": "review/tok-1/stills/still-0.jpg",
+                    "segmentIndex": 0,
+                    "segmentHash": "h0-still",
+                    "bytes": 45_000,
+                    "startSec": 0.0,
+                    "endSec": 10.0,
+                },
+            ],
+        },
+        "pinnedVersion": {
+            "versionId": "v1",
+            "versionLabel": "Cut 1",
+            "manifestVersion": "mv-pin",
+            "expectedSegmentHashes": [segs[0].hash, segs[1].hash],
+        },
+        "versionedManifests": {
+            "frozenManifest": {
+                "versionId": "v1",
+                "manifestVersion": "mv-pin",
+                "segments": [
+                    {
+                        "index": 0,
+                        "hash": segs[0].hash,
+                        "bytes": 100_000,
+                        "startSec": 0.0,
+                        "endSec": 10.0,
+                    },
+                    {
+                        "index": 1,
+                        "hash": segs[1].hash,
+                        "bytes": 120_000,
+                        "startSec": 10.0,
+                        "endSec": 20.0,
+                    },
+                ],
+            },
+            "liveManifest": {
+                "manifestVersion": "mv-live",
+                "segments": [
+                    {
+                        "index": 0,
+                        "hash": segs[0].hash,
+                        "bytes": 100_000,
+                        "startSec": 0.0,
+                        "endSec": 10.0,
+                    },
+                    {
+                        "index": 1,
+                        "hash": segs[1].hash,
+                        "bytes": 120_000,
+                        "startSec": 10.0,
+                        "endSec": 20.0,
+                    },
+                ],
+            },
+        },
+        "cameraId": "cam_a",
+        "egressBudget": {
+            "capBytes": 80_000_000,
+            "consumedBytes": 1_000_000,
+            "nextSegmentBytes": 500_000,
+        },
+        "egressExhausted": False,
+    }
+
+    # Minimal payload omits optional fields cleanly without empty versionedManifests
+    minimal_payload = build_guest_review_picture_payload(
+        GuestReviewPictureRequest(
+            video_enabled=True,
+            manifest_version="mv-min",
+            entries=(
+                ReviewPictureManifestEntry(tier="full_res_still", uri="review/tok/still.jpg"),
+            ),
+        )
+    )
+    assert minimal_payload == {
+        "enabled": True,
+        "deliver_listen": False,
+        "manifest": {
+            "manifestVersion": "mv-min",
+            "entries": [{"tier": "full_res_still", "uri": "review/tok/still.jpg"}],
+        },
+    }
+
+    # Pin / frozen integrity mismatches fail closed with CodedValueError
+    for bad_pin_req in (
+        GuestReviewPictureRequest(
+            video_enabled=True,
+            manifest_version="mv-other",
+            entries=entries,
+            pinned_version=pin,
+            frozen_manifest=frozen_m,
+        ),
+        GuestReviewPictureRequest(
+            video_enabled=True,
+            manifest_version="mv-pin",
+            entries=entries,
+            pinned_version=pin,
+            frozen_manifest=VersionedReviewPictureManifest(
+                version_id="v1", manifest_version="mv-mismatch", segments=segs
+            ),
+        ),
+        GuestReviewPictureRequest(
+            video_enabled=True,
+            manifest_version="mv-pin",
+            entries=entries,
+            pinned_version=pin,
+            frozen_manifest=VersionedReviewPictureManifest(
+                version_id="v-other", manifest_version="mv-pin", segments=segs
+            ),
+        ),
+        GuestReviewPictureRequest(
+            video_enabled=True,
+            manifest_version="mv-pin",
+            entries=entries,
+            pinned_version=PinnedReviewPictureVersion(
+                version_id="v1",
+                manifest_version="mv-pin",
+                expected_segment_hashes=("tampered",),
+            ),
+            frozen_manifest=frozen_m,
+        ),
+    ):
+        with pytest.raises(CodedValueError):
+            build_guest_review_picture_payload(bad_pin_req)
