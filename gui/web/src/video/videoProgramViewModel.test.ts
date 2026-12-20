@@ -44,9 +44,13 @@ const program = (
   cameras: ProgramCameraView[],
   over: Partial<Parameters<typeof programView>[0]> = {},
 ) => programView({ cameras, ...over });
-const live = (cam: string, also: string[] = []): ProgramSwitchState => ({
+const live = (
+  cam: string,
+  also: string[] = [],
+  kind: "camera" | "wide" | "grid" = also.length > 0 ? "grid" : "camera",
+): ProgramSwitchState => ({
   ...createProgramSwitchState({ hasVideo: true }),
-  activeLivePin: { pick: { cam, also }, startedAtSec: 3 },
+  activeLivePin: { kind, pick: { cam, also }, startedAtSec: 3 },
 });
 
 describe("videoProgramViewModel", () => {
@@ -246,7 +250,7 @@ describe("videoProgramViewModel", () => {
     it("reflects activeLayout, live pins (camera/wide/grid), and Alt-preview accurately", () => {
       const cams = makeCameras(3);
       const wideState: ProgramSwitchState = {
-        ...live("cam-1"),
+        ...live("cam-1", [], "wide"),
         previewCameraIndex: 2,
       };
       const wideStrip = buildAngleStripItems({
@@ -256,8 +260,8 @@ describe("videoProgramViewModel", () => {
         activeCameraId: "cam-2",
       });
       expect(wideStrip.items[0]).toMatchObject({
-        isActive: true,
-        isLivePinned: true,
+        isActive: false,
+        isLivePinned: false,
       });
       expect(wideStrip.items[1]?.isActive).toBe(false);
       expect(wideStrip.items[2]).toMatchObject({
@@ -478,6 +482,78 @@ describe("videoProgramViewModel", () => {
         shot: programShot("s4", 6, 8, "cam-1", { source: "pinned" }),
       });
       expect(unexplained.reasonCode).toBe("manual_pin");
+    });
+  });
+
+  describe("what the server sends is enough", () => {
+    const wideA = [
+      programCamera("camA", { wide: true }),
+      programCamera("camB"),
+    ];
+    const strip = (switchState: ProgramSwitchState) =>
+      buildAngleStripItems({
+        hasVideo: true,
+        cameras: wideA,
+        switchState,
+      });
+
+    it("lights only the tile that was pressed", () => {
+      const wide = strip(live("camA", [], "wide"));
+      expect(wide.items.filter((i) => i.isLivePinned).map((i) => i.id)).toEqual(
+        ["layout:wide"],
+      );
+      const one = strip(live("camA"));
+      expect(one.items.filter((i) => i.isLivePinned).map((i) => i.id)).toEqual([
+        "camA",
+      ]);
+      expect(one.items[2]?.isActive).toBe(false);
+    });
+
+    it("shows the layout the next G would pick when no grid is live", () => {
+      const three = makeCameras(3);
+      const idle = createProgramSwitchState({ hasVideo: true });
+      const gridTile = (state: ProgramSwitchState) =>
+        buildAngleStripItems({
+          hasVideo: true,
+          cameras: three,
+          switchState: state,
+        }).items[4]?.gridLayout;
+      expect(gridTile(idle)).toBe("split_2up");
+      expect(gridTile({ ...idle, activeGridLayout: "split_2up" })).toBe(
+        "grid_3up",
+      );
+      expect(gridTile({ ...idle, activeGridLayout: "grid_3up" })).toBe(
+        "split_2up",
+      );
+    });
+
+    it("renders a blank label as Camera N and a blank reason as the default", () => {
+      const cams = [
+        programCamera("camA", { label: "" }),
+        programCamera("camB", { label: "  " }),
+      ];
+      const items = buildAngleStripItems({
+        hasVideo: true,
+        cameras: cams,
+        switchState: createProgramSwitchState({ hasVideo: true }),
+      }).items;
+      expect(items.slice(0, 2).map((i) => i.label)).toEqual([
+        "Camera 1",
+        "Camera 2",
+      ]);
+      expect(items[0]?.ariaLabel).toBe("Camera 1, Shortcut 1");
+      const blank = buildShotInspectorModel({
+        hasVideo: true,
+        cameras: cams,
+        shot: programShot("s1", 0, 4, "camA", { reason: "" }),
+      });
+      const none = buildShotInspectorModel({
+        hasVideo: true,
+        cameras: cams,
+        shot: programShot("s1", 0, 4, "camA", { reason: null }),
+      });
+      expect(blank).toEqual(none);
+      expect(blank.cameraLabel).toBe("Camera 1");
     });
   });
 

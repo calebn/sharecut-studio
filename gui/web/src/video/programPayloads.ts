@@ -54,7 +54,7 @@ export function activeShotAt(
 export function resolvePick(
   cameras: readonly ProgramCameraView[],
   want: PickWant,
-  activeShot: ProgramShotView | null,
+  leadCam: string | null,
 ): ProgramPick | PickRefusal {
   if (want.kind === "camera") {
     const camera = cameras[want.index];
@@ -66,8 +66,7 @@ export function resolvePick(
     return wide ? { cam: wide.id, also: [] } : "no_wide_camera";
   }
   const synced = cameras.filter((c) => c.synced);
-  const lead =
-    synced.find((c) => c.id === activeShot?.cam) ?? synced[0] ?? null;
+  const lead = synced.find((c) => c.id === leadCam) ?? synced[0] ?? null;
   if (!lead || synced.length < want.size) return "too_few_cameras";
   const at = synced.indexOf(lead);
   const others = [...synced.slice(at + 1), ...synced.slice(0, at)];

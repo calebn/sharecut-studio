@@ -13,6 +13,7 @@ import type { ProgramMode, ProgramPick } from "./programPayloads";
 import {
   buildDirectorReviewQueue,
   explainShotAngle,
+  nextGridLayout,
   PROGRAM_GRID_CYCLE,
   type ProgramGridLayout,
   type ProgramSwitchState,
@@ -94,7 +95,7 @@ function validateCameras(cameras: unknown): readonly ProgramCameraView[] {
     if (typeof c.id !== "string" || c.id.length === 0) fail(`${p}.id str`);
     if (seen.has(c.id)) fail(`duplicate camera id (${c.id})`);
     seen.add(c.id);
-    reqStr(c.label, `${p}.label`);
+    if (typeof c.label !== "string") fail(`${p}.label str`);
     reqBool(c.synced, `${p}.synced`);
     reqBool(c.wide, `${p}.wide`);
     return c;
@@ -112,11 +113,10 @@ function validateSwitchState(state: unknown): ProgramSwitchState {
   const s = reqObj<ProgramSwitchState>(state, "switchState");
   const hasVideo = reqBool(s.hasVideo, "switchState.hasVideo");
   const isPlaying = reqBool(s.isPlaying, "switchState.isPlaying");
-  const activeGridLayout = oneOf(
-    s.activeGridLayout,
-    PROGRAM_GRID_CYCLE,
-    "gridLayout",
-  );
+  const activeGridLayout =
+    s.activeGridLayout === null
+      ? null
+      : oneOf(s.activeGridLayout, PROGRAM_GRID_CYCLE, "gridLayout");
   const pIdx =
     s.previewCameraIndex === null
       ? null
@@ -125,6 +125,7 @@ function validateSwitchState(state: unknown): ProgramSwitchState {
   if (s.activeLivePin !== null) {
     const pin = reqObj<Record<string, unknown>>(s.activeLivePin, "livePin");
     activeLivePin = {
+      kind: oneOf(pin.kind, ["camera", "wide", "grid"], "livePin.kind"),
       pick: validatePick(pin.pick),
       startedAtSec: reqNonNeg(pin.startedAtSec, "sec"),
     };
@@ -186,19 +187,24 @@ export function buildDirectTheShowCard(input: {
   };
 }
 
+const camName = (cam: ProgramCameraView, idx: number) =>
+  cam.label.trim() || `Camera ${String(idx + 1)}`;
+
 const isGrid = (l: ProgramLayout | null): l is ProgramGridLayout =>
   l === "split_2up" || l === "grid_3up" || l === "grid_4up";
 
 function toCameraTile(
   cam: ProgramCameraView,
   idx: number,
-  live: ProgramPick | null,
+  live: ProgramSwitchState["activeLivePin"],
   eff: ProgramLayout | null,
   activeId: string | null,
   previewIdx: number | null,
 ) {
   const hint = idx < 9 ? String(idx + 1) : null;
-  const pinned = live !== null && live.also.length === 0 && live.cam === cam.id;
+  const pinned =
+    live !== null && live.kind === "camera" && live.pick.cam === cam.id;
+  const name = camName(cam, idx);
   const previewing = previewIdx === idx;
   const active =
     pinned || (!live && (!eff || eff === "single") && activeId === cam.id);
@@ -214,7 +220,7 @@ function toCameraTile(
   return {
     id: cam.id,
     tileKind: "camera" as "camera" | "wide" | "grid",
-    label: cam.label,
+    label: name,
     hotkeyHint: hint,
     cameraId: cam.id as string | null,
     cameraIndex: idx as number | null,
@@ -225,7 +231,7 @@ function toCameraTile(
     isLivePinned: pinned,
     isPreviewing: previewing,
     gridLayout: null as ProgramGridLayout | null,
-    ariaLabel: [cam.label, hint && `Shortcut ${hint}`, tag]
+    ariaLabel: [name, hint && `Shortcut ${hint}`, tag]
       .filter(Boolean)
       .join(", "),
   };
@@ -289,14 +295,12 @@ export function buildAngleStripItems(input: {
       unsyncedCount: 0,
     };
   }
-  const live = state.activeLivePin?.pick ?? null;
-  const liveGrid = live
-    ? (PROGRAM_GRID_CYCLE[live.also.length - 1] ?? null)
-    : null;
-  const liveWide =
-    live !== null &&
-    live.also.length === 0 &&
-    cameras.some((c) => c.id === live.cam && c.wide);
+  const live = state.activeLivePin;
+  const liveGrid =
+    live?.kind === "grid"
+      ? (PROGRAM_GRID_CYCLE[live.pick.also.length - 1] ?? null)
+      : null;
+  const liveWide = live?.kind === "wide";
   const eff: ProgramLayout | null = live
     ? (liveGrid ?? (liveWide ? "wide" : "single"))
     : activeLayout;
@@ -305,7 +309,11 @@ export function buildAngleStripItems(input: {
     toCameraTile(cam, i, live, eff, activeId, state.previewCameraIndex),
   );
   if (withLayouts) {
-    const grid = liveGrid ?? (isGrid(eff) ? eff : state.activeGridLayout);
+    const grid =
+      liveGrid ??
+      (isGrid(eff)
+        ? eff
+        : (nextGridLayout(cameras, state.activeGridLayout) ?? "split_2up"));
     const wPin = liveWide;
     const gPin = liveGrid !== null;
     items.push(
@@ -375,7 +383,7 @@ export function buildProgramToolbarState(input: {
     previewBanner:
       idx === null
         ? null
-        : `Previewing ${cameras[idx]?.label ?? `Camera ${String(idx + 1)}`} · Esc to return`,
+        : `Previewing ${cameras[idx] ? camName(cameras[idx], idx) : `Camera ${String(idx + 1)}`} · Esc to return`,
   };
 }
 
@@ -450,14 +458,18 @@ export function buildShotInspectorModel(input: {
   const source = oneOf(shot.source, ["auto", "pinned"] as const, "source");
   const lockedBy = optOneOf(shot.locked_by, LOCK_SOURCES, "lockedBy");
   const layout = layoutOf(shot.layout);
-  const cam = cameras.find((c) => c.id === shot.cam);
+  const camIdx = cameras.findIndex((c) => c.id === shot.cam);
+  const camLabel = cameras[camIdx] ? camName(cameras[camIdx], camIdx) : null;
   const cameraLabel =
-    (layout && layout !== "single" ? LAYOUT_LABELS.get(layout) : cam?.label) ??
-    cam?.label ??
-    null;
+    (layout && layout !== "single" ? LAYOUT_LABELS.get(layout) : camLabel) ??
+    camLabel;
   const speakerName = optStr(extras.speakerName, "speakerName");
   const exp = explainShotAngle(
-    shot.reason ?? (source === "pinned" ? "manual_pin" : "director_choice"),
+    shot.reason?.trim()
+      ? shot.reason
+      : source === "pinned"
+        ? "manual_pin"
+        : "director_choice",
     {
       ...(speakerName ? { speakerName } : {}),
       ...(cameraLabel ? { cameraLabel } : {}),

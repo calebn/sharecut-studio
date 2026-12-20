@@ -47,7 +47,7 @@ describe("programSwitchState", () => {
         isPlaying: false,
         activeLivePin: null,
         previewCameraIndex: null,
-        activeGridLayout: "split_2up",
+        activeGridLayout: null,
       });
       expect(
         createProgramSwitchState({
@@ -323,6 +323,7 @@ describe("programSwitchState", () => {
       });
       expect(t1.send).toBeNull();
       expect(t1.state.activeLivePin).toEqual({
+        kind: "camera",
         pick: { cam: "camB", also: [] },
         startedAtSec: 10,
       });
@@ -338,12 +339,26 @@ describe("programSwitchState", () => {
         payload: { cam: "camB", start: 10, end: 14.5 },
       });
       expect(t2.state.activeLivePin).toEqual({
+        kind: "wide",
         pick: { cam: "camA", also: [] },
         startedAtSec: 14.5,
       });
 
-      const tSame = applyProgramSwitchIntent({
+      const tFirst = applyProgramSwitchIntent({
         state: t2.state,
+        intent: { kind: "pin_grid" },
+        playheadSec: 14.5,
+        program: THREE,
+      });
+      expect(tFirst.send).toBeNull();
+      expect(tFirst.state.activeGridLayout).toBe("split_2up");
+      expect(tFirst.state.activeLivePin).toEqual({
+        kind: "grid",
+        pick: { cam: "camA", also: ["camB"] },
+        startedAtSec: 14.5,
+      });
+      const tSame = applyProgramSwitchIntent({
+        state: tFirst.state,
         intent: { kind: "pin_grid" },
         playheadSec: 14.5,
         program: THREE,
@@ -351,6 +366,7 @@ describe("programSwitchState", () => {
       expect(tSame.send).toBeNull();
       expect(tSame.state.activeGridLayout).toBe("grid_3up");
       expect(tSame.state.activeLivePin).toEqual({
+        kind: "grid",
         pick: { cam: "camA", also: ["camB", "camD"] },
         startedAtSec: 14.5,
       });
@@ -395,17 +411,26 @@ describe("programSwitchState", () => {
       const two = programView({
         cameras: [programCamera("camA"), programCamera("camB")],
       });
-      const threeUp = applyProgramSwitchIntent({
-        state: { ...PLAYING, activeGridLayout: "split_2up" },
+      const first = applyProgramSwitchIntent({
+        state: PLAYING,
         intent: { kind: "pin_grid" },
         playheadSec: 1,
         program: two,
       });
-      expect(threeUp.send).toEqual({
+      expect(first.send).toBeNull();
+      expect(first.state.activeGridLayout).toBe("split_2up");
+      const one = programView({
+        cameras: [
+          programCamera("camA"),
+          programCamera("camB", { synced: false }),
+        ],
+      });
+      const refused = press({ kind: "pin_grid" }, one);
+      expect(refused.send).toEqual({
         kind: "refused",
         reason: "too_few_cameras",
       });
-      expect(threeUp.state.activeGridLayout).toBe("split_2up");
+      expect(refused.state).toEqual(PLAYING);
       expect(press(digit(0), THREE, false, 25).send).toEqual({
         kind: "refused",
         reason: "no_shot_here",
@@ -431,10 +456,127 @@ describe("programSwitchState", () => {
         playheadSec: 15,
         program: THREE,
       });
-      expect(grid.state.activeGridLayout).toBe("grid_3up");
+      expect(grid.state.activeGridLayout).toBe("split_2up");
       expect(grid.send).toEqual({
         kind: "angle",
-        payload: { shot_id: "s2", cam: "camA", also: ["camB", "camD"] },
+        payload: { shot_id: "s2", cam: "camA", also: ["camB"] },
+      });
+    });
+
+    describe("grid cycling and live pin identity", () => {
+      const cams = (n: number, unsynced: readonly number[] = []) =>
+        programView({
+          cameras: Array.from({ length: n }, (_, i) =>
+            programCamera(`cam${String(i + 1)}`, {
+              synced: !unsynced.includes(i),
+            }),
+          ),
+          shots: [programShot("s1", 0, 100, "cam1")],
+        });
+      const pressG = (
+        state: ReturnType<typeof createProgramSwitchState>,
+        program: ReturnType<typeof cams>,
+      ) =>
+        applyProgramSwitchIntent({
+          state,
+          intent: { kind: "pin_grid" },
+          playheadSec: 1,
+          program,
+        });
+      const cycle = (program: ReturnType<typeof cams>, presses: number) => {
+        let state = PAUSED;
+        const seen: { layout: string | null; also: readonly string[] }[] = [];
+        for (let i = 0; i < presses; i += 1) {
+          const out = pressG(state, program);
+          state = out.state;
+          seen.push({
+            layout: state.activeGridLayout,
+            also:
+              out.send?.kind === "angle" ? (out.send.payload.also ?? []) : [],
+          });
+        }
+        return seen;
+      };
+
+      it("cycles over the sizes the synced cameras support, in camera order", () => {
+        expect(cycle(cams(2), 3)).toEqual([
+          { layout: "split_2up", also: ["cam2"] },
+          { layout: "split_2up", also: ["cam2"] },
+          { layout: "split_2up", also: ["cam2"] },
+        ]);
+        expect(cycle(cams(3), 4).map((g) => g.layout)).toEqual([
+          "split_2up",
+          "grid_3up",
+          "split_2up",
+          "grid_3up",
+        ]);
+        expect(cycle(cams(3), 2)[1]?.also).toEqual(["cam2", "cam3"]);
+        expect(cycle(cams(4), 5).map((g) => g.layout)).toEqual([
+          "split_2up",
+          "grid_3up",
+          "grid_4up",
+          "split_2up",
+          "grid_3up",
+        ]);
+      });
+
+      it("refuses G with fewer than two synced cameras and leaves the state alone", () => {
+        for (const program of [cams(1), cams(3, [1, 2])]) {
+          const out = pressG(PAUSED, program);
+          expect(out.send).toEqual({
+            kind: "refused",
+            reason: "too_few_cameras",
+          });
+          expect(out.state).toEqual(PAUSED);
+        }
+      });
+
+      it("never sticks when a camera drops out of sync", () => {
+        let state = PAUSED;
+        for (let i = 0; i < 3; i += 1) state = pressG(state, cams(4)).state;
+        expect(state.activeGridLayout).toBe("grid_4up");
+        const lost = pressG(state, cams(4, [3]));
+        expect(lost.state.activeGridLayout).toBe("split_2up");
+        const next = pressG(lost.state, cams(4, [3]));
+        expect(next.state.activeGridLayout).toBe("grid_3up");
+        expect(pressG(next.state, cams(4, [3])).state.activeGridLayout).toBe(
+          "split_2up",
+        );
+      });
+
+      it("leads the grid with the camera on screen during a live pin", () => {
+        const program = cams(3);
+        const pinned = applyProgramSwitchIntent({
+          state: PLAYING,
+          intent: digit(1),
+          playheadSec: 2,
+          program,
+        });
+        const out = applyProgramSwitchIntent({
+          state: pinned.state,
+          intent: { kind: "pin_grid" },
+          playheadSec: 5,
+          program,
+        });
+        expect(out.state.activeLivePin?.pick).toEqual({
+          cam: "cam2",
+          also: ["cam3"],
+        });
+      });
+
+      it("stores the kind of the key that was pressed", () => {
+        const kinds = (
+          [digit(0), { kind: "pin_wide" }, { kind: "pin_grid" }] as const
+        ).map(
+          (intent) =>
+            applyProgramSwitchIntent({
+              state: PLAYING,
+              intent,
+              playheadSec: 2,
+              program: THREE,
+            }).state.activeLivePin?.kind,
+        );
+        expect(kinds).toEqual(["camera", "wide", "grid"]);
       });
     });
 
@@ -469,7 +611,11 @@ describe("programSwitchState", () => {
         closeLivePinAt(
           {
             ...PAUSED,
-            activeLivePin: { pick: null as never, startedAtSec: 1 },
+            activeLivePin: {
+              kind: "camera",
+              pick: null as never,
+              startedAtSec: 1,
+            },
           },
           5,
         ),
@@ -479,6 +625,7 @@ describe("programSwitchState", () => {
           state: {
             ...PAUSED,
             activeLivePin: {
+              kind: "camera",
               pick: { cam: "camA", also: [] },
               startedAtSec: -1,
             },

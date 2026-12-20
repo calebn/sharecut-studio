@@ -6,7 +6,11 @@
  * Zero DOM/window/storage dependencies.
  */
 
-import type { ProgramShotView, ProgramView } from "../types/project.generated";
+import type {
+  ProgramCameraView,
+  ProgramShotView,
+  ProgramView,
+} from "../types/project.generated";
 import {
   activeShotAt,
   anglePayload,
@@ -29,15 +33,17 @@ export const PROGRAM_GRID_CYCLE = [
 export type ProgramGridLayout = (typeof PROGRAM_GRID_CYCLE)[number];
 
 const GRID_SIZE = { split_2up: 2, grid_3up: 3, grid_4up: 4 } as const;
+const PICK_KINDS = ["camera", "wide", "grid"] as const;
 export type ProgramSwitchState = {
   readonly hasVideo: boolean;
   readonly isPlaying: boolean;
   readonly activeLivePin: {
+    readonly kind: PickWant["kind"];
     readonly pick: ProgramPick;
     readonly startedAtSec: number;
   } | null;
   readonly previewCameraIndex: number | null;
-  readonly activeGridLayout: ProgramGridLayout;
+  readonly activeGridLayout: ProgramGridLayout | null;
 };
 type CamDigit = { readonly cameraIndex: number; readonly digit: number };
 export type ProgramSwitchKeyIntent =
@@ -166,7 +172,7 @@ export function createProgramSwitchState(input: {
     previewCameraIndex: null,
     activeGridLayout:
       grid === undefined
-        ? "split_2up"
+        ? null
         : oneOf(grid, PROGRAM_GRID_CYCLE, "activeGridLayout"),
   };
 }
@@ -231,17 +237,27 @@ export function resolveProgramSwitchKey(input: {
   return UNHANDLED;
 }
 
+export function nextGridLayout(
+  cameras: readonly ProgramCameraView[],
+  current: ProgramGridLayout | null,
+): ProgramGridLayout | null {
+  const synced = cameras.filter((c) => c.synced).length;
+  const fits = PROGRAM_GRID_CYCLE.filter((l) => GRID_SIZE[l] <= synced);
+  const at = current === null ? -1 : fits.indexOf(current);
+  return fits[(at + 1) % fits.length] ?? null;
+}
+
 function pickWant(
   intent: ProgramSwitchKeyIntent,
-  layout: ProgramGridLayout,
-): { want: PickWant; nextGridLayout: ProgramGridLayout } {
+  layout: ProgramGridLayout | null,
+  cameras: readonly ProgramCameraView[],
+): { want: PickWant; nextGridLayout: ProgramGridLayout | null } {
   if (intent.kind === "pin_wide")
     return { want: { kind: "wide" }, nextGridLayout: layout };
   if (intent.kind === "pin_grid") {
-    const cyc = PROGRAM_GRID_CYCLE;
-    const next = cyc[(cyc.indexOf(layout) + 1) % cyc.length] ?? "split_2up";
+    const next = nextGridLayout(cameras, layout);
     return {
-      want: { kind: "grid", size: GRID_SIZE[next] },
+      want: { kind: "grid", size: next ? GRID_SIZE[next] : 2 },
       nextGridLayout: next,
     };
   }
@@ -256,6 +272,7 @@ function validateLivePin(state: ProgramSwitchState): number | null {
   reqBool(state.hasVideo, "state.hasVideo");
   if (state.activeLivePin === null) return null;
   const pin = reqObj(state.activeLivePin, "state.activeLivePin");
+  oneOf(pin.kind, PICK_KINDS, "state.activeLivePin.kind");
   reqObj(pin.pick, "state.activeLivePin.pick");
   return reqNonNeg(pin.startedAtSec, "activeLivePin.startedAtSec");
 }
@@ -303,7 +320,8 @@ export function applyProgramSwitchIntent(input: {
   const { state, intent, program } = input;
   validateLivePin(state);
   reqBool(state.isPlaying, "state.isPlaying");
-  oneOf(state.activeGridLayout, PROGRAM_GRID_CYCLE, "state.activeGridLayout");
+  if (state.activeGridLayout !== null)
+    oneOf(state.activeGridLayout, PROGRAM_GRID_CYCLE, "state.activeGridLayout");
   const playheadSec = reqNonNeg(input.playheadSec, "playheadSec");
   reqArr(program.cameras, "program.cameras");
   reqArr(program.shots, "program.shots");
@@ -322,13 +340,20 @@ export function applyProgramSwitchIntent(input: {
     return tr({ ...state, previewCameraIndex: null });
   if (intent.kind === "end_live_pin") return closeLivePinAt(state, playheadSec);
 
-  const { want, nextGridLayout } = pickWant(intent, state.activeGridLayout);
+  const { want, nextGridLayout: nextGrid } = pickWant(
+    intent,
+    state.activeGridLayout,
+    program.cameras,
+  );
   const shot = activeShotAt(program.shots, playheadSec);
-  const pick = resolvePick(program.cameras, want, shot);
+  const leadCam = state.isPlaying
+    ? (state.activeLivePin?.pick.cam ?? shot?.cam ?? null)
+    : (shot?.cam ?? null);
+  const pick = resolvePick(program.cameras, want, leadCam);
   if (typeof pick === "string")
     return tr(state, { kind: "refused", reason: pick });
   const nextBase = {
-    activeGridLayout: nextGridLayout,
+    activeGridLayout: nextGrid,
     previewCameraIndex: null,
   };
   if (!state.isPlaying) {
@@ -343,7 +368,7 @@ export function applyProgramSwitchIntent(input: {
     {
       ...closed.state,
       ...nextBase,
-      activeLivePin: { pick, startedAtSec: playheadSec },
+      activeLivePin: { kind: want.kind, pick, startedAtSec: playheadSec },
     },
     closed.send,
   );

@@ -19,6 +19,7 @@ import {
   createProgramSwitchState,
   markShotsReviewed,
   type ProgramSend,
+  type ProgramSwitchState,
 } from "./programSwitchState";
 import { PROGRAM_MODES } from "./videoProgramViewModel";
 
@@ -73,12 +74,14 @@ function produced(): Record<string, unknown[]> {
     program: PROGRAM,
   });
   keep(chained.send);
-  const grid = applyProgramSwitchIntent({
-    state: chained.state,
-    intent: { kind: "pin_grid" },
-    playheadSec: 14.5,
-    program: PROGRAM,
-  });
+  const press = (state: ProgramSwitchState, playheadSec: number) =>
+    applyProgramSwitchIntent({
+      state,
+      intent: { kind: "pin_grid" },
+      playheadSec,
+      program: PROGRAM,
+    });
+  const grid = press(press(chained.state, 14.5).state, 14.5);
   keep(closeLivePinAt(grid.state, 22).send);
   const paused = createProgramSwitchState({ hasVideo: true, isPlaying: false });
   keep(
@@ -89,14 +92,7 @@ function produced(): Record<string, unknown[]> {
       program: PROGRAM,
     }).send,
   );
-  keep(
-    applyProgramSwitchIntent({
-      state: paused,
-      intent: { kind: "pin_grid" },
-      playheadSec: 15,
-      program: PROGRAM,
-    }).send,
-  );
+  keep(press(press(paused, 15).state, 15).send);
   const shots = [
     programShot("s1", 0, 4, "camA", { source: "pinned" }),
     programShot("s2", 4, 9, "camA", { reviewed: true }),
