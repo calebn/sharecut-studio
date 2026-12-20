@@ -950,3 +950,18 @@ def test_every_command_describes_its_payload_for_the_host() -> None:
     summary = COMMANDS["CutRange"].describe({"start": 1.0, "end": 2.0, "mode": "ripple"})
     assert summary.span == (1.0, 2.0)
     assert summary.text.startswith("Cut range (")
+
+
+@pytest.mark.parametrize(
+    "command_type",
+    [
+        "SetProgramMode",
+        "SetDirectorParams",
+        "PinShot",
+        "UnpinShots",
+        "SetShotAngle",
+        "MarkShotsReviewed",
+    ],
+)
+def test_no_program_command_is_gui_sent_until_the_web_client_sends_it(command_type: str) -> None:
+    assert COMMANDS[command_type].gui is NO_GUI_SENDER
