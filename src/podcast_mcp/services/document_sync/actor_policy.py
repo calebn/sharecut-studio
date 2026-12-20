@@ -5,8 +5,9 @@ the role gates the registry already holds. The host's MCP agent follows ``Comman
 
 - An agent may be allowed only what changes nothing a listener hears, nothing published and no
   host decision.
-- Deciding a proposal or moving history is refused.
-- Everything else waits for the host.
+- Deciding a proposal or moving history is refused, except that with agent review off an agent
+  may decide or undo only its own item or head step.
+- Everything else waits for the host, or with agent review off applies as the agent's own step.
 
 Rerunning a generator that replaces existing candidates, and closing another person's request,
 are host decisions.
