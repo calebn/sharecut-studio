@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import tempfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
@@ -65,6 +65,13 @@ from podcast_mcp.services.media.video_export import (
 from podcast_mcp.util.atomic_json import write_json_atomic
 from podcast_mcp.util.binaries import FFmpegPairResolutionError
 from podcast_mcp.util.coded_error import CodedValueError
+from podcast_mcp.util.progress import (
+    ProgressReporter,
+    ProgressTask,
+    raise_if_cancel_requested,
+    resolve_progress_task,
+)
+from podcast_mcp.util.project_state import current_cancel_check
 
 
 def _err(message: str, code: str = "invalid_arguments") -> CodedValueError:
@@ -274,6 +281,9 @@ class VideoRenderService:
         sources: Mapping[str, Path],
         opts: VideoRenderOptions,
         target: RenderTarget,
+        *,
+        prog: ProgressTask | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> tuple[list[Path], int, int]:
         ws_root = ws.path.parent.expanduser().resolve()
         cache_rel = validate_cache_dir_rel(opts.cache_dir_rel)
@@ -283,7 +293,9 @@ class VideoRenderService:
         chunk_paths: list[Path] = []
         cache_hits = 0
         chunks_rendered = 0
-        for entry in plan.render_plan.entries:
+        total_chunks = len(plan.render_plan.entries)
+        for pos, entry in enumerate(plan.render_plan.entries, start=1):
+            raise_if_cancel_requested(cancel_check, "Video render cancelled")
             slices, key = self._entry_slices_and_key(
                 ws, sources, timeline, plan.chunks[entry.index], entry, target
             )
@@ -291,16 +303,35 @@ class VideoRenderService:
             if _published_size(cpath) > 0:
                 cache_hits += 1
                 chunk_paths.append(cpath)
+                if prog is not None:
+                    detail = f"Reused cached chunk {pos} of {total_chunks}"
+                    prog.set_phase("render_chunks", detail)
+                    prog.advance(1, message=detail)
                 continue
-            render_slices_to_dest(self._runner, bin_cmd, slices, target, cpath, ass_cb=ass_cb)
+            if prog is not None:
+                prog.set_phase("render_chunks", f"Rendering chunk {pos} of {total_chunks}")
+            render_slices_to_dest(
+                self._runner,
+                bin_cmd,
+                slices,
+                target,
+                cpath,
+                ass_cb=ass_cb,
+                cancel_check=cancel_check,
+            )
             chunks_rendered += 1
             chunk_paths.append(cpath)
+            if prog is not None:
+                prog.advance(1, message=f"Rendered chunk {pos} of {total_chunks}")
         return chunk_paths, cache_hits, chunks_rendered
 
     def render_project_video(
         self,
         ws: ProjectWorkspace,
         options: VideoRenderOptions | None = None,
+        *,
+        progress: ProgressReporter | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> VideoRenderResult:
         """Render missing 60s IDR chunks (reusing cached chunks) and mux with master audio."""
         if not isinstance(ws, ProjectWorkspace):
@@ -340,13 +371,23 @@ class VideoRenderService:
             cached_chunk_hashes=cached_map,
             allow_hevc_hardware=opts.allow_hevc_hardware,
         )
-        chunk_paths, cache_hits, chunks_rendered = self._render_missing_chunks(
-            ws, plan, sources, opts, target
-        )
+        cancel_cb = cancel_check if cancel_check is not None else current_cancel_check()
         cache_dir = (ws_root / cache_rel).resolve()
-        size, mux_digest, muxed = mux_chunks_to_dest(
-            self._runner, self._bin(), chunk_paths, master_audio, out_dest, cache_dir
-        )
+        with resolve_progress_task(
+            "video_render",
+            "Rendering project video",
+            total=len(plan.render_plan.entries) + 1,
+            progress=progress,
+        ) as prog:
+            chunk_paths, cache_hits, chunks_rendered = self._render_missing_chunks(
+                ws, plan, sources, opts, target, prog=prog, cancel_check=cancel_cb
+            )
+            prog.set_phase("mux", "Concatenating and muxing audio")
+            raise_if_cancel_requested(cancel_cb, "Video render cancelled")
+            size, mux_digest, muxed = mux_chunks_to_dest(
+                self._runner, self._bin(), chunk_paths, master_audio, out_dest, cache_dir
+            )
+            prog.advance(1, message="Video render ready")
         combined = hashlib.sha256(
             f"{mux_digest}:{'|'.join(e.chunk_hash for e in plan.render_plan.entries)}".encode()
         ).hexdigest()
@@ -372,6 +413,9 @@ class VideoRenderService:
         target: RenderTarget,
         out_media: tuple[Path, Path | None, tuple[float, float]],
         opts: SocialClipRenderOptions,
+        *,
+        prog: ProgressTask | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> tuple[int, str, bool]:
         out_dest, master_audio, audio_window = out_media
         out_dest.parent.mkdir(parents=True, exist_ok=True)
@@ -392,9 +436,22 @@ class VideoRenderService:
             chunk_temp = Path(cf.name)
         bin_cmd = self._bin()
         try:
+            if prog is not None:
+                prog.set_phase("render", "Rendering social clip video")
+            raise_if_cancel_requested(cancel_check, "Social clip render cancelled")
             _, clip_digest = render_slices_to_dest(
-                self._runner, bin_cmd, slices, target, chunk_temp, ass_cb=ass_cb
+                self._runner,
+                bin_cmd,
+                slices,
+                target,
+                chunk_temp,
+                ass_cb=ass_cb,
+                cancel_check=cancel_check,
             )
+            if prog is not None:
+                prog.advance(1, message="Rendered social clip video")
+                prog.set_phase("mux", "Muxing social clip audio")
+            raise_if_cancel_requested(cancel_check, "Social clip render cancelled")
             size, mux_digest, muxed = mux_chunks_to_dest(
                 self._runner,
                 bin_cmd,
@@ -404,6 +461,8 @@ class VideoRenderService:
                 out_dest.parent,
                 audio_window=audio_window,
             )
+            if prog is not None:
+                prog.advance(1, message="Social clip ready")
         finally:
             with contextlib.suppress(OSError):
                 chunk_temp.unlink(missing_ok=True)
@@ -418,6 +477,8 @@ class VideoRenderService:
         start_sec: float,
         end_sec: float,
         options: SocialClipRenderOptions | None = None,
+        progress: ProgressReporter | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> SocialClipRenderResult:
         """Render a social clip MP4 (with optional burned-in ASS captions) and JSON sidecar."""
         if not isinstance(ws, ProjectWorkspace):
@@ -489,13 +550,22 @@ class VideoRenderService:
             lower_thirds,
             tpl,
         )
-        size, final_digest, muxed = self._render_clip_with_optional_captions(
-            ws,
-            slices,
-            target,
-            (out_dest, master_audio, (clip_plan.start_sec, clip_plan.duration_sec)),
-            opts,
-        )
+        cancel_cb = cancel_check if cancel_check is not None else current_cancel_check()
+        with resolve_progress_task(
+            "video_social_clip_render",
+            "Rendering social clip",
+            total=2,
+            progress=progress,
+        ) as prog:
+            size, final_digest, muxed = self._render_clip_with_optional_captions(
+                ws,
+                slices,
+                target,
+                (out_dest, master_audio, (clip_plan.start_sec, clip_plan.duration_sec)),
+                opts,
+                prog=prog,
+                cancel_check=cancel_cb,
+            )
         if sc_dest is not None:
             synced = sync_social_sidecar(
                 clip_plan.plan.sidecar, avail, burn_captions=opts.burn_captions
@@ -522,10 +592,14 @@ def render_project_video(
     probe: EncoderProbeInput = None,
     runner: Runner | None = None,
     ffmpeg_bin: str | None = None,
+    progress: ProgressReporter | None = None,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> VideoRenderResult:
     """Render project video chunks (with cache reuse) and mux into final MP4 deliverable."""
     svc = VideoRenderService(ffmpeg_bin=ffmpeg_bin, probe=probe, runner=runner)
-    return svc.render_project_video(ws, options=options)
+    return svc.render_project_video(
+        ws, options=options, progress=progress, cancel_check=cancel_check
+    )
 
 
 def render_project_social_clip(
@@ -538,9 +612,17 @@ def render_project_social_clip(
     probe: EncoderProbeInput = None,
     runner: Runner | None = None,
     ffmpeg_bin: str | None = None,
+    progress: ProgressReporter | None = None,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> SocialClipRenderResult:
     """Render a social clip MP4 (with optional burned-in ASS captions) and JSON sidecar."""
     svc = VideoRenderService(ffmpeg_bin=ffmpeg_bin, probe=probe, runner=runner)
     return svc.render_project_social_clip(
-        ws, clip_id=clip_id, start_sec=start_sec, end_sec=end_sec, options=options
+        ws,
+        clip_id=clip_id,
+        start_sec=start_sec,
+        end_sec=end_sec,
+        options=options,
+        progress=progress,
+        cancel_check=cancel_check,
     )
